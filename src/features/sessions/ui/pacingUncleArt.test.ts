@@ -132,4 +132,23 @@ describe("pacing uncle", () => {
     drawPacingUncle(ctx, 80, 32, pause + 1 / 12, "lotr");
     expect(ctx.clearRect).toHaveBeenCalledTimes(2);
   });
+
+  it("lifts the sprite baseline off the bottom edge of the 32px canvas", () => {
+    const translates: number[] = [];
+    const target: Record<string, unknown> = {
+      translate: (_x: number, y: number) => translates.push(y),
+    };
+    const ctx = new Proxy(target, {
+      get: (_, key: string) => (key in target ? target[key] : (target[key] = vi.fn())),
+    }) as unknown as CanvasRenderingContext2D;
+    vi.stubGlobal(
+      "Path2D",
+      class {
+        rect() {}
+      },
+    );
+    drawPacingUncle(ctx, 80, 32, 0, "classic");
+    expect(translates[0]).toBe(30);
+    vi.unstubAllGlobals();
+  });
 });

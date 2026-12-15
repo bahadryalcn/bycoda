@@ -657,6 +657,12 @@ export function resolveColorScheme(value: ThemePreference): ColorScheme {
   return value === "system" ? systemColorScheme() : value;
 }
 
+let appliedColorScheme: ColorScheme | null = null;
+
+export function hasAppliedColorScheme(): boolean {
+  return appliedColorScheme !== null;
+}
+
 export function isLightScheme(): boolean {
   return document.documentElement.classList.contains("theme-light");
 }
@@ -670,6 +676,7 @@ export function applyThemePreference(
     runThemeTransition(() => applyThemePreference(value), isLightScheme() !== (next === "light"));
     return next;
   }
+  appliedColorScheme = next;
   document.documentElement.classList.toggle("theme-light", next === "light");
   refreshTextInk();
   if (nativeGlassReady) syncNativeGlass(next);

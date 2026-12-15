@@ -136,6 +136,16 @@
 .root[data-chevron="end"] > .summary > .chevron {
   order: 1;
 }
+/* chevron="inline": the mark sits right after the label instead of at the far end. */
+.root[data-chevron="inline"] > .summary > .label {
+  flex: 0 1 auto;
+}
+.root[data-chevron="inline"] > .summary > .chevron {
+  order: 1;
+}
+.root[data-chevron="inline"] > .summary > .actions {
+  order: 2;
+}
 
 /* Step rows share the same inset and ink in static and collapsible presentations. */
 .root[data-variant="step"] > .summary,

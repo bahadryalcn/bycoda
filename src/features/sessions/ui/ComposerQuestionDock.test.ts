@@ -109,6 +109,7 @@ async function renderComposer({
   inlineChoices = undefined as ComposerInlineChoices | undefined,
   question = undefined as UserQuestionPrompt | undefined,
   onQuestionReply = vi.fn<(requestId: number, reply: UserQuestionReply) => void>(),
+  initialDraft = undefined as string | undefined,
   busy = false,
   onStop = vi.fn(),
 } = {}) {
@@ -126,6 +127,7 @@ async function renderComposer({
           harness: "claude",
           model: "claude:opus",
           runtimeMode: "auto-accept-edits",
+          initialDraft,
           busy,
           inlineChoices,
           onInlineChoicesDismiss,
@@ -199,7 +201,7 @@ describe("Composer unified question dock — inline choices", () => {
     expect(
       tauriMocks.invoke.mock.calls.some(([name]) => String(name).includes("question_attachment")),
     ).toBe(false);
-    expect(buttonByText("Next")!.disabled).toBe(true);
+    expect(buttonByText("Next")!.getAttribute("aria-disabled")).toBe("true");
     choose(0);
     typeInComposer("Kompakt");
     click("Next");
@@ -512,5 +514,77 @@ describe("Composer unified question dock — live pendingQuestion", () => {
       answers: { confirm: ["yes"] },
     });
     discardQuestionDraft(sessionId, fixedPrompt);
+  });
+
+  it("keeps an initial chat draft out of the live question field until the question closes", async () => {
+    const onQuestionReply = vi.fn<(requestId: number, reply: UserQuestionReply) => void>();
+    const prompt = makePrompt({ requestId: 61, callId: "call-61" });
+    await renderComposer({
+      question: prompt,
+      onQuestionReply,
+      initialDraft: "Summarise the failing tests",
+      busy: true,
+    });
+
+    // The saved chat draft must not leak into the question textarea while Send answer is disabled.
+    expect(textarea().value).toBe("");
+    const submit = buttonByText("Send answer")!;
+    expect(submit.getAttribute("aria-disabled")).toBe("true");
+
+    // Typing a real answer immediately enables Send answer.
+    typeInComposer("Use the transcript scope");
+    expect(submit.getAttribute("aria-disabled")).not.toBe("true");
+    expect(submit.disabled).toBe(false);
+
+    // Closing the question restores the stashed chat draft.
+    await renderComposer({
+      question: undefined,
+      onQuestionReply,
+      initialDraft: "Summarise the failing tests",
+      busy: false,
+    });
+    expect(textarea().value).toBe("Summarise the failing tests");
+    discardQuestionDraft(sessionId, prompt);
+  });
+
+  it("scrolls the whole option row into view on keyboard navigation and keeps compact headerless chrome", async () => {
+    const prompt = makePrompt({
+      requestId: 62,
+      callId: "call-62",
+      questions: [
+        {
+          id: "target",
+          prompt: "Select a target",
+          multiSelect: false,
+          allowCustom: true,
+          options: [
+            { id: "first", label: "First target", description: "First description." },
+            { id: "second", label: "Second target", description: "Second description." },
+          ],
+        },
+      ],
+    });
+    await renderComposer({ question: prompt, busy: true });
+
+    const dock = container.querySelector<HTMLElement>("[data-composer-question-dock]")!;
+    expect(dock.hasAttribute("data-headerless")).toBe(true);
+    expect(dock.querySelector("[data-question-options-scroll]")).not.toBeNull();
+
+    const radios = Array.from(dock.querySelectorAll<HTMLInputElement>('input[type="radio"]'));
+    expect(radios).toHaveLength(3);
+    const lastLabel = radios[2]!.closest("label")!;
+    const scrolled = vi.fn();
+    lastLabel.scrollIntoView = scrolled;
+
+    act(() => {
+      radios[0]!.focus();
+      radios[0]!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }),
+      );
+    });
+
+    expect(scrolled).toHaveBeenCalledWith({ block: "nearest" });
+    expect(document.activeElement).toBe(radios[2]);
+    discardQuestionDraft(sessionId, prompt);
   });
 });

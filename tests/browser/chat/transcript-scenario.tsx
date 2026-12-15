@@ -1013,7 +1013,7 @@ function Fixture() {
       </ModelSourceContext.Provider>
       {q.get("announcement") === "1" ? (
         <>
-          <ToastRegion />
+          <ToastRegion insets={{ "top-center": 48, "top-end": 48 }} />
           <Toast
             tone="info"
             icon={

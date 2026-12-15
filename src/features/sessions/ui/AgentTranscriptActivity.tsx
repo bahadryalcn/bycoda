@@ -293,7 +293,7 @@ const ActivityPhaseGroup = memo(function ActivityPhaseGroup({
   }, [phase.steps]);
   const turnFor = useStepQueue(phase.steps);
   const title = activityPhaseTitle(phase, active);
-  const bycodaPhase = !!bycodaWorkSummary(phase.steps, active);
+  const bycodaPhase = !!bycodaWorkSummary(phase.steps, active, t);
   // Opening a group on purpose is also how you read the line that titled it,
   // whole. A group that only a waiting step opened was not opened to read, and
   // a one-line note the header already shows in full has nothing to add.
@@ -676,7 +676,7 @@ function ActivityStatusRow({ block }: { block: Block }) {
             </WorkingIndicator>
           </span>
         </OverflowTooltip>
-        <span className="shrink-0 text-ui-caption text-(--transcript-ink-chrome) tabular-nums">
+        <span className="shrink-0 whitespace-nowrap text-ui-caption text-(--transcript-ink-chrome) tabular-nums">
           {elapsed}
         </span>
       </div>
@@ -692,7 +692,7 @@ function ActivityStatusRow({ block }: { block: Block }) {
         </span>
       </OverflowTooltip>
       {elapsed ? (
-        <span className="shrink-0 text-ui-caption text-(--transcript-ink-chrome) tabular-nums">
+        <span className="shrink-0 whitespace-nowrap text-ui-caption text-(--transcript-ink-chrome) tabular-nums">
           {elapsed}
         </span>
       ) : null}

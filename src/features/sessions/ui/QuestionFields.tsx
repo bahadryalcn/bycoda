@@ -113,9 +113,16 @@ export function QuestionFields({
     return () => window.clearTimeout(timer);
   }, [externalTextInput, customSelected, locked]);
 
+  const scrollOptionIntoView = (input: HTMLInputElement | undefined) => {
+    const row = input?.closest("label") ?? input;
+    row?.scrollIntoView?.({ block: "nearest" });
+  };
+
   const highlight = (index: number) => {
     setHighlighted(index);
-    optionInputs()[index]?.focus();
+    const input = optionInputs()[index];
+    input?.focus({ preventScroll: true });
+    scrollOptionIntoView(input);
   };
 
   const selectOption = (optionId: string) => {
@@ -132,14 +139,14 @@ export function QuestionFields({
       const offset = event.key === "ArrowDown" ? 1 : -1;
       const next = (index + offset + options.length) % options.length;
       highlight(next);
-      if (!question.multiSelect) selectOption(options[next].id);
+      if (!question.multiSelect) onSelect(options[next].id);
       return;
     }
     if (event.key === "Home" || event.key === "End") {
       event.preventDefault();
       const next = event.key === "Home" ? 0 : options.length - 1;
       highlight(next);
-      if (!question.multiSelect) selectOption(options[next].id);
+      if (!question.multiSelect) onSelect(options[next].id);
       return;
     }
     if (event.key === "Enter" || event.key === " ") {
@@ -189,6 +196,15 @@ export function QuestionFields({
       legend={question.multiSelect || options.length === 0 ? question.prompt : undefined}
       className={styles.fields}
       ref={fields}
+      onFocusCapture={(event) => {
+        if (
+          externalTextInput &&
+          event.target instanceof HTMLInputElement &&
+          optionInputs().includes(event.target)
+        ) {
+          scrollOptionIntoView(event.target);
+        }
+      }}
       onKeyDownCapture={(event) => {
         const index = optionInputs().indexOf(event.target as HTMLInputElement);
         if (index >= 0) onOptionKeyDown(event, index);

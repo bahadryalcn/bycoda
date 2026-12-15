@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { detectCodeLanguage, highlightLanguageFor } from "./agentMarkdownLanguages";
+import {
+  detectCodeLanguage,
+  highlightLanguageFor,
+  LANGUAGE_FILE_NAMES,
+  LANGUAGE_FROM_EXT,
+} from "./agentMarkdownLanguages";
 
 describe("untagged fence language detection", () => {
   it.each([
@@ -52,5 +57,14 @@ describe("untagged fence language detection", () => {
     expect(highlightLanguageFor("text", "rm -rf build/*")).toBe("text");
     expect(highlightLanguageFor("TXT", "const x = 1;")).toBe("text");
     expect(highlightLanguageFor("python", "rm -rf build/*")).toBe("python");
+  });
+
+  it("maps PowerShell fence names and script extensions to PowerShell", () => {
+    expect(LANGUAGE_FILE_NAMES.powershell).toBe("code.ps1");
+    expect(LANGUAGE_FILE_NAMES.pwsh).toBe("code.ps1");
+    expect(LANGUAGE_FILE_NAMES.ps1).toBe("code.ps1");
+    expect(LANGUAGE_FROM_EXT.ps1).toBe("powershell");
+    expect(LANGUAGE_FROM_EXT.psm1).toBe("powershell");
+    expect(LANGUAGE_FROM_EXT.psd1).toBe("powershell");
   });
 });

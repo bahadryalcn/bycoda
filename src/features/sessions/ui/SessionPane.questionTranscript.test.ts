@@ -234,7 +234,7 @@ describe("an open question is unified inside the composer", () => {
     expect(docks()).toHaveLength(1);
     expect(docks()[0].textContent).toContain("Which scope?");
     expect(docks()[0].querySelectorAll('input[type="radio"]:checked')).toHaveLength(0);
-    expect(button("Next")?.disabled).toBe(true);
+    expect(button("Next")?.getAttribute("aria-disabled")).toBe("true");
     expect(reply).not.toHaveBeenCalled();
     discardQuestionDraft(id, prompt({ requestId: 32, callId: "call-32" }));
   });

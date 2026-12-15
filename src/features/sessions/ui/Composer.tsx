@@ -980,6 +980,7 @@ export const Composer = memo(function Composer({
     if (edited) parentInputRef.current?.();
   }, []);
   const liveQuestionActiveRef = useRef(false);
+  const stashedDraftBeforeQuestionRef = useRef({ text: "", active: false });
   const publishedDraft = useRef<string | undefined>(undefined);
   const publishDraft = useCallback(
     (text: string, includeCitations = true) => {
@@ -1858,7 +1859,13 @@ export const Composer = memo(function Composer({
           domValue: el.value,
         });
         deferredExternalDraftRef.current = null;
-        if (text !== null) applyExternalDraftRef.current(el, text);
+        if (text !== null) {
+          if (liveQuestionActiveRef.current) {
+            stashedDraftBeforeQuestionRef.current = { text, active: true };
+          } else {
+            applyExternalDraftRef.current(el, text);
+          }
+        }
       }, 0);
     };
     el.addEventListener("compositionstart", start);
@@ -1872,6 +1879,10 @@ export const Composer = memo(function Composer({
   useEffect(() => {
     const el = ref.current;
     if (!el || !initialDraft) return;
+    if (liveQuestionActiveRef.current) {
+      stashedDraftBeforeQuestionRef.current = { text: initialDraft, active: true };
+      return;
+    }
     const action = externalDraftAction({
       external: initialDraft,
       domValue: el.value,
@@ -2273,10 +2284,6 @@ export const Composer = memo(function Composer({
       ? liveQuestion.readAttachments
       : readDroppedAttachments,
     setPasteError: liveQuestionActive ? liveQuestion.setAttachmentNotice : setPasteError,
-  });
-  const stashedDraftBeforeQuestionRef = useRef<{ text: string; active: boolean }>({
-    text: "",
-    active: false,
   });
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- preserves the owner's chat draft while a live question uses the composer textarea, and syncs active question text into the DOM field.
   useLayoutEffect(() => {
@@ -2783,9 +2790,9 @@ export const Composer = memo(function Composer({
   const submittingAction =
     finishing ?? (submission?.sessionId === sessionId ? submission?.action : null);
   const actionDisabled = disabled || workspaceActionBlocked;
+  const sendNotice = refusedReason ?? sendBlockedReason;
   const actionBlockedReason =
-    refusedReason ??
-    sendBlockedReason ??
+    sendNotice ??
     (workspaceActionBlocked
       ? workspaceCreationError || t("Checking workspace policy…")
       : undefined);
@@ -4329,7 +4336,7 @@ export const Composer = memo(function Composer({
 
   const draftActions =
     showClearText || subagentList ? (
-      <div className="ms-1 me-1.5 flex shrink-0 items-center gap-0.5 [@container_draft-actions_(height>=3.5rem)]:flex-col [@container_draft-actions_(height>=3.5rem)]:mx-0 [@container_draft-actions_(height>=3.5rem)]:gap-0">
+      <div className="ms-1 me-1.5 flex shrink-0 items-center gap-0.5 in-data-[composer-draft-actions]:me-0 [@container_draft-actions_(height>=3.5rem)]:flex-col [@container_draft-actions_(height>=3.5rem)]:ms-0 [@container_draft-actions_(height>=3.5rem)]:gap-0">
         {showClearText ? (
           <Button
             variant="ghost"
@@ -5123,9 +5130,21 @@ export const Composer = memo(function Composer({
               !selectedChoice ? (
                 <div
                   data-composer-draft-actions
-                  className={`relative me-(--ui-scrollbar-size) mt-1.5 ${
-                    !reading && subagentList && onOpenSubagent
-                      ? "self-stretch w-13 [container:draft-actions/size] in-[[data-composer]:has([data-dock-subagents])]:w-auto in-[[data-composer]:has([data-dock-subagents])]:[container-type:normal] [@container_session-pane_(block-size<28rem)]:w-auto [@container_session-pane_(block-size<28rem)]:[container-type:normal]"
+                  // Size containment needs an explicit width. Reserve the avatar and one
+                  // character per sign/digit. The button border supplies the last pixel of the inset.
+                  style={
+                    subagentList
+                      ? ({
+                          "--agent-count-width":
+                            subagentList.length > 1
+                              ? `${String(subagentList.length - 1).length + 1}ch`
+                              : "0px",
+                        } as CSSProperties)
+                      : undefined
+                  }
+                  className={`relative mt-1.5 ${subagentList ? "me-[7px]" : "me-[calc(var(--ui-scrollbar-size)+0.375rem)]"} ${
+                    !reading && subagentList
+                      ? "self-stretch w-[calc(1.75rem+var(--agent-count-width))] [container:draft-actions/size] in-[[data-composer]:has([data-dock-subagents])]:w-auto in-[[data-composer]:has([data-dock-subagents])]:[container-type:normal] [@container_session-pane_(block-size<28rem)]:w-auto [@container_session-pane_(block-size<28rem)]:[container-type:normal]"
                       : ""
                   }`}
                 >
@@ -5135,13 +5154,8 @@ export const Composer = memo(function Composer({
             </div>
           </div>
 
-          {refusedReason && hasValue && !liveQuestionActive && !editingQueuedMessage ? (
-            <LiveText
-              text={refusedReason}
-              size="caption"
-              tone="warning"
-              className="block px-3 pt-1"
-            />
+          {sendNotice && hasValue && !liveQuestionActive && !editingQueuedMessage ? (
+            <LiveText text={sendNotice} size="caption" tone="warning" className="block px-3 pt-1" />
           ) : null}
 
           <div
@@ -5469,6 +5483,11 @@ export const Composer = memo(function Composer({
                     size="sm"
                     type="submit"
                     disabled={!liveQuestion.ready || liveQuestion.held}
+                    disabledReason={
+                      !liveQuestion.ready && !liveQuestion.held
+                        ? liveQuestion.incompleteReason
+                        : undefined
+                    }
                     loading={
                       liveQuestion.leadingIcon
                         ? liveQuestion.sending && !liveQuestion.presentation.dismissing

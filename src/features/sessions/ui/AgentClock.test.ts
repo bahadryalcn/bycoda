@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { agentClockLabel } from "./AgentClock";
+import { agentClockLabel as labelWithFormat } from "./AgentClock";
+import { formatElapsed } from "./useElapsedFrom";
+
+const agentClockLabel = labelWithFormat.bind(null, formatElapsed);
 
 describe("agentClockLabel", () => {
   it("shows the final duration once the run ended, live or not", () => {

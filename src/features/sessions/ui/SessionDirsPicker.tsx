@@ -9,8 +9,9 @@ import {
   usePickerList,
 } from "../../../shared/ui/picker";
 import { useT, type t as Translate } from "../../../shared/i18n";
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { basename, pickFolders } from "../../../platform/tauri/fs";
+import { observeResize } from "../../../shared/lib/observeResize";
 import { pathKey, prettyCwd } from "../../../shared/lib/paths";
 import { Folder, FolderPlus, Plus, RotateCcw } from "../../../shared/ui/icons";
 import { useRemoteMachines } from "../../connections/public/connections";
@@ -186,6 +187,7 @@ export function SessionDirsPicker({
   const [problem, setProblem] = useState<string>();
   const disabledReason = enabled ? undefined : t("Folders cannot be changed right now.");
   const root = useRef<HTMLDivElement>(null);
+  const [compact, setCompact] = useState(false);
   const { overridden, dirs, projectDirs } = useSessionAdditionalDirs(sessionId, project);
   // The remembered repository choice is stored beside the folder list and changes with it.
   const choiceText = useSyncExternalStore(
@@ -226,6 +228,30 @@ export function SessionDirsPicker({
     : extras.length > 0
       ? t("Also work in +{p0}", { p0: extras.length })
       : t("Also work in");
+  const shortLabel = worktreeMode
+    ? chosenRepos.length > 0 && chosenRepos.length < projectDirs.length
+      ? `${t("Repositories")} (${chosenRepos.length})`
+      : t("Repositories")
+    : extras.length > 0
+      ? `${t("Folders")} +${extras.length}`
+      : t("Folders");
+  const shownLabel = compact ? shortLabel : label;
+  const fullTooltip = (worktreeMode ? chosenRepos : [project, ...extras]).map(shown).join("\n");
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Tracks the enclosing composer row width to switch between the full and compact folder label.
+  useEffect(() => {
+    const node = root.current;
+    if (!node) return;
+    const container =
+      node.closest("[data-composer-workspace], .composer-controls") ?? node.parentElement;
+    if (!container) return;
+    const measure = () => {
+      const width = container.getBoundingClientRect().width;
+      if (width > 0) setCompact(width < 480);
+    };
+    measure();
+    return observeResize(container, measure);
+  }, []);
 
   const toggle = (path: string) => {
     if (worktreeMode) {
@@ -321,7 +347,7 @@ export function SessionDirsPicker({
   });
 
   return (
-    <div ref={root} className="relative min-w-0 max-w-48">
+    <div ref={root} className="relative min-w-0 max-w-full">
       {/* oxlint-disable-next-line bycoda/transcript-row-trigger -- composer footer popover trigger, not a transcript step disclosure */}
       <Button
         size="sm"
@@ -329,7 +355,9 @@ export function SessionDirsPicker({
         data-composer-chip="directories"
         motion="none"
         type="button"
-        tooltip={(worktreeMode ? chosenRepos : [project, ...extras]).map(shown).join("\n")}
+        tooltip={
+          compact && fullTooltip ? `${label}\n${fullTooltip}` : compact ? label : fullTooltip
+        }
         aria-label={
           worktreeMode ? t("Repositories for this session") : t("Folders for this session")
         }
@@ -353,7 +381,7 @@ export function SessionDirsPicker({
           strokeWidth={1.5}
         />
         <Text data-session-dirs-label size="inherit" tone="inherit" truncate>
-          {label}
+          {shownLabel}
         </Text>
       </Button>
       <PickerPopover

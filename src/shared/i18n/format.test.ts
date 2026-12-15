@@ -10,6 +10,7 @@ import {
   formatGitGraphRelativeTime,
   formatImportBytes,
   formatImportDate,
+  formatLiveElapsed,
   formatArchiveDate,
   formatChatDate,
   formatRecentRelative,
@@ -21,7 +22,7 @@ import {
   formatUsageTokens,
 } from "./format";
 import { LANGUAGES } from "./languages";
-import { getLanguagePreference, setLanguagePreference } from "./core";
+import { getLanguagePreference, setLanguagePreference, t } from "./core";
 
 const NOW = Date.UTC(2026, 10, 3, 12, 0, 0);
 
@@ -30,8 +31,8 @@ describe("legacy date labels", () => {
     const previous = getLanguagePreference();
     try {
       await setLanguagePreference(value);
-      expect(formatElapsed(65_000)).toBe("1m 5s");
-      expect(formatElapsed(3_600_000)).toBe("60m");
+      expect(formatElapsed(65_000)).toBe(t("{p0}m {p1}s", { p0: 1, p1: 5 }));
+      expect(formatElapsed(3_600_000)).toBe(t("{p0}m", { p0: 60 }));
       expect(formatElapsed(null)).toBeNull();
       expect(formatImportDate(0)).toBe("unknown date");
       expect(formatImportDate(NOW)).toBe(
@@ -103,6 +104,22 @@ describe("legacy compact labels", () => {
     expect(formatElapsed(0)).toBe("1s");
     expect(formatElapsed(59_500)).toBe("1m");
     expect(formatElapsed(3_661_000)).toBe("61m 1s");
+  });
+
+  it("formats elapsed durations in Turkish with dk and sn units", async () => {
+    const previous = getLanguagePreference();
+    try {
+      await setLanguagePreference("tr");
+      expect(formatElapsed(0)).toBe("1 sn");
+      expect(formatElapsed(73_000)).toBe("1 dk 13 sn");
+      expect(formatElapsed(600_000)).toBe("10 dk");
+      expect(formatElapsed(1_576_000)).toBe("26 dk 16 sn");
+      expect(formatLiveElapsed(0, 73_000)).toBe("1 dk 13 sn");
+      expect(formatLiveElapsed(0, 3_600_000)).toBe("1 sa");
+      expect(formatLiveElapsed(0, 3_720_000)).toBe("1 sa 2 dk");
+    } finally {
+      await setLanguagePreference(previous);
+    }
   });
 
   it.each(LANGUAGES)("matches runtime compact formatting in $value", ({ value }) => {

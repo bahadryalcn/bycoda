@@ -115,6 +115,8 @@ export function ErrorDetails({
         type="button"
         variant={inline ? "ghost" : "link"}
         size={inline ? "sm" : undefined}
+        padding={inline ? { inline: "none" } : undefined}
+        textTone="neutral"
         layout={inline ? undefined : "text"}
         className={className}
         aria-label={name}
@@ -136,9 +138,13 @@ export function ErrorDetails({
         {text}
         <ChevronDown
           className={
-            open
-              ? "ms-0.5 inline size-3 rotate-180 align-middle transition-transform"
-              : "ms-0.5 inline size-3 align-middle transition-transform"
+            inline
+              ? open
+                ? "ms-1 size-3 shrink-0 rotate-180 transition-transform"
+                : "ms-1 size-3 shrink-0 transition-transform"
+              : open
+                ? "ms-0.5 inline size-3 rotate-180 align-middle transition-transform"
+                : "ms-0.5 inline size-3 align-middle transition-transform"
           }
           aria-hidden="true"
         />

@@ -3,7 +3,6 @@ import { Button } from "../../../shared/ui/Button";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
-import { WorkingIndicator } from "../../../shared/ui/WorkingIndicator";
 import type { DockAgentStatus } from "../model/activityDock";
 import type { HarnessId } from "../model/session";
 import { SubagentMarks } from "./SubagentAnatomy";
@@ -57,24 +56,13 @@ export function SubagentCardFace({
   actions?: ReactNode;
 }) {
   const detail = details.filter(Boolean).join(" · ");
-  const titleClass = "min-w-0 text-start font-sans";
-  // ui-drift-ignore: text-truncation -- WorkingIndicator only offers one-line truncate; the working title keeps the two lines its idle Text has.
-  const workingTitleClass = `${titleClass} line-clamp-2`;
-  const titleText = active ? (
-    <WorkingIndicator
-      glyph={false}
-      className={workingTitleClass}
-      text={{ size: "body", weight: "medium" }}
-    >
-      {name}
-    </WorkingIndicator>
-  ) : (
+  const titleText = (
     <Text
       size="body"
       weight="medium"
-      tone={failed ? "danger" : "secondary"}
+      tone={active || failed ? "primary" : "secondary"}
       lines={2}
-      className={titleClass}
+      className="min-w-0 text-start font-sans"
     >
       {name}
     </Text>
@@ -110,7 +98,7 @@ export function SubagentCardFace({
         ) : null}
       </span>
       <div className={styles.cardReason} data-subagent-reason>
-        {/* The state line already says Failed: a short reason shows as written, a long one as its first line with Details. */}
+        {/* A long reason keeps its Details control independently clickable. */}
         {reason ? <InlineError live="off" details={reason} /> : null}
         {notice}
       </div>

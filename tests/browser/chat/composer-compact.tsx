@@ -21,7 +21,7 @@ import {
   setHarnessModels,
 } from "../../../src/features/sessions/model/models";
 import { registerHarness } from "../../../src/integrations/harness/core/registry";
-import { languageReady } from "../../../src/shared/i18n";
+import { languageReady, useT } from "../../../src/shared/i18n";
 import { applyThemePreference } from "../../../src/features/settings/model/appearance";
 import {
   loadVoiceSettings,
@@ -133,7 +133,8 @@ const baseBlocks: Block[] = Array.from({ length: turns }, (_, index): Block[] =>
   },
 ]).flat();
 if (params.has("agentStack")) {
-  for (let index = 0; index < 53; index++) {
+  const agentCount = Number(params.get("agentStack")) || 53;
+  for (let index = 0; index < agentCount; index++) {
     const id = `review-${index}`;
     baseBlocks.push({
       id,
@@ -382,13 +383,16 @@ function Fixture() {
     };
   }, []);
   const noop = () => {};
+  const t = useT();
   const props: SessionPaneProps = {
     session,
     visible: true,
     focused: true,
     inSplit: params.has("split"),
     remoteSessionStarted: workspaceStatus || (params.has("workspaceChips") && turns > 0),
-    sendBlockedReason: params.has("send-blocked") ? "Host unavailable" : undefined,
+    sendBlockedReason: params.has("send-blocked")
+      ? t("Can’t reach {p0}. Send reconnects first.", { p0: "Host" })
+      : undefined,
     sendRefusedReason: params.has("send-refused")
       ? "The latest messages have not loaded from the machine yet."
       : undefined,

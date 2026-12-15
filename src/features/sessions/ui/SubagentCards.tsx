@@ -111,6 +111,7 @@ type SubagentStackProps = {
 
 function SubagentCardStack({ blocks, live = false, embedded = false }: SubagentStackProps) {
   useLocale();
+  const parentId = useContext(DelegatedRunOwner);
   // Asks that never started have no run to show: their reason is one line, not a card.
   const unstarted = blocks.filter((block) => block.agentRun?.unstarted);
   if (unstarted.length === blocks.length)
@@ -143,29 +144,48 @@ function SubagentCardStack({ blocks, live = false, embedded = false }: SubagentS
               ))}
             </div>
           ) : (
-            <div
-              // A lone run is one step row; only a group of runs is framed as a list.
-              {...(runs.length > 1
-                ? surfaceAttributes({ frame: "card", edge: "all", radius: "card" }, styles.list)
-                : { className: styles.list })}
-              data-subagent-list={runs.length}
-            >
-              <TranscriptVirtualRows
-                listId={`agents:${runs[0]?.id}`}
-                rows={visible.map((block) => ({
-                  id: block.id,
-                  blockIds: [block.id],
-                  pinned:
-                    needsApproval(block) ||
-                    !!block.streaming ||
-                    ((live || !!delegatedChildIdOf(block.id)) &&
-                      toolCallState(block) === "pending"),
-                  render: () => (
-                    <SubagentRow block={block} live={live} variant="list" stops={stops} />
-                  ),
-                }))}
-              />
-            </div>
+            (() => {
+              // When any row in a list has a trailing Stop control, reserve its slot on sibling
+              // rows too so the status and metric columns stay vertically aligned.
+              const reserveStop =
+                visible.length > 1 &&
+                Boolean(parentId) &&
+                visible.some(
+                  (block) =>
+                    Boolean(delegatedChildIdOf(block.id)) && toolCallState(block) === "pending",
+                );
+              return (
+                <div
+                  // A lone run is one step row; only a group of runs is framed as a list.
+                  {...(runs.length > 1
+                    ? surfaceAttributes({ frame: "card", edge: "all", radius: "card" }, styles.list)
+                    : { className: styles.list })}
+                  data-subagent-list={runs.length}
+                >
+                  <TranscriptVirtualRows
+                    listId={`agents:${runs[0]?.id}`}
+                    rows={visible.map((block) => ({
+                      id: block.id,
+                      blockIds: [block.id],
+                      pinned:
+                        needsApproval(block) ||
+                        !!block.streaming ||
+                        ((live || !!delegatedChildIdOf(block.id)) &&
+                          toolCallState(block) === "pending"),
+                      render: () => (
+                        <SubagentRow
+                          block={block}
+                          live={live}
+                          variant="list"
+                          stops={stops}
+                          reserveStop={reserveStop}
+                        />
+                      ),
+                    }))}
+                  />
+                </div>
+              );
+            })()
           )
         }
       </SubagentGroup>
@@ -184,6 +204,7 @@ export function SubagentRow({
   variant = "row",
   embedded = true,
   stops: groupStops,
+  reserveStop = false,
 }: {
   block: Block;
   cwd?: string;
@@ -194,6 +215,8 @@ export function SubagentRow({
   embedded?: boolean;
   /** A group's stop requests, so a failed stop outlives the row. */
   stops?: ReturnType<typeof useStopRequests>;
+  /** Keeps list columns aligned when a sibling row renders a trailing Stop button. */
+  reserveStop?: boolean;
   onOpenFile?: (path: string) => void;
   onOpenDiff?: (path: string) => void;
 }) {
@@ -244,6 +267,7 @@ export function SubagentRow({
       live={live || (!!delegated && running)}
       delegated={delegated}
       variant={variant}
+      reserveStop={reserveStop}
     />
   );
 }
@@ -328,12 +352,14 @@ function SubagentPanel({
   live = false,
   delegated,
   variant,
+  reserveStop = false,
 }: {
   block: Block;
   live?: boolean;
   variant: SubagentVariant;
   /** Set for a Crew member's child session; the card then opens and stops that session. */
   delegated?: DelegatedCard;
+  reserveStop?: boolean;
 }) {
   const t = useT();
   const name = subagentName(block);
@@ -425,6 +451,7 @@ function SubagentPanel({
   ) : null;
 
   if (variant === "card") {
+    const retry = delegated?.onRetry ? <SubagentRetryButton onRetry={delegated.onRetry} /> : null;
     return (
       <SubagentCardFace
         name={name}
@@ -448,20 +475,14 @@ function SubagentPanel({
             endedAt={block.agentRun?.endedAt}
             strip={strip}
             layout="card"
+            recovery={report ? retry : null}
           />
         }
         description={description}
         openLabel={openLabel}
         onOpen={openPanel}
         reason={state === "rejected" ? report : undefined}
-        notice={
-          delegated?.onRetry || stopFailure ? (
-            <>
-              {delegated?.onRetry ? <SubagentRetryButton onRetry={delegated.onRetry} /> : null}
-              {stopFailure}
-            </>
-          ) : undefined
-        }
+        notice={stopFailure ?? (!report && retry)}
         actions={stopButton}
       />
     );
@@ -488,7 +509,10 @@ function SubagentPanel({
         >
           {rowContent()}
         </Button>
-        {stopButton}
+        {stopButton ??
+          (variant === "list" && reserveStop ? (
+            <span className={styles.listStopSpacer} aria-hidden="true" />
+          ) : null)}
       </div>
       {rowFooter ? (
         <div className="mt-1 flex min-w-0 flex-col items-start gap-1.5 ps-6 pb-1">

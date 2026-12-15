@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
+import { getLanguagePreference, setLanguagePreference } from "../../../shared/i18n/core";
 import type { AgentStep, Block } from "../model/session";
 import { SubagentMarks, SubagentStateLine } from "./SubagentAnatomy";
 
@@ -34,16 +35,17 @@ it("keeps only the latest lifecycle and counters with independent failure tones"
   try {
     await render("in_progress", true);
     check("Running", "accent");
-    expect(container.textContent).toBe("Running47 steps, 2 failed");
+    expect(container.textContent).toBe("Running47 steps2 failed");
+    expect(container.querySelector("[data-subagent-steps]")?.textContent).not.toContain(",");
     expect(container.querySelector('[data-tone="danger"]')?.textContent).toBe("2 failed");
 
     await render("in_progress", false);
     check("Interrupted", "warning");
-    expect(container.textContent).toBe("Interrupted47 steps, 2 failed");
+    expect(container.textContent).toBe("Interrupted47 steps2 failed");
 
     await render("completed", false, 59, 4);
     check("Done", "success");
-    expect(container.textContent).toBe("Done59 steps, 4 failed");
+    expect(container.textContent).toBe("Done59 steps4 failed");
     expect(container.querySelector('[data-tone="danger"]')?.textContent).toBe("4 failed");
 
     await render("failed", false);
@@ -152,6 +154,41 @@ it("renders full provider, optional account, model, effort and step summary with
     );
   } finally {
     await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("localizes step counts, failures and elapsed duration in Turkish without a comma between badges", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const previous = getLanguagePreference();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const steps: AgentStep[] = [
+    { id: "s1", kind: "tool", text: "Read", status: "completed" },
+    { id: "s2", kind: "tool", text: "Edit", status: "completed" },
+    { id: "s3", kind: "tool", text: "Bash", status: "failed" },
+  ];
+  const block: Block = {
+    id: "agent-tr",
+    role: "tool",
+    text: "Worker",
+    tool: { kind: "agent", status: "completed" },
+    agentRun: { name: "Worker", startedAt: 0, endedAt: 804_000, steps },
+  };
+  try {
+    await setLanguagePreference("tr");
+    await act(async () =>
+      root.render(createElement(SubagentStateLine, { block, busy: false, steps })),
+    );
+    const stepsGroup = container.querySelector("[data-subagent-steps]");
+    expect(stepsGroup?.textContent).toBe("3 adım1 başarısız oldu");
+    expect(stepsGroup?.textContent).not.toContain(",");
+    expect(container.textContent).toContain("13 dk 24 sn");
+  } finally {
+    await act(async () => root.unmount());
+    await setLanguagePreference(previous);
     container.remove();
     vi.unstubAllGlobals();
   }

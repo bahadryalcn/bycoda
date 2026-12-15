@@ -25,7 +25,7 @@
 
 /* The draft sets the available height. Its controls never grow the editor. */
 @custom-variant tall-draft {
-  @container draft-actions (height >= 7rem) {
+  @container draft-actions (height >= 8rem) {
     @slot;
   }
 }
@@ -3247,7 +3247,7 @@ html.is-reordering {
 .composer-controls {
   container: composer-controls / inline-size;
 }
-@container composer-controls (width < 480px) {
+@container composer-controls (width < 360px) {
   [data-session-dirs-label] {
     display: none;
   }
@@ -3971,7 +3971,7 @@ header[data-tauri-drag-region] [data-tab-draggable="true"] [data-no-drag] * {
 }
 
 .agent-markdown .markdown-code-resizable [data-streamdown="code-block-body"] {
-  resize: vertical;
+  resize: none;
   overflow: auto;
   min-height: 40px;
   max-height: min(480px, 60dvh);
@@ -3979,6 +3979,12 @@ header[data-tauri-drag-region] [data-tab-draggable="true"] [data-no-drag] * {
   scrollbar-gutter: stable;
   -webkit-user-select: text;
   user-select: text;
+}
+
+.agent-markdown
+  .markdown-code-resizable[data-resizable="true"]
+  [data-streamdown="code-block-body"] {
+  resize: vertical;
 }
 
 /* shortcut: TranscriptFind matches inside clamped blocks require clicking "Show all" to reveal. */
@@ -4314,17 +4320,24 @@ html:not(.theme-light) .markdown-code-token,
   max-inline-size: 100%;
 }
 
-/* The copy button gets its own row above the table, so it never covers header text. */
+/* The copy button floats over the top-end corner on hover/focus so it adds no dead space above the table. */
 .agent-markdown .markdown-table-shell {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  position: relative;
+  margin-block: 16px;
   min-width: 0;
 }
 
 .agent-markdown .markdown-table-shell > .markdown-code-copy {
-  position: static;
-  align-self: flex-end;
+  position: absolute;
+  inset: auto;
+  inset-block-start: 4px;
+  inset-inline-end: 4px;
+  z-index: 1;
+}
+
+/* Leave room for the copy action even when the last heading is right-aligned. */
+.agent-markdown .markdown-table-shell [data-streamdown="table-header-cell"]:last-child {
+  padding-inline-end: 34px;
 }
 
 .agent-markdown .markdown-table-shell > .markdown-code-copy:not(:hover, :focus-visible) {
@@ -4443,7 +4456,8 @@ html:not(.theme-light) .markdown-code-token,
   margin-top: 0.625rem;
 }
 
-:is([data-transcript-reply], .transcript-content) .agent-markdown .markdown-code-shell {
+:is([data-transcript-reply], .transcript-content) .agent-markdown .markdown-code-shell,
+:is([data-transcript-reply], .transcript-content) .agent-markdown .markdown-table-shell {
   margin-block: 14px;
 }
 

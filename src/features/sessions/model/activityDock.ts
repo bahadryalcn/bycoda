@@ -16,7 +16,6 @@ import {
   isHiddenTool,
   isNoticeBlock,
   isStoppedBlock,
-  STOPPED_BY_YOU,
   isSubagentBlock,
   isToolBlock,
   subagentModelName,
@@ -350,15 +349,15 @@ export function dockAgent(block: Block, busy: boolean): DockAgent[] {
         ? { stepStrip: subagentStepStrip(block.agentRun?.steps ?? [], status === "running") }
         : {}),
       ...(agent && status !== "interrupted"
-        ? { detailParts: subagentStatusParts(block, block.agentRun?.steps ?? []) }
+        ? { detailParts: subagentStatusParts(block, block.agentRun?.steps ?? [], t) }
         : {}),
       detail:
         status === "interrupted"
           ? t("Interrupted")
           : agent
-            ? subagentStatusLine(block, block.agentRun?.steps ?? [])
+            ? subagentStatusLine(block, block.agentRun?.steps ?? [], t)
             : status === "stopped"
-              ? STOPPED_BY_YOU
+              ? t("stopped by you")
               : "",
       ...(agent && block.agentRun?.startedAt !== undefined
         ? { startedAt: block.agentRun.startedAt }

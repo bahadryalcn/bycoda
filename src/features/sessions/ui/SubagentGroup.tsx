@@ -84,7 +84,8 @@ export function SubagentGroup({
   if (summary.failed) counts.push(t("{p0} failed", { p0: summary.failed }));
   if (summary.interrupted) counts.push(t("{p0} interrupted", { p0: summary.interrupted }));
   if (summary.stopped) counts.push(t("{p0} stopped", { p0: summary.stopped }));
-  counts.push(t("{p0}/{p1} done", { p0: summary.done, p1: summary.total }));
+  if (summary.failed !== summary.total)
+    counts.push(t("{p0}/{p1} done", { p0: summary.done, p1: summary.total }));
 
   return (
     <>

@@ -633,6 +633,7 @@ for (const layout of ["chat", "full"] as const) {
         await expect(long).toHaveCSS("border-radius", "12px");
         const fill = (locator: typeof short) =>
           locator.evaluate((node) => getComputedStyle(node).backgroundColor);
+        expect(await fill(short)).not.toBe("rgba(0, 0, 0, 0)");
         expect(await fill(draft)).not.toBe(await fill(short));
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
           width,

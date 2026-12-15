@@ -229,7 +229,7 @@ html[data-performance-no-blur] [data-transcript-preview] {
 }
 
 /* The user's bubble sits beside the reply surface with the same colour source. */
-:is(.chat-pane-background, [data-transcript-preview]) [data-chat-message-surface="user"] {
+[data-chat-message-surface="user"] {
   border-radius: var(--ui-radius-popup);
   background: var(--transcript-user-fill);
   -webkit-backdrop-filter: var(--transcript-surface-filter);
@@ -239,8 +239,7 @@ html[data-performance-no-blur] [data-transcript-preview] {
 .user-message-bubble[data-agent-message] {
   border: 1px solid var(--transcript-agent-edge);
 }
-:is(.chat-pane-background, [data-transcript-preview])
-  [data-chat-message-surface="user"][data-agent-message] {
+[data-chat-message-surface="user"][data-agent-message] {
   background: var(--transcript-agent-fill);
 }
 
@@ -314,6 +313,7 @@ html[data-performance-no-blur] [data-transcript-preview] {
 }
 
 .user-message-attachments [data-user-attachment-images="gallery"] {
+  container-type: inline-size;
   display: grid;
   gap: var(--ui-space-2);
   inline-size: min(100%, 32rem);
@@ -322,6 +322,23 @@ html[data-performance-no-blur] [data-transcript-preview] {
     auto-fit,
     minmax(min(100%, max(6.75rem, calc((100% - 2 * var(--ui-space-2)) / 3))), 1fr)
   );
+}
+
+/* Keep the last lone image aligned with the right edge of the user message without reversing order. */
+@container (min-width: 21.25rem) {
+  .user-message-attachments
+    [data-user-attachment-images="gallery"]:not([data-image-count="2"])
+    > [data-user-image-item]:nth-child(3n + 1):last-child {
+    grid-column: 3;
+  }
+}
+
+@container (min-width: 14rem) and (max-width: 21.249rem) {
+  .user-message-attachments
+    [data-user-attachment-images="gallery"]:not([data-image-count="2"])
+    > [data-user-image-item]:nth-child(2n + 1):last-child {
+    grid-column: 2;
+  }
 }
 
 .user-message-attachments [data-user-attachment-images="gallery"][data-image-count="2"] {
@@ -436,6 +453,14 @@ html[data-performance-no-blur] [data-transcript-preview] {
     opacity: var(--transcript-actions-opacity, 1);
     pointer-events: var(--transcript-actions-pointer, auto);
     transition: opacity var(--ui-motion-fast, 120ms) ease;
+  }
+  /* Use the reply's bottom padding, keeping wrapped actions above the next prompt. */
+  :is(html, [data-transcript-preview]):not([data-transcript-actions="always"])
+    .transcript-turn:not(.transcript-turn-live)
+    [data-transcript-reply]
+    [data-transcript-actions-row] {
+    padding-block-start: 0;
+    margin-block-end: calc(-1 * var(--ui-space-2));
   }
   [data-transcript-actions-row]:is(
     :focus-within,

@@ -5,7 +5,7 @@ import { LiveText } from "../../../shared/ui/LiveText";
 import { Divider } from "../../../shared/ui/Divider";
 import { StatusDot } from "../../../shared/ui/StatusDot";
 import { Button } from "../../../shared/ui/Button";
-import { useLocale, useT } from "../../../shared/i18n";
+import { useFormat, useLocale, useT } from "../../../shared/i18n";
 import { memo, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { WorkingIndicator } from "../../../shared/ui/WorkingIndicator";
@@ -52,7 +52,7 @@ import { useTurnClockInTranscript, useTurnClockOrigin } from "../model/turnActiv
 import { AgentStatusDot } from "./AgentStatusDot";
 import { DockAgentCard } from "./DockAgentCard";
 import { lifecycleLabel } from "./SubagentAnatomy";
-import { formatElapsed, useElapsedFrom } from "./useElapsedFrom";
+import { useElapsedFrom } from "./useElapsedFrom";
 import { STOP_ALL, useStopRequests } from "./useStopRequests";
 import { PacingUncle } from "./PacingUncle";
 import { DockApprovalActions } from "./ActivityDockApproval";
@@ -516,6 +516,7 @@ function DockBody({
         </span>
       ) : null}
       {clock ? <DockClock startedAt={clockOrigin} /> : null}
+      {hasAgents && outcomes.length ? <DockFigures group="outcomes" figures={outcomes} /> : null}
       {/* Inside the summary so it stays on the label's row. In a narrow dock it takes no
             width of its own and walks behind the controls. */}
       {dock.state === "working" || dock.state === "waiting" ? (
@@ -582,7 +583,6 @@ function DockBody({
             >
               <span className="relative flex w-full min-w-0 items-center gap-x-2 py-1 ps-3 pe-2 [@container_activity-dock_(inline-size<18rem)]:ps-1.5">
                 {summary}
-                <DockFigures group="outcomes" figures={outcomes} />
               </span>
             </Button>
             {hasRightCluster ? (
@@ -590,13 +590,6 @@ function DockBody({
                 className="pointer-events-none relative col-start-2 row-start-1 me-1 flex shrink-0 items-center gap-x-2"
                 data-dock-controls
               >
-                {outcomes.length && stopAll ? (
-                  <Divider
-                    orientation="vertical"
-                    decorative
-                    className="h-3.5 shrink-0 self-center"
-                  />
-                ) : null}
                 {dock.state === "needs-input" ? (
                   <span className="pointer-events-auto flex shrink-0 items-center">
                     <DockApprovalActions blocks={blocks} />
@@ -718,10 +711,14 @@ function renderDockAgentGroups(
 
 /** Its own component so only the clock re-renders each second. */
 function DockClock({ startedAt }: { startedAt?: number }) {
-  useLocale();
+  const { formatElapsed } = useFormat();
   const elapsed = formatElapsed(useElapsedFrom(startedAt, false));
   return (
-    <Text as="span" size="inherit" className="activity-dock-clock shrink-0 tabular-nums">
+    <Text
+      as="span"
+      size="inherit"
+      className="activity-dock-clock shrink-0 whitespace-nowrap tabular-nums"
+    >
       {elapsed}
     </Text>
   );

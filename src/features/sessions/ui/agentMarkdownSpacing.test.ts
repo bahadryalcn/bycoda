@@ -189,4 +189,17 @@ describe("agent-markdown paragraph spacing", () => {
     expect(paragraph.parentElement?.previousElementSibling).toBeTruthy();
     expect(isZero(declaredMargin(paragraph, "top"))).toBe(true);
   });
+
+  it("uses standard block spacing for tables without reserving a copy-button row above them", () => {
+    document.body.innerHTML = renderAgentMarkdown(
+      "> Quote before table\n\n| Col |\n| --- |\n| Val |",
+    );
+    const shell = document.querySelector<HTMLElement>(".agent-markdown .markdown-table-shell")!;
+    expect(declaredMargin(shell, "top")).toBe("16px");
+    expect(declaredMargin(shell, "bottom")).toBe("16px");
+    const copyRule = cssRules().find((rule) =>
+      rule.selectors.some((s) => s.includes(".markdown-table-shell > .markdown-code-copy")),
+    );
+    expect(copyRule?.body).toContain("position: absolute");
+  });
 });

@@ -1,4 +1,4 @@
-import { useT } from "../../../shared/i18n";
+import { useFormat, useT } from "../../../shared/i18n";
 import { DEFAULT_PROVIDER_ACCOUNT_ID } from "../../providers/public/providerAccounts";
 import type { DockAgent } from "../model/activityDock";
 import { modelNameBesideIcon } from "../model/modelDisplayName";
@@ -6,7 +6,6 @@ import type { HarnessId } from "../model/session";
 import { useSession } from "../model/sessionsStore";
 import { delegationParentOf } from "../model/delegatedAgents";
 import { AdvisorBadge, SubagentRowContent } from "./SubagentRowContent";
-import { formatElapsed } from "./useElapsedFrom";
 import { useSubagentRunIdentity } from "./useSubagentRunIdentity";
 
 /** The provider and identity beside the dock's shared status column. */
@@ -21,6 +20,7 @@ export function DockAgentCard({
   advisorModel?: string;
 }) {
   const t = useT();
+  const { formatElapsed } = useFormat();
   const child = useSession(agent.sessionId);
   const { account, effort } = useSubagentRunIdentity(
     child ?? { harness: provider, providerAccountId: agent.providerAccountId },

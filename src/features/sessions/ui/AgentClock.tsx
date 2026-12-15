@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
+import { useFormat } from "../../../shared/i18n";
 import { usePresentationVisible } from "./presentationVisibility";
-import { formatElapsed } from "./useElapsedFrom";
 
 /**
  * One interval for every running agent clock on screen. Each row subscribing
@@ -58,15 +58,16 @@ export function usePresentationNow(ticking: boolean): number {
  *   session is idle): nothing, so a clock never counts forever.
  */
 export function agentClockLabel(
+  format: (elapsedMs: number | null) => string | null,
   startedAt: number | undefined,
   endedAt: number | undefined,
   live: boolean,
   at: number,
 ): string | null {
   if (startedAt === undefined) return null;
-  if (endedAt !== undefined) return formatElapsed(endedAt - startedAt);
+  if (endedAt !== undefined) return format(endedAt - startedAt);
   if (!live) return null;
-  return formatElapsed(at - startedAt);
+  return format(at - startedAt);
 }
 
 export function AgentClock({
@@ -81,10 +82,11 @@ export function AgentClock({
   live: boolean;
   className?: string;
 }) {
+  const { formatElapsed: formatElapsedLocalized } = useFormat();
   const ticking = live && startedAt !== undefined && endedAt === undefined;
   // Hidden panes keep their rows mounted; they need no once-a-second render.
   const at = usePresentationNow(ticking);
-  const label = agentClockLabel(startedAt, endedAt, live, at);
+  const label = agentClockLabel(formatElapsedLocalized, startedAt, endedAt, live, at);
   if (!label) return null;
-  return <span className={`shrink-0 tabular-nums ${className}`}>{label}</span>;
+  return <span className={`shrink-0 whitespace-nowrap tabular-nums ${className}`}>{label}</span>;
 }

@@ -87,6 +87,7 @@ describe("user turn layout", () => {
       const status = ">Stopped by you</p>";
       expect(markup.match(/>Stopped by you<\/p>/g)).toHaveLength(1);
       expect(markup.indexOf(status)).toBeGreaterThan(markup.indexOf("Partial reply"));
+      expect(markup).not.toContain('data-tone="danger"');
     },
   );
 
@@ -98,6 +99,16 @@ describe("user turn layout", () => {
     ]);
     expect(markup.match(/>Stopped by you<\/p>/g)).toHaveLength(1);
     expect(markup.indexOf(">Stopped by you</p>")).toBeGreaterThan(markup.indexOf("Partial reply"));
+    expect(markup).not.toContain('data-tone="danger"');
+  });
+
+  it("renders a standalone user-stop interrupt notice in neutral ink rather than danger", () => {
+    const markup = render([
+      { id: "u", role: "user", text: "Start" },
+      { id: "stop", role: "system", text: "Stopped by you.", notice: "interrupt" },
+    ]);
+    expect(markup).toContain("Stopped by you");
+    expect(markup).not.toContain("text-(--ui-tone-danger-fg)");
   });
 
   it("shows the draft footer outside the bubble", () => {

@@ -610,7 +610,13 @@ function NonModalSheet({
         .join(" ")}
     >
       {dismissOnOutside ? (
-        <div aria-hidden className="absolute inset-0" onMouseDown={() => close()} />
+        <div
+          aria-hidden
+          className={
+            open && fill === "chat" ? `absolute inset-0 ${styles.backdrop}` : "absolute inset-0"
+          }
+          onMouseDown={() => close()}
+        />
       ) : null}
       {surface}
     </div>

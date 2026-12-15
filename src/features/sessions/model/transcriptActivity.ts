@@ -9,6 +9,7 @@ import {
 } from "../../../integrations/harness/core/preview";
 import { modelDisplayName } from "./modelDisplayName";
 import { leafName } from "../../files/public/fileName";
+import { t as translate } from "../../../shared/i18n/core";
 import { displayPath, pathKey, resolveWorkspacePath } from "../../../shared/lib/paths";
 import { delegatedChildIdOf } from "./delegatedBlockId";
 import { isTurnInterruptMessage } from "./inFlight";
@@ -32,6 +33,8 @@ function rememberGrouping(turns: Block[][], blocks: Block[], managed: boolean): 
 }
 
 export type ToolCallState = "pending" | "accepted" | "rejected";
+
+type Translate = typeof translate;
 
 /** How a run or command the user stopped reads, lower case for a status line. */
 export const STOPPED_BY_YOU = "stopped by you";
@@ -774,8 +777,8 @@ export function subagentReport(block: Block): string | undefined {
  * scrolling command line on every row — the shimmer on the name already says
  * the agent is working, and the count says how far it has got.
  */
-export function subagentStatusLine(block: Block, steps: AgentStep[]): string {
-  return subagentStatusParts(block, steps)
+export function subagentStatusLine(block: Block, steps: AgentStep[], t: Translate): string {
+  return subagentStatusParts(block, steps, t)
     .map((part) => part.text)
     .join(", ");
 }
@@ -786,15 +789,19 @@ export type SubagentStatusPart = {
 };
 
 /** Keep step failures separate from the run's lifecycle and neutral step count. */
-export function subagentStatusParts(block: Block, steps: AgentStep[]): SubagentStatusPart[] {
-  if (toolCallState(block) === "rejected") return [{ text: "failed", tone: "danger" }];
+export function subagentStatusParts(
+  block: Block,
+  steps: AgentStep[],
+  t: Translate,
+): SubagentStatusPart[] {
+  if (toolCallState(block) === "rejected") return [{ text: t("failed"), tone: "danger" }];
   if (block.tool?.status?.toLowerCase() === "interrupted") {
-    return [{ text: "interrupted", tone: "warning" }];
+    return [{ text: t("interrupted"), tone: "warning" }];
   }
   const tools = steps.filter((step) => step.kind === "tool").length;
-  const count = tools === 1 ? "1 step" : `${tools} steps`;
+  const count = tools === 1 ? t("1 step") : t("{p0} steps", { p0: tools });
   if (isStoppedBlock(block)) {
-    return [...(tools ? [{ text: count }] : []), { text: STOPPED_BY_YOU, tone: "warning" }];
+    return [...(tools ? [{ text: count }] : []), { text: t("stopped by you"), tone: "warning" }];
   }
   if (tools === 0) return [];
   // A step that failed inside a run that went on to finish still has to say so
@@ -802,12 +809,12 @@ export function subagentStatusParts(block: Block, steps: AgentStep[]): SubagentS
   const failed = steps.filter((step) => step.kind === "tool" && isFailedStatus(step.status)).length;
   return [
     { text: count },
-    ...(failed ? [{ text: `${failed} failed`, tone: "danger" as const }] : []),
+    ...(failed ? [{ text: t("{p0} failed", { p0: failed }), tone: "danger" as const }] : []),
   ];
 }
 
 /** A failed delegated call must stay visible even when the work trail folds. */
-export function subagentFailureSummary(blocks: Block[]): string | undefined {
+export function subagentFailureSummary(blocks: Block[], t = translate): string | undefined {
   const failed = blocks.filter(
     (block) =>
       isToolBlock(block) &&
@@ -815,7 +822,7 @@ export function subagentFailureSummary(blocks: Block[]): string | undefined {
       toolCallState(block) === "rejected",
   ).length;
   if (failed === 0) return undefined;
-  return failed === 1 ? "Subagent failed" : `${failed} subagents failed`;
+  return failed === 1 ? t("Subagent failed") : t("{p0} subagents failed", { p0: failed });
 }
 
 /**
@@ -1024,51 +1031,76 @@ function tallySteps(steps: Block[]): PhaseTally {
   return tally;
 }
 
-function fileLabel(paths: Set<string>): string {
+function singleFileName(paths: Set<string>): string | undefined {
   const [first] = paths;
   if (paths.size === 1 && first) return leafName(first) || first;
-  return `${paths.size} files`;
+  return undefined;
 }
 
 /** What the calls of one kind add up to: "Edited 2 files", "Ran 3 commands". */
-function workSummary(kind: ActivityWorkKind, tally: PhaseTally, live: boolean): string {
+function workSummary(
+  kind: ActivityWorkKind,
+  tally: PhaseTally,
+  live: boolean,
+  t: Translate,
+): string {
   switch (kind) {
-    case "edit":
-      return `${live ? "Editing" : "Edited"} ${fileLabel(tally.edits)}`;
-    case "research":
+    case "edit": {
+      const single = singleFileName(tally.edits);
+      if (single) {
+        return live ? t("Editing {p0}", { p0: single }) : t("Edited {p0}", { p0: single });
+      }
+      return live
+        ? t("Editing {p0} files", { p0: tally.edits.size })
+        : t("Edited {p0} files", { p0: tally.edits.size });
+    }
+    case "research": {
       // Only web searches: the agent looked outside the project.
       if (tally.webSearches > 0 && tally.searches === 0 && tally.reads.size === 0) {
-        return live ? "Searching the web" : "Searched the web";
+        return live ? t("Searching the web") : t("Searched the web");
       }
       if (tally.reads.size > 0 && tally.searches === 0 && tally.webSearches === 0) {
-        return `${live ? "Reading" : "Read"} ${fileLabel(tally.reads)}`;
+        const single = singleFileName(tally.reads);
+        if (single) {
+          return live ? t("Reading {p0}", { p0: single }) : t("Read {p0}", { p0: single });
+        }
+        return live
+          ? t("Reading {p0} files", { p0: tally.reads.size })
+          : t("Read {p0} files", { p0: tally.reads.size });
       }
       if (tally.reads.size === 0) {
-        return live ? "Searching the project" : "Searched the project";
+        return live ? t("Searching the project") : t("Searched the project");
       }
-      return live ? "Exploring the project" : "Explored the project";
+      return live ? t("Exploring the project") : t("Explored the project");
+    }
     case "run":
-      if (tally.backgroundLive > 0) return "Running in background";
+      if (tally.backgroundLive > 0) return t("Running in background");
       if (tally.runs === 0 && tally.background > 0) {
-        return "Finished in background";
+        return t("Finished in background");
       }
       return tally.runs === 1
         ? live
-          ? "Running a command"
-          : "Ran a command"
-        : `${live ? "Running" : "Ran"} ${tally.runs} commands`;
+          ? t("Running a command")
+          : t("Ran a command")
+        : live
+          ? t("Running {p0} commands", { p0: tally.runs })
+          : t("Ran {p0} commands", { p0: tally.runs });
     case "agent":
       return tally.agents === 1
         ? live
-          ? "Running a subagent"
-          : "Ran a subagent"
-        : `${live ? "Running" : "Ran"} ${tally.agents} subagents`;
+          ? t("Running a subagent")
+          : t("Ran a subagent")
+        : live
+          ? t("Running {p0} subagents", { p0: tally.agents })
+          : t("Ran {p0} subagents", { p0: tally.agents });
     default:
       return tally.others === 1
         ? live
-          ? "Running a tool"
-          : "Ran a tool"
-        : `${live ? "Running" : "Ran"} ${tally.others} tools`;
+          ? t("Running a tool")
+          : t("Ran a tool")
+        : live
+          ? t("Running {p0} tools", { p0: tally.others })
+          : t("Ran {p0} tools", { p0: tally.others });
   }
 }
 
@@ -1092,26 +1124,27 @@ export function workSummaryLine(steps: Block[], live = false): string {
   if (live && steps.length > 0 && isRunningCompaction(steps[steps.length - 1])) {
     return compactingText();
   }
-  return summarizeWork(steps, live);
+  return summarizeWork(steps, live, translate);
 }
 
-export function settledWorkSummaryLine(steps: Block[]): string {
-  return summarizeWork(steps, false);
+export function settledWorkSummaryLine(steps: Block[], t: Translate): string {
+  return summarizeWork(steps, false, t);
 }
 
-function summarizeWork(steps: Block[], live: boolean): string {
-  const appSummary = bycodaWorkSummary(steps, live);
+function summarizeWork(steps: Block[], live: boolean, t: Translate): string {
+  const appSummary = bycodaWorkSummary(steps, live, t);
   if (appSummary) return appSummary;
   const tally = tallySteps(steps);
-  const notes = tally.notes === 1 ? "1 note" : tally.notes > 1 ? `${tally.notes} notes` : "";
+  const notes =
+    tally.notes === 1 ? t("1 note") : tally.notes > 1 ? t("{p0} notes", { p0: tally.notes }) : "";
   if (tally.order.length === 0) {
     if (notes) return notes;
-    if (steps.length > 0 && steps.every(isStatusStep)) return "Status update";
-    return live ? "Thinking" : "Thought";
+    if (steps.length > 0 && steps.every(isStatusStep)) return t("Status update");
+    return live ? t("Thinking") : t("Thought");
   }
   const running = live ? currentWorkKind(steps) : undefined;
   return [
-    ...tally.order.map((kind) => workSummary(kind, tally, kind === running)),
+    ...tally.order.map((kind) => workSummary(kind, tally, kind === running, t)),
     ...(notes ? [notes] : []),
   ].join(" · ");
 }
@@ -1130,13 +1163,13 @@ export function workKind(steps: Block[]): ActivityPhaseKind {
  * The group's header: the agent's own line if it wrote one, otherwise what the
  * calls add up to.
  */
-export function activityPhaseTitle(phase: ActivityPhase, live = false): string {
+export function activityPhaseTitle(phase: ActivityPhase, live = false, t = translate): string {
   const failure = subagentFailureSummary(phase.steps);
   if (failure) return failure;
   if (phase.headline) {
     const summary = proseSummary(phase.headline.text);
     if (hasReadableText(summary)) return summary;
-    if (!summary) return phase.headline.role === "reasoning" ? "Thinking" : "Working";
+    if (!summary) return phase.headline.role === "reasoning" ? t("Thinking") : t("Working");
   }
   return workSummaryLine(phase.steps, live);
 }

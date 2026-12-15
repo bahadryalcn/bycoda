@@ -223,16 +223,25 @@ export function useQuestionFormController({
         buildQuestionReply(questions, answers, custom, draft.attachments, draft.notes),
       ) - MAX_QUESTION_REPLY_CHARS
     : 0;
+  const hasMissingAttachment = Object.values(draft.attachments ?? {})
+    .flat()
+    .some((file) => file.missing);
   const ready = question
     ? overBy <= 0 &&
-      !Object.values(draft.attachments ?? {})
-        .flat()
-        .some((file) => file.missing) &&
+      !hasMissingAttachment &&
       (questionIsComplete(question, answers, custom) || (canAttach && files.length > 0))
     : false;
 
   const selected = question ? (answers[question.id] ?? []) : [];
   const customSelected = question ? selected.some((id) => isCustomId(question, id)) : false;
+  const incompleteReason =
+    question && !ready && !held && overBy <= 0 && !hasMissingAttachment
+      ? question.options.length === 0 || customSelected
+        ? t("Type an answer to continue")
+        : question.multiSelect
+          ? t("Choose at least one option to continue")
+          : t("Choose an option to continue")
+      : undefined;
   const fixedSelected = question ? selected.some((id) => !isCustomId(question, id)) : false;
   const customText = question ? (custom[question.id] ?? "") : "";
   const noteText = question ? (draft.notes?.[question.id] ?? "") : "";
@@ -610,6 +619,7 @@ export function useQuestionFormController({
     held,
     overBy,
     ready,
+    incompleteReason,
     now,
     statusId,
     presentation,

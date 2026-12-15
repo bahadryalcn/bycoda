@@ -1399,3 +1399,40 @@ test.describe("narrow subagent list responsive layout", () => {
     });
   }
 });
+
+test.describe("announcement card theme and toolbar clearance", () => {
+  for (const { theme, width } of themeByWidth([710, 390], "dark")) {
+    test(`announcement clears the top toolbar, keeps dismiss visible, and matches ${theme} mark (${width}px)`, async ({
+      page,
+    }) => {
+      page.setDefaultTimeout(10_000);
+      await page.setViewportSize({ width, height: 501 });
+      // Keep OS colorScheme light even in dark mode to verify the applied theme wins over system.
+      await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
+      await open(page, { announcement: "1", theme });
+
+      const toolbar = page.locator("[data-session-toolbar]");
+      const card = page.locator('[data-toast-region="top-end"] [data-toast-tone="info"]');
+      const dismiss = card.getByRole("button", { name: "Dismiss notice" });
+      const mark = card.locator("img").first();
+
+      await expect(toolbar).toBeVisible();
+      await expect(card).toBeVisible();
+      await expect(dismiss).toBeVisible();
+      await expect(mark).toHaveAttribute(
+        "src",
+        theme === "dark"
+          ? "/brand/bycoda/mark-small-white.svg"
+          : "/brand/bycoda/mark-small-black.svg",
+      );
+
+      const toolbarBox = await toolbar.boundingBox();
+      const cardBox = await card.boundingBox();
+      const dismissOpacity = await dismiss.evaluate((node) => getComputedStyle(node).opacity);
+      expect(toolbarBox).not.toBeNull();
+      expect(cardBox).not.toBeNull();
+      expect(cardBox!.y).toBeGreaterThanOrEqual(toolbarBox!.y + toolbarBox!.height);
+      expect(dismissOpacity).toBe("1");
+    });
+  }
+});

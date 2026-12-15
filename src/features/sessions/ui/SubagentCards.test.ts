@@ -388,19 +388,41 @@ function unstarted(id: string, reason: string, name = "Subagent"): Block {
   };
 }
 
-it("shows asks that never started as one line with their reason, not as cards", () => {
+it("shows asks that never started grouped by reason with expandable task details, not as cards", () => {
   const reason = "Choose an available worktree of this project";
   act(() => {
     root.render(
-      createElement(SubagentStack, { blocks: [unstarted("a", reason), unstarted("b", reason)] }),
+      createElement(SubagentStack, {
+        blocks: [unstarted("a", reason), unstarted("b", reason), unstarted("c", reason, "Advisor")],
+      }),
     );
   });
   expect(container.querySelector("[data-subagent-card]")).toBeNull();
   expect(container.querySelector('[role="progressbar"]')).toBeNull();
   const lines = container.querySelectorAll("[data-subagent-start-failure]");
   expect(lines).toHaveLength(1);
-  expect(lines[0].textContent).toBe(`2 subagents could not start: ${reason}`);
+  expect(lines[0].textContent).toBe(`3 subagents could not start: ${reason}`);
   expect(container.textContent).not.toContain("Details");
+  const group = container.querySelector<HTMLDetailsElement>("[data-subagent-start-failure-group]");
+  expect(group).not.toBeNull();
+  expect(group?.open).toBe(false);
+  act(() => {
+    group?.querySelector("summary")?.click();
+  });
+  const items = Array.from(container.querySelectorAll("[data-subagent-start-failure-item]")).map(
+    (node) => node.textContent,
+  );
+  expect(items).toEqual(["Subagent", "Subagent", "Advisor"]);
+});
+
+it("shows a running card with a readable Running label and primary title contrast", () => {
+  renderStack(["in_progress", "completed"]);
+  openGroup();
+  const cards = container.querySelectorAll("[data-subagent-card]");
+  expect(cards).toHaveLength(2);
+  expect(cards[0].textContent).toContain("Running");
+  expect(cards[0].querySelector('[data-tone="primary"]')?.textContent).toContain("r0");
+  expect(cards[1].querySelector('[data-tone="secondary"]')?.textContent).toContain("r1");
 });
 
 it("keeps started runs as cards beside a line for the asks that never started", () => {

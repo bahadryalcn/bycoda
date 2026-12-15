@@ -851,6 +851,7 @@ function MarkdownCode({ children, className, node, onContextMenu, ...props }: Ma
   );
 }
 
+const RESIZABLE_CODE_LINE_LIMIT = 10;
 const LONG_CODE_LINE_LIMIT = 28;
 
 function countCodeLines(code: string): number {
@@ -879,6 +880,7 @@ function MarkdownCodeShell({
   const totalLines = countCodeLines(code);
   const isLong = totalLines > LONG_CODE_LINE_LIMIT;
   const clamped = !collapsed && isLong && !expanded;
+  const resizable = !collapsed && !clamped && totalLines > RESIZABLE_CODE_LINE_LIMIT;
   const label = collapsed ? t("Expand code block") : t("Collapse code block");
   // Only a collapsed block shows its summary; a streaming one would otherwise
   // split every line on every frame for nothing.
@@ -894,6 +896,7 @@ function MarkdownCodeShell({
       className="markdown-code-shell markdown-code-resizable"
       data-collapsed={collapsed}
       data-clamped={clamped ? "true" : undefined}
+      data-resizable={resizable ? "true" : undefined}
       data-code-identity={codeSourceFingerprint(language, code)}
       dir="ltr"
       tabIndex={0}

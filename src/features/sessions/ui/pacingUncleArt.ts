@@ -454,14 +454,17 @@ export function drawPacingUncle(
       look,
     ),
   );
+  // Lift the feet 2 units off the bottom of the 32px canvas so the sprite and its 1px rim sit
+  // vertically centered and clear of the status bar's bottom border.
+  const lift = 2 * scale;
   if (!sprite) {
-    walker(ctx, x, height, scale, pose, look);
+    walker(ctx, x, height - lift, scale, pose, look);
     return;
   }
   ctx.drawImage(
     sprite,
     x - (CELL_W / 2) * scale,
-    height - CELL_H * scale,
+    height - CELL_H * scale - lift,
     CELL_W * scale,
     CELL_H * scale,
   );

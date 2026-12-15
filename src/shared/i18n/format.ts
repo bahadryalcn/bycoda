@@ -111,14 +111,14 @@ export function formatDays(count: number, locale: Locale = getLocale()): string 
   );
 }
 
-/** Compact elapsed label with the historic one-second minimum. */
+/** Compact elapsed label with the historic one-second minimum, in the app language. */
 export function formatElapsed(elapsedMs: number | null): string | null {
   if (elapsedMs == null) return null;
   const totalSec = Math.max(1, Math.round(elapsedMs / 1000));
-  if (totalSec < 60) return `${totalSec}s`;
+  if (totalSec < 60) return t("{p0}s", { p0: totalSec });
   const minutes = Math.floor(totalSec / 60);
   const seconds = totalSec % 60;
-  return seconds ? `${minutes}m ${seconds}s` : `${minutes}m`;
+  return seconds ? t("{p0}m {p1}s", { p0: minutes, p1: seconds }) : t("{p0}m", { p0: minutes });
 }
 
 /** Compact count using the requested locale, or the runtime default when omitted. */
@@ -255,13 +255,14 @@ export function formatTokens(count: number): string {
 
 export function formatLiveElapsed(startedAt: number, now: number): string {
   const seconds = Math.max(1, Math.round((now - startedAt) / 1000));
-  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 60) return t("{p0}s", { p0: seconds });
   const minutes = Math.floor(seconds / 60);
   const rest = seconds % 60;
-  if (minutes < 60) return rest ? `${minutes}m ${rest}s` : `${minutes}m`;
+  if (minutes < 60)
+    return rest ? t("{p0}m {p1}s", { p0: minutes, p1: rest }) : t("{p0}m", { p0: minutes });
   const hours = Math.floor(minutes / 60);
   const minRest = minutes % 60;
-  return minRest ? `${hours}h ${minRest}m` : `${hours}h`;
+  return minRest ? t("{p0}h {p1}m", { p0: hours, p1: minRest }) : t("{p0}h", { p0: hours });
 }
 
 /** Minute-precision live elapsed label for lists that refresh once a minute. */

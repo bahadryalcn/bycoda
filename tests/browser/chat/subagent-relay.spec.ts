@@ -1,6 +1,105 @@
 import { expect, test } from "@playwright/test";
 import { themeByWidth } from "../support/uiLayoutAssertions";
 
+for (const width of [900, 440, 320]) {
+  test(`failed cards keep recovery and metrics readable at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 540 });
+    await page.goto("/tests/browser/chat/subagent-relay.html?failed-cards&theme=dark");
+    const cards = page.locator("[data-subagent-card]");
+    await expect(cards).toHaveCount(2);
+    const summary = page.locator("[data-subagent-summary] > summary");
+    await expect(summary).toContainText("2 failed");
+    await expect(summary).not.toContainText("0/2 done");
+    const positions = await cards.evaluateAll((nodes) =>
+      nodes.map((node) => node.getBoundingClientRect().top),
+    );
+    expect(positions[0] === positions[1]).toBe(width === 900);
+    if (process.env.V2_CAPTURE)
+      await page.screenshot({ path: `temp/verification/subagent-layout/cards-${width}.png` });
+    for (const card of await cards.all()) {
+      const retry = card.locator("[data-subagent-retry]");
+      await expect(retry).toBeVisible();
+      await retry.click({ trial: true });
+      await expect(card.locator("[data-subagent-reason]")).toContainText("Claude Code exited");
+      const metrics = card.locator("[data-subagent-metrics]");
+      await expect(metrics).toContainText("steps");
+      await expect(metrics).not.toHaveText(/^\s*·/);
+      expect(
+        await metrics.evaluate((node) => node.scrollWidth - node.clientWidth),
+      ).toBeLessThanOrEqual(1);
+      expect(
+        await card.evaluate((node) => node.scrollWidth - node.clientWidth),
+      ).toBeLessThanOrEqual(1);
+      expect(
+        Math.abs((await retry.boundingBox())!.y - (await metrics.boundingBox())!.y),
+      ).toBeLessThan(12);
+    }
+  });
+}
+
+for (const width of [710, 390]) {
+  test(`subagent transcript layout at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 600 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+
+    // T06 + T22: 3 cards fill one row at 710px, stack cleanly at 390px, running card shows Running.
+    await page.goto("/tests/browser/chat/subagent-relay.html?audit&runs=3&theme=dark");
+    const cards = page.locator("[data-subagent-card]");
+    await expect(cards).toHaveCount(3);
+    const tops = await cards.evaluateAll((nodes) =>
+      nodes.map((node) => Math.round(node.getBoundingClientRect().top)),
+    );
+    expect(tops.filter((top) => top === tops[0])).toHaveLength(width === 710 ? 3 : 1);
+    const runningCard = page.locator('[data-subagent-card][data-subagent-lifecycle="running"]');
+    await expect(runningCard).toContainText("Running");
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      ),
+    ).toBeLessThanOrEqual(1);
+
+    // T22: long list keeps model beside title when width allows, with no overflow at 390px.
+    await page.goto("/tests/browser/chat/subagent-relay.html?retention&theme=dark");
+    const firstIdentity = page
+      .getByTestId("retained-cards")
+      .locator("[data-subagent-identity]")
+      .first();
+    await expect(firstIdentity).toBeVisible();
+    if (width === 710) {
+      const sameLine = await firstIdentity.evaluate((node) => {
+        const title = node.querySelector("[data-subagent-title]")?.getBoundingClientRect();
+        const meta = node.children[1]?.getBoundingClientRect();
+        return Boolean(title && meta && Math.abs(title.top - meta.top) < 8);
+      });
+      expect(sameLine).toBe(true);
+    }
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      ),
+    ).toBeLessThanOrEqual(1);
+
+    // T23: identical start failures in a stack group with expandable task details.
+    await page.goto("/tests/browser/chat/subagent-relay.html?start-failure&theme=dark");
+    await expect(page.locator("[data-subagent-start-failure]")).toHaveText([
+      "2 subagents could not start: Choose an available worktree of this project",
+      "Advisor could not start: Choose an available worktree of this project",
+    ]);
+    const group = page.locator("[data-subagent-start-failure-group]");
+    await expect(group).toHaveCount(1);
+    await group.locator("summary").click();
+    await expect(group.locator("[data-subagent-start-failure-item]")).toHaveText([
+      "Subagent",
+      "Subagent",
+    ]);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      ),
+    ).toBeLessThanOrEqual(1);
+  });
+}
+
 for (const theme of ["light", "dark"])
   for (const width of [800, 1280])
     test(`delegated retention after completion ${theme} ${width}`, async ({ page }) => {
@@ -631,6 +730,14 @@ for (const theme of ["light", "dark"])
         "2 subagents could not start: Choose an available worktree of this project",
         "Advisor could not start: Choose an available worktree of this project",
       ]);
+      const failureGroup = page.locator("[data-subagent-start-failure-group]");
+      await expect(failureGroup).toHaveCount(1);
+      await failureGroup.locator("summary").click();
+      await expect(failureGroup.locator("[data-subagent-start-failure-item]")).toHaveText([
+        "Subagent",
+        "Subagent",
+      ]);
+      await failureGroup.locator("summary").click();
       // Closed, only the run that failed stays under the summary line.
       await page.locator("[data-subagent-summary] > summary").click();
       await expect(page.locator("[data-subagent-card]")).toHaveCount(1);

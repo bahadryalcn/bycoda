@@ -69,8 +69,19 @@
   overscroll-behavior: contain;
 }
 
+/* Keep the last answer fully readable when the list reaches the bottom. */
+[data-question-options-scroll][data-more-below] {
+  scroll-padding-block-end: 1rem;
+  mask-image: linear-gradient(to bottom, black calc(100% - 1rem), transparent);
+}
+
 .session-jump-to-bottom {
-  inset-block-end: calc(var(--ui-space-2) + var(--transcript-dock-clearance, 0px));
+  margin-block-end: var(--transcript-dock-clearance, 0px);
+}
+
+/* The jump row reserves the dock height outside the scroll viewport. */
+[data-session-body] > :has(> .session-jump-to-bottom) .transcript-content[data-transcript-content] {
+  padding-block-end: var(--ui-space-2);
 }
 
 .chat-pane-background :is(.composer-field, .composer-highlight) {

@@ -443,6 +443,12 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       exact: true,
     });
     await expect(transcript.locator(".agent-transcript")).toHaveCount(1);
+    for (const name of ["Allow", "Deny"]) {
+      const decisions = transcript.getByRole("button", { name, exact: true });
+      await expect(decisions).toHaveCount(2);
+      await expect(decisions.last()).toBeVisible();
+      await expect(decisions.last()).toBeEnabled();
+    }
     await openApproval(72);
     const allow = sheet.getByRole("button", { name: "Allow", exact: true });
     await allow.focus();
@@ -557,6 +563,10 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
         exact: true,
       })
       .click();
+    // Request 71 remains open. Only the resolved request loses its controls.
+    for (const name of ["Allow", "Deny"]) {
+      await expect(transcript.getByRole("button", { name, exact: true })).toHaveCount(1);
+    }
     await page
       .getByRole("button", {
         name: "Simulate a new provider request",

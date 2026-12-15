@@ -10,8 +10,11 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     await page.evaluate((light) => {
       document.documentElement.classList.toggle("theme-light", light);
     }, theme === "light");
+    const userGallery = page
+      .getByRole("group", { name: "Attachments" })
+      .locator('[data-attachment-chip="image"]');
     for (const files of [
-      page.getByRole("group", { name: "Attachments" }).locator('[data-attachment-chip="image"]'),
+      userGallery,
       page.getByRole("button", { name: /Open variation-\d+\.png full screen/ }),
     ]) {
       await expect(files).toHaveCount(4);
@@ -20,6 +23,11 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
       expect(positions[0]!.y).toBeCloseTo(positions[2]!.y, 0);
       expect(positions[3]!.y).toBeGreaterThan(positions[2]!.y);
       expect(positions[0]!.x).toBeLessThan(positions[2]!.x);
+      if (files === userGallery) {
+        expect(positions[0]!.x).toBeLessThan(positions[1]!.x);
+        expect(positions[1]!.x).toBeLessThan(positions[2]!.x);
+        expect(positions[3]!.x).toBeCloseTo(positions[2]!.x, 0);
+      }
     }
     if (info.project.name === "chromium")
       await page.screenshot({
@@ -256,6 +264,9 @@ for (const { theme, width } of themeByWidth([320, 360, 800, 1280])) {
     if (width >= 800) {
       expect(mixedBoxes[0]!.y).toBeCloseTo(mixedBoxes[2]!.y, 0);
       expect(mixedBoxes[3]!.y).toBeGreaterThan(mixedBoxes[2]!.y);
+      expect(mixedBoxes[0]!.x).toBeLessThan(mixedBoxes[1]!.x);
+      expect(mixedBoxes[1]!.x).toBeLessThan(mixedBoxes[2]!.x);
+      expect(mixedBoxes[3]!.x).toBeCloseTo(mixedBoxes[2]!.x, 0);
     } else {
       expect(mixedBoxes[0]!.y).toBeCloseTo(mixedBoxes[1]!.y, 0);
       expect(mixedBoxes[2]!.y).toBeGreaterThan(mixedBoxes[1]!.y);

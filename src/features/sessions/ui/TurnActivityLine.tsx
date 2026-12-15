@@ -1,11 +1,11 @@
 import { Text } from "../../../shared/ui/Text";
 import { memo, useEffect, useState, type ReactNode } from "react";
-import { useLocale } from "../../../shared/i18n";
+import { useFormat, useLocale } from "../../../shared/i18n";
 import { Motion } from "../../../shared/ui/Motion";
 import { WorkingIndicator } from "../../../shared/ui/WorkingIndicator";
 import { Brain, CircleDot, Clock, RefreshCw } from "../../../shared/ui/icons";
 import { claimTurnClock, type TurnActivityPhase } from "../model/turnActivity";
-import { formatElapsed, useElapsedFrom } from "./useElapsedFrom";
+import { useElapsedFrom } from "./useElapsedFrom";
 
 /** How long a turn that already shows output must be silent before the line returns. */
 export const TURN_SILENCE_MS = 4000;
@@ -137,13 +137,14 @@ function TurnActivityRow({
 
 /** Its own component so only the clock re-renders each second. */
 function TurnActivityClock({ origin }: { origin?: number }) {
+  const { formatElapsed } = useFormat();
   const elapsed = formatElapsed(useElapsedFrom(origin, false));
   return (
     <Text
       aria-hidden
       size="caption"
       tone="inherit"
-      className="shrink-0 tabular-nums text-(--transcript-ink-faint)"
+      className="shrink-0 whitespace-nowrap tabular-nums text-(--transcript-ink-faint)"
     >
       {elapsed}
     </Text>

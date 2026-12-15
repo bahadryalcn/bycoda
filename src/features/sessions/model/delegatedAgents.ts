@@ -1,3 +1,4 @@
+import { t } from "../../../shared/i18n/core";
 import { subagentStepStrip } from "./subagentStepStrip";
 import {
   CREW_MEMBER_KEY,
@@ -250,8 +251,8 @@ function delegatedDockAgent(child: Session): DockAgent {
     kind: "agent",
     status,
     model: subagentModelName(block),
-    detailParts: subagentStatusParts(block, steps),
-    detail: subagentStatusLine(block, steps),
+    detailParts: subagentStatusParts(block, steps, t),
+    detail: subagentStatusLine(block, steps, t),
     stepStrip: subagentStepStrip(steps, status === "running" && !sessionNeedsInput(child)),
     ...(startedAt !== undefined ? { startedAt } : {}),
     ...(endedAt !== undefined ? { endedAt } : {}),

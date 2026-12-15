@@ -20,7 +20,7 @@ import { MessageQueue } from "../../../src/features/sessions/ui/MessageQueue";
 import { ActivityDock } from "../../../src/features/sessions/ui/ActivityDock";
 import { SessionSubagentsMenu } from "../../../src/features/sessions/ui/SessionSubagentsMenu";
 import { sessionSubagents } from "../../../src/features/sessions/model/sessionSubagents";
-import { SubagentStack } from "../../../src/features/sessions/ui/SubagentCards";
+import { DelegatedRunOwner, SubagentStack } from "../../../src/features/sessions/ui/SubagentCards";
 import { SubagentStateLine } from "../../../src/features/sessions/ui/SubagentAnatomy";
 import { Button } from "../../../src/shared/ui/Button";
 import { t } from "../../../src/shared/i18n";
@@ -305,7 +305,38 @@ function Fixture() {
       className="relative flex h-dvh min-w-0 flex-col bg-background-base text-content"
       data-session-drop
     >
-      {params.has("start-failure") ? (
+      {params.has("failed-cards") ? (
+        <div className="min-w-0 p-4" data-transcript-reply>
+          <DelegatedRunOwner.Provider value="fixture">
+            <SubagentStack
+              blocks={[
+                "Verify (resume): fix failing Host tests",
+                "Verify (resume): web, browser tests, screenshots",
+              ].map((name, index): Block => ({
+                ...agent,
+                id: `delegated:failed-${index}`,
+                tool: {
+                  ...agent.tool!,
+                  status: "failed",
+                  detail: "Claude Code exited unexpectedly (exit code 1).",
+                },
+                agentRun: {
+                  name,
+                  model: "claude-opus-4-6",
+                  ...(index ? { startedAt: 1000, endedAt: 1577000 } : {}),
+                  steps: Array.from({ length: index ? 229 : 60 }, (_, step) => ({
+                    id: String(step),
+                    kind: "tool",
+                    toolKind: "read",
+                    text: "Read file",
+                    status: "completed",
+                  })),
+                },
+              }))}
+            />
+          </DelegatedRunOwner.Provider>
+        </div>
+      ) : params.has("start-failure") ? (
         <div className="flex flex-col gap-4 p-4" data-transcript-reply>
           <SubagentStack blocks={[unstarted("u1"), unstarted("u2")]} />
           <SubagentStack

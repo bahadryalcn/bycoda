@@ -93,12 +93,14 @@ it("copies a long fence completely, reports failure and supports retry and selec
     );
     const shell = container.querySelector<HTMLElement>(".markdown-code-shell")!;
     expect(shell.dataset.clamped).toBe("true");
+    expect(shell.dataset.resizable).toBeUndefined();
     const expandButton = shell.querySelector<HTMLButtonElement>(
       ".markdown-code-expand-bar button",
     )!;
     expect(expandButton.textContent).toContain("300");
     await act(async () => expandButton.click());
     expect(shell.dataset.clamped).toBeUndefined();
+    expect(shell.dataset.resizable).toBe("true");
     const button = shell.querySelector<HTMLButtonElement>('[aria-label="Copy code"]')!;
     await act(async () => button.click());
     expect(button.getAttribute("aria-label")).toContain("Copy failed");
@@ -148,6 +150,40 @@ it("copies a rendered table as Markdown from its top-right button", async () => 
     expect(copy).toHaveBeenLastCalledWith(
       "| Uyarı | Adet |\n| --- | --- |\n| then isimli alan | 18 |\n| Kullanılmayan import | 90 |",
     );
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("marks only tall, unclamped code blocks as vertically resizable", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const mediumCode = Array.from({ length: 12 }, (_, i) => `line ${i + 1}`).join("\n");
+  try {
+    await act(async () =>
+      root.render(
+        createElement(AgentMarkdown, {
+          text: [
+            "```powershell",
+            "Write-Output 'PowerShell fixture output'",
+            "exit 7",
+            "```",
+            "",
+            "```python",
+            mediumCode,
+            "```",
+          ].join("\n"),
+        }),
+      ),
+    );
+    const shells = container.querySelectorAll<HTMLElement>(".markdown-code-shell");
+    expect(shells).toHaveLength(2);
+    expect(shells[0].dataset.resizable).toBeUndefined();
+    expect(shells[1].dataset.resizable).toBe("true");
   } finally {
     act(() => root.unmount());
     container.remove();

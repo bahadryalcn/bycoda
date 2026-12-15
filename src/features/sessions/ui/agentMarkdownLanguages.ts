@@ -13,6 +13,9 @@ export const LANGUAGE_FROM_EXT: Record<string, string> = {
   cpp: "cpp",
   cc: "cpp",
   cxx: "cpp",
+  ps1: "powershell",
+  psm1: "powershell",
+  psd1: "powershell",
 };
 
 export const LANGUAGE_FILE_NAMES: Record<string, string> = {
@@ -32,6 +35,9 @@ export const LANGUAGE_FILE_NAMES: Record<string, string> = {
   markdown: "code.md",
   md: "code.md",
   php: "code.php",
+  powershell: "code.ps1",
+  ps1: "code.ps1",
+  pwsh: "code.ps1",
   python: "code.py",
   py: "code.py",
   ruby: "code.rb",

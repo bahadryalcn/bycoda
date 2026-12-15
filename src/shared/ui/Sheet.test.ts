@@ -406,6 +406,7 @@ it("keeps one detached ground and bounds a bottom sheet against its container", 
   const docked = renderToStaticMarkup(createElement(Sheet, { ...props, surface: "canvas" }));
   expect(docked).toContain('data-sheet-docked="true"');
   expect(docked).not.toContain("popover-backdrop");
+  expect(docked).not.toContain("backdrop");
 });
 
 it("resolves named sizes and leaves CSS lengths alone", () => {
@@ -472,4 +473,32 @@ it("shows a tab strip in the shared pane header, and no header for header={false
     host.remove();
     vi.unstubAllGlobals();
   }
+});
+
+it("dims the pane behind an open chat sheet and clears it when closed", () => {
+  const openHtml = renderToStaticMarkup(
+    createElement(Sheet, {
+      modal: false,
+      anchor: "container",
+      open: true,
+      surface: "chat",
+      title: "Panel",
+      onClose: () => undefined,
+      children: "x",
+    }),
+  );
+  expect(openHtml).toContain("backdrop");
+
+  const closedHtml = renderToStaticMarkup(
+    createElement(Sheet, {
+      modal: false,
+      anchor: "container",
+      open: false,
+      surface: "chat",
+      title: "Panel",
+      onClose: () => undefined,
+      children: "x",
+    }),
+  );
+  expect(closedHtml).not.toContain("backdrop");
 });

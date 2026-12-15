@@ -1,3 +1,4 @@
+import type { t as translate } from "../../../shared/i18n/core";
 import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
 import { BYCODA_ACTION_LABELS as ACTION_LABELS } from "../../../shared/model/bycodaConversationLabels";
 import type { Block } from "./session";
@@ -112,7 +113,11 @@ export function bycodaToolCall(block: Block): BycodaToolCall | undefined {
 }
 
 /** A group of only Bycoda calls can be named for the app, not the shell. */
-export function bycodaWorkSummary(steps: Block[], live: boolean): string | undefined {
+export function bycodaWorkSummary(
+  steps: Block[],
+  live: boolean,
+  t: typeof translate,
+): string | undefined {
   if (steps.some((block) => block.interjection || block.role === "system")) {
     return undefined;
   }
@@ -120,5 +125,7 @@ export function bycodaWorkSummary(steps: Block[], live: boolean): string | undef
   if (calls.length === 0 || calls.some((block) => !bycodaToolCall(block))) {
     return undefined;
   }
-  return live ? `Using ${PRODUCT_IDENTITY.displayName}` : `Used ${PRODUCT_IDENTITY.displayName}`;
+  return live
+    ? t("Using {p0}", { p0: PRODUCT_IDENTITY.displayName })
+    : t("Used {p0}", { p0: PRODUCT_IDENTITY.displayName });
 }

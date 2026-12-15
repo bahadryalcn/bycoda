@@ -119,7 +119,16 @@ it("cannot send while sending, without text or while messaging is off", () => {
   expect(relayButton().getAttribute("aria-disabled")).toBe("true");
   render(relay({ blockedReason: "This provider cannot pass messages on to its subagents." }));
   expect(container.textContent).toContain("This provider cannot pass messages on");
+  const message = container.querySelector("textarea")!;
+  expect(message.disabled).toBe(true);
+  const describedBy = message.getAttribute("aria-describedby") ?? "";
+  expect(describedBy).not.toBe("");
+  expect(document.getElementById(describedBy)?.textContent).toContain(
+    "This provider cannot pass messages on to its subagents.",
+  );
+  expect(relayButton().disabled).toBe(true);
   expect(relayButton().getAttribute("aria-disabled")).toBe("true");
+  expect(relayButton().hasAttribute("data-tooltip-owner")).toBe(false);
 });
 
 it("announces the Ctrl/Cmd+Enter send shortcut on the message box", () => {

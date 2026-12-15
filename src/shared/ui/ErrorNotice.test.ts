@@ -109,8 +109,20 @@ it("card: keeps a title over a technical detail behind Details without Copy", as
   expect(card.getAttribute("data-notice-kind")).toBe("warning");
   expect(card.querySelector("strong")?.textContent).toBe("Couldn’t run");
   expect(named("Details")).toBeDefined();
+  expect(named("Details")?.getAttribute("data-tone")).toBe("neutral");
   expect(named("Copy message")).toBeUndefined();
   expect(card.textContent).not.toContain("at Foo");
+
+  await render({
+    variant: "card",
+    message: "The provider is temporarily unavailable.",
+    detail: STACK,
+  });
+  const prose = host.querySelector('[data-error-variant="card"] p')!;
+  const detailsButton = named("Details")!;
+  expect(
+    prose.compareDocumentPosition(detailsButton) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
 });
 
 it("card: blocks a second retry while the returned promise is pending", async () => {

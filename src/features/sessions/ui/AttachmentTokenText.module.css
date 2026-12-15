@@ -1,9 +1,11 @@
-/* Icon, file name and size in the kind's ink, without a box: it reads as a link. */
+/* Icon, file name and size on a subtle kind-tinted pill so inline tokens stay distinct from prose. */
 .token {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--ui-space-1);
   max-width: 100%;
+  padding-inline: var(--space-2);
+  margin-inline: 2px;
   color: var(--ui-attachment-ink, var(--ui-tone-accent-fg));
   font-size: 0.9em;
   vertical-align: baseline;

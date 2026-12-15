@@ -2712,10 +2712,8 @@ const LocalSessionPane = memo(function LocalSessionPane({
                 )}
               </ReadHostTranscript>
               {showJumpToBottom ? (
-                // z-30: in-pane overlay above the transcript; sits above the floating composer dock.
-                <div className="session-jump-to-bottom pointer-events-none absolute inset-x-0 z-(--layer-pane-sheet) flex justify-center">
+                <div className="session-jump-to-bottom flex shrink-0 justify-center py-1">
                   <Button
-                    className="pointer-events-auto"
                     variant="secondary"
                     size="sm"
                     shape="pill"

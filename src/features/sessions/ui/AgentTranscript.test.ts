@@ -140,6 +140,16 @@ describe("AgentTranscript collapsed work", () => {
     expect(markup).toContain('aria-disabled="true"');
   });
 
+  it("does not mark an interrupted turn without an answer as successful", () => {
+    const markup = render([
+      { id: "ask", role: "user", text: "Run tests", durationMs: 2000 },
+      { id: "lost", role: "system", notice: "interrupt", text: "Connection lost" },
+    ]);
+    expect(markup).toContain("Connection lost");
+    expect(markup).toContain("data-transcript-actions-row");
+    expect(markup).not.toContain("lucide-check");
+  });
+
   it("shows a stopped turn as stopped by the user", () => {
     const markup = render([
       { id: "stopped", role: "user", text: "Do this", turnOutcome: "stopped" },
@@ -1030,5 +1040,27 @@ describe("worker assignment prompts", () => {
     expect(markup).toContain("Looking now");
     expect(markup).not.toContain("bycoda_assignment");
     expect(markup).not.toContain("You are a worker managed by a Bycoda lead");
+  });
+
+  it("shows a short step summary beside duration and keeps the fold chevron inline with the title", () => {
+    const markup = renderToStaticMarkup(
+      createElement(AgentTranscript, {
+        harness: "claude",
+        blocks: [
+          {
+            id: "u1",
+            role: "user",
+            text: "Check tests",
+            durationMs: 73_000,
+            model: { harness: "claude", id: "claude:opus-5", name: "Opus 5.5" },
+          },
+          tool("t1"),
+          { id: "a1", role: "assistant", text: "Done." },
+        ],
+      }),
+    );
+    expect(markup).toContain("Worked for 1m 13s");
+    expect(markup).toContain("Ran a command");
+    expect(markup).toContain('data-chevron="inline"');
   });
 });

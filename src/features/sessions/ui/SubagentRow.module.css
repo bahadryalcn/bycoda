@@ -87,17 +87,19 @@
 }
 
 /* Two, three, four or six runs as cards, `--subagent-card-columns` to a row across the full width.
-   Each column is at least 11rem, so a narrow pane drops to fewer columns instead of squeezing the
-   cards. Each card spans the same four row tracks of the shared grid through a subgrid, so titles,
+   Two-column rows aim for at least 14rem per card; three-column rows step down to 12rem so three
+   cards fill one row at mid-width panes instead of stranding a third card on a half-empty row.
+   Each card spans the same four row tracks of the shared grid through a subgrid, so titles,
    models and states line up across a row and every card in it is as tall as the tallest. */
 .cards {
   --subagent-card-columns: 2;
+  --subagent-card-min: 14rem;
   display: grid;
   grid-template-columns: repeat(
     auto-fill,
     minmax(
       max(
-        11rem,
+        min(100%, var(--subagent-card-min)),
         calc(
           (100% - (var(--subagent-card-columns) - 1) * var(--space-2)) /
             var(--subagent-card-columns)
@@ -113,6 +115,7 @@
 
 .cards[data-subagent-columns="3"] {
   --subagent-card-columns: 3;
+  --subagent-card-min: 12rem;
 }
 
 .card {
@@ -124,11 +127,6 @@
   align-items: start;
   min-inline-size: 0;
   padding: var(--space-2) var(--space-3);
-}
-
-.card[data-subagent-lifecycle="failed"] {
-  /* ui-drift-ignore: surface-style -- A failed run tints the card frame; the Surface frame has no per-run tone. */
-  border-color: color-mix(in srgb, var(--ui-tone-danger-solid) 45%, transparent);
 }
 
 .cardTitle {
@@ -181,7 +179,7 @@
 }
 
 /* Always present, so the tracks stay aligned; it only takes room on a card whose run failed
-   or whose stop failed, with Retry under the reason. */
+   or whose stop failed. */
 .cardReason {
   position: relative;
   z-index: 2;
@@ -198,6 +196,7 @@
 
 .cardState {
   display: flex;
+  flex-wrap: wrap;
   min-inline-size: 0;
   align-items: center;
   justify-content: space-between;
@@ -234,13 +233,13 @@
 }
 
 .content[data-layout="list"] {
-  grid-template-columns: 1rem minmax(0, 1fr) 6.5rem 8.5rem;
+  grid-template-columns: 1rem minmax(0, 1fr) 7.5rem 12.75rem;
   grid-template-areas: "mark identity state meta";
 }
 
 @container subagent-list (inline-size >= 30rem) {
   .list[data-subagent-list="1"] .content[data-layout="list"] {
-    grid-template-columns: 1rem minmax(0, 1fr) fit-content(6.5rem) fit-content(11rem);
+    grid-template-columns: 1rem minmax(0, 1fr) fit-content(8.5rem) fit-content(12rem);
   }
 }
 
@@ -251,7 +250,7 @@
 .listState {
   grid-area: state;
   display: flex;
-  justify-content: flex-end;
+  justify-content: flex-start;
   min-inline-size: 0;
 }
 
@@ -261,10 +260,14 @@
   text-align: end;
 }
 
-/* Below about 640px of pane the columns tighten and the detail moves under the name. */
-@container subagent-list (inline-size < 40rem) {
+.listStopSpacer {
+  inline-size: var(--ui-control-height-sm);
+}
+
+/* Below about 576px of list width the columns tighten and the detail moves under the name. */
+@container subagent-list (inline-size < 36rem) {
   .content[data-layout="list"] {
-    grid-template-columns: 1rem minmax(0, 1fr) 5.5rem minmax(6rem, 8.5rem);
+    grid-template-columns: 1rem minmax(0, 1fr) 7.75rem 9.5rem;
   }
 
   /* Too narrow for the name and its detail side by side: the detail goes under the name. */
@@ -290,6 +293,16 @@
     align-items: start;
     row-gap: var(--space-1);
     padding-block: var(--space-1);
+  }
+
+  .content[data-layout="list"] .identity {
+    flex-direction: row;
+    align-items: baseline;
+    gap: var(--space-2);
+  }
+
+  .content[data-layout="list"] .meta {
+    max-inline-size: 42%;
   }
 
   .content[data-layout="list"] .mark {

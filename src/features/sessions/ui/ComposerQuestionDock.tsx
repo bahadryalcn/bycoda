@@ -1,12 +1,15 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft } from "../../../shared/ui/icons";
 import { Button } from "../../../shared/ui/Button";
 import { FieldGroup } from "../../../shared/ui/FieldGroup";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { LiveText } from "../../../shared/ui/LiveText";
+import { ScrollArea } from "../../../shared/ui/ScrollArea";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { useT } from "../../../shared/i18n";
+import { observeResize } from "../../../shared/lib/observeResize";
 import type { InlineChoiceOption, InlineQuestionSet } from "../model/inlineChoiceOptions";
 import { CUSTOM_OPTION_ID, type UserQuestion } from "../model/userQuestion";
 import { QuestionAttachmentError } from "./QuestionAttachmentError";
@@ -24,6 +27,56 @@ export type ComposerInlineChoices = {
 
 const NOOP_TEXT = () => true;
 const NOOP = () => {};
+
+/** Keeps the options list bounded inside the dock and paints a resting scrollbar when it overflows. */
+function QuestionOptionsScrollArea({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [edge, setEdge] = useState<"fits" | "more" | "end">("fits");
+  const overflows = edge !== "fits";
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- observes DOM resize of the options scroll area and its content to keep resting scrollbar visibility synced with vertical overflow.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const limit = el.scrollHeight - el.clientHeight;
+      setEdge(limit <= 1 ? "fits" : el.scrollTop >= limit - 1 ? "end" : "more");
+    };
+    measure();
+    el.addEventListener("scroll", measure, { passive: true });
+    const stopContainer = observeResize(el, measure);
+    const content = el.firstElementChild;
+    const stopContent = content ? observeResize(content, measure) : undefined;
+    return () => {
+      el.removeEventListener("scroll", measure);
+      stopContainer();
+      stopContent?.();
+    };
+  }, []);
+
+  return (
+    <ScrollArea
+      ref={ref}
+      axis="y"
+      scrollbar={overflows ? "always" : "auto"}
+      gutter={overflows ? "stable" : "auto"}
+      data-question-options-scroll=""
+      data-overflows={overflows ? "true" : undefined}
+      data-more-below={edge === "more" || undefined}
+      className={["min-h-0 flex-1 max-h-[min(40vh,18rem)] pb-1", className]
+        .filter(Boolean)
+        .join(" ")}
+    >
+      {children}
+    </ScrollArea>
+  );
+}
 
 type LiveDockProps = {
   mode: "live";
@@ -86,14 +139,14 @@ export function ComposerQuestionDock(props: LiveDockProps | InlineDockProps) {
         data-composer-choices=""
         {...surfaceAttributes(
           { edge: "bottom", variant: "inset" },
-          "bycoda-arc px-3 pt-2.5 pb-2.5",
+          `bycoda-arc flex min-h-0 flex-col px-3 pb-2 ${onDismiss ? "pt-1.5" : "pt-2"}`,
         )}
       >
-        <div className="flex justify-end">
-          {onDismiss ? (
+        {onDismiss ? (
+          <div className="mb-0.5 flex shrink-0 justify-end">
             <Button
               variant="ghost"
-              size="sm"
+              size="xs"
               type="button"
               disabled={disabled}
               disabledReason={t("Wait for the current action to finish.")}
@@ -101,11 +154,10 @@ export function ComposerQuestionDock(props: LiveDockProps | InlineDockProps) {
             >
               {t("Dismiss")}
             </Button>
-          ) : null}
-        </div>
-        <div className="max-h-[min(40vh,18rem)] overflow-y-auto">
+          </div>
+        ) : null}
+        <QuestionOptionsScrollArea key={inlineQuestion.id}>
           <QuestionFields
-            key={inlineQuestion.id}
             question={inlineQuestion}
             selected={selected}
             custom=""
@@ -124,7 +176,7 @@ export function ComposerQuestionDock(props: LiveDockProps | InlineDockProps) {
               onSelect(optionId === CUSTOM_OPTION_ID ? COMPOSER_CHOICE_OTHER : optionId)
             }
           />
-        </div>
+        </QuestionOptionsScrollArea>
       </div>
     );
   }
@@ -167,44 +219,59 @@ export function ComposerQuestionDock(props: LiveDockProps | InlineDockProps) {
         ? t("Decline")
         : t("Skip");
 
+  const headerless = !title && question.options.length > 0;
+  const headerButtonSize = headerless ? "xs" : "sm";
+
   return (
     <section
       data-question-form=""
       data-composer-question-dock=""
+      data-headerless={headerless ? "" : undefined}
       aria-label={t("Question")}
       aria-busy={sending}
-      {...surfaceAttributes({ edge: "bottom", variant: "inset" }, "bycoda-arc px-3 pt-2.5 pb-2.5")}
+      {...surfaceAttributes(
+        { edge: "bottom", variant: "inset" },
+        `bycoda-arc flex min-h-0 flex-col px-3 pb-2 ${headerless ? "pt-1.5" : "pt-2.5"}`,
+      )}
       onPointerDownCapture={ctrl.interact}
       onClickCapture={ctrl.interact}
       onKeyDownCapture={ctrl.interact}
       onPasteCapture={ctrl.interact}
       onChangeCapture={ctrl.interact}
     >
-      <div className="mb-2 flex items-start justify-between gap-2">
-        <div className="min-w-0 flex-1">
-          {title ? (
-            <Text
-              as="span"
-              size="caption"
-              tone="secondary"
-              weight="medium"
-              leading="normal"
-              className="block [overflow-wrap:anywhere]"
-            >
-              {title}
-            </Text>
-          ) : question.options.length === 0 ? (
-            <Text
-              size="body"
-              tone="neutral"
-              weight="medium"
-              leading="normal"
-              className="[overflow-wrap:anywhere]"
-            >
-              {question.prompt}
-            </Text>
-          ) : null}
-        </div>
+      <div
+        className={
+          headerless
+            ? "mb-0.5 flex shrink-0 items-center justify-end gap-1"
+            : "mb-1.5 flex shrink-0 items-start justify-between gap-2"
+        }
+      >
+        {headerless ? null : (
+          <div className="min-w-0 flex-1">
+            {title ? (
+              <Text
+                as="span"
+                size="caption"
+                tone="secondary"
+                weight="medium"
+                leading="normal"
+                className="block [overflow-wrap:anywhere]"
+              >
+                {title}
+              </Text>
+            ) : (
+              <Text
+                size="body"
+                tone="neutral"
+                weight="medium"
+                leading="normal"
+                className="[overflow-wrap:anywhere]"
+              >
+                {question.prompt}
+              </Text>
+            )}
+          </div>
+        )}
         <div className="flex shrink-0 items-center gap-1">
           {total > 1 ? (
             <LiveText
@@ -218,7 +285,7 @@ export function ComposerQuestionDock(props: LiveDockProps | InlineDockProps) {
           {index > 0 ? (
             <Button
               variant="ghost"
-              size="sm"
+              size={headerButtonSize}
               type="button"
               disabled={held}
               disabledReason={t("Wait for the current action to finish.")}
@@ -230,7 +297,7 @@ export function ComposerQuestionDock(props: LiveDockProps | InlineDockProps) {
           ) : null}
           <Button
             variant="ghost"
-            size="sm"
+            size={headerButtonSize}
             type="button"
             disabled={held}
             loading={dismissing}
@@ -250,7 +317,7 @@ export function ComposerQuestionDock(props: LiveDockProps | InlineDockProps) {
           tone="neutral"
           weight="medium"
           leading="normal"
-          className="[overflow-wrap:anywhere]"
+          className="shrink-0 [overflow-wrap:anywhere]"
         >
           {question.prompt}
         </Text>
@@ -258,7 +325,7 @@ export function ComposerQuestionDock(props: LiveDockProps | InlineDockProps) {
 
       {question.options.length > 0 ? (
         <FieldGroup variant="bare" disabled={sending}>
-          <div key={question.id} className="max-h-[min(40vh,18rem)] overflow-y-auto py-0.5">
+          <QuestionOptionsScrollArea key={question.id} className="pt-0.5">
             <QuestionFields
               recommendedOptionIds={
                 props.inlineQuestions &&
@@ -283,7 +350,7 @@ export function ComposerQuestionDock(props: LiveDockProps | InlineDockProps) {
               onCustom={ctrl.setCustomText}
               onRejectedInput={ctrl.onRejectedInput}
             />
-          </div>
+          </QuestionOptionsScrollArea>
         </FieldGroup>
       ) : null}
 
@@ -293,7 +360,7 @@ export function ComposerQuestionDock(props: LiveDockProps | InlineDockProps) {
       (prompt.autoResolveAt != null && !transportHeld) ||
       ctrl.attachmentNotice ||
       ctrl.recovery.blocked ? (
-        <div className="mt-2 grid min-w-0 gap-1">
+        <div className="mt-2 grid min-w-0 shrink-0 gap-1">
           {capacityMessage ? <InlineError>{capacityMessage}</InlineError> : null}
           {overBy > 0 ? (
             <InlineError>

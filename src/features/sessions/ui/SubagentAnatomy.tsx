@@ -93,20 +93,11 @@ export function runLabelWith(block: Block, busy: boolean, t: Translate): string 
   return lifecycleLabel(blockLifecycle(block, busy), t);
 }
 
-export function SubagentStatusSummary({
-  parts,
-  separator = ", ",
-}: {
-  parts: SubagentStatusPart[];
-  separator?: string;
-}) {
+export function SubagentStatusSummary({ parts }: { parts: SubagentStatusPart[] }) {
   return parts.map((part, index) => (
-    <span key={index}>
-      {index ? separator : ""}
-      <Badge size="xs" appearance="subtle" tone={part.tone ?? "neutral"}>
-        {part.text}
-      </Badge>
-    </span>
+    <Badge key={index} size="xs" appearance="subtle" tone={part.tone ?? "neutral"}>
+      {part.text}
+    </Badge>
   ));
 }
 
@@ -151,7 +142,7 @@ export function SubagentStateLine({
   const running = lifecycle === "running";
   const waiting = running && needsInput;
   const failed = toolCallState(block) === "rejected";
-  const summary = lifecycle === "stopped" ? "" : subagentStatusLine(block, steps);
+  const summary = lifecycle === "stopped" ? "" : subagentStatusLine(block, steps, t);
   const visibleSummary = summary && !failed ? summary : undefined;
   const identityType = run?.agentType;
   const displayModel = model ? modelNameBesideIcon(model) : undefined;
@@ -236,7 +227,7 @@ export function SubagentStateLine({
       ) : null}
       {visibleSummary ? (
         <span data-subagent-steps className="inline-flex shrink-0 items-center gap-1">
-          <SubagentStatusSummary parts={subagentStatusParts(block, steps)} />
+          <SubagentStatusSummary parts={subagentStatusParts(block, steps, t)} />
         </span>
       ) : null}
       {actions}

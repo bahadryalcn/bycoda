@@ -53,6 +53,14 @@ it("hides the browser marker through the module class and keeps the body mounted
   expect(details().textContent).toContain("Body");
 });
 
+it("renders exactly one arrow after the inline label", async () => {
+  const { details } = await mount({ chevron: "inline", variant: "step" });
+  const summary = details().querySelector("summary")!;
+  expect(summary.querySelectorAll("svg")).toHaveLength(1);
+  expect(summary.firstElementChild?.textContent).toBe("More");
+  expect(summary.lastElementChild?.querySelector("svg")).not.toBeNull();
+});
+
 it("starts open from defaultOpen when uncontrolled", async () => {
   const { details } = await mount({ defaultOpen: true });
   expect(details().open).toBe(true);

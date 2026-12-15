@@ -29,7 +29,7 @@
   --file-ref-ink: var(--link-color);
   display: inline-flex;
   /* The label's text sets the reference's baseline so it sits on the line with the words around
-     it; the icon centres itself and stays out of baseline alignment (see .file-ref-icon). */
+     it; the icon aligns to the first line and stays out of baseline alignment (see .file-ref-icon). */
   align-items: baseline;
   gap: var(--space-1);
   max-inline-size: 100%;
@@ -92,14 +92,38 @@
 .file-ref-icon {
   display: inline-flex;
   flex: none;
-  align-self: center;
+  align-self: flex-start;
+  align-items: center;
+  block-size: 1lh;
 }
 .file-ref-label {
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
+[data-file-reference-missing] {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: var(--space-1);
+  max-inline-size: 100%;
+}
+[data-file-reference-missing] .file-ref {
+  color: var(--ui-text-secondary);
+}
 [data-file-reference-missing] .file-ref-label {
   text-decoration-line: line-through;
+}
+.file-ref-missing-status {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--space-1) / 2);
+  flex: none;
+  color: var(--ui-text-secondary);
+  font-family: var(--font-sans);
+  font-size: var(--ui-font-caption);
+  line-height: 1;
+  vertical-align: baseline;
+  white-space: nowrap;
 }
 /* The line location is a quieter tail: " · L13". */
 .file-ref-location {

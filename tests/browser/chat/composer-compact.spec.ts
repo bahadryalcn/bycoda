@@ -722,25 +722,61 @@ test("a refused send says why before the action, for click and Enter alike", asy
 
 test("an unreachable host still takes a send that can wait for it", async ({ page }) => {
   await page.goto(url({ "send-blocked": "", draft: "short", turns: "2" }));
-  const send = page.locator("[data-composer]").getByRole("button", { name: "Send", exact: true });
+  const composer = page.locator("[data-composer]");
+  const send = composer.getByRole("button", { name: "Send", exact: true });
+  const reason = composer.getByRole("status").filter({ hasText: "Send reconnects first" });
+  await expect(reason).toBeVisible();
+  await expect(field(page)).toHaveValue("Summarise the failing tests");
   await expect(send).not.toHaveAttribute("aria-disabled", "true");
   await send.click();
   await expect.poll(async () => (await fixtureEvents(page)).sends).toBe(1);
 });
 
-test("reading folds queued rows and focus restores them in order", async ({ page }) => {
-  await page.setViewportSize({ width: 800, height: 720 });
+test("reading hides the queue and keeps jump clear of messages", async ({ page }) => {
+  await page.setViewportSize({ width: 710, height: 501 });
   await open(page, { draft: "short", queue: "" });
   const rows = page.locator("[data-message-queue-rows]");
   await expect(rows).toContainText("First follow-up");
   await readHistory(page);
   await expect(rows).toBeHidden();
-  await expect(page.locator("[data-queue-summary]")).toContainText("2 queued");
+  await expect(page.locator("[data-message-queue]")).toBeHidden();
+  const jump = page.locator("[data-jump-to-bottom]");
+  await expect(jump).toBeInViewport();
+  const viewport = (await scroller(page).boundingBox())!;
+  const button = (await jump.boundingBox())!;
+  expect(viewport.y + viewport.height).toBeLessThanOrEqual(button.y);
+  expect(button.y + button.height).toBeLessThanOrEqual(
+    (await page.locator("[data-session-composer]").boundingBox())!.y,
+  );
   await capture(page, "queue-reading");
   await field(page).focus();
   await expect(rows).toBeVisible();
+  await expect(page.locator("[data-queue-summary]")).toContainText("2 queued");
   await expect(rows).toContainText(/First follow-up.*Second follow-up/s);
   await expect(field(page)).toHaveValue("Summarise the failing tests");
+  await jump.click();
+  await expect(jump).toBeHidden();
+  await expect.poll(async () => (await state(page)).distance).toBeLessThan(2);
+});
+
+test("the agent count fits its content with an eight-pixel inset", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 720 });
+  const widths: number[] = [];
+  for (const remaining of [7, 110]) {
+    await open(page, { agentStack: String(remaining + 1) });
+    const count = page.locator("[data-composer-agent-remainder]");
+    await expect(count).toHaveText(`+${remaining}`);
+    await capture(page, `agent-count-${remaining}`);
+    const { inset, width } = await count.evaluate((node) => ({
+      inset:
+        node.closest("[data-composer-editor]")!.getBoundingClientRect().right -
+        node.getBoundingClientRect().right,
+      width: node.closest("[data-composer-draft-actions]")!.getBoundingClientRect().width,
+    }));
+    expect(Math.abs(inset - 8)).toBeLessThan(1);
+    widths.push(width);
+  }
+  expect(widths[0]).toBeLessThan(widths[1]);
 });
 
 test("compact agent menu opens directly from history in a narrow pane", async ({ page }) => {
@@ -811,8 +847,10 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     const cross = (await clear.boundingBox())!;
     expect(first.y).toBeGreaterThanOrEqual(cross.y + cross.height);
     expect(Math.abs(first.x + first.width / 2 - cross.x - cross.width / 2)).toBeLessThan(1);
-    expect(second.y - first.y).toBeGreaterThan(0);
-    expect(second.y - first.y).toBeLessThan(first.height);
+    const third = (await avatars.nth(2).boundingBox())!;
+    expect(second.y).toBeGreaterThanOrEqual(first.y + first.height);
+    expect(third.y).toBeGreaterThanOrEqual(second.y + second.height);
+    expect(third.y - first.y).toBeLessThanOrEqual(first.height * 2 + 4);
     await expect(agents.getByText("+50", { exact: true })).toBeVisible();
     await clear.click();
     await expect(field(page)).toHaveValue("");
@@ -1699,7 +1737,6 @@ for (const light of [false, true]) {
       const compact = await state(page);
       expect(compact.field).toBeLessThan(normal.field);
       expect(compact.dock).toBeLessThan(normal.dock - 30);
-      expect(compact.viewport).toBeGreaterThan(normal.viewport + 30);
       await capture(page, `${theme}-1280-2-reading-compact-empty`);
 
       // Focus restores the normal layout without moving the reading position.
@@ -1710,6 +1747,8 @@ for (const light of [false, true]) {
       const focused = await state(page);
       expect(Math.abs(focused.top - before)).toBeLessThanOrEqual(1);
       expect(focused.dock).toBeGreaterThan(compact.dock + 30);
+      // Compare at the same scroll position, with the jump row present in both layouts.
+      expect(compact.viewport).toBeGreaterThan(focused.viewport + 30);
       await capture(page, `${theme}-1280-3-focused-normal`);
 
       // Leaving focus while still reading history compacts again.
@@ -2087,7 +2126,6 @@ for (const [density, light, draft] of [
     await readHistory(page);
     const compact = await state(page);
     expect(compact.dock).toBeLessThan(normal.dock - (draft === "none" ? 30 : 20));
-    expect(compact.viewport).toBeGreaterThan(normal.viewport + 20);
     expect(compact.field).toBeLessThan(normal.field);
     if (draft === "none") {
       // One row when empty: no taller than a single line plus the field padding.
@@ -2106,6 +2144,7 @@ for (const [density, light, draft] of [
     const focused = await state(page);
     expect(Math.abs(focused.top - before)).toBeLessThanOrEqual(1);
     expect(Math.abs(focused.dock - normal.dock)).toBeLessThanOrEqual(2);
+    expect(compact.viewport).toBeGreaterThan(focused.viewport + 20);
     expect(await overflow(page)).toEqual({ page: 0, dock: 0, clipped: [] });
   });
 }

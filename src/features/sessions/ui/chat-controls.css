@@ -30,6 +30,10 @@
    The row is collapsed, hidden and inert. Focusing or using anything in the
    composer restores the normal layout. The size changes at once;
    useComposerReadingMotion only settles the writing box with a short fade. */
+[data-composer][data-composer-reading] [data-message-queue] {
+  display: none;
+}
+
 [data-composer][data-composer-reading] :is(.composer-field, .composer-highlight) {
   padding-block: 0.5rem;
 }

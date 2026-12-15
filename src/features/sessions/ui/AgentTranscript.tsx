@@ -48,7 +48,7 @@ import { resolveTranscriptSelection, type TranscriptSelection } from "../model/t
 import { useCopyFeedback } from "../../../shared/hooks/useCopyFeedback";
 import { CopyButton } from "../../../shared/ui/CopyButton";
 import { INTERRUPT_MESSAGE, isTurnInterruptMessage } from "../model/inFlight";
-import { isOwnerStopNotice } from "../model/turnInterruption";
+import { isOwnerStopNotice, isTurnInterruptionNotice } from "../model/turnInterruption";
 import { AUTO_LOAD_BLOCK_BYTES, queueRemoteBlockLoad } from "../model/remoteBlockQueue";
 import { RemoteBlockLoaderContext } from "./useRemoteBlockLoad";
 import { isSessionErrorBlock } from "../model/sessionIssue";
@@ -1207,8 +1207,14 @@ const Turn = memo(function Turn({
   // With the clock in the dock, the line says what the work was; the model
   // that did it trails as a quiet tag rather than standing in for a title.
   const foldInDock = live && statusElsewhere && !waitingForApproval;
+  const workSummary =
+    folded.length > 0 && (!live || foldInDock) ? settledWorkSummaryLine(folded, t) : undefined;
+  const settledDuration =
+    !live && durationMs != null
+      ? formatWorkingDuration(t, format, durationMs, turnModelName, true)
+      : undefined;
   const foldTitle: ReactNode = foldInDock ? (
-    settledWorkSummaryLine(folded)
+    (workSummary ?? settledWorkSummaryLine(folded, t))
   ) : live ? (
     <LiveFoldTitle
       startedAt={clockStart}
@@ -1220,11 +1226,10 @@ const Turn = memo(function Turn({
       backgroundAgents={backgroundAgents}
       modelName={turnModelName}
     />
-  ) : durationMs != null ? (
-    formatWorkingDuration(t, format, durationMs, turnModelName, true)
   ) : (
-    settledWorkSummaryLine(folded)
+    (workSummary ?? settledDuration ?? settledWorkSummaryLine(folded, t))
   );
+  const foldMeta = foldInDock ? turnModelName : workSummary ? settledDuration : undefined;
   const showFoldLine =
     (live && (!statusElsewhere || waitingForApproval)) || durationMs != null || !!fold;
   // It sits where the work starts, from before there is any: the row
@@ -1350,7 +1355,7 @@ const Turn = memo(function Turn({
     <TurnRow key="work-fold" folded={!showFoldLine}>
       <WorkFoldLine
         title={foldTitle}
-        meta={foldInDock ? turnModelName : undefined}
+        meta={foldMeta}
         harness={turnHarness}
         live={live}
         expandable={!!fold}
@@ -1561,7 +1566,7 @@ function StoppedTurnStatus({ embedded }: { embedded?: boolean }) {
     <Text
       as="p"
       size="secondary"
-      tone="danger"
+      tone="secondary"
       weight="medium"
       className={embedded ? "py-2 font-sans" : "px-4 py-2 font-sans"}
     >
@@ -1938,7 +1943,7 @@ function TurnDuration({
         {hasOutput ? null : stopped ||
           turn.some((block) => block.role === "user" && block.turnOutcome === "stopped") ? (
           <X className="icon-sm" strokeWidth={1.5} />
-        ) : (
+        ) : turn.some(isTurnInterruptionNotice) ? null : (
           <Check className="icon-sm" strokeWidth={1.5} />
         )}
         <TurnOutputActions
@@ -2417,7 +2422,8 @@ const TranscriptBlock = memo(function TranscriptBlock({
 
   if (block.role === "system") {
     if (isOwnerStopNotice(block)) return <StoppedTurnStatus embedded={embedded} />;
-    const text = isTurnInterruptMessage(block.text) ? INTERRUPT_MESSAGE : block.text;
+    const isUserStop = isTurnInterruptMessage(block.text);
+    const text = isUserStop ? INTERRUPT_MESSAGE : block.text;
     if (block.interjection) {
       return <InterjectionDivider block={block} embedded={embedded} />;
     }
@@ -2435,7 +2441,13 @@ const TranscriptBlock = memo(function TranscriptBlock({
       );
     return (
       <div
-        className={`${embedded ? "" : "px-4"} py-2 ${block.notice === "interrupt" ? "font-medium text-(--ui-tone-danger-fg)" : "text-(--transcript-ink-body)"}`}
+        className={`${embedded ? "" : "px-4"} py-2 ${
+          block.notice === "interrupt"
+            ? isUserStop
+              ? "font-medium text-(--transcript-ink-chrome)"
+              : "font-medium text-(--ui-tone-danger-fg)"
+            : "text-(--transcript-ink-body)"
+        }`}
       >
         <OutputBlock face="sans" size="inherit" tone="inherit">
           {text}
@@ -3046,7 +3058,7 @@ function WorkFoldLine({
   const label = (
     <>
       {icon}
-      <span className="flex min-w-0 flex-1 items-baseline gap-2">
+      <span className="flex min-w-0 items-baseline gap-2">
         {live ? (
           <span className="flex min-w-0 font-sans text-ui-body">{title}</span>
         ) : (
@@ -3068,7 +3080,7 @@ function WorkFoldLine({
         {expandable ? (
           <Disclosure
             variant="step"
-            chevron="end"
+            chevron="inline"
             open={open}
             onOpenChange={(next) => {
               if (next !== open) onToggle();

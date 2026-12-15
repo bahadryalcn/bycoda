@@ -108,8 +108,9 @@ export type SubagentRelay = {
 export function SubagentMessageForm({ name, relay }: { name: string; relay: SubagentRelay }) {
   const t = useT();
   // The text of a request that is on its way, or may have arrived, stays as it was sent.
+  const blocked = !!relay.blockedReason;
   const locked = relay.status === "sending" || relay.status === "unknown";
-  const canSend = !relay.blockedReason && !locked && !!relay.draft.trim();
+  const canSend = !blocked && !locked && !!relay.draft.trim();
   return (
     <div className={styles.composer}>
       <ScrollArea
@@ -127,9 +128,12 @@ export function SubagentMessageForm({ name, relay }: { name: string; relay: Suba
       >
         <TextareaField
           label={t("Message for {p0}", { p0: name })}
+          description={relay.blockedReason}
+          descriptionVisible={blocked}
           minRows={2}
           maxRows={5}
           maxLength={SUBAGENT_MESSAGE_LIMIT}
+          disabled={blocked}
           readOnly={locked}
           value={relay.draft}
           aria-keyshortcuts="Control+Enter Meta+Enter"
@@ -183,24 +187,27 @@ export function SubagentMessageForm({ name, relay }: { name: string; relay: Suba
           }
         />
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <Text as="p" size="caption" tone="muted" className="min-w-0 flex-1">
-            {relay.blockedReason ??
-              t("The main agent passes this message on. Delivery cannot be guaranteed.")}
-          </Text>
+          {!blocked ? (
+            <Text as="p" size="caption" tone="muted" className="min-w-0 flex-1">
+              {t("The main agent passes this message on. Delivery cannot be guaranteed.")}
+            </Text>
+          ) : null}
           <Button
             type="submit"
             size="sm"
-            variant="primary"
+            variant={blocked ? "secondary" : "primary"}
+            className={blocked ? "ms-auto" : undefined}
             disabled={!canSend}
             disabledReason={
-              relay.blockedReason ??
-              (relay.status === "sending"
-                ? t("Sending…")
-                : locked
-                  ? t("Check the last message first")
-                  : t("Write a message first"))
+              blocked
+                ? undefined
+                : relay.status === "sending"
+                  ? t("Sending…")
+                  : locked
+                    ? t("Check the last message first")
+                    : t("Write a message first")
             }
-            shortcut="Mod+Enter"
+            shortcut={blocked ? undefined : "Mod+Enter"}
           >
             {t("Relay via main agent")}
           </Button>

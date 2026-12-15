@@ -1,4 +1,5 @@
 import { Text } from "../../../shared/ui/Text";
+import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { linkContentAttributes } from "../../../shared/ui/Link";
 import { Button } from "../../../shared/ui/Button";
@@ -46,7 +47,10 @@ function TokenPill({ token, label, attachment }: PillProps) {
   } = useAttachmentPreview(attachment);
   const size = formatAttachmentSize(attachment.size);
   const body = (
-    <span className={styles.token} data-attachment-kind={attachmentPresentation(attachment).kind}>
+    <span
+      {...surfaceAttributes({ variant: "attachment", radius: "row" }, styles.token)}
+      data-attachment-kind={attachmentPresentation(attachment).kind}
+    >
       <span className={styles.icon} aria-hidden="true">
         <AttachmentIdentity attachment={attachment} size="pill" />
       </span>

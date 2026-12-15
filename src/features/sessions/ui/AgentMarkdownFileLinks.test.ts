@@ -542,4 +542,37 @@ describe("markdown file navigation", () => {
     await act(async () => p7sLink!.click());
     expect(onOpenFile).toHaveBeenCalledWith("G:/Isler/Güncel/imza.p7s", undefined);
   });
+
+  it("inserts break opportunities after path separators while preserving link text", async () => {
+    const longPath =
+      "packages/workbench/src/features/conversations/transcript/components/TranscriptSearchResultHighlight.tsx";
+    await render(`\`${longPath}\``);
+    const label = container.querySelector<HTMLElement>(".file-ref-label");
+    expect(label).not.toBeNull();
+    expect(label?.textContent).toBe(longPath);
+    expect(label?.querySelectorAll("wbr")).toHaveLength(7);
+  });
+
+  it("shows a visible missing icon and label only when a file is confirmed missing", async () => {
+    vi.stubGlobal("IntersectionObserver", undefined);
+    await act(async () =>
+      root.render(
+        createElement(AgentMarkdown, {
+          text: "[Existing](/repo/My Project/özet.md) and [Gone](/repo/confirmed-missing-file.pdf)",
+          cwd: "/repo",
+          localMedia: true,
+          onOpenFile,
+        }),
+      ),
+    );
+    await vi.waitFor(() => {
+      expect(container.querySelectorAll("[data-file-reference-missing]")).toHaveLength(1);
+    });
+    const missingWrapper = container.querySelector<HTMLElement>("[data-file-reference-missing]")!;
+    expect(missingWrapper.querySelector("a")?.textContent).toBe("Gone");
+    const status = missingWrapper.querySelector<HTMLElement>(".file-ref-missing-status");
+    expect(status).not.toBeNull();
+    expect(status?.textContent).toBe("Missing");
+    expect(status?.querySelector("svg")).not.toBeNull();
+  });
 });

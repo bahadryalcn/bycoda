@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useT } from "../../../shared/i18n";
 import { StatusBadge } from "../../../shared/ui/Badge";
 import { CircleHelp } from "../../../shared/ui/icons";
@@ -27,7 +28,7 @@ export function subagentRunDescription(
   runFailed: boolean,
   t: ReturnType<typeof useT>,
 ): string {
-  const steps = strip.total === 1 ? "1 step" : t("{p0} steps", { p0: strip.total });
+  const steps = strip.total === 1 ? t("1 step") : t("{p0} steps", { p0: strip.total });
   return [
     label,
     strip.total ? steps : "",
@@ -66,6 +67,7 @@ export function SubagentRunStatus({
   endedAt,
   strip,
   layout = "row",
+  recovery,
 }: {
   status: DockAgentStatus;
   needsInput: boolean;
@@ -73,10 +75,14 @@ export function SubagentRunStatus({
   endedAt?: number;
   strip: SubagentStepStrip;
   layout?: "row" | "list" | "card";
+  recovery?: ReactNode;
 }) {
   const t = useT();
   const waiting = status === "running" && needsInput;
-  const showLabel = waiting || (status !== "running" && status !== "done");
+  const showLabel =
+    waiting ||
+    (status === "running" && layout === "card") ||
+    (status !== "running" && status !== "done");
   const label = waiting
     ? t("Needs input")
     : status === "stopped"
@@ -106,30 +112,35 @@ export function SubagentRunStatus({
     );
   const clock = <AgentClock startedAt={startedAt} endedAt={endedAt} live={status === "running"} />;
   if (layout !== "row") {
+    const timed = startedAt !== undefined && (endedAt !== undefined || status === "running");
+    const metrics = (
+      <>
+        {clock}
+        {timed && strip.total ? " · " : null}
+        <StepCount strip={strip} status={status} />
+      </>
+    );
     // The wrapper only carries the data hooks; its children are placed by the host's grid.
     return (
       <span className={styles.statusParts} data-subagent-state data-subagent-lifecycle={status}>
         {layout === "list" ? (
           <>
             <span className={styles.listState}>{state}</span>
-            <Text
-              size="caption"
-              tone="muted"
-              truncate
-              className={`${styles.listMeta} tabular-nums`}
-            >
-              {clock}
-              {strip.total ? " · " : null}
-              <StepCount strip={strip} status={status} />
+            <Text size="caption" tone="muted" className={`${styles.listMeta} tabular-nums`}>
+              {metrics}
             </Text>
           </>
         ) : (
           <span className={styles.cardState}>
-            {state}
-            <Text size="caption" tone="muted" truncate className="tabular-nums">
-              {clock}
-              {strip.total ? " · " : null}
-              <StepCount strip={strip} status={status} />
+            {recovery ? <span className="relative z-2 min-w-0">{recovery}</span> : state}
+            <Text
+              size="caption"
+              tone="muted"
+              truncate
+              className="ms-auto tabular-nums"
+              data-subagent-metrics
+            >
+              {metrics}
             </Text>
           </span>
         )}

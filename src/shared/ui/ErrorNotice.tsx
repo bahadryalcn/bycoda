@@ -265,7 +265,7 @@ export function ErrorNotice({
         trying={retryAction?.pending}
         className={className}
         extra={
-          details || extra ? (
+          !present(shownBody) && (details || extra) ? (
             <>
               {details}
               {extra}
@@ -301,6 +301,17 @@ export function ErrorNotice({
             className={[styles.prose, hasTitle ? styles.titled : null].filter(Boolean).join(" ")}
           >
             {shownBody}
+          </Text>
+        ) : null}
+        {present(shownBody) && (details || extra) ? (
+          <Text
+            as="div"
+            size="caption"
+            tone="inherit"
+            className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1"
+          >
+            {details}
+            {extra}
           </Text>
         ) : null}
       </NoticeCard>

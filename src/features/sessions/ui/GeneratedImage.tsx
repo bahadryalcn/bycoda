@@ -253,7 +253,7 @@ export function GeneratedImage({
                 as="div"
                 size="caption"
                 tone="inherit"
-                className="mt-1.5 flex min-w-0 items-center gap-2 text-(--transcript-ink-faint)"
+                className="mt-1.5 flex min-w-0 items-center gap-2 text-(--transcript-ink-chrome)"
                 data-generated-image-caption={generation ? "" : undefined}
               >
                 <Text size="inherit" tone="inherit" truncate>

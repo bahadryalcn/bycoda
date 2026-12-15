@@ -104,6 +104,9 @@ describe("AttachmentTokenText", () => {
 
   it("renders tokens of this message's attachments as pills", () => {
     render("see [image1] and [file1]", [image, doc]);
+    const imagePill = container.querySelector('[data-attachment-kind="image"]');
+    expect(imagePill?.getAttribute("data-surface-variant")).toBe("attachment");
+    expect(imagePill?.getAttribute("data-surface-radius")).toBe("row");
     expect(
       container.querySelector('[aria-label="Open [image1] (shot.png) full screen"]'),
     ).not.toBeNull();

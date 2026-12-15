@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { getLanguagePreference, setLanguagePreference, t } from "../../../shared/i18n/core";
 import type { Block } from "./session";
 import { INTERRUPT_MESSAGE } from "./inFlight";
 import {
@@ -24,6 +25,7 @@ import {
   resolveToolCallDisplay,
   isStoppedBlock,
   subagentStatusLine,
+  subagentStatusParts,
   toolCallState,
   isSubagentBlock,
   subagentBrief,
@@ -47,7 +49,7 @@ it("does not keep a provider-interrupted subagent running or attribute it to the
   expect(toolCallState(block)).toBe("accepted");
   expect(hasRunningSubagent([block])).toBe(false);
   expect(isStoppedBlock(block)).toBe(false);
-  expect(subagentStatusLine(block, [])).toBe("interrupted");
+  expect(subagentStatusLine(block, [], t)).toBe("interrupted");
 });
 
 function shell(id: string, status = "completed", approval?: Block["approval"]): Block {
@@ -1507,9 +1509,9 @@ describe("a call the user stopped", () => {
   });
 
   it("says who stopped it, beside the work it got through", () => {
-    expect(subagentStatusLine(stopped(0), [])).toBe("stopped by you");
+    expect(subagentStatusLine(stopped(0), [], t)).toBe("stopped by you");
     const block = stopped(3);
-    expect(subagentStatusLine(block, block.agentRun!.steps)).toBe("3 steps, stopped by you");
+    expect(subagentStatusLine(block, block.agentRun!.steps, t)).toBe("3 steps, stopped by you");
   });
 });
 
@@ -1587,6 +1589,56 @@ it("keeps Claude's built-in advisor on its own row, live and settled", () => {
     const items = groupTurnItems([read, advisor, read], { settled });
     expect(items.map((item) => item.type)).toEqual(["activity", "block", "activity"]);
   }
+});
+
+describe("Turkish transcript activity summaries", () => {
+  it("localizes subagent status parts and work summary clauses in Turkish", async () => {
+    const previous = getLanguagePreference();
+    try {
+      await setLanguagePreference("tr");
+      const failedStepBlock: Block = {
+        id: "ag-1",
+        role: "tool",
+        text: "Worker",
+        tool: { kind: "agent", status: "in_progress" },
+        agentRun: {
+          name: "Worker",
+          steps: [
+            { id: "s1", kind: "tool", text: "Read", status: "completed" },
+            { id: "s2", kind: "tool", text: "Edit", status: "completed" },
+            { id: "s3", kind: "tool", text: "Bash", status: "failed" },
+          ],
+        },
+      };
+      expect(subagentStatusParts(failedStepBlock, failedStepBlock.agentRun!.steps, t)).toEqual([
+        { text: "3 adım" },
+        { text: "1 başarısız oldu", tone: "danger" },
+      ]);
+      const bgCmd: Block = {
+        id: "bg-1",
+        role: "tool",
+        text: "npm run dev",
+        tool: { kind: "execute", title: "npm run dev", status: "in_progress", background: true },
+      };
+      expect(workSummaryLine([bgCmd], true)).toBe("Arka planda çalışıyor");
+      const tenCommands: Block[] = Array.from({ length: 10 }, (_, i) => ({
+        id: `cmd-${i}`,
+        role: "tool",
+        text: "echo hi",
+        tool: { kind: "execute", title: "echo hi", status: "in_progress" },
+      }));
+      expect(workSummaryLine(tenCommands, true)).toBe("10 komut çalıştırılıyor");
+      const eightSubagents: Block[] = Array.from({ length: 8 }, (_, i) => ({
+        id: `sub-${i}`,
+        role: "tool",
+        text: `Subagent ${i}`,
+        tool: { kind: "agent", title: `Subagent ${i}`, status: "completed" },
+      }));
+      expect(workSummaryLine(eightSubagents, false)).toBe("8 alt ajan çalıştı");
+    } finally {
+      await setLanguagePreference(previous);
+    }
+  });
 });
 
 it("hides an unanswered advisor call once a later advisor call runs in the same turn", () => {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { t } from "../../../shared/i18n/core";
 import type { Block } from "./session";
 import { bycodaConversationLabel } from "../../../shared/model/bycodaConversationLabels";
 import { bycodaToolCall, bycodaWorkSummary } from "./bycodaToolCall";
@@ -106,9 +107,9 @@ describe("Bycoda CLI tool calls", () => {
 
   it("names a group only when all its tool calls use Bycoda", () => {
     const calls = [shell("bycoda app --help"), shell("bycoda app notes.list")];
-    expect(bycodaWorkSummary(calls, true)).toBe("Using bycoda");
-    expect(bycodaWorkSummary(calls, false)).toBe("Used bycoda");
-    expect(bycodaWorkSummary([...calls, shell("git status")], true)).toBeUndefined();
+    expect(bycodaWorkSummary(calls, true, t)).toBe("Using bycoda");
+    expect(bycodaWorkSummary(calls, false, t)).toBe("Used bycoda");
+    expect(bycodaWorkSummary([...calls, shell("git status")], true, t)).toBeUndefined();
   });
 });
 

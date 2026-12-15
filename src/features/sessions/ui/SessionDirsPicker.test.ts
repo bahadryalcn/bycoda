@@ -248,4 +248,37 @@ describe("repositories of a new worktree", () => {
     expect(loadProjectRepositoryChoice("/work/web")).toEqual(["/work/api", "/custom/lib"]);
     expect(additionalDirsForSession("s1", "/work/web")).toEqual(["/work/api", "/custom/lib"]);
   });
+
+  it("expands without max-w-48 and uses a short label when the enclosing row is narrow", () => {
+    const wrapper = document.createElement("div");
+    wrapper.setAttribute("data-composer-workspace", "");
+    vi.spyOn(wrapper, "getBoundingClientRect").mockReturnValue({
+      width: 390,
+      height: 32,
+      top: 0,
+      left: 0,
+      right: 390,
+      bottom: 32,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    container.append(wrapper);
+    const localRoot = createRoot(wrapper);
+    try {
+      act(() =>
+        localRoot.render(
+          createElement(SessionDirsPicker, { sessionId: "s1", project: "/work/web" }),
+        ),
+      );
+      expect(wrapper.firstElementChild?.className).not.toContain("max-w-48");
+      expect(wrapper.textContent).toBe("Folders");
+      expect(
+        wrapper.querySelector("[data-composer-chip='directories']")?.getAttribute("aria-label"),
+      ).toBe("Folders for this session");
+    } finally {
+      act(() => localRoot.unmount());
+      wrapper.remove();
+    }
+  });
 });

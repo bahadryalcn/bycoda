@@ -317,9 +317,11 @@ function QuestionFormContent({
                 button tight to its current label so resting "Send answer" never carries blank tail width. */}
             <Button
               variant="primary"
+              tone="accent"
               size="sm"
               type="submit"
               disabled={!ready || held}
+              disabledReason={!ready && !held ? ctrl.incompleteReason : undefined}
               loading={leadingIcon ? sending && !dismissing : undefined}
               loadingLabel={leadingIcon && sending && !dismissing ? pendingLabel : undefined}
               startIcon={

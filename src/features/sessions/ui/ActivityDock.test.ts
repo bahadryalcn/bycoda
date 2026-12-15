@@ -221,6 +221,9 @@ describe("ActivityDock", () => {
     expect(container.querySelector("[data-avatar-stack]")).toBeNull();
     expect(container.querySelector('[data-dock-figure="done"]')?.textContent).toBe("1");
     expect(container.querySelector('[data-dock-figure="failed"]')?.textContent).toBe("1");
+    expect(
+      container.querySelector('[data-dock-figures="outcomes"]')?.closest(".activity-dock-summary"),
+    ).not.toBeNull();
     act(() => container.querySelector<HTMLButtonElement>("[data-dock-toggle]")?.click());
     expect(container.querySelectorAll("[data-dock-agent]")).toHaveLength(2);
   });

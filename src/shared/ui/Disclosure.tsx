@@ -58,8 +58,8 @@ export type DisclosureProps = Omit<ComponentPropsWithRef<"details">, "children" 
   weight?: TextRoles["weight"];
   /** Line height role; `inherit` keeps the surrounding line height. */
   leading?: TextRoles["leading"];
-  /** Side of the summary row that carries the chevron. */
-  chevron?: "start" | "end";
+  /** Side of the summary row that carries the chevron (`inline` sits right after the label). */
+  chevron?: "start" | "end" | "inline";
   /**
    * `false` renders the same row geometry as a static `div`: no chevron, no toggle, no body.
    * For a row with nothing to open (a tool step without a result, a live status line); `role` and
@@ -226,7 +226,7 @@ export function Disclosure({
         {labelNode}
         {countNode}
         {actionsNode}
-        {chevron === "end" ? mark : null}
+        {chevron !== "start" ? mark : null}
       </summary>
       <div id={bodyId} {...surfaceAttributes({ dividers: bodyDividers }, styles.body)}>
         {children}
