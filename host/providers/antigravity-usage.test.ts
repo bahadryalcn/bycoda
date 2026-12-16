@@ -1,4 +1,5 @@
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync, realpathSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -84,13 +85,12 @@ it("matches the executed command to its original call and never returns argument
 it("counts all calls once, waits for a late commit and isolates the next prompt after reopening", async () => {
   const database = create();
   generation(0, 1, 100, 50, 10);
+  // The first snapshot can still hold a read lock when the delayed writer commits.
+  database.exec("PRAGMA busy_timeout = 3000");
   const pending = readAntigravityUsage(range);
-  const timer = setTimeout(() => generation(1, 3, 20, 150, 5), 100);
-  try {
-    expect(await pending).toEqual(first);
-  } finally {
-    clearTimeout(timer);
-  }
+  await delay(100);
+  generation(1, 3, 20, 150, 5);
+  expect(await pending).toEqual(first);
   expect(await readAntigravityUsage(range)).toEqual(first);
   database.exec("INSERT INTO steps VALUES (4,14,3,x'0A020802'),(5,15,3,NULL)");
   generation(2, 5, 17, 2, 4);
