@@ -41,6 +41,15 @@ function matchesLegacyWorkResult(method: string, result: unknown, hash: string) 
   return createHash("sha256").update(legacy).digest("hex") === hash;
 }
 
+// The WebSocket adapter strips desktop-only provider fields for mobile before bulk encoding.
+function matchesMobileDesktopResult(method: string, result: unknown, hash: string) {
+  if (method !== "desktop.request") return false;
+  const legacy = JSON.stringify(result, (key, value: unknown) =>
+    key === "providerOrder" || key === "providers" ? undefined : value,
+  );
+  return createHash("sha256").update(legacy).digest("hex") === hash;
+}
+
 function drift() {
   const manifest = exportHostContractManifest() as Manifest;
   const changed: string[] = [];
@@ -49,6 +58,7 @@ function drift() {
     if (!current) changed.push(`${method}: removed`);
     else if (
       sha256(current.result) !== hash &&
+      !matchesMobileDesktopResult(method, current.result, hash) &&
       !matchesLegacyWorkResult(method, current.result, hash)
     )
       changed.push(`${method}: result changed`);

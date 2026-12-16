@@ -42,6 +42,7 @@ export const APP_UI_SETTINGS = [
   "skills",
   "secrets",
   "tools",
+  "computerUse",
   "workspace",
   "terminal",
   "worktrees",

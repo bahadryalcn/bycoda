@@ -63,6 +63,11 @@ const props = {
   boards: [{ id: 7, name: "Work", kind: "kanban" as const }],
   disabled: false,
 };
+async function expandOverrides() {
+  const summary = container.querySelector<HTMLElement>('summary[aria-expanded="false"]');
+  expect(summary).not.toBeNull();
+  await act(async () => summary!.click());
+}
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.clear();
@@ -76,6 +81,7 @@ afterEach(async () => {
 
 it("persists global, project and board settings and renders them after reopening", async () => {
   await act(async () => root.render(createElement(JiraDefaultProjectSettings, props)));
+  await expandOverrides();
   const pickers = [...container.querySelectorAll<HTMLButtonElement>("button[data-picker]")];
   expect(pickers).toHaveLength(3);
   for (const picker of pickers) await act(async () => picker.click());
@@ -87,6 +93,7 @@ it("persists global, project and board settings and renders them after reopening
   await act(async () => root.unmount());
   root = createRoot(container);
   await act(async () => root.render(createElement(JiraDefaultProjectSettings, props)));
+  await expandOverrides();
   expect(
     [...container.querySelectorAll("button[data-picker]")].map((picker) => picker.textContent),
   ).toEqual(["/work/app", "/work/app", "/work/app"]);
@@ -97,6 +104,7 @@ it("persists global, project and board settings and renders them after reopening
 it("groups folders by computer with readable paths and never names a locked one", async () => {
   saveJiraDefaultProject("boards", "7", "/work/private");
   await act(async () => root.render(createElement(JiraDefaultProjectSettings, props)));
+  await expandOverrides();
   const options = (index: number) =>
     JSON.parse(
       container.querySelectorAll<HTMLElement>("button[data-picker]")[index]!.dataset.options!,
@@ -128,5 +136,6 @@ it("blocks edits when settings are unreadable and recovers after sibling repair"
     localStorage.removeItem(JIRA_DEFAULT_PROJECTS_KEY);
     window.dispatchEvent(new StorageEvent("storage", { key: JIRA_DEFAULT_PROJECTS_KEY }));
   });
+  await expandOverrides();
   expect(container.querySelectorAll("button[data-picker]")).toHaveLength(3);
 });

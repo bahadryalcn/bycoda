@@ -211,6 +211,62 @@ async function fixture(
 }
 
 describe("native WebSocket upgrade and negotiation", () => {
+  it("preserves desktop provider settings only on desktop connections", async () => {
+    const configuration = {
+      enabled: false,
+      binaryPath: "",
+      binarySha256: "",
+      allowedApps: [],
+      allowPhysicalInput: false,
+      permissionMode: "ask",
+      allowAllApps: false,
+      driver: "agent-desktop",
+      version: 1,
+    };
+    const capabilities = {
+      driver: "agent-desktop",
+      ready: false,
+      physicalInputEnabled: false,
+      physicalOnlyActions: [],
+      unsupportedActions: [],
+    };
+    const status = {
+      installed: false,
+      verified: false,
+      enabled: false,
+      stopped: false,
+      active: false,
+      upstreamRef: "test",
+      protocol: "test",
+      capabilities,
+    };
+    const result = {
+      configuration: {
+        ...configuration,
+        providerOrder: ["chatgpt", "agent-desktop", "cua-driver"],
+      },
+      status: {
+        ...status,
+        capabilities: { ...capabilities, providers: { "agent-desktop": false } },
+      },
+    };
+    const host = await fixture({ methods: ["desktop.request"], dispatch: async () => result });
+    for (const clientKind of ["mobile", "desktop"]) {
+      const client = host.connect();
+      await client.opened;
+      await client.request("hello", "connection.hello", {
+        environmentId: ENVIRONMENT,
+        supportedWireVersions: [WS_WIRE_VERSION],
+        supportedSchemaVersions: [HOST_SCHEMA_VERSION],
+        clientId: clientKind,
+        clientKind,
+        workAttachments: true,
+      });
+      const reply = await client.request("read", "desktop.request", { op: "status" });
+      expect(reply.result).toEqual(clientKind === "mobile" ? { configuration, status } : result);
+    }
+  });
+
   it("omits work files only for legacy mobile peers sharing a Host", async () => {
     const attachments = [
       {

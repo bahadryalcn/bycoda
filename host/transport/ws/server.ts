@@ -8,6 +8,7 @@ import {
   type NormalizedJsonWire,
 } from "../normalized-wire";
 import { randomUUID, timingSafeEqual } from "node:crypto";
+import { DesktopControlResponseSchema } from "../../../src/shared/model/host-contracts/desktop-control";
 import { legacyWorkResult } from "../../attachments/work-attachments";
 import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
@@ -133,6 +134,7 @@ export type HostWebSocketOptions = {
 };
 
 type Peer = {
+  mobileClient?: boolean;
   legacyMobileWork?: boolean;
   socket: WebSocket;
   principal: HostWsPrincipal;
@@ -452,7 +454,8 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
       }
       peer.initializing = true;
       const hello = ConnectionHelloParamsSchema.parse(request.params);
-      peer.legacyMobileWork = hello.clientKind === "mobile" && !hello.workAttachments;
+      peer.mobileClient = hello.clientKind === "mobile";
+      peer.legacyMobileWork = peer.mobileClient && !hello.workAttachments;
       if (hello.environmentId !== options.environmentId) {
         failure(
           peer,
@@ -693,6 +696,13 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
             const wire = readNormalizedJsonWire(capture).wire;
             const legacy = legacyWorkResult(wire);
             if (legacy !== wire) capture = normalizeJsonField(legacy, "result");
+          }
+          // Installed mobile clients strictly parse the original desktop.control.v1 shape.
+          if (peer.mobileClient && request.method === "desktop.request") {
+            const result = DesktopControlResponseSchema.parse(readNormalizedJsonWire(capture).wire);
+            if (result.configuration) delete result.configuration.providerOrder;
+            if (result.status?.capabilities) delete result.status.capabilities.providers;
+            capture = normalizeJsonField(result, "result");
           }
           if (!lease) return capture;
           return options.bulk!.encodeNormalizedCapture(

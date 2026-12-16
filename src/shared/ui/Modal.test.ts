@@ -106,10 +106,12 @@ describe("ModalPanel", () => {
       /<header[\s\S]*?<\/header>/
         .exec(markup)![0]
         .replace(/id="[^"]*"/g, 'id="title"')
+        .replace(" ui-compact-title", "")
         // A non-modal sheet advertises Esc on its close button.
         .replace(' data-tooltip-owner=""', "");
     const footer = (markup: string) => /<footer[^>]*>/.exec(markup)![0];
-    for (const markup of variants) {
+    for (const [index, markup] of variants.entries()) {
+      expect(markup.includes("ui-compact-title")).toBe(index === 0);
       expect(header(markup)).toBe(header(variants[0]));
       expect(footer(markup)).toBe(footer(variants[0]));
       expect(markup).toContain("px-4 pt-2 pb-4");

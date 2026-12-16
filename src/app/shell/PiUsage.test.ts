@@ -141,7 +141,9 @@ it("clears quotas on failed refresh and can recover after a Pi login", async () 
   await act(async () => refresh()?.click());
   expect(container.textContent).not.toContain("24%");
   vi.mocked(invoke).mockResolvedValueOnce(quota(12));
-  await act(async () => refresh()?.click());
+  const retry = document.querySelector<HTMLButtonElement>('[aria-label="Try again"]');
+  expect(retry).not.toBeNull();
+  await act(async () => retry!.click());
   expect(container.textContent).toContain("12%");
 });
 

@@ -1,3 +1,4 @@
+import { errorText } from "../../../shared/lib/errors";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import {
   registerVoiceGenerationRetirement,
@@ -2717,7 +2718,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         }
       }
     } catch (error) {
-      setError(voiceEngineMessage(error instanceof Error ? error.message : String(error)));
+      setError(voiceEngineMessage(errorText(error)));
     }
     setPhase("listening");
     return true;
