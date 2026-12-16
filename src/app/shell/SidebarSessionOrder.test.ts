@@ -401,7 +401,7 @@ it("shows standalone remote work, questions and unseen completions until read", 
   }
 });
 
-it("distinguishes remote-only drafts even when selected without promoting them above recent rows", () => {
+it("keeps remote rows with only another device's unsentDraft idle until this computer holds a draft", () => {
   const now = Date.now();
   const MAC = "remote://mac/repo";
   const remoteOnly = {
@@ -426,16 +426,16 @@ it("distinguishes remote-only drafts even when selected without promoting them a
   const statusText = (id: string) =>
     container.querySelector<HTMLElement>(`[data-session-card="${id}"] .session-row-status-label`)
       ?.textContent;
-  expect(statusText("mac-draft")).toBe("Remote draft");
+  expect(statusText("mac-draft")).toBeUndefined();
 
-  // Selecting the remote-only draft keeps its Remote draft label and does not reorder rows.
+  // Selecting the remote row without a local draft keeps it idle and does not reorder rows.
   rememberRemoteSession("shell-mac", "mac-draft");
   props = { ...props, cwd: MAC, activeSessionId: "shell-mac" };
   render();
   expect(order()).toEqual(["recent-local", "mac-draft"]);
-  expect(statusText("mac-draft")).toBe("Remote draft");
+  expect(statusText("mac-draft")).toBeUndefined();
 
-  // Once this computer holds a local draft in that bound tab, it lifts and uses the local Draft rule.
+  // Once this computer holds a local draft in that bound tab, it lifts and uses the Draft label.
   act(() => setComposerDraft("shell-mac", "Local reply in progress"));
   expect(order()).toEqual(["mac-draft", "recent-local"]);
   expect(statusText("mac-draft")).toBeUndefined();
@@ -524,7 +524,7 @@ it("keeps stopped rows in recency order and avoids selection-induced reorder or 
     "working",
   ]);
 
-  // Status grouping: selecting Stopped, Draft, Remote draft or Done never regroups the row.
+  // Status grouping: selecting Stopped, Draft or Done never regroups the row.
   globalSessionListPrefs.save({
     view: { groupBy: "state", sort: "newest" },
     collapsed: [],

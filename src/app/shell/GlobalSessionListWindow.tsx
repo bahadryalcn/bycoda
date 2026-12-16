@@ -160,7 +160,6 @@ const stateLabels = (t: ReturnType<typeof useT>): Record<SessionRowStatusKind, s
   opening: t("Loading sessions…"),
   done: t("Done"),
   draft: t("Draft"),
-  "remote-draft": t("Remote draft"),
   idle: t("Idle"),
 });
 

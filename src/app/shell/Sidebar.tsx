@@ -1935,7 +1935,6 @@ function SidebarComponent({
       opening: false,
       done: globalRank.doneIds.has(session.id),
       draft: hasLocalDraft,
-      remoteDraft: !hasLocalDraft && isRemoteProjectPath(session.cwd) && !!session.unsentDraft,
     });
   };
   const activeSnoozedIds = new Set(
@@ -6103,15 +6102,8 @@ const SessionCard = memo(function SessionCard({
   const boundShellId = isRemoteProjectPath(session.cwd)
     ? remoteBindings.shellFor(session.id)
     : undefined;
-  const remoteUnsentDraft = isRemoteProjectPath(session.cwd) && !!session.unsentDraft;
-  // A saved draft, or text typed into this computer's composer and left unsent. Keep checking
-  // local presence while selected on a remote row that also reports an unsent draft so a
-  // remote-only draft stays distinguished from text being typed here.
-  const localComposerDraft = useUnsentComposerDraft(
-    session.id,
-    !isActive || remoteUnsentDraft,
-    boundShellId,
-  );
+  // A saved draft, or text typed into this computer's composer and left unsent.
+  const localComposerDraft = useUnsentComposerDraft(session.id, !isActive, boundShellId);
   // The Host stamps a pull request `linkedWorkItem` on every session with links, so only projects
   // with links read them; all rows of a project share one project-wide read.
   const projectPullRequests = useProjectPullRequestSummaries(
@@ -6119,7 +6111,6 @@ const SessionCard = memo(function SessionCard({
     session.linkedWorkItem?.kind === "pr",
   );
   const draft = !!session.draft || (!isActive && localComposerDraft);
-  const remoteDraft = remoteUnsentDraft && !session.draft && !localComposerDraft;
   const orchestrationExpanded = !!orchestration && (isActive || isSelected || busy);
   const orchestrationDone =
     orchestration?.tasks.filter((task) => task.status === "completed").length ?? 0;
@@ -6159,7 +6150,6 @@ const SessionCard = memo(function SessionCard({
     opening,
     done,
     draft,
-    remoteDraft,
   });
   const working = statusKind === "working" || statusKind === "waiting";
   const idle = statusKind === "idle";

@@ -81,7 +81,7 @@ describe("copySessions", () => {
     expect(result.stale.has(pathKey(MAC))).toBe(true);
   });
 
-  it("carries the other machine's working, input and unsent-draft state onto its rows", () => {
+  it("carries the other machine's working and input state onto its rows without cross-device unsentDraft", () => {
     const result = copySessions(
       [MAC],
       [
@@ -94,7 +94,7 @@ describe("copySessions", () => {
     );
     expect([...result.busy]).toEqual(["working"]);
     expect([...result.needsInput]).toEqual(["asking"]);
-    expect(result.sessions.find((session) => session.id === "typed")?.unsentDraft).toBe(true);
+    expect(result.sessions.find((session) => session.id === "typed")?.unsentDraft).toBeUndefined();
     expect(result.sessions.find((session) => session.id === "working")?.unsentDraft).toBe(
       undefined,
     );

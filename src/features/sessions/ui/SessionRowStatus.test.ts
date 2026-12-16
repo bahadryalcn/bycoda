@@ -21,8 +21,7 @@ describe("sessionRowStatusKind", () => {
     expect(kind({ busy: true, wait, done: true, opening: true })).toBe("waiting");
     expect(kind({ opening: true, done: true })).toBe("opening");
     expect(kind({ done: true, draft: true })).toBe("done");
-    expect(kind({ draft: true, remoteDraft: true })).toBe("draft");
-    expect(kind({ remoteDraft: true })).toBe("remote-draft");
+    expect(kind({ draft: true })).toBe("draft");
     expect(kind({})).toBe("idle");
   });
 

@@ -49,7 +49,9 @@ export function remoteSessionSummary(session: HostSessionSummary, cwd: string): 
     pinned: session.pinned,
     linkedWorkItem: session.linkedWorkItem,
     draft: session.draft,
-    ...(session.unsentDraft ? { unsentDraft: true } : {}),
+    // Match local rows: another device's unsent composer text does not travel here, so unsent
+    // drafts come only from this computer's composer draft cache or a Host-saved `draft`.
+    unsentDraft: undefined,
     repo: session.repo,
     branch: session.branch,
     worktreeCwd:
