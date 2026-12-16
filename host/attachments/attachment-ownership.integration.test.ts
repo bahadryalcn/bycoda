@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { AddressInfo } from "node:net";
@@ -42,7 +43,8 @@ it("uploads with desktop ownership over real authenticated RPC and collects afte
       });
     await store.close();
     if (!resolve(directory).startsWith(resolve(prefix))) throw new Error("Unsafe fixture cleanup");
-    rmSync(directory, { recursive: true, force: true });
+    // Windows can hold a handle briefly after the server and database close.
+    await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   const device = await store.issueDevice("Synthetic desktop");
