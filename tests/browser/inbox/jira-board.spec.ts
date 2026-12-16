@@ -756,7 +756,8 @@ for (const { theme, width } of themeByWidth([480, 800, 1280])) {
     );
     const panel = page.locator(".inbox-list-panel");
     await expect(panel).toBeVisible();
-    await expect(panel).toHaveCSS("border-right-width", width === 480 ? "0px" : "1px");
+    await expect(panel).toHaveAttribute("data-surface-frame", "card");
+    await expect(panel).toHaveCSS("border-right-width", "1px");
     await page.screenshot({
       path: `temp/verification/2026-11-04-session-tools/inbox-frame-${theme}-${width}.png`,
       animations: "disabled",

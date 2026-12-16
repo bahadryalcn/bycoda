@@ -434,7 +434,8 @@ test("Claude usage meters show saved data and leave every reset action visible",
 
   const dialog = page.getByRole("dialog", { name: "Claude Code usage details", exact: true });
   await expect(dialog.getByRole("button", { name: "Personal", pressed: true })).toBeVisible();
-  await expect(dialog.getByText(/^Refresh failed\. Updated \d+m ago$/)).toBeVisible();
+  await expect(dialog.getByText(/^Updated \d+m ago$/)).toBeVisible();
+  await expect(dialog.getByText(/Refresh failed/)).toHaveCount(0);
   await expect(dialog.locator("[data-quota-reset-icon]")).toHaveCSS(
     "mask-image",
     /quota-reset\.png/,
