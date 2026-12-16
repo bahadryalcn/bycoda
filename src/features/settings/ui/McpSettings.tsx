@@ -3,6 +3,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { t, useLocale } from "../../../shared/i18n";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
 import { pathKey } from "../../../shared/lib/paths";
+import { observeResize } from "../../../shared/lib/observeResize";
 import { confirmInApp } from "../../../shared/model/appConfirm";
 import { InlineTextAction } from "../../../shared/ui/ActionHost";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
@@ -11,6 +12,7 @@ import { Button } from "../../../shared/ui/Button";
 import { ContinuousList } from "../../../shared/ui/ContinuousList";
 import { CollectionRow } from "../../../shared/ui/CollectionRow";
 import { EmptyState } from "../../../shared/ui/EmptyState";
+import { Heading } from "../../../shared/ui/Heading";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { SearchInput } from "../../../shared/ui/SearchInput";
@@ -323,6 +325,7 @@ function McpConnections({
   const [signInOnly, setSignInOnly] = useState(false);
   const [query, setQuery] = useRetainedState(`${stateKey}:query`, "");
   const [serverTab, setServerTab] = useState<{ tab: ServersTab; search: string }>();
+  const [repairName, setRepairName] = useState<string>();
   const [selected, setSelected] = useState<McpCatalogEntry | null>(null);
   const [added, setAdded] = useState<AddedMcpServer | null>(null);
   const [prefillName, setPrefillName] = useState<string | undefined>(undefined);
@@ -437,31 +440,42 @@ function McpConnections({
       (row) => `${MCP_PROVIDER_LABELS[row.provider]} ${scopeLabel(row.scope)}`,
     ).includes(search);
 
-  const visibleManaged = managedCatalog.filter((entry) => {
+  function needsCredentials(entry: McpCatalogEntry) {
+    const check = entry.hub && hub.checks?.get(entry.hub.name);
+    return !!check && "failed" in check && check.reason === "credentials";
+  }
+  function needsAccess(entry: McpCatalogEntry) {
     const status = statusOf(entry);
-    if (signInOnly && status !== "sign-in" && status !== "expired") return false;
-    return matchesSearch(entry);
-  });
+    return (
+      status === "sign-in" ||
+      status === "expired" ||
+      (status === "failed" && needsCredentials(entry))
+    );
+  }
+  const signInCount = managedCatalog.filter(needsAccess).length;
+  const filteringAccess = signInOnly && signInCount > 0;
+  const visibleManaged = managedCatalog.filter(
+    (entry) => matchesSearch(entry) && (!filteringAccess || needsAccess(entry)),
+  );
   const visibleDiscovered = discoveredCatalog.filter(matchesSearch);
   const activeTab =
     serverTab?.search === search
       ? serverTab.tab
-      : visibleDiscovered.length && !visibleManaged.length && !signInOnly
+      : visibleDiscovered.length && !visibleManaged.length && !filteringAccess
         ? "discovered"
         : search && visibleManaged.length && !visibleDiscovered.length
           ? "managed"
           : (serverTab?.tab ?? "managed");
   const showDiscovered = activeTab === "discovered";
-  const visibleServers = showDiscovered ? visibleDiscovered : visibleManaged;
-
-  function selectServerTab(tab: ServersTab) {
-    setServerTab({ tab, search });
+  const [wide, setWide] = useState(false);
+  function observeCatalogWidth(node: HTMLDivElement | null) {
+    if (node) return observeResize(node, (entry) => setWide(entry.contentRect.width >= 900));
   }
 
-  const signInCount = managedCatalog.filter((entry) => {
-    const status = statusOf(entry);
-    return status === "sign-in" || status === "expired";
-  }).length;
+  function selectServerTab(tab: ServersTab) {
+    if (tab === "discovered") setSignInOnly(false);
+    setServerTab({ tab, search });
+  }
 
   const resetSearch = () => {
     setSignInOnly(false);
@@ -587,7 +601,10 @@ function McpConnections({
 
   function quickSignIn(entry: McpCatalogEntry) {
     const hubEntry = entry.hub;
-    if (hubEntry?.kind === "http" && hubEntry.oauth !== "signed-in")
+    if (
+      hubEntry?.kind === "http" &&
+      (hubEntry.oauth !== "signed-in" || statusOf(entry) === "expired")
+    )
       return () => void hub.signIn(hubEntry.name);
     if (remote) return undefined;
     const row = entry.configs.find((config) => needsMcpSignIn(config));
@@ -668,8 +685,297 @@ function McpConnections({
     );
   }
 
+  function renderServers(showDiscovered: boolean) {
+    const visibleServers = showDiscovered ? visibleDiscovered : visibleManaged;
+    return checkingServers && catalog.length === 0 ? (
+      <SkeletonList
+        rows={3}
+        framed
+        leading="icon"
+        lines={2}
+        trailing="control"
+        density="comfortable"
+        seed={2}
+        label={t("Checking servers…")}
+      />
+    ) : !visibleServers.length ? (
+      search || (!showDiscovered && filteringAccess) ? (
+        <EmptyState
+          size="inline"
+          context="list"
+          kind="filtered"
+          onReset={resetSearch}
+          title={t("No MCP servers match your search.")}
+        />
+      ) : configWarningLines.length > 0 ? (
+        <InlineError
+          details={[describeMcpConfigWarnings(configWarnings), ...configWarningLines]
+            .filter(Boolean)
+            .filter((line, idx, all) => all.indexOf(line) === idx)
+            .join("\n")}
+          retry={{ onRetry: () => void refresh(), pending: loading || hub.pending }}
+        >
+          {discovery?.warnings.length
+            ? t("Some MCP settings could not be imported.")
+            : t("Some MCP configuration files could not be read, so their servers are not listed.")}
+        </InlineError>
+      ) : error || (!!remote && hub.error) ? null : (
+        <EmptyState
+          size="inline"
+          context="list"
+          title={
+            showDiscovered
+              ? t("No MCP servers found")
+              : t("No MCP servers configured. Add a server or choose another project.")
+          }
+        />
+      )
+    ) : (
+      <>
+        {!showDiscovered ? (
+          <Surface variant="card" frame="card" radius="card" padding="none">
+            <ContinuousList
+              rowAppearance="settings"
+              items={visibleManaged}
+              itemKey={(entry) => entry.name}
+              stateKey={`${stateKey}:managed:${filteringAccess ? "sign-in" : "all"}`}
+              estimateSize={40}
+              renderItem={(entry) => {
+                const status = statusOf(entry);
+                const signingIn = !!hub.signingIn && hub.signingIn === entry.hub?.name;
+                // A session asked the owner to sign in here; signing in answers it.
+                const requested =
+                  !!entry.hub &&
+                  !!hub.signInRequests?.some((request) => request.server === entry.hub!.name);
+                const signIn =
+                  status === "sign-in" || status === "expired" || requested
+                    ? quickSignIn(entry)
+                    : undefined;
+                const transport = (
+                  entry.hub?.kind ??
+                  entry.configs[0]?.transport ??
+                  ""
+                ).toUpperCase();
+                const account = entry.hub?.profile
+                  ? !globalOnly
+                    ? `${entry.hub.profile} · ${entry.hub.oauthInherited ? t("Global account") : t("Project account")}`
+                    : entry.hub.profile
+                  : entry.hub?.projectCredentialsConfigured && !globalOnly
+                    ? t("Project credentials")
+                    : entry.hub?.credentialsConfigured
+                      ? t("Saved credentials")
+                      : entry.hub?.oauth === "signed-in"
+                        ? globalOnly
+                          ? undefined
+                          : entry.hub.oauthInherited
+                            ? t("Global account")
+                            : t("Project account")
+                        : undefined;
+                const loadingText =
+                  status !== "off" && entry.hub?.direct && policy?.mode === "onDemand"
+                    ? t("Starts with session")
+                    : undefined;
+                const rowWarning = rowWarningFor(entry);
+                const owned = entry.hub?.managed ?? entry.hub?.imported;
+                const manageServer = hub.manageServer;
+                const [provider] = entry.configs;
+                const toggle =
+                  owned && manageServer && !entry.hub?.gatewayClient
+                    ? {
+                        on: owned.enabled,
+                        scope: scopeLabel(owned.scope),
+                        change: () =>
+                          void run(entry.name, "toggle", async () => {
+                            await manageServer(owned.scope, {
+                              action: "setEnabled",
+                              name: owned.name,
+                              revision: owned.revision,
+                              enabled: !owned.enabled,
+                            });
+                          }),
+                      }
+                    : !entry.hub && entry.configs.length === 1 && canToggle(provider)
+                      ? {
+                          on: provider.enabled !== false,
+                          scope: `${MCP_PROVIDER_LABELS[provider.provider]} · ${scopeLabel(provider.scope)}`,
+                          change: () => void actions.setEnabled(provider),
+                        }
+                      : undefined;
+                const repair = status === "failed" && needsCredentials(entry);
+                const rowAction =
+                  signingIn && hub.cancelSignIn ? (
+                    <InlineTextAction reveal="always" onClick={hub.cancelSignIn}>
+                      {t("Cancel")}
+                    </InlineTextAction>
+                  ) : repair ? (
+                    <InlineTextAction
+                      reveal="always"
+                      disabled={actions.locked || !!hub.busy || !!hub.signingIn}
+                      onClick={() => {
+                        setAdded(null);
+                        setRepairName(entry.name);
+                        setSelected(entry);
+                      }}
+                    >
+                      {t("Reconnect")}
+                    </InlineTextAction>
+                  ) : signIn ? (
+                    <InlineTextAction
+                      reveal="always"
+                      disabled={actions.locked || !!hub.busy || !!hub.signingIn}
+                      onClick={signIn}
+                    >
+                      {status === "expired" ? t("Reconnect") : t("Sign in")}
+                    </InlineTextAction>
+                  ) : toggle ? (
+                    <Toggle
+                      label={t("Enable {p0} in {p1}", {
+                        p0: mcpEntryLabel(entry),
+                        p1: toggle.scope,
+                      })}
+                      on={toggle.on}
+                      disabled={actions.locked || !!hub.busy || !!hub.signingIn}
+                      onChange={toggle.change}
+                    />
+                  ) : undefined;
+                // A failed connection is re-tested from the row; the detail keeps the full check.
+                const hubName = entry.hub?.name;
+                const checkConnection = hub.checkConnection;
+                const recheck =
+                  status === "failed" &&
+                  !repair &&
+                  hubName &&
+                  checkConnection &&
+                  !signIn &&
+                  !signingIn ? (
+                    <InlineTextAction
+                      reveal="always"
+                      loading={busy === `${entry.name}:check`}
+                      disabled={actions.locked || !!hub.busy || busy !== ""}
+                      onClick={() =>
+                        void run(entry.name, "check", async () => {
+                          await checkConnection(hubName);
+                        })
+                      }
+                    >
+                      {t("Check again")}
+                    </InlineTextAction>
+                  ) : undefined;
+                const trailingText =
+                  repair ||
+                  status === "configured" ||
+                  (status === "sign-in" && (signIn || signingIn))
+                    ? undefined
+                    : statusLabel(status);
+                return (
+                  <CollectionRow
+                    key={entry.name}
+                    interactionOpen
+                    leading={
+                      <StatusDot
+                        tone={status === "off" ? "muted" : STATUS_TONE[status]}
+                        label={statusLabel(status)}
+                      />
+                    }
+                    title={mcpEntryLabel(entry)}
+                    secondary={[
+                      transport,
+                      entry.hub?.gatewayClient ? t("Connects to bycoda") : undefined,
+                      entry.hub?.overridesGlobal ? t("Overrides global connection") : undefined,
+                      requested ? t("Sign-in requested") : undefined,
+                      repair ? t("Connection failed") : account,
+                      loadingText,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                    trailing={rowWarning || rowAction || recheck ? undefined : trailingText}
+                    action={
+                      rowWarning || rowAction || recheck ? (
+                        <span className={styles.rowActions}>
+                          {trailingText &&
+                            (!toggle ||
+                              status === "off" ||
+                              status === "failed" ||
+                              status === "expired") && (
+                              <Text as="span" size="caption" tone="secondary">
+                                {trailingText}
+                              </Text>
+                            )}
+                          {rowWarning ? renderRowWarning(rowWarning) : null}
+                          {recheck}
+                          {rowAction}
+                        </span>
+                      ) : undefined
+                    }
+                    onOpen={() => {
+                      setAdded(null);
+                      setSelected(entry);
+                    }}
+                    primary={{ "aria-label": t("Open {p0}", { p0: mcpEntryLabel(entry) }) }}
+                  />
+                );
+              }}
+            />
+          </Surface>
+        ) : (
+          <Surface variant="card" frame="card" radius="card" padding="none">
+            <ContinuousList
+              rowAppearance="settings"
+              items={visibleDiscovered}
+              itemKey={(entry) => entry.name}
+              stateKey={`${stateKey}:discovered`}
+              estimateSize={40}
+              renderItem={(entry) => {
+                const transport = (
+                  entry.hub?.kind ??
+                  entry.configs[0]?.transport ??
+                  ""
+                ).toUpperCase();
+                const foundIn = [
+                  ...new Set([
+                    ...entry.configs.map((config) => MCP_PROVIDER_LABELS[config.provider]),
+                    ...(entry.hub?.sources ?? []).map(sourceLabel),
+                  ]),
+                ].join(", ");
+                const addingThis = importingName === entry.name;
+                const openDetails = () => {
+                  setAdded(null);
+                  setSelected(entry);
+                };
+                const rowWarning = rowWarningFor(entry);
+                return (
+                  <CollectionRow
+                    key={entry.name}
+                    interactionOpen
+                    leading={discoveredLeadingIcon(entry)}
+                    title={mcpEntryLabel(entry)}
+                    secondary={[transport, foundIn].filter(Boolean).join(" · ")}
+                    action={
+                      <span className={styles.rowActions}>
+                        {rowWarning ? renderRowWarning(rowWarning) : null}
+                        <InlineTextAction
+                          reveal="always"
+                          disabled={actions.locked || !!hub.busy || !!hub.signingIn}
+                          onClick={() => void importDiscovered(entry)}
+                        >
+                          {addingThis ? t("Adding…") : t("Add")}
+                        </InlineTextAction>
+                      </span>
+                    }
+                    onOpen={openDetails}
+                    primary={{ "aria-label": t("Open {p0}", { p0: mcpEntryLabel(entry) }) }}
+                  />
+                );
+              }}
+            />
+          </Surface>
+        )}
+      </>
+    );
+  }
   return (
     <div
+      ref={observeCatalogWidth}
       id="setting-mcp-servers"
       data-setting-id="mcp-servers"
       tabIndex={-1}
@@ -688,25 +994,6 @@ function McpConnections({
           />
         </div>
         <div className={styles.filters}>
-          {localHub ? (
-            <Button
-              id="setting-mcp-byshoot"
-              data-setting-id="mcp-byshoot"
-              className={styles.byShoot}
-              variant="ghost"
-              size="sm"
-              loading={busy === "byshoot:add"}
-              disabled={byShootBusy || byShootUnavailable}
-              disabledReason={
-                byShootBusy
-                  ? t("Wait for the current operation to finish")
-                  : t("Server settings are unavailable on this computer.")
-              }
-              onClick={openByShoot}
-            >
-              {byShoot ? t("Open {p0}", { p0: "ByShoot" }) : t("Add {p0}", { p0: "ByShoot" })}
-            </Button>
-          ) : null}
           {warningItems.length > 0 ? (
             <WarningBadgeTooltip
               label={t("{p0} warnings", { p0: warningItems.length })}
@@ -720,10 +1007,10 @@ function McpConnections({
           {signInCount > 0 ? (
             <Button
               size="sm"
-              variant={!showDiscovered && signInOnly ? "secondary" : "ghost"}
-              aria-pressed={!showDiscovered && signInOnly}
+              variant={filteringAccess ? "secondary" : "ghost"}
+              aria-pressed={filteringAccess}
               onClick={() => {
-                setSignInOnly(showDiscovered || !signInOnly);
+                setSignInOnly(!filteringAccess);
                 selectServerTab("managed");
               }}
             >
@@ -785,297 +1072,44 @@ function McpConnections({
           {servers.length ? t("Showing the last successful result.") : undefined}
         </InlineError>
       ) : null}
-      <Tabs value={activeTab} onValueChange={selectServerTab} panels="shared">
-        <TabList
-          label={t("MCP servers")}
-          appearance="track"
-          scroll="wrap"
-          items={[
-            { value: "managed", label: t("MCP servers"), count: visibleManaged.length },
-            {
-              value: "discovered",
-              label: t("Found in your agents"),
-              count: visibleDiscovered.length,
-            },
-          ]}
-        />
-        <TabPanel>
-          {checkingServers && catalog.length === 0 ? (
-            <SkeletonList
-              rows={3}
-              framed
-              leading="icon"
-              lines={2}
-              trailing="control"
-              density="comfortable"
-              seed={2}
-              label={t("Checking servers…")}
-            />
-          ) : !visibleServers.length ? (
-            search || (!showDiscovered && signInOnly) ? (
-              <EmptyState
-                size="inline"
-                context="list"
-                kind="filtered"
-                onReset={resetSearch}
-                title={t("No MCP servers match your search.")}
-              />
-            ) : configWarningLines.length > 0 ? (
-              <InlineError
-                details={[describeMcpConfigWarnings(configWarnings), ...configWarningLines]
-                  .filter(Boolean)
-                  .filter((line, idx, all) => all.indexOf(line) === idx)
-                  .join("\n")}
-                retry={{ onRetry: () => void refresh(), pending: loading || hub.pending }}
-              >
-                {discovery?.warnings.length
-                  ? t("Some MCP settings could not be imported.")
-                  : t(
-                      "Some MCP configuration files could not be read, so their servers are not listed.",
-                    )}
-              </InlineError>
-            ) : error || (!!remote && hub.error) ? null : (
-              <EmptyState
-                size="inline"
-                context="list"
-                title={
-                  showDiscovered
-                    ? t("No MCP servers found")
-                    : t("No MCP servers configured. Add a server or choose another project.")
-                }
-              />
-            )
-          ) : (
-            <>
-              {!showDiscovered ? (
-                <Surface variant="card" frame="card" radius="card" padding="none">
-                  <ContinuousList
-                    height="compact"
-                    rowAppearance="settings"
-                    items={visibleManaged}
-                    itemKey={(entry) => entry.name}
-                    stateKey={`${stateKey}:managed:${signInOnly ? "sign-in" : "all"}`}
-                    estimateSize={40}
-                    renderItem={(entry) => {
-                      const status = statusOf(entry);
-                      const signingIn = !!hub.signingIn && hub.signingIn === entry.hub?.name;
-                      // A session asked the owner to sign in here; signing in answers it.
-                      const requested =
-                        !!entry.hub &&
-                        !!hub.signInRequests?.some((request) => request.server === entry.hub!.name);
-                      const signIn =
-                        status === "sign-in" || status === "expired" || requested
-                          ? quickSignIn(entry)
-                          : undefined;
-                      const transport = (
-                        entry.hub?.kind ??
-                        entry.configs[0]?.transport ??
-                        ""
-                      ).toUpperCase();
-                      const account = entry.hub?.profile
-                        ? !globalOnly
-                          ? `${entry.hub.profile} · ${entry.hub.oauthInherited ? t("Global account") : t("Project account")}`
-                          : entry.hub.profile
-                        : entry.hub?.projectCredentialsConfigured && !globalOnly
-                          ? t("Project credentials")
-                          : entry.hub?.credentialsConfigured
-                            ? t("Saved credentials")
-                            : entry.hub?.oauth === "signed-in"
-                              ? globalOnly
-                                ? undefined
-                                : entry.hub.oauthInherited
-                                  ? t("Global account")
-                                  : t("Project account")
-                              : undefined;
-                      const loadingText =
-                        status !== "off" && entry.hub?.direct && policy?.mode === "onDemand"
-                          ? t("Starts with session")
-                          : undefined;
-                      const rowWarning = rowWarningFor(entry);
-                      const owned = entry.hub?.managed ?? entry.hub?.imported;
-                      const manageServer = hub.manageServer;
-                      const [provider] = entry.configs;
-                      const toggle =
-                        owned && manageServer && !entry.hub?.gatewayClient
-                          ? {
-                              on: owned.enabled,
-                              scope: scopeLabel(owned.scope),
-                              change: () =>
-                                void run(entry.name, "toggle", async () => {
-                                  await manageServer(owned.scope, {
-                                    action: "setEnabled",
-                                    name: owned.name,
-                                    revision: owned.revision,
-                                    enabled: !owned.enabled,
-                                  });
-                                }),
-                            }
-                          : !entry.hub && entry.configs.length === 1 && canToggle(provider)
-                            ? {
-                                on: provider.enabled !== false,
-                                scope: `${MCP_PROVIDER_LABELS[provider.provider]} · ${scopeLabel(provider.scope)}`,
-                                change: () => void actions.setEnabled(provider),
-                              }
-                            : undefined;
-                      const rowAction =
-                        signingIn && hub.cancelSignIn ? (
-                          <InlineTextAction reveal="always" onClick={hub.cancelSignIn}>
-                            {t("Cancel")}
-                          </InlineTextAction>
-                        ) : signIn ? (
-                          <InlineTextAction
-                            reveal="always"
-                            disabled={actions.locked || !!hub.busy || !!hub.signingIn}
-                            onClick={signIn}
-                          >
-                            {t("Sign in")}
-                          </InlineTextAction>
-                        ) : toggle ? (
-                          <Toggle
-                            label={t("Enable {p0} in {p1}", {
-                              p0: mcpEntryLabel(entry),
-                              p1: toggle.scope,
-                            })}
-                            on={toggle.on}
-                            disabled={actions.locked || !!hub.busy || !!hub.signingIn}
-                            onChange={toggle.change}
-                          />
-                        ) : undefined;
-                      // A failed connection is re-tested from the row; the detail keeps the full check.
-                      const hubName = entry.hub?.name;
-                      const checkConnection = hub.checkConnection;
-                      const recheck =
-                        status === "failed" &&
-                        hubName &&
-                        checkConnection &&
-                        !signIn &&
-                        !signingIn ? (
-                          <InlineTextAction
-                            reveal="always"
-                            loading={busy === `${entry.name}:check`}
-                            disabled={actions.locked || !!hub.busy || busy !== ""}
-                            onClick={() =>
-                              void run(entry.name, "check", async () => {
-                                await checkConnection(hubName);
-                              })
-                            }
-                          >
-                            {t("Check again")}
-                          </InlineTextAction>
-                        ) : undefined;
-                      const trailingText =
-                        status === "configured" || (status === "sign-in" && (signIn || signingIn))
-                          ? undefined
-                          : statusLabel(status);
-                      return (
-                        <CollectionRow
-                          key={entry.name}
-                          interactionOpen
-                          leading={
-                            <StatusDot
-                              tone={status === "off" ? "muted" : STATUS_TONE[status]}
-                              label={statusLabel(status)}
-                            />
-                          }
-                          title={mcpEntryLabel(entry)}
-                          secondary={[
-                            transport,
-                            entry.hub?.gatewayClient ? t("Connects to bycoda") : undefined,
-                            entry.hub?.overridesGlobal
-                              ? t("Overrides global connection")
-                              : undefined,
-                            requested ? t("Sign-in requested") : undefined,
-                            account,
-                            loadingText,
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")}
-                          trailing={rowWarning || rowAction || recheck ? undefined : trailingText}
-                          action={
-                            rowWarning || rowAction || recheck ? (
-                              <span className={styles.rowActions}>
-                                {trailingText &&
-                                  (!toggle ||
-                                    status === "off" ||
-                                    status === "failed" ||
-                                    status === "expired") && (
-                                    <Text as="span" size="caption" tone="secondary">
-                                      {trailingText}
-                                    </Text>
-                                  )}
-                                {rowWarning ? renderRowWarning(rowWarning) : null}
-                                {recheck}
-                                {rowAction}
-                              </span>
-                            ) : undefined
-                          }
-                          onOpen={() => {
-                            setAdded(null);
-                            setSelected(entry);
-                          }}
-                          primary={{ "aria-label": t("Open {p0}", { p0: mcpEntryLabel(entry) }) }}
-                        />
-                      );
-                    }}
-                  />
-                </Surface>
-              ) : (
-                <Surface variant="card" frame="card" radius="card" padding="none">
-                  <ContinuousList
-                    height="compact"
-                    rowAppearance="settings"
-                    items={visibleDiscovered}
-                    itemKey={(entry) => entry.name}
-                    stateKey={`${stateKey}:discovered`}
-                    estimateSize={40}
-                    renderItem={(entry) => {
-                      const transport = (
-                        entry.hub?.kind ??
-                        entry.configs[0]?.transport ??
-                        ""
-                      ).toUpperCase();
-                      const foundIn = [
-                        ...new Set([
-                          ...entry.configs.map((config) => MCP_PROVIDER_LABELS[config.provider]),
-                          ...(entry.hub?.sources ?? []).map(sourceLabel),
-                        ]),
-                      ].join(", ");
-                      const addingThis = importingName === entry.name;
-                      const rowWarning = rowWarningFor(entry);
-                      return (
-                        <CollectionRow
-                          key={entry.name}
-                          interactionOpen
-                          leading={discoveredLeadingIcon(entry)}
-                          title={mcpEntryLabel(entry)}
-                          secondary={[transport, foundIn].filter(Boolean).join(" · ")}
-                          action={
-                            <span className={styles.rowActions}>
-                              {rowWarning ? renderRowWarning(rowWarning) : null}
-                              <InlineTextAction
-                                reveal="always"
-                                disabled={actions.locked || !!hub.busy || !!hub.signingIn}
-                                onClick={() => void importDiscovered(entry)}
-                              >
-                                {addingThis ? t("Adding…") : t("Add")}
-                              </InlineTextAction>
-                            </span>
-                          }
-                          onOpen={() => {
-                            setAdded(null);
-                            setSelected(entry);
-                          }}
-                          primary={{ "aria-label": t("Open {p0}", { p0: mcpEntryLabel(entry) }) }}
-                        />
-                      );
-                    }}
-                  />
-                </Surface>
-              )}
-            </>
-          )}
-        </TabPanel>
-      </Tabs>
+      {wide && discoveredCatalog.length > 0 ? (
+        <div className={styles.catalog}>
+          {(["managed", "discovered"] as const).map((tab) => {
+            const found = tab === "discovered";
+            const label = found ? t("Found in your agents") : t("MCP servers");
+            return (
+              <section key={tab} aria-label={label} className={styles.column}>
+                <Heading level={3} size="item">
+                  <span className={styles.heading}>
+                    {label}
+                    <Text as="span" size="caption" tone="secondary">
+                      {found ? visibleDiscovered.length : visibleManaged.length}
+                    </Text>
+                  </span>
+                </Heading>
+                {renderServers(found)}
+              </section>
+            );
+          })}
+        </div>
+      ) : (
+        <Tabs value={activeTab} onValueChange={selectServerTab} panels="shared">
+          <TabList
+            label={t("MCP servers")}
+            appearance="track"
+            scroll="wrap"
+            items={[
+              { value: "managed", label: t("MCP servers"), count: visibleManaged.length },
+              {
+                value: "discovered",
+                label: t("Found in your agents"),
+                count: visibleDiscovered.length,
+              },
+            ]}
+          />
+          <TabPanel>{renderServers(showDiscovered)}</TabPanel>
+        </Tabs>
+      )}
       {hub.waiting ? (
         <SettingsFeedback state="loading" immediate>
           {t("Finish signing in in your browser…")}
@@ -1133,14 +1167,38 @@ function McpConnections({
           />
         </Row>
       </Group>
-      <McpBuiltInTools
-        key={stateKey}
-        sessions={hub.error ? undefined : hub.loading?.builtInSessions}
-        pending={hub.pending}
-      />
+      <div className={styles.utilities}>
+        <div className={styles.history}>
+          <McpBuiltInTools
+            key={stateKey}
+            sessions={hub.error ? undefined : hub.loading?.builtInSessions}
+            pending={hub.pending}
+          />
+        </div>
+        {localHub ? (
+          <Button
+            id="setting-mcp-byshoot"
+            data-setting-id="mcp-byshoot"
+            className={styles.byShoot}
+            variant="ghost"
+            size="sm"
+            loading={busy === "byshoot:add"}
+            disabled={byShootBusy || byShootUnavailable}
+            disabledReason={
+              byShootBusy
+                ? t("Wait for the current operation to finish")
+                : t("Server settings are unavailable on this computer.")
+            }
+            onClick={openByShoot}
+          >
+            {byShoot ? t("Open {p0}", { p0: "ByShoot" }) : t("Add {p0}", { p0: "ByShoot" })}
+          </Button>
+        ) : null}
+      </div>
       {open ? (
         <McpServerDetail
           entry={open}
+          repairCredentials={repairName === open.name}
           status={statusOf(open)}
           cwd={cwd}
           globalOnly={globalOnly}
@@ -1151,6 +1209,7 @@ function McpConnections({
           stale={!current}
           onClose={() => {
             setAdded(null);
+            setRepairName(undefined);
             setSelected(null);
           }}
         />

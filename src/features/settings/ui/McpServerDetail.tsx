@@ -142,6 +142,7 @@ export function McpServerDetail({
   hub,
   actions,
   stale = false,
+  repairCredentials = false,
   onClose,
 }: {
   entry: McpCatalogEntry;
@@ -153,6 +154,7 @@ export function McpServerDetail({
   hub: McpHub;
   actions: McpRowActions;
   stale?: boolean;
+  repairCredentials?: boolean;
   onClose: () => void;
 }) {
   const hubEntry = entry.hub;
@@ -185,7 +187,9 @@ export function McpServerDetail({
           ? t("Wait for the current MCP operation to finish.")
           : undefined);
   const [fileError, setFileError] = useState("");
-  const [credentialsOpen, setCredentialsOpen] = useState(false);
+  const [credentialsOpen, setCredentialsOpen] = useState(
+    repairCredentials && !stale && (!globalOnly || managed?.scope === "user"),
+  );
   const [callbackUrl, setCallbackUrl] = useState("");
   const [completingCallback, setCompletingCallback] = useState(false);
   const [managedEditor, setManagedEditor] = useState<
@@ -195,6 +199,7 @@ export function McpServerDetail({
   const changingManaged = useRef(false);
   const manageServer = hub.manageServer;
   const credentialRequest = hub.projectCredentials;
+  const lastCheck = hubEntry && hub.checks?.get(hubEntry.name);
   const credentialConfigured = hubEntry?.projectCredentialsConfigured === true;
   const hasHubOAuth =
     hubEntry?.oauth === "signed-in" || hubEntry?.oauth === "expired" || hubEntry?.oauth === "error";
@@ -430,7 +435,9 @@ export function McpServerDetail({
                         {hubEntry.oauthInherited ? t("Sign out for this project") : t("Sign out")}
                       </Button>
                     ) : null}
-                    {hubEntry.oauth !== "signed-in" || hubEntry.oauthInherited ? (
+                    {hubEntry.oauth !== "signed-in" ||
+                    hubEntry.oauthInherited ||
+                    status === "expired" ? (
                       <Button
                         size="sm"
                         variant="secondary"
@@ -444,7 +451,11 @@ export function McpServerDetail({
                         }
                         onClick={() => void hub.signIn(hubEntry.name)}
                       >
-                        {hubEntry.oauthInherited ? t("Use a different account") : t("Sign in")}
+                        {status === "expired"
+                          ? t("Reconnect")
+                          : hubEntry.oauthInherited
+                            ? t("Use a different account")
+                            : t("Sign in")}
                       </Button>
                     ) : null}
                     {hub.signingIn === hubEntry.name && hub.cancelSignIn ? (
@@ -802,6 +813,9 @@ export function McpServerDetail({
           projectName={globalOnly ? undefined : projectName(cwd)}
           kind={hubEntry.kind}
           configured={credentialConfigured}
+          jiraToken={
+            !!lastCheck && "failed" in lastCheck && lastCheck.credentialName === "JIRA_API_TOKEN"
+          }
           request={credentialRequest}
           onClose={() => setCredentialsOpen(false)}
         />

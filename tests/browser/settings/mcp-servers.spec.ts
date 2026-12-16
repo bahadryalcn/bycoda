@@ -1,7 +1,9 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { settleLayout, THEMES, themeByWidth, WINDOW_WIDTHS } from "../support/uiLayoutAssertions";
 
+const catalogList = (page: Page, name: RegExp) =>
+  page.getByRole("tabpanel", { name }).or(page.getByRole("region", { name }));
 const out = "temp/verification/overnight-wave3/mcp";
 
 // Neither theme nor width changes what this asserts: one run at the default width.
@@ -12,7 +14,7 @@ for (const { theme, width } of themeByWidth([1280]))
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/tests/browser/settings/mcp-servers.html?adopted&theme=${theme}`);
     await page.getByRole("radio", { name: "Project", exact: true }).click();
-    const list = page.getByRole("tabpanel", { name: /^MCP servers/ });
+    const list = catalogList(page, /^MCP servers/);
     await expect(list.getByText(/Overrides global connection/)).toHaveCount(1);
     await list.getByRole("button", { name: "Open hostinger" }).click();
     const detail = page.getByRole("dialog", { name: "hostinger" });
@@ -26,7 +28,7 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/tests/browser/settings/mcp-servers.html?adopted&theme=${theme}`);
-    const list = page.getByRole("tabpanel", { name: /^MCP servers/ });
+    const list = catalogList(page, /^MCP servers/);
     const warningSummary = page.getByRole("img", { name: "2 warnings" });
     const rowWarning = list.getByRole("img", {
       name: "Source settings changed. Open to update.",
@@ -84,17 +86,14 @@ test("Found in your agents imports a server with one click and starts sign-in", 
 }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/tests/browser/settings/mcp-servers.html");
-  // Configured servers lead; agent discoveries start folded once servers exist.
-  const foundTab = page.getByRole("tab", { name: /^Found in your agents/ });
-  await expect(foundTab).toHaveAttribute("aria-selected", "false");
-  await foundTab.click();
-  const found = page.getByRole("tabpanel", { name: /^Found in your agents/ });
+  await expect(page.getByRole("region", { name: "Found in your agents" })).toBeVisible();
+  const found = catalogList(page, /^Found in your agents/);
   const notionBtn = found.getByRole("button", { name: "Open notion" });
   await expect(notionBtn).toBeVisible();
   const notionRow = notionBtn.locator("..");
   await notionRow.getByRole("button", { name: "Add", exact: true }).click();
   // Moves into the primary MCP servers list and automatically starts sign-in for HTTP servers.
-  const primary = page.getByRole("tabpanel", { name: /^MCP servers/ });
+  const primary = catalogList(page, /^MCP servers/);
   const importedBtn = primary.getByRole("button", { name: "Open notion" });
   await expect(importedBtn).toBeVisible();
   const importedRow = importedBtn.locator("..");
@@ -156,7 +155,7 @@ for (const theme of ["light", "dark"] as const)
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/tests/browser/settings/mcp-servers.html?memoryStop&theme=${theme}`);
-      const list = page.getByRole("tabpanel", { name: /^MCP servers/ });
+      const list = catalogList(page, /^MCP servers/);
       await list.getByRole("button", { name: "Open firebase" }).click();
       const detail = page.getByRole("dialog", { name: "firebase" });
       await expect(
@@ -192,7 +191,7 @@ test("MCP connection failure shows an account recovery step", async ({ page }) =
   await expect(detail.getByRole("button", { name: "Test connection" })).toBeEnabled();
 });
 
-test("MCP expiration keeps a warning badge beside the sign-in action", async ({ page }) => {
+test("MCP expiration keeps a warning badge beside the reconnect action", async ({ page }) => {
   await page.goto("/tests/browser/settings/mcp-servers.html");
   await page.getByRole("button", { name: "Open stripe" }).click();
   const detail = page.getByRole("dialog", { name: "stripe" });
@@ -200,7 +199,34 @@ test("MCP expiration keeps a warning badge beside the sign-in action", async ({ 
     .locator('[data-variant="label"][data-tone]')
     .filter({ hasText: /^Expired$/ });
   await expect(badge).toHaveAttribute("data-tone", "warning");
-  await expect(detail.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  await expect(detail.getByRole("button", { name: "Reconnect", exact: true })).toBeVisible();
+});
+
+test("MCP large catalog resizes without losing search and routes rejected tokens to credentials", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1200, height: 960 });
+  await page.goto("/tests/browser/settings/mcp-servers.html?adopted&largeCatalog&theme=dark");
+  const primary = page.getByRole("region", { name: "MCP servers" });
+  const found = page.getByRole("region", { name: "Found in your agents" });
+  await expect(primary.getByRole("heading")).toHaveText(/MCP servers\s*19/);
+  await expect(found.getByRole("heading")).toHaveText(/Found in your agents\s*41/);
+  await settleLayout(page);
+  expect((await primary.boundingBox())!.height).toBeGreaterThan(400);
+  await page.screenshot({ path: `${out}/large-catalog.png` });
+  const input = page.getByRole("searchbox", { name: "Search MCP servers" });
+  await input.fill("atlassian");
+  await page.setViewportSize({ width: 760, height: 900 });
+  await expect(page.getByRole("tab", { name: /MCP servers/ })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(input).toHaveValue("atlassian");
+  await page.getByRole("button", { name: "Reconnect", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "Environment variable" })).toHaveValue(
+    "JIRA_API_TOKEN",
+  );
+  await expect(page.getByRole("button", { name: "Save credentials" })).toBeVisible();
 });
 
 test("MCP sign-in failure keeps a danger badge beside the retry action", async ({ page }) => {
@@ -223,8 +249,8 @@ for (const { theme, width } of THEMES.flatMap((theme) =>
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/tests/browser/settings/mcp-servers.html?adopted&theme=${theme}`);
-    const list = page.getByRole("tabpanel", { name: /^MCP servers/ });
-    const found = page.getByRole("tabpanel", { name: /^Found in your agents/ });
+    const list = catalogList(page, /^MCP servers/);
+    const found = catalogList(page, /^Found in your agents/);
     const serversTab = page.getByRole("tab", { name: /^MCP servers/ });
     const foundTab = page.getByRole("tab", { name: /^Found in your agents/ });
     // Built-in tool history is collapsed by default and opens on demand.
@@ -235,14 +261,26 @@ for (const { theme, width } of THEMES.flatMap((theme) =>
     await expect(list.getByRole("button", { name: "Open firebase" })).toHaveCount(1);
     await expect(list.getByRole("button", { name: "Open stripe" })).toBeVisible();
     await expect(list.getByText(/Global · When needed/)).toHaveCount(0);
-    await expect(foundTab).toBeVisible();
-    await expect(foundTab).toHaveText(/Found in your agents\s*\d/);
+    const split = width >= 932;
+    if (split) {
+      await expect(foundTab).toHaveCount(0);
+      await expect(found.getByRole("heading")).toHaveText(/Found in your agents\s*\d/);
+      const left = await list.boundingBox();
+      const right = await found.boundingBox();
+      expect(right!.x).toBeGreaterThan(left!.x + left!.width - 1);
+      expect(right!.y).toBeCloseTo(left!.y, 0);
+    } else {
+      await expect(foundTab).toBeVisible();
+      await expect(foundTab).toHaveText(/Found in your agents\s*\d/);
+    }
     await expect(list.getByRole("switch", { name: "Enable cloudflare in Global" })).toBeVisible();
     await settleLayout(page);
     await page.screenshot({ path: `${out}/servers-${theme}-${width}.png`, animations: "disabled" });
-    await serversTab.focus();
-    await page.keyboard.press("ArrowRight");
-    await expect(foundTab).toHaveAttribute("aria-selected", "true");
+    if (!split) {
+      await serversTab.focus();
+      await page.keyboard.press("ArrowRight");
+      await expect(foundTab).toHaveAttribute("aria-selected", "true");
+    }
     await expect(found.getByRole("button", { name: "Open blender" })).toHaveCount(1);
     await expect(found.getByRole("button", { name: "Open notion" })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
@@ -253,7 +291,7 @@ for (const { theme, width } of THEMES.flatMap((theme) =>
       animations: "disabled",
     });
 
-    await serversTab.click();
+    if (!split) await serversTab.click();
     await historySummary.click();
     await expect(page.getByText("Integration cleanup")).toBeVisible();
     await expect(page.getByText(/^Attached · Last verified/)).toBeVisible();
@@ -320,7 +358,7 @@ for (const theme of THEMES)
       ).toBeVisible();
       await page.screenshot({ path: `${dir}/mcp-detail-${theme}-${width}.png` });
       await page.keyboard.press("Escape");
-      const list = page.getByRole("tabpanel", { name: /^MCP servers/ });
+      const list = catalogList(page, /^MCP servers/);
       const row = list.locator("[data-collection-row]").filter({
         has: page.getByRole("button", { name: "Open linear" }),
       });

@@ -90,6 +90,18 @@ const oauth = [
   { name: "notion", state: "none" },
 ];
 const search = new URLSearchParams(location.search);
+if (search.has("largeCatalog")) {
+  for (let index = 0; index < 14; index++) {
+    const name = index === 0 ? "mcp-atlassian" : `service-${index}`;
+    inventory.push({
+      ...hubServer(name, "stdio", ["bycoda"], []),
+      credentialsConfigured: index === 0,
+      managed: { name, scope: "user", enabled: true, revision: "v1" },
+    });
+  }
+  for (let index = 0; index < 36; index++)
+    inventory.push(hubServer(`agent-service-${index}`, "http", ["codex"], []));
+}
 const machine = {
   id: "local",
   name: "Local",
@@ -185,6 +197,18 @@ mockIPC(
             }
           : {}),
         connectionChecks: true,
+        ...(search.has("largeCatalog")
+          ? {
+              lastChecks: {
+                "mcp-atlassian": {
+                  checkedAt: Date.now(),
+                  failed: true,
+                  reason: "credentials",
+                  credentialName: "JIRA_API_TOKEN",
+                },
+              },
+            }
+          : {}),
         builtInSessions: [
           {
             id: "mcp-chat",

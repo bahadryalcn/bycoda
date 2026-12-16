@@ -19,6 +19,7 @@ export function McpProjectCredentials({
   projectName,
   kind,
   configured,
+  jiraToken = false,
   request,
   onClose,
 }: {
@@ -28,20 +29,22 @@ export function McpProjectCredentials({
   projectName?: string;
   kind: "http" | "stdio";
   configured: boolean;
+  jiraToken?: boolean;
   request: NonNullable<McpHub["projectCredentials"]>;
   onClose: () => void;
 }) {
   const http = kind === "http";
+  const initialName = http ? "Authorization" : jiraToken ? "JIRA_API_TOKEN" : "";
   const formId = useId();
   const nextId = useRef(1);
   const operating = useRef(false);
   const [fields, setFields] = useState<CredentialField[]>([
-    { id: 0, name: http ? "Authorization" : "", value: "" },
+    { id: 0, name: initialName, value: "" },
   ]);
   const [busy, setBusy] = useState(false);
   const [errorTitle, setErrorTitle] = useState("");
   const dirty = fields.some(
-    (field) => field.value || field.name !== (field.id === 0 && http ? "Authorization" : ""),
+    (field) => field.value || field.name !== (field.id === 0 ? initialName : ""),
   );
 
   async function close() {
