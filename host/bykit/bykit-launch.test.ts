@@ -24,7 +24,7 @@ it("checks the child-visible path, cwd and hook switch across provider launches"
     const { writeFileSync, realpathSync } = require('node:fs');
     writeFileSync(path.join(__dirname, process.argv[2]), JSON.stringify({
       active: process.env.PATH.split(path.delimiter)[0] === process.argv[3],
-      cwd: realpathSync(process.cwd()) === realpathSync(__dirname),
+      cwd: realpathSync.native(process.cwd()) === realpathSync.native(__dirname),
       agent: process.env.BYKIT_AGENT || null,
       guided: process.env.BYKIT_HOST_GUIDED ?? null,
       mcpCwd: process.env.BYKIT_CWD ?? null,
@@ -142,11 +142,11 @@ it.each(["enabled", "disabled", "pinned"])(
         () => JSON.parse(readFileSync(join(root, "observed.json"), "utf8")),
         { timeout: 5000 },
       );
-      expect(realpathSync(result.launcher)).toBe(realpathSync(root));
+      expect(realpathSync.native(result.launcher)).toBe(realpathSync.native(root));
       if (mode === "disabled") expect(result.workspace).toBeUndefined();
       else
-        expect(realpathSync(result.workspace)).toBe(
-          realpathSync(mode === "pinned" ? pinned : project),
+        expect(realpathSync.native(result.workspace)).toBe(
+          realpathSync.native(mode === "pinned" ? pinned : project),
         );
     } finally {
       vi.unstubAllEnvs();

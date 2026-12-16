@@ -157,6 +157,7 @@ export function DelegatedRetentionFixture() {
     <main
       className="relative flex h-dvh min-w-0 flex-col gap-4 bg-background-base p-4 text-content"
       data-session-drop
+      data-session-body
     >
       <p>Delegated session retention fixture</p>
       <Button
@@ -169,7 +170,7 @@ export function DelegatedRetentionFixture() {
           <SubagentStack blocks={cards} live={!!parent.busy} />
         </DelegatedRunOwner.Provider>
       </div>
-      <div data-composer>
+      <div data-session-composer data-composer>
         <ActivityDock
           sessionId={parentId}
           harness={parent.harness}
@@ -183,12 +184,16 @@ export function DelegatedRetentionFixture() {
             if (agent.sessionId) delegated.open(agent.sessionId);
           }}
         />
-        <SessionSubagentsMenu
-          sessionId={parentId}
-          harness={parent.harness}
-          agents={delegated.agents}
-          onOpen={(agent) => delegated.open(agent.sessionId!)}
-        />
+      </div>
+      <div>
+        <div className="session-jump-to-bottom">
+          <SessionSubagentsMenu
+            sessionId={parentId}
+            harness={parent.harness}
+            agents={delegated.agents}
+            onOpen={(agent) => delegated.open(agent.sessionId!)}
+          />
+        </div>
       </div>
       <SessionSubagentSheet
         visible

@@ -312,10 +312,13 @@ test("uses the full settings width, distinguishes views and follows configured a
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/tests/browser/usage/usage-budgets.html?page=1&analytics=1");
   await expect(page.locator(".usage-analytics")).toHaveAttribute("aria-busy", "false");
-  // Usage is a wide Settings page: it fills the 76rem column (1216px including its inline padding).
-  const analyticsWidth = (await page.locator(".usage-analytics").boundingBox())!.width;
-  expect(analyticsWidth).toBeGreaterThan(1000);
-  expect(analyticsWidth).toBeLessThanOrEqual(1216);
+  // The shared settings column expands from 66.5rem to 76rem with 32px padding on each side.
+  const analytics = page.locator(".usage-analytics");
+  await expect(analytics).toHaveCSS("width", "1000px");
+  await page.locator(".bycoda-settings-workbench").evaluate((element) => {
+    element.setAttribute("data-settings-maximized", "");
+  });
+  await expect(analytics).toHaveCSS("width", "1152px");
   const colors = () =>
     page
       .locator('[data-usage-chart="trend"]')

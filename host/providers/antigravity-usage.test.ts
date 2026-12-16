@@ -10,7 +10,7 @@ const range = { id, accountId: "default", startedAt: 1000, endedAt: 1999, prompt
 let root: string, file: string;
 let db: DatabaseSync | undefined;
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "agy-usage-")));
+  root = realpathSync.native(mkdtempSync(join(tmpdir(), "agy-usage-")));
   vi.stubEnv("GEMINI_HOME", root);
   for (const key of ["AGY_ACCOUNT", "ANTIGRAVITY_GEMINI_DIR", "ANTIGRAVITY_APP_DATA_DIR"])
     vi.stubEnv(key, undefined);
