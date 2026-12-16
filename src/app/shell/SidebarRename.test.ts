@@ -3487,7 +3487,7 @@ it("confirms deletion of the exact Last sessions row before invoking local remov
   expect(props.lastSessionsData.refresh).toHaveBeenCalledOnce();
 });
 
-it("pairs today's work with activity age and hides earlier work in detailed rows", async () => {
+it("shows activity age without total work in detailed rows", async () => {
   saveSessionListDisplay({ ...DEFAULT_SESSION_LIST_DISPLAY, density: "detailed" });
   const plain = {
     ...props.sessions[0],
@@ -3496,7 +3496,7 @@ it("pairs today's work with activity age and hides earlier work in detailed rows
     branch: undefined,
     repo: undefined,
     workedMs: 5_000,
-    lastActivityAt: Date.now() - 86_400_000,
+    lastActivityAt: Date.now() - 25 * 3_600_000,
   };
   const branched = {
     ...props.sessions[0],
@@ -3514,17 +3514,12 @@ it("pairs today's work with activity age and hides earlier work in detailed rows
     refresh: vi.fn(),
   };
   await act(async () => render());
-  const plainWorked = container.querySelector(
-    '[data-session-card="global-plain"] [data-session-row-worked]',
-  )!;
-  expect(plainWorked).toBeNull();
-
-  const branchedWorked = container.querySelector(
-    '[data-session-card="global-branched"] [data-session-row-worked]',
-  )!;
-  expect(branchedWorked.parentElement?.textContent).toContain("12s / ");
-  expect(branchedWorked.textContent).toBe("12s");
-  expect(branchedWorked.getAttribute("aria-label")).toBe("12s worked");
+  expect(container.querySelector('[data-session-card="global-plain"]')?.textContent).toContain(
+    "1d",
+  );
+  const current = container.querySelector('[data-session-card="global-branched"]')!;
+  expect(current.textContent).toContain("now");
+  expect(current.textContent).not.toContain("12s");
 });
 
 it("hides sub-second 0s worked durations in All sessions detailed rows", async () => {
@@ -3544,7 +3539,6 @@ it("hides sub-second 0s worked durations in All sessions detailed rows", async (
     refresh: vi.fn(),
   };
   await act(async () => render());
-  expect(
-    container.querySelector('[data-session-card="global-zero"] [data-session-row-worked]'),
-  ).toBeNull();
+  const row = container.querySelector('[data-session-card="global-zero"]')!;
+  expect(row.textContent).not.toContain("0s");
 });

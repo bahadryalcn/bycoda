@@ -333,6 +333,16 @@ for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
 
 for (const { theme, width } of themeByWidth([1280, 800])) {
   test(`generated motion stays separate from saved themes ${theme} ${width}`, async ({ page }) => {
+    const switches = [
+      "bycoda.decorativeMotion.v1",
+      "bycoda.tabAnimationsEnabled",
+      "bycoda.followSystemMotion.v1",
+      "bycoda.pauseBackgroundsUnfocused.v1",
+    ];
+    await page.addInitScript(
+      (keys) => keys.forEach((key) => localStorage.setItem(key, "1")),
+      switches,
+    );
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.goto(
@@ -350,6 +360,10 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await expect
       .poll(() => sample.evaluate((element) => getComputedStyle(element, "::after").animationName))
       .toBe("project-row-working-sweep");
+    const transform = () =>
+      sample.evaluate((element) => getComputedStyle(element, "::after").transform);
+    const initial = await transform();
+    await expect.poll(transform).not.toBe(initial);
     await studio.getByRole("button", { name: "Save", exact: true }).click();
     await expect(studio.getByText("Saved", { exact: true })).toBeVisible();
     await studio.screenshot({
@@ -364,6 +378,9 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await expect(saveTheme).toHaveCount(0);
     await studio.getByRole("button", { name: "Apply Amber Sweep", exact: true }).click();
     await expect(page.locator("html")).toHaveAttribute("data-working-indicator", "sweep");
+    expect(
+      await page.evaluate((keys) => keys.map((key) => localStorage.getItem(key)), switches),
+    ).toEqual(["1", "1", "1", "1"]);
     await studio.getByRole("button", { name: /Standalone palette/ }).click();
     await expect(page.locator("html")).toHaveAttribute("data-working-indicator", "sweep");
   });

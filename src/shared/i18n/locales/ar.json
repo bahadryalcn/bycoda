@@ -1,4 +1,6 @@
 {
+  "Message suggestions": "اقتراحات الرسائل",
+  "Send the last exchange to a helper model after each reply. Press Tab to accept the suggestion.": "أرسل آخر رسالة وردّها إلى نموذج مساعد بعد كل رد. اضغط على Tab لقبول الاقتراح.",
   "Give access": "منح الوصول",
   "Revoke full access": "إلغاء الوصول الكامل",
   "Could not open system settings.": "تعذّر فتح إعدادات النظام.",

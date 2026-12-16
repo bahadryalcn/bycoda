@@ -1,4 +1,6 @@
 {
+  "Message suggestions": "訊息建議",
+  "Send the last exchange to a helper model after each reply. Press Tab to accept the suggestion.": "每次回覆後將最近一輪對話傳送給輔助模型。按 Tab 鍵採用建議。",
   "Share visible text and link labels from the single open Chrome tab at this origin with the agent once. The tab keeps its focus and position.\nAccess to an existing Chrome tab requires remote debugging at chrome://inspect/#remote-debugging. A connected debugger can access signed-in pages. Allow only trusted connections and turn debugging off when finished. Bycoda Browser works separately without this setting.": "向代理程式分享一次 Chrome 分頁中的可見文字和連結名稱。焦點和位置維持不變。\n存取已開啟的 Chrome 分頁需要在 chrome://inspect/#remote-debugging 啟用遠端偵錯。偵錯工具可以存取已登入的頁面。請僅允許可信任的連線，用完後關閉偵錯。Bycoda Browser 無需此設定。",
   "Fetch one document link from the approved Chrome origin using your signed-in session and save it in the listed folder. The file is untrusted.\nAccess to an existing Chrome tab requires remote debugging at chrome://inspect/#remote-debugging. A connected debugger can access signed-in pages. Allow only trusted connections and turn debugging off when finished. Bycoda Browser works separately without this setting.": "使用 Chrome 登入工作階段將一份文件下載至指定資料夾。開啟前請檢查檔案。\n存取已開啟的 Chrome 分頁需要在 chrome://inspect/#remote-debugging 啟用遠端偵錯。偵錯工具可以存取已登入的頁面。請僅允許可信任的連線，用完後關閉偵錯。Bycoda Browser 無需此設定。",
   "Give access": "授予存取權",

@@ -135,7 +135,7 @@ describe("sanitizeThemeGroup", () => {
         showCrew: false,
         tabAnimations: false,
       }),
-    ).toEqual({ crewTheme: "matrix", showCrew: false, tabAnimations: false });
+    ).toEqual({ crewTheme: "matrix", showCrew: false });
     expect(
       sanitizeThemeGroup("interface", {
         rowDensity: "detailed",
@@ -198,7 +198,7 @@ describe("normalizeThemeSuggestion groups", () => {
           density: "touch",
           image: { blur: 4 },
           chat: { surface: "column" },
-          motion: { decorative: false },
+          motion: { showCrew: false },
         })!,
       ),
     ).toEqual(["theme", "background", "interface", "chat", "typography", "motion"]);

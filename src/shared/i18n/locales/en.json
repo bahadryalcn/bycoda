@@ -1,4 +1,6 @@
 {
+  "Message suggestions": "Message suggestions",
+  "Send the last exchange to a helper model after each reply. Press Tab to accept the suggestion.": "Send the last exchange to a helper model after each reply. Press Tab to accept the suggestion.",
   "Give access": "Give access",
   "Revoke full access": "Revoke full access",
   "Could not open system settings.": "Could not open system settings.",

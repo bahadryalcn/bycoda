@@ -1,4 +1,6 @@
 {
+  "Message suggestions": "消息建议",
+  "Send the last exchange to a helper model after each reply. Press Tab to accept the suggestion.": "每次回复后将最近一轮对话发送给辅助模型。按 Tab 键采纳建议。",
   "Share visible text and link labels from the single open Chrome tab at this origin with the agent once. The tab keeps its focus and position.\nAccess to an existing Chrome tab requires remote debugging at chrome://inspect/#remote-debugging. A connected debugger can access signed-in pages. Allow only trusted connections and turn debugging off when finished. Bycoda Browser works separately without this setting.": "向智能体分享一次 Chrome 标签页中的可见文字和链接名称。焦点和位置保持不变。\n访问已打开的 Chrome 标签页需要在 chrome://inspect/#remote-debugging 开启远程调试。调试器可以访问已登录的页面。请仅允许可信连接，用完后关闭调试。Bycoda Browser 无需此设置。",
   "Fetch one document link from the approved Chrome origin using your signed-in session and save it in the listed folder. The file is untrusted.\nAccess to an existing Chrome tab requires remote debugging at chrome://inspect/#remote-debugging. A connected debugger can access signed-in pages. Allow only trusted connections and turn debugging off when finished. Bycoda Browser works separately without this setting.": "使用 Chrome 登录会话将一份文档下载到指定文件夹。打开前请检查文件。\n访问已打开的 Chrome 标签页需要在 chrome://inspect/#remote-debugging 开启远程调试。调试器可以访问已登录的页面。请仅允许可信连接，用完后关闭调试。Bycoda Browser 无需此设置。",
   "Give access": "授予访问权限",

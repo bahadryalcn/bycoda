@@ -84,6 +84,18 @@ still bind fixed models without building a model order.
     the current model and account beside each saved job, or below its name on narrow screens.
     If Cursor rejects the selected model for a text helper, the helper reports the provider
     error before sending the request.
+    **Message suggestions** is on by default. Turn it off in **Settings > Chat**.
+    Use **Manage models** to choose its model under **Helper models** and save.
+    Automatic uses a lightweight model from the conversation provider. A custom choice
+    uses the saved order, group or fixed model. If that choice is unavailable, the
+    composer stays empty. This does not change the conversation model.
+
+    When enabled, after a reply on this computer, the helper can
+    receive the last user message and reply, up to 800 and 1,600 characters respectively.
+    This can use provider quota. **Tab** copies a suggestion into the draft,
+    **Ctrl+Right** accepts the next word and **Esc** dismisses it. Nothing is sent
+    to the conversation until you submit the draft.
+
   - **Models & order** is the model list, tried from the top: new work starts on the first
     model with quota left. A line above it counts the jobs that follow the order (plus chat
     fallback when Settings > Chat continues on the model order). Models on work accounts,

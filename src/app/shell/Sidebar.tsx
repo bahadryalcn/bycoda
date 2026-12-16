@@ -6132,24 +6132,14 @@ const SessionCard = memo(function SessionCard({
     dateStyle: "medium",
     timeStyle: "short",
   });
-  const worked = session.workedMs;
   const today = useToday();
   const showTime = detailed && new Date(activityAt).toDateString() === today?.toDateString();
-  const showWorked = showTime && worked !== undefined && worked >= 1000;
-  const workedDuration = showWorked ? format.formatDuration(worked) : null;
-  const workedAriaLabel = workedDuration ? t("{p0} worked", { p0: workedDuration }) : undefined;
-  const footerTime = showWorked ? (
-    <span className="inline-flex min-w-0 items-center gap-1 tabular-nums">
-      <Clock className="icon-xs shrink-0" strokeWidth={1.5} aria-hidden="true" />
-      <Text as="span" truncate size="inherit" tone="inherit">
-        {workedDuration}
-      </Text>
-    </span>
-  ) : !showTime || worked !== undefined ? null : projectNamed ? (
-    <SessionShortActivityDate at={activityAt} />
-  ) : (
-    lastActivity
-  );
+  const activityText =
+    !showTime || session.workedMs !== undefined ? null : projectNamed ? (
+      <SessionShortActivityDate at={activityAt} />
+    ) : (
+      lastActivity
+    );
   const worktree = !!session.worktreeCwd && !session.worktreeRemoved;
   // Standard rows name the branch only; detailed rows add the repository only when it
   // differs from the project already named above the title (owner 2026-11-04: the
@@ -6173,9 +6163,6 @@ const SessionCard = memo(function SessionCard({
   });
   const working = statusKind === "working" || statusKind === "waiting";
   const idle = statusKind === "idle";
-  // When a status occupies the time slot, keep today's work beside the provider marks.
-  const pairTime = idle && showWorked;
-  const activityText = pairTime ? null : footerTime;
   const rowPath = (worktree && session.worktreeCwd) || session.cwd;
   const detailPath = parseRemotePath(rowPath)?.hostPath ?? rowPath;
   const status = (
@@ -6190,19 +6177,7 @@ const SessionCard = memo(function SessionCard({
             ? t("Question")
             : t("Need approval")
       }
-      time={
-        <span>
-          {pairTime ? (
-            <>
-              <span data-session-row-worked aria-label={workedAriaLabel}>
-                {workedDuration}
-              </span>
-              {" / "}
-            </>
-          ) : null}
-          <RelativeSessionTime at={activityAt} />
-        </span>
-      }
+      time={<RelativeSessionTime at={activityAt} />}
     />
   );
 
@@ -6754,8 +6729,7 @@ const SessionCard = memo(function SessionCard({
         size="caption"
         tone="muted"
         // Beside the date of an "All sessions" row the branch gives way first, but keeps room
-        // for a short name such as "main"; past that a "worked" duration truncates. The large
-        // factor keeps the neighbour's share below a layout unit, so it gets no early ellipsis.
+        // for a short name such as "main". The large shrink factor avoids early date truncation.
         className={`session-row-branch flex items-center gap-1 ${projectLine ? "min-w-14 shrink-[9999]" : "min-w-0"}`}
       >
         <span className="sr-only">{worktree ? t("Worktree") : t("Branch")}</span>
@@ -6927,15 +6901,9 @@ const SessionCard = memo(function SessionCard({
     <span className="relative flex min-h-5 min-w-0 items-center gap-1.5">{children}</span>
   );
   const hasLeftMeta = Boolean(branchLabel || machineMark || appearance.value?.tag);
-  const workedLabel =
+  const activityLabel =
     projectLine && detailed && activityText ? (
-      <Text
-        data-session-row-worked
-        size="caption"
-        tone="muted"
-        aria-label={workedAriaLabel}
-        className={worked === undefined ? "shrink-0 tabular-nums" : "min-w-0 shrink-0 tabular-nums"}
-      >
+      <Text data-session-row-activity size="caption" tone="muted" className="shrink-0 tabular-nums">
         {activityText}
       </Text>
     ) : null;
@@ -7142,21 +7110,21 @@ const SessionCard = memo(function SessionCard({
                   {appearance.value?.tag ? (
                     <SessionAppearanceTag tag={appearance.value.tag} />
                   ) : null}
-                  {!hasLeftMeta ? workedLabel : null}
+                  {!hasLeftMeta ? activityLabel : null}
                   <span className="min-w-0 flex-1" />
                   {actions}
-                  {hasLeftMeta ? workedLabel : null}
+                  {hasLeftMeta ? activityLabel : null}
                   {detailed && !projectLine ? null : providerMarks}
                 </>,
               )
             : null}
           {detailed && !projectLine && (activityText || providerMarks) ? (
             <span
-              data-session-row-worked={activityText ? true : undefined}
+              data-session-row-activity={activityText ? true : undefined}
               className="flex min-h-5 min-w-0 items-center justify-between gap-1.5"
             >
               {activityText ? (
-                <Text size="caption" tone="muted" aria-label={workedAriaLabel} className="min-w-0">
+                <Text size="caption" tone="muted" className="min-w-0">
                   {activityText}
                 </Text>
               ) : (
@@ -7259,12 +7227,10 @@ const SessionCard = memo(function SessionCard({
               </DescriptionItem>
             ) : null}
           </DescriptionList>
-          {!showWorked ? (
-            <SessionDetailTimes
-              session={session}
-              runningSince={statusKind === "working" ? startedAt : undefined}
-            />
-          ) : null}
+          <SessionDetailTimes
+            session={session}
+            runningSince={statusKind === "working" ? startedAt : undefined}
+          />
           {showModel ? (
             <SessionProviderTimeline
               history={providerHistory}

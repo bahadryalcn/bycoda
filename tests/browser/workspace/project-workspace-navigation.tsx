@@ -180,10 +180,13 @@ function ShellLayoutFixture() {
                 ? []
                 : syncedWorkspace
                   ? [syncedRoot, syncedChild].map((path) => ({ path, openedAt: 1 }))
-                  : Array.from({ length: 18 }, (_, index) => ({
-                      path: `G:/project-${index}`,
-                      openedAt: 1,
-                    }))
+                  : Array.from(
+                      { length: layoutQuery.has("many-projects") ? 60 : 18 },
+                      (_, index) => ({
+                        path: `G:/project-${index}`,
+                        openedAt: 1,
+                      }),
+                    )
             }
             onSelectProject={setSelected}
             onOpenNoProject={() => setSelected("~")}

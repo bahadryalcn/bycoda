@@ -745,7 +745,13 @@ for (const { theme, width } of themeByWidth([390, 768, 1024, 1440])) {
     await expect(chat.locator("details, summary")).toHaveCount(0);
     await expect(chat.getByRole("switch", { name: "Resume at reset", exact: true })).toBeVisible();
     const helperModels = chat.locator("#setting-helper-models");
-    await expect(helperModels).toContainText("Translation, reprompt and title models");
+    await expect(helperModels).toContainText("Helper models");
+    const suggestions = chat.getByRole("switch", { name: "Message suggestions", exact: true });
+    await expect(suggestions).toBeChecked();
+    await suggestions.click();
+    await expect(suggestions).not.toBeChecked();
+    await suggestions.click();
+    await expect(suggestions).toBeChecked();
     await expect(helperModels).not.toContainText("Model set in Settings");
     await expect(
       helperModels.getByRole("button", { name: "Manage models", exact: true }),

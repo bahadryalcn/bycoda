@@ -2,6 +2,9 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Block } from "../model/session";
+const suggest = vi.hoisted(() => vi.fn());
+vi.mock("../model/messageSuggestion", () => ({ generateMessageSuggestion: suggest }));
 
 vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }),
@@ -38,6 +41,7 @@ async function renderComposer(
   props: {
     harness?: "claude" | "antigravity";
     busy?: boolean;
+    contextBlocks?: Block[];
     backgroundOnly?: boolean;
     onStop?: () => void;
   },
@@ -53,6 +57,7 @@ async function renderComposer(
         executionCwd: "/repo",
         sessionId: "s1",
         busy: props.busy,
+        contextBlocks: props.contextBlocks,
         backgroundOnly: props.backgroundOnly,
         hideProjectPicker: true,
         hideBranchPicker: true,
@@ -87,6 +92,78 @@ function press(textarea: HTMLTextAreaElement, init: KeyboardEventInit) {
   });
   return event;
 }
+
+describe("message suggestions", () => {
+  const contextBlocks: Block[] = [
+    { id: "u", role: "user", text: "Testleri çalıştır" },
+    { id: "a", role: "assistant", text: "Bir test başarısız." },
+  ];
+  async function complete(onSubmit = vi.fn()) {
+    suggest.mockReset().mockResolvedValue("Hatayı düzeltir misin?");
+    await renderComposer({ busy: true, contextBlocks }, onSubmit);
+    const field = await renderComposer({ busy: false, contextBlocks }, onSubmit);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+    return field;
+  }
+  it("accepts ghost text into the draft without sending or intercepting Shift+Tab", async () => {
+    const submit = vi.fn();
+    const field = await complete(submit);
+    expect(container.textContent).toContain("Hatayı düzeltir misin?");
+    expect(field.value).toBe("");
+    expect(press(field, { key: "Tab", shiftKey: true }).defaultPrevented).toBe(false);
+    await type(field, "ha");
+    expect(press(field, { key: "ArrowRight", ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(field.value).toBe("hatayı ");
+    expect(press(field, { key: "Tab" }).defaultPrevented).toBe(true);
+    expect(field.value).toBe("hatayı düzeltir misin?");
+    expect(submit).not.toHaveBeenCalled();
+    expect(suggest).toHaveBeenCalledTimes(1);
+  });
+  it("dismisses on Escape and leaves Tab available", async () => {
+    const field = await complete();
+    expect(press(field, { key: "Escape" }).defaultPrevented).toBe(true);
+    expect(container.textContent).not.toContain("Hatayı düzeltir misin?");
+    expect(press(field, { key: "Tab" }).defaultPrevented).toBe(false);
+    expect(field.value).toBe("");
+  });
+  it("cancels pending suggestions when disabled and remembers the choice", async () => {
+    suggest.mockReset().mockImplementation(() => new Promise(() => {}));
+    await renderComposer({ busy: true, contextBlocks });
+    await renderComposer({ busy: false, contextBlocks });
+    await vi.waitFor(() => expect(suggest).toHaveBeenCalledTimes(1));
+    act(() => {
+      localStorage.setItem("bycoda.messageSuggestions", "0");
+      window.dispatchEvent(new Event("bycoda:message-suggestions"));
+    });
+    expect(suggest.mock.calls[0][2].aborted).toBe(true);
+    await renderComposer({ busy: true, contextBlocks });
+    await renderComposer({ busy: false, contextBlocks });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 350));
+    });
+    expect(suggest).toHaveBeenCalledTimes(1);
+  });
+  it("cancels a pending suggestion on input and ignores its late result", async () => {
+    localStorage.setItem("bycoda.messageSuggestions", "1");
+    let finish!: (text: string) => void;
+    suggest.mockReset().mockImplementation(
+      () =>
+        new Promise<string>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await renderComposer({ busy: true, contextBlocks });
+    const field = await renderComposer({ busy: false, contextBlocks });
+    await vi.waitFor(() => expect(suggest).toHaveBeenCalledTimes(1));
+    await type(field, "Kendi taslağım");
+    expect(suggest.mock.calls[0][2].aborted).toBe(true);
+    await act(async () => finish("Geç gelen öneri"));
+    expect(container.textContent).not.toContain("Geç gelen öneri");
+    expect(field.value).toBe("Kendi taslağım");
+  });
+});
 
 describe("Claude Code stop keys", () => {
   it("stops the running turn on Escape", async () => {

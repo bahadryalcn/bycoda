@@ -18,6 +18,7 @@ export type * as modelBackgroundControlApi from "./public/backgroundControl";
 export type * as modelAppearancePreferencesApi from "./public/appearancePreferences";
 export type * as modelApplicationPreferencesControlApi from "./public/applicationPreferencesControl";
 export type * as modelComposerSpellingApi from "./public/composerSpelling";
+export type * as modelMessageSuggestionsApi from "./public/messageSuggestions";
 export type * as modelDecorativeMotionApi from "./public/decorativeMotion";
 export type * as modelRemoteMediaModeApi from "./public/remoteMediaMode";
 export type * as modelMcpApi from "./public/mcp";

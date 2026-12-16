@@ -42,6 +42,12 @@ import {
   useComposerSpelling,
 } from "../model/composerSpelling";
 import { HelperModelsSettings } from "./HelperModelsSettings";
+import {
+  loadMessageSuggestions,
+  MESSAGE_SUGGESTIONS_DEFAULT,
+  saveMessageSuggestions,
+  useMessageSuggestions,
+} from "../model/messageSuggestions";
 import { TemplatesSettings } from "./TemplatesSettings";
 import "./ChatSettings.css";
 
@@ -66,6 +72,12 @@ export function ChatPage() {
     subscribeAutoContinueInterrupted,
   );
   const { commit, pending, feedback } = useConfirmedPreferences();
+  const suggestions = useMessageSuggestions();
+  const changeSuggestions = (next: boolean) =>
+    commit("message-suggestions", {
+      write: () => saveMessageSuggestions(next),
+      verify: () => loadMessageSuggestions() === next,
+    });
   const [modelControls, setModelControls] = useStoredPreferenceState(
     loadModelControls,
     subscribeModelControls,
@@ -200,6 +212,22 @@ export function ChatPage() {
             on={autoContinue}
             onChange={onAutoContinue}
             disabled={pending("auto-continue-interrupted")}
+          />
+        </Row>
+        <Row
+          id="message-suggestions"
+          label={t("Message suggestions")}
+          description={t(
+            "Send the last exchange to a helper model after each reply. Press Tab to accept the suggestion.",
+          )}
+          modified={suggestions !== MESSAGE_SUGGESTIONS_DEFAULT && !pending("message-suggestions")}
+          onReset={() => changeSuggestions(MESSAGE_SUGGESTIONS_DEFAULT)}
+        >
+          <Toggle
+            label={t("Message suggestions")}
+            on={suggestions}
+            onChange={changeSuggestions}
+            disabled={pending("message-suggestions")}
           />
         </Row>
         <HelperModelsSettings />

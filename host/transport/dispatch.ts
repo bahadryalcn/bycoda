@@ -51,6 +51,7 @@ export type HostReadPrincipal = {
 };
 
 export type HostDispatchContext = {
+  mobileClient?: boolean;
   environmentId: string;
   principal: HostReadPrincipal;
   /** Revalidate the current grant; a successful socket upgrade is insufficient. */
@@ -199,6 +200,7 @@ export function createHostDispatcher(services: HostServices) {
       const cancellable = definition.cancellation === "query";
       const options = { signal: cancellable ? context.signal : undefined };
       const domainContext: HostDomainContext = {
+        mobileClient: context.mobileClient,
         principalId: context.principal.id,
         authorized: async () =>
           (await (

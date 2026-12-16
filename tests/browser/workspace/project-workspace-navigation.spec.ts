@@ -104,7 +104,9 @@ test("workspaces and direct projects line up inside a group", async ({ page }, t
 });
 
 test("No project stays beside All sessions when Projects collapses", async ({ page }, testInfo) => {
-  await page.goto("/tests/browser/workspace/project-workspace-navigation.html?layout=1");
+  await page.goto(
+    "/tests/browser/workspace/project-workspace-navigation.html?layout=1&many-projects",
+  );
   await page.emulateMedia({ reducedMotion: "reduce" });
   const rail = page.locator('[data-side-pane="rail"]');
   const row = rail.getByRole("button", { name: "Standalone chats", exact: true });
@@ -122,9 +124,19 @@ test("No project stays beside All sessions when Projects collapses", async ({ pa
   await expect(projects).toHaveAttribute("aria-expanded", "false");
   await expect(row).toBeVisible();
   await projects.click();
-  await row.click();
-  await expect(page.getByLabel("Selected live session")).toHaveText("~");
-  await expect(row).toHaveAttribute("aria-current", "page");
+  const projectRows = rail.locator("[data-project-path]");
+  for (const height of [800, 560]) {
+    await page.setViewportSize({ width: 800, height });
+    await projectRows.first().scrollIntoViewIfNeeded();
+    const headers = allSessions.or(row).or(projects);
+    const positions = () =>
+      headers.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().top));
+    const before = await positions();
+    await projectRows.last().scrollIntoViewIfNeeded();
+    await expect(projectRows.last()).toBeInViewport();
+    await expect(projectRows.first()).not.toBeInViewport();
+    expect(await positions()).toEqual(before);
+  }
   for (const theme of ["dark", "light"]) {
     await page.evaluate(
       (light) => document.documentElement.classList.toggle("theme-light", light),
@@ -138,6 +150,9 @@ test("No project stays beside All sessions when Projects collapses", async ({ pa
       });
     }
   }
+  await row.click();
+  await expect(page.getByLabel("Selected live session")).toHaveText("~");
+  await expect(row).toHaveAttribute("aria-current", "page");
 });
 
 test("empty and collapsed project rail keeps project add actions visible across themes", async ({

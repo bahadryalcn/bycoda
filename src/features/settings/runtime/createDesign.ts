@@ -22,7 +22,6 @@ export async function designDraftFromResult(
   if (params.kind === "motion") {
     const suggestion = parseThemeSuggestions([result.motion], true)[0];
     if (!suggestion) throw new Error(t("The model returned no motion preset"));
-    const { decorative, ...motion } = suggestion.motion ?? {};
     const scene = suggestion.background?.liveScene;
     const intensity = suggestion.background?.liveIntensity;
     const working = suggestedWorkingIndicator(suggestion.interface);
@@ -31,15 +30,7 @@ export async function designDraftFromResult(
       name: result.name,
       prompt: params.prompt,
       look: {
-        ...(suggestion.motion
-          ? {
-              motion: {
-                ...motion,
-                // Only a switch the preset asks for. Otherwise the owner's setting decides.
-                ...(decorative === undefined ? {} : { motionChoice: decorative }),
-              },
-            }
-          : {}),
+        ...(suggestion.motion ? { motion: suggestion.motion } : {}),
         ...(Object.keys(working).length > 0 && current.working
           ? { working: { ...current.working, ...working } }
           : {}),

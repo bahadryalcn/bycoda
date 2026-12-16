@@ -5,9 +5,11 @@ import { APPEARANCE_DEFAULTS } from "../../../model/appearancePreferences";
 import { loadTranscriptLayout } from "../../../model/appearance";
 import {
   loadDecorativeMotionEnabled,
+  saveDecorativeMotionEnabled,
+  saveFollowSystemMotionEnabled,
+  savePauseBackgroundsUnfocused,
   loadFollowSystemMotionEnabled,
   loadPauseBackgroundsUnfocused,
-  noteDisplayRefreshRate,
 } from "../../../model/decorativeMotion";
 import { loadGlassBlur } from "../../../model/glassBlur";
 import { loadGlassOpacity } from "../../../model/glassOpacity";
@@ -22,6 +24,7 @@ import {
   loadCrewTheme,
   loadCrewSceneEnabled,
   loadTabAnimationsEnabled,
+  saveTabAnimationsEnabled,
   loadWorkingMascot,
 } from "../../../model/settings";
 import { THEME_FIELD_GROUPS, THEME_FIELD_SPECS } from "../../../model/themeSuggestionFields";
@@ -110,20 +113,17 @@ describe("applyThemeSuggestion", () => {
     }
     expect([...missing]).toEqual([]);
   });
-  it("applies the remaining layout and motion controls without losing false values", () => {
+  it("applies the remaining layout controls without losing false values", () => {
     const { appearance, fns } = mockAppearance();
     applyThemeSuggestion(
       appearance,
       suggest({
         interface: { wheelZoom: false, collapsedProjectRail: "hidden", groupDelayMs: 950 },
-        motion: { followSystemMotion: false, pauseBackgroundsUnfocused: false },
       }),
     );
     expect(fns.onPreferences).toHaveBeenCalledWith(expect.objectContaining({ wheelZoom: false }));
     expect(fns.onCollapsedProjectRailMode).toHaveBeenCalledWith("hidden");
     expect(loadSessionListDisplay().groupDelayMs).toBe(950);
-    expect(loadFollowSystemMotionEnabled()).toBe(false);
-    expect(loadPauseBackgroundsUnfocused()).toBe(false);
   });
 
   it("keeps the top-level design fields together with the same preferences update", () => {
@@ -354,14 +354,32 @@ describe("applyThemeSuggestion", () => {
     expect(streaming).toHaveBeenCalledWith("paced");
   });
 
-  it("turns decorative motion on even where the display default is off", () => {
-    const { appearance } = mockAppearance();
-    noteDisplayRefreshRate(240);
-    expect(loadDecorativeMotionEnabled()).toBe(false);
-    applyThemeSuggestion(appearance, suggest({ motion: { decorative: true } }));
-    expect(loadDecorativeMotionEnabled()).toBe(true);
-    noteDisplayRefreshRate(null);
-  });
+  it.each([true, false])(
+    "keeps the owner's motion switches (%s) even for cached AI results",
+    (enabled) => {
+      const { appearance } = mockAppearance();
+      saveDecorativeMotionEnabled(enabled);
+      saveFollowSystemMotionEnabled(enabled);
+      savePauseBackgroundsUnfocused(enabled);
+      saveTabAnimationsEnabled(enabled);
+      const oldResult = {
+        ...base,
+        motion: {
+          decorative: !enabled,
+          tabAnimations: !enabled,
+          followSystemMotion: !enabled,
+          pauseBackgroundsUnfocused: !enabled,
+          showCrew: true,
+        },
+      };
+      applyThemeSuggestion(appearance, oldResult);
+      expect(loadDecorativeMotionEnabled()).toBe(enabled);
+      expect(loadTabAnimationsEnabled()).toBe(enabled);
+      expect(loadFollowSystemMotionEnabled()).toBe(enabled);
+      expect(loadPauseBackgroundsUnfocused()).toBe(enabled);
+      expect(loadCrewSceneEnabled()).toBe(true);
+    },
+  );
 
   it("applies the background group, with intensity as a fraction", () => {
     const { appearance, fns } = mockAppearance();
@@ -403,7 +421,7 @@ describe("applyThemeSuggestion", () => {
           sessionOpacity: 10,
           blur: 8,
         },
-        motion: { crewTheme: "lotr", showCrew: false, tabAnimations: false },
+        motion: { crewTheme: "lotr", showCrew: false },
       }),
     );
     expect(fns.onChatBackgroundScope).toHaveBeenCalledWith("empty");
@@ -412,7 +430,6 @@ describe("applyThemeSuggestion", () => {
     expect(fns.onChatBackgroundBlur).toHaveBeenCalledWith(8);
     expect(loadCrewTheme()).toBe("lotr");
     expect(loadCrewSceneEnabled()).toBe(false);
-    expect(loadTabAnimationsEnabled()).toBe(false);
   });
 
   it("applies custom scrollbar color, theme glass blur, working mascot and preserves stronger accent readability", () => {

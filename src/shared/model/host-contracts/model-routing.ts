@@ -38,6 +38,7 @@ export const MODEL_ROUTING_ROLES = [
   "text.translation",
   "text.reprompt",
   "text.title",
+  "text.promptSuggestion",
   "text.git",
   "text.skillGrouping",
   "text.themeGenerator",

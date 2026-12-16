@@ -95,6 +95,11 @@ export const MODEL_ROLE_METADATA: readonly RoleMetadata[] = [
     labelKey: "Title",
   },
   {
+    role: "text.promptSuggestion",
+    group: "Helper models",
+    labelKey: "Message suggestions",
+  },
+  {
     role: "text.git",
     group: "Helper models",
     labelKey: "Git text",
@@ -220,6 +225,8 @@ export function modelRoleLabel(labelKey: string): string {
       return t("Reprompt");
     case "Title":
       return t("Title");
+    case "Message suggestions":
+      return t("Message suggestions");
     case "Git text":
       return t("Git text");
     case "Skill grouping":

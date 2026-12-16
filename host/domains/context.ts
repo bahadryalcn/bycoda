@@ -67,6 +67,7 @@ export function refuseHost(
 
 /** Authenticated request capabilities supplied by transport composition. */
 export interface HostDomainContext {
+  readonly mobileClient?: boolean;
   nativeDelivery?: NativeDeliveryOwnerPorts;
   nativeServices?: NativeServiceOwnerPorts;
   nativeDevices?: NativeDeviceOwnerPorts;

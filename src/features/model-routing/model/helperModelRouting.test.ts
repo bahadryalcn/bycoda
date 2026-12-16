@@ -48,6 +48,19 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
+it("only uses the automatic suggestion model for a confirmed unbound role", async () => {
+  const automatic = vi.fn(() => target);
+  expect(await resolveHelperModel("text.promptSuggestion", { automatic })).toEqual(target);
+  state.roles["text.promptSuggestion"] = { kind: "order" };
+  expect(await resolveHelperModel("text.promptSuggestion", { automatic })).toEqual(target);
+  expect(mocks.resolve).toHaveBeenCalledWith("local", { role: "text.promptSuggestion" });
+  mocks.resolve.mockResolvedValue({ ok: false, reason: "noEligibleEntry", skipped: [] });
+  expect(await resolveHelperModel("text.promptSuggestion", { automatic })).toBeUndefined();
+  mocks.request.mockRejectedValueOnce(new Error("offline"));
+  expect(await resolveHelperModel("text.promptSuggestion", { automatic })).toBeUndefined();
+  expect(automatic).toHaveBeenCalledTimes(1);
+});
+
 it("unbound helpers never follow the main order implicitly", async () => {
   expect(await resolveHelperModel("text.title")).toBeUndefined();
   expect(mocks.resolve).not.toHaveBeenCalled();

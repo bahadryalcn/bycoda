@@ -48,6 +48,32 @@ const scroller = (page: Page) => page.locator(".agent-transcript");
 const reading = (page: Page) => page.locator("[data-composer][data-composer-reading]");
 const field = (page: Page) => page.locator("[data-composer] textarea");
 
+for (const width of [360, 920])
+  test(`message suggestion accepts Tab without sending at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto(url({ turns: "2" }, width === 360));
+    const input = field(page);
+    await expect(input).toBeVisible();
+    await input.focus();
+    await stream(page, 1);
+    await expect(scroller(page)).toContainText("Streaming words");
+    await finish(page);
+    const ghost = page
+      .locator("[data-composer] [role=status]")
+      .filter({ hasText: "Şimdi performans" });
+    await expect(ghost).toBeVisible();
+    await expect(input).toHaveValue("");
+    await expect(ghost.locator("kbd")).toBeInViewport();
+    await expect(ghost.locator("kbd")).toHaveText("⇥ Tab");
+    await input.fill("Şimdi ");
+    await input.press("Tab");
+    await expect(input).toHaveValue(
+      "Şimdi performans problemleri devam ediyor mu kontrol eder misin?",
+    );
+    await expect(ghost).toHaveCount(0);
+    await expect(input).toBeFocused();
+  });
+
 test("printed questions stay in the composer and preserve the existing draft", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 640 });
   await page.goto(url({ "printed-questions": "", draft: "short", turns: "2" }));

@@ -1153,9 +1153,8 @@ export function ProjectRail({
           {groupMutationError.text}
         </InlineError>
       )}
-      {/* Tools, live summary and update notices can exceed a short window. Above the short-height query the
-        ledger is the only scroll owner; below it this column scrolls without nested scrollbars. Settings
-        stays outside this column so it remains visible at every height. The popup scrolls only its ledger. */}
+      {/* Project lists scroll beneath their headers. Keep the outer column scrollable
+        when tools and notices alone exceed the window height. */}
       <div
         className={`flex min-h-0 flex-1 flex-col ${
           navigator
@@ -1224,7 +1223,7 @@ export function ProjectRail({
                   lockOverscroll(el);
                   scrollRef.current = el;
                 }}
-                className={`@max-[140px]/rail:[--control-padding-inline:0px] @max-[140px]/rail:[--control-padding-start:0px] @max-[140px]/rail:[--control-padding-end:0px] bycoda-project-ledger flex flex-1 flex-col overflow-y-auto overscroll-none pb-2 ${navigator ? "min-h-0" : "min-h-32 [@container_rail_(max-height:640px)]:flex-none [@container_rail_(max-height:640px)]:overflow-y-visible"}`}
+                className={`@max-[140px]/rail:[--control-padding-inline:0px] @max-[140px]/rail:[--control-padding-start:0px] @max-[140px]/rail:[--control-padding-end:0px] bycoda-project-ledger flex flex-1 flex-col overflow-y-auto overscroll-none pb-2 ${navigator ? "min-h-0" : "min-h-32"}`}
               >
                 {renderedSectionIds.map((id, index) => {
                   const nextId = renderedSectionIds[index + 1];
@@ -1404,7 +1403,11 @@ function ProjectSection({
       items.some((item) => waiting.has(pathKey(item.path))) ||
       remoteOnly?.some((item) => syncedProjectHasActivity(item, waiting)));
   return (
-    <div ref={setRef} className={RAIL_SECTION_BLOCK} data-collapsed={collapsed || undefined}>
+    <div
+      ref={setRef}
+      className={`${RAIL_SECTION_BLOCK} flex flex-col ${collapsed ? "" : "min-h-20 shrink!"}`}
+      data-collapsed={collapsed || undefined}
+    >
       <ProjectSectionHeader
         label={label}
         count={collapsed ? itemCount : undefined}
@@ -1418,7 +1421,7 @@ function ProjectSection({
       <div
         hidden={collapsed}
         data-reorder-fold-body
-        className={`flex-col gap-0.5 ${collapsed ? "hidden" : "flex"}`}
+        className={`min-h-0 flex-col gap-0.5 overflow-y-auto overscroll-contain [&>*]:shrink-0 ${collapsed ? "hidden" : "flex"}`}
       >
         {showEmptyStarter && onAdd ? (
           <Surface

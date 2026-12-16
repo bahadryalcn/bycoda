@@ -2050,7 +2050,10 @@ const LocalSessionPane = memo(function LocalSessionPane({
       // inbox working-folder picker and the host refuses app control for it.
       hideOrchestrator={embedded || !!session.inboxAsk}
       context={session.context}
-      contextBlocks={stableBlocks}
+      contextBlocks={composerBusy ? stableBlocks : session.blocks}
+      suppressSuggestions={
+        ownerStopped || !!interruptedTurn || !!session.inboxAsk || !!session.historyPartial
+      }
       contextEmpty={
         isEmpty &&
         !session.providerSessionId &&

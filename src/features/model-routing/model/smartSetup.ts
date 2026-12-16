@@ -322,6 +322,7 @@ export const ROLE_NEED: Record<ModelRoutingRole, RoleNeed> = {
   "text.translation": "light",
   "text.reprompt": "light",
   "text.title": "light",
+  "text.promptSuggestion": "light",
   "text.git": "light",
   "text.skillGrouping": "light",
   "text.themeGenerator": "light",

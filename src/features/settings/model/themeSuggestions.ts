@@ -62,7 +62,7 @@ export type ThemeSuggestion = {
   background?: ThemeBackground;
   /** How a background image is shown: scope, opacity per view and blur. */
   image?: ThemeImage;
-  /** Agent crew theme and the decorative and tab animations. */
+  /** Agent crew appearance and working mascot. Playback preferences stay device-owned. */
   motion?: ThemeMotion;
   /** Scene description for a matching background image; only used when the owner asks for one. */
   imagePrompt?: string;

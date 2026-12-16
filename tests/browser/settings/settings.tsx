@@ -351,7 +351,13 @@ function appearanceJobRequest(method: string, params: FixtureJobRequest) {
               saturation: 0,
               accent: "#808080",
               interface: { workingStyle: "sweep", workingStrength: 180 },
-              motion: { decorative: true },
+              // Older models may try to turn off every global switch for a subtle animation.
+              motion: {
+                decorative: false,
+                tabAnimations: false,
+                followSystemMotion: false,
+                pauseBackgroundsUnfocused: false,
+              },
             },
           },
         };

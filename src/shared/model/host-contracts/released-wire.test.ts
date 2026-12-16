@@ -50,6 +50,17 @@ function matchesMobileDesktopResult(method: string, result: unknown, hash: strin
   return createHash("sha256").update(legacy).digest("hex") === hash;
 }
 
+// The mobile routing projection omits only the desktop prompt suggestion role.
+function matchesMobileRoutingResult(method: string, result: unknown, hash: string) {
+  if (method !== "modelRouting.get" && method !== "modelRouting.save") return false;
+  const legacy = JSON.stringify(result, (key, value: unknown) =>
+    key === "enum" && Array.isArray(value) && value.includes("text.title")
+      ? value.filter((role) => role !== "text.promptSuggestion")
+      : value,
+  );
+  return createHash("sha256").update(legacy).digest("hex") === hash;
+}
+
 function drift() {
   const manifest = exportHostContractManifest() as Manifest;
   const changed: string[] = [];
@@ -59,6 +70,7 @@ function drift() {
     else if (
       sha256(current.result) !== hash &&
       !matchesMobileDesktopResult(method, current.result, hash) &&
+      !matchesMobileRoutingResult(method, current.result, hash) &&
       !matchesLegacyWorkResult(method, current.result, hash)
     )
       changed.push(`${method}: result changed`);

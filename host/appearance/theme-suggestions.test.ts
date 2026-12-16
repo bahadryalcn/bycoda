@@ -24,6 +24,33 @@ const params = {
 };
 
 describe("theme suggestion Host command", () => {
+  it("keeps global playback preferences out of generated looks, presets and reviews", async () => {
+    const candidate = {
+      name: "Soft",
+      hue: 200,
+      saturation: 25,
+      accent: "#4499bb",
+      motion: {
+        decorative: false,
+        tabAnimations: false,
+        followSystemMotion: false,
+        pauseBackgroundsUnfocused: false,
+        showCrew: true,
+      },
+      background: { liveScene: "silk" },
+    };
+    for (const request of [
+      params,
+      { ...params, motionOnly: true },
+      { ...params, review: { candidate, auto: true } },
+    ]) {
+      const { suggestions } = await generateThemeSuggestions(request, async () =>
+        JSON.stringify([candidate]),
+      );
+      expect(suggestions[0]?.motion).toEqual({ showCrew: true });
+      expect(suggestions[0]?.background?.liveScene).toBe("silk");
+    }
+  });
   it("extracts JSON from a fenced reply", () => {
     expect(extractThemeJson('Here:\n```json\n[{"name":"A"}]\n```')).toEqual([{ name: "A" }]);
     expect(extractThemeJson("no json here")).toBeNull();
@@ -129,8 +156,6 @@ describe("theme suggestion Host command", () => {
       '"wheelZoom": true|false',
       '"collapsedProjectRail": "compact"|"hidden"',
       '"groupDelayMs": 300-1500',
-      '"followSystemMotion": true|false',
-      '"pauseBackgroundsUnfocused": true|false',
       '"passiveText": 52-92',
       '"glassBlur": 0-24',
       '"glassOpacity": 55-100',

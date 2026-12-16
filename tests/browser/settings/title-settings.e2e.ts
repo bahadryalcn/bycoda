@@ -30,6 +30,12 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await expect(automatic).toBeChecked();
     await expect(choice).toHaveCount(0);
     await automatic.uncheck();
+    const suggestionAuto = page.getByRole("switch", {
+      name: "Automatic model for Message suggestions",
+      exact: true,
+    });
+    await expect(suggestionAuto).toBeChecked();
+    await suggestionAuto.uncheck();
     await expect(choice).toContainText("Any model, in order");
     const read = () =>
       page.evaluate(() =>
@@ -47,6 +53,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     expect((await read()).roles["text.title"]).toBeUndefined();
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect.poll(async () => (await read()).roles["text.title"]).toEqual({ kind: "order" });
+    expect((await read()).roles["text.promptSuggestion"]).toEqual({ kind: "order" });
     await expect
       .poll(() =>
         page.evaluate(() =>
@@ -71,6 +78,9 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       .toEqual([{ machineId: "fixture-host", expectedVersion: 1 }]);
     await page.reload();
     await page.getByRole("button", { name: "Manage models", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: /^Model for Message suggestions:/ }),
+    ).toContainText("Any model, in order");
     await expect(choice).toContainText("Any model, in order");
     await choice.scrollIntoViewIfNeeded();
     await page.screenshot({
@@ -81,6 +91,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await expect(choice).toHaveCount(0);
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect.poll(async () => (await read()).roles["text.title"]).toBeUndefined();
+    expect((await read()).roles["text.promptSuggestion"]).toEqual({ kind: "order" });
     expect(await page.evaluate(() => localStorage.getItem("bycoda.title.default.v1"))).toBeNull();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
       true,

@@ -954,10 +954,19 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     keywords: "explorer gitignore ignored hidden files tree",
   },
   {
+    id: "message-suggestions",
+    section: "chat",
+    get label() {
+      return t("Message suggestions");
+    },
+    keywords:
+      "tab prompt suggestion ghost text autocomplete helper mesaj önerileri otomatik tamamlama",
+  },
+  {
     id: "helper-models",
     section: "chat",
     get label() {
-      return t("Translation, reprompt and title models");
+      return t("Helper models");
     },
     keywords:
       "helper default translation translate reprompt rewrite title conversation model provider çeviri başlık yeniden yaz varsayılan",

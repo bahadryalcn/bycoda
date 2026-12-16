@@ -5,11 +5,6 @@ import { FILE_TONE_FIELDS } from "../../../model/appearancePreferences";
 import { saveGlassBlur } from "../../../model/glassBlur";
 import { saveGlassOpacity } from "../../../model/glassOpacity";
 import { saveTranscriptLayout } from "../../../model/appearance";
-import {
-  saveDecorativeMotionEnabled,
-  saveFollowSystemMotionEnabled,
-  savePauseBackgroundsUnfocused,
-} from "../../../model/decorativeMotion";
 import { loadInteractionTint, saveInteractionTint } from "../../../model/interactionTint";
 import { saveLiveBackground, saveLiveBackgroundIntensity } from "../../../model/liveBackground";
 import { loadScrollbarStyle, saveScrollbarStyle } from "../../../model/scrollbarStyle";
@@ -18,7 +13,6 @@ import {
   saveCrewSceneEnabled,
   saveCrewTheme,
   saveStreamingTextMode,
-  saveTabAnimationsEnabled,
   saveWorkingMascot,
 } from "../../../model/settings";
 import { resolveImageTuning, resolveThemeTypography } from "../../../model/themeSuggestionFields";
@@ -245,10 +239,4 @@ export function applyThemeSuggestion(
   if (motion?.workingMascot) saveWorkingMascot(motion.workingMascot);
   if (motion?.showCrew !== undefined) saveCrewSceneEnabled(motion.showCrew);
   if (motion?.crewGrowth !== undefined) saveCrewGrowthEnabled(motion.crewGrowth);
-  if (motion?.decorative !== undefined) saveDecorativeMotionEnabled(motion.decorative);
-  if (motion?.followSystemMotion !== undefined)
-    saveFollowSystemMotionEnabled(motion.followSystemMotion);
-  if (motion?.pauseBackgroundsUnfocused !== undefined)
-    savePauseBackgroundsUnfocused(motion.pauseBackgroundsUnfocused);
-  if (motion?.tabAnimations !== undefined) saveTabAnimationsEnabled(motion.tabAnimations);
 }

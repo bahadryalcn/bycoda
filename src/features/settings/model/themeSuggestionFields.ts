@@ -203,15 +203,12 @@ export const THEME_FIELD_SPECS = {
     blur: number(RANGES.chatBackgroundBlur.min, RANGES.chatBackgroundBlur.max),
     layer: flag,
   },
+  // Global playback switches belong to explicit preferences.patch reviews, never a design.
   motion: {
     crewTheme: choice(CHOICES.crewTheme),
     workingMascot: choice(CHOICES.workingMascot),
     showCrew: flag,
     crewGrowth: flag,
-    decorative: flag,
-    tabAnimations: flag,
-    followSystemMotion: flag,
-    pauseBackgroundsUnfocused: flag,
   },
 } as const;
 

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { noteDisplayRefreshRate, saveDecorativeMotionEnabled } from "../model/decorativeMotion";
+import { noteDisplayRefreshRate } from "../model/decorativeMotion";
 import { designLook } from "../model/designs";
 import { designDraftFromResult } from "./createDesign";
 
@@ -33,15 +33,20 @@ it("keeps a generated preset's live scene and lets it move on a fast display", a
   expect(designLook("motion", draft.look).live?.scene).toBe("silk");
 });
 
-it("stores only a motion switch the preset asks for, never the owner's current one", async () => {
-  for (const decorative of [false, true])
-    expect((await preset({ motion: { decorative } })).look.motion).toEqual({
-      motionChoice: decorative,
-    });
-  saveDecorativeMotionEnabled(false);
-  expect((await preset({ motion: { showCrew: true } })).look.motion).not.toHaveProperty(
-    "motionChoice",
-  );
+it("keeps animated effects without importing device playback switches", async () => {
+  const switches = {
+    decorative: false,
+    tabAnimations: false,
+    followSystemMotion: false,
+    pauseBackgroundsUnfocused: false,
+  };
+  const draft = await preset({
+    motion: { ...switches, showCrew: true },
+    interface: { workingStyle: "pulse" },
+  });
+  expect(draft.look.motion).toEqual({ showCrew: true });
+  expect(draft.look.working?.style).toBe("pulse");
+  await expect(preset({ motion: switches })).rejects.toThrow("no motion preset");
 });
 
 it("rejects a reply with neither motion settings nor a scene", async () => {

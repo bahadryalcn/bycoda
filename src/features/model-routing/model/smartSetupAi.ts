@@ -181,6 +181,7 @@ const ROLE_PURPOSE: Record<ModelRoutingRole, string> = {
   "text.translation": "short text translation",
   "text.reprompt": "rewrites a user prompt",
   "text.title": "names a session in a few words",
+  "text.promptSuggestion": "suggests the user's next chat message with low latency",
   "text.git": "commit messages and PR text",
   "text.skillGrouping": "groups skills into categories",
   "text.themeGenerator": "generates a colour theme",

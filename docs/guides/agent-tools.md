@@ -498,6 +498,11 @@ recheck reviewed status inside the checkout lock. Publishing, credentials, pairi
 destructive recovery and operations absent from the catalog retain their owner
 workflows. See [Voice companion](voice.md#global-voice-management) for controls.
 
+Generated themes and motion presets leave the four global playback switches alone.
+For explicit requests, use the reviewed motion fields under `application.appearance.motion`
+(`motionChoice`, `tabAnimations`, `followSystemMotion` and `pauseBackgroundsUnfocused`).
+A quiet design can still use an animated scene or working indicator.
+
 For a complete visual edit, read `application.appearance` with `preferences.read`.
 Use `application.appearanceOptions` for the matching choices, ranges and reset values.
 Send only the changed fields in `preferences.patch` using the reviewed revision and

@@ -1,4 +1,6 @@
 {
+  "Message suggestions": "Nachrichtenvorschläge",
+  "Send the last exchange to a helper model after each reply. Press Tab to accept the suggestion.": "Nach jeder Antwort die letzte Nachricht und Antwort an ein Hilfsmodell senden. Mit Tab den Vorschlag übernehmen.",
   "Give access": "Zugriff erlauben",
   "Revoke full access": "Vollzugriff entziehen",
   "Could not open system settings.": "Systemeinstellungen konnten nicht geöffnet werden.",

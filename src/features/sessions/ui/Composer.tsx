@@ -16,6 +16,8 @@ export { ComposerAction } from "./ComposerAction";
 import { MessageQueue } from "./MessageQueue";
 import { ComposerDraftPaint } from "./ComposerDraftPaint";
 import { createDraftTextStore, useDraftValue } from "./composerDraftText";
+import { matchesSuggestion, useMessageSuggestion } from "./useMessageSuggestion";
+import { MessageSuggestion } from "./MessageSuggestion";
 import { ComposerAddMenu } from "./ComposerAddMenu";
 import { ComposerDictationPreview } from "./ComposerDictationPreview";
 import { useComposerIntake } from "./useComposerIntake";
@@ -107,6 +109,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -461,6 +464,7 @@ type Props = {
   sendHeldReason?: string;
   context?: ContextUsage;
   contextBlocks?: readonly Block[];
+  suppressSuggestions?: boolean;
   /** Confirmed empty session; missing usage alone does not establish this. */
   contextEmpty?: boolean;
   sessionUsage?: SessionUsage;
@@ -711,6 +715,7 @@ export const Composer = memo(function Composer({
   context,
   contextEmpty = false,
   contextBlocks,
+  suppressSuggestions,
   sessionUsage,
   compactSupported = false,
   quoteRequest,
@@ -3371,6 +3376,40 @@ export const Composer = memo(function Composer({
   useLayoutEffect(() => {
     submitContinuationRef.current = completeSubmit;
   });
+  const suggestionId = useId();
+  const { suggestion, dismiss: dismissSuggestion } = useMessageSuggestion(
+    sessionId,
+    contextBlocks,
+    harness,
+    busy,
+    enabled &&
+      runsHere &&
+      !suppressSuggestions &&
+      !disabled &&
+      !parentClosed &&
+      !inlineActive &&
+      !worktreeRemoved &&
+      !questionShown &&
+      !inlineChoices &&
+      !editingQueuedId &&
+      !resendEdited &&
+      !queuedMessages.length &&
+      !sendHeldReason &&
+      !sendBlockedReason &&
+      !sendRefusedReason &&
+      !onResumeStoppedTurn &&
+      !attachments.length &&
+      !citations.length &&
+      !inboxCard &&
+      !noteCard &&
+      !handoffCard &&
+      !slash &&
+      !mentionOpen &&
+      !pickerOpen &&
+      !leadingModeName &&
+      !placeholder,
+    draftText,
+  );
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (disabled) return;
     if (isImeComposition(e.nativeEvent)) return;
@@ -3593,6 +3632,37 @@ export const Composer = memo(function Composer({
       }
     }
 
+    if (
+      suggestion &&
+      !e.defaultPrevented &&
+      !e.shiftKey &&
+      !e.altKey &&
+      !e.metaKey &&
+      !composingRef.current
+    ) {
+      const field = e.currentTarget;
+      const prefix = field.value;
+      const word = e.ctrlKey && e.key === "ArrowRight";
+      const accept = word || (!e.ctrlKey && e.key === "Tab");
+      const dismiss = !e.ctrlKey && e.key === "Escape";
+      if (
+        dismiss ||
+        (accept &&
+          field.selectionStart === prefix.length &&
+          field.selectionEnd === prefix.length &&
+          matchesSuggestion(suggestion, prefix))
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (dismiss) dismissSuggestion();
+        else {
+          const suffix = suggestion.slice(prefix.length);
+          const next = prefix + (word ? (suffix.match(/^\s*\S+\s*/u)?.[0] ?? suffix) : suffix);
+          applyUndoableTextareaEdit(field, next, next.length, applyingAttachmentCut);
+        }
+        return;
+      }
+    }
     // Claude Code keys: Esc (rebindable) or Ctrl+C with nothing selected stops
     // the running turn; when idle, Esc leaves edit mode and Esc Esc on an
     // empty composer recalls the last message for editing.
@@ -4964,6 +5034,14 @@ export const Composer = memo(function Composer({
               }
             >
               <div className="relative min-w-0 flex-1">
+                {suggestion && (
+                  <MessageSuggestion
+                    id={suggestionId}
+                    draft={draftText}
+                    text={suggestion}
+                    shell={!!shell}
+                  />
+                )}
                 <ComposerDraftPaint
                   draftText={draftText}
                   painted={!liveQuestionActive && !plainDraft && !inlineActive}
@@ -5012,7 +5090,8 @@ export const Composer = memo(function Composer({
                   spellCheck={spelling && !hasGroupToken}
                   autoCorrect={spelling ? "on" : "off"}
                   defaultValue={mountDraft}
-                  placeholder={composerPlaceholder}
+                  placeholder={suggestion ? "" : composerPlaceholder}
+                  aria-describedby={suggestion ? suggestionId : undefined}
                   aria-label={
                     liveQuestionActive ? composerPlaceholder : (inputAriaLabel ?? t("Message"))
                   }

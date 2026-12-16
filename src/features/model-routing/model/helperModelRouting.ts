@@ -18,7 +18,11 @@ export type HelperModelRole = Extract<ModelRoutingRole, `text.${string}`>;
 /** One short deadline covers discovery and resolution. Never rejects. */
 export async function resolveHelperModel(
   role: HelperModelRole,
-  options: { machineId?: string; cwd?: string } = {},
+  options: {
+    machineId?: string;
+    cwd?: string;
+    automatic?: () => ModelRoutingTarget | undefined;
+  } = {},
 ): Promise<ModelRoutingTarget | undefined> {
   try {
     return await withTimeout(
@@ -35,7 +39,7 @@ export async function resolveHelperModel(
         const state = ModelRoutingGetResultSchema.parse(
           await remoteRequest(machine.id, "modelRouting.get", {}),
         ).state;
-        if (!state.roles[role]) return;
+        if (!state.roles[role]) return options.automatic?.();
         const result = await resolveModelRouting(machine.id, { role });
         return result.ok ? result.target : undefined;
       })(),
