@@ -207,6 +207,7 @@ const initial: Session = {
     ? { busy: true, backgroundTasks: ["Wait for test runs to finish"], backgroundAgents: 0 }
     : {}),
   ...(params.has("sendingSteer") ? { busy: true } : {}),
+  historyPartial: params.has("partial"),
   blocks: params.has("sendingSteer")
     ? [
         ...baseBlocks,

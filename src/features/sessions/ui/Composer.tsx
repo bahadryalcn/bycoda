@@ -3383,7 +3383,6 @@ export const Composer = memo(function Composer({
     harness,
     busy,
     enabled &&
-      runsHere &&
       !suppressSuggestions &&
       !disabled &&
       !parentClosed &&
@@ -3397,7 +3396,6 @@ export const Composer = memo(function Composer({
       !sendHeldReason &&
       !sendBlockedReason &&
       !sendRefusedReason &&
-      !onResumeStoppedTurn &&
       !attachments.length &&
       !citations.length &&
       !inboxCard &&

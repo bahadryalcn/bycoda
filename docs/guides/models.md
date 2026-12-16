@@ -86,12 +86,15 @@ still bind fixed models without building a model order.
     error before sending the request.
     **Message suggestions** is on by default. Turn it off in **Settings > Chat**.
     Use **Manage models** to choose its model under **Helper models** and save.
-    Automatic uses a lightweight model from the conversation provider. A custom choice
+    Automatic looks for a lightweight model from the conversation provider, then the
+    default provider. A custom choice
     uses the saved order, group or fixed model. If that choice is unavailable, the
     composer stays empty. This does not change the conversation model.
 
-    When enabled, after a reply on this computer, the helper can
-    receive the last user message and reply, up to 800 and 1,600 characters respectively.
+    When you open a local or remote conversation or a reply finishes, the helper on
+    this computer can receive the latest loaded reply (up to 1,600 characters) and
+    the matching user message (up to 800 characters) if available. Earlier pages
+    do not need to load.
     This can use provider quota. **Tab** copies a suggestion into the draft,
     **Ctrl+Right** accepts the next word and **Esc** dismisses it. Nothing is sent
     to the conversation until you submit the draft.

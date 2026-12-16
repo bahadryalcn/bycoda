@@ -4,7 +4,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Block } from "../model/session";
 const suggest = vi.hoisted(() => vi.fn());
-vi.mock("../model/messageSuggestion", () => ({ generateMessageSuggestion: suggest }));
+vi.mock(import("../model/messageSuggestion"), async (original) => ({
+  ...(await original()),
+  generateMessageSuggestion: suggest,
+}));
 
 vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }),
@@ -43,6 +46,8 @@ async function renderComposer(
     busy?: boolean;
     contextBlocks?: Block[];
     backgroundOnly?: boolean;
+    remoteSession?: boolean;
+    onResumeStoppedTurn?: () => void;
     onStop?: () => void;
   },
   onSubmit: (...args: unknown[]) => boolean | void = () => true,
@@ -59,6 +64,8 @@ async function renderComposer(
         busy: props.busy,
         contextBlocks: props.contextBlocks,
         backgroundOnly: props.backgroundOnly,
+        remoteSession: props.remoteSession,
+        onResumeStoppedTurn: props.onResumeStoppedTurn,
         hideProjectPicker: true,
         hideBranchPicker: true,
         onFocus: () => {},
@@ -107,6 +114,40 @@ describe("message suggestions", () => {
     });
     return field;
   }
+  it("suggests on opening a remote stopped conversation without waiting for a new turn", async () => {
+    suggest.mockReset().mockResolvedValue("Kontrol eder misin?");
+    const resume = vi.fn();
+    const field = await renderComposer({
+      contextBlocks: contextBlocks.slice(1),
+      remoteSession: true,
+      onResumeStoppedTurn: resume,
+    });
+    await vi.waitFor(() => expect(container.textContent).toContain("Kontrol eder misin?"));
+    press(field, { key: "Tab" });
+    expect(field.value).toBe("Kontrol eder misin?");
+    expect(resume).not.toHaveBeenCalled();
+  });
+  it("waits for visibility and an empty draft, then ignores trailing status updates", async () => {
+    suggest.mockReset().mockResolvedValue("Tekrar dene");
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    try {
+      const field = await renderComposer({ contextBlocks: contextBlocks.slice(1) });
+      await type(field, "Taslak");
+      hidden.mockReturnValue(false);
+      document.dispatchEvent(new Event("visibilitychange"));
+      await new Promise((resolve) => setTimeout(resolve, 320));
+      expect(suggest).not.toHaveBeenCalled();
+      await type(field, "");
+      await vi.waitFor(() => expect(container.textContent).toContain("Tekrar dene"));
+      await renderComposer({
+        contextBlocks: [...contextBlocks, { id: "s", role: "system", text: "idle" }],
+      });
+      expect(container.textContent).toContain("Tekrar dene");
+      expect(suggest).toHaveBeenCalledTimes(1);
+    } finally {
+      hidden.mockRestore();
+    }
+  });
   it("accepts ghost text into the draft without sending or intercepting Shift+Tab", async () => {
     const submit = vi.fn();
     const field = await complete(submit);

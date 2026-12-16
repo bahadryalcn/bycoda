@@ -60,3 +60,16 @@ it("ignores unfinished or unsolicited turns and rejects commands and multiline o
   for (const raw of ["NONE", "/run test", "@agent", "1\n2", "x".repeat(141)])
     expect(cleanSuggestion(raw)).toBeUndefined();
 });
+
+it("uses only the visible reply when the request is on an older page", () => {
+  const prompt = suggestionPrompt(blocks.slice(2));
+  expect(prompt).toContain("Bir test başarısız.");
+  expect(prompt).not.toMatch(/hidden reasoning|tool output|Testleri çalıştır/);
+  expect(suggestionPrompt(blocks.slice(2, 4))).toBeUndefined();
+});
+it("tries the default lightweight helper when the session has no lightweight model", async () => {
+  mocks.resolve.mockImplementation((_role, options) => options.automatic());
+  mocks.automatic.mockReturnValueOnce(undefined).mockReturnValueOnce(target);
+  await generateMessageSuggestion(blocks, "antigravity", new AbortController().signal);
+  expect(mocks.run).toHaveBeenCalledWith(expect.objectContaining(target));
+});

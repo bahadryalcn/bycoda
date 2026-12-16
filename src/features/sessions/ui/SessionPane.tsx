@@ -2051,9 +2051,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       hideOrchestrator={embedded || !!session.inboxAsk}
       context={session.context}
       contextBlocks={composerBusy ? stableBlocks : session.blocks}
-      suppressSuggestions={
-        ownerStopped || !!interruptedTurn || !!session.inboxAsk || !!session.historyPartial
-      }
+      suppressSuggestions={!!session.inboxAsk}
       contextEmpty={
         isEmpty &&
         !session.providerSessionId &&

@@ -48,6 +48,16 @@ const scroller = (page: Page) => page.locator(".agent-transcript");
 const reading = (page: Page) => page.locator("[data-composer][data-composer-reading]");
 const field = (page: Page) => page.locator("[data-composer] textarea");
 
+test("message suggestion appears on opening a partially loaded stopped session", async ({
+  page,
+}) => {
+  await page.goto(url({ turns: "2", partial: "1", "owner-stopped": "1" }, false));
+  await expect(
+    page.locator("[data-composer] [role=status]").filter({ hasText: "Şimdi performans" }),
+  ).toBeVisible();
+  await expect(field(page)).toHaveValue("");
+});
+
 for (const width of [360, 920])
   test(`message suggestion accepts Tab without sending at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 700 });
