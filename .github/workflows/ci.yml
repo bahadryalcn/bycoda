@@ -377,14 +377,18 @@ jobs:
     if: needs.changes.outputs.rpm == 'true'
     name: RPM build (${{ matrix.image }})
     runs-on: ubuntu-24.04
-    container: ${{ matrix.image }}
+    container: ${{ matrix.container }}
     strategy:
       fail-fast: false
       matrix:
         # almalinux:10 covers the Enterprise Linux path in
         # scripts/setup/install-linux-deps-fedora.sh (EPEL 10 + CRB), which is the
         # only way to catch packages that are missing from EPEL 10.
-        image: [fedora:43, almalinux:10]
+        include:
+          - image: fedora:43
+            container: registry.fedoraproject.org/fedora:43
+          - image: almalinux:10
+            container: quay.io/almalinuxorg/almalinux:10
     steps:
       # Neither fedora:43 nor almalinux:10 ships git, which actions/checkout
       # otherwise has to work around with a REST API tarball download.
@@ -466,7 +470,7 @@ jobs:
     # already installed. It mirrors the README instructions for an EL 10 user.
     # ldd -r is the loader check: dnf install succeeding does not prove the
     # binary can resolve against EL 10's glibc and runtime libraries.
-    container: almalinux:10
+    container: quay.io/almalinuxorg/almalinux:10
     steps:
       - name: Install git
         run: dnf install -y git
