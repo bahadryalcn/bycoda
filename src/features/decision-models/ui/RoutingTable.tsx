@@ -183,7 +183,7 @@ export function RoutingTable({
   };
   return (
     <>
-      <Row label={t("Automatic: local models first")} density="compact">
+      <Row label={t("Automatic: local models first")}>
         {saved && !dirty && saveError === null ? (
           <StatusText tone="done">{t("Saved")}</StatusText>
         ) : null}
@@ -196,7 +196,7 @@ export function RoutingTable({
           {expanded ? t("Done") : t("Customize")}
         </Button>
       </Row>
-      <div>
+      <div className="decision-routing-list">
         {[...DECISION_TASK_TYPES]
           .sort(
             (a, b) =>
@@ -241,6 +241,7 @@ export function RoutingTable({
                       <div className="flex min-w-0 items-end gap-1">
                         <TextField
                           label={t("Minimum confidence")}
+                          fieldSize="sm"
                           inputMode="decimal"
                           value={text}
                           disabled={busy || retainedPending}
@@ -324,9 +325,7 @@ export function RoutingTable({
                           <RotateCcw />
                         </Button>
                       </div>
-                    ) : (
-                      <div aria-hidden="true" />
-                    )}
+                    ) : null}
                   </>
                 ) : (
                   <>

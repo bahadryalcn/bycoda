@@ -31,83 +31,97 @@ const image: DeviceImageDraft = {
   comment: "Make the marked control easier to read",
 };
 
-it("preserves the current draft and adds an image, its comment and device context without submitting", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  const submit = vi.fn();
-  const onDraftChange = vi.fn<(text: string) => void>();
-  clearComposerDraft("device-image-session");
-  try {
-    await act(async () =>
-      root.render(
-        createElement(Composer, {
-          sessionId: "device-image-session",
-          cwd: "/project",
-          executionCwd: "/project",
-          focused: false,
-          harness: "codex",
-          model: "",
-          runtimeMode: "supervised",
-          hideTopBar: true,
-          initialDraft: "Please adjust this",
-          onDraftChange,
-          onFocus: vi.fn(),
-          onCwdChange: vi.fn(),
-          onModelChange: vi.fn(),
-          onRuntimeModeChange: vi.fn(),
-          onSubmit: submit,
-        }),
-      ),
-    );
-    await act(async () => attachDeviceImage("/project", "device-image-session", image));
-    const text = container.querySelector("textarea")!.value;
-    expect(text).toBe("Please adjust this [Image 1 · device-screen.png · 68 B] [quote1] ");
-    const { citations } = extractChatCitations(onDraftChange.mock.lastCall?.[0] ?? "");
-    expect(citations).toHaveLength(1);
-    expect(citations[0]).toMatchObject({
-      comment: image.comment,
-      tool: { kind: "device", label: "iPhone" },
-    });
-    expect(citations[0].text).toContain("iPhone · iOS 27 simulator");
-    expect(citations[0].text).toContain("on MacBook (machine mac)");
-    expect(getComposerAttachments("device-image-session")).toEqual([
-      expect.objectContaining({
-        name: "device-screen.png",
-        kind: "image",
-        data: image.frame.base64,
-      }),
-    ]);
-    expect(submit).not.toHaveBeenCalled();
-    await act(async () =>
-      root.render(
-        createElement(Composer, {
-          sessionId: "device-image-session",
-          cwd: "/project",
-          executionCwd: "/project",
-          focused: false,
-          harness: "codex",
-          model: "",
-          runtimeMode: "supervised",
-          hideTopBar: true,
-          disabled: true,
-          onFocus: vi.fn(),
-          onCwdChange: vi.fn(),
-          onModelChange: vi.fn(),
-          onRuntimeModeChange: vi.fn(),
-          onSubmit: submit,
-        }),
-      ),
-    );
-    expect(() => attachDeviceImage("/project", "device-image-session", image)).toThrow(
-      "originating conversation",
-    );
-    expect(container.querySelector("textarea")!.value).toBe(text);
-    await act(async () => root.unmount());
-  } finally {
-    container.remove();
+it.each([false, true])(
+  "keeps the draft and device note without submitting (review: %s)",
+  async (review) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const submit = vi.fn();
+    const onDraftChange = vi.fn<(text: string) => void>();
     clearComposerDraft("device-image-session");
-    vi.unstubAllGlobals();
-  }
-});
+    try {
+      await act(async () =>
+        root.render(
+          createElement(Composer, {
+            sessionId: "device-image-session",
+            cwd: "/project",
+            executionCwd: "/project",
+            focused: false,
+            harness: "codex",
+            model: "",
+            runtimeMode: "supervised",
+            hideTopBar: true,
+            initialDraft: "Please adjust this",
+            onDraftChange,
+            onFocus: vi.fn(),
+            onCwdChange: vi.fn(),
+            onModelChange: vi.fn(),
+            onRuntimeModeChange: vi.fn(),
+            onSubmit: submit,
+          }),
+        ),
+      );
+      await act(async () =>
+        attachDeviceImage(
+          "/project",
+          "device-image-session",
+          review ? { ...image, intent: "review" } : image,
+        ),
+      );
+      const text = container.querySelector("textarea")!.value;
+      expect(text).toBe(
+        "Please adjust this [Image 1 · device-screen.png · 68 B] [quote1] " +
+          (review
+            ? "Review this screenshot for layout, clipping and contrast issues. Suggest fixes."
+            : ""),
+      );
+      const { citations } = extractChatCitations(onDraftChange.mock.lastCall?.[0] ?? "");
+      expect(citations).toHaveLength(1);
+      expect(citations[0]).toMatchObject({
+        comment: image.comment,
+        tool: { kind: "device", label: "iPhone" },
+      });
+      expect(citations[0].text).toContain("iPhone · iOS 27 simulator");
+      expect(citations[0].text).toContain("on MacBook (machine mac)");
+      expect(getComposerAttachments("device-image-session")).toEqual([
+        expect.objectContaining({
+          name: "device-screen.png",
+          kind: "image",
+          data: image.frame.base64,
+        }),
+      ]);
+      expect(submit).not.toHaveBeenCalled();
+      await act(async () =>
+        root.render(
+          createElement(Composer, {
+            sessionId: "device-image-session",
+            cwd: "/project",
+            executionCwd: "/project",
+            focused: false,
+            harness: "codex",
+            model: "",
+            runtimeMode: "supervised",
+            hideTopBar: true,
+            disabled: true,
+            onFocus: vi.fn(),
+            onCwdChange: vi.fn(),
+            onModelChange: vi.fn(),
+            onRuntimeModeChange: vi.fn(),
+            onSubmit: submit,
+          }),
+        ),
+      );
+      expect(() => attachDeviceImage("/project", "device-image-session", image)).toThrow(
+        "originating conversation",
+      );
+      expect(container.querySelector("textarea")!.value).toBe(text);
+      await act(async () => root.unmount());
+    } finally {
+      container.remove();
+      clearComposerDraft("device-image-session");
+      vi.unstubAllGlobals();
+    }
+  },
+);

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { createElement } from "react";
+import { act, createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -55,6 +55,19 @@ afterEach(() => {
 });
 
 describe("transcript first paint", () => {
+  it("waits for history before expanding the initial window", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    await act(async () => {
+      root.render(createElement(AgentTranscript, { blocks: [], historyLoading: true }));
+    });
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
+    const blocks = conversation(30);
+    flushSync(() => root.render(createElement(AgentTranscript, { blocks })));
+    expect(renderedTurns()).toBe(3);
+    expect(container.textContent).toContain("Answer 29");
+    await vi.waitFor(() => expect(renderedTurns()).toBe(20));
+  });
+
   it("folds peer messages but keeps kickoff prompts visible", () => {
     const author = { kind: "conversation", id: "peer", name: "Studio", reason: "message" } as const;
     const blocks: Block[] = [

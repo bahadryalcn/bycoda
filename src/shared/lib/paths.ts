@@ -5,10 +5,15 @@ function windowsPath(path: string): boolean {
   return /^[A-Za-z]:[\\/]/.test(path) || path.startsWith("\\\\") || path.startsWith("//");
 }
 
+// The remote prefix consumes the first slash of a UNC share.
+function remoteWindowsPath(suffix: string): boolean {
+  return suffix.startsWith("/") || windowsPath(suffix);
+}
+
 /** Separator semantics follow the machine that owns the path, including remote:// paths. */
 function hostWindowsPath(path: string): boolean {
   const remote = /^remote:\/\/[^/]+\/(.*)$/.exec(path);
-  return windowsPath(remote ? remote[1] : path);
+  return remote ? remoteWindowsPath(remote[1]) : windowsPath(path);
 }
 
 export function slash(path: string): string {
@@ -16,7 +21,7 @@ export function slash(path: string): string {
   if (remote) {
     // The connected machine's path determines separator semantics, not the
     // operating system running this client. Machine IDs remain opaque.
-    return remote[1] + (windowsPath(remote[2]) ? remote[2].replace(/\\/g, "/") : remote[2]);
+    return remote[1] + (remoteWindowsPath(remote[2]) ? remote[2].replace(/\\/g, "/") : remote[2]);
   }
   return windowsPath(path) || (IS_WIN && !path.startsWith("/")) ? path.replace(/\\/g, "/") : path;
 }
@@ -60,7 +65,7 @@ function computePathKey(path: string): string {
     const hostPath = remote[2];
     return (
       remote[1] +
-      (/^[A-Za-z]:(?:\/|$)/.test(hostPath) || hostPath.startsWith("//")
+      (/^[A-Za-z]:(?:\/|$)/.test(hostPath) || hostPath.startsWith("/")
         ? hostPath.toLowerCase()
         : hostPath)
     );

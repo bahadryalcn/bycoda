@@ -104,6 +104,7 @@ export const DecisionQuestionSchema = z.discriminatedUnion("type", [
 export const DecisionRequestSchema = z.strictObject({
   taskType: DecisionTaskTypeSchema,
   personalData: z.boolean(),
+  firstLocalOnly: z.literal(true).optional(),
   state: JsonObjectSchema,
   questions: z.record(text(64), DecisionQuestionSchema),
   timeoutMs: z.number().int().min(100).max(60_000).optional(),
@@ -212,6 +213,10 @@ export const DecisionRoutingStateSchema = z.strictObject({
 
 const EmptyParamsSchema = z.strictObject({});
 export const DecisionSourceIdParamsSchema = z.strictObject({ id: IdentifierSchema });
+export const DecisionLocalStartParamsSchema = z.union([
+  DecisionSourceIdParamsSchema,
+  z.strictObject({ taskType: DecisionTaskTypeSchema }),
+]);
 
 export const DecisionSourcesListResultSchema = z.strictObject({
   sources: z.array(DecisionSourceSchema).max(64),
@@ -394,7 +399,7 @@ export const DECISION_MODELS_RPC = {
     query: false,
   },
   "decisionModels.local.start": {
-    params: DecisionSourceIdParamsSchema,
+    params: DecisionLocalStartParamsSchema,
     result: LocalStatusSchema,
     query: false,
   },

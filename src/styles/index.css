@@ -23,13 +23,6 @@
 
 @custom-variant dark (&:where(html:not(.theme-light), html:not(.theme-light) *));
 
-/* The draft sets the available height. Its controls never grow the editor. */
-@custom-variant tall-draft {
-  @container draft-actions (height >= 8rem) {
-    @slot;
-  }
-}
-
 /* Shared control geometry. Compact preserves the established desktop sizes. */
 html[data-control-density="comfortable"] {
   --ui-color-swatch-target: 2rem;
@@ -501,6 +494,12 @@ html.theme-light {
   --ui-tone-status-interaction-ink: var(--palette-scrim);
 }
 
+/* Small dialogs and tour cards share a title step between body and page titles. */
+.ui-compact-title {
+  --ui-font-title: calc(1rem * var(--ui-type-scale, 1));
+  --ui-leading-title: var(--ui-leading-body);
+}
+
 :root {
   /* Chrome type scales cleanly with --ui-type-scale: caption (12) and secondary/body (14). */
   --ui-font-caption: calc(0.75rem * var(--ui-type-scale, 1));
@@ -662,7 +661,7 @@ html.theme-light {
     transparent
   );
   /* Selected outline (rows, tiles, cards): never the focus token. */
-  --ui-selected-ring: color-mix(in oklab, var(--color-content) 34%, transparent);
+  --ui-selected-ring: color-mix(in oklab, var(--ui-interaction-tint) 60%, transparent);
   --ui-border-accent: var(--ui-interaction-ink);
   /* Resize edges brighten quietly on hover/drag: a neutral step, never the accent ink. */
   --ui-sash-active: color-mix(in oklab, var(--color-content) 24%, transparent);
@@ -693,15 +692,15 @@ html.theme-light {
      theme-tinted floating surface at the user's glass opacity over a soft blur, so the pane
      beneath is gently faded and frosted while text stays crisp, with no gray wash
      (owner 2026-12-11, translated: "a slightly faded glass behind, theme-matched, no gray").
-     `--user-glass-opacity` is Appearance > Interface > Panel and menu opacity; at 100%, with blur
-     off, under performance mode or reduced transparency the backdrop paints the opaque
+     `--user-glass-opacity` is Appearance > Interface > Panel and menu opacity; at 100%,
+     under performance mode or reduced transparency the backdrop paints the opaque
      --ui-surface-floating without a backdrop filter. */
   --ui-floating-glass: color-mix(
     in oklab,
     var(--ui-surface-floating) var(--user-glass-opacity, 84%),
     transparent
   );
-  --ui-floating-glass-filter: blur(calc(var(--glass-blur) * 1.25)) saturate(1.35);
+  --ui-floating-glass-filter: blur(var(--glass-blur)) saturate(1.35);
   --ui-floating-glass-edge: inset 0 1px 0 color-mix(in oklab, var(--color-content) 10%, transparent);
   --ui-frosted-divider: var(--ui-pane-border);
   /* Large editable regions and boxed setting groups are identified by surface
@@ -1158,7 +1157,7 @@ html.theme-light {
     var(--ui-surface-floating) var(--user-glass-opacity, 86%),
     transparent
   );
-  --ui-floating-glass-filter: blur(calc(var(--glass-blur) * 1.5)) saturate(1.3) brightness(1.03);
+  --ui-floating-glass-filter: blur(var(--glass-blur)) saturate(1.3) brightness(1.03);
   --ui-floating-glass-edge: inset 0 1px 0
     color-mix(in oklab, var(--color-background-base) 85%, transparent);
   --ui-activity-dock-edge:
@@ -1265,7 +1264,7 @@ html.theme-light[data-canvas-background="pure"] {
     var(--ui-surface-floating) var(--user-glass-opacity, 86%),
     transparent
   );
-  --ui-floating-glass-filter: blur(calc(var(--glass-blur) * 1.5)) saturate(1.3) brightness(1.03);
+  --ui-floating-glass-filter: blur(var(--glass-blur)) saturate(1.3) brightness(1.03);
   --ui-floating-glass-edge: inset 0 1px 0
     color-mix(in oklab, var(--color-background-base) 85%, transparent);
   --ui-floating-shadow:
@@ -1369,7 +1368,7 @@ html.theme-light[data-canvas-background="pure"] {
     var(--ui-surface-floating) var(--user-glass-opacity, 84%),
     transparent
   );
-  --ui-floating-glass-filter: blur(calc(var(--glass-blur) * 1.25)) saturate(1.35);
+  --ui-floating-glass-filter: blur(var(--glass-blur)) saturate(1.35);
   --ui-floating-glass-edge: inset 0 1px 0 color-mix(in oklab, var(--color-content) 10%, transparent);
   --ui-floating-shadow:
     0 8px 24px color-mix(in oklab, var(--color-scrim) 32%, transparent),
@@ -1924,8 +1923,8 @@ html.has-native-glass:not(.theme-light) .sidebar-glass {
   background-color: var(--ui-chat-pane-canvas);
 }
 
-/* The composer and floating chat surfaces share one glass treatment. Streaming
-   uses the opaque fallback so each new frame does not re-sample the backdrop. */
+/* While following a stream, skip backdrop sampling. When reading history the
+   transcript under the floating controls stays still between reader scrolls. */
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   html {
     --ui-chat-glass-fill: var(--ui-activity-dock-glass);
@@ -1934,10 +1933,15 @@ html.has-native-glass:not(.theme-light) .sidebar-glass {
   }
 }
 
+/* Blur and fill are independent, as on the transcript reading surface. */
+html.glass-blur-off {
+  --ui-chat-glass-filter: none;
+  --ui-floating-glass-filter: none;
+}
+
 html[data-performance-no-blur],
-html.glass-blur-off,
 html.glass-solid-overlay,
-[data-session-streaming="true"] {
+[data-session-streaming="true"]:not(:has(.session-jump-to-bottom [data-jump-to-bottom])) {
   --ui-chat-glass-fill: initial;
   --ui-chat-glass-edge: initial;
   --ui-chat-glass-filter: initial;
@@ -4461,6 +4465,15 @@ html:not(.theme-light) .markdown-code-token,
   margin-block: 14px;
 }
 
+:is([data-transcript-reply], .transcript-content) .agent-markdown:not(.agent-reasoning) :is(p, li) {
+  letter-spacing: var(--reply-tracking, normal);
+  line-height: max(1.2em, calc(1.5rem + var(--reply-line-gap, 0px)));
+}
+
+:is([data-transcript-reply], .transcript-content) .agent-markdown :is(code, pre, kbd) {
+  letter-spacing: normal;
+}
+
 :is([data-transcript-reply], .transcript-content) .agent-markdown li {
   padding-block: 0;
 }
@@ -5592,9 +5605,7 @@ html:not(.theme-light) .markdown-code-token,
 }
 
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-  /* Panel and menu blur at 0 or opacity at 100% drops the filter: the solid floating surface
-     costs nothing. */
-  html:not([data-performance-no-blur], .glass-blur-off, .glass-solid-overlay)
+  html:not([data-performance-no-blur], .glass-solid-overlay)
     :is(.popover-backdrop, .popover-frosted) {
     background: var(--ui-floating-glass);
     box-shadow: var(--ui-floating-glass-edge);

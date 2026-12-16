@@ -8,8 +8,6 @@ import {
   skillGroupUnavailableMessage,
   unavailableSkillGroups,
 } from "../../skills/public/skillGroups";
-import { SessionSubagentsMenu } from "./SessionSubagentsMenu";
-import type { DockAgent } from "../model/activityDock";
 import { ComposerAction } from "./ComposerAction";
 import { ComposerFormatting } from "./ComposerFormatting";
 import { MOD } from "../../../platform/tauri/platform";
@@ -408,9 +406,6 @@ type Props = {
    */
   reading?: boolean;
   placeholder?: string;
-  /** This session's subagents, past and running; the top-right control is hidden when empty. */
-  subagents?: readonly DockAgent[];
-  onOpenSubagent?: (agent: DockAgent) => void;
   inputAriaLabel?: string;
   disabled?: boolean;
   allowedModelHarnesses?: readonly HarnessId[];
@@ -682,8 +677,6 @@ export const Composer = memo(function Composer({
   compact = false,
   reading: readingMode = false,
   placeholder,
-  subagents,
-  onOpenSubagent,
   inputAriaLabel,
   paneDrop,
   disabled = false,
@@ -881,7 +874,6 @@ export const Composer = memo(function Composer({
   const accountProvider = supportsProviderAccounts(harness) ? harness : undefined;
   useEffect(() => () => inputResize.cancel(), [inputResize]);
   const boxRef = useRef<HTMLDivElement>(null);
-  const subagentList = onOpenSubagent && subagents?.length ? subagents : undefined;
   const composerRoot = useRef<HTMLDivElement>(null);
   const composerControls = useRef<HTMLDivElement>(null);
   const highlightRef = useRef<HTMLDivElement>(null);
@@ -4334,64 +4326,52 @@ export const Composer = memo(function Composer({
     }),
   );
 
-  const draftActions =
-    showClearText || subagentList ? (
-      <div className="ms-1 me-1.5 flex shrink-0 items-center gap-0.5 in-data-[composer-draft-actions]:me-0 [@container_draft-actions_(height>=3.5rem)]:flex-col [@container_draft-actions_(height>=3.5rem)]:ms-0 [@container_draft-actions_(height>=3.5rem)]:gap-0">
-        {showClearText ? (
-          <Button
-            variant="ghost"
-            size="xs"
-            iconOnly
-            label={t("Clear")}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => {
-              const field = ref.current;
-              if (!field || !canMutateDraft() || composingRef.current) return;
-              field.focus();
-              // Recorded like a cut, so undo brings back the text and its attachments together.
-              const generation = pasteGenerationRef.current - pasteFailuresRef.current;
-              const borrowed = borrowedAttachmentIdsRef.current;
-              const entry = {
-                generation,
-                before: {
-                  text: field.value,
-                  attachments: attachmentsRef.current,
-                  start: 0,
-                  end: field.value.length,
-                },
-                after: { text: "", attachments: [], start: 0, end: 0 },
-                borrowed,
-                native: false,
-                inline: inlineActive,
-              };
-              attachmentCutHistory.current = [
-                entry,
-                ...attachmentCutHistory.current.filter((item) => item.generation === generation),
-              ].slice(0, 12);
-              draftRevisionRef.current += 1;
-              restoreCutAttachments([], borrowed);
-              setPasteError(null);
-              userEditBeforeRef.current = null;
-              if (field.value) {
-                entry.native = applyUndoableTextareaEdit(field, "", 0, applyingAttachmentCut);
-              }
-              syncHasText("");
-            }}
-          >
-            <X className="icon-xs" />
-          </Button>
-        ) : null}
-        {subagentList && onOpenSubagent ? (
-          <SessionSubagentsMenu
-            besideDraft={attachments.length === 0 && !selectedChoice}
-            sessionId={sessionId}
-            harness={harness}
-            agents={subagentList}
-            onOpen={onOpenSubagent}
-          />
-        ) : null}
-      </div>
-    ) : null;
+  const draftActions = showClearText ? (
+    <div className="ms-1 me-1.5 flex shrink-0 items-center in-data-[composer-draft-actions]:me-0">
+      <Button
+        variant="ghost"
+        size="xs"
+        iconOnly
+        label={t("Clear")}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => {
+          const field = ref.current;
+          if (!field || !canMutateDraft() || composingRef.current) return;
+          field.focus();
+          // Recorded like a cut, so undo brings back the text and its attachments together.
+          const generation = pasteGenerationRef.current - pasteFailuresRef.current;
+          const borrowed = borrowedAttachmentIdsRef.current;
+          const entry = {
+            generation,
+            before: {
+              text: field.value,
+              attachments: attachmentsRef.current,
+              start: 0,
+              end: field.value.length,
+            },
+            after: { text: "", attachments: [], start: 0, end: 0 },
+            borrowed,
+            native: false,
+            inline: inlineActive,
+          };
+          attachmentCutHistory.current = [
+            entry,
+            ...attachmentCutHistory.current.filter((item) => item.generation === generation),
+          ].slice(0, 12);
+          draftRevisionRef.current += 1;
+          restoreCutAttachments([], borrowed);
+          setPasteError(null);
+          userEditBeforeRef.current = null;
+          if (field.value) {
+            entry.native = applyUndoableTextareaEdit(field, "", 0, applyingAttachmentCut);
+          }
+          syncHasText("");
+        }}
+      >
+        <X className="icon-xs" />
+      </Button>
+    </div>
+  ) : null;
 
   return (
     <div
@@ -5130,23 +5110,7 @@ export const Composer = memo(function Composer({
               !selectedChoice ? (
                 <div
                   data-composer-draft-actions
-                  // Size containment needs an explicit width. Reserve the avatar and one
-                  // character per sign/digit. The button border supplies the last pixel of the inset.
-                  style={
-                    subagentList
-                      ? ({
-                          "--agent-count-width":
-                            subagentList.length > 1
-                              ? `${String(subagentList.length - 1).length + 1}ch`
-                              : "0px",
-                        } as CSSProperties)
-                      : undefined
-                  }
-                  className={`relative mt-1.5 ${subagentList ? "me-[7px]" : "me-[calc(var(--ui-scrollbar-size)+0.375rem)]"} ${
-                    !reading && subagentList
-                      ? "self-stretch w-[calc(1.75rem+var(--agent-count-width))] [container:draft-actions/size] in-[[data-composer]:has([data-dock-subagents])]:w-auto in-[[data-composer]:has([data-dock-subagents])]:[container-type:normal] [@container_session-pane_(block-size<28rem)]:w-auto [@container_session-pane_(block-size<28rem)]:[container-type:normal]"
-                      : ""
-                  }`}
+                  className="relative mt-1.5 me-[calc(var(--ui-scrollbar-size)+0.375rem)]"
                 >
                   {draftActions}
                 </div>

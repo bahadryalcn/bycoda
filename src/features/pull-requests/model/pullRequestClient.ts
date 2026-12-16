@@ -3,6 +3,7 @@ import {
   hostFeatureRequest,
   hostSupports,
 } from "../../connections/public/hostFeatureClient";
+import { parseRemotePath } from "../../connections/public/remoteProjects";
 import {
   PULL_REQUEST_LIMITS,
   PULL_REQUESTS_METHOD_POLICY,
@@ -71,7 +72,8 @@ export function pullRequestsServed(cwd: string): Promise<boolean> {
 
 /** The open or latest pull request of the checkout's branch (fork upstream first), or null. */
 export async function readPullRequestForBranch(cwd: string): Promise<PullRequestSnapshot | null> {
-  return (await pullRequestRequest(cwd, "pullRequests.forBranch", { cwd })).snapshot;
+  const hostPath = parseRemotePath(cwd)?.hostPath ?? cwd;
+  return (await pullRequestRequest(cwd, "pullRequests.forBranch", { cwd: hostPath })).snapshot;
 }
 
 /** Lower-cased like the Host's own comparison, so `Owner/Repo` and `owner/repo` are one key. */

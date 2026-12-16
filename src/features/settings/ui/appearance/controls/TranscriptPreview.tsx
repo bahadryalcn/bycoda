@@ -25,6 +25,8 @@ export type TranscriptPreviewValues = Pick<
   | "transcriptSurfaceOpacity"
   | "transcriptSurfaceBlur"
   | "transcriptBodyInk"
+  | "transcriptLetterSpacing"
+  | "transcriptLineSpacing"
   | "transcriptChromeInk"
   | "transcriptCards"
   | "transcriptActions"
@@ -116,6 +118,8 @@ export function TranscriptPreview({
             "--appearance-transcript-surface-opacity": `${values.transcriptSurfaceOpacity}%`,
             "--appearance-transcript-surface-blur": `${values.transcriptSurfaceBlur}px`,
             "--appearance-transcript-body-ink": `${values.transcriptBodyInk}%`,
+            "--reply-tracking": `${values.transcriptLetterSpacing / 100}em`,
+            "--reply-line-gap": `${values.transcriptLineSpacing}px`,
             "--appearance-transcript-chrome-ink": `${values.transcriptChromeInk}%`,
             ...fileRefHueVars(values),
           } as CSSProperties

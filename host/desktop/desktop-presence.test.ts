@@ -76,6 +76,38 @@ it("keeps one hidden helper for repeated reads and shares a reading between conc
   worker.stop();
 });
 
+it("keeps window inventories separate from concurrent presence reads", async () => {
+  const helpers = fakeHelpers((count) =>
+    count === 2 ? '{"windows":[]}' : '{"locked":false,"supported":true}',
+  );
+  const worker = new DesktopPresenceWorker(helpers.spawn);
+  try {
+    const [before, windows, after] = await Promise.all([
+      worker.read(1000),
+      worker.windows("Editor"),
+      worker.read(1000),
+    ]);
+    expect(JSON.parse(before)).toEqual({ locked: false, supported: true });
+    expect(windows).toEqual([]);
+    expect(after).toBe(before);
+    expect(helpers.spawned[0].requests).toBe(3);
+  } finally {
+    worker.stop();
+  }
+});
+
+it.each(['{"locked":true,"windows":[]}', '{"supported":false}', '{"windows":[{"pid":-1}]}'])(
+  "rejects unavailable or invalid scoped inventories: %s",
+  async (reply) => {
+    const worker = new DesktopPresenceWorker(fakeHelpers(() => reply).spawn);
+    try {
+      await expect(worker.windows("Editor")).rejects.toThrow();
+    } finally {
+      worker.stop();
+    }
+  },
+);
+
 it("kills a helper that does not answer in time and starts a fresh one on the next read", async () => {
   let answer = false;
   const helpers = fakeHelpers(() =>

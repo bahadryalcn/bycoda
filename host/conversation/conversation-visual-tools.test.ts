@@ -165,13 +165,76 @@ it("renders a workspace visual over 512,000 bytes that stays within 512,000 char
   expect(JSON.parse(body)).toMatchObject({ html });
 });
 
+it.each(["light", "dark"])(
+  "uses project UI colors in %s previews and freezes both palettes",
+  async (appearance) => {
+    const cwd = root();
+    const dataDir = root();
+    writeFileSync(
+      join(cwd, "globals.css"),
+      `
+    @theme { --font-sans: var(--font-ibm-plex-sans), sans-serif; }
+    :root { --background: 0 0% 100%; --foreground: #111; --radius: 0.75rem;
+      --primary: #008080; --accent: url(https://example.org); --info: </style><script>bad()</script>; }
+    .dark { --background: #222; --primary: #88ffaa; }
+    .dark .other { --primary: #bad; }
+  `,
+    );
+    const input = {
+      title: "Editor",
+      html: `<!doctype html><body data-project-ui><button class="primary">Save</button>
+    <script>document.body.append(getComputedStyle(document.querySelector('button')).backgroundColor)</script>`,
+    };
+    const preview = await callVisualConversationTool(
+      cwd,
+      "visuals.preview",
+      { ...input, appearance },
+      allow,
+      {
+        browser: {
+          load: () =>
+            import("@playwright/test") as unknown as ReturnType<
+              import("../browser/shared-browser").BrowserLoader
+            >,
+          status: async () => ({ installed: true, installing: false }),
+          setup: async () => {
+            throw new Error("Unexpected setup");
+          },
+        },
+      },
+    );
+    expect(preview).toMatchObject({
+      text: expect.stringContaining(
+        appearance === "dark" ? "rgb(136, 255, 170)" : "rgb(0, 128, 128)",
+      ),
+    });
+    const result = (await callVisualConversationTool(
+      cwd,
+      "visuals.render",
+      { ...input, height: 240 },
+      allow,
+      { dataDir },
+    )) as { bycodaInlineVisual: { id: string } };
+    const { html } = JSON.parse(
+      readFileSync(join(dataDir, "inline-visuals", result.bycodaInlineVisual.id + ".json"), "utf8"),
+    );
+    expect(html).toContain("--background:light-dark(hsl(0 0% 100%),#222)");
+    expect(html).toContain("--radius:0.75rem");
+    expect(html).toContain('"ibm plex sans"');
+    expect(html).not.toMatch(/example.org|bad\(\)|#bad/);
+  },
+);
+
 it("publishes an immutable workspace snapshot and preview does not publish", async () => {
   const cwd = root();
   writeFileSync(join(cwd, "chart.html"), "<h1>Original</h1>");
   const input = { title: "Chart", path: "chart.html" };
   const preview = await callVisualConversationTool(cwd, "visuals.preview", input, allow, {
     browser: {
-      load: () => import("@playwright/test"),
+      load: () =>
+        import("@playwright/test") as unknown as ReturnType<
+          import("../browser/shared-browser").BrowserLoader
+        >,
       status: async () => ({ installed: true, installing: false }),
       setup: async () => {
         throw new Error("Installed runtime must not be set up again");

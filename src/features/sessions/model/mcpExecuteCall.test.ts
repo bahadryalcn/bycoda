@@ -23,6 +23,7 @@ function hubExecuteBlock(
     { title: name, name, kind: "other", rawInput },
     { title: name, name, kind: "other", rawInput },
   );
+  if (!preview) throw new Error("Expected a tool preview");
   return {
     id: "mcp-exec",
     role: "tool",
@@ -44,11 +45,46 @@ function hubExecuteBlock(
 const format = { formatNumber, formatBytes, formatDuration };
 
 describe("mcpExecuteCall", () => {
+  it("recognizes only a qualified ByFuse shortcut and extracts its sources", () => {
+    const block = hubExecuteBlock({}, undefined, "running");
+    const tool = block.tool!;
+    const title = "mcp__bycoda-conversation__byfuse";
+    const rawInput = {
+      reads: {
+        issues: { server: "bycoda:jira", tool: "list" },
+        alerts: "ops/events#items",
+        other: "bycoda:github/list",
+      },
+      code: "private-code",
+    };
+    const preview = extractToolPreview(
+      { name: title, title, kind: "other", rawInput },
+      { name: title, title, kind: "other", rawInput },
+    );
+    expect(preview?.inspection?.text).not.toContain("private-code");
+    const direct = { ...block, text: title, tool: { ...tool, title, preview, detail: undefined } };
+    expect(mcpExecuteCall(direct, true)?.sources).toEqual([
+      { server: "bycoda:jira", tool: "list" },
+      { server: "ops", tool: "events" },
+      { server: "bycoda:github", tool: "list" },
+    ]);
+    expect(
+      mcpExecuteCall(
+        { ...direct, text: "byfuse", tool: { ...tool, title: "byfuse", preview: undefined } },
+        true,
+      ),
+    ).toBeUndefined();
+  });
   it("localizes Host progress stages and preserves provider-specific labels", () => {
     expect(mcpProgressStage("reading", t)).toBe(t("Reading…"));
     expect(mcpProgressStage("processing", t)).toBe(t("Working…"));
     expect(mcpProgressStage("completed", t)).toBe(t("Completed"));
     expect(mcpProgressStage("Page 2", t)).toBe("Page 2");
+  });
+  it("labels a running ByFuse template by name", () => {
+    const input = { operation: "run", name: "daily" };
+    const call = mcpExecuteCall(hubExecuteBlock(input, undefined, "running", "mcp.templates"));
+    expect(mcpExecuteLabel(call!)).toBe("ByFuse MCP Hub · mcp.templates · daily");
   });
   it("recognizes workflow read and write steps without showing their arguments", () => {
     const input = {
@@ -61,6 +97,7 @@ describe("mcpExecuteCall", () => {
       ],
     };
     const call = mcpExecuteCall(hubExecuteBlock(input, undefined, "running", "mcp.workflow"));
+    expect(mcpExecuteLabel(call!)).toBe("ByFuse MCP Hub · mcp.workflow");
     expect(call).toMatchObject({
       workflow: true,
       sources: [
@@ -118,7 +155,7 @@ describe("mcpExecuteCall", () => {
         outputBytes: 1024,
       },
     });
-    expect(mcpExecuteLabel(parsed!, t)).toBe("MCP · github/list_issues");
+    expect(mcpExecuteLabel(parsed!)).toBe("ByFuse MCP Hub · github/list_issues");
 
     const metrics = mcpExecuteMetricItems(parsed!, t, format);
     expect(metrics.map((item) => [item.key, item.value])).toEqual([

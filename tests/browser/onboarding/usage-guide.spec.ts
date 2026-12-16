@@ -9,6 +9,7 @@ test("walks through the guide, restores previous steps and finishes", async ({ p
   await page.goto(fixture);
   const guide = page.getByRole("alertdialog");
   await expect(guide.getByRole("heading", { name: "Start a chat" })).toBeVisible();
+  await expect(guide.getByRole("heading", { name: "Start a chat" })).toHaveCSS("font-size", "16px");
   await expect(guide.getByRole("button", { name: "Back" })).toBeDisabled();
   await expect
     .poll(() =>

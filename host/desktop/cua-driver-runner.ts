@@ -206,6 +206,7 @@ export function createCuaDriverRunner(
   client: CuaDriverClient,
   platform: NodeJS.Platform = process.platform,
   sendInput: typeof sendChatGptInput = sendChatGptInput,
+  readWindows?: (app: string, includeChat: boolean) => Promise<Window[]>,
 ): DesktopRunner {
   const publicId = (snapshotId: string) => `c${client.generation}-${snapshotId}`;
   /** `@c2-s0000000a:7` → `s0000000a:7`, only for refs minted by the running process. */
@@ -275,7 +276,17 @@ export function createCuaDriverRunner(
       return result;
     };
     // The driver's `app` filter matches localized display names; match the executable here.
-    const inventory = async () => {
+    const inventory = async (app?: string, includeChat = false) => {
+      if (
+        app &&
+        platform === "win32" &&
+        readWindows &&
+        (command === "list-windows" || command === "snapshot" || command === "focus-window")
+      ) {
+        const scoped = await readWindows(app, includeChat);
+        signal.throwIfAborted();
+        return scoped.filter((window) => window.title.trim() !== "");
+      }
       const result = await observe("list_windows", {});
       const windows = result.structuredContent?.windows;
       if (!Array.isArray(windows))
@@ -286,7 +297,7 @@ export function createCuaDriverRunner(
       return (windows as Window[]).filter((window) => window.title.trim() !== "");
     };
     const windowsOf = async (app: string) =>
-      (await inventory()).filter((window) => sameDesktopApp(window.app_name, app, platform));
+      (await inventory(app)).filter((window) => sameDesktopApp(window.app_name, app, platform));
     /** The driver resolves a bare name fuzzily ("notepad" can open Notepad++); require an exact app. */
     const launchTarget = async (name: string): Promise<Record<string, string>> => {
       const executable = /\.exe$/i.test(name) ? name : `${name}.exe`;
@@ -327,6 +338,10 @@ export function createCuaDriverRunner(
         );
       return { launch_path: [...paths][0] };
     };
+    // Keep the first listed window consistent with a snapshot made without an explicit ID.
+    const visibleWindow = (window: Window) => !window.minimized && window.is_on_screen !== false;
+    const rankWindows = (a: Window, b: Window) =>
+      Number(visibleWindow(b)) - Number(visibleWindow(a)) || (b.z_index ?? -1) - (a.z_index ?? -1);
     const selectWindow = (windows: Window[], windowId?: string, expectedPid?: string) => {
       if (windowId) {
         const window = windows.find(
@@ -338,12 +353,7 @@ export function createCuaDriverRunner(
           throw new CommandError("window_not_found", "The selected desktop window is unavailable.");
         return window;
       }
-      const visible = windows.filter(
-        (window) => !window.minimized && window.is_on_screen !== false,
-      );
-      const ranked = (visible.length ? visible : windows).sort(
-        (a, b) => (b.z_index ?? -1) - (a.z_index ?? -1),
-      );
+      const ranked = windows.sort(rankWindows);
       if (!ranked[0]) throw new CommandError("window_not_found", "The app has no open window.");
       return ranked[0];
     };
@@ -496,6 +506,37 @@ export function createCuaDriverRunner(
       }
       throw new CommandError(result, "No input was sent.");
     };
+    const bringToFront = async (pid: number, windowId: number): Promise<Envelope> => {
+      const result = await call("bring_to_front", { pid, window_id: windowId });
+      const report = result.structuredContent ?? {};
+      if (result.isError || report.escalation) return cuaActionEnvelope(command, result);
+      // Windows Cua Driver reports HWNDs instead of a generic action effect.
+      const hasHandles =
+        "landed_on_target" in report || "target_hwnd" in report || "now_fg_hwnd" in report;
+      const matches = (value: unknown) =>
+        typeof value === "string" && /^0x[0-9a-f]+$/i.test(value) && Number(value) === windowId;
+      const verified = hasHandles
+        ? report.landed_on_target === true &&
+          matches(report.target_hwnd) &&
+          matches(report.now_fg_hwnd)
+        : report.effect === "confirmed" || report.effect === "verified";
+      if (verified)
+        return cuaActionEnvelope(command, {
+          ...result,
+          structuredContent: { ...report, effect: "confirmed" },
+        });
+      if (!hasHandles && command === "focus-window") return cuaActionEnvelope(command, result);
+      return {
+        version: AGENT_DESKTOP_PROTOCOL,
+        ok: false,
+        command,
+        error: {
+          code: "focus_not_acquired",
+          message: "The selected window could not be verified in the foreground.",
+          disposition: { delivery: "delivery_uncertain", retry: "unsafe" },
+        },
+      };
+    };
     const run = async (): Promise<Envelope> => {
       switch (command) {
         case "list-apps": {
@@ -504,7 +545,7 @@ export function createCuaDriverRunner(
           return envelope({ apps: pids.map((pid) => ({ name: app, pid })) });
         }
         case "list-windows": {
-          const windows = await windowsOf(flag(rest, "app")!);
+          const windows = (await windowsOf(flag(rest, "app")!)).sort(rankWindows);
           return envelope(
             windows.map((window) => ({
               id: String(window.window_id),
@@ -516,7 +557,7 @@ export function createCuaDriverRunner(
         }
         case "snapshot": {
           const app = flag(rest, "app")!;
-          const windows = await inventory();
+          const windows = await inventory(app, options.useChatGpt === true);
           const window = selectWindow(
             windows.filter((item) => sameDesktopApp(item.app_name, app, platform)),
             flag(rest, "window-id"),
@@ -691,10 +732,7 @@ export function createCuaDriverRunner(
           );
           const ref = flag(rest, "observed-ref");
           if (ref) windowToken(ref, window);
-          return cuaActionEnvelope(
-            command,
-            await call("bring_to_front", { pid: window.pid, window_id: window.window_id }),
-          );
+          return bringToFront(window.pid, window.window_id);
         }
       }
       if (UNSUPPORTED[command]) throw new CommandError("unsupported_action", UNSUPPORTED[command]);
@@ -707,8 +745,8 @@ export function createCuaDriverRunner(
         if (from.pid !== to.pid || from.windowId !== to.windowId)
           throw new CommandError("cross_window_drag", "Both drag ends must be in one window.");
         const [start, end] = [await screenPoint(from), await screenPoint(to)];
-        const front = await call("bring_to_front", { pid: from.pid, window_id: from.windowId });
-        if (front.isError) return cuaActionEnvelope(command, front);
+        const front = await bringToFront(from.pid, from.windowId);
+        if (!front.ok) return front;
         return cuaActionEnvelope(
           command,
           await call("drag", {
@@ -731,11 +769,8 @@ export function createCuaDriverRunner(
         case "hover": {
           const target = located(ref);
           const point = await screenPoint(target);
-          const front = await call("bring_to_front", {
-            pid: target.pid,
-            window_id: target.windowId,
-          });
-          if (front.isError) return cuaActionEnvelope(command, front);
+          const front = await bringToFront(target.pid, target.windowId);
+          if (!front.ok) return front;
           return cuaActionEnvelope(
             command,
             await call("move_cursor", { scope: "desktop", ...point }),

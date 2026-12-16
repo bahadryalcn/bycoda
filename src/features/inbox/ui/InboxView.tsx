@@ -855,8 +855,8 @@ export function InboxView({
     <div
       ref={resize.setPaneRef}
       {...surfaceAttributes(
-        { frame: "pane", edge: "responsive-end", variant: "page" },
-        "inbox-list-panel relative flex h-full min-h-0 shrink-0 flex-col",
+        { variant: "card", frame: "card", radius: "card" },
+        "inbox-list-panel relative flex h-full min-h-0 shrink-0 flex-col py-2",
       )}
     >
       {sourceRow}
@@ -1272,7 +1272,7 @@ export function InboxView({
         </>
       ) : (
         <div
-          className="inbox-list-detail flex min-h-0 min-w-0 flex-1"
+          className="inbox-list-detail flex min-h-0 min-w-0 flex-1 p-2 @min-[56rem]/inbox:p-4"
           data-detail-open={detailOpen}
           data-list-only={source === "github" && !splitView}
         >

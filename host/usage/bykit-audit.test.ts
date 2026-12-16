@@ -35,6 +35,10 @@ it("shares only measured totals and coverage without folder or turn details", ()
     turns: [{ id: "private" }],
     projects: [{ folder: "private", totals }, { totals }],
   };
+  expect(summarizeBykitAudit({ ...sample, version: "0.4.30-preview.46" }).version).toBe(
+    "0.4.30-preview.46",
+  );
+  expect(() => summarizeBykitAudit({ ...sample, version: "0.4.30 private" })).toThrow();
   expect(summarizeBykitAudit(sample)).toEqual({
     version: "0.4.23",
     sampledAt: 123000,

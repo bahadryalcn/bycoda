@@ -1,4 +1,4 @@
-import { isRemoteProjectPath, sameProjectPath } from "../../../shared/lib/paths";
+import { isRemoteProjectPath, sameProjectPath, slash } from "../../../shared/lib/paths";
 import { REMOTE_PATH_PREFIX as REMOTE_PROJECT_PREFIX } from "../../../shared/lib/remotePaths";
 import type { HostProject } from "./protocol";
 
@@ -15,16 +15,14 @@ export type RemoteProject = {
 const KEY = "bycoda.remote-projects.v2";
 export const REMOTE_PROJECTS_CHANGED = "bycoda:remote-projects-changed";
 
-const slashed = (path: string) => path.replace(/\\/g, "/");
-
 export function remoteProjectKey(environmentId: string, cwd: string): string {
-  return remotePath(environmentId, slashed(cwd).replace(/\/+$/, ""));
+  return remotePath(environmentId, slash(cwd).replace(/\/+$/, ""));
 }
 
 /** How this app addresses a path on another machine: under that machine's
  * `remote://<environment>/` root, so every file view can tell where it lives. */
 export function remotePath(environmentId: string, hostPath: string): string {
-  const path = slashed(hostPath);
+  const path = slash(hostPath);
   // Keep the second leading slash of a Windows UNC path.
   return `${REMOTE_PROJECT_PREFIX}${environmentId}/${path.startsWith("//") ? path.slice(1) : path.replace(/^\/+/, "")}`;
 }
@@ -45,14 +43,18 @@ export function parseRemotePath(
   path: string,
 ): { environmentId: string; hostPath: string } | undefined {
   if (!isRemoteProjectPath(path)) return undefined;
-  const rest = slashed(path).slice(REMOTE_PROJECT_PREFIX.length);
-  const slash = rest.indexOf("/");
-  if (slash <= 0) return undefined;
-  const hostPath = rest.slice(slash + 1);
+  const rest = slash(path).slice(REMOTE_PROJECT_PREFIX.length);
+  const separator = rest.indexOf("/");
+  if (separator <= 0) return undefined;
+  const hostPath = rest.slice(separator + 1);
   return {
-    environmentId: rest.slice(0, slash),
-    // Windows hosts keep their drive letter and UNC prefix; POSIX paths regain their root.
-    hostPath: /^[A-Za-z]:(\/|$)/.test(hostPath) ? hostPath : `/${hostPath}`,
+    environmentId: rest.slice(0, separator),
+    // Saved drive roots omit the trailing slash. A bare drive is relative on Windows.
+    hostPath: /^[A-Za-z]:$/.test(hostPath)
+      ? hostPath + "/"
+      : /^[A-Za-z]:\//.test(hostPath)
+        ? hostPath
+        : `/${hostPath}`,
   };
 }
 
@@ -79,8 +81,9 @@ function readAll(): Record<string, RemoteProject> {
 }
 
 export function remoteProjectFor(path: string): RemoteProject | undefined {
-  if (!isRemoteProjectPath(path)) return undefined;
-  const key = slashed(path).replace(/\/+$/, "");
+  const parsed = parseRemotePath(path);
+  if (!parsed) return undefined;
+  const key = remoteProjectKey(parsed.environmentId, parsed.hostPath);
   const projects = readAll();
   return (
     projects[key] ??

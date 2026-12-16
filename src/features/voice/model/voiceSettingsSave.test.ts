@@ -41,3 +41,29 @@ it("compares normalized optional fields and clears an older failure on a later s
   expect(loadVoiceSettings().wakeEnabled).toBeUndefined();
   expect(voiceSaveFailures.get()).toEqual({});
 });
+
+it("retries only the failed automatic spoken notice field while preserving sibling edits", () => {
+  vi.spyOn(localStorage, "setItem").mockImplementationOnce(() => {
+    throw new Error("QuotaExceededError");
+  });
+  expect(
+    saveVoiceSettingsPatch({
+      replyAutoSpeech: { started: true, progress: false, completed: true, attention: true },
+    }),
+  ).toBe(false);
+  expect(voiceSaveFailures.get()["voice-reply-auto-speech"]).toBeTruthy();
+
+  saveVoiceSettings({
+    ...loadVoiceSettings(),
+    replyAutoSpeech: { started: false, progress: false, completed: false, attention: true },
+    replyMode: "auto",
+  });
+  voiceSaveFailures.get()["voice-reply-auto-speech"].retry();
+  expect(loadVoiceSettings().replyAutoSpeech).toEqual({
+    started: true,
+    progress: false,
+    completed: false,
+    attention: true,
+  });
+  expect(voiceSaveFailures.get()).toEqual({});
+});

@@ -144,6 +144,7 @@ import { isOwnerStoppedLatestTurn, isTurnInterruptionNotice } from "../model/tur
 import { executionUserIndex } from "../model/executionTurn";
 import { useSubagentSheet } from "./SubagentSheet";
 import { SessionSubagentSheet, useDockActions } from "./SessionSubagentSheet";
+import { SessionSubagentsMenu } from "./SessionSubagentsMenu";
 import { SubagentOpenContext } from "./SubagentOpenContext";
 import { delegatedAgentBlock } from "../model/delegatedAgents";
 import { isAdvisorBlock, subagentName } from "../model/transcriptActivity";
@@ -1970,8 +1971,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
       notices={composerNotices}
       key={session.id}
       disabled={composerDisabled}
-      subagents={sessionSubagentRows}
-      onOpenSubagent={openDockAgent}
       remoteSession={remoteSession}
       runsHere={runsHere}
       adoptedSteerSupported={
@@ -2184,6 +2183,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
   // A live crew runs this conversation: it is read here and managed from Crews.
   const composer =
     !showOwnerComposer && crewManaged ? <CrewManagedBar managed={crewManaged} /> : ownerComposer;
+  const showSubagents = dockComposer && showOwnerComposer && sessionSubagentRows.length > 0;
 
   // A lone chat is named by its title-bar tab, so its pane carries no header of
   // its own; only a real split needs per-pane identity, focus and a drag handle.
@@ -2711,19 +2711,39 @@ const LocalSessionPane = memo(function LocalSessionPane({
                   />
                 )}
               </ReadHostTranscript>
-              {showJumpToBottom ? (
-                <div className="session-jump-to-bottom flex shrink-0 justify-center py-1">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    shape="pill"
-                    type="button"
-                    startIcon={<ChevronDown className="icon-sm" strokeWidth={1.5} />}
-                    data-jump-to-bottom
-                    onClick={() => jumpToBottomRef.current?.()}
-                  >
-                    {t("Jump to latest")}
-                  </Button>
+              {showJumpToBottom || showSubagents ? (
+                <div className="session-jump-to-bottom mx-auto grid w-full max-w-3xl shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-x-1 px-1.5 py-1">
+                  <div className="col-start-2">
+                    {showJumpToBottom ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        shape="pill"
+                        type="button"
+                        startIcon={<ChevronDown className="icon-sm" strokeWidth={1.5} />}
+                        {...surfaceAttributes({
+                          radius: "pill",
+                          variant: "floating",
+                          material: "glass",
+                        })}
+                        data-jump-to-bottom
+                        onClick={() => jumpToBottomRef.current?.()}
+                      >
+                        {t("Jump to latest")}
+                      </Button>
+                    ) : null}
+                  </div>
+                  {showSubagents ? (
+                    <div className="justify-self-end">
+                      <SessionSubagentsMenu
+                        compact
+                        sessionId={session.id}
+                        harness={session.harness}
+                        agents={sessionSubagentRows}
+                        onOpen={openDockAgent}
+                      />
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
             </>

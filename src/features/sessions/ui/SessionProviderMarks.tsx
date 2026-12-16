@@ -22,7 +22,8 @@ export function SessionProviderMarks({
   history: SessionProviderHistory;
   maximum: number;
 }) {
-  const stages = stagesOf(history).slice(-maximum);
+  // Keep the latest appearance of each provider. The tooltip retains every handoff.
+  const stages = [...new Set(stagesOf(history).slice().reverse())].slice(0, maximum).reverse();
   return (
     <span className="session-provider-stack flex shrink-0 items-center" aria-hidden="true">
       {stages.map((harness, index) => {

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -34,6 +34,7 @@ afterEach(async () => {
 describe("parseBykitVersionOutput", () => {
   it("extracts semver from bykit --version output", () => {
     expect(parseBykitVersionOutput("bykit 0.4.8\n")).toBe("0.4.8");
+    expect(parseBykitVersionOutput("bykit 0.4.30-preview.46\n")).toBe("0.4.30-preview.46");
     expect(parseBykitVersionOutput("bykit.exe 1.2.3 (abc)")).toBe("1.2.3");
     expect(parseBykitVersionOutput("unknown")).toBeUndefined();
   });
@@ -69,6 +70,69 @@ describe("formatBykitHookCommand", () => {
 });
 
 describe("resolveBykitHookCommand", () => {
+  it("leaves an active complete managed hook to its own Claude profile", async () => {
+    const host = createStore();
+    const dir = mkdtempSync(join(tmpdir(), "claude-hooks-"));
+    cleanups.push(async () => rmSync(dir, { recursive: true, force: true }));
+    const options = {
+      platform: "win32" as const,
+      bundledPath: () => "C:/bin/bykit.exe",
+      bundledVersion: () => "0.4.29",
+      claudeConfigDir: dir,
+    };
+    const settings = join(dir, "settings.json");
+    const write = (matcher: string, command: string) =>
+      writeFileSync(
+        settings,
+        JSON.stringify({
+          hooks: { PreToolUse: [{ matcher, hooks: [{ type: "command", command }] }] },
+        }),
+      );
+    write("Bash|PowerShell|Grep", "C:/bin/bykit.exe hook claude --self");
+    expect(await resolveBykitHookCommand(host, "claude", options)).toBeUndefined();
+    expect(
+      await resolveBykitHookCommand(host, "claude", {
+        ...options,
+        claudeConfigDir: join(dir, "other"),
+      }),
+    ).toContain("hook claude");
+    write("Bash|PowerShell|Grep", "bykit hook claude");
+    expect(await resolveBykitHookCommand(host, "claude", options)).toBeUndefined();
+    write("Bash|PowerShell|Grep", "C:/unknown/bykit.exe hook claude --self");
+    expect(await resolveBykitHookCommand(host, "claude", options)).toContain("hook claude");
+    // A standalone install and the verified Host install need not be the same binary.
+    const standalone = join(dir, "other installation", "bykit.exe");
+    mkdirSync(join(dir, "other installation"));
+    writeFileSync(standalone, "never run while checking hook ownership");
+    const standaloneCommand = `"${standalone.replaceAll("\\", "/")}" hook claude --self`;
+    write("Bash|PowerShell|Grep", standaloneCommand);
+    const before = readFileSync(settings);
+    expect(await resolveBykitHookCommand(host, "claude", options)).toBeUndefined();
+    expect(readFileSync(settings)).toEqual(before);
+    write("Bash|PowerShell|Grep", standaloneCommand + " && echo custom");
+    expect(await resolveBykitHookCommand(host, "claude", options)).toContain("hook claude");
+    const cwd = join(dir, "project");
+    mkdirSync(join(cwd, ".claude"), { recursive: true });
+    writeFileSync(
+      join(cwd, ".claude", "settings.local.json"),
+      JSON.stringify({
+        hooks: {
+          PreToolUse: [
+            {
+              matcher: "Bash|PowerShell|Grep",
+              hooks: [{ type: "command", command: "bykit hook claude" }],
+            },
+          ],
+        },
+      }),
+    );
+    expect(await resolveBykitHookCommand(host, "claude", { ...options, cwd })).toBeUndefined();
+    expect(await resolveBykitHookCommand(host, "claude", { ...options, cwd: dir })).toContain(
+      "hook claude",
+    );
+    writeFileSync(settings, JSON.stringify({ disableAllHooks: true }));
+    expect(await resolveBykitHookCommand(host, "claude", options)).toBeUndefined();
+  });
   it("returns the quoted command for a bundled/managed binary >= 0.4.8 without probing", async () => {
     const host = createStore();
     const probeVersion = vi.fn(async () => "0.4.8");

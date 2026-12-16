@@ -886,7 +886,7 @@ export function NetworkNodeInspector({
               {headerStatusLabel}
             </Text>
             {node.kind === "computer" && !node.isLocal && version ? (
-              <Text size="caption" tone="muted">
+              <Text size="caption" tone="muted" truncate className="max-w-36">
                 {version}
               </Text>
             ) : null}

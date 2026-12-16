@@ -1,5 +1,5 @@
 import {
-  peakUsedPercent,
+  windowExpired,
   updatedLabel,
   usageAttentionTone,
   usageErrorMessage,
@@ -47,7 +47,7 @@ import { HarnessIcon } from "../../features/sessions/ui/HarnessIcon";
 import { ArrowLeft, Check, ChevronRight, Plus } from "../../shared/ui/icons";
 import { Popover } from "../../shared/ui/Popover";
 import { Badge } from "../../shared/ui/Badge";
-import { InlineError, InlineMessage } from "../../shared/ui/InlineError";
+import { InlineError } from "../../shared/ui/InlineError";
 import { LoadingText } from "../../shared/ui/LoadingText";
 import { Heading } from "../../shared/ui/Heading";
 import { SectionLabel } from "../../shared/ui/SectionLabel";
@@ -119,7 +119,7 @@ export type UsageProviderChipProps = {
   onManageAccounts?: () => void;
   onConsumeReset?: (creditId?: string) => Promise<CodexRateLimitResetOutcome>;
   onReconnect?: () => Promise<void>;
-  onRefresh?: (accountId?: string) => Promise<void>;
+  onRefresh?: (accountId?: string) => Promise<void | boolean>;
   refreshing?: boolean;
 };
 export function UsageProviderChip(props: UsageProviderChipProps) {
@@ -154,7 +154,8 @@ export function UsageProviderChip(props: UsageProviderChipProps) {
     (limits.status === "fetching" && !limits.session && !limits.weekly && !limits.monthly);
   const disconnected = providerAccountSignedOut(limits);
   const windows = usageWindows(limits);
-  const tooltip = windows
+  const currentWindows = windows.filter(({ window }) => !windowExpired(window, now));
+  const tooltip = currentWindows
     .map((entry) => rateLimitWindowTooltipWith(entry.window, now, showRemaining, t, format))
     .join(" · ");
   const errorNote = usageRenewalPending(limits)
@@ -165,11 +166,13 @@ export function UsageProviderChip(props: UsageProviderChipProps) {
   const activeAccount = accounts.find((account) => account.id === accountId);
   const dismiss = useDismissPopover(setOpen, trigger);
   // Without room for the percentages the icon alone carries a warning or limit.
-  const attention = disconnected ? "warning" : usageAttentionTone(peakUsedPercent(limits));
-  const peakWindow = windows.reduce<UsageWindowEntry | undefined>(
+  const peakWindow = currentWindows.reduce<UsageWindowEntry | undefined>(
     (best, entry) => (!best || entry.window.usedPercent > best.window.usedPercent ? entry : best),
     undefined,
   );
+  const attention = disconnected
+    ? "warning"
+    : usageAttentionTone(peakWindow?.window.usedPercent ?? 0);
   const compactTone =
     attention === "danger" ? "danger" : attention === "warning" ? "warning" : "secondary";
   const content = (
@@ -210,7 +213,7 @@ export function UsageProviderChip(props: UsageProviderChipProps) {
           </Text>
         ) : (
           <Text size="inherit" tone="muted" className="tabular-nums">
-            –
+            —
           </Text>
         )
       ) : (
@@ -233,9 +236,15 @@ export function UsageProviderChip(props: UsageProviderChipProps) {
             <UnknownUsageBar label={t("Usage unavailable")} detail={errorNote || undefined} />
           ) : (
             <span className="flex min-w-0 items-center gap-2 tabular-nums @max-[13rem]/usage:hidden">
-              {windows.map((entry) => (
-                <UsageWindowStat key={entry.key} window={entry.window} now={now} />
-              ))}
+              {windows.map((entry) =>
+                windowExpired(entry.window, now) ? (
+                  <Text key={entry.key} size="inherit" tone="muted">
+                    —
+                  </Text>
+                ) : (
+                  <UsageWindowStat key={entry.key} window={entry.window} now={now} />
+                ),
+              )}
             </span>
           )}
         </>
@@ -325,7 +334,6 @@ export function UsageProviderDetails({
   const cachedDetails = useCachedRateLimits(limits.provider, detailAccountId);
   const detailLimits = viewingOtherAccount ? cachedDetails : limits;
   const detailWindows = usageWindows(detailLimits);
-  const savedReading = detailLimits.status === "error" && detailWindows.length > 0;
   const updated = updatedLabel(detailLimits, now, t);
   const detailLoading =
     detailLimits.status === "idle" ||
@@ -345,8 +353,8 @@ export function UsageProviderDetails({
   const loginView = Boolean(
     onReconnect &&
     !viewingOtherAccount &&
-    detailWindows.length === 0 &&
-    (providerAccountSignedOut(detailLimits) || reconnectState !== "idle"),
+    (providerAccountSignedOut(detailLimits) ||
+      (detailWindows.length === 0 && reconnectState !== "idle")),
   );
   const providerLabel = presentation?.label ?? HARNESS_TITLE[limits.provider];
   const iconHarness = presentation?.harness ?? limits.provider;
@@ -400,6 +408,7 @@ export function UsageProviderDetails({
   const showUsageHeader = accountView === "usage" && !loginView;
   const refreshButton = onRefresh ? (
     <UsageRefreshButton
+      key={JSON.stringify([limits.provider, detailAccountId])}
       accountId={detailAccountId}
       onRefresh={onRefresh}
       refreshing={refreshing}
@@ -509,6 +518,7 @@ export function UsageProviderDetails({
               />
             ) : null}
             <ProviderSignInPanel
+              signInLabel={t("Reconnect")}
               harness={limits.provider}
               accountId={accountId}
               state={reconnectState}
@@ -535,13 +545,7 @@ export function UsageProviderDetails({
                   </Heading>
                   {refreshButton}
                 </div>
-                {savedReading ? (
-                  <InlineMessage tone="warning">
-                    {detailLimits.updatedAt > 0
-                      ? t("Refresh failed. {p0}", { p0: updated })
-                      : t("Couldn’t refresh. Showing the last available snapshot.")}
-                  </InlineMessage>
-                ) : detailLimits.status === "fetching" ? (
+                {detailLimits.status === "fetching" ? (
                   <LoadingText size="caption">{t("Updating")}</LoadingText>
                 ) : (
                   <Text as="p" size="caption" tone="secondary">
@@ -953,6 +957,18 @@ function UsageWindowCard({
         : kind === "monthly"
           ? t("Monthly limit")
           : t("{p0} limit", { p0: formatWindowLabel(window.windowMinutes) });
+  if (windowExpired(window, now)) {
+    return (
+      <section className="flex items-baseline justify-between gap-3 px-1">
+        <SectionLabel as="h3" size="caption">
+          {title}
+        </SectionLabel>
+        <Text size="caption" tone="secondary" aria-label={t("Usage unavailable")}>
+          —
+        </Text>
+      </section>
+    );
+  }
   return (
     <section className="px-1">
       <div className="flex items-baseline justify-between gap-3">

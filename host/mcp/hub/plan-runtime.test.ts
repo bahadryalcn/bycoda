@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { executePlan, type PlanProgress } from "./execution-plan";
+import { executePlan, type PlanSource, type PlanProgress } from "./execution-plan";
 import { callResult } from "./tool-results";
 
 it("infers missing types only after permission checks, validates code and reuses the sample", async () => {
@@ -84,7 +84,7 @@ it("reuses the transport UTF-8 measurement for progress without reserializing pa
 it("reports actual rows before requesting the next page and never exposes content", async () => {
   const events: PlanProgress[] = [];
   const first = page("secret-cursor");
-  const read = vi.fn(async (s: typeof source) => {
+  const read = vi.fn(async (s: PlanSource) => {
     if (!("cursor" in s.arguments)) return first;
     expect(events.at(-1)).toMatchObject({
       stage: "reading",
@@ -141,7 +141,7 @@ it("stops emitting page events on cancellation and isolates observer failures", 
 
 it("enforces changed limits even on a cached aggregation", async () => {
   const first = page("two");
-  const read = vi.fn(async (s: typeof source) => ("cursor" in s.arguments ? page() : first));
+  const read = vi.fn(async (s: PlanSource) => ("cursor" in s.arguments ? page() : first));
   const output = await executePlan(plan, check, read);
   expect(output.stats).toMatchObject({ processedRows: 2, sourcePages: 2, cacheHits: 0 });
   expect((await executePlan(plan, check, read)).stats?.cacheHits).toBe(1);

@@ -680,6 +680,23 @@ test("real browser preserves frame identity, validates parent and exact capture 
         expect(parseFloat(focus.offset)).toBeLessThan(0);
         await mark(page, f.target);
         await expect(page.locator(".host-browser-box-model").first()).toBeVisible();
+        const selection = page.getByRole("dialog", { name: "Selected browser element" });
+        const heading = selection.getByRole("heading", {
+          level: 2,
+          name: "Selected browser element",
+        });
+        await heading.scrollIntoViewIfNeeded();
+        await expect(heading).toBeInViewport();
+        const actionSize = await selection
+          .getByRole("button", { name: "Add selection to composer" })
+          .evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+        const titleSize = await heading.evaluate((node) =>
+          parseFloat(getComputedStyle(node).fontSize),
+        );
+        expect(titleSize).toBeLessThanOrEqual(actionSize * 1.2);
+        await selection.screenshot({
+          path: `temp/verification/device-type/selection-${theme}-${width}.png`,
+        });
         await page.getByRole("button", { name: "Select parent" }).click();
         await expect(page.locator(".host-browser-child-bound")).toHaveCount(2);
         await expect(page.getByRole("button", { name: "Select first child" })).toBeVisible();

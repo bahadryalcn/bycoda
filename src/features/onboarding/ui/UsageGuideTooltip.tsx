@@ -109,7 +109,7 @@ export function UsageGuideTooltip({
               size="page"
               level={2}
               id="usage-guide-title"
-              className="usage-guide-tour-title"
+              className="usage-guide-tour-title ui-compact-title"
             >
               {step.title}
             </Heading>

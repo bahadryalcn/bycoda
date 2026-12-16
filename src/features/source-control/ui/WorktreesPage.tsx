@@ -11,9 +11,8 @@ import { CreateWorktreeDialog } from "./CreateWorktreeDialog";
 import { WorktreeRow } from "./WorktreeRow";
 import { DeleteWorktreeDialog } from "./DeleteWorktreeDialog";
 import { SearchableProjectPicker } from "../../projects/public/SearchableProjectPicker";
-import { SettingsFeedback } from "../../../shared/ui/settings";
+import { Group, SettingsFeedback } from "../../../shared/ui/settings";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
-import { Heading } from "../../../shared/ui/Heading";
 import { Plus, RefreshCw } from "../../../shared/ui/icons";
 import { revealPath } from "../../../platform/tauri/fs";
 import { useProjectWorktrees } from "../hooks/useProjectWorktrees";
@@ -60,7 +59,7 @@ export function WorktreesPage({
   onDeleteSessions,
   boundary = false,
 }: {
-  /** Names the selected-repository task boundary when the page sits below global Git preferences. */
+  /** Show the project picker as a settings group in Source Control. */
   boundary?: boolean;
   cwd: string;
   recents?: RecentProject[];
@@ -132,107 +131,108 @@ export function WorktreesPage({
     managedBusy: boolean,
     managedDisabled: boolean,
   ) => (
-    <header className={styles.header}>
-      {boundary && <Heading size="section">{t("Worktrees")}</Heading>}
-      <div className={styles.toolbar}>
-        <SearchableProjectPicker
-          cwd={project || "~"}
-          recents={projects}
-          needsMachine
-          className="w-fit max-w-full shrink-0"
-          buttonClassName="max-w-full gap-2"
-          onSelectProject={(path) => {
-            setProject(path);
-            setError(undefined);
-            setDeleting(undefined);
-            setRemoteReview(undefined);
-            reviewRequest.current = undefined;
-            setReviewingPath(undefined);
-            setRevealFailure(undefined);
-            setManagedWorkspaces(null);
-            setManagedStatus("loading");
-          }}
-        />
-        <div className={styles.actions}>
-          {!machineHidden && (
-            <>
-              <Button
-                size="sm"
-                variant="secondary"
-                motion="none"
-                type="button"
-                disabled={!data}
-                disabledReason={data ? undefined : t("Loading worktrees…")}
-                onClick={() => setCreating(true)}
-                startIcon={<Plus className="icon-sm" strokeWidth={1.5} />}
-              >
-                {t("Create worktree")}
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                motion="none"
-                type="button"
-                iconOnly
-                label={t("Refresh worktrees")}
-                tooltip={
-                  loadError
-                    ? t("Refresh failed: {p0}. Click to retry.", {
-                        p0: loadError,
-                      })
-                    : undefined
-                }
-                disabled={
-                  !project ||
-                  managedDisabled ||
-                  (!data && !loadError) ||
-                  managedStatus === "loading"
-                }
-                disabledReason={
-                  !project
-                    ? t("Open a project first.")
-                    : managedDisabled || (!data && !loadError) || managedStatus === "loading"
-                      ? t("Wait for the current operation to finish")
+    <Group title={boundary ? t("Project") : null} layout="full">
+      <header className={styles.header}>
+        <div className={styles.toolbar}>
+          <SearchableProjectPicker
+            cwd={project || "~"}
+            recents={projects}
+            needsMachine
+            className="w-fit max-w-full shrink-0"
+            buttonClassName="max-w-full gap-2"
+            onSelectProject={(path) => {
+              setProject(path);
+              setError(undefined);
+              setDeleting(undefined);
+              setRemoteReview(undefined);
+              reviewRequest.current = undefined;
+              setReviewingPath(undefined);
+              setRevealFailure(undefined);
+              setManagedWorkspaces(null);
+              setManagedStatus("loading");
+            }}
+          />
+          <div className={styles.actions}>
+            {!machineHidden && (
+              <>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  motion="none"
+                  type="button"
+                  disabled={!data}
+                  disabledReason={data ? undefined : t("Loading worktrees…")}
+                  onClick={() => setCreating(true)}
+                  startIcon={<Plus className="icon-sm" strokeWidth={1.5} />}
+                >
+                  {t("Create worktree")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  motion="none"
+                  type="button"
+                  iconOnly
+                  label={t("Refresh worktrees")}
+                  tooltip={
+                    loadError
+                      ? t("Refresh failed: {p0}. Click to retry.", {
+                          p0: loadError,
+                        })
                       : undefined
-                }
-                loading={
-                  (refreshing || managedBusy) && Boolean(data) && managedStatus !== "loading"
-                }
-                loadingLabel={t("Refreshing…")}
-                onClick={async () => {
-                  setRefreshing(true);
-                  try {
-                    await Promise.all([refresh(), refreshManaged()]);
-                  } finally {
-                    setRefreshing(false);
                   }
-                }}
-              >
-                <RefreshCw className="icon-sm" strokeWidth={1.5} />
-              </Button>
-            </>
-          )}
+                  disabled={
+                    !project ||
+                    managedDisabled ||
+                    (!data && !loadError) ||
+                    managedStatus === "loading"
+                  }
+                  disabledReason={
+                    !project
+                      ? t("Open a project first.")
+                      : managedDisabled || (!data && !loadError) || managedStatus === "loading"
+                        ? t("Wait for the current operation to finish")
+                        : undefined
+                  }
+                  loading={
+                    (refreshing || managedBusy) && Boolean(data) && managedStatus !== "loading"
+                  }
+                  loadingLabel={t("Refreshing…")}
+                  onClick={async () => {
+                    setRefreshing(true);
+                    try {
+                      await Promise.all([refresh(), refreshManaged()]);
+                    } finally {
+                      setRefreshing(false);
+                    }
+                  }}
+                >
+                  <RefreshCw className="icon-sm" strokeWidth={1.5} />
+                </Button>
+              </>
+            )}
+          </div>
         </div>
-      </div>
-      {data && !machineHidden && (
-        <Text
-          as="p"
-          size="caption"
-          tone="muted"
-          leading="inherit"
-          id="setting-worktree-location"
-          data-setting-id="worktree-location"
-          className={styles.location}
-        >
-          {t("New worktrees are created in {p0}", { p0: readablePath(data.defaultRoot) })}
-        </Text>
-      )}
-      {remoteProject && !remoteRemovalAvailable && !machineHidden && (
-        <Text as="p" size="caption" tone="muted" leading="inherit">
-          {remoteLifecycleNotice}
-        </Text>
-      )}
-    </header>
+        {data && !machineHidden && (
+          <Text
+            as="p"
+            size="caption"
+            tone="muted"
+            leading="inherit"
+            id="setting-worktree-location"
+            data-setting-id="worktree-location"
+            className={styles.location}
+          >
+            {t("New worktrees are created in {p0}", { p0: readablePath(data.defaultRoot) })}
+          </Text>
+        )}
+        {remoteProject && !remoteRemovalAvailable && !machineHidden && (
+          <Text as="p" size="caption" tone="muted" leading="inherit">
+            {remoteLifecycleNotice}
+          </Text>
+        )}
+      </header>
+    </Group>
   );
   return (
     <div

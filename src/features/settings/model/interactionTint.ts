@@ -15,7 +15,7 @@ export type InteractionTint = {
   strength: number;
 };
 export const INTERACTION_TINT_DEFAULT: InteractionTint = {
-  source: "neutral",
+  source: "accent",
   customColor: null,
   strength: 100,
 };
@@ -40,6 +40,7 @@ const listeners = createStore();
 let watching = false;
 
 export function normalizeInteractionTint(value: unknown): InteractionTint {
+  if (value == null) return { ...INTERACTION_TINT_DEFAULT };
   const input = value && typeof value === "object" ? (value as Partial<InteractionTint>) : {};
   const source =
     input.source === "theme" || input.source === "accent" || input.source === "custom"

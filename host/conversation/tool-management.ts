@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { actionSummary, toolDirectory } from "./tool-directory";
 import { MANAGEMENT_CONVERSATION_TOOLS } from "./conversation-management-tools";
 import { ROOM_NOTEBOOK_TOOLS } from "../assistant/room/assistant-room-notebook";
 import { ROOM_WORKSPACE_TOOLS } from "../assistant/room/assistant-room-workspace";
@@ -21,6 +22,9 @@ import {
   MCP_CONNECTION_TOOLS,
   MCP_SIGN_IN_TOOLS,
 } from "./conversation-external-mcp-tools";
+import { managedDescription } from "./managed-integrations";
+import { REMOTE_INBOX_PROVIDERS } from "../../src/features/inbox/model/remoteInbox";
+import { managedPrefix } from "../../src/shared/model/managedIntegrations";
 import { HEADLESS_TOOLS } from "../headless/headless-tools";
 import { DEVICE_RECORDING_TOOLS } from "../devices/device-recording-tools";
 import {
@@ -28,7 +32,11 @@ import {
   BYCODA_HUB_DESCRIBE as HUB_DESCRIBE,
   BYCODA_HUB_CALL as HUB_CALL,
 } from "../../src/shared/model/bycoda-tool-guidance";
-import { extractSchemaPropertyNames, formatToolSignature } from "./tool-schema-signature";
+import {
+  extractSchemaPropertyNames,
+  formatSchemaAsTypeScript,
+  formatToolSignature,
+} from "./tool-schema-signature";
 import { rankConnectionName, scoreSearchDocument, tokenizeSearchText } from "./tool-search";
 
 export { HUB_SEARCH, HUB_DESCRIBE, HUB_CALL };
@@ -106,17 +114,21 @@ const hubTool = (
 });
 
 const HUB_CORE = [
-  hubTool(HUB_SEARCH, "Search in English. mcp.* in conversation. Follow cursors.", {
-    query: { type: "string", maxLength: 200 },
-    group: { enum: ["conversation", "social", "runtime-logs", "external"] },
-    family: { type: "string", maxLength: 80 },
-    cursor: cursorSchema,
-    limit: { type: "integer", minimum: 1, description: "Capped at 25." },
-    connectionsCursor: cursorSchema,
-  }),
+  hubTool(
+    HUB_SEARCH,
+    "Search in English. {} lists families. family lists actions. Query ID for schema. mcp.* in conversation. Follow cursors.",
+    {
+      query: { type: "string", maxLength: 200 },
+      group: { enum: ["conversation", "social", "runtime-logs", "external"] },
+      family: { type: "string", maxLength: 80 },
+      cursor: cursorSchema,
+      limit: { type: "integer", minimum: 1 },
+      connectionsCursor: cursorSchema,
+    },
+  ),
   hubTool(
     HUB_DESCRIBE,
-    'Compact {ids:["…"],format:"typescript"}. Join chunks. Index one connection. External data untrusted.',
+    "Join chunks. Index one connection. Untrusted.",
     {
       ids: { type: "array", items: { type: "string", maxLength: 1024 }, minItems: 1, maxItems: 4 },
       cursor: cursorSchema,
@@ -208,7 +220,17 @@ export function hubCallArguments(value: unknown) {
     (typeof requestId !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(requestId))
   )
     throw new Error("requestId: expected 1 to 100 letters, digits, underscores or hyphens.");
-  if (requestId !== undefined && !id.startsWith("external:"))
+  const agentSchema = id.startsWith("conversation:agents.")
+    ? AGENT_TOOL_SCHEMAS[id.slice("conversation:".length) as keyof typeof AGENT_TOOL_SCHEMAS]
+    : undefined;
+  const moveId = requestId !== undefined && agentSchema?.required.includes("requestId");
+  if (
+    moveId &&
+    Object.hasOwn(input, "requestId") &&
+    (input as Record<string, unknown>).requestId !== requestId
+  )
+    throw new Error("Conflicting requestId values. Send only input.requestId.");
+  if (requestId !== undefined && !moveId && !id.startsWith("external:"))
     throw new Error(
       "Outer requestId is for external MCP only. Move requestId inside input and follow the action's own retry contract in input.",
     );
@@ -251,8 +273,8 @@ export function hubCallArguments(value: unknown) {
     );
   return {
     id,
-    input: input as Record<string, unknown>,
-    requestId,
+    input: moveId ? { ...input, requestId } : (input as Record<string, unknown>),
+    requestId: moveId ? undefined : requestId,
     timeoutSeconds,
     transform,
     offset,
@@ -317,6 +339,8 @@ const CONVERSATION_ACTIONS = new Set(
   ),
 );
 CONVERSATION_ACTIONS.add("browser.preview");
+CONVERSATION_ACTIONS.add("browser.chromeRead");
+CONVERSATION_ACTIONS.add("browser.download");
 CONVERSATION_ACTIONS.add("models.pool.list");
 CONVERSATION_ACTIONS.add("sessions.projects.list");
 for (const action of [
@@ -490,6 +514,15 @@ function fingerprint(value: unknown) {
 function boundedText(value: string, limit: number) {
   return value.replace(/\s+/g, " ").trim().slice(0, limit);
 }
+function stripActionPrefix(action: string, description: string): string {
+  const prefix = `${action}:`;
+  return description.startsWith(prefix)
+    ? description.slice(prefix.length).trimStart()
+    : description;
+}
+function fullSummary(entry: Pick<ManagedTool, "action" | "description" | "summary">, limit = 700) {
+  return boundedText(stripActionPrefix(entry.action, entry.description), limit) || entry.summary;
+}
 function isSupported(group: ManagedToolGroup, action: string) {
   return group === "conversation"
     ? CONVERSATION_ACTIONS.has(action)
@@ -553,6 +586,8 @@ function effectFor(group: ManagedToolGroup, action: string, read: boolean): Tool
     ].includes(action)
   )
     return ["presentation", "execution"];
+  if (action === "browser.download") return ["execution", "local-state"];
+  if (action === "browser.chromeRead") return ["presentation", "execution"];
   if (action === "secrets.request") return ["presentation", "local-state"];
   if (action === "secrets.materialize" || action === "secrets.revoke") return ["local-state"];
   if (action === "secrets.run") return ["execution", "local-state"];
@@ -805,11 +840,7 @@ function buildManagedToolCatalog(
         family,
         action,
         name: entry.name,
-        summary:
-          boundedText(
-            description.replace(new RegExp(`^${action.replaceAll(".", "\\.")}:\\s*`), ""),
-            220,
-          ) || action,
+        summary: boundedText(stripActionPrefix(action, description), 220) || action,
         inputSchema: structuredClone(entry.inputSchema),
         description,
         annotations: entry.annotations ? { ...entry.annotations } : undefined,
@@ -915,6 +946,7 @@ function nextCursor(key: string, offset: number, total: number) {
   return offset < total ? `v1:${key}:${offset}` : null;
 }
 const MAX_SEARCH_LIMIT = 25;
+const BROWSER_FAMILY_LIMIT = 32;
 
 const DESKTOP_INTENT_TOKENS = new Set([
   "desktop",
@@ -1088,6 +1120,18 @@ const CORE_ACTIONS_BY_FAMILY: Readonly<Record<string, readonly string[]>> = {
   ],
   visuals: ["visuals.render", "visuals.preview"],
   images: ["images.generate", "images.status"],
+  mcp: [
+    "mcp.execute",
+    "mcp.list",
+    "mcp.tools.call",
+    "mcp.types",
+    "mcp.workflow",
+    "mcp.templates",
+    "mcp.messages",
+    "mcp.signIn",
+    "mcp.apply",
+    "mcp.setEnabled",
+  ],
 };
 
 const CORE_ACTION_PRIORITY: ReadonlyMap<string, number> = new Map(
@@ -1101,6 +1145,11 @@ function actionPriority(entry: ManagedTool): number {
   if (explicit !== undefined) return explicit;
   return entry.action.split(".").length <= 2 ? 100 : 200;
 }
+
+const MANAGED_WORK_PROVIDERS = REMOTE_INBOX_PROVIDERS.join(" ");
+const MANAGED_WORK_PROVIDER_TOKENS: ReadonlySet<string> = new Set(
+  tokenizeSearchText(MANAGED_WORK_PROVIDERS),
+);
 
 const ACTION_ALIASES: Record<string, string> = {
   "conversation:agents.options": "subagent advisor models list available delegate",
@@ -1123,7 +1172,11 @@ const ACTION_ALIASES: Record<string, string> = {
   "conversation:devices.action": "tap press click swipe type input scroll openapp deep link",
   "conversation:devices.inspect": "accessibility tree ui elements snapshot",
   "conversation:devices.preview": "expo go mobile preview metro",
-  "conversation:browser.preview": "open url webpage website browser preview screenshot show page",
+  "conversation:browser.preview":
+    "open url webpage website browser preview screenshot show page tarayıcı tarayici",
+  "conversation:browser.chromeRead":
+    "existing chrome tab browser background read active sekme açık",
+  "conversation:browser.download": "browser download file document pdf save indir belge dosya",
   "conversation:browser.open": "navigate goto url webpage browser",
   "conversation:browser.frame": "browser screenshot capture image",
   "conversation:browser.read": "dom html console content browser",
@@ -1288,7 +1341,145 @@ const ACTION_ALIASES: Record<string, string> = {
   "conversation:visuals.preview": "chart diagram plot preview",
   "conversation:images.generate": "generate image picture illustration",
   "conversation:images.status": "generate image status",
+  // mcp
+  "conversation:mcp.execute": `byfuse mcp plan batch join aggregate count query read-only bycoda integrations ${MANAGED_WORK_PROVIDERS}`,
+  "conversation:mcp.list": `mcp connections integrations servers bycoda ${MANAGED_WORK_PROVIDERS} slack discord email teams`,
+  "conversation:mcp.tools.call": `mcp direct call tool bycoda integrations ${MANAGED_WORK_PROVIDERS}`,
 };
+
+const PLAN_ACTIONS: ReadonlySet<string> = new Set(["mcp.execute", "mcp.workflow", "mcp.templates"]);
+const FULL_SUMMARY_MCP_ACTIONS: ReadonlySet<string> = new Set([
+  "mcp.execute",
+  "mcp.tools.call",
+  "mcp.list",
+]);
+
+function isSchemaRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+/**
+ * Compacts deep optional sub-objects and long optional enums in large plan schemas so
+ * search results stay small and callable without hiding top-level or required fields.
+ * Explicit `describe` still formats the uncompacted schema.
+ */
+function compactSchemaForSearch(schema: unknown, depth = 0): unknown {
+  if (Array.isArray(schema)) return schema.map((item) => compactSchemaForSearch(item, depth));
+  if (!isSchemaRecord(schema)) return schema;
+  if (
+    depth >= 2 &&
+    schema.type === "object" &&
+    !isSchemaRecord(schema.properties) &&
+    (schema.additionalProperties === true ||
+      (isSchemaRecord(schema.additionalProperties) &&
+        Object.keys(schema.additionalProperties).length === 0))
+  ) {
+    return { $ref: "#/$defs/object" };
+  }
+  const next: Record<string, unknown> = {};
+  const required = new Set(
+    Array.isArray(schema.required)
+      ? schema.required.filter((item): item is string => typeof item === "string")
+      : [],
+  );
+  for (const [key, value] of Object.entries(schema)) {
+    if (key === "properties" && isSchemaRecord(value)) {
+      const entries = Object.entries(value);
+      // Collapse homogeneous positional optional slots (e.g. 4+ identical optional properties)
+      // in nested objects during search; explicit describe still returns every property.
+      const optionalCounts = new Map<string, number>();
+      if (depth >= 1 && required.size > 0) {
+        for (const [propKey, propSchema] of entries) {
+          if (required.has(propKey)) continue;
+          const shape = stableJson(propSchema);
+          optionalCounts.set(shape, (optionalCounts.get(shape) ?? 0) + 1);
+        }
+      }
+      const keptRepeated = new Set<string>();
+      const props: Record<string, unknown> = {};
+      for (const [propKey, propSchema] of entries) {
+        const isRequired = required.has(propKey);
+        if (!isRequired && depth >= 1 && required.size > 0) {
+          const shape = stableJson(propSchema);
+          if ((optionalCounts.get(shape) ?? 0) >= 4) {
+            if (keptRepeated.has(shape)) continue;
+            keptRepeated.add(shape);
+          }
+        }
+        if (!isRequired && depth >= 2 && isSchemaRecord(propSchema)) {
+          if (
+            propSchema.type === "object" &&
+            (isSchemaRecord(propSchema.properties) || propSchema.additionalProperties !== undefined)
+          ) {
+            props[propKey] = { $ref: "#/$defs/object" };
+            continue;
+          }
+          if (Array.isArray(propSchema.enum) && propSchema.enum.length >= 3) {
+            props[propKey] = {
+              type: typeof propSchema.enum[0] === "string" ? "string" : "unknown",
+            };
+            continue;
+          }
+        }
+        props[propKey] = compactSchemaForSearch(propSchema, depth + 1);
+      }
+      next[key] = props;
+    } else if (key === "items") {
+      next[key] = compactSchemaForSearch(value, depth + 1);
+    } else if (key === "additionalProperties" && isSchemaRecord(value)) {
+      next[key] = compactSchemaForSearch(value, depth + 1);
+    } else if (key === "anyOf" || key === "oneOf" || key === "allOf") {
+      next[key] = Array.isArray(value)
+        ? value.map((branch) => compactSchemaForSearch(branch, depth + 1))
+        : value;
+    } else {
+      next[key] = value;
+    }
+  }
+  return next;
+}
+
+export type ManagedListTypeHints = {
+  servers: readonly string[];
+  byfuseReads: readonly string[];
+  tool: "list";
+  path: "items";
+  input: string;
+  row: string;
+};
+
+let cachedManagedListTypeHints: ManagedListTypeHints | undefined;
+
+/** Concise TS input/row hints for managed work integrations (`bycoda:<provider>` `list`), derived live from `managed-integrations.ts`. */
+export function managedListTypeHints(): ManagedListTypeHints {
+  if (cachedManagedListTypeHints) return cachedManagedListTypeHints;
+  const description = managedDescription(REMOTE_INBOX_PROVIDERS[0], "list");
+  const outputProperties = (
+    description.outputSchema as { properties?: { items?: { items?: unknown } } } | undefined
+  )?.properties;
+  cachedManagedListTypeHints = {
+    servers: REMOTE_INBOX_PROVIDERS.map((provider) => `${managedPrefix}${provider}`),
+    byfuseReads: REMOTE_INBOX_PROVIDERS.map((provider) => `${managedPrefix}${provider}/list`),
+    tool: "list",
+    path: "items",
+    input: formatSchemaAsTypeScript(description.inputSchema),
+    row: formatSchemaAsTypeScript(outputProperties?.items?.items),
+  };
+  return cachedManagedListTypeHints;
+}
+
+function exactLookupMatch(entry: ManagedTool, word: string): boolean {
+  const lower = word.toLowerCase();
+  if (!lower) return false;
+  if (lower === "byfuse" && entry.id === "conversation:mcp.execute") return true;
+  if (entry.id.toLowerCase() === lower) return true;
+  if (entry.external?.tool.toLowerCase() === lower) return true;
+  return (
+    entry.group === "conversation" &&
+    entry.action.includes(".") &&
+    entry.action.toLowerCase() === lower
+  );
+}
 
 function selection(entries: readonly ManagedTool[], input: ToolSearchInput) {
   const query = textInput(input.query, 200, "query");
@@ -1310,19 +1501,28 @@ function selection(entries: readonly ManagedTool[], input: ToolSearchInput) {
     );
     return { tools, query, family, group };
   }
+  const queryWords = query.split(/[\s,]+/).filter(Boolean);
   const queryTokens = tokenizeSearchText(query);
+  const webSearch =
+    /^(?:(?:web|internet)[\s_-]*(?:search|arama)|search (?:the )?(?:web|internet))$/i.test(query);
   const queryHasDesktopIntent = queryTokens.some((token) => DESKTOP_INTENT_TOKENS.has(token));
   const tools = scoped
     .map((entry) => {
       const keys = [entry.id, entry.name, entry.action];
       if (entry.external) keys.push(entry.external.tool);
-      const { exact, score: rawScore } = scoreSearchDocument(query, {
-        exactKeys: keys,
-        identity: [...keys, entry.family].join(" "),
-        aliases: ACTION_ALIASES[entry.id],
-        parameters: extractSchemaPropertyNames(entry.inputSchema),
-        prose: `${entry.summary} ${entry.description}`,
-      });
+      const { exact: fullExact, score: rawScore } = scoreSearchDocument(
+        webSearch ? "web search" : query,
+        {
+          exactKeys: keys,
+          identity: [...keys, entry.family].join(" "),
+          aliases: ACTION_ALIASES[entry.id],
+          parameters: extractSchemaPropertyNames(entry.inputSchema),
+          prose: `${entry.summary} ${entry.description}`,
+        },
+      );
+      const exact =
+        fullExact ||
+        (queryWords.length <= 4 && queryWords.some((word) => exactLookupMatch(entry, word)));
       const score =
         rawScore > 0 && entry.family === "desktop" && !queryHasDesktopIntent
           ? Math.max(1, rawScore - 2)
@@ -1335,7 +1535,20 @@ function selection(entries: readonly ManagedTool[], input: ToolSearchInput) {
         priority: actionPriority(entry),
       };
     })
-    .filter(({ score, exact }) => exact || score > 0)
+    .filter(({ entry, score, exact }) => {
+      if (exact) return true;
+      if (
+        webSearch &&
+        !/\b(?:(?:web|internet)[\s.-]*search|search(?:es|ing)? (?:the )?(?:web|internet))\b/i.test(
+          [entry.name, entry.action, entry.description, ACTION_ALIASES[entry.id]]
+            .join(" ")
+            .replace(/([a-z])([A-Z])/g, "$1 $2")
+            .replaceAll("_", " "),
+        )
+      )
+        return false;
+      return score > 0;
+    })
     .sort(
       (a, b) =>
         Number(b.exact) - Number(a.exact) ||
@@ -1354,7 +1567,7 @@ function compact(entry: ManagedTool) {
     group: entry.group,
     family: entry.family,
     action: entry.action,
-    summary: entry.summary,
+    summary: actionSummary(entry),
     effects: entry.effects,
     authorizationScope: entry.authorization.legacyScope,
     capability: entry.capability.state,
@@ -1367,7 +1580,20 @@ export function searchManagedTools(entries: readonly ManagedTool[], input: ToolS
   const key = fingerprint([rev, "search", query, family, group]);
   const offset = cursorOffset(input.cursor, key);
   if (offset > tools.length) throw new Error("Tool cursor is out of range.");
-  const limit = Math.min(integer(input.limit, 12, 1, Number.MAX_SAFE_INTEGER), MAX_SEARCH_LIMIT);
+  const limit = Math.min(
+    integer(input.limit, 12, 1, Number.MAX_SAFE_INTEGER),
+    family === "browser" && !query ? BROWSER_FAMILY_LIMIT : MAX_SEARCH_LIMIT,
+  );
+  const overview = !query && !family && !group && input.limit === undefined && !input.cursor;
+  if (overview || !tools.length) {
+    return {
+      revision: rev,
+      total: tools.length,
+      families: toolDirectory(group ? entries.filter((entry) => entry.group === group) : entries),
+      tools: [],
+      nextCursor: null,
+    };
+  }
   return {
     revision: rev,
     total: tools.length,
@@ -1391,35 +1617,104 @@ function namedByQuery(entry: ManagedTool, query: string | undefined) {
     .some((word) => word && keys.includes(word));
 }
 
+export type ToolDiscoveryOptions = {
+  /** Explicit describe of a connection still returns its indexed contracts. */
+  connectionIndex?: boolean;
+  /** Include concise managed work-integration list input/row hints on managed read tools (`mcp.execute` / `mcp.tools.call`). */
+  includeManagedListTypes?: boolean;
+  /** Include direct ByFuse <server>/<tool> read references on read-only external tools. Defaults to includeManagedListTypes. */
+  byfuseAllowed?: boolean;
+};
+
+function byfuseReadOf(entry: ManagedTool, allowByfuse: boolean) {
+  return allowByfuse && entry.external && entry.authorization.legacyScope === "read"
+    ? { byfuseRead: `${entry.external.server}/${entry.external.tool}` }
+    : {};
+}
+
 /**
- * Exact lookups and family pages can carry complete schemas. Keyword searches and catalog
- * browses inline only small schemas; larger contracts get a TS signature and a describe ID.
+ * Exact lookups can carry complete schemas. Plan tools (`mcp.execute`,
+ * `mcp.workflow`, `mcp.templates`) default to compact TS signatures across all search modes
+ * so discovery stays bounded while explicit `describe` retains the full JSON contract.
  */
-export function searchHubTools(entries: readonly ManagedTool[], input: ToolSearchInput = {}) {
-  // Keep incidental matches out of the first response to a direct lookup.
-  // Explicit page sizes, family browsing and continuations retain their own limits.
+export function searchHubTools(
+  entries: readonly ManagedTool[],
+  input: ToolSearchInput = {},
+  options: ToolDiscoveryOptions = {},
+) {
+  const includeManagedListTypes =
+    options.includeManagedListTypes ??
+    entries.some((entry) => entry.id === "conversation:mcp.execute");
+  const includeByfuseReads = options.byfuseAllowed ?? includeManagedListTypes;
+  // Keep incidental matches out of the first response to a direct or multi-exact lookup.
+  // Some clients always request 25 results, even for a single named plan.
+  // Keep broader matches accessible via the cursor and validate explicit limits below.
   const query = typeof input.query === "string" ? input.query.trim() : "";
-  const direct =
-    !input.cursor &&
-    !input.family &&
-    input.limit === undefined &&
-    query &&
-    !/[\s,]/.test(query) &&
+  const queryWords = query ? query.split(/[\s,]+/).filter(Boolean) : [];
+  const exactMatchesForWord = (word: string) =>
     entries.filter(
       (entry) =>
         (!input.group || entry.group === input.group) &&
-        (entry.external?.tool.toLowerCase() === query.toLowerCase() ||
-          (/^(?:conversation:mcp\.|mcp\.|external:)/i.test(query) && namedByQuery(entry, query))),
-    ).length === 1;
+        (exactLookupMatch(entry, word) || namedByQuery(entry, word)),
+    );
+  const allowFocusedWithLimit =
+    input.limit === undefined ||
+    (queryWords.length >= 1 &&
+      queryWords.length <= 4 &&
+      queryWords.every(
+        (word) => word.includes(":") || word.includes(".") || /^byfuse$/i.test(word),
+      ));
+  const exactGroups =
+    !input.cursor &&
+    !input.family &&
+    allowFocusedWithLimit &&
+    queryWords.length >= 1 &&
+    queryWords.length <= 4
+      ? queryWords.map(exactMatchesForWord)
+      : undefined;
+  const direct = exactGroups?.length === 1 && exactGroups[0].length === 1;
+  const multiExactIds =
+    exactGroups && exactGroups.length > 1 && exactGroups.every((group) => group.length > 0)
+      ? new Set(exactGroups.flatMap((group) => group.map((entry) => entry.id)))
+      : undefined;
+  const focusedLimit = direct
+    ? 1
+    : multiExactIds && multiExactIds.size <= 4
+      ? multiExactIds.size
+      : undefined;
   const defaultLimit = input.family
-    ? MAX_SEARCH_LIMIT
-    : direct
-      ? 1
-      : input.group === "external" && query
-        ? 4
-        : 8;
-  const page = searchManagedTools(entries, { ...input, limit: input.limit ?? defaultLimit });
+    ? input.family === "browser"
+      ? BROWSER_FAMILY_LIMIT
+      : MAX_SEARCH_LIMIT
+    : input.group === "external" && query
+      ? 4
+      : 8;
+  const requestedLimit = integer(input.limit, defaultLimit, 1, Number.MAX_SAFE_INTEGER);
+  const browse =
+    !query && !input.family && !input.group && input.limit === undefined && !input.cursor;
+  const page = searchManagedTools(
+    entries,
+    browse
+      ? input
+      : {
+          ...input,
+          limit: Math.min(focusedLimit ?? requestedLimit, requestedLimit),
+        },
+  );
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  const managedHintsTargetId = includeManagedListTypes
+    ? (page.tools.find((tool) => tool.id === "conversation:mcp.execute")?.id ??
+      page.tools.find((tool) => tool.id === "conversation:mcp.tools.call")?.id ??
+      page.tools.find((tool) => tool.id === "conversation:mcp.list")?.id)
+    : undefined;
+  const attachPageManagedHints =
+    includeManagedListTypes &&
+    !managedHintsTargetId &&
+    !focusedLimit &&
+    !input.cursor &&
+    (!input.group || input.group === "conversation") &&
+    query.length > 0 &&
+    tokenizeSearchText(query).some((token) => MANAGED_WORK_PROVIDER_TOKENS.has(token));
   let remaining = 9_000;
   let broadRemaining = input.group === "external" ? EXTERNAL_INLINE_BUDGET : BROAD_INLINE_BUDGET;
   let firstFull = true;
@@ -1438,52 +1733,87 @@ export function searchHubTools(entries: readonly ManagedTool[], input: ToolSearc
     : [];
   return {
     ...page,
-    ...(ids.length ? { describeWith: HUB_DESCRIBE, describeInput: { ids } } : {}),
+    ...(attachPageManagedHints ? { managedListTypes: managedListTypeHints() } : {}),
+    ...(ids.length
+      ? { describeWith: HUB_DESCRIBE, describeInput: { ids, format: "typescript" as const } }
+      : {}),
     tools: page.tools.map((tool) => {
       const entry = byId.get(tool.id)!;
-      const size = JSON.stringify(entry.inputSchema).length;
-      // Plans embed the source schema, sometimes several times. A focused lookup
-      // should give the model a callable signature without repeating describe.
+      const byfuseRead = byfuseReadOf(entry, includeByfuseReads);
+      const isNamed = namedByQuery(entry, input.query);
+      // Keep the top keyword hit callable. Other candidates can be opened by ID.
+      const alternative = query && !focusedLimit && !isNamed && tool !== page.tools[0];
       if (
-        direct &&
-        size > BROAD_INLINE_BUDGET &&
-        entry.group === "conversation" &&
-        ["mcp.execute", "mcp.workflow", "mcp.templates"].includes(entry.action)
+        (input.family && !query && !options.connectionIndex) ||
+        (alternative && entry.family !== "mcp" && !entry.external)
       ) {
         return {
-          ...tool,
-          signature: formatToolSignature(entry.action, entry.inputSchema, {
-            maxChars: 3_000,
-            maxDepth: 10,
-          }),
-          describe: tool.id,
+          id: tool.id,
+          action: tool.action,
+          summary: tool.summary,
+          effects: tool.effects,
+          ...byfuseRead,
         };
       }
-      if (!input.family && !namedByQuery(entry, input.query)) {
+      const size = JSON.stringify(entry.inputSchema).length;
+      const showManagedDetails =
+        entry.group === "conversation" &&
+        entry.family === "mcp" &&
+        (FULL_SUMMARY_MCP_ACTIONS.has(entry.action) || direct);
+      const summary =
+        showManagedDetails || (isNamed && !entry.external) ? fullSummary(entry) : tool.summary;
+      const baseTool = summary === tool.summary ? tool : { ...tool, summary };
+      const managedHints =
+        managedHintsTargetId === tool.id ? { managedListTypes: managedListTypeHints() } : {};
+      // Plans embed the source schema, sometimes several times. Default all search modes
+      // to a compact TS signature so discovery stays small without repeating describe.
+      if (
+        size > BROAD_INLINE_BUDGET &&
+        entry.group === "conversation" &&
+        PLAN_ACTIONS.has(entry.action)
+      ) {
+        const focused =
+          direct || entry.action === "mcp.execute" || isNamed || tool.id === page.tools[0]?.id;
+        return {
+          ...baseTool,
+          signature: formatToolSignature(entry.action, compactSchemaForSearch(entry.inputSchema), {
+            maxChars: focused ? 3_000 : 400,
+            maxDepth: focused ? 10 : 5,
+          }),
+          describe: tool.id,
+          ...managedHints,
+          ...byfuseRead,
+        };
+      }
+      if (!input.family && !isNamed) {
         if (size <= BROAD_INLINE_SCHEMA_MAX && size <= broadRemaining) {
           broadRemaining -= size;
-          return { ...tool, inputSchema: entry.inputSchema };
+          return { ...baseTool, inputSchema: entry.inputSchema, ...managedHints, ...byfuseRead };
         }
         // The top result gets room for its whole input type, so it is callable without describe.
         return {
-          ...tool,
+          ...baseTool,
           signature: formatToolSignature(entry.action, entry.inputSchema, {
             maxChars: tool.id === page.tools[0]?.id ? 1_500 : 400,
           }),
           describe: tool.id,
+          ...managedHints,
+          ...byfuseRead,
         };
       }
       const budget = firstFull ? Math.max(remaining, 10_000) : remaining;
       firstFull = false;
       if (size > budget) {
         return {
-          ...tool,
+          ...baseTool,
           signature: formatToolSignature(entry.action, entry.inputSchema, { maxChars: 400 }),
           describe: tool.id,
+          ...managedHints,
+          ...byfuseRead,
         };
       }
       remaining = Math.max(0, remaining - size);
-      return { ...tool, inputSchema: entry.inputSchema };
+      return { ...baseTool, inputSchema: entry.inputSchema, ...managedHints, ...byfuseRead };
     }),
   };
 }
@@ -1554,41 +1884,92 @@ function formatManagedToolAsTypeScript(
   tool:
     | ManagedTool
     | { id: string; supported: false; capability: { state: "unsupported"; evidence: null } },
+  emitManagedListTypes = false,
+  includeByfuseReads = false,
 ): string {
   const safeId = sanitizeHeaderText(tool.id);
   if (!tool.supported || !("inputSchema" in tool)) return `// id: ${safeId} | unsupported`;
   const retryText = tool.retry.identityFields.length
     ? `${tool.retry.mode} (${tool.retry.identityFields.join(", ")})`
     : tool.retry.mode;
+  const byfuseRef =
+    includeByfuseReads &&
+    "external" in tool &&
+    tool.external &&
+    tool.authorization.legacyScope === "read"
+      ? ` | byfuse: ${sanitizeHeaderText(`${tool.external.server}/${tool.external.tool}`)}`
+      : "";
   const lines = [
-    `// id: ${safeId} | scope: ${tool.authorization.legacyScope} | approval: ${tool.authorization.requirement} | retry: ${retryText}`,
+    `// id: ${safeId} | scope: ${tool.authorization.legacyScope} | approval: ${tool.authorization.requirement} | retry: ${retryText}${byfuseRef}`,
   ];
-  const summary = sanitizeHeaderText(tool.summary);
+  const summary = sanitizeHeaderText(fullSummary(tool, 700));
   if (summary) lines.push(`// ${summary}`);
   if (tool.effects.length) lines.push(`// effects: ${tool.effects.join(", ")}`);
   if (tool.preconditions.length) lines.push(`// preconditions: ${tool.preconditions.join(", ")}`);
   if (tool.readback.length) lines.push(`// readback: ${tool.readback.join(", ")}`);
   if (tool.cancellation.length) lines.push(`// cancel: ${tool.cancellation.join(", ")}`);
+  const isPlan = tool.group === "conversation" && PLAN_ACTIONS.has(tool.action);
+  const isLargePlan = isPlan && JSON.stringify(tool.inputSchema).length > BROAD_INLINE_BUDGET;
   const signature = formatToolSignature(tool.action, tool.inputSchema, {
-    includeDescriptions: true,
+    includeDescriptions: !isLargePlan,
     maxChars: 10_000,
+    ...(isPlan ? { maxDepth: 10 } : {}),
   });
   lines.push(`declare function ${signature}: Promise<unknown>;`);
+  if (emitManagedListTypes) {
+    const hints = managedListTypeHints();
+    lines.push(
+      `// managed byfuse: ${hints.byfuseReads.join("|")} (path: "${hints.path}"):`,
+      `// type ManagedListInput = ${hints.input};`,
+      `// type ManagedListRow = ${hints.row};`,
+    );
+  }
   return lines.join("\n");
 }
 
 /** Text chunks preserve complete schemas; concatenate content until nextCursor is null, then parse (for JSON). */
-export function describeManagedTools(entries: readonly ManagedTool[], input: ToolDescribeInput) {
+export function describeManagedTools(
+  entries: readonly ManagedTool[],
+  input: ToolDescribeInput,
+  options: ToolDiscoveryOptions = {},
+) {
   const format = input.format ?? "json";
   if (format !== "json" && format !== "typescript")
     throw new Error('Invalid format. Expected "json" or "typescript".');
+  const includeManagedListTypes =
+    options.includeManagedListTypes ??
+    entries.some((entry) => entry.id === "conversation:mcp.execute");
+  const includeByfuseReads = options.byfuseAllowed ?? includeManagedListTypes;
   const rev = revision(entries);
   const tools = resolveIds(entries, input.ids, 4);
+  const managedHintsTargetId = includeManagedListTypes
+    ? (tools.find((tool) => tool.id === "conversation:mcp.execute")?.id ??
+      tools.find((tool) => tool.id === "conversation:mcp.tools.call")?.id ??
+      tools.find((tool) => tool.id === "conversation:mcp.list")?.id)
+    : undefined;
   const document =
     format === "typescript"
-      ? tools.map(formatManagedToolAsTypeScript).join("\n\n")
+      ? tools
+          .map((tool) =>
+            formatManagedToolAsTypeScript(
+              tool,
+              managedHintsTargetId === tool.id,
+              includeByfuseReads,
+            ),
+          )
+          .join("\n\n")
       : stableJson({ tools });
-  const key = fingerprint([rev, "describe", format, tools.map((entry) => entry.id)]);
+  // A session's model selection can change between pages of the same description.
+  const identities = tools.map((entry) =>
+    entry.id === "conversation:agents.delegate" && "inputSchema" in entry
+      ? [entry.id, entry.inputSchema.required]
+      : entry.id,
+  );
+  const key = fingerprint(
+    format === "typescript"
+      ? [rev, "describe", format, includeManagedListTypes, includeByfuseReads, identities]
+      : [rev, "describe", format, identities],
+  );
   const offset = cursorOffset(input.cursor, key);
   if (offset > document.length) throw new Error("Tool cursor is out of range.");
   // Default to the cap: a partial JSON page is unusable until every chunk is appended.

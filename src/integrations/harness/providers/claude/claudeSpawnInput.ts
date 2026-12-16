@@ -26,7 +26,7 @@ export type ClaudeSpawnInput = {
   leanContext?: boolean;
   /** Permission rules pre-allowed for a non-interactive session, e.g. `WebFetch(domain:example.com)`. */
   allowedTools?: readonly string[];
-  /** Verified `bykit hook claude` command to merge into `--settings` `hooks.PreToolUse`. */
+  /** Verified Bash, PowerShell and Grep `bykit hook claude` command to merge into `--settings` `hooks.PreToolUse`. */
   bykitHookCommand?: string;
   /** Built-in Bycoda `pre-tool-hook claude` command to merge into `--settings` `hooks.PreToolUse`. */
   bycodaPreToolHookCommand?: string;

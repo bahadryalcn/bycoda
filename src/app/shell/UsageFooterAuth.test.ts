@@ -69,7 +69,13 @@ it("keeps quota refresh inside provider details, separate from workspace refresh
   expect(dialog.querySelector('[aria-label="Refresh usage"]')).not.toBeNull();
   const calls = rateLimitsFetch.fetchClaudeRateLimits.mock.calls.length;
   const codexCalls = rateLimitsFetch.fetchCodexRateLimits.mock.calls.length;
+  rateLimitsFetch.fetchClaudeRateLimits.mockResolvedValueOnce({
+    ...connectedLimits("claude"),
+    status: "error",
+    error: "offline",
+  });
   await act(async () => button("Refresh usage").click());
+  expect(button("Try again").disabled).toBe(false);
   expect(rateLimitsFetch.fetchClaudeRateLimits).toHaveBeenCalledTimes(calls + 1);
   expect(rateLimitsFetch.fetchCodexRateLimits).toHaveBeenCalledTimes(codexCalls);
 });
@@ -241,7 +247,7 @@ describe("UsageFooter provider authentication", () => {
     await act(async () => button("Claude Code usage details").click());
     await act(async () => button("work").click());
     expect(button("Claude Code usage details").textContent).toContain("work");
-    await act(async () => button("Sign in to Claude Code").click());
+    await act(async () => button("Reconnect").click());
     expect(auth.loginHarness).toHaveBeenCalledWith("claude", "account-work", undefined, {
       createProfile: true,
     });
@@ -376,11 +382,11 @@ describe("UsageFooter provider authentication", () => {
     });
 
     act(() => button("Claude Code usage details").click());
-    act(() => button("Sign in to Claude Code").click());
+    act(() => button("Reconnect").click());
     await vi.waitFor(() => expect(auth.loginHarness).toHaveBeenCalledWith("claude"));
 
     act(() => button("Codex usage details").click());
-    act(() => button("Sign in to Codex").click());
+    act(() => button("Reconnect").click());
     expect(auth.loginHarness).not.toHaveBeenCalledWith("codex");
 
     await act(async () => rejectClaude?.(new Error("Claude login failed")));

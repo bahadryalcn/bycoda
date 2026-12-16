@@ -2,6 +2,7 @@
 import { expect, it, vi } from "vitest";
 import {
   openRemoteProject,
+  parseRemotePath,
   remotePath,
   remoteSessionGitCwd,
   remoteProjectFor,
@@ -10,6 +11,20 @@ import {
 } from "./remoteProjects";
 
 const REGISTRY_KEY = "bycoda.remote-projects.v2";
+
+it.each([
+  ["G:\\", "G:/"],
+  ["/", "/"],
+  ["/home/dev/a\\b", "/home/dev/a\\b"],
+])("opens the original Host directory for saved project %s", async (cwd, expected) => {
+  const project = await openRemoteProject(async () => ({ id: "root", cwd }), "host", cwd);
+  try {
+    expect(parseRemotePath(project.key)?.hostPath).toBe(expected);
+    expect(remoteProjectFor(project.key)).toEqual(project);
+  } finally {
+    localStorage.removeItem(REGISTRY_KEY);
+  }
+});
 
 it("uses a remote tab's linked checkout for Git even when the file cwd points elsewhere", () => {
   const project = { environmentId: "mac", cwd: "/repo" };

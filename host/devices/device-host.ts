@@ -353,6 +353,7 @@ export class DeviceHost {
   private readonly stateDir: string;
   private iosSupport?: { checkedAt: number; result: Promise<boolean> };
   private discovery?: DeviceDiscovery;
+  private touchInventory?: { key: string; at: number; devices: Promise<DeviceSummary[]> };
   /** Live H.264 view; long-poll reads stay outside the per-device lane. */
   readonly streams = new DeviceStreams({
     device: (id) => this.device(id),
@@ -559,6 +560,23 @@ export class DeviceHost {
     return result;
   }
 
+  // Touch needs only the current ADB serial, never AVD names or the optional hub.
+  // Share one native read across preparation, the first press and rapid taps.
+  private async runningAndroid(id: string) {
+    const key = this.discoveryKey();
+    let cached = this.touchInventory;
+    if (!cached || cached.key !== key || elapsedSince(cached.at) >= DISCOVERY_TTL_MS) {
+      const devices = this.listConnectedAndroid();
+      cached = { key, at: monotonicNow(), devices };
+      this.touchInventory = cached;
+      void devices.catch(() => {
+        if (this.touchInventory?.devices === devices) this.touchInventory = undefined;
+      });
+    }
+    const devices = await cached.devices;
+    return this.touchInventory === cached && devices.some((device) => device.id === id);
+  }
+
   async sendTouch(
     id: string,
     leaseId: string,
@@ -569,11 +587,8 @@ export class DeviceHost {
     if (this.closing || this.disposed || !this.origin) throw new Error("Device host is stopped");
     if (!["win32", "darwin"].includes(this.platform))
       throw new Error("Live touch requires an Android device on a Windows or macOS Host");
-    if (touch.phase === "down") {
-      const device = await this.device(id);
-      if (device.platform !== "android" || !device.booted)
-        throw new Error("Live touch requires a running Android device");
-    }
+    if (touch.phase === "down" && !(await this.runningAndroid(id)))
+      throw new Error("Live touch requires a running Android device");
     await assertDeviceAuthority(effect);
     admitted?.();
     try {
@@ -592,8 +607,7 @@ export class DeviceHost {
       !["win32", "darwin"].includes(this.platform)
     )
       return;
-    const device = await this.device(id);
-    if (device.platform !== "android" || !device.booted) return;
+    if (!(await this.runningAndroid(id))) return;
     await assertDeviceAuthority(effect);
     if (this.closing || this.disposed || !this.origin) return;
     await this.androidTouch.prepare(this.hubPackageRoot(), id, leaseId, effect);
@@ -769,8 +783,11 @@ export class DeviceHost {
             throw new Error(this.error ?? "Device hub exited during startup");
           await assertDeviceAuthority(effect);
           try {
+            // The first /api/devices answer runs device discovery and takes about 2 s
+            // on Windows, so a probe may use the rest of the startup window.
+            // A hub that is not listening yet still refuses at once and is retried.
             const response = await fetch(`${origin}/api/devices`, {
-              signal: AbortSignal.timeout(1500),
+              signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
               redirect: "error",
             });
             await response.body?.cancel();
@@ -890,15 +907,21 @@ export class DeviceHost {
             : Promise.resolve(undefined),
           (value) => {
             current.native = value;
+            if (this.platform === "win32" && value.status === "fulfilled" && value.value)
+              this.invalidateMissingAndroid(value.value);
           },
           // Empty native enumeration is authoritative for that platform, but
           // is not a usable device that should hide a healthy pending source.
           (value) => (value?.length ?? 0) > 0,
         )),
         observe(
-          canDiscoverMacAndroid ? this.listMacAndroid() : Promise.resolve([] as DeviceSummary[]),
+          canDiscoverMacAndroid
+            ? this.listConnectedAndroid()
+            : Promise.resolve([] as DeviceSummary[]),
           (value) => {
             current.macAndroid = value;
+            if (value.status === "fulfilled" && canDiscoverMacAndroid)
+              this.invalidateMissingAndroid(value.value);
           },
           (value) => canDiscoverMacAndroid && value.length > 0,
         ),
@@ -985,14 +1008,32 @@ export class DeviceHost {
       }
     } else errors.push(String(macAndroid.reason).slice(0, 500));
     // Retained devices are presentation data, not proof the refresh completed.
-    if (!discovery.hub && discovery.previous?.hub) errors.push(pending("Optional hub").reason);
+    // The Windows hub only enumerates Android, already replaced by the fresh SDK result.
+    const nativeCoversHub =
+      this.platform === "win32" &&
+      discovery.native?.status === "fulfilled" &&
+      !!discovery.native.value;
+    if (!nativeCoversHub && !discovery.hub && discovery.previous?.hub)
+      errors.push(pending("Optional hub").reason);
     if (!discovery.native && discovery.previous?.native) errors.push(pending("Native").reason);
     if (!discovery.macAndroid && discovery.previous?.macAndroid)
       errors.push(pending("Android").reason);
     await assertDeviceAuthority(effect);
     return { devices: devices.slice(0, 200), errors };
   }
-  private async listMacAndroid(): Promise<DeviceSummary[]> {
+  private invalidateMissingAndroid(devices: DeviceSummary[]) {
+    const cached = this.touchInventory;
+    if (!cached) return;
+    const online = new Set(devices.filter((device) => device.booted).map((device) => device.id));
+    void cached.devices.then(
+      (known) => {
+        if (this.touchInventory === cached && known.some((device) => !online.has(device.id)))
+          this.touchInventory = undefined;
+      },
+      () => {},
+    );
+  }
+  private async listConnectedAndroid(): Promise<DeviceSummary[]> {
     const output = await deviceCommand(this.androidBinary("adb"), ["devices", "-l"], {
       env: this.env,
       timeoutMs: 10_000,
@@ -1796,7 +1837,7 @@ export class DeviceHost {
   private async iosScreenPoints(id: string, effect?: DeviceEffectContext) {
     const unavailable = () =>
       new Error(
-        "DEVICE_SCREEN_SIZE_UNAVAILABLE: Screen input needs an iOS simulator whose device profile Xcode can read.",
+        "DEVICE_SCREEN_SIZE_UNAVAILABLE: Input was not sent. Xcode could not provide the simulator screen size.",
       );
     if (this.platform !== "darwin") throw unavailable();
     const options = { env: this.env, timeoutMs: 10_000 };
@@ -1821,23 +1862,57 @@ export class DeviceHost {
     };
     const bundle = types.devicetypes?.find((entry) => entry?.identifier === type)?.bundlePath;
     if (typeof bundle !== "string" || !bundle.startsWith("/")) throw unavailable();
-    const profile = JSON.parse(
-      await deviceCommand(
-        "/usr/bin/plutil",
-        ["-convert", "json", "-o", "-", join(bundle, "Contents", "Resources", "profile.plist")],
-        options,
-      ),
-    ) as { mainScreenWidth?: unknown; mainScreenHeight?: unknown; mainScreenScale?: unknown };
-    const { mainScreenWidth: pixelsWide, mainScreenHeight: pixelsHigh } = profile;
-    const scale = profile.mainScreenScale;
-    if (
-      typeof pixelsWide !== "number" ||
-      typeof pixelsHigh !== "number" ||
-      typeof scale !== "number" ||
-      !(pixelsWide > 0 && pixelsHigh > 0 && scale >= 1 && scale <= 4)
-    )
-      throw unavailable();
-    return { width: pixelsWide / scale, height: pixelsHigh / scale };
+    const resources = join(bundle, "Contents", "Resources");
+    const read = async (args: string[]) => {
+      const output = await deviceCommand("/usr/bin/plutil", args, options).catch(() => undefined);
+      await assertDeviceAuthority(effect);
+      return output ? (JSON.parse(output) as unknown) : undefined;
+    };
+    const points = (width: unknown, height: unknown, scale: unknown) => {
+      if (
+        typeof width !== "number" ||
+        typeof height !== "number" ||
+        typeof scale !== "number" ||
+        !Number.isFinite(width) ||
+        !Number.isFinite(height) ||
+        !(scale >= 1 && scale <= 4 && width >= scale && height >= scale)
+      )
+        return undefined;
+      return { width: width / scale, height: height / scale };
+    };
+    const profile = (await read([
+      "-convert",
+      "json",
+      "-o",
+      "-",
+      join(resources, "profile.plist"),
+    ])) as
+      | { mainScreenWidth?: unknown; mainScreenHeight?: unknown; mainScreenScale?: unknown }
+      | undefined;
+    const legacy = points(
+      profile?.mainScreenWidth,
+      profile?.mainScreenHeight,
+      profile?.mainScreenScale,
+    );
+    if (legacy) return legacy;
+
+    // Newer profiles list the built-in panel alongside TV, CarPlay and resizable displays.
+    const displays = await read([
+      "-extract",
+      "capabilities.displays",
+      "json",
+      "-o",
+      "-",
+      join(resources, "capabilities.plist"),
+    ]);
+    if (!Array.isArray(displays)) throw unavailable();
+    const integrated = displays.filter((display) => display?.displayType === "integrated");
+    const primary =
+      integrated.find((display) => display.deviceName === "primary") ??
+      (integrated.length === 1 ? integrated[0] : undefined);
+    const screen = points(primary?.width, primary?.height, primary?.scale);
+    if (!screen) throw unavailable();
+    return screen;
   }
   private async performAction(
     id: string,
@@ -2104,6 +2179,7 @@ export class DeviceHost {
     await assertDeviceAuthority(effect);
     const child = this.child;
     this.origin = undefined;
+    this.touchInventory = undefined;
     this.lastCapture = undefined;
     await this.androidTouch.stop().catch((cause: unknown) => {
       this.error = String(cause);

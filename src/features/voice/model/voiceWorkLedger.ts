@@ -59,6 +59,7 @@ const SEED_IDS_MAX = 3;
 const ALWAYS_TRACKED = new Set(["give_jobs", "submit_work", "stop_work", "assistant_job_control"]);
 /** Last action segments that only read, list, choose or navigate. Unknown verbs are tracked. */
 const READ_VERBS = new Set([
+  "configuration",
   "list",
   "get",
   "read",
@@ -99,6 +100,7 @@ type LinkedWork = {
 };
 
 function jobProgress(status: string): VoiceWorkProgress {
+  if (status === "queued" || status === "paused") return "idle";
   if (status === "done") return "finished";
   if (status === "failed" || status === "cancelled") return "failed";
   if (status === "waiting" || status === "stalled") return status;
@@ -446,7 +448,10 @@ export class VoiceWorkLedger {
     );
   }
 
-  observe(state: VoiceWorkObservedState): VoiceWorkEntry[] {
+  observe(
+    state: VoiceWorkObservedState,
+    onActive?: (entry: VoiceWorkEntry, resumed: boolean) => void,
+  ): VoiceWorkEntry[] {
     const sessions = new Map(state.sessions.map((item) => [item.id, item]));
     const jobs = new Map(state.jobs.map((item) => [item.id, item]));
     const reported: VoiceWorkEntry[] = [];
@@ -498,9 +503,15 @@ export class VoiceWorkLedger {
       if (progress === entry.progress && title === entry.title) return entry;
       changed = true;
       const next = { ...entry, progress, ...(title ? { title } : {}) };
+      if (progress === "working" && entry.progress !== "working")
+        onActive?.(next, entry.progress === "waiting" || entry.progress === "stalled");
       if (
         progress !== entry.progress &&
-        (progress === "finished" || progress === "failed" || progress === "waiting")
+        (progress === "finished" ||
+          progress === "failed" ||
+          progress === "waiting" ||
+          // Waiting already announced a blocked batch. Do not repeat it for a stalled sibling.
+          (progress === "stalled" && entry.progress !== "waiting"))
       )
         reported.push(next);
       return next;

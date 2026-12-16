@@ -7,7 +7,7 @@
     "composite": false,
     "noEmit": true
   },
-  "include": ["src", "apps/desktop/src"],
+  "include": ["src", "apps/desktop/src", "host/mcp/hub/tool-analysis-pdf-worker.d.ts"],
   "exclude": [],
   "references": []
 }

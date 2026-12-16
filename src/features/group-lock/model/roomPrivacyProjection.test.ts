@@ -102,6 +102,31 @@ it("offers owner rebuild when the live policy diverged from the saved one", asyn
   model.deactivateRoomPrivacyProjection();
 });
 
+it("offers verified recovery instead of replaying a stale project lease", async () => {
+  vi.resetModules();
+  mocks.invoke.mockReset().mockResolvedValue({ revision: 4 });
+  const model = await import("./roomPrivacyProjection");
+  model.activateRoomPrivacyProjection();
+  await vi.waitFor(() => expect(model.getRoomPrivacyStatus().pending).toBe(false));
+  mocks.invoke.mockImplementation(async (command: string) => {
+    if (command === "control_privacy_projection_transition")
+      throw new Error("Privacy transition baseline changed");
+    return { revision: 4 };
+  });
+  const mutate = vi.fn(() => "project");
+  await expect(model.withRoomPrivacyMutation(mutate)).rejects.toThrow("baseline changed");
+  expect(model.canRebuildRoomPrivacyProjection()).toBe(true);
+  expect(model.canRetryRoomPrivacyProjection()).toBe(false);
+  mocks.invoke.mockResolvedValue({ revision: 5 });
+  await model.rebuildClosedRoomPrivacyProjection();
+  expect(mocks.invoke).toHaveBeenCalledWith(
+    "control_privacy_projection_transition",
+    expect.objectContaining({ recoverClosed: true, expected: 5, rebaseFrom: expect.any(String) }),
+  );
+  expect(mutate).toHaveBeenCalledOnce();
+  model.deactivateRoomPrivacyProjection();
+});
+
 it("rebases a change that failed inside its lease onto an owner rebuild", async () => {
   vi.resetModules();
   mocks.invoke.mockReset();

@@ -62,7 +62,7 @@ function PiProviderUsage({
       popoverSide={rail ? "right" : "top"}
       now={now}
       onRefresh={async () => {
-        await loadRateLimitsForQuery(source, "default", true);
+        return (await loadRateLimitsForQuery(source, "default", true)).status === "ok";
       }}
       refreshing={limits.status === "fetching"}
       presentation={{

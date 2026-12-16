@@ -390,11 +390,11 @@ describe("ConversationExternalMcp", () => {
       const output = formatExternalMcpResult(
         await mcp.call("mcp.tools.call", callArgs, context()),
       )!;
-      expect(output.content[0].text.endsWith("\n")).toBe(true);
-      const ref = JSON.parse(output.content[0].text).bycodaMcpApp;
+      expect(textPart(output.content[0]).endsWith("\n")).toBe(true);
+      const ref = JSON.parse(textPart(output.content[0])).bycodaMcpApp;
       expect(ref).toMatchObject({ version: 2, title: "fs · write" });
       expect(JSON.stringify(output)).not.toMatch(/Private card markup|card-only metadata/);
-      expect(JSON.parse(output.content[1].text).data.text).toBe("done");
+      expect(JSON.parse(textPart(output.content[1])).data.text).toBe("done");
       expect(await readInlineVisual(dataDir, ref.id)).toMatchObject({
         html,
         app: { server: "fs", tool: "write", sessionId: "s", input: { path: "a" }, result },
@@ -1029,3 +1029,265 @@ describe("MCP execute live progress wiring", () => {
     expect(released).toBe(2);
   });
 });
+
+it("keeps small managed reads whole and pages large reads from the same Inbox receipt", async () => {
+  const { mcp, context } = fixture();
+  const items = Array.from({ length: 150 }, (_, number) => ({
+    provider: "jira",
+    number,
+    title: "界".repeat(400),
+    kind: "issue",
+    url: "",
+    repo: "",
+    state: "open",
+    updatedAt: "",
+    secret: "private",
+  }));
+  const managedRequest = vi.fn<NonNullable<ExternalMcpCallContext["managedRequest"]>>(
+    async (action, args) => ({
+      state: "completed",
+      result:
+        action === "inbox.providers.connections"
+          ? [{ provider: "jira", connected: true }]
+          : { items: args.search ? items.slice(0, 1) : items },
+    }),
+  );
+  const ctx = context({ managedRequest });
+  const input = { server: "bycoda:jira", tool: "list", arguments: {}, requestId: "issues" };
+  const small = await mcp.call(
+    "mcp.tools.call",
+    { ...input, requestId: "one", arguments: { search: "one" } },
+    ctx,
+  );
+  expect(small).toMatchObject({
+    data: { truncated: false, structuredContent: { items: [{ number: 0 }] } },
+  });
+  const large = (await mcp.call("mcp.tools.call", input, ctx)) as {
+    data: { structuredContent: { items: unknown[]; nextOffset: number } };
+  };
+  expect(large).toMatchObject({
+    data: {
+      truncated: true,
+      structuredContent: { total: 150, hasMore: true, requestId: "issues" },
+    },
+  });
+  const page = large.data.structuredContent;
+  expect(page.items.length).toBeGreaterThan(0);
+  expect(page.nextOffset).toBe(page.items.length);
+  expect(Buffer.byteLength(JSON.stringify(page.items))).toBeLessThanOrEqual(24000);
+  expect(JSON.stringify(page)).not.toContain("private");
+  managedRequest.mockClear();
+  const next = await mcp.call(
+    "mcp.execute",
+    {
+      sources: [{ ...input, path: "items" }],
+      offset: page.nextOffset,
+      limit: 1,
+      cachedOnly: true,
+      select: ["number"],
+    },
+    ctx,
+  );
+  expect(next).toMatchObject({ data: { total: 150, rows: [{ number: page.nextOffset }] } });
+  expect(managedRequest.mock.calls.every(([, , cached]) => cached)).toBe(true);
+});
+
+it("shares one provider lookup within a program but scopes list reads and rechecks on replay", async () => {
+  const { mcp, context } = fixture();
+  let jira = true;
+  const managedRequest = vi.fn<NonNullable<ExternalMcpCallContext["managedRequest"]>>(
+    async (action) => ({
+      state: "completed",
+      result:
+        action === "inbox.providers.connections"
+          ? [
+              { provider: "github", connected: true },
+              { provider: "jira", connected: jira },
+            ]
+          : { items: [] },
+    }),
+  );
+  const ctx = context({ managedRequest });
+  const program = {
+    requestId: "paired",
+    reads: {
+      g: { server: "bycoda:github", tool: "list" },
+      j: { server: "bycoda:jira", tool: "list" },
+    },
+    code: "m=>({count:m.g({}).length+m.j({}).length})",
+  };
+  for (const cachedOnly of [false, true]) {
+    managedRequest.mockClear();
+    await mcp.call("mcp.execute", { program, cachedOnly }, ctx);
+    expect(
+      managedRequest.mock.calls.map(([action, args, cached]) => [action, args.provider, cached]),
+    ).toEqual([
+      ["inbox.providers.connections", undefined, cachedOnly],
+      ["inbox.providers.list", "github", cachedOnly],
+      ["inbox.providers.list", "jira", cachedOnly],
+    ]);
+  }
+  jira = false;
+  managedRequest.mockClear();
+  await expect(
+    mcp.call("mcp.execute", { program: { ...program, requestId: "fresh" } }, ctx),
+  ).rejects.toThrow(/unavailable/);
+  expect(managedRequest.mock.calls).toHaveLength(2);
+});
+
+it("discovers connected native services and joins typed project items without external calls", async () => {
+  const { mcp, tools, context } = fixture();
+  const managedRequest = vi.fn<NonNullable<ExternalMcpCallContext["managedRequest"]>>(
+    async (action, args) => ({
+      state: "completed",
+      result:
+        action === "inbox.providers.connections"
+          ? ["github", "jira", "jira", "teams"]
+              .map((provider) => ({ provider, connected: true }))
+              .concat([{ provider: "linear", connected: false }])
+          : {
+              items: [
+                {
+                  provider: args.provider,
+                  number: 1,
+                  title: args.provider,
+                  kind: "issue",
+                  url: "",
+                  repo: "",
+                  state: "open",
+                  updatedAt: "",
+                  secret: "never",
+                },
+              ],
+            },
+    }),
+  );
+  const ctx = context({ managedRequest });
+  const names = (await mcp.call("mcp.servers.list", {}, ctx)) as {
+    data: { servers: { name: string }[] };
+  };
+  expect(names.data.servers.map((s) => s.name)).toEqual([
+    "bycoda:github",
+    "bycoda:jira",
+    "bycoda:teams",
+  ]);
+  const sources = ["github", "jira"].map((id) => ({
+    server: "bycoda:" + id,
+    tool: "list",
+    path: "items",
+    arguments: {},
+    requestId: id,
+  }));
+  const result = await mcp.call(
+    "mcp.execute",
+    {
+      sources,
+      join: { left: "number", right: "number" },
+      transform: "rows => rows.map(row => ({name:row.left.title + row.right.title}))",
+    },
+    ctx,
+  );
+  expect(result).toMatchObject({ data: { rows: [{ name: "githubjira" }] } });
+  const program = {
+    reads: { issues: { server: "bycoda:github", tool: "list", path: "items" } },
+    code: "mcp => mcp.issues({state:'open'}).map(item=>({name:item.title}))",
+    requestId: "dynamic",
+  };
+  expect(await mcp.call("mcp.execute", { program }, ctx)).toMatchObject({
+    data: { rows: [{ name: "github" }] },
+  });
+  // Without path, managed rows are still the typed items, and a repeated identical
+  // call in the same run shares one Inbox read.
+  managedRequest.mockClear();
+  const unwrapped = {
+    reads: { issues: { server: "bycoda:github", tool: "list" } },
+    code: "mcp => [...mcp.issues({state:'open'}), ...mcp.issues({state:'open'})].map(item=>({name:item.title}))",
+    requestId: "unwrapped",
+  };
+  expect(await mcp.call("mcp.execute", { program: unwrapped }, ctx)).toMatchObject({
+    data: { rows: [{ name: "github" }, { name: "github" }] },
+  });
+  const lists = () =>
+    managedRequest.mock.calls.filter(([action]) => action === "inbox.providers.list");
+  expect(lists()).toHaveLength(1);
+  // A later run with the same ID repeats the Host read; nothing is reused across calls.
+  await mcp.call("mcp.execute", { program: unwrapped }, ctx);
+  expect(lists()).toHaveLength(2);
+  expect(
+    await mcp.call(
+      "mcp.execute",
+      { sources: [{ ...sources[1], path: undefined }], select: ["title"] },
+      ctx,
+    ),
+  ).toMatchObject({ data: { rows: [{ title: "jira" }] } });
+  expect(await mcp.call("mcp.types", { server: "bycoda:jira", tool: "list" }, ctx)).toMatchObject({
+    data: {
+      types: expect.stringContaining('type Selected = NonNullable<NonNullable<Output>["items"]>'),
+    },
+  });
+  const status = { server: "bycoda:teams", tool: "status", requestId: "status", arguments: {} };
+  expect(await mcp.call("mcp.tools.call", status, ctx)).toMatchObject({
+    data: { structuredContent: { items: [{ provider: "teams", connected: true }] } },
+  });
+  await expect(mcp.call("mcp.tools.call", { ...status, tool: "list" }, ctx)).rejects.toThrow();
+  await expect(
+    mcp.call(
+      "mcp.execute",
+      { sources: [sources[0]] },
+      context({ managedRequest, delegation: storeChild("advisor") }),
+    ),
+  ).rejects.toThrow();
+  await expect(
+    mcp.call("mcp.execute", { sources: [{ ...sources[0], server: "bycoda:linear" }] }, ctx),
+  ).rejects.toThrow();
+  await expect(
+    mcp.call("mcp.execute", { sources: [{ ...sources[0], arguments: { provider: "jira" } }] }, ctx),
+  ).rejects.toThrow();
+  expect(tools.call).not.toHaveBeenCalled();
+});
+
+it("asks separately for every private read even with Full access and keeps private tools out of plans", async () => {
+  const { mcp, tools, desktop, context } = fixture({
+    answers: [{ approved: true }, { approved: false }],
+  });
+  const request = vi.fn(async () => ({
+    state: "completed" as const,
+    id: "job",
+    result: { items: [], truncated: false },
+  }));
+  const ctx = context({
+    runtimeMode: "full-access",
+    managedRequest: vi.fn(),
+    managedMessages: { request, result: vi.fn() },
+  });
+  const args = { server: "bycoda:email", tool: "accounts", arguments: {} };
+  await expect(mcp.call("mcp.messages", args, ctx)).resolves.toMatchObject({
+    data: { structuredContent: { items: [] } },
+  });
+  await expect(mcp.call("mcp.messages", args, ctx)).rejects.toThrow();
+  await expect(
+    mcp.call("mcp.messages", args, { ...ctx, delegation: storeChild("subagent") }),
+  ).rejects.toThrow();
+  await expect(
+    mcp.call("mcp.execute", { sources: [{ ...args, requestId: "no" }] }, ctx),
+  ).rejects.toThrow();
+  await expect(mcp.call("mcp.messages", { ...args, tool: "send" }, ctx)).rejects.toThrow();
+  expect(desktop.call).toHaveBeenCalledTimes(2);
+  expect(desktop.call.mock.calls[0]).toMatchObject([
+    "mcp.call.authorize",
+    expect.objectContaining({ privateReadOnce: true, server: args.server, tool: args.tool }),
+    ctx.cwd,
+    ctx.principal,
+    expect.any(Function),
+    undefined,
+    expect.any(AbortSignal),
+  ]);
+  expect(request).toHaveBeenCalledOnce();
+  expect(tools.call).not.toHaveBeenCalled();
+});
+
+function textPart(part: unknown) {
+  if (!part || typeof part !== "object" || !("text" in part) || typeof part.text !== "string")
+    throw new Error("Expected a text part");
+  return part.text;
+}

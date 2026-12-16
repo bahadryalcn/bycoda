@@ -7,7 +7,11 @@
     "checkJs": false,
     "noUnusedLocals": true
   },
-  "include": ["./**/*.ts", "../src/mammoth-browser.d.ts"],
+  "include": [
+    "./**/*.ts",
+    "../src/mammoth-browser.d.ts",
+    "../host/mcp/hub/tool-analysis-pdf-worker.d.ts"
+  ],
   "exclude": [],
   "references": []
 }

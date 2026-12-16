@@ -95,7 +95,11 @@ export function useComposerRegistrations({
       };
       const quoteToken = chatCitationToken(citationsRef.current.length);
       const separator = el.value && !/\s$/.test(el.value) ? " " : "";
-      const text = `${el.value}${separator}${imageToken} ${quoteToken} `;
+      const prompt =
+        meta?.intent === "review"
+          ? t("Review this screenshot for layout, clipping and contrast issues. Suggest fixes.")
+          : "";
+      const text = `${el.value}${separator}${imageToken} ${quoteToken} ${prompt}`;
       // Accept the image and device metadata chip in one synchronous draft edit.
       // Register the citation before dispatching the input event so `citationsAfterEdit` keeps it live.
       replaceCitations([...citationsRef.current, citation]);
@@ -122,6 +126,7 @@ export function useComposerRegistrations({
     setAttachments,
     setPasteError,
     syncHasText,
+    t,
   ]);
 
   useEffect(() => {

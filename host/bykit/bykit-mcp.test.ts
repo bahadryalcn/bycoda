@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -28,6 +28,41 @@ afterEach(async () => {
 });
 
 describe("resolveBykitMcpLaunch", () => {
+  it("respects native ACP server names in the selected profile or worktree without changing either", async () => {
+    const host = createStore();
+    const root = mkdtempSync(join(tmpdir(), "bykit-acp-"));
+    cleanups.push(async () => rmSync(root, { recursive: true, force: true }));
+    const cwd = join(root, "worktree");
+    mkdirSync(join(cwd, ".cursor"), { recursive: true });
+    mkdirSync(join(root, ".gemini", "config"), { recursive: true });
+    const opts = {
+      bundledPath: () => "/managed/bykit",
+      bundledVersion: () => "0.4.29",
+      home: root,
+      cwd,
+    };
+    const expected = { command: "/managed/bykit", args: ["mcp", "--cwd", cwd] };
+    const config = join(root, ".gemini", "config", "mcp_config.json");
+    const content = JSON.stringify({
+      mcpServers: { bykit: { command: "bykit", args: ["mcp"] }, other: { command: "keep" } },
+    });
+    writeFileSync(config, content);
+    expect(await resolveBykitMcpLaunch(host, { ...opts, harness: "antigravity" })).toBeUndefined();
+    expect(
+      await resolveBykitMcpLaunch(host, { ...opts, harness: "antigravity", home: cwd }),
+    ).toEqual(expected);
+    expect(await resolveBykitMcpLaunch(host, { ...opts, harness: "codex" })).toEqual(expected);
+    expect(await resolveBykitMcpLaunch(host, { ...opts, harness: "cursor" })).toEqual(expected);
+    writeFileSync(
+      join(cwd, ".cursor", "mcp.json"),
+      JSON.stringify({ mcpServers: { bykit: { disabled: true } } }),
+    );
+    expect(await resolveBykitMcpLaunch(host, { ...opts, harness: "cursor" })).toBeUndefined();
+    expect(
+      await resolveBykitMcpLaunch(host, { ...opts, harness: "cursor", cwd: root }),
+    ).toMatchObject({ command: "/managed/bykit" });
+    expect(readFileSync(config, "utf8")).toEqual(content);
+  });
   it("returns { command, args: ['mcp'] } when bykitInstructions is enabled and version >= 0.4.9", async () => {
     const host = createStore();
     const launch = await resolveBykitMcpLaunch(host, {

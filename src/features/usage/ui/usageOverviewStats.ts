@@ -11,7 +11,7 @@ export function usageSampleStats(samples: UsageSample[], pricing: UsagePricing) 
     if (sample.priced) pricedTokens += sample.tokens;
     else unpriced.add(sample.model);
     if (sample.tokens > 0) days.add(new Date(sample.at).toDateString());
-    const rate = pricing(sample.model);
+    const rate = pricing(sample.model, sample.at / 1000);
     if (rate) cacheSavings += (sample.cacheRead * (rate.input - rate.cacheRead)) / 1_000_000;
   }
   return {

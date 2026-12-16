@@ -1,4 +1,16 @@
-import { applyThemePreference, loadThemePreference, saveThemePreference } from "./appearance";
+import { appearanceOptions } from "./appearanceOptions";
+import { applyAppearanceControl, readAppearanceControl } from "./appearanceControl";
+import { loadGlassBlur, saveGlassBlur } from "./glassBlur";
+import { loadGlassOpacity, saveGlassOpacity } from "./glassOpacity";
+import { APPEARANCE_CHOICES, APPEARANCE_RANGES } from "./themeRanges";
+import {
+  applyDiffPalette,
+  loadDiffPalette,
+  saveDiffPalette,
+  applyThemePreference,
+  loadThemePreference,
+  saveThemePreference,
+} from "./appearance";
 import {
   FILE_REF_KINDS,
   FILE_REF_TONES,
@@ -43,6 +55,8 @@ const transcriptFields = {
   surface: { field: "transcriptSurface", options: TRANSCRIPT_SURFACES },
   surfaceOpacity: { field: "transcriptSurfaceOpacity", min: 0, max: 100 },
   surfaceBlur: { field: "transcriptSurfaceBlur", min: 0, max: 24 },
+  letterSpacing: { field: "transcriptLetterSpacing", ...APPEARANCE_RANGES.transcriptLetterSpacing },
+  lineSpacing: { field: "transcriptLineSpacing", ...APPEARANCE_RANGES.transcriptLineSpacing },
   bodyInk: { field: "transcriptBodyInk", min: 80, max: 100 },
   chromeInk: { field: "transcriptChromeInk", min: 50, max: 100 },
   cards: { field: "transcriptCards", options: TRANSCRIPT_CARDS },
@@ -78,7 +92,16 @@ export function applicationPreferencesSnapshot() {
   } = loadAppearancePreferences();
   return {
     theme: loadThemePreference(),
+    appearance: readAppearanceControl(),
+    appearanceOptions,
     density: controlDensity,
+    readability: {
+      contrast: preferences.contrast,
+      passiveText: preferences.passiveText,
+      glassBlur: loadGlassBlur() ?? ("theme" as const),
+      glassOpacity: loadGlassOpacity() ?? ("theme" as const),
+      diffPalette: loadDiffPalette(),
+    },
     chatMessages: {
       userMessageOpacity,
       assistantMessageOpacity: transcriptSurfaceOpacity,
@@ -88,6 +111,8 @@ export function applicationPreferencesSnapshot() {
       surface: transcriptSurface,
       surfaceOpacity: transcriptSurfaceOpacity,
       surfaceBlur: transcriptSurfaceBlur,
+      letterSpacing: preferences.transcriptLetterSpacing,
+      lineSpacing: preferences.transcriptLineSpacing,
       bodyInk: transcriptBodyInk,
       chromeInk: transcriptChromeInk,
       cards: transcriptCards,
@@ -101,6 +126,51 @@ export function applicationPreferencesSnapshot() {
     voice: Object.fromEntries(voiceFields.map((key) => [key, voice[key] ?? null])),
   };
 }
+function applyReadability(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value) || !Object.keys(value).length)
+    throw new Error("Supply at least one readability field.");
+  const patch: Partial<ReturnType<typeof applicationPreferencesSnapshot>["readability"]> = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (key === "diffPalette") {
+      const palette = APPEARANCE_CHOICES.diffPalette.find((choice) => choice === item);
+      if (!palette) throw new Error("Invalid diff palette.");
+      patch.diffPalette = palette;
+      continue;
+    }
+    if (
+      key !== "contrast" &&
+      key !== "passiveText" &&
+      key !== "glassOpacity" &&
+      key !== "glassBlur"
+    )
+      throw new Error("Invalid readability field.");
+    if ((key === "glassOpacity" || key === "glassBlur") && item === "theme") {
+      patch[key] = item;
+      continue;
+    }
+    const { min, max } = APPEARANCE_RANGES[key];
+    if (typeof item !== "number" || !Number.isInteger(item) || item < min || item > max)
+      throw new Error("Invalid readability value.");
+    patch[key] = item;
+  }
+  const { glassOpacity, glassBlur, diffPalette, ...preferences } = patch;
+  if (Object.keys(preferences).length) {
+    const before = loadAppearancePreferences();
+    saveAppearancePreferences({ ...before, ...preferences }, before);
+  }
+  if (
+    glassOpacity !== undefined &&
+    !saveGlassOpacity(glassOpacity === "theme" ? null : glassOpacity)
+  )
+    throw new Error("Panel opacity was not saved.");
+  if (glassBlur !== undefined && !saveGlassBlur(glassBlur === "theme" ? null : glassBlur))
+    throw new Error("Panel blur was not saved.");
+  if (diffPalette) {
+    if (!saveDiffPalette(diffPalette)) throw new Error("Diff palette was not saved.");
+    applyDiffPalette(diffPalette);
+  }
+}
+
 /** Preferences only: never acquires a microphone, changes credentials or installs runtimes. */
 export async function applyApplicationPreference(
   change: Record<string, unknown>,
@@ -109,7 +179,9 @@ export async function applyApplicationPreference(
   if (!valid()) throw new Error("Preference source is no longer available.");
   if (Object.keys(change).some((key) => !["kind", "value"].includes(key)))
     throw new Error("Unsupported application preference field.");
-  if (change.kind === "theme") {
+  if (change.kind === "appearance") {
+    await applyAppearanceControl(change.value, valid);
+  } else if (change.kind === "theme") {
     if (change.value !== "light" && change.value !== "dark" && change.value !== "system")
       throw new Error("Invalid theme.");
     if (!saveThemePreference(change.value)) throw new Error("Theme was not durably saved.");
@@ -142,6 +214,8 @@ export async function applyApplicationPreference(
       value,
     ]);
     saveAppearancePreferences({ ...before, ...Object.fromEntries(fields) }, before);
+  } else if (change.kind === "readability") {
+    applyReadability(change.value);
   } else if (change.kind === "transcript") {
     if (!change.value || typeof change.value !== "object" || Array.isArray(change.value))
       throw new Error("Invalid transcript appearance.");

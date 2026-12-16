@@ -1,18 +1,47 @@
 import { parentPort, receiveMessageOnPort, workerData } from "node:worker_threads";
 import { stripTypeScriptTypes } from "node:module";
-import variant from "@jitl/quickjs-singlefile-cjs-release-sync";
-import { newQuickJSWASMModuleFromVariant } from "quickjs-emscripten-core";
 
-// The worker never evaluates user code in Node. Only JSON crosses the WASM boundary.
-async function transform() {
-  const program = workerData.program;
+const INITIAL_WASM_MEMORY_BYTES = 16 * 1024 * 1024;
+
+let quickjsPromise;
+function loadQuickJS() {
+  return (quickjsPromise ??= Promise.all([
+    import("@jitl/quickjs-singlefile-cjs-release-sync"),
+    import("quickjs-emscripten-core"),
+  ]).then(([variantModule, core]) => ({
+    variant: variantModule.default ?? variantModule,
+    newQuickJSWASMModuleFromVariant: core.newQuickJSWASMModuleFromVariant,
+  })));
+}
+
+let cachedQuickJSModulePromise;
+function acquireQuickJSModule() {
+  return (cachedQuickJSModulePromise ??= loadQuickJS()
+    .then(({ variant, newQuickJSWASMModuleFromVariant }) =>
+      newQuickJSWASMModuleFromVariant(variant),
+    )
+    .catch((error) => {
+      cachedQuickJSModulePromise = undefined;
+      throw error;
+    }));
+}
+
+let checkTransformPromise;
+function loadCheckTransform() {
+  return (checkTransformPromise ??= import("./plan-check.mjs").then((m) => m.checkTransform));
+}
+
+// The worker never evaluates user code in Node. Only JSON crosses the WASM boundary,
+// and every execution allocates a fresh QuickJS runtime and context with its own limits.
+async function transform(data, id) {
+  const program = data.program;
   let js;
   try {
-    js = stripTypeScriptTypes(`(\n${workerData.code}\n)`, { mode: "strip" });
+    js = stripTypeScriptTypes(`(\n${data.code}\n)`, { mode: "strip" });
   } catch {
     return { error: "Invalid TypeScript. Use a synchronous arrow function with erasable types." };
   }
-  const module = await newQuickJSWASMModuleFromVariant(variant);
+  const module = await acquireQuickJSModule();
   const runtime = module.newRuntime();
   runtime.setMemoryLimit((program ? 32 : 16) * 1024 * 1024);
   runtime.setMaxStackSize(512 * 1024);
@@ -34,7 +63,9 @@ async function transform() {
         const json = context.getString(jsonHandle);
         const started = performance.now();
         Atomics.store(flag, 0, 0);
-        parentPort.postMessage({ call: { alias, json } });
+        parentPort.postMessage(
+          id === undefined ? { call: { alias, json } } : { id, call: { alias, json } },
+        );
         // The Host validates and performs the read, then posts the reply and wakes this thread.
         const state = Atomics.wait(flag, 0, 0, Math.max(0, program.deadline - Date.now()));
         deadline += performance.now() - started;
@@ -58,10 +89,10 @@ async function transform() {
         `delete globalThis.__bycodaCall;\n` +
         `JSON.stringify((${js})(__mcp, JSON.parse(programInputJSON)))`;
     } else {
-      const input = context.newString(workerData.json);
+      const input = context.newString(data.json);
       context.setProp(context.global, "inputJSON", input);
       input.dispose();
-      source = `"use strict"; JSON.stringify((${js})(${workerData.reduce ? "..." : ""}JSON.parse(inputJSON)))`;
+      source = `"use strict"; JSON.stringify((${js})(${data.reduce ? "..." : ""}JSON.parse(inputJSON)))`;
     }
     const result = context.evalCode(source, "transform.js", { type: "global" });
     if (result.error) {
@@ -86,18 +117,39 @@ async function transform() {
   } finally {
     context.dispose();
     runtime.dispose();
+    // Drop the WASM module if a heavy run expanded its linear memory past the initial 16 MiB.
+    if (module.getWasmMemory().buffer.byteLength > INITIAL_WASM_MEMORY_BYTES) {
+      cachedQuickJSModulePromise = undefined;
+    }
   }
 }
 
-if (workerData.types !== undefined) {
-  const { checkTransform } = await import("./plan-check.mjs");
-  parentPort.postMessage(
-    checkTransform(
-      workerData.code,
-      workerData.types,
-      workerData.where,
-      workerData.stateType,
-      workerData.program,
-    ),
-  );
-} else parentPort.postMessage(await transform());
+async function handleJob(data, id) {
+  if (data.types !== undefined) {
+    const checkTransform = await loadCheckTransform();
+    return checkTransform(data.code, data.types, data.where, data.stateType, data.program);
+  }
+  try {
+    return await transform(data, id);
+  } finally {
+    data.program?.port?.close();
+  }
+}
+
+if (workerData?.mode === "check" || workerData?.mode === "exec") {
+  if (workerData.mode === "exec") void acquireQuickJSModule().catch(() => {});
+  let chain = Promise.resolve();
+  parentPort.on("message", (message) => {
+    chain = chain.then(async () => {
+      const { id, data } = message;
+      try {
+        const reply = await handleJob(data, id);
+        parentPort.postMessage({ id, ...reply });
+      } catch {
+        parentPort.postMessage({ id, error: "Isolated TypeScript worker failed." });
+      }
+    });
+  });
+} else {
+  parentPort.postMessage(await handleJob(workerData, undefined));
+}

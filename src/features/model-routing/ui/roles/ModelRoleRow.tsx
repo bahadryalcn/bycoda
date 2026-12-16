@@ -174,7 +174,9 @@ export function ModelRoleRow({
                 motion="none"
                 expanded={open}
                 selected={open || nonDefaultChoice}
-                className="min-w-0 max-w-52"
+                className={
+                  choice?.kind === "fixed" ? "min-w-0 max-w-52" : "w-44 min-w-0 max-w-full"
+                }
               >
                 <Text size="inherit" tone="inherit" leading="inherit" truncate>
                   {selectedLabel ?? selectedOption?.label ?? value}

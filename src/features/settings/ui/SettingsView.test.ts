@@ -575,7 +575,13 @@ describe("settings pages", () => {
       }
     }
     expect(settingsSectionForAnchor("chat", "unknown-anchor")).toBe("chat");
-    for (const id of ["chat-width", "code-word-wrap", "streaming-text-mode", "transcript-layout"])
+    for (const id of [
+      "chat-width",
+      "code-word-wrap",
+      "streaming-text-mode",
+      "transcript-layout",
+      "tool-visibility",
+    ])
       expect(settingsSectionForAnchor("chat", id)).toBe("appearance");
     expect(settingsSectionForAnchor("appearance")).toBe("appearance");
     expect(SETTINGS_SECTIONS.find((entry) => entry.id === "groupLock")?.group).toBe("privacy");
@@ -815,7 +821,7 @@ describe("settings pages", () => {
     expect(panel.id).toBe(selected.getAttribute("aria-controls"));
     expect(panel.getAttribute("aria-labelledby")).toBe(selected.id);
     expect(
-      container.querySelector('.bycoda-settings-toolbar [aria-label="Search settings"]'),
+      container.querySelector('.bycoda-settings-navigation [aria-label="Search settings"]'),
     ).not.toBeNull();
     const appearance = tabs.find((tab) => tab.textContent?.trim() === "Appearance")!;
     await act(async () => appearance.click());

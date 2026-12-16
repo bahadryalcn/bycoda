@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import {
+  voiceWorkActive,
   voiceWorkEnded,
   VoiceWorkUpdates,
   type VoiceUpdate,
@@ -34,37 +35,51 @@ export function useVoiceWorkAnnouncements<
   deliver: (update: VoiceUpdate) => boolean;
   /** Entries another announcer reports or whose current scope must stay private. */
   skip?: (entry: VoiceWorkEntry) => boolean;
+  speakUpdate?: (event: NonNullable<VoiceUpdate["event"]>) => boolean;
 }) {
   const [queue] = useState(() => new VoiceWorkUpdates());
   const [pending, setPending] = useState(0);
   const deliver = useEffectEvent(input.deliver);
   const skip = useEffectEvent((entry: VoiceWorkEntry) => input.skip?.(entry) === true);
   const status = useEffectEvent((session: S) => input.status?.(session));
+  const enabled = useEffectEvent(
+    (update: VoiceUpdate) =>
+      !update.event ||
+      (input.speakUpdate?.(update.event) ??
+        (update.event !== "started" && update.event !== "progress")),
+  );
   const { ledger, sessions, jobs, projects, open } = input;
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Feeds session and job state from the app stores into the persisted work ledger, which lives outside React.
   useEffect(() => {
     // Sessions or jobs changed: let the ledger see linked work start and end.
-    const ended = ledger.observe({
-      sessions: sessions.map((session) => {
-        const state = status(session);
-        return {
-          id: session.id,
-          busy: Boolean(session.busy),
-          ...(session.title ? { title: session.title } : {}),
-          ...(session.blocks ? { activity: sessionActivity(session.blocks) } : {}),
-          ...(state?.failed ? { failed: true } : {}),
-          ...(state?.needsInput ? { needsInput: true } : {}),
-        };
-      }),
-      jobs: (jobs ?? []).map((job) => ({
-        id: job.id,
-        status: job.status,
-        ...(job.title ? { title: job.title } : {}),
-      })),
-      ...(projects ? { projects } : {}),
-    });
-    const announced = ended.filter((entry) => !skip(entry)).map(voiceWorkEnded);
-    if (announced.length) setPending(queue.add(announced));
+    const announced: VoiceUpdate[] = [];
+    const ended = ledger.observe(
+      {
+        sessions: sessions.map((session) => {
+          const state = status(session);
+          return {
+            id: session.id,
+            busy: Boolean(session.busy),
+            ...(session.title ? { title: session.title } : {}),
+            ...(session.blocks ? { activity: sessionActivity(session.blocks) } : {}),
+            ...(state?.failed ? { failed: true } : {}),
+            ...(state?.needsInput ? { needsInput: true } : {}),
+          };
+        }),
+        jobs: (jobs ?? []).map((job) => ({
+          id: job.id,
+          status: job.status,
+          ...(job.title ? { title: job.title } : {}),
+        })),
+        ...(projects ? { projects } : {}),
+      },
+      (entry, resumed) => {
+        if (!skip(entry)) announced.push(voiceWorkActive(entry, resumed));
+      },
+    );
+    announced.push(...ended.filter((entry) => !skip(entry)).map(voiceWorkEnded));
+    const due = announced.filter(enabled);
+    if (due.length) setPending(queue.add(due));
   }, [ledger, sessions, jobs, projects, queue]);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Hands held updates to the live provider connection once the announcement gate opens.
   useEffect(() => {
@@ -72,6 +87,7 @@ export function useVoiceWorkAnnouncements<
     if (!open || !pending) return;
     const due = queue.take();
     const undelivered = due.filter((update) => {
+      if (!enabled(update)) return false;
       if (update.work) {
         const work = update.work;
         const current = ledger.entries().find((entry) => entry.id === work.id);

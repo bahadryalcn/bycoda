@@ -3,12 +3,14 @@ import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { rememberRemoteSession } from "../../features/connections/model/connections";
+import { projectlessMachineProject } from "../../features/connections/model/sessionMachineTarget";
 import { clearComposerDraft, setComposerDraft } from "../../features/sessions/model/draftCache";
 import { globalSessionListPrefs } from "../../features/sessions/model/globalSessionSections";
 import { formatSessionTitle, HARNESS_TITLE } from "../../features/sessions/model/session";
 import * as reactiveReads from "../../features/sessions/model/reactiveReads";
 import { loadSessionFolders } from "../../features/sessions/model/sessionFolders";
 import { Sidebar } from "./Sidebar";
+import { useSessionRowStatus } from "../workspace/derived/useSessionStatusSets";
 
 vi.mock("../../features/source-control/hooks/useProjectDiffStats", () => ({
   useProjectDiffStats: vi.fn(() => null),
@@ -291,6 +293,112 @@ it("keeps unpinned rows in recency order when one is dropped between them", () =
   emit(window, "pointerup", 104);
   expect(order()).toEqual(["a", "b", "c"]);
   expect(loadSessionFolders(CWD)).toEqual([]);
+});
+
+it("moves a bound Host row into Working and back when its desktop tab runs", () => {
+  const cwd = "remote://mac/repo";
+  const now = Date.now();
+  const rows = [{ ...session("host", now), cwd }, session("idle", now - 1000)];
+  function AllSessions({ running }: { running: boolean }) {
+    const status = useSessionRowStatus(
+      new Set(running ? ["shell"] : []),
+      new Set(),
+      new Map(),
+      [],
+      [],
+      new Set(),
+      new Set(),
+    );
+    return createElement(Sidebar, {
+      ...props,
+      cwd,
+      activeSessionId: "shell",
+      liveAgents: running
+        ? [
+            {
+              id: "shell",
+              cwd,
+              harness: "codex",
+              title: "Turn",
+              activity: "Working",
+              done: false,
+              needsApproval: false,
+              startedAt: now - 330_000,
+            },
+          ]
+        : [],
+      lastSessionsOpen: true,
+      lastSessionsData: { rows, loading: false, error: null, refresh: vi.fn() },
+      busySessionIds: status.busy,
+      approvalSessionIds: status.approval,
+    });
+  }
+  rememberRemoteSession("shell", "host");
+  try {
+    act(() => root.render(createElement(AllSessions, { running: true })));
+    expect(order()).toEqual(["idle", "host"]);
+    const badge = () =>
+      container.querySelector('[data-session-card="host"] [data-session-working-badge]');
+    expect(badge()).not.toBeNull();
+    expect(badge()?.textContent).toContain("5m");
+    act(() => root.render(createElement(AllSessions, { running: false })));
+    expect(order()).toEqual(["host", "idle"]);
+    expect(badge()).toBeNull();
+  } finally {
+    act(() => rememberRemoteSession("shell", undefined));
+  }
+});
+
+it("shows standalone remote work, questions and unseen completions until read", () => {
+  const project = projectlessMachineProject("mac").key;
+  const now = Date.now();
+  const listed = ["work", "ask", "done", "bound"].map((id) => ({
+    project,
+    fresh: true,
+    session: {
+      ...session(id, now),
+      projectId: "p",
+      revision: 1,
+      status: id === "work" ? ("running" as const) : ("idle" as const),
+      needsInput: id === "ask",
+      inputKind: id === "ask" ? ("question" as const) : undefined,
+      widgetContext: id === "work" ? { startedAt: now - 150_000 } : undefined,
+    },
+  }));
+  function Standalone({ read }: { read: boolean }) {
+    const status = useSessionRowStatus(
+      new Set(),
+      new Set(),
+      new Map(),
+      [],
+      listed,
+      new Set(read ? [] : ["shell"]),
+      new Set(read ? [] : ["done"]),
+    );
+    return createElement(Sidebar, {
+      ...props,
+      cwd: "~",
+      lastSessionsRemoteRows: listed,
+      busySessionIds: status.busy,
+      approvalSessionIds: status.approval,
+      unseenFinishedIds: status.done,
+    });
+  }
+  const card = (id: string) => container.querySelector(`[data-session-card="${id}"]`);
+  rememberRemoteSession("shell", "bound");
+  try {
+    act(() => root.render(createElement(Standalone, { read: false })));
+    expect(container.querySelector("[data-workspace-working-count]")?.textContent).toBe("1");
+    expect(card("work")?.querySelector("[data-session-working-badge]")?.textContent).toContain(
+      "2m",
+    );
+    expect(card("ask")?.textContent).toContain("Question");
+    for (const id of ["bound", "done"]) expect(card(id)?.textContent).toContain("Done");
+    act(() => root.render(createElement(Standalone, { read: true })));
+    for (const id of ["bound", "done"]) expect(card(id)?.textContent).not.toContain("Done");
+  } finally {
+    act(() => rememberRemoteSession("shell", undefined));
+  }
 });
 
 it("distinguishes remote-only drafts even when selected without promoting them above recent rows", () => {

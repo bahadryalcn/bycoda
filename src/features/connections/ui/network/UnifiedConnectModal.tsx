@@ -224,7 +224,7 @@ function ShareLinkTabBody({
   const { state, action } = session;
 
   return (
-    <div className="connect-modal-section">
+    <div className="flex min-w-0 flex-col gap-3">
       {state.issue ? (
         <Alert tone="danger">{issueCopy(state.issue, session.remoteName)}</Alert>
       ) : null}
@@ -299,9 +299,12 @@ function ShareConnectLink({
   };
 
   return (
-    <section className="connect-modal-section" aria-label={t("Share this computer's connect link")}>
-      <div className="connect-modal-heading">
-        <div className="connect-modal-heading-text">
+    <section
+      className="flex min-w-0 flex-col gap-3"
+      aria-label={t("Share this computer's connect link")}
+    >
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div className="flex min-w-0 flex-[1_1_14rem] flex-col gap-1">
           <SectionLabel as="h3">{t("Share this computer's connect link")}</SectionLabel>
           <Text size="caption" tone="muted">
             {t(
@@ -328,13 +331,13 @@ function ShareConnectLink({
       </div>
       {scheme ? (
         <Surface variant="inset" padding="sm">
-          <div className="connect-modal-link">
+          <div className="flex min-w-0 flex-col gap-1">
             <OverflowTooltip label={scheme.url}>
               <Text as="div" size="caption" truncate className="min-w-0 flex-1">
                 <Code>{scheme.url}</Code>
               </Text>
             </OverflowTooltip>
-            <div className="connect-modal-link-meta">
+            <div className="flex flex-wrap justify-between gap-2">
               {scheme.routes && scheme.routes.length > 0 ? (
                 <Text size="caption" tone="muted">
                   {scheme.routes.join(" · ")}
@@ -441,26 +444,25 @@ export function UnifiedConnectModal({
     <Modal
       title={t("Connect")}
       size="md"
-      height="tall"
       fitViewport
       fieldEscape="field"
       closeDisabled={busy || pairingConnectScheme}
       onClose={onClose}
     >
-      <div className="connect-modal">
+      <div className="connect-modal flex min-w-0 flex-col">
         <Tabs value={tab} onValueChange={setTab}>
-          <TabList label={t("What to connect")}>
+          <TabList label={t("What to connect")} scroll="wrap">
             <Tab value="computer">{t("Computer")}</Tab>
             <Tab value="phone">{t("Phone")}</Tab>
             <Tab value="share">{t("Share link")}</Tab>
           </TabList>
 
           <TabPanel value="computer" tabIndex={-1}>
-            <div className="connect-modal-body">
+            <div className="flex min-w-0 flex-col gap-4 pt-4 pb-2">
               {/* 1. Paste connect link: Enter or Connect submits. */}
-              <section className="connect-modal-section" aria-label={t("Paste connect link")}>
+              <section className="flex min-w-0 flex-col gap-3" aria-label={t("Paste connect link")}>
                 <form
-                  className="connect-modal-inline-form"
+                  className="flex min-w-0 flex-wrap items-end gap-2"
                   onSubmit={(event) => {
                     event.preventDefault();
                     connectLink();
@@ -468,6 +470,7 @@ export function UnifiedConnectModal({
                 >
                   <TextField
                     ref={pasteInputRef}
+                    fieldSize="sm"
                     label={t("Paste connect link")}
                     monospace
                     value={pastedLink}
@@ -475,7 +478,7 @@ export function UnifiedConnectModal({
                     placeholder={`${CONNECT_SCHEME_PREFIX}…`}
                     autoCapitalize="none"
                     spellCheck={false}
-                    fieldClassName="connect-modal-grow"
+                    fieldClassName="min-w-0 flex-[1_1_16rem]"
                     onChange={(event) => {
                       setPastedLink(event.target.value);
                       setConnectLinkTarget(null);
@@ -519,8 +522,8 @@ export function UnifiedConnectModal({
 
                 {parsedLink?.ok ? (
                   <Surface variant="inset" padding="sm">
-                    <div className="connect-modal-section">
-                      <div className="connect-modal-heading">
+                    <div className="flex min-w-0 flex-col gap-3">
+                      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
                         <Text size="secondary" weight="medium" tone="primary">
                           {parsedLink.payload.name}
                         </Text>
@@ -532,7 +535,10 @@ export function UnifiedConnectModal({
                       </div>
                       <Surface as="ul" padding="none" dividers="pane" className="flex flex-col">
                         {parsedLink.payload.routes.map((route) => (
-                          <li key={`${route.kind}:${route.url}`} className="connect-modal-route">
+                          <li
+                            key={`${route.kind}:${route.url}`}
+                            className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2"
+                          >
                             <Text size="caption" weight="medium" tone="secondary">
                               {schemeRouteKindLabel(route.kind)}
                             </Text>
@@ -571,7 +577,7 @@ export function UnifiedConnectModal({
               <Divider />
 
               {/* 3. Found nearby + manual SSH / Host URL disclosure */}
-              <section className="connect-modal-section" aria-label={t("Found nearby")}>
+              <section className="flex min-w-0 flex-col gap-3" aria-label={t("Found nearby")}>
                 <SectionLabel as="h3">{t("Found nearby")}</SectionLabel>
                 <DiscoveredMachines
                   saved={machines}
@@ -592,9 +598,7 @@ export function UnifiedConnectModal({
                     onOpenChange={setManualOpen}
                     summary={t("Manual SSH or Host URL")}
                   >
-                    <div className="connect-modal-section connect-modal-disclosure-body">
-                      {machineForm}
-                    </div>
+                    <div className="flex min-w-0 flex-col gap-3 pt-3">{machineForm}</div>
                   </Disclosure>
                 </>
               ) : null}
@@ -602,7 +606,7 @@ export function UnifiedConnectModal({
           </TabPanel>
 
           <TabPanel value="phone" tabIndex={-1}>
-            <div className="connect-modal-body">
+            <div className="flex min-w-0 flex-col gap-4 pt-4 pb-2">
               {phonePairing ? (
                 phonePairing.state.stage === "closed" ? (
                   <LoadingText>{t("Checking phone access…")}</LoadingText>
@@ -634,7 +638,7 @@ export function UnifiedConnectModal({
           </TabPanel>
 
           <TabPanel value="share" tabIndex={-1}>
-            <div className="connect-modal-body">
+            <div className="flex min-w-0 flex-col gap-4 pt-4 pb-2">
               {ordered.length === 0 ? (
                 <EmptyState
                   size="inline"

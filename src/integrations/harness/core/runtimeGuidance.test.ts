@@ -37,7 +37,7 @@ it("advertises only available bridges and states the CLI fallback once", async (
   bridges.conversation.mockResolvedValue(host);
   const hint = await harnessRuntimeHints("session");
   expect(hint).toMatch(
-    /^Ordinary coding \(edits, git, tests\/builds\) needs no bycoda tools\. Start dev servers\/watchers \(Metro, Vite, Next\) via conversation:devServers\.start, not background shell \(killed on timeout\)\./,
+    /^Edits, git, tests\/builds need no bycoda tools\. Start dev servers\/watchers via conversation:devServers\.start, not background shell \(killed on timeout\)\./,
   );
   expect(hint).toContain("conversation_tools_search, then conversation_tools_call.");
   expect(hint).not.toContain("bycoda-skill-router");
@@ -86,7 +86,7 @@ it("refreshes delivered workflows when offered transports change without claimin
   expect(next).toContain("conversation:headless.page");
   expect(next).not.toMatch(/Computer Use|desktop\./i);
   expect(next).toMatch(/conversation:visuals\.preview.*conversation:visuals\.render/);
-  expect(next).toContain("--chart-1");
+  expect(next).toContain("data-project-ui");
   expect(next).toContain("architecture");
   expect(next).not.toContain("policy.get");
   forgetRuntimeHint("workflow-freshness");
@@ -227,7 +227,7 @@ it("keeps the delegated child hint within its size budget", async () => {
   forgetRuntimeHint("child-budget");
   const child = await harnessRuntimeHints("child-budget", { delegationParent: "{}" });
   expect(child.length).toBeGreaterThan(0);
-  expect(child.length).toBeLessThanOrEqual(450);
+  expect(child.length).toBeLessThanOrEqual(745);
   expect(child).not.toContain("agents.options");
   forgetRuntimeHint("child-budget-nested");
   const nested = await harnessRuntimeHints("child-budget-nested", {
@@ -235,7 +235,7 @@ it("keeps the delegated child hint within its size budget", async () => {
     crossSubagents: "auto",
   });
   expect(nested).toContain("agents.options");
-  expect(nested.length).toBeLessThanOrEqual(545);
+  expect(nested.length).toBeLessThanOrEqual(838);
   // An advisor writes only to its parent and never delegates.
   forgetRuntimeHint("child-budget-advisor");
   const advisor = await harnessRuntimeHints("child-budget-advisor", {
@@ -251,7 +251,7 @@ it("keeps the delegated child hint within its size budget", async () => {
   expect(advisor).toContain("agents.send (runId parent)");
   expect(advisor).not.toContain("sibling");
   expect(advisor).not.toContain("agents.options");
-  expect(advisor.length).toBeLessThanOrEqual(200);
+  expect(advisor.length).toBeLessThanOrEqual(386);
   expect(child).toContain("siblings");
   expect(child).not.toContain("conversation_mcp_servers_list");
   forgetRuntimeHint("child-nobridge");

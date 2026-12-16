@@ -104,13 +104,43 @@ function bestRate(id: string, table: Record<string, Rate>): { rate: Rate; length
   return best;
 }
 
+// Standard text API equivalents, USD per million. Use the usage bucket's
+// Unix time so price changes don't revalue historical turns or cache savings.
+// https://aistudio.google.com/docs/pricing and https://aistudio.google.com/docs/changelog
+const carbonStandard = Date.UTC(2026, 11, 1) / 1000;
+const flashStandard = Date.UTC(2027, 0, 1) / 1000;
+const geminiWritePremium = Date.UTC(2027, 0, 12) / 1000;
+const geminiModel =
+  /^(?:antigravity:|google\/|models\/)?gemini-(4-(?:carbon|argon|neon|hydrogen)|3\.8-flash)(?:-(?:minimal|low|medium|high|xhigh|extra))?$/;
+
+function geminiRate(id: string, slot: number): Rate | null {
+  const family = geminiModel.exec(id)?.[1];
+  if (!family) return null;
+  if (family === "3.8-flash")
+    return slot < flashStandard
+      ? { input: 0.75, output: 3.75, cacheRead: 0.075 }
+      : { input: 1.5, output: 7.5, cacheRead: 0.15 };
+  const input =
+    family === "4-hydrogen" ? 1.5 : family === "4-neon" ? 3 : slot < carbonStandard ? 2 : 4;
+  const write = slot >= geminiWritePremium ? input * 1.25 : input;
+  return {
+    input,
+    output: input * 5,
+    cacheRead: input / 20,
+    cacheWrite5m: write,
+    cacheWrite1h: write,
+  };
+}
+
 /** Built-in rate for a model id such as `claude-sonnet-4-5-20250929` or `gpt-5.5-codex`. */
-export function usageRate(model: string): Rate | null {
-  return bestRate(normalizeModelId(model), RATES)?.rate ?? null;
+export function usageRate(model: string, slot?: number): Rate | null {
+  const id = normalizeModelId(model);
+  // Model routing uses the timeless price table. Apply dated rates to usage only.
+  return (slot === undefined ? null : geminiRate(id, slot)) ?? bestRate(id, RATES)?.rate ?? null;
 }
 
 /** Looks up the rate for a model id as it appears in the session logs. */
-export type UsagePricing = (model: string) => Rate | null;
+export type UsagePricing = (model: string, slot?: number) => Rate | null;
 
 /** One model's list price in dollars per token, from OpenRouter. */
 export type ModelPrice = {
@@ -157,10 +187,12 @@ export function createUsagePricing(models: ModelPrice[] = []): UsagePricing {
   }
   // Rates are fixed for this price list. Cache misses too, but bound arbitrary log model IDs.
   const rates = new Map<string, Rate | null>();
-  return (model) => {
+  return (model, slot) => {
     const cached = rates.get(model);
     if (cached !== undefined) return cached;
     const id = normalizeModelId(model);
+    const dated = geminiRate(id, slot ?? Date.now() / 1000);
+    if (dated) return dated;
     const fromRemote = bestRate(id, remote);
     const builtIn = bestRate(id, RATES);
     const rate =
@@ -184,7 +216,7 @@ export function rowInput(row: UsageRow): number {
 
 /** Estimated cost in dollars, or null when the model has no known rate. */
 export function rowCost(row: UsageRow, pricing: UsagePricing = usageRate): number | null {
-  const rate = pricing(row.model);
+  const rate = pricing(row.model, row.slot);
   if (!rate) return null;
   return (
     (row.input * rate.input +

@@ -81,6 +81,21 @@ test("MCP Hub setup supports manual OAuth client and opens the new connection de
   await expect(detail.getByText("Manual OAuth client (example-client-id)")).toBeVisible();
 });
 
+test("Found in your agents adds a Claude Desktop command without a URL prompt", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 900 });
+  await page.goto("/tests/browser/settings/mcp-servers.html");
+  await page.getByRole("tab", { name: /^Found in your agents/ }).click();
+  const found = catalogList(page, /^Found in your agents/);
+  const row = found.getByRole("button", { name: "Open search-console" }).locator("..");
+  await expect(row).toContainText("STDIO · Claude Desktop");
+  await row.getByRole("button", { name: "Add", exact: true }).click();
+  const primary = catalogList(page, /^MCP servers/);
+  await expect(primary.getByRole("button", { name: "Open search-console" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
 test("Found in your agents imports a server with one click and starts sign-in", async ({
   page,
 }) => {

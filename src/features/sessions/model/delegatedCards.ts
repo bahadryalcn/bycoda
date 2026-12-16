@@ -5,7 +5,7 @@ import {
   delegatedStatus,
   delegationParentOf,
 } from "./delegatedAgents";
-import { delegationToolKind } from "./bycodaToolCall";
+import { delegationToolKind, pendingAgentWait } from "./bycodaToolCall";
 import { delegatedChildIdOf } from "./delegatedBlockId";
 import { failedAskCard } from "./delegatedFailedCalls";
 import { hostSessionBinding } from "../../connections/public/sessionExecutionBinding";
@@ -210,11 +210,17 @@ function planCards(blocks: Block[], children: readonly Session[]): CardPlan {
   const inPlace = new Map<number, Block>();
   const hidden = new Set<number>();
   const users: number[] = [];
+  const waiting = new Map<number, string[]>();
   blocks.forEach((block, index) => {
     if (block.role === "user" && !block.internal) users.push(index);
     // A call that failed before any child existed becomes a failed card of its own.
     const failed = failedCardOf(block);
     if (failed) inPlace.set(index, failed);
+    const wait = pendingAgentWait(block);
+    if (wait) {
+      waiting.set(index, wait.runIds);
+      return;
+    }
     const call = delegateCall(block);
     if (!call) return;
     if (call.kind === "delegate") {
@@ -241,6 +247,16 @@ function planCards(blocks: Block[], children: readonly Session[]): CardPlan {
     else after.set(turn, [card]);
     const id = delegatedChildIdOf(card.id);
     if (id) carded.add(id);
+  }
+  if (waiting.size) {
+    const visibleRuns = new Set(
+      children
+        .filter((child) => carded.has(child.id))
+        .map((child) => delegationParentOf(child)?.runId),
+    );
+    for (const [index, ids] of waiting) {
+      if (ids.every((id) => visibleRuns.has(id))) hidden.add(index);
+    }
   }
   return { placed, inPlace, hidden, after, carded };
 }

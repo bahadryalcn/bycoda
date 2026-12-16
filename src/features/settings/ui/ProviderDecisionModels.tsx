@@ -33,7 +33,7 @@ export function ProviderDecisionModels() {
       data-setting-id="decision-models"
       tabIndex={-1}
       aria-label={t("Decision models")}
-      className="settings-topics"
+      className="flex min-w-0 flex-col gap-4"
     >
       {inventoryEnabled ? <DecisionHostScope /> : <DecisionHostSkeleton />}
     </section>
@@ -62,8 +62,7 @@ function DecisionHostScope() {
 }
 
 function DecisionHostSkeleton() {
-  // Connected models, Found on this computer and Task routing.
-  return <Skeleton placeholder={<SettingsGroupsSkeleton rows={5} groups={3} />} />;
+  return <Skeleton placeholder={<SettingsGroupsSkeleton rows={5} groups={2} />} />;
 }
 
 /** The Host's identity owns the client and every open dialog, scan and draft below it. */

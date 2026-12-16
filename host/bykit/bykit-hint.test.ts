@@ -1,8 +1,12 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { HostStore } from "../store";
+import * as processExecution from "../../src/shared/lib/processExecution.node";
+import * as bykitPath from "./bykit-path";
+import snapshot from "./bykit-guidance.json";
+import { readBykitGuidance } from "./bykit-guidance";
 import {
   BYKIT_CHILD_HINT,
   BYKIT_HINT,
@@ -35,19 +39,173 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   for (const cleanup of cleanups.splice(0)) await cleanup();
+});
+
+it("loads compact instructions once from the managed binary and falls back after an incompatible update", async () => {
+  const host = store();
+  const path = join(tmpdir(), "managed-test", "bykit");
+  const probe = vi.spyOn(processExecution, "execFileAsync");
+  vi.spyOn(bykitPath, "bundledBykitPath").mockReturnValue(path);
+  const reply = (stdout: string) => ({ stdout, stderr: "" });
+  probe.mockResolvedValueOnce(
+    reply(JSON.stringify({ owner: "bykit owner", child: "bykit child" })),
+  );
+  const hint = (role: "owner" | "child") =>
+    bykitHint(host, undefined, undefined, undefined, {
+      platform: "linux",
+      harness: "cursor",
+      role,
+    });
+  const [owner, child] = await Promise.all([hint("owner"), hint("child")]);
+  expect(owner).toContain("bykit owner");
+  expect(child).toContain("bykit child");
+  expect(probe).toHaveBeenCalledTimes(1);
+  expect(probe).toHaveBeenCalledWith(
+    path,
+    ["setup", "--print-instructions"],
+    expect.objectContaining({ windowsHide: true }),
+  );
+  resetBykitCache();
+  probe.mockResolvedValueOnce(reply("invalid"));
+  expect(await hint("owner")).toContain(snapshot.owner);
+  probe.mockResolvedValueOnce(
+    reply(JSON.stringify({ owner: "bykit ".repeat(40), child: "bykit child" })),
+  );
+  expect(await readBykitGuidance(path)).toBeUndefined();
+  probe.mockRejectedValueOnce(new Error("older binary"));
+  expect(await readBykitGuidance(path)).toBeUndefined();
+});
+
+const managed =
+  "<!-- bykit:start -->\nbykit json FILE 'KEY.PATH'\nbykit find -c -e PAT -- PATH\n<!-- bykit:end -->";
+
+it("keeps standalone provider guidance intact and scopes the opt-out to the session", async () => {
+  const host = store();
+  const home = mkdtempSync(join(tmpdir(), "bykit-profile-"));
+  try {
+    vi.stubEnv("HOME", home);
+    vi.stubEnv("USERPROFILE", home);
+    vi.stubEnv("CLAUDE_CONFIG_DIR", join(home, ".claude"));
+    vi.stubEnv("CODEX_HOME", join(home, ".codex"));
+    vi.stubEnv("GROK_HOME", join(home, ".grok"));
+    vi.stubEnv("XDG_CONFIG_HOME", join(home, ".config"));
+    for (const [harness, dir, file] of [
+      ["codex", ".codex", "AGENTS.md"],
+      ["claude", ".claude", "CLAUDE.md"],
+      ["gemini", ".gemini", "GEMINI.md"],
+      ["antigravity", ".gemini", "GEMINI.md"],
+      ["opencode", ".config/opencode", "AGENTS.md"],
+      ["grok", ".grok", "AGENTS.md"],
+      ["pi", ".pi/agent", "AGENTS.md"],
+      ["omp", ".omp/agent", "AGENTS.md"],
+    ]) {
+      const hint = () =>
+        bykitHint(host, async () => "bykit", undefined, undefined, { harness, platform: "linux" });
+      mkdirSync(join(home, dir), { recursive: true });
+      const path = join(home, dir, file);
+      writeFileSync(path, "Owner instructions");
+      await saveBykitEnabled(host, true);
+      expect(await hint()).toContain("bykit json");
+      writeFileSync(path, managed);
+      expect(await hint(), harness).not.toContain("bykit json");
+      await saveBykitEnabled(host, false);
+      expect(await hint(), harness).toContain("Do not use Bykit");
+      writeFileSync(path, "Owner instructions");
+      expect(await hint()).toBe("");
+    }
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+it("adds only the missing line lookup to earlier profiles and never quotes their text", async () => {
+  const host = store();
+  const dir = mkdtempSync(join(tmpdir(), "bykit-guidance-"));
+  vi.stubEnv("CODEX_HOME", dir);
+  const path = join(dir, "AGENTS.md");
+  const hint = () =>
+    bykitHint(host, async () => "bykit", undefined, undefined, {
+      harness: "codex",
+      platform: "linux",
+    });
+  try {
+    const legacy = managed.replace(
+      "<!-- bykit:end -->",
+      "Symbol: bykit read FILE -s NAME\nprivate\n<!-- bykit:end -->",
+    );
+    writeFileSync(path, legacy);
+    await saveBykitEnabled(host, true);
+    expect(await hint()).toBe("Line: bykit find NAME FILE");
+    await saveBykitEnabled(host, false);
+    expect(await hint()).not.toContain("bykit find");
+    // A transient project lookup error cannot erase the global opt-out.
+    expect(
+      await bykitHint(host, async () => "bykit", undefined, undefined, {
+        harness: "codex",
+        cwd: "invalid\0directory",
+      }),
+    ).toContain("Do not use Bykit");
+    await saveBykitEnabled(host, true);
+    writeFileSync(path, legacy.replace("Symbol:", "Line: bykit find NAME FILE\nBody:"));
+    expect(await hint()).toBe("");
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it("avoids repeating managed Codex guidance and respects overrides", async () => {
+  const host = store();
+  const dir = mkdtempSync(join(tmpdir(), "bykit-instructions-"));
+  const hint = () =>
+    bykitHint(host, async () => "bykit", undefined, undefined, {
+      harness: "codex",
+      platform: "win32",
+    });
+  vi.stubEnv("CODEX_HOME", dir);
+  try {
+    const text = managed;
+    expect(await hint()).toContain("bykit json");
+    writeFileSync(join(dir, "AGENTS.md"), text);
+    expect(await hint()).toBe("Edit natively (CRLF/LF & UTF-8).");
+    writeFileSync(join(dir, "AGENTS.override.md"), "Project rules");
+    expect(await hint()).toContain("bykit json");
+    const cwd = join(dir, "worktree");
+    mkdirSync(cwd);
+    writeFileSync(join(cwd, "AGENTS.md"), managed);
+    expect(
+      await bykitHint(host, async () => "bykit", undefined, undefined, {
+        harness: "codex",
+        cwd,
+        platform: "linux",
+      }),
+    ).toBe("");
+    writeFileSync(join(dir, "AGENTS.override.md"), text.split("<!-- bykit:end")[0]);
+    expect(await hint()).toContain("bykit json");
+    writeFileSync(join(dir, "AGENTS.override.md"), text);
+    expect(await hint()).not.toContain("bykit json");
+    expect(
+      await bykitHint(host, async () => "bykit", undefined, undefined, { harness: "cursor" }),
+    ).toContain("bykit json");
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 it("adds the instruction block only when bykit resolves", async () => {
   const host = store();
   const hint = await bykitHint(host, async () => "/usr/bin/bykit");
   expect(hint).toBe(BYKIT_HINT);
-  expect(hint).toContain("Bykit MCP if present");
-  expect(hint).toContain("bykit_*");
-  expect(hint).toContain("bykit_batch");
+  expect(hint).toContain("bykit json FILE 'KEY.PATH'");
+  expect(hint).toContain("Skip discovery");
   expect(hint).not.toContain("even for one lookup");
-  expect(hint).toContain("bykit run -- <test/build>");
-  expect(hint).toContain("bykit <cmd> --help");
+  expect(hint).toContain("bykit run -- CMD");
+  expect(hint).not.toContain("--help");
   expect(hint).not.toContain("Never write files");
   expect(hint.length).toBeLessThanOrEqual(220);
   expect(BYKIT_CHILD_HINT.length).toBeLessThanOrEqual(185);
@@ -101,7 +259,7 @@ it("gives the hint for a bundled-only bykit and stays empty when the switch is o
   expect(await bykitHint(host, async () => undefined, undefined, bundled)).toBe("");
 });
 
-it("formats role- and OS-specific hints and skips Unix tool probes on Windows", async () => {
+it("formats role- and OS-specific hints and skips unnecessary native tool probes on every OS", async () => {
   const host = store();
   const bundled = () => "/host/bin/bykit";
   const lookup = vi.fn(async () => undefined);
@@ -120,8 +278,9 @@ it("formats role- and OS-specific hints and skips Unix tool probes on Windows", 
   expect(linuxChildNoRg).toBe(
     formatBykitHint({ platform: "linux", role: "child", nativeTools: { rg: false } }),
   );
-  expect(lookup).toHaveBeenCalled();
+  expect(lookup).not.toHaveBeenCalled();
 
+  vi.stubEnv("CLAUDE_CONFIG_DIR", join(tmpdir(), "bykit-empty-claude-profile"));
   const claudeOwner = await bykitHint(host, lookup, undefined, bundled, {
     platform: "darwin",
     role: "owner",
@@ -135,6 +294,7 @@ it("formats role- and OS-specific hints and skips Unix tool probes on Windows", 
       nativeTools: { rg: false },
     }),
   );
+  vi.unstubAllEnvs();
   expect(claudeOwner).not.toContain("edit (stdin");
 });
 

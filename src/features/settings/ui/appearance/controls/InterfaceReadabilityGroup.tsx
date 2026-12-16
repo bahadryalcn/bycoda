@@ -22,6 +22,8 @@ import {
 } from "../../../model/glassOpacity";
 import { DraftSlider } from "./DraftSlider";
 import { AppearanceContrast } from "../../AppearanceContrast";
+import { APPEARANCE_DEFAULTS, applyPassiveText } from "../../../model/appearancePreferences";
+import { APPEARANCE_RANGES } from "../../../model/themeRanges";
 import { Text } from "../../../../../shared/ui/Text";
 import { RadioTiles } from "../../RadioTiles";
 import { Group, Row } from "../../../../../shared/ui/settings";
@@ -61,30 +63,26 @@ export function InterfaceReadabilityGroup({ appearance: a }: { appearance: Appea
     <Group title={t("Readability")}>
       <AppearanceContrast appearance={a} />
       <Row
-        id="glass-blur"
-        label={t("Panel and menu blur")}
-        info={t(
-          "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.",
-        )}
-        modified={glassBlur !== null}
-        onReset={() => saveGlassBlur(null)}
+        id="passive-text"
+        label={t("Inactive menu text")}
+        modified={a.preferences.passiveText !== APPEARANCE_DEFAULTS.passiveText}
+        onReset={() =>
+          a.onPreferences({ ...a.preferences, passiveText: APPEARANCE_DEFAULTS.passiveText })
+        }
       >
         <DraftSlider
-          label={t("Panel and menu blur")}
-          value={glassBlur ?? themeBlur}
-          format={(next) => (next === 0 ? t("Off") : `${next}px`)}
-          min={GLASS_BLUR_MIN}
-          max={GLASS_BLUR_MAX}
-          apply={applyGlassBlur}
-          commit={saveGlassBlur}
+          label={t("Inactive menu text")}
+          value={a.preferences.passiveText}
+          format={(next) => `${next}%`}
+          {...APPEARANCE_RANGES.passiveText}
+          apply={applyPassiveText}
+          commit={(passiveText) => a.onPreferences({ ...a.preferences, passiveText })}
         />
       </Row>
       <Row
         id="glass-opacity"
         label={t("Panel and menu opacity")}
-        info={t(
-          "How much the theme-tinted surface of menus, popovers, dialogs and floating panels covers what is behind them. 100% shows them solid without blur, which is lighter on performance; so is 0 px blur.",
-        )}
+        info={t("100% makes the composer, panels and menus solid.")}
         modified={glassOpacity !== null}
         onReset={() => saveGlassOpacity(null)}
       >
@@ -96,6 +94,23 @@ export function InterfaceReadabilityGroup({ appearance: a }: { appearance: Appea
           max={GLASS_OPACITY_MAX}
           apply={applyGlassOpacity}
           commit={saveGlassOpacity}
+        />
+      </Row>
+      <Row
+        id="glass-blur"
+        label={t("Panel and menu blur")}
+        info={t("0 px turns off blur without changing opacity.")}
+        modified={glassBlur !== null}
+        onReset={() => saveGlassBlur(null)}
+      >
+        <DraftSlider
+          label={t("Panel and menu blur")}
+          value={glassBlur ?? themeBlur}
+          format={(next) => (next === 0 ? t("Off") : `${next}px`)}
+          min={GLASS_BLUR_MIN}
+          max={GLASS_BLUR_MAX}
+          apply={applyGlassBlur}
+          commit={saveGlassBlur}
         />
       </Row>
       <Row

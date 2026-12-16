@@ -73,7 +73,10 @@ for case in request['cases']:
     calls = []
     def transcribe(audio, **options):
         language = options.get('language')
-        calls.append([language, options.get('beam_size'), bool(options.get('hotwords'))] if case.get('details') else language)
+        if case.get('vocabulary'):
+            calls.append([language, options.get('hotwords')])
+        else:
+            calls.append([language, options.get('beam_size'), bool(options.get('hotwords'))] if case.get('details') else language)
         return [], SimpleNamespace(language=language or 'en', language_probability=case['confidence'])
     scope = dict(sys=sys, json=json, base64=base64, time=time, load_turn=lambda: None, HOTWORDS='code',
                  np=SimpleNamespace(frombuffer=lambda *a, **k: SimpleNamespace(astype=lambda *a: 0), float32=float),
@@ -101,6 +104,9 @@ it.skipIf(!available)(
       { params: { languageLock: "tr" }, confidence: 1, details: true, bytes: 37280 },
       { params: { languageLock: "tr" }, confidence: 1, details: true, bytes: 64002 },
       { params: { language: "tr" }, confidence: 1, details: true, bytes: 37280 },
+      { params: { languageLock: "tr", wakeWords: "Arif, Hey" }, confidence: 1, vocabulary: true },
+      { params: { language: "fr", wakeWords: "Émile, Salut" }, confidence: 0.5, vocabulary: true },
+      { params: { language: "en" }, confidence: 1, vocabulary: true },
     ];
     const result = spawnSync(python, ["-X", "utf8", "-c", languageHarness], {
       input: JSON.stringify({ worker: localVoicePython, cases }),
@@ -125,6 +131,15 @@ it.skipIf(!available)(
       [[["tr", 5, false]], "tr"],
       [[["tr", 1, true]], "tr"],
       [[[null, 1, true]], "en"],
+      [[["tr", "Arif, Hey"]], "tr"],
+      [
+        [
+          [null, "Émile, Salut"],
+          ["fr", "Émile, Salut"],
+        ],
+        "fr",
+      ],
+      [[[null, "code"]], "en"],
     ]);
   },
 );

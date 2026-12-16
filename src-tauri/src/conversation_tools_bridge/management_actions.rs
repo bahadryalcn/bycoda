@@ -1,6 +1,8 @@
 //! Exact operation names the native management approval dialog may show.
 
 pub(crate) const MANAGEMENT_APPROVAL_ACTIONS: &[&str] = &[
+    "browser.chromeRead",
+    "browser.download",
     "workspaces.resume",
     "workspaces.finish",
     "workspaces.close",

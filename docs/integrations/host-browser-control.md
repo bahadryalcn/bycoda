@@ -78,7 +78,7 @@ control through the Mac host. They require full Xcode and an installed simulator
 runtime; see [device setup](devices.md).
 
 The host starts one headless ephemeral Chromium context at 1280×720. It does not
-load the user's browser profile and disables downloads. Any authenticated device
+load the user's browser profile and disables automatic downloads. Typed agent conversations can explicitly save a streamed same-origin document with `browser.download`. Any authenticated device
 may request a JPEG frame; a 30-second lease controls navigation, click, text,
 keys, scroll and closing. Keys are the named editing, navigation and function keys
 plus single letter or digit shortcuts with Control, Alt, Shift or Meta; printable

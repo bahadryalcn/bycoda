@@ -1,4 +1,5 @@
 import { asRecord } from "../../../shared/lib/records";
+import { byfuseReference } from "../../../shared/model/bycoda-tool-guidance";
 import { stripAnsi } from "../../../shared/lib/ansi";
 import { bycodaHubTarget, isBycodaHubCall } from "../../../shared/model/bycodaConversationLabels";
 import type { BoundFormat, t as translate } from "../../../shared/i18n";
@@ -76,7 +77,7 @@ export type McpExecuteMetricItem = {
 };
 
 const DIRECT_EXECUTE_TOOL =
-  /^(?:(?:mcp__)?bycoda[-_]conversation(?:__|:)conversation_mcp_(?:execute|workflow)|(?:conversation:)?mcp\.(?:execute|workflow))(?::[\s\S]*)?$/i;
+  /^(?:(?:mcp__)?bycoda[-_]conversation(?:__|:)(?:byfuse|conversation_mcp_(?:execute|workflow))|(?:conversation:)?mcp\.(?:execute|workflow))(?::[\s\S]*)?$/i;
 
 const TOOL_ARGS_PREFIX = /^[\w.:@/-]+:\s*([{[][\s\S]*)$/;
 
@@ -178,7 +179,7 @@ function parseSources(planInput: Record<string, unknown> | undefined): {
   const sources: McpExecuteSource[] = [];
   let streaming = false;
   for (const item of rawSources) {
-    const entry = asRecord(item);
+    const entry = asRecord(typeof item === "string" && reads ? byfuseReference(item) : item);
     const server = typeof entry?.server === "string" ? entry.server.trim() : "";
     const tool = typeof entry?.tool === "string" ? entry.tool.trim() : "";
     if (server && tool) sources.push({ server, tool });
@@ -198,6 +199,8 @@ function extractPlanInput(block: Block): {
   for (const candidate of candidates) {
     const args = parseCallArguments(candidate);
     if (!args) continue;
+    if (asRecord(args.reads) && isDirectExecuteIdentity(block))
+      return { matchedByInput: true, ...parseSources({ program: args }) };
     if (args.id === "conversation:mcp.templates") {
       const input = asRecord(args.input);
       if (input?.operation === "run" && typeof input.name === "string")
@@ -411,8 +414,8 @@ export function mcpExecuteCall(block: Block, requireIdentity = false): McpExecut
 }
 
 /** Readable title for an `mcp.execute` row, naming actual sources when recorded. */
-export function mcpExecuteLabel(call: McpExecuteCall, t: typeof translate): string {
-  const base = t("MCP");
+export function mcpExecuteLabel(call: McpExecuteCall): string {
+  const base = "ByFuse MCP Hub";
   if (call.workflow) return `${base} · mcp.workflow`;
   if (call.template) return `${base} · mcp.templates · ${call.template}`;
   if (!call.sources.length) return `${base} · mcp.execute`;

@@ -68,8 +68,13 @@ export const voiceTools = [
   {
     name: "present_choices",
     description:
-      "Show the owner clickable choices to clarify intent. Wait for their selection; a choice never grants approvals or external sending permission.",
+      "Show a choice card only when the owner explicitly asks to see options. Otherwise use safe defaults or ask one brief spoken question if essential. A selection never grants approval or sending permission.",
     properties: {
+      requestedByOwner: {
+        type: "boolean",
+        description:
+          "True only for an explicit request to display options, never inferred from ambiguity.",
+      },
       question: { type: "string", maxLength: 1000 },
       options: {
         type: "array",
@@ -94,9 +99,31 @@ export const voiceTools = [
     required: ["question", "options"],
   },
   {
+    name: "focus_window",
+    description:
+      "Bring one already open desktop window to the front. Use directly for focus only, without discovery or a preamble. Give the app name and, only when specified, a distinctive title fragment. Omit app only if the owner identified a window by title in the sole approved app. Native permissions apply. Never retry an uncertain result.",
+    properties: {
+      app: {
+        type: "string",
+        minLength: 1,
+        maxLength: 200,
+        description:
+          "Only an explicitly named app. Omit when only a window title was given. Never invent a process name from a title.",
+      },
+      title: {
+        type: "string",
+        minLength: 1,
+        maxLength: 200,
+        description:
+          "Window title in the original language, including spaces. For 'window named X' pass X here, never as app.",
+      },
+    },
+    required: [],
+  },
+  {
     name: "app_context",
     description:
-      "Read verified bycoda application scope, visible projects, current voice target and clock (the owner's current local date and time with UTC offset and time zone). Read before choosing a project, session or tool, and before resolving any absolute time.",
+      "Read verified bycoda application scope, visible projects, current voice target and clock (the owner's current local date and time with UTC offset and time zone). Read before choosing a project or session and before resolving any absolute time. Desktop tool discovery does not need this call.",
     properties: {},
     required: [],
   },

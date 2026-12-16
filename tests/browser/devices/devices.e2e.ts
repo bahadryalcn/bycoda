@@ -69,6 +69,19 @@ async function expectReadableTextError(page: Page) {
     .toBe(true);
   await expect(error.locator('[aria-hidden="true"]')).toBeInViewport();
 }
+for (const { theme, width } of themeByWidth([1280, 800, 800, 1280])) {
+  test(`direct device input during agent control ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await ready(page, `&theme=${theme}&deviceState=agent`);
+    await expect(control(page)).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Take over", exact: true })).toHaveCount(0);
+    await capture(page, `${theme}-${width}-direct-input`);
+    await image(page).click();
+    await expect
+      .poll(async () => (await actions(page)).map((call: any) => call.params.action.type))
+      .toEqual(["press"]);
+  });
+}
 for (const { theme, width } of themeByWidth([1280, 800])) {
   test(`${theme} ${width}: view, control, inspector, retained frame and draft`, async ({
     page,
@@ -138,7 +151,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await expectReadableTextError(page);
     await capture(page, `${theme}-${width}-text-validation`);
     await ready(page, `&theme=${theme}&deviceState=busy`);
-    await expect(page.getByText("Control in use", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Device control held by another controller")).toBeVisible();
     await expect(control(page)).toBeDisabled();
     await capture(page, `${theme}-${width}-other-controller`);
     expect(await actions(page)).toHaveLength(0);
@@ -152,7 +165,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
 test("competing controller and expired control never dispatch input", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 800 });
   await ready(page, "&deviceState=busy");
-  await expect(page.getByText("Control in use", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Device control held by another controller")).toBeVisible();
   await expect(control(page)).toBeDisabled();
   await capture(page, "busy-controller");
   expect(await actions(page)).toHaveLength(0);

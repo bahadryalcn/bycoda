@@ -19,6 +19,7 @@ for (const { theme, width } of themeByWidth([800, 1280]))
     await page.goto(
       `/tests/browser/source-control/worktrees.html?populated&remote&computers&theme=${theme}`,
     );
+    await page.getByRole("tab", { name: "Worktrees", exact: true }).press("Enter");
     await page.getByRole("button", { name: /^Switch project/ }).click();
     const picker = page.getByRole("dialog", { name: "Project picker", exact: true });
     await expect(picker.getByRole("group")).toHaveCount(4);
@@ -529,6 +530,7 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     await page.goto(
       `/tests/browser/source-control/worktrees.html?populated&missingActive&theme=${theme}`,
     );
+    await page.getByRole("tab", { name: "Worktrees", exact: true }).press("Enter");
     const list = page.getByRole("list", { name: "Worktrees", exact: true });
     const row = list.getByRole("listitem").filter({ hasText: "wt-populated-1-deep-folder-end" });
     await expectInfo(page, row, "Folder", "Missing folder");
@@ -684,11 +686,12 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width, height: 1000 });
     await page.goto(`/tests/browser/source-control/worktrees.html?populated&theme=${theme}`);
+    await page.getByRole("tab", { name: "Worktrees", exact: true }).press("Enter");
     const root = page.getByTestId("populated-settings");
     const prefs = root.locator(".source-control-settings");
     const repo = root.locator('[data-setting-id="project-worktrees"]');
     const policy = repo.getByTestId("workspace-policy-settings");
-    // The policy is always open below global preferences; Save appears once it is edited.
+    // The policy stays mounted while switching between settings tabs.
     await expect(policy.locator('[data-setting-id="workspace-policy"]')).toBeVisible();
     const trees = repo.getByRole("list", { name: "Worktrees", exact: true });
     await expect(trees.getByRole("listitem").first()).toBeVisible();
@@ -716,23 +719,8 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       .getByRole("button", { name: /^Reveal / })
       .evaluate((node: HTMLElement) => node.blur());
 
-    // The repository boundary is one distinct, named heading.
-    const boundaryHeading = repo.getByRole("heading", {
-      name: "Worktrees",
-      exact: true,
-      level: 3,
-    });
-    await expect(boundaryHeading).toHaveCount(1);
-
-    // Global Git preferences are structurally and visually apart from repository management.
-    expect(
-      await prefs.evaluate((node) =>
-        node.contains(document.querySelector('[data-setting-id="project-worktrees"]')),
-      ),
-    ).toBe(false);
-    const prefsBox = (await prefs.boundingBox())!;
-    const boundary = (await boundaryHeading.boundingBox())!;
-    expect(boundary.y).toBeGreaterThanOrEqual(prefsBox.y + prefsBox.height + 16);
+    await expect(repo.getByRole("heading", { name: "Project", exact: true })).toBeVisible();
+    await expect(prefs).toBeHidden();
 
     // Managed directories and other worktrees share one bounded (scrolling), searchable list.
     await trees.scrollIntoViewIfNeeded();
@@ -789,6 +777,9 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     const group = policy.locator('[data-setting-id="workspace-policy"]');
     await group.scrollIntoViewIfNeeded();
     await group.getByRole("switch", { name: "Pin workspaces", exact: true }).click();
+    await root.getByRole("tab", { name: "General", exact: true }).click();
+    await expect(prefs).toBeVisible();
+    await root.getByRole("tab", { name: "Worktrees", exact: true }).press("Enter");
     await page.evaluate(() =>
       (
         window as unknown as { workspaceFixtureHostChangesPolicy: () => void }
@@ -893,6 +884,7 @@ test("populated source control for a remote project keeps restrictions visible",
 }) => {
   await page.setViewportSize({ width: 1280, height: 1000 });
   await page.goto("/tests/browser/source-control/worktrees.html?populated&remote&theme=light");
+  await page.getByRole("tab", { name: "Worktrees", exact: true }).press("Enter");
   const repo = page.locator('[data-setting-id="project-worktrees"]');
   await expect(
     repo.getByText("Deleting worktrees runs on this computer", {
@@ -1029,11 +1021,18 @@ test("missing managed folder is warned in storage, flagged in its row, and filte
 // Evidence for the Source Control redesign: the populated composition at both widths.
 const redesignEvidence = "temp/verification/sc-redesign";
 
-for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
+for (const { theme, width } of [
+  ...themeByWidth([1280, 800]),
+  ...themeByWidth([1280, 800], "dark"),
+]) {
   test(`populated source control redesign shot: ${theme} ${width}`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/tests/browser/source-control/worktrees.html?populated&theme=${theme}`);
+    await expect(page.locator("#setting-diff-view")).toBeVisible();
+    await expect(page.getByRole("switch", { name: "Exact Git rewind" })).toBeChecked();
+    await page.screenshot({ path: `${redesignEvidence}/general-${theme}-${width}.png` });
+    await page.getByRole("tab", { name: "Worktrees", exact: true }).press("Enter");
     await expect(
       page
         .getByTestId("populated-settings")
@@ -1041,6 +1040,11 @@ for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
         .getByRole("listitem")
         .first(),
     ).toBeVisible();
+    await page.screenshot({ path: `${redesignEvidence}/trees-${theme}-${width}.png` });
+    await page
+      .getByTestId("populated-scroller")
+      .evaluate((node) => (node.scrollTop = node.scrollHeight));
+    await page.screenshot({ path: `${redesignEvidence}/defaults-${theme}-${width}.png` });
     // The composition scrolls inside the settings track, so grow the viewport to its full height.
     const height = await page
       .getByTestId("populated-scroller")

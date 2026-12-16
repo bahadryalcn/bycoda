@@ -8,6 +8,7 @@ import { newSession, type Session } from "../../../features/sessions/model/sessi
 import type { LiveAgent } from "../../../features/sessions/model/liveAgents";
 import {
   computeSessionWaits,
+  withRemoteRowStatus,
   wakeRecheckDelay,
   withOtherWindowAgents,
 } from "./useSessionStatusSets";
@@ -65,7 +66,7 @@ describe("computeSessionWaits", () => {
   });
 });
 
-describe("computeSessionWaits with listed host sessions", () => {
+describe("row status with listed host sessions", () => {
   afterEach(() => vi.unstubAllGlobals());
   const project = "remote://env/repo";
   const row = (patch: Partial<HostSessionSummary> & { id: string }) => ({
@@ -83,6 +84,38 @@ describe("computeSessionWaits with listed host sessions", () => {
   const watch = (until?: number) => [
     { kind: "pull-request" as const, label: "acme/app#9", since: 10, until },
   ];
+
+  it("shows working Host rows in All sessions before and after the remote list catches up", () => {
+    const local = { busy: new Set(["shell"]), approval: new Set<string>(), waits: new Map() };
+    const listed = [
+      { ...row({ id: "bound" }), fresh: true },
+      { ...row({ id: "unopened", status: "running" }), fresh: true },
+      { ...row({ id: "asking", status: "running", needsInput: true }), fresh: true },
+      { ...row({ id: "cached", status: "running" }), fresh: false },
+    ];
+    const sessionFor = (id: string) => (id === "shell" ? "bound" : undefined);
+    const status = withRemoteRowStatus(local, listed, sessionFor);
+    expect(status.busy).toEqual(new Set(["shell", "bound", "unopened"]));
+    expect(status.approval).toEqual(new Set(["asking"]));
+    expect(local.busy).toEqual(new Set(["shell"]));
+    const finished = withRemoteRowStatus(
+      { ...local, busy: new Set() },
+      listed.slice(0, 1),
+      sessionFor,
+    );
+    expect(finished.busy.size).toBe(0);
+  });
+
+  it("keeps input and waiting states on the Host rows of bound tabs", () => {
+    const wait = { kind: "delegated" as const, count: 1 };
+    const status = withRemoteRowStatus(
+      { busy: new Set(), approval: new Set(["asking"]), waits: new Map([["waiting", wait]]) },
+      [],
+      (id) => `host-${id}`,
+    );
+    expect(status.approval.has("host-asking")).toBe(true);
+    expect(status.waits.get("host-waiting")).toBe(wait);
+  });
 
   it("keys host rows by host id and gives a bound local tab the Host wake sources", () => {
     vi.stubGlobal("localStorage", {

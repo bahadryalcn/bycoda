@@ -44,6 +44,21 @@ afterEach(() => {
   vi.clearAllMocks();
   vi.unstubAllGlobals();
 });
+it("uses the configured wake phrase and explicit voice language only for the listening lease", async () => {
+  backend.start.mockResolvedValueOnce({ lease: "wake" });
+  backend.transcribe.mockResolvedValueOnce({ text: "Hey Arif" });
+  const deps = localWakeDeps({
+    config: { natural: false },
+    phrase: "Hey Arif",
+    language: "tr",
+    languageLock: "tr",
+  });
+  await expect(deps.recognize("clip")).resolves.toBe("Hey Arif");
+  expect(backend.start).toHaveBeenCalledWith({ natural: false, wakePhrase: "Hey Arif" }, true);
+  expect(backend.transcribe).toHaveBeenCalledWith("wake", "clip", "tr", "tr");
+  deps.closeRecognizer();
+});
+
 it("lets the Host unload after silence, then reacquires on the next phrase", async () => {
   vi.useFakeTimers();
   backend.start.mockResolvedValueOnce({ lease: "first" }).mockResolvedValueOnce({ lease: "next" });
@@ -127,7 +142,7 @@ it("stops heartbeating an expired wake lease and starts fresh for the next phras
     expect(backend.keepAlive).toHaveBeenCalledExactlyOnceWith("old");
     expect(backend.release).toHaveBeenCalledExactlyOnceWith("old");
     await expect(deps.recognize("second")).resolves.toBe("speech");
-    expect(backend.transcribe).toHaveBeenLastCalledWith("new", "second", undefined);
+    expect(backend.transcribe).toHaveBeenLastCalledWith("new", "second", undefined, undefined);
   } finally {
     deps.closeRecognizer();
   }

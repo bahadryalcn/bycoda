@@ -1,6 +1,7 @@
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import {
+  BYFUSE,
   hubIndexesConnection,
   mcpClientGuidance,
 } from "../../../src/shared/model/bycoda-tool-guidance";
@@ -14,10 +15,13 @@ import {
   HUB_SEARCH,
   HUB_DESCRIBE,
   HUB_CALL,
+  type ManagedTool,
   type ToolDescribeInput,
   type ToolSearchInput,
 } from "../../conversation/tool-management";
+import { withDelegateModelRequirement } from "../../delegation/tools";
 import { RequestAuthorizationError } from "../../store-db";
+import { byfuseCall, byfuseToolFor } from "./byfuse";
 import { sessionHubLaunch } from "../../sessions/session-caller";
 import type { McpHttpOptions } from "../mcp-http";
 import { tokenDigest } from "../mcp-tokens";
@@ -41,7 +45,11 @@ export class McpJsonRpc {
   constructor(
     private readonly options: Pick<
       McpHttpOptions,
-      "store" | "redactProjectResult" | "conversationAccess" | "runtimeLogAccess"
+      | "store"
+      | "delegateModelCount"
+      | "redactProjectResult"
+      | "conversationAccess"
+      | "runtimeLogAccess"
     >,
     private readonly scope: McpGrantScope,
     private readonly calls: McpToolCalls,
@@ -111,30 +119,40 @@ export class McpJsonRpc {
         return true;
       }
       const routeTokens = new Map(current.map((group) => [group, token] as const));
-      const source = identities.get("conversation")?.principal;
+      const conversation = identities.get("conversation");
+      const source = conversation?.principal;
       const launch = source && sessionHubLaunch(source);
+      const sessionSettings =
+        (message.method === "tools/call" || message.method === "tools/list") &&
+        source?.kind === "session" &&
+        source.sessionId
+          ? (await this.options.store.session(source.sessionId).catch(() => undefined))?.session
+              .modelSettings
+          : undefined;
+      const isDelegatedSession = Boolean(sessionSettings?.[DELEGATION_PARENT_KEY]);
+      const projectReader =
+        source?.kind === "session" &&
+        !!source.projectId &&
+        !conversation?.grant &&
+        !isDelegatedSession;
       if (
         (message.method === "tools/call" || message.method === "tools/list") &&
         launch &&
-        source?.kind === "session"
+        source?.kind === "session" &&
+        !isDelegatedSession
       ) {
-        const settings = (
-          await this.options.store.session(source.sessionId!).catch(() => undefined)
-        )?.session.modelSettings;
-        if (!settings?.[DELEGATION_PARENT_KEY]) {
-          for (const group of ["social", "runtime-logs"] as const) {
-            const peerToken = await launch.tokenForGroup(group).catch(() => undefined);
-            if (!peerToken || routeTokens.has(group)) continue;
-            const peer = await this.scope.identity(peerToken, group);
-            if (
-              peer?.principal?.kind !== "session" ||
-              peer.principal.sessionId !== source.sessionId ||
-              peer.principal.projectId !== source.projectId
-            )
-              continue;
-            identities.set(group, peer);
-            routeTokens.set(group, peerToken);
-          }
+        for (const group of ["social", "runtime-logs"] as const) {
+          const peerToken = await launch.tokenForGroup(group).catch(() => undefined);
+          if (!peerToken || routeTokens.has(group)) continue;
+          const peer = await this.scope.identity(peerToken, group);
+          if (
+            peer?.principal?.kind !== "session" ||
+            peer.principal.sessionId !== source.sessionId ||
+            peer.principal.projectId !== source.projectId
+          )
+            continue;
+          identities.set(group, peer);
+          routeTokens.set(group, peerToken);
         }
       }
       let result: unknown;
@@ -162,7 +180,21 @@ export class McpJsonRpc {
       else if (message.method === "tools/list") {
         for (const [group, groupToken] of routeTokens)
           this.builtIn.observe(group, identities.get(group)?.principal, groupToken);
-        result = { tools: hubCoreTools() };
+        const catalog = projectReader
+          ? await this.scope.hubCatalog(identities, undefined, true)
+          : undefined;
+        const reads = catalog?.byfuseAllowed
+          ? catalog.tools.flatMap((tool) =>
+              tool.external && tool.authorization.legacyScope === "read"
+                ? [`${tool.external.server}/${tool.external.tool}`]
+                : [],
+            )
+          : undefined;
+        result = {
+          tools: catalog?.byfuseAllowed
+            ? [...hubCoreTools(), byfuseToolFor(reads)]
+            : hubCoreTools(),
+        };
       } else if (message.method === "tools/call") {
         let callRevocationSignal: AbortSignal | undefined;
         try {
@@ -170,41 +202,56 @@ export class McpJsonRpc {
           const raw = message.params?.arguments ?? {};
           if (!raw || typeof raw !== "object" || Array.isArray(raw))
             throw new Error("Tool arguments must be an object.");
+          const discoveryOptions = { includeManagedListTypes: projectReader };
+          // Only resolve live account and quota state when delegation is on this page.
+          // Catalog objects are shared across sessions. Never change them in place.
+          const forDelegation = async (tools: ManagedTool[]) => {
+            if (
+              source?.kind !== "session" ||
+              !source.sessionId ||
+              !source.projectId ||
+              conversation?.grant ||
+              !this.options.delegateModelCount
+            )
+              return tools;
+            const caller = { sessionId: source.sessionId, projectId: source.projectId };
+            const count = this.options.delegateModelCount;
+            return withDelegateModelRequirement(tools, () => count(caller));
+          };
           if (name === HUB_SEARCH) {
-            const { tools, connections, projectId } = await this.scope.hubCatalog(identities);
+            const includeExternal =
+              raw.group === undefined ||
+              raw.group === "external" ||
+              raw.connectionsCursor !== undefined;
+            const { tools, connections, projectId, byfuseAllowed } = await this.scope.hubCatalog(
+              identities,
+              undefined,
+              includeExternal,
+            );
+            const searchOptions = {
+              ...discoveryOptions,
+              byfuseAllowed: projectReader && byfuseAllowed,
+            };
+            let found = searchHubTools(tools, raw as ToolSearchInput, searchOptions);
+            if (found.tools.some((tool) => tool.id === "conversation:agents.delegate")) {
+              const scoped = await forDelegation(tools);
+              if (scoped !== tools)
+                found = searchHubTools(scoped, raw as ToolSearchInput, searchOptions);
+            }
             const page = {
-              ...searchHubTools(tools, raw as ToolSearchInput),
+              ...found,
               ...pageHubConnections(connections, raw.connectionsCursor, raw.query),
             };
             result = await this.hubMetadata(page, projectId);
           } else if (name === HUB_DESCRIBE) {
-            // Recover a mistaken singular built-in lookup without another model turn.
-            // Connection indexing requires canonical ids at every approval boundary.
-            const singular = Object.hasOwn(raw, "id");
-            if (singular && Object.hasOwn(raw, "ids"))
-              throw new Error("Use ids alone for describe.");
-            const args: ToolDescribeInput =
-              singular && typeof raw.id === "string" && raw.id.startsWith("conversation:")
-                ? { format: "typescript", ...raw, ids: [raw.id] }
-                : (raw as ToolDescribeInput);
-            if (
-              !Array.isArray(args.ids) ||
-              args.ids.length < 1 ||
-              args.ids.length > 4 ||
-              args.ids.some((value) => typeof value !== "string" || value.length > 1024)
-            )
-              throw new Error(
-                "ids: expected 1 to 4 tool or connection IDs from search." +
-                  (Object.hasOwn(raw, "id") ? ' Use {"ids":["…"]} instead of {"id":"…"}.' : ""),
-              );
-            if (args.format !== undefined && args.format !== "json" && args.format !== "typescript")
-              throw new Error('Invalid format. Expected "json" or "typescript".');
+            const args = describeArguments(raw);
             const indexId = hubIndexesConnection(args) ? args.ids[0] : undefined;
-            const { tools, connections, projectId } = await this.scope.hubCatalog(
+            const { tools, connections, projectId, byfuseAllowed } = await this.scope.hubCatalog(
               identities,
               indexId,
               args.ids.some((id) => id.startsWith("external:")),
             );
+            const allowByfuse = projectReader && byfuseAllowed;
             const connection = indexId && connections.find((entry) => entry.id === indexId);
             if (
               args.ids.length > 1 &&
@@ -219,22 +266,38 @@ export class McpJsonRpc {
               connection
                 ? {
                     indexedConnection: connection,
-                    ...searchHubTools(tools, {
-                      group: "external",
-                      family: connection.name,
-                      cursor: args.cursor,
-                    }),
+                    ...searchHubTools(
+                      tools,
+                      {
+                        group: "external",
+                        family: connection.name,
+                        cursor: args.cursor,
+                      },
+                      {
+                        includeManagedListTypes: false,
+                        connectionIndex: true,
+                        byfuseAllowed: allowByfuse,
+                      },
+                    ),
                   }
-                : describeManagedTools(tools, args),
+                : describeManagedTools(
+                    args.ids.includes("conversation:agents.delegate")
+                      ? await forDelegation(tools)
+                      : tools,
+                    args,
+                    { ...discoveryOptions, byfuseAllowed: allowByfuse },
+                  ),
               projectId,
             );
-          } else if (name === HUB_CALL) {
-            let call = hubCallArguments(raw);
-            const { tools } = await this.scope.hubCatalog(
+          } else if (name === HUB_CALL || (name === BYFUSE && projectReader)) {
+            let call = hubCallArguments(name === BYFUSE ? byfuseCall(raw) : raw);
+            const { tools, byfuseAllowed } = await this.scope.hubCatalog(
               identities,
               undefined,
               call.id.startsWith("external:"),
             );
+            if (name === BYFUSE && !byfuseAllowed)
+              throw new Error("ByFuse is unavailable in this session.");
             let target = tools.find((tool) => tool.id === call.id);
             if (!target)
               throw new Error("Unknown or unavailable tool ID. Use conversation_tools_search.");
@@ -306,6 +369,7 @@ export class McpJsonRpc {
                 call,
                 identity.principal?.kind === "session",
                 dispatchSignal,
+                name === BYFUSE ? "byfuse" : undefined,
               );
             } finally {
               untrack();
@@ -316,6 +380,7 @@ export class McpJsonRpc {
               (groupToken !== token && !(await this.scope.identity(token, "conversation")))
             )
               return reject(401, "MCP credential is invalid or revoked.");
+
             if ((result as { isError?: boolean })?.isError) {
               result = JSON.parse(
                 JSON.stringify(result)
@@ -417,6 +482,30 @@ export class McpJsonRpc {
       content: [{ type: "text", text: JSON.stringify(envelope) }],
     };
   }
+}
+
+/** Recover built-in lookups only. The proxy schedules external indexing by the original ids array. */
+function describeArguments(raw: Record<string, unknown>): ToolDescribeInput {
+  const keys = ["ids", "id", "names"].filter((key) => Object.hasOwn(raw, key));
+  const [key = "ids"] = keys;
+  const ids = key === "id" ? [raw.id] : raw[key];
+  if (
+    keys.length !== 1 ||
+    !Array.isArray(ids) ||
+    ids.length < 1 ||
+    ids.length > 4 ||
+    ids.some(
+      (id) =>
+        typeof id !== "string" ||
+        !id ||
+        id.length > 1024 ||
+        (key !== "ids" && !id.startsWith("conversation:")),
+    )
+  )
+    throw new Error('Use {"ids":["…"]} only. Copy 1–4 tool IDs or one connection ID from search.');
+  if (raw.format !== undefined && raw.format !== "json" && raw.format !== "typescript")
+    throw new Error('Invalid format. Expected "json" or "typescript".');
+  return { ...raw, ids, format: raw.format ?? (key === "ids" ? "json" : "typescript") };
 }
 
 /** Optional Streamable HTTP `Mcp-Session-Id` header value, used only to scope cancellations. */

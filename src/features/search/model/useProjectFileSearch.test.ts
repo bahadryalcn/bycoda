@@ -40,6 +40,20 @@ const advance = () =>
     await vi.advanceTimersByTimeAsync(200);
   });
 
+it("starts a specific file search within 120ms and skips superseded input", async () => {
+  bridge.searchProject.mockResolvedValue(result);
+  await render("/old", "bek");
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(80);
+  });
+  await render("/old", "bekir");
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(120);
+  });
+  expect(bridge.searchProject).toHaveBeenCalledTimes(1);
+  expect(bridge.searchProject.mock.calls[0][0].query).toBe("bekir");
+});
+
 it("hides previous-project and previous-query results before the next request starts", async () => {
   bridge.searchProject.mockResolvedValue(result);
   await render("/old", "old");

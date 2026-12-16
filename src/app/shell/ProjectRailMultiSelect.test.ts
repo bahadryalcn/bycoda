@@ -29,6 +29,45 @@ vi.mock("../../features/projects/model/projectData", () => ({
   projectSessionCount: vi.fn(async () => 0),
 }));
 
+it.each([false, true])(
+  "extends the active project with Shift before any rail click (grouped %s)",
+  async (grouped) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    localStorage.clear();
+    const paths = ["/a", "/b", "/c"];
+    saveProjectRailOrder(paths);
+    if (grouped) {
+      saveProjectGroups([{ id: "team", name: "Team", collapsed: false }]);
+      saveProjectGroupAssignments({ "/a": "team", "/b": "team", "/c": "team" });
+    }
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          createElement(ProjectRail, {
+            cwd: "/c",
+            recents: paths.map((path) => ({ path, openedAt: 1 })),
+            onSelectProject: vi.fn(),
+            onOpenProject: vi.fn(),
+          }),
+        ),
+      );
+      const target = container.querySelector('[data-project-path="/a"] button')!;
+      act(() => {
+        target.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true }));
+      });
+      expect(container.querySelectorAll('[data-multi-selected="true"]')).toHaveLength(3);
+    } finally {
+      act(() => root.unmount());
+      container.remove();
+      localStorage.clear();
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
 it("collapses unified Projects (including groups) and restores its saved state", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.clear();
@@ -244,7 +283,9 @@ it.each([
             }),
           ),
       );
-      expect(paths.filter((path) => row(path).dataset.multiSelected === "true")).toEqual([target]);
+      expect(paths.filter((path) => row(path).dataset.multiSelected === "true")).toEqual(
+        modifier === "shiftKey" ? paths.filter((path) => path !== start) : [target],
+      );
     } finally {
       act(() => root.unmount());
       container.remove();

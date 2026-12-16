@@ -6,6 +6,7 @@ import { ContinuousList } from "../../../shared/ui/ContinuousList";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { Spinner } from "../../../shared/ui/Spinner";
 import { StatusDot } from "../../../shared/ui/StatusDot";
+import { Surface } from "../../../shared/ui/Surface";
 import { Text, type TextTone } from "../../../shared/ui/Text";
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { projectDisplayNameFrom, useProjectLabels } from "../../projects/public/projectNames";
@@ -200,7 +201,7 @@ export function TaskList({
         <ActionHost
           variant="row"
           controlMinHeight="compact"
-          padding={{ inline: "md", block: "xs" }}
+          padding={{ inline: "md", block: "sm" }}
           selected={selected.has(key) || isActive}
           data-selected={selected.has(key) || undefined}
           data-active={isActive || undefined}
@@ -262,7 +263,13 @@ export function TaskList({
     );
   };
   return (
-    <div className="grid content-start">
+    <Surface
+      variant="card"
+      frame="card"
+      radius="card"
+      padding="sm"
+      className="grid min-w-0 content-start"
+    >
       <ContinuousList
         items={items}
         itemKey={(item) => item.key}
@@ -303,6 +310,6 @@ export function TaskList({
           );
         }}
       />
-    </div>
+    </Surface>
   );
 }

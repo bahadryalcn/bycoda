@@ -139,6 +139,10 @@ export class SessionSearch {
   declare private readonly store: HostStore;
   readonly ready: Promise<void>;
   private catchingUp?: Promise<void>;
+  private background = false;
+  private inventory?: ReturnType<SessionSearch["pendingIds"]>;
+  private scannedVersion?: number;
+  private scannedAt = 0;
   /** Conversations the running or last catch-up has still to index; unset while it scans. */
   private remaining?: number;
   private failure?: { message: string; at: number };
@@ -200,11 +204,20 @@ export class SessionSearch {
 
   /** Starts the background catch-up; failures are kept for the next search to report. */
   start(): void {
+    this.background = true;
     void this.catchUp().catch(() => undefined);
   }
 
   private catchUp(): Promise<void> {
-    this.catchingUp ??= this.indexPending()
+    if (this.catchingUp) return this.catchingUp;
+    this.remaining = undefined;
+    this.inventory = this.ready.then(() => {
+      this.scannedVersion = this.store.changeVersion;
+      this.scannedAt = Date.now();
+      return this.store.db.readScope(() => this.pendingIds());
+    });
+    this.catchingUp = this.inventory
+      .then(({ ids, gone }) => this.indexPending(ids, gone))
       .then(() => {
         this.failure = undefined;
       })
@@ -216,6 +229,7 @@ export class SessionSearch {
       })
       .finally(() => {
         this.catchingUp = undefined;
+        this.inventory = undefined;
       });
     return this.catchingUp;
   }
@@ -245,10 +259,7 @@ export class SessionSearch {
     return { ids, gone: [...indexed].filter((id) => !live.has(id)) };
   }
 
-  private async indexPending(): Promise<void> {
-    await this.ready;
-    this.remaining = undefined;
-    const { ids, gone } = await this.pendingIds();
+  private async indexPending(ids: string[], gone: string[]): Promise<void> {
     this.remaining = ids.length;
     for (const id of gone) {
       if (this.closed) return;
@@ -413,17 +424,38 @@ export class SessionSearch {
   }
 
   /**
-   * Waits briefly for the index, then reports how many conversations the catch-up has still to
-   * index. A conversation that changed after its catch-up began is the next search's work: a
-   * running one changes with every streamed flush, and counting it kept the client polling
-   * for as long as the turn ran.
+   * Polling clients only need the inventory. Callers without partial-result support
+   * retain the bounded wait. Count only the current pass, not subsequent streamed edits.
    */
-  private async prepare(retryIndex?: boolean): Promise<{ pending: number; indexError?: string }> {
+  private async prepare(
+    retryIndex?: boolean,
+    partial = false,
+  ): Promise<{ pending: number; indexError?: string }> {
     await this.ready;
     if (retryIndex) this.failure = undefined;
+    if (partial && this.background) {
+      // Share one inventory across keystrokes. Periodically reconcile external writes.
+      if (
+        !this.catchingUp &&
+        (retryIndex ||
+          this.scannedVersion !== this.store.changeVersion ||
+          Date.now() - this.scannedAt >= 3000)
+      ) {
+        this.start();
+      }
+      if (this.remaining === undefined && this.inventory) {
+        await this.inventory.catch(() => this.catchingUp);
+      }
+      return {
+        pending: this.remaining ?? 0,
+        ...(this.failure ? { indexError: this.failure.message } : {}),
+      };
+    }
     const work = this.catchUp();
     await Promise.race([work, new Promise((resolve) => setTimeout(resolve, CATCH_UP_WAIT_MS))]);
-    const pending = this.remaining ?? (await this.pendingIds()).ids.length;
+    const pending =
+      this.remaining ??
+      (await (this.inventory ?? this.store.db.readScope(() => this.pendingIds()))).ids.length;
     return { pending, ...(this.failure ? { indexError: this.failure.message } : {}) };
   }
 
@@ -437,7 +469,7 @@ export class SessionSearch {
     // The index holds the folded form (`indexedFormOf`), so folded words match it directly;
     // a trigram term needs three characters, and the exact comparison happens afterwards.
     const long = words.filter((word) => Array.from(word).length >= 3);
-    const where: string[] = [];
+    const where: string[] = this.background ? [this.currentDoc("d")] : [];
     const args: (string | number)[] = [];
     let sql = `SELECT COALESCE(f.shown, f.text) AS text, f.block_id AS block_id, f.role AS role, d.* FROM session_search_fts f
         JOIN session_search_rows r ON r.fts_rowid=f.rowid
@@ -465,11 +497,21 @@ export class SessionSearch {
       args.push(...filters.cwdKeys);
     }
     const limit = long.length ? MATCH_ROW_LIMIT : SCAN_ROW_LIMIT;
-    const rows = await db
-      .prepare(
-        `${sql}${where.length ? ` AND ${where.join(" AND ")}` : ""} ORDER BY d.updated_at DESC, r.session_id, r.seq ASC LIMIT ${limit}`,
+    const conditions = where.length ? ` AND ${where.join(" AND ")}` : "";
+    const order = "ORDER BY d.updated_at DESC, r.session_id, r.seq ASC";
+    // Short words have no trigrams. Limit lightweight row IDs before reading message bodies.
+    const statement = long.length
+      ? `${sql}${conditions} ${order} LIMIT ${limit}`
+      : `WITH candidates AS MATERIALIZED (
+        SELECT r.fts_rowid AS id FROM session_search_docs d
+        JOIN session_search_rows r ON r.session_id=d.session_id
+        WHERE 1=1 ${conditions} ${order} LIMIT ${limit}
       )
-      .all(...args);
+      SELECT COALESCE(f.shown, f.text) AS text, f.block_id, f.role, d.*
+      FROM candidates c CROSS JOIN session_search_fts f ON f.rowid=c.id
+      JOIN session_search_rows r ON r.fts_rowid=c.id
+      JOIN session_search_docs d ON d.session_id=r.session_id ${order}`;
+    const rows = await db.prepare(statement).all(...args);
     return {
       rows: rows.filter((row) => {
         const text = foldedOf(String(row.text));
@@ -480,8 +522,15 @@ export class SessionSearch {
     };
   }
 
+  // A background rebuild can leave old rows visible until its final transaction.
+  private currentDoc(alias: string) {
+    return `EXISTS (SELECT 1 FROM session_state s WHERE s.id=${alias}.session_id
+      AND ${alias}.stamp='${INDEX_VERSION}:'||s.revision||':'||s.updated_at)`;
+  }
+
   private async titleDocs(words: string[], filters: Filters): Promise<Doc[]> {
     const where = ["1=1"];
+    if (this.background) where.push(this.currentDoc("session_search_docs"));
     const args: (string | number)[] = [];
     if (!filters.includeArchived) where.push("archived=0");
     if (filters.harness) {
@@ -511,6 +560,16 @@ export class SessionSearch {
     });
   }
 
+  private matches(words: string[], filters: Filters, signal?: AbortSignal) {
+    // Keep FTS and titles on the same committed snapshot, outside the writer queue.
+    return this.store.db.readScope(async () => {
+      const messages = await this.messageRows(words, filters);
+      signal?.throwIfAborted();
+      const titled = await this.titleDocs(words, filters);
+      return { ...messages, titled };
+    }, signal);
+  }
+
   /** Conversation titles and messages that match, as flat hits. */
   async search(input: {
     query: string;
@@ -524,7 +583,7 @@ export class SessionSearch {
       ...(input.cwd ? { cwdKeys: new Set([pathKey(input.cwd)]) } : {}),
     };
     const hits: SessionSearchHit[] = [];
-    const titled = await this.titleDocs(words, filters);
+    const { rows, capped, titled } = await this.matches(words, filters);
     for (const doc of titled)
       hits.push({
         kind: "conversation",
@@ -535,7 +594,6 @@ export class SessionSearch {
         updatedAt: doc.updatedAt,
         preview: doc.title,
       });
-    const { rows, capped } = await this.messageRows(words, filters);
     let truncated = capped;
     for (const row of rows) {
       if (hits.length >= MESSAGE_HIT_LIMIT + titled.length) {
@@ -559,16 +617,21 @@ export class SessionSearch {
   }
 
   /** Conversations with matching messages, grouped, newest first. */
-  async searchContent(input: {
-    query: string;
-    cwds?: string[];
-    harness?: string;
-    includeArchived?: boolean;
-    since?: number;
-    until?: number;
-    retryIndex?: boolean;
-  }): Promise<SessionsSearchContentResult> {
-    const state = await this.prepare(input.retryIndex);
+  async searchContent(
+    input: {
+      query: string;
+      cwds?: string[];
+      harness?: string;
+      includeArchived?: boolean;
+      since?: number;
+      until?: number;
+      retryIndex?: boolean;
+    },
+    signal?: AbortSignal,
+  ): Promise<SessionsSearchContentResult> {
+    signal?.throwIfAborted();
+    const state = await this.prepare(input.retryIndex, true);
+    signal?.throwIfAborted();
     const words = this.words(input.query);
     const filters: Filters = {
       harness: input.harness,
@@ -578,7 +641,8 @@ export class SessionSearch {
       ...(input.cwds?.length ? { cwdKeys: new Set(input.cwds.map(pathKey)) } : {}),
     };
     const groups = new Map<string, SessionContentSession>();
-    const { rows, capped } = await this.messageRows(words, filters);
+    const { rows, capped, titled } = await this.matches(words, filters, signal);
+    signal?.throwIfAborted();
     for (const row of rows) {
       const doc = docOf(row);
       let group = groups.get(doc.sessionId);
@@ -606,7 +670,7 @@ export class SessionSearch {
         });
     }
     // A conversation whose title matches is listed even without a matching message.
-    for (const doc of await this.titleDocs(words, filters))
+    for (const doc of titled)
       if (!groups.has(doc.sessionId))
         groups.set(doc.sessionId, {
           sessionId: doc.sessionId,

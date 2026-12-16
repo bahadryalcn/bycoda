@@ -10,6 +10,15 @@ import { hslToRgb } from "../shared/lib/colorUtils";
  * near-neutral state and focus steps use an sRGB approximation.
  */
 const index = readFileSync("src/styles/index.css", "utf8");
+it("zero blur removes filters without overriding the selected opacity", () => {
+  const rule = index.match(/html\.glass-blur-off\s*\{([^}]+)\}/)?.[1];
+  expect(rule).toContain("--ui-chat-glass-filter: none");
+  expect(rule).toContain("--ui-floating-glass-filter: none");
+  expect(rule).not.toContain("fill");
+  expect(index).not.toContain("--ui-floating-glass-filter: blur(calc(");
+  expect(index).not.toContain(".glass-blur-off,");
+});
+
 const arc = readFileSync("src/styles/arc.css", "utf8");
 
 type Rgb = [number, number, number];

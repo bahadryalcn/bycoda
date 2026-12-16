@@ -658,7 +658,7 @@ function ProviderUsageFixture({ provider }: { provider: "claude" | "grok" }) {
       onConsumeReset={isClaude ? async () => "reset" : undefined}
       limits={{
         provider,
-        session: null,
+        session: failed ? { usedPercent: 100, windowMinutes: 300, resetsAt: now - 1 } : null,
         weekly: {
           usedPercent: isClaude ? 2 : 8,
           windowMinutes: 10080,

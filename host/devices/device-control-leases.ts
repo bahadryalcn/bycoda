@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { LeaseHolder } from "../../src/shared/model/host-contracts/native-devices";
 import { leaseHolderFromOwner } from "./lease-holder";
 
@@ -9,6 +10,7 @@ type Lease = {
   deadline: number;
   authorized: () => Promise<boolean>;
   inFlight: number;
+  onIdle?: () => void;
   signal?: AbortSignal;
   unlisten?: () => void;
 };
@@ -90,6 +92,7 @@ export class DeviceControlLeases {
     authorized: () => Promise<boolean>,
     signal?: AbortSignal,
     admit: () => Promise<boolean> = authorized,
+    takeOverFrom?: LeaseHolder,
   ) {
     if (!/^[A-Za-z0-9_-]{1,200}$/.test(requestId))
       throw new Error("Invalid device request identity");
@@ -102,13 +105,37 @@ export class DeviceControlLeases {
       return { deviceId, leaseId: receipt.lease.id, expiresAt: receipt.lease.expiresAt };
     }
     const existing = await this.live(deviceId);
-    if (existing) throw new Error("DEVICE_CONTROL_BUSY");
+    if (
+      existing &&
+      (!owner.startsWith("paired:") ||
+        !takeOverFrom ||
+        takeOverFrom.kind === "controller" ||
+        !isDeepStrictEqual(leaseHolderFromOwner(existing.owner), takeOverFrom))
+    )
+      throw new Error("DEVICE_CONTROL_BUSY");
+    // Keep the first user gesture behind a short, already admitted agent action.
+    // Never queue multiple controllers or deliver a tap long after the screen changed.
+    if (existing?.inFlight) {
+      if (existing.onIdle) throw new Error("DEVICE_CONTROL_BUSY");
+      await new Promise<void>((resolve) => {
+        const finish = () => {
+          clearTimeout(timer);
+          existing.onIdle = undefined;
+          resolve();
+        };
+        const timer = setTimeout(finish, 500);
+        existing.onIdle = finish;
+      });
+    }
     if (signal?.aborted || !(await admit()) || signal?.aborted)
       throw new Error("DEVICE_AUTHORITY_REVOKED");
     // Recheck after async authorization: a competing claim may have won.
     const current = this.leases.get(deviceId);
-    if (current && current !== existing) throw new Error("DEVICE_CONTROL_BUSY");
+    if (current && (current !== existing || current.inFlight))
+      throw new Error("DEVICE_CONTROL_BUSY");
     if (this.claims.size >= 4096) throw new Error("DEVICE_RECEIPT_CAPACITY");
+    // Revoke the agent and all boot aliases atomically before granting manual control.
+    if (current) this.retireRevoked(deviceId, current);
     const lease: Lease = {
       owner,
       id: randomUUID(),
@@ -178,6 +205,12 @@ export class DeviceControlLeases {
     this.leases.set(targetId, lease);
   }
 
+  private settle(deviceId: string, lease: Lease) {
+    lease.inFlight--;
+    if (!lease.inFlight) lease.onIdle?.();
+    if (lease.signal?.aborted) this.retireRevoked(deviceId, lease);
+  }
+
   /** A real-time input event has one attempt and holds the lease until its write settles. */
   async touch<T>(deviceId: string, owner: string, leaseId: string, write: () => Promise<T>) {
     await this.assert(deviceId, owner, leaseId);
@@ -189,8 +222,7 @@ export class DeviceControlLeases {
     try {
       return await write();
     } finally {
-      lease.inFlight--;
-      if (lease.signal?.aborted) this.retireRevoked(deviceId, lease);
+      this.settle(deviceId, lease);
     }
   }
 
@@ -246,19 +278,13 @@ export class DeviceControlLeases {
     lease.inFlight++;
     const track = <U>(work: Promise<U>): Promise<U> => {
       lease.inFlight++;
-      const settle = () => {
-        lease.inFlight--;
-        if (lease.signal?.aborted) this.retireRevoked(deviceId, lease);
-      };
+      const settle = () => this.settle(deviceId, lease);
       void work.then(settle, settle);
       return work;
     };
     const result = Promise.resolve()
       .then(() => operation(track))
-      .finally(() => {
-        lease.inFlight--;
-        if (lease.signal?.aborted) this.retireRevoked(deviceId, lease);
-      });
+      .finally(() => this.settle(deviceId, lease));
     this.receipts.set(key, { owner, deviceId, leaseId, lease, payload: encoded, result });
     return result;
   }

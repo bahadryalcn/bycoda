@@ -126,6 +126,14 @@ describe("theme suggestion Host command", () => {
       '"typography": {"interfaceTextSize": 11-20, "textColor": "theme"|"neutral"|"custom", "textColorCustom": "#rrggbb", "codeSize": 11-18',
       '"terminalWeight": 300|400|500|600|700',
       '"interface": {"uiScale": 80-150',
+      '"wheelZoom": true|false',
+      '"collapsedProjectRail": "compact"|"hidden"',
+      '"groupDelayMs": 300-1500',
+      '"followSystemMotion": true|false',
+      '"pauseBackgroundsUnfocused": true|false',
+      '"passiveText": 52-92',
+      '"glassBlur": 0-24',
+      '"glassOpacity": 55-100',
       '"diffPalette": "default"|"colorblind"|"high-contrast"',
       '"background": {"sidebarOpacity": 70-100',
       '"liveScene": "none"|"threads"',
@@ -145,12 +153,16 @@ describe("theme suggestion Host command", () => {
         hue: 20,
         saturation: 30,
         accent: "#c2410c",
+        interface: { passiveText: 73, glassOpacity: 69, glassBlur: 14, diffPalette: "colorblind" },
+        chat: { surface: "reply", surfaceOpacity: 0, surfaceBlur: 0, messageColor: "neutral" },
         typography: { codeSize: 15, terminalWeight: 999 },
         motion: { crewTheme: "matrix", showCrew: "yes" },
       },
     ]);
     const { suggestions } = await generateThemeSuggestions(params, async () => reply);
     expect(suggestions[0]).toMatchObject({
+      interface: { passiveText: 73, glassOpacity: 84, glassBlur: 14, diffPalette: "colorblind" },
+      chat: { surface: "reply", surfaceOpacity: 0, surfaceBlur: 0, messageColor: "neutral" },
       typography: { codeSize: 15 },
       motion: { crewTheme: "matrix" },
     });

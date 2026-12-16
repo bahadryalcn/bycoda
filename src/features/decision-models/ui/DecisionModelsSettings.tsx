@@ -1,4 +1,5 @@
 import "./decisionModels.css";
+import { StatusDot } from "../../../shared/ui/StatusDot";
 import { DecisionTarget } from "./DecisionTarget";
 import { matchingTest, testedSources, type SourceTestSnapshot } from "../model/routingEditor";
 import { Text } from "../../../shared/ui/Text";
@@ -13,6 +14,7 @@ import { RefreshCw } from "../../../shared/ui/icons";
 import { Spinner } from "../../../shared/ui/Spinner";
 import { Switch } from "../../../shared/ui/Switch";
 import { Skeleton } from "../../../shared/ui/Skeleton";
+import { Tab, TabList, TabPanel, Tabs } from "../../../shared/ui/Tabs";
 import { Group, Row } from "../../../shared/ui/settings";
 import { useDecisionModels } from "../hooks/useDecisionModels";
 import type { DecisionModelsClient } from "../model/decisionModelsClient";
@@ -59,6 +61,7 @@ export function DecisionModelsSettings({
 }) {
   const model = useDecisionModels(client);
   const privacyControlId = useId();
+  const [tab, setTab] = useState("models");
   const [testResults, setTestResults] = useState<Record<string, SourceTestSnapshot>>({});
   const [testingAll, setTestingAll] = useState(false);
   const [batchTest, setBatchTest] = useState<{
@@ -228,129 +231,157 @@ export function DecisionModelsSettings({
             })}
           </InlineError>
         ) : null}
-        <Group
-          title={t("Connected models")}
-          action={
-            <div className="flex shrink-0 items-center justify-end gap-2">
-              {(sources?.length ?? 0) > 1 ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  loading={testingAll}
-                  disabled={
-                    testingAll || sources?.some((source) => model.isPending(`test:${source.id}`))
-                  }
-                  disabledReason={t("Wait for the current test to finish.")}
-                  onClick={() => void runTestAll().catch((error: unknown) => setTopError(error))}
-                >
-                  {t("Test all")}
-                </Button>
-              ) : null}
-              <AddMenu onPick={pick} />
-            </div>
-          }
-        >
-          <SourcesList
-            sources={model.sources}
-            testResults={visibleTests}
-            removing={removing}
-            sourcesError={model.sourcesError}
-            onRetry={() => void actions.reloadSources().catch(() => undefined)}
-            actions={actions}
-            isPending={model.isPending}
-            onEdit={(source) => setDialog({ kind: "edit", source })}
-            onRemove={(source, mode) =>
-              void remove(source, mode).catch((error: unknown) => setTopError(error))
-            }
-          />
-        </Group>
-        <Group
-          title={remote ? t("Found on the Host") : t("Found on this computer")}
-          description={t("Local services and model folders. Nothing connects until you add it.")}
-          action={
-            <div className="flex shrink-0 items-center justify-end gap-2">
-              <ScanSettings
-                hostId={hostId}
-                client={client}
-                onScan={actions.scan}
-                scanning={model.scanning}
-              />
-              {scanAction}
-            </div>
-          }
-        >
-          <FoundList
-            found={model.found}
-            sources={sources ?? []}
-            scanning={model.scanning}
-            scanError={model.scanError}
-            incomplete={model.scanIncomplete}
-            busy={busy}
-            onScan={() => void actions.scan().catch(() => undefined)}
-            onAdd={addCandidate}
-          />
-        </Group>
-        <Group title={t("Task routing")}>
-          <Row
-            label={privacyLabel}
-            controlId={model.routingLoaded ? privacyControlId : undefined}
-            description={t("When on, these decisions are skipped if no local model is connected.")}
-            descriptionVisible
-            info={t(
-              "Applies to contact interest scores, message sentiment and choosing who runs a board task.",
-            )}
-            feedback={privacyError !== null ? <ErrorNotice error={privacyError} /> : undefined}
-          >
-            {model.routingLoaded ? (
-              <div className="flex items-center gap-2">
-                <span className="grid size-4 place-items-center">
-                  {savingPrivacy ? <Spinner size="xs" tone="muted" /> : null}
-                </span>
-                <Switch
-                  id={privacyControlId}
-                  aria-label={privacyLabel}
-                  checked={model.localOnly}
-                  disabled={model.isPending("routing-read")}
-                  busy={savingPrivacy}
-                  onCheckedChange={changePersonalData}
-                />
-              </div>
-            ) : model.routingError !== null ? (
-              <Text>{t("Unavailable")}</Text>
-            ) : (
-              <Skeleton inline width="var(--ui-control-height-compact)" />
-            )}
-          </Row>
-          {model.routingLoaded && sources?.length ? (
-            <RoutingTable
-              hostId={hostId}
-              routing={model.routing}
-              sources={sources}
-              busy={
-                !model.routingLoaded ||
-                model.isPending("routing-read") ||
-                model.isPending("routing")
+        <Tabs value={tab} onValueChange={setTab}>
+          <TabList label={t("Decision support")} scroll="wrap">
+            <Tab value="models">{t("Models")}</Tab>
+            <Tab
+              value="routing"
+              accessory={
+                model.routingError !== null ? (
+                  <StatusDot tone="warning" label={t("Could not load the routing.")} />
+                ) : undefined
               }
-              onSave={(next) => actions.saveRouting(next)}
-            />
-          ) : model.routingLoaded && sources !== null && sources.length === 0 ? (
-            <EmptyState
-              size="inline"
-              kind="empty"
-              description={t("Connect a model before customizing task routing.")}
-            />
-          ) : null}
-          {model.routingError !== null ? (
-            <div className="px-4 py-2.5">
-              <ErrorNotice
-                error={model.routingError}
-                title={t("Could not load the routing.")}
-                onRetry={() => void actions.reloadRouting()}
-                retrying={model.isPending("routing-read")}
-              />
+            >
+              {t("Task routing")}
+            </Tab>
+          </TabList>
+          <TabPanel value="models" keepMounted className="pt-3">
+            <div className="settings-topics">
+              <Group
+                title={t("Connected models")}
+                action={
+                  <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+                    {(sources?.length ?? 0) > 1 ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        loading={testingAll}
+                        disabled={
+                          testingAll ||
+                          sources?.some((source) => model.isPending(`test:${source.id}`))
+                        }
+                        disabledReason={t("Wait for the current test to finish.")}
+                        onClick={() =>
+                          void runTestAll().catch((error: unknown) => setTopError(error))
+                        }
+                      >
+                        {t("Test all")}
+                      </Button>
+                    ) : null}
+                    <AddMenu onPick={pick} />
+                  </div>
+                }
+              >
+                <SourcesList
+                  sources={model.sources}
+                  testResults={visibleTests}
+                  removing={removing}
+                  sourcesError={model.sourcesError}
+                  onRetry={() => void actions.reloadSources().catch(() => undefined)}
+                  actions={actions}
+                  isPending={model.isPending}
+                  onEdit={(source) => setDialog({ kind: "edit", source })}
+                  onRemove={(source, mode) =>
+                    void remove(source, mode).catch((error: unknown) => setTopError(error))
+                  }
+                />
+              </Group>
+              <Group
+                title={remote ? t("Found on the Host") : t("Found on this computer")}
+                description={t(
+                  "Local services and model folders. Nothing connects until you add it.",
+                )}
+                action={
+                  <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+                    <ScanSettings
+                      hostId={hostId}
+                      client={client}
+                      onScan={actions.scan}
+                      scanning={model.scanning}
+                    />
+                    {scanAction}
+                  </div>
+                }
+              >
+                <FoundList
+                  found={model.found}
+                  sources={sources ?? []}
+                  scanning={model.scanning}
+                  scanError={model.scanError}
+                  incomplete={model.scanIncomplete}
+                  busy={busy}
+                  onScan={() => void actions.scan().catch(() => undefined)}
+                  onAdd={addCandidate}
+                />
+              </Group>
             </div>
-          ) : null}
-        </Group>
+          </TabPanel>
+          <TabPanel value="routing" keepMounted className="pt-3">
+            <Group title={null}>
+              <Row
+                label={privacyLabel}
+                controlId={model.routingLoaded ? privacyControlId : undefined}
+                description={t(
+                  "When on, these decisions are skipped if no local model is connected.",
+                )}
+                descriptionVisible
+                info={t(
+                  "Applies to contact interest scores, message sentiment and choosing who runs a board task.",
+                )}
+                feedback={privacyError !== null ? <ErrorNotice error={privacyError} /> : undefined}
+              >
+                {model.routingLoaded ? (
+                  <div className="flex items-center gap-2">
+                    <span className="grid size-4 place-items-center">
+                      {savingPrivacy ? <Spinner size="xs" tone="muted" /> : null}
+                    </span>
+                    <Switch
+                      id={privacyControlId}
+                      aria-label={privacyLabel}
+                      checked={model.localOnly}
+                      disabled={model.isPending("routing-read")}
+                      busy={savingPrivacy}
+                      onCheckedChange={changePersonalData}
+                    />
+                  </div>
+                ) : model.routingError !== null ? (
+                  <Text>{t("Unavailable")}</Text>
+                ) : (
+                  <Skeleton inline width="var(--ui-control-height-compact)" />
+                )}
+              </Row>
+              {model.routingLoaded && sources?.length ? (
+                <RoutingTable
+                  hostId={hostId}
+                  routing={model.routing}
+                  sources={sources}
+                  busy={
+                    !model.routingLoaded ||
+                    model.isPending("routing-read") ||
+                    model.isPending("routing")
+                  }
+                  onSave={(next) => actions.saveRouting(next)}
+                />
+              ) : model.routingLoaded && sources !== null && sources.length === 0 ? (
+                <EmptyState
+                  size="inline"
+                  kind="empty"
+                  description={t("Connect a model before customizing task routing.")}
+                />
+              ) : null}
+              {model.routingError !== null ? (
+                <div className="px-4 py-2.5">
+                  <ErrorNotice
+                    error={model.routingError}
+                    title={t("Could not load the routing.")}
+                    onRetry={() => void actions.reloadRouting()}
+                    retrying={model.isPending("routing-read")}
+                  />
+                </div>
+              ) : null}
+            </Group>
+          </TabPanel>
+        </Tabs>
         {dialog?.kind === "folder" ? (
           <FolderModelDialog
             client={client}

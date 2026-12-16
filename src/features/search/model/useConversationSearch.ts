@@ -79,7 +79,7 @@ export function useConversationSearch(enabled: boolean, options: Options, revisi
         }));
       }
     };
-    timer = setTimeout(() => void run(), 200);
+    timer = setTimeout(() => void run(), requestOptions.query.trim().length >= 3 ? 120 : 200);
     return () => {
       // A late answer of this request is dropped; the Host's search is short.
       cancelled = true;

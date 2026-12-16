@@ -10,6 +10,7 @@ import { AiSetupCard } from "./AiSetupCard";
 import { CommandInput } from "./CommandInput";
 import { isModelRequired } from "./commandModel";
 import { PlanSteps } from "./PlanSteps";
+import { Surface } from "../../../../shared/ui/Surface";
 import { ReportPanel } from "./ReportPanel";
 import { SummaryCards } from "./SummaryCards";
 import { useCommandScreen } from "./useCommandScreen";
@@ -87,7 +88,7 @@ export function CommandScreen({
         <SummaryCards summary={state.summary} />
       ) : null}
       <div className="command-layout">
-        <div className="command-main">
+        <Surface variant="card" frame="card" radius="card" className="command-main gap-4">
           {state.plan ? (
             <PlanSteps
               plan={state.plan}
@@ -118,8 +119,8 @@ export function CommandScreen({
             active={active}
             disabled={!active || !shellState.hostOnline || shellState.unreachable}
           />
-        </div>
-        <aside className="command-side">
+        </Surface>
+        <aside className="command-side gap-4">
           <WaitingForYou approvalCount={approvalCount} humanCount={humanCount + requestCount}>
             <AccountRequestList
               client={client}

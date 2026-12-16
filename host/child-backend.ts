@@ -11,7 +11,8 @@ import {
   type SessionToolGroup,
   type SessionToolCapability,
 } from "./sessions/session-tools-relay";
-import { withBundledBykit } from "./bykit/bykit-path";
+import { configureProviderBykit } from "./bykit/bykit-path";
+import { withoutClaudeBykitTools } from "./bykit/bykit-hook";
 import type { BykitMcpLaunch } from "./bykit/bykit-mcp";
 import type { SessionCaller, SessionHubLaunch } from "./sessions/session-caller";
 import { authorizeSocialAcpFrame } from "./social/social-tools";
@@ -979,25 +980,31 @@ export class HostChildBackend implements ChildBackend {
           )
         )
           delete env[key];
-      // Agent sessions run the bundled bykit ahead of any user-installed one; terminals and the user's shell are untouched.
-      withBundledBykit(env);
       // A management, utility, or auxiliary text child has no stored conversation to grant against:
       // it gets the same stripped environment and no issuance.
       const sessionless =
         args.purpose === "management" ||
         args.purpose === "utility" ||
         (!!runWriters && !!hostRun && runWriters.executionSource(hostRun).auxiliary);
-      if (
-        !sessionless &&
-        this.bykitHooksEnabled &&
-        !(await this.bykitHooksEnabled(id).catch(() => true))
-      ) {
-        env.BYKIT_DISABLE_HOOK = "1";
-      }
       const launchArgs = Array.isArray(args.args) ? args.args : [];
       const toolFreePi =
         args.binaryProvider === "pi" &&
         ["--no-tools", "--no-extensions", "--no-mcp"].every((flag) => launchArgs.includes(flag));
+      const bykitEnabled =
+        !sessionless &&
+        !toolFreePi &&
+        (!this.bykitHooksEnabled || (await this.bykitHooksEnabled(id).catch(() => false)));
+      configureProviderBykit(
+        env,
+        bykitEnabled,
+        args.genericAcpId ? "generic-acp" : args.binaryProvider,
+      );
+      // Antigravity launches its native MCP outside the project and can report
+      // multiple roots. Match the managed server's --cwd without duplicating it.
+      // An explicit --cwd or BYKIT_CWD from the owner still takes precedence.
+      if (env.BYKIT_AGENT === "antigravity" && !env.BYKIT_CWD && runWriters && hostRun) {
+        env.BYKIT_CWD = runWriters.executionSource(hostRun).cwd;
+      }
       const prepareToolsStart = monotonicNow();
       for (const group of sessionless || toolFreePi
         ? []
@@ -1032,7 +1039,11 @@ export class HostChildBackend implements ChildBackend {
         (provider === "codex" || provider === "omp") &&
         !sessionless &&
         (await this.desktopControlEnabled?.(id));
-      const providerArgs = conversationGranted ? launchArgs : withoutConversationBridge(launchArgs);
+      const grantedArgs = conversationGranted ? launchArgs : withoutConversationBridge(launchArgs);
+      const providerArgs =
+        !bykitEnabled && provider === "claude" && !sessionless
+          ? withoutClaudeBykitTools(grantedArgs)
+          : grantedArgs;
       if (provider === "claude" && !sessionless) {
         this.spawnMetrics.set(id, {
           prepareToolsMs,

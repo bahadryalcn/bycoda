@@ -71,7 +71,7 @@ export function FoundList({
       ) : null}
       {items.length > 0 ? (
         <ul
-          className="flex min-w-0 flex-col"
+          className="decision-model-list"
           aria-label={target ? t("Found on the Host") : t("Found on this computer")}
         >
           {items.map((candidate) => (

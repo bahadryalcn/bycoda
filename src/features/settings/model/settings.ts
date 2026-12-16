@@ -971,6 +971,14 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     keywords: "git commit pull request generation model provider default varsayılan mesaj",
   },
   {
+    id: "tool-visibility",
+    section: "appearance",
+    get label() {
+      return t("Tool calls");
+    },
+    keywords: "chat transcript commands tools activity zen komut araç çağrıları özet",
+  },
+  {
     id: "transcript-layout",
     section: "appearance",
     get label() {
@@ -1571,6 +1579,7 @@ function settingsControlLabels(): Record<string, readonly string[]> {
     "chat-width": [t("Comfortable"), t("Wide"), t("Full width")],
     "interface-font": [t("System default")],
     "transcript-layout": [t("Full width"), t("Chat")],
+    "tool-visibility": [t("Show all"), t("Hide successful"), t("Hide all"), t("Summary only")],
     "composer-spelling": [t("Queue"), t("Steer")],
     "model-controls": [
       t("Compact"),

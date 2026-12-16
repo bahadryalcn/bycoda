@@ -68,6 +68,20 @@ it("sends a tap as down then up even when up arrives while down is in flight", a
   await expect(session.done).resolves.toBe(true);
 });
 
+it("keeps a fast swipe when the user releases before the first down is acknowledged", async () => {
+  const { session, phases, answer, calls } = setup();
+  await flush();
+  session.move({ x: 0.2, y: 0.4 });
+  session.move({ x: 0.3, y: 0.7 });
+  session.end("up", { x: 0.3, y: 0.8 });
+  await answer(0);
+  expect(calls[1]).toEqual(["move", { x: 0.3, y: 0.7 }]);
+  await answer(1);
+  expect(phases()).toEqual(["down", "move", "up"]);
+  await answer(2);
+  await expect(session.done).resolves.toBe(true);
+});
+
 it("sends nothing when cancelled or gated off before down", async () => {
   const gate = vi.fn(() => false);
   const gated = setup({ gate });

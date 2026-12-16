@@ -970,6 +970,8 @@ function SingleAccountAdvisorFixture() {
   );
 }
 function PickerRootConsumersFixture() {
+  const [expanded, setExpanded] = useState(false);
+  const dialog = new URLSearchParams(location.search).has("search-dialog");
   const [active, setActive] = useState(0),
     [picked, setPicked] = useState("");
   const groups: ChatProjectGroup[] = [
@@ -1061,10 +1063,20 @@ function PickerRootConsumersFixture() {
       <section data-root-search className="flex h-[360px] min-h-0 flex-col">
         <SearchView
           open
-          presentation="page"
+          presentation={dialog && !expanded ? "dialog" : "page"}
+          onExpand={() => setExpanded(true)}
+          onCompact={dialog ? () => setExpanded(false) : undefined}
+          focusToken={expanded ? 1 : 0}
           request={{ scope: "projects", query: "visual" }}
           cwd="/fixture"
-          recents={[{ path: "/fixture/visual-project", openedAt: 1 }]}
+          recents={
+            dialog
+              ? Array.from({ length: 40 }, (_, i) => ({
+                  path: "/fixture/visual-project-" + i,
+                  openedAt: i,
+                }))
+              : [{ path: "/fixture/visual-project", openedAt: 1 }]
+          }
           history={[]}
           sessions={[]}
           onClose={() => {}}

@@ -28,8 +28,8 @@ function discoveryHost(env: NodeJS.ProcessEnv = {}) {
   // A Mac runner may have an auto-detected Android SDK. Keep that optional
   // source synthetic too, so fake timers never launch a real adb process.
   vi.spyOn(
-    host as unknown as { listMacAndroid: () => Promise<DeviceSummary[]> },
-    "listMacAndroid",
+    host as unknown as { listConnectedAndroid: () => Promise<DeviceSummary[]> },
+    "listConnectedAndroid",
   ).mockResolvedValue([]);
   return host;
 }

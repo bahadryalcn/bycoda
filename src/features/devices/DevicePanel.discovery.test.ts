@@ -203,6 +203,30 @@ it("keeps a transient opening discovery failure quiet and retries automatically"
   expect(container.textContent).not.toContain("The device connection is unavailable");
 });
 
+it.each(["partial", "transport"])(
+  "quietly retries a %s failure on manual refresh",
+  async (kind) => {
+    vi.useFakeTimers();
+    const api = makeApi();
+    await act(async () => root.render(createElement(DevicePanel, { api })));
+    if (kind === "partial")
+      vi.mocked(api.list).mockResolvedValueOnce({
+        devices: [first],
+        errors: ["Optional hub device discovery is still running; refresh to include its results."],
+      });
+    else
+      vi.mocked(api.list).mockRejectedValueOnce(
+        new Error("RPC_HOST_UNAVAILABLE: host connection closed"),
+      );
+    await click("Refresh devices");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    await act(async () => vi.advanceTimersByTimeAsync(3000));
+    expect(api.list).toHaveBeenCalledTimes(3);
+    expect(container.textContent).toContain("First phone");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  },
+);
+
 it("shows the discovery error after three seconds and clears it after a successful refresh", async () => {
   vi.useFakeTimers();
   const api = makeApi();

@@ -8,6 +8,10 @@ you adjust these settings. Switch its backdrop between **Background** and **Plai
 to compare readability. This switch only changes the preview. Transcript width,
 layout, word wrap and streaming text controls are in **Layout**.
 
+Under **Text and messages**, adjust **Letter spacing** as a percentage of font size
+and **Line spacing** in extra pixels for reply paragraphs and lists. Reset either
+slider to zero to restore the original spacing.
+
 ## Typography
 
 Use **Settings > Appearance > Typography** to choose fonts separately for the
@@ -259,8 +263,9 @@ Click a provider's quota summary to open its usage panel. Where the panel lists
 accounts, browsing them leaves the conversation's selected account in place.
 **Refresh usage** reloads the displayed provider and account. **Refresh current
 view** is in the workspace controls.
-If a quota refresh fails and a saved reading exists, the panel shows that reading
-and its age.
+Background retries keep the last reading and its age visible. After a window resets,
+its value shows **—** until a new reading arrives. A failed manual refresh briefly
+marks the refresh button for retry. Choose **Reconnect** when sign-in is required.
 Claude and Codex show available credits under the banked-reset icon. Each credit
 shows its expiry next to **Use reset**. Select **Confirm** to spend that credit.
 
@@ -268,6 +273,12 @@ Tools navigation omits the standalone Terminal tab and picker option, including
 the combined tools window. Open project terminals from the workspace terminal actions.
 Conversation tools hides the session sidebar while open. Returning to conversations
 restores the existing sidebar preference.
+
+Find settings above the category list or in the toolbar in narrow windows. Press
+`/` or Ctrl/Cmd+F to search. **Appearance > Interface > Readability > Inactive menu text**
+adjusts unselected project names and settings categories from 52% to 92% (default 70%).
+Hover, keyboard focus and selection restore full emphasis. Interaction and working
+colors follow the accent by default. Explicit color choices remain independent.
 
 Settings search opens the matching page and focuses an available control. When a
 setting is unavailable, search focuses its row so its label and disabled reason
@@ -536,9 +547,9 @@ to stop all work appears in the bar as a square beside the arrow. **Stop all** s
 background work only or interrupts the whole turn. Missing child-model metadata
 stays unspecified.
 
-The **Session subagents** button by the composer also opens past runs. Tall drafts
-show a vertical stack below **Clear**. Short drafts and reading mode show one
-avatar and the number of other agents. Running agents appear first. Each row
+The **Session subagents** button above the right edge of the composer also opens
+past runs. It shows one avatar and the number of other agents, alongside **Jump
+to latest** when reading history. Running agents appear first. Each row
 shows the run title, a status icon, the reported model with its provider icon,
 and the elapsed time when available. Hover over a row to read the full title and
 status. Select a row to open the run.
@@ -665,13 +676,15 @@ Use the project rail to choose a project or workspace, the sessions list to
 choose a conversation, and the top tabs to switch open work. These keep their
 existing saved widths, layout and density settings. Compact shows one line.
 Standard adds branch, applicable computer identity, and provider marks below the
-title. Detailed adds a third line with working time on the left and provider
-marks on the right. Project identity stays in the header of a scoped project list.
+title. In Detailed, idle conversations active today show total working time
+beside the time since last activity, separated by a slash. Earlier conversations
+keep working time in the tooltip. Project identity stays in the header of a scoped project list.
 
 Pin, Settle, Archive and Delete appear beside the title on hover or keyboard
 focus. Status stays at the upper right, with its icon and the Working timer
 visible on interaction. The last provider's logo keeps its own colors at the
-front of the stack. Earlier logos are muted. The marks have no added fill.
+front of the stack. Earlier logos are muted. Each provider appears once in
+the stack, ordered by last use. The tooltip keeps every handoff.
 Hover or focus a row to see its full title, activity, checkout location and
 provider history in one tooltip.
 

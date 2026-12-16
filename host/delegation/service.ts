@@ -503,6 +503,12 @@ export class ConversationDelegation {
     return undefined;
   }
 
+  async delegateModelCount(caller: AgentsCaller) {
+    const own = await this.caller(caller);
+    const catalog = await this.deps.models(caller.projectId);
+    return (await this.selected(own.session, catalog)).subagents.length;
+  }
+
   private async options(caller: AgentsCaller) {
     const own = await this.caller(caller);
     const catalog = await this.deps.models(caller.projectId);

@@ -319,7 +319,12 @@ export const NATIVE_DEVICES_RPC_SCHEMAS = {
     }),
   },
   "devices.control.claim": {
-    params: z.strictObject({ ...base, deviceId: z.string(), requestId: z.string() }),
+    params: z.strictObject({
+      ...base,
+      deviceId: z.string(),
+      requestId: z.string(),
+      takeOverFrom: LeaseHolderSchema.optional(),
+    }),
     result: z.strictObject({
       deviceId: z.string(),
       leaseId: z.string(),

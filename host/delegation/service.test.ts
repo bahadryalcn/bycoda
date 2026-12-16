@@ -703,6 +703,7 @@ describe("agents.delegate model selection", () => {
 
   it("requires a model field when more than one subagent model is selected", async () => {
     setup({ subagents: [claudeSonnet, codexFive] });
+    expect(await delegation.delegateModelCount(parent)).toBe(2);
     await expect(delegate("req-1")).rejects.toThrow(
       "Field model is required when more than one subagent model is selected.",
     );

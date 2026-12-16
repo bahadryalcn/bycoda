@@ -18,6 +18,29 @@ const fixture = async (page: Page, method: "hold" | "finish", name: string, erro
   );
 const evidence = "temp/verification/2026-10-25-apple-ui/operational-tools";
 
+for (const theme of ["light", "dark"]) {
+  test(`device popover titles stay proportional to actions in ${theme} mode`, async ({ page }) => {
+    await page.goto(`/tests/browser/host-tools/operational-tools.html?theme=${theme}`);
+    await page.getByRole("button", { name: "Device options", exact: true }).click();
+    const menu = page.getByRole("dialog", { name: "Device options" });
+    const action = menu.getByRole("button", { name: "Press by coordinates" });
+    await expect(action).toBeVisible();
+    const rowSize = await action.evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+    for (const name of ["Device options", "Press by coordinates"]) {
+      const dialog = page.getByRole("dialog", { name, exact: true });
+      const title = dialog.getByRole("heading", { name, level: 2 });
+      await expect(title).toBeVisible();
+      await dialog.screenshot({
+        path: `temp/verification/device-type/${theme}-${name}.png`,
+      });
+      const size = await title.evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+      expect(size).toBeGreaterThanOrEqual(rowSize);
+      expect(size).toBeLessThanOrEqual(rowSize * 1.2);
+      if (name === "Device options") await action.click();
+    }
+  });
+}
+
 test("device controls show pending only at the initiating action and recover from capture errors", async ({
   page,
 }) => {

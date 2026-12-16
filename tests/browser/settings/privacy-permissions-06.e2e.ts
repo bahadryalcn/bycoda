@@ -68,32 +68,23 @@ for (const { theme, width } of [
         ).toBeVisible();
       if (surface === "permissions") {
         const notifications = page.getByRole("group", { name: "Notifications", exact: true });
-        await expect(notifications.getByText("Not allowed", { exact: true })).toBeVisible();
+        await expect(notifications.getByText("Not allowed", { exact: true })).toHaveCount(0);
         await expect(
-          notifications.getByRole("button", { name: "Review access", exact: true }),
+          notifications.getByRole("button", { name: "Give access", exact: true }),
         ).toBeVisible();
         const fileAccess = page.getByRole("group", { name: "Current access", exact: true });
         const fileBadge = fileAccess.locator("[data-variant='label']");
         await expect(fileBadge).toHaveAttribute("data-size", "sm");
         await expect(fileBadge).toHaveAttribute("data-tone", "info");
         await expect(fileBadge).toHaveText("Selected folders only");
-        const notifBadgeBox = await notifications.locator("[data-variant='label']").boundingBox();
-        const fileBadgeBox = await fileBadge.boundingBox();
         const notifActionBox = await notifications
-          .getByRole("button", { name: "Review access", exact: true })
+          .getByRole("button", { name: "Give access", exact: true })
           .boundingBox();
         const fileActionBox = await fileAccess
           .getByRole("button", { name: "Manage", exact: true })
           .boundingBox();
-        expect(notifBadgeBox).not.toBeNull();
-        expect(fileBadgeBox).not.toBeNull();
         expect(notifActionBox).not.toBeNull();
         expect(fileActionBox).not.toBeNull();
-        expect(
-          Math.abs(
-            notifBadgeBox!.x + notifBadgeBox!.width - (fileBadgeBox!.x + fileBadgeBox!.width),
-          ),
-        ).toBeLessThanOrEqual(1);
         expect(Math.abs(notifActionBox!.x - fileActionBox!.x)).toBeLessThanOrEqual(1);
         expect(Math.abs(notifActionBox!.width - fileActionBox!.width)).toBeLessThanOrEqual(1);
         const localPermissions = page.getByRole("region", { name: "This computer", exact: true });
@@ -143,3 +134,39 @@ for (const { theme, width } of [
     }
   });
 }
+
+test("one aligned action per permission, with a scope badge only for partial file access", async ({
+  page,
+}) => {
+  for (const width of [1280, 800, 560, 360]) {
+    await page.setViewportSize({ width, height: 720 });
+    await page.goto(
+      "/tests/browser/settings/privacy-permissions-06.html?surface=permissions&state=mixed&fileMode=all-files&theme=dark",
+    );
+    await expect(page.getByRole("button", { name: "Revoke access", exact: true })).toHaveCount(2);
+    const give = page.getByRole("button", { name: "Give access", exact: true });
+    await expect(give).toBeVisible();
+    const revokeFiles = page.getByRole("button", { name: "Revoke full access", exact: true });
+    await expect(revokeFiles).toBeVisible();
+    const badges = page.locator(".settings-row-control [data-variant='label']");
+    await expect(badges).toHaveCount(0);
+    const starts = await page
+      .locator(".settings-row-control button")
+      .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().left));
+    expect(Math.max(...starts) - Math.min(...starts)).toBeLessThanOrEqual(1);
+    const rows = page.locator(".settings-row");
+    expect(
+      await rows.evaluateAll((nodes) =>
+        nodes.every((row) => row.scrollWidth <= row.clientWidth + 1),
+      ),
+    ).toBe(true);
+    await page.screenshot({ path: `${directory}/mixed-dark-${width}.png`, fullPage: true });
+    await give.click();
+    await expect(page.getByRole("button", { name: "Revoke access", exact: true })).toHaveCount(3);
+    await page.getByRole("group", { name: "Camera", exact: true }).getByRole("button").click();
+    await expect(give).toBeVisible();
+    await revokeFiles.click();
+    await expect(badges).toHaveText("Selected folders only");
+    await expect(page.getByRole("button", { name: "Manage", exact: true })).toBeVisible();
+  }
+});

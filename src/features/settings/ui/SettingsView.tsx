@@ -65,7 +65,7 @@ import { WorkspacePage } from "./WorkspaceSettings";
 import { WorkspaceEditorSettings } from "./WorkspaceEditorSettings";
 import { PrivacyStartupSettings } from "./PrivacyStartupSettings";
 import { FileAccessSettings } from "./FileAccessSettings";
-import { SourceControlSettings } from "./SourceControlSettings";
+import { SourceControlPage } from "./SourceControlSettings";
 import { ChatPage } from "./ChatSettings";
 import { DictationSettings, VoiceSettings } from "../../voice/public/SettingsPages";
 import { IntegrationsPage } from "./integrations/IntegrationsSettings";
@@ -172,6 +172,7 @@ export function SettingsView({
   const panelRef = useRef<HTMLDivElement>(null);
   const categoryGroups = settingsSectionsByGroup();
   const categories = categoryGroups.flatMap((group) => group.sections);
+  const [compactNavigation, setCompactNavigation] = useState(false);
   const [horizontalNavigation, setHorizontalNavigation] = useState(false);
   const navigationRef = useRef<HTMLDivElement>(null);
   // A reveal belongs to the section it targets; it is dropped when another section opens.
@@ -250,11 +251,16 @@ export function SettingsView({
     categoryRefs.current.get(section)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [section]);
 
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Syncs Tabs keyboard orientation with computed flexDirection of the category list.
-  useEffect(() => {
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Move the single search control to the toolbar when the container hides the rail.
+  useLayoutEffect(() => {
     const nav = navigationRef.current;
     if (!nav) return;
-    const update = () => setHorizontalNavigation(getComputedStyle(nav).flexDirection === "row");
+    const update = () => {
+      setCompactNavigation(
+        nav.parentElement != null && getComputedStyle(nav.parentElement).display === "none",
+      );
+      setHorizontalNavigation(getComputedStyle(nav).flexDirection === "row");
+    };
     update();
     return observeResize(nav, update);
   }, []);
@@ -359,7 +365,9 @@ export function SettingsView({
         target?.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])")
       )
         return;
-      const root = panelRef.current?.querySelector(".settings-page-bar .settings-search");
+      const root = panelRef.current
+        ?.closest("[data-app-settings]")
+        ?.querySelector(".settings-search");
       if (!root) return;
       const field = root.querySelector<HTMLInputElement>("input");
       const trigger = root.querySelector<HTMLButtonElement>("button:not([hidden])");
@@ -395,11 +403,14 @@ export function SettingsView({
             onChange={(value) => onReveal(value as SettingsSectionId, null)}
           />
         </div>
+        <Text className="settings-breadcrumb" size="secondary" tone="muted" aria-hidden="true">
+          {t("Settings")}　/
+        </Text>
         <Heading size="page" truncate className="settings-page-title" tabIndex={-1}>
           {settingsSectionLabel(section)}
         </Heading>
         <div className="bycoda-settings-toolbar-actions">
-          <SettingsSearch onReveal={onReveal} />
+          {compactNavigation ? <SettingsSearch onReveal={onReveal} /> : null}
           {headerAction}
           {pageReset ? (
             <Button
@@ -485,69 +496,82 @@ export function SettingsView({
           panels="shared"
           id={panelId}
         >
-          <TabList
-            ref={navigationRef}
+          <div
             {...surfaceAttributes(
               { variant: "workspace-panel", frame: "pane", edge: "inline-end" },
-              "bycoda-settings-categories",
+              "bycoda-settings-navigation",
             )}
-            label={t("Settings categories")}
           >
-            <SettingsAccountRow section={section} panelId={panelId} onSelect={selectCategory} />
-            {navigationGroups(categoryGroups).map((group) => (
-              <div key={group.id} className="bycoda-settings-category-group" role="presentation">
-                <Text
-                  as="span"
-                  weight="medium"
-                  leading="inherit"
-                  className="bycoda-settings-category-label"
-                  aria-hidden="true"
-                >
-                  {group.label}
-                </Text>
-                <div
-                  className="bycoda-settings-category-tabs"
-                  role="group"
-                  aria-label={group.label}
-                >
-                  {group.sections.map((category) => {
-                    const Icon = SETTINGS_SECTION_ICONS[category.id];
-                    return (
-                      <Tab
-                        key={category.id}
-                        value={category.id}
-                        align="start"
-                        fullWidth
-                        textSize="secondary"
-                        tooltip={category.label}
-                        tooltipWhen="overflow"
-                        ref={(node) => {
-                          if (node) categoryRefs.current.set(category.id, node);
-                          else categoryRefs.current.delete(category.id);
-                        }}
-                        type="button"
-                        controls={panelId}
-                        disabled={!onSelectSection && category.id !== section}
-                        data-category-group={category.group}
-                        icon={<Icon aria-hidden className="icon-sm" strokeWidth={1.5} />}
-                      >
-                        <Text size="inherit" tone="inherit" truncate>
-                          {category.label}
-                        </Text>
-                      </Tab>
-                    );
-                  })}
-                </div>
+            {!compactNavigation ? <SettingsSearch onReveal={onReveal} rail /> : null}
+            <TabList
+              ref={navigationRef}
+              className="bycoda-settings-categories flex min-h-0 flex-col gap-5 overflow-y-auto overscroll-contain"
+              label={t("Settings categories")}
+            >
+              <div role="presentation" className="flex flex-col gap-5 px-2.5 pb-6">
+                <SettingsAccountRow section={section} panelId={panelId} onSelect={selectCategory} />
+                {navigationGroups(categoryGroups).map((group) => (
+                  <div
+                    key={group.id}
+                    className="bycoda-settings-category-group"
+                    role="presentation"
+                  >
+                    <Text
+                      as="span"
+                      size="caption"
+                      tone="muted"
+                      weight="regular"
+                      leading="inherit"
+                      className="bycoda-settings-category-label"
+                      aria-hidden="true"
+                    >
+                      {group.label}
+                    </Text>
+                    <div
+                      className="bycoda-settings-category-tabs"
+                      role="group"
+                      aria-label={group.label}
+                    >
+                      {group.sections.map((category) => {
+                        const Icon = SETTINGS_SECTION_ICONS[category.id];
+                        return (
+                          <Tab
+                            key={category.id}
+                            value={category.id}
+                            align="start"
+                            fullWidth
+                            textSize="secondary"
+                            tooltip={category.label}
+                            tooltipWhen="overflow"
+                            ref={(node) => {
+                              if (node) categoryRefs.current.set(category.id, node);
+                              else categoryRefs.current.delete(category.id);
+                            }}
+                            type="button"
+                            controls={panelId}
+                            disabled={!onSelectSection && category.id !== section}
+                            data-category-group={category.group}
+                            icon={<Icon aria-hidden className="icon-sm" strokeWidth={1.5} />}
+                          >
+                            <Text size="inherit" tone="inherit" truncate>
+                              {category.label}
+                            </Text>
+                          </Tab>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
               </div>
-            ))}
-          </TabList>
+            </TabList>
+          </div>
 
           <TabPanel
             ref={panelRef}
             id={panelId}
             labelledBy={section === "account" ? accountRowId(panelId) : undefined}
             tabIndex={undefined}
-            className="bycoda-settings-panel"
+            className="bycoda-settings-panel flex min-h-0 min-w-0 flex-1 flex-col"
           >
             {section === "skills" ? (
               <RevealedSetting.Provider value={revealed}>
@@ -593,7 +617,7 @@ export function SettingsView({
                         ) : null}
                         {section === "connections" ? (
                           <div className="settings-topics">
-                            <ConnectionsSettings />
+                            <ConnectionsSettings revealRequest={revealRequest} />
                           </div>
                         ) : null}
                         {section === "appearance" ? (
@@ -683,8 +707,7 @@ export function SettingsView({
                         ) : null}
                         {section === "decisionModels" ? <ProviderDecisionModels /> : null}
                         {section === "worktrees" ? (
-                          <div className="settings-topics">
-                            <SourceControlSettings />
+                          <SourceControlPage revealRequest={revealRequest}>
                             <WorktreesPage
                               boundary
                               cwd={cwd}
@@ -694,7 +717,7 @@ export function SettingsView({
                               onCheckRemove={onCheckWorktreeRemoval}
                               onDeleteSessions={onDeleteWorktreeSessions}
                             />
-                          </div>
+                          </SourceControlPage>
                         ) : null}
                         {section === "groupLock" ? (
                           <div className="group-privacy settings-topics">
@@ -702,7 +725,9 @@ export function SettingsView({
                             <GroupLockSettings controls={{ Group, Row, Toggle, Select }} />
                           </div>
                         ) : null}
-                        {section === "integrations" ? <IntegrationsPage /> : null}
+                        {section === "integrations" ? (
+                          <IntegrationsPage revealRequest={revealRequest} />
+                        ) : null}
                         {section === "account" ? <AccountScreen /> : null}
                         {section === "secrets" ? <SecretsSettings /> : null}
                         {section === "archive" ? (

@@ -1,7 +1,59 @@
 import type { t as translate } from "../../../shared/i18n/core";
 import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
-import { BYCODA_ACTION_LABELS as ACTION_LABELS } from "../../../shared/model/bycodaConversationLabels";
+import {
+  BYCODA_ACTION_LABELS as ACTION_LABELS,
+  isBycodaHubCall,
+} from "../../../shared/model/bycodaConversationLabels";
 import type { Block } from "./session";
+
+type AgentWait = { runIds: string[]; timeoutSeconds?: number };
+const waits = new WeakMap<Block, AgentWait | null>();
+
+/** Claude and Pi retain the request in detail until the result replaces it. */
+export function pendingAgentWait(block: Block): AgentWait | undefined {
+  const tool = block.tool;
+  if (
+    block.role !== "tool" ||
+    block.approval ||
+    !tool ||
+    !/^(pending|running|in_progress)$/i.test(tool.status ?? "")
+  )
+    return;
+  if (!waits.has(block)) waits.set(block, parseAgentWait(tool.detail ?? "") ?? null);
+  return waits.get(block) ?? undefined;
+}
+
+function parseAgentWait(detail: string): AgentWait | undefined {
+  const match =
+    /^((?:mcp__)?bycoda[-_]conversation(?:__|:)conversation_(?:tools_call|agents_wait)):\s*(\{[\s\S]*\})\s*$/.exec(
+      detail,
+    );
+  if (!match) return;
+  try {
+    const args = JSON.parse(match[2]);
+    const hub = isBycodaHubCall(match[1]);
+    if (hub && args.id !== "conversation:agents.wait") return;
+    const input = hub ? args.input : args;
+    const ids: unknown = input?.runIds;
+    if (
+      !Array.isArray(ids) ||
+      !ids.length ||
+      !ids.every((id) => typeof id === "string" && id.trim())
+    )
+      return;
+    const seconds = input.timeoutSeconds;
+    return {
+      runIds: [...new Set<string>(ids)],
+      timeoutSeconds:
+        typeof seconds === "number" && Number.isSafeInteger(seconds) && seconds > 0
+          ? seconds
+          : undefined,
+    };
+  } catch {
+    // A clipped request cannot establish which children are covered.
+    return;
+  }
+}
 
 export type BycodaToolCall = {
   action: string;

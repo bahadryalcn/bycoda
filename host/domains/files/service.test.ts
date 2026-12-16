@@ -73,6 +73,19 @@ describe("file service admission", () => {
     expect(f.ports.project).not.toHaveBeenCalled();
     await expect(f.service.read(params, f.context, { legacy: true })).resolves.toBe("content");
   });
+  it("forwards cancellation to file-name searches", async () => {
+    const f = fixture();
+    const controller = new AbortController();
+    vi.mocked(f.ports.files.search).mockImplementation(async (_cwd, _query, signal) => {
+      expect(signal).toBe(controller.signal);
+      return [];
+    });
+    await f.service.search(
+      { projectId: "p", query: "text" },
+      { ...f.context, signal: controller.signal },
+    );
+  });
+
   it("passes cancellable search work to its owner and rejects a late cancelled result", async () => {
     const f = fixture();
     const controller = new AbortController();

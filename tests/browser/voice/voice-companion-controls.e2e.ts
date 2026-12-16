@@ -4,6 +4,25 @@ import { test, expect } from "@playwright/test";
 import { themeByWidth } from "../support/uiLayoutAssertions";
 
 const output = join(process.cwd(), "temp/verification/2026-11-04-voice-controls");
+test("the voice call shows running sessions and their subagents", async ({ page }) => {
+  await mkdir(output, { recursive: true });
+  await page.setViewportSize({ width: 800, height: 850 });
+  await page.goto(
+    "/tests/browser/voice/voice-visual-styles.html?theme=dark&global&working&live-agents",
+  );
+  await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
+  const panel = page.locator("section[data-voice-state]");
+  await panel.getByRole("button", { name: "Start voice", exact: true }).click();
+  const counts = panel.getByRole("button", { name: /Working sessions: 1.*Active subagents: 1/ });
+  await expect(counts).toBeVisible();
+  await counts.click();
+  await expect(counts).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByText("Review export", { exact: false }).first()).toBeVisible();
+  await page.screenshot({ path: join(output, "live-agents.png"), animations: "disabled" });
+  await page.keyboard.press("Escape");
+  await expect(counts).toHaveAttribute("aria-expanded", "false");
+});
+
 for (const { theme, width } of themeByWidth([1280, 800]))
   test(`voice controls and input feedback ${theme} ${width}`, async ({ page }) => {
     page.setDefaultTimeout(15_000);

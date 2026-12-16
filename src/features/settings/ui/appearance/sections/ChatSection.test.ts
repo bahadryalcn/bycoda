@@ -132,6 +132,8 @@ const resetCases = [
     [
       "userMessageOpacity",
       "transcriptBodyInk",
+      "transcriptLetterSpacing",
+      "transcriptLineSpacing",
       "transcriptChromeInk",
       "transcriptCards",
       "transcriptActions",
@@ -151,6 +153,8 @@ it.each(resetCases)("resets only the fields in %s with one write", (title, field
     messageColor: "neutral",
     userMessageOpacity: 64,
     transcriptBodyInk: 100,
+    transcriptLetterSpacing: 5,
+    transcriptLineSpacing: 3,
     transcriptChromeInk: 90,
     transcriptCards: "solid",
     transcriptActions: "always",

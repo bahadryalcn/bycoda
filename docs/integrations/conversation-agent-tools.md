@@ -6,7 +6,10 @@ configuration at launch; ACP providers receive it at session creation/load/resum
 Every provider also receives a CLI fallback instruction using the owning host's
 Node executable and entry point. Older/offline hosts leave ordinary conversations usable.
 
-Call `conversation_tools_list` to discover the available actions and JSON schemas.
+Use `conversation_tools_search` in English for any user language. Keep exact IDs.
+Pass `{}` for the scoped directory, a `family` for actions, or a `query` for
+an intent or exact ID. Use `conversation_tools_describe` for full schemas.
+Check discovery before reporting a missing capability or handing work back.
 The fallback is `node host.mjs conversation --help` followed by
 `node host.mjs conversation <action> --input -` with JSON on stdin.
 Executable paths come from the host; do not assume a runtime version or installation path.
@@ -304,7 +307,7 @@ automatic replay. Existing saved-record edits remain separate from execution.
 
 ## Project inspection and saved Servers
 
-Discover the current schemas with `tools.list`; MCP and the `conversation` CLI
+Discover the current schemas with `conversation_tools_describe`. MCP and the `conversation` CLI
 share the same catalog and session authorization. These additions require an
 active bycoda session; external project tokens retain their separate allowlist.
 

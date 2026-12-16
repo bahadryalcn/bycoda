@@ -73,6 +73,43 @@ it("paces a newly arrived reply completed before its first paint", () => {
   expect(response()?.textContent).toBe(reply);
 });
 
+it.each([{ historyLoading: true }, { remoteHistoryLoading: true }, {}])(
+  "shows late history immediately after an empty shell %o",
+  (loading) => {
+    act(() => root.render(createElement(AgentTranscript, { blocks: [], ...loading })));
+    const reply = "This saved answer must be readable on the first frame.";
+    render([
+      { id: "user", role: "user", text: "Explain" },
+      { id: "reply", role: "assistant", text: reply },
+    ]);
+    const response = container.querySelector(
+      '[data-selectable-agent-response="reply"] .agent-markdown',
+    );
+    expect(response?.textContent).toBe(reply);
+    expect(container.querySelector(".word-fading")).toBeNull();
+  },
+);
+
+it.each([
+  { sessionId: "other" },
+  { sessionId: "target", historyLoading: true },
+  { sessionId: "target", remoteHistoryLoading: true },
+  { sessionId: "target", busy: false },
+])("does not replay a saved reply after a prompt preview %o", (preview) => {
+  const head: Block[] = [{ id: "user", role: "user", text: "Explain" }];
+  act(() => root.render(createElement(AgentTranscript, { blocks: head, busy: true, ...preview })));
+  const reply = "An answer restored together with its session.";
+  act(() =>
+    root.render(
+      createElement(AgentTranscript, {
+        sessionId: "target",
+        blocks: [...head, { id: "reply", role: "assistant", text: reply }],
+      }),
+    ),
+  );
+  expect(container.textContent).toContain(reply);
+});
+
 it("shows saved and newly reopened output immediately", () => {
   const head: Block[] = [{ id: "user", role: "user", text: "Explain" }];
   const reply: Block = { id: "reply", role: "assistant", text: "An already saved answer." };

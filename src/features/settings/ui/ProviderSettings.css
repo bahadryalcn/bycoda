@@ -12,15 +12,13 @@
   grid-template-columns: minmax(11rem, 13rem) minmax(0, 1fr);
   align-items: start;
   gap: var(--ui-space-3);
-  /* Separates the provider list from the all-provider groups above it. */
-  margin-block-start: var(--ui-space-3);
 }
 
 /* Tabs lead the page; each tab shows one concern. */
 .provider-tab-panel {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--ui-space-4);
   min-inline-size: 0;
   --settings-group-gap: var(--ui-space-4);
 }
@@ -59,7 +57,7 @@
   display: grid;
   gap: 2px;
   min-inline-size: 0;
-  max-block-size: calc(100vh - var(--settings-page-bar-height) - 6rem);
+  max-block-size: clamp(15rem, 66dvh, 44rem);
   overflow-y: auto;
   align-content: start;
 }
@@ -70,7 +68,8 @@
 .provider-cli-item {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--ui-space-1);
+  min-block-size: 2.75rem;
   min-inline-size: 0;
 }
 .provider-cli-item[data-muted] .provider-cli-option {
@@ -87,7 +86,7 @@
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--ui-space-1);
   min-inline-size: 0;
 }
 .provider-cli-option-name {
@@ -133,6 +132,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
+  padding-inline: var(--ui-row-inset-inline);
   min-inline-size: 0;
 }
 .provider-detail-header {
@@ -158,7 +158,7 @@
   white-space: nowrap;
 }
 
-/* Models: one page-scroll list. The search stays under the group heading while rows scroll. */
+/* The catalog scrolls independently of its search and actions. */
 .provider-cli-model-heading {
   display: inline-flex;
   align-items: center;
@@ -197,7 +197,8 @@
   display: none;
 }
 .provider-accounts-body {
-  overflow: clip;
+  max-block-size: clamp(12rem, 28dvh, 20rem);
+  overflow-y: auto;
 }
 .provider-accounts-body > .settings-feedback {
   padding: var(--ui-row-inset-block) var(--ui-row-inset-inline);
@@ -302,6 +303,7 @@
   }
   .provider-detail-head {
     justify-content: flex-end;
+    padding-inline: 0;
   }
 }
 

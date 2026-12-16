@@ -18,6 +18,7 @@ const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0)) await close();
 });
+import { managedRead, type ManagedRequest } from "./managed-integrations";
 async function setup(managed = false) {
   const directory = mkdtempSync(join(tmpdir(), "bycoda-workspace-tools-"));
   const store = new HostStore(join(directory, "host.db"));
@@ -329,6 +330,54 @@ describe("direct application workspace tools", () => {
     });
     await expect(s.call("automations.get", { automationId: "daily" })).rejects.toThrow("not found");
   });
+  it("binds managed MCP reads to project receipts without dispatching cached misses", async () => {
+    const s = await setup();
+    const beat = async (replies: { id: string; result: unknown }[] = []) =>
+      (await s.inbox.beat("native", "desktop", { version: 1, replies })).jobs;
+    await beat();
+    const request: ManagedRequest = (action, args, cachedOnly) =>
+      s.service.call(action, args, s.principal, undefined, () => true, { cachedOnly });
+    const read = (cachedOnly: boolean, requestId = "test") =>
+      managedRead(request, "github", "list", {}, requestId, cachedOnly, true);
+    await expect(read(true)).rejects.toThrow("expired or missing");
+    expect(await beat()).toEqual([]);
+    const pending = read(false);
+    async function job() {
+      let current;
+      await vi.waitFor(async () => {
+        current = (await beat())[0];
+        expect(current).toBeDefined();
+      });
+      return current as unknown as { id: string; operation: unknown };
+    }
+    const status = await job();
+    expect(status.operation).toMatchObject({ action: "providers", managed: true });
+    await beat([{ id: status.id, result: [{ provider: "github", connected: true }] }]);
+    const list = await job();
+    expect(list.operation).toMatchObject({
+      action: "list",
+      projects: [{ path: s.project.cwd }],
+      query: { providers: ["github"] },
+    });
+    await beat([
+      {
+        id: list.id,
+        result: {
+          items: [
+            { ...item, title: "live", state: "open", url: "", updatedAt: "", extra: "private" },
+          ],
+        },
+      },
+    ]);
+    const result = await pending;
+    expect(result.structuredContent).toMatchObject({ items: [{ title: "live" }] });
+    expect(JSON.stringify(result)).not.toContain("private");
+    expect(await read(true)).toEqual(result);
+    await expect(
+      managedRead(request, "github", "list", { state: "all" }, "test", true, true),
+    ).rejects.toThrow("another operation");
+    expect(await beat()).toEqual([]);
+  });
   it("lists attention Inbox and scopes native provider discovery, details and durable receipts", async () => {
     const s = await setup();
     expect(((await s.call("inbox.list")) as any).items).toEqual([{ id: "attention" }]);
@@ -549,6 +598,39 @@ describe("direct application workspace tools", () => {
     await expect(
       s.call("automations.stopRun", { automationId: "daily", runId: "foreign" }),
     ).rejects.toThrow("not running");
+  });
+  it("requires explicit review for managed comments and rejects a late approval after cancellation", async () => {
+    const s = await setup();
+    await s.inbox.beat("native", "desktop", { version: 1 });
+    const listed = (await s.call("inbox.providers.list", { requestId: "list" })) as { id: string };
+    await s.inbox.beat("native", "desktop", { version: 1 });
+    await s.inbox.beat("native", "desktop", {
+      version: 1,
+      replies: [{ id: listed.id, result: { items: [{ ...item, projectPath: s.project.cwd }] } }],
+    });
+    const controller = new AbortController();
+    s.approval.mockImplementationOnce(async () => {
+      controller.abort();
+      return { approved: true };
+    });
+    await expect(
+      s.service.call(
+        "inbox.comment",
+        { requestId: "managed", item, body: "Review me" },
+        s.principal,
+        undefined,
+        () => !controller.signal.aborted,
+        { cachedOnly: false },
+      ),
+    ).rejects.toThrow("revoked");
+    expect(s.approval).toHaveBeenCalledWith(
+      expect.objectContaining({ body: "Review me" }),
+      s.project.cwd,
+      s.principal,
+      expect.any(Function),
+      "explicit",
+    );
+    expect((await s.inbox.beat("native", "desktop", { version: 1 })).jobs).toEqual([]);
   });
   it("requires exact owner approval, refuses revoked authority and never replays approved provider writes", async () => {
     const s = await setup();

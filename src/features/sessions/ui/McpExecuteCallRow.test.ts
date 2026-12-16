@@ -26,6 +26,7 @@ function executeBlock(
     { title: name, name, kind: "other", rawInput },
     { title: name, name, kind: "other", rawInput },
   );
+  if (!preview) throw new Error("Expected a tool preview");
   return {
     id: "mcp-exec-1",
     role: "tool",
@@ -88,7 +89,7 @@ describe("McpExecuteCallRow and stats inspection", () => {
     );
     const row = container.querySelector<HTMLElement>('[data-mcp-execute-call="running"]');
     expect(row).not.toBeNull();
-    expect(row?.textContent).toContain("MCP · github/list_issues");
+    expect(row?.textContent).toContain("ByFuse MCP Hub · github/list_issues");
     expect(row?.querySelector('[role="progressbar"]')).toBeNull();
     expect(row?.querySelector("[data-mcp-execute-stats]")).toBeNull();
 
@@ -328,16 +329,16 @@ describe("McpExecuteCallRow and stats inspection", () => {
     if (toggle && toggle.getAttribute("aria-expanded") === "false") {
       act(() => toggle.click());
     }
-    expect(container.textContent).toContain("MCP · jira/search");
+    expect(container.textContent).toContain("ByFuse MCP Hub · jira/search");
     expect(container.textContent).toContain("Page 2 · 2 of 6");
 
     const stopButton = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Stop MCP · jira/search"]',
+      'button[aria-label="Stop ByFuse MCP Hub · jira/search"]',
     );
     expect(stopButton).not.toBeNull();
     act(() => stopButton!.click());
     expect(onStopAgent).toHaveBeenCalledWith(
-      expect.objectContaining({ callId: "mcp-plan-call-1", name: "MCP · jira/search" }),
+      expect.objectContaining({ callId: "mcp-plan-call-1", name: "ByFuse MCP Hub · jira/search" }),
     );
   });
 });

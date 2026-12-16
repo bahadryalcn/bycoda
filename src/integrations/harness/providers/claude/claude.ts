@@ -1,3 +1,4 @@
+import { bykitLaunchChanged } from "../../core/bykitLaunch";
 import { errorText } from "../../../../shared/lib/errors";
 import {
   queueProviderOperation,
@@ -1008,6 +1009,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
   if (
     existing &&
     existing.cwd === input.cwd &&
+    !bykitLaunchChanged(existing.handle) &&
     existing.settingsKey === settingsKey &&
     existing.planning === planning &&
     (existing.launchInstructions ?? "") === launchInstructions
@@ -3062,10 +3064,11 @@ export function configureClaudeChromeAccess(read: () => Promise<boolean>) {
   readChromeAccess = read;
 }
 
-let readBykitHookCommand: (() => Promise<string | undefined>) | undefined;
+type BykitHookReader = (accountId?: string, cwd?: string) => Promise<string | undefined>;
+let readBykitHookCommand: BykitHookReader | undefined;
 
 /** The Host supplies a verified `bykit hook claude` command when bykit is enabled and installed. */
-export function configureClaudeBykitHook(read: (() => Promise<string | undefined>) | undefined) {
+export function configureClaudeBykitHook(read: BykitHookReader | undefined) {
   readBykitHookCommand = read;
 }
 
@@ -3081,8 +3084,9 @@ async function chromeAccess(input: HarnessSessionInput) {
 
 async function bykitHookCommand(input: HarnessSessionInput): Promise<string | undefined> {
   if (!loadClaudeHooks()) return undefined;
-  if (claudeNativeLaunch(input).nativeReadOnly) return undefined;
-  return readBykitHookCommand?.().catch(() => undefined);
+  if (bycodaMcpOnly(input.modelSettings) || claudeNativeLaunch(input).nativeReadOnly)
+    return undefined;
+  return readBykitHookCommand?.(input.providerAccountId, input.cwd).catch(() => undefined);
 }
 
 function bycodaPreToolHookCommand(

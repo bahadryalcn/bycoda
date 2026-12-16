@@ -5,6 +5,8 @@ import { APPEARANCE_DEFAULTS } from "../../../model/appearancePreferences";
 import { loadTranscriptLayout } from "../../../model/appearance";
 import {
   loadDecorativeMotionEnabled,
+  loadFollowSystemMotionEnabled,
+  loadPauseBackgroundsUnfocused,
   noteDisplayRefreshRate,
 } from "../../../model/decorativeMotion";
 import { loadGlassBlur } from "../../../model/glassBlur";
@@ -22,6 +24,7 @@ import {
   loadTabAnimationsEnabled,
   loadWorkingMascot,
 } from "../../../model/settings";
+import { THEME_FIELD_GROUPS, THEME_FIELD_SPECS } from "../../../model/themeSuggestionFields";
 import { normalizeThemeSuggestion } from "../../../model/themeSuggestions";
 import { loadWorkingIndicator } from "../../../model/workingIndicator";
 import { loadWorkspaceBackground } from "../../../model/workspaceBackground";
@@ -37,6 +40,7 @@ vi.mock("../../../model/settings", async (importOriginal) => ({
 
 function mockAppearance(chatBackgroundPath: string | null = null) {
   const fns = {
+    onCollapsedProjectRailMode: vi.fn(),
     onThemePreference: vi.fn(),
     onTint: vi.fn(),
     onAccentColor: vi.fn(),
@@ -71,6 +75,116 @@ const suggest = (extra: Record<string, unknown>) =>
 beforeEach(() => localStorage.clear());
 
 describe("applyThemeSuggestion", () => {
+  it("consumes every grouped field offered to the theme model", () => {
+    const { appearance } = mockAppearance();
+    const missing = new Set<string>();
+    for (const group of THEME_FIELD_GROUPS) {
+      const fields = Object.fromEntries(
+        Object.entries(THEME_FIELD_SPECS[group]).map(([key, spec]) => {
+          missing.add(group + "." + key);
+          const value =
+            spec.kind === "flag"
+              ? false
+              : spec.kind === "choice"
+                ? spec.values[0]
+                : spec.kind === "color"
+                  ? "#123456"
+                  : spec.kind === "font"
+                    ? "Consolas"
+                    : spec.min;
+          return [key, value];
+        }),
+      );
+      const suggestion = suggest({ [group]: fields });
+      const kept = suggestion[group]!;
+      expect(Object.keys(kept).sort()).toEqual(Object.keys(fields).sort());
+      applyThemeSuggestion(appearance, {
+        ...suggestion,
+        [group]: new Proxy(kept, {
+          get(target, key) {
+            missing.delete(group + "." + String(key));
+            return Reflect.get(target, key);
+          },
+        }),
+      });
+    }
+    expect([...missing]).toEqual([]);
+  });
+  it("applies the remaining layout and motion controls without losing false values", () => {
+    const { appearance, fns } = mockAppearance();
+    applyThemeSuggestion(
+      appearance,
+      suggest({
+        interface: { wheelZoom: false, collapsedProjectRail: "hidden", groupDelayMs: 950 },
+        motion: { followSystemMotion: false, pauseBackgroundsUnfocused: false },
+      }),
+    );
+    expect(fns.onPreferences).toHaveBeenCalledWith(expect.objectContaining({ wheelZoom: false }));
+    expect(fns.onCollapsedProjectRailMode).toHaveBeenCalledWith("hidden");
+    expect(loadSessionListDisplay().groupDelayMs).toBe(950);
+    expect(loadFollowSystemMotionEnabled()).toBe(false);
+    expect(loadPauseBackgroundsUnfocused()).toBe(false);
+  });
+
+  it("keeps the top-level design fields together with the same preferences update", () => {
+    const { appearance, fns } = mockAppearance();
+    applyThemeSuggestion(
+      appearance,
+      suggest({
+        scheme: "light",
+        canvas: "pure",
+        darkLightness: 9,
+        interfaceFont: "Segoe UI",
+        codeFont: "Consolas",
+        codeTheme: "dracula",
+        density: "touch",
+        gradient: {
+          name: "Fog",
+          type: "linear",
+          angle: 80,
+          stops: ["#112233", "#334455", "#667788"],
+        },
+      }),
+    );
+    expect(fns.onThemePreference).toHaveBeenCalledWith("light");
+    expect(fns.onTint).toHaveBeenCalledWith(base.hue, base.saturation);
+    expect(fns.onDarkLightness).toHaveBeenCalledWith(9);
+    expect(fns.onAccentColor).toHaveBeenCalledOnce();
+    expect(fns.onPreferences).toHaveBeenCalledWith(
+      expect.objectContaining({
+        canvasBackground: "pure",
+        interfaceFont: "Segoe UI",
+        codeFont: "Consolas",
+        codeTheme: "dracula",
+        controlDensity: "touch",
+      }),
+    );
+    expect(loadWorkspaceBackground()).toMatchObject({
+      enabled: true,
+      style: "linear",
+      angle: 80,
+      colors: ["#112233", "#334455", "#667788"],
+    });
+  });
+  it("merges image readability with the other requested preferences exactly once", () => {
+    const { appearance, fns } = mockAppearance();
+    applyThemeSuggestion(
+      appearance,
+      suggest({
+        image: { layer: false },
+        interface: { passiveText: 80 },
+        chat: { lineSpacing: 2 },
+      }),
+    );
+    expect(fns.onPreferences).toHaveBeenCalledOnce();
+    expect(fns.onPreferences).toHaveBeenCalledWith(
+      expect.objectContaining({
+        chatBackgroundLayer: false,
+        passiveText: 80,
+        transcriptLineSpacing: 2,
+      }),
+    );
+  });
   it("switches the previous gradient off when the new look has none, and replaces it otherwise", () => {
     const { appearance } = mockAppearance();
     applyThemeSuggestion(
@@ -117,7 +231,12 @@ describe("applyThemeSuggestion", () => {
           terminalWeight: 500,
           terminalLineHeight: 1.15,
         },
-        interface: { contrast: 120, surfaceContrast: 130, accentReadability: "strong" },
+        interface: {
+          contrast: 120,
+          passiveText: 78,
+          surfaceContrast: 130,
+          accentReadability: "strong",
+        },
       }),
     );
     expect(fns.onPreferences).toHaveBeenCalledOnce();
@@ -134,6 +253,7 @@ describe("applyThemeSuggestion", () => {
       terminalWeight: 500,
       terminalLineHeight: 1.15,
       contrast: 120,
+      passiveText: 78,
       surfaceContrast: 130,
       accentReadability: "strong",
     });

@@ -14,7 +14,7 @@ import { saveFileCopy } from "../../platform/tauri/fs";
 import { shouldHandleGlobalEscape } from "../../shared/ui/overlay";
 import { framePng, screenshotName } from "./model/screenshot";
 import { DeviceInspector } from "./ui/DeviceInspector";
-import { presentRemoteError } from "../connections/public/remoteFailure";
+import { isTransientTransportError, presentRemoteError } from "../connections/public/remoteFailure";
 import { useGracedFailure } from "../connections/public/transientFailure";
 import { recordUiLog } from "../diagnostics/public/uiLog";
 import { useDeviceStatus } from "./hooks/useDeviceStatus";
@@ -50,7 +50,14 @@ import {
   rasterizeImageAnnotations,
   type ImageAnnotationDocument,
 } from "../../shared/ui/ImageAnnotationCanvas";
-import { Check, MessageSquarePlus, MoreHorizontal, RotateCcw, Trash2 } from "../../shared/ui/icons";
+import {
+  AiIdea,
+  Check,
+  MessageSquarePlus,
+  MoreHorizontal,
+  RotateCcw,
+  Trash2,
+} from "../../shared/ui/icons";
 import "./DevicePanel.css";
 import { hitTestDeviceNodes } from "./deviceInspector";
 import {
@@ -60,10 +67,6 @@ import {
   reconcileDeviceImageTransfer,
   type DeviceImageTransferOperation,
 } from "./deviceImageComposer";
-import {
-  buildVisualAssistDraft,
-  DecisionAssistTrigger,
-} from "../decision-assist/public/decisionAssist";
 import type {
   DeviceAction,
   DeviceFrame,
@@ -141,6 +144,7 @@ type DevicePanelProps = {
     frame: DeviceFrame,
     comment: string,
     operation?: DeviceImageTransferOperation,
+    intent?: "review",
   ) => Promise<void>;
   draftScope?: string;
 };
@@ -223,6 +227,7 @@ function DevicePanelSurface({
   }, []);
   const [control, setControl] = useState(false);
   const [controlStatus, setControlStatus] = useState<DeviceControlStatus>();
+  const claimOnInput = useRef<(status: DeviceControlStatus) => Promise<void>>(async () => {});
   const [controlError, setControlError] = useState<string>();
   const [controlLease, setControlLease] = useState<DeviceControlLease>();
   const controlLeaseRef = useRef(controlLease);
@@ -401,7 +406,7 @@ function DevicePanelSurface({
   const typingTarget = useRef<HTMLButtonElement | null>(null);
   const queuedText = useRef<{
     command: Extract<DeviceAction, { type: "type" }>;
-    leaseId: string;
+    leaseId?: string;
     deviceId: string;
     scope: object;
   } | null>(null);
@@ -474,7 +479,9 @@ function DevicePanelSurface({
         if (current()) commit(value);
       } catch (cause) {
         if (current()) {
-          setError(presentRemoteError(cause, { explicit: true }));
+          // A refresh is a repeatable read. Keep action failures immediate and never replay input.
+          if (name !== "refresh" || !isTransientTransportError(cause))
+            setError(presentRemoteError(cause, { explicit: true }));
           if (name === "status") setStatus(undefined);
           if (name === "refresh") {
             setDiscoveryUnavailable(true);
@@ -592,23 +599,15 @@ function DevicePanelSurface({
   const requestId = deviceRequest?.id;
   const requestedDevice = deviceRequest?.deviceId;
   const applyDevices = useCallback(
-    (value: Awaited<ReturnType<DevicePanelApi["list"]>>, background = false) => {
+    (value: Awaited<ReturnType<DevicePanelApi["list"]>>) => {
       const warning = value.errors.length ? value.errors.join("\n") : undefined;
-      if (background && warning)
-        recordUiLog("warn", "devices.list", "Background discovery reported platform errors", {
+      if (warning)
+        recordUiLog("warn", "devices.list", "Device discovery reported platform errors", {
           count: value.errors.length,
         });
-      setListFailure(background && warning ? { cause: warning, disconnected: false } : undefined);
+      setListFailure(warning ? { cause: warning, disconnected: false } : undefined);
       setDiscoveryUnavailable(value.errors.length > 0);
-      if (!background && !retainedOutcome.current) {
-        setErrorOperation("refresh");
-        setError(warning);
-      } else if (
-        background &&
-        !warning &&
-        !retainedOutcome.current &&
-        errorOperationRef.current === "refresh"
-      ) {
+      if (!warning && !retainedOutcome.current && errorOperationRef.current === "refresh") {
         setError(undefined);
       }
       // Failed discovery cannot confirm that previously observed devices went away.
@@ -682,7 +681,7 @@ function DevicePanelSurface({
       .then(
         (value) => {
           if (!active) return;
-          applyDevices(value, true);
+          applyDevices(value);
         },
         (cause: unknown) => {
           if (active) {
@@ -730,6 +729,7 @@ function DevicePanelSurface({
     let timer: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
     let refreshScheduled = false;
+    let lastCaptureAt = -Infinity;
     const poll = async () => {
       refreshScheduled = false;
       if (cancelled) return;
@@ -743,6 +743,7 @@ function DevicePanelSurface({
       ) {
         try {
           const value = await capture(selected, true);
+          lastCaptureAt = performance.now();
           if (!cancelled && revision === inputRevision.current) {
             setFrame(value);
             setFrameStale(false);
@@ -778,7 +779,10 @@ function DevicePanelSurface({
       if (capturePending.current || failures || refreshScheduled) return;
       refreshScheduled = true;
       clearTimeout(timer);
-      timer = setTimeout(() => void poll(), DEVICE_STILL_MIN_GAP_MS);
+      // Allow one display frame for the input to land, respecting the gap from
+      // the last capture even when a burst of input arrives just after it.
+      const remaining = DEVICE_STILL_MIN_GAP_MS - (performance.now() - lastCaptureAt);
+      timer = setTimeout(() => void poll(), Math.max(16, remaining));
     };
     void poll();
     return () => {
@@ -787,24 +791,46 @@ function DevicePanelSurface({
       if (timer) clearTimeout(timer);
     };
   }, [live, selected, capture, status?.running, visible, skipStillCapture]);
+  // An agent can keep working while the panel is only watching. The first real
+  // input claims the observed agent's device and continues with the returned lease.
+  const agentControl =
+    !control &&
+    controlStatus?.deviceId === selected &&
+    controlStatus.busy &&
+    controlStatus.heldBy &&
+    controlStatus.heldBy.kind !== "controller"
+      ? controlStatus
+      : undefined;
+  const inputLease = async () => {
+    if (!controlLeaseRef.current && agentControl) await claimOnInput.current(agentControl);
+    const lease = controlLeaseRef.current;
+    if (
+      !lease ||
+      lease.deviceId !== selected ||
+      lease.expiresAt <= Date.now() ||
+      (controlLease && controlLease.leaseId !== lease.leaseId) ||
+      !visibleRef.current ||
+      selectedRef.current !== selected ||
+      currentScope.current !== scope
+    )
+      throw new Error("DEVICE_CONTROL_LEASE_INVALID");
+    return lease;
+  };
   const action = (command: DeviceAction) => {
     const deviceId = selected;
     void execute(
       command.type,
       async (isCurrent) => {
-        if (
-          !controlLease?.leaseId ||
-          controlLease.deviceId !== selected ||
-          controlLease.expiresAt <= Date.now()
-        )
-          throw new Error("DEVICE_CONTROL_LEASE_INVALID");
+        const lease = await inputLease();
+        if (!isCurrent()) throw new Error("DEVICE_CONTROL_LEASE_INVALID");
         setInspection(undefined);
         setSelectedNode("");
         if (command.type === "fold" || command.type === "rotate") {
           setFrameStale(true);
           setImageSize({ width: 0, height: 0 });
         }
-        const output = await api.action(selected, command, controlLease.leaseId);
+        liveStream.expectFrame(selected);
+        const output = await api.action(selected, command, lease.leaseId);
         // The video stream already shows the result; a still capture would only delay input.
         if (!isCurrent() || streaming) return { output, frame: undefined, error: undefined };
         if (live && capturePending.current) return { output, frame: undefined, error: undefined };
@@ -863,7 +889,10 @@ function DevicePanelSurface({
   ) => {
     if (!current()) return;
     setErrorOperation(operation);
-    setError(presentRemoteError(cause, { explicit: true }));
+    const message = presentRemoteError(cause, { explicit: true });
+    // Screen mapping fails before dispatch. Only this rejection has a known input outcome.
+    const screenFailure = message.split("DEVICE_SCREEN_SIZE_UNAVAILABLE:")[1];
+    setError(screenFailure?.split(" The operation outcome is unknown")[0]?.trim() || message);
     if (/DEVICE_CONTROL_LEASE_INVALID/.test(String(cause))) {
       setControl(false);
       setControlLease(undefined);
@@ -911,7 +940,7 @@ function DevicePanelSurface({
     const deviceId = selected;
     const requestScope = scope;
     const leaseId = controlLeaseRef.current?.leaseId;
-    if (!leaseId) return;
+    if (!leaseId && !agentControl) return;
     // Merge only unsent consecutive characters. Never cross a tap, editing key or lease.
     const tail = queuedText.current;
     if (
@@ -941,16 +970,11 @@ function DevicePanelSurface({
     setSelectedNode("");
     enqueueInput(async () => {
       if (queuedText.current?.command === command) queuedText.current = null;
-      const lease = controlLeaseRef.current;
-      if (
-        !current() ||
-        !visibleRef.current ||
-        lease?.leaseId !== leaseId ||
-        lease.deviceId !== deviceId ||
-        lease.expiresAt <= Date.now()
-      )
-        return;
+      if (!current() || !visibleRef.current) return;
       try {
+        const lease = await inputLease();
+        if (!current() || (leaseId && lease.leaseId !== leaseId)) return;
+        liveStream.expectFrame(deviceId);
         const output = await api.action(deviceId, input, lease.leaseId);
         if (!current()) return;
         setOutput(output);
@@ -971,7 +995,7 @@ function DevicePanelSurface({
   };
   // A Host that speaks the touch protocol follows the pointer while it moves, so scrolls and
   // drags track the finger. A failed live touch is reported, never replayed as press or swipe.
-  const startLiveTouch = (start: TouchPoint, pointerId: number, leaseId: string) => {
+  const startLiveTouch = (start: TouchPoint, pointerId: number, leaseId?: string) => {
     const touch = api.touch;
     if (!touch) return;
     const deviceId = selected;
@@ -982,17 +1006,22 @@ function DevicePanelSurface({
     const session = createTouchSession({
       start,
       after: inputQueue.current,
-      gate: () => {
-        const lease = controlLeaseRef.current;
-        return (
-          current() &&
-          visibleRef.current &&
-          lease?.leaseId === leaseId &&
-          lease.deviceId === deviceId &&
-          lease.expiresAt > Date.now()
-        );
+      gate: async () => {
+        if (!current() || !visibleRef.current) return false;
+        try {
+          const lease = await inputLease();
+          if (!current() || (leaseId && lease.leaseId !== leaseId)) return false;
+          leaseId = lease.leaseId;
+          return true;
+        } catch (cause) {
+          reportGestureFailure(cause, "press", deviceId, current);
+          return false;
+        }
       },
-      send: (phase, point) => touch(deviceId, { phase, x: point.x, y: point.y }, leaseId),
+      send: (phase, point) => {
+        if (phase === "move" || phase === "up") liveStream.expectFrame(deviceId);
+        return touch(deviceId, { phase, x: point.x, y: point.y }, leaseId!);
+      },
       onFailure: (cause) => reportGestureFailure(cause, "press", deviceId, current),
     });
     const entry = { session, pointerId };
@@ -1093,17 +1122,20 @@ function DevicePanelSurface({
     const { claimControl, releaseControl, controlStatus: readControl } = api;
     if (!controlReady || !claimControl || !releaseControl) return;
     let current = true;
-    let reading = false;
+    let reading: symbol | undefined;
     let claimingRequest: string | undefined;
     // A rejected read is "unknown", not "not held": only a run of failures drops control.
     let failures = 0;
-    const refresh = async () => {
-      if (document.hidden || pending.current || reading) return;
-      reading = true;
+    const refresh = async (manual?: DeviceControlStatus) => {
+      if (document.hidden || (!manual && (pending.current || reading))) return;
+      if (manual && (manual.deviceId !== selected || controlLeaseRef.current || claimingRequest))
+        return;
+      // A manual handoff supersedes an outstanding background status read.
+      const attempt = (reading = Symbol());
       const leaseAtRead = controlLeaseRef.current;
       try {
-        const value = await readControl?.(selected);
-        if (!current || controlLeaseRef.current !== leaseAtRead) return;
+        const value = manual ?? (await readControl?.(selected));
+        if (!current || reading !== attempt || controlLeaseRef.current !== leaseAtRead) return;
         failures = 0;
         setControlStatus(value);
         if (leaseAtRead) {
@@ -1117,11 +1149,13 @@ function DevicePanelSurface({
           delete claimRequests.current[selected];
         }
         // A previous claim can have reached the Host even if its reply was lost.
-        if (annotating || (value?.busy && !claimRequests.current[selected])) return;
+        if (annotating || (value?.busy && !manual && !claimRequests.current[selected])) return;
         const requestId = (claimRequests.current[selected] ??= crypto.randomUUID());
         claimingRequest = requestId;
         try {
-          const lease = await claimControl(selected, requestId);
+          const lease = manual?.heldBy
+            ? await claimControl(selected, requestId, manual.heldBy)
+            : await claimControl(selected, requestId);
           if (!current || selectedRef.current !== selected || !visibleRef.current) {
             await releaseControl(selected, lease.leaseId).catch(() => {});
             return;
@@ -1133,6 +1167,11 @@ function DevicePanelSurface({
           setControl(true);
         } catch (cause) {
           if (!current) return;
+          if (manual) {
+            if (/DEVICE_CONTROL_BUSY|DEVICE_CONTROL_LEASE_INVALID/.test(String(cause)))
+              delete claimRequests.current[selected];
+            throw cause;
+          }
           if (/DEVICE_CONTROL_BUSY|DEVICE_CONTROL_LEASE_INVALID/.test(String(cause))) {
             delete claimRequests.current[selected];
             setControlStatus({ deviceId: selected, busy: true });
@@ -1141,19 +1180,22 @@ function DevicePanelSurface({
         } finally {
           claimingRequest = undefined;
         }
-      } catch {
-        if (!current || ++failures < CONTROL_STATUS_MAX_FAILURES) return;
+      } catch (cause) {
+        if (manual) throw cause;
+        if (!current || reading !== attempt || ++failures < CONTROL_STATUS_MAX_FAILURES) return;
         setControl(false);
         setControlStatus(undefined);
       } finally {
-        reading = false;
+        if (reading === attempt) reading = undefined;
       }
     };
+    claimOnInput.current = refresh;
     const poll = () => void refresh().catch(() => {});
     poll();
     const timer = setInterval(poll, 10000);
     return () => {
       current = false;
+      claimOnInput.current = async () => {};
       if (claimingRequest && claimRequests.current[selected] === claimingRequest)
         delete claimRequests.current[selected];
       clearInterval(timer);
@@ -1163,10 +1205,11 @@ function DevicePanelSurface({
   const canControlDevice =
     canViewDevice &&
     controlReady &&
-    control &&
-    !!controlLease?.leaseId &&
-    controlLease.deviceId === selected &&
-    controlLease.expiresAt > Date.now() &&
+    (!!agentControl ||
+      (control &&
+        !!controlLease?.leaseId &&
+        controlLease.deviceId === selected &&
+        controlLease.expiresAt > Date.now())) &&
     !!status?.agentInstalled &&
     !connectionUnavailable &&
     !liveCaptureUnavailable &&
@@ -1247,28 +1290,34 @@ function DevicePanelSurface({
     setSurface((current) => (current === name ? undefined : name));
   };
   const imageSource = (value: DeviceFrame) => `data:${value.mime};base64,${value.base64}`;
-  const addImage = () => {
-    if (!device || !onAddImage || !draft) return;
-    const currentDevice = device;
-    const currentDraft = draft;
+  const addImage = (intent?: "review") => {
+    if (!device || !onAddImage) return;
+    const reviewScreen = intent === "review" && !annotating;
+    const currentDraft = reviewScreen ? undefined : draft;
+    let still: DeviceFrame | undefined;
+    try {
+      still = reviewScreen ? (liveStream.picture ? liveStream.snapshot() : frame) : draft?.frame;
+    } catch {
+      still = undefined;
+    }
+    if (!still) {
+      setDeviceNotice({ text: t("Could not read image."), error: true });
+      return;
+    }
     void execute(
       "addImage",
       async (isCurrent) => {
-        const image = await rasterizeImageAnnotations(
-          imageSource(currentDraft.frame),
-          currentDraft.document,
-        );
+        const image = currentDraft?.document.marks.length
+          ? await rasterizeImageAnnotations(imageSource(still), currentDraft.document)
+          : still;
         if (!isCurrent()) return;
         try {
           await onAddImage(
-            currentDevice,
-            {
-              mime: image.mime,
-              base64: image.base64,
-              capturedAt: currentDraft.frame.capturedAt,
-            },
-            currentDraft.comment,
-            currentDraft.transferOperation,
+            device,
+            { mime: image.mime, base64: image.base64, capturedAt: still.capturedAt },
+            currentDraft?.comment ?? "",
+            draft?.transferOperation,
+            intent,
           );
           if (isCurrent())
             updateDraft((value) => ({
@@ -1281,9 +1330,18 @@ function DevicePanelSurface({
             (cause instanceof DeviceImageDraftDeliveryUncertainError ||
               cause instanceof DeviceImageDraftChangedError)
           )
-            updateDraft((value) => ({
-              ...value,
-              transferOperation: cause.operation,
+            setAnnotations((values) => ({
+              ...values,
+              [selected]: {
+                ...(values[selected] ?? {
+                  frame: still,
+                  document: { marks: [] },
+                  undo: [],
+                  redo: [],
+                  comment: "",
+                }),
+                transferOperation: cause.operation,
+              },
             }));
           else if (isCurrent() && cause instanceof DeviceImageDraftRejectedError)
             updateDraft((value) => ({
@@ -1314,14 +1372,14 @@ function DevicePanelSurface({
     return () => clearTimeout(timer);
   }, [inspection]);
   const inspectDevice = () => {
-    if (!api.inspect || !controlLease?.leaseId) return;
+    if (!api.inspect || (!controlLease?.leaseId && !agentControl)) return;
     setLive(false);
     setInspection(undefined);
     setSelectedNode("");
     setHoveredNode("");
     void execute(
       "inspect",
-      () => api.inspect!(selected, controlLease.leaseId),
+      async () => api.inspect!(selected, (await inputLease()).leaseId),
       (value) => {
         setFrame(value.frame);
         setImageSize({ width: 0, height: 0 });
@@ -1439,7 +1497,6 @@ function DevicePanelSurface({
       api,
       selected,
       visible,
-      controlLease?.leaseId,
       controlEnabled,
       captureFailed,
       frameStale,
@@ -1497,6 +1554,15 @@ function DevicePanelSurface({
     (listFailure?.disconnected &&
       (discoveryFailure.visibleError || (error && errorOperation === "refresh")))
       ? t("The device connection is unavailable. Refresh devices to reconnect.")
+      : undefined;
+  const occupied =
+    controlReady &&
+    !control &&
+    !annotating &&
+    !agentControl &&
+    controlStatus?.busy &&
+    controlStatus.deviceId === selected
+      ? controlStatus
       : undefined;
   const controlReason =
     toolbarReason ??
@@ -1640,64 +1706,20 @@ function DevicePanelSurface({
               onSelect={selectDevice}
               onRefresh={refreshDevices}
             >
-              {device && frame ? (
-                <DecisionAssistTrigger<{ deviceId: string }>
-                  kind="visual"
-                  iconOnly
+              {device && onAddImage && (shownFrame || liveStream.picture) ? (
+                <Button
+                  type="button"
+                  variant="ghost"
                   size="sm"
-                  label={t("Review UI regressions")}
-                  cwd={transferScope?.cwd}
-                  scopeKey={`${transferScope?.cwd ?? ""}:${selected}`}
-                  buildDraft={() => {
-                    const width = frame.sourceWidth ?? imageSize.width;
-                    const height = frame.sourceHeight ?? imageSize.height;
-                    return {
-                      ...buildVisualAssistDraft({
-                        surface: "device",
-                        targetLabel: `${device.name} (${platformVersionLabel(device) ?? device.platform})`,
-                        dimensions: width > 0 && height > 0 ? { width, height } : undefined,
-                        issues: [deviceNotice?.text ?? ""],
-                        annotationComment: annotations[selected]?.comment,
-                        labels: {
-                          passNoRegression: t("Mark visual check passed"),
-                          investigateLayout: t("Flag layout or clipping issue"),
-                          investigateThemeContrast: t("Flag theme or contrast issue"),
-                          captureFollowupTask: t("Prepare UI follow-up note"),
-                        },
-                      }),
-                      snapshot: { deviceId: selected },
-                    };
-                  }}
-                  onApply={(choiceId, snapshot) => {
-                    if (snapshot && snapshot.deviceId !== selected) return;
-                    if (choiceId === "pass_no_regression") {
-                      setDeviceNotice({ error: false, text: t("UI regression review passed.") });
-                      return;
-                    }
-                    const note =
-                      choiceId === "investigate_layout"
-                        ? t("Check layout, spacing, or clipping regression on this view.")
-                        : choiceId === "investigate_theme_contrast"
-                          ? t("Check theme token, color, or contrast regression on this view.")
-                          : t("Follow up on UI issue observed in this view.");
-                    if (annotations[selected]) {
-                      setAnnotationState((current) => {
-                        const existing = current[selected];
-                        if (!existing) return current;
-                        return {
-                          ...current,
-                          [selected]: {
-                            ...existing,
-                            comment: existing.comment.trim()
-                              ? `${existing.comment}\n${note}`
-                              : note,
-                          },
-                        };
-                      });
-                    }
-                    setDeviceNotice({ error: false, text: note });
-                  }}
-                />
+                  iconOnly
+                  label={t("Add screenshot to chat for review")}
+                  loading={operation === "addImage"}
+                  disabled={unavailable("addImage")}
+                  disabledReason={t("Wait for the current operation to finish")}
+                  onClick={() => addImage("review")}
+                >
+                  <AiIdea className="icon-sm" strokeWidth={1.5} aria-hidden />
+                </Button>
               ) : null}
               {!device && optionsButton("bottom")}
             </DeviceBar>
@@ -1725,7 +1747,11 @@ function DevicePanelSurface({
                 onDismiss: () => setDeviceNotice(undefined),
               }
             }
-            reason={toolbarReason || undefined}
+            reason={
+              toolbarReason ||
+              (!control && controlError) ||
+              (occupied ? t("Device control held by another controller") : undefined)
+            }
           />
           <div
             {...surfaceAttributes({ variant: "canvas" }, "device-panel-stage")}
@@ -1913,13 +1939,13 @@ function DevicePanelSurface({
                       if (
                         liveTouchSupported &&
                         device?.platform === "android" &&
-                        controlLease?.leaseId
+                        (controlLease?.leaseId || agentControl)
                       ) {
                         gesture.current = null;
                         startLiveTouch(
                           touchPoint(event, bounds),
                           event.pointerId,
-                          controlLease.leaseId,
+                          controlLease?.leaseId,
                         );
                         return;
                       }
@@ -2190,7 +2216,7 @@ function DevicePanelSurface({
                         disabledReason: t(
                           "Wait for the current device action to finish, or set up the device first.",
                         ),
-                        onClick: addImage,
+                        onClick: () => addImage(),
                       }
                     : undefined
                 }
@@ -2598,7 +2624,7 @@ function DevicePanelSurface({
                   disabledReason={t(
                     "Wait for the current device action to finish, or set up the device first.",
                   )}
-                  onClick={addImage}
+                  onClick={() => addImage()}
                 >
                   {t("Add marked image to draft")}
                 </Button>

@@ -1,5 +1,6 @@
 /** Native provider credentials stay in the desktop. Only these inbox operations
  * cross the host heartbeat bridge; no arbitrary Tauri command can be submitted. */
+import { messagingServices } from "../../../shared/model/managedIntegrations";
 import {
   isRemoteJiraOperation,
   jiraBoardActions,
@@ -139,7 +140,7 @@ export type RemoteInboxRecordBundleResult = {
 };
 export type RemoteInboxOperation =
   | RemoteJiraOperation
-  | { action: "providers" }
+  | { action: "providers"; managed?: boolean }
   | {
       action: "list";
       projects: { path: string }[];
@@ -195,14 +196,40 @@ export type RemoteInboxOperation =
       expectedHeadOid?: string;
     };
 type MessageAccount = { accountId: string; accountRevision: number };
-export type RemoteMessageOperation =
+export type ManagedMessageProvider = (typeof messagingServices)[number];
+export type ManagedMessageOperation =
+  | { action: "message-managed-accounts"; provider: ManagedMessageProvider }
+  | (MessageAccount & {
+      action: "message-managed-threads";
+      provider: ManagedMessageProvider;
+      limit?: number;
+    })
+  | (MessageAccount & {
+      action: "message-managed-messages";
+      provider: ManagedMessageProvider;
+      threadId: string;
+      before?: string;
+      limit?: number;
+    });
+export type MobileMessageOperation =
   | { action: "message-accounts" }
   | (MessageAccount & { action: "message-list" })
   | (MessageAccount & { action: "message-page"; threadId: string; before?: string })
   | (MessageAccount & { action: "message-reply"; threadId: string; body: string });
+export type RemoteMessageOperation = MobileMessageOperation | ManagedMessageOperation;
+
+export const MANAGED_MESSAGE_MAX_LIMIT = 50;
+
+const managedMessageProviderSet = new Set<string>(messagingServices);
+
+function validMessageToken(value: unknown, max: number): value is string {
+  return (
+    typeof value === "string" && value.length > 0 && value.length <= max && !/\p{Cc}/u.test(value)
+  );
+}
 
 // Keep this parser separate from work-item tools. Mail access belongs to the paired owner.
-export function parseMessageOperation(input: Record<string, unknown>): RemoteMessageOperation {
+export function parseMessageOperation(input: Record<string, unknown>): MobileMessageOperation {
   const { action, accountId, accountRevision, threadId, before, body } = input;
   if (action === "message-accounts") return { action };
   const valid = (value: unknown, max: number): value is string =>
@@ -227,6 +254,68 @@ export function parseMessageOperation(input: Record<string, unknown>): RemoteMes
   )
     return { action, accountId, accountRevision, threadId, body };
   throw new Error("Invalid messaging request.");
+}
+
+/** Read-only managed MCP message operations. Kept separate from phone RPC and never sends. */
+export function parseManagedMessageOperation(
+  input: Record<string, unknown>,
+): ManagedMessageOperation {
+  const { action, provider, accountId, accountRevision, threadId, before, limit } = input;
+  if (typeof provider !== "string" || !managedMessageProviderSet.has(provider))
+    throw new Error("Unsupported messaging integration.");
+  const scopedProvider = provider as ManagedMessageProvider;
+  if (action === "message-managed-accounts") {
+    return { action, provider: scopedProvider };
+  }
+  if (
+    !validMessageToken(accountId, 200) ||
+    typeof accountRevision !== "number" ||
+    !Number.isSafeInteger(accountRevision) ||
+    accountRevision < 1
+  )
+    throw new Error("Invalid messaging account.");
+  if (
+    limit !== undefined &&
+    (typeof limit !== "number" ||
+      !Number.isSafeInteger(limit) ||
+      limit < 1 ||
+      limit > MANAGED_MESSAGE_MAX_LIMIT)
+  )
+    throw new Error("Invalid messaging limit.");
+  if (action === "message-managed-threads") {
+    return {
+      action,
+      provider: scopedProvider,
+      accountId,
+      accountRevision,
+      ...(limit !== undefined ? { limit } : {}),
+    };
+  }
+  if (action === "message-managed-messages") {
+    if (!validMessageToken(threadId, 2048)) throw new Error("Invalid conversation.");
+    if (before != null && !validMessageToken(before, 2048))
+      throw new Error("Invalid conversation cursor.");
+    return {
+      action,
+      provider: scopedProvider,
+      accountId,
+      accountRevision,
+      threadId,
+      ...(before ? { before } : {}),
+      ...(limit !== undefined ? { limit } : {}),
+    };
+  }
+  throw new Error("Invalid managed messaging request.");
+}
+
+export function isManagedMessageOperation(
+  operation: RemoteInboxOperation | RemoteMessageOperation,
+): operation is ManagedMessageOperation {
+  return (
+    operation.action === "message-managed-accounts" ||
+    operation.action === "message-managed-threads" ||
+    operation.action === "message-managed-messages"
+  );
 }
 
 export function isMessageOperation(

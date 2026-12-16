@@ -3,6 +3,7 @@ import {
   DecisionDiscoverySettingsPatchSchema,
   DecisionFirstRunSchema,
   DecisionLocalInstallParamsSchema,
+  DecisionLocalStartParamsSchema,
   DecisionManualVerifyParamsSchema,
   DecisionModelIdParamsSchema,
   DecisionRequestSchema,
@@ -138,11 +139,14 @@ export async function handleDecisionModelsRpc(
       );
       break;
 
-    case "decisionModels.local.start":
-      request.result = await service.startLocal(
-        DecisionSourceIdParamsSchema.parse(request.params).id,
-      );
+    case "decisionModels.local.start": {
+      const params = DecisionLocalStartParamsSchema.parse(request.params);
+      request.result =
+        "id" in params
+          ? await service.startLocal(params.id)
+          : await service.warmLocal(params.taskType);
       break;
+    }
 
     case "decisionModels.local.stop":
       request.result = await service.stopLocal(

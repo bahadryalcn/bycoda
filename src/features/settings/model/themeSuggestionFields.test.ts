@@ -95,12 +95,14 @@ describe("sanitizeThemeGroup", () => {
       sanitizeThemeGroup("interface", {
         glassBlur: "theme",
         glassOpacity: 120,
+        passiveText: 95,
         scrollbarColor: "custom",
         scrollbarCustomColor: "#AABBCC",
       }),
     ).toEqual({
       glassBlur: "theme",
       glassOpacity: 100,
+      passiveText: 92,
       scrollbarColor: "custom",
       scrollbarCustomColor: "#aabbcc",
     });

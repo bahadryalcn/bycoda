@@ -170,7 +170,7 @@ export function useProjectOpen({
           break;
         case "activate":
           setProjectCwd(last.path);
-          activateTab(last.tabId, last.paneId);
+          activateTab(last.tabId, last.paneId, "project");
           break;
         case "keep":
           setProjectCwd(last.path);
@@ -209,7 +209,7 @@ export function useProjectOpen({
     [openProjects, workspaceNavigation.cancel, workspaceNavigation.selectProject],
   );
 
-  // Folders opened from elsewhere in the app (cloned repositories or OS drops onto the project rail).
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Subscribe to window project-open events from clones and OS drops while the workspace is mounted.
   useEffect(() => {
     const open = (event: Event) => {
       const detail = (event as CustomEvent<{ path?: unknown; paths?: unknown }>).detail;

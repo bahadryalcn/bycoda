@@ -70,6 +70,7 @@ export function sourceLabel(source: string): string {
   if (source === "claude-project") return t("Claude Code project");
   if (source === "codex-project") return t("Codex project");
   if (source === "claude") return MCP_PROVIDER_LABELS.claude;
+  if (source === "claude_desktop") return MCP_PROVIDER_LABELS.claude_desktop;
   if (source === "codex") return MCP_PROVIDER_LABELS.codex;
   if (source === "opencode") return MCP_PROVIDER_LABELS.opencode;
   const providerLabels: Record<string, string> = {

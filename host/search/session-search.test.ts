@@ -8,6 +8,91 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
+it.skipIf(process.env.BYCODA_HOST_READ_POOL === "0")(
+  "reads indexed results while the writer is occupied",
+  async () => {
+    const { store } = await setup();
+    const search = new SessionSearch(store);
+    await search.ready;
+    let enter!: () => void;
+    let release!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      enter = resolve;
+    });
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const writer = store.db.scope(async () => {
+      enter();
+      await blocked;
+    });
+    await entered;
+    try {
+      search.start();
+      await expect(
+        Promise.race([
+          search.searchContent({ query: "find" }),
+          new Promise((resolve) => setTimeout(() => resolve("writer blocked the reader"), 1200)),
+        ]),
+      ).resolves.toMatchObject({ sessions: [] });
+    } finally {
+      release();
+      await writer;
+      search.close();
+      await (search as unknown as { catchUp(): Promise<void> }).catchUp();
+    }
+  },
+);
+
+it("returns indexed matches without waiting for a blocked background transcript", async () => {
+  const { store, id } = await setup();
+  const search = new SessionSearch(store);
+  const value = await store.session(id);
+  let release!: () => void;
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const load = vi.spyOn(store, "session").mockImplementation(async () => {
+    await blocked;
+    return {
+      ...value,
+      session: { ...value.session, blocks: [{ id: "one", role: "user", text: "İş be" }] },
+    } as never;
+  });
+  try {
+    search.start();
+    await vi.waitFor(() => expect(load).toHaveBeenCalled());
+    const first = await Promise.race([
+      search.searchContent({ query: "be" }),
+      new Promise((resolve) => setTimeout(() => resolve("blocked"), 500)),
+    ]);
+    expect(first).toMatchObject({ pending: 1, sessions: [] });
+    release();
+    await vi.waitFor(async () =>
+      expect((await search.searchContent({ query: "is" })).sessions[0]?.sessionId).toBe(id),
+    );
+    const prepare = vi.spyOn(store.db, "prepare");
+    await search.searchContent({ query: "be" });
+    expect(
+      prepare.mock.calls.some(([sql]) =>
+        String(sql).includes("SELECT DISTINCT session_id FROM session_search_rows"),
+      ),
+    ).toBe(false);
+    const cancelled = AbortSignal.abort();
+    await expect(search.searchContent({ query: "be" }, cancelled)).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    await store.db
+      .prepare("UPDATE session_search_docs SET stamp='stale' WHERE session_id=?")
+      .run(id);
+    expect((await search.searchContent({ query: "be" })).sessions).toEqual([]);
+  } finally {
+    release();
+    await (search as unknown as { catchUp(): Promise<void> }).catchUp();
+    search.close();
+  }
+});
+
 it("finds a terminal result by its command and replaces an index with raw markers", async () => {
   const { engine, store, id, turns, waitForTurnStart } = await setup();
   const receipt = await engine.command({
@@ -170,6 +255,7 @@ it("finds short words with an i through the index, beyond the newest scanned row
         )
         .runMany(filler.map((rowid) => [rowid, id, `f${rowid}`, -rowid, "filler"]));
     });
+    expect(await blockIdsFor("zz")).toEqual({ blocks: [], truncated: true });
     for (const query of ["git", "file", "FILE git"])
       expect(await blockIdsFor(query)).toEqual({ blocks: ["b1"], truncated: false });
     // Folded messages match like titles do, and show their text as written.

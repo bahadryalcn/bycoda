@@ -719,7 +719,11 @@ Connect another computer using an SSH forward to the loopback port.`);
       const settings = found?.session.modelSettings;
       if (nativeReadOnly(settings) || bycodaMcpOnly(settings)) return undefined;
       const cwd = found?.session.worktreeCwd || found?.session.cwd;
-      return resolveBykitMcpLaunch(store, { cwd });
+      return resolveBykitMcpLaunch(store, {
+        cwd,
+        harness: found?.session.harness,
+        providerAccountId: found?.session.providerAccountId,
+      });
     };
     backend.bykitHooksEnabled = async (sessionId) => {
       const found = await store.session(sessionId.replace(/#\d+$/, "")).catch(() => undefined);

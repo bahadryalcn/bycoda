@@ -1,4 +1,6 @@
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
+import { homedir } from "node:os";
+import { providerAccountDir } from "../providers/provider-accounts";
 import { activeChildSessionPids } from "../../src/integrations/harness/core/child";
 import {
   configureClaudeBykitHook,
@@ -28,7 +30,7 @@ import { RuntimeLogMonitors } from "../execution/runtime-log-monitors";
 import { RuntimeLogsService } from "../execution/runtime-logs";
 import { RuntimeLogWaiter } from "../execution/runtime-log-wait";
 import { RuntimeTerminalLogs } from "../execution/runtime-terminal-logs";
-import { readBykitAutoUpdate, readBykitEnabled } from "../bykit/bykit-hint";
+import { readBykitAutoUpdate } from "../bykit/bykit-hint";
 import { resolveBykitHookCommand } from "../bykit/bykit-hook";
 import { setManagedBykitDataDir } from "../bykit/bykit-path";
 import { BykitUpdater } from "../bykit/bykit-updater";
@@ -153,11 +155,18 @@ export function createDevicesRuntime(
   void sharedBrowser.recordings.pruneStale().catch(() => undefined);
   const conversationPreviews = new ConversationPreviewWorkflow();
   setManagedBykitDataDir(featureDirectory);
-  configureClaudeBykitHook(() => resolveBykitHookCommand(dependencies.engine.store, "claude"));
+  configureClaudeBykitHook(async (accountId, cwd) => {
+    const claudeConfigDir =
+      !accountId || accountId === "default"
+        ? process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude")
+        : /^[A-Za-z0-9_-]{1,80}$/.test(accountId)
+          ? ((await providerAccountDir("claude", accountId)) ?? undefined)
+          : undefined;
+    return resolveBykitHookCommand(dependencies.engine.store, "claude", { claudeConfigDir, cwd });
+  });
   const bykitUpdater = new BykitUpdater({
     dataDir: featureDirectory,
     readAutoUpdate: () => readBykitAutoUpdate(dependencies.engine.store).catch(() => true),
-    readGlobalSetupEnabled: () => readBykitEnabled(dependencies.engine.store).catch(() => true),
   });
   const headlessPages = new HeadlessPages();
   const devServers = new DevServersService({

@@ -40,8 +40,8 @@ export function failedAskCard(block: Block): Block | undefined {
   // A completed call is a failure only when its result is an error object.
   const error = errorText(detail, isFailedStatus(status));
   if (!error || (!isFailedStatus(status) && !/^\s*\{[\s\S]*"error"/.test(detail))) return undefined;
-  const title = kind === "consult" ? "Advisor" : "Subagent";
   const preview = block.tool?.preview;
+  const title = kind === "consult" ? "Advisor" : preview?.actionTitle?.trim() || "Subagent";
   const model = preview?.path;
   return {
     id: block.id,

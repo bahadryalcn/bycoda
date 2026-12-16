@@ -1,8 +1,8 @@
 /* Settings sections share one content column. */
 .bycoda-settings-workbench {
-  --settings-column: 76rem;
-  --settings-column-maximized: 92rem;
-  --settings-group-gap: 24px;
+  --settings-column: 66.5rem;
+  --settings-column-maximized: 76rem;
+  --settings-group-gap: var(--ui-space-8, 2rem);
   container-type: inline-size;
   container-name: settings-workbench;
 }
@@ -71,15 +71,17 @@
 .bycoda-settings-category-picker {
   display: none;
 }
-.bycoda-settings-categories {
+.bycoda-settings-navigation {
   display: flex;
   flex-direction: column;
-  gap: 16px;
   flex-shrink: 0;
   width: 248px;
-  padding: 12px 8px 24px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  padding-block-start: 12px;
+}
+.bycoda-settings-navigation .settings-search {
+  margin: 0 12px 12px;
+  inline-size: auto;
+  flex: none;
 }
 .bycoda-settings-category-group,
 .bycoda-settings-category-tabs {
@@ -112,7 +114,8 @@
   .bycoda-settings-body {
     flex-direction: column;
   }
-  .bycoda-settings-categories {
+  .bycoda-settings-navigation,
+  .settings-breadcrumb {
     display: none;
   }
   /* The picker supplies the visible identity; the heading stays for navigation by heading. */
@@ -125,13 +128,6 @@
   }
 }
 
-.bycoda-settings-panel {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  min-width: 0;
-}
 .bycoda-settings-workbench[data-settings-maximized] {
   --settings-column: var(--settings-column-maximized);
 }
@@ -167,7 +163,7 @@
   isolation: isolate;
   max-inline-size: var(--settings-column);
   margin-inline: auto;
-  padding: 8px 32px 48px;
+  padding: 24px 32px 48px;
 }
 @container settings-workbench (max-width: 760px) {
   .settings-page-bar,

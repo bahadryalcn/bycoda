@@ -109,6 +109,7 @@ export function validateCommonArtifact(candidate, artifact) {
     "build/host/session-read-helper.mjs",
     "build/host/device-runner.mjs",
     "build/host/snapshot-worker.mjs",
+    "build/host/antigravity-usage-worker.mjs",
     "build/host/audience-sheet-worker.mjs",
     "build/host/plan-worker.mjs",
     "build/host/workspace-cleanup-worker.mjs",

@@ -2,7 +2,10 @@ import { expect, test } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { themeByWidth } from "../support/uiLayoutAssertions";
 
-for (const { theme, width } of themeByWidth([390, 800, 1280, 1440])) {
+for (const { theme, width } of [
+  ...themeByWidth([390, 800, 1280, 1440]),
+  ...themeByWidth([800, 1280]),
+]) {
   test(`connections: ${theme} ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -13,6 +16,14 @@ for (const { theme, width } of themeByWidth([390, 800, 1280, 1440])) {
     const evidence = "temp/verification/connections-redesign";
     mkdirSync(evidence, { recursive: true });
     await expect(root.getByRole("region", { name: "Network topology" })).toBeVisible();
+    await root.getByRole("tab", { name: "Connection", exact: true }).click();
+    await expect(root.locator("#setting-remote-auto-reconnect")).toBeVisible();
+    await page.screenshot({ path: `${evidence}/${theme}-${width}-connection.png` });
+    await root.getByRole("tab", { name: "Access", exact: true }).click();
+    await expect(root.locator("#setting-connections-phone")).toBeVisible();
+    await expect(root.getByRole("switch", { name: "Tailscale (private)" })).toBeChecked();
+    await page.screenshot({ path: `${evidence}/${theme}-${width}-access.png` });
+    await root.getByRole("tab", { name: "Network", exact: true }).click();
     await root.getByRole("radio", { name: "List", exact: true }).click();
     await expect(root.getByRole("region", { name: "Computers", exact: true })).toBeVisible();
     await expect(root.getByRole("button", { name: "Start tunnel", exact: true })).toHaveCount(0);
@@ -23,6 +34,10 @@ for (const { theme, width } of themeByWidth([390, 800, 1280, 1440])) {
     const addDialog = page.getByRole("dialog", { name: "Connect", exact: true });
     await expect(addDialog).toBeVisible();
     await expect(addDialog.getByRole("tab", { name: "Computer", exact: true })).toBeVisible();
+    const results = addDialog.locator("[data-discovery-results]");
+    await expect(results.getByText("github.com", { exact: true })).toBeVisible();
+    expect(await results.evaluate((list) => list.scrollHeight > list.clientHeight)).toBe(true);
+    await page.screenshot({ path: `${evidence}/${theme}-${width}-computer.png` });
     await addDialog.getByText("Manual SSH or Host URL", { exact: true }).click();
     await expect(addDialog.getByRole("radio", { name: "SSH", exact: true })).toBeChecked();
     await addDialog

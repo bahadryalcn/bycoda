@@ -92,6 +92,7 @@ export function extractSessionUsageEvents(input: ExtractInput): UsageEventInput[
     const metrics = block.turnMetrics;
     const rawInput = counter(metrics?.inputTokens);
     const rawOutput = counter(metrics?.outputTokens);
+    const agy = provider === "antigravity";
     const metered = rawInput !== null || rawOutput !== null;
     const cacheRead = counter(metrics?.cacheReadTokens) ?? 0;
     // Codex reports `inputTokens` including its cached share; every other provider excludes it.
@@ -113,11 +114,15 @@ export function extractSessionUsageEvents(input: ExtractInput): UsageEventInput[
       ...actor,
       title: session.title ?? "",
       durationMs: counter(block.durationMs),
-      input: metered ? uncached : null,
-      output: metered ? (rawOutput ?? 0) : null,
-      cacheRead: metered ? cacheRead : null,
-      cacheWrite5m: metered ? (counter(metrics?.cacheWriteTokens) ?? 0) : null,
-      cacheWrite1h: metered ? 0 : null,
+      input: agy ? rawInput : metered ? uncached : null,
+      output: agy ? rawOutput : metered ? (rawOutput ?? 0) : null,
+      cacheRead: agy ? counter(metrics?.cacheReadTokens) : metered ? cacheRead : null,
+      cacheWrite5m: agy
+        ? counter(metrics?.cacheWriteTokens)
+        : metered
+          ? (counter(metrics?.cacheWriteTokens) ?? 0)
+          : null,
+      cacheWrite1h: metered && (!agy || counter(metrics?.cacheWriteTokens) !== null) ? 0 : null,
     });
   }
   return events;

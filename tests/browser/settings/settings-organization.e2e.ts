@@ -2,6 +2,50 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { themeByWidth } from "../support/uiLayoutAssertions";
 
+test("inactive menu text follows the slider, persists and resets without dimming selection", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/tests/browser/settings/settings.html?section=appearance&theme=dark&lang=en");
+  const open = async () => {
+    await page.getByRole("tab", { name: "Interface", exact: true }).click();
+    await expect(page.locator("#setting-passive-text")).toBeVisible();
+  };
+  await open();
+  const row = page.locator("#setting-passive-text");
+  const slider = row.getByRole("slider");
+  const colors = () =>
+    page
+      .locator("[data-category-group]")
+      .evaluateAll((tabs) =>
+        ["false", "true"].map(
+          (state) =>
+            getComputedStyle(tabs.find((tab) => tab.getAttribute("aria-selected") === state)!)
+              .color,
+        ),
+      );
+  await expect(slider).toHaveAttribute("aria-valuenow", "70");
+  const before = await colors();
+  await slider.press("End");
+  await expect(slider).toHaveAttribute("aria-valuenow", "92");
+  await expect.poll(async () => (await colors())[0]).not.toBe(before[0]);
+  expect((await colors())[1]).toBe(before[1]);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          JSON.parse(localStorage.getItem("bycoda.appearancePreferences.v1") ?? "{}").passiveText,
+      ),
+    )
+    .toBe(92);
+  await page.reload();
+  await open();
+  await expect(slider).toHaveAttribute("aria-valuenow", "92");
+  await row.getByRole("button", { name: "Restore default" }).click();
+  await expect(slider).toHaveAttribute("aria-valuenow", "70");
+  await expect.poll(colors).toEqual(before);
+});
+
 test("saved look action keeps the Turkish label inside its card", async ({ page }) => {
   for (const theme of ["light", "dark"]) {
     for (const width of [1280, 800]) {
@@ -74,6 +118,13 @@ for (const { theme, width } of themeByWidth([390, 1280])) {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(`/tests/browser/settings/settings.html?section=general&theme=${theme}&lang=tr`);
     const search = page.locator(".settings-search");
+    await expect(
+      page.locator(
+        width > 760
+          ? ".bycoda-settings-navigation .settings-search"
+          : ".settings-page-bar .settings-search",
+      ),
+    ).toBeVisible();
     await search.getByRole("button").first().click();
     const input = search.getByRole("combobox");
     await expect
@@ -104,6 +155,7 @@ for (const { theme, width } of themeByWidth([390, 1280]))
           "chat-width": "Chat width",
           "code-word-wrap": "Word wrap",
           "git-generation-default": "Commit and pull request generation",
+          "project-worktrees": "Project worktrees",
           "mask-emails": "Mask account emails",
           "file-access": "Files, projects and skills",
         }).map(([id, label]) => [id, messages[label] ?? label]),
@@ -137,6 +189,8 @@ for (const { theme, width } of themeByWidth([390, 1280]))
       await expect(wrap).toBeChecked({ checked: !checked });
       await jump("git-generation-default", "worktrees");
       await expect(page.locator("#setting-diff-view")).toBeVisible();
+      await expect(page.locator("#setting-project-worktrees")).toBeHidden();
+      await jump("project-worktrees", "worktrees");
       await expect(page.locator("#setting-project-worktrees")).toBeVisible();
       await jump("mask-emails", "groupLock");
       await jump("file-access", "permissions");

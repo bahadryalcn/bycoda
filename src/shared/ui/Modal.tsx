@@ -374,7 +374,9 @@ export function ModalPanel({
                   className={
                     minimalHeader
                       ? "absolute top-(--modal-close-inset) inset-e-(--modal-close-inset) z-[2]"
-                      : DIALOG_HEADER_CLASS_NAME
+                      : size === "sm" && !sheet
+                        ? `${DIALOG_HEADER_CLASS_NAME} ui-compact-title`
+                        : DIALOG_HEADER_CLASS_NAME
                   }
                   title={title}
                   titleId={titleId}

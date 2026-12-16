@@ -24,6 +24,8 @@ export type DecisionRequest = {
   remoteHttpsApiOnly?: boolean;
   /** Internal callers can require local processing regardless of the owner's general policy. */
   localOnly?: boolean;
+  /** Latency-sensitive advice must stay on one loopback source, even on failure. */
+  firstLocalOnly?: boolean;
 };
 
 export type DecisionErrorCode = "below_threshold" | "unavailable";

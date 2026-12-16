@@ -48,8 +48,9 @@ export function ReportPanel({ report, busy, disabled, onLoad }: ReportPanelProps
   return (
     <Surface
       as="section"
-      variant="canvas"
-      padding="none"
+      variant="card"
+      frame="card"
+      radius="card"
       className="command-frame"
       aria-label={t("Report")}
     >

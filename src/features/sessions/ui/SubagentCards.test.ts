@@ -23,7 +23,8 @@ const fake = vi.hoisted(() => ({
   sessions: [] as unknown[],
 }));
 
-vi.mock("../model/sessionsStore", () => ({
+vi.mock("../model/sessionsStore", async (original) => ({
+  ...(await original<typeof import("../model/sessionsStore")>()),
   useSession: () => fake.child,
   // A row asks whether its result arrived (a flag); the group asks which children wait.
   useSessionsSelector: (select: (sessions: unknown[]) => unknown) => {
@@ -277,6 +278,7 @@ it("keeps a child that waits for input and a failed stop visible while closed", 
     );
   act(() => root.render(stack()));
   act(() => summaryLine().click());
+  expect(summaryLine().querySelector('[data-subagent-provider="codex"]')).not.toBeNull();
   expect(summaryState()).toBe("needsInput");
   expect(summaryLine().textContent).toContain("Needs input");
   expect(container.querySelectorAll("[data-subagent-card]")).toHaveLength(1);
@@ -443,6 +445,28 @@ it("keeps started runs as cards beside a line for the asks that never started", 
   expect(container.querySelector("[data-subagent-start-failure]")?.textContent).toBe(
     "Advisor could not start: Limit reached",
   );
+});
+
+it("folds only earlier failures for the same delegated task into history", () => {
+  const run = nativeRun("r1", "in_progress");
+  run.id = "delegated:child";
+  act(() => {
+    root.render(
+      createElement(SubagentStack, {
+        blocks: [
+          unstarted("a", "missing model", "Task r1"),
+          unstarted("b", "other", "Task r2"),
+          run,
+          unstarted("c", "later", "Task r1"),
+        ],
+      }),
+    );
+  });
+  const history = container.querySelector<HTMLDetailsElement>("[data-subagent-start-history]");
+  expect(history?.open).toBe(false);
+  expect(history?.textContent).toContain("missing model");
+  expect(history?.textContent).not.toMatch(/other|later/);
+  expect(container.querySelectorAll("[data-subagent-start-failure]")).toHaveLength(2);
 });
 
 it("shows a lone ask that never started as its line", () => {

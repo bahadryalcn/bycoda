@@ -15,7 +15,9 @@ const state = vi.hoisted(() => ({
   refresh: vi.fn(async () => {}),
   request: vi.fn(async (_id: string): Promise<PermissionEntry> => state.entry),
   restart: vi.fn(async () => {}),
+  settings: vi.fn(async (_id: string) => {}),
 }));
+vi.mock("../../../platform/tauri/privacySettings", () => ({ openPrivacySettings: state.settings }));
 vi.mock("../hooks/usePermissionStatus", () => ({
   usePermissionStatus: () => ({
     report: { platform: "macos" },
@@ -45,14 +47,15 @@ afterEach(async () => {
   element?.remove();
   state.request.mockReset();
   state.refresh.mockClear();
+  state.settings.mockClear();
   vi.unstubAllGlobals();
 });
 
-async function render(id: PermissionEntry["id"] = "microphone") {
+async function render(id: PermissionEntry["id"] = "microphone", accessActions = false) {
   element = document.createElement("div");
   document.body.append(element);
   root = createRoot(element);
-  await act(async () => root!.render(createElement(PermissionRow, { id })));
+  await act(async () => root!.render(createElement(PermissionRow, { id, accessActions })));
   return element;
 }
 const button = (host: HTMLElement, label: string) =>
@@ -65,6 +68,49 @@ it("interpolates permission consumers and helper state using supported locale sl
   expect(html).toContain("Used by: Dictation, voice and wake word");
   expect(html).toContain("Helper:");
   expect(html).not.toMatch(/\{(?:features|state|p0)\}/);
+});
+
+it.each([
+  ["granted", "Revoke access"],
+  ["denied", "Give access"],
+] as const)(
+  "opens the OS pane for %s without assuming the switch changed",
+  async (value, label) => {
+    state.entry = { id: "camera", state: value, canRequest: false, canOpenSettings: true };
+    const host = await render("camera", true);
+    expect(host.querySelectorAll("button")).toHaveLength(1);
+    expect(host.querySelector("[data-variant=label]")).toBeNull();
+    expect(state.settings).not.toHaveBeenCalled();
+    await act(async () => button(host, label)!.click());
+    expect(state.settings).toHaveBeenCalledExactlyOnceWith("camera");
+    expect(state.refresh).toHaveBeenCalledOnce();
+    expect(button(host, label)).toBeDefined();
+    expect(state.request).not.toHaveBeenCalled();
+  },
+);
+
+it("keeps revoke available when the system pane fails to open", async () => {
+  state.entry = { id: "camera", state: "granted", canRequest: false, canOpenSettings: true };
+  state.settings.mockRejectedValueOnce(new Error("unavailable"));
+  const host = await render("camera", true);
+  await act(async () => button(host, "Revoke access")!.click());
+  expect(host.textContent).toContain("Could not open system settings.");
+  await act(async () => button(host, "Revoke access")!.click());
+  expect(host.textContent).not.toContain("Could not open system settings.");
+});
+
+it("requests directly when supported on the Permissions page", async () => {
+  state.entry = {
+    id: "microphone",
+    state: "not-determined",
+    canRequest: true,
+    canOpenSettings: true,
+  };
+  state.request.mockResolvedValueOnce({ ...state.entry, state: "granted" });
+  const host = await render("microphone", true);
+  await act(async () => button(host, "Give access")!.click());
+  expect(state.request).toHaveBeenCalledExactlyOnceWith("microphone");
+  expect(state.settings).not.toHaveBeenCalled();
 });
 
 it("shows only the badge once access is ready", async () => {

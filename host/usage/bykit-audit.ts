@@ -6,6 +6,8 @@ import { isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
 import type { BykitUsageAudit } from "../../src/shared/model/host-contracts/usage-ledger";
+import type { LedgerDb } from "./ledger-schema";
+import { readBykitActivity } from "./bykit-activity";
 
 const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const mcpTotals = z.object({
@@ -16,7 +18,7 @@ const mcpTotals = z.object({
   transcriptPartial: count,
 });
 const report = z.object({
-  version: z.string().regex(/^\d+\.\d+\.\d+$/),
+  version: z.string().regex(/^\d+\.\d+\.\d+(?:-preview\.\d+)?$/),
   generatedAt: count,
   partial: z.boolean(),
   turns: z.array(z.unknown()),
@@ -165,7 +167,7 @@ async function runAudit(dir: string, pin: string) {
   return summarizeBykitAudit(JSON.parse(stdout));
 }
 
-export async function localBykitUsage(thisComputer: boolean, requested: boolean) {
+export async function localBykitUsage(thisComputer: boolean, requested: boolean, db?: LedgerDb) {
   if (!thisComputer) return undefined;
   const config = await localPin();
   if (!config) return undefined;
@@ -174,7 +176,14 @@ export async function localBykitUsage(thisComputer: boolean, requested: boolean)
     pending ??= runAudit(config.dir, config.pin).finally(() => {
       pending = undefined;
     });
-    return { enabled: true as const, report: await pending };
+    const verified = await pending;
+    if (!db) return { enabled: true as const, report: verified };
+    // The binary result can be shared, but each Host has a separate ledger.
+    const activity = await readBykitActivity(db, Date.now()).catch(() => ({
+      rows: [],
+      partial: true,
+    }));
+    return { enabled: true as const, report: { ...verified, activity } };
   } catch {
     return { enabled: true as const, unavailable: true as const };
   }

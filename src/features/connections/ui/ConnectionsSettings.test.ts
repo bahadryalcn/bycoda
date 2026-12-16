@@ -151,6 +151,10 @@ it.each(["connections-phone", "connections-sharing", "remote-auto-reconnect", "r
     );
     const anchor = container.querySelector(`[data-setting-id="${id}"]`);
     expect(anchor).toBeTruthy();
+    expect(anchor?.closest("[hidden]")).toBeNull();
+    expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe(
+      id.startsWith("connections-") ? "Access" : "Connection",
+    );
     expect(anchor?.closest("details")).toBeNull();
   },
 );
@@ -355,6 +359,7 @@ it("displays active LAN and Tailscale endpoints and toggles Direct computer acce
     return previous(command, args);
   });
   await render();
+  await act(async () => tabNamed("Access").click());
   const toggle = container.querySelector<HTMLElement>(
     '[role="switch"][aria-label="Direct computer access (LAN & Tailscale)"]',
   )!;

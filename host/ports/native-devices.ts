@@ -13,6 +13,7 @@ import { validateConversationTool } from "../conversation/conversation-tools";
 import { HostDomainAuthorizationError } from "../domains/context";
 import {
   DeviceSourceIdSchema,
+  LeaseHolderSchema,
   NATIVE_DEVICES_RPC_SCHEMAS,
 } from "../../src/shared/model/host-contracts/native-devices";
 import type { NativeDeviceOwnerPorts } from "../domains/native-devices/ports";
@@ -317,6 +318,9 @@ export function bindNativeDevicesOwner(
               owner,
               String(params.requestId ?? ""),
               authorized,
+              undefined,
+              authorized,
+              LeaseHolderSchema.optional().parse(params.takeOverFrom),
             );
             effectAdmitted?.();
             result = lease;

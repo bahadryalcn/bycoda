@@ -5,7 +5,11 @@ import { FILE_TONE_FIELDS } from "../../../model/appearancePreferences";
 import { saveGlassBlur } from "../../../model/glassBlur";
 import { saveGlassOpacity } from "../../../model/glassOpacity";
 import { saveTranscriptLayout } from "../../../model/appearance";
-import { saveDecorativeMotionEnabled } from "../../../model/decorativeMotion";
+import {
+  saveDecorativeMotionEnabled,
+  saveFollowSystemMotionEnabled,
+  savePauseBackgroundsUnfocused,
+} from "../../../model/decorativeMotion";
 import { loadInteractionTint, saveInteractionTint } from "../../../model/interactionTint";
 import { saveLiveBackground, saveLiveBackgroundIntensity } from "../../../model/liveBackground";
 import { loadScrollbarStyle, saveScrollbarStyle } from "../../../model/scrollbarStyle";
@@ -59,7 +63,9 @@ function preferenceChanges(
   if (type?.terminalSize !== undefined) changes.terminalSize = type.terminalSize;
   if (type?.terminalWeight !== undefined) changes.terminalWeight = type.terminalWeight;
   if (type?.terminalLineHeight !== undefined) changes.terminalLineHeight = type.terminalLineHeight;
+  if (ui?.wheelZoom !== undefined) changes.wheelZoom = ui.wheelZoom;
   if (ui?.contrast !== undefined) changes.contrast = ui.contrast;
+  if (ui?.passiveText !== undefined) changes.passiveText = ui.passiveText;
   if (ui?.surfaceContrast !== undefined) changes.surfaceContrast = ui.surfaceContrast;
   if (
     ui?.accentReadability &&
@@ -81,6 +87,8 @@ function preferenceChanges(
   if (chat?.messageColor) changes.messageColor = chat.messageColor;
   if (chat?.userMessageOpacity !== undefined) changes.userMessageOpacity = chat.userMessageOpacity;
   if (chat?.bodyInk !== undefined) changes.transcriptBodyInk = chat.bodyInk;
+  if (chat?.letterSpacing !== undefined) changes.transcriptLetterSpacing = chat.letterSpacing;
+  if (chat?.lineSpacing !== undefined) changes.transcriptLineSpacing = chat.lineSpacing;
   if (chat?.chromeInk !== undefined) changes.transcriptChromeInk = chat.chromeInk;
   if (chat?.cards) changes.transcriptCards = chat.cards;
   if (chat?.actions) changes.transcriptActions = chat.actions;
@@ -103,7 +111,9 @@ function applyInterface(
   if (ui.glassBlur !== undefined) saveGlassBlur(ui.glassBlur === "theme" ? null : ui.glassBlur);
   if (ui.glassOpacity !== undefined)
     saveGlassOpacity(ui.glassOpacity === "theme" ? null : ui.glassOpacity);
+  if (ui.collapsedProjectRail) appearance.onCollapsedProjectRailMode(ui.collapsedProjectRail);
   const row = {
+    ...(ui.groupDelayMs !== undefined ? { groupDelayMs: ui.groupDelayMs } : {}),
     ...(ui.rowDensity ? { density: ui.rowDensity } : {}),
     ...(ui.showModel !== undefined ? { showModel: ui.showModel } : {}),
     ...(ui.showBranch !== undefined ? { showBranch: ui.showBranch } : {}),
@@ -227,12 +237,18 @@ export function applyThemeSuggestion(
   if (usesLiveScene && clearChatBackground && appearance.chatBackgroundPath) {
     void appearance.onClearChatBackground?.().catch(console.error);
   }
-  if (suggestion.image && !deferImageTuning) applyImageTuning(appearance, suggestion.image);
+  // The layer was already merged with typography and chat in the single preferences write.
+  if (suggestion.image && !deferImageTuning)
+    applyImageTuning(appearance, { ...suggestion.image, layer: undefined });
   const motion = suggestion.motion;
   if (motion?.crewTheme) saveCrewTheme(motion.crewTheme);
   if (motion?.workingMascot) saveWorkingMascot(motion.workingMascot);
   if (motion?.showCrew !== undefined) saveCrewSceneEnabled(motion.showCrew);
   if (motion?.crewGrowth !== undefined) saveCrewGrowthEnabled(motion.crewGrowth);
   if (motion?.decorative !== undefined) saveDecorativeMotionEnabled(motion.decorative);
+  if (motion?.followSystemMotion !== undefined)
+    saveFollowSystemMotionEnabled(motion.followSystemMotion);
+  if (motion?.pauseBackgroundsUnfocused !== undefined)
+    savePauseBackgroundsUnfocused(motion.pauseBackgroundsUnfocused);
   if (motion?.tabAnimations !== undefined) saveTabAnimationsEnabled(motion.tabAnimations);
 }

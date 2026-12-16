@@ -2,12 +2,8 @@ import { isMessagingExperimentalEnabled } from "../../settings/public/experiment
 import { isKnownMessagingProvider } from "./messageThreads";
 import type { MessagingProvider } from "./messagingTypes";
 
-export const ALL_MESSAGING_PROVIDERS: readonly MessagingProvider[] = [
-  "email",
-  "slack",
-  "discord",
-  "teams",
-];
+import { messagingServices } from "../../../shared/model/managedIntegrations";
+export const ALL_MESSAGING_PROVIDERS: readonly MessagingProvider[] = messagingServices;
 
 /** Messaging providers currently turned on in Settings → Experimentals. */
 export const enabledMessagingProviders = (): MessagingProvider[] =>

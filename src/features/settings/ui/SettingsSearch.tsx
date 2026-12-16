@@ -8,7 +8,9 @@ import { useVoiceSettings } from "../../voice/public/settings";
 /** Jumps to any setting by name, including ones on another page. */
 export function SettingsSearch({
   onReveal,
+  rail = false,
 }: {
+  rail?: boolean;
   onReveal: (section: SettingsSectionId, settingId: string | null) => void;
 }) {
   useLocale();
@@ -35,6 +37,8 @@ export function SettingsSearch({
   return (
     <ExpandingSearch
       className="settings-search"
+      anchor={rail ? "start" : "end"}
+      constrainToSlot={rail ? "persistent" : false}
       variant="ghost"
       expandedWidth={240}
       label={t("Search settings")}

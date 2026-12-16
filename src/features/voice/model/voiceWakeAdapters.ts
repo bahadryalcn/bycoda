@@ -76,7 +76,9 @@ async function openWakeCapture(
  */
 export function localWakeDeps(options: {
   config: VoiceRuntimeConfig;
+  phrase?: string;
   language?: string;
+  languageLock?: string;
   microphoneId?: string;
 }): WakeDeps {
   let lease: Promise<string> | undefined;
@@ -97,24 +99,30 @@ export function localWakeDeps(options: {
     recognize: async (pcm) => {
       clearTimeout(idle);
       closed = false;
-      lease ??= localVoiceBackend.start(options.config, true).then(({ lease: id }) => {
-        if (closed || lease !== pending) {
+      lease ??= localVoiceBackend
+        .start(
+          options.phrase ? { ...options.config, wakePhrase: options.phrase } : options.config,
+          true,
+        )
+        .then(({ lease: id }) => {
+          if (closed || lease !== pending) {
+            return id;
+          }
+          heartbeat ??= setInterval(() => {
+            void localVoiceBackend.keepAlive(id).catch(() => {
+              // A Host restart can invalidate this lease. Reacquire on the next burst.
+              if (lease === pending) drop();
+            });
+          }, 30_000);
           return id;
-        }
-        heartbeat ??= setInterval(() => {
-          void localVoiceBackend.keepAlive(id).catch(() => {
-            // A Host restart can invalidate this lease. Reacquire on the next burst.
-            if (lease === pending) drop();
-          });
-        }, 30_000);
-        return id;
-      });
+        });
       const pending = lease;
       inFlight++;
       try {
         const id = await pending;
         if (closed || lease !== pending) throw new Error("Wake listening stopped.");
-        return (await localVoiceBackend.transcribe(id, pcm, options.language)).text;
+        return (await localVoiceBackend.transcribe(id, pcm, options.language, options.languageLock))
+          .text;
       } catch (cause) {
         if (lease === pending) drop();
         throw cause;

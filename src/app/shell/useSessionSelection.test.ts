@@ -90,6 +90,27 @@ it("keeps the selection for an IME-composing or already-handled Escape", () => {
   expect(onDismissMenu).not.toHaveBeenCalled();
 });
 
+it("keeps selected conversations on dialog and backdrop presses until a normal outside press", () => {
+  act(() => selection.selectAll());
+  const layer = document.createElement("div");
+  layer.dataset.modalLayer = "";
+  const cancel = document.createElement("button");
+  layer.append(cancel);
+  container.append(layer);
+  function press(target: HTMLElement) {
+    act(() => {
+      target.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    });
+  }
+  press(layer);
+  expect(selection.selectedOrderedIds).toEqual(["a", "b"]);
+  press(cancel);
+  expect(selection.selectedOrderedIds).toEqual(["a", "b"]);
+  layer.remove();
+  press(document.body);
+  expect(selection.selectedSessionIds.size).toBe(0);
+});
+
 it("clears the selection on a plain Escape", () => {
   escape();
   expect(selection.selectedSessionIds.size).toBe(0);

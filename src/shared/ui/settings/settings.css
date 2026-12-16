@@ -1,6 +1,24 @@
-/* One section rhythm: a heading above a framed topic, --settings-group-gap between topics.
-   The frame is a thin border with hairline row dividers and no fill (owner decision 2026-10-31,
-   V3-013); its roles are --ui-settings-group-* and --ui-settings-hairline in styles/index.css. */
+/* Settings uses a quiet rail and one raised surface per topic. Embedded editors stay flat. */
+.bycoda-settings-navigation {
+  --ui-workspace-panel: color-mix(in srgb, var(--color-content) 7%, var(--color-background-base));
+}
+.bycoda-settings-categories {
+  --ui-surface-selected: var(--ui-fill-subtle);
+}
+.bycoda-settings-workbench .settings-group:not([data-settings-flat]) {
+  --ui-card-surface: color-mix(in srgb, var(--color-content) 4%, var(--color-background-base));
+  --ui-radius-card: var(--ui-radius-floating);
+}
+.bycoda-settings-workbench .settings-group:not([data-settings-flat]) > .settings-group-heading {
+  padding-inline: var(--ui-row-inset-inline);
+  padding-block-end: var(--ui-space-3);
+}
+.bycoda-settings-workbench .settings-row:not([data-settings-flat], [data-density]) {
+  padding-block: var(--ui-space-3);
+}
+.bycoda-settings-workbench .settings-help-text {
+  max-inline-size: 65ch;
+}
 .settings-group {
   display: block;
   min-inline-size: 0;
@@ -79,29 +97,6 @@
 .settings-row[data-density="compact"] {
   min-block-size: var(--ui-control-height-compact);
   padding-block: var(--ui-row-inset-block-compact);
-}
-/* Dependent sub-row: indented under its parent; dimmed and inert (with a tooltip reason) when the
-   parent is off. The reason is never repeated as visible text. */
-.settings-row[data-dependent] {
-  position: relative;
-  padding-inline-start: calc(var(--ui-row-inset-inline) + 24px);
-  column-gap: var(--ui-space-4, 1rem);
-}
-.settings-row[data-dependent]:not([data-stacked]) > .settings-row-label {
-  flex: 1 1 8rem;
-}
-/* An elbow in the indent ties the sub-row to its parent row above. */
-.settings-row[data-dependent]::before {
-  content: "";
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline-start: 22px;
-  inline-size: 10px;
-  block-size: 50%;
-  border-inline-start: 1px solid var(--ui-settings-hairline);
-  border-block-end: 1px solid var(--ui-settings-hairline);
-  border-end-start-radius: 4px;
-  pointer-events: none;
 }
 .settings-row[data-disabled] {
   cursor: not-allowed;

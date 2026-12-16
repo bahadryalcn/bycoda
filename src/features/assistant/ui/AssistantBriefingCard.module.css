@@ -1,5 +1,6 @@
 .briefing {
   display: grid;
+  padding: var(--ui-row-inset-inline);
   gap: var(--ui-space-3);
   min-inline-size: 0;
 }

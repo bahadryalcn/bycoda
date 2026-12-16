@@ -2,6 +2,13 @@ import { MessageChannel, Worker } from "node:worker_threads";
 import { createHash } from "node:crypto";
 import type { Row } from "./plan-filter";
 
+const WORKER_URL = new URL("./plan-worker.mjs", import.meta.url);
+const IDLE_WORKER_TTL_MS = 30_000;
+// Keep one compiler available between user turns. Extra workers and all
+// execution workers retain the shorter idle lifetime.
+const IDLE_COMPILER_TTL_MS = 120_000;
+const noop = () => {};
+
 /** Bounds concurrent isolated workers and their queue. */
 export class WorkerSlots {
   private active = 0;
@@ -10,6 +17,9 @@ export class WorkerSlots {
     private limit: number,
     private queue: number,
   ) {}
+  hasCapacity() {
+    return this.active < this.limit;
+  }
   async acquire(signal?: AbortSignal) {
     signal?.throwIfAborted();
     if (this.active < this.limit) {
@@ -37,7 +47,126 @@ export class WorkerSlots {
     else this.active--;
   }
 }
+
+type IdleWorker = {
+  worker: Worker;
+  timer: NodeJS.Timeout;
+  onError: () => void;
+  onExit: () => void;
+  cleanupAbort?: () => void;
+};
+
+function terminateQuietly(worker: Worker) {
+  worker.on("error", noop);
+  return worker.terminate().then(noop, noop);
+}
+
+/**
+ * Lazily pools isolated workers per role so TypeScript and QuickJS module setup is not
+ * paid on every call. Each check creates a fresh Program and each execution creates a
+ * fresh QuickJS runtime and context. Aborted, timed-out or failed workers
+ * are terminated immediately and never reused.
+ */
+class WorkerPool {
+  private idle: IdleWorker[] = [];
+  constructor(
+    private mode: "check" | "exec",
+    private maxIdle: number,
+    private resourceLimits: { maxOldGenerationSizeMb: number; maxYoungGenerationSizeMb: number },
+  ) {}
+
+  private spawn() {
+    return new Worker(WORKER_URL, {
+      env: {},
+      execArgv: [],
+      workerData: { mode: this.mode },
+      resourceLimits: this.resourceLimits,
+    });
+  }
+
+  private removeIdle(entry: IdleWorker) {
+    const idx = this.idle.indexOf(entry);
+    if (idx === -1) return false;
+    this.idle.splice(idx, 1);
+    clearTimeout(entry.timer);
+    entry.cleanupAbort?.();
+    entry.worker.off("error", entry.onError);
+    entry.worker.off("exit", entry.onExit);
+    return true;
+  }
+
+  private park(worker: Worker) {
+    if (this.idle.length >= this.maxIdle) {
+      void terminateQuietly(worker).catch(noop);
+      return undefined;
+    }
+    worker.unref();
+    const entry: IdleWorker = {
+      worker,
+      timer: setTimeout(
+        () => {
+          if (this.removeIdle(entry)) void terminateQuietly(worker).catch(noop);
+        },
+        this.mode === "check" && !this.idle.length ? IDLE_COMPILER_TTL_MS : IDLE_WORKER_TTL_MS,
+      ),
+      onError: () => {
+        if (this.removeIdle(entry)) void terminateQuietly(worker).catch(noop);
+      },
+      onExit: () => {
+        this.removeIdle(entry);
+      },
+    };
+    entry.timer.unref();
+    worker.once("error", entry.onError);
+    worker.once("exit", entry.onExit);
+    this.idle.push(entry);
+    return entry;
+  }
+
+  /** Overlaps booting one empty worker with an active program preflight check. */
+  prepare(signal?: AbortSignal) {
+    if (this.idle.length > 0 || signal?.aborted) return;
+    const entry = this.park(this.spawn());
+    if (!entry || !signal) return;
+    const onAbort = () => {
+      if (this.removeIdle(entry)) void terminateQuietly(entry.worker).catch(noop);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    entry.cleanupAbort = () => signal.removeEventListener("abort", onAbort);
+  }
+
+  checkout() {
+    const entry = this.idle.at(-1);
+    if (entry && this.removeIdle(entry)) {
+      entry.worker.ref();
+      return entry.worker;
+    }
+    return this.spawn();
+  }
+
+  release(worker: Worker, healthy: boolean) {
+    if (!healthy) return terminateQuietly(worker);
+    this.park(worker);
+    return Promise.resolve();
+  }
+}
+
 const slots = new WorkerSlots(4, 32);
+const checkPool = new WorkerPool("check", 2, {
+  maxOldGenerationSizeMb: 128,
+  maxYoungGenerationSizeMb: 16,
+});
+const transformPool = new WorkerPool("exec", 4, {
+  maxOldGenerationSizeMb: 64,
+  maxYoungGenerationSizeMb: 16,
+});
+// Programs wait on MCP reads, so they hold their own slots and never starve transforms.
+const programSlots = new WorkerSlots(2, 16);
+const programPool = new WorkerPool("exec", 2, {
+  maxOldGenerationSizeMb: 96,
+  maxYoungGenerationSizeMb: 16,
+});
+let nextJobId = 1;
 
 /** Normalizes an isolated result: a scalar, one object or up to 10000 object rows. */
 export function resultRows(json: string): Row[] {
@@ -131,13 +260,16 @@ async function checkCode(data: CheckData, signal?: AbortSignal) {
     .update(JSON.stringify([data.code, data.types, data.where, data.stateType, data.program]))
     .digest("hex");
   if (checked.has(key)) return;
+  if (data.program && programSlots.hasCapacity()) programPool.prepare(signal);
   await requestWorker(data, signal);
   if (checked.size >= 32) checked.delete(checked.values().next().value!);
   checked.add(key);
 }
 
-// Programs wait on MCP reads, so they hold their own slots and never starve transforms.
-const programSlots = new WorkerSlots(2, 16);
+type ProgramWorkerMessage =
+  | { id: number; error: string }
+  | { id: number; json: string }
+  | { id: number; call: { alias: string; json: string } };
 
 /**
  * Runs `(mcp) => Result` in an isolated worker. Each `mcp.<alias>(args)` blocks the worker
@@ -156,60 +288,69 @@ export async function runProgramWorker(
   const shared = new SharedArrayBuffer(4);
   const flag = new Int32Array(shared);
   const { port1, port2 } = new MessageChannel();
+  let transferred = false;
   try {
     signal.throwIfAborted();
-    const worker = new Worker(new URL("./plan-worker.mjs", import.meta.url), {
-      env: {},
-      execArgv: [],
-      workerData: { code, program: { aliases, shared, port: port2, deadline, inputJson } },
-      transferList: [port2],
-      resourceLimits: { maxOldGenerationSizeMb: 96, maxYoungGenerationSizeMb: 16 },
-    });
+    const jobId = nextJobId++;
+    const worker = programPool.checkout();
     let timer: NodeJS.Timeout | undefined;
     let abort: () => void = () => {};
+    let settled = false;
+    let healthy = false;
+    let failed: () => void = noop;
+    let onMessage: (message: ProgramWorkerMessage) => void = noop;
     try {
-      return resultRows(
-        await new Promise<string>((resolve, reject) => {
-          abort = () => reject(signal.reason);
-          signal.addEventListener("abort", abort, { once: true });
-          let pending = false;
-          const failed = () => reject(new Error("Isolated TypeScript worker failed."));
-          worker.once("error", failed);
-          worker.once("exit", failed);
-          worker.on(
-            "message",
-            (
-              message:
-                | { error: string }
-                | { json: string }
-                | { call: { alias: string; json: string } },
-            ) => {
-              if ("error" in message) return reject(new Error(message.error));
-              if ("json" in message) return resolve(message.json);
-              if (pending) return reject(new Error("Overlapping MCP program calls."));
-              pending = true;
-              call(message.call.alias, message.call.json).then((json) => {
-                pending = false;
-                if (signal.aborted) return;
-                port1.postMessage({ json });
-                Atomics.store(flag, 0, 1);
-                Atomics.notify(flag, 0);
-              }, reject);
-            },
-          );
-          timer = setTimeout(
-            () => reject(new Error("MCP program deadline exceeded.")),
-            Math.max(0, deadline - Date.now()) + 1000,
-          );
-        }),
-      );
+      const json = await new Promise<string>((resolve, reject) => {
+        abort = () => reject(signal.reason);
+        signal.addEventListener("abort", abort, { once: true });
+        let pending = false;
+        failed = () => reject(new Error("Isolated TypeScript worker failed."));
+        onMessage = (message) => {
+          if (message.id !== jobId) return;
+          if ("error" in message) return reject(new Error(message.error));
+          if ("json" in message) {
+            healthy = !signal.aborted;
+            return resolve(message.json);
+          }
+          if (pending) return reject(new Error("Overlapping MCP program calls."));
+          pending = true;
+          call(message.call.alias, message.call.json).then((reply) => {
+            pending = false;
+            if (settled || signal.aborted) return;
+            port1.postMessage({ json: reply });
+            Atomics.store(flag, 0, 1);
+            Atomics.notify(flag, 0);
+          }, reject);
+        };
+        worker.once("error", failed);
+        worker.once("exit", failed);
+        worker.on("message", onMessage);
+        timer = setTimeout(
+          () => reject(new Error("MCP program deadline exceeded.")),
+          Math.max(0, deadline - Date.now()) + 1000,
+        );
+        transferred = true;
+        worker.postMessage(
+          {
+            id: jobId,
+            data: { code, program: { aliases, shared, port: port2, deadline, inputJson } },
+          },
+          [port2],
+        );
+      });
+      return resultRows(json);
     } finally {
+      settled = true;
       signal.removeEventListener("abort", abort);
       clearTimeout(timer);
-      await worker.terminate();
+      worker.off("error", failed);
+      worker.off("exit", failed);
+      worker.off("message", onMessage);
+      await programPool.release(worker, healthy && !signal.aborted);
     }
   } finally {
     port1.close();
+    if (!transferred) port2.close();
     programSlots.release();
   }
 }
@@ -222,6 +363,18 @@ type CheckData = {
   program?: boolean;
 };
 
+export class MissingRowFields extends Error {
+  constructor(
+    message: string,
+    readonly fields: [string, string][],
+  ) {
+    super(message);
+  }
+}
+type WorkerReplyMessage =
+  | { id: number; error: string; missingFields?: [string, string][] }
+  | { id: number; json: string };
+
 async function requestWorker(
   workerData: { code: string; json: string; reduce?: boolean } | CheckData,
   signal?: AbortSignal,
@@ -230,34 +383,49 @@ async function requestWorker(
   await slots.acquire(signal);
   try {
     signal?.throwIfAborted();
-    const worker = new Worker(new URL("./plan-worker.mjs", import.meta.url), {
-      env: {},
-      execArgv: [],
-      workerData,
-      resourceLimits: {
-        maxOldGenerationSizeMb: "types" in workerData ? 128 : 64,
-        maxYoungGenerationSizeMb: 16,
-      },
-    });
+    const isCheck = "types" in workerData;
+    const pool = isCheck ? checkPool : transformPool;
+    const jobId = nextJobId++;
+    const worker = pool.checkout();
     let timer: NodeJS.Timeout | undefined;
     let abort: () => void = () => {};
+    let healthy = false;
+    let failed: () => void = noop;
+    let onMessage: (message: WorkerReplyMessage) => void = noop;
     try {
       return await new Promise<string>((resolve, reject) => {
         abort = () => reject(signal?.reason);
         signal?.addEventListener("abort", abort, { once: true });
-        const failed = () => reject(new Error("Isolated TypeScript worker failed."));
+        failed = () => reject(new Error("Isolated TypeScript worker failed."));
+        onMessage = (message) => {
+          if (message.id !== jobId) return;
+          if ("error" in message) {
+            if (isCheck && message.error !== "Isolated TypeScript worker failed.") {
+              healthy = !signal?.aborted;
+            }
+            reject(
+              isCheck && message.missingFields?.length
+                ? new MissingRowFields(message.error, message.missingFields)
+                : new Error(message.error),
+            );
+          } else {
+            healthy = !signal?.aborted;
+            resolve(message.json);
+          }
+        };
         worker.once("error", failed);
         worker.once("exit", failed);
-        worker.once("message", (message: { error: string } | { json: string }) => {
-          if ("error" in message) reject(new Error(message.error));
-          else resolve(message.json);
-        });
+        worker.on("message", onMessage);
         timer = setTimeout(() => reject(new Error("TypeScript worker time limit exceeded.")), 3000);
+        worker.postMessage({ id: jobId, data: workerData });
       });
     } finally {
       signal?.removeEventListener("abort", abort);
       clearTimeout(timer);
-      await worker.terminate();
+      worker.off("error", failed);
+      worker.off("exit", failed);
+      worker.off("message", onMessage);
+      await pool.release(worker, healthy && !signal?.aborted);
     }
   } finally {
     slots.release();

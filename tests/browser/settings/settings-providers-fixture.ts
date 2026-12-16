@@ -100,6 +100,11 @@ function seedHelperAccounts() {
         crossAdvisor: JSON.stringify({ harness: "claude", model: "claude:opus-5-5" }),
         crossSubagents: JSON.stringify([
           { harness: "codex", model: "codex:gpt-6.1-terra" },
+          ...(new URLSearchParams(location.search).has("manyHelpers")
+            ? ["6.1-sol", "6-astra", "6-sol", "6-luna", "5.6-sol", "5.6-terra", "5.6-luna"].map(
+                (id) => ({ harness: "codex", model: `codex:gpt-${id}` }),
+              )
+            : []),
           { harness: "claude", model: "claude:sonnet-5-5" },
           { harness: "claude", model: "claude:haiku-5-5" },
         ]),
@@ -119,6 +124,8 @@ export function seedProvidersFixture() {
   // The CLI's own profile without a chosen name: the Defaults card marks it "Default".
   if (new URLSearchParams(location.search).has("genericAccount"))
     accounts.codex[0].label = "Default account";
+  if (new URLSearchParams(location.search).has("namedLikeProvider"))
+    accounts.codex[0].label = HARNESS_TITLE.codex;
   if (new URLSearchParams(location.search).has("longNames")) {
     HARNESS_TITLE.codex = "Codex with a very long provider display name";
     accounts.codex[0].label = "Personal account with a very long display name";

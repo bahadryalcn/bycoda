@@ -65,6 +65,7 @@ export const fixtureControl = {
   deviceCaptureFailure: false,
   deviceListFailures: Number(new URLSearchParams(location.search).get("deviceListFailures")),
   deviceControlBusy: new URLSearchParams(location.search).get("deviceState") === "busy",
+  deviceAgent: new URLSearchParams(location.search).get("deviceState") === "agent",
   deviceLeaseMs:
     new URLSearchParams(location.search).get("deviceState") === "expires" ? 1500 : 60_000,
   deviceRenewDelayMs:
@@ -528,12 +529,20 @@ export async function hostFeatureRequest<T>(
     case "devices.control.status":
       result = {
         deviceId: params.deviceId,
+        ...(fixtureControl.deviceAgent && { heldBy: { kind: "session", sessionId: "work" } }),
         busy:
+          fixtureControl.deviceAgent ||
           fixtureControl.deviceControlBusy ||
           (deviceLease?.deviceId === params.deviceId && deviceLease.expiresAt > Date.now()),
       };
       break;
     case "devices.control.claim":
+      if (fixtureControl.deviceAgent) {
+        const holder = params.takeOverFrom as { kind: string; sessionId: string } | undefined;
+        if (holder?.kind !== "session" || holder.sessionId !== "work")
+          throw new Error("DEVICE_CONTROL_BUSY");
+        fixtureControl.deviceAgent = false;
+      }
       if (fixtureControl.deviceControlBusy)
         throw new Error("Device control held by another controller");
       deviceLease = {

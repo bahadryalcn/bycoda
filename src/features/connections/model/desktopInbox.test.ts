@@ -56,6 +56,31 @@ describe("native desktop inbox heartbeat runner", () => {
     globalThis.localStorage?.clear();
   });
 
+  it("shares only status for enabled messaging services with managed MCP discovery", () =>
+    withExperimentalInboxProviders(async () => {
+      saveExperimentalFeature("messaging-email", true);
+      const invoke = vi.fn(async (command: string) =>
+        command === "messaging_list_accounts"
+          ? [
+              { provider: "email", connected: false },
+              { provider: "email", connected: true, identity: "private" },
+              { provider: "teams", connected: true },
+            ]
+          : { connected: false },
+      );
+      const result = await executeDesktopInboxOperation(
+        { action: "providers", managed: true },
+        { invoke, list: vi.fn() },
+      );
+      expect(result).toContainEqual({ provider: "email", connected: true });
+      expect(JSON.stringify(result)).not.toContain("private");
+      expect(JSON.stringify(result)).not.toContain("teams");
+      expect(
+        JSON.stringify(
+          await executeDesktopInboxOperation({ action: "providers" }, { invoke, list: vi.fn() }),
+        ),
+      ).not.toContain("email");
+    }));
   it("skips disabled experimental providers by default", async () => {
     const invoke = vi.fn().mockResolvedValue({ connected: true });
     const result = await executeDesktopInboxOperation(

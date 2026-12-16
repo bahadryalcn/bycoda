@@ -1,5 +1,6 @@
 import { getGroupLockView } from "../../group-lock/model/groupLock";
 import {
+  matchesAppearancePatch,
   applicationPreferencesSnapshot,
   applyApplicationPreference,
 } from "../../settings/public/applicationPreferencesControl";
@@ -381,17 +382,27 @@ export function createDesktopPreferencesControl(overrides: Partial<Deps> = {}) {
       let apply: () => void | Promise<void>;
       let verify: () => boolean;
       if (
-        ["theme", "density", "language", "voice", "chatMessages", "transcript"].includes(
-          change.kind,
-        )
+        [
+          "theme",
+          "density",
+          "language",
+          "voice",
+          "chatMessages",
+          "appearance",
+          "readability",
+          "transcript",
+        ].includes(change.kind)
       ) {
         exact(change, ["kind", "value"]);
         apply = () => applyApplicationPreference(change, context.valid);
         verify = () => {
           const current = applicationPreferencesSnapshot();
+          if (change.kind === "appearance")
+            return matchesAppearancePatch(current.appearance, change.value);
           if (
             change.kind === "voice" ||
             change.kind === "chatMessages" ||
+            change.kind === "readability" ||
             change.kind === "transcript"
           ) {
             const settings: Record<string, unknown> = current[change.kind];

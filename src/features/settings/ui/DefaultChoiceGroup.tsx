@@ -58,16 +58,14 @@ export function DefaultChoiceGroup({
   const accounts = supportsProviderAccounts(harness) ? providerAccounts(harness) : [];
   const account = accounts.find((entry) => entry.id === accountId);
   const genericAccount =
-    account?.label === t("Default account") || account?.label === "Default account";
+    account?.label === t("Default account") ||
+    account?.label === "Default account" ||
+    account?.label.trim() === HARNESS_TITLE[harness];
   const showsAccount = accounts.length > 1 || (Boolean(account) && !genericAccount);
   // Two selects need more than a narrow row leaves beside the label: they take the full line
   // under it instead of wrapping cramped at its start.
-  const accountLayout =
-    accounts.length > 1
-      ? "w-112 grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))]"
-      : account && !genericAccount
-        ? "w-64 grid-cols-[minmax(min(100%,9rem),3fr)_minmax(0,2fr)]"
-        : "w-64 grid-cols-1";
+  const choiceLayout = (paired: boolean) =>
+    `grid w-112 max-w-full min-w-0 items-center gap-2 @min-[35rem]/settings-row:w-106 ${paired ? "grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))]" : "grid-cols-1"}`;
   const models = modelsFor(harness);
   const current = models.length ? resolveModel(harness, choice.model) : undefined;
   const effort = current ? modelEffortSetting(current) : undefined;
@@ -119,9 +117,7 @@ export function DefaultChoiceGroup({
           ) : undefined
         }
       >
-        <div
-          className={`grid max-w-full min-w-0 items-center gap-2 @min-[35rem]/settings-row:w-106 ${accountLayout}`}
-        >
+        <div className={choiceLayout(showsAccount)}>
           <SearchableSelect
             hideLabel
             searchable={false}
@@ -174,9 +170,7 @@ export function DefaultChoiceGroup({
         }
         resetLabel={inheritLabel}
       >
-        <div
-          className={`grid max-w-full min-w-0 items-center gap-2 @min-[35rem]/settings-row:w-106 ${effort ? "w-112 grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))]" : "w-64 grid-cols-1"}`}
-        >
+        <div className={choiceLayout(Boolean(effort))}>
           {current ? (
             <SearchableSelect
               hideLabel
@@ -204,6 +198,7 @@ export function DefaultChoiceGroup({
           {effort ? (
             <Select
               hideLabel
+              controlWidth="fill"
               label={t("Default effort")}
               value={levels.some((level) => level.value === choice.effort) ? choice.effort! : ""}
               options={[

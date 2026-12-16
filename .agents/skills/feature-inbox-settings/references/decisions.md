@@ -1,5 +1,11 @@
 # Decisions
 
+## Provider tabs (2026-12-16)
+
+Owner: "entegrasyonları tablar ile yöneteilm tasarımlarınıda düzeltelim lütfen"
+
+Keep every enabled provider visible in the tab strip. A search selects its panel. Render one editor at a time and preserve visited forms. This supersedes the disclosure layout below.
+
 ## Services shows every service at once (2026-12-01)
 
 Owner: "Services ekranı: Çok kötü, yalnızca GitHub varmış gibi anlaşılıyor. Diğer servisler açılır listede kalıyor. Bütün servislerin kolayca görülüp yönetilebildiği daha iyi bir düzen kur."

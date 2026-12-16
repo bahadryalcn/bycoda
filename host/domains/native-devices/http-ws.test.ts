@@ -1,9 +1,39 @@
 import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { DeviceHost } from "../../devices/device-host";
+import { DeviceControlLeases } from "../../devices/device-control-leases";
 import { DeviceStreams } from "../../devices/device-stream";
 import { RPC_ERROR_CODES, WS_LIMITS } from "../../../src/shared/model/host-contracts";
 import { fixture, sha } from "../../devices/native-devices.test-support";
+
+it("hands a session's device to the paired panel through the owner socket", async () => {
+  const f = await fixture("device-agent-handoff");
+  const ws = await f.connect();
+  const deviceId = "emulator-5554";
+  const status = vi.spyOn(DeviceControlLeases.prototype, "status");
+  await ws.call("devices.control.status", { deviceId });
+  const leases = status.mock.contexts[0];
+  status.mockRestore();
+  if (!(leases instanceof DeviceControlLeases)) throw new Error("Expected the Host lease registry");
+  const owner = "conversation:token:work";
+  const agent = await leases.claim(deviceId, owner, "agent", async () => true);
+  const { heldBy } = await ws.call("devices.control.status", { deviceId });
+  expect(heldBy).toEqual({ kind: "session", sessionId: "work" });
+  const manual = await ws.call("devices.control.claim", {
+    deviceId,
+    requestId: "manual",
+    takeOverFrom: heldBy,
+  });
+  await expect(leases.assert(deviceId, owner, agent.leaseId)).rejects.toThrow(
+    "DEVICE_CONTROL_LEASE_INVALID",
+  );
+  await ws.call("devices.action", {
+    deviceId,
+    requestId: "home",
+    leaseId: manual.leaseId,
+    action: { type: "home" },
+  });
+});
 
 it("binds inspection and input to the claimed device and rejects stale nodes", async () => {
   const f = await fixture("2026-11-04-device-control-test"),

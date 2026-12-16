@@ -4,6 +4,8 @@ import type { BykitUsageAudit } from "../../../shared/model/host-contracts/usage
 import { Button } from "../../../shared/ui/Button";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { StatRow, StatTile } from "../../../shared/ui/StatTile";
+import { Text } from "../../../shared/ui/Text";
+import { SortableDataTable } from "../../../shared/ui/SortableDataTable";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { checkBykitUsage } from "../data/usageSources";
 import { formatUsagePercent } from "./UsageCharts";
@@ -98,6 +100,78 @@ export function BykitUsage() {
               .filter(Boolean)
               .join(" · ")}
           />
+          {report.activity && (
+            <>
+              <Text as="p" tone="muted">
+                {t(
+                  "Tokens cover entire recorded turns with visible Bykit calls. Repeats count the same recorded CLI command within a turn. The last column counts repeats after a failure.",
+                )}
+                {report.activity.partial && <> · {t("Partial")}</>}
+              </Text>
+              <SortableDataTable
+                caption={["Bykit", t("Recorded turns")].join(" · ")}
+                rows={report.activity.rows}
+                rowKey={(row) => JSON.stringify([row.sessionId, row.provider, row.model])}
+                columns={[
+                  {
+                    key: "model",
+                    label: t("Model"),
+                    sortable: true,
+                    render: (_, row) => row.model || t("Unknown"),
+                  },
+                  {
+                    key: "sessionId",
+                    label: t("Session ID"),
+                    sortable: true,
+                    render: (_, row) => row.sessionId.slice(0, 8),
+                  },
+                  {
+                    key: "calls",
+                    label: t("Tool calls"),
+                    render: (_, row) =>
+                      Object.entries(row.calls)
+                        .map(([name, n]) => name + " × " + formatNumber(n))
+                        .join(" · "),
+                  },
+                  {
+                    key: "turns",
+                    label: t("Recorded turns"),
+                    numeric: true,
+                    sortable: true,
+                    render: (_, row) => formatNumber(row.turns),
+                  },
+                  {
+                    key: "tokens",
+                    label: t("Total tokens"),
+                    numeric: true,
+                    sortable: true,
+                    render: (_, row) => (row.tokens === null ? "—" : formatNumber(row.tokens)),
+                  },
+                  {
+                    key: "failed",
+                    label: t("Failed"),
+                    numeric: true,
+                    sortable: true,
+                    render: (_, row) => formatNumber(row.failed),
+                  },
+                  {
+                    key: "repeated",
+                    label: t("Repeat"),
+                    numeric: true,
+                    sortable: true,
+                    render: (_, row) => formatNumber(row.repeated),
+                  },
+                  {
+                    key: "repeatedAfterFailure",
+                    label: t("After failure"),
+                    numeric: true,
+                    sortable: true,
+                    render: (_, row) => formatNumber(row.repeatedAfterFailure),
+                  },
+                ]}
+              />
+            </>
+          )}
         </>
       )}
     </Disclosure>

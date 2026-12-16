@@ -302,7 +302,8 @@ function hostFilePaths(root: string): Promise<HostFileList> {
   if (hit && hit.generation === filePathGeneration && now - hit.at < FILE_PATHS_TTL_MS)
     return hit.list;
   const entry = {
-    at: now,
+    // An in-flight scan stays shared even when it outlives the cache TTL.
+    at: Infinity,
     generation: filePathGeneration,
     list: scanHostFilePaths(root),
   };
@@ -347,32 +348,33 @@ async function scanHostFilePaths(
       throw error;
   }
   if (repository) {
-    const listed = await git(
-      root,
-      ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-      FILE_LIST_MAX_BYTES,
-      undefined,
-      undefined,
-      // Git leaves out a folder it cannot open, with only a warning.
-      () => {
+    const [listed, ignored, deleted, staged] = await Promise.all([
+      git(
+        root,
+        ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        FILE_LIST_MAX_BYTES,
+        undefined,
+        undefined,
+        // Git leaves out a folder it cannot open, with only a warning.
+        () => {
+          complete = false;
+        },
+      ),
+      mayBeIgnored(root),
+      git(root, ["ls-files", "-z", "--deleted"], FILE_LIST_MAX_BYTES),
+      // The index listing only finds gitlinks. Past the buffer it is skipped and the list is
+      // marked incomplete instead of failing every scan of a very large repository.
+      git(root, ["ls-files", "-z", "--stage"], FILE_LIST_MAX_BYTES).catch((error: unknown) => {
+        if ((error as { code?: string }).code !== "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") throw error;
         complete = false;
-      },
-    );
-    if (await mayBeIgnored(root)) complete = false;
-    const deleted = await git(root, ["ls-files", "-z", "--deleted"], FILE_LIST_MAX_BYTES);
+        return "";
+      }),
+    ]);
+    if (ignored) complete = false;
     // Cached entries include worktree deletions. Keep those in Changes, but not
     // in file-opening results; both Git lists use the same relative coordinates.
     const deletedPaths = new Set(deleted.split("\0"));
     paths = listed.split("\0").filter((path) => path.length > 0 && !deletedPaths.has(path));
-    // The index listing only finds gitlinks. Past the buffer it is skipped and the list is
-    // marked incomplete instead of failing every scan of a very large repository.
-    const staged = await git(root, ["ls-files", "-z", "--stage"], FILE_LIST_MAX_BYTES).catch(
-      (error: unknown) => {
-        if ((error as { code?: string }).code !== "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") throw error;
-        complete = false;
-        return "";
-      },
-    );
     const submodules = new Set(
       staged
         .split("\0")
@@ -450,12 +452,33 @@ export async function indexHostFiles(root: string): Promise<string[]> {
 }
 
 /** Bounded filename search for the remote Explorer. */
-export async function searchHostFiles(root: string, input: unknown): Promise<HostFileEntry[]> {
+export async function searchHostFiles(
+  root: string,
+  input: unknown,
+  signal?: AbortSignal,
+): Promise<HostFileEntry[]> {
+  signal?.throwIfAborted();
   if (typeof input !== "string" || input.length > 200) throw new Error("Invalid search");
   const query = input.trim().toLocaleLowerCase();
   if (!query) return [];
   const matches: HostFileEntry[] = [];
-  for (const path of (await hostFilePaths(root)).paths) {
+  const scan = hostFilePaths(root);
+  // Other Explorer clients may still need the same scan.
+  let list: HostFileList;
+  if (signal) {
+    let abort!: () => void;
+    const cancelled = new Promise<never>((_, reject) => {
+      abort = () => reject(signal.reason);
+      signal.addEventListener("abort", abort, { once: true });
+    });
+    try {
+      list = await Promise.race([scan, cancelled]);
+    } finally {
+      signal.removeEventListener("abort", abort);
+    }
+    signal.throwIfAborted();
+  } else list = await scan;
+  for (const path of list.paths) {
     if (!path.toLocaleLowerCase().includes(query)) continue;
     matches.push({
       name: path.slice(path.lastIndexOf("/") + 1) || path,

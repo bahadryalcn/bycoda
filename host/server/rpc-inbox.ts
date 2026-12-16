@@ -38,10 +38,19 @@ export async function handleInboxRpc(
       break;
 
     case "inbox.provider.request": {
-      const operation =
+      const parsed =
         typeof request.params.action === "string" && request.params.action.startsWith("message-")
           ? parseMessageOperation(request.params)
           : parseRemoteInboxOperation(request.params, await dependencies.engine.store.projects());
+      if (
+        request.params.managed !== undefined &&
+        (parsed.action !== "providers" || typeof request.params.managed !== "boolean")
+      )
+        throw new Error("Invalid inbox managed flag.");
+      const operation =
+        parsed.action === "providers" && request.params.managed === true
+          ? { ...parsed, managed: true }
+          : parsed;
       if (
         inboxOperationWrites(operation) &&
         request.params.confirm !==

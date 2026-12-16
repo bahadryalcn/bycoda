@@ -33,7 +33,7 @@ verify the requested result. A recommendation list alone does not finish the tas
 2. Find the contracts for `conversation:skills.search` and `conversation:skills.read`
    with `conversation_tools_search`. Use `conversation_tools_call` with the returned ID.
 3. A clear exact match needs one search. Refine an ambiguous or incomplete result
-   with the outcome or technology in the owner's language or English. Continue with
+   with the outcome or technology in English. Keep exact identifiers. Continue with
    `nextOffset` when needed. A truncated page cannot establish absence.
 4. Compare candidate descriptions, task coverage, scope, source, and the tools
    needed to follow them. Prefer the narrowest applicable project skill over

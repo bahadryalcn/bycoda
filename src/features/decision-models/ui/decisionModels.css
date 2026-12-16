@@ -1,22 +1,31 @@
-/* Sections follow the standard settings rhythm; nothing here scrolls inside the page. */
 .decision-models-page {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  gap: var(--settings-group-gap, var(--ui-space-6, 1.5rem));
+  gap: var(--ui-space-3);
+  --settings-group-gap: var(--ui-space-5);
   container-type: inline-size;
+}
+.decision-model-list,
+.decision-routing-list {
+  min-inline-size: 0;
+  overflow-y: auto;
+  max-block-size: clamp(12rem, 31dvh, 22rem);
+}
+.decision-routing-list {
+  max-block-size: clamp(15rem, 46dvh, 32rem);
 }
 .decision-routing-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) 10rem;
   align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-4);
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-2) var(--ui-space-4);
 }
 .decision-routing-task {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--ui-space-2);
   min-width: 0;
 }
 .decision-routing-task > svg {
@@ -25,15 +34,22 @@
 .decision-source-duplicate {
   max-inline-size: 100%;
 }
-@container (max-width: 56rem) {
+@container (min-width: 42rem) {
+  .decision-routing-task {
+    align-self: end;
+    min-block-size: var(--ui-control-height-compact);
+  }
+}
+@container (width < 42rem) {
   .decision-routing-row {
     grid-template-columns: minmax(0, 1fr) 10rem;
   }
   .decision-routing-task {
     grid-column: 1 / -1;
   }
-  .decision-routing-task:has(+ .decision-routing-automatic),
-  .decision-routing-automatic {
-    grid-column: auto;
+}
+@container (max-width: 30rem) {
+  .decision-routing-row {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

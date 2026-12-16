@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useContext, useState, type ReactNode } from "react";
 import { useLocale, useT } from "../../../shared/i18n";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { Check, CircleHelp } from "../../../shared/ui/icons";
@@ -6,7 +6,10 @@ import { Text } from "../../../shared/ui/Text";
 import { blockLifecycle } from "../model/activityDock";
 import { delegatedChildIdOf } from "../model/delegatedBlockId";
 import { sessionNeedsInput, type Block } from "../model/session";
-import { useSessionsSelector } from "../model/sessionsStore";
+import { selectSessionById, useSessionsSelector } from "../model/sessionsStore";
+import { useRunHarnesses } from "../model/reactiveReads";
+import { RunHarness } from "./SubagentAnatomy";
+import { SubagentAvatarStack } from "./SubagentAvatarStack";
 import { needsApproval, subagentName } from "../model/transcriptActivity";
 import { AgentStatusDot } from "./AgentStatusDot";
 import { subagentGroupSummary } from "./subagentGroupLayout";
@@ -32,13 +35,28 @@ export function SubagentGroup({
   const t = useT();
   useLocale();
   const stops = useStopRequests();
-  const waiting = useSessionsSelector((sessions) => {
-    const ids = runs.map((block) => delegatedChildIdOf(block.id));
-    return sessions
-      .filter((session) => ids.includes(session.id) && sessionNeedsInput(session))
-      .map((session) => session.id)
-      .join("\n");
-  });
+  const turnHarness = useContext(RunHarness);
+  const harnesses = useRunHarnesses(runs);
+  const members = useSessionsSelector(
+    (sessions) =>
+      runs.map((block) => {
+        const id = delegatedChildIdOf(block.id);
+        const child = selectSessionById(sessions, id);
+        return child
+          ? {
+              harness: child.runningModelTarget?.harness ?? child.harness,
+              waiting: sessionNeedsInput(child),
+            }
+          : undefined;
+      }),
+    (a, b) =>
+      a.length === b.length &&
+      a.every((member, i) => {
+        const other = b[i];
+        if (!member || !other) return member === other;
+        return member.harness === other.harness && member.waiting === other.waiting;
+      }),
+  );
   const [expanded, setExpanded] = useRetainedDisclosure<boolean>(`subagents:${runs[0]?.id}`, true);
   // Find and jumps open the group; once the reveal settles it stays open under its own line.
   const reveal = useTranscriptRevealTarget();
@@ -50,18 +68,18 @@ export function SubagentGroup({
   }
   const open = revealed || expanded;
 
-  const waitingIds = waiting.split("\n");
-  const summary = subagentGroupSummary(
-    runs.map((block) => {
-      const childId = delegatedChildIdOf(block.id);
-      return {
-        id: block.id,
-        status: blockLifecycle(block, live),
-        needsInput: needsApproval(block) || (!!childId && waitingIds.includes(childId)),
-        stopFailed: !!childId && stops.failed.has(childId),
-      };
-    }),
-  );
+  const agents = runs.map((block, index) => {
+    const childId = delegatedChildIdOf(block.id);
+    return {
+      id: block.id,
+      blockId: block.id,
+      harness: members[index]?.harness ?? harnesses[index] ?? (childId ? undefined : turnHarness),
+      status: blockLifecycle(block, live),
+      needsInput: needsApproval(block) || !!members[index]?.waiting,
+      stopFailed: !!childId && stops.failed.has(childId),
+    };
+  });
+  const summary = subagentGroupSummary(agents);
   // A row that surfaced on its own never leaves under the reader; closing the group resets it.
   const [surfaced, setSurfaced] = useState<readonly string[]>(summary.attention);
   const arrived = summary.attention.filter((id) => !surfaced.includes(id));
@@ -112,6 +130,7 @@ export function SubagentGroup({
                   <AgentStatusDot status={summary.state} />
                 )}
               </span>
+              <SubagentAvatarStack agents={agents} />
               <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
                 <Text
                   as="span"

@@ -4,10 +4,9 @@
 .task-board-toolbar {
   display: grid;
   flex: none;
-  gap: var(--ui-space-1);
+  gap: var(--ui-space-2);
   min-inline-size: 0;
-  padding-block: var(--ui-space-2);
-  padding-inline: var(--ui-list-gutter);
+  padding: var(--ui-space-3) var(--ui-row-inset-inline);
 }
 .task-board-navigation {
   display: flex;

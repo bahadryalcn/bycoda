@@ -4,8 +4,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { handleDevicesRpc } from "../server/rpc-devices";
+import { HostStore } from "../store";
 import { managedBykitPath, managedBykitVersion, setManagedBykitDataDir } from "./bykit-path";
-import { BykitUpdater, parseChecksumForAsset, syncUserOwnedPathBinaries } from "./bykit-updater";
+import { BykitUpdater, parseChecksumForAsset } from "./bykit-updater";
 
 const folders: string[] = [];
 
@@ -118,6 +120,74 @@ describe("parseChecksumForAsset", () => {
 });
 
 describe("BykitUpdater", () => {
+  it("scopes setup and toggle changes to this Host even when a legacy setup stamp exists", async () => {
+    const dataDir = tempDir("bykit-host-only-");
+    const store = new HostStore(join(dataDir, "host.db"));
+    const hostFolder = makeHostBundle("0.4.29", "host-bundle");
+    // Detect legacy calls even under Vitest, where global setup used to be disabled.
+    const updater = Object.assign(new BykitUpdater({ dataDir, hostFolder, enabled: false }), {
+      syncGlobalSetup: vi.fn(async () => undefined),
+      uninstallGlobalSetup: vi.fn(async () => undefined),
+    });
+    const stamp = join(dataDir, "bin", "bykit-global-setup.json");
+    mkdirSync(join(dataDir, "bin"), { recursive: true });
+    const legacy = JSON.stringify({ version: "0.4.28", binaryPath: "standalone" });
+    writeFileSync(stamp, legacy);
+    try {
+      updater.start();
+      await vi.waitFor(() => expect(managedBykitVersion(dataDir)).toBe("0.4.29"));
+      const resetPublications = vi.fn();
+      const dependencies = {
+        engine: { store },
+        bykitUpdater: updater,
+        mcpHub: { resetPublications },
+        tasks: { limits: { settings: async () => ({}) }, tick: async () => undefined },
+      } as unknown as Parameters<typeof handleDevicesRpc>[0];
+      for (const enabled of [false, false, true]) {
+        const request = {
+          input: { method: "host.settings.save" },
+          params: { bykitInstructions: enabled, includeUsage: false },
+        } as unknown as Parameters<typeof handleDevicesRpc>[1];
+        await handleDevicesRpc(dependencies, request);
+        expect(request.result).toMatchObject({ bykitStatus: { enabled } });
+      }
+      expect(updater.syncGlobalSetup).not.toHaveBeenCalled();
+      expect(updater.uninstallGlobalSetup).not.toHaveBeenCalled();
+      expect(resetPublications).toHaveBeenCalledTimes(2);
+      expect(readFileSync(stamp, "utf8")).toBe(legacy);
+      expect(readFileSync(managedBykitPath(dataDir)!, "utf8")).toBe("host-bundle");
+    } finally {
+      updater.close();
+      await store.close();
+    }
+  });
+
+  it("keeps opted-in preview binaries until stable catches up", async () => {
+    const dataDir = tempDir("bykit-preview-");
+    const hostFolder = makeHostBundle("0.4.12", "old bundle");
+    const updater = new BykitUpdater({ dataDir, hostFolder, enabled: false });
+    await updater.seedFromBundled();
+    writeFileSync(managedBykitPath(dataDir)!, "preview");
+    writeFileSync(
+      join(dataDir, "bin", "bykit-version.json"),
+      JSON.stringify({
+        source: "preview",
+        version: "0.4.29",
+        previewVersion: "0.4.30-preview.46",
+      }),
+    );
+    expect((await updater.seedFromBundled()).seeded).toBe(false);
+    expect(managedBykitVersion(dataDir)).toBe("0.4.30-preview.46");
+    expect(readFileSync(managedBykitPath(dataDir)!, "utf8")).toBe("preview");
+    const stable = new BykitUpdater({
+      dataDir,
+      hostFolder: makeHostBundle("0.4.30", "stable"),
+      enabled: false,
+    });
+    expect((await stable.seedFromBundled()).seeded).toBe(true);
+    expect(managedBykitVersion(dataDir)).toBe("0.4.30");
+  });
+
   it("seeds the fixed path from the bundled binary and skips when already current", async () => {
     const dataDir = tempDir("bykit-data-");
     const hostFolder = makeHostBundle("0.3.5", "bundled-0.3.5");
@@ -156,7 +226,10 @@ describe("BykitUpdater", () => {
       onUpdated,
     });
 
+    const legacySetup = vi.fn(async () => undefined);
+    Object.assign(updater, { syncGlobalSetup: legacySetup });
     const result = await updater.checkNow();
+    expect(legacySetup).not.toHaveBeenCalled();
     expect(result).toEqual({ updated: true, version: "0.4.0", reason: "updated" });
     const fixedPath = managedBykitPath(dataDir)!;
     expect(managedBykitVersion(dataDir)).toBe("0.4.0");
@@ -339,129 +412,5 @@ describe("BykitUpdater", () => {
     autoUpdate = true;
     const autoResult = await updater.runScheduledCheck();
     expect(autoResult).toEqual({ updated: false, version: "0.4.0", reason: "up-to-date" });
-  });
-
-  it("syncs global agent setup once per managed version >= 0.4.14, uninstalls on disable, and respects failures", async () => {
-    const dataDir = tempDir("bykit-global-setup-");
-    const olderHost = makeHostBundle("0.4.13", "bundled-0.4.13");
-    const runGlobalSetup = vi.fn(async () => true);
-    const runGlobalUninstall = vi.fn(async () => undefined);
-
-    const olderUpdater = new BykitUpdater({
-      dataDir,
-      hostFolder: olderHost,
-      enabled: false,
-      globalSetupEnabled: true,
-      runGlobalSetup,
-      runGlobalUninstall,
-    });
-    await olderUpdater.seedFromBundled();
-    expect(await olderUpdater.syncGlobalSetup()).toEqual({
-      synced: false,
-      reason: "unsupported-version",
-    });
-    expect(runGlobalSetup).not.toHaveBeenCalled();
-
-    // Upgrading to >= 0.4.14 syncs once and records a stamp so subsequent restarts are no-ops.
-    const newerHost = makeHostBundle("0.4.14", "bundled-0.4.14");
-    let settingEnabled = false;
-    const updater = new BykitUpdater({
-      dataDir,
-      hostFolder: newerHost,
-      enabled: false,
-      globalSetupEnabled: true,
-      readGlobalSetupEnabled: async () => settingEnabled,
-      runGlobalSetup,
-      runGlobalUninstall,
-    });
-    await updater.seedFromBundled();
-    expect(await updater.syncGlobalSetup()).toEqual({ synced: false, reason: "disabled" });
-    expect(await updater.uninstallGlobalSetup()).toEqual({
-      synced: false,
-      reason: "not-installed",
-    });
-    expect(runGlobalSetup).not.toHaveBeenCalled();
-    expect(runGlobalUninstall).not.toHaveBeenCalled();
-
-    settingEnabled = true;
-    const first = await updater.syncGlobalSetup();
-    expect(first).toEqual({ synced: true, reason: "synced" });
-    expect(runGlobalSetup).toHaveBeenCalledTimes(1);
-    expect(runGlobalSetup).toHaveBeenCalledWith(managedBykitPath(dataDir));
-
-    const second = await updater.syncGlobalSetup();
-    expect(second).toEqual({ synced: false, reason: "already-synced" });
-    expect(runGlobalSetup).toHaveBeenCalledTimes(1);
-
-    // Disabling bykitInstructions uninstalls global setup and removes the stamp.
-    const uninstalled = await updater.uninstallGlobalSetup();
-    expect(uninstalled).toEqual({ synced: true, reason: "uninstalled" });
-    expect(runGlobalUninstall).toHaveBeenCalledTimes(1);
-    expect(runGlobalUninstall).toHaveBeenCalledWith(managedBykitPath(dataDir));
-    expect(await updater.uninstallGlobalSetup()).toEqual({
-      synced: false,
-      reason: "not-installed",
-    });
-
-    // Re-enabling after uninstall syncs again cleanly.
-    expect(await updater.syncGlobalSetup()).toEqual({ synced: true, reason: "synced" });
-    expect(runGlobalSetup).toHaveBeenCalledTimes(2);
-
-    // Errors never throw or block Host startup/updates.
-    const failingDataDir = tempDir("bykit-global-setup-fail-");
-    const failingUpdater = new BykitUpdater({
-      dataDir: failingDataDir,
-      hostFolder: newerHost,
-      enabled: false,
-      globalSetupEnabled: true,
-      runGlobalSetup: async () => {
-        throw new Error("permission denied");
-      },
-    });
-    await failingUpdater.seedFromBundled();
-    expect(await failingUpdater.syncGlobalSetup()).toEqual({ synced: false, reason: "failed" });
-  });
-
-  it("syncUserOwnedPathBinaries updates only older regular files in allowlisted user-owned dirs", async () => {
-    const fakeHome = tempDir("bykit-sync-home-");
-    const managedDir = join(fakeHome, ".bycoda-host", "bin");
-    const cargoBin = join(fakeHome, ".cargo", "bin");
-    const localBin = join(fakeHome, ".local", "bin");
-    const foreignBin = join(fakeHome, "homebrew-fake", "bin");
-    mkdirSync(managedDir, { recursive: true });
-    mkdirSync(cargoBin, { recursive: true });
-    mkdirSync(localBin, { recursive: true });
-    mkdirSync(foreignBin, { recursive: true });
-
-    const exe = process.platform === "win32" ? "bykit.exe" : "bykit";
-    const managedExe = join(managedDir, exe);
-    const olderCargoExe = join(cargoBin, exe);
-    const newerLocalExe = join(localBin, exe);
-    const foreignExe = join(foreignBin, exe);
-
-    writeFileSync(managedExe, "NEW-0.4.18");
-    writeFileSync(olderCargoExe, "OLD-0.4.16");
-    writeFileSync(newerLocalExe, "NEWER-0.5.0");
-    writeFileSync(foreignExe, "OLD-FOREIGN-0.4.12");
-
-    const sep = process.platform === "win32" ? ";" : ":";
-    const result = await syncUserOwnedPathBinaries({
-      managedPath: managedExe,
-      managedVersion: "0.4.18",
-      homeDir: fakeHome,
-      env: { PATH: [managedDir, cargoBin, localBin, foreignBin].join(sep) },
-      probeVersion: async (p) => {
-        if (p === olderCargoExe) return "0.4.16";
-        if (p === newerLocalExe) return "0.5.0";
-        if (p === foreignExe) return "0.4.12";
-        return undefined;
-      },
-    });
-
-    expect(result.failed).toEqual([]);
-    expect(result.updated).toEqual([olderCargoExe]);
-    expect(readFileSync(olderCargoExe, "utf8")).toBe("NEW-0.4.18");
-    expect(readFileSync(newerLocalExe, "utf8")).toBe("NEWER-0.5.0");
-    expect(readFileSync(foreignExe, "utf8")).toBe("OLD-FOREIGN-0.4.12");
   });
 });

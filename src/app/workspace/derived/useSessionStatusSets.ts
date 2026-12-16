@@ -216,18 +216,62 @@ export function withOtherWindowAgents(
   return { busy, approval, waits };
 }
 
+/** All sessions and Standalone chats list Host ids. A tab can start before the next list arrives. */
+export function withRemoteRowStatus(
+  local: SessionRowStatus,
+  listed: readonly RemoteRailSession[],
+  sessionFor: (shellId: string) => string | undefined,
+): SessionRowStatus {
+  const busy = new Set(local.busy);
+  const approval = new Set(local.approval);
+  const waits = new Map(local.waits);
+  for (const id of local.busy) {
+    const hostId = sessionFor(id);
+    if (hostId) busy.add(hostId);
+  }
+  for (const id of local.approval) {
+    const hostId = sessionFor(id);
+    if (hostId) approval.add(hostId);
+  }
+  for (const [id, wait] of local.waits) {
+    const hostId = sessionFor(id);
+    if (hostId && !waits.has(hostId)) waits.set(hostId, wait);
+  }
+  for (const { session, fresh } of listed) {
+    if (!fresh) continue;
+    if (session.needsInput) approval.add(session.id);
+    else if (session.status === "running") busy.add(session.id);
+  }
+  return { busy, approval, waits };
+}
+
 /** Ref-stable row status; each set keeps its reference while its content is unchanged. */
 export function useSessionRowStatus(
   busy: Set<string>,
   approval: Set<string>,
   waits: ReadonlyMap<string, SessionWait>,
   otherWindowAgents: readonly LiveAgent[],
-): SessionRowStatus {
-  const next = useMemo(
-    () => withOtherWindowAgents({ busy, approval, waits }, otherWindowAgents),
-    [busy, approval, waits, otherWindowAgents],
-  );
+  listedRemote: readonly RemoteRailSession[] | undefined,
+  unseen: ReadonlySet<string>,
+  remoteUnseen: ReadonlySet<string>,
+): SessionRowStatus & { done: Set<string> } {
+  const bindings = useRemoteSessionBindings();
+  const next = useMemo(() => {
+    const local = withOtherWindowAgents({ busy, approval, waits }, otherWindowAgents);
+    return listedRemote ? withRemoteRowStatus(local, listedRemote, bindings.sessionFor) : local;
+  }, [busy, approval, waits, otherWindowAgents, listedRemote, bindings]);
+  // An unopened completion already has a Host id. A mounted tab publishes its shell id.
+  const done = useMemo(() => {
+    const ids = new Set(remoteUnseen);
+    for (const id of unseen) {
+      ids.add(id);
+      const hostId = bindings.sessionFor(id);
+      if (hostId) ids.add(hostId);
+    }
+    return ids;
+  }, [bindings, unseen, remoteUnseen]);
   return {
+    done: useStableState(done, setsEqual),
     busy: useStableState(next.busy, setsEqual),
     approval: useStableState(next.approval, setsEqual),
     waits: useStableState(next.waits, waitMapsEqual),

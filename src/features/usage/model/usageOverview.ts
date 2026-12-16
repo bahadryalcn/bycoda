@@ -253,7 +253,7 @@ export function summarizeUsageOverview(
     target.cacheWrite += cacheWrite;
     target.tokens += tokens;
     target.cost += cost;
-    if (!pricing(row.model)) target.partlyUnpriced = true;
+    if (!pricing(row.model, row.slot)) target.partlyUnpriced = true;
     projects.set(key, target);
 
     totals.tokens += tokens;

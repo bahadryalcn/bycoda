@@ -389,7 +389,8 @@ const hintLabels: Record<string, string> = {
   ja: "クルー, タスク, プロジェクト, セッション, 自動化, ノート, 受信箱, スキル, デバイス, ブラウザー",
   zh: "小队, 任务, 项目, 会话, 自动化, 笔记, 收件箱, 技能, 设备, 浏览器",
 };
-const hintSuffix = "Crews, Tasks, Projects, Sessions, MCP.";
+const hintSuffix =
+  "Crews, Tasks, Projects, Sessions, MCP. Chrome, Firefox, Edge, Safari, Python, Outlook, Word, Excel, Slack, Spotify.";
 const hintWords = (text: string) =>
   text
     .toLocaleLowerCase()

@@ -829,7 +829,7 @@ export function evaluatePreToolUse(input: PreToolUseInput): PreToolUseDecision {
       action: "deny",
       rule: "browser-adhoc",
       reason:
-        'Use Bycoda\'s managed Browser tools instead of ad-hoc Playwright/Puppeteer or standalone headless browser commands. Call conversation_tools_call with id "conversation:browser.preview" for a visible Browser panel preview or "conversation:headless.page" for a quick private DOM/console/eval check. Automated test suites (playwright test, vitest, jest) remain allowed.',
+        'Ad-hoc Playwright/Puppeteer and standalone headless commands are restricted. Available Browser options include "conversation:browser.preview" for shared pages and "conversation:headless.page" for private checks. Automated test suites (playwright test, vitest, jest) remain allowed.',
     };
   }
   if (foregroundDevServer) {

@@ -55,6 +55,16 @@ export const APPEARANCE_SETTINGS_INDEX: SettingsEntry[] = [
         "transcript reply text brightness ink metin parlaklık",
       ],
       [
+        "transcript-letter-spacing",
+        () => t("Letter spacing"),
+        "typography chat reply character tracking harf karakter aralığı",
+      ],
+      [
+        "transcript-line-spacing",
+        () => t("Line spacing"),
+        "typography chat reply line height leading satır aralığı satır boşluğu",
+      ],
+      [
         "transcript-chrome-ink",
         () => t("Tool and action text"),
         "transcript tool command action text brightness ink araç komut metin",
@@ -114,6 +124,14 @@ export const APPEARANCE_SETTINGS_INDEX: SettingsEntry[] = [
       return t("Contrast");
     },
     keywords: "borders secondary text softer stronger",
+  },
+  {
+    id: "passive-text",
+    section: "appearance",
+    get label() {
+      return t("Inactive menu text");
+    },
+    keywords: "passive sidebar project brightness navigation pasif metin parlaklık proje menü",
   },
   {
     id: "surface-contrast",

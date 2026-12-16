@@ -47,7 +47,7 @@ describe("interaction tint", () => {
     );
     applyInteractionTint({ source: "custom", customColor: "#123456", strength: 100 });
     expect(style.getPropertyValue("--ui-interaction-tint")).toBe("#123456");
-    applyInteractionTint(INTERACTION_TINT_DEFAULT);
+    applyInteractionTint({ ...INTERACTION_TINT_DEFAULT, source: "neutral" });
     expect(style.getPropertyValue("--ui-interaction-tint")).toBe("");
     expect(style.getPropertyValue("--ui-interaction-strength")).toBe("");
   });
@@ -75,7 +75,9 @@ describe("interaction tint", () => {
     expect(listener).toHaveBeenCalledTimes(2);
     expect(resetInteractionTint()).toBe(true);
     expect(loadInteractionTint()).toEqual(INTERACTION_TINT_DEFAULT);
-    expect(document.documentElement.style.getPropertyValue("--ui-interaction-tint")).toBe("");
+    expect(document.documentElement.style.getPropertyValue("--ui-interaction-tint")).toBe(
+      "var(--user-accent-color, var(--color-content))",
+    );
     unsubscribe();
   });
 });

@@ -22,6 +22,7 @@ import {
 } from "./browser-agent-scripts";
 import { TimeoutError, withTimeout } from "../../src/shared/lib/withTimeout";
 import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
+import { browserDocument, type DocumentSession } from "./browser-document";
 import { BrowserRefs } from "./browser-read";
 import { BrowserScreencast, browserFrameCursor } from "./browser-screencast";
 import { browserShadowMasks, type BrowserDomNode } from "./browser-shadow-masks";
@@ -382,7 +383,7 @@ export class SharedBrowser {
       options = { ...options, holderSessionId: params.sessionId };
     // The upload root is injected by the Host for a conversation's tool call; it is never a
     // caller choice and never part of the page-facing parameters or input receipts.
-    const { uploadRoot, ...scoped } = params;
+    const { uploadRoot, downloadAuthorized, ...scoped } = params;
     params = scoped;
     const matches =
       this.logSource?.projectId === params.projectId &&
@@ -398,6 +399,7 @@ export class SharedBrowser {
         "browser.wait",
         "browser.appearance",
         "browser.evaluate",
+        "browser.download",
       ].includes(method) ||
       method === "browser.read" ||
       method.startsWith("browser.annotation.")
@@ -436,6 +438,10 @@ export class SharedBrowser {
     const value = await this.run(method, params, credential, options, ownerProfileAccess, {
       agent: true,
       uploadRoot: typeof uploadRoot === "string" ? uploadRoot : undefined,
+      downloadAuthorized:
+        typeof downloadAuthorized === "function"
+          ? async () => (await downloadAuthorized()) === true
+          : undefined,
     });
     if (method === "browser.status" || method === "browser.claim" || method === "browser.release") {
       const profiles = ownerProfileAccess
@@ -471,6 +477,7 @@ export class SharedBrowser {
   ) {
     if (
       method === "browser.evaluate" ||
+      method === "browser.download" ||
       params.uploadRoot !== undefined ||
       (method === "browser.input" && params.kind === "upload")
     )
@@ -487,7 +494,7 @@ export class SharedBrowser {
     credential: string,
     options: { takeover?: boolean; holderSessionId?: string; dialogs?: boolean },
     ownerProfileAccess: boolean,
-    context: { agent: boolean; uploadRoot?: string },
+    context: { agent: boolean; uploadRoot?: string; downloadAuthorized?: () => Promise<boolean> },
   ) {
     const receiptOwner = fingerprint(credential);
     let receiptKey: string | undefined;
@@ -751,6 +758,47 @@ export class SharedBrowser {
         this.requireLease(owner, params);
         await this.close();
         return this.status(owner);
+      }
+      if (method === "browser.download") {
+        this.requireLease(owner, params);
+        this.assertNoDialog();
+        const page = this.page;
+        if (
+          !context.agent ||
+          !context.uploadRoot ||
+          !page?.context ||
+          params.documentId !== this.documentId ||
+          !params.documentId
+        )
+          throw new Error("A current document, link and conversation folder are required.");
+        const key = this.pageKey();
+        const link = await this.refs.linkSelector(page, this.pageKey, params.ref);
+        const session = await page.context().newCDPSession(page);
+        try {
+          const saved = await browserDocument(
+            session as DocumentSession,
+            new URL(page.url()).origin,
+            async () => {
+              if (context.downloadAuthorized && !(await context.downloadAuthorized())) return false;
+              await this.options.profiles?.resolve(undefined, false, this.profileId);
+              if (
+                !this.lease ||
+                this.lease.expiresAt <= this.now() ||
+                this.lease.owner !== owner ||
+                this.lease.id !== params.leaseId ||
+                this.pageKey() !== key
+              )
+                return false;
+              // Only the current holder can extend a live lease while pulling chunks.
+              if (context.downloadAuthorized) this.requireLease(owner, params);
+              return true;
+            },
+            { root: context.uploadRoot, ...link },
+          );
+          return { ...this.status(owner), ...saved };
+        } finally {
+          await session.detach().catch(() => {});
+        }
       }
       if (method === "browser.input") {
         this.requireLease(owner, params);
@@ -2162,6 +2210,7 @@ export class SessionBrowserRegistry {
     // Room assistants never run page scripts or upload files; those are conversation-only.
     if (
       method === "browser.evaluate" ||
+      method === "browser.download" ||
       params.uploadRoot !== undefined ||
       (method === "browser.input" && params.kind === "upload")
     )

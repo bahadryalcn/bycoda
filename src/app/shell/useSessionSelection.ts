@@ -16,6 +16,8 @@ type SelectionState = {
   ids: ReadonlySet<string>;
   mode: boolean;
   anchor: string | null;
+  /** A pending plain click only takes precedence until navigation changes the active tab. */
+  activeAtClick?: string;
   /** Selected only to act on through the open context menu. */
   contextual: boolean;
   /** Mode entered by holding a card: deselecting the last card leaves it. */
@@ -164,7 +166,11 @@ export function useSessionSelection({
       event.ctrlKey || event.metaKey || state.mode || (state.ids.size > 0 && !state.contextual);
     if (event.shiftKey) {
       setState((current) => {
-        const kept = current.anchor && visibleIds.includes(current.anchor) ? current.anchor : null;
+        const keepAnchor = current.ids.size > 0 || current.activeAtClick === fallbackAnchor;
+        const kept =
+          keepAnchor && current.anchor && visibleIds.includes(current.anchor)
+            ? current.anchor
+            : null;
         const anchor = kept ?? fallbackAnchor ?? sessionId;
         const range = sessionSelectionRange(visibleIds, anchor, sessionId);
         return {
@@ -191,7 +197,13 @@ export function useSessionSelection({
       });
       return true;
     }
-    setState((current) => ({ ...current, contextual: false, anchor: sessionId, ids: NO_IDS }));
+    setState((current) => ({
+      ...current,
+      contextual: false,
+      anchor: sessionId,
+      activeAtClick: fallbackAnchor,
+      ids: NO_IDS,
+    }));
     return false;
   };
 
@@ -240,7 +252,11 @@ export function useSessionSelection({
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target;
       const el = target instanceof Element ? target : null;
-      if (el?.closest("[data-session-card],[data-popover-side],[data-session-selection-keep]"))
+      if (
+        el?.closest(
+          "[data-session-card],[data-popover-side],[data-session-selection-keep],[data-modal-layer]",
+        )
+      )
         return;
       if (mode && el?.closest("[data-session-list-panel]")) return;
       dismissFromWindow();

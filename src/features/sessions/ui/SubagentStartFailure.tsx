@@ -2,6 +2,7 @@ import { useT } from "../../../shared/i18n";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { Text } from "../../../shared/ui/Text";
+import { delegatedChildIdOf } from "../model/delegatedBlockId";
 import { modelNameBesideIcon } from "../model/modelDisplayName";
 import type { Block } from "../model/session";
 import { subagentReport } from "../model/transcriptActivity";
@@ -44,9 +45,49 @@ export function SubagentStartFailures({
   embedded?: boolean;
 }) {
   const t = useT();
+  // Only a later, named Host child in this group confirms a retry started.
+  const started = new Set<string>();
+  const history: Block[] = [];
+  const unresolved: Block[] = [];
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const block = blocks[i];
+    const name = block.agentRun?.name?.trim();
+    if (block.agentRun?.unstarted) {
+      if (name && started.has(name)) history.push(block);
+      else unresolved.push(block);
+    } else if (
+      delegatedChildIdOf(block.id) &&
+      block.agentRun?.role !== "advisor" &&
+      name &&
+      name !== "Advisor" &&
+      name !== "Subagent"
+    ) {
+      started.add(name);
+    }
+  }
   return (
     <div className={`flex min-w-0 flex-col gap-1 ${embedded ? "" : "px-4"}`}>
-      {groupFailures(blocks).map(({ reason, blocks: groupBlocks }) => {
+      {history.length ? (
+        <Disclosure
+          variant="step"
+          chevron="end"
+          className={styles.summary}
+          data-subagent-start-history
+          summary={t("History")}
+          count={history.length}
+        >
+          <ul className={styles.summaryBody}>
+            {history.reverse().map((block) => (
+              <li key={block.id}>
+                <Text as="span" size="caption" tone="secondary">
+                  {taskLabel(block, t)}: {subagentReport(block)}
+                </Text>
+              </li>
+            ))}
+          </ul>
+        </Disclosure>
+      ) : null}
+      {groupFailures(unresolved.reverse()).map(({ reason, blocks: groupBlocks }) => {
         const count = groupBlocks.length;
         const allAdvisors = groupBlocks.every((block) => block.agentRun?.name === "Advisor");
         const summary = allAdvisors

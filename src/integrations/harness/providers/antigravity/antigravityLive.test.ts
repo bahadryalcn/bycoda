@@ -143,6 +143,7 @@ vi.mock("../../core/child", () =>
   }),
 );
 
+const { setAntigravityUsageReader } = await import("./antigravityUsage");
 const agy = await import("./antigravity");
 const { refreshAntigravityCatalog } = await import("./antigravityCatalog");
 
@@ -230,8 +231,131 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     };
   });
   afterEach(async () => {
+    setAntigravityUsageReader();
     await provider.forget("thread");
     resetHarnessModelOverlays();
+  });
+
+  it.each(["context", "direct", "cancelled"])("uses one usage source for %s", async (mode) => {
+    const reader = vi.fn(async () => ({
+      inputTokens: 120,
+      cacheReadTokens: 200,
+      outputTokens: 15,
+    }));
+    setAntigravityUsageReader(reader);
+    const pending = provider.send({ ...input, providerAccountId: "work" });
+    await waitPrompt();
+    childListener()(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: {
+          sessionId: "provider-session",
+          update: { sessionUpdate: "usage_update", used: 175, window: 100000 },
+        },
+      }),
+    );
+    const prompt = mock.sent.findLast((m) => m.method === "session/prompt")!;
+    childListener()(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: prompt.id,
+        result: {
+          stopReason: mode === "cancelled" ? "cancelled" : "end_turn",
+          ...(mode === "direct"
+            ? { usage: { input_tokens: 12, cache_read_tokens: 20, output_tokens: 5 } }
+            : {}),
+        },
+      }),
+    );
+    await pending;
+    expect(reader).toHaveBeenCalledTimes(mode === "context" ? 1 : 0);
+    if (mode === "context")
+      expect(reader).toHaveBeenCalledWith(
+        expect.objectContaining({ accountId: "work", id: "provider-session", prompts: 1 }),
+      );
+    expect(events.filter((e) => e.type === "turn.metrics")).toEqual(
+      mode === "cancelled"
+        ? []
+        : [
+            mode === "direct"
+              ? expect.objectContaining({ inputTokens: 12, cacheReadTokens: 20, outputTokens: 5 })
+              : { type: "turn.metrics", inputTokens: 120, cacheReadTokens: 200, outputTokens: 15 },
+          ],
+    );
+  });
+
+  it("retains reported counters when the prompt ends with a partial usage update", async () => {
+    const reader = vi.fn(async () => ({
+      inputTokens: 120,
+      cacheReadTokens: 200,
+      outputTokens: 15,
+    }));
+    setAntigravityUsageReader(reader);
+    const pending = provider.send(input);
+    await waitPrompt();
+    childListener()(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: {
+          sessionId: "provider-session",
+          update: {
+            sessionUpdate: "usage_update",
+            usage: { inputTokens: 165, cachedReadTokens: 100, outputTokens: 10, totalTokens: 175 },
+          },
+        },
+      }),
+    );
+    const prompt = mock.sent.findLast((m) => m.method === "session/prompt")!;
+    childListener()(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: prompt.id,
+        result: { stopReason: "end_turn", usage: { outputTokens: 12 } },
+      }),
+    );
+    await pending;
+    expect(reader).not.toHaveBeenCalled();
+    expect(events.filter((e) => e.type === "turn.metrics")).toEqual([
+      expect.objectContaining({ inputTokens: 65, cacheReadTokens: 100, outputTokens: 10 }),
+      expect.objectContaining({ outputTokens: 12 }),
+    ]);
+  });
+
+  it("prefers a direct snapshot received while local counters are pending", async () => {
+    let finish!: () => void;
+    const reader = vi.fn(
+      () =>
+        new Promise<{ inputTokens: number; outputTokens: number; cacheReadTokens: number }>(
+          (resolve) => {
+            finish = () => resolve({ inputTokens: 120, outputTokens: 15, cacheReadTokens: 200 });
+          },
+        ),
+    );
+    setAntigravityUsageReader(reader);
+    const pending = provider.send(input);
+    await waitPrompt();
+    finishPrompt();
+    await vi.waitFor(() => expect(reader).toHaveBeenCalledOnce());
+    childListener()(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: {
+          sessionId: "provider-session",
+          update: {
+            sessionUpdate: "usage_update",
+            usage: { inputTokens: 165, cachedReadTokens: 100, outputTokens: 10, totalTokens: 175 },
+          },
+        },
+      }),
+    );
+    finish();
+    await pending;
+    expect(events.filter((e) => e.type === "turn.metrics")).toEqual([
+      expect.objectContaining({ inputTokens: 65, cacheReadTokens: 100, outputTokens: 10 }),
+    ]);
   });
 
   describe("steering a running turn", () => {

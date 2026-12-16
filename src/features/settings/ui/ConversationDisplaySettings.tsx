@@ -16,7 +16,14 @@ import {
   type TranscriptLayout,
 } from "../model/appearance";
 import { saveAgentDefaultConfirmed } from "../model/agentDefaults";
-import { Row, Segmented, Toggle, useConfirmedPreferences } from "../../../shared/ui/settings";
+import {
+  Row,
+  Segmented,
+  Select,
+  Toggle,
+  useConfirmedPreferences,
+} from "../../../shared/ui/settings";
+import { toolVisibility, type ToolVisibility } from "../model/toolVisibility";
 import type { AppearanceSettings } from "./useAppearanceSettings";
 
 /** How the conversation is laid out and animated: transcript layout, width, word wrap and streaming. */
@@ -24,6 +31,16 @@ export function ConversationDisplaySettings({ appearance: a }: { appearance: App
   useLocale();
   const p = a.preferences;
   const { commit, pending, feedback } = useConfirmedPreferences();
+  const [visibility, setVisibility] = useStoredPreferenceState(
+    toolVisibility.load,
+    toolVisibility.subscribe,
+  );
+  const saveVisibility = (next: ToolVisibility) =>
+    commit("tool-visibility", {
+      write: () => toolVisibility.save(next),
+      verify: () => toolVisibility.load() === next,
+      onConfirmed: () => setVisibility(next),
+    });
   const saveMode = (next: StreamingTextMode) =>
     commit("streaming-text-mode", {
       write: () => saveAgentDefaultConfirmed("streamingTextMode", next),
@@ -63,6 +80,27 @@ export function ConversationDisplaySettings({ appearance: a }: { appearance: App
             { value: "chat", label: t("Chat") },
           ]}
           onChange={saveLayout}
+        />
+      </Row>
+      <Row
+        id="tool-visibility"
+        label={t("Tool calls")}
+        feedback={feedback("tool-visibility")}
+        modified={visibility !== "all" && !pending("tool-visibility")}
+        onReset={() => saveVisibility("all")}
+      >
+        <Select
+          hideLabel
+          label={t("Tool calls")}
+          value={visibility}
+          disabled={pending("tool-visibility")}
+          options={[
+            { value: "all", label: t("Show all") },
+            { value: "hide-successful", label: t("Hide successful") },
+            { value: "hide-all", label: t("Hide all") },
+            { value: "zen", label: t("Summary only") },
+          ]}
+          onChange={(value) => saveVisibility(value as ToolVisibility)}
         />
       </Row>
       <Row

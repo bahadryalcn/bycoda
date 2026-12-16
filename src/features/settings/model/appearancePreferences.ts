@@ -103,6 +103,7 @@ export const APPEARANCE_DEFAULTS = {
   terminalWeight: 400,
   terminalLineHeight: 1,
   contrast: 100,
+  passiveText: 70,
   surfaceContrast: 100,
   accentReadability: ACCENT_READABILITY_DEFAULT,
   canvasBackground: CANVAS_BACKGROUND_DEFAULT,
@@ -113,6 +114,8 @@ export const APPEARANCE_DEFAULTS = {
   transcriptSurfaceOpacity: 90,
   transcriptSurfaceBlur: 0,
   transcriptBodyInk: 92,
+  transcriptLetterSpacing: 0,
+  transcriptLineSpacing: 0,
   transcriptChromeInk: 61,
   transcriptCards: "inset",
   transcriptActions: "hover",
@@ -147,6 +150,8 @@ export type AppearancePreferences = Record<FileToneField, FileRefTone> & {
   terminalWeight: number;
   terminalLineHeight: number;
   contrast: number;
+  /** Ink percentage for resting navigation entries. */
+  passiveText: number;
   /** Percent (50-200) of how strongly cards, fields and dialogs lift off the canvas. */
   surfaceContrast: number;
   /** Contrast level the accent fill, its ink and text selection must reach. */
@@ -163,6 +168,9 @@ export type AppearancePreferences = Record<FileToneField, FileRefTone> & {
   transcriptSurfaceBlur: number;
   /** Percent (80-100) of the reply text ink, scaled by Contrast. */
   transcriptBodyInk: number;
+  /** Tracking in hundredths of an em and extra line spacing in CSS pixels. */
+  transcriptLetterSpacing: number;
+  transcriptLineSpacing: number;
   /** Percent (50-100) of the tool and action ink, relative to the reply text ink. */
   transcriptChromeInk: number;
   transcriptCards: TranscriptCards;
@@ -274,6 +282,7 @@ export function normalizeAppearancePreferences(
       APPEARANCE_RANGES.contrast.min,
       APPEARANCE_RANGES.contrast.max,
     ),
+    passiveText: inRange("passiveText", value.passiveText, APPEARANCE_DEFAULTS.passiveText),
     surfaceContrast: bounded(
       value.surfaceContrast,
       100,
@@ -305,6 +314,8 @@ export function normalizeAppearancePreferences(
     ),
     transcriptSurfaceBlur: inRange("transcriptSurfaceBlur", value.transcriptSurfaceBlur, 0),
     transcriptBodyInk: inRange("transcriptBodyInk", value.transcriptBodyInk, 92),
+    transcriptLetterSpacing: inRange("transcriptLetterSpacing", value.transcriptLetterSpacing, 0),
+    transcriptLineSpacing: inRange("transcriptLineSpacing", value.transcriptLineSpacing, 0),
     transcriptChromeInk: inRange("transcriptChromeInk", value.transcriptChromeInk, 61),
     transcriptCards: oneOf(TRANSCRIPT_CARDS, value.transcriptCards, "inset"),
     transcriptActions: oneOf(TRANSCRIPT_ACTIONS, value.transcriptActions, "hover"),
@@ -462,7 +473,12 @@ export function refreshTextInk() {
   });
 }
 
+export function applyPassiveText(percent: number) {
+  document.documentElement.style.setProperty("--ui-passive-text-strength", `${percent}%`);
+}
+
 export function applyAppearancePreferences(value: AppearancePreferences) {
+  applyPassiveText(value.passiveText);
   const root = document.documentElement;
   root.classList.toggle("chat-background-layer-off", value.chatBackgroundLayer === false);
   root.dataset.controlDensity = value.controlDensity;
@@ -488,6 +504,8 @@ export function applyAppearancePreferences(value: AppearancePreferences) {
     `${value.transcriptSurfaceBlur}px`,
   );
   root.style.setProperty("--appearance-transcript-body-ink", `${value.transcriptBodyInk}%`);
+  root.style.setProperty("--reply-tracking", `${value.transcriptLetterSpacing / 100}em`);
+  root.style.setProperty("--reply-line-gap", `${value.transcriptLineSpacing}px`);
   root.style.setProperty("--appearance-transcript-chrome-ink", `${value.transcriptChromeInk}%`);
   // Unitless multiplier the transcript ink reads; Contrast 100 leaves it at 1.
   root.style.setProperty("--appearance-contrast-scale", String(value.contrast / 100));

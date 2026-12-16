@@ -907,6 +907,9 @@ function Workspace({
     approvalSessionIds,
     sessionWaits,
     otherWindowAgents,
+    lastSessionsOpen || sidebarCwd === "~" ? listedRemoteSessions : undefined,
+    unseenFinishedIds,
+    remoteUnseenFinishedIds,
   );
 
   const [notificationTriggerTarget, setNotificationTriggerTarget] =
@@ -3316,6 +3319,8 @@ function Workspace({
               )}
               <VoiceCompanionGate
                 {...voiceApp}
+                liveAgents={liveAgents}
+                onOpenLiveSession={onSelectLiveAgent}
                 onWorkspaceOutlet={setVoiceWorkspaceOutlet}
                 activeId={activeSessionId}
                 onStop={onStop}
@@ -3406,6 +3411,7 @@ function Workspace({
                       busyProjectPaths={busyProjectPaths}
                       waitingProjectPaths={waitingPaths}
                       liveAgents={liveAgents}
+                      rowAgents={liveAgentsEnabled ? liveAgents : stableLiveAgents}
                       onSelectAgent={sidebarActions.onSelectAgent}
                       onPreviewSession={sidebarActions.onPreviewSession}
                       onOpenCrewSession={onOpenBackgroundSession}
@@ -3437,7 +3443,7 @@ function Workspace({
                       projectRailOpen={projectRailOpen}
                       compactProjectRail={compactProjectRail}
                       onToggleProjectRail={sidebarActions.onToggleProjectRail}
-                      unseenFinishedIds={unseenFinishedIds}
+                      unseenFinishedIds={sessionRowStatus.done}
                       inboxUnseen={inboxUnseen}
                       linkedSessionUpdateIds={linkedSessionUpdateIds}
                       settingsOpen={settingsPageOpen}

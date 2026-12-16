@@ -1,5 +1,6 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { join } from "node:path";
+import { WINDOWS_INVENTORY, parseWindows } from "./windows-inventory";
 import { readLinuxDesktopPresence } from "./linux-desktop-presence";
 import { hostWarnDeduped, type DedupedWarn } from "../diagnostics/log-dedupe";
 
@@ -27,9 +28,12 @@ public static class BycodaDesktopPresence {
   [DllImport("wtsapi32.dll")] private static extern void WTSFreeMemory(IntPtr buffer);
   [DllImport("user32.dll",SetLastError=true)] private static extern bool GetLastInputInfo(ref LastInput input);
   [DllImport("kernel32.dll")] private static extern uint GetTickCount();
+${WINDOWS_INVENTORY}
+  // Session membership is fixed for this process. Query live lock state on every read.
+  private static readonly uint SessionId = (uint)System.Diagnostics.Process.GetCurrentProcess().SessionId;
   public static bool Locked() {
     IntPtr buffer; uint bytes;
-    if(!WTSQuerySessionInformationW(IntPtr.Zero,(uint)System.Diagnostics.Process.GetCurrentProcess().SessionId,25,out buffer,out bytes))throw new InvalidOperationException("Session presence could not be read.");
+    if(!WTSQuerySessionInformationW(IntPtr.Zero,SessionId,25,out buffer,out bytes))throw new InvalidOperationException("Session presence could not be read.");
     try {
       if(buffer==IntPtr.Zero || bytes<Marshal.SizeOf(typeof(Info)))throw new InvalidOperationException("Session presence is incomplete.");
       Info value=(Info)Marshal.PtrToStructure(buffer,typeof(Info));
@@ -40,8 +44,17 @@ public static class BycodaDesktopPresence {
   public static uint Idle() { LastInput input=new LastInput();input.Size=(uint)Marshal.SizeOf(typeof(LastInput));if(!GetLastInputInfo(ref input))throw new InvalidOperationException("Idle time is unknown.");return unchecked(GetTickCount()-input.Time); }
 }
 '@
-while ($null -ne [Console]::In.ReadLine()) {
-  try { $json=@{locked=[BycodaDesktopPresence]::Locked();supported=$true;idleMs=[BycodaDesktopPresence]::Idle()} | ConvertTo-Json -Compress }
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+while ($null -ne ($line = [Console]::In.ReadLine())) {
+  try {
+    $locked=[BycodaDesktopPresence]::Locked()
+    if ($line -and !$locked) {
+      $app=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($line.Substring(1)))
+      $json=@{windows=[BycodaDesktopPresence]::Windows($app, $line.StartsWith('1'))} | ConvertTo-Json -Depth 3 -Compress
+    } else {
+      $json=@{locked=$locked;supported=$true;idleMs=[BycodaDesktopPresence]::Idle()} | ConvertTo-Json -Compress
+    }
+  }
   catch { $json='{"supported":false}' }
   [Console]::Out.WriteLine($json); [Console]::Out.Flush()
 }
@@ -63,6 +76,8 @@ export class DesktopPresenceWorker {
   private partial = "";
   private waiter?: { resolve(line: string): void; reject(error: Error): void };
   private inflight?: Promise<string>;
+  private readingPresence = false;
+  private maxLine = MAX_LINE;
   private idle?: ReturnType<typeof setTimeout>;
   constructor(
     private readonly spawnChild: PresenceSpawn = defaultSpawn,
@@ -70,10 +85,24 @@ export class DesktopPresenceWorker {
   ) {}
 
   read(timeoutMs: number): Promise<string> {
-    this.inflight ??= this.query(timeoutMs).finally(() => {
-      this.inflight = undefined;
+    if (this.readingPresence && this.inflight) return this.inflight;
+    return this.enqueue(timeoutMs, "");
+  }
+
+  async windows(app: string, includeChat = false) {
+    const executable = /\.exe$/i.test(app) ? app : app + ".exe";
+    const line = (includeChat ? "1" : "0") + Buffer.from(executable).toString("base64");
+    return parseWindows(await this.enqueue(2500, line));
+  }
+
+  private enqueue(timeoutMs: number, line: string) {
+    this.readingPresence = line === "";
+    const start = () => this.query(timeoutMs, line);
+    const next = (this.inflight ? this.inflight.then(start, start) : start()).finally(() => {
+      if (this.inflight === next) this.inflight = undefined;
     });
-    return this.inflight;
+    this.inflight = next;
+    return next;
   }
 
   stop() {
@@ -84,7 +113,8 @@ export class DesktopPresenceWorker {
     if (child && child.exitCode === null) child.kill();
   }
 
-  private query(timeoutMs: number) {
+  private query(timeoutMs: number, line: string) {
+    this.maxLine = line === "" ? MAX_LINE : 1024 * 1024;
     clearTimeout(this.idle);
     return new Promise<string>((resolve, reject) => {
       const settle = (error?: Error, line?: string) => {
@@ -104,7 +134,7 @@ export class DesktopPresenceWorker {
         reject: (error) => settle(error),
       };
       try {
-        this.start().stdin!.write("\n");
+        this.start().stdin!.write(line + "\n");
       } catch (error) {
         this.stop();
         settle(error instanceof Error ? error : new Error("presence helper unavailable"));
@@ -141,7 +171,7 @@ export class DesktopPresenceWorker {
         this.partial = this.partial.slice(index + 1);
         if (line) this.waiter?.resolve(line);
       }
-      if (this.partial.length > MAX_LINE) {
+      if (this.partial.length > this.maxLine) {
         this.stop();
         this.waiter?.reject(new Error("oversized output"));
       }
@@ -158,6 +188,8 @@ export class DesktopPresenceWorker {
   }
 }
 const sharedWorker = new DesktopPresenceWorker();
+export const readWindowsInventory = (app: string, includeChat: boolean) =>
+  sharedWorker.windows(app, includeChat);
 
 export type IoregRun = (args: string[], timeoutMs: number) => Promise<string>;
 export type PresenceCommand = (file: string, args: string[], timeoutMs: number) => Promise<string>;

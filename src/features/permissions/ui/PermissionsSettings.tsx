@@ -64,7 +64,7 @@ export function PermissionsSettings({ children }: { children?: ReactNode }) {
       >
         {!initialLoading &&
           PERMISSION_IDS.filter((id) => !notRequired.includes(id)).map((id) => (
-            <PermissionRow key={id} id={id} recheck={false} />
+            <PermissionRow key={id} id={id} accessActions recheck={false} />
           ))}
       </Group>
       {children}

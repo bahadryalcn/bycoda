@@ -14,7 +14,9 @@ export function SubagentAvatarStack({
   maxVisible = 3,
   extraCount = 0,
 }: {
-  agents: readonly DockAgent[];
+  agents: readonly (Pick<DockAgent, "blockId" | "harness"> & {
+    status: DockAgent["status"] | undefined;
+  })[];
   fallbackHarness?: HarnessId;
   /** Cap before showing a `+N` overflow disc (4 items show all 4 so `+1` never wastes a slot). */
   maxVisible?: number;
@@ -47,6 +49,7 @@ export function SubagentAvatarStack({
             shape="circle"
             tone={active ? "neutral" : "muted"}
             data-avatar-stack-item={active ? "active" : "silent"}
+            data-subagent-provider={provider}
             className={index > 0 ? "-ms-1.5" : undefined}
           >
             {provider ? (

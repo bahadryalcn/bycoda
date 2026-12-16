@@ -1,4 +1,5 @@
 import { readHostFile } from "../workspaces/workspace";
+import { withProjectUi } from "./inline-visual-project-ui";
 import { previewInlineVisual } from "./inline-visual-preview";
 import { storeInlineVisual } from "./inline-visual-store";
 import type { BrowserLoader } from "../browser/shared-browser";
@@ -123,7 +124,10 @@ export const isVisualConversationTool = (action: string) =>
   Object.hasOwn(CONVERSATION_VISUAL_TOOLS, action);
 
 const PAGE_RULES =
-  "Supply exactly one of html (a complete self-contained document) or a workspace-relative HTML path. Inline <style> and <script>; images must be data: URIs. Network, relative assets, app APIs, forms and nested frames are blocked. For clickable choices or actions that drop text into the user's chat composer without sending, call window.parent.postMessage({ type: 'bycoda:pick', text: '...' }, '*'). The frame is the transcript width (about 728px) on the thread background: leave html, body and the outer element without background color, outer card, border, banner title or side padding; bycoda adds an 8px html gutter. Use fluid widths, fixed pixel heights for charts, and never vh units or height:100% on html/body. Use the theme CSS variables instead of fixed colors: --background, --foreground, --muted, --card, --popover, --secondary, --border, --ring, --primary, --accent, --destructive, --warning, --success, --info, --code-background (most have a matching -foreground; accent, destructive and warning also have -surface), --chart-1 to --chart-6, --radius, --font-sans, --font-mono. Use var(--chart-1) for the viewer’s chosen accent, var(--foreground) for labels and var(--muted) for tracks. Label series directly so color is never the only cue. Keep CSS variables in the rendered source; the preview palette may differ from the viewer’s. The base sheet already sets background, text color and font.";
+  "Supply exactly one of html (a complete self-contained document) or a workspace-relative HTML path. Inline <style> and <script>; images must be data: URIs. Network, relative assets, app APIs, forms and nested frames are blocked. For clickable choices or actions that drop text into the user's chat composer without sending, call window.parent.postMessage({ type: 'bycoda:pick', text: '...' }, '*'). The frame is about 728px wide. " +
+  "For UI previews use <body data-project-ui>. Project colors, fonts and radius are supplied automatically as CSS variables with theme fallbacks. Use .card, .muted, button.primary and native controls for built-in styling; supply layout only. Show the requested state, keep commentary outside the mockup and reflow rather than shrinking labels into a dense grid. " +
+  "For charts, diagrams and other thread-native visuals, leave html, body and the outer element without background color, outer card, border, banner title or side padding; bycoda adds an 8px html gutter. For these visuals use theme CSS variables instead of fixed colors: --background, --foreground, --muted, --card, --popover, --secondary, --border, --ring, --primary, --accent, --destructive, --warning, --success, --info, --code-background (most have a matching -foreground; accent, destructive and warning also have -surface), --chart-1 to --chart-6, --radius, --font-sans, --font-mono. Use var(--chart-1) for the viewer’s chosen accent, var(--foreground) for labels and var(--muted) for tracks. Label series directly so color is never the only cue. Keep CSS variables in the rendered source; the preview palette may differ from the viewer’s. " +
+  "For all visuals use fluid widths, fixed pixel heights for charts, and never vh units or height:100% on html/body. The base sheet sets background, text color and font.";
 
 export function describeVisualConversationTool(action: string) {
   if (action === "visuals.saveBackground")
@@ -186,12 +190,14 @@ export async function callVisualConversationTool(
   const isBackground = action === "visuals.applyBackground" || action === "visuals.saveBackground";
   // Backgrounds may be 2 MiB, so their workspace file is read with that limit. Inline visuals keep
   // the 1 MiB byte read cap; their limit counts characters and inlineVisualSource enforces it.
-  const html =
+  const sourceHtml =
     typeof input.html === "string"
       ? input.html
       : await readHostFile(root, input.path, isBackground ? MAX_BACKGROUND_HTML_BYTES : undefined);
   if (input.runtime !== undefined && input.runtime !== "html" && input.runtime !== "three")
     throw new Error("Unsupported visual runtime");
+  const html =
+    isBackground || input.runtime === "three" ? sourceHtml : await withProjectUi(root, sourceHtml);
   let visual = inlineVisualSource(
     { title: input.title, html, height: input.height ?? 360 },
     isBackground ? MAX_BACKGROUND_HTML_BYTES : MAX_INLINE_VISUAL_HTML_CHARS,

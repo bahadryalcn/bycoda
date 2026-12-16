@@ -47,6 +47,8 @@ export const useProjectMultiSelect = () => useContext(Context);
 
 type Props = {
   paths: string[];
+  activePath?: string | null;
+  rangePaths?: () => string[];
   groups: ProjectGroup[];
   busy: (path: string) => boolean;
   onMove: (selected: ReadonlySet<string>, step: -1 | 1) => void;
@@ -68,6 +70,8 @@ function remainingOrNull(list: string[], current: string[]): string[] | null {
 
 export function ProjectMultiSelect({
   paths,
+  activePath = null,
+  rangePaths,
   groups,
   busy,
   onMove,
@@ -78,6 +82,11 @@ export function ProjectMultiSelect({
   const t = useT();
   const [stored, setStored] = useState<Set<string>>(() => new Set());
   const [anchor, setAnchor] = useState<string | null>(null);
+  const [previousPath, setPreviousPath] = useState(activePath);
+  if (previousPath !== activePath) {
+    setPreviousPath(activePath);
+    if (!stored.size) setAnchor(null);
+  }
   const [menu, setMenu] = useState<{
     anchor: HTMLElement;
     point?: { x: number; y: number };
@@ -116,13 +125,20 @@ export function ProjectMultiSelect({
     setStored(new Set(paths.map(pathKey)));
   };
   const toggle = (path: string, range = false, includeAnchor = range) => {
-    if (!paths.some((allowed) => pathKey(allowed) === pathKey(path))) return;
+    const allowed = new Set(paths.map(pathKey));
+    if (!allowed.has(pathKey(path))) return;
+    // Nested groups can interleave projects and subgroups. Follow the rendered order.
+    const order =
+      range && rangePaths ? rangePaths().filter((item) => allowed.has(pathKey(item))) : paths;
+    const visible = (candidate: string | null) =>
+      candidate && order.some((item) => pathKey(item) === pathKey(candidate)) ? candidate : null;
+    const start = visible(anchor) ?? (range && !active ? visible(activePath) : null);
     setStored((current) => {
       const initial =
-        !active && includeAnchor && anchor != null ? new Set([pathKey(anchor)]) : current;
-      return selectProjectRange(paths, initial, anchor, path, range);
+        !active && !range && includeAnchor && start != null ? new Set([pathKey(start)]) : current;
+      return selectProjectRange(order, initial, start, path, range);
     });
-    if (!range || anchor == null) setAnchor(path);
+    setAnchor(range ? (start ?? path) : path);
   };
   const moveTo = (groupId: string | null) => {
     void withRoomPrivacyMutation(() => {

@@ -1,3 +1,4 @@
+import { messagingServices } from "../../../../shared/model/managedIntegrations";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { t } from "../../../../shared/i18n";
 import { githubStatus, type GithubStatus } from "../../../inbox/public/githubStatus";
@@ -31,6 +32,7 @@ export type ServiceState = "loading" | "connected" | "disconnected" | "attention
 
 export type ServiceSummary = {
   state: ServiceState;
+  hasConnectedAccount?: boolean;
   /** Short status word for the badge. */
   label: string;
   /** Account, site or organization; null when the service has none to show. */
@@ -114,15 +116,17 @@ function hostOf(value: string): string {
   }
 }
 
-const MESSAGING_SERVICE_IDS = ["email", "slack", "discord", "teams"] as const;
-
 export type ServiceSummaries = Record<string, ServiceSummary>;
 
 function summarizeMessaging(
   provider: MessagingProvider,
   accounts: readonly MessagingAccount[],
 ): ServiceSummary {
-  return summarizeAccounts(accounts.filter((account) => account.provider === provider));
+  const matching = accounts.filter((account) => account.provider === provider);
+  const summary = summarizeAccounts(matching);
+  return summary.state === "attention" && matching.some((account) => account.connected)
+    ? { ...summary, hasConnectedAccount: true }
+    : summary;
 }
 
 /**
@@ -131,7 +135,7 @@ function summarizeMessaging(
  * read may write; a rejected read keeps the last answer and marks that service `error`. Only the
  * `connected` flags, hosts and account labels the status commands return are read, never secrets.
  */
-export function useServiceSummaries() {
+export function useServiceSummaries(active = true) {
   const [summaries, setSummaries] = useState<ServiceSummaries>({});
   const latest = useRef<ServiceSummaries>({});
   const newest = useRef(0);
@@ -166,7 +170,7 @@ export function useServiceSummaries() {
     if (adoEnabled) apply("azuredevops", azuredevops, summarizeAzureDevOps);
     apply("jira", jira, summarizeJira);
     if (linearEnabled) apply("linear", linear, summarizeLinear);
-    for (const id of MESSAGING_SERVICE_IDS) {
+    for (const id of messagingServices) {
       if (!activeMessaging.includes(id)) continue;
       apply(id, messaging, (all) =>
         summarizeMessaging(id, Array.isArray(all) ? (all as MessagingAccount[]) : []),
@@ -178,6 +182,7 @@ export function useServiceSummaries() {
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Read every service status on mount and re-read when a provider, an account list, experimental flags or the window changes.
   useEffect(() => {
+    if (!active) return;
     const read = () => {
       refresh().catch(() => undefined);
     };
@@ -197,7 +202,7 @@ export function useServiceSummaries() {
       events.forEach((name) => window.removeEventListener(name, read));
       stopExperimental();
     };
-  }, [refresh]);
+  }, [active, refresh]);
 
   return { summaries, refresh };
 }

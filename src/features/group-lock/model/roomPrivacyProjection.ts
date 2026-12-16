@@ -122,6 +122,7 @@ export function getCommittedProjectionSeen(): number | null {
 /** Held failures a plain retry cannot settle: the saved record cannot prove its locks, or
  * this window's live policy diverged from it (a change saved without its commit). */
 const REBUILDABLE = [
+  "Privacy transition baseline changed",
   "Privacy lock state is unavailable",
   "Privacy policy has not been acknowledged by this window",
 ];

@@ -1188,6 +1188,14 @@ export function ProjectRail({
             ) : null}
             <ProjectMultiSelect
               paths={selectionPaths}
+              activePath={searchOrPageActive ? null : cwd}
+              rangePaths={() =>
+                Array.from(
+                  scrollRef.current?.querySelectorAll<HTMLElement>("[data-project-path]") ?? [],
+                )
+                  .filter((row) => !row.closest("[hidden],[inert]"))
+                  .map((row) => row.dataset.projectPath!)
+              }
               groups={projectGroups.filter(
                 (group) => !hiddenGroupIds.has(group.id) && !lock.lockedGroupIds.has(group.id),
               )}
@@ -2694,6 +2702,7 @@ function ProjectCard({
           size="secondary"
           tone="inherit"
           weight={selected ? "medium" : "regular"}
+          data-project-name=""
           leading="tight"
           className={nameClassName}
         >

@@ -1,12 +1,299 @@
 import ts from "@typescript/typescript6";
 import { planLib } from "./plan-lib.mjs";
 
+const COMPILER_OPTIONS = Object.freeze({
+  target: ts.ScriptTarget.ES2023,
+  strict: true,
+  erasableSyntaxOnly: true,
+  noEmit: true,
+  noLib: true,
+  types: [],
+  skipLibCheck: true,
+  noResolve: true,
+  allowJs: false,
+});
+
+// Cache only the static ES2023 lib declarations. Never retain untrusted source or programs.
+let cachedLibText;
+let cachedLibFile;
+function getLib() {
+  if (!cachedLibFile) {
+    cachedLibText = typeof __BYCODA_PLAN_LIB__ === "string" ? __BYCODA_PLAN_LIB__ : planLib(ts);
+    cachedLibFile = ts.createSourceFile("lib.d.ts", cachedLibText, ts.ScriptTarget.ES2023, true);
+  }
+  return { text: cachedLibText, file: cachedLibFile };
+}
+
+// Keep the generated read signatures even when the caller writes (mcp: any).
+// Both type names occupy three characters, so diagnostic positions stay intact.
+function createPlanSourceFile(source, isProgram) {
+  const file = ts.createSourceFile("plan.ts", source, ts.ScriptTarget.ES2023, true);
+  if (!isProgram) return { source, file };
+  const statement = file.statements.at(-1);
+  if (!statement || !ts.isVariableStatement(statement)) return { source, file };
+  const init = statement.declarationList.declarations[0]?.initializer;
+  if (!init || !ts.isParenthesizedExpression(init) || !ts.isArrowFunction(init.expression))
+    return { source, file };
+  const type = init.expression.parameters[0]?.type;
+  if (type?.kind !== ts.SyntaxKind.AnyKeyword) return { source, file };
+  const rewritten = source.slice(0, type.getStart(file)) + "Mcp" + source.slice(type.end);
+  return {
+    source: rewritten,
+    file: ts.createSourceFile("plan.ts", rewritten, ts.ScriptTarget.ES2023, true),
+  };
+}
+
+const IDENTIFIER = /^[a-zA-Z_$][\w$]{0,31}$/;
+const WRAPPER_FIELDS = new Set([
+  "items",
+  "rows",
+  "data",
+  "results",
+  "records",
+  "entries",
+  "list",
+  "values",
+  "value",
+  "body",
+  "content",
+  "nextCursor",
+  "cursor",
+  "pageInfo",
+]);
+
+function findTokenAtPosition(sourceFile, position) {
+  let node = sourceFile;
+  while (true) {
+    let next;
+    ts.forEachChild(node, (child) => {
+      if (!next && child.getStart(sourceFile) <= position && position < child.end) next = child;
+    });
+    if (!next) return node;
+    node = next;
+  }
+}
+
+function getProgramMcpInfo(checker, file) {
+  const mcpDecl = file.statements.find(
+    (stmt) => ts.isTypeAliasDeclaration(stmt) && stmt.name.text === "Mcp",
+  );
+  if (!mcpDecl) return undefined;
+  const mcpType = checker.getTypeAtLocation(mcpDecl);
+  const methods = new Map();
+  const returnTypes = new Set();
+  const aliases = [];
+  for (const prop of mcpType.getProperties()) {
+    aliases.push(prop.name);
+    const type = checker.getTypeOfSymbolAtLocation(prop, mcpDecl);
+    const sig = type.getCallSignatures()[0];
+    const optional = sig ? checker.signatureToString(sig).startsWith("(args?:") : false;
+    const returnType = sig?.getReturnType();
+    if (returnType) returnTypes.add(returnType);
+    methods.set(type, { alias: prop.name, optional, returnType });
+  }
+  return { mcpType, methods, returnTypes, aliases };
+}
+
+// Attribute a missing property to the exact declared read's row type.
+// Never guess from the text of a diagnostic or the order of the aliases.
+function missingRowFields(program, file, diagnostics) {
+  const checker = program.getTypeChecker();
+  const info = getProgramMcpInfo(checker, file);
+  if (!info) return [];
+  const fields = [];
+  for (const diagnostic of diagnostics.slice(0, 32)) {
+    if (diagnostic.code !== 2339 || diagnostic.start === undefined) continue;
+    const token = findTokenAtPosition(file, diagnostic.start);
+    if (
+      !token?.parent ||
+      !ts.isPropertyAccessExpression(token.parent) ||
+      token.parent.name !== token ||
+      !IDENTIFIER.test(token.text)
+    )
+      continue;
+    const receiver = checker.getTypeAtLocation(token.parent.expression);
+    const matches = [...info.methods.values()].filter(
+      ({ returnType }) =>
+        returnType &&
+        checker.isArrayType(returnType) &&
+        checker.getTypeArguments(returnType)[0] === receiver,
+    );
+    if (matches.length === 1) fields.push([matches[0].alias, token.text]);
+  }
+  return fields;
+}
+
+function formatCallTarget(expr, methodInfo) {
+  const args = methodInfo.optional ? "{}" : "{...}";
+  if (
+    expr &&
+    ts.isPropertyAccessExpression(expr) &&
+    ts.isIdentifier(expr.expression) &&
+    ts.isIdentifier(expr.name) &&
+    IDENTIFIER.test(expr.expression.text) &&
+    IDENTIFIER.test(expr.name.text)
+  ) {
+    return expr.expression.text + "." + expr.name.text + "(" + args + ")";
+  }
+  if (expr && ts.isIdentifier(expr) && IDENTIFIER.test(expr.text)) {
+    return expr.text + "(" + args + ")";
+  }
+  if (methodInfo.alias && IDENTIFIER.test(methodInfo.alias)) {
+    return "mcp." + methodInfo.alias + "(" + args + ")";
+  }
+  return "mcp.alias(" + args + ")";
+}
+
+function methodHint(checker, expr, exprType, propName, mcpInfo) {
+  const info = mcpInfo?.methods.get(exprType);
+  if (!info) return undefined;
+  const call = formatCallTarget(expr, info);
+  if (
+    propName &&
+    WRAPPER_FIELDS.has(propName) &&
+    info.returnType &&
+    checker.isArrayType(info.returnType)
+  ) {
+    const [elem] = checker.getTypeArguments(info.returnType);
+    if (!elem || !checker.getPropertyOfType(elem, propName)) {
+      return `Call ${call} first; read methods return Row[] directly without .${propName}.`;
+    }
+  }
+  return `Call ${call} first; read methods return Row[] directly.`;
+}
+
+function readMethodHintForDiagnostic(diagnostic, checker, file, mcpInfo) {
+  if (!mcpInfo || typeof diagnostic.start !== "number") return undefined;
+  const token = findTokenAtPosition(file, diagnostic.start);
+  if (diagnostic.code === 2339) {
+    if (ts.isPropertyAccessExpression(token.parent) && token.parent.name === token) {
+      const expr = token.parent.expression;
+      return methodHint(checker, expr, checker.getTypeAtLocation(expr), token.text, mcpInfo);
+    }
+    if (ts.isBindingElement(token.parent) && ts.isObjectBindingPattern(token.parent.parent)) {
+      return methodHint(
+        checker,
+        undefined,
+        checker.getTypeAtLocation(token.parent.parent),
+        token.text,
+        mcpInfo,
+      );
+    }
+  }
+  if (diagnostic.code === 7053) {
+    for (let node = token; node && node.getStart(file) === diagnostic.start; node = node.parent) {
+      if (ts.isElementAccessExpression(node)) {
+        const hint = methodHint(
+          checker,
+          node.expression,
+          checker.getTypeAtLocation(node.expression),
+          undefined,
+          mcpInfo,
+        );
+        if (hint) return hint;
+      }
+    }
+  }
+  if (diagnostic.code === 2488) {
+    for (let node = token; node && node.getStart(file) === diagnostic.start; node = node.parent) {
+      const hint = methodHint(checker, node, checker.getTypeAtLocation(node), undefined, mcpInfo);
+      if (hint) return hint;
+    }
+  }
+  return undefined;
+}
+
+function diagnosticHint(diagnostic, program, file, isProgram, semantic) {
+  const position = diagnostic.start;
+  const hasPosition = typeof position === "number";
+  if (diagnostic.code === 7006 || diagnostic.code === 7031) {
+    const token = hasPosition ? findTokenAtPosition(file, position) : undefined;
+    const param =
+      diagnostic.code === 7006 && token && ts.isIdentifier(token) && IDENTIFIER.test(token.text)
+        ? token.text
+        : "x";
+    let hint = `Type parameters explicitly (e.g. ${param}: string), or inline callbacks on typed arrays.`;
+    if (isProgram && semantic.length > 1) {
+      const checker = program.getTypeChecker();
+      const mcpInfo = getProgramMcpInfo(checker, file);
+      for (const other of semantic) {
+        if (other === diagnostic) continue;
+        const secondary = readMethodHintForDiagnostic(other, checker, file, mcpInfo);
+        if (secondary) {
+          hint += " Also " + secondary[0].toLowerCase() + secondary.slice(1);
+          break;
+        }
+      }
+    }
+    return hint;
+  }
+  if (diagnostic.code === 7053) {
+    if (isProgram && hasPosition) {
+      const checker = program.getTypeChecker();
+      const mcpInfo = getProgramMcpInfo(checker, file);
+      const hint = readMethodHintForDiagnostic(diagnostic, checker, file, mcpInfo);
+      if (hint) return hint;
+    }
+    return "For dynamic keys, declare an index type, e.g. const counts: Record<string, number> = {}.";
+  }
+  if (!isProgram || !hasPosition) return "";
+  const checker = program.getTypeChecker();
+  const mcpInfo = getProgramMcpInfo(checker, file);
+  const method = readMethodHintForDiagnostic(diagnostic, checker, file, mcpInfo);
+  if (method) return method;
+  const token = findTokenAtPosition(file, position);
+  if (diagnostic.code === 2349) {
+    for (let node = token; node && node.getStart(file) === position; node = node.parent) {
+      if (
+        ts.isCallExpression(node) &&
+        mcpInfo?.returnTypes.has(checker.getTypeAtLocation(node.expression))
+      ) {
+        return "Program reads already return Row[] (an array), not a function.";
+      }
+    }
+  }
+  if (diagnostic.code === 2339) {
+    let receiverType;
+    let propName;
+    if (ts.isPropertyAccessExpression(token.parent) && token.parent.name === token) {
+      receiverType = checker.getTypeAtLocation(token.parent.expression);
+      propName = token.text;
+    } else if (
+      ts.isBindingElement(token.parent) &&
+      ts.isObjectBindingPattern(token.parent.parent)
+    ) {
+      receiverType = checker.getTypeAtLocation(token.parent.parent);
+      propName = token.text;
+    }
+    if (!receiverType) return "";
+    if (mcpInfo && receiverType === mcpInfo.mcpType && mcpInfo.aliases.length) {
+      return `Declared read methods: ${mcpInfo.aliases.join(", ")}.`;
+    }
+    if (checker.isArrayType(receiverType) && mcpInfo?.returnTypes.has(receiverType)) {
+      const [elem] = checker.getTypeArguments(receiverType);
+      if (
+        elem &&
+        propName &&
+        IDENTIFIER.test(propName) &&
+        checker.getPropertyOfType(elem, propName)
+      ) {
+        return `Reads return Row[]; index [0] or iterate rows before .${propName}.`;
+      }
+      if (propName && WRAPPER_FIELDS.has(propName)) {
+        return `Program reads return Row[] directly. Access the array without .${propName}.`;
+      }
+      return "Program reads return Row[] directly.";
+    }
+  }
+  return "";
+}
+
 // The compiler can see exactly two virtual files. Neither module resolution nor
 // triple-slash references can read a file from the project or the Host.
 export function checkTransform(code, types, where, stateType, isProgram) {
   if (/@ts-(ignore|nocheck|expect-error)/i.test([code, where].join("\n")))
     return { error: "TypeScript suppression directives are unavailable." };
-  const lib = typeof __BYCODA_PLAN_LIB__ === "string" ? __BYCODA_PLAN_LIB__ : planLib(ts);
+  const lib = getLib();
   let source = types;
   const fragments = [];
   function append(name, declaration, body) {
@@ -26,36 +313,40 @@ export function checkTransform(code, types, where, stateType, isProgram) {
         : result + "const transform: (rows: Row[]) => Result",
     code,
   );
-  const options = {
-    target: ts.ScriptTarget.ES2023,
-    strict: true,
-    erasableSyntaxOnly: true,
-    noEmit: true,
-    noLib: true,
-    types: [],
-    skipLibCheck: true,
-    noResolve: true,
-    allowJs: false,
-  };
-  const files = new Map([
-    ["lib.d.ts", lib],
-    ["plan.ts", source],
-  ]);
-  const program = ts.createProgram([...files.keys()], options, {
-    getSourceFile: (name, version) =>
-      files.has(name) ? ts.createSourceFile(name, files.get(name), version) : undefined,
+  const plan = createPlanSourceFile(source, isProgram);
+  const program = ts.createProgram(["lib.d.ts", "plan.ts"], COMPILER_OPTIONS, {
+    getSourceFile: (name) =>
+      name === "lib.d.ts" ? lib.file : name === "plan.ts" ? plan.file : undefined,
     getDefaultLibFileName: () => "lib.d.ts",
     getCurrentDirectory: () => "",
     getCanonicalFileName: (name) => name,
     getNewLine: () => "\n",
     useCaseSensitiveFileNames: () => true,
-    readFile: (name) => files.get(name),
-    fileExists: (name) => files.has(name),
+    readFile: (name) =>
+      name === "lib.d.ts" ? lib.text : name === "plan.ts" ? plan.source : undefined,
+    fileExists: (name) => name === "lib.d.ts" || name === "plan.ts",
     writeFile: () => {},
   });
-  const file = program.getSourceFile("plan.ts");
+  const file = plan.file;
   const syntax = program.getSyntacticDiagnostics(file);
-  const diagnostic = syntax[0] ?? program.getSemanticDiagnostics(file)[0];
+  const statement = file.statements.at(-1);
+  const init =
+    ts.isVariableStatement(statement) && statement.declarationList.declarations[0]?.initializer;
+  if (
+    isProgram &&
+    !syntax.length &&
+    init &&
+    ts.isParenthesizedExpression(init) &&
+    ts.isArrowFunction(init.expression) &&
+    init.expression.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword)
+  ) {
+    return {
+      error:
+        "Remove async and await. MCP reads return rows synchronously. Use mcp => mcp.alias({}).length.",
+    };
+  }
+  const semantic = syntax.length ? [] : program.getSemanticDiagnostics(file);
+  const diagnostic = syntax[0] ?? semantic[0];
   if (diagnostic) {
     // Report coordinates in the supplied expression, excluding generated schema declarations.
     const position = diagnostic.start;
@@ -71,23 +362,18 @@ export function checkTransform(code, types, where, stateType, isProgram) {
         (character + 1) +
         " ";
     }
-    const hint =
-      diagnostic.code === 7053
-        ? " For dynamic keys, declare an index type, e.g. const counts: Record<string, number> = {}."
-        : "";
+    const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, " ");
+    const hint = syntax.length
+      ? ""
+      : diagnosticHint(diagnostic, program, file, isProgram, semantic);
+    const prefix = "TypeScript TS" + diagnostic.code + ": " + location;
     return {
-      error:
-        "TypeScript TS" +
-        diagnostic.code +
-        ": " +
-        location +
-        ts.flattenDiagnosticMessageText(diagnostic.messageText, " ").slice(0, 300) +
-        hint,
+      ...(isProgram && diagnostic.code === 2339
+        ? { missingFields: missingRowFields(program, file, semantic) }
+        : {}),
+      error: hint ? prefix + hint + " " + message.slice(0, 240) : prefix + message.slice(0, 300),
     };
   }
-  const statement = file.statements.at(-1);
-  const init =
-    ts.isVariableStatement(statement) && statement.declarationList.declarations[0]?.initializer;
   if (
     !init ||
     !ts.isParenthesizedExpression(init) ||

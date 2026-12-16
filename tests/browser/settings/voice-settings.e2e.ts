@@ -11,6 +11,7 @@ async function assertVoiceRows(region: Locator) {
     region.evaluate((root) => {
       const issues: string[] = [];
       const bounds = root.getBoundingClientRect();
+      const labelStarts = new Map<Element, number>();
       for (const row of root.querySelectorAll<HTMLElement>(".settings-row")) {
         const box = row.getBoundingClientRect();
         if (!box.width || !box.height || !row.checkVisibility()) continue;
@@ -18,6 +19,11 @@ async function assertVoiceRows(region: Locator) {
         if (box.left < bounds.left - 1 || box.right > bounds.right + 1)
           issues.push(`${name}: row outside content`);
         const label = row.querySelector(":scope > .settings-row-label")?.getBoundingClientRect();
+        if (label && row.parentElement) {
+          const start = labelStarts.get(row.parentElement) ?? label.left;
+          labelStarts.set(row.parentElement, start);
+          if (Math.abs(label.left - start) > 1) issues.push(`${name}: misaligned label`);
+        }
         const control = row
           .querySelector(":scope > .settings-row-control")
           ?.getBoundingClientRect();
@@ -81,9 +87,23 @@ for (const { theme, width } of [
     await assertVoiceRows(region);
     await capture("top");
     const reply = region.locator('[data-setting-id="voice-reply-mode"]');
+    const notices = region.locator('[data-setting-id="voice-reply-auto-speech"]');
+    const progress = notices.getByRole("checkbox", { name: "Progress" });
+    await expect(progress).not.toBeChecked();
+    await expect(notices.getByRole("checkbox", { name: "Completed" })).toBeChecked();
+    await progress.click();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => JSON.parse(localStorage.getItem("bycoda.voice")!).replyAutoSpeech?.progress,
+        ),
+      )
+      .toBe(true);
+    await capture("notices");
     await reply.getByRole("button", { name: "Voice reply: Automatic" }).click();
     await page.getByRole("option", { name: "Never", exact: true }).click();
     await expect(reply.getByRole("button", { name: "Voice reply: Never" })).toBeVisible();
+    await expect(notices).toHaveCount(0);
     await expect
       .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("bycoda.voice")!).replyMode))
       .toBe("silent");

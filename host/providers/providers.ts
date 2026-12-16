@@ -15,6 +15,10 @@ import { antigravityAdapter } from "../../src/integrations/harness/providers/ant
 import { antigravitySteerOffered } from "./antigravity-transport";
 import { createAntigravityOutcomeWatcher } from "./antigravity-outcome";
 
+import { setAntigravityUsageReader } from "../../src/integrations/harness/providers/antigravity/antigravityUsage";
+import { readAntigravityUsage } from "./antigravity-usage";
+
+setAntigravityUsageReader(readAntigravityUsage);
 antigravity.setAntigravityOutcomeWatcher(createAntigravityOutcomeWatcher());
 import type {
   SendTurnInput,

@@ -25,6 +25,73 @@ const check = async () => ({
   },
 });
 
+it("resolves one declared row array for ranked reads and paged counts without changing the request", async () => {
+  const source = { ...left, path: undefined };
+  const ranked = await executePlan(
+    { sources: [source], sortBy: "score", descending: true, limit: 1 },
+    check,
+    async () => result([{ score: 1 }, { score: 9 }]),
+  );
+  expect(ranked.rows).toEqual([{ score: 9 }]);
+  expect(source.path).toBeUndefined();
+  const plan = { sources: [{ ...source, stream: true, countBy: "x" }] };
+  const counted = await executePlan(plan, check, async (s) => ({
+    ...result([]),
+    structuredContent: s.arguments.cursor
+      ? { items: [{ x: 2 }] }
+      : { items: [{ x: 2 }], nextCursor: "more" },
+  }));
+  expect(counted.rows).toEqual([{ key: 2, count: 2 }]);
+  const { outputSchema } = await check();
+  const ambiguous = async () => ({
+    outputSchema: {
+      ...outputSchema,
+      properties: { ...outputSchema.properties, others: outputSchema.properties.items },
+    },
+  });
+  await expect(executePlan(plan, ambiguous, async () => result([{ x: 2 }]))).rejects.toThrow(
+    "Stream path",
+  );
+  const root = async () => ({
+    outputSchema: {
+      ...outputSchema,
+      properties: { ...outputSchema.properties, score: { type: "number" } },
+    },
+  });
+  const outer = await executePlan({ sources: [source], sortBy: "score" }, root, async () => ({
+    ...result([]),
+    structuredContent: { score: 7, items: [{ score: 2 }] },
+  }));
+  expect(outer.rows[0]).toMatchObject({ score: 7 });
+});
+
+it("keeps extremum output separate from ordinary cached ranking and rejects conflicting paging", async () => {
+  const page = result([{ score: 2 }, { score: 4 }, { score: 4 }]);
+  const read = vi.fn(async () => page);
+  const ranked = { sources: [left], sortBy: "score", descending: true };
+  for (const conflict of [{ offset: 1 }, { limit: 2 }, { sortBy: undefined }]) {
+    await expect(
+      executePlan({ ...ranked, ...conflict, extremum: true }, check, read),
+    ).rejects.toThrow("extremum");
+  }
+  expect(read).not.toHaveBeenCalled();
+  const maximum = await executePlan({ ...ranked, extremum: true }, check, read);
+  expect(maximum).toMatchObject({
+    uniqueTop: false,
+    max: "score",
+    matched: 3,
+    total: 1,
+    hasMore: false,
+    rows: [{ score: 4 }],
+  });
+  const reused = await executePlan({ ...ranked, cachedOnly: true, limit: 1 }, check, read);
+  expect(reused).toMatchObject({ reused: true, total: 3, hasMore: true, nextOffset: 1 });
+  expect(reused).not.toHaveProperty("uniqueTop");
+  const empty = await executePlan({ ...ranked, extremum: true }, check, async () => result([]));
+  expect(empty).toMatchObject({ total: 0, rows: [], hasMore: false });
+  expect(empty).not.toHaveProperty("uniqueTop");
+});
+
 it("runs typed transforms on filtered rows before grouping and without Host globals", async () => {
   const output = await executePlan(
     {

@@ -33,7 +33,7 @@ export interface TabActivationDeps {
 
 export interface TabActivation {
   followProject: (cwd: string | null | undefined, token?: PrivacyMutationToken) => void;
-  activateTab: (id: string, paneId?: string, reason?: "session" | "workspace") => void;
+  activateTab: (id: string, paneId?: string, reason?: "session" | "workspace" | "project") => void;
   insertBeside: (
     prev: WorkspaceTab[],
     tab: WorkspaceTab,
@@ -79,7 +79,7 @@ export function useTabActivation(deps: TabActivationDeps): TabActivation {
   );
 
   const activateTab = useCallback(
-    (id: string, paneId?: string, reason: "session" | "workspace" = "session") => {
+    (id: string, paneId?: string, reason: "session" | "workspace" | "project" = "session") => {
       const tab = tabsRef.current.find((entry) => entry.id === id);
       const nextFocusedId =
         tab &&
@@ -107,7 +107,8 @@ export function useTabActivation(deps: TabActivationDeps): TabActivation {
         );
       }
 
-      if (tab) {
+      // Project opening already selects and remembers the project in its own privacy mutation.
+      if (tab && reason !== "project") {
         const focusedTab = nextFocusedId
           ? { ...tab, layout: selectPaneTab(tab.layout, nextFocusedId), focusedId: nextFocusedId }
           : tab;

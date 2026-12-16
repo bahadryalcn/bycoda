@@ -170,7 +170,31 @@ fn on_failure(
     }
 }
 
+#[test]
+fn skip_controller_replacement_only_during_shutdown() {
+    assert!(!recovery_allowed(false, true));
+    assert!(!recovery_allowed(true, false));
+    assert!(recovery_allowed(false, false));
+}
+
+fn recovery_allowed(finalizing: bool, shutting_down: bool) -> bool {
+    !finalizing && !shutting_down
+}
+
+fn can_recover() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SHUTTINGDOWN};
+    // SAFETY: this read-only system metric takes no pointers.
+    let shutting_down = unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 };
+    recovery_allowed(
+        crate::window::quit_finalization::is_finalizing(),
+        shutting_down,
+    )
+}
+
 fn schedule_recovery(app: AppHandle, label: String, browser: BrowserView, exited: bool) {
+    if !can_recover() {
+        return;
+    }
     // Posting from another thread lets the COM callback return before Wry closes
     // its controller. The timeout retains the native fallback if no exit arrives.
     std::thread::spawn(move || {
@@ -179,7 +203,7 @@ fn schedule_recovery(app: AppHandle, label: String, browser: BrowserView, exited
         }
         let handle = app.clone();
         if let Err(error) = app.run_on_main_thread(move || {
-            if crate::window::quit_finalization::is_finalizing() {
+            if !can_recover() {
                 return;
             }
             let labels = recreate::take_failed_group(&label, browser, exited);
@@ -194,6 +218,9 @@ fn schedule_recovery(app: AppHandle, label: String, browser: BrowserView, exited
                 match recreate::close_failed_views(&handle, &labels) {
                     Ok(views) => {
                         std::thread::spawn(move || {
+                            if !can_recover() {
+                                return;
+                            }
                             let result = recreate::rebuild(views);
                             drop(rebuilding);
                             match result {
@@ -226,11 +253,11 @@ fn schedule_recovery(app: AppHandle, label: String, browser: BrowserView, exited
 }
 
 fn start_fallback(app: AppHandle) {
-    if FALLBACK_STARTED.swap(true, Ordering::SeqCst) {
+    if !can_recover() || FALLBACK_STARTED.swap(true, Ordering::SeqCst) {
         return;
     }
     std::thread::spawn(move || {
-        if crate::window::quit_finalization::is_finalizing() {
+        if !can_recover() {
             return;
         }
         let can_relaunch = with_history(&app, |history, path| {
@@ -255,9 +282,9 @@ fn start_fallback(app: AppHandle) {
 /// A relaunch stops an app-owned Host, desktop agents and terminals, so it asks
 /// first when any exist. The dead webview cannot, hence a native dialog.
 fn relaunch_when_allowed(app: AppHandle) {
-    use crate::window::quit_finalization::{is_finalizing, restart_now};
+    use crate::window::quit_finalization::restart_now;
     loop {
-        if is_finalizing() {
+        if !can_recover() {
             return;
         }
         if !has_interruptible_work(&app)
@@ -268,7 +295,9 @@ fn relaunch_when_allowed(app: AppHandle) {
                 "Later",
             )
         {
-            restart_now(app);
+            if can_recover() {
+                restart_now(app);
+            }
             return;
         }
         std::thread::sleep(ASK_AGAIN);

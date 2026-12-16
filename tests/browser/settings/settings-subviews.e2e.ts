@@ -1004,6 +1004,35 @@ for (const { theme, width } of themeByWidth([390, 768, 1024, 1440])) {
   });
 }
 
+for (const { theme, width } of accountsMatrix)
+  test(`bounded helper models and single account ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const open = async (fixture: string) => {
+      await page.goto(
+        `/tests/browser/settings/settings.html?providersFixture&${fixture}&section=providers&theme=${theme}&lang=en`,
+      );
+      await page.getByRole("tab", { name: "Defaults", exact: true }).click();
+    };
+    await open("namedLikeProvider");
+    const card = page.locator("#setting-default-provider");
+    await expect(card.getByRole("button", { name: /^Default provider/ })).toContainText("Codex");
+    await expect(card.getByText("Codex", { exact: true })).toHaveCount(1);
+    await open("helperAccounts&manyHelpers");
+    await page.getByRole("button", { name: /^Provider defaults/ }).click();
+    await page.getByRole("option").filter({ hasText: "Antigravity" }).click();
+    await page.getByRole("button", { name: "Use Shop for Sonnet 5.5, Haiku 5.5" }).click();
+    const list = page.locator("ul:has(> [data-delegation-model])");
+    await expect(list).toBeVisible();
+    expect(await list.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
+    await list.evaluate((node) => node.scrollIntoView({ block: "center" }));
+    await page.screenshot({
+      path: `temp/verification/provider-layout/helpers-${theme}-${width}.png`,
+    });
+    await list.getByRole("listitem").last().scrollIntoViewIfNeeded();
+    await expect(list.getByRole("listitem").last()).toBeInViewport();
+  });
+
 for (const { theme, width } of themeByWidth([1280, 800]))
   test(`default choice and helper accounts ${theme} ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });

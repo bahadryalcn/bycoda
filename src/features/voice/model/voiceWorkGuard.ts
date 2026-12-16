@@ -55,6 +55,7 @@ export function voiceWorkCreates(call: VoiceWorkCall): boolean {
   if (call.tool === "give_jobs" || call.tool === "submit_work") return true;
   if (call.tool !== "app_tool_call") return false;
   return (
+    (call.action === "sessions.message" && call.args.mode === "steer") ||
     call.action === "workspace.sessions.submit" ||
     (call.action === "workspace.sessions.create" && call.args.submit === true)
   );

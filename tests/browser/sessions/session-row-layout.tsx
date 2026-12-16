@@ -256,7 +256,7 @@ const initial: SessionSummary[] = [
     harness: "claude",
     model: "claude-sonnet-4-5",
     title: "codex · Design System Clarity Review",
-    interrupted: true,
+    interrupted: !params.has("work-time"),
     // The repository matches the project, so rows show the branch without a repeated prefix.
     repo: "bycoda",
     branch: "main",
@@ -656,7 +656,7 @@ function Fixture() {
           sessionWaits={params.has("statuses") ? statusWaits : undefined}
           unseenFinishedIds={params.has("statuses") ? new Set(["status-done"]) : undefined}
           approvalSessionIds={new Set(params.has("statuses") ? ["status-approval"] : [])}
-          activeSessionId={selected || "row-multi"}
+          activeSessionId={selected || (params.has("work-time") ? "row-demo" : "row-multi")}
           status="idle"
           pending={false}
           onSelectSession={setSelected}

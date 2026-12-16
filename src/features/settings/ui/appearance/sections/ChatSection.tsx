@@ -47,6 +47,8 @@ export function ChatSection({ appearance }: { appearance: AppearanceSettings }) 
           "chat-message-color",
           "user-message-opacity",
           "transcript-body-ink",
+          "transcript-letter-spacing",
+          "transcript-line-spacing",
           "transcript-chrome-ink",
           "transcript-cards",
           "transcript-actions",

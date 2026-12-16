@@ -178,7 +178,7 @@ it("recognizes only through the local lease and never reaches cloud transcriptio
   // One shared recognition-only lease, language hint passed, released on close.
   expect(backend.start).toHaveBeenCalledTimes(1);
   expect(backend.start).toHaveBeenCalledWith({ natural: false }, true);
-  expect(backend.transcribe).toHaveBeenCalledWith("wake", "AAAA", "en");
+  expect(backend.transcribe).toHaveBeenCalledWith("wake", "AAAA", "en", undefined);
   real.closeRecognizer();
   await vi.waitFor(() => expect(backend.release).toHaveBeenCalledWith("wake"));
   expect(backend.cloudTranscribe).not.toHaveBeenCalled();

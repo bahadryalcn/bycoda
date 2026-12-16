@@ -75,6 +75,40 @@ function setup() {
   return { target, sender, before, change, ports, principal, authorized, input };
 }
 
+it("binds a spoken correction to the observed run and never queues it", async () => {
+  const f = setup();
+  const principal = {
+    kind: "assistant-thread",
+    threadId: "room",
+    projectId: "project",
+    provider: "assistant",
+  } as const;
+  const send = (runId: string, mode = "steer") =>
+    dispatchSessionControl(
+      "sessions.message",
+      { ...f.input, mode, runId },
+      principal,
+      f.authorized,
+      f.ports,
+    );
+  await expect(send("run-1", "auto")).rejects.toThrow();
+  await expect(send("other")).rejects.toThrow("run changed");
+  f.ports.queues.get.mockImplementationOnce(async () => {
+    f.ports.session.mockResolvedValue({ ...f.target, runId: "run-2" });
+    return f.before;
+  });
+  await expect(send("run-1")).rejects.toThrow("run changed");
+  expect(f.ports.steer).not.toHaveBeenCalled();
+  f.ports.steer.mockResolvedValueOnce("steered");
+  await expect(send("run-2")).resolves.toMatchObject({ delivery: "steered" });
+  expect(f.ports.steer).toHaveBeenCalledWith(
+    expect.objectContaining({ runId: "run-2" }),
+    expect.objectContaining({ author: expect.objectContaining({ kind: "assistant-room" }) }),
+    false,
+  );
+  expect(f.ports.queues.update).not.toHaveBeenCalled();
+});
+
 it("exposes finite control tools to both Room and coding sessions, as writes", () => {
   for (const catalog of [conversationToolCatalog(), sessionConversationToolCatalog()])
     for (const action of ["sessions.message", "sessions.cancel"])

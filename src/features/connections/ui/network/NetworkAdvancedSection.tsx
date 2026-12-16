@@ -9,11 +9,9 @@ import {
   subscribePhoneConnect,
   useAccountState,
 } from "../../../account";
-import { RemoteReconnectGroup } from "../../../settings/public/ConnectionRecoverySettings";
 import { accountDeviceAccess } from "../../model/accountDeviceAccess";
 import type { RemoteMachine } from "../../model/protocol";
 import { DesktopAccessRow } from "../DesktopAccessRow";
-import { LocalHostModeSwitch } from "../LocalHostModeSwitch";
 import { LocalNetworkAccessRow } from "../LocalNetworkAccessRow";
 import { PublicPhoneAccessRow } from "../PublicPhoneAccessRow";
 import "./network-view.css";
@@ -27,7 +25,7 @@ export type NetworkAdvancedSectionProps = {
 };
 
 /**
- * Direct network settings section housing host mode, auto-reconnect, remote media, LAN/Tailscale
+ * Direct network settings section housing LAN/Tailscale
  * listeners, account discovery & recovery, paired device management, and public phone access.
  * Preserves Settings search anchor IDs directly on the page without hiding settings behind a
  * disclosure.
@@ -47,10 +45,6 @@ export function NetworkAdvancedSection({
   return (
     <div className="network-advanced">
       <div className="network-advanced-body">
-        <RemoteReconnectGroup
-          leading={localMachine ? <LocalHostModeSwitch variant="row" /> : null}
-        />
-
         <div
           id="setting-connections-phone"
           data-setting-id="connections-phone"
@@ -108,7 +102,7 @@ export function NetworkAdvancedSection({
               </Row>
             ) : null}
           </Group>
-          {managedDevices}
+          <div className="network-device-list">{managedDevices}</div>
         </div>
 
         <div

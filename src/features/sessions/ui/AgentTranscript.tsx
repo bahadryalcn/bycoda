@@ -170,6 +170,9 @@ import {
 import { TurnActivityLine } from "./TurnActivityLine";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { useTranscriptLayout } from "../hooks/useTranscriptLayout";
+import { toolVisibility, type ToolVisibility } from "../../settings/public/appearance";
+import { useStoredPreferenceState } from "../../../shared/hooks/useStoredPreferenceState";
+import { visibleTurnItems } from "../model/turnVisibility";
 import { useTranscriptAnchor } from "../hooks/useTranscriptAnchor";
 import { useTranscriptSelection } from "../hooks/useTranscriptSelection";
 import { useVerticalScrollFade } from "../hooks/useVerticalScrollFade";
@@ -220,6 +223,9 @@ import { DelegatedRunOwner, SubagentStack } from "./SubagentCards";
 import { AdvisorPanelHost, AdvisorRow } from "./AdvisorRow";
 import { OutputBlock } from "../../../shared/ui/OutputBlock";
 export { ActivityRow, agentStepBlock } from "./AgentTranscriptActivity";
+
+const { load: loadToolVisibility, subscribe: subscribeToolVisibility } = toolVisibility;
+
 type Props = {
   errorAssist?: ErrorAssistContextValue;
   /** A session pane handles advisor row requests in its subagent sheet. */
@@ -402,11 +408,7 @@ function AgentTranscriptComponent({
   const retained = retention?.read();
   const virtualization = useContext(TranscriptVirtualizationContext)!;
   useTranscriptActiveBlocksVersion();
-  const [seenOutput] = useState(() => new SeenOutput(blocks));
-  // Records the committed frame's output ids; the set belongs to no render.
-  useLayoutEffect(() => {
-    seenOutput.update(blocks);
-  }, [seenOutput, blocks]);
+  const [seenOutput] = useState(() => new SeenOutput());
   const [turnCache] = useState(() => new TranscriptTurnCache());
   const turns = turnCache.group(blocks, managed);
   // Turns whose folded work the reader has opened, by turn id.
@@ -415,11 +417,18 @@ function AgentTranscriptComponent({
     setOpenWork((open) => ({ ...open, [turnId]: !currentlyOpen }));
   }, []);
   const transcriptLayout = useTranscriptLayout();
+  const [visibility] = useStoredPreferenceState(loadToolVisibility, subscribeToolVisibility);
   const anchorPrompts = useTranscriptAnchor();
   const [releasedPromptId, setReleasedPromptId] = useState(retained?.releasedPromptId);
   const lastUserBlock = turnUserBlock(blocks, managed);
   // A steer joins the run its prompt started; it is never a new prompt to scroll to.
   const lastUserId = lastUserBlock?.continuationOf ?? lastUserBlock?.id;
+  // History can arrive in the same commit that clears loading. Only animate a
+  // reply if the reader already saw its prompt running in this session.
+  const ready = visible && !historyLoading && !remoteHistoryLoading;
+  useLayoutEffect(() => {
+    seenOutput.update(blocks, sessionId, ready && busy ? lastUserId : undefined);
+  }, [seenOutput, blocks, ready, busy, lastUserId, sessionId]);
   const currentModelName = useResolvedModelName(harness, model);
   const blockingQuestion = pendingQuestion && questionBehavior === "blocking";
   const [scanCache] = useState(() => new BlockScanCache());
@@ -479,7 +488,7 @@ function AgentTranscriptComponent({
     onScrollerChange,
     virtualization,
   });
-  const { scroller, scrollerEl, setScroller, wasVisible } = follow;
+  const { scroller, scrollerEl, setScroller } = follow;
   const {
     visibleTurnCount,
     firstVisibleTurn,
@@ -790,11 +799,7 @@ function AgentTranscriptComponent({
                   turn={turn}
                   seenOutput={seenOutput}
                   allowMountReveal={
-                    isLastTurn &&
-                    visible &&
-                    wasVisible.current &&
-                    !historyLoading &&
-                    !remoteHistoryLoading
+                    isLastTurn && ready && seenOutput.watched(sessionId, lastUserId)
                   }
                   managed={managed}
                   settled={settled}
@@ -833,6 +838,7 @@ function AgentTranscriptComponent({
                   revealSearchText={searching && currentMatch !== null}
                   searchCurrent={currentMatch}
                   transcriptLayout={transcriptLayout}
+                  toolMode={searching ? "all" : visibility}
                   editableUserBlockId={editableUserBlockId}
                   editingLastTurn={editingLastTurn}
                   busy={!!busy}
@@ -1040,6 +1046,7 @@ type TurnProps = {
   searchCurrent: string | null;
   revealSearchText: boolean;
   transcriptLayout: TranscriptLayout;
+  toolMode: ToolVisibility;
   editableUserBlockId?: string;
   editingLastTurn: boolean;
   busy: boolean;
@@ -1118,6 +1125,7 @@ const Turn = memo(function Turn({
   searchCurrent,
   revealSearchText,
   transcriptLayout,
+  toolMode,
   editableUserBlockId,
   editingLastTurn,
   busy,
@@ -1157,10 +1165,11 @@ const Turn = memo(function Turn({
   const proposals = turn.filter((block) => block.orchestration);
   const [itemCache] = useState(() => new TranscriptTurnCache());
   const [rowCache] = useState(() => new TranscriptRowCache());
-  const items = itemCache.turnItems(turn, settled);
+  const originalItems = itemCache.turnItems(turn, settled);
+  const items = visibleTurnItems(originalItems, toolMode, settled);
   // A reply's `[n]` cites the nth page its web searches returned, across the whole turn.
   const turnSearchSources = collectSearchSources(
-    items.flatMap((item) => (item.type === "block" ? [item.block] : item.blocks)),
+    originalItems.flatMap((item) => (item.type === "block" ? [item.block] : item.blocks)),
   );
   // The leading user blocks are the turn's prompt; the reply surface starts after them.
   const firstReplyAt = items.findIndex(
@@ -1196,7 +1205,7 @@ const Turn = memo(function Turn({
   const folded = fold ? foldedBlocks(items, fold) : [];
   // Pages the folded web searches returned stay under the answer; the fold runs first, so their
   // order matches the reply's `[n]` citations.
-  const foldedSearchSources = collectSearchSources(folded);
+  const foldedSearchSources = toolMode === "all" ? collectSearchSources(folded) : turnSearchSources;
   // The fold line is the turn's status line from the first token to
   // the last: the mark, and the clock beside it. It never moves, so a
   // turn settling does not shuffle the layout around the answer.

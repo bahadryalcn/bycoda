@@ -246,6 +246,8 @@ export function DesignEditor({
         messageColor: prefs.messageColor,
         userMessageOpacity: prefs.userMessageOpacity,
         bodyInk: prefs.transcriptBodyInk,
+        letterSpacing: prefs.transcriptLetterSpacing,
+        lineSpacing: prefs.transcriptLineSpacing,
         chromeInk: prefs.transcriptChromeInk,
         cards: prefs.transcriptCards,
       },

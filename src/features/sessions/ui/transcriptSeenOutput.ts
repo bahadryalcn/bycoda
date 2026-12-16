@@ -7,11 +7,13 @@ import { streamingBlockUpdate } from "../model/stableBlocks";
  * effect through `update`; render reads it through `has`.
  */
 export class SeenOutput {
-  private readonly ids: Set<string>;
+  private readonly ids = new Set<string>();
   private previous: Block[] | null = null;
+  private sessionId?: string;
+  private runningPrompt?: string;
 
-  constructor(blocks: Block[]) {
-    this.ids = new Set(blocks.filter((block) => block.text).map((block) => block.id));
+  watched(sessionId: string | undefined, prompt: string | undefined): boolean {
+    return !!prompt && this.sessionId === sessionId && this.runningPrompt === prompt;
   }
 
   has(id: string): boolean {
@@ -19,8 +21,11 @@ export class SeenOutput {
   }
 
   /** Records the blocks of a committed frame. */
-  update(blocks: Block[]): void {
+  update(blocks: Block[], sessionId?: string, runningPrompt?: string): void {
+    this.sessionId = sessionId;
+    this.runningPrompt = runningPrompt;
     const previous = this.previous;
+    if (previous === blocks) return;
     this.previous = blocks;
     const update = previous ? streamingBlockUpdate(previous, blocks)?.index : undefined;
     if (update !== undefined && blocks[update]) {

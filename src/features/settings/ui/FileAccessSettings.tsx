@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import {
   configureFileAccess,
+  revokeFullFileAccess,
   dismissFileAccessRecovery,
   getFileAccessMode,
   getFileAccessRecoveries,
@@ -84,13 +85,14 @@ export function FileAccessSettings({ embedded = false }: { embedded?: boolean })
       operation.current = false;
     }
   };
+  const revoke = !embedded && !statusUnavailable && mode === "all-files";
   const review = async () => {
     if (operation.current) return;
     operation.current = true;
     setPending("configure");
     setError("");
     try {
-      const value = await configureFileAccess(true);
+      const value = revoke ? await revokeFullFileAccess() : await configureFileAccess(true);
       lastAccessMode = value;
       if (active.current) {
         setMode(value);
@@ -196,7 +198,10 @@ export function FileAccessSettings({ embedded = false }: { embedded?: boolean })
       >
         <PermissionRowTrailing
           status={
-            statusUnavailable || mode !== null ? (
+            revoke ||
+            (!embedded &&
+              !statusUnavailable &&
+              mode === "unconfigured") ? null : statusUnavailable || mode !== null ? (
               <>
                 <Badge size="sm" tone={statusTone}>
                   <LiveText text={statusUnavailable ? t("Status unavailable") : modeLabel} />
@@ -226,7 +231,11 @@ export function FileAccessSettings({ embedded = false }: { embedded?: boolean })
               }
               onClick={() => void review()}
             >
-              {t("Manage")}
+              {revoke
+                ? t("Revoke full access")
+                : !embedded && !statusUnavailable && mode === "unconfigured"
+                  ? t("Give access")
+                  : t("Manage")}
             </Button>
           }
         />

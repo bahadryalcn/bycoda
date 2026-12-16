@@ -57,6 +57,24 @@ const log = (page: Page) => page.evaluate(() => window.__overlayLog.slice());
 const inDialog = (page: Page) =>
   page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]'));
 
+test("small dialogs and confirmations use a scaled compact title while larger dialogs keep their title", async ({
+  page,
+}) => {
+  await setup(page, "dark");
+  for (const scale of [1, 1.25]) {
+    await page.evaluate((value) => {
+      document.documentElement.style.setProperty("--ui-type-scale", String(value));
+    }, scale);
+    for (const scene of ["modal-sm", "confirm-plain", "modal-md"]) {
+      await page.getByTestId(`open-${scene}`).click();
+      const heading = page.getByRole("dialog").getByRole("heading", { level: 2 });
+      await expect(heading).toHaveCSS("font-size", `${(scene === "modal-md" ? 17 : 16) * scale}px`);
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    }
+  }
+});
+
 test.describe("captures", () => {
   for (const { theme, width, height } of MATRIX) {
     const size = String(width);

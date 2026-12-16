@@ -26,16 +26,12 @@ async function openSettings(page: Page, tab: string, theme: string, width: numbe
   await expect(messageServices(page)).toBeVisible();
 }
 
-/** Settings > Integrations groups its services; mail and chat sit in the "Messages" list. */
 function messageServices(page: Page) {
-  return page.getByRole("region", { name: "Messages" }).getByRole("list", { name: "Messages" });
+  return page.getByRole("tablist", { name: "Services", exact: true });
 }
 
-/** The settings a service row opens in place, without the row's own summary line. */
 function servicePanel(page: Page, service: "email" | "slack") {
-  return messageServices(page).locator(
-    `[data-service="${service}"] [data-setting-id="${service}"]`,
-  );
+  return page.locator(`[data-setting-id="${service}"]`);
 }
 
 test.beforeAll(async () => {
@@ -168,22 +164,22 @@ for (const { theme, width } of themeByWidth(widths)) {
     await capture(page, `c-slack-${suffix}`);
   });
 
-  test(`services list shows every service at once (${suffix})`, async ({ page }) => {
-    // With no requested service the first enabled row opens by default.
+  test(`service tabs offer enabled providers (${suffix})`, async ({ page }) => {
+    // With no requested service the first enabled tab opens by default.
     await openSettings(page, "none", theme, width);
     const services = messageServices(page);
     await expect(services.locator('[data-service="email"]')).toBeVisible();
     await expect(services.locator('[data-service="slack"]')).toBeVisible();
     await expect(page.locator('[data-service="discord"]')).toHaveCount(0);
     await expect(page.locator('[data-service="teams"]')).toHaveCount(0);
-    // The work services have their own group above the message services.
-    await expect(
-      page.getByRole("list", { name: "Inbox" }).locator('[data-service="github"]'),
-    ).toBeVisible();
-    // Every service shows its connection state without opening anything: its action names it.
-    await expect(
-      services.locator('[data-service="email"]').getByRole("button", { name: "Manage" }),
-    ).toBeVisible();
+    await expect(services.getByRole("tab", { name: "GitHub" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    const email = services.locator('[data-service="email"]');
+    await expect(email).toHaveAttribute("aria-description", /Connected/);
+    await email.click();
+    await expect(servicePanel(page, "email")).toBeVisible();
     await capture(page, `h-services-${suffix}`);
   });
 

@@ -153,7 +153,6 @@ export function AddServerModal({
   machineName,
   manageServer,
   editing,
-  initialName,
   providerAvailable = true,
   onClose,
   onAdded,
@@ -165,7 +164,6 @@ export function AddServerModal({
   machineName?: string;
   manageServer?: McpHub["manageServer"];
   editing?: ManagedMcpIdentity & { config: ManagedMcpConfig };
-  initialName?: string;
   providerAvailable?: boolean;
   onClose: () => void;
   onAdded: (server: AddedMcpServer) => Promise<void>;
@@ -193,7 +191,7 @@ export function AddServerModal({
           ? "json"
           : "url",
   );
-  const [name, setName] = useState(editing?.name ?? initialName ?? "");
+  const [name, setName] = useState(editing?.name ?? "");
   const [url, setUrl] = useState(editingHttp?.url ?? "");
   const [oauthMode, setOAuthMode] = useState<OAuthMode>(
     editingHttp?.oauth?.clientId ? "manual" : "automatic",

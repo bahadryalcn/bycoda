@@ -17,6 +17,16 @@ const bridge = {
   command: "C:\\Program Files\\nodejs\\node.exe",
   args: ["G:\\bycoda Host\\host.mjs"],
 };
+it("checks the scoped ByFuse shortcut against the plan permission", async () => {
+  invoke.mockResolvedValueOnce("read");
+  expect(await hubPermissionScope("owner", "mcp__bycoda-conversation__byfuse", {})).toBe("read");
+  expect(invoke).toHaveBeenLastCalledWith("harness_hub_tool_scope", {
+    sessionId: "owner",
+    group: "conversation",
+    toolId: "conversation:mcp.execute",
+  });
+  expect(await hubPermissionScope("owner", "byfuse", {})).toBeUndefined();
+});
 it("gets call permission from the Host and ignores an unscoped wrapper name", async () => {
   const name = "mcp__bycoda-conversation__conversation_tools_call";
   const input = { id: "conversation:sessions.read", input: { sessionId: "target" } };
@@ -463,6 +473,23 @@ describe("Provider conversation tool bridge", () => {
       disable: { claude: [], codex: [] },
     };
     const withBykit = { ...bridge, externalMcp, bykitMcp };
+    const withNative = {
+      ...withBykit,
+      externalMcp: { ...externalMcp, native: { gemini: ["bykit"] } },
+    };
+    expect(
+      conversationToolsAcpServers(withNative, "gemini").map((server) => server.name),
+    ).not.toContain("bykit");
+    expect(
+      conversationToolsAcpServers(withNative, "cursor").map((server) => server.name),
+    ).toContain("bykit");
+    const codexTable = 'mcp_servers.bykit={command="standalone",args=["mcp"]}';
+    expect(
+      conversationToolsSpawnArgs("codex", ["-c", codexTable, "app-server"], {
+        ...bridge,
+        bykitMcp,
+      }).filter((arg) => arg.startsWith("mcp_servers.bykit")),
+    ).toEqual([codexTable]);
 
     // Claude with externalMcp adds --strict-mcp-config AND keeps bykit in --mcp-config.
     const claudeLaunch = conversationToolsSpawnArgs("claude", ["--print"], withBykit);
@@ -497,6 +524,7 @@ describe("Provider conversation tool bridge", () => {
         `mcp_servers.bykit.command=${JSON.stringify(bykitMcp.command)}`,
         "-c",
         'mcp_servers.bykit.args=["mcp"]',
+        'mcp_servers.bykit.env.BYKIT_HOST_GUIDED="1"',
       ]),
     );
     expect(codexLaunch.at(-1)).toBe("app-server");
@@ -508,6 +536,7 @@ describe("Provider conversation tool bridge", () => {
     expect(codexConflict.filter((arg) => arg.startsWith("mcp_servers.bykit.command="))).toEqual([
       'mcp_servers.bykit.command="/custom/bykit"',
     ]);
+    expect(codexConflict.some((arg) => arg.includes("BYKIT_HOST_GUIDED"))).toBe(false);
 
     // ACP appends bykit unless externalMcp already defines a bykit server.
     expect(conversationToolsAcpServers({ ...bridge, bykitMcp })).toEqual([

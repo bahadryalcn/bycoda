@@ -1,6 +1,33 @@
 import { test, expect } from "@playwright/test";
 import { themeByWidth } from "../support/uiLayoutAssertions";
 
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`reply spacing changes independently in Chat (${theme} ${width})`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(
+      `/tests/browser/settings/settings.html?section=appearance&theme=${theme}&lang=tr`,
+    );
+    await page
+      .locator(".appearance-settings")
+      .getByRole("tab", { name: "Sohbet", exact: true })
+      .click();
+    const sample = page.locator("[data-transcript-preview] .agent-markdown p").first();
+    const tracking = page.getByRole("slider", { name: "Harf aralığı" });
+    const lines = page.getByRole("slider", { name: "Satır aralığı" });
+    const height = () => sample.evaluate((node) => parseFloat(getComputedStyle(node).lineHeight));
+    const before = await height();
+    await tracking.press("ArrowRight");
+    await expect
+      .poll(() => sample.evaluate((node) => parseFloat(getComputedStyle(node).letterSpacing)))
+      .toBeGreaterThan(0);
+    expect(await height()).toBe(before);
+    await lines.press("ArrowUp");
+    await expect.poll(height).toBe(before + 1);
+    if (process.env.REPLY_SPACING_CAPTURE)
+      await page.screenshot({ path: `temp/verification/reply-spacing/${theme}-${width}.png` });
+  });
+}
+
 for (const { theme, width } of themeByWidth([390, 768, 1024, 1440])) {
   test(`open appearance previews ${theme} ${width}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
@@ -157,6 +184,7 @@ test("settings expose advanced controls without opening a menu", async ({ page }
       )
       .toEqual((optionalDisclosures[section] ?? []).slice().sort());
     if (section === "connections") {
+      await form.getByRole("tab", { name: "Connection", exact: true }).click();
       const recovery = form.locator('[data-setting-id="remote-auto-reconnect"]');
       await expect(
         recovery.getByRole("switch", {
@@ -169,6 +197,7 @@ test("settings expose advanced controls without opening a menu", async ({ page }
         "You can still reconnect manually when this is off.",
       );
       // Manual setup lives in the Computer tab of the Connect dialog.
+      await form.getByRole("tab", { name: "Network", exact: true }).click();
       await form.getByRole("button", { name: "Connect", exact: true }).first().click();
       const addDialog = page.getByRole("dialog", { name: "Connect", exact: true });
       await addDialog.getByText("Manual SSH or Host URL", { exact: true }).click();

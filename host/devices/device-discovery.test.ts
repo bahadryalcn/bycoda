@@ -7,6 +7,30 @@ import * as processes from "./device-process";
 import type { DeviceSummary } from "../../src/features/devices/types";
 
 describe("independent discovery identities and sources", () => {
+  it("keeps a fresh Windows Android inventory healthy while the optional hub refreshes", async () => {
+    const host = new DeviceHost("/unused-device-fixture", { platform: "win32" });
+    const sources = host as unknown as {
+      request: () => Promise<Response>;
+      listWindowsAndroid: () => Promise<DeviceSummary[]>;
+      beginDiscovery: (ttl: number) => unknown;
+    };
+    const phone: DeviceSummary = {
+      id: "phone",
+      name: "Phone",
+      platform: "android",
+      version: "test",
+      booted: true,
+      physical: true,
+    };
+    vi.spyOn(sources, "request")
+      .mockResolvedValueOnce(Response.json({}))
+      .mockImplementation(() => new Promise<Response>(() => {}));
+    vi.spyOn(sources, "listWindowsAndroid").mockResolvedValue([phone]);
+    await host.list();
+    sources.beginDiscovery(0);
+    expect(await host.list()).toEqual({ devices: [phone], errors: [] });
+  });
+
   it("retains same-model phones and only reconciles the matching stopped emulator", async () => {
     const directory = await mkdtemp(join(tmpdir(), "bycoda-discovery-"));
     await mkdir(join(directory, "platform-tools"), { recursive: true });
@@ -58,7 +82,7 @@ describe("independent discovery identities and sources", () => {
       const sources = host as unknown as {
         request: () => Promise<Response>;
         listIos: () => Promise<DeviceSummary[]>;
-        listMacAndroid: () => Promise<DeviceSummary[]>;
+        listConnectedAndroid: () => Promise<DeviceSummary[]>;
       };
       const device = (id: string, platform: "ios" | "android"): DeviceSummary => ({
         id,
@@ -70,7 +94,7 @@ describe("independent discovery identities and sources", () => {
       });
       const hub = vi.spyOn(sources, "request");
       const ios = vi.spyOn(sources, "listIos");
-      const android = vi.spyOn(sources, "listMacAndroid");
+      const android = vi.spyOn(sources, "listConnectedAndroid");
       if (mask & 1) hub.mockResolvedValue(Response.json({ simulators: [device("hub", "ios")] }));
       else hub.mockRejectedValue(new Error("hub offline"));
       if (mask & 2) ios.mockResolvedValue([device("ios", "ios")]);

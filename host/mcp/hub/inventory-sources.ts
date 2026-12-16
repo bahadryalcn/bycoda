@@ -6,6 +6,7 @@ import { parseTomlSubset } from "./toml";
 import { parse as parseYaml } from "yaml";
 
 type AdditionalProvider =
+  | "claude_desktop"
   | "cursor"
   | "gemini"
   | "antigravity"
@@ -47,6 +48,7 @@ export type RawDefinition = {
 };
 export type InventoryFiles = {
   claudeConfig: string;
+  claudeDesktopConfig?: string;
   pluginsDir: string;
   codexConfig: string;
   opencodeConfig?: string;
@@ -72,9 +74,17 @@ export function inventoryFiles(
   const claudeDir = outsideAccounts(env.CLAUDE_CONFIG_DIR);
   const codexHome = outsideAccounts(env.CODEX_HOME);
   const claudeRoot = claudeDir ? resolve(claudeDir) : undefined;
+  // Match native discovery, independently of Claude Code's profile directory.
+  const desktopRoot =
+    process.platform === "win32"
+      ? env.APPDATA || join(home, "AppData", "Roaming")
+      : process.platform === "darwin"
+        ? join(home, "Library", "Application Support")
+        : join(home, ".config");
   const opencodeRoot = join(env.XDG_CONFIG_HOME || join(home, ".config"), "opencode");
   return {
     claudeConfig: claudeRoot ? join(claudeRoot, ".claude.json") : join(home, ".claude.json"),
+    claudeDesktopConfig: join(desktopRoot, "Claude", "claude_desktop_config.json"),
     pluginsDir: join(claudeRoot ?? join(home, ".claude"), "plugins"),
     codexConfig: join(codexHome ? resolve(codexHome) : join(home, ".codex"), "config.toml"),
     opencodeConfig: join(opencodeRoot, "opencode.json"),
@@ -471,7 +481,30 @@ export function additionalProviderFiles(files: InventoryFiles, cwd?: string): Pr
       provider: "oh-my-pi",
       path: join(files.piAgentDir ?? join(home, ".omp", "agent"), "mcp.json"),
     },
+    ...(files.claudeDesktopConfig
+      ? [{ provider: "claude_desktop" as const, path: files.claudeDesktopConfig }]
+      : []),
   ];
+}
+
+async function readAdditionalConfig({ provider, path }: ProviderFile, warn?: Warn) {
+  return readConfig(
+    path,
+    provider === "grok"
+      ? parseTomlSubset
+      : provider === "hermes"
+        ? (text) => parseYaml(text, { maxAliasCount: 20 })
+        : JSON.parse,
+    warn,
+  );
+}
+
+/** Include disabled entries: ACP defaults must never take over a provider-owned name. */
+export async function providerDeclaresServer(file: ProviderFile, name: string) {
+  const root = await readAdditionalConfig(file);
+  const table =
+    root?.[file.provider === "grok" || file.provider === "hermes" ? "mcp_servers" : "mcpServers"];
+  return isObject(table) && Object.hasOwn(table, name);
 }
 
 export async function readAdditionalProviderServers(
@@ -484,11 +517,7 @@ export async function readAdditionalProviderServers(
   const { provider, path } = file;
   const grok = provider === "grok";
   const hermes = provider === "hermes";
-  const root = await readConfig(
-    path,
-    grok ? parseTomlSubset : hermes ? (text) => parseYaml(text, { maxAliasCount: 20 }) : JSON.parse,
-    warn,
-  );
+  const root = await readAdditionalConfig(file, warn);
   const table = root?.[grok || hermes ? "mcp_servers" : "mcpServers"];
   if (table === undefined) return [];
   if (!isObject(table)) {

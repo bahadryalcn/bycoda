@@ -10,6 +10,61 @@ import { themeByWidth } from "../support/uiLayoutAssertions";
 
 const base = "/tests/browser/chat/transcript-scenario.html";
 const TRANSPARENT = "rgba(0, 0, 0, 0)";
+
+test("reply spacing reaches paragraphs and lists but skips code", async ({ page }) => {
+  await open(page, { scene: "inline-code" });
+  const reply = page.locator("[data-transcript-reply] .agent-markdown").last();
+  const paragraph = reply.locator("p").first();
+  const item = reply.locator("li").first();
+  await expect(item).toBeVisible();
+  const leading = (target: Locator) =>
+    target.evaluate((node) => parseFloat(getComputedStyle(node).lineHeight));
+  const original = await leading(item);
+  await page.evaluate(() => {
+    document.documentElement.style.setProperty("--reply-tracking", "0.08em");
+    document.documentElement.style.setProperty("--reply-line-gap", "4px");
+  });
+  for (const element of [paragraph, item]) {
+    expect(await leading(element)).toBe(original + 4);
+    const tracking = await element.evaluate((node) =>
+      parseFloat(getComputedStyle(node).letterSpacing),
+    );
+    expect(tracking).toBeGreaterThan(0);
+  }
+  await expect(item.locator("code").first()).toHaveCSS("letter-spacing", "normal");
+});
+
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`messages scroll behind the floating jump button and composer at ${width}px ${theme}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 640 });
+    await open(page, { theme, streaming: "1", queue: "0", bg: "none" });
+    const scroller = page.locator(".agent-transcript");
+    const jump = page.locator("[data-jump-to-bottom]");
+    const box = page.locator("[data-session-composer] [data-composer-box]");
+    await expect(box).toBeVisible();
+    await scroller.hover();
+    await page.mouse.wheel(0, -360);
+    await expect(jump).toBeVisible();
+    const row = page.locator(".session-jump-to-bottom");
+    await expect(row).toHaveCSS("pointer-events", "none");
+    await expect(jump).toHaveCSS("pointer-events", "auto");
+    await expect(jump).toHaveCSS("backdrop-filter", /blur\(/);
+    await expect(box).toHaveCSS("backdrop-filter", /blur\(/);
+    const bottom = await scroller.evaluate((node) => node.getBoundingClientRect().bottom);
+    const composer = (await box.boundingBox())!;
+    expect(bottom).toBeGreaterThanOrEqual(composer.y + composer.height - 1);
+    const button = (await jump.boundingBox())!;
+    expect(button.y + button.height).toBeLessThanOrEqual(composer.y);
+    await page.screenshot({ path: `temp/verification/jump-glass/${theme}-${width}.png` });
+    await jump.click();
+    await expect(jump).toBeHidden();
+    await expect
+      .poll(() => scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
+      .toBeLessThanOrEqual(1);
+  });
+}
 type Rgba = { r: number; g: number; b: number; a: number };
 
 const open = async (page: Page, query: Record<string, string> = {}, expandWork = true) => {

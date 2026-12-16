@@ -8,6 +8,7 @@ it("records the concrete version behind a moving Claude alias", () => {
   expect(models[0]).toMatchObject({ nativeId: "opus", aliasTarget: "claude-opus-5-5" });
 });
 import {
+  summarizeToolRequest,
   applyClaudePromptEffortPrefix,
   claudeInitCommands,
   applyClaudeTaskTool,
@@ -247,7 +248,7 @@ describe("buildClaudeSpawnArgs", () => {
     expect(settings.hooks).toEqual({
       PreToolUse: [
         {
-          matcher: "Bash",
+          matcher: "Bash|PowerShell|Grep",
           hooks: [{ type: "command", command: hookCommand }],
         },
       ],
@@ -276,7 +277,7 @@ describe("buildClaudeSpawnArgs", () => {
     expect(settings.hooks.PreToolUse).toEqual([
       existingSettings.hooks.PreToolUse[0],
       {
-        matcher: "Bash",
+        matcher: "Bash|PowerShell|Grep",
         hooks: [{ type: "command", command: hookCommand }],
       },
     ]);
@@ -289,6 +290,17 @@ describe("buildClaudeSpawnArgs", () => {
       bykitHookCommand: hookCommand,
     });
     expect(JSON.parse(deduped[deduped.indexOf("--settings") + 1]).hooks.PreToolUse).toHaveLength(2);
+  });
+
+  it("only fills gaps in an existing Bykit matcher and keeps other hooks untouched", () => {
+    const command = "bykit hook claude";
+    const entry = { matcher: "Bash|Grep", hooks: [{ type: "command" as const, command }] };
+    const args = buildClaudeSpawnArgs({
+      bykitHookCommand: command,
+      settings: { hooks: { PreToolUse: [entry] } },
+    });
+    const list = JSON.parse(args[args.indexOf("--settings") + 1]).hooks.PreToolUse;
+    expect(list).toEqual([entry, { matcher: "PowerShell", hooks: entry.hooks }]);
   });
 
   it("never injects the bykit hook for isolated runs, disabled hooks, or absent bykit", () => {
@@ -323,7 +335,7 @@ describe("buildClaudeSpawnArgs", () => {
     expect(settings.hooks).toEqual({
       PreToolUse: [
         {
-          matcher: "Bash",
+          matcher: "Bash|PowerShell|Grep",
           hooks: [{ type: "command", command: bykitCommand }],
         },
         {
@@ -340,6 +352,13 @@ describe("buildClaudeSpawnArgs", () => {
     });
     expect(JSON.parse(disabled[disabled.indexOf("--settings") + 1]).hooks).toBeUndefined();
   });
+});
+
+it("preserves Unicode when clipping a long tool request", () => {
+  const command = "x".repeat(399) + "👋" + "y".repeat(8);
+  expect(summarizeToolRequest("Bash", { command })).toBe("Bash: " + "x".repeat(399) + "👋");
+  const text = summarizeToolRequest("bykit_batch", { x: "x".repeat(390) + "👋" + "y".repeat(20) });
+  expect(text).toMatch(/👋\.\.\.$/u);
 });
 
 describe("buildClaudeUserMessage", () => {

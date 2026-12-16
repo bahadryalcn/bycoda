@@ -191,7 +191,10 @@ export function AssistantBriefingCard({
   }
   return (
     <section
-      {...surfaceAttributes({ variant: "canvas" }, briefingStyles.briefing)}
+      {...surfaceAttributes(
+        { variant: "card", frame: "card", radius: "card" },
+        briefingStyles.briefing,
+      )}
       aria-label={t("While you were away")}
     >
       <div className={briefingStyles.header}>

@@ -533,6 +533,7 @@ export async function converseWithAssistant(input: {
   }
   if (input.transcript === "show choices") {
     const selected = await input.execute("present_choices", {
+      requestedByOwner: true,
       question: "Which project should I follow?",
       options: [
         { id: "upstream", label: "upstream", description: "Desktop and Host work" },

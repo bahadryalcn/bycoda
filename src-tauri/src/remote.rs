@@ -2252,7 +2252,13 @@ fn remote_request_blocking(
     allow_connect: Option<bool>,
     expected_environment_id: Option<String>,
 ) -> Result<Value, String> {
-    if !supported_remote_method(&method) {
+    if !supported_remote_method(&method)
+        || !method_catalog::allows_integration_discovery(
+            &method,
+            &params,
+            expected_environment_id.as_deref(),
+        )
+    {
         return Err("Unsupported remote operation".into());
     }
     if method == "machine.changes" && changes::is_empty_subscription(&params) {

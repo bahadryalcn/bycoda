@@ -17,6 +17,7 @@ import { assertEndpointAllowed } from "./contract-adapters/http";
 import { type CatalogProvider, loadCatalog } from "./catalog";
 import { MAX_DECISION_SOURCES, requireDecisionConfig, saveDecisionConfig } from "./decision-config";
 import { runDecisionAssist } from "./decision-assist";
+import { planRoute } from "./router";
 import { createDecisionGateway, type DecisionGateway } from "./decision-gateway";
 import type {
   DecisionConfig,
@@ -405,6 +406,16 @@ export class DecisionModelsService implements DecisionService {
 
   cancelInstall(modelId: string): { cancelled: boolean } {
     return { cancelled: this.installer.cancelInstall(modelId) };
+  }
+
+  /** Prepare only the source a firstLocalOnly request would use. Never install or reroute. */
+  async warmLocal(taskType: DecisionRequest["taskType"]): Promise<LocalStatus> {
+    const [first] = planRoute(await this.load(), taskType, true, { localOnly: true });
+    if (!first) return { state: "not_installed" };
+    const source = first.source;
+    if (!source.local?.runtimePath) return this.installer.status(source);
+    const endpoint = await this.localAddress(source);
+    return { state: endpoint ? "running" : "error", sourceId: source.id };
   }
 
   async startLocal(sourceId: string): Promise<LocalStatus> {

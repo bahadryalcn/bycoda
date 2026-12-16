@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Block } from "../model/session";
 import { AgentTranscript } from "./AgentTranscript";
+import { toolVisibility } from "../../settings/public/appearance";
 import { REVEAL_MAX_LAG_MS } from "./wordFade";
 
 let container: HTMLDivElement;
@@ -41,6 +42,39 @@ function tool(id: string): Block {
 }
 
 describe("assistant messages remain visible around folded work", () => {
+  it("applies visibility changes to the open transcript without altering its source", () => {
+    const blocks: Block[] = [
+      { id: "user", role: "user", text: "Question" },
+      { id: "note", role: "assistant", text: "Progress note" },
+      tool("command"),
+      { id: "answer", role: "assistant", text: "Final answer" },
+    ];
+    const previous = toolVisibility.load();
+    try {
+      act(() => root.render(createElement(AgentTranscript, { blocks, busy: false })));
+      act(() => {
+        toolVisibility.save("hide-all");
+      });
+      expect(container.textContent).toContain("Progress note");
+      expect(container.textContent).not.toContain("Inspect command");
+      act(() => {
+        toolVisibility.save("zen");
+      });
+      expect(container.textContent).not.toContain("Progress note");
+      expect(container.textContent).toContain("Final answer");
+      act(() => {
+        toolVisibility.save("all");
+      });
+      const toggle = container.querySelector<HTMLElement>('summary[aria-label="Show the work"]');
+      expect(toggle).not.toBeNull();
+      act(() => toggle!.click());
+      expect(container.textContent).toContain("Inspect command");
+    } finally {
+      act(() => {
+        toolVisibility.save(previous);
+      });
+    }
+  });
   it.each([true, false])("keeps every message visible with collapsed tools (busy=%s)", (busy) => {
     const blocks: Block[] = [
       { id: "user", role: "user", text: "Keep me posted" },

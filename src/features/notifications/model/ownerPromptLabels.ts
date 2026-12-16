@@ -39,6 +39,15 @@ export function ownerPromptLabel(t: typeof appT, label: string): string {
  */
 export function ownerApprovalNotice(t: typeof appT, notice: string): string {
   switch (notice) {
+    case "Share visible text and link labels from the single open Chrome tab at this origin with the agent once. The tab keeps its focus and position.\nAccess to an existing Chrome tab requires remote debugging at chrome://inspect/#remote-debugging. A connected debugger can access signed-in pages. Allow only trusted connections and turn debugging off when finished. Bycoda Browser works separately without this setting.":
+      return t(
+        "Share visible text and link labels from the single open Chrome tab at this origin with the agent once. The tab keeps its focus and position.\nAccess to an existing Chrome tab requires remote debugging at chrome://inspect/#remote-debugging. A connected debugger can access signed-in pages. Allow only trusted connections and turn debugging off when finished. Bycoda Browser works separately without this setting.",
+      );
+    case "Fetch one document link from the approved Chrome origin using your signed-in session and save it in the listed folder. The file is untrusted.\nAccess to an existing Chrome tab requires remote debugging at chrome://inspect/#remote-debugging. A connected debugger can access signed-in pages. Allow only trusted connections and turn debugging off when finished. Bycoda Browser works separately without this setting.":
+      return t(
+        "Fetch one document link from the approved Chrome origin using your signed-in session and save it in the listed folder. The file is untrusted.\nAccess to an existing Chrome tab requires remote debugging at chrome://inspect/#remote-debugging. A connected debugger can access signed-in pages. Allow only trusted connections and turn debugging off when finished. Bycoda Browser works separately without this setting.",
+      );
+
     case "This publishes the listed local commits to the listed remote branch. It never forces, deletes or rewrites remote history; an uncertain result is never retried.":
       return t(
         "This publishes the listed local commits to the listed remote branch. It never forces, deletes or rewrites remote history; an uncertain result is never retried.",

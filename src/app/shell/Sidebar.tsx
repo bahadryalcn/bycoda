@@ -14,6 +14,7 @@ import { useCrewManagedIndex } from "../../features/crews/public/managed";
 import {
   projectSessionCollection,
   remoteSessionSummary,
+  sessionRowDetails,
   sessionsForActionIds,
   workingAgentIdsByProject,
 } from "./sidebarSessionCollections";
@@ -76,6 +77,7 @@ import {
   SessionProviderTimeline,
 } from "../../features/sessions/ui/SessionProviderMarks";
 import { useMinuteNow } from "../../shared/hooks/useMinuteNow";
+import { useToday } from "../../shared/ui/useToday";
 import { SIDE_BY_SIDE_LIMIT } from "../../features/workspace/model/workspaceTabGroups";
 import { SearchInput, SearchInputGroup } from "../../shared/ui/SearchInput";
 import type { ExpandingSearchHandle } from "../../shared/ui/ExpandingSearch";
@@ -593,6 +595,7 @@ type Props = {
   busyProjectPaths?: Iterable<string>;
   waitingProjectPaths?: Iterable<string>;
   liveAgents?: LiveAgent[];
+  rowAgents?: readonly LiveAgent[];
   onSelectAgent?: (sessionId: string) => void | Promise<boolean>;
   onPreviewSession?: (sessionId: string, options?: { keepOpen?: boolean }) => void;
   onOpenCrewSession?: (target: BackgroundSessionTarget) => void | Promise<void>;
@@ -726,6 +729,7 @@ function SidebarComponent({
   busyProjectPaths,
   waitingProjectPaths,
   liveAgents = EMPTY_AGENTS,
+  rowAgents = liveAgents,
   onSelectAgent,
   onPreviewSession,
   recentSessions,
@@ -1008,6 +1012,16 @@ function SidebarComponent({
     remoteProject &&
     machineHidesView(machineAvailability, remote.loaded || projectSessions.length > 0);
   const sessionsStale = remoteProject && !machineAvailability.available && !sessionsHidden;
+  const standaloneRemoteSessions =
+    !lastSessionsOpen && cwd === "~"
+      ? (lastSessionsRemoteRows ?? EMPTY_RAIL_ROWS)
+          .filter(
+            ({ project, session }) =>
+              projectlessMachineSession(project) &&
+              isListedConversation(session, sessionFilters.showBackground),
+          )
+          .map(({ project, session }) => remoteSessionSummary(session, project))
+      : EMPTY_SESSIONS;
   // Count the whole workspace before search, pagination or worktree filters.
   // Local busy IDs also include sessions continued on this desktop's host.
   const workingAgentIds = lastSessionsOpen
@@ -1031,6 +1045,20 @@ function SidebarComponent({
       )
       .map(sessionOwnerKey),
   );
+  for (const session of standaloneRemoteSessions) {
+    // A mounted standalone tab also appears under "~". Count its Host row only once.
+    const shellId = remoteBindings.shellFor(session.id);
+    if (shellId) workingSessionIds.delete(sessionOwnerKey({ cwd, id: shellId }));
+    if (
+      !session.archived &&
+      !session.orchestrationLeadId &&
+      busySessionIds.has(session.id) &&
+      !approvalSessionIds.has(session.id) &&
+      !sessionWaits?.has(session.id)
+    ) {
+      workingSessionIds.add(sessionOwnerKey(session));
+    }
+  }
   // The other copies' rows sit in this list too, so their working sessions count as well,
   // deduplicated into the same owner-key set so a session is never counted twice.
   const localCopyPath = localProjectCopy(projectCopies);
@@ -3459,8 +3487,11 @@ function SidebarComponent({
     delete: (sessionId: string) => cardHandlers.current.onSessionCardDelete(sessionId),
   }));
 
-  const liveAgentsById = new Map(
-    liveAgents.filter((agent) => !agent.done).map((agent) => [agent.id, agent]),
+  const liveAgentsById = sessionRowDetails(
+    rowAgents,
+    remoteBindings.sessionFor,
+    lastSessionsRemoteRows ?? EMPTY_RAIL_ROWS,
+    remoteProject ? remote.sessions : [],
   );
 
   const renderTitleFeedback = (session: SessionSummary) => {
@@ -3851,16 +3882,7 @@ function SidebarComponent({
           filterSessionsByStatus(
             filterSessionsByTime(
               filterSessionsByHarness(
-                filterSessionsByArchive(
-                  (lastSessionsRemoteRows ?? [])
-                    .filter(
-                      ({ project, session }) =>
-                        projectlessMachineSession(project) &&
-                        isListedConversation(session, sessionFilters.showBackground),
-                    )
-                    .map(({ project, session }) => remoteSessionSummary(session, project)),
-                  sessionFilters.showArchived,
-                ),
+                filterSessionsByArchive(standaloneRemoteSessions, sessionFilters.showArchived),
                 sessionFilters.hiddenHarnesses,
               ),
               sessionFilters.time,
@@ -4544,6 +4566,7 @@ function SidebarComponent({
                                 globalSessionKey(session),
                                 event,
                                 globalNavigationIds,
+                                activeGlobalRow ? globalSessionKey(activeGlobalRow) : undefined,
                               )
                             )
                               return;
@@ -4691,6 +4714,9 @@ function SidebarComponent({
                         isActive={session.id === activeRemoteId}
                         isSelected={false}
                         busy={busySessionIds.has(session.id)}
+                        wait={sessionWaits?.get(session.id)}
+                        startedAt={liveAgentsById.get(session.id)?.startedAt}
+                        inputKind={liveAgentsById.get(session.id)?.inputKind}
                         done={unseenFinishedIds.has(session.id)}
                         linkedUpdate={linkedSessionUpdateIds.has(session.id)}
                         needsApproval={approvalSessionIds.has(session.id)}
@@ -6107,19 +6133,19 @@ const SessionCard = memo(function SessionCard({
     timeStyle: "short",
   });
   const worked = session.workedMs;
-  const hasWorked = worked !== undefined && worked >= 1000;
-  const workedDuration = hasWorked ? format.formatDuration(worked) : null;
+  const today = useToday();
+  const showTime = detailed && new Date(activityAt).toDateString() === today?.toDateString();
+  const showWorked = showTime && worked !== undefined && worked >= 1000;
+  const workedDuration = showWorked ? format.formatDuration(worked) : null;
   const workedAriaLabel = workedDuration ? t("{p0} worked", { p0: workedDuration }) : undefined;
-  // Detailed "All sessions" rows carry a compact icon+duration (hiding sub-second 0s noise),
-  // or fall back to the short date when workedMs is absent.
-  const activityText = hasWorked ? (
+  const footerTime = showWorked ? (
     <span className="inline-flex min-w-0 items-center gap-1 tabular-nums">
       <Clock className="icon-xs shrink-0" strokeWidth={1.5} aria-hidden="true" />
       <Text as="span" truncate size="inherit" tone="inherit">
         {workedDuration}
       </Text>
     </span>
-  ) : worked !== undefined ? null : projectNamed ? (
+  ) : !showTime || worked !== undefined ? null : projectNamed ? (
     <SessionShortActivityDate at={activityAt} />
   ) : (
     lastActivity
@@ -6147,6 +6173,9 @@ const SessionCard = memo(function SessionCard({
   });
   const working = statusKind === "working" || statusKind === "waiting";
   const idle = statusKind === "idle";
+  // When a status occupies the time slot, keep today's work beside the provider marks.
+  const pairTime = idle && showWorked;
+  const activityText = pairTime ? null : footerTime;
   const rowPath = (worktree && session.worktreeCwd) || session.cwd;
   const detailPath = parseRemotePath(rowPath)?.hostPath ?? rowPath;
   const status = (
@@ -6161,7 +6190,19 @@ const SessionCard = memo(function SessionCard({
             ? t("Question")
             : t("Need approval")
       }
-      time={<RelativeSessionTime at={session.lastActivityAt ?? session.updatedAt} />}
+      time={
+        <span>
+          {pairTime ? (
+            <>
+              <span data-session-row-worked aria-label={workedAriaLabel}>
+                {workedDuration}
+              </span>
+              {" / "}
+            </>
+          ) : null}
+          <RelativeSessionTime at={activityAt} />
+        </span>
+      }
     />
   );
 
@@ -6700,11 +6741,7 @@ const SessionCard = memo(function SessionCard({
       </Text>
     ) : null;
   const providerMarks = showModel ? (
-    <span
-      data-session-row-model
-      data-provider-active={isSelected || isActive ? "true" : "false"}
-      className="flex shrink-0"
-    >
+    <span data-session-row-model className="flex shrink-0">
       {/* A one-line row leads with the current provider only; its details list the earlier ones. */}
       <SessionProviderMarks history={providerHistory} maximum={compact ? 1 : detailed ? 6 : 4} />
     </span>
@@ -7115,7 +7152,7 @@ const SessionCard = memo(function SessionCard({
             : null}
           {detailed && !projectLine && (activityText || providerMarks) ? (
             <span
-              data-session-row-worked
+              data-session-row-worked={activityText ? true : undefined}
               className="flex min-h-5 min-w-0 items-center justify-between gap-1.5"
             >
               {activityText ? (
@@ -7222,7 +7259,7 @@ const SessionCard = memo(function SessionCard({
               </DescriptionItem>
             ) : null}
           </DescriptionList>
-          {!detailed || !hasWorked ? (
+          {!showWorked ? (
             <SessionDetailTimes
               session={session}
               runningSince={statusKind === "working" ? startedAt : undefined}

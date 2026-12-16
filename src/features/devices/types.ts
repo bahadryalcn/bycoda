@@ -4,6 +4,7 @@ import type {
   DeviceHostStatus as HostDeviceStatus,
   DeviceSummary,
   DeviceTouch,
+  LeaseHolder,
 } from "../../shared/model/host-contracts/native-devices";
 export type {
   DevicePlatform,
@@ -37,7 +38,11 @@ export interface DevicePanelApi {
   touch?: (deviceId: string, touch: DeviceTouch, leaseId: string) => Promise<void>;
   action: (deviceId: string, action: DeviceAction, leaseId?: string) => Promise<string>;
   controlStatus?: (deviceId: string) => Promise<DeviceControlStatus>;
-  claimControl?: (deviceId: string, requestId: string) => Promise<DeviceControlLease>;
+  claimControl?: (
+    deviceId: string,
+    requestId: string,
+    takeOverFrom?: LeaseHolder,
+  ) => Promise<DeviceControlLease>;
   releaseControl?: (deviceId: string, leaseId: string) => Promise<{ released: true }>;
   renewControl?: (deviceId: string, leaseId: string) => Promise<DeviceControlLease>;
   inspect?: (deviceId: string, leaseId: string) => Promise<DeviceInspection>;
@@ -59,6 +64,7 @@ export interface DeviceStreamChunk {
 export interface DeviceControlStatus {
   deviceId: string;
   busy: boolean;
+  heldBy?: LeaseHolder;
 }
 export interface DeviceControlLease {
   deviceId: string;

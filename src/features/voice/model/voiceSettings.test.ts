@@ -218,3 +218,50 @@ it("defaults, validates and persists Windows dictation shortcut and targeting se
     }
   }
 });
+
+it("persists and normalizes automatic spoken notice preferences backward compatibly", () => {
+  localStorage.setItem("bycoda.voice", JSON.stringify({ enabled: true, replyMode: "auto" }));
+  const legacy = loadVoiceSettings();
+  expect(legacy.replyAutoSpeech).toBeUndefined();
+
+  for (const invalid of [null, "auto", 1, true, ["started"]]) {
+    localStorage.setItem("bycoda.voice", JSON.stringify({ replyAutoSpeech: invalid }));
+    expect(loadVoiceSettings().replyAutoSpeech).toBeUndefined();
+  }
+
+  localStorage.setItem(
+    "bycoda.voice",
+    JSON.stringify({
+      replyAutoSpeech: { started: true, progress: "yes", completed: false, extra: true },
+    }),
+  );
+  expect(loadVoiceSettings().replyAutoSpeech).toEqual({
+    started: true,
+    progress: false,
+    completed: false,
+    attention: true,
+  });
+
+  const before = loadVoiceSettings();
+  const beforeRuntime = voiceRuntimeSettings(before);
+  const beforeDictationRuntime = dictationRuntimeSettings(before);
+  const listener = vi.fn();
+  const stop = subscribeVoiceSettings(listener);
+  saveVoiceSettings({
+    ...before,
+    replyMode: "silent",
+    replyAutoSpeech: { started: true, progress: true, completed: false, attention: true },
+  });
+  const saved = loadVoiceSettings();
+  expect(saved.replyMode).toBe("silent");
+  expect(saved.replyAutoSpeech).toEqual({
+    started: true,
+    progress: true,
+    completed: false,
+    attention: true,
+  });
+  expect(listener).toHaveBeenCalledOnce();
+  expect(voiceRuntimeSettings(saved)).toEqual(beforeRuntime);
+  expect(dictationRuntimeSettings(saved)).toEqual(beforeDictationRuntime);
+  stop();
+});

@@ -157,6 +157,18 @@ export function snippetAround(text: string, query: string, radius = 42): string 
   return snippet;
 }
 
+// Keep UTF-16 offsets stable when lowercasing Turkish dotted capitals.
+function searchLabel(text: string) {
+  return text.replace(/İ/g, "i");
+}
+
+function labelRank(label: string, needle: string) {
+  const value = searchLabel(label).toLowerCase();
+  if (value === needle) return 4;
+  if (value.startsWith(needle)) return 3;
+  return value.includes(needle) ? 2 : 0;
+}
+
 export function searchConversationTitles(
   rows: Array<{
     id: string;
@@ -169,12 +181,14 @@ export function searchConversationTitles(
 ): ConversationHit[] {
   const needle = query.trim();
   if (!needle) return [];
-  const prepared = prepareFuzzyQuery(needle);
+  const folded = searchLabel(needle).toLowerCase();
+  const prepared = prepareFuzzyQuery(folded);
   const hits: ConversationHit[] = [];
   for (const row of rows) {
     const title = sessionDisplayTitle(row.title, row.harness);
-    const displayHit = fuzzyMatch(prepared, title);
-    const rawHit = displayHit || title === row.title ? null : fuzzyMatch(prepared, row.title);
+    const displayHit = fuzzyMatch(prepared, searchLabel(title));
+    const rawHit =
+      displayHit || title === row.title ? null : fuzzyMatch(prepared, searchLabel(row.title));
     const match = displayHit ?? rawHit;
     if (!match) continue;
     hits.push({
@@ -185,7 +199,7 @@ export function searchConversationTitles(
       harness: row.harness,
       title,
       updatedAt: row.updatedAt,
-      score: match.score + recencyBonus(row.updatedAt),
+      score: match.score + recencyBonus(row.updatedAt) + 100 * labelRank(title, folded),
       positions: displayHit ? match.positions : [],
     });
   }
@@ -337,12 +351,13 @@ export function searchRecentProjects(
   const needle = query.trim();
   if (!needle) return [];
   const projectLabels = labels ?? loadTabGroupLabels();
-  const prepared = prepareFuzzyQuery(needle);
+  const folded = searchLabel(needle).toLowerCase();
+  const prepared = prepareFuzzyQuery(folded);
   const hits: ProjectHit[] = [];
   for (const recent of recents) {
     const name = projectDisplayNameFrom(recent.path, projectLabels);
-    const nameHit = fuzzyMatch(prepared, name);
-    const pathHit = nameHit ? null : fuzzyMatch(prepared, recent.path);
+    const nameHit = fuzzyMatch(prepared, searchLabel(name));
+    const pathHit = nameHit ? null : fuzzyMatch(prepared, searchLabel(recent.path));
     const match = nameHit ?? pathHit;
     if (!match) continue;
     hits.push({
@@ -350,7 +365,7 @@ export function searchRecentProjects(
       kind: "project",
       path: recent.path,
       name,
-      score: match.score + (nameHit ? 80 : 0),
+      score: match.score + (nameHit ? 80 + 100 * labelRank(name, folded) : 0),
       positions: nameHit ? match.positions : [],
     });
   }
@@ -534,9 +549,15 @@ export function groupHitsWithCounts(
   const limits = SCOPE_LIMITS[scope];
   const shown: GroupedHits = {
     conversations: grouped.conversations.slice(0, limits.conversations),
-    messages: grouped.messages.slice(0, limits.messages),
+    messages:
+      scope === "all"
+        ? distinctFirst(grouped.messages, (hit) => hit.sessionId, limits.messages)
+        : grouped.messages.slice(0, limits.messages),
     files: grouped.files.slice(0, limits.files),
-    content: grouped.content.slice(0, limits.content),
+    content:
+      scope === "all"
+        ? distinctFirst(grouped.content, (hit) => hit.path, limits.content)
+        : grouped.content.slice(0, limits.content),
     projects: grouped.projects.slice(0, limits.projects),
   };
   const counts = {} as GroupedHitCounts;
@@ -550,14 +571,50 @@ export function groupHitsWithCounts(
   return { grouped: shown, counts, omitted };
 }
 
-export function flattenGrouped(grouped: GroupedHits): AppSearchHit[] {
-  return [
-    ...grouped.conversations,
-    ...grouped.messages,
-    ...grouped.files,
-    ...grouped.content,
-    ...grouped.projects,
+// A long transcript or generated file should not consume the whole preview.
+function distinctFirst<T>(rows: T[], source: (row: T) => string, limit: number) {
+  if (rows.length <= limit) return rows;
+  const seen = new Set<string>();
+  const first: T[] = [];
+  const rest: T[] = [];
+  for (const row of rows) {
+    const key = source(row);
+    if (seen.has(key)) {
+      if (rest.length < limit) rest.push(row);
+    } else {
+      seen.add(key);
+      first.push(row);
+      if (first.length === limit) return first;
+    }
+  }
+  return first.concat(rest.slice(0, limit - first.length));
+}
+
+export function flattenGrouped(grouped: GroupedHits, query = ""): AppSearchHit[] {
+  const sections: AppSearchHit[][] = [
+    grouped.conversations,
+    grouped.messages,
+    grouped.files,
+    grouped.content,
+    grouped.projects,
   ];
+  if (!query) return sections.flat();
+  const needle = searchLabel(query).toLowerCase();
+  // Source scores use different scales. Keep each section together and compare
+  // only its strongest visible match, preserving source order for ties.
+  return sections
+    .map((rows) => ({
+      rows,
+      rank: rows.reduce((best, hit) => {
+        if (hit.kind === "message" || hit.kind === "content") return Math.max(best, 1);
+        return Math.max(
+          best,
+          labelRank(hit.kind === "conversation" ? hit.title : hit.name, needle),
+        );
+      }, 0),
+    }))
+    .sort((a, b) => b.rank - a.rank)
+    .flatMap((section) => section.rows);
 }
 
 function isSearchableRole(role: Block["role"]): boolean {

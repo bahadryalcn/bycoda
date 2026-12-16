@@ -7,11 +7,46 @@ import { tmpdir } from "node:os";
 import * as childProcesses from "node:child_process";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
+import { setTimeout as delay } from "node:timers/promises";
 vi.mock("node:child_process", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:child_process")>();
   return { ...actual, spawn: vi.fn(actual.spawn) };
 });
 describe("device boundaries", () => {
+  it("starts Android touches without waiting for hub discovery or the AVD catalog", async () => {
+    const host = new DeviceHost(tmpdir(), { platform: "win32", env: { ANDROID_HOME: tmpdir() } });
+    const send = vi.fn(async () => {});
+    const hub = vi.fn(async () => {
+      await delay(250);
+      return Response.json({ emulators: [] });
+    });
+    Object.assign(host, {
+      origin: "http://127.0.0.1:12345",
+      request: hub,
+      androidBinary: () => "adb",
+      findAndroidBinary: () => "emulator",
+      androidTouch: { send },
+    });
+    const command = vi
+      .spyOn(deviceProcesses, "deviceCommand")
+      .mockImplementation(async (_, args) => {
+        if (args[0] === "devices") return "List of devices attached\nphone\tdevice\n";
+        if (args[0] === "-list-avds") await delay(80);
+        return "";
+      });
+    try {
+      const down = (id: string) =>
+        host.sendTouch(id, "lease", { phase: "down", x: 0.5, y: 0.5 }, { authorized: () => true });
+      await down("phone");
+      expect(send).toHaveBeenCalledOnce();
+      expect(hub).not.toHaveBeenCalled();
+      expect(command.mock.calls.map(([, args]) => args)).toEqual([["devices", "-l"]]);
+      await expect(down("offline")).rejects.toThrow();
+      expect(send).toHaveBeenCalledOnce();
+    } finally {
+      command.mockRestore();
+    }
+  });
   it("refreshes the active Duo panel for each capture", async () => {
     const directory = await mkdtemp(join(tmpdir(), "bycoda-duo-capture-"));
     const host = new DeviceHost(directory, { platform: "darwin", env: {} });
@@ -271,6 +306,45 @@ describe("device boundaries", () => {
         installed.mockRestore();
         status.mockRestore();
       }
+    }
+  });
+  it("waits for a hub whose first device discovery answers after 1.5 seconds", async () => {
+    // expo-device-hub 0.26.1 answered its first GET /api/devices in 1.6-2.5 s on Windows.
+    const host = new DeviceHost("/nonexistent-bycoda-device-cache", {
+      env: {},
+      platform: "win32",
+    });
+    const installed = vi
+      .spyOn(host as unknown as { installed: () => Promise<boolean> }, "installed")
+      .mockResolvedValue(true);
+    const child = new EventEmitter() as childProcesses.ChildProcess;
+    const kill = vi.fn(() => {
+      child.emit("close", 0);
+      return true;
+    });
+    Object.assign(child, {
+      exitCode: null,
+      signalCode: null,
+      stdout: new PassThrough(),
+      stderr: new PassThrough(),
+      kill,
+    });
+    const spawn = vi.spyOn(childProcesses, "spawn").mockReturnValue(child);
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(Response.json({}))
+      .mockImplementationOnce((_url, init) =>
+        delay(1700, Response.json({}), { signal: init?.signal ?? undefined }),
+      );
+    try {
+      expect((await host.start()).running).toBe(true);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(kill).not.toHaveBeenCalled();
+    } finally {
+      await host.dispose();
+      fetch.mockRestore();
+      spawn.mockRestore();
+      installed.mockRestore();
     }
   });
   it("opens a device-bound agent session before input commands", async () => {

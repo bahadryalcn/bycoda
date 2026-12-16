@@ -7,13 +7,6 @@
   container: worktrees-page / inline-size;
 }
 
-/* A named boundary between global Git preferences above and this repository's management. Spacing,
-   not a rule, separates it from the preferences. */
-.boundary {
-  display: grid;
-  gap: 2px;
-  padding-block-start: 12px;
-}
 .actions,
 .rowActions {
   display: flex;
@@ -22,6 +15,10 @@
 }
 
 /* These rows use the status, identity and actions columns of the worktree roster. */
+.page :global(.settings-collection-list) {
+  max-block-size: clamp(14rem, 34dvh, 24rem);
+}
+
 :global(.settings-collection-list) > .row {
   display: grid;
   grid-template-columns: var(--ui-space-3) minmax(0, 1fr) auto;
@@ -82,7 +79,8 @@
 .header {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-3) var(--ui-row-inset-inline);
   min-inline-size: 0;
 }
 .toolbar {
@@ -90,5 +88,5 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--ui-space-2);
 }

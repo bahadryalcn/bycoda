@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { setRemoteCommandRunner } from "../../../src/platform/tauri/fs";
 import { WorktreesPage } from "../../../src/features/source-control/ui/WorktreesPage";
-import { SourceControlSettings } from "../../../src/features/settings/ui/SourceControlSettings";
+import { SourceControlPage } from "../../../src/features/settings/ui/SourceControlSettings";
 import type { Worktree } from "../../../src/features/source-control/model/worktrees";
 import { Modal } from "../../../src/shared/ui/Modal";
 import { applyThemePreference } from "../../../src/features/settings/model/appearance";
@@ -286,6 +286,7 @@ mockIPC((command, args = {}) => {
       params?: Record<string, unknown>;
     };
     workspaceCalls.push({ method, params: structuredClone(params) });
+    if (method === "workspaces.exactGitRewind.get") return { enabled: true };
     if (query.has("visual-policy-error") && method === "projects.workspacePolicy.get")
       throw new Error("Fixture policy read unavailable");
     if (method === "environment.describe")
@@ -472,8 +473,7 @@ void Promise.all([
           >
             <div data-settings-scroller data-settings-width="workspace">
               <div className="bycoda-settings-form" data-testid="populated-settings">
-                <div className="settings-topics">
-                  <SourceControlSettings />
+                <SourceControlPage>
                   <WorktreesPage
                     boundary
                     cwd={fixtureCwd}
@@ -481,7 +481,7 @@ void Promise.all([
                     liveSessions={liveSessions}
                     onRemove={removeDisabled}
                   />
-                </div>
+                </SourceControlPage>
               </div>
             </div>
           </div>

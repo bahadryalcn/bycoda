@@ -24,6 +24,24 @@
   gap: var(--space-2);
 }
 
+.jira-project-overrides,
+.jira-scope-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  align-items: start;
+  min-inline-size: 0;
+}
+.jira-project-overrides {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: var(--ui-space-3) var(--ui-space-4);
+  max-block-size: min(36dvh, 20rem);
+  overflow-y: auto;
+  padding: var(--ui-space-1);
+}
+.jira-scope-columns .settings-collection-list {
+  max-block-size: clamp(10rem, 28dvh, 18rem);
+}
+
 /* Compact scope rows retain the full searchable title and key. */
 .inbox-scope-row {
   cursor: pointer;
@@ -44,7 +62,7 @@
   gap: var(--space-2);
 }
 .inbox-account-summary > :first-child {
-  flex: 1 1 12rem;
+  flex: 1 1 10rem;
 }
 .inbox-account-fields[data-state="summary"] > span:first-child {
   flex: 1 1 12rem;

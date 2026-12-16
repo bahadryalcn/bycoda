@@ -25,7 +25,7 @@ import { Modal } from "../../../shared/ui/Modal";
 import "./search.css";
 import { SearchInput, SearchInputGroup } from "../../../shared/ui/SearchInput";
 import { projectDisplayNameFrom, useProjectLabels } from "../../projects/model/projectNames";
-import { t, useLocale } from "../../../shared/i18n";
+import { t, useFormat, useLocale } from "../../../shared/i18n";
 import { Search, Maximize2, Minimize2 } from "../../../shared/ui/icons";
 import {
   useDeferredValue,
@@ -130,6 +130,7 @@ export function SearchView({
   onOpenProject,
 }: Props) {
   useLocale();
+  const format = useFormat();
   const projectLabels = useProjectLabels();
   const inputRef = useRef<HTMLInputElement>(null);
   const onCloseRef = useRef(onClose);
@@ -371,13 +372,14 @@ export function SearchView({
     () => chatSessions.filter((session) => !isProjectLockedIn(lock, session.cwd)),
     [chatSessions, lock],
   );
+  const chatMode = scope === "conversations";
   const remoteHits = useMemo(
-    () => hitsFromContentSessions(visibleChatSessions),
-    [visibleChatSessions],
+    () => (chatMode ? [] : hitsFromContentSessions(visibleChatSessions)),
+    [chatMode, visibleChatSessions],
   );
   const chatGroups = useMemo(
-    () => groupChatSessions(visibleChatSessions, grouping, projectLabels),
-    [visibleChatSessions, grouping, projectLabels],
+    () => (chatMode ? groupChatSessions(visibleChatSessions, grouping, projectLabels) : []),
+    [chatMode, visibleChatSessions, grouping, projectLabels],
   );
   const chatRows = useMemo(() => chatEntries(chatGroups), [chatGroups]);
 
@@ -416,11 +418,13 @@ export function SearchView({
     lock,
     cwd,
   ]);
-  const hits = useMemo(() => flattenGrouped(grouped.grouped), [grouped]);
+  const hits = useMemo(
+    () => flattenGrouped(grouped.grouped, scope === "all" ? deferredTrimmed : ""),
+    [grouped, scope, deferredTrimmed],
+  );
 
   // The Conversations tab lists results by project, with its own rows to step
   // through; every other tab steps through `hits`.
-  const chatMode = scope === "conversations";
   const rowCount = chatMode ? chatRows.length : hits.length;
   const resultsCurrent = deferredTrimmed === trimmed && !rankingPending;
   const rowIds = useMemo(
@@ -519,10 +523,10 @@ export function SearchView({
   const noResults = !empty && rowCount === 0 && !loading && !error && !conversationError;
   const limitNotice =
     !empty && resultsCurrent && (truncated || (!chatMode && grouped.omitted > 0)) ? (
-      <Text as="p" size="caption" tone="muted" className="px-2.5 py-1">
+      <Text as="p" size="caption" tone="muted" className="ms-auto">
         {truncated ? t("Results limited to the first matches") : t("Showing first matches")}
         {!chatMode && grouped.omitted > 0
-          ? ` · ${grouped.omitted} ${t("more loaded matches")}`
+          ? ` · ${format.formatNumber(grouped.omitted)} ${t("more loaded matches")}`
           : ""}
       </Text>
     ) : null;
@@ -581,8 +585,7 @@ export function SearchView({
       aria-label={t("Search")}
       data-app-search
       data-search-empty={empty || undefined}
-      data-search-size={capacity <= 4 ? "small" : capacity <= 10 ? "medium" : "large"}
-      className={`app-search @container/search flex min-h-0 min-w-0 flex-1 flex-col ${presentation === "dialog" ? "app-search-dialog" : ""}`}
+      className="app-search @container/search flex min-h-0 min-w-0 flex-1 flex-col"
     >
       <div className="flex shrink-0 flex-col">
         {presentation === "page" ? (
@@ -606,6 +609,14 @@ export function SearchView({
           </PaneHeader>
         ) : null}
 
+        {presentation === "dialog" ? (
+          <div className="flex min-w-0 items-center gap-2 px-3 pt-(--modal-close-inset) pe-(--modal-close-clearance)">
+            <div className="min-w-0 flex-1">{searchField}</div>
+            <Button variant="ghost" iconOnly label={t("Full screen")} onClick={onExpand}>
+              <Maximize2 className="icon-sm" strokeWidth={1.5} />
+            </Button>
+          </div>
+        ) : null}
         <div className="app-search-mode-band">
           <SegmentedControl
             label={t("Search in")}
@@ -630,8 +641,8 @@ export function SearchView({
               onChange={setChatFilters}
             />
           ) : null}
+          {limitNotice}
         </div>
-        {limitNotice}
       </div>
 
       {!empty && (showFileError || showConversationError) ? (
@@ -659,9 +670,11 @@ export function SearchView({
         ref={lockOverscroll}
         aria-busy={loading}
         className={
-          empty
-            ? "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-none px-3 py-2"
-            : "min-h-0 flex-1 overflow-y-auto overscroll-none px-1.5 py-1.5"
+          empty && presentation === "dialog"
+            ? "hidden"
+            : empty
+              ? "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-none px-3 py-2"
+              : "min-h-0 flex-1 overflow-y-auto overscroll-none px-1.5 py-1.5"
         }
       >
         {!empty && loading && rowCount === 0 ? (
@@ -676,11 +689,13 @@ export function SearchView({
           />
         ) : null}
         {empty ? (
-          <EmptyState
-            context="panel"
-            illustration="search-empty"
-            description={t("Type to search across the project")}
-          />
+          presentation === "page" ? (
+            <EmptyState
+              context="panel"
+              illustration="search-empty"
+              description={t("Type to search across the project")}
+            />
+          ) : null
         ) : noResults ? (
           <EmptyState
             size="inline"
@@ -726,16 +741,17 @@ export function SearchView({
       title={t("Search")}
       size="lg"
       onClose={onClose}
-      toolbar={
-        <>
-          <div className="min-w-0 flex-1">{searchField}</div>
-          <Button variant="ghost" iconOnly label={t("Full screen")} onClick={onExpand}>
-            <Maximize2 className="icon-sm" strokeWidth={1.5} />
-          </Button>
-        </>
-      }
+      minimalHeader
+      fitViewport={false}
     >
-      {content}
+      <div
+        className="app-search-dialog flex min-h-0 flex-col"
+        data-search-size={
+          empty ? undefined : capacity <= 4 ? "small" : capacity <= 10 ? "medium" : "large"
+        }
+      >
+        {content}
+      </div>
     </Modal>
   ) : (
     content
@@ -813,6 +829,7 @@ function ResultList({
             ) : null}
             <Tooltip label={fullIdentity} when="overflow">
               <ListRow
+                size="md"
                 active={highlighted}
                 aria-selected={highlighted}
                 {...actionContentScopeAttributes()}

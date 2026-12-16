@@ -26,6 +26,7 @@ export function useProjectFileSearch(enabled: boolean, cwd: string, query: strin
     let started = false;
     const searchId = crypto.randomUUID();
     const options = request.current;
+    const delay = options.query.trim().length >= 3 ? 120 : 200;
     const timer = window.setTimeout(() => {
       started = true;
       setState((previous) => ({
@@ -56,7 +57,7 @@ export function useProjectFileSearch(enabled: boolean, cwd: string, query: strin
         .finally(() => {
           started = false;
         });
-    }, 200);
+    }, delay);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);

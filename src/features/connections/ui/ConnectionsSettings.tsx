@@ -35,7 +35,13 @@ import { useCopyFeedback } from "../../../shared/hooks/useCopyFeedback";
 import { copyText } from "../../../platform/tauri/clipboard";
 import { errorText } from "../../../shared/lib/errors";
 import { sanitizeConnectionError } from "../model/remoteConnection";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Tab, TabList, TabPanel, Tabs } from "../../../shared/ui/Tabs";
+import {
+  RemoteReconnectGroup,
+  RevealedSetting,
+} from "../../settings/public/ConnectionRecoverySettings";
+import { LocalHostModeSwitch } from "./LocalHostModeSwitch";
 import { Plus } from "../../../shared/ui/icons";
 import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import {
@@ -92,8 +98,24 @@ import type { TunnelSession } from "./useTunnelSession";
 import { isLocalSyncMachine } from "../model/localSync";
 import "./network/network-view.css";
 
-export function ConnectionsSettings() {
+function networkTab(id: string | null) {
+  if (id === "remote-auto-reconnect" || id === "remote-media") return "connection";
+  if (id === "connections-phone" || id === "connections-sharing") return "access";
+  return "network";
+}
+
+export function ConnectionsSettings({ revealRequest = 0 }: { revealRequest?: number } = {}) {
   useLocale();
+  const revealed = useContext(RevealedSetting);
+  const [selection, setSelection] = useState(() => ({
+    tab: networkTab(revealed),
+    revealed,
+    revealRequest,
+  }));
+  const selectTab = (tab: string) => setSelection({ tab, revealed, revealRequest });
+  if (selection.revealed !== revealed || selection.revealRequest !== revealRequest) {
+    selectTab(networkTab(revealed));
+  }
   const { machines, loaded, loading, error: loadError, refresh } = useRemoteMachines();
   const [query, setQuery] = useState("");
   const [view, setView] = useState("flow");
@@ -393,9 +415,18 @@ ${next.error}`
     machines,
     busy,
     // Other views send "add a machine" here; the add dialog opens on the found computers.
-    onAdd: () => startAdd(),
-    onEdit: startEdit,
-    onReconnect: (machine) => void begin(machine),
+    onAdd: () => {
+      selectTab("network");
+      startAdd();
+    },
+    onEdit: (machine) => {
+      selectTab("network");
+      startEdit(machine);
+    },
+    onReconnect: (machine) => {
+      selectTab("network");
+      void begin(machine);
+    },
   });
   const remove = async (machine: RemoteMachine, revoke: boolean) => {
     setError("");
@@ -766,91 +797,6 @@ ${next.error}`
     >
       <RemoteOutboxNotice />
       <LocalHostUpdateNotice />
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <SegmentedControl
-          size="sm"
-          label={t("Network view")}
-          value={view}
-          onValueChange={setView}
-          options={[
-            { value: "flow", label: t("Flow") },
-            { value: "list", label: t("List") },
-          ]}
-        />
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            variant="ghost"
-            stableWidth
-            loading={schemePending || connectCopy.pending}
-            success={connectCopy.copied}
-            successLabel={t("Copied")}
-            disabled={busy || revoking}
-            disabledReason={actionDisabledReason}
-            onClick={copyConnectLink}
-          >
-            {t("Copy connect link")}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={busy || revoking}
-            disabledReason={actionDisabledReason}
-            onClick={() => startAdd("share")}
-          >
-            {t("Share a link")}
-          </Button>
-          <Button
-            size="sm"
-            variant="primary"
-            disabled={busy || revoking}
-            disabledReason={actionDisabledReason}
-            aria-haspopup="dialog"
-            onClick={() => startAdd()}
-          >
-            <Plus aria-hidden className="icon-sm" />
-            {t("Connect")}
-          </Button>
-        </div>
-      </div>
-      <div className="network-status-bar">
-        <div className="network-status-items">
-          <Badge
-            size="sm"
-            appearance="subtle"
-            tone={mesh.localAccess.lan?.state === "ready" ? "success" : "neutral"}
-            icon={
-              <StatusDot
-                tone={mesh.localAccess.lan?.state === "ready" ? "success" : "muted"}
-                hollow={mesh.localAccess.lan?.state !== "ready"}
-              />
-            }
-          >
-            {localLanHost && mesh.localAccess.lan?.state === "ready"
-              ? t("LAN {p0}", { p0: localLanHost })
-              : mesh.localAccess.lan
-                ? t("LAN unavailable")
-                : t("LAN")}
-          </Badge>
-          <Badge
-            size="sm"
-            appearance="subtle"
-            tone={mesh.localAccess.tailscale?.state === "ready" ? "success" : "neutral"}
-            icon={
-              <StatusDot
-                tone={mesh.localAccess.tailscale?.state === "ready" ? "success" : "muted"}
-                hollow={mesh.localAccess.tailscale?.state !== "ready"}
-              />
-            }
-          >
-            {mesh.localAccess.tailscale
-              ? mesh.localAccess.tailscale.state === "ready"
-                ? t("Tailscale ready")
-                : t("Tailscale unavailable")
-              : t("Tailscale")}
-          </Badge>
-        </div>
-      </div>
       {firstPhoneWithDuplicates && graph.summary.duplicateCredentialCount > 0 ? (
         <Alert
           tone="warning"
@@ -916,113 +862,223 @@ ${next.error}`
           {notice}
         </Alert>
       )}
-      <Surface variant="card" padding="none">
-        <div className="network-workspace">
-          <div className="network-toolbar">
-            <div className="network-toolbar-search">
-              <SearchInput
-                standalone
-                appearance="field"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder={t("Filter mesh…")}
-                aria-label={t("Filter mesh…")}
-              />
+      <Tabs value={selection.tab} onValueChange={selectTab}>
+        <TabList label={t("Devices & sharing")} scroll="wrap">
+          <Tab value="network">{t("Network")}</Tab>
+          <Tab value="connection">{t("Connection")}</Tab>
+          <Tab value="access">{t("Access")}</Tab>
+        </TabList>
+        <TabPanel value="network" keepMounted>
+          <div className="flex min-w-0 flex-col gap-3 pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-3">
+                <SegmentedControl
+                  size="sm"
+                  label={t("Network view")}
+                  value={view}
+                  onValueChange={setView}
+                  options={[
+                    { value: "flow", label: t("Flow") },
+                    { value: "list", label: t("List") },
+                  ]}
+                />
+                <div className="network-status-bar">
+                  <div className="network-status-items">
+                    <Badge
+                      size="sm"
+                      appearance="subtle"
+                      tone={mesh.localAccess.lan?.state === "ready" ? "success" : "neutral"}
+                      icon={
+                        <StatusDot
+                          tone={mesh.localAccess.lan?.state === "ready" ? "success" : "muted"}
+                          hollow={mesh.localAccess.lan?.state !== "ready"}
+                        />
+                      }
+                    >
+                      {localLanHost && mesh.localAccess.lan?.state === "ready"
+                        ? t("LAN {p0}", { p0: localLanHost })
+                        : mesh.localAccess.lan
+                          ? t("LAN unavailable")
+                          : t("LAN")}
+                    </Badge>
+                    <Badge
+                      size="sm"
+                      appearance="subtle"
+                      tone={mesh.localAccess.tailscale?.state === "ready" ? "success" : "neutral"}
+                      icon={
+                        <StatusDot
+                          tone={mesh.localAccess.tailscale?.state === "ready" ? "success" : "muted"}
+                          hollow={mesh.localAccess.tailscale?.state !== "ready"}
+                        />
+                      }
+                    >
+                      {mesh.localAccess.tailscale
+                        ? mesh.localAccess.tailscale.state === "ready"
+                          ? t("Tailscale ready")
+                          : t("Tailscale unavailable")
+                        : t("Tailscale")}
+                    </Badge>
+                  </div>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  stableWidth
+                  loading={schemePending || connectCopy.pending}
+                  success={connectCopy.copied}
+                  successLabel={t("Copied")}
+                  disabled={busy || revoking}
+                  disabledReason={actionDisabledReason}
+                  onClick={copyConnectLink}
+                >
+                  {t("Copy connect link")}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy || revoking}
+                  disabledReason={actionDisabledReason}
+                  onClick={() => startAdd("share")}
+                >
+                  {t("Share a link")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={busy || revoking}
+                  disabledReason={actionDisabledReason}
+                  aria-haspopup="dialog"
+                  onClick={() => startAdd()}
+                >
+                  <Plus aria-hidden className="icon-sm" />
+                  {t("Connect")}
+                </Button>
+              </div>
             </div>
-            <SegmentedControl
-              label={t("Filter by connection type")}
-              value={kind}
-              onValueChange={setKind}
-              options={[
-                {
-                  value: "all",
-                  label: t("All"),
-                  accessory:
-                    graph.summary.computerCount +
-                    graph.summary.phoneCount +
-                    graph.summary.totalShareCount,
-                },
-                {
-                  value: "computer",
-                  label: t("Computers"),
-                  accessory: graph.summary.computerCount,
-                },
-                { value: "phone", label: t("Phones"), accessory: graph.summary.phoneCount },
-                { value: "share", label: t("Shared"), accessory: graph.summary.totalShareCount },
-              ]}
-            />
+            <Surface variant="card" padding="none">
+              <div className="network-workspace">
+                <div className="network-toolbar">
+                  <div className="network-toolbar-search">
+                    <SearchInput
+                      standalone
+                      appearance="field"
+                      value={query}
+                      onChange={(event) => setQuery(event.target.value)}
+                      placeholder={t("Filter mesh…")}
+                      aria-label={t("Filter mesh…")}
+                    />
+                  </div>
+                  <SegmentedControl
+                    label={t("Filter by connection type")}
+                    value={kind}
+                    onValueChange={setKind}
+                    options={[
+                      {
+                        value: "all",
+                        label: t("All"),
+                        accessory:
+                          graph.summary.computerCount +
+                          graph.summary.phoneCount +
+                          graph.summary.totalShareCount,
+                      },
+                      {
+                        value: "computer",
+                        label: t("Computers"),
+                        accessory: graph.summary.computerCount,
+                      },
+                      { value: "phone", label: t("Phones"), accessory: graph.summary.phoneCount },
+                      {
+                        value: "share",
+                        label: t("Shared"),
+                        accessory: graph.summary.totalShareCount,
+                      },
+                    ]}
+                  />
+                </div>
+                <Divider />
+                {!loaded && loading ? (
+                  <div className="p-4">
+                    <LoadingText />
+                  </div>
+                ) : view === "flow" && (!filtered || nodes.length) ? (
+                  <NetworkMeshCanvas
+                    graph={visibleGraph}
+                    selectedNodeId={selectedNode?.id ?? null}
+                    onSelectNode={setSelected}
+                    showAllShares={kind === "share"}
+                  />
+                ) : (
+                  <NetworkListView
+                    graph={visibleGraph}
+                    selectedNodeId={selectedNode?.id ?? null}
+                    onSelectNode={setSelected}
+                    busy={busy || revoking}
+                    onPairPhone={pairPhone}
+                    onCleanupPhoneDuplicates={cleanupDuplicates}
+                    onStopShare={(share) => void changeShare(share, "stop").catch(setActionError)}
+                    stoppingShareId={shareAction?.kind === "stop" ? shareAction.id : undefined}
+                    filtered={filtered}
+                    onResetFilter={resetFilter}
+                  />
+                )}
+                {selectedNode ? (
+                  <NetworkNodeInspector
+                    key={selectedNode.id}
+                    node={selectedNode}
+                    machines={machines}
+                    onClose={() => setSelected(null)}
+                    busy={busy || revoking}
+                    localConnectScheme={currentScheme}
+                    localConnectSchemeLoading={schemePending}
+                    localConnectSchemeError={schemeError}
+                    onGenerateConnectScheme={() => void generateScheme().catch(setActionError)}
+                    onPairPhone={pairPhone}
+                    version={
+                      selectedVersion === buildIdentity?.buildId ? undefined : selectedVersion
+                    }
+                    needsUpdate={selectedMachine && needsUpdate[selectedMachine.id]}
+                    canPairAgain={canPairAgain}
+                    connectionNotice={connectionNotice}
+                    canReconnect={selectedMachine && status[selectedMachine.id] === "offline"}
+                    onSyncNow={(machine) => void syncNow(machine.id).catch(setActionError)}
+                    onReconnect={(machine) => void begin(machine).catch(setActionError)}
+                    onPairAgain={pairAgain}
+                    onUpdateHost={(machine) => void begin(machine, true).catch(setActionError)}
+                    onEditMachine={startEdit}
+                    onRemoveMachine={startRemove}
+                    onCleanupPhoneDuplicates={cleanupDuplicates}
+                    onDevicesChanged={deviceChanged}
+                    onStopShare={(share) => void changeShare(share, "stop").catch(setActionError)}
+                    onStartShare={(share) => void changeShare(share, "start").catch(setActionError)}
+                    stoppingShareId={shareAction?.kind === "stop" ? shareAction.id : undefined}
+                    startingShareId={shareAction?.kind === "start" ? shareAction.id : undefined}
+                  />
+                ) : null}
+              </div>
+            </Surface>
           </div>
-          <Divider />
-          {!loaded && loading ? (
-            <div className="p-4">
-              <LoadingText />
-            </div>
-          ) : view === "flow" && (!filtered || nodes.length) ? (
-            <NetworkMeshCanvas
-              graph={visibleGraph}
-              selectedNodeId={selectedNode?.id ?? null}
-              onSelectNode={setSelected}
-              showAllShares={kind === "share"}
-            />
-          ) : (
-            <NetworkListView
-              graph={visibleGraph}
-              selectedNodeId={selectedNode?.id ?? null}
-              onSelectNode={setSelected}
-              busy={busy || revoking}
-              onPairPhone={pairPhone}
-              onCleanupPhoneDuplicates={cleanupDuplicates}
-              onStopShare={(share) => void changeShare(share, "stop").catch(setActionError)}
-              stoppingShareId={shareAction?.kind === "stop" ? shareAction.id : undefined}
-              filtered={filtered}
-              onResetFilter={resetFilter}
-            />
-          )}
-          {selectedNode ? (
-            <NetworkNodeInspector
-              key={selectedNode.id}
-              node={selectedNode}
-              machines={machines}
-              onClose={() => setSelected(null)}
-              busy={busy || revoking}
-              localConnectScheme={currentScheme}
-              localConnectSchemeLoading={schemePending}
-              localConnectSchemeError={schemeError}
-              onGenerateConnectScheme={() => void generateScheme().catch(setActionError)}
-              onPairPhone={pairPhone}
-              version={selectedVersion === buildIdentity?.buildId ? undefined : selectedVersion}
-              needsUpdate={selectedMachine && needsUpdate[selectedMachine.id]}
-              canPairAgain={canPairAgain}
-              connectionNotice={connectionNotice}
-              canReconnect={selectedMachine && status[selectedMachine.id] === "offline"}
-              onSyncNow={(machine) => void syncNow(machine.id).catch(setActionError)}
-              onReconnect={(machine) => void begin(machine).catch(setActionError)}
-              onPairAgain={pairAgain}
-              onUpdateHost={(machine) => void begin(machine, true).catch(setActionError)}
-              onEditMachine={startEdit}
-              onRemoveMachine={startRemove}
-              onCleanupPhoneDuplicates={cleanupDuplicates}
-              onDevicesChanged={deviceChanged}
-              onStopShare={(share) => void changeShare(share, "stop").catch(setActionError)}
-              onStartShare={(share) => void changeShare(share, "start").catch(setActionError)}
-              stoppingShareId={shareAction?.kind === "stop" ? shareAction.id : undefined}
-              startingShareId={shareAction?.kind === "start" ? shareAction.id : undefined}
-            />
-          ) : null}
-        </div>
-      </Surface>
-      <NetworkAdvancedSection
-        localMachine={local?.machine}
-        managedDevices={machines.map((machine) => (
-          <ComputerDevices
-            key={entryKey(machine)}
-            machine={machine}
-            entry={mesh.pairedEntries[entryKey(machine)]}
-            onChanged={deviceChanged}
-            onRetry={() => void mesh.retryPaired().catch(setActionError)}
+        </TabPanel>
+        <TabPanel value="connection" keepMounted>
+          <RemoteReconnectGroup leading={local ? <LocalHostModeSwitch variant="row" /> : null} />
+        </TabPanel>
+        <TabPanel value="access" keepMounted>
+          <NetworkAdvancedSection
+            active={selection.tab === "access"}
+            localMachine={local?.machine}
+            managedDevices={machines.map((machine) => (
+              <ComputerDevices
+                key={entryKey(machine)}
+                machine={machine}
+                entry={mesh.pairedEntries[entryKey(machine)]}
+                onChanged={deviceChanged}
+                onRetry={() => void mesh.retryPaired().catch(setActionError)}
+              />
+            ))}
           />
-        ))}
-      />
+        </TabPanel>
+      </Tabs>
       {editing ? (
         <Modal
           title={

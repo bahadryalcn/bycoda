@@ -1,3 +1,4 @@
+import { byfuseTool } from "./http/byfuse";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -195,7 +196,7 @@ it("keeps room-only tools out of coding session discovery", async () => {
   });
   const token = (await s.server.conversationAccess.issueSessionGrant(session.sessionId)).token;
   const list = await s.send(token, "tools/list", {}, "/mcp/conversation");
-  expect(list.body.result.tools).toEqual(hubCoreTools());
+  expect(list.body.result.tools).toEqual([...hubCoreTools(), byfuseTool]);
   const devicesEnabled = await readAgentDevicesEnabled(s.store);
   expect(await s.searchIds(token, "/mcp/conversation")).toEqual(
     sessionConversationToolCatalog()
@@ -264,7 +265,10 @@ it("uses verified companion grants for one session catalog and rechecks their re
     }),
   );
   const route = "/mcp/conversation";
-  expect((await s.send(token, "tools/list", {}, route)).body.result.tools).toEqual(hubCoreTools());
+  expect((await s.send(token, "tools/list", {}, route)).body.result.tools).toEqual([
+    ...hubCoreTools(),
+    byfuseTool,
+  ]);
   const settings = await s.rpc("mcp.hub.loading.get", { projectId: s.project.id });
   expect(settings.body.result.builtInSessions[0].groups).toEqual(
     MCP_GROUPS.map((group) => ({ group, attached: true, verifiedAt: expect.any(Number) })),
@@ -522,6 +526,34 @@ it("scopes the gateway and runs a Hub-managed read tool without asking in every 
   );
   const planned = await s.hub(supervisedGrant.token, HUB_CALL, plan);
   expect(planned.body.result.content[0].text).toContain('"matched":1');
+  const shortcut = await s.hub(
+    supervisedGrant.token,
+    "byfuse",
+    {
+      reads: { sample: name + "/look" },
+      max: "ok",
+      select: ["ok"],
+    },
+    "/mcp/conversation",
+  );
+  const envelope = JSON.parse(shortcut.body.result.content[0].text);
+  expect(envelope).toMatchObject({
+    untrusted: true,
+    source: "mcp-server",
+    data: { max: "ok", uniqueTop: true, rows: [{ ok: true }] },
+  });
+  expect(envelope.data).not.toHaveProperty("hasMore");
+  expect(envelope.data).not.toHaveProperty("total");
+  expect(shortcut.body.result.structuredContent).toEqual(envelope);
+  const deniedShortcut = await s.hub(
+    supervisedGrant.token,
+    "byfuse",
+    {
+      reads: { sample: { server: name, tool: "risky" } },
+    },
+    "/mcp/conversation",
+  );
+  expect(deniedShortcut.body.result.isError).toBe(true);
   const reused = await s.hub(supervisedGrant.token, HUB_CALL, {
     id: planId,
     input: { sources: [source], cachedOnly: true, limit: 0 },
@@ -945,7 +977,18 @@ it.each(["parent", "store child", "settings child", "settings grandchild", "advi
       else expect(status).toMatchObject({ supported: false, capability: { state: "unsupported" } });
     }
     const listed = await s.send(token, "tools/list", {}, "/mcp/conversation");
-    expect(listed.body.result.tools).toEqual(hubCoreTools());
+    expect(listed.body.result.tools).toEqual(
+      kind === "parent" ? [...hubCoreTools(), byfuseTool] : hubCoreTools(),
+    );
+    if (kind !== "parent") {
+      const denied = await s.hub(
+        token,
+        "byfuse",
+        { reads: { a: { server: "demo", tool: "list" } } },
+        "/mcp/conversation",
+      );
+      expect(denied.body.result.isError).toBe(true);
+    }
     const search = await s.hub(token, HUB_SEARCH, { family: "agents", limit: 20 });
     expect(
       search.body.result.structuredContent.data.tools.map((tool: any) => tool.action).sort(),
@@ -1041,6 +1084,11 @@ it("keeps bounded managed discovery inside external grants and preserves complet
   });
   const external = search.body.result.structuredContent.data;
   expect(external.tools).toEqual([]);
+  const overview = await s.search(grant.token);
+  expect(overview.tools).toEqual([]);
+  expect(overview.families.conversation).toHaveProperty("sessions");
+  expect(overview.families.conversation).not.toHaveProperty("browser");
+  expect(overview.families.conversation).not.toHaveProperty("secrets");
   const hidden = await s.send(grant.token, "tools/call", {
     name: "conversation_tools_describe",
     arguments: { ids: ["conversation:browser.open"] },
@@ -1770,7 +1818,7 @@ describe("Streamable HTTP MCP", () => {
       .token;
     expect(
       (await s.send(sessionToken, "tools/list", {}, "/mcp/conversation")).body.result.tools,
-    ).toEqual(hubCoreTools());
+    ).toEqual([...hubCoreTools(), byfuseTool]);
     const direct = await s.rpc(
       "conversation.tools.call",
       { action: "sessions.list", input: {} },
@@ -2093,4 +2141,76 @@ it("lists only read tools of a wired server to an advisor, as the gateway catalo
     "update",
   ]);
   expect(await list((await create("list-advisor", link("advisor"))).sessionId)).toEqual(["search"]);
+});
+
+it("discovers and reads managed connections through the session Hub and desktop heartbeat", async () => {
+  const s = await setup();
+  const created = await s.engine.command({
+    type: "create",
+    workspaceMode: "current",
+    commandId: "managed-read",
+    projectId: s.project.id,
+    harness: s.harness,
+    model: "fixture",
+    runtimeMode: "supervised",
+  });
+  const { token } = await s.server.conversationAccess.issueSessionGrant(created.sessionId);
+  const beat = async (replies: { id: string; result: unknown }[] = []) => {
+    const response = await s.rpc("sessions.desktopLive", {
+      clientId: "desktop",
+      sessions: [],
+      inbox: { version: 1, replies },
+    });
+    expect(response.status).toBe(200);
+    return response.body.result.inbox.jobs;
+  };
+  await beat();
+  const reply = async (action: string, result: unknown) => {
+    let id = "";
+    await vi.waitFor(
+      async () => {
+        const [job] = await beat();
+        expect(job?.operation.action).toBe(action);
+        id = job.id;
+      },
+      { timeout: 3000 },
+    );
+    await beat([{ id, result }]);
+  };
+  const connections = [
+    { provider: "github", connected: true },
+    { provider: "email", connected: true },
+  ];
+  expect(await s.searchIds(token)).toContain("conversation:mcp.messages");
+  const discovery = s.call(token, "conversation:mcp.list", {});
+  await reply("providers", connections);
+  expect(JSON.parse((await discovery).body.result.content[0].text).data.connections).toMatchObject([
+    { name: "bycoda:github", managedBy: "Bycoda" },
+    { name: "bycoda:email" },
+  ]);
+  const read = s.call(token, "conversation:mcp.execute", {
+    sources: [
+      { server: "bycoda:github", tool: "list", arguments: {}, path: "items", requestId: "project" },
+    ],
+    select: ["title"],
+  });
+  await reply("providers", connections);
+  await reply("list", {
+    items: [
+      {
+        provider: "github",
+        kind: "issue",
+        number: 12,
+        title: "Ready",
+        repo: "repo",
+        state: "open",
+        updatedAt: "",
+        url: "",
+      },
+    ],
+    errors: {},
+  });
+  expect(JSON.parse((await read).body.result.content[0].text).data.rows).toEqual([
+    { title: "Ready" },
+  ]);
 });

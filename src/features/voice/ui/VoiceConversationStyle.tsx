@@ -1,7 +1,15 @@
 import { VoicePreferenceRow as Row } from "./VoicePreferenceRow";
 import { useState, type ReactNode } from "react";
 import { Button } from "../../../shared/ui/Button";
+import { Checkbox } from "../../../shared/ui/Checkbox";
+import { FieldGroup } from "../../../shared/ui/FieldGroup";
 import { t, useFormat } from "../../../shared/i18n";
+import {
+  DEFAULT_VOICE_AUTO_SPEECH,
+  isDefaultVoiceAutoSpeech,
+  normalizeVoiceAutoSpeech,
+  type VoiceUpdateEvent,
+} from "../model/voiceReplyPolicy";
 import { saveVoiceTurnEndChoice, voiceTurnChoiceFailedText } from "../model/voiceTurnPolicy";
 import { Group, Select, SettingsFeedback, Toggle } from "../../../shared/ui/settings";
 import { openAssistantRoom, VoiceMemoryRow } from "./VoiceCompanionSettings";
@@ -29,6 +37,14 @@ export function VoiceConversationStyle({
   const { formatNumber } = useFormat();
   const pause = settings.turnEndSilence ?? DEFAULT_TURN_END_SILENCE;
   const manual = settings.manualTurnEnd === true;
+  const replyMode = settings.replyMode ?? "auto";
+  const autoSpeech = normalizeVoiceAutoSpeech(settings.replyAutoSpeech);
+  const autoSpeechOptions: readonly { event: VoiceUpdateEvent; label: string }[] = [
+    { event: "started", label: t("Started") },
+    { event: "progress", label: t("Progress") },
+    { event: "completed", label: t("Completed") },
+    { event: "attention", label: t("Needs attention") },
+  ];
   const idleChoices = [0, 5, 10, 15, 30, 60];
   // One choice covers both ways a turn ends; leaving manual mode goes through the acknowledged opt-in save.
   const chooseTurnEnd = (value: string) => {
@@ -57,13 +73,13 @@ export function VoiceConversationStyle({
       <Row
         id="voice-reply-mode"
         label={t("Voice reply")}
-        modified={(settings.replyMode ?? "auto") !== "auto"}
+        modified={replyMode !== "auto"}
         onReset={() => change({ replyMode: "auto" })}
       >
         <Select
           hideLabel
           label={t("Voice reply")}
-          value={settings.replyMode ?? "auto"}
+          value={replyMode}
           options={[
             { value: "auto", label: t("Automatic") },
             { value: "silent", label: t("Never") },
@@ -74,6 +90,36 @@ export function VoiceConversationStyle({
           }
         />
       </Row>
+      {replyMode === "auto" ? (
+        <Row
+          id="voice-reply-auto-speech"
+          label={t("Spoken notices")}
+          description={t("Choose which notices are spoken aloud in Automatic mode.")}
+          dependsOn
+          density="compact"
+          controlWidth="fill"
+          modified={!isDefaultVoiceAutoSpeech(autoSpeech)}
+          onReset={() => change({ replyAutoSpeech: { ...DEFAULT_VOICE_AUTO_SPEECH } })}
+        >
+          <FieldGroup legend={t("Spoken notices")} hideLegend layout="row" gap="md">
+            {autoSpeechOptions.map((option) => (
+              <Checkbox
+                key={option.event}
+                label={option.label}
+                checked={autoSpeech[option.event]}
+                onChange={(event) =>
+                  change({
+                    replyAutoSpeech: {
+                      ...autoSpeech,
+                      [option.event]: event.target.checked,
+                    },
+                  })
+                }
+              />
+            ))}
+          </FieldGroup>
+        </Row>
+      ) : null}
       <Row
         id="voice-turn-silence"
         label={t("Wait before replying")}
@@ -152,7 +198,7 @@ export function VoiceConversationStyle({
         modified={settings.idleSleepMinutes !== VOICE_SETTINGS_DEFAULTS.idleSleepMinutes}
         onReset={() => change({ idleSleepMinutes: VOICE_SETTINGS_DEFAULTS.idleSleepMinutes })}
         description={t(
-          "Closes the microphone while idle. Returning leaves it off until you press Talk.",
+          "Ends the conversation when idle. If enabled, wake phrase listening continues locally while the computer is unlocked.",
         )}
       >
         <Select

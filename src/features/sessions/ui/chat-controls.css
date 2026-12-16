@@ -325,7 +325,13 @@
   min-block-size: 0;
   overscroll-behavior: auto;
 }
-[data-composer]:has([data-dock-subagents]) [data-composer-subagents-trigger] {
+[data-session-body]:has(> [data-session-composer] [data-dock-subagents])
+  > :has(> .session-jump-to-bottom)
+  > .session-jump-to-bottom:not(:has([data-jump-to-bottom])),
+[data-session-body]:has(> [data-session-composer] [data-dock-subagents])
+  > :has(> .session-jump-to-bottom)
+  > .session-jump-to-bottom
+  [data-composer-subagents-trigger] {
   display: none;
 }
 .activity-dock-agent-status {

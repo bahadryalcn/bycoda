@@ -76,12 +76,16 @@
 }
 
 .session-jump-to-bottom {
-  margin-block-end: var(--transcript-dock-clearance, 0px);
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: var(--transcript-dock-clearance, 0px);
+  z-index: var(--layer-pane-sheet);
+  pointer-events: none;
 }
 
-/* The jump row reserves the dock height outside the scroll viewport. */
-[data-session-body] > :has(> .session-jump-to-bottom) .transcript-content[data-transcript-content] {
-  padding-block-end: var(--ui-space-2);
+/* Leave the transcript scrollable and selectable on both sides of the floating controls. */
+.session-jump-to-bottom > div {
+  pointer-events: auto;
 }
 
 .chat-pane-background :is(.composer-field, .composer-highlight) {

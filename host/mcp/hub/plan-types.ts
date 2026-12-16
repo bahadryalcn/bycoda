@@ -3,7 +3,7 @@ import { JOIN_SLOTS, type JoinKind } from "./plan-join";
 
 export type PlanSchemas = { inputSchema?: unknown; outputSchema?: unknown };
 
-export function arrayPathHint(schema: unknown) {
+export function singleRowArray(schema: unknown, field?: string) {
   if (
     !schema ||
     typeof schema !== "object" ||
@@ -11,14 +11,27 @@ export function arrayPathHint(schema: unknown) {
     !schema.properties ||
     typeof schema.properties !== "object"
   )
-    return "";
-  const paths = Object.entries(schema.properties).filter(
-    ([key, value]) =>
-      /^[\w-]{1,64}$/.test(key) && value?.type === "array" && value.items?.type === "object",
-  );
-  return paths.length === 1
+    return undefined;
+  const key = field?.split(".")[0];
+  if (key && Object.hasOwn(schema.properties, key)) return undefined;
+  const paths = Object.entries(schema.properties).filter(([, value]) => value?.type === "array");
+  if (paths.length !== 1) return undefined;
+  const [name, array] = paths[0];
+  if (
+    !/^[\w-]{1,64}$/.test(name) ||
+    ["__proto__", "constructor", "prototype"].includes(name) ||
+    array.items?.type !== "object" ||
+    (key && !Object.hasOwn(array.items.properties ?? {}, key))
+  )
+    return undefined;
+  return name;
+}
+
+export function arrayPathHint(schema: unknown) {
+  const path = singleRowArray(schema);
+  return path
     ? ' To process the nested rows, set sources[0].path to "' +
-        paths[0][0] +
+        path +
         '" (outer path for direct external calls).'
     : "";
 }

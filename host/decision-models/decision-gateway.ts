@@ -337,10 +337,12 @@ export function createDecisionGateway(deps: DecisionGatewayDeps): DecisionGatewa
         durationMs: elapsedSince(started),
       };
     }
-    const plan = planRoute(config, request.taskType, request.personalData, {
+    const localOnly = request.firstLocalOnly || request.localOnly;
+    const route = planRoute(config, request.taskType, request.personalData, {
       remoteHttpsApiOnly: request.remoteHttpsApiOnly,
-      localOnly: request.localOnly,
+      localOnly,
     });
+    const plan = request.firstLocalOnly ? route.slice(0, 1) : route;
     const total = request.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const deadline = AbortSignal.timeout(total);
     const satisfied = new Map<string, DecisionAnswer>();
@@ -364,7 +366,7 @@ export function createDecisionGateway(deps: DecisionGatewayDeps): DecisionGatewa
         budget,
         threshold,
         true,
-        request.localOnly || (request.personalData && config.localOnlyPersonalData),
+        localOnly || (request.personalData && config.localOnlyPersonalData),
       );
       for (const name of pending) {
         const answer = found.get(name);

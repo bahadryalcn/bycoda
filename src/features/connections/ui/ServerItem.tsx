@@ -285,7 +285,8 @@ export function ServerItem({
         as="li"
         {...rootProps}
         variant="row"
-        controlHeight="compact"
+        controlMinHeight="compact"
+        padding={{ block: "sm" }}
         className="flex min-w-0 items-center gap-1"
         selected={selectionMode ? checked : selected}
         interactionOpen={Boolean(organizing)}

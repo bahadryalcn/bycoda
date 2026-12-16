@@ -61,6 +61,9 @@ export function createTouchSession(options: TouchSessionOptions): TouchSession {
       }
     };
     if (!(await request("down", options.start))) return false;
+    // The whole swipe can finish during connection setup. Android needs a move
+    // before up to start scrolling, even when all intermediate samples merged.
+    if (endingPhase() === "up" && latest && !(await request("move", latest))) return false;
     for (;;) {
       const pending = state.ending;
       if (pending) {

@@ -1,4 +1,5 @@
 import { asRecord } from "../../../shared/lib/records";
+import { byfuseReference } from "../../../shared/model/bycoda-tool-guidance";
 import { truncateGraphemes } from "../../../shared/lib/text/truncate";
 import {
   retainToolInspection,
@@ -119,7 +120,23 @@ export function extractToolPreview(
     tool.raw_input ??
     tool.input ??
     tool.arguments;
-  const hub = [title, coerceString(update.name), coerceString(tool.name), rawKind]
+  const identities = [title, coerceString(update.name), coerceString(tool.name), rawKind];
+  const byfuse = identities.find(
+    (name) => name === "mcp__bycoda-conversation__byfuse" || name === "bycoda-conversation:byfuse",
+  );
+  if (byfuse) {
+    const args = asRecord(rawInput);
+    const reads = asRecord(args?.reads);
+    const sources = Object.values(reads ?? {})
+      .slice(0, 8)
+      .map((read) => ({
+        ...(typeof read === "string" ? byfuseReference(read) : asRecord(read)),
+        requestId: args?.requestId,
+      }));
+    const inspection = planInspection({ id: "conversation:mcp.execute" }, { sources });
+    return { kind: "read", title: byfuse, ...(inspection ? { inspection } : {}) };
+  }
+  const hub = identities
     .map((name) => ({ name, target: bycodaHubTarget(name, rawInput) }))
     .find((candidate) => candidate.target);
   if (hub?.target) {

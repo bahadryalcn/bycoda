@@ -27,6 +27,7 @@ const schemas = {
       .max(12_000)
       .refine((value) => !!value.trim()),
     mode: z.enum(["auto", "queue", "steer"]).optional(),
+    runId: identity.optional(),
   }),
   "sessions.cancel": z.strictObject({ ...fields, runId: identity }),
 };
@@ -39,7 +40,7 @@ export const isSessionControlAction = (action: string): action is SessionControl
   Object.hasOwn(schemas, action);
 export function describeSessionControlTool(action: string) {
   if (action === "sessions.message")
-    return "Send a message to another conversation, for example to pass along a finding. mode auto (default) steers a running turn that can take it and queues it otherwise; queue waits for an idle turn; steer fails when no running turn can take it. The owner is asked if the target has more access or extra folders, or the text starts with a command. Read the conversation later with sessions.read. Keep requestId when reconciling delivery.";
+    return "Send a message to another conversation. auto (default) steers if possible and queues otherwise. queue waits for idle. For a correction to work in progress, use mode steer with the exact runId from sessions.configuration. It never falls back to the queue. The owner is asked if the target has more access or extra folders, or the text starts with a command. Keep requestId when reconciling delivery.";
   if (action === "sessions.cancel")
     return "Request owner approval to stop another conversation's exact current run in the same project. Read sessions.configuration for runId first. Refuses changed runs and conversations owned by tasks, crews or other supervisors. Does not clear drafts or queued messages. Keep requestId for receipt reconciliation.";
   return undefined;
@@ -112,6 +113,9 @@ export async function dispatchSessionControl(
   if (principal.kind === "session" && principal.sessionId === input.sessionId)
     throw new Error("Use the current conversation's own controls.");
   const codingMessage = principal.kind === "session" && action === "sessions.message";
+  const message = "text" in input ? input : undefined;
+  if (message?.runId && message.mode !== "steer")
+    throw new Error("A run-bound message requires steer mode.");
   const messageProject = codingMessage ? ports.messageProject : undefined;
   const check = async () => {
     if (!(await authorized())) throw new Error("Conversation authority revoked.");
@@ -130,11 +134,7 @@ export async function dispatchSessionControl(
       (await ports.owned(input.sessionId, target))
     )
       throw new Error("This conversation requires its existing work owner.");
-    if (
-      action === "sessions.cancel" &&
-      (target.status !== "running" ||
-        target.runId !== schemas["sessions.cancel"].parse(input).runId)
-    )
+    if (input.runId !== undefined && (target.status !== "running" || target.runId !== input.runId))
       throw new Error("The exact conversation run changed.");
     if (!(await authorized())) throw new Error("Conversation authority revoked.");
     return target;
@@ -157,7 +157,8 @@ export async function dispatchSessionControl(
       await check();
     });
 
-  const { text, mode = "auto" } = schemas["sessions.message"].parse(input);
+  if (!message) throw new Error("Missing conversation message.");
+  const { text, mode = "auto" } = message;
   const sender =
     principal.kind === "session" ? await ports.session(principal.sessionId) : undefined;
   if (sender && sender.projectId !== principal.projectId)
@@ -201,12 +202,16 @@ export async function dispatchSessionControl(
     // A turn that waits for the owner's answer takes no message.
     const steerable = target.status === "running" && !sessionNeedsInput(target.session);
     if (steerable) {
-      if (messageProject) {
-        await messageProject.recheck();
-        await check();
-      }
+      if (messageProject) await messageProject.recheck();
+      const live = messageProject || message?.runId ? await check() : target;
+      if (message?.runId && sessionNeedsInput(live.session))
+        throw new Error("This turn is waiting for the owner. Nothing was delivered.");
       if (
-        (await ports.steer(target, { id: commandId, text, author }, mode === "auto")) === "steered"
+        (await ports.steer(
+          message?.runId ? live : target,
+          { id: commandId, text, author },
+          mode === "auto",
+        )) === "steered"
       )
         return { delivery: "steered" as const, ...sent };
     }

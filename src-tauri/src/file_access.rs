@@ -419,6 +419,13 @@ impl Registry {
         durable_write(&file, &bytes)
     }
 
+    fn revoke_full_access(&mut self) -> Result<FileAccessMode, String> {
+        if self.mode == FileAccessMode::AllFiles {
+            self.set_mode(FileAccessMode::SelectedFolders)?;
+        }
+        Ok(self.mode)
+    }
+
     fn set_mode(&mut self, mode: FileAccessMode) -> Result<(), String> {
         let bytes = serde_json::to_vec(&mode).map_err(|error| error.to_string())?;
         durable_write(&self.protected.join("access-mode.json"), &bytes)?;
@@ -736,9 +743,10 @@ pub async fn configure_file_access(
     app: AppHandle,
     review: bool,
     language: String,
+    revoke_full_access: Option<bool>,
 ) -> Result<FileAccessMode, String> {
     crate::harness::run_blocking("configure_file_access", move || {
-        configure_file_access_sync(&app, review, &language)
+        configure_file_access_sync(&app, review, &language, revoke_full_access.unwrap_or(false))
     })
     .await
 }
@@ -747,12 +755,21 @@ fn configure_file_access_sync(
     app: &AppHandle,
     review: bool,
     language: &str,
+    revoke_full_access: bool,
 ) -> Result<FileAccessMode, String> {
     let state = app.state::<FileAccess>();
     let _approval = state
         .approval
         .lock()
         .map_err(|_| "File approval is unavailable")?;
+    // Serialize with consent prompts. A stale revoke must never open a grant prompt.
+    if revoke_full_access {
+        return state
+            .registry
+            .lock()
+            .map_err(|_| "File permissions are unavailable")?
+            .revoke_full_access();
+    }
     let (current, prompt_allowed) = {
         let registry = state
             .registry
@@ -888,10 +905,28 @@ mod tests {
         assert!(restored.allowed(&target, true));
         assert!(!restored.allowed(&restored.protected.join("access-mode.json"), false));
         assert!(!restored.allowed(restored.protected.parent().unwrap(), true));
-        restored.set_mode(FileAccessMode::SelectedFolders).unwrap();
+        restored.revoke_full_access().unwrap();
         let scoped = Registry::open(restored.protected.clone()).unwrap();
         assert_eq!(scoped.mode, FileAccessMode::SelectedFolders);
         assert!(!scoped.allowed(&target, false));
+    }
+
+    #[test]
+    fn revoke_keeps_explicit_grants_and_never_configures_an_unset_mode() {
+        let (_tmp, mut registry, folder) = fixture();
+        assert_eq!(
+            registry.revoke_full_access().unwrap(),
+            FileAccessMode::Unconfigured
+        );
+        registry.grant(&folder, true, true).unwrap();
+        registry.set_mode(FileAccessMode::AllFiles).unwrap();
+        registry.revoke_full_access().unwrap();
+        assert_eq!(
+            registry.revoke_full_access().unwrap(),
+            FileAccessMode::SelectedFolders
+        );
+        let restored = Registry::open(registry.protected.clone()).unwrap();
+        assert!(restored.allowed(&canonical_target(&folder).unwrap(), true));
     }
 
     #[test]

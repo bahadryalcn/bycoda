@@ -739,7 +739,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     expect(titleBox!.y + titleBox!.height).toBeLessThanOrEqual(branchBox!.y + 1);
     expect(providerBox!.x).toBeGreaterThan(branchBox!.x + branchBox!.width);
     const activeProvider = row.locator('[data-session-provider][data-provider-active="true"]');
-    await expect(row.locator("[data-session-provider]")).toHaveCount(3);
+    await expect(row.locator("[data-session-provider]")).toHaveCount(2);
     await expect(row.locator('[data-session-provider="codex"]')).toHaveAttribute(
       "data-provider-active",
       "false",
@@ -797,7 +797,15 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     const footer = row.locator("[data-session-row-worked]");
     await expect(footer).toContainText("18m 39s");
     await expect(footer.locator('[aria-label="18m 39s worked"]')).toHaveCount(1);
-    await expect(footer.locator("[data-session-provider]")).toHaveCount(6);
+    const marks = footer.locator("[data-session-provider]");
+    expect(
+      await marks.evaluateAll((items) =>
+        items.map((item) => item.getAttribute("data-session-provider")),
+      ),
+    ).toEqual(["cursor", "codex", "grok", "claude"]);
+    await expect(row.locator("[data-session-row-model]")).toHaveCSS("filter", "none");
+    await expect(marks.first()).toHaveCSS("filter", "grayscale(1)");
+    await expect(marks.last()).toHaveCSS("filter", "none");
     await expect(
       footer.locator('[data-session-provider][data-provider-active="true"]'),
     ).toHaveCount(1);
@@ -829,6 +837,34 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await page.keyboard.press("Escape");
     await expect(tooltip).toBeHidden();
   });
+}
+
+for (const theme of ["light", "dark"]) {
+  for (const width of [1280, 800]) {
+    test(`working time moves to details at midnight in ${theme} at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.clock.install({ time: new Date(2026, 11, 16, 23, 59, 30) });
+      await page.goto(
+        `/tests/browser/sessions/session-row-layout.html?global&group=none&density=detailed&work-time&handoff-gallery&${theme}`,
+      );
+      const row = page.locator('[data-session-card="row-multi"]');
+      await expect(row.locator("[data-session-row-project]")).toContainText("18m 39s / ");
+      await expect(row).not.toHaveAttribute("data-selected");
+      await expect(row.locator("[data-session-row-model]")).toHaveCSS("filter", "none");
+      await expect(
+        page.locator('[data-session-card="row-old"] [data-session-row-worked]'),
+      ).toHaveCount(0);
+      const directory = path.resolve("temp/verification/session-provider-marks");
+      await mkdir(directory, { recursive: true });
+      await page.screenshot({ path: path.join(directory, `${theme}-${width}-working-time.png`) });
+      await page.clock.fastForward(35_000);
+      await expect(row).not.toContainText("18m 39s");
+      await row.locator("[data-session-select]").focus();
+      await expect(page.getByRole("tooltip")).toContainText("18m 39s worked");
+    });
+  }
 }
 
 for (const density of ["compact", "standard", "detailed"]) {

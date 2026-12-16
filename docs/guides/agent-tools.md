@@ -10,6 +10,11 @@ alone are not runtime verification. Opening settings or the device panel never
 enables a capability or starts its helper; use the explicit setup, start or refresh
 action when needed. Device control leases remain separate from saved permission.
 
+In the device panel, select the lightbulb to add the visible screenshot and an
+editable review request to the current chat draft. During markup, it uses the
+frozen screenshot with your marks and note. Check the image and message before
+selecting Send. The session model needs image support to inspect the screenshot.
+
 Skills show only the saved owner preference: the switch on a skill's page, and **Off**
 in the list. Bycoda does not observe skill readiness or activity, so the Skills
 screen does not display them.
@@ -17,7 +22,18 @@ screen does not display them.
 ## Browser and desktop tools
 
 The tool catalog describes the available browser and desktop tools. The
-`browser.*` tools address the Bycoda Browser panel and its profile settings.
+Browser panel uses its own Chromium session and granted profiles. With Chrome
+remote debugging already enabled by the owner, `browser.chromeRead` can read
+visible text and link labels from one open tab at an exact HTTPS origin. Each
+Chrome read or download requires separate approval. Multiple matching tabs
+stop the operation. The tool never activates, navigates or closes that tab.
+
+`browser.download` saves a direct same-origin HTTPS link from either browser
+in the conversation folder without following redirects. Data streams to a temporary
+file in chunks. Only completed downloads get their final names. Files get unique
+names and remain untrusted. Buttons and scripted exports are unsupported.
+Automatic browser downloads stay disabled.
+
 The `desktop.*` tools address native apps and windows under their effective app
 permissions. Provider plugins have their own targets and permissions.
 
@@ -27,21 +43,27 @@ after 15 idle minutes or when the Host stops. It needs bundled bykit 0.2.4 or ne
 
 ## bykit
 
-The bykit startup hint gives agents OS-tailored guidance (`Windows`, `macOS`, `Linux`)
-for code exploration, diffs, long command output, structured data and safe edits
-(`bykit edit`/`bykit replace` to preserve line endings), adapting when local CLI tools
-(`rg`, `jq`, `sqlite3`) are missing. Delegated coding subagents also receive compact
-bykit guidance, while advisors and chat-only children stay minimal. The bundled `bykit`
-app skill supplies command flags and examples on demand.
+Bycoda uses the same CLI guidance as a standalone installation. The Host reads it
+from `bykit setup --print-instructions` and falls back to a short hint with older
+versions. The bundled `bykit` app skill supplies command flags and examples on demand.
+
+When a provider already loads Bykit's managed instructions, Bycoda keeps the native
+block and adds only missing guidance. Compatible Bykit versions skip duplicate
+startup messages. Antigravity's native MCP server uses the Host session's project
+directory even when the launcher starts elsewhere. An explicit `--cwd` or
+`BYKIT_CWD` still takes precedence.
 
 The Host ships a pinned bykit across `win32-x64`, `win32-arm64` (x64 emulation),
-`darwin-arm64`, `darwin-x64` and `linux-x64`, so no install is needed; agent sessions
-run the bundled copy ahead of any bykit you installed yourself. Your own terminals and
-shell are not changed, and Bycoda never modifies workspace provider hook files
-automatically (you can opt into `bykit hook` manually per project if desired).
-**Tell agents to use bykit** in **Settings > Models > Providers** turns the instructions
-off or on for this computer's Host (taking effect from the next agent turn), alongside
-the verified **Host bykit status** indicator.
+`darwin-arm64`, `darwin-x64` and `linux-x64`. With **Tell agents to use bykit**
+enabled in **Settings > Models > Providers**, Bycoda puts its managed copy first
+on the agent's PATH. **Automatically update bykit** updates only that copy.
+Your shell, independently installed binaries, provider configuration and hook trust
+settings stay untouched, including any registrations left by earlier Host versions.
+
+Turning the setting off stops Bycoda from supplying Bykit to agents and asks them
+to skip it when the provider still loads its own instructions. A provider can
+still read global or project settings independently. The switch does not uninstall
+Bykit or block an explicitly requested shell command.
 
 ## Tool defaults
 
@@ -226,8 +248,15 @@ resumes its thread so a warm process cannot retain the previous tool policy.
 Resumed Codex histories can contain old tool declarations followed by namespace
 removal updates; an old declaration alone does not prove current tool access.
 
-The assistant starts with three Hub tools. `conversation_tools_search` finds
-actions by purpose. Short contracts come with the result. Use
+The assistant starts with three Hub tools. Eligible project owners also see
+`byfuse` for read-only aggregates and joins. Search in English regardless of
+the conversation language. Keep identifiers unchanged. Call
+`conversation_tools_search` with `{}` for the current caller's categories,
+`{"family":"secrets"}` for short action summaries, or
+`{"query":"conversation:secrets.request"}` for a specific contract. A purpose
+query such as `password` can skip the directory. An explicit `limit` without a
+query pages through actions. A missing match returns the scoped directory.
+Use
 `conversation_tools_describe` for a longer contract and follow its cursor until
 the contract is complete. `conversation_tools_call` takes the returned ID and its
 input. The Host checks scope, readiness and owner approvals as the action runs.
@@ -468,6 +497,15 @@ management and project organization need a focused desktop session. Git mutation
 recheck reviewed status inside the checkout lock. Publishing, credentials, pairing,
 destructive recovery and operations absent from the catalog retain their owner
 workflows. See [Voice companion](voice.md#global-voice-management) for controls.
+
+For a complete visual edit, read `application.appearance` with `preferences.read`.
+Use `application.appearanceOptions` for the matching choices, ranges and reset values.
+Send only the changed fields in `preferences.patch` using the reviewed revision and
+`{ "kind": "appearance", "value": { "panelOpacity": 100, "preferences": { "wheelZoom": false } } }`.
+The desktop checks the whole patch before writing and reads back each requested field.
+Panel opacity uses percent. Native glass, image opacity and live intensity use fractions.
+A null panel opacity or blur restores the theme default. Media paths and library actions
+are separate. Native effects depend on platform and theme. Streaming changes require Host confirmation.
 
 For chat message appearance, `preferences.read` returns `application.chatMessages`.
 Use `preferences.patch` with `kind: "chatMessages"`, the read revision, and at

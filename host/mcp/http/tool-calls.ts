@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { compactByfuseResult } from "./byfuse-result";
 import { mcpOperationId } from "../../../src/shared/model/host-contracts/mcp-apps";
 import type { Server } from "node:http";
 import { Readable, Writable } from "node:stream";
@@ -54,6 +55,7 @@ const OWNER_WAIT_ACTIONS = new Set([
   "mcp.apply",
   "mcp.setEnabled",
   "mcp.workflow",
+  "mcp.messages",
   "secrets.request",
   "servers.ssh.execute",
   "tasks.delete",
@@ -86,6 +88,7 @@ export class McpToolCalls {
     call: ReturnType<typeof hubCallArguments>,
     codingSession = false,
     signal?: AbortSignal,
+    presentation?: "byfuse",
   ): Promise<unknown> {
     if (signal?.aborted) throw abortError(signal);
     const { input, requestId, timeoutSeconds } = call;
@@ -137,7 +140,7 @@ export class McpToolCalls {
           callCancel instanceof AbortSignal ? callCancel : undefined,
           socialCancel instanceof AbortSignal ? socialCancel : undefined,
         );
-        return grant
+        const result = grant
           ? await this.external(
               group,
               action,
@@ -156,6 +159,18 @@ export class McpToolCalls {
               callId,
               effectiveSignal,
             );
+        // Keep the trust envelope intact for both text and structured MCP clients.
+        if (
+          presentation === "byfuse" &&
+          action === "mcp.execute" &&
+          result &&
+          typeof result === "object" &&
+          "untrusted" in result &&
+          result.untrusted === true &&
+          "data" in result
+        )
+          return { ...result, data: compactByfuseResult(result.data) };
+        return result;
       },
       group === "conversation" ? { internalAction: action, codingSession, signal } : undefined,
     );

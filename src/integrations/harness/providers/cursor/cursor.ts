@@ -1,3 +1,4 @@
+import { bykitLaunchChanged } from "../../core/bykitLaunch";
 import { errorText } from "../../../../shared/lib/errors";
 import { withTimeout } from "../../../../shared/lib/withTimeout";
 import {
@@ -436,7 +437,7 @@ async function ensureStartedLive(input: SendTurnInput): Promise<Live> {
   assertProviderOperation(input.operationContext);
 
   const existing = liveByThread.get(input.sessionId);
-  if (existing && existing.cwd === input.cwd) {
+  if (existing && existing.cwd === input.cwd && !bykitLaunchChanged(existing.handle)) {
     observeProviderProcess(input, existing.handle);
 
     return existing;

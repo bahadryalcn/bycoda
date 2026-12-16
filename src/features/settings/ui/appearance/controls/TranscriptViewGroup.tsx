@@ -33,6 +33,8 @@ export type SliderField =
   | "transcriptSurfaceBlur"
   | "userMessageOpacity"
   | "transcriptBodyInk"
+  | "transcriptLetterSpacing"
+  | "transcriptLineSpacing"
   | "transcriptChromeInk";
 
 const SLIDER_RANGES: Record<SliderField, { min: number; max: number }> = APPEARANCE_RANGES;
@@ -59,6 +61,8 @@ const READING_SURFACE_FIELDS = [
 const TEXT_AND_MESSAGE_FIELDS = [
   "userMessageOpacity",
   "transcriptBodyInk",
+  "transcriptLetterSpacing",
+  "transcriptLineSpacing",
   "transcriptChromeInk",
   "transcriptCards",
   "transcriptActions",
@@ -76,7 +80,7 @@ const PRESET_BASE = Object.fromEntries(
   PRESET_FIELDS.map((field) => [field, APPEARANCE_DEFAULTS[field]]),
 ) as PresetFields;
 
-/** Reading looks that fill all nine fields; the fine-tuning rows below edit the same values. */
+/** Reading looks share the fine-tuning controls below. */
 const PRESETS: Record<"default" | "glass" | "plain" | "contrast", PresetFields> = {
   default: PRESET_BASE,
   glass: {
@@ -259,6 +263,22 @@ export function TranscriptViewGroup({
           onReset={reset("transcriptBodyInk")}
         >
           {slider("transcriptBodyInk", t("Reply text"), percent)}
+        </Row>
+        <Row
+          id="transcript-letter-spacing"
+          label={t("Letter spacing")}
+          modified={modified("transcriptLetterSpacing")}
+          onReset={reset("transcriptLetterSpacing")}
+        >
+          {slider("transcriptLetterSpacing", t("Letter spacing"), percent)}
+        </Row>
+        <Row
+          id="transcript-line-spacing"
+          label={t("Line spacing")}
+          modified={modified("transcriptLineSpacing")}
+          onReset={reset("transcriptLineSpacing")}
+        >
+          {slider("transcriptLineSpacing", t("Line spacing"), pixels)}
         </Row>
         <Row
           id="transcript-chrome-ink"

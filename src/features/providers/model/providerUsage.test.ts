@@ -49,6 +49,38 @@ function row(at: Date, overrides: Partial<UsageRow> = {}): UsageRow {
 }
 
 describe("usage rates", () => {
+  it("estimates standard Gemini API cost per measured bucket, independent of lookup order", () => {
+    const pricing = createUsagePricing();
+    const cost = (model: string, date: string) =>
+      rowCost(
+        row(new Date(date), { model, input: 1_000_000, cacheRead: 1_000_000, output: 1_000_000 }),
+        pricing,
+      );
+    expect(cost("antigravity:gemini-4-hydrogen-xhigh", "2026-12-16")).toBeCloseTo(9.075, 6);
+    expect(cost("gemini-4-neon", "2026-12-16")).toBeCloseTo(18.15, 6);
+    for (const model of ["gemini-4-carbon", "gemini-4-argon"]) {
+      expect(cost(model, "2026-12-01")).toBeCloseTo(24.2);
+      expect(cost(model, "2026-11-30")).toBeCloseTo(12.1);
+    }
+    expect(cost("antigravity:gemini-3.8-flash-high", "2026-12-31")).toBeCloseTo(4.575, 6);
+    expect(cost("antigravity:gemini-3.8-flash-high", "2027-01-01")).toBeCloseTo(9.15);
+    const writes = { model: "gemini-4-hydrogen", cacheWrite5m: 1_000_000 };
+    expect(rowCost(row(new Date("2027-01-11"), writes), pricing)).toBe(1.5);
+    expect(rowCost(row(new Date("2027-01-12"), writes), pricing)).toBe(1.875);
+    expect(cost("antigravity:gemini-4-orchestrator", "2026-12-16")).toBeNull();
+    expect(cost("antigravity:gemini-4-carbon-image", "2026-12-16")).toBeNull();
+    expect(
+      rowCost(
+        row(new Date("2026-12-16"), {
+          model: "gemini-4-hydrogen",
+          input: 120,
+          cacheRead: 200,
+          output: 15,
+        }),
+      ),
+    ).toBeCloseTo(0.0003075, 10);
+  });
+
   it("matches dated and suffixed model ids by prefix", () => {
     expect(usageRate("claude-sonnet-4-5-20250929")?.input).toBe(3);
     expect(usageRate("claude-opus-5-5")?.input).toBe(4);

@@ -928,8 +928,8 @@ export function NotesView({
     <div
       ref={resize.setPaneRef}
       {...surfaceAttributes(
-        { frame: "pane", edge: "right", variant: "page" },
-        "note-library-sidebar relative flex h-full min-h-0 shrink-0 flex-col",
+        { variant: "card", frame: "card", radius: "card" },
+        "note-library-sidebar relative flex h-full min-h-0 shrink-0 flex-col py-2",
       )}
     >
       <div className="note-library-header">
@@ -1342,7 +1342,7 @@ export function NotesView({
           ]}
         />
       </div>
-      <div className="flex min-h-0 min-w-0 flex-1">
+      <div className="flex min-h-0 min-w-0 flex-1 p-2 @min-[56rem]/notes-workspace:p-4">
         {list}
         <div
           inert={bulkRunning}

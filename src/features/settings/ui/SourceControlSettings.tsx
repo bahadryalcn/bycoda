@@ -1,3 +1,6 @@
+import { useContext, useState, type ReactNode } from "react";
+import { Tab, TabList, TabPanel, Tabs } from "../../../shared/ui/Tabs";
+import { RevealedSetting } from "../../../shared/ui/settings";
 import { useStoredPreferenceState } from "../../../shared/hooks/useStoredPreferenceState";
 import { t, useLocale } from "../../../shared/i18n";
 import {
@@ -11,6 +14,48 @@ import { Group, Row, Segmented, useConfirmedPreferences } from "../../../shared/
 import { Button } from "../../../shared/ui/Button";
 import { openModelsSettings } from "../public/modelsSettingsLink";
 import { ExactGitRewindSetting } from "./WorkspaceSettings";
+
+function sourceControlTab(id: string | null) {
+  return !id || ["git-generation-default", "diff-view", "exact-git-rewind"].includes(id)
+    ? "preferences"
+    : "repository";
+}
+
+export function SourceControlPage({
+  children,
+  revealRequest = 0,
+}: {
+  children: ReactNode;
+  revealRequest?: number;
+}) {
+  useLocale();
+  const revealed = useContext(RevealedSetting);
+  const [selection, setSelection] = useState(() => ({
+    tab: sourceControlTab(revealed),
+    revealed,
+    revealRequest,
+  }));
+  if (selection.revealed !== revealed || selection.revealRequest !== revealRequest) {
+    setSelection({ tab: sourceControlTab(revealed), revealed, revealRequest });
+  }
+  return (
+    <Tabs
+      value={selection.tab}
+      onValueChange={(tab) => setSelection({ tab, revealed, revealRequest })}
+    >
+      <TabList label={t("Source Control")} scroll="wrap">
+        <Tab value="preferences">{t("General")}</Tab>
+        <Tab value="repository">{t("Worktrees")}</Tab>
+      </TabList>
+      <TabPanel value="preferences" keepMounted className="pt-3">
+        <SourceControlSettings />
+      </TabPanel>
+      <TabPanel value="repository" keepMounted className="pt-3">
+        {children}
+      </TabPanel>
+    </Tabs>
+  );
+}
 
 export function SourceControlSettings() {
   useLocale();
@@ -27,7 +72,7 @@ export function SourceControlSettings() {
   };
   return (
     <div className="source-control-settings settings-topics">
-      <Group title={t("Source Control")}>
+      <Group title={null}>
         <Row
           id="git-generation-default"
           label={t("Model")}

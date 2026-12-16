@@ -11,6 +11,11 @@ import { DEFAULT_SPEAKERS, SPEAKER_IDS, type SpeakerEngine } from "./voiceSpeake
 import { CLOUD_DICTATION_PROVIDERS, DICTATION_MODELS } from "./dictationModels";
 import { SPOKEN_LANGUAGES } from "../../../shared/model/voice-realtime/voiceSpokenLanguage";
 import { WAKE_PHRASE_LIMITS } from "./voiceWakePhrase";
+import {
+  normalizeVoiceAutoSpeech,
+  type VoiceAutoSpeechPreferences,
+  type VoiceReplyMode,
+} from "./voiceReplyPolicy";
 
 export type VoiceVisual = "mark" | "wave" | "dots" | "orb";
 /** Who runs the conversation: local recognition + the session's provider, or a
@@ -64,7 +69,9 @@ export type VoiceSettings = {
   speakerOutputId?: string;
   turnEndSilence?: number;
   holdAnnouncements?: boolean;
-  replyMode?: import("./voiceReplyPolicy").VoiceReplyMode;
+  replyMode?: VoiceReplyMode;
+  /** Which notices Automatic voice reply speaks aloud; missing fields use DEFAULT_VOICE_AUTO_SPEECH. */
+  replyAutoSpeech?: VoiceAutoSpeechPreferences;
   allowBargeIn?: boolean;
   /** Opt-in: drop hesitations ("eee", "um") from the owner's recognized speech. */
   removeFillers?: boolean;
@@ -278,6 +285,11 @@ export function normalizeVoiceSettings(value: VoiceSettings): VoiceSettings {
     value?.replyMode === "always" ||
     value?.replyMode === "auto"
       ? { replyMode: value.replyMode }
+      : {}),
+    ...(value?.replyAutoSpeech &&
+    typeof value.replyAutoSpeech === "object" &&
+    !Array.isArray(value.replyAutoSpeech)
+      ? { replyAutoSpeech: normalizeVoiceAutoSpeech(value.replyAutoSpeech) }
       : {}),
     ...(typeof value?.holdAnnouncements === "boolean"
       ? { holdAnnouncements: value.holdAnnouncements }

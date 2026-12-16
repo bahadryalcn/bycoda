@@ -2,6 +2,35 @@ import { describe, expect, it } from "vitest";
 import { DeviceControlLeases } from "./device-control-leases";
 
 describe("device control leases", () => {
+  it("lets a paired user take over only the observed idle agent and invalidates its input", async () => {
+    const leases = new DeviceControlLeases();
+    const allow = async () => true;
+    const agent = "conversation:token:work";
+    const heldBy = { kind: "session", sessionId: "work" } as const;
+    const first = await leases.claim("a", agent, "start", allow);
+    const take = (sessionId = "work") =>
+      leases.claim("a", "paired:user", "manual", allow, undefined, allow, { ...heldBy, sessionId });
+    await expect(take("other")).rejects.toThrow("DEVICE_CONTROL_BUSY");
+    const order: string[] = [];
+    let pending!: ReturnType<typeof take>;
+    await leases.execute("a", agent, first.leaseId, "input", {}, async () => {
+      pending = take().then((lease) => {
+        order.push("manual");
+        return lease;
+      });
+      await new Promise((resolve) => setImmediate(resolve));
+      order.push("agent finished");
+    });
+    const next = await pending;
+    expect(order).toEqual(["agent finished", "manual"]);
+    await expect(leases.assert("a", agent, first.leaseId)).rejects.toThrow(
+      "DEVICE_CONTROL_LEASE_INVALID",
+    );
+    await leases.assert("a", "paired:user", next.leaseId);
+    await expect(
+      leases.claim("a", "paired:other", "other", allow, undefined, allow, heldBy),
+    ).rejects.toThrow("DEVICE_CONTROL_BUSY");
+  });
   it("isolates owners and devices, expires and checks revocation", async () => {
     let now = 0;
     let authorized = true;

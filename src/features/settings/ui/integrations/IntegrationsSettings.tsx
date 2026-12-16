@@ -1,14 +1,15 @@
-import { useContext, useState, type ReactNode } from "react";
+import { useContext, useRef, useState, type ReactNode } from "react";
 import { t, useLocale } from "../../../../shared/i18n";
 import { isMessagingProviderEnabled, MessagingProviderMark } from "../../../messaging";
 import { isInboxProviderEnabled, useExperimentalFeatures } from "../../model/experimentalFeatures";
 import { INBOX_PROVIDERS, inboxProviderMark } from "../InboxSettings";
 import { JiraSettings } from "../JiraSettings";
-import { SectionLabel } from "../../../../shared/ui/SectionLabel";
-import { Group, LayerEditorHeadings, RevealedSetting } from "../../../../shared/ui/settings";
+import { TabList, TabPanel, Tabs } from "../../../../shared/ui/Tabs";
+import { surfaceAttributes } from "../../../../shared/ui/Surface";
+import { Group, RevealedSetting } from "../../../../shared/ui/settings";
 import { DiscordSettings } from "./DiscordSettings";
 import { EmailAccountsSettings } from "./EmailAccountsSettings";
-import { ServiceRow } from "./ServiceRow";
+import { ServiceTab } from "./ServiceTab";
 import { SlackSettings } from "./SlackSettings";
 import { TeamsSettings } from "./TeamsSettings";
 import { loadingSummary, useServiceSummaries } from "./useServiceSummaries";
@@ -25,8 +26,7 @@ type Integration = {
 };
 
 /**
- * Work-item sources first, then the accounts Messages reads and replies through. Paused messaging
- * providers keep their cards here but are not offered.
+ * Work-item sources first, then messaging accounts. Only enabled services get tabs.
  */
 const ALL_INTEGRATIONS: readonly Integration[] = [
   ...INBOX_PROVIDERS.map(({ id, name, description, Component }) => ({
@@ -71,6 +71,10 @@ const ALL_INTEGRATIONS: readonly Integration[] = [
   },
 ];
 
+export function allIntegrations(): readonly Integration[] {
+  return ALL_INTEGRATIONS;
+}
+
 export function enabledIntegrations(): Integration[] {
   return ALL_INTEGRATIONS.filter((item) =>
     item.capability === "inbox"
@@ -82,94 +86,71 @@ export function enabledIntegrations(): Integration[] {
 const integrationFor = (integrations: readonly Integration[], id: string | null) =>
   integrations.find((item) => item.id === id)?.id;
 
-/**
- * Every enabled service at once, each as one row with its connection state; a row opens its
- * settings in place, one at a time. Opened rows stay mounted so their drafts survive closing and
- * opening another row. A Settings search or link that names a service opens that row; otherwise
- * the topmost row starts open.
- */
-export function IntegrationsPage() {
+/** A search selects its service before reveal runs. Keep visited forms mounted for drafts. */
+export function IntegrationsPage({ revealRequest = 0 }: { revealRequest?: number } = {}) {
   useLocale();
   useExperimentalFeatures();
   const integrations = enabledIntegrations();
   const revealed = useContext(RevealedSetting);
+  const root = useRef<HTMLDivElement>(null);
   const { summaries, refresh } = useServiceSummaries();
-  const [selection, setSelection] = useState<{
-    open: string | null;
-    revealed: string | null;
-    visited: Set<string>;
-  }>(() => {
-    const initial: string | null =
-      integrationFor(integrations, revealed) ?? integrations[0]?.id ?? null;
-    return { open: initial, revealed, visited: new Set(initial ? [initial] : []) };
+  const [selection, setSelection] = useState(() => {
+    const active = integrationFor(integrations, revealed) ?? integrations[0]!.id;
+    return { active, revealed, revealRequest, visited: new Set([active]) };
   });
-  let open = selection.open;
-  let visited = selection.visited;
-  // Resolve an external Settings search before its scroll/focus effect runs.
-  // Manual toggles remain independent until the search target changes.
-  if (selection.revealed !== revealed) {
-    open = integrationFor(integrations, revealed) ?? open;
-    visited = open && !visited.has(open) ? new Set([...visited, open]) : visited;
-    setSelection({ open, revealed, visited });
+  const revealChanged =
+    selection.revealed !== revealed || selection.revealRequest !== revealRequest;
+  const target = revealChanged ? integrationFor(integrations, revealed) : undefined;
+  const active = target ?? integrationFor(integrations, selection.active) ?? integrations[0]!.id;
+  if (revealChanged || active !== selection.active) {
+    setSelection({
+      active,
+      revealed,
+      revealRequest,
+      visited: new Set([...selection.visited, active]),
+    });
   }
-  const setOpen = (id: string, next: boolean) => {
-    setSelection((current) => ({
-      ...current,
-      open: next ? id : current.open === id ? null : current.open,
-      visited:
-        next && !current.visited.has(id) ? new Set([...current.visited, id]) : current.visited,
-    }));
-    // The panel may have changed the connection; read it again once it closes or opens.
-    refresh().catch(() => undefined);
-  };
-
-  const groups = [
-    {
-      id: "inbox",
-      label: t("Inbox"),
-      items: integrations.filter((item) => item.capability === "inbox"),
-    },
-    {
-      id: "messages",
-      label: t("Messages"),
-      items: integrations.filter((item) => item.capability === "messages"),
-    },
-  ].filter((group) => group.items.length > 0);
 
   return (
-    <div className="inbox-settings integrations-settings">
-      <div className="settings-topics">
-        {groups.map((group) => (
-          <section key={group.id} aria-label={group.label} className="flex min-w-0 flex-col gap-2">
-            <SectionLabel as="h2">{group.label}</SectionLabel>
-            <ul className="service-list" aria-label={group.label}>
-              {group.items.map((item) => (
-                <li key={item.id}>
-                  <ServiceRow
-                    id={item.id}
-                    name={item.name()}
-                    icon={item.icon}
-                    summary={summaries[item.id] ?? loadingSummary()}
-                    open={open === item.id}
-                    onOpenChange={(next) => setOpen(item.id, next)}
-                    onRetry={() => {
-                      refresh().catch(() => undefined);
-                    }}
-                  >
-                    {visited.has(item.id) ? (
-                      <LayerEditorHeadings.Provider value={true}>
-                        <Group layout="full" variant="open" id={item.id} title={null}>
-                          {item.render(open === item.id)}
-                        </Group>
-                      </LayerEditorHeadings.Provider>
-                    ) : null}
-                  </ServiceRow>
-                </li>
-              ))}
-            </ul>
-          </section>
+    <div ref={root} className="inbox-settings integrations-settings">
+      <Tabs
+        value={active}
+        onValueChange={(id) => {
+          setSelection({
+            active: id,
+            revealed,
+            revealRequest,
+            visited: new Set([...selection.visited, id]),
+          });
+          root.current?.closest("[data-settings-scroller]")?.scrollTo?.({ top: 0 });
+          refresh().catch(() => undefined);
+        }}
+      >
+        <div
+          {...surfaceAttributes({ variant: "canvas", elevation: "sticky-mask" }, "service-tabs")}
+        >
+          <TabList label={t("Services")} scroll="wrap">
+            {integrations.map((item) => (
+              <ServiceTab
+                key={item.id}
+                id={item.id}
+                name={item.name()}
+                icon={item.icon}
+                summary={summaries[item.id] ?? loadingSummary()}
+              />
+            ))}
+          </TabList>
+        </div>
+        {integrations.map((item) => (
+          <TabPanel key={item.id} value={item.id} keepMounted>
+            {selection.visited.has(item.id) && (
+              <Group layout="full" id={item.id} title={null}>
+                {item.render(active === item.id)}
+              </Group>
+            )}
+          </TabPanel>
         ))}
-      </div>
+      </Tabs>
     </div>
   );
 }

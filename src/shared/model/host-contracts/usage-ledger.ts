@@ -110,7 +110,23 @@ export type UsageLedgerSessionRow = {
   lastActivityAt: number;
 };
 
+/** Only user turns with a visible Bykit call. No command lines, tool inputs or outputs. */
+export type BykitSessionUsage = {
+  sessionId: string;
+  provider: string;
+  model: string;
+  calls: Record<string, number>;
+  failed: number;
+  /** Identical recorded CLI commands within a turn. MCP tool names alone never establish a repeat. */
+  repeated: number;
+  repeatedAfterFailure: number;
+  turns: number;
+  /** Entire recorded turns, including cached input. Null if any turn is unmetered. */
+  tokens: number | null;
+};
+
 export type BykitUsageAudit = {
+  activity?: { rows: BykitSessionUsage[]; partial: boolean };
   transcriptFull?: number;
   transcriptPartial?: number;
   mcp?: {

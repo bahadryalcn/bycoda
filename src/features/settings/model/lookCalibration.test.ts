@@ -80,6 +80,23 @@ describe("analyzeBackdropPixels", () => {
 });
 
 describe("calibrateLook", () => {
+  it("protects the composer over text without changing the reading surface or manual preferences", () => {
+    for (const [glassBlur, expected] of [
+      [0, 100],
+      [14, 84],
+    ] as const) {
+      const look = { ...darkLook, interface: { glassOpacity: 69, glassBlur, passiveText: 78 } };
+      const result = calibrateLook(look);
+      expect(result.look.interface).toMatchObject({
+        glassOpacity: expected,
+        glassBlur,
+        passiveText: 78,
+      });
+      expect(result.look.chat?.surfaceOpacity).toBe(darkLook.chat?.surfaceOpacity);
+      expect(look.interface.glassOpacity).toBe(69);
+    }
+  });
+
   it("preserves a dark calm look that already meets contrast targets", () => {
     const stats: BackdropStats = {
       kind: "image",

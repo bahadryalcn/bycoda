@@ -55,8 +55,8 @@ for (const [theme, width] of [
       );
       const form = page.locator(`[data-settings-section="${section}"]`);
       await expect(form).toBeVisible();
-      // Every section shares one unified 76rem column (92rem when maximized).
-      const expectedCap = 76 * 16;
+      // 1000px of content plus the two 32px gutters at the default scale.
+      const expectedCap = 66.5 * 16;
       await expect
         .poll(() => form.evaluate((node) => Number.parseFloat(getComputedStyle(node).maxWidth)), {
           message: section,

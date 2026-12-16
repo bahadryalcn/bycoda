@@ -89,7 +89,11 @@ export function LocalHostModeSwitch({ variant = "inline" }: { variant?: "inline"
       <>
         <Row
           label={label}
-          info={infoContent}
+          info={
+            <InfoPopover label={t("About keeping this computer reachable")}>
+              {infoContent}
+            </InfoPopover>
+          }
           disabled={disabled}
           disabledReason={
             view.unsupported

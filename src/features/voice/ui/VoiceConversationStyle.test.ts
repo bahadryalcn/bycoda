@@ -126,3 +126,46 @@ it("reaches Assistant settings with one link", async () => {
     window.removeEventListener("bycoda:open-assistant", open);
   }
 });
+
+it("shows compact Automatic spoken notice checkboxes, resets them, and hides them outside Automatic", async () => {
+  await act(async () => root.render(createElement(Fixture)));
+  const row = () => host.querySelector('[data-setting-id="voice-reply-auto-speech"]');
+  expect(row()).not.toBeNull();
+  const checkbox = (name: string) =>
+    [...row()!.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find(
+      (input) => input.closest("label")?.textContent?.trim() === name,
+    )!;
+  expect(checkbox("Started").checked).toBe(false);
+  expect(checkbox("Progress").checked).toBe(false);
+  expect(checkbox("Completed").checked).toBe(true);
+  expect(checkbox("Needs attention").checked).toBe(true);
+  expect(row()!.querySelector(".settings-reset")).toBeNull();
+
+  await act(async () => checkbox("Started").click());
+  expect(change).toHaveBeenLastCalledWith({
+    replyAutoSpeech: { started: true, progress: false, completed: true, attention: true },
+  });
+
+  await act(async () =>
+    saveVoiceSettings({
+      ...loadVoiceSettings(),
+      replyAutoSpeech: { started: true, progress: false, completed: false, attention: true },
+    }),
+  );
+  expect(checkbox("Started").checked).toBe(true);
+  expect(checkbox("Completed").checked).toBe(false);
+  const reset = row()!.querySelector<HTMLButtonElement>(".settings-reset")!;
+  expect(reset).not.toBeNull();
+  await act(async () => reset.click());
+  expect(change).toHaveBeenLastCalledWith({
+    replyAutoSpeech: { started: false, progress: false, completed: true, attention: true },
+  });
+
+  await act(async () => saveVoiceSettings({ ...loadVoiceSettings(), replyMode: "silent" }));
+  expect(row()).toBeNull();
+  await act(async () => saveVoiceSettings({ ...loadVoiceSettings(), replyMode: "always" }));
+  expect(row()).toBeNull();
+  await act(async () => saveVoiceSettings({ ...loadVoiceSettings(), replyMode: "auto" }));
+  expect(row()).not.toBeNull();
+  expect(checkbox("Started").checked).toBe(true);
+});

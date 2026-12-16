@@ -93,6 +93,8 @@
  *   conversation); whether `--disable-slash-commands` also hides skills from
  *   the model (without it a "/x" prompt is refused in stream-json mode).
  */
+import { truncateGraphemes } from "../../../../shared/lib/text/truncate";
+import { antigravityCounters } from "./antigravityUsage";
 import { t } from "../../../../shared/i18n/core";
 import { promptText } from "../../../../features/sessions/model/attachmentPrompt";
 import type { AgentModel } from "../../../../features/sessions/model/models";
@@ -296,17 +298,21 @@ export type StreamState = {
   messages: Set<number>;
   /** Summed over this turn's model calls. */
   metrics: TurnMetrics;
+  calls: Map<number, TurnMetrics>;
+  success?: boolean;
   denied: string[];
 };
 
 export function createStreamState(): StreamState {
-  return { tools: new Map(), messages: new Set(), metrics: {}, denied: [] };
+  return { tools: new Map(), messages: new Set(), calls: new Map(), metrics: {}, denied: [] };
 }
 
 /** Forget what belongs to the previous turn. */
 export function beginStreamTurn(state: StreamState): void {
   state.tools.clear();
   state.messages.clear();
+  state.calls.clear();
+  state.success = false;
   state.metrics = {};
   state.denied = [];
 }
@@ -403,20 +409,36 @@ function subagentView(info: unknown): ToolView {
 }
 
 function cap(text: string): string {
-  return text.length > MAX_TOOL_DETAIL
-    ? `${text.slice(0, MAX_TOOL_DETAIL)}\n… (output truncated)`
-    : text;
+  return truncateGraphemes(text, MAX_TOOL_DETAIL, "\n… (output truncated)");
 }
 
-function addUsage(state: StreamState, usage: Record<string, unknown>): number {
-  const input = num(usage.input_tokens) ?? 0;
-  const output = num(usage.output_tokens) ?? 0;
-  const cache = num(usage.cache_read_tokens) ?? 0;
-  const m = state.metrics;
-  m.inputTokens = (m.inputTokens ?? 0) + input;
-  m.outputTokens = (m.outputTokens ?? 0) + output;
-  if (cache > 0) m.cacheReadTokens = (m.cacheReadTokens ?? 0) + cache;
-  return num(usage.total_tokens) ?? input + output;
+function recordUsage(state: StreamState, index: number, usage: Record<string, unknown>) {
+  // Repeated DONE frames may revise only one bucket of the same generation.
+  const call = { ...state.calls.get(index), ...antigravityCounters(usage) };
+  state.calls.set(index, call);
+  return num(usage.total_tokens) ?? (call.inputTokens ?? 0) + (call.outputTokens ?? 0);
+}
+
+function streamMetrics(state: StreamState) {
+  const metrics: TurnMetrics = {};
+  for (const key of [
+    "inputTokens",
+    "outputTokens",
+    "cacheReadTokens",
+    "cacheWriteTokens",
+  ] as const) {
+    let sum = 0;
+    for (const call of state.calls.values()) {
+      const value = call[key];
+      if (value == null) {
+        sum = NaN;
+        break;
+      }
+      sum += value;
+    }
+    if (state.calls.size && Number.isSafeInteger(sum)) metrics[key] = sum;
+  }
+  return metrics;
 }
 
 function stepEvents(state: StreamState, step: Record<string, unknown>): StreamOutcome {
@@ -440,9 +462,9 @@ function stepEvents(state: StreamState, step: Record<string, unknown>): StreamOu
       if (state.messages.delete(index)) events.push({ type: "message.completed" });
       const usage = asRecord(step.usage);
       if (usage) {
-        const used = addUsage(state, usage);
+        const used = recordUsage(state, index, usage);
         if (used > 0) events.push({ type: "context", used });
-      }
+      } else if (!state.calls.has(index)) state.calls.set(index, {});
     }
     return { events };
   }
@@ -529,7 +551,9 @@ export function handleStreamLine(state: StreamState, line: string): StreamOutcom
         if (label) state.denied.push(label);
       }
       const events: HarnessEvent[] = [];
-      const metrics = state.metrics;
+      const metrics = streamMetrics(state);
+      state.metrics = metrics;
+      state.success = result.status === "SUCCESS";
       if (metrics.inputTokens != null || metrics.outputTokens != null) {
         events.push({ type: "turn.metrics", ...metrics });
       }

@@ -37004,6 +37004,7 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "firstLocalOnly": { "const": true, "type": "boolean" },
           "personalData": { "type": "boolean" },
           "questions": {
             "additionalProperties": {
@@ -37748,12 +37749,39 @@
       "kind": "control",
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "additionalProperties": false,
-        "properties": {
-          "id": { "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])", "type": "string" }
-        },
-        "required": ["id"],
-        "type": "object"
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+                "type": "string"
+              }
+            },
+            "required": ["id"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "taskType": {
+                "enum": [
+                  "screen_state",
+                  "element_choice",
+                  "audience_classify",
+                  "interest_score",
+                  "sentiment",
+                  "optout",
+                  "inbox_priority",
+                  "generic"
+                ],
+                "type": "string"
+              }
+            },
+            "required": ["taskType"],
+            "type": "object"
+          }
+        ]
       },
       "requiredCapability": "decisionModels.v1",
       "responseTimeoutMs": 95000,
@@ -40867,7 +40895,35 @@
         "properties": {
           "deviceId": { "type": "string" },
           "projectId": { "type": "string" },
-          "requestId": { "type": "string" }
+          "requestId": { "type": "string" },
+          "takeOverFrom": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": { "const": "assistant-thread", "type": "string" },
+                  "threadId": { "minLength": 1, "type": "string" }
+                },
+                "required": ["kind", "threadId"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": { "const": "session", "type": "string" },
+                  "sessionId": { "type": "string" }
+                },
+                "required": ["kind", "sessionId"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": { "kind": { "const": "controller", "type": "string" } },
+                "required": ["kind"],
+                "type": "object"
+              }
+            ]
+          }
         },
         "required": ["deviceId", "requestId"],
         "type": "object"
@@ -65045,6 +65101,7 @@
           },
           "confirmed": { "type": "boolean" },
           "name": { "maxLength": 200, "minLength": 1, "type": "string" },
+          "requestId": { "pattern": "^[a-zA-Z0-9_-]{1,100}(?![\\s\\S])", "type": "string" },
           "sessionId": {
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
             "type": "string"
@@ -104603,15 +104660,39 @@
             "jsonrpc": { "const": "2.0", "type": "string" },
             "method": { "const": "decisionModels.local.start", "type": "string" },
             "params": {
-              "additionalProperties": false,
-              "properties": {
-                "id": {
-                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
-                  "type": "string"
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id"],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "taskType": {
+                      "enum": [
+                        "screen_state",
+                        "element_choice",
+                        "audience_classify",
+                        "interest_score",
+                        "sentiment",
+                        "optout",
+                        "inbox_priority",
+                        "generic"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": ["taskType"],
+                  "type": "object"
                 }
-              },
-              "required": ["id"],
-              "type": "object"
+              ]
             }
           },
           "required": ["jsonrpc", "id", "method", "params"],
@@ -104956,6 +105037,7 @@
             "params": {
               "additionalProperties": false,
               "properties": {
+                "firstLocalOnly": { "const": true, "type": "boolean" },
                 "personalData": { "type": "boolean" },
                 "questions": {
                   "additionalProperties": {
@@ -107915,7 +107997,35 @@
               "properties": {
                 "deviceId": { "type": "string" },
                 "projectId": { "type": "string" },
-                "requestId": { "type": "string" }
+                "requestId": { "type": "string" },
+                "takeOverFrom": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": { "const": "assistant-thread", "type": "string" },
+                        "threadId": { "minLength": 1, "type": "string" }
+                      },
+                      "required": ["kind", "threadId"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": { "const": "session", "type": "string" },
+                        "sessionId": { "type": "string" }
+                      },
+                      "required": ["kind", "sessionId"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": { "kind": { "const": "controller", "type": "string" } },
+                      "required": ["kind"],
+                      "type": "object"
+                    }
+                  ]
+                }
               },
               "required": ["deviceId", "requestId"],
               "type": "object"
@@ -128139,6 +128249,7 @@
                 },
                 "confirmed": { "type": "boolean" },
                 "name": { "maxLength": 200, "minLength": 1, "type": "string" },
+                "requestId": { "pattern": "^[a-zA-Z0-9_-]{1,100}(?![\\s\\S])", "type": "string" },
                 "sessionId": {
                   "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
                   "type": "string"
@@ -134434,5 +134545,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "7e9bd481e0d408eadababef305e2193fe0353879e00fff4467617940a31ec6d6"
+  "schemaHash": "a06e675a6835aa269af512f8542ddf125afdb9447d632fdd5c5245bd47373dcc"
 }

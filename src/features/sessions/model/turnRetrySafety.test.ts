@@ -14,6 +14,7 @@ function hubToolBlock(
     { title: name, name, kind: "other", rawInput },
     { title: name, name, kind: "other", rawInput },
   );
+  if (!preview) throw new Error("Expected a tool preview");
   return {
     id: `call-${id}`,
     role: "tool",

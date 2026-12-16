@@ -22,6 +22,7 @@ import {
 import type { BackdropStats } from "../../src/features/settings/model/backdropAnalysis";
 import {
   calibrateLook,
+  protectComposer,
   describeBackdropForPrompt,
 } from "../../src/features/settings/model/lookCalibration";
 import { registerBuiltinHarnesses } from "../../src/integrations/harness/core/register";
@@ -134,7 +135,10 @@ export function themeSuggestionPrompt(
     ...backgroundModeGuidance(backgroundMode),
     "Omitted optional controls normally retain their current values. An omitted gradient switches existing workspace artwork off on a new look unless background.workspaceArtworkEnabled is true. To remove artwork in a revision use workspaceArtworkEnabled false. workspaceArtworkStrength controls how much the gradient is visible. imagePrompt and built-in live scenes are mutually exclusive background layers: never set both on the same look.",
     "Treat the supplied desktop baseline as read-only context. Its preferences use stored names: canvasBackground maps to canvas, controlDensity to density, transcript* and messageColor to chat, and code/terminal preferences to typography. Snapshot tint, working, scrollbar and sessionList map to interface. Snapshot gradient, glass, image and live map to the artwork, background and image fields described below. Snapshot motionChoice is the explicit decorative motion choice. Only emit the output keys listed below.",
-    'Native window glass needs dark mode and support on the user\'s platform, and live scenes can cover it. sidebarBlur adjusts native sidebar blur on macOS. interface.glassBlur is the frosted blur behind floating menus, popovers and dialogs, in px (or "theme" to follow the theme default); 0 turns that blur off. interface.glassOpacity is how much of the theme-tinted floating surface covers that blur, in percent (or "theme" for the calm default of about 84% dark / 86% light): 75-90 keeps a gently frosted, readable glass, 100 paints those surfaces solid without backdrop blur for the best performance. Never go below 75 over busy images or live scenes.',
+    "Native window glass needs dark mode and support on the user's platform, and live scenes can cover it. sidebarBlur adjusts native sidebar blur on macOS.",
+    "For each new look, specify interface.passiveText (inactive menu text strength, usually 68-82), glassOpacity, glassBlur and diffPalette. Preserve existing accessibility choices, especially high-contrast and colorblind palettes. On revisions keep unrelated settings unchanged.",
+    'The composer floats over scrolling text and shares interface.glassOpacity and interface.glassBlur with menus and dialogs. Higher opacity hides more behind the surface. Higher blur softens detail. Zero blur keeps the chosen opacity. Use 100% opacity for solid panels, or pair 86-94% with 12-20px blur for frosted panels. Prefer solid over busy artwork. "theme" resets either control.',
+    "Design chat.surface, surfaceOpacity, surfaceBlur and messageColor separately. A plain canvas can leave replies unboxed. Use a coherent reading column over detailed art. Check secondary labels, code diffs and the composer against the backdrop.",
     "Preserve operating-system accessibility, follow-system motion, pauses while unfocused, drag grouping and wheel zoom. If reducedMotion is true or motionChoice is explicitly false, keep motion still; never re-enable decorative or tab animation to express a color mood. Retain stronger contrast and existing low-motion choices unless the user specifically asks for a different eligible visual setting.",
     "Use one type scale: code and terminal are normally 13-14px and must be within 2px of each other.",
     "Do not increase terminal size, interface scale or density merely to express a colour mood.",
@@ -157,6 +161,10 @@ export function themeSuggestionPrompt(
     "Grouped objects, each holding only the keys it needs (percent values are plain integers):",
     ...describeThemeFieldGroups().map((line) => `${line};`),
     "What the values mean:",
+    "Current Appearance uses storage units. Multiply uiScale, glass.sidebarOpacity, glass.mainOpacity, live.intensity and image emptyOpacity/sessionOpacity by 100 for output. panelOpacity and transcript opacity already use percent. Map panelBlur and panelOpacity to interface.glassBlur and interface.glassOpacity. Null follows the theme.",
+    "Read preferences.transcript* as chat fields. letterSpacing is in hundredths of an em and lineSpacing adds pixels. Keep normal text spacing unless the brief or chosen font calls for a change. Check inactive text against its background in both rest and selected states.",
+    "Only change wheelZoom (Ctrl+wheel), collapsedProjectRail, groupDelayMs (drag-to-group delay), followSystemMotion or pauseBackgroundsUnfocused when explicitly requested. Keep reduced-motion preferences intact otherwise.",
+    "For each design, coordinate typography, density, interaction states, dividers, scrollbar, reading surface and motion. Avoid arbitrary changes to unrelated settings. For revisions inspect the current settings and change only the requested areas.",
     '- motion.crewTheme is the animated agent crew drawn above the workspace: "classic" a tea',
     '  crew in monochrome code art, "star-wars" Star Wars characters, "lotr" The Lord of the Rings',
     '  (Middle-earth, Gandalf, Frodo, Sauron, Mordor, elves, hobbits), "matrix" The Matrix (Neo,',
@@ -186,6 +194,7 @@ export function themeSuggestionPrompt(
     "  Prefer newThreadEffect none for recognizable artwork; always set background.liveScene to none when pairing with an image so no live scene competes with the artwork.",
     "- interface: tintSource colours hover and selected rows; interactionStrength, scrollbarStrength and",
     "  workingStrength scale those signals (100 = default); workingStyle animates the working-agent row.",
+    '  Use tintSource "accent" and workingColor "auto" to follow the accent unless the user asks for separate colors. Do not freeze the accent as a custom hex value.',
     "  Working styles: pulse breathes in place; sweep travels across the row; glow breathes across a broad area; ripple expands from the leading edge; beacon flashes softly at the leading edge; steady is still; off hides the decoration. For custom tint, scrollbar or working color, set tintColor, scrollbarCustomColor or workingCustomColor to hex too.",
     "  UI scale changes all interface geometry. Density is the space inside controls; rowDensity is specifically for session-list rows with optional model and branch metadata. Scrollbar settings control the scrollbar thumb's color source, width, visibility and strength. diffPalette is the code diff color strategy. accentReadability auto or strong sets the selection/button contrast target.",
     "- typography: terminalFontSource code inherits the code font, custom uses terminalFont. Code ligatures join operators visually. Font weight and line height affect only terminal text. codeTheme changes editor, diff and snippet syntax colors.",
@@ -258,10 +267,10 @@ function motionPresetPrompt(request: string, currentLook?: string): string {
     "Include only settings that implement the request. No theme colors, fonts, wallpaper or image prompt.",
     'Use "background": {"liveScene": scene id, "liveIntensity": integer percent} for built-in animated chat backdrops.',
     'Use "interface" for workingStyle, workingStrength, workingColor and workingCustomColor.',
-    'Use "motion" for decorative, tabAnimations, crewTheme, showCrew and crewGrowth.',
+    'Use "motion" for decorative, tabAnimations, crewTheme, showCrew, crewGrowth, followSystemMotion and pauseBackgroundsUnfocused.',
     "A crew theme requires showCrew true. Choose a visible liveScene or a workingStyle when the request asks for animation.",
     "For an explicitly still preset use liveScene none, workingStyle steady or off, and decorative or tabAnimations false as requested.",
-    "Leave unrelated controls and the user's reduced-motion preference alone. Set decorative only if the request specifically changes it.",
+    "Leave unrelated controls alone. Only change followSystemMotion or pauseBackgroundsUnfocused on explicit request. Set decorative only if the request specifically changes it.",
     ...describeThemeFieldGroups(
       (group, field) =>
         group === "motion" ||
@@ -361,10 +370,10 @@ export async function generateThemeSuggestions(
               effectiveScheme,
               allowHueShift: false,
             }).look
-          : merged;
+          : protectComposer(merged);
         return { suggestions: [guarded] };
       }
-      return { suggestions };
+      return { suggestions: suggestions.map((look) => protectComposer(look)) };
     }
   }
   throw new Error(

@@ -1,4 +1,5 @@
 import { processConstructions } from "../processConstruction.testSupport";
+import { recordBykitLaunch, invalidateBykitLaunches } from "../../core/bykitLaunch";
 import {
   createProviderRetirementLedger,
   providerRetirementObservation,
@@ -302,6 +303,17 @@ describe("antigravity stream-json transport", () => {
     await send(turn("d", { runtimeMode: "auto-accept-edits" }).input);
     expect(host.spawns).toHaveLength(3);
     expect(host.spawns[2].args).not.toContain("--dangerously-skip-permissions");
+  });
+
+  it("picks up a Bykit toggle on the next send and resumes the same conversation", async () => {
+    await send(turn("a").input);
+    recordBykitLaunch(processConstructions.created.at(-1)!);
+    invalidateBykitLaunches();
+    expect(host.killed).toEqual([]);
+    await send(turn("b").input);
+    expect(host.spawns).toHaveLength(2);
+    expect(host.spawns[1].args).toEqual(expect.arrayContaining(["--conversation", "conv-1"]));
+    expect(host.killed).toEqual([host.spawns[0].key]);
   });
 
   it("restarts with the new model on the same conversation", async () => {

@@ -389,7 +389,7 @@ describe("handleStreamLine", () => {
     expect(last.events).toEqual<HarnessEvent[]>([
       {
         type: "turn.metrics",
-        inputTokens: 250,
+        inputTokens: 230,
         outputTokens: 30,
         cacheReadTokens: 20,
       },
@@ -397,6 +397,46 @@ describe("handleStreamLine", () => {
         type: "status",
         text: expect.stringContaining("denied RunCommand"),
       },
+    ]);
+  });
+
+  it("counts repeated terminal updates once and excludes cumulative result usage", () => {
+    const first = step(
+      1,
+      "DONE",
+      "agent_response",
+      ',"usage":{"input_tokens":100,"cache_read_tokens":50,"output_tokens":10,"total_tokens":160}',
+    );
+    const second = step(
+      3,
+      "DONE",
+      "agent_response",
+      ',"usage":{"input_tokens":20,"cache_read_tokens":150,"output_tokens":5,"total_tokens":175}',
+    );
+    const { events } = feed([
+      first,
+      first,
+      second,
+      '{"event":"result","result":{"status":"SUCCESS","usage":{"input_tokens":9999}}}',
+    ]);
+    expect(events.filter((e) => e.type === "turn.metrics")).toEqual([
+      { type: "turn.metrics", inputTokens: 120, cacheReadTokens: 200, outputTokens: 15 },
+    ]);
+  });
+
+  it("retains per-step counters when the final update only revises the output", () => {
+    const { events } = feed([
+      step(
+        1,
+        "DONE",
+        "agent_response",
+        ',"usage":{"input_tokens":150,"cache_read_tokens":50,"output_tokens":10,"total_tokens":160}',
+      ),
+      step(1, "DONE", "agent_response", ',"usage":{"output_tokens":11}'),
+      '{"event":"result","result":{"status":"SUCCESS"}}',
+    ]);
+    expect(events.filter((e) => e.type === "turn.metrics")).toEqual([
+      { type: "turn.metrics", inputTokens: 100, cacheReadTokens: 50, outputTokens: 11 },
     ]);
   });
 

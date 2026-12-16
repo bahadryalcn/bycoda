@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { FileAccessSettings } from "./FileAccessSettings";
 import {
   configureFileAccess,
+  revokeFullFileAccess,
   dismissFileAccessRecovery,
   getFileAccessMode,
   getFileAccessRecoveries,
@@ -14,6 +15,7 @@ import {
 vi.mock("../../../platform/tauri/fileAccess", () => ({
   getFileAccessMode: vi.fn().mockResolvedValue("all-files"),
   configureFileAccess: vi.fn().mockResolvedValue("selected-folders"),
+  revokeFullFileAccess: vi.fn().mockResolvedValue("selected-folders"),
   getFileAccessRecoveries: vi.fn().mockResolvedValue([]),
   dismissFileAccessRecovery: vi.fn().mockResolvedValue(undefined),
 }));
@@ -26,8 +28,8 @@ vi.mock("../../../shared/i18n", () => ({
 const container = document.createElement("div");
 // The information button precedes the action, so find the action by its name.
 const changeButton = () =>
-  [...container.querySelectorAll<HTMLButtonElement>("button")].find(
-    (button) => button.textContent?.trim() === "Manage",
+  [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+    ["Manage", "Give access", "Revoke full access"].includes(button.textContent?.trim() ?? ""),
   )!;
 const statusBadge = () => container.querySelector<HTMLElement>("[data-variant='label']");
 let root = createRoot(container);
@@ -41,18 +43,31 @@ it("shows saved access and reflects a native downgrade", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   await act(async () => root.render(createElement(FileAccessSettings)));
   expect(getFileAccessMode).toHaveBeenCalledOnce();
-  expect(container.textContent).toContain("All files allowed");
-  expect(statusBadge()?.dataset.size).toBe("sm");
-  expect(statusBadge()?.dataset.tone).toBe("success");
+  expect(changeButton().textContent).toContain("Revoke full access");
+  expect(statusBadge()).toBeNull();
   expect(changeButton().dataset.buttonSize).toBe("sm");
   await act(async () => changeButton().click());
-  expect(configureFileAccess).toHaveBeenCalledWith(true);
+  expect(revokeFullFileAccess).toHaveBeenCalledOnce();
+  expect(configureFileAccess).not.toHaveBeenCalled();
   expect(container.textContent).toContain("Selected folders only");
+  expect(statusBadge()?.dataset.size).toBe("sm");
   expect(statusBadge()?.dataset.tone).toBe("info");
+  await act(async () => changeButton().click());
+  expect(configureFileAccess).toHaveBeenCalledWith(true);
+});
+
+it("offers consent when unconfigured and retains the embedded status", async () => {
+  vi.mocked(getFileAccessMode).mockResolvedValueOnce("unconfigured");
+  await act(async () => root.render(createElement(FileAccessSettings)));
+  expect(changeButton().textContent).toBe("Give access");
+  await act(async () => root.render(null));
+  await act(async () => root.render(createElement(FileAccessSettings, { embedded: true })));
+  expect(statusBadge()?.dataset.tone).toBe("success");
+  expect(container.textContent).toContain("All files allowed");
 });
 
 it("keeps the saved status and offers retry when native consent fails", async () => {
-  vi.mocked(configureFileAccess).mockRejectedValueOnce(new Error("Storage unavailable"));
+  vi.mocked(revokeFullFileAccess).mockRejectedValueOnce(new Error("Storage unavailable"));
   await act(async () => root.render(createElement(FileAccessSettings)));
   await act(async () => changeButton().click());
   await expectErrorDetails(
@@ -60,7 +75,7 @@ it("keeps the saved status and offers retry when native consent fails", async ()
     "Could not confirm the file access operation.",
     "Storage unavailable",
   );
-  expect(container.textContent).toContain("All files allowed");
+  expect(container.textContent).toContain("Revoke full access");
   expect(changeButton().disabled).toBe(false);
   await act(async () => changeButton().click());
   expect(container.querySelector('[role="alert"]')).toBeNull();
@@ -89,7 +104,7 @@ it("reports unavailable status after an initial read failure without implying co
   )!;
   await act(async () => retry.click());
   expect(configureFileAccess).not.toHaveBeenCalled();
-  expect(container.textContent).toContain("All files allowed");
+  expect(container.textContent).toContain("Revoke full access");
   expect(change.disabled).toBe(false);
 });
 
@@ -97,10 +112,11 @@ it("reads back permissions after an uncertain consent failure without invoking c
   vi.mocked(getFileAccessMode)
     .mockResolvedValueOnce("all-files")
     .mockResolvedValueOnce("selected-folders");
-  vi.mocked(configureFileAccess).mockRejectedValueOnce(new Error("Cleanup failed after saving"));
+  vi.mocked(revokeFullFileAccess).mockRejectedValueOnce(new Error("Cleanup failed after saving"));
   await act(async () => root.render(createElement(FileAccessSettings)));
   await act(async () => changeButton().click());
-  expect(configureFileAccess).toHaveBeenCalledOnce();
+  expect(revokeFullFileAccess).toHaveBeenCalledOnce();
+  expect(configureFileAccess).not.toHaveBeenCalled();
   expect(getFileAccessMode).toHaveBeenCalledTimes(2);
   expect(container.textContent).toContain("Selected folders only");
   await expectErrorDetails(
@@ -122,11 +138,11 @@ it("refreshes changed permissions on window focus through a read-only operation"
 
 it("keeps the last access mode visible during a re-entry read", async () => {
   await act(async () => root.render(createElement(FileAccessSettings)));
-  expect(container.textContent).toContain("All files allowed");
+  expect(container.textContent).toContain("Revoke full access");
   act(() => root.render(null));
   vi.mocked(getFileAccessMode).mockReturnValueOnce(new Promise(() => {}));
   await act(async () => root.render(createElement(FileAccessSettings)));
-  expect(container.textContent).toContain("All files allowed");
+  expect(container.textContent).toContain("Revoke full access");
   expect(container.textContent).not.toContain("Loading…");
 });
 

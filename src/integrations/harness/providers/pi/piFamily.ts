@@ -1,3 +1,4 @@
+import { bykitLaunchChanged } from "../../core/bykitLaunch";
 import { errorText } from "../../../../shared/lib/errors";
 import {
   queueProviderOperation,
@@ -801,6 +802,7 @@ async function ensureLive(
     !starting &&
     existing &&
     existing.cwd === input.cwd &&
+    !bykitLaunchChanged(existing.handle) &&
     existing.delegateHistoryDirectory === delegateHistoryDirectory &&
     existing.planning === wantPlanning &&
     existing.chatOnly === leanContext(input.modelSettings) &&

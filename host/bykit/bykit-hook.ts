@@ -1,4 +1,7 @@
+import { readFile, stat } from "node:fs/promises";
+import { isAbsolute, join } from "node:path";
 import { execFileAsync } from "../../src/shared/lib/processExecution.node";
+import { BYKIT_MCP_ALLOWED_TOOLS } from "../../src/integrations/harness/core/externalMcpLaunch";
 import { resolveOnPath } from "../mcp/hub/launch";
 import type { HostStore } from "../store";
 import { bykitCacheEpoch, readBykitEnabled } from "./bykit-hint";
@@ -9,9 +12,19 @@ export const MINIMUM_BYKIT_HOOK_VERSION = "0.4.8";
 
 export type BykitHookAgent = "claude";
 
+/** A degraded Claude launch can inherit global MCP servers even with no Host
+ * bridge. Mask only Bykit's tools, preserving other servers and denials. */
+export function withoutClaudeBykitTools(args: string[]): string[] {
+  if (args.includes("--strict-mcp-config") || !args.includes("--input-format")) return args;
+  const index = args.indexOf("--disallowedTools");
+  return index < 0
+    ? [...args, "--disallowedTools", ...BYKIT_MCP_ALLOWED_TOOLS]
+    : [...args.slice(0, index + 1), ...BYKIT_MCP_ALLOWED_TOOLS, ...args.slice(index + 1)];
+}
+
 const LOOKUP_DEADLINE_MS = 1_500;
 const CACHE_MS = 60_000;
-const VERSION_RE = /\b(\d+\.\d+\.\d+)\b/;
+const VERSION_RE = /\b(\d+\.\d+\.\d+(?:-preview\.[1-9]\d{0,14})?)(?=\s|$)/;
 const WINDOWS_DRIVE_RE = /^[A-Za-z]:[\\/]/;
 
 type Lookup = (command: string) => Promise<string | undefined>;
@@ -120,6 +133,48 @@ export interface ResolveBykitBinaryOptions {
 
 export interface ResolveBykitHookOptions extends ResolveBykitBinaryOptions {
   platform?: NodeJS.Platform;
+  claudeConfigDir?: string;
+  cwd?: string;
+}
+
+/** A user can have installed Bykit elsewhere. Never run a command from settings
+ * to check this, or probe a project-supplied path or a network share. */
+async function standaloneClaudeHook(command: string) {
+  const match = /^(?:"([^"$`\r\n]+)"|([^\s"'$\x60;&|<>()*?]+)) hook claude --self$/.exec(command);
+  const path = match?.[1] ?? match?.[2];
+  if (!path || !isAbsolute(path) || /^[\\/]{2}/.test(path) || !/[\\/]bykit(?:\.exe)?$/.test(path))
+    return false;
+  return (await stat(path).catch(() => undefined))?.isFile() ?? false;
+}
+
+/** Inline hooks are additive to Claude's user, project and local settings. */
+async function claudeOwnsHook(file: string, binary: string, command: string, user: boolean) {
+  try {
+    const info = await stat(file);
+    if (!info.isFile() || info.size > 1024 * 1024) return false;
+    const settings = JSON.parse(await readFile(file, "utf8"));
+    if (settings?.disableAllHooks === true) return true;
+    const entries = settings?.hooks?.PreToolUse;
+    if (!Array.isArray(entries)) return false;
+    const allowed = new Set([
+      "bykit hook claude",
+      command,
+      `${command} --self`,
+      `"${binary}" hook claude --self`,
+      `${binary} hook claude --self`,
+    ]);
+    for (const entry of entries) {
+      if (entry?.matcher !== "Bash|PowerShell|Grep" || !Array.isArray(entry.hooks)) continue;
+      for (const hook of entry.hooks) {
+        if (hook?.type !== "command" || typeof hook.command !== "string" || hook.if) continue;
+        if (allowed.has(hook.command) || (user && (await standaloneClaudeHook(hook.command))))
+          return true;
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -174,5 +229,20 @@ export async function resolveBykitHookCommand(
 ): Promise<string | undefined> {
   const verified = await resolveVerifiedBykitBinary(store, MINIMUM_BYKIT_HOOK_VERSION, options);
   if (!verified) return undefined;
-  return formatBykitHookCommand(verified.path, agent, options?.platform);
+  const command = formatBykitHookCommand(verified.path, agent, options?.platform);
+  if (!command) return undefined;
+  const binary =
+    (options?.platform ?? process.platform) === "win32"
+      ? verified.path.replaceAll("\\", "/")
+      : verified.path;
+  const checks = [];
+  if (options?.claudeConfigDir)
+    checks.push(
+      claudeOwnsHook(join(options.claudeConfigDir, "settings.json"), binary, command, true),
+    );
+  if (options?.cwd)
+    for (const name of ["settings.json", "settings.local.json"])
+      checks.push(claudeOwnsHook(join(options.cwd, ".claude", name), binary, command, false));
+  if ((await Promise.all(checks)).some(Boolean)) return undefined;
+  return compareBykitVersions(verified.version, "0.4.14") >= 0 ? `${command} --self` : command;
 }

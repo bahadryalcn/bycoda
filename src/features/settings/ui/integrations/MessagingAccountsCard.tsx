@@ -82,7 +82,7 @@ export function MessagingAccountsCard({
       {loading || error || !empty ? (
         <Row
           stacked
-          label={null}
+          label={t("Accounts")}
           info={t("Credentials are stored on this computer. Disconnect removes them.")}
           feedback={
             error ? (

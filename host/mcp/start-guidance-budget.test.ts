@@ -11,7 +11,11 @@ import { agentToolAllowed } from "../delegation/tools";
 import { externalMcpCatalog, mcpCatalog } from "./http/grant-scope";
 import { MCP_GROUPS, type McpGrant } from "./mcp-tokens";
 import { HARNESSES } from "../../src/shared/model/harnessIdentity";
-import { mcpClientGuidance, VISUAL_GUIDANCE } from "../../src/shared/model/bycoda-tool-guidance";
+import {
+  bycodaToolGuidance,
+  mcpClientGuidance,
+  VISUAL_GUIDANCE,
+} from "../../src/shared/model/bycoda-tool-guidance";
 import { harnessRuntimeHints } from "../../src/integrations/harness/core/runtimeGuidance";
 
 const bridges = vi.hoisted(() => ({
@@ -32,7 +36,8 @@ vi.mock("../../src/integrations/harness/core/runtimeLogsBridge", () => ({
 const bridge = { command: "node", args: ["bycoda-host.mjs"] };
 const cases = ["minimal", "full", "child", "advisor"] as const;
 // The owner text names bycoda's domains once and carves out managed dev servers, devices, and browsers against raw shell commands.
-const hintCeilings = { minimal: 795, full: 1170, child: 550, advisor: 188 };
+// Every role also carries the search contract: English queries, three query shapes, search before giving up.
+const hintCeilings = { minimal: 1130, full: 1505, child: 845, advisor: 393 };
 it("bounds direct plan discovery and retains the full JSON contract on describe", () => {
   const tools = createManagedToolCatalog("conversation", mcpCatalog("conversation")).filter(
     (t) => t.id === "conversation:mcp.execute",
@@ -67,6 +72,34 @@ it("bounds direct plan discovery and retains the full JSON contract on describe"
   expect(sizes[0]).toBeLessThan(5500);
   expect(sizes[0] + sizes[1]).toBeLessThan(34000);
   expect(sizes[2]).toBeLessThan(sizes[1] / 2);
+});
+
+it("tells every role how to search and only capable roles how to get credentials", () => {
+  const groups = { conversation: true };
+  const texts = {
+    owner: bycodaToolGuidance(groups),
+    child: bycodaToolGuidance(groups, "child"),
+    advisor: bycodaToolGuidance(groups, "advisor"),
+    external: bycodaToolGuidance({ externalHub: true }),
+  };
+  for (const text of Object.values(texts)) {
+    // A query in the user's language misses the English index, and a model that skips the
+    // search reports a capability as missing or hands the work back to the user.
+    expect(text).toContain("conversation_tools_search");
+    expect(text).toContain("Query in English for any user language");
+    expect(text).toMatch(/Empty query: categories.*family.*actions.*exact ID: schema/);
+    expect(text).toContain("Search before calling anything unavailable");
+    expect(text).not.toMatch(/[^\x20-\x7e\n]/);
+  }
+  for (const text of [texts.owner, texts.child]) {
+    expect(text).toMatch(/conversation:secrets\.request private card if offered, never chat/);
+  }
+  // The advisor is read-only and an external client may hold no conversation scope.
+  for (const text of [texts.advisor, texts.external]) expect(text).not.toContain("secrets.request");
+  // Only the owner pays for the byfuse cue; the tool description reaches whoever is offered it.
+  expect(texts.owner).toContain("aggregates/joins in one byfuse call if offered");
+  for (const text of [texts.child, texts.advisor, texts.external])
+    expect(text).not.toContain("byfuse");
 });
 
 const coreCeiling = 1_850;

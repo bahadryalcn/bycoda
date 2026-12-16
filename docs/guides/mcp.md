@@ -1,9 +1,70 @@
 # MCP connections
 
+**ByFuse MCP Hub** manages connections, discovers tools and runs plans and workflows on the Bycoda Host.
+For example, ByFuse can group issues by project and return just the counts to the model.
+Look for ByFuse MCP Hub in session activity to inspect a run or stop it.
+
+## Integrations managed by Bycoda
+
+Connected, enabled services from Settings > Integrations appear once in the local MCP list.
+Manage their accounts there. No separate server, token or second sign-in is needed.
+An independently configured MCP server keeps its own credentials and controls.
+
+When you select a paired Host, MCP settings show that machine's connected services.
+The remote desktop must be running. A missing or offline desktop leaves the managed
+list empty. Local accounts stay on this computer. Refresh checks the selected Host
+again. Older remote builds may report only work-item providers.
+
+With the desktop open, a parent project session with Inbox access can discover these
+connections with `mcp.list` and inspect their types with `mcp.types`. Use the following
+source in `mcp.execute` or a workflow read step. Change the request ID for a fresh read.
+For managed `bycoda:*` reads, `mcp.types`, sources and programs default to the
+`items` array. A program receives the rows directly, so use `mcp.issues({}).length`.
+
+```json
+{
+  "sources": [
+    {
+      "server": "bycoda:github",
+      "tool": "list",
+      "arguments": { "state": "open" },
+      "requestId": "issues1"
+    }
+  ]
+}
+```
+
+GitHub, GitLab, Azure DevOps, Jira and Linear support project Inbox reads under
+`bycoda:github`, `bycoda:gitlab`, `bycoda:azuredevops`, `bycoda:jira` and `bycoda:linear`.
+When the session also permits Inbox comments, a workflow write step can call
+`comment` with a previously listed `item` and a `body`. The desktop asks the owner
+to review the target and text even in Full access. Keep the original request ID
+when checking an uncertain result. A new ID could post a second comment.
+`mcp.execute` remains read-only.
+
+For a small list, call `mcp.tools.call` directly with the managed server, tool
+`list`, arguments and a request ID. The first page fits 20 items and 24 KB of
+row data. If `hasMore` is true, repeat the same server, tool, arguments and
+request ID in a source for `mcp.execute`. Set `cachedOnly: true` and use
+`nextOffset` as the plan's `offset`. The Host
+uses the original Inbox receipt. For a count alone, use `limit: 0` and read
+`total`. Use `select` to keep private fields out of model context.
+
+Email, Slack, Discord and Teams expose `status` in plans with empty arguments and
+path `items`. Only the provider and connection flag are returned.
+
+Use `mcp.messages` in a parent project session for private reads. Each request needs
+separate desktop approval, including in Full access. Start with
+`{"server":"bycoda:email","tool":"accounts","arguments":{}}`. For `threads`, pass
+`accountId` and `accountRevision` in `arguments`. For `messages`, also pass `threadId`.
+Approved text becomes visible to the session's model. The tool cannot send messages.
+External access tokens cannot use these managed sources.
+
 Settings > MCP lists servers managed in bycoda first, followed by **Found in your agents** for
-connections discovered in installed agent configuration files. Choose **Add** on any discovered
-server to import it into bycoda in one click; HTTP servers that require OAuth start sign-in right
-away. Search filters both lists and stays intact during refresh. Refresh failures appear after the
+connections discovered in installed agent configuration files. Choose **Add** to reuse the saved
+command and arguments or server URL in one click. HTTP servers that require OAuth start sign-in
+right away. If only the desktop app sees a connection, **Details** opens its source information.
+Search filters both lists and stays intact during refresh. Refresh failures appear after the
 last loaded row and keep that result available with Retry.
 
 On the desktop, choose **Global** and **This computer**, then **Add ByShoot** to register
@@ -41,7 +102,7 @@ Rows show configuration sources, effective account scope and startup behavior.
 the grant each group requires and the time the Host last saw its tool list.
 An unseen group is **Unverified**. The view does not probe tools or start servers.
 
-The Host scans global and project MCP configurations, including Claude Code, Codex,
+The Host scans global and project MCP configurations, including Claude Code, Claude Desktop (global), Codex,
 OpenCode, Cursor, Grok, Gemini CLI, Antigravity, Hermes, Pi and Oh My Pi. It imports
 supported settings into its encrypted vault. Source edits and removals are reported in
 Settings. The Hub keeps the saved connection: open the server and choose **Update from

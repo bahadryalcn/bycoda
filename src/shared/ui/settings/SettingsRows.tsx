@@ -345,7 +345,7 @@ export function Group({
                 {hasTitle ? (
                   <Heading
                     id={headingId}
-                    size="item"
+                    size={layerEditor ? "item" : "page"}
                     level={layerEditor ? undefined : 3}
                     tone="primary"
                     leading={layerEditor ? "normal" : undefined}
@@ -416,16 +416,15 @@ export function Group({
  * One setting: title + one short muted `description` on the left, control on the right at one
  * compact height and one right edge. Put long or rare detail in `info` (ⓘ), not in `description`.
  *
- * - `description` sits in the info (ⓘ) tooltip. `descriptionVisible` opts into a visible muted
- *   subline, only for scope, dependency or consequence.
+ * - A short description is visible by default. Compact editors keep optional help in a tooltip.
  * - `modified` + `onReset`: small reset icon next to the title while the value differs from its
  *   default, e.g. `<Row modified={size !== 14} onReset={() => setSize(14)} …>`.
- * - `dependsOn`: marks a dependent sub-row (indented). Pass the parent's state, e.g.
+ * - `dependsOn`: keeps a dependent row aligned with its parent. Pass the parent's state, e.g.
  *   `<Row dependsOn={glassOn} disabledReason={t("Turn on Main pane glass first")} …>`.
  *   `false` dims the row and makes its controls inert; `disabledReason` shows as a tooltip (and is
  *   read by assistive technology) instead of a repeated sentence. Do not also write
  *   "your choice is preserved" text.
- * - `disabled`: the same dimmed, inert state without the indent (e.g. while an operation runs).
+ * - `disabled`: the same dimmed, inert state without a parent dependency (e.g. during a save).
  * - `stacked`: wide controls (fields, editors, lists) sit under the label at full width.
  * - `controlWidth`: `"aligned"` (16rem) to share a fixed column across a group,
  *   `"wide"` (28rem) for a pair of selects or a short field, `"fill"` for a control that takes all the
@@ -451,8 +450,8 @@ export function Row({
   controlWidth = "default",
   density = "default",
   feedbackPosition = "end",
-  descriptionVisible = false,
-  descriptionTone = "secondary",
+  descriptionVisible: showDescription,
+  descriptionTone = "muted",
   info,
   dependsOn,
   disabled = false,
@@ -477,13 +476,13 @@ export function Row({
   density?: "default" | "compact";
   /** `start` places the feedback above the label and control (a preview that opens the row). */
   feedbackPosition?: "end" | "start";
-  /** Show `description` as a muted subline (default `false`: in a tooltip). */
+  /** Override the default subline or keep the explanation in a tooltip. */
   descriptionVisible?: boolean;
   /** Use `muted` for metadata such as a timestamp. */
   descriptionTone?: "secondary" | "muted";
   /** Longer explanation for an information popover beside the label. */
   info?: ReactNode;
-  /** Dependent sub-row: indented; `false` (the parent is off) disables it. Omit for a normal row. */
+  /** Pass the parent setting's value. When false, the row is disabled. */
   dependsOn?: boolean;
   /** Dim the row and make its controls inert without making it a sub-row. */
   disabled?: boolean;
@@ -497,6 +496,7 @@ export function Row({
   const labelId = useId();
   const descriptionId = useId();
   const inactive = disabled || dependsOn === false;
+  const descriptionVisible = showDescription ?? (!layerEditor && density !== "compact");
   const hasInfo = Boolean(description) && !descriptionVisible;
   const hasDescription = Boolean(
     description || scope || dependency || persistence || (inactive && disabledReason),
@@ -545,7 +545,7 @@ export function Row({
             <FieldLabel
               size="secondary"
               tone="primary"
-              weight="regular"
+              weight="medium"
               leading="normal"
               id={labelId}
               htmlFor={controlId}
@@ -558,7 +558,7 @@ export function Row({
               as="div"
               size="secondary"
               tone="primary"
-              weight="regular"
+              weight="medium"
               leading="normal"
               id={labelId}
               className="settings-row-title"

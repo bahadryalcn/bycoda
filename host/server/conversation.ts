@@ -188,9 +188,10 @@ export function createConversationRuntime(
         },
         projectId,
       ).items,
-    async (operation, cwd, principal, authorized) => {
+    async (operation, cwd, principal, authorized, review) => {
       // Native skips its prompt only on this answer; the session mode is the Host's own record.
       const fullAccess = async () =>
+        review !== "explicit" &&
         principal.kind === "session" &&
         (await dependencies.featureMeta(principal.sessionId)).session.runtimeMode ===
           "full-access" &&

@@ -183,6 +183,7 @@ export function createMobileRuntime(
     social: dependencies.social,
     conversationAccess: dependencies.conversationAccess,
     conversationDesktop: dependencies.conversationDesktop,
+    delegateModelCount: (caller) => dependencies.conversationDelegation.delegateModelCount(caller),
     agentRole: (sessionId) => dependencies.conversationDelegation.agentRole(sessionId),
     mcpDelegation: (sessionId, settings) =>
       dependencies.conversationDelegation.mcpDelegation(sessionId, settings),

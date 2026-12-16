@@ -34,10 +34,13 @@ it("preserves checked and updated labels at every time boundary", () => {
 
 it("takes the fullest window as a provider's peak and tones it at 80 and 90 percent", () => {
   const window = (usedPercent: number) => ({ usedPercent, windowMinutes: 5, resetsAt: null });
-  expect(peakUsedPercent(limits)).toBe(0);
-  expect(peakUsedPercent({ ...limits, session: window(24), weekly: window(93) })).toBe(93);
+  expect(peakUsedPercent(limits, 1)).toBeNull();
+  const mixed = { ...limits, session: window(24), weekly: { ...window(93), resetsAt: 2 } };
+  expect(peakUsedPercent(mixed, 1)).toBe(93);
+  expect(peakUsedPercent(mixed, 2)).toBe(24);
+  expect(peakUsedPercent({ ...mixed, session: null }, 2)).toBeNull();
   // An overrun reads as a full window, never past it.
-  expect(peakUsedPercent({ ...limits, monthly: window(140) })).toBe(100);
+  expect(peakUsedPercent({ ...limits, monthly: window(140) }, 1)).toBe(100);
   expect([0, 79, 80, 89, 90, 100].map(usageAttentionTone)).toEqual([
     null,
     null,

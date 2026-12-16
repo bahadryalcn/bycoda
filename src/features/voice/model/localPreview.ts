@@ -69,7 +69,8 @@ export class LocalPreview {
     // Long speech is recognized less often, because each preview covers all of it.
     const step = Math.max(rate * PREVIEW_SECONDS, this.previewed * 0.1);
     const audio = speech(this.previewed + step);
-    if (!audio) return;
+    // The Host recognizes at most 30 s at a time; longer turns keep their last preview until sent.
+    if (!audio || audio.length > rate * 25) return;
     this.previewed = audio.length;
     const hint = this.language && /^[a-z]{2}$/.test(this.language) ? this.language : undefined;
     const pcm = pcmBase64(resamplePcm(audio, rate));

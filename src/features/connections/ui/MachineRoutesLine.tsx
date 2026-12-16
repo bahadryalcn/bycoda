@@ -266,21 +266,27 @@ function MachineRouteDetails({ machine, onEditAddress, busy }: RouteDetailsProps
         })}
       </Surface>
       {ssh && routes && routes.routes.length > 1 ? (
-        <div className="w-48">
-          <Select
-            label={t("Try first")}
-            fieldSize="sm"
-            value={routes.prefer}
-            disabled={busy || saving}
-            onValueChange={(value) => {
-              if (!saving) save(disabled, value as RoutePreference);
-            }}
-            options={[
-              { value: "saved", label: t("SSH address") },
-              { value: "lan", label: t("Home network") },
-              { value: "tailscale", label: t("Tailscale") },
-            ]}
-          />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Text size="secondary" weight="medium">
+            {t("Try first")}
+          </Text>
+          <div className="w-48 max-w-full">
+            <Select
+              hideLabel
+              label={t("Try first")}
+              fieldSize="sm"
+              value={routes.prefer}
+              disabled={busy || saving}
+              onValueChange={(value) => {
+                if (!saving) save(disabled, value as RoutePreference);
+              }}
+              options={[
+                { value: "saved", label: t("SSH address") },
+                { value: "lan", label: t("Home network") },
+                { value: "tailscale", label: t("Tailscale") },
+              ]}
+            />
+          </div>
         </div>
       ) : null}
       {/* One message at a time; the Check again / Retry button above is the recovery. */}

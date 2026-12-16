@@ -17,6 +17,11 @@
   .panel {
     padding: var(--ui-space-3, 0.75rem);
   }
+  /* Keep the title one step above menu actions without resizing nested dialogs. */
+  .panel > header {
+    --ui-font-title: var(--ui-font-secondary);
+    --ui-leading-title: var(--ui-leading-secondary);
+  }
   .compact {
     padding: var(--ui-space-2, 0.5rem);
   }

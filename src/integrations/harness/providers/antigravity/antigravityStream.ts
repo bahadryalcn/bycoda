@@ -1,3 +1,5 @@
+import { bykitLaunchChanged } from "../../core/bykitLaunch";
+import { missingAntigravityUsage } from "./antigravityUsage";
 import {
   assertProviderOperation,
   observeProviderProcess,
@@ -144,12 +146,27 @@ async function runTurn(
   )();
   live.onEvent = input.onEvent;
   beginStreamTurn(live.state);
+  const startedAt = Date.now();
   await new Promise<void>((resolve, reject) => {
     live.turn = { resolve, reject, onAccepted: input.onAccepted };
     writer(line).catch((error: unknown) =>
       finishTurn(live, error instanceof Error ? error : new Error(String(error))),
     );
   });
+  if (live.state.success && live.state.conversationId) {
+    const local = await missingAntigravityUsage(
+      {
+        id: live.state.conversationId,
+        accountId: live.accountId,
+        startedAt,
+        endedAt: Date.now(),
+        prompts: 1,
+      },
+      () => live.state.metrics,
+      () => live.retired || cancelled(),
+    );
+    if (local) input.onEvent({ type: "turn.metrics", ...local });
+  }
 }
 
 /** The `--model` value for a one-shot text prompt given the bare native model ID. */
@@ -186,7 +203,7 @@ async function ensureLive(
   const accountId = input.providerAccountId ?? "default";
   const launchKey = JSON.stringify([input.cwd, accountId, antigravityStreamArgs(launch)]);
   const existing = liveBySession.get(sessionId);
-  if (existing?.launchKey === launchKey) {
+  if (existing?.launchKey === launchKey && !bykitLaunchChanged(existing.handle)) {
     observeProviderProcess(input, existing.handle);
     return existing;
   }

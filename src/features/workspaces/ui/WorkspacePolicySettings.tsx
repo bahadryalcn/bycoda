@@ -459,39 +459,10 @@ export function WorkspacePolicySettings({
       {hostUpdateNotice ? (
         <SettingsFeedback state="warning">{hostUpdateNotice}</SettingsFeedback>
       ) : null}
-      {stageNotice("storage", t("Workspace storage"), !!storage)}
-      {storage && (
-        <WorkspaceStorageSummary
-          storage={storage}
-          busy={!!stageBusy.storage}
-          disabled={loading || saving || removing}
-          stale={!!stageError.storage}
-          onRefresh={() => void runStage("storage", epoch.current)}
-        />
-      )}
-      {stageNotice("policy", t("Workspace policy"), !!policy)}
-      {/* No wrapper: the editor's Group and Rows carry the settings-search anchors. */}
-      {draft && policy && (
-        <WorkspacePolicyEditor
-          draft={draft}
-          policy={policy}
-          saving={saving}
-          saved={saved}
-          saveError={saveError}
-          dirty={dirty}
-          loading={loading}
-          policyConflict={policyConflict}
-          diskErrors={diskErrors}
-          discardDraft={discardDraft}
-          save={save}
-          update={update}
-          onKeepEdits={() => setPolicyConflict(false)}
-        />
-      )}
       {showRoster && (
         <section aria-label={t("Worktrees")} className="flex min-w-0 flex-col gap-2">
           <div className={styles.rosterHeading}>
-            <Heading size={renderHeader ? "section" : "item"}>
+            <Heading size={renderHeader ? "page" : "item"} level={renderHeader ? 3 : 4}>
               {renderHeader ? t("Existing worktrees") : t("Worktrees")}
             </Heading>
             {rosterCount ? (
@@ -635,6 +606,35 @@ export function WorkspacePolicySettings({
         >
           {t("Could not open the folder.")}
         </SettingsFeedback>
+      )}
+      {stageNotice("storage", t("Workspace storage"), !!storage)}
+      {storage && (
+        <WorkspaceStorageSummary
+          storage={storage}
+          busy={!!stageBusy.storage}
+          disabled={loading || saving || removing}
+          stale={!!stageError.storage}
+          onRefresh={() => void runStage("storage", epoch.current)}
+        />
+      )}
+      {stageNotice("policy", t("Workspace policy"), !!policy)}
+      {/* No wrapper: the editor's Group and Rows carry the settings-search anchors. */}
+      {draft && policy && (
+        <WorkspacePolicyEditor
+          draft={draft}
+          policy={policy}
+          saving={saving}
+          saved={saved}
+          saveError={saveError}
+          dirty={dirty}
+          loading={loading}
+          policyConflict={policyConflict}
+          diskErrors={diskErrors}
+          discardDraft={discardDraft}
+          save={save}
+          update={update}
+          onKeepEdits={() => setPolicyConflict(false)}
+        />
       )}
       {cleanup && (
         <WorkspaceDirectoryRemoval

@@ -1,0 +1,4 @@
+{
+  "owner": "Bykit first. Skip discovery. Stop once answered.\nbykit json FILE 'KEY.PATH'\nLine: bykit find NAME FILE\nbykit find -c -e PAT -- PATH\nBody: bykit read FILE -s NAME\nbykit run -- CMD",
+  "child": "Bykit first. Skip discovery. Stop once answered.\nbykit json FILE 'KEY.PATH'\nLine: bykit find NAME FILE\nbykit find -c -e PAT -- PATH\nbykit run -- CMD"
+}

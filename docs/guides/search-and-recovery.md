@@ -5,7 +5,10 @@ workspace. Query, result type and conversation filters retain their existing
 workspace context. All combines different scopes: files/content use the current
 execution directory, conversations use their existing search scope, and projects
 come from the supplied recent-project list. Read the scope description before
-opening a result.
+opening a result. The compact dialog grows below the search field as results
+arrive. In All, exact names, prefixes and literal name matches lead, followed
+by message and file content matches, then approximate names. Each section
+stays together. Session titles and project names match `BEKİR` with `bekir`.
 
 Find in conversation reads earlier saved pages when you enter a search term.
 A `+` after the count means history is still incomplete. Use Enter or F3 for the

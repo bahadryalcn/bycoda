@@ -341,7 +341,8 @@ function ConversationHostTools({
         await request("touch", { deviceId, touch, leaseId });
       },
       controlStatus: (deviceId) => request("control.status", { deviceId }),
-      claimControl: (deviceId, requestId) => request("control.claim", { deviceId, requestId }),
+      claimControl: (deviceId, requestId, takeOverFrom) =>
+        request("control.claim", { deviceId, requestId, ...(takeOverFrom && { takeOverFrom }) }),
       releaseControl: (deviceId, leaseId) => request("control.release", { deviceId, leaseId }),
       renewControl: (deviceId, leaseId) => request("control.renew", { deviceId, leaseId }),
       inspect: (deviceId, leaseId) => request("inspect", { deviceId, leaseId }),
@@ -713,7 +714,7 @@ function ConversationHostTools({
                     composerWindow,
                   )
                 }
-                onAddImage={(device, frame, comment, operation) =>
+                onAddImage={(device, frame, comment, operation, intent) =>
                   attachDeviceImageAcrossWindows(
                     cwd,
                     composerSessionId ?? sessionId,
@@ -722,6 +723,7 @@ function ConversationHostTools({
                       computer: { label: hostLabel, target },
                       frame,
                       comment,
+                      intent,
                     },
                     composerWindow,
                     operation,

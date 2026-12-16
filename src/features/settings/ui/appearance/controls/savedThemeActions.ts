@@ -2,7 +2,11 @@ import { updateSessionListDisplay } from "../../../../sessions/public/sessionLis
 import type { AppearanceSnapshot } from "../../../model/appearanceSnapshot";
 import { captureAppearanceSnapshot } from "../../../model/appearanceSnapshot";
 import { ensureCurrentLibraryImage, listBackgroundLibrary } from "../../../model/backgroundLibrary";
-import { saveDecorativeMotionEnabled } from "../../../model/decorativeMotion";
+import {
+  saveDecorativeMotionEnabled,
+  saveFollowSystemMotionEnabled,
+  savePauseBackgroundsUnfocused,
+} from "../../../model/decorativeMotion";
 import { saveGlassBlur } from "../../../model/glassBlur";
 import { saveGlassOpacity } from "../../../model/glassOpacity";
 import { saveInteractionTint } from "../../../model/interactionTint";
@@ -88,6 +92,10 @@ export function applyAppearanceSnapshot(appearance: AppearanceSettings, look: Ap
     if (motion.showCrew !== undefined) saveCrewSceneEnabled(motion.showCrew);
     if (motion.crewGrowth !== undefined) saveCrewGrowthEnabled(motion.crewGrowth);
     if (motion.motionChoice !== undefined) saveDecorativeMotionEnabled(motion.motionChoice);
+    if (motion.followSystemMotion !== undefined)
+      saveFollowSystemMotionEnabled(motion.followSystemMotion);
+    if (motion.pauseBackgroundsUnfocused !== undefined)
+      savePauseBackgroundsUnfocused(motion.pauseBackgroundsUnfocused);
     if (motion.tabAnimations !== undefined) saveTabAnimationsEnabled(motion.tabAnimations);
   }
 }

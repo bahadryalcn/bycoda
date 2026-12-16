@@ -13,6 +13,14 @@ import { loadGlobalSessionDefaults } from "./providerSessionDefaults";
 import { loadVoiceSettings } from "../../voice/model/voiceSettings";
 import { loadThemePreference } from "../../settings/model/appearance";
 import { loadAppearancePreferences } from "../../settings/model/appearancePreferences";
+vi.mock("../../settings/model/agentDefaults", () => ({
+  saveAgentDefaultConfirmed: async (key: string, value: unknown) => {
+    const { acceptAgentDefaults, legacyAgentDefaults } =
+      await import("../../settings/model/agentDefaultsStore");
+    acceptAgentDefaults({ agentDefaults: { ...legacyAgentDefaults(), [key]: value } });
+    return true;
+  },
+}));
 const privacy = vi.hoisted(() => ({
   lockedGroupIds: new Set<string>(),
   lockedProjectKeys: new Set<string>(),
@@ -124,6 +132,153 @@ it("includes application settings in the review revision", async () => {
     value: stale.application.density === "touch" ? "compact" : "touch",
   });
   expect((await f.patch({ kind: "theme", value: "dark" }, stale.revision)).state).toBe("failed");
+});
+it("reviews, validates and reads back partial appearance changes across sections", async () => {
+  const f = fixture();
+  const before = await f.read();
+  const value = {
+    hue: 170,
+    saturation: 27,
+    darkLightness: 8,
+    accent: "#12abef",
+    scheme: "dark",
+    preferences: {
+      wheelZoom: false,
+      interfaceTextSize: 16,
+      terminalSize: 17,
+      stripedGroups: true,
+      transcriptSurfaceOpacity: 0,
+    },
+    gradient: {
+      enabled: true,
+      style: "mesh",
+      angle: 127,
+      strength: 60,
+      colors: ["#112233", "#abcdef", "#223344"],
+    },
+    sessionList: { showModel: false, density: "detailed" },
+    tint: { source: "accent", strength: 110 },
+    working: { style: "steady" },
+    scrollbar: { size: "large" },
+    motion: {
+      tabAnimations: false,
+      motionChoice: false,
+      followSystemMotion: true,
+      pauseBackgroundsUnfocused: false,
+    },
+    live: { scene: "threads", intensity: 0.3 },
+    glass: { sidebarOpacity: 0.9, mainOpacity: 0.85 },
+    image: { sessionOpacity: 0.25, blur: 4 },
+    panelBlur: 0,
+    panelOpacity: 95,
+    diffPalette: "colorblind",
+    streaming: "instant",
+    transcriptLayout: "chat",
+    collapsedProjectRail: "hidden",
+    groupDelayMs: 900,
+  };
+  for (const invalid of [
+    { preferences: { wheelZoom: 1 } },
+    { gradient: { colors: ["oops"] } },
+    { image: { path: "local" } },
+    { unknown: true },
+    { groupDelayMs: 200 },
+    { live: {} },
+    { motion: { motionChoice: "no" } },
+  ]) {
+    expect((await f.patch({ kind: "appearance", value: { hue: 17, ...invalid } })).state).toBe(
+      "failed",
+    );
+    expect((await f.read()).application.appearance).toEqual(before.application.appearance);
+  }
+  const result = await f.patch({ kind: "appearance", value });
+  expect(result.state).toBe("applied");
+  expect((await f.read()).application.appearance).toMatchObject(value);
+  expect((await f.patch({ kind: "appearance", value: { hue: 3 } }, before.revision)).state).toBe(
+    "failed",
+  );
+  expect(
+    (
+      await f.patch({
+        kind: "appearance",
+        value: { preferences: { wheelZoom: true }, panelBlur: null },
+      })
+    ).state,
+  ).toBe("applied");
+  expect((await f.read()).application.appearance).toMatchObject({
+    ...value,
+    preferences: { ...value.preferences, wheelZoom: true },
+    panelBlur: null,
+  });
+});
+it("changes every advertised appearance field and reads the complete result back", async () => {
+  const f = fixture();
+  const {
+    application: { appearance, appearanceOptions },
+  } = await f.read();
+  const sample = (options: unknown, current: unknown): unknown => {
+    if (Array.isArray(options)) return options.find((v) => v !== current);
+    if (options === "boolean") return !current;
+    if (typeof options === "string") {
+      if (options.startsWith("three")) return ["#112233", "#445566", "#778899"];
+      if (options.includes("#rrggbb")) return "#4477aa";
+      return "Consolas";
+    }
+    if (!options || typeof options !== "object") throw new Error("Missing appearance options");
+    if ("min" in options && "max" in options)
+      return current === options.min ? options.max : options.min;
+    expect(Object.keys(options).sort()).toEqual(Object.keys(current as object).sort());
+    return Object.fromEntries(
+      Object.entries(options).map(([key, child]) => [
+        key,
+        sample(child, (current as Record<string, unknown>)[key]),
+      ]),
+    );
+  };
+  const value = sample(appearanceOptions, appearance);
+  const countFields = (node: unknown): number =>
+    node && typeof node === "object" && !Array.isArray(node)
+      ? Object.values(node).reduce<number>((total, child) => total + countFields(child), 0)
+      : 1;
+  expect(countFields(value)).toBeGreaterThanOrEqual(101);
+  const result = await f.patch({ kind: "appearance", value });
+  expect((await f.read()).application.appearance).toEqual(value);
+  expect(result.state).toBe("applied");
+});
+it("validates readability before writing and verifies independent glass values", async () => {
+  const f = fixture();
+  const original = await f.read();
+  const value = {
+    contrast: 122,
+    passiveText: 76,
+    glassOpacity: 90,
+    glassBlur: 0,
+    diffPalette: "colorblind",
+  };
+  for (const invalid of [{ passiveText: 93 }, { glassOpacity: 54 }, { unknown: true }]) {
+    expect((await f.patch({ kind: "readability", value: { ...value, ...invalid } })).state).toBe(
+      "failed",
+    );
+    expect((await f.read()).application.readability).toEqual(original.application.readability);
+  }
+  expect((await f.patch({ kind: "readability", value })).state).toBe("applied");
+  expect((await f.read()).application.readability).toEqual(value);
+  expect(
+    (await f.patch({ kind: "readability", value: { glassOpacity: 100 } }, original.revision)).state,
+  ).toBe("failed");
+});
+it("round-trips a reading surface including zero values and spacing", async () => {
+  const f = fixture();
+  const value = {
+    surface: "reply",
+    surfaceOpacity: 0,
+    surfaceBlur: 0,
+    letterSpacing: -2,
+    lineSpacing: 3,
+  };
+  expect((await f.patch({ kind: "transcript", value })).state).toBe("applied");
+  expect((await f.read()).application.transcript).toMatchObject(value);
+  expect((await f.patch({ kind: "transcript", value: { lineSpacing: 13 } })).state).toBe("failed");
 });
 it("reads and patches chat appearance only through a current, approved review", async () => {
   const f = fixture();

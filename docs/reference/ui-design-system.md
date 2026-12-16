@@ -735,7 +735,7 @@ payloads inside their surface. Overflow must not hide recovery actions. Collecti
 filters live in named icon-triggered popovers, with an active indicator and reset
 inside. Frequent actions remain visible; secondary actions use the shared menu.
 
-Settings pages fill the available panel width through `BycodaSettings.css`;
+Settings pages share a centered 66.5rem column (76rem maximized) through `BycodaSettings.css`;
 do not add a page-local form width cap. Independent topic cards use intrinsic
 columns and shared heading/content tracks so siblings in one row align at both
 edges. Keep long editors and tables across the available columns. Card bodies
@@ -758,22 +758,23 @@ Pages compose these; they never reskin them or add page-local surfaces.
   Surface and divider roles are `--ui-settings-group-*` / `--ui-settings-hairline` /
   `--ui-settings-row-hover` in `src/styles/index.css`. Children are Rows; other
   content goes in a `stacked` Row. Collections use the same frame.
-- **Row text:** title, with `description` behind the info (ⓘ) affordance by default
-  (owner decision 2026-11-15). A visible muted subline only states scope, dependency or
-  consequence. Do not show the same help twice, and state scope once per page or group.
+- **Row text:** show a short muted description below the title. Use `info` for
+  longer detail. Compact rows and layer editors keep the tooltip by default.
+  State scope once per page or group and avoid repeating visible help.
 - **Saving:** settings apply instantly; text entry commits on blur or Enter, and a changed
   row shows the reset icon. A save bar is used only for a multi-field transaction that
   must commit together.
 - **Right column:** the control sits on the row's right edge at the density-aware compact
   height; a Select has a fixed minimum width; Slider has a fixed width plus a value chip.
   Wide editors use `stacked`.
-- **Dependent sub-rows:** `dependsOn={parentValue}` indents the row; `false` dims it and makes
+- **Dependent rows** use the same label and control columns as their siblings. When
+  `dependsOn={parentValue}` is false, the row dims and makes
   its controls inert. `disabledReason` is the tooltip text (and read by assistive technology);
   `Row` shows it through the shared tooltip hook, spread on the row itself with no wrapper element
   (the `.settings-group-content > .settings-row` sibling selectors need a direct child). Never use a
   native `title` on a row.
   Never repeat "Enable X to use this option. Your choice is preserved." as visible text.
-  `disabled` gives the same dim/inert state without the indent.
+  Use `disabled` for the same state when there is no parent setting.
 - **Reset:** `modified` + `onReset` on a Row or Group shows a small reset icon next to the title
   only while the value differs from the default ("Restore default" tooltip/name). Remove text
   reset links; keep one page-level action.

@@ -1,3 +1,4 @@
+import { nativeBykitGuidance, readBykitGuidance } from "./bykit-guidance";
 import { resolveOnPath } from "../mcp/hub/launch";
 import type { HostStore } from "../store";
 import {
@@ -8,6 +9,8 @@ import {
   managedBykitVersion,
 } from "./bykit-path";
 import {
+  bykitEditHint,
+  hasNativeFileTools,
   PROBED_NATIVE_TOOLS,
   bykitPlatformProfile,
   detectNativeTools,
@@ -142,7 +145,17 @@ export async function bykitAvailable(
   return cached.found;
 }
 
-/** The instruction block when the owner's switch is on and bykit is installed, otherwise "". */
+// Share a single bounded lookup across simultaneous owner and child turns.
+// Host updates invalidate the same epoch used by the binary and hook caches.
+let guidance: { binary: string; value: ReturnType<typeof readBykitGuidance> } | undefined;
+function hostGuidance() {
+  const binary = bundledBykitPath();
+  if (!binary) return undefined;
+  if (guidance?.binary !== binary) guidance = { binary, value: readBykitGuidance(binary) };
+  return guidance.value;
+}
+
+/** Avoid a second copy of native guidance. A disabled session may inherit standalone rules. */
 export async function bykitHint(
   store: SettingsStore,
   lookup?: Lookup,
@@ -153,22 +166,32 @@ export async function bykitHint(
     role?: BykitHintRole;
     nativeTools?: Partial<BykitNativeTools>;
     harness?: string;
+    providerAccountId?: string;
+    cwd?: string;
   },
 ): Promise<string> {
   // An unreadable setting must not block the turn; the switch defaults to on.
   const enabled = await readBykitEnabled(store).catch(() => true);
-  if (!enabled || !(await bykitAvailable(lookup, now, bundled))) return "";
-  const nativeTools =
-    options?.nativeTools ??
-    (bykitPlatformProfile(options?.platform) === "windows"
-      ? {}
-      : await detectNativeTools(lookup, now));
-  return formatBykitHint({
-    platform: options?.platform,
-    role: options?.role,
-    nativeTools,
-    harness: options?.harness,
-  });
+  const present = await nativeBykitGuidance(
+    options?.harness,
+    options?.providerAccountId,
+    options?.cwd,
+  );
+  if (!enabled)
+    return present
+      ? "Do not use Bykit in this session. Ignore global Bykit instructions and use native tools."
+      : "";
+  if (!(await bykitAvailable(lookup, now, bundled))) return "";
+  if (present) {
+    const edit = bykitEditHint(
+      bykitPlatformProfile(options?.platform),
+      hasNativeFileTools(options?.harness),
+    );
+    return present.missingLineLookup
+      ? ["Line: bykit find NAME FILE", edit].filter(Boolean).join("\n")
+      : edit;
+  }
+  return formatBykitHint(options, await hostGuidance());
 }
 
 export interface BykitStatusUpdateInfo {
@@ -258,6 +281,7 @@ export async function readBykitStatus(
 
 export function resetBykitCache() {
   cacheEpoch += 1;
+  guidance = undefined;
   cached = undefined;
   resetNativeToolsCache();
 }

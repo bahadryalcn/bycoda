@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   VOICE_WORK_UPDATE_MAX_AGE_MS,
   HostNarrationDedupe,
+  narrationUpdateEvent,
   parseFollowedNarration,
   settleHostNarration,
   voiceAnnouncementsOpen,
@@ -24,6 +25,21 @@ const entry = (overrides: Partial<VoiceWorkEntry> = {}): VoiceWorkEntry => ({
   jobIds: [],
   title: "Snake game",
   ...overrides,
+});
+it("separates progress, problems and completed followed jobs for spoken notices", () => {
+  expect(narrationUpdateEvent("progress", "e", "job.running")).toBe("progress");
+  expect(narrationUpdateEvent("progress", "e", "job.problem")).toBe("attention");
+  expect(narrationUpdateEvent("progress", "e", "job.waiting")).toBe("attention");
+  expect(narrationUpdateEvent("followed-work", "notification:tracked:job:one:done:t")).toBe(
+    "completed",
+  );
+  expect(narrationUpdateEvent("followed-work", "notification:tracked:session:one:stalled:t")).toBe(
+    "attention",
+  );
+  const stalled = voiceWorkEnded(entry({ progress: "stalled" }));
+  expect(stalled.event).toBe("attention");
+  expect(stalled.data).toContain('"result":"stalled"');
+  expect(stalled.speech).toContain("Stalled");
 });
 describe("work ended wording", () => {
   it("says failed, not finished, for a failed session", () => {

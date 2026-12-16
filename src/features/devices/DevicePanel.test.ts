@@ -994,6 +994,7 @@ it("retires the old device capture error after selecting a healthy device", asyn
 });
 
 it("preserves a new discovery warning when refresh replaces a device with an old capture error", async () => {
+  vi.useFakeTimers();
   const api = makeApi();
   vi.mocked(api.capture).mockRejectedValue(new Error("Old capture failed"));
   await act(async () => root.render(createElement(DevicePanel, { api })));
@@ -1002,9 +1003,46 @@ it("preserves a new discovery warning when refresh replaces a device with an old
     errors: ["Discovery incomplete"],
   });
   await act(async () => button("Refresh devices").click());
+  await act(async () => vi.advanceTimersByTimeAsync(2999));
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  await act(async () => vi.advanceTimersByTimeAsync(1));
   await showDetails();
   expect(document.body.textContent).toContain("Discovery incomplete");
   expect(container.textContent).not.toContain("Old capture failed");
+});
+
+it("adds the visible device frame to the conversation for review without controlling the device", async () => {
+  const api = makeApi();
+  const onAddImage = vi.fn().mockResolvedValue(undefined);
+  await act(async () => root.render(createElement(DevicePanel, { api, onAddImage })));
+  await clickButton("Add screenshot to chat for review");
+  expect(onAddImage).toHaveBeenCalledExactlyOnceWith(
+    device,
+    expect.objectContaining({ base64: "frame", capturedAt: "now" }),
+    "",
+    undefined,
+    "review",
+  );
+  expect(api.action).not.toHaveBeenCalled();
+  expect(container.textContent).toContain("Image added to draft.");
+  await clickButton("Mark device screen");
+  await clickButton("Annotation note");
+  const input = document.querySelector<HTMLTextAreaElement>("textarea")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+      input,
+      "Check the title",
+    );
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await clickButton("Add screenshot to chat for review");
+  expect(onAddImage).toHaveBeenLastCalledWith(
+    device,
+    expect.objectContaining({ base64: "frame" }),
+    "Check the title",
+    undefined,
+    "review",
+  );
 });
 
 it("freezes the source frame while marking and never turns annotation gestures into device input", async () => {
@@ -1156,8 +1194,9 @@ it("maps tap and swipe from an automatically controlled screen to source pixels"
 });
 
 it("taps an iOS screen with its frame size only when the Host maps frames to points", async () => {
-  const render = async (frameInput: boolean) => {
+  const render = async (frameInput: boolean, failure?: Error) => {
     const api = makeApi();
+    if (failure) vi.mocked(api.action).mockRejectedValueOnce(failure);
     vi.mocked(api.list).mockResolvedValue({
       devices: [{ ...device, platform: "ios" }],
       errors: [],
@@ -1207,6 +1246,18 @@ it("taps an iOS screen with its frame size only when the Host maps frames to poi
     { type: "press", x: 100, y: 200, frame: { width: 400, height: 800 } },
     "test-lease",
   );
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  const rejected = await render(
+    true,
+    new Error(
+      "RPC_WS_REMOTE: DEVICE_SCREEN_SIZE_UNAVAILABLE: Input was not sent. Xcode could not provide the simulator screen size. The operation outcome is unknown; refresh state before retrying.",
+    ),
+  );
+  await showDetails();
+  expect(rejected.action).toHaveBeenCalledTimes(1);
+  expect(document.body.textContent).toContain("Input was not sent.");
+  expect(document.body.textContent).not.toContain("outcome is unknown");
 });
 
 it("keeps the screen live while a tap is sent and sends following taps in order", async () => {
@@ -1472,13 +1523,37 @@ it("keeps the mounted live default when a stopped device boots", async () => {
   }
 });
 
-it("waits for competing control silently and claims when ownership becomes available", async () => {
+it("sends the first drag directly while an agent holds control and keeps it through handoff", async () => {
+  const api = makeApi();
+  api.touch = vi.fn().mockResolvedValue(undefined);
+  vi.mocked(api.status).mockResolvedValue(touchStatus);
+  const heldBy = { kind: "session", sessionId: "work" } as const;
+  vi.mocked(api.controlStatus!).mockResolvedValue({ deviceId: device.id, busy: true, heldBy });
+  const { pointer } = await mountTouchPreview(api);
+  expect(api.claimControl).not.toHaveBeenCalled();
+  expect(button("Take over")).toBeUndefined();
+  await pointer("pointerdown", 110, 220);
+  expect(api.claimControl).toHaveBeenCalledWith(device.id, expect.any(String), heldBy);
+  await pointer("pointermove", 110, 200);
+  await pointer("pointerup", 110, 180);
+  expect(vi.mocked(api.touch).mock.calls.map(([, touch]) => touch.phase)).toEqual([
+    "down",
+    "move",
+    "up",
+  ]);
+  expect(api.action).not.toHaveBeenCalled();
+  await act(async () => button("Home").click());
+  expect(api.action).toHaveBeenCalledWith(device.id, { type: "home" }, "test-lease");
+});
+
+it("waits for competing control and claims when ownership becomes available", async () => {
   vi.useFakeTimers();
   const api = makeApi();
   vi.mocked(api.controlStatus!).mockResolvedValue({ deviceId: device.id, busy: true });
   await act(async () => root.render(createElement(DevicePanel, { api })));
   expect(button("Home").matches(':disabled, [aria-disabled="true"]')).toBe(true);
-  expect(container.querySelector(".device-panel-bar")?.textContent).not.toContain("Control in use");
+  expect(container.textContent).toContain("Device control held by another controller");
+  expect(button("Take over")).toBeUndefined();
   expect(api.claimControl).not.toHaveBeenCalled();
   vi.mocked(api.controlStatus!).mockResolvedValue({ deviceId: device.id, busy: false });
   await act(async () => vi.advanceTimersByTimeAsync(10000));
@@ -1559,6 +1634,17 @@ const mountTouchPreview = async (api: DevicePanelApi) => {
     );
   return { image, pointer };
 };
+it("refreshes after a tap without paying the fallback capture gap twice", async () => {
+  vi.useFakeTimers();
+  const api = makeApi();
+  const { pointer } = await mountTouchPreview(api);
+  await act(async () => vi.advanceTimersByTimeAsync(180));
+  await pointer("pointerdown", 60, 120);
+  await pointer("pointerup", 60, 120);
+  await act(async () => vi.advanceTimersByTimeAsync(16));
+  expect(api.capture).toHaveBeenCalledTimes(2);
+});
+
 it("lets taps and typing pass a slow preview and discards the pre-input frame", async () => {
   vi.useFakeTimers();
   const api = makeApi();

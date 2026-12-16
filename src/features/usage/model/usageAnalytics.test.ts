@@ -24,6 +24,7 @@ import {
   usageTotals,
   type UsageTurn,
 } from "./usageAnalytics";
+import { createUsagePricing } from "../../providers/model/usagePricing";
 import type { AccountUsage } from "../../providers/model/providerUsage";
 const start = new Date(2026, 9, 18, 14).getTime();
 const window = { start, end: start + 3_600_000 };
@@ -388,6 +389,23 @@ describe("usage analysis contracts", () => {
         meteredTurns: 0,
       },
     ];
+    expect(
+      ledgerRollupSamples(
+        [
+          {
+            ...rollups[0],
+            provider: "antigravity",
+            model: "antigravity:gemini-4-hydrogen",
+            input: 120,
+            output: 15,
+            cacheRead: 200,
+            cacheWrite5m: 0,
+          },
+        ],
+        createUsagePricing(),
+        groupFor,
+      )[0],
+    ).toMatchObject({ tokens: 335, priced: true, cost: expect.closeTo(0.0003075, 10) });
     const localSamples = ledgerRollupSamples([rollups[0]], pricing, groupFor);
     expect(localSamples[0]).toMatchObject({
       source: "logs",
@@ -528,6 +546,21 @@ describe("usage analysis contracts", () => {
     ]);
   });
 
+  it("prices measured Hydrogen turns and leaves missing cache reads unpriced", () => {
+    const sample = {
+      ...turn,
+      provider: "antigravity",
+      model: "antigravity:gemini-4-hydrogen",
+      inputTokens: 120,
+      cacheReadTokens: 200,
+      outputTokens: 15,
+      cacheWriteTokens: null,
+    };
+    const pricing = createUsagePricing();
+    expect(meteredTurnUsage(sample, pricing)?.cost).toBeCloseTo(0.0003075, 10);
+    expect(meteredTurnUsage({ ...sample, cacheReadTokens: null }, pricing)?.cost).toBeNull();
+  });
+
   it("meters turns for all providers including grok, antigravity, and opencode", () => {
     for (const provider of ["grok", "antigravity", "opencode", "pi"]) {
       const metered = meteredTurnUsage(
@@ -614,6 +647,26 @@ describe("usage analysis contracts", () => {
       startedAt: start,
       lastActivityAt: start + 10_000,
     };
+    const [hydrogen] = buildSessionTree(
+      [
+        {
+          ...baseSession,
+          provider: "antigravity",
+          model: "antigravity:gemini-4-hydrogen",
+          input: 120,
+          cacheRead: 200,
+          output: 15,
+        },
+      ],
+      emptyUsageFilters(),
+      createUsagePricing(),
+      groupFor,
+    );
+    expect(hydrogen.total).toMatchObject({
+      tokens: 335,
+      cost: expect.closeTo(0.0003075, 10),
+      unpricedTurns: 0,
+    });
     const child: UsageLedgerSessionRow = {
       ...baseSession,
       sessionId: "child-1",

@@ -354,7 +354,11 @@ export async function handleUsageRpc(
       );
       if (state.inFlight) result.coverage.refreshing = true;
       if (request.thisComputer && !params.sessionId && params.includeSessions === false) {
-        const bykit = await localBykitUsage(request.thisComputer, params.bykitAudit === true);
+        const bykit = await localBykitUsage(
+          request.thisComputer,
+          params.bykitAudit === true,
+          store.db,
+        );
         if (bykit) result.bykit = bykit;
       }
       request.result = result;

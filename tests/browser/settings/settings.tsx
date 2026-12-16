@@ -772,11 +772,25 @@ mockIPC(
         ];
     }
     if (new URLSearchParams(location.search).has("collectionJira")) {
+      const large = new URLSearchParams(location.search).has("manyProjects");
       if (command === "jira_status")
         return { connected: true, site: "https://example.test", email: "person@example.test" };
-      if (command === "jira_list_projects") return [{ id: "1", name: "Engineering", key: "ENG" }];
+      if (command === "jira_list_projects")
+        return large
+          ? Array.from({ length: 18 }, (_, i) => ({
+              id: String(i + 1),
+              name: `Engineering team ${i + 1}`,
+              key: `ENG${i + 1}`,
+            }))
+          : [{ id: "1", name: "Engineering", key: "ENG" }];
       if (command === "jira_list_boards")
-        return [{ id: 1, name: "Engineering board", type: "scrum" }];
+        return large
+          ? Array.from({ length: 10 }, (_, i) => ({
+              id: i + 1,
+              name: `Delivery ${i + 1}`,
+              type: "scrum",
+            }))
+          : [{ id: 1, name: "Engineering board", type: "scrum" }];
     }
     const providerFixture = providersFixtureCommand(command, args);
     if (providerFixture !== undefined) return providerFixture;
@@ -1209,11 +1223,20 @@ mockIPC(
         }));
       if (command === "remote_machines") return machines;
       if (command === "local_host_bundle_status") return { state: "current" };
+      if (command === "local_host_mode")
+        return { mode: "service", registered: true, mismatch: false, switchSupported: true };
       if (command === "remote_request") {
         const machine = machines.find((entry) => entry.id === args.machineId)!;
         // No Pi endpoint has answered yet. Opening Network also polls device and tunnel status.
         if (statusFixture && machine.id === "fixture-pi")
           throw "RPC_WS_OVERLOAD: Host read capacity is busy; retry later.";
+        if (args.method === "desktop.access.status")
+          return {
+            enabled: true,
+            state: "ready",
+            caPin: `sha256/${"A".repeat(43)}=`,
+            lan: { address: "192.168.1.20", port: 3778, endpoint: "https://192.168.1.20:3778" },
+          };
         if (args.method === "mobile.access.status") {
           const mode = (args.params as { mode?: string })?.mode ?? "lan";
           // `?phone=unavailable`: the LAN listener could not bind; several adapters exist.
@@ -1236,7 +1259,12 @@ mockIPC(
                 lanKey: "ab".repeat(32),
                 addresses: ["192.168.1.20"],
               }
-            : { state: "ready", endpoint: "https://fixture.tail123.ts.net" };
+            : {
+                mode,
+                state: "ready",
+                endpoint: "http://100.97.82.9:3777",
+                lanKey: "cd".repeat(32),
+              };
         }
         if (args.method === "mobile.pairing.create")
           return {
@@ -1643,6 +1671,7 @@ function Fixture() {
         newMenu: t("New"),
         providersTab: t("Providers"),
         worktrees: gitText("Create worktree"),
+        worktreesTab: gitText("Worktrees"),
         password: t("Set lock password…"),
         account: t("Add account"),
         skill: t("New skill"),

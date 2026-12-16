@@ -1,3 +1,55 @@
+/// The generic Inbox RPC can also read private messages or post comments. Only
+/// the status discovery used by MCP settings is available through this bridge.
+pub(super) fn allows_integration_discovery(
+    method: &str,
+    params: &serde_json::Value,
+    environment: Option<&str>,
+) -> bool {
+    if !method.starts_with("inbox.provider.") {
+        return true;
+    }
+    let Some(fields) = params.as_object() else {
+        return false;
+    };
+    if environment.is_none_or(|id| id.trim().is_empty()) {
+        return false;
+    }
+    if method == "inbox.provider.status" {
+        return fields.is_empty();
+    }
+    let Some(id) = params["requestId"]
+        .as_str()
+        .and_then(|id| id.strip_prefix("mcp_managed_"))
+    else {
+        return false;
+    };
+    if id.is_empty()
+        || id.len() > 108
+        || !id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+    {
+        return false;
+    }
+    match method {
+        "inbox.provider.request" => {
+            params["action"] == "providers"
+                && params["managed"] == true
+                && fields.keys().all(|key| {
+                    matches!(
+                        key.as_str(),
+                        "requestId" | "action" | "managed" | "projectId"
+                    )
+                })
+                && fields
+                    .get("projectId")
+                    .is_none_or(|value| value.as_str().is_some_and(|id| !id.trim().is_empty()))
+        }
+        "inbox.provider.result" => fields.len() == 1,
+        _ => false,
+    }
+}
+
 pub(super) fn supported_remote_method(method: &str) -> bool {
     matches!(
         method,
@@ -269,6 +321,9 @@ pub(super) fn supported_remote_method(method: &str) -> bool {
             | "mcp.tokens.revoke"
             | "mcp.remote.status"
             | "mcp.remote.set"
+            | "inbox.provider.status"
+            | "inbox.provider.request"
+            | "inbox.provider.result"
             | "projects.browse"
             | "projects.createDirectory"
             | "projects.open"
@@ -896,5 +951,40 @@ mod tests {
         }
         assert!(!supported_remote_method("devices.sources.anything"));
         assert!(!supported_remote_method("sessions.approvalGrants.anything"));
+    }
+
+    #[test]
+    fn inbox_provider_discovery_is_status_only() {
+        use super::allows_integration_discovery as allows;
+        use serde_json::json;
+        let request = "inbox.provider.request";
+        let result = "inbox.provider.result";
+        let env = Some("remote");
+        let mut input = json!({"requestId":"mcp_managed_test","managed":true,"action":"providers"});
+        assert!(allows(request, &input, env));
+        assert!(!allows(request, &input, None));
+        assert!(allows(
+            result,
+            &json!({"requestId":"mcp_managed_test"}),
+            env
+        ));
+        assert!(!allows(result, &json!({"requestId":"unrelated"}), env));
+        for action in ["list", "message-page", "message-reply", "comment"] {
+            input["action"] = json!(action);
+            assert!(!allows(request, &input, env));
+        }
+    }
+
+    #[test]
+    fn inbox_provider_methods_use_exact_names() {
+        for method in [
+            "inbox.provider.status",
+            "inbox.provider.request",
+            "inbox.provider.result",
+        ] {
+            assert!(supported_remote_method(method), "{method}");
+            assert!(local_host_method_allowed(method, false), "{method}");
+        }
+        assert!(!supported_remote_method("inbox.provider.anything"));
     }
 }

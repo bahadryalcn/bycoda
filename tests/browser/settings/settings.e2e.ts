@@ -2008,6 +2008,8 @@ for (const lang of languages)
           string,
           string
         >;
+        if (section === "worktrees")
+          await page.getByRole("tab", { name: labels.worktreesTab, exact: true }).click();
         const trigger = page.getByRole("button", {
           name: labels[section === "groupLock" ? "password" : section],
           exact: true,

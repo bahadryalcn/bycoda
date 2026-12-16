@@ -7,6 +7,7 @@ import { useRetainedState, resetRetainedState } from "../../../shared/hooks/useR
 import type { McpHub } from "../hooks/useMcpHub";
 import { McpSettings } from "./McpSettings";
 import { clearMcpSettingsCache } from "../model/mcpSettingsCache";
+import { clearRemoteManagedIntegrationsCache } from "../model/remoteManagedIntegrations";
 import { rememberRemoteProject } from "../../connections/public/remoteProjects";
 
 // External owner-token lifecycle has its own isolated browser coverage. Keep
@@ -89,6 +90,7 @@ beforeEach(async () => {
   desktop = false;
   resetRetainedState();
   clearMcpSettingsCache();
+  clearRemoteManagedIntegrationsCache();
   hubMock.hub = makeHub();
   machinesMock.machines = [];
   machinesMock.request.mockReset();
@@ -137,6 +139,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount());
   clearMcpSettingsCache();
+  clearRemoteManagedIntegrationsCache();
   container.remove();
   vi.unstubAllGlobals();
 });
@@ -349,7 +352,7 @@ it("uses the owning Host and project ID for Project, then discovers this compute
   )!;
   await act(async () => option.click());
   expect(shortcut()).toBeNull();
-  expect(machinesMock.request).toHaveBeenLastCalledWith(
+  expect(machinesMock.request).toHaveBeenCalledWith(
     "saved-host",
     "mcp.config.call",
     {
@@ -442,6 +445,8 @@ it("lists agent-discovered servers under Found in your agents and imports with o
   await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
   const foundTab = container.querySelector('[role="tab"][aria-selected="true"]')!;
   expect(foundTab.textContent).toContain("Found in your agents");
+  // A native-only discovery has no importable definition on this Host.
+  expect(rowOf("sentry").textContent).not.toContain("Add");
   const linearRow = rowOf("linear");
   expect(linearRow.closest('[role="tabpanel"]')?.getAttribute("aria-labelledby")).toBe(foundTab.id);
   expect(linearRow.textContent).toContain("linear");
@@ -1344,4 +1349,151 @@ it("shows both server tabs and brings search hits in agent discoveries into view
   await act(async () => found.click());
   expect(found.getAttribute("aria-selected")).toBe("true");
   expect(rowButton("notion")).not.toBeNull();
+});
+
+it("lists connected integrations once and drops disconnected services on refresh", async () => {
+  desktop = true;
+  let linked = true;
+  invoke.mockImplementation(async (command: string) =>
+    command === "jira_status"
+      ? { connected: linked, site: "https://example.org" }
+      : command === "mcp_discover"
+        ? []
+        : "",
+  );
+  await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
+  expect(container.textContent?.match(/bycoda:jira/g)).toHaveLength(1);
+  expect(container.textContent).toContain("Managed by Bycoda");
+  linked = false;
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  expect(container.textContent).not.toContain("bycoda:jira");
+});
+
+it("discovers remote Host managed integrations without local fallback or account leaks, and refreshes cleanly", async () => {
+  desktop = true;
+  const cwd = "remote://remote-env/work/app";
+  rememberRemoteProject("remote-env", {
+    id: "remote-proj",
+    name: "app",
+    cwd: "/work/app",
+  });
+  machinesMock.machines = [
+    { id: "remote-host", name: "Studio Mac", environmentId: "remote-env", endpoint: "http://host" },
+  ];
+  // Local services are connected locally, but must never leak into the remote Host view.
+  invoke.mockImplementation(async (command: string) =>
+    command === "git_github_status"
+      ? { connected: true, installed: true }
+      : command === "jira_status"
+        ? { connected: true, site: "https://local-only.example" }
+        : [],
+  );
+
+  let available = true;
+  let remoteProviders: Record<string, unknown>[] = [
+    { provider: "linear", connected: true, account: "secret-linear@corp.test" },
+    { provider: "slack", connected: true, identity: "secret-slack-id" },
+    { provider: "jira", connected: false },
+  ];
+  machinesMock.request.mockImplementation(
+    async (_machineId: string, method: string, params: Record<string, unknown>) => {
+      if (method === "mcp.config.call") return { connections: [], warnings: [] };
+      if (method === "inbox.provider.status") return { available, messaging: true };
+      if (method === "inbox.provider.request") {
+        expect(params).toMatchObject({
+          action: "providers",
+          managed: true,
+          projectId: "remote-proj",
+        });
+        return { id: "job-remote", state: "completed", result: remoteProviders };
+      }
+      throw new Error(`Unexpected remote RPC: ${method}`);
+    },
+  );
+
+  await act(async () => root.render(createElement(McpSettings, { cwd })));
+  expect(invoke).not.toHaveBeenCalled();
+  expect(container.textContent).toContain("bycoda:linear · list");
+  expect(container.textContent).toContain("bycoda:slack · status");
+  expect(container.textContent).toContain("Managed by Bycoda");
+  expect(container.textContent).not.toContain("bycoda:github");
+  expect(container.textContent).not.toContain("bycoda:jira");
+  expect(container.textContent).not.toContain("secret-linear@corp.test");
+  expect(container.textContent).not.toContain("secret-slack-id");
+
+  // Search matches remote integration names/tools, never stripped account identifiers.
+  await search("secret-linear");
+  expect(container.textContent).toContain("No MCP servers match your search.");
+  await search("bycoda:slack");
+  expect(container.textContent).toContain("bycoda:slack · status");
+  await search("");
+
+  // Refresh updates connected services and drops disconnected ones.
+  remoteProviders = [{ provider: "linear", connected: true }];
+  await refreshStatus();
+  expect(container.textContent).toContain("bycoda:linear · list");
+  expect(container.textContent).not.toContain("bycoda:slack");
+
+  // When the remote desktop bridge becomes unavailable, stale integrations are cleared without local fallback.
+  available = false;
+  await refreshStatus();
+  expect(container.textContent).not.toContain("bycoda:linear");
+  expect(container.textContent).not.toContain("bycoda:github");
+  expect(invoke).not.toHaveBeenCalled();
+});
+
+it("isolates remote managed integrations across hosts and drops stale in-flight replies", async () => {
+  desktop = true;
+  machinesMock.machines = [
+    { id: "host-a", name: "Host A", environmentId: "env-a", endpoint: "http://a" },
+    { id: "host-b", name: "Host B", environmentId: "env-b", endpoint: "http://b" },
+  ];
+  const hostAReply = Promise.withResolvers<unknown>();
+  machinesMock.request.mockImplementation(async (machineId: string, method: string) => {
+    if (method === "mcp.config.call") return { connections: [], warnings: [] };
+    if (method === "inbox.provider.status") return { available: true };
+    if (method === "inbox.provider.request") {
+      if (machineId === "host-a") return hostAReply.promise;
+      return {
+        id: "job-b",
+        state: "completed",
+        result: [{ provider: "gitlab", connected: true }],
+      };
+    }
+    throw new Error(`Unexpected remote RPC: ${method}`);
+  });
+
+  await act(async () => root.render(createElement(McpSettings, { cwd: "/local" })));
+  const globalBtn = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "Global",
+  )!;
+  await act(async () => globalBtn.click());
+
+  const chooseComputer = async (name: string) => {
+    const chooser = container.querySelector<HTMLButtonElement>('[aria-label^="Computer"]')!;
+    await act(async () => chooser.click());
+    const option = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(
+      (item) => item.textContent === name,
+    )!;
+    await act(async () => option.click());
+  };
+
+  await chooseComputer("Host A");
+  await chooseComputer("Host B");
+  expect(container.textContent).toContain("bycoda:gitlab · list");
+  expect(container.textContent).not.toContain("bycoda:jira");
+
+  // Resolve Host A's slower in-flight discovery after switching to Host B: it must be dropped.
+  await act(async () => {
+    hostAReply.resolve({
+      id: "job-a",
+      state: "completed",
+      result: [{ provider: "jira", connected: true }],
+    });
+    await Promise.resolve();
+  });
+  expect(container.textContent).toContain("bycoda:gitlab · list");
+  expect(container.textContent).not.toContain("bycoda:jira");
 });

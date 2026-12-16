@@ -58,6 +58,42 @@ afterEach(async () => {
     await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 });
 });
 
+it("imports Claude Desktop commands without asking for a URL or changing the source", async () => {
+  const { home, open, files } = setup();
+  write(files.claudeConfig, { mcpServers: { "search-console": { command: "other" } } });
+  const root =
+    process.platform === "win32"
+      ? "AppData/Roaming"
+      : process.platform === "darwin"
+        ? "Library/Application Support"
+        : ".config";
+  const path = join(home, root, "Claude", "claude_desktop_config.json");
+  const command = { command: "node", args: ["search-console.js"] };
+  const source = {
+    mcpServers: { "search-console": command, docs: { url: "https://example.org/mcp" } },
+  };
+  write(path, source);
+  const hub = open();
+  const found = await hub.inventory();
+  expect(found).toContainEqual(
+    expect.objectContaining({
+      name: "search-console-claude_desktop",
+      aliases: [expect.objectContaining({ provider: "claude_desktop", name: "search-console" })],
+    }),
+  );
+  expect(found.find((def) => def.name === "docs")?.kind).toBe("http");
+  const authorize = vi.fn(async () => {});
+  const name = "search-console-claude_desktop";
+  await expect(
+    hub.manageServer({ action: "import", name }, undefined, authorize),
+  ).resolves.toMatchObject({ kind: "stdio", config: command, needsSignIn: false });
+  expect(authorize).toHaveBeenCalled();
+  expect((await open().inventory()).filter((def) => def.name === name)).toMatchObject([
+    { ...command, managed: { name } },
+  ]);
+  expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(source);
+});
+
 it("imports documented provider files and reports invalid files without contents", async () => {
   const { home, project, open } = setup();
   write(join(home, ".cursor", "mcp.json"), {

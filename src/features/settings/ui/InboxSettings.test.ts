@@ -312,13 +312,13 @@ it("preserves drafts across services, lists every provider, and reveals searched
       { value: revealed },
       createElement(IntegrationsWithQuery),
     );
-  const rows = () => [...container.querySelectorAll<HTMLElement>("[data-service]")];
+  const tabs = () => [...container.querySelectorAll<HTMLElement>('[role="tab"][data-service]')];
   const toggle = (id: string) =>
-    container.querySelector<HTMLElement>(`[data-service="${id}"] [aria-expanded]`)!;
-  const openRows = () =>
-    rows()
+    container.querySelector<HTMLElement>(`[role="tab"][data-service="${id}"]`)!;
+  const selectedTabs = () =>
+    tabs()
       .map((row) => row.dataset.service!)
-      .filter((id) => toggle(id).getAttribute("aria-expanded") === "true");
+      .filter((id) => toggle(id).getAttribute("aria-selected") === "true");
   const pick = (id: string) => act(async () => toggle(id).click());
   const gitlabToken = () =>
     container.querySelector<HTMLInputElement>('input[aria-label="GitLab access token"]');
@@ -326,26 +326,27 @@ it("preserves drafts across services, lists every provider, and reveals searched
   saveExperimentalFeature("messaging-email", true);
   const offered = enabledIntegrations();
   await act(async () => root.render(render(null)));
-  // One row per enabled service; disabled experimental providers have none.
-  expect(rows().map((row) => row.dataset.service)).toEqual(offered.map((item) => item.id));
-  expect(openRows()).toEqual([offered[0]!.id]);
+  // One tab per enabled service; disabled experimental providers have none.
+  expect(tabs().map((row) => row.dataset.service)).toEqual(offered.map((item) => item.id));
+  expect(selectedTabs()).toEqual([offered[0]!.id]);
   await pick("gitlab");
   await fill("GitLab access token", "unsaved-draft");
   await pick("jira");
+  expect(gitlabToken()?.closest('[role="tabpanel"]')?.hasAttribute("hidden")).toBe(true);
   // The previous provider keeps its draft but is closed, so only one service shows.
-  expect(openRows()).toEqual(["jira"]);
+  expect(selectedTabs()).toEqual(["jira"]);
   await pick("gitlab");
-  expect(openRows()).toEqual(["gitlab"]);
+  expect(selectedTabs()).toEqual(["gitlab"]);
   expect(gitlabToken()?.value).toBe("unsaved-draft");
   const lastId = offered[offered.length - 1]!;
   await pick(lastId.id);
-  expect(openRows()).toEqual([lastId.id]);
+  expect(selectedTabs()).toEqual([lastId.id]);
   await act(async () => root.render(render("jira")));
-  expect(openRows()).toEqual(["jira"]);
+  expect(selectedTabs()).toEqual(["jira"]);
   localStorage.clear();
 });
 
-it("starts the topmost service row expanded and keeps manual toggles and anchors working", async () => {
+it("keeps one service selected and follows search targets", async () => {
   vi.mocked(invoke).mockResolvedValue({
     connected: false,
     installed: true,
@@ -358,11 +359,11 @@ it("starts the topmost service row expanded and keeps manual toggles and anchors
       createElement(IntegrationsWithQuery),
     );
   const toggle = (id: string) =>
-    container.querySelector<HTMLElement>(`[data-service="${id}"] [aria-expanded]`)!;
-  const openRows = () =>
+    container.querySelector<HTMLElement>(`[role="tab"][data-service="${id}"]`)!;
+  const selectedTabs = () =>
     [...container.querySelectorAll<HTMLElement>("[data-service]")]
       .map((row) => row.dataset.service!)
-      .filter((id) => toggle(id).getAttribute("aria-expanded") === "true");
+      .filter((id) => toggle(id).getAttribute("aria-selected") === "true");
   const pick = (id: string) => act(async () => toggle(id).click());
   localStorage.clear();
   saveExperimentalFeature("inbox-gitlab", true);
@@ -370,17 +371,17 @@ it("starts the topmost service row expanded and keeps manual toggles and anchors
   expect(topmost).toBe("github");
 
   await act(async () => root.render(render(null)));
-  // The topmost row is open on first render.
-  expect(openRows()).toEqual([topmost]);
-  // A manual collapse closes it and leaves every row closed until the user opens one.
+  // The first enabled service is selected initially.
+  expect(selectedTabs()).toEqual([topmost]);
+  // Selecting the current tab never hides the active panel.
   await pick(topmost);
-  expect(openRows()).toEqual([]);
+  expect(selectedTabs()).toEqual([topmost]);
   await pick("jira");
-  expect(openRows()).toEqual(["jira"]);
+  expect(selectedTabs()).toEqual(["jira"]);
 
   // A deep link to another service opens that service instead of the topmost row.
   await act(async () => root.render(render("gitlab")));
-  expect(openRows()).toEqual(["gitlab"]);
+  expect(selectedTabs()).toEqual(["gitlab"]);
   localStorage.clear();
 });
 

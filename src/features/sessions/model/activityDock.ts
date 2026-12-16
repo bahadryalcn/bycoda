@@ -382,7 +382,7 @@ export function dockAgent(block: Block, busy: boolean): DockAgent[] {
       name: agent
         ? subagentName(block)
         : mcpExecute
-          ? mcpExecuteLabel(mcpExecute, t)
+          ? mcpExecuteLabel(mcpExecute)
           : toolCallLabel(block),
       kind: agent ? "agent" : "command",
       status,

@@ -82,6 +82,7 @@ const templatePlanSchema = z.strictObject({
   where: z.string().min(1).max(512).optional(),
   groupBy: pathSchema.optional(),
   sortBy: pathSchema.optional(),
+  extremum: z.boolean().optional(),
   descending: z.boolean().optional(),
   select: z.array(pathSchema).min(1).max(16).optional(),
   offset: z.number().int().min(0).max(10000).optional(),

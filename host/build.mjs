@@ -29,6 +29,7 @@ await build({
     { in: "host/workspace-cleanup-worker.mjs", out: "workspace-cleanup-worker" },
     { in: "host/store-worker.mjs", out: "store-worker" },
     { in: "host/storage/snapshot-worker.mjs", out: "snapshot-worker" },
+    { in: "host/providers/antigravity-usage-worker.mjs", out: "antigravity-usage-worker" },
     { in: "host/social/audience/audience-sheet-worker.mjs", out: "audience-sheet-worker" },
     { in: "host/session-read-helper.mjs", out: "session-read-helper" },
     // Uploaded to SSH device hosts: the same device code, served over one ssh stdio session.

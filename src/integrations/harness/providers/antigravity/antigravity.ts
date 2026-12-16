@@ -1,3 +1,5 @@
+import { bykitLaunchChanged } from "../../core/bykitLaunch";
+import { missingAntigravityUsage } from "./antigravityUsage";
 import { errorText } from "../../../../shared/lib/errors";
 import {
   assertProviderOperation,
@@ -180,6 +182,8 @@ type Live = {
   promptInFlight: boolean;
   /** True while waiting on background commands/schedules or a detached follow-up reply after `session/prompt` returned. */
   continuing: boolean;
+  reportedUsage?: Extract<HarnessEvent, { type: "turn.metrics" }>;
+  usagePrompts?: number;
   /** Native-output origin of the latest prompt or steer response. */
   responseScope: { work: NativeOutputWork | null };
   /** Responses of steer prompts joined into the running turn, settled in send order. */
@@ -331,7 +335,11 @@ export async function sendAntigravityTurn(input: SendTurnInput): Promise<void> {
         if (cancelled()) return;
         // `agy acp` sets full access at launch: a turn that changes it resumes on a new process.
         const current = liveByThread.get(input.sessionId);
-        if (current && current.accountId !== (input.providerAccountId ?? "default"))
+        if (
+          current &&
+          (current.accountId !== (input.providerAccountId ?? "default") ||
+            bykitLaunchChanged(current.handle))
+        )
           current.stale = true;
         if (
           current?.agyCli &&
@@ -453,6 +461,7 @@ export async function steerAntigravityTurn(input: SteerTurnInput): Promise<void>
     ACP_PROMPT_TIMEOUT_MS,
     consumeResponse(live),
   );
+  live.usagePrompts = (live.usagePrompts ?? 1) + 1;
   live.steers.push(
     response.then(
       (value) => ({ value }),
@@ -1264,6 +1273,9 @@ async function prompt(live: Live, input: SendTurnInput, acp: AcpWriterView): Pro
       inactivityPromise.catch(() => undefined);
       live.onInactivityTimeout = () => rejectInactivity(new PromptInactivityError());
       nativeOutputSink(responseScope.work, noteActivity)(live);
+      live.reportedUsage = undefined;
+      live.usagePrompts = 1;
+      const startedAt = Date.now();
       const response = acp.request(
         "session/prompt",
         {
@@ -1307,6 +1319,27 @@ async function prompt(live: Live, input: SendTurnInput, acp: AcpWriterView): Pro
         emitNative({ type: "session.error", message: nativeOutcome.message });
         return;
       }
+      const usage = asRecord(result)?.usage;
+      if (usage) {
+        for (const event of eventsFromAcpUpdate({ usage })) {
+          if (event.type !== "turn.metrics") continue;
+          observeReportedUsage(live, event);
+          emitNative(event);
+        }
+      }
+      const local = await missingAntigravityUsage(
+        {
+          id: live.acpSessionId,
+          accountId: live.accountId,
+          startedAt,
+          endedAt: Date.now(),
+          prompts: live.usagePrompts,
+        },
+        () => live.reportedUsage,
+        () => live.cancelled,
+      );
+      if (live.cancelled) return;
+      if (local) emitNative({ type: "turn.metrics", ...local });
       emitNative({ type: "message.completed" });
       emitNative({ type: "reasoning.completed" });
     } catch (error) {
@@ -1355,6 +1388,12 @@ async function prompt(live: Live, input: SendTurnInput, acp: AcpWriterView): Pro
   }
 }
 
+// Match the session's per-field merge. A partial final snapshot must not
+// re-enable local fallback over already reported direct counters.
+function observeReportedUsage(live: Live, event: Extract<HarnessEvent, { type: "turn.metrics" }>) {
+  live.reportedUsage = { ...live.reportedUsage, ...event };
+}
+
 function handleNotification(live: Live, method: string, params: unknown) {
   if (method !== "session/update") return;
   const rec = asRecord(params);
@@ -1371,6 +1410,7 @@ function handleNotification(live: Live, method: string, params: unknown) {
   const routed = live.subagents.route(params, eventsFromAcpUpdate(params));
   let sawReply = false;
   for (const event of routed) {
+    if (!isChild && event.type === "turn.metrics") observeReportedUsage(live, event);
     if (!isChild && (event.type === "tool.started" || event.type === "tool.updated")) {
       if (antigravityToolIsTerminal(event.status)) {
         live.openTools.delete(event.callId);

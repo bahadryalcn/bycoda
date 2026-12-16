@@ -923,6 +923,34 @@ async function connectedWorker() {
   return { service, child, write, written, windowA, windowB, reply, cleanup };
 }
 
+it("keeps wake vocabulary off shared conversation and dictation requests", async () => {
+  const w = await connectedWorker();
+  try {
+    await expect(w.service.start({ natural: false, wakePhrase: 42 }, true)).rejects.toThrow(
+      "Invalid wake phrase",
+    );
+    await expect(
+      w.service.start({ natural: false, wakePhrase: "a".repeat(129) }, true),
+    ).rejects.toThrow("Invalid wake phrase");
+    const wake = await w.service.start({ natural: false, wakePhrase: "Hey, Arif!" }, true);
+    const dictation = await w.service.start({ natural: false }, true);
+    const single = await w.service.start({ natural: false, wakePhrase: "Merhaba" }, true);
+    for (const target of [wake, dictation, w.windowA, single]) {
+      const pending = w.service.transcribe(target.lease, audio, "tr");
+      await flush();
+      const request = w.written[w.written.length - 1]!;
+      await w.reply(request.id);
+      await pending;
+      if (target === wake) expect(request).toMatchObject({ wakeWords: "Arif, Hey" });
+      else expect(request).not.toHaveProperty("wakeWords");
+    }
+    w.service.release(wake.lease);
+    await expect(w.service.transcribe(wake.lease, audio)).rejects.toThrow("expired");
+  } finally {
+    w.cleanup();
+  }
+});
+
 it("checks a cloud pause without requesting a local transcript", async () => {
   const w = await connectedWorker();
   try {

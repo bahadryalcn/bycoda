@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
+import { browserOrigin, chromeDocument } from "../browser/browser-document";
 import { createWork } from "../tasks/work-request";
-import { agentToolAllowed } from "../delegation/tools";
+import { agentToolAllowed, withDelegateModelRequirement } from "../delegation/tools";
 import { isPassiveManagedTool } from "../conversation/tool-management";
 import { conversationLeaseOwner } from "../devices/lease-holder";
 import { assertAgentDevicesEnabled, readAgentDevicesEnabled } from "../devices/device-agent-access";
@@ -496,6 +497,58 @@ export async function dispatchConversationTools(
         const callContext: ExternalMcpCallContext & { signal?: AbortSignal } = {
           principal: boundPrincipal,
           cwd: project.cwd,
+          ...(role !== "advisor" &&
+          ["inbox.providers.connections", "inbox.providers.list", "inbox.result"].every((action) =>
+            crewAllows({ action }),
+          )
+            ? {
+                ...(crewAllows({ action: "mcp.tools.call" }) &&
+                crewAllows({ action: "mcp.messages" }) &&
+                dependencies.conversationWorkspace?.privateMessages
+                  ? {
+                      managedMessages: dependencies.conversationWorkspace.privateMessages(
+                        boundPrincipal,
+                        async () =>
+                          !callSignal?.aborted &&
+                          !!(await dependencies.conversationAccess.principalForToken(
+                            request.token,
+                          )),
+                      ),
+                    }
+                  : {}),
+                managedRequest: async (operation, input, cachedOnly) => {
+                  callSignal?.throwIfAborted();
+                  return dependencies.conversationWorkspace.call(
+                    operation,
+                    input,
+                    boundPrincipal,
+                    undefined,
+                    async () =>
+                      !!(await dependencies.conversationAccess.principalForToken(request.token)),
+                    { cachedOnly },
+                  );
+                },
+              }
+            : {}),
+          // Same gates as the inbox.comment tool: never an advisor, and the crew must allow it.
+          ...(role !== "advisor" &&
+          ["inbox.comment", "inbox.result"].every((action) => crewAllows({ action }))
+            ? {
+                managedWorkspace: async (operation, input) => {
+                  callSignal?.throwIfAborted();
+                  return dependencies.conversationWorkspace.call(
+                    operation,
+                    input,
+                    boundPrincipal,
+                    undefined,
+                    async () =>
+                      !!(await dependencies.conversationAccess.principalForToken(request.token)) &&
+                      !callSignal?.aborted,
+                    { cachedOnly: false },
+                  );
+                },
+              }
+            : {}),
           modelSettings: own.modelSettings,
           runtimeMode: own.runtimeMode,
           authorized: async () =>
@@ -617,21 +670,33 @@ export async function dispatchConversationTools(
         request.result = {
           environmentId: dependencies.engine.store.environmentId,
           projectId,
-          tools: sessionConversationToolCatalog()
-            .filter(crewAllows)
-            .filter(
-              (tool) =>
-                !advisorCatalog || advisorCatalog.some((entry) => entry.action === tool.action),
-            )
-            .filter((tool) => agentToolAllowed(tool.action, role)),
+          tools: await withDelegateModelRequirement(
+            sessionConversationToolCatalog()
+              .filter(crewAllows)
+              .filter(
+                (tool) =>
+                  !advisorCatalog || advisorCatalog.some((entry) => entry.action === tool.action),
+              )
+              .filter((tool) => agentToolAllowed(tool.action, role)),
+            () => dependencies.conversationDelegation.delegateModelCount(boundPrincipal),
+          ),
         };
       } else if (["tools.search", "tools.describe", "tools.status"].includes(action)) {
+        const tools = (advisorCatalog ?? managedMcpCatalog(undefined, true))
+          .filter(crewAllows)
+          .filter((tool) => agentToolAllowed(tool.action, role));
+        const describeDelegate =
+          action === "tools.describe" &&
+          Array.isArray(args.ids) &&
+          args.ids.includes("conversation:agents.delegate");
         request.result = managedDiscoveryResult(
           action,
           args,
-          (advisorCatalog ?? managedMcpCatalog(undefined, true))
-            .filter(crewAllows)
-            .filter((tool) => agentToolAllowed(tool.action, role)),
+          describeDelegate
+            ? await withDelegateModelRequirement(tools, () =>
+                dependencies.conversationDelegation.delegateModelCount(boundPrincipal),
+              )
+            : tools,
         );
       } else if (action === "machines.list") {
         const machines = await dependencies.conversationDesktop.call(
@@ -859,13 +924,56 @@ export async function dispatchConversationTools(
             present: presentBrowser,
           },
         );
-      else if (action.startsWith("browser.")) {
-        const upload = action === "browser.input" && args.kind === "upload";
-        // Page scripts and file uploads are for typed agent conversations only, never voice.
-        if (request.voiceBrowserOwner && (upload || action === "browser.evaluate"))
-          throw new Error("Page scripts and file uploads are unavailable in voice conversations.");
+      else if (
+        action === "browser.chromeRead" ||
+        (action === "browser.download" && (args.origin !== undefined || args.linkId !== undefined))
+      ) {
+        if (
+          request.voiceBrowserOwner ||
+          args.leaseId !== undefined ||
+          args.ref !== undefined ||
+          args.documentId !== undefined
+        )
+          throw new Error("Chrome access requires a typed conversation and a single source.");
+        const origin = browserOrigin(args.origin);
+        const download = action === "browser.download";
+        if (download && (typeof args.linkId !== "string" || !/^[a-f0-9]{64}$/.test(args.linkId)))
+          throw new Error("Missing Chrome link ID.");
+        const own = await dependencies.featureMeta(boundPrincipal.sessionId);
+        if (own.projectId !== projectId)
+          throw new Error("Conversation belongs to another project.");
+        const root = download
+          ? await resolveHostWorktreeAsync(project.cwd, sessionWorkCwd(own.session))
+          : undefined;
+        const input = { origin, ...(download ? { linkId: args.linkId, folder: root } : {}) };
+        const operationHash = createHash("sha256")
+          .update(JSON.stringify([boundPrincipal, action, input, randomUUID()]))
+          .digest("hex");
+        request.result = await chromeDocument(
+          origin,
+          scopedDeviceAuthorized,
+          async () => {
+            const decision = (await dependencies.conversationDesktop.call(
+              "management.write.authorize",
+              { operation: { action, input, operationHash }, requireOwnerApproval: true },
+              project.cwd,
+              boundPrincipal,
+              scopedDeviceAuthorized,
+            )) as { approved?: boolean; operationHash?: string } | null;
+            return decision?.approved === true && decision.operationHash === operationHash;
+          },
+          download ? { root, linkId: String(args.linkId) } : {},
+        );
+      } else if (action.startsWith("browser.")) {
+        const fileTransfer =
+          (action === "browser.input" && args.kind === "upload") || action === "browser.download";
+        // Page scripts and file transfers are for typed agent conversations only, never voice.
+        if (request.voiceBrowserOwner && (fileTransfer || action === "browser.evaluate"))
+          throw new Error(
+            "Page scripts and file transfers are unavailable in voice conversations.",
+          );
         let uploadRoot: string | undefined;
-        if (upload) {
+        if (fileTransfer) {
           // The root is the session's own execution folder, chosen by the Host and never by the caller.
           const own = await dependencies.featureMeta(boundPrincipal.sessionId);
           if (own.projectId !== projectId)
@@ -879,6 +987,9 @@ export async function dispatchConversationTools(
             projectId,
             sessionId: boundPrincipal.sessionId,
             ...(uploadRoot ? { uploadRoot } : {}),
+            ...(action === "browser.download"
+              ? { downloadAuthorized: scopedDeviceAuthorized }
+              : {}),
           },
           request.voiceBrowserOwner ?? request.token,
         );

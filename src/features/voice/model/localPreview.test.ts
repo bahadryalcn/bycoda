@@ -160,3 +160,17 @@ it("does not try again after it closes", async () => {
   await vi.advanceTimersByTimeAsync(60_000);
   expect(backend.start).toHaveBeenCalledOnce();
 });
+
+it("skips previews longer than the Host audio limit and resumes on the next turn", async () => {
+  const preview = new LocalPreview({}, "en");
+  await settle();
+  const show = vi.fn();
+  preview.update(RATE, speech(26), show);
+  expect(backend.transcribe).not.toHaveBeenCalled();
+  preview.next();
+  preview.update(RATE, speech(1.5), show);
+  await settle();
+  expect(backend.transcribe).toHaveBeenCalledOnce();
+  expect(show).toHaveBeenCalledWith("open the shop");
+  preview.close();
+});

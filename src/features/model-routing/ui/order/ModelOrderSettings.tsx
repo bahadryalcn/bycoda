@@ -176,7 +176,7 @@ function OrderSettingsForm({
         {/* Subtabs lead the view; draft-wide setup sits quietly on the trailing edge and wraps cleanly on narrow widths. */}
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-            <TabList label={t("Automatic models")} scrollbar="hidden">
+            <TabList label={t("Automatic models")} scroll="wrap">
               {tabs.map((item) => (
                 <Tab key={item.id} value={item.id}>
                   {item.label}
@@ -200,7 +200,11 @@ function OrderSettingsForm({
           <SmartSetupStatusMessage status={setupStatus} />
           <Divider decorative />
         </div>
-        <TabPanel>
+        <TabPanel
+          className={
+            tab === "jobs" ? "max-h-[clamp(18rem,65dvh,46rem)] overflow-y-auto" : undefined
+          }
+        >
           <FieldGroup variant="bare" disabled={editor.pending} inert={editor.pending}>
             {tab === "jobs" ? (
               <ModelRolesGroups

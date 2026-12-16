@@ -8,7 +8,8 @@ const privacy = vi.hoisted(() => ({
 }));
 vi.mock("../../group-lock/public/projectLock", () => ({ getGroupLockView: () => privacy }));
 vi.mock("../model/messagingProviders", () => ({
-  isMessagingProviderEnabled: (provider: string) => provider === "slack",
+  ALL_MESSAGING_PROVIDERS: ["email", "slack", "discord", "teams"],
+  isMessagingProviderEnabled: (provider: string) => provider === "slack" || provider === "discord",
 }));
 vi.mock("../model/messagingCache", () => ({ messagingPurgeGeneration: () => 0 }));
 const account = { id: "a", provider: "slack", label: "Team", identity: "Sam", updatedAt: 2 };
@@ -72,4 +73,27 @@ it("blocks expired jobs, stale revisions and locks during a read", async () => {
     return { messages: [message] };
   });
   await expect(runMobileMessage(operation, "id", invoke)).rejects.toThrow(/Unlock/);
+});
+it("routes read-only managed message operations for discord/teams without exposing them to mobile", async () => {
+  invoke.mockReset().mockResolvedValueOnce([
+    { ...account, connected: true },
+    {
+      id: "d1",
+      provider: "discord",
+      label: "Guild",
+      identity: "bot",
+      updatedAt: 7,
+      connected: true,
+    },
+  ]);
+  expect(
+    await runMobileMessage(
+      { action: "message-managed-accounts", provider: "discord" },
+      "id",
+      invoke,
+    ),
+  ).toEqual({
+    items: [{ id: "d1", provider: "discord", label: "Guild", identity: "bot", accountRevision: 7 }],
+    truncated: false,
+  });
 });

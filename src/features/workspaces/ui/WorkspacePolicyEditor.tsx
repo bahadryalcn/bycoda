@@ -145,6 +145,7 @@ export function WorkspacePolicyEditor({
                 <PolicyField key={state} label={label}>
                   <Select
                     hideLabel
+                    controlWidth="fill"
                     className="w-full"
                     label={t("{p0} retention", { p0: label })}
                     value={String(period)}

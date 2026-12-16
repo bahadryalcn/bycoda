@@ -47,7 +47,7 @@ function layerRow(page: Page, layer: "Chat background" | "Color" | "Glass" | "Li
     .first();
 }
 
-/** Saved looks for the selected-controls test: enough cards to wrap the grid onto a second row. */
+/** Enough saved looks to overflow the grid even at desktop width. */
 const SAVED_LOOK_FIXTURES = [
   "Fixture look",
   "Harbor",
@@ -57,6 +57,7 @@ const SAVED_LOOK_FIXTURES = [
   "Dune",
   "Orchid",
   "Glacier",
+  ...Array.from({ length: 16 }, (_, i) => `Landscape ${i + 1}`),
 ].map((name, index) => ({
   id: `fixture-look-${index}`,
   name,
@@ -464,15 +465,20 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     }));
     console.log(JSON.stringify({ theme, width, paletteStyle }));
     await palette.screenshot({ path: info.outputPath(`palette-${theme}-${width}.png`) });
-    // Saved themes wrap in a grid: every card is in view, none behind a horizontal scroll.
+    // Long libraries scroll vertically within the grid, with no horizontal overflow.
     const savedList = page.getByRole("list", { name: "Saved themes", exact: true });
     await expect(savedList.getByRole("listitem")).toHaveCount(SAVED_LOOK_FIXTURES.length);
     expect(
       await savedList.evaluate((list) => ({
-        overflowX: getComputedStyle(list).overflowX,
-        scrolls: list.scrollWidth > list.clientWidth + 1,
+        horizontal: list.scrollWidth > list.clientWidth + 1,
+        vertical: list.scrollHeight > list.clientHeight,
       })),
-    ).toEqual({ overflowX: "visible", scrolls: false });
+    ).toEqual({ horizontal: false, vertical: true });
+    await savedList.screenshot({ path: info.outputPath(`saved-${theme}-${width}.png`) });
+    const lastCard = savedList.getByRole("listitem").last();
+    await lastCard.scrollIntoViewIfNeeded();
+    await expect(lastCard).toBeInViewport();
+    expect(await savedList.evaluate((list) => list.scrollTop)).toBeGreaterThan(0);
     const savedRows = await savedList.getByRole("listitem").evaluateAll((cards) => {
       const list = cards[0]!.parentElement!.getBoundingClientRect();
       return {
@@ -976,23 +982,78 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
       .toMatch(/^(rgba\(0, 0, 0, 0\)|oklab\(0 0 0 \/ 0\))$/);
   });
 }
-test("service actions carry the connection state and keep account and failure details", async ({
-  page,
-}) => {
+test("service tabs keep account and failure details", async ({ page }) => {
   const settings = "/tests/browser/settings/settings.html?section=integrations&lang=en";
   await page.addInitScript(() =>
     localStorage.setItem("bycoda.experimental.messaging-email.v1", "true"),
   );
   await page.goto(settings);
   const jira = page.locator('[data-service="jira"]');
-  await expect(jira.getByRole("button", { name: "Connect", exact: true })).toBeVisible();
-  await expect(jira.getByText("Not connected", { exact: true })).toBeVisible();
+  await expect(jira).toHaveAttribute("aria-description", "Not connected");
   const email = page.locator('[data-service="email"]');
-  await expect(email.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
-  await expect(email.getByText("Check failed", { exact: true })).toBeVisible();
-
+  await expect(email).toHaveAttribute("aria-description", "Check failed");
+  await email.click();
+  await expect(
+    page
+      .getByRole("tabpanel", { name: "Email" })
+      .getByRole("button", { name: "Retry", exact: true }),
+  ).toBeVisible();
   await page.goto(`${settings}&collectionMessaging=1`);
-  await expect(email.getByRole("button", { name: "Manage", exact: true })).toBeVisible();
-  await expect(email.getByText("Work email", { exact: true })).toBeVisible();
-  await expect(email.getByText("Connected", { exact: true })).toBeVisible();
+  await expect(email).toHaveAttribute("aria-description", /Connected.*Work email/);
 });
+
+for (const theme of ["dark", "light"])
+  for (const width of [1280, 800]) {
+    test(`service tabs and bounded Jira mappings ${theme} ${width}`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.addInitScript(() =>
+        localStorage.setItem("bycoda.experimental.messaging-email.v1", "true"),
+      );
+      await page.goto(
+        `/tests/browser/settings/settings.html?section=integrations&lang=en&collectionJira=1&manyProjects&collectionMessaging=1&theme=${theme}`,
+      );
+      const tabs = page.getByRole("tablist", { name: "Services", exact: true });
+      const github = tabs.getByRole("tab", { name: "GitHub" });
+      const jira = tabs.getByRole("tab", { name: "Jira" });
+      const capture = async (name: string) => {
+        await page.mouse.move(0, 0);
+        const panel = page.getByRole("tabpanel").filter({ visible: true }).last();
+        expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
+          1,
+        );
+        await page.screenshot({
+          path: info.outputPath(`${name}-${theme}-${width}.png`),
+          animations: "disabled",
+        });
+      };
+      await expect(github).toHaveAttribute("aria-selected", "true");
+      await expect(jira).toHaveAttribute("aria-description", /Connected/);
+      await capture("github");
+      await github.focus();
+      await github.press("ArrowRight");
+      await expect(jira).toHaveAttribute("aria-selected", "true");
+      await jira.blur();
+      const panel = page.getByRole("tabpanel", { name: "Jira" });
+      await expect(panel.getByText("Engineering team 18", { exact: true })).toBeAttached();
+      await expect(panel.getByText("Delivery 10", { exact: true })).toBeAttached();
+      await expect(panel.getByText("Default bycoda project", { exact: true })).toHaveCount(1);
+      await capture("jira");
+      const edit = panel.getByRole("button", { name: "Edit", exact: true });
+      const disconnect = panel.getByRole("button", { name: "Disconnect", exact: true });
+      expect(
+        Math.abs((await edit.boundingBox())!.y - (await disconnect.boundingBox())!.y),
+      ).toBeLessThanOrEqual(1);
+      await panel.getByText("Project overrides", { exact: true }).click();
+      const mappings = panel.locator(".jira-project-overrides");
+      expect(await mappings.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+      await capture("overrides");
+      await tabs.getByRole("tab", { name: "Email" }).click();
+      await expect(
+        page.getByRole("tabpanel", { name: "Email" }).getByText("Work email", { exact: true }),
+      ).toBeVisible();
+      await capture("email");
+      await jira.click();
+      await expect(mappings).toBeVisible();
+    });
+  }

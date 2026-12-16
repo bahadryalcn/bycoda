@@ -6,6 +6,7 @@ import {
   type PreparedDriver,
 } from "./desktop-provider-order";
 import { createCuaDriverRunner, CUA_DRIVER_UNSUPPORTED_ACTIONS } from "./cua-driver-runner";
+import { readWindowsInventory } from "./desktop-presence";
 export type { DesktopRunner } from "./desktop-control-runner";
 import {
   SNAPSHOT_PAGE_DEFAULT_CHARS,
@@ -151,7 +152,9 @@ export class HostDesktopControl {
     private readonly ports: DesktopControlPorts = {},
   ) {
     this.permissions = new DesktopSystemPermissions(ports.run ?? nativeRun, () => this.now());
-    this.cuaRun = ports.cuaRun ?? createCuaDriverRunner(this.cuaClient, ports.platform);
+    this.cuaRun =
+      ports.cuaRun ??
+      createCuaDriverRunner(this.cuaClient, ports.platform, undefined, readWindowsInventory);
     this.ready = (async () => {
       await store.ready;
       await store.db.scope(() =>
@@ -1420,6 +1423,16 @@ export class HostDesktopControl {
             }, "critical"),
           );
           this.snapshots.delete(input.snapshotId);
+          const dataJson = JSON.stringify(
+            envelope.ok ? envelope.data : { code: envelope.error?.code },
+          );
+          // A verified focus needs no second accessibility tree. Further input needs a fresh ref.
+          if (
+            input.action === "focus-window" &&
+            operation.ok &&
+            operation.delivery === "delivered_verified"
+          )
+            return { operation, refsExpired: true, dataJson };
           // Read-only refresh through the snapshot path; never fails the act.
           const next = await this.observe(
             configuration,
@@ -1435,7 +1448,7 @@ export class HostDesktopControl {
             operation,
             refsExpired: true,
             next,
-            dataJson: JSON.stringify(envelope.ok ? envelope.data : { code: envelope.error?.code }),
+            dataJson,
           };
         } catch {
           this.snapshots.delete(input.snapshotId);

@@ -13,6 +13,21 @@ import { contrastRatio } from "./accentContrast";
 import { deriveThemeTextSurfaces, TEXT_INK_MIN_CONTRAST } from "./textInk";
 
 describe("appearance preferences", () => {
+  it("restores passive navigation ink from saved preferences and bounds legacy input", () => {
+    expect(normalizeAppearancePreferences({}).passiveText).toBe(70);
+    expect(normalizeAppearancePreferences({ passiveText: 5 }).passiveText).toBe(52);
+    expect(normalizeAppearancePreferences({ passiveText: 115 }).passiveText).toBe(92);
+    const base = loadAppearancePreferences();
+    saveAppearancePreferences({ ...base, passiveText: 63 }, base);
+    const saved = loadAppearancePreferences();
+    expect(saved.passiveText).toBe(63);
+    applyAppearancePreferences(saved);
+    expect(document.documentElement.style.getPropertyValue("--ui-passive-text-strength")).toBe(
+      "63%",
+    );
+    applyAppearancePreferences(saveAppearancePreferences(base, saved));
+  });
+
   it("defaults, bounds and applies chat message appearance independently", () => {
     expect(normalizeAppearancePreferences({})).toMatchObject({
       userMessageOpacity: 42,
@@ -26,6 +41,8 @@ describe("appearance preferences", () => {
         ...base,
         userMessageOpacity: -10,
         transcriptSurfaceOpacity: 115,
+        transcriptLetterSpacing: -2,
+        transcriptLineSpacing: 5,
         messageColor: "neutral",
       },
       base,
@@ -33,6 +50,8 @@ describe("appearance preferences", () => {
     expect(loadAppearancePreferences()).toMatchObject({
       userMessageOpacity: 0,
       transcriptSurfaceOpacity: 100,
+      transcriptLetterSpacing: -2,
+      transcriptLineSpacing: 5,
       messageColor: "neutral",
     });
     applyAppearancePreferences(saved);
@@ -76,6 +95,8 @@ describe("appearance preferences", () => {
         transcriptSurface: "bogus",
         transcriptSurfaceBlur: 99,
         transcriptBodyInk: 10,
+        transcriptLetterSpacing: -100,
+        transcriptLineSpacing: 90,
         transcriptChromeInk: 200,
         transcriptCards: "x",
         transcriptActions: "hover",
@@ -84,6 +105,8 @@ describe("appearance preferences", () => {
       transcriptSurface: "reply",
       transcriptSurfaceBlur: 24,
       transcriptBodyInk: 80,
+      transcriptLetterSpacing: -3,
+      transcriptLineSpacing: 12,
       transcriptChromeInk: 100,
       transcriptCards: "inset",
       transcriptActions: "hover",
@@ -98,6 +121,8 @@ describe("appearance preferences", () => {
       transcriptActions: "hover",
       transcriptSurfaceBlur: 8,
       transcriptBodyInk: 96,
+      transcriptLetterSpacing: 4,
+      transcriptLineSpacing: -2,
       transcriptChromeInk: 70,
       contrast: 150,
     });
@@ -107,6 +132,8 @@ describe("appearance preferences", () => {
     expect(root.dataset.transcriptActions).toBe("hover");
     expect(root.style.getPropertyValue("--appearance-transcript-surface-blur")).toBe("8px");
     expect(root.style.getPropertyValue("--appearance-transcript-body-ink")).toBe("96%");
+    expect(root.style.getPropertyValue("--reply-tracking")).toBe("0.04em");
+    expect(root.style.getPropertyValue("--reply-line-gap")).toBe("-2px");
     expect(root.style.getPropertyValue("--appearance-transcript-chrome-ink")).toBe("70%");
     expect(root.style.getPropertyValue("--appearance-contrast-scale")).toBe("1.5");
   });

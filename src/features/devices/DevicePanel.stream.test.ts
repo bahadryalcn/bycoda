@@ -205,6 +205,9 @@ it("verifies the control connection after a failure while video keeps streaming"
   expect(button("Home").matches(':disabled, [aria-disabled="true"]')).toBe(false);
   await act(async () => button("Home").click());
   expect(api.action).toHaveBeenCalledTimes(2);
+  await act(async () =>
+    subscriptions[0]!.chunk(chunk({ cursor: 22 + keyBytes.length * 2, base64: keyPicture })),
+  );
   await advance(2000);
   expect(api.capture).toHaveBeenCalledTimes(captures + 1);
 });
@@ -351,6 +354,94 @@ function pushStream() {
   );
   return { subscribe, subscriptions };
 }
+
+it("recovers when compressed video keeps arriving but the decoder stops producing pictures", async () => {
+  const { subscribe, subscriptions } = pushStream();
+  const api = { ...makeApi(undefined), subscribeStream: subscribe };
+  await act(async () => root.render(createElement(DevicePanel, { api })));
+  await act(async () =>
+    subscriptions[0]!.chunk(chunk({ cursor: 22, reset: true, base64: keyPicture })),
+  );
+  using decode = vi.spyOn(FakeVideoDecoder.prototype, "decode").mockImplementation(() => {});
+  for (let index = 1; index <= 3; index++) {
+    await act(async () =>
+      subscriptions[0]!.chunk(chunk({ cursor: 22 + keyBytes.length * index, base64: keyPicture })),
+    );
+    await advance(200);
+  }
+  expect(decode).toHaveBeenCalledTimes(3);
+  expect(subscriptions[0]!.close).toHaveBeenCalledOnce();
+  expect(container.querySelector("canvas.device-panel-live")).toBeNull();
+});
+
+it("recovers a silent video after a press without repeating the input", async () => {
+  const { subscribe, subscriptions } = pushStream();
+  const api = { ...makeApi(undefined), subscribeStream: subscribe };
+  await act(async () => root.render(createElement(DevicePanel, { api })));
+  const key = chunk({ cursor: 22, reset: true, base64: keyPicture });
+  await act(async () => subscriptions[0]!.chunk(key));
+  const captures = vi.mocked(api.capture).mock.calls.length;
+  await advance(7000);
+  expect(api.capture).toHaveBeenCalledTimes(captures);
+  const preview = container.querySelector(".device-panel-preview-control")!;
+  await act(async () =>
+    preview.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+  );
+  await advance(650);
+  expect(subscriptions[0]!.close).toHaveBeenCalledOnce();
+  expect(container.querySelector("canvas.device-panel-live")).toBeNull();
+  expect(vi.mocked(api.capture).mock.calls.length).toBeGreaterThan(captures);
+  await advance(600);
+  await act(async () => subscriptions[1]!.chunk(key));
+  expect(container.querySelector("canvas.device-panel-live")).not.toBeNull();
+  expect(api.action).toHaveBeenCalledOnce();
+});
+
+it("replaces a stuck polling read after input and ignores the late picture", async () => {
+  let finish!: (value: DeviceStreamChunk) => void;
+  const key = chunk({ cursor: 22, reset: true, base64: keyPicture });
+  const stream = vi
+    .fn<NonNullable<DevicePanelApi["stream"]>>()
+    .mockResolvedValueOnce(key)
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    )
+    .mockResolvedValueOnce(key)
+    .mockReturnValue(new Promise(() => {}));
+  const api = makeApi(stream);
+  await act(async () => root.render(createElement(DevicePanel, { api })));
+  await settle();
+  await act(async () => button("Home").click());
+  await advance(650);
+  expect(container.querySelector("canvas.device-panel-live")).toBeNull();
+  await advance(600);
+  expect(stream.mock.calls[2]).toEqual([device.id, undefined]);
+  await act(async () => finish(key));
+  expect(FakeVideoDecoder.decoded).toEqual(["key", "key"]);
+  expect(api.action).toHaveBeenCalledOnce();
+});
+
+it("checks a quiet subscription against the recorder before reconnecting", async () => {
+  const { subscribe, subscriptions } = pushStream();
+  const stream = vi
+    .fn<NonNullable<DevicePanelApi["stream"]>>()
+    .mockResolvedValueOnce(chunk({ cursor: 22 }))
+    .mockResolvedValueOnce(chunk({ cursor: 44, base64: keyPicture }));
+  const api = { ...makeApi(stream), subscribeStream: subscribe };
+  await act(async () => root.render(createElement(DevicePanel, { api })));
+  await act(async () =>
+    subscriptions[0]!.chunk(chunk({ cursor: 22, reset: true, base64: keyPicture })),
+  );
+  await advance(6100);
+  expect(stream).toHaveBeenCalledWith(device.id, 22);
+  expect(subscribe).toHaveBeenCalledOnce();
+  await advance(6100);
+  expect(subscriptions[0]!.close).toHaveBeenCalledOnce();
+  await advance(600);
+  expect(subscribe).toHaveBeenCalledTimes(2);
+});
 
 it("retries an established push subscription and fences callbacks from the old subscription", async () => {
   const { subscribe, subscriptions } = pushStream();

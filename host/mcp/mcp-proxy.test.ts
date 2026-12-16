@@ -133,6 +133,7 @@ describe("stdio HTTP MCP proxy", () => {
               "conversation_tools_search",
               "conversation_tools_describe",
               "conversation_tools_call",
+              ...(!external && scope === "conversation" ? ["byfuse"] : []),
             ]);
             expect(byId.get("call").result.isError).toBeUndefined();
           }

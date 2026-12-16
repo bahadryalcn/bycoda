@@ -114,6 +114,10 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr));
 }
+.theme-saved {
+  max-block-size: min(50vh, 30rem);
+  overflow-y: auto;
+}
 .theme-look-actions {
   @apply flex flex-wrap items-center gap-(--space-1);
 }

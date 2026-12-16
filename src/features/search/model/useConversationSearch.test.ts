@@ -42,6 +42,16 @@ const advance = (ms: number) =>
     await vi.advanceTimersByTimeAsync(ms);
   });
 
+it("coalesces quick edits and dispatches a specific query within 120ms", async () => {
+  searchSessionContent.mockResolvedValue(empty);
+  await render("bek");
+  await advance(80);
+  await render("bekir");
+  await advance(120);
+  expect(searchSessionContent).toHaveBeenCalledTimes(1);
+  expect(searchSessionContent).toHaveBeenCalledWith({ query: "bekir" });
+});
+
 it("invalidates completed results immediately after session inventory changes", async () => {
   const result: SessionContentResult = {
     ...empty,

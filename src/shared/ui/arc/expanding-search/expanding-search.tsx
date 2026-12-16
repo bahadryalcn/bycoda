@@ -63,8 +63,8 @@ export interface ExpandingSearchProps {
   /** The widest the field grows. It never grows past its container, except for a `ghost` search whose
    *  slot is only the closed icon: that one opens as an overlay up to this width (viewport permitting). */
   expandedWidth?: number;
-  /** Keep the open field inside its slot, including compact ghost searches. */
-  constrainToSlot?: boolean;
+  /** Keep the field inside its slot. "persistent" also keeps the hint visible when closed. */
+  constrainToSlot?: boolean | "persistent";
   maxResults?: number;
   /** The edge the button sits on; the field grows away from it. */
   anchor?: "start" | "end";
@@ -278,6 +278,7 @@ export function ExpandingSearch({
   ref,
   className,
 }: ExpandingSearchProps) {
+  const showPlaceholder = constrainToSlot === "persistent";
   const id = useId();
   const reduced = useReducedMotion() ?? false;
   const rootRef = useRef<HTMLDivElement>(null);
@@ -334,11 +335,11 @@ export function ExpandingSearch({
         limit = Math.max(collapsed, room - EDGE_MARGIN);
       }
       const full = Math.max(collapsed, Math.min(expandedWidth, limit));
-      size.current = { collapsed, expanded: full };
+      size.current = { collapsed: showPlaceholder ? full : collapsed, expanded: full };
       root.style.setProperty("--es-width", `${full}px`);
       if (detached) root.dataset.detached = "";
       else delete root.dataset.detached;
-      const epic = open.current ? full : collapsed;
+      const epic = open.current ? full : size.current.collapsed;
       if (width.isAnimating()) animate(width, epic, motionTokens.spring.morph);
       else width.jump(epic);
       syncShape(width.get());
@@ -354,7 +355,7 @@ export function ExpandingSearch({
       observer.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [expandedWidth, constrainToSlot, width, syncShape, variant, anchor]);
+  }, [expandedWidth, constrainToSlot, width, syncShape, variant, anchor, showPlaceholder]);
 
   // Opening grows on the morph spring with a hint of overshoot; folding back settles without one, so the circle never dips below its own size.
   const morphTo = (epic: number) => {
@@ -520,7 +521,7 @@ export function ExpandingSearch({
           spellCheck={false}
           enterKeyHint="search"
           initial={false}
-          animate={{ opacity: expanded ? 1 : 0 }}
+          animate={{ opacity: expanded || showPlaceholder ? 1 : 0 }}
           transition={
             expanded
               ? {

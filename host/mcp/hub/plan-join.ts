@@ -73,12 +73,14 @@ export function validateJoin(
   }
   if (sourceCount === 1) {
     if (join) {
-      throw new Error("Use distinct request IDs and one join key per source for multiple reads.");
+      throw new Error("Remove join for a single source.");
     }
     return undefined;
   }
   if (!join) {
-    throw new Error("Use distinct request IDs and one join key per source for multiple reads.");
+    throw new Error(
+      "Multiple sources require join with one key per source. For independent reads use separate single-source plans or program.reads.",
+    );
   }
   const keys: { slot: JoinSlot; path: string }[] = [];
   for (let index = 0; index < JOIN_SLOTS.length; index++) {

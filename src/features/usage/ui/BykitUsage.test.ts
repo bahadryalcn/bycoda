@@ -121,3 +121,45 @@ it("prefers the all-MCP aggregate for verified fraction and transcript coverage 
     await act(async () => root.unmount());
   }
 });
+
+it("labels whole-turn totals and same-command repeats per session without treating missing usage as zero", async () => {
+  const node = document.createElement("div");
+  const root = createRoot(node);
+  try {
+    await act(async () => root.render(createElement(BykitUsage)));
+    const row = {
+      sessionId: "d4aef9f4-9d5f-435a-a55a-a9b5a022b907",
+      provider: "codex",
+      model: "codex:terra",
+      calls: { "bykit find": 3 },
+      failed: 1,
+      repeated: 2,
+      repeatedAfterFailure: 1,
+      turns: 1,
+      tokens: 42,
+    };
+    read.mockResolvedValueOnce({
+      version: "0.4.30-preview.46",
+      sampledAt: Date.now(),
+      partial: false,
+      matched: 0,
+      batches: 0,
+      turns: 0,
+      measured: 0,
+      raw: 0,
+      printed: 0,
+      activity: { partial: true, rows: [row, { ...row, sessionId: "a55aabcd", tokens: null }] },
+    });
+    await act(async () => node.querySelector("button")!.click());
+    expect(node.textContent).toContain("entire recorded turns");
+    expect(node.textContent).toContain("Partial");
+    expect(node.textContent).toContain("After failure");
+    expect(node.textContent).toContain("codex:terra");
+    expect(node.textContent).toContain("d4aef9f4");
+    expect(node.textContent).toContain("bykit find × 3");
+    expect(node.textContent).toContain("42");
+    expect(node.textContent).toContain("—");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

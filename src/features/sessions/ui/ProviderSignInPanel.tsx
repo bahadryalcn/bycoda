@@ -30,6 +30,7 @@ export function ProviderSignInPanel({
   completeActionLabel,
   autoFocus = false,
   idleTitle,
+  signInLabel,
   completeDescription,
 }: {
   harness: HarnessId;
@@ -42,6 +43,7 @@ export function ProviderSignInPanel({
   completeActionLabel?: string;
   autoFocus?: boolean;
   idleTitle?: string;
+  signInLabel?: string;
   completeDescription?: string;
 }) {
   const t = useT();
@@ -87,7 +89,9 @@ export function ProviderSignInPanel({
         startIcon={complete ? <Check className="icon-sm" aria-hidden /> : undefined}
         onClick={complete && onComplete ? onComplete : onSignIn}
       >
-        {complete ? (completeActionLabel ?? t("Signed in")) : t("Sign in to {p0}", { p0: title })}
+        {complete
+          ? (completeActionLabel ?? t("Signed in"))
+          : (signInLabel ?? t("Sign in to {p0}", { p0: title }))}
       </Button>
       {instructions ? (
         <div className="mt-3 flex max-w-60 flex-col items-center gap-2 text-center">

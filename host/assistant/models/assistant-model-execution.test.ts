@@ -232,9 +232,9 @@ describe("assistant routing", () => {
     expect(decide).toHaveBeenCalledOnce();
     expect(decide).toHaveBeenCalledWith(
       expect.objectContaining({
-        localOnly: true,
+        firstLocalOnly: true,
         personalData: true,
-        timeoutMs: 400,
+        timeoutMs: 200,
         state: { request: "Review tickets" },
       }),
     );

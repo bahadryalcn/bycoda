@@ -1,3 +1,4 @@
+import { numberFormat } from "../../../shared/i18n/numberFormat";
 export { formatUsageTokens } from "../../../shared/i18n/format";
 import { invoke } from "@tauri-apps/api/core";
 import type { ProviderAccount, ProviderAccountProvider } from "./providerAccounts";
@@ -66,7 +67,7 @@ export async function fetchModelPrices(): Promise<ModelPrices | null> {
 
 /** What the cache reads would have cost as ordinary input. */
 function rowCacheSavings(row: UsageRow, pricing: UsagePricing): number {
-  const rate = pricing(row.model);
+  const rate = pricing(row.model, row.slot);
   if (!rate) return 0;
   return (row.cacheRead * (rate.input - rate.cacheRead)) / 1_000_000;
 }
@@ -244,8 +245,8 @@ export function usageBreakdown(
 }
 
 export function formatUsageCost(value: number): string {
-  return `$${value.toLocaleString("en-US", {
+  return `$${numberFormat("en-US", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  })}`;
+  }).format(value)}`;
 }

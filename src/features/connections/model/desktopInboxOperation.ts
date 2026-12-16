@@ -1,3 +1,4 @@
+import { messagingServices } from "../../../shared/model/managedIntegrations";
 import {
   isRemoteJiraOperation,
   type RemoteJiraOperation,
@@ -16,6 +17,7 @@ import {
 import {
   experimentalFeatureForInboxProvider,
   isInboxProviderEnabled,
+  isMessagingExperimentalEnabled,
 } from "../../settings/public/experimentalFeatures";
 
 type RemoteInboxItemTarget = Extract<RemoteInboxOperation, { item: unknown }>["item"];
@@ -234,7 +236,7 @@ export async function executeDesktopInboxOperation(
   if (operation.action === "providers") {
     const enabled = REMOTE_INBOX_PROVIDERS.filter((provider) => isInboxProviderEnabled(provider));
     const key = JSON.stringify(["providers", enabled]);
-    return cachedRead(key, REMOTE_INBOX_PROVIDERS_FRESH_MS, {}, () => {
+    const providers = await cachedRead(key, REMOTE_INBOX_PROVIDERS_FRESH_MS, {}, () => {
       const commands = {
         github: "git_github_status",
         gitlab: "gitlab_status",
@@ -272,6 +274,21 @@ export async function executeDesktopInboxOperation(
         }),
       );
     });
+    if (!operation.managed) return providers;
+    // Only the service's connection flag crosses the bridge. Never send account identifiers.
+    const messages = messagingServices.filter(isMessagingExperimentalEnabled);
+    if (!messages.length) return providers;
+    const accounts = await runner.invoke("messaging_list_accounts").catch(() => []);
+    if (!Array.isArray(accounts)) return providers;
+    return [
+      ...(providers as unknown[]),
+      ...messages.map((provider) => ({
+        provider,
+        connected: accounts.some(
+          (account) => account?.provider === provider && account.connected === true,
+        ),
+      })),
+    ];
   }
   if (operation.action === "list") {
     const { providers, refresh, ...query } = operation.query;

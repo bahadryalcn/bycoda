@@ -119,7 +119,7 @@ function SubagentCardStack({ blocks, live = false, embedded = false }: SubagentS
   const runs = unstarted.length ? blocks.filter((block) => !block.agentRun?.unstarted) : blocks;
   const wrapper = `flex min-w-0 flex-col ${unstarted.length ? "gap-2" : ""} ${embedded ? "" : "px-4"}`;
   const startFailures = unstarted.length ? (
-    <SubagentStartFailures blocks={unstarted} embedded />
+    <SubagentStartFailures blocks={blocks} embedded />
   ) : null;
   const layout = subagentGroupLayout(runs.length);
   return (

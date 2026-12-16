@@ -121,6 +121,18 @@ describe("decision model owner RPC", () => {
     ).rejects.toThrow();
   });
 
+  it("can prepare the preferred local route without identifying a source or installing anything", async () => {
+    const request = rpc("decisionModels.local.start", { taskType: "generic" });
+    await handleDecisionModelsRpc(dependencies, request);
+    expect(request.result).toEqual({ state: "not_installed" });
+    await expect(
+      handleDecisionModelsRpc(
+        dependencies,
+        rpc("decisionModels.local.start", { taskType: "generic", id: "other" }),
+      ),
+    ).rejects.toThrow();
+  });
+
   it("returns a per-question unavailable answer for decide", async () => {
     const request = rpc("decisionModels.decide", {
       taskType: "screen_state",

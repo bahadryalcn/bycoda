@@ -28,6 +28,7 @@ export type DeviceImageDraft = {
   /** The exact captured frame, with any owner-drawn marks already rendered. */
   frame: DeviceFrame;
   comment: string;
+  intent?: "review";
 };
 
 /** Everything about a screenshot except its bytes; the operation fingerprint binds this. */
@@ -46,6 +47,7 @@ export type DeviceImageMeta = {
   detail: string;
   contextLine: string;
   comment: string;
+  intent?: "review";
 };
 
 type Receiver = (file: Attachment, context: string, meta?: DeviceImageMeta) => boolean;
@@ -135,6 +137,7 @@ function deviceContext(image: DeviceImageContext | undefined): DeviceImageContex
     },
     frame: { mime: frame.mime, capturedAt: frame.capturedAt },
     comment,
+    ...(image?.intent === "review" ? { intent: "review" } : {}),
   };
 }
 
@@ -248,6 +251,7 @@ function deviceImageMeta(context: DeviceImageContext): DeviceImageMeta {
       .join(" · "),
     contextLine: deviceImageContextLine(context),
     comment: context.comment.trim(),
+    ...(context.intent ? { intent: context.intent } : {}),
   };
 }
 

@@ -132,6 +132,27 @@ describe("placeDelegatedCards for Host agents.delegate calls", () => {
     );
   const ids = (blocks: Block[]) => blocks.map((block) => block.id);
 
+  it("folds a pending Hub wait only when every requested run has a visible card", () => {
+    const pending = (runIds: string[], status = "pending"): Block => ({
+      id: "w",
+      role: "tool",
+      text: "Wait for a subagent",
+      tool: {
+        kind: "other",
+        status,
+        detail:
+          "mcp__bycoda-conversation__conversation_tools_call: " +
+          JSON.stringify({ id: "conversation:agents.wait", input: { runIds } }),
+      },
+    });
+    const project = (block: Block) =>
+      ids(placeDelegatedCards([user("u", "audit", 1000), block], [plain("c1")]));
+    expect(project(pending(["ask_1"]))).toEqual(["u", delegatedBlockId("c1")]);
+    expect(project(pending(["ask_1", "missing"]))).toContain("w");
+    expect(project(pending(["ask_1"], "failed"))).toContain("w");
+    expect(project(pending([]))).toContain("w");
+  });
+
   it("replaces the delegate call with the card and hides its wait call", () => {
     const blocks = [
       user("u1", "audit", 1_000),

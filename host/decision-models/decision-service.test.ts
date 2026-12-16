@@ -365,6 +365,16 @@ describe("DecisionModelsService without sources", () => {
     });
   });
 
+  it("honors the configured route when warming and never installs a missing runtime", async () => {
+    const source = await service.addSource(localClef);
+    expect(await service.warmLocal("generic")).toEqual({
+      state: "not_installed",
+      sourceId: source.id,
+    });
+    await service.setRouting({ routing: { generic: { sourceIds: [], threshold: 0.85 } } });
+    expect(await service.warmLocal("generic")).toEqual({ state: "not_installed" });
+  });
+
   it("refuses to start a local source that names no runtime", async () => {
     const source = await service.addSource(localClef);
 

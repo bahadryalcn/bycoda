@@ -1,3 +1,4 @@
+import { bykitLaunchChanged } from "../../core/bykitLaunch";
 import { requireProviderSession } from "../../core/providerSession";
 import { planEvent } from "../grok/grokProtocol";
 import {
@@ -214,7 +215,12 @@ export async function sendGenericAcpTurn(
           if (!configId) throw new Error("Choose a configured ACP agent in Settings first");
           let live = lives.get(input.sessionId);
           const previous =
-            live && (live.configId !== configId || live.cwd !== input.cwd) ? live : undefined;
+            live &&
+            (live.configId !== configId ||
+              live.cwd !== input.cwd ||
+              bykitLaunchChanged(live.handle))
+              ? live
+              : undefined;
           if (!live || previous) {
             const originalCohort = retirements.cohort(input.sessionId);
             const handle = retirements.admitPending(
@@ -247,7 +253,8 @@ export async function sendGenericAcpTurn(
               originalCohort.retire(),
             ]);
             state.predecessor = predecessor;
-            if (previous) resumes.delete(input.sessionId);
+            if (previous && (previous.configId !== configId || previous.cwd !== input.cwd))
+              resumes.delete(input.sessionId);
             handlers.onNotification = (method, params) => {
               if (method !== "session/update" || state.cancelled || state.replaying) return;
               const update = (params as { update?: Record<string, unknown> })?.update;

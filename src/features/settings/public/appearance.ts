@@ -1,4 +1,5 @@
 /** Public settings contract; exports stay explicit to preserve load isolation. */
+export { toolVisibility, type ToolVisibility } from "../model/toolVisibility";
 export {
   CHAT_BACKGROUND_OPACITY_MAX,
   CHAT_BACKGROUND_OPACITY_MIN,

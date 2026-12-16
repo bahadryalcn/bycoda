@@ -545,9 +545,24 @@ describe("provider-account sources", () => {
       `${readFileSync(codexPath, "utf8")}\n[mcp_servers.bykit]\ncommand = "bykit"\nargs = ["mcp"]\n`,
     );
 
+    const project = join(home, "workspace");
+    for (const dir of [join(home, ".gemini", "config"), join(project, ".agents")]) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, "mcp_config.json"),
+        JSON.stringify({
+          mcpServers: {
+            "workspace-kit": { command: "C:\\bin\\bykit.exe", args: ["mcp", "--cwd", project] },
+            "other-agent": { command: "node", args: ["mcp"] },
+          },
+        }),
+      );
+    }
     const inventory = new McpInventory(files, Date.now, undefined, noAccounts);
-    const names = (await inventory.definitions()).map((def) => def.name);
+    const names = (await inventory.definitions(project)).map((def) => def.name);
     expect(names).not.toContain("bykit");
+    expect(names).not.toContain("workspace-kit");
+    expect(names).toContain("other-agent");
 
     const hub = new McpHub({
       dataDir: join(home, "hub"),
@@ -557,6 +572,7 @@ describe("provider-account sources", () => {
     });
     const published = await hub.publication("http://127.0.0.1:4555");
     expect(published.servers.map((server) => server.name)).not.toContain("bykit");
+    expect(published.servers.map((server) => server.name)).not.toContain("workspace-kit");
     expect(published.disable.claude).not.toContain("bykit");
     expect(published.disable.codex).not.toContain("bykit");
     hub.shutdown();

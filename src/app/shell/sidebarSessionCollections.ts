@@ -76,6 +76,33 @@ export function freshRemoteProjects(rows: readonly Pick<RemoteRailSession, "proj
   return projects;
 }
 
+/** A row may use the tab id or its Host id. Only a current list can supply live details. */
+export function sessionRowDetails(
+  agents: readonly LiveAgent[],
+  sessionFor: (shellId: string) => string | undefined,
+  listed: readonly RemoteRailSession[],
+  project: readonly HostSessionSummary[],
+) {
+  const details = new Map<string, Pick<LiveAgent, "startedAt" | "inputKind">>();
+  for (const agent of agents) {
+    if (agent.done) continue;
+    details.set(agent.id, agent);
+    const hostId = agent.listedRemote ? undefined : sessionFor(agent.id);
+    if (hostId) details.set(hostId, agent);
+  }
+  const add = (session: HostSessionSummary) => {
+    if (!session.needsInput && session.status !== "running") return;
+    const tab = details.get(session.id);
+    details.set(session.id, {
+      startedAt: tab?.startedAt ?? session.widgetContext?.startedAt,
+      inputKind: session.inputKind ?? tab?.inputKind,
+    });
+  };
+  for (const row of listed) if (row.fresh) add(row.session);
+  for (const session of project) add(session);
+  return details;
+}
+
 /** A live desktop tab and its Host alias both refer to work in that tab's project. */
 export function workingAgentIdsByProject(
   agents: readonly Pick<LiveAgent, "id" | "cwd" | "done" | "needsApproval">[],

@@ -45,6 +45,7 @@ export type McpHttpOptions = {
   social: SocialService;
   conversationAccess: RuntimeLogAccess;
   conversationDesktop: Parameters<typeof conversationExternalMcp>[2];
+  delegateModelCount?: (caller: { sessionId: string; projectId: string }) => Promise<number>;
   agentRole: (sessionId: string) => Promise<AgentRole>;
   /** The Host's one delegation reading (`ConversationDelegation.mcpDelegation`). */
   mcpDelegation: (

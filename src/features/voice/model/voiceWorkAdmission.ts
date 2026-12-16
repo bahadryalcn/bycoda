@@ -341,8 +341,24 @@ export function voiceWorkRefusal(
         "The current request does not ask to open the Usage screen. The workspace did not navigate.",
       next: "Follow the latest request. Use a Usage report only when the owner asks for usage data.",
     } as const);
+  const steering =
+    tool === "app_tool_call" && family === "conversation" && action === "sessions.message";
+  if (
+    steering &&
+    (args.mode !== "steer" ||
+      typeof args.runId !== "string" ||
+      !args.runId.trim() ||
+      keepDraft.test(speech) ||
+      (sessionSpeech && keepDraft.test(sessionSpeech)))
+  )
+    return refused("target-mismatch", {
+      intent: "normal_session",
+      error:
+        "Voice corrections require a running session and its exact runId. No message was sent.",
+    } as const);
   if (
     sessionSpeech &&
+    !steering &&
     (tool === "give_jobs" ||
       tool === "submit_work" ||
       (tool === "app_tool_call" &&

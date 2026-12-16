@@ -14,6 +14,7 @@ import {
   pcmBase64,
 } from "../../../shared/model/voice-realtime/voiceVad";
 import { removeSpeechFillers, speechTranscript } from "./voiceTranscript";
+import { isEchoOfSpeech } from "./localVoiceEcho";
 import { voiceTools } from "./voiceToolSchemas";
 import { voiceInstructions } from "../../../shared/model/voice-realtime/voiceInstructions";
 import {
@@ -112,6 +113,8 @@ const MAX_JOINED_SECONDS = 180;
 const PROVIDER_ALIVE_MS = 5_000;
 /** Longest wait for the provider to settle a cleared commit before new commits resume. */
 const CLEAR_FENCE_MS = 1_500;
+/** Room echo trails a spoken reply by about this long; speech that began then may still be it. */
+const ECHO_TAIL_MS = 500;
 const SPEECH_LOST_MESSAGE = "Some of your speech was lost. Please say it again.";
 
 /** Connection metadata only. Never put provider messages, transcripts, tool arguments or
@@ -269,6 +272,7 @@ export class RealtimeVoice {
   private socket?: WebSocket;
   /** The pending turn's words so far. They never reach the conversation, tools or history. */
   private partial?: TranscriptUtterance;
+  private partialRaw = "";
   /** Live words from this computer. The provider still makes the final text. */
   private preview?: LocalPreview;
   /** Id of the local words on screen; the provider has no item for them yet. */
@@ -323,6 +327,7 @@ export class RealtimeVoice {
     awaitingTranscript?: {
       epoch: number;
       committedAt: number;
+      overlapped?: boolean;
       activate?: () => void;
       timer: ReturnType<typeof setTimeout>;
     };
@@ -358,6 +363,10 @@ export class RealtimeVoice {
   private firstAudioLatencies: number[] = [];
   private continueAfterTools = false;
   private playing = false;
+  private playbackEndedAt?: number;
+  /** What the assistant said in the active reply, to tell its echo from the owner's words. */
+  private spoken: string[] = [];
+  private spokenResponseId?: string;
   private vad?: VoiceVad;
   /** Capture lifetime, advanced by mic reset only; candidates are serialized. */
   private inputEpoch = 0;
@@ -365,11 +374,13 @@ export class RealtimeVoice {
     id: string;
     epoch: number;
     committed: boolean;
+    overlapped?: boolean;
     timer: ReturnType<typeof setTimeout>;
   };
   private activateCandidate?: () => void;
+  private speakingOverlapped = false;
   /** Forced-flush chunks of one long turn, joined into one candidate once the speaker stops. */
-  private heldTurn?: { parts: Int16Array[]; samples: number; epoch: number };
+  private heldTurn?: { parts: Int16Array[]; samples: number; epoch: number; overlapped?: boolean };
   /** Set after a slow commit was cleared: the provider may still insert the stale item, so no new
    * commit starts until `input_audio_buffer.cleared` arrives. */
   private staleCommits?: {
@@ -379,11 +390,17 @@ export class RealtimeVoice {
   };
   private clearing?: { timer: ReturnType<typeof setTimeout>; requiresAck?: boolean };
   private pendingClears = 0;
-  private candidates: { audio: Int16Array; epoch: number; activate?: () => void }[] = [];
+  private candidates: {
+    audio: Int16Array;
+    epoch: number;
+    overlapped?: boolean;
+    activate?: () => void;
+  }[] = [];
   private pendingInput?: {
     epoch: number;
     committedAt: number;
     itemId?: string;
+    overlapped?: boolean;
     /** The provider confirmed this commit, possibly without naming its item. */
     acknowledged?: boolean;
     /** Its committed/item event was consumed as stale, so a drop must not mark it again. */
@@ -465,6 +482,7 @@ export class RealtimeVoice {
       // Audio held from the old microphone ends its turn here; it never joins the next one.
       if (this.heldTurn && !this.conversation.experimentalSemanticVad) this.queueCandidate();
       this.activateCandidate = undefined;
+      this.speakingOverlapped = false;
       this.speaking = false;
       this.vad?.reset();
       this.endLocalWords();
@@ -537,6 +555,7 @@ export class RealtimeVoice {
     this.conversation = options;
     this.configureEndpoint();
     this.vad?.setManualTurnEnd(this.pushToTalkActive || options.manualTurnEnd === true);
+    if (this.playing && options.allowBargeIn === false) this.discardActiveSpeech();
     return true;
   }
   private configureEndpoint() {
@@ -740,25 +759,40 @@ export class RealtimeVoice {
           this.input.sampleRate,
           () => {
             this.speaking = true;
+            this.speakingOverlapped =
+              this.playing ||
+              (this.playbackEndedAt !== undefined &&
+                elapsedSince(this.playbackEndedAt) < ECHO_TAIL_MS);
             if (!this.conversation.experimentalSemanticVad || !this.activateCandidate)
               this.activateCandidate = this.callbacks.captureTurn?.();
             if (
               this.conversation.experimentalSemanticVad &&
               this.pendingInput &&
               !this.pendingInput.activate
-            )
+            ) {
               this.pendingInput.activate = this.activateCandidate;
+              if (this.speakingOverlapped) this.pendingInput.overlapped = true;
+            }
             // Onset is only an acoustic candidate; do not interrupt playback yet.
           },
           (audio, continued) => {
             if (this.conversation.experimentalSemanticVad) {
               this.speaking = false;
-              if (!this.semanticInput) this.activateCandidate = undefined;
+              if (!this.semanticInput) {
+                this.activateCandidate = undefined;
+                this.speakingOverlapped = false;
+              }
               return;
             }
             if (continued) {
               // The turn goes on: keep the chunk and join it with the rest.
-              const held = (this.heldTurn ??= { parts: [], samples: 0, epoch: this.inputEpoch });
+              const held = (this.heldTurn ??= {
+                parts: [],
+                samples: 0,
+                epoch: this.inputEpoch,
+                overlapped: this.speakingOverlapped,
+              });
+              if (this.speakingOverlapped) held.overlapped = true;
               held.parts.push(audio);
               held.samples += audio.length;
               if (held.samples < this.input!.sampleRate * MAX_JOINED_SECONDS) {
@@ -777,8 +811,10 @@ export class RealtimeVoice {
             // A trailing fragment without speech still ends a long turn that was being held.
             if (this.heldTurn && !this.conversation.experimentalSemanticVad) this.queueCandidate();
             this.endLocalWords();
-            if (!this.conversation.experimentalSemanticVad || !this.semanticInput)
+            if (!this.conversation.experimentalSemanticVad || !this.semanticInput) {
               this.activateCandidate = undefined;
+              this.speakingOverlapped = false;
+            }
             this.flushUpdates();
           },
           {
@@ -1110,6 +1146,7 @@ export class RealtimeVoice {
         if (released) {
           this.commitCandidate();
           this.continueResponse();
+          this.settleReplyPhase();
           this.flushUpdates();
         }
         break;
@@ -1173,11 +1210,16 @@ export class RealtimeVoice {
           break;
         }
         const timer = setTimeout(() => this.fail("Semantic voice input timed out."), 40_000);
-        this.semanticInput = { id, epoch: this.inputEpoch, committed: false, timer };
+        const overlapped =
+          this.speakingOverlapped ||
+          this.playing ||
+          (this.playbackEndedAt !== undefined && elapsedSince(this.playbackEndedAt) < ECHO_TAIL_MS);
+        this.semanticInput = { id, epoch: this.inputEpoch, committed: false, overlapped, timer };
         this.pendingInput = {
           epoch: this.inputEpoch,
           itemId: id,
           committedAt: performance.now(),
+          overlapped,
           activate: this.activateCandidate,
           timer,
         };
@@ -1260,12 +1302,18 @@ export class RealtimeVoice {
       case "response.audio_transcript.delta":
         if (event.response_id === this.narration?.responseId) break;
         if (typeof event.delta === "string" && this.allowedResponse(event.response_id)) {
-          this.callbacks.reply(event.delta, this.replyStarted, String(event.response_id));
-          if (
-            !this.textResponses.has(String(event.response_id)) &&
-            !this.replyPlayback.has(String(event.response_id))
-          )
-            this.replyPlayback.set(String(event.response_id), {
+          const id = String(event.response_id);
+          if (this.spokenResponseId !== id) {
+            this.spokenResponseId = id;
+            this.spoken = [event.delta.slice(0, 4000)];
+          } else {
+            const current = this.spoken[this.spoken.length - 1] ?? "";
+            if (current.length < 4000)
+              this.spoken[this.spoken.length - 1] = (current + event.delta).slice(0, 4000);
+          }
+          this.callbacks.reply(event.delta, this.replyStarted, id);
+          if (!this.textResponses.has(id) && !this.replyPlayback.has(id))
+            this.replyPlayback.set(id, {
               pending: 0,
               done: false,
               hasAudio: false,
@@ -1433,8 +1481,10 @@ export class RealtimeVoice {
     this.heldTurn = undefined;
     let audio = last;
     let epoch = this.inputEpoch;
+    let overlapped = this.speakingOverlapped;
     if (held) {
       epoch = held.epoch;
+      overlapped = overlapped || !!held.overlapped;
       if (last) held.parts.push(last);
       audio = new Int16Array(held.parts.reduce((sum, part) => sum + part.length, 0));
       let offset = 0;
@@ -1445,6 +1495,7 @@ export class RealtimeVoice {
     }
     const activate = this.activateCandidate;
     this.activateCandidate = undefined;
+    this.speakingOverlapped = false;
     if (!audio?.length || epoch !== this.inputEpoch) {
       this.endLocalWords();
       return;
@@ -1453,9 +1504,10 @@ export class RealtimeVoice {
     // while an earlier one awaits ASR) yields to newer speech, and the owner is told.
     if (this.candidates.length >= 2) {
       this.candidates.shift();
+      if (this.localWordsId) this.clearPartial();
       this.reportSpeechLost("speech-dropped");
     }
-    this.candidates.push({ audio, epoch, activate });
+    this.candidates.push({ audio, epoch, overlapped, activate });
     this.commitCandidate();
     this.endLocalWords();
   }
@@ -1492,6 +1544,7 @@ export class RealtimeVoice {
     this.pendingInput = {
       epoch: candidate.epoch,
       committedAt: performance.now(),
+      overlapped: candidate.overlapped,
       activate: candidate.activate,
       timer: this.transcriptDeadline(),
       diagnostic,
@@ -1710,23 +1763,35 @@ export class RealtimeVoice {
     if (
       this.provider !== "openai" ||
       typeof event.delta !== "string" ||
-      !pending?.itemId ||
-      id !== pending.itemId ||
+      !pending ||
       pending.epoch !== this.inputEpoch ||
       this.closed ||
       this.muted
     )
       return;
+    if (
+      typeof id === "string" &&
+      id &&
+      pending.acknowledged &&
+      !pending.itemId &&
+      !this.staleCommits?.items &&
+      !this.createdItems.has(id)
+    )
+      pending.itemId = id;
+    if (!pending.itemId || id !== pending.itemId) return;
     // The whole turn is on screen already. Starting again from its first piece would jump.
     if (this.partial && this.partial.id === this.localWordsId) return;
-    const text = (this.partial?.id === id ? this.partial.text : "") + event.delta;
+    this.partialRaw = (this.partial?.id === id ? this.partialRaw : "") + event.delta;
+    const text = speechTranscript(this.partialRaw);
+    if (pending.overlapped && text && isEchoOfSpeech(text, this.spoken)) return;
     this.partial = { id: pending.itemId, source: "microphone", text, final: false };
-    if (text.trim()) this.callbacks.partial?.(this.partial);
+    if (text) this.callbacks.partial?.(this.partial);
   }
 
   private clearPartial() {
     this.earlierWords = "";
     this.localWordsId = undefined;
+    this.partialRaw = "";
     if (!this.partial) return;
     this.partial = undefined;
     this.callbacks.partial?.(undefined);
@@ -1743,9 +1808,10 @@ export class RealtimeVoice {
   }
 
   private showLocalWords(words: string) {
-    if (!this.localWordsAllowed()) return;
+    const clean = speechTranscript(words);
+    if (!clean || !this.localWordsAllowed()) return;
     this.localWordsId ??= crypto.randomUUID();
-    const text = `${this.earlierWords} ${words}`.trim();
+    const text = `${this.earlierWords} ${clean}`.trim();
     this.partial = { id: this.localWordsId, source: "microphone", text, final: false };
     this.callbacks.partial?.(this.partial);
   }
@@ -1800,7 +1866,7 @@ export class RealtimeVoice {
       // created/added notification. A buffer-cleared ACK proves no such thing.
       this.rememberCreatedItem(id);
     }
-    const { epoch, timer, activate, committedAt } = this.pendingInput;
+    const { epoch, timer, activate, committedAt, overlapped } = this.pendingInput;
     clearTimeout(timer);
     this.pendingInput = undefined;
     this.clearPartial();
@@ -1819,7 +1885,8 @@ export class RealtimeVoice {
       this.muted ||
       epoch !== this.inputEpoch ||
       !text ||
-      (this.conversation.experimentalSemanticVad && !activate)
+      (this.conversation.experimentalSemanticVad && !activate) ||
+      (overlapped && isEchoOfSpeech(text, this.spoken))
     ) {
       this.discardInput(id);
       this.commitCandidate();
@@ -1850,23 +1917,29 @@ export class RealtimeVoice {
     this.silence();
     if (this.responding) {
       const pendingResponse = !!this.expectedResponse;
-      if (this.expectedResponse) this.expectedResponse.cancelled = true;
+      if (this.expectedResponse) {
+        this.expectedResponse.cancelled = true;
+        this.expectedResponse.cancelOnCreated = true;
+      }
       const cancelId = pendingResponse ? undefined : this.responseId;
       this.cancelResponse(cancelId);
       // xAI may never settle a cancel that named no response; do not wait for the 60 s timer.
       if (!cancelId && this.provider === "xai") this.armCancelWait();
     }
     this.acceptedTurns++;
+    // Fresh owner speech outranks a recovery notice and settles any superseded turn watchdog.
+    this.settleAwaitingTurns();
+    this.notice = undefined;
+    this.continueReadOnly = false;
     if (this.callbacks.consumeOwnerTranscript?.(text)) {
       this.interceptedTurns++;
       this.pendingTurn = false;
       this.continueAfterTools = false;
+      this.pendingAdmissionAt = undefined;
       this.commitCandidate();
+      this.settleReplyPhase();
       return;
     }
-    // Fresh owner speech outranks a recovery notice and gets every tool.
-    this.notice = undefined;
-    this.continueReadOnly = false;
     this.awaitingTurns++;
     this.armAcceptedWatchdog();
     this.pendingAdmissionAt = performance.now();
@@ -2245,6 +2318,8 @@ export class RealtimeVoice {
         resolve({ status, requestId, ...(responseId ? { responseId } : {}) });
       };
       const wireId = `voice-narration-${++this.eventSequence}`;
+      this.spokenResponseId = undefined;
+      this.spoken = [text.slice(0, 4000)];
       this.narration = { requestId, wireId, settle };
       timer = setTimeout(abort, VOICE_RESPONSE_TIMEOUT_MS);
       signal?.addEventListener("abort", abort, { once: true });
@@ -2330,6 +2405,7 @@ export class RealtimeVoice {
     this.candidates = [];
     this.heldTurn = undefined;
     this.activateCandidate = undefined;
+    this.speakingOverlapped = false;
     this.stream?.getAudioTracks().forEach((track) => {
       track.enabled = !value;
     });
@@ -2464,9 +2540,27 @@ export class RealtimeVoice {
     this.setPlaying(false);
   }
 
+  private discardActiveSpeech() {
+    this.speaking = false;
+    this.speakingOverlapped = false;
+    this.heldTurn = undefined;
+    this.activateCandidate = undefined;
+    this.vad?.reset();
+    this.endLocalWords();
+  }
+
   private setPlaying(active: boolean) {
     if (this.playing === active) return;
     this.playing = active;
+    if (!active) this.playbackEndedAt = monotonicNow();
+    else {
+      if (this.speaking) this.speakingOverlapped = true;
+      if (this.heldTurn) this.heldTurn.overlapped = true;
+      if (this.semanticInput) this.semanticInput.overlapped = true;
+      if (this.pendingInput && this.conversation.experimentalSemanticVad)
+        this.pendingInput.overlapped = true;
+      if (this.conversation.allowBargeIn === false) this.discardActiveSpeech();
+    }
     this.vad?.setStrict(active);
     this.callbacks.playback(active);
   }
@@ -2717,6 +2811,9 @@ export class RealtimeVoice {
     this.cancelEvents.clear();
     this.abandonedCreates = 0;
     this.activateCandidate = undefined;
+    this.speakingOverlapped = false;
+    this.spoken = [];
+    this.spokenResponseId = undefined;
     this.level.current = 0;
     this.abortConnect?.(new Error("Voice connection closed."));
     this.abortConnect = undefined;

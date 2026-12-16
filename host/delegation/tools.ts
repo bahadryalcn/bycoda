@@ -179,7 +179,7 @@ export function describeAgentTool(action: string): string {
   if (action === "agents.options")
     return "Read the selected models, availability and limits before delegating. Use background completion only when notifyOnCompletionAvailable is true.";
   if (action === "agents.delegate")
-    return "Start one subagent using agents.options and a self-contained brief with scope and expected output. Use the returned runId with agents.wait, or end the turn when notifyOnCompletion is enabled. Reuse requestId only for identical input.";
+    return "Read agents.options first. Pass input.model from subagents[].ref (required for multiple choices), input.requestId, input.title and a self-contained input.prompt with scope and expected output. Use the returned runId with agents.wait, or end the turn when notifyOnCompletion is enabled. Reuse requestId only for identical input.";
   if (action === "agents.consult")
     return "Ask the selected advisor for a read-only second opinion. Wait with agents.wait or end the turn if using background completion, and verify the advice before acting.";
   if (action === "agents.reply")
@@ -189,4 +189,25 @@ export function describeAgentTool(action: string): string {
   if (action === "agents.cancel")
     return "Stop running or queued agents runs started from this conversation with exactly one of runId or runIds. Child sessions keep the work they already did; verify files before continuing.";
   throw new Error(`Missing agents tool description: ${action}`);
+}
+
+/** Never mutate the shared catalog. If discovery cannot resolve live quota or account
+ * state, retain the conditional schema. Start always rechecks the live selection. */
+export async function withDelegateModelRequirement<
+  T extends { action: string; inputSchema: unknown },
+>(tools: T[], countModels: () => Promise<number>): Promise<T[]> {
+  if (!tools.some((tool) => tool.action === "agents.delegate")) return tools;
+  const count = await countModels().catch(() => undefined);
+  if (count === undefined || count < 2) return tools;
+  return tools.map((tool) => {
+    if (tool.action !== "agents.delegate") return tool;
+    const schema = tool.inputSchema as Record<string, unknown>;
+    return {
+      ...tool,
+      inputSchema: {
+        ...schema,
+        required: [...AGENT_TOOL_SCHEMAS["agents.delegate"].required, "model"],
+      },
+    };
+  });
 }

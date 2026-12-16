@@ -43,7 +43,10 @@ import {
 } from "./ToolInspectionPanel";
 import { WebSearchRow } from "./WebSearchRow";
 import { isWebSearchBlock } from "../model/searchSources";
-import { SubagentRow, SubagentStack } from "./SubagentCards";
+import { DelegatedRunOwner, SubagentRow, SubagentStack } from "./SubagentCards";
+import { SubagentAvatarStack } from "./SubagentAvatarStack";
+import { delegatedChildren, delegatedStatus, delegationParentOf } from "../model/delegatedAgents";
+import { useShellSessionsSelector } from "../model/sessionsStore";
 import { SessionErrorNotice } from "./SessionErrorNotice";
 import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
@@ -91,7 +94,12 @@ import {
   type ActivityPhaseKind,
   type ToolCallState,
 } from "../model/transcriptActivity";
-import { bycodaToolCall, bycodaWorkSummary, type BycodaToolCall } from "../model/bycodaToolCall";
+import {
+  bycodaToolCall,
+  bycodaWorkSummary,
+  pendingAgentWait,
+  type BycodaToolCall,
+} from "../model/bycodaToolCall";
 import { mcpExecuteCall } from "../model/mcpExecuteCall";
 import { sessionWriteCall } from "../model/sessionWriteCall";
 import { McpExecuteCallRow } from "./McpExecuteCallRow";
@@ -1010,7 +1018,12 @@ function ActivityToolRow({
     false,
   );
   const appCall = bycodaToolCall(block);
-  const label = toolCallLabel(block, cwd);
+  const wait = pendingAgentWait(block);
+  const label = wait
+    ? wait.runIds.length === 1
+      ? t("Subagent")
+      : t("{p0} subagents", { p0: wait.runIds.length })
+    : toolCallLabel(block, cwd);
   const state = toolCallState(block);
   const pending = needsApproval(block);
   const errorDetail = !pending && state === "rejected" ? block.tool?.detail?.trim() : undefined;
@@ -1034,7 +1047,22 @@ function ActivityToolRow({
   if (isWebSearchBlock(block) && !pending && state !== "rejected") {
     return <WebSearchRow block={block} working={live && state === "pending"} />;
   }
-  const summary = (
+  const summary = wait ? (
+    <span className="flex min-w-0 flex-1 items-center gap-2 font-sans">
+      <Text size="body" tone="secondary" truncate>
+        {label}
+      </Text>
+      {live ? (
+        <WorkingIndicator text={{ size: "caption" }} glyph={false}>
+          {t("Waiting")}
+        </WorkingIndicator>
+      ) : (
+        <Text size="caption" tone="muted">
+          {t("Waiting")}
+        </Text>
+      )}
+    </span>
+  ) : (
     <ToolCallSummary
       label={label}
       command={command}
@@ -1052,7 +1080,11 @@ function ActivityToolRow({
   const editCounts = editLineCounts(block.tool?.preview);
   const rowContent = (
     <span className="flex min-w-0 flex-1 items-center gap-1.5">
-      {bare ? null : <ActivityToolIcon state={state} />}
+      {wait ? (
+        <WaitProviders runIds={wait.runIds} bare={bare} />
+      ) : bare ? null : (
+        <ActivityToolIcon state={state} />
+      )}
       {summary}
       {pending ? null : <ToolCallStatusIcon state={state} stopped={isStoppedBlock(block)} />}
       {hasResult && block.tool?.preview?.kind === "write" && !errorDetail ? (
@@ -1097,7 +1129,11 @@ function ActivityToolRow({
         >
           {bodyMounted ? (
             <div className={`min-w-0 pt-1 pb-2 ${bare ? "" : "ps-6"}`}>
-              <ToolInspectionPanel block={block} active={errorOpen} />
+              {wait ? (
+                <WaitDetails block={block} seconds={wait.timeoutSeconds} />
+              ) : (
+                <ToolInspectionPanel block={block} active={errorOpen} />
+              )}
             </div>
           ) : null}
         </Disclosure>
@@ -1242,6 +1278,63 @@ function BycodaCallRow({
       ) : null}
       <ApprovalControls block={block} onApproval={onApproval} />
     </div>
+  );
+}
+
+function WaitProviders({ runIds, bare }: { runIds: string[]; bare: boolean }) {
+  const parent = useContext(DelegatedRunOwner);
+  const agents = useShellSessionsSelector(
+    (sessions) => {
+      if (!parent) return [];
+      const byRun = new Map(
+        delegatedChildren(sessions, parent).map((child) => [
+          delegationParentOf(child)?.runId,
+          child,
+        ]),
+      );
+      return runIds.map((blockId) => {
+        const child = byRun.get(blockId);
+        return {
+          blockId,
+          harness: child?.runningModelTarget?.harness ?? child?.harness,
+          status: child ? delegatedStatus(child) : undefined,
+        };
+      });
+    },
+    (a, b) =>
+      a.length === b.length &&
+      a.every(
+        (agent, i) =>
+          agent.blockId === b[i].blockId &&
+          agent.harness === b[i].harness &&
+          agent.status === b[i].status,
+      ),
+  );
+  if (!agents.some((agent) => agent.harness))
+    return bare ? null : <ChatAgent className="icon-sm shrink-0" tone="secondary" aria-hidden />;
+  return <SubagentAvatarStack agents={agents} />;
+}
+
+function WaitDetails({ block, seconds }: { block: Block; seconds?: number }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      {seconds ? (
+        <Text as="div" size="caption" tone="secondary">
+          {t("Time limit")} ·{" "}
+          {seconds % 60 === 0 ? t("{p0} min", { p0: seconds / 60 }) : t("{p0}s", { p0: seconds })}
+        </Text>
+      ) : null}
+      <Disclosure
+        variant="compact"
+        open={open}
+        onOpenChange={setOpen}
+        summary={t("Technical details")}
+      >
+        {open ? <ToolInspectionPanel block={block} /> : null}
+      </Disclosure>
+    </>
   );
 }
 

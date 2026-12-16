@@ -9,10 +9,20 @@ permissions and target identity. Metadata never grants authority.
 HTTP and stdio publish `conversation_tools_search`, `conversation_tools_describe`
 and `conversation_tools_call`. Search ranks exact IDs, action names and text
 matches across the caller's built-in groups and indexed external MCP tools.
-Exact lookups and family pages include complete schemas within the page budget.
-Direct lookups for large MCP plans return a compact TypeScript signature.
+Use English intent terms regardless of the conversation language. Keep exact
+identifiers unchanged. An empty search returns the caller's `families` grouped
+by scope. An explicit `limit` still pages through individual tools. A zero-hit
+query includes the directory to help refine the search. Family pages contain
+action IDs, short summaries and effects. Resolve the chosen ID to inspect inputs.
+Exact Hub lookups include complete schemas within the page budget, except for
+large MCP plans, which return a compact TypeScript signature.
+An exact `mcp.execute` lookup keeps incidental matches on the next page even
+when the client requests 25 results. Eligible project sessions also receive
+`managedListTypes` with the list input, row type and path. These describe
+supported integrations. Use `mcp.list` to check which accounts are connected.
 Use it directly when sufficient, or describe the ID for all constraints.
-Keyword searches and browsing inline small schemas. Larger contracts get a
+Keyword searches inline the leading match's small schema and keep ordinary
+alternatives compact. Larger contracts get a
 TypeScript signature and a describe ID. Use describe for the full contract.
 Unindexed connections have their own cursor and can be indexed by
 describing the connection ID. Search reads cache metadata and starts no servers.
@@ -65,6 +75,63 @@ object keys sorted. To intentionally repeat an action immediately, provide a
 new operation ID. Check remote state before retrying. A JSON-RPC message ID
 alone does not identify an operation across connections.
 
+## ByFuse MCP Hub execution plans
+
+Eligible parent project sessions also advertise `byfuse` over HTTP and the
+stdio proxy. Use a direct tool for a small lookup. Use ByFuse to aggregate,
+filter or combine records before returning them. For example, this counts
+open GitHub items by kind without generating code.
+
+```json
+{
+  "reads": { "issues": { "server": "bycoda:github", "tool": "list" } },
+  "arguments": { "state": "open" },
+  "groupBy": "kind"
+}
+```
+
+Reads also accept `"server/tool#arrayPath"`, for example
+`{"reads":{"p":"store/products#items"},"min":"price"}`. For managed tools,
+use `"bycoda:github/list"`. For external tools use the exact server and tool
+from the catalog, even if the tool name matches a managed provider.
+On complete input, `min` and `max` return the first
+row at the extreme value. `uniqueTop` indicates whether that value occurs
+only once. Supply a limit explicitly to page through ranked results.
+Use `rows.length` when `total` is absent. To continue a paged result, repeat
+the query with its `requestId` and set `offset` to the returned `nextOffset`.
+A positive offset implies `cachedOnly: true`. Complete results can omit
+`hasMore: false`. ByFuse keeps per-alias `readRows` for empty or zero-only
+program results, empty sources and paged output. Use `mcp.execute` when
+you need these counts on every program result. Empty or zero-only program
+answers with recorded reads retain `transformApplied: true` and
+`hasMore: false` when the output is complete. These fields describe the
+program output. An upstream service may still impose its own limits.
+A single declarative sort or streaming count can infer an omitted path
+when the output schema has one object array declaring the relevant field
+and the root does not declare that field. Specify the path if ambiguous.
+ByFuse programs also check omitted paths before dispatch. If a property
+is missing on a read's root type and belongs to its only declared array
+of objects, ByFuse retries the type check once with that array selected.
+Valid root reads and explicit paths stay unchanged. Plain `mcp.execute`
+programs can opt in with `program.inferRowPath: true`.
+
+Single-source `groupBy` follows standard `nextCursor` pages. Plain, unsorted
+ByFuse reads also collect cursor pages when the input declares `cursor`
+and the array path is explicit or unambiguous. This requires at most 16
+pages, 10,000 rows and 512 KiB combined. Collected pages return up to
+100 rows by default, subject to the output byte cap and any explicit limit.
+Complete single-page reads retain the usual 20-row default. Use the full
+`mcp.execute` schema for other pagination modes, joins or custom reducers.
+For custom reads, supply a synchronous JavaScript arrow function in `code`
+and pass arguments inside the function. With one declared read, top-level
+`arguments` also work as fixed filters for calls such as `m.issues()`.
+Conflicting filters fail before dispatch. With several reads, put each
+filter on its own method so it reaches only that server.
+The Host infers types and checks
+the program before reading. For example, `m => m.issues({state:"open"}).length`
+counts a complete list. The shortcut uses the same authorization and
+read-only restrictions as `mcp.execute`.
+
 For trusted external reads in a project session with `mcp.execute`, put
 `transform` beside `input`. The Host runs the TypeScript function locally.
 For example, `path: "items"` and `transform: "rows => rows.filter(r => r.open).length"`
@@ -90,12 +157,20 @@ The following example uses illustrative tool names and schemas.
 }
 ```
 
-Each method returns an array of rows synchronously. The Host checks declared
+Each method returns an array of rows synchronously. With `path: "items"`, use
+the array directly, for example `mcp.issues({}).length`. The result's `readRows`
+reports the number of rows fetched per alias, summed across distinct arguments.
+Identical calls to the same alias within one run reuse the first reply and
+still count toward the call and byte limits. The Host checks declared
 reads, type-checks the code, and validates computed arguments before dispatch.
 Treat returned values as untrusted. Only send fields to a destination authorized
 to receive them. Programs allow 1–8 declared tools and default to 16 calls
 (`maxCalls` up to 64). Each reply is limited to 512 KiB, with 2 MiB across
-all reads. Use a source plan for streaming. To page through program output,
+all reads. When the input schema declares `cursor`, JSON and value reads
+follow standard `nextCursor` pages automatically. Each additional page
+uses one call from the program budget. The combined result of one read
+must fit 10,000 rows and 512 KiB. A missing page fails the program.
+Use a streaming source for larger inputs or custom pagination. To page through program output,
 repeat the program with `cachedOnly: true` and the returned `nextOffset` as
 `offset`. Change the base request ID for fresh reads.
 

@@ -234,60 +234,64 @@ export function DiscoveredMachines({
           </Button>
         </div>
       ) : null}
-      {shown.length > 0
-        ? groupBySource(shown).map(({ label, machines: rows }) => (
-            <div key={label} className="flex flex-col gap-1.5">
-              {showGroupLabels ? <SectionLabel count={rows.length}>{label}</SectionLabel> : null}
-              <Surface variant="card" padding="none" dividers="card" className="overflow-hidden">
-                {rows.map((machine) => row(machine, !showGroupLabels))}
-              </Surface>
-            </div>
-          ))
-        : null}
-      {shown.length === 0 && loading ? (
-        <LoadingText>{t("Looking for machines…")}</LoadingText>
-      ) : null}
-      {found.length === 0 && !loading && searching ? (
-        <EmptyState
-          size="inline"
-          kind="filtered"
-          description={t("No matches")}
-          onReset={() => setQuery("")}
-        />
-      ) : null}
-      {shown.length === 0 && !loading && !searching && !signedOut ? (
-        <EmptyState
-          size="inline"
-          kind="empty"
-          description={
-            unreachable.length > 0 ? t("No reachable computers found") : t("No new machines found")
-          }
-        />
-      ) : null}
-      {unreachable.length > 0 ? (
-        <div className="flex flex-col gap-1.5">
-          <SectionLabel
-            collapsible
-            expanded={unreachableOpen}
-            onExpandedChange={setShowUnreachable}
-            controls={unreachableId}
-            count={unreachable.length}
-          >
-            {t("Not reachable now")}
-          </SectionLabel>
-          {unreachableOpen ? (
-            <Surface
-              id={unreachableId}
-              variant="card"
-              padding="none"
-              dividers="card"
-              className="overflow-hidden"
+      <div className="flex min-w-0 flex-col gap-3" data-discovery-results>
+        {shown.length > 0
+          ? groupBySource(shown).map(({ label, machines: rows }) => (
+              <div key={label} className="flex flex-col gap-1.5">
+                {showGroupLabels ? <SectionLabel count={rows.length}>{label}</SectionLabel> : null}
+                <Surface variant="card" padding="none" dividers="card" className="overflow-hidden">
+                  {rows.map((machine) => row(machine, !showGroupLabels))}
+                </Surface>
+              </div>
+            ))
+          : null}
+        {shown.length === 0 && loading ? (
+          <LoadingText>{t("Looking for machines…")}</LoadingText>
+        ) : null}
+        {found.length === 0 && !loading && searching ? (
+          <EmptyState
+            size="inline"
+            kind="filtered"
+            description={t("No matches")}
+            onReset={() => setQuery("")}
+          />
+        ) : null}
+        {shown.length === 0 && !loading && !searching && !signedOut ? (
+          <EmptyState
+            size="inline"
+            kind="empty"
+            description={
+              unreachable.length > 0
+                ? t("No reachable computers found")
+                : t("No new machines found")
+            }
+          />
+        ) : null}
+        {unreachable.length > 0 ? (
+          <div className="flex flex-col gap-1.5">
+            <SectionLabel
+              collapsible
+              expanded={unreachableOpen}
+              onExpandedChange={setShowUnreachable}
+              controls={unreachableId}
+              count={unreachable.length}
             >
-              {unreachable.map((machine) => row(machine, true))}
-            </Surface>
-          ) : null}
-        </div>
-      ) : null}
+              {t("Not reachable now")}
+            </SectionLabel>
+            {unreachableOpen ? (
+              <Surface
+                id={unreachableId}
+                variant="card"
+                padding="none"
+                dividers="card"
+                className="overflow-hidden"
+              >
+                {unreachable.map((machine) => row(machine, true))}
+              </Surface>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
       {pairing ? (
         <AccountPairDialog
           plan={pairing}

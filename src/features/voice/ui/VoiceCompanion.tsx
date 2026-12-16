@@ -37,6 +37,8 @@ import { isTransientTransportError } from "../../connections/public/remoteFailur
 import { useVoiceSessionProgress } from "../model/voiceSessionProgress";
 import { VoiceToolActivity, type VoiceToolActivityEntry } from "../model/voiceToolActivity";
 import { VoiceCompanionView } from "./companion/VoiceCompanionView";
+import { VoiceLiveAgents } from "./companion/VoiceLiveAgents";
+import type { VoiceElsewhereSession } from "./companion/voiceLiveSessions";
 import { VoiceCompanionViewInput, voiceCompanionViewTool } from "../model/voiceCompanionViewTool";
 import { preloadPresentedAnswer, VoiceLiveWorkspace } from "./companion/VoiceLiveWorkspace";
 import {
@@ -79,7 +81,14 @@ import {
 } from "../model/voicePresence";
 import { voiceSleepRequested } from "../model/voiceWakePhrase";
 import { shouldSilentlyAcknowledgeVoice, shouldWaitForVoice } from "../model/voiceSpeechPolicy";
-import { directVoiceCommand, speakVoiceTurn } from "../model/voiceReplyPolicy";
+import {
+  directVoiceCommand,
+  shouldSpeakVoiceUpdate,
+  speakVoiceTurn,
+} from "../model/voiceReplyPolicy";
+import { directWindowFocus, focusVoiceWindow } from "../model/voiceWindowFocus";
+import { chooseVoiceApp } from "../model/voiceAppDecision";
+import { localHostRequest } from "../../connections/public/localHost";
 import { saveVoiceSettingsPatch } from "../model/voiceSettingsSave";
 import {
   classifyVoiceFailure,
@@ -110,10 +119,12 @@ import {
   recordVoiceWork,
   runVoiceWork,
   voiceWorkCall,
+  voiceWorkCreates,
   type VoiceWorkCall,
 } from "../model/voiceWorkGuard";
 import {
   HostNarrationDedupe,
+  narrationUpdateEvent,
   parseFollowedNarration,
   settleHostNarration,
   voiceAnnouncementsOpen,
@@ -306,6 +317,8 @@ export type VoiceCompanionProps = {
   onWorkspaceOutlet?: (outlet: VoiceWorkspaceOutlet | undefined) => void;
   activeId?: string;
   sessions: Session[];
+  liveAgents?: readonly VoiceElsewhereSession[];
+  onOpenLiveSession?: (sessionId: string) => void;
   onSubmit: (sessionId: string, text: string) => boolean | Promise<boolean>;
   onStop: (sessionId: string) => void;
   /** Stops like `onStop`, but fails with the reason instead of showing it, for the voice tool. */
@@ -805,6 +818,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       setJobReview(null);
       if (pending.released)
         announce({
+          event: "attention",
           id: `review:${pending.review.id}:expired`,
           data: voiceJobReviewClosedUpdate("expired"),
           speech: t("The job review expired. No jobs were created."),
@@ -925,9 +939,8 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         const id = ledger.start(pending.work);
         if (id) ledger.settle(id, receipt);
         const spoken = voiceJobsAcceptedSpeech(jobs);
-        if (loadVoiceSettings().replyMode !== "always") setMessage(spoken);
-        else if (!client.current?.speak(spoken))
-          announce({ id: `review:${pending.review.id}:started`, data: spoken, speech: spoken });
+        // Acceptance may mean queued. The ledger announces the actual start.
+        setMessage(spoken);
       }
     } catch (cause) {
       if (pendingJobs.current === pending) {
@@ -1400,6 +1413,28 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   }
   const realtime = settings.mode === "local" ? undefined : REALTIME[settings.mode];
   const wanted = narrationWanted(assistantSnapshot?.profile);
+  const allowNarration = useEffectEvent((kind: string, eventId: string) => {
+    const activity = assistantSnapshot?.activity?.find((item) => item.id === eventId);
+    const eventType = narrationUpdateEvent(kind, eventId, activity?.kind);
+    if (!eventType) return true;
+    if (!shouldSpeakVoiceUpdate(settings, eventType)) return false;
+    const sessionId = parseFollowedNarration(eventId)?.sessionId;
+    const jobId = activity?.jobId;
+    if (!sessionId && !jobId) return true;
+    const source = ledger
+      .entries()
+      .slice()
+      .reverse()
+      .find(
+        (entry) =>
+          (sessionId && entry.sessionIds.includes(sessionId)) ||
+          (jobId && entry.jobIds.includes(jobId)),
+      );
+    if (!source) return true;
+    if (!voiceWorkVisible(source) || !speakVoiceTurn(source.request, "always")) return false;
+    // The ledger announces these job transitions already. Keep distinct problem notices.
+    return !activity?.jobId || !["job.running", "job.done", "job.waiting"].includes(activity.kind);
+  });
   useEffect(() => {
     setNarrationGeneration(undefined);
     const runtime = client.current;
@@ -1507,7 +1542,9 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         let queued = false;
         const covered = narrationDedupe.desktopCovers(event.eventId);
         const handed = !covered && narrationDedupe.desktopHandedOff(event.eventId);
-        if (covered || handed) {
+        if (!allowNarration(event.kind, event.eventId)) {
+          // Settle without a playback receipt. Do not replay after a preference change.
+        } else if (covered || handed) {
           // The work ledger already played this session event, or handed it to a provider
           // without receipts: settle without speaking again.
         } else if (current()) {
@@ -1612,6 +1649,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       !choice &&
       !jobReview,
     status: voiceSessionStatus,
+    speakUpdate: (event) => shouldSpeakVoiceUpdate(settings, event),
     deliver: (update) => {
       // The Host narrated this session event while the update waited: it is already heard.
       if (narrationDedupe.hostCovers(update.keys)) return true;
@@ -1633,14 +1671,14 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         .catch(() => {});
       return true;
     },
-    // Never accumulate silent completions to play after a later mode change.
-    // In Always mode a submitted session has its own "Agent turn ended" announcement.
+    // A per-request silence instruction also applies to the asynchronous outcome.
     skip: (entry) =>
       silentMode ||
       !voiceWorkVisible(entry) ||
-      (settings.replyMode === "always"
-        ? entry.tool === "submit_work"
-        : entry.progress === "finished"),
+      !speakVoiceTurn(entry.request, "always") ||
+      (settings.replyMode === "always" &&
+        entry.tool === "submit_work" &&
+        entry.progress === "finished"),
   });
   const sequence = useRef(0);
   const consumedSequence = useRef(0);
@@ -1648,7 +1686,10 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   const history = useRef(
     new Map<string, { role: string; text: string; projectIds?: readonly string[] }[]>(),
   );
-  const jobs = useRef(new Map<string, { sawBusy: boolean; assistantId?: string }>());
+  const jobs = useRef(
+    new Map<string, { sawBusy: boolean; assistantId?: string; silent: boolean }>(),
+  );
+  const dispatchAttempt = useRef<"steer" | "work" | null>(null);
   const workAttempt = useRef<{
     sessionId: string;
     text: string;
@@ -2305,6 +2346,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         if (revision === turnRevision.current) historyLoadFailed(cause);
       });
     workAttempt.current = null;
+    dispatchAttempt.current = null;
     turnCaptured.current = true;
     turnSessionId.current = snapshot.sessionId;
     turnProjectPath.current = snapshot.projectPath;
@@ -2328,6 +2370,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     // or retrying a tool call is not a second user authorization.
     const revision = turnRevision.current;
     const previousTurnId = currentExecutionTools(session.blocks).turnId;
+    const silent = !speakVoiceTurn(ownerSpeech.current, "always");
     const result = Promise.resolve().then(async () => {
       if (generation.current !== epoch || !active()) return { accepted: false };
       const accepted = await latest.current.onSubmit(session.id, text);
@@ -2341,6 +2384,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         });
       if (generation.current === epoch && accepted)
         jobs.current.set(session.id, {
+          silent,
           sawBusy: Boolean(session.busy),
           assistantId: session.blocks.filter((block) => block.role === "assistant").slice(-1)[0]
             ?.id,
@@ -2569,6 +2613,82 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       voiceError(cause, t("The voice question context could not be verified for saving.")),
     );
   }
+  const focusAttempt = useRef<
+    | {
+        revision: number;
+        target: string;
+        result: ReturnType<typeof focusVoiceWindow>;
+      }
+    | undefined
+  >(undefined);
+  function focusWindow(args: Record<string, unknown>, epoch: number, active = () => true) {
+    if (
+      epoch !== generation.current ||
+      !active() ||
+      !ownerSpeech.current ||
+      !voiceDisclosureCurrent()
+    )
+      throw new Error("The spoken request is no longer active.");
+    const revision = turnRevision.current;
+    const target = JSON.stringify([args.app, args.title]);
+    if (focusAttempt.current?.revision === revision) {
+      if (focusAttempt.current.target === target) return focusAttempt.current.result;
+      throw new Error("Another window was already requested in this turn.");
+    }
+    const turn = sequence.current;
+    const current = () =>
+      epoch === generation.current &&
+      revision === turnRevision.current &&
+      turn === sequence.current &&
+      active() &&
+      voiceDisclosureCurrent();
+    const result = focusVoiceWindow(
+      args,
+      (call) => realtimeTool("app_tool_call", call, epoch, current),
+      current,
+      (app, allowed) =>
+        chooseVoiceApp(app, allowed, (request) =>
+          localHostRequest("decisionModels.decide", request, true),
+        ),
+    );
+    focusAttempt.current = { revision, target, result };
+    return result;
+  }
+  function consumeWindowFocus(text: string) {
+    if (
+      !latest.current.workspace ||
+      pendingChoice.current ||
+      pendingJobs.current ||
+      loadVoiceSettings().replyMode === "always" ||
+      !voiceDisclosureCurrent()
+    )
+      return false;
+    const target = directWindowFocus(text);
+    if (!target) return false;
+    const epoch = generation.current,
+      revision = turnRevision.current,
+      turn = sequence.current;
+    unansweredTurn.current = "";
+    lastDeliveredAssistant.current = "";
+    setError("");
+    setTranscript(text);
+    setMessage("");
+    setPhase("listening");
+    void focusWindow(target, epoch)
+      .then((result) => {
+        if (result.status !== "completed") throw new Error(result.error);
+      })
+      .catch((error) => {
+        if (
+          generation.current === epoch &&
+          turnRevision.current === revision &&
+          sequence.current === turn &&
+          voiceDisclosureCurrent()
+        )
+          setError(voiceError(error, t("The voice request failed.")));
+      });
+    return true;
+  }
   // Called only after the exact speech candidate and its capture target have been admitted.
   const consumeDirectCommand = useStableCallback((text: string) => {
     if (pendingChoice.current || pendingJobs.current || !voiceDisclosureCurrent()) return false;
@@ -2640,7 +2760,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     text: string,
     session?: Session,
     append = false,
-    played?: () => void,
+    onDelivered?: () => void,
     needsAttention = false,
   ) {
     if (!voiceDisclosureCurrent()) return;
@@ -2658,8 +2778,12 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         needsAttention || /[?？]\s*$/u.test(text),
       )
     ) {
-      // Visible text counts for acknowledgement detection, never as a playback receipt.
       lastDeliveredAssistant.current = append ? `${lastDeliveredAssistant.current} ${text}` : text;
+      // Keep completed text replies in context. Progress and notices have no exchange callback.
+      if (onDelivered) {
+        rememberTurn("assistant", text, append);
+        onDelivered();
+      }
       return;
     }
     const delivered = () => {
@@ -2673,7 +2797,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       lastDeliveredAssistant.current = append ? `${lastDeliveredAssistant.current} ${text}` : text;
       rememberTurn("assistant", text, append);
       transcriptStore.current?.finish();
-      played?.();
+      onDelivered?.();
     };
     const accepted =
       client.current instanceof LocalVoice
@@ -2684,8 +2808,18 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   }
   useEffect(() => {
     for (const [id, job] of jobs.current) {
-      if (holdUpdates) continue;
       const session = findSession(id);
+      if (
+        silentMode ||
+        job.silent ||
+        (session &&
+          (isProjectLocked(session.cwd) ||
+            (props.workspace && !voiceWorkVisible({ projectPath: session.cwd }))))
+      ) {
+        jobs.current.delete(id);
+        continue;
+      }
+      if (holdUpdates) continue;
       if (!session) {
         jobs.current.delete(id);
         continue;
@@ -2705,9 +2839,22 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           .filter((block) => block.role === "assistant")
           .slice(-1)[0]?.text;
         // Do not interrupt the user's newer question; results remain in their original session.
-        if (phase === "listening" && !sideRequest.current) {
+        if (
+          voiceAnnouncementsOpen({
+            status,
+            presence,
+            muted,
+            speakerMuted,
+            holdAnnouncements: holdUpdates,
+            phase,
+            playback,
+          }) &&
+          !choice &&
+          !jobReview &&
+          !sideRequest.current
+        ) {
           jobs.current.delete(id);
-          if (settings.replyMode !== "always") continue;
+          if (settings.replyMode !== "always" || voiceSessionStatus(session).failed) continue;
           // A followed session's finish is also narrated by the Host: one of the two speaks.
           const keys = voiceTurnEndedKeys(id);
           if (narrationDedupe.hostCovers(keys)) continue;
@@ -2722,7 +2869,22 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         }
       }
     }
-  }, [props.sessions, target, phase, holdUpdates, settings.replyMode]);
+  }, [
+    props.sessions,
+    props.workspace,
+    target,
+    status,
+    presence,
+    muted,
+    speakerMuted,
+    phase,
+    playback,
+    choice,
+    jobReview,
+    holdUpdates,
+    silentMode,
+    settings.replyMode,
+  ]);
   useEffect(() => {
     if (!open) return;
     const clamp = () => {
@@ -2942,6 +3104,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         );
       };
       if (latest.current.workspace) {
+        if (consumeWindowFocus(text)) return;
         sessionToWarm = session;
         const decision = await converseWithAssistant({
           session,
@@ -2961,7 +3124,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
               binding.sequence !== sequence.current
             )
               throw new Error("The spoken request is no longer active.");
-            return realtimeTool(
+            return modelTool(
               name,
               args,
               epoch,
@@ -3237,6 +3400,25 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     };
   }
   /** Tools of the cloud companion, with the same readiness checks as local voice. */
+  // Model-generated questions are optional. Native approvals and project selection use
+  // their own handlers and never receive a synthetic answer from this policy.
+  async function modelTool(
+    name: string,
+    args: Record<string, unknown>,
+    epoch: number,
+    active?: () => boolean,
+    wait?: { waitForOwner(): void },
+  ) {
+    if (name === "focus_window") return focusWindow(args, epoch, active);
+    if (name !== "present_choices") return realtimeTool(name, args, epoch, active, wait);
+    const { requestedByOwner, ...choice } = args;
+    if (requestedByOwner !== true)
+      return {
+        kind: "not_presented",
+        next: "No choice was made or approved. Do not retry the card. Use a safe default for routine navigation. For app focus alone, reuse the first matching window. If the intended target of a change remains unclear, ask one short spoken question and wait.",
+      };
+    return realtimeTool(name, choice, epoch, active, wait);
+  }
   async function realtimeTool(
     name: string,
     args: Record<string, unknown>,
@@ -3271,6 +3453,29 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       sessionId: turnCaptured.current ? turnSessionId.current : currentTarget()?.id,
       projectPath,
     });
+    if (!ownerPressedView && (voiceWorkCreates(call) || call.action === "sessions.message")) {
+      const steer = call.action === "sessions.message";
+      const previous = dispatchAttempt.current;
+      if (previous && (steer || previous === "steer"))
+        return {
+          status: "refused",
+          accepted: false,
+          error:
+            "A dispatch was already attempted for this turn. Do not retry or queue a correction.",
+        };
+      if (
+        steer &&
+        (!call.requestId ||
+          call.requestId !== args.requestId ||
+          (args.input as Record<string, unknown>).requestId !== call.requestId)
+      )
+        return {
+          status: "refused",
+          accepted: false,
+          error: "Use one matching requestId for the correction.",
+        };
+      dispatchAttempt.current = steer ? "steer" : "work";
+    }
     const request = carried || acceptedSpeech;
     if (name === "give_jobs") call.requestId ??= newRequestId();
     if (workConnection.current.epoch !== epoch) workConnection.current = { epoch, at: Date.now() };
@@ -3885,6 +4090,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
             unansweredTurn.current = "";
             lostSpeech.current = false;
             voice.cancelNotice();
+            rememberTurn("assistant", pending.text);
             transcriptStore.current?.finish();
           }
         },
@@ -3964,7 +4170,10 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           if (!utterance || generation.current === epoch) setPartialSpeech(utterance);
         },
         consumeOwnerTranscript: (text) =>
-          !voiceDisclosureCurrent() || consumeDirectCommand(text) || consumeOwnerRule(text),
+          !voiceDisclosureCurrent() ||
+          consumeDirectCommand(text) ||
+          consumeOwnerRule(text) ||
+          consumeWindowFocus(text),
         captureTurn: () => {
           const snapshot = currentSpeechTarget();
           return () => captureTurn(snapshot);
@@ -3974,7 +4183,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           if (generation.current === epoch && active) stopLocalLine();
           if (generation.current === epoch && voiceDisclosureCurrent()) setPlayback(active);
         },
-        tool: (name, args, wait) => realtimeTool(name, args, epoch, undefined, wait),
+        tool: (name, args, wait) => modelTool(name, args, epoch, undefined, wait),
         rotate: () => {
           if (generation.current === epoch) recoverRealtime(provider, "rotation", "rotation");
         },
@@ -4398,6 +4607,10 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     }
     if (generation.current !== epoch) return;
     const mode = loadVoiceSettings().mode;
+    if (latest.current.workspace)
+      void localHostRequest("decisionModels.local.start", { taskType: "generic" }, true).catch(
+        () => {},
+      );
     // Cloud modes replace local recognition, the reply provider and local speech.
     if (mode !== "local") return startRealtime(epoch, REALTIME[mode]);
     // Prime native voice enumeration before the first response.
@@ -5210,6 +5423,39 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         }
         hasWork={visibleWork.length > 0}
         activeWorkCount={activeWork.length}
+        liveAgents={
+          bodyVisible && (
+            <VoiceLiveAgents
+              sessions={reachableTargets.sessions}
+              elsewhere={props.liveAgents}
+              compact={compact}
+              visible={(cwd) =>
+                !isProjectLocked(cwd) &&
+                (!reachableTargets.projects ||
+                  reachableTargets.projects.some(
+                    (project) => pathKey(project.path) === pathKey(cwd),
+                  )) &&
+                (globalScope || pathKey(cwd) === pathKey(target?.cwd ?? props.projectPath ?? ""))
+              }
+              onOpenSession={
+                props.onOpenLiveSession
+                  ? (id, cwd) => {
+                      const current =
+                        findSession(id) ??
+                        latest.current.liveAgents?.find((agent) => agent.id === id);
+                      if (
+                        current &&
+                        pathKey(current.cwd) === pathKey(cwd) &&
+                        voiceWorkVisible({ projectPath: cwd })
+                      )
+                        latest.current.onOpenLiveSession?.(id);
+                      else setError(t("That session is no longer available."));
+                    }
+                  : undefined
+              }
+            />
+          )
+        }
         voiceWork={
           <VoiceWorkList
             entries={visibleWork}

@@ -401,6 +401,18 @@ describe("decide: personal data, keys and retries", () => {
       );
     }
   });
+  it("does not wake another model or send app names off-device when the first local source fails", async () => {
+    const api: DecisionSource = { ...localClef, kind: "api", id: "api", endpoint: REMOTE };
+    const { gateway, fetcher } = build(config([api, localClef, { ...localClef, id: "second" }]), {
+      fetchImpl: () => jsonResponse({ answers: {} }),
+    });
+    const result = await gateway.decide(
+      request({ taskType: "generic", personalData: true, firstLocalOnly: true }),
+    );
+    expect(result.sourceChain).toEqual([localClef.id]);
+    expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual([LOCAL]);
+  });
+
   it("returns unavailable for personal data when only remote sources are routed", async () => {
     const api: DecisionSource = {
       id: "api",

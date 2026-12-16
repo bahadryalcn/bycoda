@@ -574,6 +574,67 @@ describe("agent-device sessions on a Mac simulator", () => {
     expect(command.mock.calls.filter(([exe]) => exe === "/usr/bin/plutil")).toHaveLength(1);
     await host.dispose();
   });
+  it.each([true, false])(
+    "maps only the integrated simulator display (available: %s)",
+    async (available) => {
+      const { host, internal, command } = macHost();
+      internal.agentTargets.set("bycoda-ios-sim", "com.example.app");
+      const agent = command.getMockImplementation()!;
+      command.mockImplementation(async (exe, args, options) => {
+        if (exe === "/usr/bin/xcrun" && args[2] === "devices")
+          return JSON.stringify({
+            devices: { ios: [{ udid: "sim", deviceTypeIdentifier: "phone" }] },
+          });
+        if (exe === "/usr/bin/xcrun")
+          return JSON.stringify({
+            devicetypes: [{ identifier: "phone", bundlePath: "/Phone.simdevicetype" }],
+          });
+        if (exe === "/usr/bin/plutil") {
+          if (args.at(-1)?.endsWith("profile.plist"))
+            return JSON.stringify({ modelIdentifier: "iPhone19,3" });
+          expect(args.at(-1)).toMatch(/capabilities\.plist$/);
+          expect(args.slice(0, 3)).toEqual(["-extract", "capabilities.displays", "json"]);
+          return JSON.stringify([
+            { displayType: "tvOut", width: 720, height: 480, scale: 1 },
+            {
+              displayType: "integrated",
+              deviceName: "primary",
+              width: 1320,
+              height: 2868,
+              scale: available ? 3 : 0,
+            },
+          ]);
+        }
+        return agent(exe, args, options);
+      });
+      const press = host.action("sim", {
+        type: "press",
+        x: 330,
+        y: 717,
+        frame: { width: 660, height: 1434 },
+      });
+      if (available) {
+        await press;
+        await host.action("sim", {
+          type: "swipe",
+          x: 0,
+          y: 0,
+          endX: 1433,
+          endY: 659,
+          frame: { width: 1434, height: 660 },
+        });
+        expect(cli(command).filter(([name]) => name === "press" || name === "swipe")).toEqual([
+          ["press", "220", "478", ...selector],
+          ["swipe", "0", "0", "955", "439", ...selector],
+        ]);
+        expect(command.mock.calls.filter(([exe]) => exe === "/usr/bin/plutil")).toHaveLength(2);
+      } else {
+        await expect(press).rejects.toThrow("DEVICE_SCREEN_SIZE_UNAVAILABLE");
+        expect(cli(command).some(([name]) => name === "press")).toBe(false);
+      }
+      await host.dispose();
+    },
+  );
   it("refuses frame input when the simulator profile cannot be read", async () => {
     const { host, internal, command } = macHost();
     internal.agentTargets.set("bycoda-ios-sim", "com.example.app");

@@ -28,7 +28,11 @@ import { loadGlassBlur, normalizeGlassBlur } from "./glassBlur";
 import { loadGlassOpacity, normalizeGlassOpacity } from "./glassOpacity";
 import { loadAppearancePreferences, normalizeAppearancePreferences } from "./appearancePreferences";
 import type { AppearancePreferences } from "./appearancePreferences";
-import { savedMotionChoice } from "./decorativeMotion";
+import {
+  savedMotionChoice,
+  loadFollowSystemMotionEnabled,
+  loadPauseBackgroundsUnfocused,
+} from "./decorativeMotion";
 import {
   loadInteractionTint,
   normalizeInteractionTint,
@@ -116,6 +120,8 @@ export type AppearanceSnapshot = {
     /** Only an explicit choice. Without one, applying the look leaves the owner's setting alone. */
     motionChoice?: boolean;
     tabAnimations?: boolean;
+    followSystemMotion?: boolean;
+    pauseBackgroundsUnfocused?: boolean;
   };
 };
 
@@ -168,6 +174,8 @@ export function captureAppearanceSnapshot(): AppearanceSnapshot {
       crewGrowth: loadCrewGrowthEnabled(),
       ...(motionChoice === undefined ? {} : { motionChoice }),
       tabAnimations: loadTabAnimationsEnabled(),
+      followSystemMotion: loadFollowSystemMotionEnabled(),
+      pauseBackgroundsUnfocused: loadPauseBackgroundsUnfocused(),
     },
   };
 }
@@ -275,6 +283,8 @@ export function normalizeAppearanceSnapshot(input: unknown): AppearanceSnapshot 
       showCrew: flag(raw.motion.showCrew),
       crewGrowth: flag(raw.motion.crewGrowth),
       tabAnimations: flag(raw.motion.tabAnimations),
+      followSystemMotion: flag(raw.motion.followSystemMotion),
+      pauseBackgroundsUnfocused: flag(raw.motion.pauseBackgroundsUnfocused),
       motionChoice: flag(raw.motion.motionChoice),
     };
     const entries = Object.entries(motion).filter(([, value]) => value !== undefined);

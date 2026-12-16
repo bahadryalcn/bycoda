@@ -2826,6 +2826,53 @@ for (const [theme, width] of [
     await expect(page.getByLabel("Picker activation")).toHaveText("/fixture/visual-project");
   });
 
+  for (const appearance of ["light", "dark"]) {
+    test(`search dialog fits results and restores focus ${appearance} ${width}`, async ({
+      page,
+    }) => {
+      await initializeChatLayout(page);
+      await page.setViewportSize({ width, height: 738 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(
+        "/tests/browser/chat/composer-extras.html?picker-root-consumers&search-dialog",
+      );
+      await page.evaluate(
+        (light) => document.documentElement.classList.toggle("theme-light", light),
+        appearance === "light",
+      );
+      const dialog = page.getByRole("dialog");
+      const input = dialog.getByRole("combobox");
+      await expect(dialog.getByRole("option")).toHaveCount(24);
+      await expect(dialog.getByRole("option").nth(3)).toBeInViewport({ ratio: 1 });
+      await input.clear();
+      await expect(dialog.locator("[data-search-empty]")).toBeVisible();
+      const compact = await dialog.boundingBox();
+      const inputTop = (await input.boundingBox())!.y;
+      await input.fill("visual");
+      await expect(dialog.getByRole("option").nth(3)).toBeInViewport({ ratio: 1 });
+      expect((await dialog.boundingBox())!.height).toBeGreaterThan(compact!.height);
+      await input.press("ArrowDown");
+      expect((await input.boundingBox())!.y).toBeCloseTo(inputTop, 0);
+      await page.screenshot({
+        path: `temp/verification/search-fit/dialog-${appearance}-${width}.png`,
+      });
+      await dialog.getByRole("button", { name: "Full screen" }).click();
+      await expect(page.locator("[data-root-search] input")).toBeFocused();
+      await page.screenshot({
+        path: `temp/verification/search-fit/page-${appearance}-${width}.png`,
+      });
+      await page.locator("[data-root-search]").getByRole("button", { name: "Restore" }).click();
+      await expect(input).toBeFocused();
+      await expect(input).toHaveValue("visual");
+      await page.setViewportSize({ width: 320, height: 540 });
+      await expect(dialog.getByRole("option").nth(2)).toBeInViewport({ ratio: 1 });
+      await expect(input).toBeFocused();
+      await input.fill("visual-project-39");
+      await expect(dialog.getByRole("option")).toHaveCount(1);
+      await expect(dialog.getByRole("option")).toBeInViewport({ ratio: 1 });
+    });
+  }
+
   test(`search content disclosure geometry ${theme} ${width}`, async ({ page }) => {
     await initializeChatLayout(page);
     await page.setViewportSize({ width, height: 1200 });

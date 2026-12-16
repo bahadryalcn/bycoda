@@ -417,7 +417,7 @@ describe("HTTP MCP cancellation plumbing", () => {
     const s = await setup();
     vi.spyOn(s.mcpHub, "hosted").mockResolvedValue({
       name: "demo",
-      source: "user",
+      source: "claude",
       sources: ["claude"],
       aliases: [],
       kind: "stdio",
@@ -512,7 +512,7 @@ describe("HTTP MCP cancellation plumbing", () => {
     const s = await setup();
     vi.spyOn(s.mcpHub, "hosted").mockResolvedValue({
       name: "demo",
-      source: "user",
+      source: "claude",
       sources: ["claude"],
       aliases: [],
       kind: "stdio",

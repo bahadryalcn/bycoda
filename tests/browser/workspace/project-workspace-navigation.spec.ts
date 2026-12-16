@@ -1,5 +1,27 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+test("resting project names follow passive text and recover on hover", async ({ page }) => {
+  await page.goto("/tests/browser/workspace/project-workspace-navigation.html?nested-workspaces");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const project = page
+    .locator("[data-project-primary]:not([aria-current]) [data-project-name]")
+    .first();
+  await expect(project).toBeVisible();
+  const color = () => project.evaluate((node) => getComputedStyle(node).color);
+  const resting = await color();
+  await page.evaluate(() =>
+    document.documentElement.style.setProperty("--ui-passive-text-strength", "55%"),
+  );
+  await expect.poll(color).not.toBe(resting);
+  await project.hover();
+  const active = await color();
+  expect(active).not.toBe(resting);
+  await page.evaluate(() =>
+    document.documentElement.style.setProperty("--ui-passive-text-strength", "90%"),
+  );
+  expect(await color()).toBe(active);
+});
+
 test("opens a synced Windows workspace from its parent group", async ({ page }, testInfo) => {
   await page.goto(
     "/tests/browser/workspace/project-workspace-navigation.html?layout=1&synced-workspace",

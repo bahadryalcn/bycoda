@@ -1,3 +1,4 @@
+import { applyHarnessEvent } from "../../src/integrations/harness/core/apply";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -84,6 +85,16 @@ describe("extractSessionUsageEvents", () => {
       actorKind: "main",
       parentSessionId: null,
     });
+  });
+
+  it("keeps unreported Antigravity measurements unknown", () => {
+    const [event] = extractSessionUsageEvents({
+      session: sessionOf("s", "antigravity", [
+        turn("t", NOW, { turnMetrics: { outputTokens: 5 } }),
+      ]),
+      projectCwd: "",
+    });
+    expect(event).toMatchObject({ input: null, cacheRead: null, output: 5, cacheWrite5m: null });
   });
 
   it("removes the cached share from codex input", () => {
@@ -254,6 +265,39 @@ const eventCount = async (store: HostStore, where = "1=1", ...params: string[]) 
   );
 
 describe("syncSessionUsageToLedger", () => {
+  it("replaces a local Antigravity snapshot with direct counters on the same persisted turn", async () => {
+    const { store, project } = await openStore();
+    const base = sessionOf("host", "antigravity", [turn("t1", NOW - 1000)], {
+      providerSessionId: "native",
+    });
+    const local = applyHarnessEvent(base, {
+      type: "turn.metrics",
+      inputTokens: 120,
+      cacheReadTokens: 200,
+      outputTokens: 15,
+    });
+    const sync = (session: Session) =>
+      syncSessionUsageToLedger(store, hostSession(session, project.id), NOW);
+    const total = () =>
+      store.db
+        .prepare(
+          "SELECT count(*) AS n,sum(input_tokens+cache_read_tokens+output_tokens) AS tokens FROM usage_events WHERE source='host_turn'",
+        )
+        .get();
+    await sync(local);
+    await sync(local);
+    expect(await total()).toMatchObject({ n: 1, tokens: 335 });
+    const direct = applyHarnessEvent(local, {
+      type: "turn.metrics",
+      inputTokens: 130,
+      cacheReadTokens: 200,
+      outputTokens: 15,
+    });
+    await sync(direct);
+    await sync(direct);
+    expect(await total()).toMatchObject({ n: 1, tokens: 345 });
+  });
+
   it("writes each turn once however often the session is synced", async () => {
     const { store, project, directory } = await openStore();
     const value = hostSession(

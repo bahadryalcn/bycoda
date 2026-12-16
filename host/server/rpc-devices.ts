@@ -18,8 +18,14 @@ import type { ServerBindings } from "./bindings";
 import type { OwnerRpcRequest } from "./owner-rpc-context";
 import { saveDisabledModels } from "../providers/disabled-models";
 import { saveDisabledProviders } from "../providers/disabled-providers";
-import { readBykitStatus, saveBykitAutoUpdate, saveBykitEnabled } from "../bykit/bykit-hint";
+import {
+  readBykitEnabled,
+  readBykitStatus,
+  saveBykitAutoUpdate,
+  saveBykitEnabled,
+} from "../bykit/bykit-hint";
 import { clearConversationToolsBridgeCache } from "../../src/integrations/harness/core/conversationToolsBridge";
+import { invalidateBykitLaunches } from "../../src/integrations/harness/core/bykitLaunch";
 import { readAgentDevicesEnabled, saveAgentDevicesEnabled } from "../devices/device-agent-access";
 import { deviceRecordingsOf } from "../devices/device-recording";
 import { handleSshSourceRpc, type SshSourceMethod } from "../devices/ssh/ssh-source-rpc";
@@ -76,6 +82,7 @@ export async function handleDevicesRpc(
     | "scopedDesktopCall"
     | "invalidateModelCatalog"
     | "bykitUpdater"
+    | "mcpHub"
   >,
   request: OwnerRpcRequest,
 ): Promise<void> {
@@ -171,16 +178,17 @@ export async function handleDevicesRpc(
       )
         dependencies.invalidateModelCatalog();
       if (request.params.bykitInstructions !== undefined) {
+        const previous = await readBykitEnabled(dependencies.engine.store);
         const enabled = await saveBykitEnabled(
           dependencies.engine.store,
           request.params.bykitInstructions,
         );
-        clearConversationToolsBridgeCache();
-        void (
-          enabled
-            ? dependencies.bykitUpdater.syncGlobalSetup()
-            : dependencies.bykitUpdater.uninstallGlobalSetup()
-        ).catch((error) => console.warn("Global bykit setup sync failed", error));
+        if (enabled !== previous) {
+          invalidateBykitLaunches();
+          // Warm providers compare the publication generation before reusing their launch.
+          dependencies.mcpHub.resetPublications();
+          clearConversationToolsBridgeCache();
+        }
       }
       if (request.params.bykitAutoUpdate !== undefined)
         await saveBykitAutoUpdate(dependencies.engine.store, request.params.bykitAutoUpdate);

@@ -34,7 +34,11 @@ function raceAbort<T>(run: () => Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 
-function pageOf(result: CallResult, { path, stream, format }: PlanSource, delivered?: string) {
+export function pageOf(
+  result: CallResult,
+  { path, stream, format }: PlanSource,
+  delivered?: string,
+) {
   if (result.isError) throw new Error("MCP read failed. Inspect the source separately.");
   if (format === "media") {
     const media = result.media ?? [];
@@ -151,6 +155,7 @@ export async function sourceRows(
   read: (source: PlanSource) => Promise<CallResult>,
   signal: AbortSignal,
   options: {
+    cursorPath?: string;
     streamMaxRows?: number;
     streamMaxPages?: number;
     onPage?: (rows: number) => void;
@@ -180,26 +185,38 @@ export async function sourceRows(
     }
   }
   const counts = source.countBy ? new Counts(source.countBy, source.countTrue) : undefined;
-  const nextPage = source.stream
+  let nextPage = source.stream
     ? paginator(source, { maxPages: streamMaxPages, maxRows: streamMaxRows })
     : undefined;
   let state: Row | undefined = source.reduce ? { ...source.reduce.initial } : undefined;
   let total = 0;
+  let collected: Row[] | undefined;
+  let collectedBytes = 2;
   let current: CallResult | undefined = first;
   for (let page = 1; ; page++) {
     signal.throwIfAborted();
-    let parsed: ReturnType<typeof pageOf> | undefined = pageOf(
-      current!,
-      source,
-      options.takePage?.(current!),
-    );
+    const delivered = options.takePage?.(current!);
+    let parsed: ReturnType<typeof pageOf> | undefined = pageOf(current!, source, delivered);
+    // Keep complete single-page root objects intact. Only collect bounded
+    // JSON pages when the tool accepts cursors and supplies a continuation.
+    if (
+      page === 1 &&
+      options.cursorPath &&
+      parsed.root?.nextCursor != null &&
+      parsed.root.nextCursor !== ""
+    ) {
+      nextPage = paginator(source, { maxPages: 16, maxRows: 10000 });
+      source = { ...source, path: options.cursorPath, stream: true };
+      parsed = pageOf(current!, source, delivered);
+      collected = [];
+    }
     current = undefined;
     const rowCount = parsed.rows.length;
     total += rowCount;
     if (source.stream && total > streamMaxRows)
       throw new Error(`Stream exceeds ${streamMaxRows} rows. Narrow the query.`);
     if (!source.stream) assertCompleteSinglePage(parsed.root, rowCount, parsed.envelope);
-    if (!counts && !state) {
+    if (!counts && !state && !collected) {
       options.onPage?.(rowCount);
       return parsed.rows;
     }
@@ -211,7 +228,16 @@ export async function sourceRows(
     let pageRows: Row[] | undefined = parsed.rows;
     // Release the parsed page envelope before awaiting reducer workers or the next page.
     parsed = undefined;
-    if (state && source.reduce) {
+    if (collected) {
+      collectedBytes +=
+        Buffer.byteLength(JSON.stringify(pageRows)) -
+        2 +
+        (pageRows.length && collected.length ? 1 : 0);
+      if (total > 10000 || collectedBytes > 524288 || (next && (page >= 16 || total >= 10000)))
+        throw new Error("Cursor read too large. Use groupBy or a streaming reducer.");
+      collected.push(...pageRows);
+      pageRows = undefined;
+    } else if (state && source.reduce) {
       const currentState = state;
       const code = source.reduce.code;
       const chunkRows = pageRows;
@@ -227,6 +253,7 @@ export async function sourceRows(
     current = await raceAbort(() => read(next), signal);
   }
   signal.throwIfAborted();
+  if (collected) return collected;
   const rows = state ? [state] : counts!.rows();
   if (source.stream) summaries.put([first], JSON.stringify(rows), key);
   return rows;

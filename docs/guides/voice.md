@@ -414,8 +414,10 @@ want, offering the unfinished topic as a question instead of continuing it. Afte
 six hours or on a new day it greets for the time of day and offers, without
 reading it, a summary of the day. Shorter pauses and automatic reconnects simply
 continue.
-Assistant speech enters voice history after playback completes. When a reply is
-cut off and word-level playback alignment is unavailable, its unconfirmed text
+In silent mode, completed text replies enter voice history so a short follow-up
+can refer to the previous answer. Spoken replies enter history after playback
+completes. When a reply is cut off and word-level playback alignment is
+unavailable, its unconfirmed text
 is omitted from voice history; verified operation results remain intact. Generated
 text may still be visible in the panel. An incomplete global project directory
 limits reusable context proof without being reported as a failed transcript save;
@@ -447,6 +449,27 @@ history is not deletable through these tools. “Stop it” or “bunu durdur”
 the bound session; a bare “stop” or “durdur” only silences speech. “Stop everything”,
 “her şeyi durdur” or “acil durdur” pauses all assistant work immediately without
 closing voice or stopping unrelated manual conversations. Unknown operation outcomes remain visible instead of being replayed.
+
+When you ask to open or focus an app, voice can reuse an existing window without
+asking you to choose one. Name a window or profile to target it. If a missing
+detail could send text or make a change in the wrong place, the assistant asks
+one short question. Ask to see options to get a clickable choice card.
+
+With Automatic or Never, a standalone command such as “Bring Chrome to the
+front” or “Chrome’u öne getir” can run immediately after transcription. Other
+phrasing can use the same window controls through one assistant tool. The
+desktop checks access, selects an existing window and confirms focus. A named
+title must match one window. A title alone requires one approved app. The
+shortcut cannot launch apps, enter text or approve permissions. Always keeps
+the spoken response path.
+
+Workspace voice prepares the first configured local model for generic decisions
+in the background. Exact app names and window titles skip the model. For an
+app alias, the model receives only the requested app name and approved app
+names on this computer. The suggestion must agree with a unique name match
+and reach at least 85% confidence. Voice gives the model 200 ms and waits up
+to 220 ms including communication. On uncertainty or timeout, only the original
+name goes through the usual desktop checks. No other decision source is tried.
 
 Clickable choice cards accept option labels, spoken numbers/ordinals and keyboard
 selection. Each new card plays a short notification sound, including when the voice
@@ -918,10 +941,11 @@ the microphone.
 
 **Settings → Permissions** lists every OS permission bycoda uses (microphone,
 camera, screen recording, accessibility, notifications, Full Disk Access) with
-the system's current answer. A permission that is already allowed shows only its
-badge. **Allow** opens the system prompt for permissions such as the microphone.
-**Review access** opens a compact dialog with the next step. **Open settings**
-opens the relevant system pane and the dialog checks access when you return.
+the system's current answer. **Give access** opens the system prompt when available,
+the relevant settings pane, or a guide for permissions that require extra steps.
+**Revoke access** opens the system pane where you can turn access off. The app
+checks again when you return. **Revoke full access** under File access switches
+to **Selected folders only** and preserves existing folder grants.
 Permissions the system does not ask for collapse into one line.
 
 Native macOS and Windows denial messages offer **Review access** in the
@@ -949,6 +973,21 @@ A newer accepted transcript cancels an older
 pending side reply and prevents a stale decision from submitting work. An acoustic
 onset alone does not cancel the reply or stop playback.
 
+Live captions are a preview. Only the accepted final transcript can start work.
+The microphone can keep listening while tools run. A finished utterance can wait
+for a pending tool before its own response starts. The assistant filters playback
+echo and respects the interruption setting.
+
+The voice window shows running sessions, active subagents and requests for input
+within the selected scope. Open the counts for details. A delegated child counts
+under its parent. Completed and queued work do not inflate the running count.
+The separate floating overlay outside the app keeps its existing controls.
+
+To correct running work, name the original session. Voice can send a correction
+to the exact run reported by the Host when that provider supports steering.
+A changed run or an uncertain receipt stops the attempt. No new turn is queued.
+Existing permissions, approvals and work ownership still apply.
+
 ### When the assistant speaks
 
 Choose **Settings > Voice assistant > Conversation > Voice reply**. **Automatic**
@@ -958,6 +997,11 @@ replies can also ask for missing details or report a rejected submission.
 talking. **Always** includes spoken confirmations. Add “quietly” or “sessizce”
 to silence one request. Say “Sessiz moda geç”, “Sadece gerektiğinde konuş” or
 “Her zaman konuş” on its own to save a different mode. Speaker mute is separate.
+
+In **Automatic**, use **Spoken notices** to choose which updates to hear. By
+default, work starts and progress are quiet. Completion and requests for attention
+are spoken. These choices are saved when switching modes. Updates wait while you
+are speaking, answering a question or listening to another reply.
 
 For quiet turns the Local voice skips synthesis and OpenAI Realtime requests text
 output. Grok can still generate audio, which the app discards. A quiet turn can
@@ -1012,13 +1056,15 @@ its provider. Computer Use priority controls the desktop tool independently.
 For an ambiguous tracked job, the Host skips classification when both speed
 and depth keep the same pool and model order. Otherwise, concurrent requests
 for the same job share one local decision using up to 480 characters of the job
-brief. If the answer is uncertain, unavailable or late (400 ms), the saved
+brief. Only the first eligible local source is tried. If the answer is
+uncertain, unavailable or late (200 ms), the saved
 order applies. A preference needs at least 85% confidence. The Host checks
 account eligibility while it waits for advice. It prepares the planner and
 worker selections together and checks both before creating the job's epic.
 Clear requests such as “Open Photo Studio” skip classification. This
 classification stays local. The chosen worker may still use its configured
-cloud provider.
+cloud provider. The time limit covers the routing decision only. Workers keep
+the configured subagent and advisor choices where supported by the provider.
 
 The app submits up to three independent project requests at once. Overlapping
 projects and quick actions are submitted in sequence. Ordered jobs wait for the
@@ -1301,8 +1347,9 @@ wait, launch, clipboard and act (`desktop.status`, `desktop.snapshot`, `desktop.
 `desktop.clipboard` and `desktop.act`). With OpenAI Realtime, screenshots and browser
 frames reach the assistant as real images. Grok and local replies cannot see images and
 say so; they read app contents through snapshots and find instead. Large snapshots are
-paged: the assistant reads more with the returned cursor. Every action uses up its
-snapshot and returns a fresh one for the next step. Beyond clicking and typing,
+paged using the returned cursor. Each action consumes its snapshot. After verified
+window focus, the assistant requests a fresh snapshot only if it needs to act again.
+Other actions normally return a fresh snapshot. Beyond clicking and typing,
 `desktop.act` can press key chords (such as Ctrl+S), scroll an element by direction and
 amount, hover, drag one element onto another and bring the window to the front. Key
 chords, hover, drag and window focus need the physical-input grant; scroll runs
@@ -1323,7 +1370,9 @@ background, so the target app does not take focus and needs no OS grant. If an a
 background input, the action reports that delivery failed; with the physical-input grant
 the assistant can repeat it in the foreground. Check and uncheck read the toggle first and
 leave an already-correct one alone; hover and drag move the real pointer (physical-input
-grant, 100% scaled primary display). Collapse, scroll-to and focus have no Cua Driver
+grant, 100% scaled primary display). If the driver cannot confirm the intended window
+is in front, hover and drag stop before moving the pointer. Window focus uses
+`focus-window`. Collapse, scroll-to and control-level focus have no Cua Driver
 primitive on Windows and return an unsupported refusal without touching the app. Every permission mode, app approval, Stop
 and History record work the same with either driver. Changing the driver takes effect
 after saving and starts with that driver's own verified helper. Observations and element refs belong to the captured
@@ -1414,14 +1463,19 @@ microphone listens on this computer only for your wake phrase. The assistant
 avatar shows a green dot while listening and an amber dot when listening needs
 attention. Select the assistant's avatar or name to open the companion; hover
 or focus it to hear the wake status. Short sounds are recognized with the local
-voice pack (never a cloud provider), compared with the phrase and discarded;
-nothing is saved or sent. On a match the listener releases the microphone. The
-workspace comes forward and opens the voice companion, even when the keyboard
-and mouse have been idle. Saying your sleep phrase on its own, optionally
-followed by the assistant's name, ends the conversation and returns to Ready with
-the microphone closed; running work continues. Defaults follow the voice (or app)
-language, for example "Hey {name}" and "Görüşürüz" in Turkish, and update when the
-language changes until you type your own (2 to 40 characters). Without the local
+voice pack, compared with the phrase and discarded. The voice provider you select
+handles the live conversation only after activation. For example, with OpenAI
+selected, waiting for your phrase still happens on this device. The local Whisper
+listener uses individual words from multiword phrases to help recognize names.
+This vocabulary stays separate from dictation and conversation transcripts.
+Audio from this listener is never saved or sent to the cloud. On a match the
+listener releases the microphone. The workspace comes forward and opens the
+voice companion, even when the keyboard and mouse have been idle. Saying your
+sleep phrase on its own, optionally followed by the assistant's name, ends the
+conversation and returns to Ready. Local wake listening can resume while work
+continues. Defaults follow the voice or app language, for example "Hey {name}"
+and "Görüşürüz" in Turkish. They update when the language changes until you
+type your own (2 to 40 characters). Without the local
 voice pack the status says **Wake phrase needs the local voice pack**; after
 many bursts of background speech it pauses for five minutes. The semantic turn
 experiment does not enable the wake phrase.
@@ -1452,7 +1506,7 @@ accessibility, notifications, camera and Full Disk Access. Each row lists its us
 Opening this page reads status without asking for access. Unknown means bycoda could
 not read the OS answer, not that access is allowed.
 
-Choose **Review access** and follow the instructions in the dialog.
+Choose **Give access** and follow the system prompt or instructions.
 For Accessibility, Screen Recording and Full Disk Access on macOS, choose
 **Open settings** to reach the system pane. When there is room, a small bycoda
 card sits next to System Settings. Drag the bycoda row directly into the

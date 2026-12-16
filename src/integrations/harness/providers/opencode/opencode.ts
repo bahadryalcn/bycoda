@@ -1,3 +1,4 @@
+import { bykitLaunchChanged } from "../../core/bykitLaunch";
 import { errorText } from "../../../../shared/lib/errors";
 import {
   queueProviderOperation,
@@ -875,6 +876,7 @@ async function ensureLive(
   if (
     existing &&
     existing.cwd === input.cwd &&
+    !bykitLaunchChanged(existing.handle) &&
     existing.archiveDelegateHistory === (input.archiveDelegateHistory === true) &&
     existing.chatOnly === leanContext(input.modelSettings) &&
     existing.autoCompact === input.modelSettings?.autoCompact

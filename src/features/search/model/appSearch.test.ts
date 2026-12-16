@@ -58,6 +58,15 @@ describe("loaded result limits", () => {
     preview: "needle",
   }));
 
+  it("includes another file before repeated lines fill All without changing Files order", () => {
+    const other = { ...content[0], id: "other", path: "/repo/other" };
+    const rows = [...content, other];
+    const result = groupHitsWithCounts(rows, "all");
+    expect(result.grouped.content[1]).toBe(other);
+    expect(result.counts.content).toEqual({ available: 50, shown: 12, omitted: 38 });
+    expect(groupHits(rows, "files").content[1]).toBe(content[1]);
+  });
+
   it("reports local omissions below a backend cap without changing exact locations", () => {
     const result = groupHitsWithCounts(content, "files");
     expect(result.counts.content).toEqual({ available: 49, shown: 48, omitted: 1 });
@@ -75,6 +84,38 @@ describe("loaded result limits", () => {
 });
 
 describe("searchConversationTitles", () => {
+  it("puts an exact project and literal file content ahead of scattered title letters", () => {
+    const titles = searchConversationTitles(
+      [summary("s", "/repo", "Büyük ekran kod inceleme raporu")],
+      "bekir",
+    );
+    expect(titles).toHaveLength(1);
+    const projects = searchRecentProjects([{ path: "/repo/BEKİR", openedAt: 1 }], "bekir", {});
+    const rows = groupHits(
+      [
+        ...titles,
+        ...projects,
+        ...hitsFromContentMatches([
+          { path: "/repo/a", relative: "a", line: 1, column: 1, preview: "bekir" },
+        ]),
+      ],
+      "all",
+    );
+    expect(flattenGrouped(rows, "bekir").map((hit) => hit.kind)).toEqual([
+      "project",
+      "content",
+      "conversation",
+    ]);
+  });
+
+  it("keeps a literal Turkish title above a more recent fuzzy match", () => {
+    const hits = searchConversationTitles(
+      [summary("recent", "/repo", "Bek ir", Date.now()), summary("exact", "/repo", "BEKİR")],
+      "bekir",
+    );
+    expect(hits[0]).toMatchObject({ sessionId: "exact", positions: [0, 1, 2, 3, 4] });
+  });
+
   it("still finds a provider prefix hidden from the display title", () => {
     const hits = searchConversationTitles(
       [{ id: "s", cwd: "/tmp", harness: "cursor", title: "cursor · Fix sidebar", updatedAt: 1 }],

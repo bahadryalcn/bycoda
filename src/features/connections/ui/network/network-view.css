@@ -145,9 +145,16 @@
   stroke-dasharray: 4 4;
 }
 
-.network-mesh-edge[data-dimmed="true"],
-.network-mesh-edge-label[data-dimmed="true"] {
+.network-mesh-edge[data-dimmed="true"] {
   opacity: 0.24;
+}
+
+.network-mesh-edge-label[data-dimmed="true"] .network-mesh-edge-label-text {
+  fill: var(--ui-text-secondary);
+}
+
+.network-mesh-edge-label[data-dimmed="true"] .network-mesh-edge-label-bg {
+  stroke: var(--ui-pane-border);
 }
 
 .network-mesh-edge-label-bg {
@@ -194,7 +201,7 @@
 }
 
 .network-mesh-node[data-dimmed="true"] {
-  opacity: 0.28;
+  opacity: 0.65;
 }
 
 .network-mesh-node-box {
@@ -341,6 +348,8 @@
 /* ── Unified list view ───────────────────────────────────────────────────── */
 
 .network-list {
+  max-block-size: clamp(15rem, 40dvh, 28rem);
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: var(--ui-space-4);
@@ -349,6 +358,7 @@
 }
 
 .network-list-section {
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: var(--ui-space-2);
@@ -412,7 +422,7 @@
 .network-inspector-body {
   display: flex;
   flex-direction: column;
-  gap: var(--ui-space-4);
+  gap: var(--ui-space-2);
   min-inline-size: 0;
 }
 
@@ -426,6 +436,8 @@
 }
 
 .network-inspector-identity {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   display: flex;
   align-items: center;
   gap: var(--ui-space-2);
@@ -546,4 +558,17 @@
   flex-direction: column;
   gap: var(--ui-space-4);
   min-inline-size: 0;
+}
+
+.network-device-list {
+  display: grid;
+  gap: var(--ui-space-4);
+  min-inline-size: 0;
+  max-block-size: clamp(16rem, 48dvh, 32rem);
+  overflow-y: auto;
+}
+
+.network-device-list:empty,
+.network-advanced-anchor:empty {
+  display: none;
 }

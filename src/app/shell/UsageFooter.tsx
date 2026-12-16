@@ -158,7 +158,7 @@ export function UsageFooter({
   const [focused, setFocused] = useState(false);
   const [stripVisible, setStripVisible] = useState(true);
   const popoverAnchor = useRef<HTMLDivElement>(null);
-  const inflight = useRef<Promise<void> | null>(null);
+  const inflight = useRef<Promise<void | boolean> | null>(null);
   // Set only by refresh; null for consume/reconnect operations, which refresh joins as before.
   const inflightKey = useRef<string | null>(null);
   // A legacy thread without a pin runs on "default", not the current default.
@@ -204,22 +204,22 @@ export function UsageFooter({
     : unavailableRateLimits("claude", "This conversation uses a removed account");
 
   const refresh = useCallback((provider: RateLimitProvider, accountId = "default") => {
-    const targets: [RateLimitProvider, string][] = [[provider, accountId]];
     // A refresh for another account or provider set must not join this one.
-    const key = JSON.stringify(targets);
+    const key = JSON.stringify([provider, accountId]);
     if (inflight.current && (inflightKey.current === null || inflightKey.current === key))
       return inflight.current;
     setRefreshing(true);
-    const run = Promise.allSettled(
-      targets.map(([provider, accountId]) => loadRateLimits(provider, accountId, true)),
-    )
-      .then(() => undefined)
+    const run = loadRateLimits(provider, accountId, true)
+      .then(
+        (result) => result.status === "ok",
+        () => false,
+      )
       .finally(() => {
         if (inflight.current === run) {
           inflight.current = null;
           inflightKey.current = null;
+          setRefreshing(false);
         }
-        setRefreshing(false);
       });
     inflight.current = run;
     inflightKey.current = key;
@@ -482,7 +482,9 @@ export function UsageFooter({
   // hidden one. The conversation's own provider wins a tie.
   const fullest = providerEntries.reduce<UsageProviderEntry | undefined>((best, entry) => {
     if (!best) return entry;
-    const lead = peakUsedPercent(entry.props.limits) - peakUsedPercent(best.props.limits);
+    const lead =
+      (peakUsedPercent(entry.props.limits, now) ?? 0) -
+      (peakUsedPercent(best.props.limits, now) ?? 0);
     return lead > 0 || (lead === 0 && entry.provider === session?.harness) ? entry : best;
   }, undefined);
 
@@ -498,9 +500,9 @@ export function UsageFooter({
           const selected = activeEntry?.provider === entry.provider;
           const limits = entry.props.limits;
           const disconnected = providerAccountSignedOut(limits);
-          const peak = peakUsedPercent(limits);
+          const peak = peakUsedPercent(limits, now);
           const hasWindows = Boolean(limits.session || limits.weekly || limits.monthly);
-          const attention = disconnected ? "warning" : usageAttentionTone(peak);
+          const attention = disconnected ? "warning" : usageAttentionTone(peak ?? 0);
           return (
             <Button
               key={entry.provider}
@@ -530,10 +532,12 @@ export function UsageFooter({
                   }
                   className="tabular-nums"
                 >
-                  {formatUsagePercentWith(
-                    showRemaining ? 100 - clampUsedPercent(peak) : peak,
-                    format,
-                  )}
+                  {peak === null
+                    ? "—"
+                    : formatUsagePercentWith(
+                        showRemaining ? 100 - clampUsedPercent(peak) : peak,
+                        format,
+                      )}
                 </Text>
               ) : null}
             </Button>

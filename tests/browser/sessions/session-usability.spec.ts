@@ -742,8 +742,11 @@ for (const [provider, name, remaining, resets] of [
       await expect(refresh).toBeEnabled();
       await expect(usage.getByText(`${remaining}% remaining`)).toBeVisible();
       await expect(usage.getByRole("button", { name: "Use reset" })).toHaveCount(resets);
-      if (provider === "claude")
-        await expect(usage.getByText("Refresh failed. Updated 5h ago")).toBeVisible();
+      if (provider === "claude") {
+        await expect(usage.getByText("Updated 5h ago", { exact: true })).toBeVisible();
+        await expect(usage.getByText("—", { exact: true })).toBeVisible();
+        await expect(usage.getByText(/Refresh failed|Resets now/)).toHaveCount(0);
+      }
       await refresh.click({ trial: true });
       const headingBox = (await heading.boundingBox())!;
       const refreshBox = (await refresh.boundingBox())!;

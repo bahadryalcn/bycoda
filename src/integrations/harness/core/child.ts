@@ -1,4 +1,5 @@
 import { errorText } from "../../../shared/lib/errors";
+import { recordBykitLaunch } from "./bykitLaunch";
 import { hostCommand, hostRequest } from "../../../platform/tauri/hostCommand";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import {
@@ -291,6 +292,7 @@ export function createChildProcessHandle(
     Object.defineProperty(raw, CHILD_PURPOSE, { value: purpose, enumerable: false });
   }
   const handle = Object.freeze(raw) as ChildProcessHandle;
+  if (!purpose) recordBykitLaunch(handle);
   let resolve!: ChildProcessState["resolve"];
   let reject!: ChildProcessState["reject"];
   const ready = new Promise<HarnessProcessReceipt>((yes, no) => {

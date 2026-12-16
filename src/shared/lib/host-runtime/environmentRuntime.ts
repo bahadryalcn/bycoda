@@ -58,6 +58,7 @@ type Entry = {
   refreshing?: Promise<void>;
   consumers: Set<Consumer>;
   tail: Promise<void>;
+  videoAck?: { latest?: StreamCursor };
   queued: number;
   closed: boolean;
   version: number;
@@ -794,23 +795,31 @@ export class EnvironmentRuntime {
         }
         if (applied && isEntryCurrent() && entry.consumers.size) {
           this.assertCurrent(event.generation, version);
-          const acknowledgement = await this.request("subscriptions.ack", {
-            subscriptionId: entry.id,
-            cursor: update.cursor,
-          });
-          if (
-            typeof acknowledgement !== "object" ||
-            acknowledgement === null ||
-            !("accepted" in acknowledgement) ||
-            acknowledgement.accepted !== true
-          )
-            throw new Error("Host did not acknowledge the applied subscription cursor");
-          if (!isEntryCurrent()) return;
-          entry.resyncAttempts = 0;
-          this.stateValue = reduceConnectionState(this.stateValue, {
-            type: "content-applied",
-            generation: event.generation,
-          });
+          if (entry.target.kind === "deviceVideo") {
+            // The Host acknowledges cumulatively. Keep applying ordered video
+            // fragments while one ACK travels, retaining only the latest applied cursor.
+            if (entry.videoAck) {
+              entry.videoAck.latest = update.cursor;
+              return;
+            }
+            const pending: { latest?: StreamCursor } = { latest: update.cursor };
+            entry.videoAck = pending;
+            const drain = async () => {
+              try {
+                while (pending.latest && isEntryCurrent()) {
+                  const cursor = pending.latest;
+                  pending.latest = undefined;
+                  this.assertCurrent(event.generation, version);
+                  await this.acknowledge(entry, cursor, event.generation, isEntryCurrent);
+                }
+              } finally {
+                if (entry.videoAck === pending) entry.videoAck = undefined;
+              }
+            };
+            void drain().catch((error) => {
+              if (isEntryCurrent()) this.report(entry, error);
+            });
+          } else await this.acknowledge(entry, update.cursor, event.generation, isEntryCurrent);
         }
       })
       .catch((error) => {
@@ -819,6 +828,28 @@ export class EnvironmentRuntime {
       .finally(() => {
         if (entry.version === entryVersion) entry.queued--;
       });
+  }
+
+  private async acknowledge(
+    entry: Entry,
+    cursor: StreamCursor,
+    generation: number,
+    current: () => boolean,
+  ) {
+    const result = await this.request("subscriptions.ack", { subscriptionId: entry.id, cursor });
+    if (
+      typeof result !== "object" ||
+      !result ||
+      !("accepted" in result) ||
+      result.accepted !== true
+    )
+      throw new Error("Host did not acknowledge the applied subscription cursor");
+    if (!current()) return;
+    entry.resyncAttempts = 0;
+    this.stateValue = reduceConnectionState(this.stateValue, {
+      type: "content-applied",
+      generation,
+    });
   }
 
   private applyControl(
@@ -909,6 +940,7 @@ export class EnvironmentRuntime {
     entry.version++;
     entry.controls.clear();
     entry.queued = 0;
+    entry.videoAck = undefined;
     if (interruptApplication)
       for (const consumer of entry.consumers) this.registry.interrupt(consumer.lease);
     return true;

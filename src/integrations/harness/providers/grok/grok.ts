@@ -1,3 +1,4 @@
+import { bykitLaunchChanged } from "../../core/bykitLaunch";
 import { errorText } from "../../../../shared/lib/errors";
 import {
   assertProviderOperation,
@@ -444,6 +445,7 @@ async function ensureStartedLive(input: HarnessSessionInput): Promise<Live> {
   if (
     existing &&
     existing.cwd === input.cwd &&
+    !bykitLaunchChanged(existing.handle) &&
     existing.accountId === accountId &&
     sameGrokSpawn(existing, want)
   ) {

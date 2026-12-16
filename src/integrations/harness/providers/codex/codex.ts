@@ -1,3 +1,4 @@
+import { bykitLaunchChanged } from "../../core/bykitLaunch";
 import { emitCodexQuotaObservation } from "./codexQuotaObservations";
 import { errorText } from "../../../../shared/lib/errors";
 import { resumeCodexThread } from "./codexThreadRecovery";
@@ -970,6 +971,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
   if (
     existing &&
     existing.cwd === input.cwd &&
+    !bykitLaunchChanged(existing.handle) &&
     sameProviderAccountId(existing.providerAccountId, input.providerAccountId) &&
     existing.controlsAgents === controlsAgents &&
     existing.privateDelegateHistory === privateDelegateHistory &&

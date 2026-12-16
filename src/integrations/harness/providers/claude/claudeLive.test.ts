@@ -4181,7 +4181,7 @@ it("injects the launch-time bykit hook only when enabled and Claude hooks are al
     expect(firstSettings.hooks).toEqual({
       PreToolUse: [
         {
-          matcher: "Bash",
+          matcher: "Bash|PowerShell|Grep",
           hooks: [{ type: "command", command: activeCommand }],
         },
       ],

@@ -1456,3 +1456,121 @@ it("keeps words the owner repeats after the reply has finished", async () => {
   await vi.waitFor(() => expect(events.transcript).toHaveBeenCalledOnce());
   voice.close();
 });
+
+it("keeps partial dictation silent during active playback and preserves earlier words past 20 s", async () => {
+  setup();
+  backend.speechNext.mockResolvedValueOnce({ audio: btoa("\0\0".repeat(1600)), sampleRate: 16000 });
+  const events = { ...callbacks(), partial: vi.fn() };
+  const voice = new LocalVoice(events, "tr", { natural: true });
+  await voice.connect();
+  voice.speak("Bugün hava çok güzel.");
+  await vi.waitFor(() => expect(playback).toHaveLength(1));
+  Reflect.apply(Reflect.get(voice, "setPlayback"), voice, [true]);
+  backend.transcribe.mockResolvedValueOnce({ text: "bugün hava", language: "tr", inferenceMs: 1 });
+  pushFrames(voicedFrame, 20);
+  await settleSpeech();
+  expect(events.partial).not.toHaveBeenCalled();
+  expect(events.transcript).not.toHaveBeenCalled();
+  playback[0].onended();
+  pushFrames(silence, 20);
+  await vi.waitFor(() => expect(events.transcript).toHaveBeenCalledOnce());
+  events.partial.mockClear();
+  events.transcript.mockClear();
+
+  let carryCount = 0;
+  backend.transcribe.mockImplementation((async (_lease: string, audio: string) => {
+    const samples = atob(audio).length / 2;
+    if (samples >= 18 * 16000) {
+      carryCount++;
+      return { text: "ilk bölüm devamı", language: "tr", inferenceMs: 1 };
+    }
+    return { text: carryCount ? "ikinci bölüm" : "ilk bölüm", language: "tr", inferenceMs: 1 };
+  }) as never);
+  pushFrames(voicedFrame, 20);
+  await vi.waitFor(() =>
+    expect(events.partial).toHaveBeenLastCalledWith(
+      expect.objectContaining({ text: "ilk bölüm", final: false }),
+    ),
+  );
+  pushFrames(voicedFrame, 310);
+  await settleSpeech();
+  pushFrames(voicedFrame, 20);
+  await vi.waitFor(() =>
+    expect(events.partial).toHaveBeenLastCalledWith(
+      expect.objectContaining({ text: "ilk bölüm devamı ikinci bölüm", final: false }),
+    ),
+  );
+  pushFrames(silence, 20);
+  await vi.waitFor(() => expect(events.transcript).toHaveBeenCalledOnce());
+  expect(events.transcript.mock.calls[0][0]).toMatchObject({
+    text: "ilk bölüm devamı ikinci bölüm",
+  });
+  voice.close();
+});
+
+it("keeps a newer speaking turn's partial when an older turn settles late", async () => {
+  setup();
+  const first = Promise.withResolvers<{ text: string; language: string; inferenceMs: number }>();
+  backend.transcribe
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValue({ text: "yeni konuşma", language: "tr", inferenceMs: 1 });
+  const events = { ...callbacks(), partial: vi.fn() };
+  const voice = new LocalVoice(events, "tr", undefined, undefined, { turnEndSilence: 0.6 });
+  await voice.connect();
+  pushFrames(voicedFrame, 3);
+  pushFrames(silence, 10);
+  pushFrames(voicedFrame, 20);
+  first.resolve({ text: "eski konuşma", language: "tr", inferenceMs: 1 });
+  await settleSpeech();
+  pushFrames(voicedFrame, 1);
+  await vi.waitFor(() =>
+    expect(events.partial).toHaveBeenLastCalledWith(
+      expect.objectContaining({ text: "yeni konuşma", final: false }),
+    ),
+  );
+  voice.close();
+});
+
+it("intercepts an accepted transcript via consumeOwnerTranscript once without a model turn", async () => {
+  setup();
+  backend.speechNext.mockResolvedValueOnce({ audio: btoa("\0\0".repeat(1600)), sampleRate: 16000 });
+  backend.transcribe.mockResolvedValue({ text: "Tam ekran yap", language: "tr", inferenceMs: 1 });
+  const accept = vi.fn((binding) => ({ ...binding, sequence: binding.sequence + 1 }));
+  const consumeOwnerTranscript = vi.fn(() => true);
+  const events = { ...callbacks(), partial: vi.fn(), accept, consumeOwnerTranscript };
+  const voice = new LocalVoice(events, "tr", { natural: true });
+  await voice.connect();
+  voice.speak("Devam eden yanıt.");
+  await vi.waitFor(() => expect(playback).toHaveLength(1));
+  pushFrames(voicedFrame, 20);
+  await vi.waitFor(() => expect(events.partial).toHaveBeenCalled());
+  pushFrames(silence, 20);
+  await vi.waitFor(() =>
+    expect(consumeOwnerTranscript).toHaveBeenCalledExactlyOnceWith("Tam ekran yap"),
+  );
+  expect(accept).toHaveBeenCalledOnce();
+  expect(playback[0].stop).toHaveBeenCalledOnce();
+  expect(events.partial).toHaveBeenLastCalledWith(undefined);
+  expect(events.transcript).not.toHaveBeenCalled();
+  voice.close();
+});
+
+it("discards an unsubmitted speech fragment when playback begins with barge-in disabled", async () => {
+  setup();
+  backend.speechNext.mockResolvedValueOnce({ audio: btoa("\0\0".repeat(1600)), sampleRate: 16000 });
+  const events = { ...callbacks(), partial: vi.fn() };
+  const voice = new LocalVoice(events, "tr", { natural: true }, undefined, {
+    allowBargeIn: false,
+  });
+  await voice.connect();
+  pushFrames(voicedFrame, 6);
+  voice.speak("Dinle beni.");
+  await vi.waitFor(() => expect(playback).toHaveLength(1));
+  Reflect.apply(Reflect.get(voice, "setPlayback"), voice, [true]);
+  playback[0].onended();
+  pushFrames(silence, 20);
+  await settleSpeech();
+  expect(backend.transcribe).not.toHaveBeenCalled();
+  expect(events.transcript).not.toHaveBeenCalled();
+  voice.close();
+});

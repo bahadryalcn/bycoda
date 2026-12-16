@@ -28,6 +28,54 @@ struct FileLogger {
     level: LevelFilter,
     echo: bool,
     dropped: AtomicU64,
+    controllers: std::sync::Mutex<ControllerErrors>,
+}
+
+#[derive(Default)]
+struct ControllerErrors {
+    first: Option<Instant>,
+    count: u64,
+}
+
+impl ControllerErrors {
+    fn repeat(&mut self, target: &str, message: &str, now: Instant) -> bool {
+        if target != "tauri_runtime_wry"
+            || !message.starts_with("WebView2 error:")
+            || !message.contains("HRESULT(0x8007139F)")
+        {
+            return false;
+        }
+        if self
+            .first
+            .is_some_and(|first| now.duration_since(first) < Duration::from_secs(1))
+        {
+            self.count += 1;
+            return true;
+        }
+        self.first = Some(now);
+        false
+    }
+
+    fn take_count(&mut self) -> u64 {
+        std::mem::take(&mut self.count)
+    }
+}
+
+impl FileLogger {
+    fn report_repeats(&self, errors: &mut ControllerErrors) {
+        let count = errors.take_count();
+        if count > 0 {
+            let note = format_line(
+                time::OffsetDateTime::now_utc(),
+                Level::Warn,
+                "diagnostics::file_log",
+                &format!("WebView2 HRESULT(0x8007139F) repeated {count} more times"),
+            );
+            if self.sender.try_send(Message::Line(note)).is_err() {
+                errors.count += count;
+            }
+        }
+    }
 }
 
 /// `bycoda.log` -> `bycoda.1.log` -> `bycoda.2.log`.
@@ -231,6 +279,12 @@ impl Log for FileLogger {
         if is_updater_outage_noise(record.target(), &message) {
             return;
         }
+        if let Ok(mut errors) = self.controllers.try_lock() {
+            if errors.repeat(record.target(), &message, Instant::now()) {
+                return;
+            }
+            self.report_repeats(&mut errors);
+        }
         let now = time::OffsetDateTime::now_utc();
         let mut line = format_line(now, record.level(), record.target(), &message);
         if self.echo {
@@ -252,6 +306,9 @@ impl Log for FileLogger {
     }
 
     fn flush(&self) {
+        if let Ok(mut errors) = self.controllers.lock() {
+            self.report_repeats(&mut errors);
+        }
         let (ack, wait) = sync_channel(1);
         match self.sender.try_send(Message::Flush(ack)) {
             Ok(()) => {
@@ -260,6 +317,20 @@ impl Log for FileLogger {
             Err(TrySendError::Full(_)) | Err(TrySendError::Disconnected(_)) => {}
         }
     }
+}
+
+#[test]
+fn repeated_dead_controller_errors_keep_the_first_and_the_count() {
+    let mut burst = ControllerErrors::default();
+    let now = Instant::now();
+    let message = "WebView2 error: WindowsError(Error { code: HRESULT(0x8007139F)";
+    assert!(!burst.repeat("tauri_runtime_wry", message, now));
+    assert!(burst.repeat("tauri_runtime_wry", message, now));
+    assert!(!burst.repeat("other", message, now));
+    assert!(!burst.repeat("tauri_runtime_wry", "different", now));
+    assert!(!burst.repeat("tauri_runtime_wry", message, now + Duration::from_secs(2)));
+    assert_eq!(burst.take_count(), 1);
+    assert_eq!(burst.take_count(), 0);
 }
 
 fn writer(receiver: Receiver<Message>, mut file: RotatingFile) {
@@ -300,6 +371,7 @@ pub(crate) fn install(log_dir: &Path) {
         level,
         echo: cfg!(debug_assertions),
         dropped: AtomicU64::new(0),
+        controllers: Default::default(),
     }));
     if log::set_logger(logger).is_ok() {
         log::set_max_level(level);

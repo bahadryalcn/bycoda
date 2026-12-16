@@ -1,3 +1,4 @@
+import { truncateGraphemes } from "../../../../shared/lib/text/truncate";
 import { asRecord } from "../../../../shared/lib/records";
 import { CLAUDE_WORKSPACE_GLOB } from "../../../../shared/model/sessionApprovalGrant";
 import { EXIT_STDERR_LINES, pushExitStderrTail } from "../../core/exitDiagnostics";
@@ -272,26 +273,31 @@ function normalizeImageMime(mime: string): string {
 }
 
 /**
- * Merges launch-time PreToolUse Bash hooks (`bykit hook claude`, Bycoda `pre-tool-hook claude`)
+ * Merges launch-time PreToolUse hooks (`bykit hook claude`, Bycoda `pre-tool-hook claude`)
  * into inline `--settings` JSON without mutating caller settings or duplicating existing entries.
  * Claude Code merges `--settings` hooks additively with user/project/local settings files.
  */
 function mergeClaudePreToolUseHooks(
   existing: ClaudeCliHooks | undefined,
-  commands: readonly string[],
+  commands: readonly [string | undefined, string[]][],
 ): ClaudeCliHooks | undefined {
   if (!commands.length) return existing;
   const preToolUse = [...(existing?.PreToolUse ?? [])];
   let changed = false;
-  for (const command of commands) {
-    const alreadyPresent = preToolUse.some(
-      (entry) =>
-        entry.matcher === "Bash" &&
-        entry.hooks.some((hook) => hook.type === "command" && hook.command === command),
+  for (const [raw, tools] of commands) {
+    const command = raw?.trim();
+    if (!command) continue;
+    const missing = tools.filter(
+      (tool) =>
+        !preToolUse.some(
+          (entry) =>
+            (!entry.matcher || entry.matcher === "*" || entry.matcher.split("|").includes(tool)) &&
+            entry.hooks.some((hook) => hook.type === "command" && hook.command === command),
+        ),
     );
-    if (alreadyPresent) continue;
+    if (!missing.length) continue;
     preToolUse.push({
-      matcher: "Bash",
+      matcher: missing.join("|"),
       hooks: [{ type: "command", command }],
     });
     changed = true;
@@ -329,14 +335,13 @@ export function buildClaudeSpawnArgs(input: ClaudeSpawnInput): string[] {
   }
   if (input.advisor === "off") env.CLAUDE_CODE_DISABLE_ADVISOR_TOOL = "1";
   if (input.leanContext) env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1";
-  const preToolCommands: string[] = [];
-  if (!input.isolated && input.settings?.disableAllHooks !== true) {
-    for (const raw of [input.bykitHookCommand, input.bycodaPreToolHookCommand]) {
-      const trimmed = typeof raw === "string" ? raw.trim() : "";
-      if (trimmed) preToolCommands.push(trimmed);
-    }
-  }
-  const hooks = mergeClaudePreToolUseHooks(input.settings?.hooks, preToolCommands);
+  const hooks =
+    input.isolated || input.settings?.disableAllHooks
+      ? input.settings?.hooks
+      : mergeClaudePreToolUseHooks(input.settings?.hooks, [
+          [input.bykitHookCommand, ["Bash", "PowerShell", "Grep"]],
+          [input.bycodaPreToolHookCommand, ["Bash"]],
+        ]);
   const settings: ClaudeCliSettings = {
     ...input.settings,
     ...(hooks ? { hooks } : {}),
@@ -1309,13 +1314,12 @@ export const previewFromTool = createPreviewFromTool(toolKindFromName);
 
 export function summarizeToolRequest(toolName: string, input: Record<string, unknown>): string {
   const command = stringField(input, "command") ?? stringField(input, "cmd");
-  if (command) return `${toolName}: ${command.slice(0, 400)}`;
+  if (command) return `${toolName}: ${truncateGraphemes(command, 400, "")}`;
   const description = stringField(input, "description");
   if (description) return description;
   try {
     const serialized = JSON.stringify(input);
-    if (serialized.length <= 400) return `${toolName}: ${serialized}`;
-    return `${toolName}: ${serialized.slice(0, 397)}...`;
+    return `${toolName}: ${truncateGraphemes(serialized, 400, "...")}`;
   } catch {
     return toolName;
   }

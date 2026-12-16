@@ -145,11 +145,12 @@ describe("UsageProviderChip", () => {
     expect(await openDetails()).toContain(limits.error);
   });
 
-  it("shows a failed quota refresh with the age of the saved reading", async () => {
+  it("keeps the saved age quietly and hides a window after its reset", async () => {
     const limits: ProviderRateLimits = {
       ...codexLimits(),
       provider: "claude",
       updatedAt: now - 16 * 60_000,
+      session: { usedPercent: 100, windowMinutes: 300, resetsAt: now },
       status: "error",
       error: "temporary quota failure",
     };
@@ -158,10 +159,31 @@ describe("UsageProviderChip", () => {
     await act(async () => button("Claude Code usage details").click());
 
     const dialog = document.querySelector('[role="dialog"]');
-    expect(dialog?.querySelector('[role="status"]')?.textContent).toBe(
-      "Refresh failed. Updated 16m ago",
-    );
+    expect(dialog?.textContent).toContain("Updated 16m ago");
+    expect(dialog?.textContent).not.toContain("Refresh failed");
+    expect(dialog?.textContent).not.toContain("Resets now");
+    expect(dialog?.textContent).toContain("—");
+    expect(dialog?.textContent).not.toContain("100% used");
+    expect(dialog?.textContent).toContain("81% used");
     expect(dialog?.textContent).toContain("Weekly limit");
+  });
+
+  it("briefly marks only a failed manual refresh and allows retry", async () => {
+    const onRefresh = vi.fn(async () => {}).mockRejectedValueOnce(new Error("offline"));
+    act(() =>
+      root.render(createElement(UsageProviderChip, { limits: codexLimits(), now, onRefresh })),
+    );
+    await act(async () => button("Codex usage details").click());
+    vi.useFakeTimers();
+    try {
+      await act(async () => button("Refresh usage").click());
+      expect(button("Try again").disabled).toBe(false);
+      act(() => vi.advanceTimersByTime(3000));
+      await act(async () => button("Refresh usage").click());
+      expect(onRefresh).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("keeps the details header to an icon-only refresh without a provider-usage link", async () => {
@@ -402,7 +424,7 @@ describe("UsageProviderChip", () => {
       accountId: "account-work",
     });
     expect(await openDetails()).toContain("Claude sign-in expired");
-    expect(document.querySelector('[aria-label="Sign in to Claude Code"]')).toBeNull();
+    expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain("Reconnect");
     await act(async () => button("personal").click());
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain("81% used");
     expect(onReconnect).not.toHaveBeenCalled();
@@ -555,7 +577,7 @@ describe("UsageProviderChip", () => {
     expect(dialog().textContent).toContain("Claude Code accounts");
     expect(dialog().className).toBe(signInClasses);
     await act(async () => button("Back to usage").click());
-    await act(async () => button("Sign in to Claude Code").click());
+    await act(async () => button("Reconnect").click());
 
     expect(onReconnect).toHaveBeenCalledOnce();
     expect(document.body.textContent).toContain("Signed in to Claude Code");

@@ -96,6 +96,36 @@ const run = (client: ReturnType<typeof fakeClient>, args: string[]) =>
     env: {},
   }).then((result) => ({ ...result, envelope: JSON.parse(result.stdout) }));
 
+it("uses fresh scoped Windows inventory for focus without waiting for a desktop-wide scan", async () => {
+  const client = fakeClient();
+  let pid = notepad.pid;
+  const read = async (app: string) => {
+    expect(app).toBe("notepad");
+    return [
+      { ...notepad, pid },
+      { ...notepad, app_name: "notepad++.exe", window_id: 88 },
+    ];
+  };
+  runners.set(
+    client,
+    createCuaDriverRunner(client as unknown as CuaDriverClient, "win32", undefined, read),
+  );
+  const listed = await run(client, ["list-windows", "--app=notepad"]);
+  expect(listed.envelope.data).toHaveLength(1);
+  const snapshot = await run(client, ["snapshot", "--app=notepad", "--window-id=42"]);
+  const focus = [
+    "focus-window",
+    "--app=notepad",
+    "--window-id=42",
+    "--expected-pid=7",
+    "--observed-ref=" + snapshot.envelope.data.tree.ref_id,
+  ];
+  expect((await run(client, focus)).envelope.ok).toBe(true);
+  pid++;
+  expect((await run(client, focus)).envelope.ok).toBe(false);
+  expect(client.calls.map((call) => call.name)).toEqual(["get_window_state", "bring_to_front"]);
+});
+
 it("lists only the exact app's titled windows and one app per process", async () => {
   const client = fakeClient();
   const apps = await run(client, ["list-apps", "--app", "notepad"]);
@@ -108,6 +138,26 @@ it("lists only the exact app's titled windows and one app per process", async ()
   expect(windows.envelope.data).toEqual([
     { id: "42", title: "Untitled - Notepad", app_name: "notepad.exe", pid: 7 },
   ]);
+});
+
+it("lists the default visible window first and still respects an explicit window ID", async () => {
+  const windows = [
+    { ...notepad, window_id: 10, minimized: true, z_index: 12 },
+    { ...notepad, window_id: 11, is_on_screen: false, z_index: 9 },
+    notepad,
+    { ...notepad, window_id: 12, z_index: 7 },
+  ];
+  const client = fakeClient({ list_windows: () => ({ structuredContent: { windows } }) });
+  const listed = await run(client, ["list-windows", "--app=notepad"]);
+  expect(listed.envelope.data[0].id).toBe("12");
+  expect(listed.envelope.data).toHaveLength(4);
+  await run(client, ["snapshot", "--app=notepad"]);
+  await run(client, ["snapshot", "--app=notepad", "--window-id=42"]);
+  const missing = await run(client, ["snapshot", "--app=notepad", "--window-id=99"]);
+  expect(missing.envelope.ok).toBe(false);
+  expect(
+    client.calls.filter((c) => c.name === "get_window_state").map((c) => c.args.window_id),
+  ).toEqual([12, 42]);
 });
 
 it("renders a nested snapshot whose refs carry the driver generation", async () => {
@@ -447,21 +497,11 @@ it("maps refused and failed driver results to safe and uncertain dispositions", 
   expect(cuaTree([], "c1-s1", "Empty")).toEqual({ role: "window", name: "Empty", children: [] });
 });
 
-it("keeps non-editor app input bound to an approved Host snapshot and deduplicates the effect", async () => {
+async function setupWindowInput(client: ReturnType<typeof fakeClient>) {
   const dir = mkdtempSync(join(tmpdir(), "bycoda-window-input-"));
   const binary = join(dir, "driver.exe");
   writeFileSync(binary, "fixture");
   const store = new HostStore(join(dir, "host.db"));
-  const client = fakeClient({
-    list_windows: () => ({
-      structuredContent: {
-        windows: [
-          { ...notepad, app_name: "Design Studio.exe", title: "Sketch" },
-          { ...notepad, app_name: "ChatGPT.exe", window_id: 77 },
-        ],
-      },
-    }),
-  });
   const sent: string[] = [];
   const control = new HostDesktopControl(store, {
     presence: async () => ({ supported: true, locked: false }),
@@ -494,6 +534,74 @@ it("keeps non-editor app input bound to an approved Host snapshot and deduplicat
     { kind: "owner", id: "owner" },
   );
   const voice = { kind: "assistant" as const, id: "voice" };
+  return { control, voice, sent };
+}
+
+it.each(["confirmed", "unverifiable"])(
+  "focuses the first listed window once and only refreshes unverified focus (%s)",
+  async (effect) => {
+    const app = "Design Studio";
+    const windows = [
+      { ...notepad, app_name: app, window_id: 45, pid: 8, minimized: true, z_index: 9 },
+      { ...notepad, app_name: app, window_id: 46, z_index: 1 },
+      { ...notepad, app_name: app, window_id: 47, z_index: 5 },
+    ];
+    const client = fakeClient({
+      list_windows: () => ({ structuredContent: { windows } }),
+      bring_to_front: () => ({
+        structuredContent:
+          effect === "confirmed"
+            ? { landed_on_target: true, target_hwnd: "0x2f", now_fg_hwnd: "0x2f" }
+            : { effect },
+      }),
+    });
+    const { control, voice } = await setupWindowInput(client);
+    const listed = await control.request({ op: "windows.list", app }, voice);
+    const windowId = listed.windows![0].id;
+    expect(windowId).toBe("47");
+    const { snapshot } = await control.request({ op: "snapshot", app, windowId }, voice);
+    const input = {
+      op: "act",
+      action: "focus-window",
+      headed: true,
+      requestId: "focus",
+      snapshotId: snapshot!.snapshotId,
+      ref: "@" + snapshot!.snapshotId + ":window",
+    };
+    const focus = () =>
+      control.request(
+        input,
+        voice,
+        () => true,
+        () => true,
+      );
+    const result = await focus();
+    expect(result.operation?.delivery).toBe(
+      effect === "confirmed" ? "delivered_verified" : "delivered_unverified",
+    );
+    expect(result.refsExpired).toBe(true);
+    await focus();
+    expect(client.calls.filter((call) => call.name === "bring_to_front")).toEqual([
+      { name: "bring_to_front", args: { pid: 7, window_id: 47 } },
+    ]);
+    expect(client.calls.filter((call) => call.name === "get_window_state")).toHaveLength(
+      effect === "confirmed" ? 1 : 2,
+    );
+  },
+);
+
+it("keeps non-editor app input bound to an approved Host snapshot and deduplicates the effect", async () => {
+  const client = fakeClient({
+    list_windows: () => ({
+      structuredContent: {
+        windows: [
+          { ...notepad, app_name: "Design Studio.exe", title: "Sketch" },
+          { ...notepad, app_name: "ChatGPT.exe", window_id: 77 },
+        ],
+      },
+    }),
+  });
+  const { control, voice, sent } = await setupWindowInput(client);
   const { snapshot } = await control.request({ op: "snapshot", app: "Design Studio" }, voice);
   expect(snapshot?.treeJson).toContain("type at current focus");
   const input = {
@@ -587,8 +695,9 @@ it("routes HostDesktopControl through cua-driver when the owner selects it", asy
   ).toBe(true);
 });
 
-const toggleClient = (selected: { value: boolean }, index = 3) =>
+const toggleClient = (selected: { value: boolean }, index = 3, front?: CuaToolResult) =>
   fakeClient({
+    bring_to_front: () => front ?? { structuredContent: { effect: "confirmed" } },
     list_windows: () => ({
       structuredContent: {
         windows: [{ ...notepad, bounds: { x: 100, y: 50, width: 400, height: 300 } }],
@@ -648,6 +757,36 @@ it("checks a toggle only when its read state differs, and verifies the result", 
   const refused = await run(other, ["check", "--timeout-ms", "5000", "--", "@c1-s0000000b:3"]);
   expect(refused.envelope.error.code).toBe("state_unknown");
   expect(other.calls.some((call) => call.name === "click")).toBe(false);
+});
+
+it.each([
+  { landed_on_target: false, target_hwnd: "0x2a", now_fg_hwnd: "0x2b" },
+  { landed_on_target: true, target_hwnd: "0x2b", now_fg_hwnd: "0x2b" },
+  { landed_on_target: true, target_hwnd: "0x2a", now_fg_hwnd: "0x2b" },
+])("rejects conflicting foreground evidence before pointer input (%j)", async (report) => {
+  const client = toggleClient({ value: false }, 3, {
+    structuredContent: { effect: "confirmed", ...report },
+  });
+  await run(client, ["snapshot", "--app", "notepad"]);
+  for (const args of [
+    [
+      "focus-window",
+      "--app",
+      "notepad",
+      "--window-id",
+      "42",
+      "--observed-ref=@c1-s0000000b:window",
+    ],
+    ["hover", "--", "@c1-s0000000b:3"],
+    ["drag", "--from", "@c1-s0000000b:0", "--to", "@c1-s0000000b:3"],
+  ]) {
+    const result = await run(client, args);
+    expect(result.envelope.error).toMatchObject({
+      code: "focus_not_acquired",
+      disposition: { delivery: "delivery_uncertain", retry: "unsafe" },
+    });
+  }
+  expect(client.calls.some((call) => ["move_cursor", "drag"].includes(call.name))).toBe(false);
 });
 
 it("waits through verify_state and drags or hovers at element centres", async () => {

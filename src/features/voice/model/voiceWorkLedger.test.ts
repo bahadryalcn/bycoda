@@ -479,6 +479,15 @@ describe("observe", () => {
     ).toEqual(["finished"]);
   });
 
+  it("reports a newly stalled job only once", () => {
+    const { ledger } = setup();
+    const id = ledger.start({ tool: "give_jobs", args: {}, request: "export" })!;
+    ledger.settle(id, { jobIds: ["j1"] });
+    const observe = () => ledger.observe({ sessions: [], jobs: [{ id: "j1", status: "stalled" }] });
+    expect(observe().map((entry) => entry.progress)).toEqual(["stalled"]);
+    expect(observe()).toEqual([]);
+  });
+
   it("reports job waiting, shows a stalled sibling, and follows both through recovery", () => {
     const { ledger } = setup();
     const id = ledger.start({ tool: "give_jobs", args: {}, request: "two jobs" })!;

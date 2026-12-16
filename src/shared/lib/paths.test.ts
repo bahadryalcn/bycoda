@@ -316,6 +316,9 @@ it("normalizes remote Windows path identity without folding the machine ID or Un
   const first = "remote://PC/C:/Work/Repo/a.ts";
   const second = "remote://PC/c:/work/repo/A.ts";
   expect(pathKey(first)).toBe(pathKey(second));
+  const share = "remote://PC//Server/Share";
+  expect(pathKey(share)).toBe(pathKey("remote://PC//server/share"));
+  expect(joinPath(share, "src\\a.ts")).toBe("remote://PC//Server/Share/src/a.ts");
   expect(pathKey("remote://PC/C:\\Work\\Repo\\a.ts")).toBe(pathKey(first));
   expect(pathKey(first)).not.toBe(pathKey("remote://pc/C:/Work/Repo/a.ts"));
   expect(pathKey(first)).not.toBe(pathKey("remote://Other/C:/Work/Repo/a.ts"));

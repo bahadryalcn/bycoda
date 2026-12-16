@@ -2,10 +2,17 @@ import { z } from "zod";
 import { sourceRows, scalar, countRows } from "./plan-stream";
 import { PlanCache, planInputs, structuredPageBytes } from "./plan-cache";
 import { inferOutputSchema } from "./plan-inference";
+import { checkArguments } from "./plan-arguments";
 import { resolveMedia } from "./plan-media-cache";
 import { field, planFilter, type Row } from "./plan-filter";
 import { checkTransform, transformRows } from "./plan-transform";
-import { arrayPathHint, planTypes, stateType, type PlanSchemas } from "./plan-types";
+import {
+  arrayPathHint,
+  singleRowArray,
+  planTypes,
+  stateType,
+  type PlanSchemas,
+} from "./plan-types";
 import {
   MAX_PLAN_SOURCES,
   isSharedJoinKeySort,
@@ -78,6 +85,7 @@ const source = z.strictObject({
     .optional()
     .describe("Aggregate pages with countBy or reduce. Default 100 pages, 100000 rows."),
   countTrue: path.optional().describe("Add trueCount to countBy."),
+  collectCursor: z.boolean().optional(),
   countBy: path.optional().describe("Before joins, emit {key,count} per group."),
   server: z.string().min(1).max(100),
   tool: z.string().min(1).max(200),
@@ -143,6 +151,10 @@ const plan = z.strictObject({
     .describe("Predicate without calls, e.g. row => row.open === true."),
   groupBy: path.optional().describe("Count filtered rows by field."),
   sortBy: path.optional().describe("Output field or shared join key."),
+  extremum: z
+    .boolean()
+    .optional()
+    .describe("Return one sorted row with tie status. No joins or paging."),
   descending: z.boolean().optional(),
   select: z.array(path).min(1).max(16).optional(),
   offset: z
@@ -161,11 +173,21 @@ export function parseExecutionPlan(input: unknown) {
   if (!parsed.success)
     throw new Error("Invalid MCP plan. Check " + parsed.error.issues[0].path.join("."));
   const { program, sources } = parsed.data;
+  if (parsed.data.extremum) {
+    if (
+      !parsed.data.sortBy ||
+      parsed.data.join ||
+      parsed.data.offset !== undefined ||
+      (parsed.data.limit ?? 1) !== 1
+    )
+      throw new Error("An extremum requires sortBy and no join or paging.");
+    parsed.data.limit = 1;
+  }
   if (
     program ? sources || PROGRAM_EXCLUDES.some((key) => parsed.data[key] !== undefined) : !sources
   )
     throw new Error(
-      "Use sources or program. A program allows only groupBy, sortBy, descending, select, offset, limit, includeStats, deadlineSeconds and cachedOnly.",
+      "Use sources or program. A program allows only groupBy, sortBy, descending, extremum, select, offset, limit, includeStats, deadlineSeconds and cachedOnly.",
     );
   if (
     program &&
@@ -284,8 +306,16 @@ function sortRows(rows: Row[], keyOf: (row: Row) => unknown, descending?: boolea
     .map((item) => item.row);
 }
 
+/** A one-row ranking can tell whether the first result is tied before projection. */
+function rankInfo(rows: Row[], sortBy: string, descending?: boolean) {
+  const op = descending ? "max" : "min";
+  if (!rows.length) return { [op]: sortBy };
+  const best = scalar(rows[0], sortBy);
+  return { [op]: sortBy, uniqueTop: rows.length === 1 || scalar(rows[1], sortBy) !== best };
+}
+
 /** One output page within the 24 KB reply budget. */
-function pageRows(rows: Row[], select: string[] | undefined, offset: number, limit: number) {
+export function pageRows(rows: Row[], select: string[] | undefined, offset: number, limit: number) {
   let bytes = 2; // JSON array brackets
   const output = [];
   for (const row of rows.slice(offset, offset + limit)) {
@@ -318,12 +348,14 @@ async function runProgramPlan(
   const stats = { processedRows: 0, sourcePages: 0, cacheHits: 0, inputBytes: 0 };
   const report = progressReporter(onProgress, signal, started, stats);
   const { groupBy, sortBy, descending, select, limit = 20, offset = 0 } = data;
+  const readRows = new Map<string, number>();
   report("reading", undefined);
   let rows = await runProgram(program, check, read, {
     cachedOnly: data.cachedOnly ?? false,
     deadline,
     signal,
-    onCall: (count, bytes) => {
+    onCall: (count, bytes, alias) => {
+      readRows.set(alias, (readRows.get(alias) ?? 0) + count);
       stats.processedRows += count;
       stats.sourcePages++;
       // A successful cached-only read cannot have contacted the server.
@@ -337,6 +369,8 @@ async function runProgramPlan(
   const matched = rows.length;
   if (groupBy) rows = countRows(rows, groupBy);
   if (sortBy) rows = sortRows(rows, (row) => scalar(row, sortBy), descending);
+  const rank = data.extremum && sortBy ? rankInfo(rows, sortBy, descending) : undefined;
+  if (rank) rows = rows.slice(0, 1);
   const { output, bytes, nextOffset, hasMore } = pageRows(rows, select, offset, limit);
   report("completed", stats.sourcePages);
   return {
@@ -350,6 +384,8 @@ async function runProgramPlan(
         }
       : {}),
     transformApplied: true,
+    ...rank,
+    ...(readRows.size ? { readRows: Object.fromEntries(readRows) } : {}),
     matched,
     total: rows.length,
     rows: output,
@@ -438,7 +474,7 @@ async function runPlan(
     cachedOnly = false,
   } = parsed.data;
   if (new Set(sources.map((s) => s.requestId)).size !== sources.length)
-    throw new Error("Use distinct request IDs and one join key per source for multiple reads.");
+    throw new Error("Use distinct request IDs for each source.");
   const normalizedJoin = validateJoin(sources.length, join);
   for (const source of sources) {
     if (
@@ -462,9 +498,47 @@ async function runPlan(
   )
     throw new Error("includeMedia needs one untransformed, ungrouped media source.");
   const filter = where ? planFilter(where) : undefined;
+  // Only infer for declarative reads. Never change the row type seen by user code.
+  const single = sources.length === 1 ? sources[0] : undefined;
+  const collect =
+    single?.collectCursor &&
+    !single.stream &&
+    !single.countBy &&
+    !single.format &&
+    !parsed.data.transform &&
+    !where &&
+    !groupBy &&
+    !sortBy;
+  if (!collect && sources.some((s) => s.collectCursor))
+    throw new Error("collectCursor requires one plain JSON read.");
+  const inferKey =
+    single &&
+    !single.path &&
+    (!single.format || single.format === "json") &&
+    !where &&
+    !parsed.data.transform &&
+    !single.reduce &&
+    !groupBy
+      ? single.stream
+        ? single.countBy
+        : !single.countBy
+          ? sortBy
+          : undefined
+      : undefined;
   const schemas = await Promise.all(
-    sources.map((source) => check(source, !!(parsed.data.transform || where || source.reduce))),
+    sources.map((source) =>
+      check(source, !!(parsed.data.transform || where || source.reduce || inferKey || collect)),
+    ),
   );
+  if (single && inferKey) {
+    const path = singleRowArray(schemas[0]?.outputSchema, inferKey);
+    if (path) single.path = path;
+  }
+  const input = schemas[0]?.inputSchema as { properties?: Record<string, unknown> } | undefined;
+  const cursorPath =
+    collect && input?.properties && Object.hasOwn(input.properties, "cursor")
+      ? (single?.path ?? singleRowArray(schemas[0]?.outputSchema))
+      : undefined;
   const samples = new Map<number, CallResult>();
   signal.throwIfAborted();
   report("reading");
@@ -535,6 +609,7 @@ async function runPlan(
     sources.map((source, i) => samples.get(i) ?? read(source, cachedOnly)),
   );
   const key = JSON.stringify([
+    cursorPath,
     parsed.data.streamMaxRows,
     parsed.data.streamMaxPages,
     sources.map((s) => [
@@ -565,23 +640,33 @@ async function runPlan(
   } else {
     const sets = await Promise.all(
       sources.map((source, i) =>
-        sourceRows(source, results[i], (next) => read(next, cachedOnly), signal, {
-          streamMaxRows: parsed.data.streamMaxRows,
-          streamMaxPages: parsed.data.streamMaxPages,
-          onPage: (count) => {
-            stats.processedRows += count;
-            stats.sourcePages++;
-            report("reading");
+        sourceRows(
+          source,
+          results[i],
+          (next) => {
+            if (cursorPath) checkArguments(input, next.arguments);
+            return read(next, cachedOnly);
           },
-          onHit: () => {
-            stats.cacheHits++;
+          signal,
+          {
+            cursorPath,
+            streamMaxRows: parsed.data.streamMaxRows,
+            streamMaxPages: parsed.data.streamMaxPages,
+            onPage: (count) => {
+              stats.processedRows += count;
+              stats.sourcePages++;
+              report("reading");
+            },
+            onHit: () => {
+              stats.cacheHits++;
+            },
+            takePage: (result) => {
+              const json = delivered.get(result);
+              delivered.delete(result);
+              return json;
+            },
           },
-          takePage: (result) => {
-            const json = delivered.get(result);
-            delivered.delete(result);
-            return json;
-          },
-        }),
+        ),
       ),
     );
     signal.throwIfAborted();
@@ -608,7 +693,11 @@ async function runPlan(
     if (parsed.data.transform || groupBy || (!join && (sortBy || sources[0].countBy || filter)))
       computed.put(results, JSON.stringify({ rows, matched }), key);
   }
-  const { output, bytes, nextOffset, hasMore } = pageRows(rows, select, offset, limit);
+  const rank = parsed.data.extremum && sortBy ? rankInfo(rows, sortBy, descending) : undefined;
+  if (rank) rows = rows.slice(0, 1);
+  const outputLimit =
+    cursorPath && stats.sourcePages > 1 && parsed.data.limit === undefined ? 100 : limit;
+  const { output, bytes, nextOffset, hasMore } = pageRows(rows, select, offset, outputLimit);
   const media = attach
     ? rows.slice(offset, nextOffset).map((row) => results[0].media![Number(row.index)])
     : [];
@@ -633,6 +722,7 @@ async function runPlan(
     ...(omittedParts ? { omittedParts } : {}),
     ...(parsed.data.transform ? { transformApplied: true } : {}),
     ...(saved ? { reused: true } : {}),
+    ...rank,
     matched,
     total: rows.length,
     rows: output,

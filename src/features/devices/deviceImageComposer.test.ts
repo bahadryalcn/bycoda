@@ -171,8 +171,18 @@ it("waits for detached-window acceptance and deduplicates replayed request IDs",
   vi.resetModules();
   const detached = await import("./deviceImageComposer");
   transport.label = "tools-window";
-  await detached.attachDeviceImageAcrossWindows("/project", "session", image, "main");
+  await detached.attachDeviceImageAcrossWindows(
+    "/project",
+    "session",
+    { ...image, intent: "review" },
+    "main",
+  );
   expect(receive).toHaveBeenCalledOnce();
+  expect(receive).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.any(String),
+    expect.objectContaining({ intent: "review" }),
+  );
   const request = transport.emit.mock.calls[0][2];
   expect(request).toMatchObject({
     operation: {

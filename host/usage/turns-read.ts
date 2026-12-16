@@ -16,18 +16,20 @@ const SLACK_AFTER_MS = 15 * 60_000;
  * SQLite, so no transcript is parsed in JavaScript. Draft turns are left out; a turn counts while
  * its `[startedAt, startedAt + durationMs]` overlaps the window.
  */
-const TURNS_SQL = `WITH base AS MATERIALIZED (
-    SELECT json_extract(value,'$.id') AS block_id, value AS payload
+export const EFFECTIVE_BLOCKS_SQL = `WITH base AS MATERIALIZED (
+    SELECT key AS ordinal, json_extract(value,'$.id') AS block_id, value AS payload
     FROM sessions, json_each(snapshot,'$.session.blocks') WHERE sessions.id=?
   ), current_journal AS (
     SELECT j.* FROM session_journal j JOIN sessions s ON s.id=j.session_id
     WHERE j.session_id=? AND j.revision>s.revision
   ), effective AS (
-    SELECT COALESCE(d.payload,b.payload) AS payload FROM current_journal j, json_each(j.block_ids) ids
+    SELECT ids.key AS ordinal, COALESCE(d.payload,b.payload) AS payload FROM current_journal j, json_each(j.block_ids) ids
     LEFT JOIN session_journal_blocks d ON d.session_id=j.session_id AND d.block_id=ids.value
     LEFT JOIN base b ON b.block_id=ids.value
-    UNION ALL SELECT payload FROM base WHERE NOT EXISTS(SELECT 1 FROM current_journal)
-  ) SELECT json_extract(payload,'$.startedAt') AS startedAt, json_extract(payload,'$.durationMs') AS durationMs,
+    UNION ALL SELECT ordinal, payload FROM base WHERE NOT EXISTS(SELECT 1 FROM current_journal)
+  )`;
+
+const TURNS_SQL = `${EFFECTIVE_BLOCKS_SQL} SELECT json_extract(payload,'$.startedAt') AS startedAt, json_extract(payload,'$.durationMs') AS durationMs,
       json_extract(payload,'$.turnModel.harness') AS turnHarness, json_extract(payload,'$.turnModel.id') AS turnModel,
       json_extract(payload,'$.turnMetrics.inputTokens') AS inputTokens, json_extract(payload,'$.turnMetrics.outputTokens') AS outputTokens,
       json_extract(payload,'$.turnMetrics.cacheReadTokens') AS cacheReadTokens, json_extract(payload,'$.turnMetrics.cacheWriteTokens') AS cacheWriteTokens

@@ -32,6 +32,8 @@ type Callbacks = {
   accept?: (binding: SpeechBinding) => SpeechBinding | undefined;
   /** Consume a recognized backchannel before it interrupts playback or pending work. */
   interceptTranscript?: (result: LocalVoiceTranscript, binding: SpeechBinding) => boolean;
+  /** Consume an accepted owner command/rule after activation and silence without a model turn. */
+  consumeOwnerTranscript?: (text: string) => boolean;
   transcript: (result: LocalVoiceTranscript, binding: SpeechBinding) => void;
   /** Words of the current turn so far, for display only; undefined once they are settled. */
   partial?: (utterance: TranscriptUtterance | undefined) => void;
@@ -114,6 +116,10 @@ export class LocalVoice {
   private previewing?: Promise<void>;
   private previewed = 0;
   private partialId = crypto.randomUUID();
+  private hasPartial = false;
+  private earlierWords = "";
+  private lastPartialText = "";
+  private carriedWords: string[] = [];
   private speechEpoch = 0;
   /** Only accepted words (or explicit mic reset) supersede pending ASR. */
   private acceptedSpeechEpoch = 0;
@@ -298,6 +304,7 @@ export class LocalVoice {
     const vadOptions = this.vadOptions();
     this.vad?.setEndSilence(vadOptions.endSilence, vadOptions.pause);
     this.vad?.setManualTurnEnd(this.pushToTalkActive || this.conversation.manualTurnEnd === true);
+    if (this.playbackActive && this.conversation.allowBargeIn === false) this.discardActiveSpeech();
   }
   finishTurn() {
     if (!this.closed && !this.muted && !this.capturePaused) this.vad?.flush();
@@ -339,9 +346,16 @@ export class LocalVoice {
     });
   }
 
-  /** Shows the words so far. At most one at a time, and none while a turn is being decided. */
+  /** Shows the words so far. At most one at a time, and none while a turn is being decided or audio plays. */
   private preview() {
-    if (!this.callbacks.partial || !this.info || this.previewing || this.requests) return;
+    if (
+      !this.callbacks.partial ||
+      !this.info ||
+      this.previewing ||
+      this.requests ||
+      this.playbackActive
+    )
+      return;
     const rate = this.audio!.sampleRate;
     // Long turns are recognized less often, because each preview covers the whole turn.
     const audio = this.vad?.current(
@@ -350,7 +364,7 @@ export class LocalVoice {
     // The Host recognizes about 30 s at a time; a longer manual turn is shown once it is sent.
     if (!audio || audio.length > rate * 25) return;
     this.previewed = audio.length;
-    const id = this.partialId;
+    const { partialId: id, speechEpoch: epoch, binding, earlierWords: earlier } = this;
     this.previewing = localVoiceBackend
       .transcribe(
         this.info.lease,
@@ -360,9 +374,22 @@ export class LocalVoice {
       )
       .then(
         (result) => {
-          const text = speechTranscript(result.text);
-          if (text && !this.closed && !this.requests && id === this.partialId)
-            this.callbacks.partial?.({ id, source: "microphone", text, final: false });
+          const spoken = speechTranscript(result.text);
+          if (
+            !spoken ||
+            this.closed ||
+            this.requests ||
+            this.playbackActive ||
+            id !== this.partialId ||
+            epoch !== this.speechEpoch
+          )
+            return;
+          if (binding && this.overlapped.has(binding) && isEchoOfSpeech(spoken, this.spoken))
+            return;
+          const text = `${earlier} ${spoken}`.trim();
+          this.hasPartial = true;
+          this.lastPartialText = text;
+          this.callbacks.partial?.({ id, source: "microphone", text, final: false });
         },
         // The finished turn is recognized again and reports its own problem.
         () => {},
@@ -376,7 +403,21 @@ export class LocalVoice {
   private clearPartial() {
     this.partialId = crypto.randomUUID();
     this.previewed = 0;
+    this.earlierWords = "";
+    this.lastPartialText = "";
+    this.carriedWords = [];
+    if (!this.hasPartial) return;
+    this.hasPartial = false;
     this.callbacks.partial?.(undefined);
+  }
+
+  private discardActiveSpeech() {
+    if (this.binding) this.bindings.delete(this.binding);
+    this.binding = undefined;
+    this.vad?.reset();
+    this.carried = [];
+    this.clearPartial();
+    if (!this.closed && !this.requests) this.callbacks.state("listening");
   }
 
   /** Recognizes the audio in pieces the Host accepts and joins their words. */
@@ -400,8 +441,22 @@ export class LocalVoice {
   /** A chunk of a turn that is still going: recognized now, answered with the rest of the turn. */
   private carry(audio: Int16Array) {
     if (!this.info || this.closed) return;
+    const index = this.carried.length;
+    const epoch = this.speechEpoch;
+    if (this.lastPartialText) this.earlierWords = this.lastPartialText;
+    this.previewed = 0;
     this.requests++;
-    const chunk = this.recognize(this.info.lease, audio).catch(() => undefined);
+    const chunk = this.recognize(this.info.lease, audio).then(
+      (result) => {
+        const spoken = speechTranscript(result.text);
+        if (spoken && !this.closed && epoch === this.speechEpoch) {
+          this.carriedWords[index] = spoken;
+          this.earlierWords = this.carriedWords.filter(Boolean).join(" ");
+        }
+        return result;
+      },
+      () => undefined,
+    );
     this.carried.push(chunk);
     void chunk.finally(() => {
       this.requests--;
@@ -444,7 +499,7 @@ export class LocalVoice {
     } finally {
       this.bindings.delete(binding);
       this.requests--;
-      this.clearPartial();
+      if (this.speechEpoch === epoch) this.clearPartial();
       if (!this.closed && !this.requests) this.callbacks.state("listening");
     }
   }
@@ -501,6 +556,7 @@ export class LocalVoice {
     if (!text || epoch <= this.acceptedSpeechEpoch) return;
     // The reply heard back through the microphone is no turn: it must neither answer nor interrupt.
     if (this.overlapped.has(binding) && isEchoOfSpeech(text, this.spoken)) return;
+    if (this.speechEpoch === epoch) this.clearPartial();
     if (this.callbacks.interceptTranscript?.({ ...result, text }, binding)) {
       // A consumed spoken turn still supersedes older recognitions. It does not
       // promote the UI sequence or interrupt the answer being acknowledged.
@@ -518,6 +574,7 @@ export class LocalVoice {
     this.silence();
     if (!this.conversation.languageLock && /^[a-z]{2}$/.test(result.language))
       this.language = result.language;
+    if (this.callbacks.consumeOwnerTranscript?.(text)) return;
     this.callbacks.transcript({ ...result, text }, accepted);
   }
 
@@ -782,6 +839,10 @@ export class LocalVoice {
     if (this.playbackActive === active) return;
     this.playbackActive = active;
     if (!active) this.playbackEndedAt = monotonicNow();
+    else {
+      if (this.binding && this.bindings.has(this.binding)) this.overlapped.add(this.binding);
+      if (this.conversation.allowBargeIn === false) this.discardActiveSpeech();
+    }
     // While the reply plays, echo residue and breaths must not interrupt it.
     this.vad?.setStrict(active);
     this.callbacks.playback?.(active);

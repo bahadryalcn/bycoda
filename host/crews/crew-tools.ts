@@ -86,6 +86,7 @@ export function crewToolAllowed(profile: CrewToolProfile | undefined, action: st
     (action === "mcp.execute" ||
       action === "mcp.types" ||
       action === "mcp.workflow" ||
+      action === "mcp.messages" ||
       action === "mcp.templates") &&
     !crewToolAllowed(profile, "mcp.tools.call")
   )

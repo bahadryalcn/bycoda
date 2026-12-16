@@ -402,14 +402,14 @@ export function ProvidersPage({
   ];
 
   return (
-    <div className="settings-topics">
+    <div className="flex min-w-0 flex-col gap-4">
       <Tabs
         value={tab}
         onValueChange={(next) => setTab(next as ProvidersTab)}
         panels="shared"
-        size="md"
+        size="sm"
       >
-        <TabList label={t("Models")} scrollbar="hidden">
+        <TabList label={t("Models")} scroll="wrap">
           {tabs.map((item) => (
             <Tab key={item.id} value={item.id} disabled={accountBusy && item.id !== tab}>
               {item.label}

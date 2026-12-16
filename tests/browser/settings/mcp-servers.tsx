@@ -22,6 +22,10 @@ const row = (provider: string, name: string, transport: string, enabled = true) 
   enabled,
 });
 const discovered = [
+  {
+    ...row("claude_desktop", "search-console", "stdio"),
+    configPath: "C:/Users/fixture/AppData/Roaming/Claude/claude_desktop_config.json",
+  },
   row("claude", "blender", "stdio", false),
   row("claude", "firebase", "stdio"),
   row("claude", "mem0-local", "http"),
@@ -45,6 +49,7 @@ const hubServer = (
   signedIn,
 });
 const inventory: McpHubServer[] = [
+  hubServer("search-console", "stdio", ["claude_desktop"], [["claude_desktop", "search-console"]]),
   hubServer(
     "blender",
     "stdio",
@@ -161,6 +166,7 @@ mockIPC(
         policy,
         corrupt: false,
         servers: [
+          "search-console",
           "blender",
           "dokploy",
           "firebase",

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { decodeBase64 } from "../../../shared/lib/base64";
 import { errorText } from "../../../shared/lib/errors";
+import { withTimeout } from "../../../shared/lib/withTimeout";
 import { elapsedSince, monotonicNow } from "../../../shared/lib/time/timestamps";
 import { DEVICE_STREAM_MAX_CHUNK_BYTES } from "../../../shared/model/host-contracts/native-devices";
 import { H264AccessUnits } from "../model/h264";
@@ -25,6 +26,8 @@ const PUSH_BASE64_LIMIT =
 const RESTART_PUSH = Symbol("restart device stream");
 // A picture reported complete continued in the next chunk, so it was decoded truncated.
 const LOST_PICTURE = Symbol("device stream picture cut short");
+const INPUT_FRAME_MS = 500;
+const QUIET_STREAM_MS = 6000;
 
 function canFallBackToPolling(cause: unknown, setupFailed: boolean | undefined) {
   return (
@@ -66,6 +69,7 @@ export function useDeviceLiveStream({
   }>();
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const latest = useRef<VideoFrame | null>(null);
+  const expectFrame = useRef<((id: string) => void) | undefined>(undefined);
   const deviceSize = useRef<Size>({ width: 0, height: 0 });
   const onFrameRef = useRef(onFrame);
   onFrameRef.current = onFrame;
@@ -101,8 +105,7 @@ export function useDeviceLiveStream({
       : undefined;
   }, []);
 
-  // Runs one stream session per device while viewing is on; the cleanup (`stop`) ends it, and
-  // every callback below checks `cancelled`, so nothing from a replaced session reaches the UI.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- synchronizes the selected device's video subscription, decoder and frame deadlines with panel visibility
   useEffect(() => {
     if (
       !enabled ||
@@ -123,9 +126,30 @@ export function useDeviceLiveStream({
     let failures = 0;
     let healthyAt: number | undefined;
     let decoderFailure: Error | undefined;
+    let interruptPoll: (() => void) | undefined;
+    let frameTimer: ReturnType<typeof setTimeout> | undefined;
     let wake: (() => void) | undefined;
     let push: ReturnType<typeof openPush> | undefined;
     const units = new H264AccessUnits();
+    function clearFrameTimer() {
+      clearTimeout(frameTimer);
+      frameTimer = undefined;
+    }
+    // A stream can stay connected without producing a picture. Further input
+    // or compressed data must not keep extending the same missing frame's deadline.
+    function awaitPicture() {
+      if (frameTimer !== undefined || cancelled || document.hidden) return;
+      frameTimer = setTimeout(() => {
+        frameTimer = undefined;
+        if (cancelled || document.hidden) return;
+        decoderFailure = new Error("Device video stopped updating");
+        push?.interrupt();
+        interruptPoll?.();
+      }, INPUT_FRAME_MS);
+    }
+    expectFrame.current = (target) => {
+      if (target === id && picture) awaitPicture();
+    };
     /** Resolves after `ms`, or at once when the session ends. */
     const pause = (ms: number) =>
       new Promise<void>((resolve) => {
@@ -182,13 +206,33 @@ export function useDeviceLiveStream({
         get failure() {
           return failure;
         },
-        async read() {
+        async read(cursor: number | undefined) {
           if (!queue.length && !failure && !closed) {
             await new Promise<void>((resolve) => {
-              receive = () => {
+              let timer: ReturnType<typeof setTimeout> | undefined;
+              // Static screens produce no push traffic. Restart only if the
+              // recorder advanced past us or the independent read also failed.
+              const probe = async () => {
+                if (!stream || receive !== finish || document.hidden) return;
+                try {
+                  const next = await withTimeout(stream(id, cursor), 3000, "Device video probe");
+                  if (receive !== finish) return;
+                  if (next.reset || next.cursor !== cursor || next.base64)
+                    return fail(RESTART_PUSH);
+                  timer = setTimeout(() => void probe(), QUIET_STREAM_MS);
+                } catch (cause) {
+                  if (receive === finish) fail(cause);
+                }
+              };
+              const finish = () => {
+                clearTimeout(timer);
                 receive = undefined;
                 resolve();
               };
+              receive = finish;
+              // The decoder may deliver its first picture after this read starts.
+              if (stream && cursor !== undefined)
+                timer = setTimeout(() => void probe(), QUIET_STREAM_MS);
             });
           }
           if (failure) throw failure.cause;
@@ -211,6 +255,7 @@ export function useDeviceLiveStream({
       };
     }
     function discardPicture() {
+      clearFrameTimer();
       if (painting !== undefined) cancelAnimationFrame(painting);
       painting = undefined;
       latest.current?.close();
@@ -219,6 +264,8 @@ export function useDeviceLiveStream({
     function stop() {
       if (cancelled) return;
       cancelled = true;
+      expectFrame.current = undefined;
+      interruptPoll?.();
       document.removeEventListener("visibilitychange", onVisibilityChange);
       wake?.();
       push?.close();
@@ -227,12 +274,14 @@ export function useDeviceLiveStream({
       setLive(undefined);
     }
     function onVisibilityChange() {
+      if (document.hidden) clearFrameTimer();
       push?.interrupt();
     }
     function openDecoder(): VideoDecoder {
       const own: VideoDecoder = new VideoDecoder({
         output: (frame) => {
           if (cancelled || own !== decoder || push?.failure) return frame.close();
+          clearFrameTimer();
           latest.current?.close();
           latest.current = frame;
           healthyAt ??= monotonicNow();
@@ -256,6 +305,7 @@ export function useDeviceLiveStream({
           if (own !== decoder) return;
           decoderFailure = cause ?? new Error("Video decoder failed");
           push?.interrupt();
+          interruptPoll?.();
         },
       });
       return own;
@@ -301,6 +351,22 @@ export function useDeviceLiveStream({
         await pause(DECODE_POLL_MS);
       }
     }
+    // A pending cursor read may outlive its decoder. Ignore its eventual result
+    // when a frame deadline, a decoder error or panel cleanup interrupted it.
+    async function poll(cursor: number | undefined) {
+      if (!stream) return;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const interrupted = new Promise<undefined>((resolve, reject) => {
+        interruptPoll = () => resolve(undefined);
+        timer = setTimeout(() => reject(new Error("Device video read timed out")), QUIET_STREAM_MS);
+      });
+      try {
+        return await Promise.race([stream(id, cursor), interrupted]);
+      } finally {
+        clearTimeout(timer);
+        interruptPoll = undefined;
+      }
+    }
     const run = async () => {
       let cursor: number | undefined;
       let subscribe = subscribeStream;
@@ -321,7 +387,7 @@ export function useDeviceLiveStream({
           }
           if (decoderFailure) throw decoderFailure;
           if (subscribe) push ??= openPush(subscribe);
-          const value = push ? await push.read() : await stream?.(id, cursor);
+          const value = push ? await push.read(cursor) : await poll(cursor);
           if (cancelled) return;
           if (push && document.hidden) continue;
           if (push?.failure) throw push.failure.cause;
@@ -371,6 +437,7 @@ export function useDeviceLiveStream({
             }
             if (!configured || (awaitingKey && !unit.key)) continue;
             awaitingKey = false;
+            awaitPicture();
             decoder.decode(
               new EncodedVideoChunk({
                 type: unit.key ? "key" : "delta",
@@ -427,6 +494,7 @@ export function useDeviceLiveStream({
         ? live.picture
         : undefined,
     canvasRef,
+    expectFrame: (id: string) => expectFrame.current?.(id),
     snapshot,
   };
 }

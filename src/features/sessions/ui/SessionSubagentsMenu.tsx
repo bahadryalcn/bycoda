@@ -23,14 +23,14 @@ import { lifecycleLabel } from "./SubagentAnatomy";
  * standard docked subagent panel above the composer instead of a floating menu.
  */
 export function SessionSubagentsMenu({
-  besideDraft = false,
+  compact = false,
   sessionId,
   harness,
   agents,
   onOpen,
 }: {
   sessionId?: string;
-  besideDraft?: boolean;
+  compact?: boolean;
   harness?: HarnessId;
   /** Newest first; see `sessionSubagents`. */
   agents: readonly DockAgent[];
@@ -96,32 +96,21 @@ export function SessionSubagentsMenu({
     <>
       <Button
         size="sm"
-        variant="ghost"
+        variant={compact ? "secondary" : "ghost"}
+        shape={compact ? "pill" : undefined}
         selected={open}
         aria-label={label}
         aria-expanded={open}
         data-composer-subagents-trigger
-        controlHeight={besideDraft ? "auto" : undefined}
-        padding={besideDraft ? { inline: "none", block: "xxs" } : undefined}
-        className={
-          besideDraft
-            ? "gap-0! [@container_draft-actions_(3.5rem<=height<8rem)]:self-end tall-draft:[&_[data-avatar-stack]]:flex-col [&_[data-avatar-stack]>:not(:first-child)]:hidden! tall-draft:[&_[data-avatar-stack]>:not(:first-child)]:inline-flex! tall-draft:[&_[data-avatar-stack]>*]:ms-0"
-            : undefined
-        }
+        className={compact ? "[&_[data-avatar-stack]>:not(:first-child)]:hidden!" : undefined}
         onClick={() => {
           if (sessionId) toggleSubagentDrawer(sessionId);
           else setLocalOpen((value) => !value);
         }}
       >
         <SubagentAvatarStack agents={agents} fallbackHarness={harness} />
-        {besideDraft && agents.length > 1 ? (
-          <Text
-            size="caption"
-            tone="inherit"
-            className="tall-draft:hidden"
-            aria-hidden
-            data-composer-agent-remainder
-          >
+        {compact && agents.length > 1 ? (
+          <Text size="caption" tone="inherit" aria-hidden data-composer-agent-remainder>
             +{agents.length - 1}
           </Text>
         ) : null}

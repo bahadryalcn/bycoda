@@ -110,7 +110,7 @@ export function DelegationModelList({
           padding="none"
           dividers="card"
           aria-label={label}
-          className="w-full min-w-0"
+          className="max-h-[clamp(9rem,24dvh,15rem)] w-full min-w-0 overflow-y-auto"
         >
           {shown.map((value) => {
             const option = options.find((item) => item.value === value);

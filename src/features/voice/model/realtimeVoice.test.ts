@@ -1664,13 +1664,20 @@ it.each(["openai", "xai"] as const)(
     expect(microphone).not.toHaveBeenCalled();
     expect(events.tool).not.toHaveBeenCalled();
     const update = sockets[0].sent().find((event) => event.type === "session.update");
-    expect(update.session.instructions).toContain(
-      "call present_choices directly when that is enough",
+    expect(update.session.instructions).toContain("reuse its first listed window without asking");
+    expect(update.session.instructions).toContain("ask one short question in conversation");
+    const choiceTool = update.session.tools.find(
+      (tool: { name: string }) => tool.name === "present_choices",
     );
+    expect(choiceTool.parameters.properties.requestedByOwner.type).toBe("boolean");
     expect(update.session.instructions).toContain(
       "Read app_context only when a request needs current application",
     );
     expect(update.session.instructions).not.toContain("Start with app_context");
+    const contextTool = update.session.tools.find(
+      (tool: { name: string }) => tool.name === "app_context",
+    );
+    expect(contextTool.description).toContain("Desktop tool discovery does not need this call");
     expect(
       sockets[0].sent().filter((event) => event.type === "conversation.item.create"),
     ).toHaveLength(1);
@@ -1883,6 +1890,7 @@ it("authenticates per provider and disables automatic provider responses/interru
     "assistant_reminder",
     "give_jobs",
     "present_choices",
+    "focus_window",
     "app_context",
     "app_tools_list",
     "app_tool_call",
@@ -4537,4 +4545,202 @@ it("cancels the late created event of an abandoned request and never runs its to
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("ignores the assistant's own echoed words in OpenAI partials and transcripts while allowing real barge-in", async () => {
+  setup();
+  const activate = vi.fn();
+  const consumeOwnerTranscript = vi.fn(() => false);
+  const events = {
+    ...callbacks(),
+    partial: vi.fn(),
+    consumeOwnerTranscript,
+    captureTurn: () => activate,
+  };
+  const voice = new RealtimeVoice("openai", events, "tr");
+  await voice.connect(secret("openai"));
+  const socket = sockets[0];
+  acceptInput(socket, "Anlat");
+  activate.mockClear();
+  consumeOwnerTranscript.mockClear();
+  events.transcript.mockClear();
+  events.turnStart.mockClear();
+  socket.emit({ type: "response.created", response: { id: "r1" } });
+  socket.emit({
+    type: "response.output_audio_transcript.delta",
+    response_id: "r1",
+    delta: "Bugün hava çok güzel dışarı çıkmak için harika bir gün.",
+  });
+  socket.emit({ type: "response.output_audio.delta", response_id: "r1", delta: "AAA=" });
+  const player = contexts[1].createBufferSource.mock.results[0].value;
+  expect(events.playback).toHaveBeenLastCalledWith(true);
+
+  candidateInput(socket, "echo1");
+  socket.emit({
+    type: "conversation.item.input_audio_transcription.delta",
+    item_id: "echo1",
+    delta: "bugün hava çok güzel dışarı",
+  });
+  expect(events.partial).not.toHaveBeenCalled();
+  socket.emit({
+    type: "conversation.item.input_audio_transcription.completed",
+    item_id: "echo1",
+    transcript: "bugün hava çok güzel dışarı çıkmak için",
+  });
+  expect(activate).not.toHaveBeenCalled();
+  expect(events.transcript).not.toHaveBeenCalled();
+  expect(consumeOwnerTranscript).not.toHaveBeenCalled();
+  expect(player.stop).not.toHaveBeenCalled();
+  expect(socket.sent().filter((event) => event.type === "response.cancel")).toHaveLength(0);
+
+  acceptInput(socket, "dur testleri çalıştır önce", "barge1");
+  expect(activate).toHaveBeenCalledOnce();
+  expect(events.transcript).toHaveBeenCalledExactlyOnceWith("dur testleri çalıştır önce");
+  expect(player.stop).toHaveBeenCalledOnce();
+  expect(socket.sent().filter((event) => event.type === "response.cancel")).toHaveLength(1);
+  voice.close();
+});
+
+it("filters non-speech tags from OpenAI and local preview partials without triggering side effects", async () => {
+  setup();
+  const events = { ...callbacks(), partial: vi.fn(), captureTurn: vi.fn(() => vi.fn()) };
+  const voice = new RealtimeVoice("openai", events, "en", undefined, undefined, "", "auto", {
+    localPreview: { natural: false },
+  });
+  await voice.connect(secret("openai"));
+  const socket = sockets[0];
+  pushFrame(new Int16Array(1024));
+  localPreview.show!("[cough]");
+  expect(events.partial).not.toHaveBeenCalled();
+  localPreview.show!("open the file");
+  expect(events.partial).toHaveBeenLastCalledWith(
+    expect.objectContaining({ text: "open the file", final: false }),
+  );
+  expect(events.transcript).not.toHaveBeenCalled();
+  expect(events.tool).not.toHaveBeenCalled();
+  expect(socket.sent().some((event) => event.type === "response.create")).toBe(false);
+
+  voice.mute(true);
+  voice.mute(false);
+  candidateInput(socket, "noise-only");
+  socket.emit({
+    type: "conversation.item.input_audio_transcription.delta",
+    item_id: "noise-only",
+    delta: "[breathing]",
+  });
+  expect(events.partial).toHaveBeenLastCalledWith(undefined);
+  voice.close();
+});
+
+it("cancels an uncreated response, clears stale watchdogs, and suppresses notices when consumeOwnerTranscript handles a turn", async () => {
+  vi.useFakeTimers();
+  try {
+    let consume = false;
+    const events = {
+      ...callbacks(),
+      consumeOwnerTranscript: vi.fn(() => consume),
+    };
+    const voice = await connectedWithFakeTimers(events, "openai");
+    const socket = sockets[0];
+    const creates = () => socket.sent().filter((event) => event.type === "response.create");
+
+    acceptInput(socket, "İlk soru", "turn1");
+    expect(creates()).toHaveLength(1);
+    voice.speak("The connection dropped.", false, { readTools: true });
+
+    consume = true;
+    events.consumeOwnerTranscript.mockClear();
+    acceptInput(socket, "Tam ekran yap", "turn2");
+    expect(events.consumeOwnerTranscript).toHaveBeenCalledExactlyOnceWith("Tam ekran yap");
+    expect(creates()).toHaveLength(1);
+
+    socket.emit({ type: "response.created", response: { id: "late-turn1" } });
+    expect(socket.sent()).toContainEqual(
+      expect.objectContaining({ type: "response.cancel", response_id: "late-turn1" }),
+    );
+    socket.emit({ type: "response.done", response: { id: "late-turn1", output: [] } });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(creates()).toHaveLength(1);
+    expect(events.error).not.toHaveBeenCalled();
+    expect(events.state).toHaveBeenLastCalledWith("listening");
+    voice.close();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("continues OpenAI live partials and ongoing listening while a tool executes", async () => {
+  setup();
+  let finishTool!: (value: unknown) => void;
+  const events = {
+    ...callbacks(),
+    partial: vi.fn(),
+    tool: vi.fn(
+      () =>
+        new Promise<unknown>((resolve) => {
+          finishTool = resolve;
+        }),
+    ),
+  };
+  const voice = new RealtimeVoice("openai", events, "en", undefined, undefined, "", "auto", {
+    localPreview: { natural: false },
+  });
+  await voice.connect(secret("openai"));
+  const socket = sockets[0];
+  acceptInput(socket, "Run the build", "turn1");
+  socket.emit({ type: "response.created", response: { id: "r1" } });
+  socket.emit({
+    type: "response.function_call_arguments.done",
+    response_id: "r1",
+    call_id: "c1",
+    name: "app_tool_call",
+    arguments: "{}",
+  });
+  socket.emit({ type: "response.done", response: { id: "r1", output: [] } });
+
+  localPreview.show!("also check tests");
+  expect(events.partial).toHaveBeenLastCalledWith(
+    expect.objectContaining({ text: "also check tests", final: false }),
+  );
+  const speech = Int16Array.from({ length: 1024 }, (_, i) =>
+    Math.round(4000 * Math.sin((2 * Math.PI * 150 * i) / 24000)),
+  );
+  for (let i = 0; i < 9; i++) pushFrame(speech);
+  for (let i = 0; i < 30; i++) pushFrame(new Int16Array(1024));
+  expect(commitsOf(socket)).toHaveLength(1);
+
+  finishTool({ ok: true });
+  await vi.waitFor(() => expect(commitsOf(socket)).toHaveLength(2));
+  socket.emit({ type: "input_audio_buffer.committed", item_id: "turn2" });
+  socket.emit({
+    type: "conversation.item.input_audio_transcription.completed",
+    item_id: "turn2",
+    transcript: "Also check tests",
+  });
+  expect(events.transcript).toHaveBeenLastCalledWith("Also check tests");
+  expect(events.partial).toHaveBeenLastCalledWith(undefined);
+  voice.close();
+});
+
+it("discards an unsubmitted speech fragment when playback begins with allowBargeIn disabled", async () => {
+  setup();
+  const events = { ...callbacks(), partial: vi.fn() };
+  const voice = new RealtimeVoice("openai", events, "en", undefined, undefined, "", "auto", {
+    allowBargeIn: false,
+    localPreview: { natural: false },
+  });
+  await voice.connect(secret("openai"));
+  const socket = sockets[0];
+  acceptInput(socket, "Speak", "turn1");
+  const speech = Int16Array.from({ length: 1024 }, (_, i) =>
+    Math.round(4000 * Math.sin((2 * Math.PI * 150 * i) / 24000)),
+  );
+  for (let i = 0; i < 9; i++) pushFrame(speech);
+  socket.emit({ type: "response.created", response: { id: "r1" } });
+  socket.emit({ type: "response.output_audio.delta", response_id: "r1", delta: "AAA=" });
+  socket.emit({ type: "response.done", response: { id: "r1", output: [] } });
+  contexts[1].createBufferSource.mock.results[0].value.onended?.();
+  for (let i = 0; i < 30; i++) pushFrame(new Int16Array(1024));
+  expect(commitsOf(socket)).toHaveLength(1);
+  voice.close();
 });

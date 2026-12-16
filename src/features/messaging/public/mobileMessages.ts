@@ -1,5 +1,6 @@
 import { getGroupLockView } from "../../group-lock/public/projectLock";
 import type { RemoteMessageOperation } from "../../inbox/public/remoteInbox";
+import { isManagedMessageAction, runManagedMessage } from "../model/managedMessages";
 import { isMessagingProviderEnabled } from "../model/messagingProviders";
 import { messagingPurgeGeneration } from "../model/messagingCache";
 import type {
@@ -32,6 +33,9 @@ export async function runMobileMessage(
   invoke: Invoke,
   deadline?: number,
 ) {
+  if (isManagedMessageAction(operation)) {
+    return runManagedMessage(operation, invoke, deadline);
+  }
   const generation = messagingPurgeGeneration();
   const check = () => {
     const privacy = getGroupLockView();

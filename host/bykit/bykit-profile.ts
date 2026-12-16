@@ -1,4 +1,7 @@
 import { resolveOnPath } from "../mcp/hub/launch";
+// Compatibility snapshot for older and PATH-only installs. Regenerate from
+// bykit setup --print-instructions > host/bykit/bykit-guidance.json
+import snapshot from "./bykit-guidance.json";
 
 export type BykitPlatformProfile = "windows" | "macos" | "linux";
 export type BykitHintRole = "owner" | "child";
@@ -79,6 +82,18 @@ export function resetNativeToolsCache(): void {
   cachedTools = undefined;
 }
 
+/** Antigravity runs Windows searches in PowerShell, without Codex's private rg.exe. */
+export async function nativeSearchHint(
+  harness: string,
+  platform: NodeJS.Platform = process.platform,
+  lookup?: Lookup,
+): Promise<string> {
+  if (platform !== "win32" || harness !== "antigravity") return "";
+  return (await detectNativeTools(lookup)).rg
+    ? ""
+    : "PowerShell search: use Select-String or native search (rg not detected).";
+}
+
 /** Harnesses with native file read/edit tools that do not need shell-patch file-edit guidance. */
 const NATIVE_FILE_TOOL_HARNESSES = new Set([
   "claude",
@@ -93,38 +108,24 @@ export function hasNativeFileTools(harness?: string): boolean {
 }
 
 /** Formats the OS-, role-, and harness-specific bykit runtime guidance without overriding Bycoda browser tools. */
-export function formatBykitHint(options?: {
-  platform?: NodeJS.Platform;
-  role?: BykitHintRole;
-  nativeTools?: Partial<BykitNativeTools>;
-  harness?: string;
-}): string {
+export function formatBykitHint(
+  options?: {
+    platform?: NodeJS.Platform;
+    role?: BykitHintRole;
+    nativeTools?: Partial<BykitNativeTools>;
+    harness?: string;
+  },
+  guidance = snapshot,
+): string {
   const profile = bykitPlatformProfile(options?.platform);
   const role = options?.role ?? "owner";
-  const hasRg = options?.nativeTools?.rg ?? true;
   const nativeFiles = hasNativeFileTools(options?.harness);
-  const ownerQueries =
-    profile === "windows"
-      ? "map, find, symbol, refs, diff, json, sql, port, http, page/shot"
-      : hasRg
-        ? "map, symbol, refs, diff, json, sql, port, page/shot"
-        : "map, find, symbol, refs, diff, json, sql, port, page/shot";
-  const childQueries =
-    profile === "windows" || !hasRg
-      ? "map, find, symbol, refs, diff, json, sql"
-      : "map, symbol, refs, diff, json, sql";
-  const queries = role === "child" ? childQueries : ownerQueries;
+  const commands = guidance[role];
+  const edit = bykitEditHint(profile, nativeFiles);
+  return edit ? commands + " " + edit : commands;
+}
 
-  // A CLI installation does not guarantee that this session exposes the MCP server.
-  const mcp =
-    role === "owner"
-      ? "Bykit MCP if present: bykit_* for 1 lookup, bykit_batch for 2+ independent."
-      : "If MCP: bykit_* (1), bykit_batch (2+ independent).";
-  const commands = `${mcp} bykit run -- <test/build>, ${queries}`;
-  if (nativeFiles && profile === "windows") {
-    return `${commands}. Avoid script edits (CRLF/LF & UTF-8).`;
-  }
-  const edit = profile === "windows" ? "edit (stdin, CRLF/LF & UTF-8)" : "edit (stdin)";
-  const help = role === "owner" ? " bykit <cmd> --help." : "";
-  return `${commands}${nativeFiles ? "" : `, ${edit}`}.${help}`;
+export function bykitEditHint(profile: BykitPlatformProfile, nativeFiles: boolean): string {
+  if (nativeFiles) return profile === "windows" ? "Edit natively (CRLF/LF & UTF-8)." : "";
+  return profile === "windows" ? "bykit edit (stdin, CRLF/LF & UTF-8)." : "bykit edit (stdin).";
 }

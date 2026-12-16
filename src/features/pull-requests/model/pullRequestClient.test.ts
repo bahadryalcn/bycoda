@@ -6,14 +6,35 @@ import {
   projectCheckout,
   pullRequestRefKey,
   pullRequestsServed,
+  readPullRequestForBranch,
 } from "./pullRequestClient";
 
-const { hostSupports } = vi.hoisted(() => ({ hostSupports: vi.fn() }));
+const { hostSupports, hostFeatureRequest } = vi.hoisted(() => ({
+  hostSupports: vi.fn(),
+  hostFeatureRequest: vi.fn(),
+}));
 vi.mock("../../connections/public/hostFeatureClient", () => ({
   featureHost: vi.fn(),
-  hostFeatureRequest: vi.fn(),
+  hostFeatureRequest,
   hostSupports,
 }));
+
+describe("readPullRequestForBranch", () => {
+  it.each([
+    ["remote://desktop/G:/projects/clinic", "G:/projects/clinic"],
+    ["remote://mac/Users/dev/clinic-wt", "/Users/dev/clinic-wt"],
+    [String.raw`G:\projects\clinic`, String.raw`G:\projects\clinic`],
+  ])("routes %s to its machine and checks the native checkout", async (cwd, hostPath) => {
+    hostFeatureRequest.mockResolvedValueOnce({ snapshot: null });
+    expect(await readPullRequestForBranch(cwd)).toBeNull();
+    expect(hostFeatureRequest).toHaveBeenLastCalledWith(
+      cwd,
+      expect.any(String),
+      "pullRequests.forBranch",
+      { cwd: hostPath },
+    );
+  });
+});
 
 describe("hostSupport", () => {
   it("waits for the probe, steps aside for an outdated Host and lets reads report failures", () => {

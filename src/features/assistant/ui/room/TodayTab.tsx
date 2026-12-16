@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { errorText } from "../../../../shared/lib/errors";
+import { Surface } from "../../../../shared/ui/Surface";
 import type { AssistantSnapshot } from "../../../../shared/model/host-contracts/assistant";
 import { AssistantBriefingCard } from "../AssistantBriefingCard";
 import { assistantJobVisible } from "../../model/assistantJobs";
@@ -66,8 +67,12 @@ export function TodayTab({ snapshot, jobs }: { snapshot: AssistantSnapshot; jobs
         />
       )}
       <div className={styles.workspace}>
-        {jobs && <div className={styles.work}>{jobs}</div>}
-        <div className={styles.overview}>
+        {jobs && (
+          <Surface variant="card" frame="card" radius="card" className={`${styles.work} gap-5`}>
+            {jobs}
+          </Surface>
+        )}
+        <Surface variant="card" frame="card" radius="card" className={`${styles.overview} gap-5`}>
           <TodayGlance
             jobs={visibleJobs}
             activity={snapshot.activity.filter(
@@ -77,7 +82,7 @@ export function TodayTab({ snapshot, jobs }: { snapshot: AssistantSnapshot; jobs
             onOpenHistory={() => setView("History")}
           />
           <TodayNotes snapshot={snapshot} onOpenNotes={() => setView("Notes")} />
-        </div>
+        </Surface>
       </div>
     </>
   );

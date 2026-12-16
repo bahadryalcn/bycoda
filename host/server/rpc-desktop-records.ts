@@ -232,6 +232,7 @@ export async function handleDesktopRecordsRpc(
     case SESSIONS_SEARCH_CONTENT_METHOD:
       request.result = await dependencies.sessionSearch.searchContent(
         SessionsSearchContentParamsSchema.parse(params),
+        request.domainContext.signal,
       );
       break;
     case SESSIONS_DELETED_IDS_METHOD:

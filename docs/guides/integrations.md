@@ -12,7 +12,7 @@ Sharing keeps a separate in-memory draft for each computer. A failed ngrok token
 
 ## Services
 
-**Settings > Services** lists GitHub, GitLab, Azure DevOps, Jira, Linear and messaging accounts. **Connect** opens setup for a disconnected service. **Manage** opens settings for an existing connection, with its account or site shown when available. A status appears when a check is pending, needs attention or fails. **Retry** checks a failed service again. One service is open at a time, and what you typed stays when you open another.
+**Settings > Services** has one tab per enabled service. Hover over a tab or focus it to check the connection and account. Select it to connect, edit or retry. Switching tabs keeps your drafts. Settings search opens the matching tab.
 
 ## Integration setup
 
@@ -117,6 +117,8 @@ see its supported actions; a shared connection reason appears once for the group
 Empty lists keep their next action beside the explanation.
 
 ## Jira working folders
+
+Expand **Project overrides** to change individual project and board folders. The project and board checklists below control which items appear in Inbox.
 
 In the Jira integration, **Default bycoda project** chooses the working folder for
 issues. Set a global default, then optional defaults for individual Jira projects

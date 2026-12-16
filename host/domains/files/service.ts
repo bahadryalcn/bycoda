@@ -20,7 +20,7 @@ export interface FileServicePorts {
     read(cwd: string, path: unknown): Promise<string>;
     list(cwd: string, path: unknown): Promise<HostFileEntry[]>;
     index(cwd: string): Promise<string[]>;
-    search(cwd: string, query: unknown): Promise<HostFileEntry[]>;
+    search(cwd: string, query: unknown, signal?: AbortSignal): Promise<HostFileEntry[]>;
     searchContent(
       cwd: string,
       params: unknown,
@@ -93,7 +93,7 @@ export function createFileService(ports: FileServicePorts) {
           : action === "index"
             ? await ports.files.index(cwd)
             : action === "search"
-              ? await ports.files.search(cwd, params.query)
+              ? await ports.files.search(cwd, params.query, context.signal)
               : await ports.files.searchContent(cwd, params, context.signal);
     await assertDomainAuthority(context);
     return result;

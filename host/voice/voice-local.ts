@@ -144,8 +144,8 @@ export class LocalVoiceService {
   private watchdog?: ReturnType<typeof setTimeout>;
   private idle?: ReturnType<typeof setInterval>;
   private starting = 0;
-  /** Leases opened by dictation (recognition only). */
-  private dictation = new Set<string>();
+  /** Recognition-only leases. Only a wake listener gets a vocabulary hint, never the shared worker config. */
+  private dictation = new Map<string, string | undefined>();
   /** Starts in flight that may hold a voice conversation (not recognition only). */
   private conversationStarts = 0;
   /**
@@ -258,6 +258,16 @@ export class LocalVoiceService {
   ): Promise<LocalVoiceInfo> {
     refusal.reason = "config-invalid";
     const config = voiceRuntimeConfig(value);
+    const phrase =
+      recognitionOnly && value && typeof value === "object" && "wakePhrase" in value
+        ? value.wakePhrase
+        : undefined;
+    if (phrase !== undefined && (typeof phrase !== "string" || phrase.length > 128))
+      throw new Error("Invalid wake phrase.");
+    // Separate vocabulary items in reverse order. Supplying the complete phrase can make
+    // the decoder echo it for a different name. Keep single-word triggers unprompted.
+    const words = phrase?.match(/[\p{L}\p{M}\p{N}]+/gu);
+    const wakeWords = words && words.length > 1 ? words.reverse().join(", ") : undefined;
     refusal.reason = "none";
     const { idleUnloadMinutes, ...workerConfig } = config;
     const key = JSON.stringify(workerConfig);
@@ -367,7 +377,7 @@ export class LocalVoiceService {
     }
     const lease = randomUUID();
     this.leases.set(lease, monotonicNow());
-    if (recognitionOnly) this.dictation.add(lease);
+    if (recognitionOnly) this.dictation.set(lease, wakeWords);
     if (!this.idle) {
       this.idle = setInterval(() => {
         for (const [id, used] of this.leases)
@@ -531,8 +541,10 @@ export class LocalVoiceService {
       (typeof languageLock !== "string" || !/^[a-z]{2,3}$/.test(languageLock))
     )
       throw new Error("Invalid voice language.");
+    const wakeWords = typeof lease === "string" ? this.dictation.get(lease) : undefined;
     const data = {
       ...validateVoiceAudio(audio, language),
+      ...(wakeWords ? { wakeWords } : {}),
       ...(endpoint === true || endpoint === "detect" ? { endpoint } : {}),
       ...(languageLock ? { languageLock } : {}),
     };

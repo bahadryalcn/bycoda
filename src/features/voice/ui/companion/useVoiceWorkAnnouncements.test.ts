@@ -57,6 +57,35 @@ function started(ledger: VoiceWorkLedger, tool = "app_tool_call") {
   ledger.settle(id, { status: "accepted", sessionId: "s1", title: "Snake game" });
 }
 
+it("announces actual starts and resumptions once, applying changed preferences before speaking", async () => {
+  const ledger = memoryLedger();
+  started(ledger);
+  const deliver = vi.fn((_update: VoiceUpdate) => true);
+  const render = async (busy: boolean, waiting = false, open = true, muted = "") =>
+    act(async () =>
+      root.render(
+        createElement(Probe, {
+          ledger,
+          sessions: [{ id: "s1", busy }],
+          jobs: [],
+          open,
+          deliver,
+          status: () => ({ failed: false, needsInput: waiting }),
+          speakUpdate: (event) => event !== muted,
+        }),
+      ),
+    );
+  await render(false);
+  expect(deliver).not.toHaveBeenCalled();
+  await render(true);
+  await render(true);
+  await render(false, true);
+  await render(true);
+  await render(false, false, false);
+  await render(false, false, true, "completed");
+  expect(deliver.mock.calls.map(([u]) => u.event)).toEqual(["started", "attention", "progress"]);
+});
+
 it("announces finished work once the gate opens, on the client that is live then", async () => {
   const ledger = memoryLedger();
   started(ledger);

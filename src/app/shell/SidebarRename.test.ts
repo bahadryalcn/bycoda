@@ -757,6 +757,35 @@ describe("sidebar session bulk actions", () => {
     }
   });
 
+  it.each([false, true])(
+    "starts Shift selection at the active tab after navigation (All sessions %s)",
+    async (global) => {
+      props.busySessionIds = new Set();
+      props.sessions = [1, 2, 3, 4].map((n) => ({
+        ...props.sessions[0],
+        id: `session-${n}`,
+        updatedAt: Date.now() - n * 1000,
+      }));
+      props.lastSessionsOpen = global;
+      if (global) {
+        props.lastSessionsData = {
+          rows: props.sessions.map((row, i) =>
+            i === 2 ? { ...row, cwd: "/workspace/other" } : row,
+          ),
+          loading: false,
+          error: null,
+          refresh: vi.fn(),
+        };
+      }
+      await act(async () => render());
+      if (!global) clickCard("session-1");
+      props.activeSessionId = "session-2";
+      await act(async () => render());
+      clickCard("session-4", { shiftKey: true });
+      expect(selectedIds()).toEqual(["session-2", "session-3", "session-4"]);
+    },
+  );
+
   it("bulk settles and un-settles selected rows in All sessions view", async () => {
     vi.mocked(useLocalLifecycleMachine).mockReturnValue("local");
     const settledAt = Date.now();
@@ -3458,7 +3487,7 @@ it("confirms deletion of the exact Last sessions row before invoking local remov
   expect(props.lastSessionsData.refresh).toHaveBeenCalledOnce();
 });
 
-it("aligns worked duration on the left in All sessions detailed rows when no branch is present", async () => {
+it("pairs today's work with activity age and hides earlier work in detailed rows", async () => {
   saveSessionListDisplay({ ...DEFAULT_SESSION_LIST_DISPLAY, density: "detailed" });
   const plain = {
     ...props.sessions[0],
@@ -3467,6 +3496,7 @@ it("aligns worked duration on the left in All sessions detailed rows when no bra
     branch: undefined,
     repo: undefined,
     workedMs: 5_000,
+    lastActivityAt: Date.now() - 86_400_000,
   };
   const branched = {
     ...props.sessions[0],
@@ -3474,6 +3504,7 @@ it("aligns worked duration on the left in All sessions detailed rows when no bra
     cwd: "/workspace/git",
     branch: "main",
     workedMs: 12_000,
+    lastActivityAt: Date.now(),
   };
   props.lastSessionsOpen = true;
   props.lastSessionsData = {
@@ -3486,20 +3517,14 @@ it("aligns worked duration on the left in All sessions detailed rows when no bra
   const plainWorked = container.querySelector(
     '[data-session-card="global-plain"] [data-session-row-worked]',
   )!;
-  const plainMeta = plainWorked.parentElement!;
-  expect(plainMeta.firstElementChild).toBe(plainWorked);
+  expect(plainWorked).toBeNull();
 
   const branchedWorked = container.querySelector(
     '[data-session-card="global-branched"] [data-session-row-worked]',
   )!;
-  const branchedMeta = branchedWorked.parentElement!;
-  expect(branchedMeta.firstElementChild).toBe(
-    container.querySelector('[data-session-card="global-branched"] [data-session-row-branch]'),
-  );
-  expect(branchedMeta.firstElementChild).not.toBe(branchedWorked);
+  expect(branchedWorked.parentElement?.textContent).toContain("12s / ");
   expect(branchedWorked.textContent).toBe("12s");
   expect(branchedWorked.getAttribute("aria-label")).toBe("12s worked");
-  expect(branchedWorked.getAttribute("data-tone")).toBe("muted");
 });
 
 it("hides sub-second 0s worked durations in All sessions detailed rows", async () => {

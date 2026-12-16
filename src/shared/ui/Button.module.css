@@ -501,6 +501,19 @@
   ):focus-visible:not(:disabled, [aria-disabled="true"]) {
   color: var(--foreground);
 }
+/* Keep icons and project status marks independent of the passive label. */
+[data-category-group][role="tab"]:not(:disabled),
+[data-project-primary] [data-project-name] {
+  color: var(--color-content);
+}
+[data-category-group][role="tab"]:not([aria-selected="true"], :hover, :focus-visible, :disabled),
+[data-project-primary]:not([aria-current], :hover, :focus-visible, :disabled) [data-project-name] {
+  color: color-mix(
+    in srgb,
+    var(--color-content) var(--ui-passive-text-strength, 70%),
+    var(--color-background-base)
+  );
+}
 /* Inside an assistant reply a neutral quiet button reads the chrome ink role. */
 :global([data-transcript-reply])
   .control[data-button-tone="neutral"]:is(

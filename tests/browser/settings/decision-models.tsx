@@ -22,6 +22,7 @@ const state = search.get("state") ?? "ready";
 const source = (id: string, name: string, patch: Partial<DecisionSource> = {}): DecisionSource => ({
   id,
   name,
+  model: name,
   kind: "local",
   adapter: "systemone",
   endpoint: "http://127.0.0.1:8769/v1/systemone",
@@ -47,6 +48,17 @@ const found: DiscoveryCandidate[] =
           verified: false,
         } as DiscoveryCandidate,
       ];
+if (state === "many") {
+  for (let index = 1; index <= 14; index++) {
+    sources.push(source(`local-${index}`, `local-model-${index}`));
+    found.push({
+      ...found[0]!,
+      id: `file-${index}`,
+      label: `model-${index}.gguf`,
+      detail: `/models/model-${index}.gguf`,
+    });
+  }
+}
 const routing: DecisionRouting =
   state === "custom" ? { sentiment: { sourceIds: ["s1"], threshold: 0.9 } } : {};
 
@@ -95,12 +107,17 @@ saveThemePreference(theme);
 applyThemePreference(theme);
 await setLanguagePreference("en");
 createRoot(document.getElementById("root")!).render(
-  <main style={{ padding: 16, maxWidth: 960, marginInline: "auto" }}>
-    <DecisionModelsSettings
-      client={client}
-      hostId="fixture"
-      hostName={state === "remote" ? "shop-server" : undefined}
-      remote={state === "remote"}
-    />
+  <main
+    className="bycoda-settings-workbench"
+    style={{ padding: 16, maxWidth: 1032, marginInline: "auto" }}
+  >
+    <div className="bycoda-settings-form settings-topics">
+      <DecisionModelsSettings
+        client={client}
+        hostId="fixture"
+        hostName={state === "remote" ? "shop-server" : undefined}
+        remote={state === "remote"}
+      />
+    </div>
   </main>,
 );

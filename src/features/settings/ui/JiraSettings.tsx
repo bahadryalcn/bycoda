@@ -275,6 +275,7 @@ export function JiraSettings({ active = true }: { active?: boolean } = {}) {
       />
       <Row
         label={t("Account")}
+        controlWidth="wide"
         stacked={!checking && !(status?.connected && !editing)}
         info={t(
           "Connect your Jira Cloud site using your Atlassian email and an API token without scopes. Disconnect deletes the saved credentials.",
@@ -296,23 +297,25 @@ export function JiraSettings({ active = true }: { active?: boolean } = {}) {
                   <PrivateEmail key={status.email} email={status.email} />
                 </Text>
               </div>
-              <Button
-                size="sm"
-                stableWidth
-                disabled={busy}
-                onClick={() => {
-                  setSite(status.site);
-                  setEmail(status.email);
-                  setEditing(true);
-                }}
-              >
-                {t("Edit")}
-              </Button>
-              <InboxAccountActions
-                onDisconnect={() => void disconnect()}
-                loading={operation === "disconnect"}
-                disabled={busy}
-              />
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  stableWidth
+                  disabled={busy}
+                  onClick={() => {
+                    setSite(status.site);
+                    setEmail(status.email);
+                    setEditing(true);
+                  }}
+                >
+                  {t("Edit")}
+                </Button>
+                <InboxAccountActions
+                  onDisconnect={() => void disconnect()}
+                  loading={operation === "disconnect"}
+                  disabled={busy}
+                />
+              </div>
             </div>
           ) : (
             <form
@@ -405,114 +408,116 @@ export function JiraSettings({ active = true }: { active?: boolean } = {}) {
             boards={boards}
             disabled={busy || checking}
           />
-          <Row
-            stacked
-            label={t("Projects")}
-            info={t("Unchecked projects stay out of the inbox.")}
-            persistence={{ mode: "automatic" }}
-          >
-            <div className="inbox-scope">
-              <InboxConnectionError error={projectsError} />
-              {projectScope.error ? (
-                <SettingsFeedback
-                  state="error"
-                  action={{ label: t("Retry"), onClick: projectScope.retry }}
-                >
-                  {t("Saved Inbox scope is unavailable. Retry before changing it.")}
-                </SettingsFeedback>
-              ) : null}
-              {projectScope.available ? (
-                <InboxScopeCollection
-                  label={t("Projects")}
-                  searchLabel={t("Search projects")}
-                  items={projects.map((project) => ({
-                    id: project.id,
-                    title: project.name,
-                    meta: project.key,
-                  }))}
-                  selectedIds={projects
-                    .filter((project) => !hiddenIds.includes(project.id))
-                    .map((project) => project.id)}
-                  onChange={setVisibleProjects}
-                  disabled={busy || checking || projectsLoading || Boolean(projectsError)}
-                  loading={projectsLoading}
-                  summary={(count, total) =>
-                    t("{p0} of {p1} projects selected", { p0: count, p1: total })
-                  }
-                  emptyLabel={t("No projects available. Refresh projects to try again.")}
-                  noMatchLabel={t("No matching projects")}
-                  actions={
-                    <Button
-                      stableWidth
-                      className="shrink-0"
-                      size="sm"
-                      loading={projectsLoading && projects.length > 0}
-                      loadingLabel={t("Refreshing…")}
-                      disabled={busy || checking || projectsLoading}
-                      disabledReason={t("Wait for the current operation to finish")}
-                      onClick={() => void loadProjects()}
-                    >
-                      {t("Refresh projects")}
-                    </Button>
-                  }
-                />
-              ) : null}
-            </div>
-          </Row>
-          <Row
-            stacked
-            label={t("Boards")}
-            info={t("Only checked boards from selected projects appear in the inbox.")}
-            persistence={{ mode: "automatic" }}
-          >
-            <div className="inbox-scope">
-              <InboxConnectionError error={boardsError} />
-              {boardScope.error ? (
-                <SettingsFeedback
-                  state="error"
-                  action={{ label: t("Retry"), onClick: boardScope.retry }}
-                >
-                  {t("Saved Inbox scope is unavailable. Retry before changing it.")}
-                </SettingsFeedback>
-              ) : null}
-              {boardScope.available ? (
-                <InboxScopeCollection
-                  label={t("Boards")}
-                  searchLabel={t("Search boards")}
-                  items={boards.map((board) => ({
-                    id: String(board.id),
-                    title: board.name,
-                    meta: board.kind,
-                  }))}
-                  selectedIds={boards
-                    .filter((board) => allowedBoardIds.includes(board.id))
-                    .map((board) => String(board.id))}
-                  onChange={setAllowedBoards}
-                  disabled={busy || checking || boardsLoading}
-                  loading={boardsLoading}
-                  summary={(count, total) =>
-                    t("{p0} of {p1} boards selected", { p0: count, p1: total })
-                  }
-                  emptyLabel={t("No boards available. Select projects and refresh boards.")}
-                  noMatchLabel={t("No matching boards")}
-                  actions={
-                    <Button
-                      stableWidth
-                      className="shrink-0"
-                      size="sm"
-                      loading={boardsLoading && boards.length > 0}
-                      loadingLabel={t("Refreshing…")}
-                      disabled={busy || checking || boardsLoading}
-                      disabledReason={t("Wait for the current operation to finish")}
-                      onClick={() => setBoardsRevision((value) => value + 1)}
-                    >
-                      {boardsError ? t("Retry") : t("Refresh boards")}
-                    </Button>
-                  }
-                />
-              ) : null}
-            </div>
-          </Row>
+          <div className="jira-scope-columns">
+            <Row
+              stacked
+              label={t("Projects")}
+              info={t("Unchecked projects stay out of the inbox.")}
+              persistence={{ mode: "automatic" }}
+            >
+              <div className="inbox-scope">
+                <InboxConnectionError error={projectsError} />
+                {projectScope.error ? (
+                  <SettingsFeedback
+                    state="error"
+                    action={{ label: t("Retry"), onClick: projectScope.retry }}
+                  >
+                    {t("Saved Inbox scope is unavailable. Retry before changing it.")}
+                  </SettingsFeedback>
+                ) : null}
+                {projectScope.available ? (
+                  <InboxScopeCollection
+                    label={t("Projects")}
+                    searchLabel={t("Search projects")}
+                    items={projects.map((project) => ({
+                      id: project.id,
+                      title: project.name,
+                      meta: project.key,
+                    }))}
+                    selectedIds={projects
+                      .filter((project) => !hiddenIds.includes(project.id))
+                      .map((project) => project.id)}
+                    onChange={setVisibleProjects}
+                    disabled={busy || checking || projectsLoading || Boolean(projectsError)}
+                    loading={projectsLoading}
+                    summary={(count, total) =>
+                      t("{p0} of {p1} projects selected", { p0: count, p1: total })
+                    }
+                    emptyLabel={t("No projects available. Refresh projects to try again.")}
+                    noMatchLabel={t("No matching projects")}
+                    actions={
+                      <Button
+                        stableWidth
+                        className="shrink-0"
+                        size="sm"
+                        loading={projectsLoading && projects.length > 0}
+                        loadingLabel={t("Refreshing…")}
+                        disabled={busy || checking || projectsLoading}
+                        disabledReason={t("Wait for the current operation to finish")}
+                        onClick={() => void loadProjects()}
+                      >
+                        {t("Refresh projects")}
+                      </Button>
+                    }
+                  />
+                ) : null}
+              </div>
+            </Row>
+            <Row
+              stacked
+              label={t("Boards")}
+              info={t("Only checked boards from selected projects appear in the inbox.")}
+              persistence={{ mode: "automatic" }}
+            >
+              <div className="inbox-scope">
+                <InboxConnectionError error={boardsError} />
+                {boardScope.error ? (
+                  <SettingsFeedback
+                    state="error"
+                    action={{ label: t("Retry"), onClick: boardScope.retry }}
+                  >
+                    {t("Saved Inbox scope is unavailable. Retry before changing it.")}
+                  </SettingsFeedback>
+                ) : null}
+                {boardScope.available ? (
+                  <InboxScopeCollection
+                    label={t("Boards")}
+                    searchLabel={t("Search boards")}
+                    items={boards.map((board) => ({
+                      id: String(board.id),
+                      title: board.name,
+                      meta: board.kind,
+                    }))}
+                    selectedIds={boards
+                      .filter((board) => allowedBoardIds.includes(board.id))
+                      .map((board) => String(board.id))}
+                    onChange={setAllowedBoards}
+                    disabled={busy || checking || boardsLoading}
+                    loading={boardsLoading}
+                    summary={(count, total) =>
+                      t("{p0} of {p1} boards selected", { p0: count, p1: total })
+                    }
+                    emptyLabel={t("No boards available. Select projects and refresh boards.")}
+                    noMatchLabel={t("No matching boards")}
+                    actions={
+                      <Button
+                        stableWidth
+                        className="shrink-0"
+                        size="sm"
+                        loading={boardsLoading && boards.length > 0}
+                        loadingLabel={t("Refreshing…")}
+                        disabled={busy || checking || boardsLoading}
+                        disabledReason={t("Wait for the current operation to finish")}
+                        onClick={() => setBoardsRevision((value) => value + 1)}
+                      >
+                        {boardsError ? t("Retry") : t("Refresh boards")}
+                      </Button>
+                    }
+                  />
+                ) : null}
+              </div>
+            </Row>
+          </div>
         </>
       ) : null}
       {status?.connected ? (

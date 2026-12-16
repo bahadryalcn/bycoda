@@ -5,11 +5,28 @@ description: Use for bykit CLI commands, flags, edits and OS tips.
 
 # bykit
 
-Compact, paged CLI bundled on `PATH` for all sessions. Run `bykit <cmd> --help` for full flags.
+Compact, paged CLI for sessions with Bykit enabled. Run `bykit <cmd> --help` for full flags.
 
 ## When to use `bykit` vs. native tools
 
-- **Reads and searches (MCP).** For one lookup, call the matching already-available specialist tool (`bykit_read`, `bykit_find`, `bykit_symbol`, `bykit_json`, `bykit_sql`, `bykit_log`, `bykit_diff`). If only `bykit_batch` is loaded or exposed (`--batch-only`), use a 1-item batch without an extra `ToolSearch` for a dedicated tool. If both are deferred, discover them together in one search. Group 2+ independent lookups (including already-known paths) in one `bykit_batch` `requests` array, e.g. `{"requests":[{"cmd":"read","path":"src/main.ts","lines":"1:40"},{"cmd":"find","pattern":"main","paths":["src"]}]}`. Wait for prerequisite results before dependent calls (if a search determines which files to read, search first, then group the relevant reads). Each batch item sets `cmd` plus that command's fields (per-item `page` is for `find` only; top-level `page` pages the batch). Keep native reads required for edits; use native tools or the CLI if MCP is unavailable or cannot handle the request.
+Use Bykit directly. Skip tool discovery. Stop when the result answers the question.
+
+- JSON value: `bykit json FILE KEY.PATH`. For a key containing a slash, quote the entire path once, as in `bykit json FILE 'a.b/c.d'`.
+- For a value on one line, use `bykit find NAME FILE`. Count matching lines per file with `bykit find -c -e PAT -- PATH`.
+- For the full definition or ambiguous scope, use `bykit read FILE -s NAME`. Reuse a complete result.
+
+Use a loaded specialist for one lookup. For 2+ independent queries use loaded `bykit_batch` with `requests`. If only batch is loaded, a single item works.
+Keep required native reads before editing. Wait for prerequisites. Reuse results.
+
+```json
+{
+  "requests": [
+    { "cmd": "find", "pattern": "X", "paths": ["src"] },
+    { "cmd": "read", "path": "README.md", "lines": "1:8" }
+  ]
+}
+```
+
 - **Focused & repeat lookups.** Pass explicit `lines`, `symbol`, `at` (or `outline: true` for structure), or `full: true` when the whole file is required, to avoid a retry after auto-outline on large source files. Set top-level `changes_only: true` only when repeating the same non-empty `bykit_batch` requests within 60 seconds and the previous output is still available.
 - **Tests, builds & diffs**: use `bykit run -- <cmd>` (errors first, full log path, real exit code) instead of piping through `| tail` or `| grep`, and `bykit diff`.
 - **Code exploration & structural queries**: use `bykit map`, `bykit symbol`, `bykit refs`, `bykit deps`, `bykit find`, and `bykit read a.ts:1-80 b.ts:1-60` / `--outline` / `--symbol`.

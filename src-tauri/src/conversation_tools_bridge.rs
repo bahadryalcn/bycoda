@@ -857,9 +857,28 @@ fn management_approval_details(request: &Value) -> Result<Value, String> {
     Ok(escape_approval_value(&details))
 }
 
+macro_rules! chrome_access_notice {
+    ($operation:literal) => {
+        concat!(
+            $operation,
+            "\nAccess to an existing Chrome tab requires remote debugging at chrome://inspect/#remote-debugging. ",
+            "A connected debugger can access signed-in pages. Allow only trusted connections and turn debugging off when finished. ",
+            "Bycoda Browser works separately without this setting."
+        )
+    };
+}
+
 /// What an approved operation does beyond its listed input; empty when the input says it all.
 fn management_consequence(action: &str) -> &'static str {
-    if action == "git.push" {
+    if action == "browser.chromeRead" {
+        chrome_access_notice!(
+            "Share visible text and link labels from the single open Chrome tab at this origin with the agent once. The tab keeps its focus and position."
+        )
+    } else if action == "browser.download" {
+        chrome_access_notice!(
+            "Fetch one document link from the approved Chrome origin using your signed-in session and save it in the listed folder. The file is untrusted."
+        )
+    } else if action == "git.push" {
         "This publishes the listed local commits to the listed remote branch. It never forces, deletes or rewrites remote history; an uncertain result is never retried."
     } else if action == "git.merge" {
         "This merges the listed source branch into the current branch (fast-forward or merge commit only). A conflict aborts the merge and restores the checkout."
@@ -1950,6 +1969,26 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn chrome_approval_explains_access_before_connecting() {
+        for action in ["browser.chromeRead", "browser.download"] {
+            let request = json!({
+                "action":"management.write.authorize", "threadId":"thread", "projectId":"project",
+                "cwd":"C:\\project", "environmentId":"host",
+                "input":{"requireOwnerApproval":true, "operation":{
+                    "action":action, "input":{"origin":"https://example.test"}, "operationHash":"a".repeat(64)
+                }}
+            });
+            let (message, _) = management_approval_message(&request).unwrap();
+            let details = management_approval_details(&request).unwrap();
+            let notice = details["notice"].as_str().unwrap();
+            assert!(message.contains(notice));
+            assert!(notice.contains("chrome://inspect/#remote-debugging"));
+            assert!(notice.contains("signed-in"));
+            assert!(notice.contains("Bycoda Browser"));
+        }
+    }
+
     #[test]
     fn management_approval_is_exact_bounded_and_never_accepts_arbitrary_actions() {
         let request = json!({

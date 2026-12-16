@@ -122,6 +122,15 @@ function measureLookContrast(
   };
 }
 
+/** Scrolling text sits behind the composer even when the theme has no artwork. */
+export function protectComposer(look: ThemeSuggestion, busy = false): ThemeSuggestion {
+  const ui = look.interface;
+  if (typeof ui?.glassOpacity !== "number") return look;
+  const minimum = ui.glassBlur === 0 ? 100 : busy ? 90 : 84;
+  if (ui.glassOpacity >= minimum) return look;
+  return { ...look, interface: { ...ui, glassOpacity: minimum } };
+}
+
 /**
  * Pure deterministic calibration and readability guard.
  * Refits image opacity/blur, chat reading surface, ink, live intensity, and optionally surface hue
@@ -240,6 +249,11 @@ export function calibrateLook(
     env.existingContrast ?? THEME_SUGGESTION_GUARDS.contrastMin,
   );
   const nextUi = ui ? { ...ui } : {};
+  const protectedLook = protectComposer(input, (stats?.readingBusyness ?? 0) > 0.16);
+  if (protectedLook !== input) {
+    nextUi.glassOpacity = protectedLook.interface?.glassOpacity;
+    adjustments.push("Raised panel opacity to keep the composer readable over scrolling text");
+  }
   if (nextUi.contrast !== undefined && nextUi.contrast < minContrast) {
     nextUi.contrast = minContrast;
   }

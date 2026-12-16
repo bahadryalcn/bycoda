@@ -1,3 +1,5 @@
+import { parseManagedMessageOperation } from "../../src/features/inbox/model/remoteInbox";
+import type { ManagedMessageTransport } from "./managed-messages";
 import { createHash } from "node:crypto";
 import type { HostStore } from "../store";
 import type { HostNotes } from "../notes/host-notes";
@@ -54,8 +56,41 @@ export class ConversationWorkspaceTools {
       cwd: string,
       principal: RuntimeLogPrincipal,
       authorized: () => boolean | Promise<boolean>,
+      review?: "explicit",
     ) => Promise<unknown>,
   ) {}
+
+  privateMessages(
+    principal: RuntimeLogPrincipal,
+    authorized: () => Promise<boolean>,
+  ): ManagedMessageTransport {
+    // A separate receipt namespace keeps private results inaccessible through inbox.result.
+    const owner = createHash("sha256")
+      .update(
+        JSON.stringify([
+          "managed-messages",
+          this.store.environmentId,
+          principal.projectId,
+          principal.sessionId,
+          principal.provider,
+        ]),
+      )
+      .digest("hex");
+    const check = async () => {
+      if (principal.kind !== "session" || !principal.projectId || !(await authorized()))
+        throw new Error("Session authority revoked.");
+    };
+    return {
+      request: async (operation, id) => {
+        await check();
+        return this.inbox.request(owner, id, parseManagedMessageOperation(operation));
+      },
+      result: async (id) => {
+        await check();
+        return this.inbox.result(owner, id);
+      },
+    };
+  }
 
   async call(
     action: ConversationTool,
@@ -63,6 +98,7 @@ export class ConversationWorkspaceTools {
     principal: RuntimeLogSubjectPrincipal,
     session: Session | undefined,
     authorized: () => boolean | Promise<boolean>,
+    managed?: { cachedOnly: boolean },
   ): Promise<unknown> {
     if (!(await authorized())) throw new Error("Session authority revoked.");
     const project = await this.store.project(principal.projectId);
@@ -250,7 +286,8 @@ export class ConversationWorkspaceTools {
               },
       [project],
     );
-    let operation = parsed;
+    let operation =
+      managed && parsed.action === "providers" ? { ...parsed, managed: true } : parsed;
     if (imagePaths !== undefined) {
       if (parsed.action !== "comment" || parsed.item.provider !== "jira")
         throw new Error("Comment images are supported only for Jira issues.");
@@ -262,6 +299,7 @@ export class ConversationWorkspaceTools {
     }
     const receipt = await this.inbox.existingRequest(owner, input.requestId, operation);
     if (receipt) return receipt;
+    if (managed?.cachedOnly) throw new Error("Managed integration receipt expired or missing.");
     if ("item" in operation)
       await this.inbox.assertListedTarget(owner, operation.item, project.cwd);
     if (!inboxOperationWrites(operation))
@@ -299,6 +337,7 @@ export class ConversationWorkspaceTools {
         project.cwd,
         principal,
         authorized,
+        ...(managed ? (["explicit"] as const) : []),
       )) as { approved?: boolean; permit?: string };
       if (!(await authorized())) throw new Error("Session authority revoked.");
       if (result?.approved !== true) throw new Error("Owner declined this inbox operation.");

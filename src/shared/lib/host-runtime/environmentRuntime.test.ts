@@ -463,6 +463,53 @@ describe("environment logical runtime", () => {
     expect(port.detach).toHaveBeenCalledOnce();
     expect(stopListening).toHaveBeenCalledOnce();
   });
+  it.each([false, true])(
+    "applies video while an ACK is pending and fences old cursors on reconnect (%s)",
+    async (reconnect) => {
+      const { runtime, port, emit, calls, ready } = fixture();
+      const commit = vi.fn();
+      const onError = vi.fn();
+      runtime.retain(
+        { kind: "deviceVideo", deviceId: "phone", viewerId: "viewer" },
+        { parse: (value) => value, commit, onError },
+      );
+      await flush();
+      let release!: () => void;
+      vi.mocked(port.request).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            release = () => resolve({ generation: 1, result: { accepted: true } });
+          }),
+      );
+      for (let sequence = 1; sequence <= 4; sequence++) {
+        emit({ sequence }, sequence);
+        await flush();
+      }
+      expect(commit).toHaveBeenCalledTimes(4);
+      expect(calls("subscriptions.ack")).toHaveLength(1);
+      if (reconnect) ready(2);
+      release();
+      await flush();
+      expect(onError).not.toHaveBeenCalled();
+      expect(calls("subscriptions.ack")).toHaveLength(reconnect ? 1 : 2);
+      if (!reconnect)
+        expect(calls("subscriptions.ack")[1]?.[1]).toMatchObject({ cursor: { sequence: 4 } });
+    },
+  );
+  it("reports an unaccepted video ACK only to the current subscription", async () => {
+    const { runtime, port, emit } = fixture();
+    const onError = vi.fn();
+    runtime.retain(
+      { kind: "deviceVideo", deviceId: "phone", viewerId: "viewer" },
+      { parse: (value) => value, commit: vi.fn(), onError },
+    );
+    await flush();
+    vi.mocked(port.request).mockResolvedValueOnce({ generation: 1, result: { accepted: false } });
+    emit({ sequence: 1 });
+    await flush();
+    expect(onError).toHaveBeenCalledOnce();
+    expect(onError.mock.calls[0]![0].message).toContain("did not acknowledge");
+  });
   it("waits for application commit before ACK and resumes from the applied cursor", async () => {
     const { runtime, emit, calls, ready } = fixture();
     let release!: () => void;

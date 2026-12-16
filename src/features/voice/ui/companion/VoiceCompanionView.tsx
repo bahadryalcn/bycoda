@@ -106,6 +106,8 @@ export type VoiceCompanionViewProps = {
   /** Whether `voiceWork` lists any rows. */
   hasWork?: boolean;
   activeWorkCount?: number;
+  /** Working sessions and subagents; a `VoiceLiveAgents`, figures-only when compact. */
+  liveAgents?: ReactNode;
   chatTurns: readonly VoiceChatTurn[];
   error: string;
   speechLossNotice?: string;
@@ -362,6 +364,7 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
         )}
         {p.compact ? (
           <>
+            {p.liveAgents}
             {workSummary}
             <Button
               touchTarget="control"
@@ -652,6 +655,7 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
                 {p.speakerNotice}
               </InlineMessage>
             ) : null}
+            {p.liveAgents}
             <VoiceCompanionControls
               status={p.status}
               startDisabled={p.startDisabled}

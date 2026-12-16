@@ -104,6 +104,7 @@ export type * as modelSessionFiltersApi from "./public/sessionFilters";
 export type * as modelSessionFoldersApi from "./public/sessionFolders";
 export type * as modelSessionLifecycleApi from "./public/sessionLifecycle";
 export type * as modelSessionListDisplayApi from "./public/sessionListDisplay";
+export type * as modelLiveSubagentsApi from "./public/liveSubagents";
 export type * as modelSessionOrderApi from "./public/sessionOrder";
 export type * as modelSessionWaitApi from "./public/sessionWait";
 export type * as modelSessionOrganizationOperationsApi from "./public/sessionOrganizationOperations";

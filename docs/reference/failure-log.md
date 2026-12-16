@@ -7,6 +7,19 @@ entry here in the same change as the fix. When it repeats a known reason,
 sharpen the existing rule instead of adding another entry. Keep entries short: what
 failed, why, and what to do. No session logs, SHAs or run IDs.
 
+## MCP program cursors
+
+An automatic continuation reused an explicit read's request ID with a
+different argument order. Build both payloads from canonical JSON. Charge
+each follow-up against the program call budget before dispatch and check
+page evidence even when the final answer looks correct.
+
+## MCP benchmark availability
+
+A provider quota refusal produced a full set of empty runs. Stop at the
+first missing model usage record and keep incomplete reports out of scoring.
+Use the offline reference pass to check data and adapter behavior independently.
+
 ## Idle polling and UI fixtures
 
 The idle list test counted background usage hashes after a save. Isolate that
@@ -48,6 +61,13 @@ Reusing the provider form for printed choices triggered a native attachment look
 and locked the local draft when no native result was available. Keep the local
 path independent of provider delivery and attachment recovery. Exercise it from
 the last streamed text through the editable draft in a browser.
+
+## Delegation discovery and retries
+
+A static optional model field led to rejected starts with multiple choices.
+Use live selection for discovery, preserve unsupported entries without schemas,
+and normalize misplaced request IDs only for actions that require them. Test
+conflicts and restricted roles alongside successful retries.
 
 ## Transcript tests assumed collapsed subagents
 
@@ -727,6 +747,12 @@ Polling with the same fake clock can time out before real checkpoint I/O finishe
   that is their decision.
 
 ## Sessions
+
+### Antigravity dropped counters on partial updates
+
+A final response with only an output count erased the earlier input and cache
+counts or triggered a redundant local read. Merge reported fields within each
+ACP turn or stream step, reset at the next turn, and test a partial final update.
 
 ### Multiple inline file arguments became one transcript link
 

@@ -1,3 +1,4 @@
+import { antigravityCounters } from "./antigravityUsage";
 import { trimAndCapText as cap } from "../../../../shared/lib/cappedText";
 import { asRecord, numberField, pickOption, stringField } from "../../../../shared/lib/records";
 import { humanField, textFromContent } from "../../../../shared/lib/contentText";
@@ -494,12 +495,8 @@ function usageFromUpdate(update: Record<string, unknown>): HarnessEvent[] {
       ...(window != null ? { window } : {}),
     });
   }
-  const inputTokens = numberField(usage, "inputTokens") ?? numberField(usage, "input_tokens");
-  const outputTokens = numberField(usage, "outputTokens") ?? numberField(usage, "output_tokens");
-  const cacheReadTokens =
-    numberField(usage, "cacheReadTokens") ?? numberField(usage, "cache_read_input_tokens");
-  const cacheWriteTokens =
-    numberField(usage, "cacheWriteTokens") ?? numberField(usage, "cache_creation_input_tokens");
+  const { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens } =
+    antigravityCounters(usage);
   const cacheReported = cacheReadTokens != null || cacheWriteTokens != null;
   if (
     inputTokens != null ||
@@ -532,6 +529,9 @@ function hasUsageFields(rec: Record<string, unknown>): boolean {
     "outputTokens",
     "output_tokens",
     "cacheReadTokens",
+    "cachedReadTokens",
+    "cachedWriteTokens",
+    "cache_read_tokens",
     "cache_read_input_tokens",
     "cacheWriteTokens",
     "cache_creation_input_tokens",

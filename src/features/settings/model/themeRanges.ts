@@ -18,6 +18,7 @@ export const APPEARANCE_RANGES = {
   sidebarBlur: { min: 1, max: 64 },
   chatBackgroundOpacity: { min: 0.05, max: 0.65 },
   chatBackgroundBlur: { min: 0, max: 40 },
+  groupDelayMs: { min: 300, max: 1500 },
   glassBlur: { min: 0, max: 24 },
   glassOpacity: { min: 55, max: 100 },
   uiScale: { min: 0.5, max: 2 },
@@ -26,6 +27,7 @@ export const APPEARANCE_RANGES = {
   interfaceTextSize: { min: 11, max: 20, default: 14 },
   terminalSize: { min: 8, max: 40 },
   contrast: { min: 75, max: 150 },
+  passiveText: { min: 52, max: 92 },
   surfaceContrast: { min: 50, max: 200 },
   interactionStrength: { min: 50, max: 200 },
   scrollbarStrength: { min: 50, max: 200 },
@@ -34,6 +36,8 @@ export const APPEARANCE_RANGES = {
   transcriptSurfaceBlur: { min: 0, max: 24 },
   userMessageOpacity: { min: 0, max: 100 },
   transcriptBodyInk: { min: 80, max: 100 },
+  transcriptLetterSpacing: { min: -3, max: 12 },
+  transcriptLineSpacing: { min: -4, max: 12 },
   transcriptChromeInk: { min: 50, max: 100 },
 } as const;
 

@@ -555,12 +555,7 @@ export function ServersView({
           </Text>
         </ToolHeader>
       </PaneHeader>
-      <div
-        {...surfaceAttributes(
-          { frame: "pane", edge: "bottom" },
-          "flex flex-wrap items-center gap-2 px-3 py-2",
-        )}
-      >
+      <div className="flex flex-wrap items-center gap-2 px-4 pt-4 pb-2">
         <div className="servers-search-actions flex min-w-0 basis-64 flex-1 items-center gap-2">
           {showCollectionTools ? (
             <>
@@ -677,7 +672,7 @@ export function ServersView({
         <div
           role="toolbar"
           aria-label={t("Server filters")}
-          className="flex shrink-0 flex-wrap items-center gap-1 px-3 py-2"
+          className="flex shrink-0 flex-wrap items-center gap-1 px-4 py-1"
         >
           <Button
             variant="ghost"
@@ -759,7 +754,7 @@ export function ServersView({
         <div
           ref={setList}
           className={[
-            "servers-catalog min-h-0 min-w-0 flex-1 overflow-y-auto p-2 @min-[44rem]/servers:p-3",
+            "servers-catalog min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pt-2 pb-4",
             // An empty, failed or fully filtered catalog centers its state in the free space.
             (!loaded && error) || (loaded && (servers.length === 0 || filtered.length === 0))
               ? "flex flex-col"
@@ -891,11 +886,14 @@ export function ServersView({
             <ul
               aria-label={t("Servers")}
               data-servers-layout={layout}
-              className={
+              {...surfaceAttributes(
+                layout === "cards"
+                  ? { variant: "page" }
+                  : { variant: "card", frame: "card", radius: "card", dividers: "card" },
                 layout === "cards"
                   ? "grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] content-start gap-2"
-                  : "flex flex-col gap-0.5"
-              }
+                  : "flex flex-col px-2 py-1",
+              )}
             >
               {filtered.map((server) => (
                 <ServerItem

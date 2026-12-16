@@ -40,7 +40,7 @@ type Input = {
 
 /**
  * Opt-in wake phrase. Listens (local recognition, nothing sent off this computer) only while no
- * conversation is live, the desktop is active and the owner is not away or on Do not disturb.
+ * conversation is live, the desktop is unlocked and the owner is not away or on Do not disturb.
  * A match asks Talk to start exactly like its button; the listener has released the microphone first.
  */
 export function useVoiceWake({ settings, profile, manualPresence }: Input) {
@@ -54,14 +54,19 @@ export function useVoiceWake({ settings, profile, manualPresence }: Input) {
   const [indicator, setIndicator] = useState<WakeIndicatorState | null>(null);
   const locale = getLocale();
   const { wake } = resolveWakePhrases(settings, profile.language, locale, profile.name);
-  const present = presence === "active" && manualPresence !== "away" && manualPresence !== "dnd";
+  // Idle sleep closes a conversation. The separately enabled local listener can wake it again.
+  const present =
+    (presence === "active" || presence === "idle") &&
+    manualPresence !== "away" &&
+    manualPresence !== "dnd";
   const armed =
     settings.wakeEnabled === true &&
     present &&
     !conversationActive &&
     !dictations.length &&
     !handoff;
-  const language = voiceLanguageCode(profile.language) ?? locale.split("-")[0];
+  const languageLock = voiceLanguageCode(profile.language);
+  const language = languageLock ?? locale.split("-")[0];
   const configValue = voiceRuntimeSettings({ ...settings, natural: false });
   const configKey = JSON.stringify(configValue);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keep the handoff timer alive only while Talk takes over the microphone.
@@ -106,7 +111,13 @@ export function useVoiceWake({ settings, profile, manualPresence }: Input) {
             return;
           }
           listener = new WakeListener(
-            localWakeDeps({ config, language, microphoneId: settings.microphoneId }),
+            localWakeDeps({
+              config,
+              phrase: wake,
+              language,
+              languageLock,
+              microphoneId: settings.microphoneId,
+            }),
             {
               phrase: wake,
               onMatch: () => {
@@ -143,7 +154,7 @@ export function useVoiceWake({ settings, profile, manualPresence }: Input) {
       listener?.stop();
       setIndicator(null);
     };
-  }, [armed, wake, language, configKey, settings.microphoneId]);
+  }, [armed, wake, language, languageLock, configKey, settings.microphoneId]);
   return {
     enabled: settings.wakeEnabled === true,
     indicator: armed ? indicator : null,

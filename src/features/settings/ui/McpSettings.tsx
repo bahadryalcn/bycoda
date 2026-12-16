@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { integrationServer } from "../../../shared/model/managedIntegrations";
+import { allIntegrations, enabledIntegrations } from "./integrations/IntegrationsSettings";
+import { useServiceSummaries } from "./integrations/useServiceSummaries";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { t, useLocale } from "../../../shared/i18n";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
@@ -32,6 +35,7 @@ import { parseRemotePath, remoteProjectFor } from "../../connections/public/remo
 import type { RecentProject } from "../../projects";
 import { SearchableProjectPicker } from "../../projects/public/SearchableProjectPicker";
 import { useMcpHub } from "../hooks/useMcpHub";
+import { useRemoteManagedIntegrations } from "../hooks/useRemoteManagedIntegrations";
 import {
   canSignInMcp,
   isMcpConnected,
@@ -328,7 +332,6 @@ function McpConnections({
   const [repairName, setRepairName] = useState<string>();
   const [selected, setSelected] = useState<McpCatalogEntry | null>(null);
   const [added, setAdded] = useState<AddedMcpServer | null>(null);
-  const [prefillName, setPrefillName] = useState<string | undefined>(undefined);
   const [actionError, setActionError] = useState("");
   const [loading, setLoading] = useState(!cached);
   const [busy, setBusy] = useState("");
@@ -340,6 +343,9 @@ function McpConnections({
   const [addOpen, setAddOpen] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<McpServerRow | null>(null);
   const [removeScope, setRemoveScope] = useState<Scope>("local");
+  const localServices = !remote && isTauri();
+  const services = useServiceSummaries(localServices);
+  const remoteIntegrations = useRemoteManagedIntegrations(remote, globalOnly);
   const refreshGeneration = useRef(0);
   const hub = useMcpHub(cwd, globalOnly, remote);
 
@@ -360,6 +366,8 @@ function McpConnections({
 
   async function refresh(force = true, checkResult = false) {
     const generation = ++refreshGeneration.current;
+    if (force && localServices) void services.refresh();
+    if (force && remote) void remoteIntegrations.refresh().catch(() => undefined);
     const previous = getCachedMcpSettings(cwd, globalOnly, remote);
     if (force) invalidateMcpSettings(cwd, remote);
     setLoading(force || !previous);
@@ -454,9 +462,48 @@ function McpConnections({
   }
   const signInCount = managedCatalog.filter(needsAccess).length;
   const filteringAccess = signInOnly && signInCount > 0;
-  const visibleManaged = managedCatalog.filter(
-    (entry) => matchesSearch(entry) && (!filteringAccess || needsAccess(entry)),
-  );
+  const managedLabel = t("Managed by {p0}", { p0: "Bycoda" });
+  const remoteProviderSet = remote ? new Set<string>(remoteIntegrations.providers) : undefined;
+  const integrations = !filteringAccess
+    ? localServices
+      ? enabledIntegrations().flatMap(({ id, name, icon, capability }) => {
+          const service = services.summaries[id];
+          if (service?.state !== "connected" && !service?.hasConnectedAccount) return [];
+          const title = name();
+          const server = integrationServer(id);
+          const detail = capability === "messages" ? "status" : "list";
+          if (
+            search &&
+            ![title, server, managedLabel, service.account, detail].some((value) =>
+              value?.toLocaleLowerCase().includes(search),
+            )
+          )
+            return [];
+          return [{ nativeIntegration: true as const, name: server, title, icon, detail }];
+        })
+      : remoteProviderSet && remoteProviderSet.size > 0
+        ? allIntegrations().flatMap(({ id, name, icon, capability }) => {
+            if (!remoteProviderSet.has(id)) return [];
+            const title = name();
+            const server = integrationServer(id);
+            const detail = capability === "messages" ? "status" : "list";
+            if (
+              search &&
+              ![title, server, managedLabel, detail].some((value) =>
+                value?.toLocaleLowerCase().includes(search),
+              )
+            )
+              return [];
+            return [{ nativeIntegration: true as const, name: server, title, icon, detail }];
+          })
+        : []
+    : [];
+  const visibleManaged = [
+    ...integrations,
+    ...managedCatalog.filter(
+      (entry) => matchesSearch(entry) && (!filteringAccess || needsAccess(entry)),
+    ),
+  ];
   const visibleDiscovered = discoveredCatalog.filter(matchesSearch);
   const activeTab =
     serverTab?.search === search
@@ -501,11 +548,7 @@ function McpConnections({
 
   async function importDiscovered(entry: McpCatalogEntry) {
     if (busyRef.current || importingName) return;
-    if (!entry.hub || !hub.importServer) {
-      setPrefillName(mcpEntryLabel(entry));
-      setAddOpen(true);
-      return;
-    }
+    if (!entry.hub || !hub.importServer) return;
     busyRef.current = true;
     setImportingName(entry.name);
     setActionError("");
@@ -687,7 +730,7 @@ function McpConnections({
 
   function renderServers(showDiscovered: boolean) {
     const visibleServers = showDiscovered ? visibleDiscovered : visibleManaged;
-    return checkingServers && catalog.length === 0 ? (
+    return checkingServers && catalog.length === 0 && !visibleServers.length ? (
       <SkeletonList
         rows={3}
         framed
@@ -741,6 +784,16 @@ function McpConnections({
               stateKey={`${stateKey}:managed:${filteringAccess ? "sign-in" : "all"}`}
               estimateSize={40}
               renderItem={(entry) => {
+                if ("nativeIntegration" in entry)
+                  return (
+                    <CollectionRow
+                      key={entry.name}
+                      leading={entry.icon}
+                      title={entry.title}
+                      secondary={entry.name + " · " + entry.detail}
+                      trailing={managedLabel}
+                    />
+                  );
                 const status = statusOf(entry);
                 const signingIn = !!hub.signingIn && hub.signingIn === entry.hub?.name;
                 // A session asked the owner to sign in here; signing in answers it.
@@ -938,6 +991,7 @@ function McpConnections({
                   ]),
                 ].join(", ");
                 const addingThis = importingName === entry.name;
+                const canImport = entry.hub && hub.importServer;
                 const openDetails = () => {
                   setAdded(null);
                   setSelected(entry);
@@ -956,9 +1010,9 @@ function McpConnections({
                         <InlineTextAction
                           reveal="always"
                           disabled={actions.locked || !!hub.busy || !!hub.signingIn}
-                          onClick={() => void importDiscovered(entry)}
+                          onClick={canImport ? () => void importDiscovered(entry) : openDetails}
                         >
-                          {addingThis ? t("Adding…") : t("Add")}
+                          {addingThis ? t("Adding…") : canImport ? t("Add") : t("Details")}
                         </InlineTextAction>
                       </span>
                     }
@@ -1045,10 +1099,7 @@ function McpConnections({
               ? t("Checking servers…")
               : t("Server settings are unavailable on this computer.")
           }
-          onClick={() => {
-            setPrefillName(undefined);
-            setAddOpen(true);
-          }}
+          onClick={() => setAddOpen(true)}
         >
           <Plus className="icon-sm" strokeWidth={1.5} />
           <span>{t("Add server")}</span>
@@ -1285,13 +1336,9 @@ function McpConnections({
           remote={remote}
           machineName={machineName}
           manageServer={hub.manageServer}
-          initialName={prefillName}
           providerAvailable={nativeConfigAvailable !== false && (!remote || !error)}
           initialProvider="claude"
-          onClose={() => {
-            setAddOpen(false);
-            setPrefillName(undefined);
-          }}
+          onClose={() => setAddOpen(false)}
           onAdded={async (server) => {
             await refresh(true, true);
             setSelected(null);

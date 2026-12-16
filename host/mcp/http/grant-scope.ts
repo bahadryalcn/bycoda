@@ -240,6 +240,7 @@ export class McpGrantScope {
             (action === "mcp.execute" ||
               action === "mcp.types" ||
               action === "mcp.workflow" ||
+              action === "mcp.messages" ||
               action === "mcp.templates") &&
             (identity.grant || principal?.kind !== "session" || !principal.projectId)
           )
@@ -292,7 +293,20 @@ export class McpGrantScope {
       : { tools: [], connections: [] };
     if (indexId && !context)
       throw new Error("Unknown MCP connection. Use conversation_tools_search.");
-    return { tools: [...catalog, ...external.tools], connections: external.connections, projectId };
+    const byfuseAllowed =
+      !!session &&
+      !!sessionId &&
+      !!principal?.projectId &&
+      !grant &&
+      !delegation &&
+      role === "owner" &&
+      catalog.some((entry) => entry.id === "conversation:mcp.execute");
+    return {
+      tools: [...catalog, ...external.tools],
+      connections: external.connections,
+      projectId,
+      byfuseAllowed,
+    };
   }
 
   /** The parent's mode bounds a child's; an unreadable parent bounds it to Supervised. */

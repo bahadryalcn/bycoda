@@ -50,6 +50,16 @@ describe("failedAskCard", () => {
     expect(card?.agentRun?.model).toBe("grok:grok-4.6");
   });
 
+  it("keeps the task title for matching a later start", () => {
+    expect(
+      failedAskCard(
+        call("agents.delegate", "missing model", "failed", {
+          preview: { kind: "other", actionTitle: "Review API" },
+        }),
+      )?.agentRun?.name,
+    ).toBe("Review API");
+  });
+
   it("leaves started, running, empty and unrelated calls alone", () => {
     expect(
       failedAskCard(call("agents.delegate", '{"runId":"r","sessionId":"c1"}')),

@@ -4,6 +4,7 @@ import {
   saveVoiceSettings,
   type VoiceSettings,
 } from "./voiceSettings";
+import { normalizeVoiceAutoSpeech } from "./voiceReplyPolicy";
 
 type Failure = { retry: () => void };
 let failures: Record<string, Failure> = {};
@@ -61,6 +62,7 @@ const rowIds: Partial<Record<keyof VoiceSettings, string>> = {
   removeFillers: "voice-remove-fillers",
   holdAnnouncements: "voice-hold-announcements",
   replyMode: "voice-reply-mode",
+  replyAutoSpeech: "voice-reply-auto-speech",
   idleSleepMinutes: "voice-idle-sleep",
   returnCall: "voice-return-call",
   wakeEnabled: "voice-wake",
@@ -105,7 +107,12 @@ export function saveVoiceSettingsPatch(patch: Partial<VoiceSettings>) {
     );
   const id = cleanupKey ? cleanupRows[cleanupKey] : rowIds[key];
   const expected = normalizeVoiceSettings({ ...previous, ...patch });
-  const nested = ["speakers", "dictationModels", "dictationCleanup"] as const;
+  const nested = ["speakers", "dictationModels", "dictationCleanup", "replyAutoSpeech"] as const;
+  type NestedKey = (typeof nested)[number];
+  const nestedRecord = (settings: VoiceSettings, nestedKey: NestedKey): Record<string, unknown> =>
+    nestedKey === "replyAutoSpeech"
+      ? normalizeVoiceAutoSpeech(settings.replyAutoSpeech)
+      : (settings[nestedKey] as Record<string, unknown>);
   const edits = Object.fromEntries(
     nested
       .filter((key) => patch[key])
@@ -113,7 +120,7 @@ export function saveVoiceSettingsPatch(patch: Partial<VoiceSettings>) {
         key,
         Object.fromEntries(
           Object.entries(patch[key]!).filter(
-            ([field, value]) => value !== (previous[key] as Record<string, unknown>)[field],
+            ([field, value]) => value !== nestedRecord(previous, key)[field],
           ),
         ),
       ]),
@@ -126,7 +133,7 @@ export function saveVoiceSettingsPatch(patch: Partial<VoiceSettings>) {
       ...Object.fromEntries(
         Object.entries(edits).map(([key, values]) => [
           key,
-          { ...latest[key as (typeof nested)[number]], ...values },
+          { ...nestedRecord(latest, key as NestedKey), ...values },
         ]),
       ),
     });
@@ -137,8 +144,8 @@ export function saveVoiceSettingsPatch(patch: Partial<VoiceSettings>) {
       edits[key]
         ? Object.keys(edits[key]).every(
             (field) =>
-              (saved[key] as Record<string, unknown>)[field] ===
-              (expected[key] as Record<string, unknown>)[field],
+              nestedRecord(saved, key as NestedKey)[field] ===
+              nestedRecord(expected, key as NestedKey)[field],
           )
         : JSON.stringify(saved[key]) === JSON.stringify(expected[key]),
     );

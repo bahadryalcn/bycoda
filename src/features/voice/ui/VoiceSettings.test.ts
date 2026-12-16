@@ -814,3 +814,60 @@ it("attaches failed memory changes to their own rows with retry", async () => {
   );
   expect(memory.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("false");
 });
+
+it("persists Automatic spoken notice choices across reply mode changes with row-local retry", async () => {
+  await setup(true);
+  await advance();
+  const row = () => container.querySelector('[data-setting-id="voice-reply-auto-speech"]');
+  const checkbox = (name: string) =>
+    [...row()!.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find(
+      (input) => input.closest("label")?.textContent?.trim() === name,
+    )!;
+  expect(checkbox("Started").checked).toBe(false);
+  expect(checkbox("Progress").checked).toBe(false);
+  expect(checkbox("Completed").checked).toBe(true);
+  expect(checkbox("Needs attention").checked).toBe(true);
+
+  const calls = backend.inspect.mock.calls.length;
+  await act(async () => checkbox("Started").click());
+  expect(loadVoiceSettings().replyAutoSpeech).toEqual({
+    started: true,
+    progress: false,
+    completed: true,
+    attention: true,
+  });
+
+  await chooseSelect(selectTrigger(container, "Voice reply"), "Never");
+  expect(loadVoiceSettings().replyMode).toBe("silent");
+  expect(row()).toBeNull();
+  await chooseSelect(selectTrigger(container, "Voice reply"), "Always");
+  expect(loadVoiceSettings().replyMode).toBe("always");
+  expect(row()).toBeNull();
+  await chooseSelect(selectTrigger(container, "Voice reply"), "Automatic");
+  expect(loadVoiceSettings().replyMode).toBe("auto");
+  expect(checkbox("Started").checked).toBe(true);
+
+  vi.spyOn(localStorage, "setItem").mockImplementationOnce(() => {
+    throw new Error("QuotaExceededError");
+  });
+  await act(async () => checkbox("Progress").click());
+  expect(row()!.textContent).toContain("could not be saved");
+  expect(loadVoiceSettings().replyAutoSpeech?.progress).toBe(false);
+  await act(async () =>
+    [...row()!.querySelectorAll("button")]
+      .find((button) => button.textContent === "Retry")!
+      .click(),
+  );
+  expect(loadVoiceSettings().replyAutoSpeech?.progress).toBe(true);
+  expect(row()!.textContent).not.toContain("could not be saved");
+
+  await act(async () => row()!.querySelector<HTMLButtonElement>(".settings-reset")!.click());
+  expect(loadVoiceSettings().replyAutoSpeech).toEqual({
+    started: false,
+    progress: false,
+    completed: true,
+    attention: true,
+  });
+  expect(backend.inspect).toHaveBeenCalledTimes(calls);
+  expect(backend.setup).not.toHaveBeenCalled();
+});

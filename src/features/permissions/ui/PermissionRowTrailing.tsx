@@ -14,7 +14,7 @@ export function PermissionRowTrailing({
 }) {
   return (
     <div className={styles.trailing}>
-      <span className={styles.badges}>{status}</span>
+      {status != null && <span className={styles.badges}>{status}</span>}
       {action ? <span className={styles.actions}>{action}</span> : null}
     </div>
   );

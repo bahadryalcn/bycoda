@@ -21,12 +21,16 @@ export function usageWindows(limits: ProviderRateLimits): UsageWindowEntry[] {
   ].filter((entry): entry is UsageWindowEntry => entry != null);
 }
 
-/** The fullest window of a provider, 0 when it reports none. */
-export function peakUsedPercent(limits: ProviderRateLimits): number {
-  return Math.max(
-    0,
-    ...usageWindows(limits).map((entry) => clampUsedPercent(entry.window.usedPercent)),
-  );
+export function windowExpired(window: RateLimitWindow, now: number) {
+  return window.resetsAt != null && window.resetsAt <= now;
+}
+
+/** Only measured windows still in effect can contribute to the summary. */
+export function peakUsedPercent(limits: ProviderRateLimits, now: number): number | null {
+  const values = usageWindows(limits)
+    .filter(({ window }) => !windowExpired(window, now))
+    .map(({ window }) => clampUsedPercent(window.usedPercent));
+  return values.length ? Math.max(...values) : null;
 }
 
 /** The tone a usage value earns; null while it needs no attention. Shared by text and marks. */

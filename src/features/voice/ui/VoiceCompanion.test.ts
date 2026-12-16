@@ -12,6 +12,8 @@ import * as localLine from "../model/voiceLocalLine";
 import * as groupLock from "../../group-lock/model/groupLock";
 import * as roomPrivacy from "../../group-lock/model/roomPrivacyProjection";
 import { pendingOwnerQuestionPresentations } from "../../assistant/model/assistantOwnerQuestionPresentations";
+const localDecision = vi.hoisted(() => vi.fn(async (_method: string, _params: unknown) => ({})));
+vi.mock("../../connections/public/localHost", () => ({ localHostRequest: localDecision }));
 const questionSound = vi.hoisted(() => vi.fn());
 vi.mock("../../settings/model/bycodaSoundEngine", () => ({
   play: questionSound,
@@ -280,6 +282,8 @@ vi.mock("../model/voiceConversation", () => ({
 vi.mock("../../sessions/model/sessionsStore", () => ({
   sessionsRef: { current: [] },
   useSession: () => undefined,
+  selectSessionById: (sessions: Session[], id: string) =>
+    sessions.find((session) => session.id === id),
 }));
 const overlay = vi.hoisted(() => ({
   native: false,
@@ -673,6 +677,39 @@ it("clears conversational engagement when the microphone is paused", async () =>
   await click("Mute microphone");
   expect(mock.close).toHaveBeenCalledOnce();
 });
+it("keeps a silent clarification in context for a short local answer", async () => {
+  const { onSubmit } = await setup();
+  await speech("Sessiz moda geç.");
+  const question = "İlk taslak mı, ikinci taslak mı?";
+  mock.converse.mockResolvedValueOnce({ action: "reply", reply: question } as any);
+  await speech("Taslağı göster");
+  mock.converse.mockResolvedValueOnce({ action: "reply", reply: "İkinci taslak." } as any);
+  await speech("İkincisi");
+  expect((mock.converse.mock.lastCall as any)[2]).toContainEqual({
+    role: "assistant",
+    text: question,
+  });
+  expect(mock.speak).not.toHaveBeenCalled();
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
+it("saves completed text-only replies once and omits discarded text", async () => {
+  await setupGlobal();
+  await act(async () => {
+    mock.realtime.captureTurn()();
+    mock.realtime.transcript("Taslağı göster");
+    mock.realtime.reply("Yarım yanıt", false, "cut");
+    mock.realtime.replyDiscarded("cut");
+    mock.realtime.replyDisplayed("cut");
+    mock.realtime.reply("Hangi ", false, "text");
+    mock.realtime.reply("taslak?", true, "text");
+    mock.realtime.replyDisplayed("text");
+    mock.realtime.replyDisplayed("text");
+  });
+  expect(assistantHost.messages.some((item) => item.text === "Yarım yanıt")).toBe(false);
+  expect(assistantHost.messages.filter((item) => item.text === "Hangi taslak?")).toHaveLength(1);
+});
+
 it("omits unheard local speech after a newer admitted request", async () => {
   mock.autoDeliver = false;
   mock.converse.mockResolvedValueOnce({ action: "reply", reply: "Duyulmayan devam." } as any);
@@ -1089,6 +1126,158 @@ async function acceptCloudSpeech(utterance: string) {
     mock.realtime.transcript(utterance);
   });
 }
+
+it("sends a correction once to the running turn and never retries via a new submission", async () => {
+  const { workspace, onSubmit } = await setupGlobal("a", "openai");
+  await acceptCloudSpeech("Fix the login form and add validation to the running session.");
+  const input = { sessionId: "a", text: "Add validation", requestId: "update", mode: "steer" };
+  const steer = {
+    family: "conversation",
+    action: "sessions.message",
+    projectPath: "/a",
+    requestId: "update",
+    input,
+  };
+  await act(async () => {
+    await expect(mock.realtime.tool("app_tool_call", steer)).resolves.toMatchObject({
+      status: "refused",
+    });
+    expect(mock.toolCall).not.toHaveBeenCalled();
+    mock.toolCall.mockResolvedValueOnce({ delivery: "steered", sessionId: "a" } as never);
+    const bound = { ...steer, input: { ...input, runId: "run-a" } };
+    await expect(mock.realtime.tool("app_tool_call", bound)).resolves.toMatchObject({
+      delivery: "steered",
+    });
+    await expect(mock.realtime.tool("app_tool_call", bound)).resolves.toMatchObject({
+      status: "refused",
+    });
+    await expect(
+      mock.realtime.tool("app_tool_call", {
+        ...bound,
+        requestId: "again",
+        input: { ...bound.input, requestId: "again", mode: "queue" },
+      }),
+    ).resolves.toMatchObject({ status: "refused" });
+    await expect(
+      mock.realtime.tool("app_tool_call", {
+        family: "workspace",
+        action: "workspace.sessions.submit",
+        requestId: "submit",
+        input: { sessionId: "a", projectPath: "/a", prompt: "Add validation" },
+      }),
+    ).resolves.toMatchObject({ status: "refused" });
+  });
+  expect(mock.toolCall).toHaveBeenCalledTimes(1);
+  expect(workspace.execute).not.toHaveBeenCalled();
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
+function mockWindowFocus() {
+  for (const result of [
+    {
+      status: { capabilities: { ready: true, physicalInputEnabled: true } },
+      allowedApps: ["chrome.exe"],
+    },
+    {
+      windows: [
+        { id: "41", title: "Reading" },
+        { id: "42", title: "Calendar" },
+      ],
+    },
+    {
+      snapshot: {
+        snapshotId: "s1",
+        windowId: "41",
+        app: "chrome.exe",
+        treeJson: '{"ref_id":"@s1:window"}',
+      },
+    },
+    { operation: { ok: true, delivery: "delivered_verified" } },
+  ])
+    mock.toolCall.mockResolvedValueOnce(result as never);
+}
+
+it.each(["openai", "grok"] as const)(
+  "focuses directly after an accepted %s turn without asking the model",
+  async (mode) => {
+    await setupGlobal("a", mode);
+    mockWindowFocus();
+    const text = "Chrome’u öne getir.";
+    await acceptCloudSpeech(text);
+    await act(async () => {
+      expect(mock.realtime.consumeOwnerTranscript(text)).toBe(true);
+    });
+    expect(mock.toolCall).toHaveBeenCalledTimes(4);
+    expect(mock.toolCall).toHaveBeenLastCalledWith(
+      expect.objectContaining({ threadId: "global" }),
+      expect.objectContaining({
+        action: "desktop.act",
+        input: expect.objectContaining({
+          action: "focus-window",
+          headed: true,
+          ref: "@s1:window",
+        }),
+      }),
+    );
+    expect(mock.speak).not.toHaveBeenCalled();
+  },
+);
+
+it("warms one local source and resolves a spoken alias without another cloud turn", async () => {
+  await setupGlobal("a", "openai");
+  expect(localDecision).toHaveBeenCalledWith(
+    "decisionModels.local.start",
+    { taskType: "generic" },
+    true,
+  );
+  localDecision.mockResolvedValueOnce({ answers: { match: { value: true, confidence: 0.96 } } });
+  mockWindowFocus();
+  const text = "Bring Google Chrome to the front.";
+  await acceptCloudSpeech(text);
+  await act(async () => {
+    expect(mock.realtime.consumeOwnerTranscript(text)).toBe(true);
+  });
+  expect(localDecision).toHaveBeenLastCalledWith(
+    "decisionModels.decide",
+    expect.objectContaining({
+      state: { app: "Google Chrome", executable: "chrome.exe" },
+      firstLocalOnly: true,
+      timeoutMs: 200,
+    }),
+    true,
+  );
+  expect(mock.toolCall).toHaveBeenNthCalledWith(
+    2,
+    expect.anything(),
+    expect.objectContaining({ action: "desktop.windows.list", input: { app: "chrome.exe" } }),
+  );
+  expect(mock.toolCall).toHaveBeenCalledTimes(4);
+  expect(mock.speak).not.toHaveBeenCalled();
+});
+
+it("accepts one focus tool per turn and shares the verified result on repeats", async () => {
+  await setupGlobal();
+  await acceptCloudSpeech("Zeig mir das Chrome-Fenster.");
+  mockWindowFocus();
+  await act(async () => {
+    const focus = () => mock.realtime.tool("focus_window", { app: "chrome", title: "Reading" });
+    const results = await Promise.all([focus(), focus()]);
+    expect(results).toEqual([
+      { status: "completed", focused: true },
+      { status: "completed", focused: true },
+    ]);
+    expect(mock.toolCall).toHaveBeenCalledTimes(4);
+  });
+});
+
+it("focuses directly on local voice without a model turn", async () => {
+  await setupGlobal("a", "local");
+  mockWindowFocus();
+  await speech("Bring Chrome to the front.");
+  expect(mock.assistant).not.toHaveBeenCalled();
+  expect(mock.toolCall).toHaveBeenCalledTimes(4);
+  expect(mock.speak).not.toHaveBeenCalled();
+});
 
 it.each(["local", "openai"] as const)(
   "%s blocks rephrased duplicate handoffs and validates text without truncation",
@@ -3766,6 +3955,40 @@ it("does not retry credential failures", async () => {
   expect(page.textContent).toContain("Sign in required");
 });
 
+it.each(["local", "openai", "grok"] as const)(
+  "%s returns unsolicited window choices to the model without asking or granting an answer",
+  async (mode) => {
+    await setupGlobal("a", mode);
+    // Exercise the model path with a conversational request, not a standalone shortcut.
+    const utterance = "Chrome’u öne getirebilir misin?";
+    if (mode === "local") await speech(utterance);
+    else await acceptCloudSpeech(utterance);
+    const execute =
+      mode === "local" ? mock.assistant.mock.lastCall![0].execute : mock.realtime.tool;
+    questionSound.mockClear();
+    let outcome: unknown;
+    await act(async () => {
+      void execute("present_choices", {
+        kind: "disambiguation",
+        question: "Hangi Chrome penceresini açayım?",
+        options: [
+          { id: "a", label: "Site A" },
+          { id: "b", label: "Site B" },
+        ],
+      }).then((result: unknown) => {
+        outcome = result;
+      });
+    });
+    expect(page.textContent).not.toContain("Hangi Chrome");
+    expect(page.textContent).not.toContain("Waiting for your answer");
+    expect(page.textContent).not.toContain("This choice could not be saved");
+    expect(questionSound).not.toHaveBeenCalled();
+    expect(outcome).toMatchObject({ kind: "not_presented" });
+    expect(outcome).not.toHaveProperty("answers");
+    expect(mock.toolCall).not.toHaveBeenCalled();
+  },
+);
+
 it.each([false, true])(
   "announces a voice question with speaker muted=%s and accepts its spoken answer",
   async (speakerMuted) => {
@@ -3776,6 +3999,7 @@ it.each([false, true])(
     let answer: Promise<unknown>;
     await act(async () => {
       answer = mock.realtime.tool("present_choices", {
+        requestedByOwner: true,
         question: "Which project?",
         options: [
           { id: "one", label: "upstream" },
@@ -3801,6 +4025,7 @@ it("keeps a realtime choice pending through an explicit wait and accepts the lat
   const settled = vi.fn();
   await act(async () => {
     answer = mock.realtime.tool("present_choices", {
+      requestedByOwner: true,
       question: "Which project?",
       options: [
         { id: "one", label: "upstream" },
@@ -3829,6 +4054,7 @@ it("temporarily expands a compact companion for a pending choice without changin
   expect(page.querySelector("section")?.getAttribute("data-compact")).toBe("true");
   await act(async () => {
     void mock.realtime.tool("present_choices", {
+      requestedByOwner: true,
       question: "Pick",
       options: [{ id: "one", label: "One" }],
     });
@@ -3845,6 +4071,7 @@ it("dismisses an outstanding voice choice on disconnect without authorizing an a
   let answer: Promise<unknown>;
   await act(async () => {
     answer = mock.realtime.tool("present_choices", {
+      requestedByOwner: true,
       question: "Delete?",
       options: [
         { id: "yes", label: "Yes" },
@@ -4692,6 +4919,7 @@ it("holds a presentation lost ACK without an alternate answer path and retries o
     let result: unknown;
     void mock.realtime
       .tool("present_choices", {
+        requestedByOwner: true,
         question: "Which plan?",
         options: [
           { id: "first", label: "Small plan" },
@@ -4784,6 +5012,7 @@ it.each(["openai", "grok"] as const)(
       let pending!: Promise<unknown>;
       await act(async () => {
         pending = mock.realtime.tool("present_choices", {
+          requestedByOwner: true,
           question: "Which plan?",
           options: [
             { id: "small", label: "Small plan" },

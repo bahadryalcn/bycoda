@@ -10,16 +10,18 @@ import {
 import { MCP_GROUPS, type McpGrant } from "../mcp/mcp-tokens";
 import { runSocialMcp } from "../social/social-tools";
 import {
+  createManagedToolCatalog,
   describeManagedTools,
   HUB_CALL,
   hubCallArguments,
   hubCoreTools,
+  managedExternalTool,
   pageHubConnections,
   searchHubTools,
   searchManagedTools,
 } from "./tool-management";
 import { DESKTOP_CONTROL_CONVERSATION_TOOLS } from "./conversation-desktop-control-tools";
-import { validateConversationTool } from "./conversation-tools";
+import { sessionConversationToolCatalog, validateConversationTool } from "./conversation-tools";
 
 const grant: McpGrant = {
   id: "inventory-test",
@@ -31,6 +33,256 @@ const grant: McpGrant = {
 };
 
 describe("managed discovery across real tool catalogs", () => {
+  it("indexes every authorized family without schemas and keeps explicit pagination", () => {
+    const catalog = managedMcpCatalog(undefined, true);
+    const overview = searchHubTools(catalog);
+    expect(overview.tools).toEqual([]);
+    expect(overview.total).toBe(catalog.length);
+    expect(overview.nextCursor).toBeNull();
+    expect(JSON.stringify(overview).length).toBeLessThan(3000);
+    for (const group of MCP_GROUPS) {
+      const names = overview.families?.[group];
+      expect(Array.isArray(names) ? names : Object.keys(names ?? {})).toEqual(
+        [...new Set(catalog.filter((t) => t.group === group).map((t) => t.family))].sort(),
+      );
+    }
+    expect(searchHubTools(catalog, { limit: 2 }).tools).toHaveLength(2);
+    const scoped = catalog.filter((t) => t.action === "secrets.list");
+    for (const input of [{}, { query: "unknownxyz" }]) {
+      expect(searchHubTools(scoped, input).families).toEqual({
+        conversation: { secrets: "Private credentials" },
+      });
+    }
+  });
+
+  it("keeps web search separate from workspace search and leaves browser choice open", () => {
+    const catalog = managedMcpCatalog(undefined, true);
+    const external = managedExternalTool("research", { name: "web_search" }, "read", false);
+    for (const query of ["web search", "web_search", "websearch", "search the web"]) {
+      expect(searchHubTools(catalog, { query }).tools).toEqual([]);
+      expect(searchHubTools([...catalog, external], { query }).tools.map((t) => t.id)).toEqual([
+        external.id,
+      ]);
+    }
+    expect(catalog.find((t) => t.action === "browser.open")?.description).not.toContain(
+      "desktop.launch",
+    );
+  });
+
+  it("moves from a compact family to just the requested schema, even with a provider limit", () => {
+    const catalog = managedMcpCatalog(undefined, true);
+    const family = searchHubTools(catalog, { family: "secrets" });
+    expect(family.tools).toHaveLength(5);
+    expect(JSON.stringify(family).length).toBeLessThan(1300);
+    expect(family.tools.find((t) => t.action === "secrets.request")?.summary).toContain("secure");
+    for (const query of [
+      "secrets.request",
+      "conversation:secrets.request",
+      "social:youtube.videos.list",
+    ]) {
+      const page = searchHubTools(catalog, { query, limit: 25 });
+      expect(page.tools).toHaveLength(1);
+      expect(page.tools[0]).toHaveProperty("inputSchema");
+    }
+  });
+
+  it("gives every built-in action a distinct, complete short summary", () => {
+    const catalog = managedMcpCatalog(undefined, true);
+    const summaries = new Set<string>();
+    let cursor: string | undefined;
+    do {
+      const page = searchManagedTools(catalog, { limit: 25, cursor });
+      for (const tool of page.tools) {
+        expect(tool.summary, tool.id).toBeTruthy();
+        expect(tool.summary, tool.id).not.toMatch(/…$/);
+        expect(summaries.has(tool.summary), tool.id).toBe(false);
+        summaries.add(tool.summary);
+      }
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor);
+    expect(summaries.size).toBe(catalog.length);
+  });
+
+  it("finds the existing execution tool by its ByFuse name", () => {
+    const catalog = createManagedToolCatalog("conversation", sessionConversationToolCatalog());
+    for (const input of [{ query: "ByFuse" }, { query: "ByFuse", limit: 25 }]) {
+      const page = searchHubTools(catalog, input);
+      expect(page.tools.map((tool) => tool.id)).toEqual(["conversation:mcp.execute"]);
+      expect(page.tools[0]?.summary).toContain("Row[]");
+      expect(page.tools[0]?.summary).toContain('{"program":');
+      expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThan(2_800);
+      expect(page.nextCursor).toBeTruthy();
+    }
+  });
+
+  it("keeps an exact plan lookup compact when the provider sets the maximum page size", () => {
+    const catalog = createManagedToolCatalog("conversation", sessionConversationToolCatalog());
+    const input = { query: "mcp.execute", limit: 25 };
+    const page = searchHubTools(catalog, input);
+    expect(page.tools.map((tool) => tool.id)).toEqual(["conversation:mcp.execute"]);
+    expect(page.tools[0]).toMatchObject({
+      id: "conversation:mcp.execute",
+      describe: "conversation:mcp.execute",
+      summary: expect.stringContaining('{"program":'),
+      managedListTypes: {
+        servers: expect.arrayContaining(["bycoda:github", "bycoda:jira"]),
+        byfuseReads: expect.arrayContaining(["bycoda:github/list", "bycoda:jira/list"]),
+        tool: "list",
+        path: "items",
+        input: expect.stringContaining("assignedToMe"),
+        row: expect.stringContaining("title: string"),
+      },
+    });
+    expect(page.tools[0]).not.toHaveProperty("inputSchema");
+    expect((page.tools[0] as { signature: string }).signature).toContain("program?:");
+    expect((page.tools[0] as { signature: string }).signature).not.toContain("pagination?: {");
+    expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThan(2_800);
+    expect(page.nextCursor).toBeTruthy();
+    const rest = searchHubTools(catalog, { ...input, cursor: page.nextCursor! });
+    expect(rest.tools.length).toBeGreaterThan(0);
+    expect(rest.tools.some((tool) => tool.id === "conversation:mcp.execute")).toBe(false);
+    expect(() => searchHubTools(catalog, { ...input, limit: 0 })).toThrow(/integer/);
+    const limitedPair = { query: "mcp.execute mcp.types", limit: 1 };
+    const first = searchHubTools(catalog, limitedPair);
+    expect(first.tools).toHaveLength(1);
+    const second = searchHubTools(catalog, { ...limitedPair, cursor: first.nextCursor! });
+    expect([...first.tools, ...second.tools].map((tool) => tool.id).sort()).toEqual([
+      "conversation:mcp.execute",
+      "conversation:mcp.types",
+    ]);
+
+    const directCall = searchHubTools(catalog, { query: "mcp.tools.call", limit: 25 });
+    expect(directCall.tools.map((tool) => tool.id)).toEqual(["conversation:mcp.tools.call"]);
+    expect(directCall.tools[0]).toMatchObject({
+      id: "conversation:mcp.tools.call",
+      inputSchema: expect.any(Object),
+      managedListTypes: {
+        byfuseReads: expect.arrayContaining(["bycoda:github/list", "bycoda:jira/list"]),
+        tool: "list",
+        path: "items",
+      },
+    });
+    expect(Buffer.byteLength(JSON.stringify(directCall))).toBeLessThan(1_800);
+
+    const directAndPlan = searchHubTools(catalog, {
+      query: "mcp.execute mcp.tools.call",
+      limit: 25,
+    });
+    expect(directAndPlan.tools.map((tool) => tool.id).sort()).toEqual([
+      "conversation:mcp.execute",
+      "conversation:mcp.tools.call",
+    ]);
+    expect(directAndPlan.tools.filter((tool) => "managedListTypes" in tool)).toHaveLength(1);
+    expect(Buffer.byteLength(JSON.stringify(directAndPlan))).toBeLessThan(3_700);
+
+    const pair = searchHubTools(catalog, { query: "mcp.execute mcp.list", limit: 25 });
+    expect(pair.tools.map((tool) => tool.id)).toEqual([
+      "conversation:mcp.execute",
+      "conversation:mcp.list",
+    ]);
+    expect(pair.tools[0]).not.toHaveProperty("inputSchema");
+    expect(Buffer.byteLength(JSON.stringify(pair))).toBeLessThan(3_500);
+
+    const tsPlanDescribe = describeManagedTools(catalog, {
+      ids: ["conversation:mcp.execute"],
+      format: "typescript",
+    });
+    expect(tsPlanDescribe.nextCursor).toBeNull();
+    expect(tsPlanDescribe.content).toContain('{"program":');
+    expect(tsPlanDescribe.content).toContain("pagination?: {");
+    expect(tsPlanDescribe.content).toContain("ManagedListInput");
+    expect(tsPlanDescribe.content).toContain("bycoda:github/list");
+    expect(Buffer.byteLength(JSON.stringify(tsPlanDescribe))).toBeLessThan(3_100);
+
+    const tsDirectDescribe = describeManagedTools(catalog, {
+      ids: ["conversation:mcp.tools.call"],
+      format: "typescript",
+    });
+    expect(tsDirectDescribe.content).toContain("ManagedListInput");
+    expect(tsDirectDescribe.content).toContain("bycoda:github/list");
+    expect(Buffer.byteLength(JSON.stringify(tsDirectDescribe))).toBeLessThan(1_400);
+
+    const familyPage = searchHubTools(catalog, { family: "mcp" });
+    expect(familyPage.tools.slice(0, 3).map((tool) => tool.id)).toEqual([
+      "conversation:mcp.execute",
+      "conversation:mcp.list",
+      "conversation:mcp.tools.call",
+    ]);
+    expect(familyPage.tools[0]).not.toHaveProperty("inputSchema");
+    expect(familyPage.tools.every((tool) => !("managedListTypes" in tool))).toBe(true);
+
+    for (const providerQuery of ["jira", "github"]) {
+      const providerPage = searchHubTools(catalog, { query: providerQuery });
+      const hintedTools = providerPage.tools.filter((tool) => "managedListTypes" in tool);
+      const hasTopLevelHints = "managedListTypes" in providerPage;
+      expect(Number(hasTopLevelHints) + hintedTools.length).toBe(1);
+      const hints = hasTopLevelHints
+        ? (providerPage as unknown as { managedListTypes: { byfuseReads: string[] } })
+            .managedListTypes
+        : (hintedTools[0] as unknown as { managedListTypes: { byfuseReads: string[] } })
+            .managedListTypes;
+      expect(hints.byfuseReads).toEqual(
+        expect.arrayContaining(["bycoda:github/list", "bycoda:jira/list"]),
+      );
+      expect(
+        searchHubTools(catalog, { query: providerQuery }, { includeManagedListTypes: false }),
+      ).not.toHaveProperty("managedListTypes");
+    }
+
+    // Non-plan external grants (including hub read grants with mcp.tools.call) never expose managed list hints.
+    const externalRead = managedExternalTool("cloudflare", { name: "whoami" }, "read", false);
+    const externalWrite = managedExternalTool("cloudflare", { name: "purge" }, "write", true);
+    const sessionWithExternal = [...catalog, externalRead, externalWrite];
+    expect(searchHubTools(sessionWithExternal, { query: "whoami" }).tools[0]).toMatchObject({
+      id: externalRead.id,
+      byfuseRead: "cloudflare/whoami",
+    });
+    expect(searchHubTools(sessionWithExternal, { query: "purge" }).tools[0]).not.toHaveProperty(
+      "byfuseRead",
+    );
+    expect(
+      describeManagedTools(sessionWithExternal, {
+        ids: [externalRead.id, externalWrite.id],
+        format: "typescript",
+      }).content,
+    ).toContain(" | byfuse: cloudflare/whoami");
+    expect(
+      describeManagedTools(sessionWithExternal, {
+        ids: [externalWrite.id],
+        format: "typescript",
+      }).content,
+    ).not.toContain("byfuse:");
+
+    const externalCatalog = [
+      ...managedMcpCatalog({
+        ...grant,
+        scopes: { ...grant.scopes, hub: ["read"] },
+      }),
+      externalRead,
+    ];
+    const externalSearch = searchHubTools(externalCatalog, { query: "mcp.execute" });
+    expect(externalSearch.tools.some((tool) => tool.id === "conversation:mcp.execute")).toBe(false);
+    expect(JSON.stringify(externalSearch)).not.toContain("managedListTypes");
+    const externalDirect = searchHubTools(externalCatalog, { query: "mcp.tools.call" });
+    expect(externalDirect.tools[0]?.id).toBe("conversation:mcp.tools.call");
+    expect(JSON.stringify(externalDirect)).not.toContain("managedListTypes");
+    expect(
+      describeManagedTools(externalCatalog, {
+        ids: ["conversation:mcp.tools.call"],
+        format: "typescript",
+      }).content,
+    ).not.toContain("ManagedListInput");
+    expect(searchHubTools(externalCatalog, { query: "whoami" }).tools[0]).not.toHaveProperty(
+      "byfuseRead",
+    );
+    expect(
+      describeManagedTools(externalCatalog, {
+        ids: [externalRead.id],
+        format: "typescript",
+      }).content,
+    ).not.toContain("byfuse:");
+  });
+
   it("uses each built-in action's own retry contract", () => {
     const core = hubCoreTools();
     const searchLimit = (
@@ -60,13 +312,21 @@ describe("managed discovery across real tool catalogs", () => {
         input: { terminalId: "fixture", data: "fixture" },
       }),
     ).toThrow(/Move requestId inside input.*retry contract in input/);
+    const start = {
+      id: "conversation:agents.delegate",
+      requestId: "same",
+      input: { title: "Check", prompt: "Inspect" },
+    };
+    const normalized = hubCallArguments(start);
+    expect(normalized.input).toEqual({ ...start.input, requestId: "same" });
+    expect(normalized.requestId).toBeUndefined();
+    expect(hubCallArguments({ ...start, input: normalized.input })).toEqual(normalized);
     expect(() =>
-      hubCallArguments({
-        id: "conversation:agents.delegate",
-        requestId: "same",
-        input: { title: "Check", prompt: "Inspect" },
-      }),
-    ).toThrow(/Move requestId inside input/);
+      hubCallArguments({ ...start, input: { ...start.input, requestId: "other" } }),
+    ).toThrow(/conflict/i);
+    expect(() => hubCallArguments({ ...start, id: "conversation:agents.options" })).toThrow(
+      /Move requestId/,
+    );
     const message = hubCallArguments({
       id: "conversation:agents.send",
       input: { requestId: "same", runId: "parent", message: "Question" },
@@ -93,6 +353,10 @@ describe("managed discovery across real tool catalogs", () => {
     ["start emulator", "conversation:devices.open"],
     ["ios simulator", "conversation:devices.open"],
     ["mobile screenshot", "conversation:devices.capture"],
+    ["existing Chrome tab", "conversation:browser.chromeRead"],
+    ["browser download", "conversation:browser.download"],
+    ["download", "conversation:browser.download"],
+    ["tarayıcı", "conversation:browser.preview"],
     ["browser preview", "conversation:browser.preview"],
     ["open webpage", "conversation:browser.preview"],
     ["conversation:tasks.create", "conversation:tasks.create"],
@@ -107,7 +371,7 @@ describe("managed discovery across real tool catalogs", () => {
       expect(hubResults.tools[0]?.id).toBe(id);
   });
 
-  it("returns every agents.* tool with full inputSchema on page 1 of searchHubTools", () => {
+  it("lists every agents.* action without repeating schemas on the family page", () => {
     const catalog = managedMcpCatalog();
     const byFamily = searchHubTools(catalog, { family: "agents" });
     expect(byFamily.nextCursor).toBeNull();
@@ -122,7 +386,8 @@ describe("managed discovery across real tool catalogs", () => {
       "agents.wait",
     ]);
     for (const tool of byFamily.tools) {
-      expect(tool, tool.id).toHaveProperty("inputSchema");
+      expect(tool, tool.id).not.toHaveProperty("inputSchema");
+      expect(tool.summary).toBeTruthy();
     }
     const byQuery = searchHubTools(catalog, { query: "agents" });
     expect(byQuery.tools.map((tool) => tool.action)).toContain("agents.reply");

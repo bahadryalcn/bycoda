@@ -101,7 +101,7 @@ export const localVoiceBackend = {
       { kind: "local" },
     ),
   /** `recognitionOnly` shares the recognizer without loading natural speech (dictation). */
-  start: (config?: VoiceRuntimeConfig, recognitionOnly = false) =>
+  start: (config?: VoiceRuntimeConfig & { wakePhrase?: string }, recognitionOnly = false) =>
     request<LocalVoiceInfo>("voice.local.start", {
       ...(config ? { config } : {}),
       ...(recognitionOnly ? { recognitionOnly } : {}),

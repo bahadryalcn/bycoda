@@ -290,7 +290,7 @@ it("prioritizes input and failures ahead of working remote sessions", async () =
     { id: "history", status: "idle", updatedAt: 100 },
     { id: "working", status: "running", updatedAt: 90 },
     { id: "failed", status: "idle", updatedAt: 80, issue: "failed" },
-    { id: "input", status: "running", updatedAt: 70, needsInput: true },
+    { id: "input", status: "running", updatedAt: 70, needsInput: true, inputKind: "question" },
   ].map((session) => ({
     projectId: "p1",
     revision: 1,
@@ -304,6 +304,7 @@ it("prioritizes input and failures ahead of working remote sessions", async () =
       (element) => element.dataset.sessionCard,
     ),
   ).toEqual(["input", "failed", "working", "history"]);
+  expect(container.querySelector('[data-session-card="input"]')?.textContent).toContain("Question");
 });
 
 it("counts host work without opening its sessions and updates when it finishes", async () => {
@@ -345,6 +346,9 @@ it("counts host work without opening its sessions and updates when it finishes",
   ];
   await render();
   expect(liveCount()?.textContent).toMatch(/^2 working session/);
+  expect(container.querySelector('[data-session-card="input"]')?.textContent).toContain(
+    "Need approval",
+  );
   hostSessions = hostSessions.map((session) => ({
     ...session,
     status: "idle",

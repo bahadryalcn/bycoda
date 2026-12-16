@@ -18,8 +18,9 @@ export function WaitingForYou({ approvalCount, humanCount = 0, children }: Waiti
   return (
     <Surface
       as="section"
-      variant="canvas"
-      padding="none"
+      variant="card"
+      frame="card"
+      radius="card"
       className="command-frame"
       aria-label={t("Waiting for you")}
     >

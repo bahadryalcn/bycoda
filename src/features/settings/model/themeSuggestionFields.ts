@@ -122,6 +122,7 @@ export const THEME_FIELD_SPECS = {
       Math.max(RANGES.contrast.min, THEME_SUGGESTION_GUARDS.contrastMin),
       RANGES.contrast.max,
     ),
+    passiveText: number(RANGES.passiveText.min, RANGES.passiveText.max),
     surfaceContrast: number(RANGES.surfaceContrast.min, RANGES.surfaceContrast.max),
     // Generated themes can choose auto or strong; applying preserves a stronger stored choice.
     accentReadability: choice(["auto", "strong"] as const),
@@ -130,6 +131,9 @@ export const THEME_FIELD_SPECS = {
       "theme",
     ] as const),
     diffPalette: choice(CHOICES.diffPalette),
+    wheelZoom: flag,
+    collapsedProjectRail: choice(["compact", "hidden"] as const),
+    groupDelayMs: number(RANGES.groupDelayMs.min, RANGES.groupDelayMs.max),
     rowDensity: choice(CHOICES.rowDensity),
     showModel: flag,
     showBranch: flag,
@@ -165,6 +169,8 @@ export const THEME_FIELD_SPECS = {
     messageColor: choice(CHOICES.messageColor),
     userMessageOpacity: number(RANGES.userMessageOpacity.min, RANGES.userMessageOpacity.max),
     bodyInk: number(RANGES.transcriptBodyInk.min, RANGES.transcriptBodyInk.max),
+    letterSpacing: number(RANGES.transcriptLetterSpacing.min, RANGES.transcriptLetterSpacing.max),
+    lineSpacing: number(RANGES.transcriptLineSpacing.min, RANGES.transcriptLineSpacing.max),
     chromeInk: number(RANGES.transcriptChromeInk.min, RANGES.transcriptChromeInk.max),
     cards: choice(CHOICES.transcriptCards),
     actions: choice(CHOICES.transcriptActions),
@@ -204,6 +210,8 @@ export const THEME_FIELD_SPECS = {
     crewGrowth: flag,
     decorative: flag,
     tabAnimations: flag,
+    followSystemMotion: flag,
+    pauseBackgroundsUnfocused: flag,
   },
 } as const;
 

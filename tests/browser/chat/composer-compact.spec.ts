@@ -759,7 +759,7 @@ test("reading hides the queue and keeps jump clear of messages", async ({ page }
   await expect.poll(async () => (await state(page)).distance).toBeLessThan(2);
 });
 
-test("the agent count fits its content with an eight-pixel inset", async ({ page }) => {
+test("the agent count fits its content above the right edge of the draft", async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 720 });
   const widths: number[] = [];
   for (const remaining of [7, 110]) {
@@ -767,13 +767,11 @@ test("the agent count fits its content with an eight-pixel inset", async ({ page
     const count = page.locator("[data-composer-agent-remainder]");
     await expect(count).toHaveText(`+${remaining}`);
     await capture(page, `agent-count-${remaining}`);
-    const { inset, width } = await count.evaluate((node) => ({
-      inset:
-        node.closest("[data-composer-editor]")!.getBoundingClientRect().right -
-        node.getBoundingClientRect().right,
-      width: node.closest("[data-composer-draft-actions]")!.getBoundingClientRect().width,
-    }));
-    expect(Math.abs(inset - 8)).toBeLessThan(1);
+    const trigger = (await page.locator("[data-composer-subagents-trigger]").boundingBox())!;
+    const editor = (await page.locator("[data-composer-editor]").boundingBox())!;
+    expect(trigger.y + trigger.height).toBeLessThanOrEqual(editor.y);
+    expect(Math.abs(trigger.x + trigger.width - editor.x - editor.width)).toBeLessThanOrEqual(2);
+    const { width } = trigger;
     widths.push(width);
   }
   expect(widths[0]).toBeLessThan(widths[1]);
@@ -785,6 +783,10 @@ test("compact agent menu opens directly from history in a narrow pane", async ({
   await readHistory(page);
   const agents = page.locator("[data-composer-subagents-trigger]");
   await expect(agents.getByText("+52", { exact: true })).toBeInViewport();
+  const jump = (await page.locator("[data-jump-to-bottom]").boundingBox())!;
+  const pill = (await agents.boundingBox())!;
+  expect(jump.x + jump.width).toBeLessThan(pill.x);
+  expect(Math.abs(jump.y - pill.y)).toBeLessThan(1);
   const editor = page.locator("[data-composer-editor]");
   expect((await editor.boundingBox())!.height).toBeLessThanOrEqual(
     (await field(page).boundingBox())!.height + 1,
@@ -810,7 +812,7 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
       await editor.evaluate((element) => (element.scrollTop = 32));
       await editor.hover();
       await capture(page, `toolbar-spacing-${kind}-${surface}`);
-      // The draft scrolls at the edge of the box, past Clear and any agent stack.
+      // The draft scrolls at the edge of the box, past Clear.
       const bounds = await editor.evaluate((element) => {
         const row = element.closest("[data-composer-editor]")!;
         const box = element.getBoundingClientRect();
@@ -841,17 +843,10 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     expect(textEnd).toBeLessThan((await clear.boundingBox())!.x);
     const agents = page.locator("[data-composer-subagents-trigger]");
     const avatars = agents.locator("[data-avatar-stack-item]:visible");
-    await expect(avatars).toHaveCount(3);
-    const first = (await avatars.first().boundingBox())!;
-    const second = (await avatars.nth(1).boundingBox())!;
-    const cross = (await clear.boundingBox())!;
-    expect(first.y).toBeGreaterThanOrEqual(cross.y + cross.height);
-    expect(Math.abs(first.x + first.width / 2 - cross.x - cross.width / 2)).toBeLessThan(1);
-    const third = (await avatars.nth(2).boundingBox())!;
-    expect(second.y).toBeGreaterThanOrEqual(first.y + first.height);
-    expect(third.y).toBeGreaterThanOrEqual(second.y + second.height);
-    expect(third.y - first.y).toBeLessThanOrEqual(first.height * 2 + 4);
-    await expect(agents.getByText("+50", { exact: true })).toBeVisible();
+    await expect(avatars).toHaveCount(1);
+    await expect(agents.getByText("+52", { exact: true })).toBeVisible();
+    const pill = (await agents.boundingBox())!;
+    expect(pill.y + pill.height).toBeLessThanOrEqual((await field(page).boundingBox())!.y);
     await clear.click();
     await expect(field(page)).toHaveValue("");
     await page.goto(url({ inlineExamples: "repeated-pdf" }, light));
@@ -862,9 +857,7 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     await expectGap(page.locator("[data-composer] .cm-scroller"), "inline");
   });
 
-  test(`reading collapses the agent stack without growing the draft (${surface})`, async ({
-    page,
-  }) => {
+  test(`agent pill stays beside jump and above the draft (${surface})`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await open(page, { draft: "long", agentStack: "" }, light);
     const agents = page.locator("[data-composer-subagents-trigger]");
@@ -874,7 +867,7 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     await expect(agents.getByText("+52", { exact: true })).toBeVisible();
     await capture(page, `agents-reading-${surface}`);
     await field(page).focus();
-    await expect(avatars).toHaveCount(3);
+    await expect(avatars).toHaveCount(1);
     await field(page).fill("Short");
     await expect(avatars).toHaveCount(1);
     await expect(agents.getByText("+52", { exact: true })).toBeVisible();

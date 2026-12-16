@@ -77,6 +77,15 @@ export function useModelDisplayName(model: string, harness?: string): string {
   );
 }
 
+export function useRunHarnesses(runs: readonly import("./session").Block[]) {
+  const catalog = useModelCatalogRevision();
+  return useMemo(
+    () => runs.map((block) => modelHarness(block.agentRun?.model ?? "")),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- catalog invalidates the live lookup
+    [runs, catalog],
+  );
+}
+
 export function useModelHarness(model: string, harness?: string): HarnessId | undefined {
   const catalog = useModelCatalogRevision();
   return useMemo(

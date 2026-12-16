@@ -236,7 +236,9 @@ import {
   extractChatCitations,
   projectChatCitationsForProvider,
 } from "../src/features/sessions/model/chatCitation";
+import { bycodaMcpOnly, nativeReadOnly } from "../src/integrations/harness/core/nativeToolLimits";
 import { bykitHint } from "./bykit/bykit-hint";
+import { nativeSearchHint } from "./bykit/bykit-profile";
 import {
   forgetRuntimeHint,
   harnessRuntimeHints,
@@ -1236,11 +1238,14 @@ export class HostEngine {
     const child = !!session.modelSettings?.[DELEGATION_PARENT_KEY];
     const delegation = decodeDelegationParent(session.modelSettings?.[DELEGATION_PARENT_KEY]);
     const chatOnly = session.modelSettings?.[DELEGATION_CHAT_ONLY_KEY] === "on";
-    const bykitRole = !child
-      ? "owner"
-      : !chatOnly && delegation?.kind !== "advisor"
-        ? "child"
-        : null;
+    const bykitRole =
+      nativeReadOnly(session.modelSettings) || bycodaMcpOnly(session.modelSettings)
+        ? null
+        : !child
+          ? "owner"
+          : !chatOnly && delegation?.kind !== "advisor"
+            ? "child"
+            : null;
     const [runtime, kit, owner] = await Promise.all([
       harnessRuntimeHints(
         session.id,
@@ -1253,12 +1258,15 @@ export class HostEngine {
         ? bykitHint(this.store, undefined, undefined, undefined, {
             role: bykitRole,
             harness: session.harness,
+            providerAccountId: session.providerAccountId,
+            cwd: session.worktreeCwd || session.cwd,
           })
         : Promise.resolve(""),
       child ? Promise.resolve("") : Promise.resolve(this.ownerInstructions?.() ?? ""),
     ]);
     const ownerInstructions = owner?.trim() ?? "";
-    const baseHint = [runtime, kit].filter(Boolean).join("\n");
+    const shell = kit || (bykitRole ? await nativeSearchHint(session.harness) : "");
+    const baseHint = [runtime, shell].filter(Boolean).join("\n");
     // Codex attaches runtime/workspace blocks in turn/start.additionalContext;
     // all other harnesses receive them with trusted session guidance.
     // Owner preferences always stay out of system/developer prompts across all harnesses.

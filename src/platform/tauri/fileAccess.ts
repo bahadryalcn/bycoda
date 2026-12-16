@@ -15,6 +15,14 @@ export function configureFileAccess(review = false): Promise<FileAccessMode> {
     : Promise.resolve("selected-folders");
 }
 
+export function revokeFullFileAccess(): Promise<FileAccessMode> {
+  return invoke<FileAccessMode>("configure_file_access", {
+    review: false,
+    language: getLocale(),
+    revokeFullAccess: true,
+  });
+}
+
 export type FileAccessRecovery = {
   id: string;
   /** Which saved file was corrupt: the access mode or the folder grants. */

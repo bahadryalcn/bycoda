@@ -41,9 +41,23 @@ const ids = [
   "full-disk-access",
 ];
 const permissionState = query.get("state") ?? "denied";
-const fileMode = query.get("fileMode") ?? "selected-folders";
+let fileMode = query.get("fileMode") ?? "selected-folders";
+const changed = new Set<string>();
 let permissionReads = 0;
-mockIPC(async (command) => {
+mockIPC(async (command, args) => {
+  if (command === "open_privacy_settings" && args && "pane" in args) {
+    changed.add(String(args.pane));
+    return;
+  }
+  if (
+    command === "configure_file_access" &&
+    args &&
+    "revokeFullAccess" in args &&
+    args.revokeFullAccess === true
+  ) {
+    fileMode = "selected-folders";
+    return fileMode;
+  }
   if (command === "system_permissions_status") {
     permissionReads++;
     if (permissionState === "unavailable") throw new Error("Synthetic status failure");
@@ -60,7 +74,7 @@ mockIPC(async (command) => {
           surface === "permissions" && !["microphone", "camera", "notifications"].includes(id)
             ? "not-required"
             : permissionState === "mixed"
-              ? id === "notifications"
+              ? (id === "notifications") !== changed.has(id)
                 ? "denied"
                 : "granted"
               : permissionState === "pending" || permissionState === "manual"

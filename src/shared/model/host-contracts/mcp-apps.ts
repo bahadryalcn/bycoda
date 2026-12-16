@@ -1,6 +1,11 @@
 import { z } from "zod";
 import type { HostRpcMethodDefinition } from "./methods";
-import { IdentifierSchema, JsonObjectSchema, WIRE_SHA256_PATTERN } from "./schemas";
+import {
+  IdentifierSchema,
+  JsonObjectSchema,
+  WIRE_MCP_OPERATION_ID_PATTERN,
+  WIRE_SHA256_PATTERN,
+} from "./schemas";
 
 /**
  * Requests an MCP App view in a transcript makes through the owner's client. The Host acts only
@@ -29,7 +34,7 @@ const Untrusted = z.strictObject({
   data: JsonObjectSchema,
 });
 
-const operationId = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/);
+const operationId = z.string().regex(WIRE_MCP_OPERATION_ID_PATTERN);
 
 /** Missing metadata keeps legacy behavior. Invalid IDs must never become fresh writes. */
 export function mcpOperationId(meta: unknown): string | null | undefined {

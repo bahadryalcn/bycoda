@@ -88,8 +88,13 @@ fn mcp_call_approval_message(request: &Value) -> Result<String, String> {
         None => String::new(),
         Some(_) => format!("Requested by: {}\n", text("requester", 200)?),
     };
+    let notice = if input["privateReadOnce"].as_bool() == Some(true) {
+        "Allow this read once? The requested private data will be shared with the model in this conversation. Each new read requires your approval."
+    } else {
+        "This MCP tool may change data outside bycoda. Approving allows this tool for the rest of this conversation."
+    };
     Ok(format!(
-        "{}Project: {}\nServer: {}\nTool: {}\nArguments: {}\n\nThis MCP tool may change data outside bycoda. Approving allows this tool for the rest of this conversation.",
+        "{}Project: {}\nServer: {}\nTool: {}\nArguments: {}\n\n{notice}",
         requester,
         escape_approval_direction(mcp_approval_project(request)?),
         text("server", 100)?,
@@ -279,7 +284,11 @@ pub(super) fn call(
             (
                 mcp_call_approval_message(request)?,
                 "bycoda — MCP tool approval",
-                "Approve this tool",
+                if request["input"]["privateReadOnce"].as_bool() == Some(true) {
+                    "Allow this read once"
+                } else {
+                    "Approve this tool"
+                },
             )
         } else {
             (
@@ -605,6 +614,15 @@ mod mcp_approval_tests {
         assert!(message.contains("Tool: write"));
         assert!(message.contains("Arguments: {\"path\":\"a\"}"));
         assert!(!message.contains("Requested by"));
+    }
+
+    #[test]
+    fn mcp_private_read_names_model_and_one_time_scope() {
+        let input = json!({"server":"bycoda:email","tool":"accounts","arguments":"{}","privateReadOnce":true});
+        let message = mcp_call_approval_message(&request(input)).unwrap();
+        assert!(message.contains("shared with the model"));
+        assert!(message.contains("read once"));
+        assert!(!message.contains("rest of this conversation"));
     }
 
     #[test]

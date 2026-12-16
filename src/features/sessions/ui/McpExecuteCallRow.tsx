@@ -46,7 +46,7 @@ export function McpExecuteCallRow({
   const t = useT();
   const format = useFormat();
   const [open, setOpen] = useRetainedDisclosure<boolean>(`McpExecuteCallRow:${block.id}`, false);
-  const label = mcpExecuteLabel(call, t);
+  const label = mcpExecuteLabel(call);
   const runningLabel =
     call.phase === "running" && call.progress?.stage
       ? `${label} · ${mcpProgressStage(call.progress.stage, t)}`

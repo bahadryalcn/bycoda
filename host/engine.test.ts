@@ -876,7 +876,7 @@ describe("child-only host run lifetime", () => {
       const { session } = await store.session(id);
       return deriveActivityDock({
         blocks: session.blocks,
-        busy: session.busy,
+        busy: !!session.busy,
         backgroundTasks: session.backgroundTasks,
         backgroundAgents: session.backgroundAgents,
         pendingQuestion: false,
@@ -4631,6 +4631,33 @@ describe("handoff context capacity", () => {
     expect(turns[0].input.launchInstructions).not.toContain("Emir");
     turns[0].finish();
   });
+
+  it.each([{ nativeTools: "read-only" }, { mcpScope: "bycoda" }])(
+    "omits bykit guidance for restricted sessions %o",
+    async (settings) => {
+      const kit = vi.spyOn(bykit, "bykitHint").mockResolvedValue(bykit.BYKIT_HINT);
+      cleanups.push(() => kit.mockRestore());
+      const { engine, store, turns, id, waitForTurnStart } = await seedHandoff(1024);
+      const saved = await store.session(id);
+      await store.save(
+        {
+          ...saved,
+          revision: saved.revision + 1,
+          session: { ...saved.session, modelSettings: { ...settings } },
+        },
+        { type: "test.restricted" },
+      );
+      await engine.command({
+        type: "send",
+        commandId: "restricted-turn",
+        sessionId: id,
+        text: "Go.",
+      });
+      await waitForTurnStart();
+      expect(kit).not.toHaveBeenCalled();
+      turns[0].finish();
+    },
+  );
 
   it("omits bykit and owner instructions for delegated advisor and chat-only children", async () => {
     for (const [label, modelSettings] of [

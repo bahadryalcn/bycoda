@@ -605,7 +605,11 @@ export function meteredTurnUsage(turn: UsageTurn, pricing: UsagePricing) {
     cacheWrite1h: 0,
   };
   // Turn metrics do not retain Claude cache-write TTL.
-  const cost = turn.provider === "claude" && cacheWrite > 0 ? null : rowCost(usage, pricing);
+  const cost =
+    (turn.provider === "antigravity" && cacheReadTokens == null) ||
+    (turn.provider === "claude" && cacheWrite > 0)
+      ? null
+      : rowCost(usage, pricing);
   return { input, output: outputTokens, cacheRead, cacheWrite, cost };
 }
 

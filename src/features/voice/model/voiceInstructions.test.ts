@@ -170,8 +170,10 @@ it("routes multi-part, background and ordered work to durable jobs on every rout
     expect(prompt).toContain("Never split one coherent change into several jobs");
     expect(prompt).toContain('never ask the owner to say "continue" for them');
     expect(prompt).toContain(
-      "More work for an existing or named session stays on workspace.sessions.submit",
+      "When sending new work to an existing session, use workspace.sessions.submit",
     );
+    expect(prompt).toContain("sessions.message with mode steer, the exact running runId");
+    expect(prompt).toContain("Never retry as a queue, submit or new job");
     expect(prompt).toContain("is answered, not started");
   }
 });

@@ -129,6 +129,17 @@ const session = {
   model: "fixture-model",
   busy: params.get("state") === "working" || params.has("working") || params.has("live-work"),
 } as unknown as Session;
+if (params.has("live-agents")) {
+  session.blocks = [
+    { id: "request", role: "user", text: "Check the export", startedAt: Date.now() },
+    {
+      id: "review",
+      role: "tool",
+      text: "Agent: Review export",
+      tool: { kind: "agent", status: "running" },
+    },
+  ];
+}
 const navigation = params.has("navigation");
 const global = params.has("global") || navigation;
 if (params.has("live-jobs")) {

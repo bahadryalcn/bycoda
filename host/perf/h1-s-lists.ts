@@ -349,7 +349,7 @@ export const s9: ScenarioDef = {
             bag,
             "search.first.ms",
             first.ms,
-            "first search right after the index started; waits up to its 1,500 ms catch-up limit",
+            "first search after indexing started; waits only for the pending inventory",
           );
           putValue(bag, "search.first.pending", first.pending, "");
           // Let the background index catch up before measuring steady-state searches.

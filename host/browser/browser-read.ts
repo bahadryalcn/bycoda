@@ -18,7 +18,7 @@ export type BrowserElementInfo = {
 type PageSnapshot = {
   title: string;
   text: string;
-  elements: (BrowserElementInfo & { selector: string })[];
+  elements: (BrowserElementInfo & { selector: string; linkTarget?: string })[];
 };
 type ReadArg = { selector?: string; maxElements: number; allowHidden?: boolean };
 type ReadResult = PageSnapshot | { element: BrowserElementInfo | null };
@@ -117,7 +117,14 @@ export function readBrowserPage(arg: ReadArg): ReadResult {
     if (elements.length >= arg.maxElements) break;
     if (!visible(el) && !isFile(el)) continue;
     const selector = pathOf(el);
-    if (selector) elements.push({ ...info(el), selector });
+    if (selector)
+      elements.push({
+        ...info(el),
+        selector,
+        ...(el.tagName === "A" && (el as HTMLAnchorElement).href?.length <= 4096
+          ? { linkTarget: (el as HTMLAnchorElement).href }
+          : {}),
+      });
   }
   return {
     title: clip(document.title, 300),
@@ -163,7 +170,7 @@ const refKind = (kind: unknown): kind is (typeof BROWSER_REF_KINDS)[number] =>
 
 /** Refs of the latest read, valid for one page load (identified by `key`). */
 export class BrowserRefs {
-  private state?: { key: string; refs: Map<string, BrowserElementInfo & { selector: string }> };
+  private state?: { key: string; refs: Map<string, PageSnapshot["elements"][number]> };
 
   async read(page: RefPage | undefined, current: () => string, params: Record<string, unknown>) {
     if (!page) throw new Error("Open a shared browser first");
@@ -187,7 +194,7 @@ export class BrowserRefs {
     const end = start + (maxChars as number);
     const first = start === 0;
     if (first || this.state?.key !== key) {
-      const refs = new Map<string, BrowserElementInfo & { selector: string }>();
+      const refs = new Map<string, PageSnapshot["elements"][number]>();
       snapshot.elements.forEach((el, index) => refs.set(`e${index + 1}`, el));
       this.state = { key, refs };
     }
@@ -196,7 +203,9 @@ export class BrowserRefs {
       title: snapshot.title,
       text: snapshot.text.slice(start, end),
       elements: first
-        ? [...this.state!.refs].map(([ref, { selector: _selector, ...el }]) => ({ ref, ...el }))
+        ? [...this.state!.refs].map(
+            ([ref, { selector: _selector, linkTarget: _target, ...el }]) => ({ ref, ...el }),
+          )
         : [],
       nextCursor: end < snapshot.text.length ? end : null,
     };
@@ -216,6 +225,14 @@ export class BrowserRefs {
       throw new Error(STALE_REF);
     if (now.element.disabled) throw new Error("The element is disabled.");
     return { entry, locator: page.locator(entry.selector) as RefLocator };
+  }
+
+  async linkSelector(page: RefPage, current: () => string, ref: unknown) {
+    const key = current();
+    const { entry } = await this.resolve(page, key, ref);
+    if (entry.role !== "link" || !entry.linkTarget || key !== current())
+      throw new Error("Expected a current document link.");
+    return { selector: entry.selector, href: entry.linkTarget };
   }
 
   /** True while the ref still names a visible element on the same page load (for waiting). */

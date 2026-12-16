@@ -318,13 +318,16 @@ export function useTranscriptPaging({
       count: Math.min(INITIAL_TURNS, current.count + FIRST_PAINT_TURNS),
     }));
   }, [count, selected.tail, turns.length, scrollerRef]);
+  // An empty session shell must not spend the first-paint budget before history arrives.
+  const hasTurns = turns.length > 0;
   useEffect(() => {
+    if (!hasTurns) return;
     startTransition(() =>
       setWindow((current) =>
         current.count >= INITIAL_TURNS ? current : { ...current, count: INITIAL_TURNS },
       ),
     );
-  }, []);
+  }, [hasTurns]);
 
   /** Mounts a page of earlier turns: the nearest ones now, the rest once they are painted. */
   const showEarlierPage = useStableCallback((first: Window, rest?: Window) => {

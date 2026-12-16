@@ -6,6 +6,11 @@ import { fileURLToPath } from "node:url";
 const hostFolder = () => dirname(fileURLToPath(import.meta.url));
 
 const VERSION_PATTERN = /^\d+\.\d+\.\d+$/;
+const PREVIEW_PATTERN = /^(\d+\.\d+\.\d+)-preview\.([1-9]\d{0,14})$/;
+
+export function isInstalledBykitVersion(value: string): boolean {
+  return VERSION_PATTERN.test(value) || PREVIEW_PATTERN.test(value);
+}
 
 let managedDataDir: string | undefined;
 
@@ -19,15 +24,18 @@ export function getManagedBykitDataDir(): string | undefined {
   return managedDataDir;
 }
 
-/** Splits two semver strings (`X.Y.Z`) numerically; returns >0 when `a` is newer than `b`. */
+/** Stable X.Y.Z supersedes X.Y.Z-preview.N. Compare preview numbers numerically. */
 export function compareBykitVersions(a: string, b: string): number {
-  const x = a.split(".").map(Number);
-  const y = b.split(".").map(Number);
+  const left = PREVIEW_PATTERN.exec(a);
+  const right = PREVIEW_PATTERN.exec(b);
+  const x = (left?.[1] ?? a).split(".").map(Number);
+  const y = (right?.[1] ?? b).split(".").map(Number);
   for (let i = 0; i < 3; i++) {
     const diff = (x[i] ?? 0) - (y[i] ?? 0);
     if (diff !== 0) return Math.sign(diff);
   }
-  return 0;
+  if (!left || !right) return Number(!!right) - Number(!!left);
+  return Math.sign(Number(left[2]) - Number(right[2]));
 }
 
 /** `<host folder>/bin`, where packaging places the pinned bykit binary. */
@@ -58,8 +66,21 @@ export function managedBykitVersion(
     const parsed: unknown = JSON.parse(
       readFileSync(join(managedBykitDirectory(dataDir), "bykit-version.json"), "utf8"),
     );
-    const version = (parsed as { version?: unknown } | null)?.version;
-    return typeof version === "string" && VERSION_PATTERN.test(version) ? version : undefined;
+    // Older Hosts require the last stable baseline in version, or they reseed
+    // from their bundled binary on startup. A stable update replaces this file.
+    const record = parsed as {
+      version?: unknown;
+      previewVersion?: unknown;
+      source?: unknown;
+    } | null;
+    if (
+      record?.source === "preview" &&
+      typeof record.previewVersion === "string" &&
+      PREVIEW_PATTERN.test(record.previewVersion)
+    )
+      return record.previewVersion;
+    const version = record?.version;
+    return typeof version === "string" && isInstalledBykitVersion(version) ? version : undefined;
   } catch {
     return undefined;
   }
@@ -143,6 +164,56 @@ export function withBundledBykit<T extends NodeJS.ProcessEnv>(
   const separator = platform === "win32" ? ";" : ":";
   const current = keys.map((name) => env[name]).find((value) => value) ?? "";
   for (const name of keys.slice(1)) delete env[name];
-  (env as NodeJS.ProcessEnv)[key] = current ? `${directory}${separator}${current}` : directory;
+  (env as NodeJS.ProcessEnv)[key] =
+    current === directory || current.startsWith(`${directory}${separator}`)
+      ? current
+      : current
+        ? `${directory}${separator}${current}`
+        : directory;
   return env;
+}
+
+const bykitAgents = new Set([
+  "claude",
+  "codex",
+  "antigravity",
+  "gemini",
+  "opencode",
+  "grok",
+  "cursor",
+  "windsurf",
+  "hermes",
+  "pi",
+  "omp",
+  "fx",
+  "generic-acp",
+]);
+
+/** Apply to the provider's child environment only. Never persist profile IDs as agent names. */
+export function configureProviderBykit(
+  env: NodeJS.ProcessEnv,
+  enabled: boolean,
+  provider: unknown,
+  folder?: string,
+  platform: NodeJS.Platform = process.platform,
+) {
+  delete env.BYKIT_AGENT;
+  delete env.BYKIT_HOST_GUIDED;
+  if (!enabled) {
+    env.BYKIT_DISABLE_HOOK = "1";
+    return;
+  }
+  if (typeof provider === "string" && bykitAgents.has(provider)) {
+    env.BYKIT_AGENT = provider;
+    // The native profile or bykitHint already supplies the CLI card. Only
+    // omit duplicate startup text. Older Bykit versions ignore this signal.
+    env.BYKIT_HOST_GUIDED = "1";
+  }
+  withBundledBykit(env, folder, platform);
+  // The optional PowerShell alias resolves its worker before searching PATH.
+  // Only override its automatic choice inside an enabled provider child.
+  if (platform === "win32" && !env.BYKIT_DAEMON_BIN) {
+    const binary = bundledBykitPath(folder, platform);
+    if (binary) env.BYKIT_DAEMON_BIN = binary;
+  }
 }

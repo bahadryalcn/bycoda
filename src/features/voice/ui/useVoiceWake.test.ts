@@ -14,13 +14,14 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../model/voicePresence", () => ({ useVoicePresence: () => mocks.presence }));
 vi.mock("../model/localVoiceClient", () => ({ localVoiceBackend: { inspect: mocks.inspect } }));
 vi.mock("../model/voiceWakeAdapters", () => ({
-  localWakeDeps: () => ({
+  localWakeDeps: vi.fn(() => ({
     openCapture: mocks.open,
     recognize: mocks.recognize,
     closeRecognizer: mocks.closeRecognizer,
-  }),
+  })),
 }));
 import { claimVoiceConversationActivity } from "../model/voiceActivity";
+import { localWakeDeps } from "../model/voiceWakeAdapters";
 import { reportDictation } from "../model/dictationActivity";
 import { loadVoiceSettings, saveVoiceSettings } from "../model/voiceSettings";
 import { useVoiceWake } from "./useVoiceWake";
@@ -107,7 +108,6 @@ it("listens with a visible indicator and stops while a conversation is live", as
 });
 
 it.each([
-  ["computer idle", () => (mocks.presence = "idle"), undefined],
   ["locked or away", () => (mocks.presence = "away"), undefined],
   ["unknown", () => (mocks.presence = "unknown"), undefined],
   ["manual Do not disturb", () => undefined, "dnd"],
@@ -118,7 +118,30 @@ it.each([
   expect(mocks.open).not.toHaveBeenCalled();
 });
 
-it.each(["away", "idle"])(
+it("starts while idle using the resolved phrase and assistant language", async () => {
+  mocks.presence = "idle";
+  saveVoiceSettings({ ...loadVoiceSettings(), wakePhrase: "Hello {name}" });
+  await render();
+  expect(localWakeDeps).toHaveBeenCalledWith(
+    expect.objectContaining({ phrase: "Hello Emir", language: "en", languageLock: "en" }),
+  );
+  expect(mocks.open).toHaveBeenCalledTimes(1);
+});
+
+it("keeps local wake armed through keyboard idle but hands off only a matching phrase", async () => {
+  mocks.recognize.mockResolvedValue("Hey Emir");
+  await render();
+  mocks.presence = "idle";
+  await render();
+  expect(seen.indicator?.kind).toBe("listening");
+  expect(mocks.open).toHaveBeenCalledTimes(1);
+  expect(mocks.close).not.toHaveBeenCalled();
+  await speak();
+  expect(talk).toHaveBeenCalledTimes(1);
+  expect(mocks.close).toHaveBeenCalledTimes(1);
+});
+
+it.each(["away", "unknown"])(
   "releases the microphone while %s and resumes on activity",
   async (presence) => {
     await render();

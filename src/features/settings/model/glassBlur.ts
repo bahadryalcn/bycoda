@@ -9,7 +9,7 @@ import { APPEARANCE_RANGES } from "./themeRanges";
 /**
  * "Panel and menu blur": the frosted blur behind menus, popovers, dialogs and floating panels
  * (`--glass-blur`). Unset follows the theme (12px dark, 8px light); 0 drops the floating glass
- * filter so those surfaces paint solid.
+ * filter without changing the selected opacity.
  */
 export const GLASS_BLUR_KEY = "bycoda.glassBlur.v1";
 export const GLASS_BLUR_MIN = APPEARANCE_RANGES.glassBlur.min;
