@@ -16,6 +16,7 @@ import {
   validateJoin,
 } from "./plan-join";
 import { validatePagination } from "./plan-pagination";
+import { programSchema, runProgram, type PlanProgram } from "./plan-program";
 import type { CallResult } from "./tool-results";
 
 const path = z
@@ -125,7 +126,13 @@ const plan = z.strictObject({
     .describe(
       "Isolated sync TypeScript after where, before grouping. Return scalar, object or object array. Example: (rows: Row[]) => rows.map(r => ({n:r.score*2})).",
     ),
-  sources: z.array(source).min(1).max(MAX_PLAN_SOURCES),
+  sources: z
+    .array(source)
+    .min(1)
+    .max(MAX_PLAN_SOURCES)
+    .optional()
+    .describe("Required without program."),
+  program: programSchema.optional(),
   cachedOnly: z.boolean().optional().describe("Require cached reads."),
   join: planJoinSchema(path),
   where: z
@@ -149,6 +156,25 @@ const plan = z.strictObject({
 });
 
 export const executionPlanSchema = z.toJSONSchema(plan, { target: "draft-7" });
+export function parseExecutionPlan(input: unknown) {
+  const parsed = plan.safeParse(input);
+  if (!parsed.success)
+    throw new Error("Invalid MCP plan. Check " + parsed.error.issues[0].path.join("."));
+  const { program, sources } = parsed.data;
+  if (
+    program ? sources || PROGRAM_EXCLUDES.some((key) => parsed.data[key] !== undefined) : !sources
+  )
+    throw new Error(
+      "Use sources or program. A program allows only groupBy, sortBy, descending, select, offset, limit, includeStats, deadlineSeconds and cachedOnly.",
+    );
+  if (
+    program &&
+    (Object.keys(program.reads).length < 1 || Object.keys(program.reads).length > MAX_PLAN_SOURCES)
+  )
+    throw new Error("Invalid number of declared program reads.");
+  return parsed;
+}
+
 export type PlanSource = z.infer<typeof source>;
 
 const computed = new PlanCache();
@@ -177,14 +203,15 @@ export async function executePlan(
   onProgress?: ProgressListener,
 ) {
   parent?.throwIfAborted();
-  const parsed = plan.safeParse(input);
-  if (!parsed.success)
-    throw new Error("Invalid MCP plan. Check " + parsed.error.issues[0].path.join("."));
+  const parsed = parseExecutionPlan(input);
+  const { program, sources } = parsed.data;
   const controller = new AbortController();
   const signal = parent ? AbortSignal.any([controller.signal, parent]) : controller.signal;
+  const seconds = parsed.data.deadlineSeconds ?? 110;
+  const deadline = Date.now() + seconds * 1000;
   const timer = setTimeout(
     () => controller.abort(new Error("MCP plan deadline exceeded.")),
-    (parsed.data.deadlineSeconds ?? 110) * 1000,
+    seconds * 1000,
   );
   let abort: () => void = () => {};
   try {
@@ -192,7 +219,16 @@ export async function executePlan(
       abort = () => reject(signal.reason);
       signal.addEventListener("abort", abort, { once: true });
     });
-    return await Promise.race([runPlan(parsed, check, read, signal, onProgress), stopped]);
+    const run = program
+      ? runProgramPlan(parsed.data, program, check, read, signal, deadline, onProgress)
+      : runPlan(
+          { data: { ...parsed.data, sources: sources ?? [] } },
+          check,
+          read,
+          signal,
+          onProgress,
+        );
+    return await Promise.race([run, stopped]);
   } finally {
     clearTimeout(timer);
     signal.removeEventListener("abort", abort);
@@ -200,25 +236,30 @@ export async function executePlan(
   }
 }
 
-async function runPlan(
-  parsed: { data: z.infer<typeof plan> },
-  check: Check,
-  fetchPage: Read,
+type Plan = z.infer<typeof plan>;
+type PlanStats = {
+  processedRows: number;
+  sourcePages: number;
+  cacheHits: number;
+  inputBytes: number;
+};
+const PROGRAM_EXCLUDES = [
+  "join",
+  "where",
+  "transform",
+  "includeMedia",
+  "streamMaxRows",
+  "streamMaxPages",
+] as const satisfies (keyof Plan)[];
+
+function progressReporter(
+  onProgress: ProgressListener | undefined,
   signal: AbortSignal,
-  onProgress?: ProgressListener,
+  started: number,
+  stats: PlanStats,
 ) {
-  const started = performance.now();
-  const delivered = new WeakMap<CallResult, string>();
-  const stats = { processedRows: 0, sourcePages: 0, cacheHits: 0, inputBytes: 0 };
-  const streaming = parsed.data.sources.some((source) => source.stream);
-  const report = (stage: PlanProgress["stage"]) => {
+  return (stage: PlanProgress["stage"], total: number | undefined) => {
     if (!onProgress || signal.aborted) return;
-    const total =
-      stage === "reading"
-        ? streaming
-          ? undefined
-          : parsed.data.sources.length
-        : stats.sourcePages;
     try {
       const delivery: unknown = onProgress({
         stage,
@@ -231,6 +272,113 @@ async function runPlan(
       // A disconnected progress observer must not change the tool outcome.
     }
   };
+}
+
+function sortRows(rows: Row[], keyOf: (row: Row) => unknown, descending?: boolean) {
+  return rows
+    .map((row) => ({ row, key: keyOf(row) as string | number | boolean }))
+    .sort((a, b) => {
+      if (typeof a.key !== typeof b.key) throw new Error("Mixed sort key types.");
+      return (descending ? -1 : 1) * (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+    })
+    .map((item) => item.row);
+}
+
+/** One output page within the 24 KB reply budget. */
+function pageRows(rows: Row[], select: string[] | undefined, offset: number, limit: number) {
+  let bytes = 2; // JSON array brackets
+  const output = [];
+  for (const row of rows.slice(offset, offset + limit)) {
+    const projected = select
+      ? Object.fromEntries(select.map((key) => [key, field(row, key) ?? null]))
+      : row;
+    const rowBytes = Buffer.byteLength(JSON.stringify(projected)) + (output.length ? 1 : 0);
+    if (bytes + rowBytes > 24000) {
+      if (!output.length)
+        throw new Error("Plan row too large. Reduce select or summarize with transform.");
+      break;
+    }
+    bytes += rowBytes;
+    output.push(projected);
+  }
+  const nextOffset = offset + output.length;
+  return { output, bytes, nextOffset, hasMore: nextOffset < rows.length };
+}
+
+async function runProgramPlan(
+  data: Plan,
+  program: PlanProgram,
+  check: Check,
+  read: Read,
+  signal: AbortSignal,
+  deadline: number,
+  onProgress?: ProgressListener,
+): Promise<Awaited<ReturnType<typeof runPlan>>> {
+  const started = performance.now();
+  const stats = { processedRows: 0, sourcePages: 0, cacheHits: 0, inputBytes: 0 };
+  const report = progressReporter(onProgress, signal, started, stats);
+  const { groupBy, sortBy, descending, select, limit = 20, offset = 0 } = data;
+  report("reading", undefined);
+  let rows = await runProgram(program, check, read, {
+    cachedOnly: data.cachedOnly ?? false,
+    deadline,
+    signal,
+    onCall: (count, bytes) => {
+      stats.processedRows += count;
+      stats.sourcePages++;
+      // A successful cached-only read cannot have contacted the server.
+      if (data.cachedOnly) stats.cacheHits++;
+      stats.inputBytes += bytes;
+      report("reading", undefined);
+    },
+  });
+  signal.throwIfAborted();
+  report("processing", stats.sourcePages);
+  const matched = rows.length;
+  if (groupBy) rows = countRows(rows, groupBy);
+  if (sortBy) rows = sortRows(rows, (row) => scalar(row, sortBy), descending);
+  const { output, bytes, nextOffset, hasMore } = pageRows(rows, select, offset, limit);
+  report("completed", stats.sourcePages);
+  return {
+    ...(data.includeStats
+      ? {
+          stats: {
+            ...stats,
+            elapsedMs: Math.round(performance.now() - started),
+            outputBytes: bytes,
+          },
+        }
+      : {}),
+    transformApplied: true,
+    matched,
+    total: rows.length,
+    rows: output,
+    hasMore,
+    ...(hasMore && output.length ? { nextOffset, requestId: program.requestId } : {}),
+  };
+}
+
+async function runPlan(
+  parsed: { data: Plan & { sources: PlanSource[] } },
+  check: Check,
+  fetchPage: Read,
+  signal: AbortSignal,
+  onProgress?: ProgressListener,
+) {
+  const started = performance.now();
+  const delivered = new WeakMap<CallResult, string>();
+  const stats = { processedRows: 0, sourcePages: 0, cacheHits: 0, inputBytes: 0 };
+  const streaming = parsed.data.sources.some((source) => source.stream);
+  const progress = progressReporter(onProgress, signal, started, stats);
+  const report = (stage: PlanProgress["stage"]) =>
+    progress(
+      stage,
+      stage === "reading"
+        ? streaming
+          ? undefined
+          : parsed.data.sources.length
+        : stats.sourcePages,
+    );
   const read = async (source: PlanSource, only: boolean) => {
     signal.throwIfAborted();
     const readId = planInputs.beginRead();
@@ -450,38 +598,17 @@ async function runPlan(
         !!parsed.data.transform,
         !!groupBy,
       );
-      rows = rows
-        .map((row) => ({
-          row,
-          key: sharedSort ? sharedJoinSortKey(row, normalizedJoin!) : scalar(row, sortBy),
-        }))
-        .sort((a, b) => {
-          if (typeof a.key !== typeof b.key) throw new Error("Mixed sort key types.");
-          return (descending ? -1 : 1) * (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
-        })
-        .map((item) => item.row);
+      rows = sortRows(
+        rows,
+        (row) => (sharedSort ? sharedJoinSortKey(row, normalizedJoin!) : scalar(row, sortBy)),
+        descending,
+      );
     }
     // A raw many-to-many join may expand beyond the serialization budget.
     if (parsed.data.transform || groupBy || (!join && (sortBy || sources[0].countBy || filter)))
       computed.put(results, JSON.stringify({ rows, matched }), key);
   }
-  let bytes = 2; // JSON array brackets
-  const output = [];
-  for (const row of rows.slice(offset, offset + limit)) {
-    const projected = select
-      ? Object.fromEntries(select.map((key) => [key, field(row, key) ?? null]))
-      : row;
-    const rowBytes = Buffer.byteLength(JSON.stringify(projected)) + (output.length ? 1 : 0);
-    if (bytes + rowBytes > 24000) {
-      if (!output.length)
-        throw new Error("Plan row too large. Reduce select or summarize with transform.");
-      break;
-    }
-    bytes += rowBytes;
-    output.push(projected);
-  }
-  const nextOffset = offset + output.length;
-  const hasMore = nextOffset < rows.length;
+  const { output, bytes, nextOffset, hasMore } = pageRows(rows, select, offset, limit);
   const media = attach
     ? rows.slice(offset, nextOffset).map((row) => results[0].media![Number(row.index)])
     : [];

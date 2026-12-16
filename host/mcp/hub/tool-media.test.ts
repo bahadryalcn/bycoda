@@ -559,6 +559,7 @@ describe("opt-in local media and document analysis", () => {
     const tools = new HubExternalMcpTools({ hub });
     const ctx = { sessionId: "s1", projectId: "p1", provider: "claude" };
 
+    expect(await tools.classify(ctx, "ann", "look")).toBe("read");
     const plain = await tools.call(ctx, {
       server: "ann",
       tool: "look",

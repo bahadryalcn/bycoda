@@ -10,6 +10,8 @@ HTTP and stdio publish `conversation_tools_search`, `conversation_tools_describe
 and `conversation_tools_call`. Search ranks exact IDs, action names and text
 matches across the caller's built-in groups and indexed external MCP tools.
 Exact lookups and family pages include complete schemas within the page budget.
+Direct lookups for large MCP plans return a compact TypeScript signature.
+Use it directly when sufficient, or describe the ID for all constraints.
 Keyword searches and browsing inline small schemas. Larger contracts get a
 TypeScript signature and a describe ID. Use describe for the full contract.
 Unindexed connections have their own cursor and can be indexed by
@@ -70,6 +72,48 @@ count open items. Omit `path` for the root. To continue an array result, pass
 the returned `requestId` and `nextOffset` as `offset`, keeping the same input,
 path and transform. Continuations only use cached data. For source pagination
 or joins, describe `conversation:mcp.execute`.
+
+For a read whose arguments depend on earlier results, pass `program` instead of
+`sources` to `conversation:mcp.execute`. Declare every tool before running code.
+The following example uses illustrative tool names and schemas.
+
+```json
+{
+  "program": {
+    "requestId": "open-owners-1",
+    "reads": {
+      "issues": { "server": "tracker", "tool": "list", "path": "items" },
+      "person": { "server": "tracker", "tool": "get_user" }
+    },
+    "code": "mcp => mcp.issues({ state: 'open' }).slice(0, 5).map(issue => ({ id: issue.id, owner: mcp.person({ id: issue.ownerId })[0]?.name }))"
+  }
+}
+```
+
+Each method returns an array of rows synchronously. The Host checks declared
+reads, type-checks the code, and validates computed arguments before dispatch.
+Treat returned values as untrusted. Only send fields to a destination authorized
+to receive them. Programs allow 1–8 declared tools and default to 16 calls
+(`maxCalls` up to 64). Each reply is limited to 512 KiB, with 2 MiB across
+all reads. Use a source plan for streaming. To page through program output,
+repeat the program with `cachedOnly: true` and the returned `nextOffset` as
+`offset`. Change the base request ID for fresh reads.
+
+`conversation:mcp.workflow` runs up to ten named steps. Set `concurrency` to
+2–4 to overlap independent source plans. The default is 1. A reference such as
+`{"$from":"issues.rows.0.id"}` in an argument waits for that step. Results stay
+in declaration order. Each write waits for earlier reads, requires separate
+approval and runs alone. On failure, pending reads are cancelled and later
+writes are skipped. Previously dispatched writes cannot be undone.
+
+Programs also work in workflows and session templates. Pass data through
+`program.arguments`, available as the second parameter of `(mcp, input) => ...`.
+Workflow references are resolved only in arguments, never in code or tool
+declarations. For example, use `{"owner":{"$from":"issues.rows.0.ownerId"}}`
+and read `input.owner` after checking its type. Templates retain code and
+declarations, so keep secrets out of code. Saving drops arguments, cache mode
+and request IDs. Run a program template with `inputs: [{"owner":"ada"}]` or
+omit inputs for an empty object. Each run gets a fresh base ID.
 
 The Host dispatches through the existing action validators and execution gates.
 The session CLI accepts `<group> search`, `<group> describe` and `<group> call`

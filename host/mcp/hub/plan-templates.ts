@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { elapsedSince, monotonicNow } from "../../../src/shared/lib/time/timestamps";
 import { planFilter } from "./plan-filter";
+import { parseExecutionPlan } from "./execution-plan";
 import { MAX_PLAN_SOURCES, planJoinSchema, validateJoin } from "./plan-join";
 
 const DEFAULT_TTL_MS = 30 * 60_000;
@@ -246,6 +247,12 @@ function validateTemplateSource(source: ParsedSource): void {
 
 function sanitizePlan(input: unknown): string {
   assertPlainJsonTree(input);
+  if (input && typeof input === "object" && Object.hasOwn(input, "program")) {
+    const { program, cachedOnly: _cache, ...plan } = parseExecutionPlan(input).data;
+    if (!program) throw new Error("Invalid MCP program template.");
+    const { arguments: _args, requestId: _id, ...declaration } = program;
+    return JSON.stringify({ ...plan, program: declaration });
+  }
   const parsed = templatePlanSchema.safeParse(input);
   if (!parsed.success) {
     const field = parsed.error.issues[0]?.path.join(".");
@@ -387,7 +394,12 @@ export class PlanTemplates {
     scope.set(validName, entry);
     this.touchScope(scopeKey, scope);
 
-    const stored = JSON.parse(entry.json) as StoredPlan;
+    const stored = JSON.parse(entry.json) as StoredPlan | { program: Record<string, unknown> };
+    if ("program" in stored)
+      return {
+        ...stored,
+        program: { ...stored.program, arguments: {}, requestId: `tpl_${randomUUID()}` },
+      };
     return {
       ...stored,
       sources: stored.sources.map((source) => ({

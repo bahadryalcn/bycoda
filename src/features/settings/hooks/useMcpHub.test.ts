@@ -225,6 +225,36 @@ it("opens the Host URL externally, polls until the state changes, then signs out
   await unmount();
 });
 
+it("refreshes a rejected session before a fast reconnect returns to signed-in", async () => {
+  let state = "signed-in";
+  mock.remote.mockImplementation(async (_id: string, method: string) => {
+    if (method === "mcp.hub.loading.get")
+      return { policy: policy([]), corrupt: false, servers: [], connectionChecks: true };
+    if (method === "mcp.oauth.status") return { servers: [{ name: "alpha", state }] };
+    if (method === "mcp.hub.probe") {
+      state = "expired";
+      return { checkedAt: 1234, failed: true, reason: "sign-in" };
+    }
+    if (method === "mcp.oauth.start") {
+      state = "signed-in";
+      return { authorizationUrl: "https://auth.example/authorize?state=fixture-state-123456" };
+    }
+    throw new Error("Unexpected request");
+  });
+  const { unmount } = await mount();
+  await act(async () => {
+    await hub.checkConnection?.("alpha");
+  });
+  expect(hub.oauth?.[0].state).toBe("expired");
+  vi.useFakeTimers();
+  await act(async () => hub.signIn("alpha"));
+  await act(async () => vi.advanceTimersByTimeAsync(2100));
+  expect(hub.waiting).toBe("");
+  expect(hub.oauth?.[0].state).toBe("signed-in");
+  expect(hub.checks?.get("alpha")).toBeUndefined();
+  await unmount();
+});
+
 it("leaves a sign-in open in the browser running when the view closes", async () => {
   mock.remote.mockImplementation(async (_id: string, method: string) => {
     if (method === "mcp.hub.loading.get")

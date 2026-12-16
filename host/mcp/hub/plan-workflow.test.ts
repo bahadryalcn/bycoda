@@ -3,7 +3,9 @@ import { executePlan } from "./execution-plan";
 import {
   executeWorkflow,
   MAX_WORKFLOW_ARGUMENTS_BYTES,
+  MAX_WORKFLOW_CONCURRENCY,
   MAX_WORKFLOW_DEPTH,
+  MAX_WORKFLOW_OUTPUT_BYTES,
   MAX_WORKFLOW_REF_VALUE_BYTES,
   MAX_WORKFLOW_STEP_OUTPUT_BYTES,
   MAX_WORKFLOW_STEPS,
@@ -48,6 +50,12 @@ it("exports a draft-07 JSON Schema with bounded plan/write oneOf steps and no in
   expect(workflowSchema.type).toBe("object");
   expect(workflowSchema.required).toEqual(["steps"]);
   expect(workflowSchema.additionalProperties).toBe(false);
+  expect(workflowSchema.properties.concurrency).toMatchObject({
+    type: "integer",
+    minimum: 1,
+    maximum: MAX_WORKFLOW_CONCURRENCY,
+    default: 1,
+  });
   expect(workflowSchema.properties.steps.minItems).toBe(1);
   expect(workflowSchema.properties.steps.maxItems).toBe(MAX_WORKFLOW_STEPS);
 
@@ -831,4 +839,634 @@ it("records oversized successful writes without returning their payload", async 
     async () => ({ text: "z".repeat(200_000) }),
   );
   expect(result.steps[0]?.output).toEqual({ outputOmitted: true, bytes: 200011 });
+});
+
+it("validates top-level concurrency bounds and keeps default execution strictly sequential", async () => {
+  const runPlan = vi.fn(async () => ({ rows: [] }));
+  const runWrite = vi.fn(async () => ({ ok: true }));
+
+  for (const bad of [
+    0,
+    -1,
+    MAX_WORKFLOW_CONCURRENCY + 1,
+    1.5,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    "2",
+    null,
+    true,
+    {},
+  ]) {
+    await expect(
+      executeWorkflow({ concurrency: bad, steps: [planStep("p1", "r1")] }, runPlan, runWrite),
+    ).rejects.toThrow(/concurrency must be an integer from 1 to 4/);
+  }
+
+  await expect(
+    executeWorkflow(
+      { concurrency: { $from: "p1.rows.0.n" }, steps: [planStep("p1", "r1")] },
+      runPlan,
+      runWrite,
+    ),
+  ).rejects.toThrow(/\$from/);
+
+  await expect(
+    executeWorkflow({ extra: 1, steps: [planStep("p1", "r1")] }, runPlan, runWrite),
+  ).rejects.toThrow(/only "steps" and "concurrency"/);
+
+  expect(runPlan).not.toHaveBeenCalled();
+  expect(runWrite).not.toHaveBeenCalled();
+
+  // Independent plan steps remain strictly sequential when concurrency is omitted or 1.
+  for (const input of [
+    { steps: [planStep("p1", "r1"), planStep("p2", "r2"), planStep("p3", "r3")] },
+    { concurrency: 1, steps: [planStep("p1", "r1"), planStep("p2", "r2"), planStep("p3", "r3")] },
+  ]) {
+    let inFlight = 0;
+    let maxConcurrent = 0;
+    const started: string[] = [];
+    const result = await executeWorkflow(
+      input,
+      async (planInput) => {
+        const id = (planInput as { sources: { requestId: string }[] }).sources[0].requestId;
+        started.push(id);
+        inFlight++;
+        maxConcurrent = Math.max(maxConcurrent, inFlight);
+        await Promise.resolve();
+        inFlight--;
+        return { rows: [{ id }] };
+      },
+      runWrite,
+    );
+    expect(maxConcurrent).toBe(1);
+    expect(started).toEqual(["r1", "r2", "r3"]);
+    expect(result.steps.map((s) => s.name)).toEqual(["p1", "p2", "p3"]);
+  }
+});
+
+it("parallelizes independent plan steps up to concurrency and preserves declared result order", async () => {
+  const gates = new Map<string, PromiseWithResolvers<unknown>>();
+  const started: string[] = [];
+  let inFlight = 0;
+  let maxConcurrent = 0;
+
+  const runPlan = vi.fn(async (planInput: unknown, stepSignal?: AbortSignal) => {
+    expect(stepSignal).toBeInstanceOf(AbortSignal);
+    expect(stepSignal?.aborted).toBe(false);
+    const id = (planInput as { sources: { requestId: string }[] }).sources[0].requestId;
+    started.push(id);
+    inFlight++;
+    maxConcurrent = Math.max(maxConcurrent, inFlight);
+    const gate = Promise.withResolvers<unknown>();
+    gates.set(id, gate);
+    try {
+      return await gate.promise;
+    } finally {
+      inFlight--;
+    }
+  });
+
+  const promise = executeWorkflow(
+    {
+      concurrency: 2,
+      steps: [
+        planStep("p0", "r0"),
+        planStep("p1", "r1"),
+        planStep("p2", "r2"),
+        planStep("p3", "r3"),
+        planStep("p4", "r4"),
+      ],
+    },
+    runPlan,
+    vi.fn(),
+  );
+
+  // Only the first 2 independent steps start immediately (in declared order).
+  expect(started).toEqual(["r0", "r1"]);
+  expect(inFlight).toBe(2);
+
+  // Resolve out of order: r1 finishes before r0 -> r2 starts immediately.
+  gates.get("r1")!.resolve({ rows: [{ id: "r1" }] });
+  await vi.waitFor(() => expect(started).toEqual(["r0", "r1", "r2"]));
+  expect(inFlight).toBe(2);
+
+  // Resolve r2 before r0 -> r3 starts.
+  gates.get("r2")!.resolve({ rows: [{ id: "r2" }] });
+  await vi.waitFor(() => expect(started).toEqual(["r0", "r1", "r2", "r3"]));
+
+  // Resolve r3, r0, then r4.
+  gates.get("r3")!.resolve({ rows: [{ id: "r3" }] });
+  await vi.waitFor(() => expect(started).toEqual(["r0", "r1", "r2", "r3", "r4"]));
+
+  gates.get("r4")!.resolve({ rows: [{ id: "r4" }] });
+  gates.get("r0")!.resolve({ rows: [{ id: "r0" }] });
+
+  const result = await promise;
+  expect(maxConcurrent).toBe(2);
+  expect(result.steps).toEqual([
+    { name: "p0", kind: "plan", output: { rows: [{ id: "r0" }] } },
+    { name: "p1", kind: "plan", output: { rows: [{ id: "r1" }] } },
+    { name: "p2", kind: "plan", output: { rows: [{ id: "r2" }] } },
+    { name: "p3", kind: "plan", output: { rows: [{ id: "r3" }] } },
+    { name: "p4", kind: "plan", output: { rows: [{ id: "r4" }] } },
+  ]);
+});
+
+it("respects $from dependencies across single- and multi-source plans while scheduling ready work dynamically", async () => {
+  const gates = new Map<string, PromiseWithResolvers<unknown>>();
+  const started: string[] = [];
+  const receivedArgs = new Map<string, unknown>();
+
+  const runPlan = vi.fn(async (planInput: unknown) => {
+    const plan = planInput as {
+      sources: { requestId: string; arguments: Record<string, unknown> }[];
+    };
+    const key = plan.sources.map((s) => s.requestId).join("+");
+    started.push(key);
+    receivedArgs.set(
+      key,
+      plan.sources.map((s) => structuredClone(s.arguments)),
+    );
+    // Mutating arguments in one concurrent step must not affect sibling steps.
+    if (Array.isArray(plan.sources[0].arguments.tags)) {
+      (plan.sources[0].arguments.tags as string[]).push("mutated-by-caller");
+    }
+    const gate = Promise.withResolvers<unknown>();
+    gates.set(key, gate);
+    return gate.promise;
+  });
+
+  const promise = executeWorkflow(
+    {
+      concurrency: 3,
+      steps: [
+        planStep("a", "ra"),
+        planStep("b", "rb"),
+        planStep("c", "rc", { fromA: { $from: "a.rows.0.id" }, tags: { $from: "a.rows.0.tags" } }),
+        planStep("c2", "rc2", { tags: { $from: "a.rows.0.tags" } }),
+        {
+          name: "joined",
+          plan: {
+            sources: [
+              {
+                server: "github",
+                tool: "list",
+                arguments: { aId: { $from: "a.rows.0.id" } },
+                requestId: "rj1",
+              },
+              {
+                server: "github",
+                tool: "list",
+                arguments: { bId: { $from: "b.rows.0.id" } },
+                requestId: "rj2",
+              },
+            ],
+            join: { left: "id", right: "id" },
+          },
+        },
+      ],
+    },
+    runPlan,
+    vi.fn(),
+  );
+
+  // Only a and b have no dependencies.
+  expect(started).toEqual(["ra", "rb"]);
+
+  // Finishing a immediately unblocks c and c2 while b is still pending; joined still waits for b.
+  gates.get("ra")!.resolve({ rows: [{ id: "A1", tags: ["x"] }] });
+  await vi.waitFor(() => expect(started).toEqual(["ra", "rb", "rc", "rc2"]));
+  expect(receivedArgs.get("rc")).toEqual([{ fromA: "A1", tags: ["x"] }]);
+  expect(receivedArgs.get("rc2")).toEqual([{ tags: ["x"] }]);
+
+  // Finishing b unblocks joined even while c and c2 are still in flight (concurrency 3).
+  gates.get("rb")!.resolve({ rows: [{ id: "B2" }] });
+  await vi.waitFor(() => expect(started).toEqual(["ra", "rb", "rc", "rc2", "rj1+rj2"]));
+  expect(receivedArgs.get("rj1+rj2")).toEqual([{ aId: "A1" }, { bId: "B2" }]);
+
+  gates.get("rc")!.resolve({ rows: [{ id: "C1" }] });
+  gates.get("rc2")!.resolve({ rows: [{ id: "C2" }] });
+  gates.get("rj1+rj2")!.resolve({ rows: [{ id: "J1" }] });
+
+  const result = await promise;
+  expect(result.steps.map((s) => s.name)).toEqual(["a", "b", "c", "c2", "joined"]);
+});
+
+it("treats write steps as strict sequential barriers between parallel plan blocks", async () => {
+  const gates = new Map<string, PromiseWithResolvers<unknown>>();
+  const events: string[] = [];
+  let inFlight = 0;
+  let writeOverlapDetected = false;
+
+  const runPlan = vi.fn(async (planInput: unknown) => {
+    const id = (planInput as { sources: { requestId: string }[] }).sources[0].requestId;
+    events.push(`start:plan:${id}`);
+    inFlight++;
+    const gate = Promise.withResolvers<unknown>();
+    gates.set(id, gate);
+    try {
+      return await gate.promise;
+    } finally {
+      inFlight--;
+      events.push(`end:plan:${id}`);
+    }
+  });
+
+  const runWrite = vi.fn(async (req) => {
+    events.push(`start:write:${req.requestId}`);
+    inFlight++;
+    if (inFlight > 1) writeOverlapDetected = true;
+    const gate = Promise.withResolvers<unknown>();
+    gates.set(req.requestId, gate);
+    try {
+      return await gate.promise;
+    } finally {
+      if (inFlight > 1) writeOverlapDetected = true;
+      inFlight--;
+      events.push(`end:write:${req.requestId}`);
+    }
+  });
+
+  const promise = executeWorkflow(
+    {
+      concurrency: 4,
+      steps: [
+        planStep("p0", "r0"),
+        planStep("p1", "r1"),
+        // w1 has NO $from refs, yet must still wait for both p0 and p1.
+        writeStep("w1", "w1"),
+        planStep("p2", "r2"),
+        planStep("p3", "r3"),
+        writeStep("w2", "w2", { fromP3: { $from: "p3.rows.0.v" } }),
+        planStep("p4", "r4"),
+      ],
+    },
+    runPlan,
+    runWrite,
+  );
+
+  // First plan block runs concurrently; w1 has not started.
+  expect(events).toEqual(["start:plan:r0", "start:plan:r1"]);
+  expect(runWrite).not.toHaveBeenCalled();
+
+  gates.get("r0")!.resolve({ rows: [{ v: 0 }] });
+  await vi.waitFor(() => expect(events).toContain("end:plan:r0"));
+  // Still waiting for r1 before starting w1.
+  expect(runWrite).not.toHaveBeenCalled();
+
+  gates.get("r1")!.resolve({ rows: [{ v: 1 }] });
+  await vi.waitFor(() => expect(events).toContain("start:write:w1"));
+  // Now w1 runs alone; p2 and p3 must not start until w1 completes.
+  expect(events).not.toContain("start:plan:r2");
+  expect(events).not.toContain("start:plan:r3");
+
+  gates.get("w1")!.resolve({ ok: true });
+  await vi.waitFor(() => {
+    expect(events).toContain("start:plan:r2");
+    expect(events).toContain("start:plan:r3");
+  });
+  // After w1 finishes, p2 and p3 run in parallel; w2 still waits.
+  expect(events).not.toContain("start:write:w2");
+
+  gates.get("r3")!.resolve({ rows: [{ v: 3 }] });
+  gates.get("r2")!.resolve({ rows: [{ v: 2 }] });
+  await vi.waitFor(() => expect(events).toContain("start:write:w2"));
+  expect(events).not.toContain("start:plan:r4");
+
+  gates.get("w2")!.resolve({ ok: true });
+  await vi.waitFor(() => expect(events).toContain("start:plan:r4"));
+
+  gates.get("r4")!.resolve({ rows: [{ v: 4 }] });
+  const result = await promise;
+
+  expect(writeOverlapDetected).toBe(false);
+  expect(result.steps.map((s) => s.name)).toEqual(["p0", "p1", "w1", "p2", "p3", "w2", "p4"]);
+});
+
+it("cancels sibling plan steps on failure and reports accurate partial failures in declared order", async () => {
+  const gates = new Map<string, PromiseWithResolvers<unknown>>();
+  const signals = new Map<string, AbortSignal | undefined>();
+  const neverWrite = vi.fn(async () => ({ ok: true }));
+
+  const runPlan = vi.fn((planInput: unknown, stepSignal?: AbortSignal) => {
+    const id = (planInput as { sources: { requestId: string }[] }).sources[0].requestId;
+    signals.set(id, stepSignal);
+    const gate = Promise.withResolvers<unknown>();
+    gates.set(id, gate);
+    return gate.promise;
+  });
+
+  const promise = executeWorkflow(
+    {
+      concurrency: 4,
+      steps: [
+        planStep("p0", "r0"),
+        planStep("p1", "r1"),
+        planStep("p2", "r2"),
+        planStep("p3", "r3"),
+        writeStep("after", "w1"),
+      ],
+    },
+    runPlan,
+    neverWrite,
+  );
+
+  // Resolve p3 first, then p0 (out of order), leaving p1 and p2 in-flight.
+  gates.get("r3")!.resolve({ rows: [{ id: 3 }] });
+  gates.get("r0")!.resolve({ rows: [{ id: 0 }] });
+  await Promise.resolve();
+  await Promise.resolve();
+
+  // Now p2 fails while p1 is still in-flight (and ignores signal).
+  gates.get("r2")!.reject(new Error("upstream 500"));
+
+  let caught: unknown;
+  try {
+    await promise;
+  } catch (error) {
+    caught = error;
+  }
+
+  expect(caught).toBeInstanceOf(WorkflowError);
+  const wfErr = caught as WorkflowError;
+  expect(wfErr.name).toBe("WorkflowError");
+  expect(wfErr.failedStep).toBe("p2");
+  // Completed steps reported deterministically in declared order, excluding in-flight p1 and failed p2.
+  expect(wfErr.completedSteps).toEqual(["p0", "p3"]);
+  expect(wfErr.message).toContain("upstream 500");
+  // In-flight sibling p1 received abort signal.
+  expect(signals.get("r1")?.aborted).toBe(true);
+  // Write barrier never ran.
+  expect(neverWrite).not.toHaveBeenCalled();
+
+  // Late rejection of orphaned sibling must not trigger an unhandled rejection.
+  gates.get("r1")!.reject(new Error("late sibling rejection"));
+  await Promise.resolve();
+});
+
+it("cancels in-flight sibling plan steps on isError result and on $from resolution failure", async () => {
+  // 1. isError result in parallel step cancels in-flight sibling.
+  const errGates = new Map<string, PromiseWithResolvers<unknown>>();
+  const errSignals = new Map<string, AbortSignal | undefined>();
+  const neverWrite = vi.fn(async () => ({ ok: true }));
+
+  const errPromise = executeWorkflow(
+    {
+      concurrency: 2,
+      steps: [planStep("p0", "r0"), planStep("p1", "r1"), writeStep("w", "w1")],
+    },
+    (planInput, stepSignal) => {
+      const id = (planInput as { sources: { requestId: string }[] }).sources[0].requestId;
+      errSignals.set(id, stepSignal);
+      const gate = Promise.withResolvers<unknown>();
+      errGates.set(id, gate);
+      return gate.promise;
+    },
+    neverWrite,
+  );
+
+  errGates.get("r1")!.resolve({ isError: true, text: "rate limited" });
+  await expect(errPromise).rejects.toMatchObject({
+    failedStep: "p1",
+    completedSteps: [],
+    message: expect.stringContaining("rate limited"),
+  });
+  expect(errSignals.get("r0")?.aborted).toBe(true);
+  expect(neverWrite).not.toHaveBeenCalled();
+
+  // 2. Unresolved $from ref in dependent step cancels still-running sibling.
+  const refGates = new Map<string, PromiseWithResolvers<unknown>>();
+  const refSignals = new Map<string, AbortSignal | undefined>();
+  const refRunPlan = vi.fn((planInput: unknown, stepSignal?: AbortSignal) => {
+    const id = (planInput as { sources: { requestId: string }[] }).sources[0].requestId;
+    refSignals.set(id, stepSignal);
+    const gate = Promise.withResolvers<unknown>();
+    refGates.set(id, gate);
+    return gate.promise;
+  });
+
+  const refPromise = executeWorkflow(
+    {
+      concurrency: 2,
+      steps: [
+        planStep("p0", "r0"),
+        planStep("p1", "r1"),
+        planStep("p2", "r2", { missing: { $from: "p0.rows.0.absent" } }),
+      ],
+    },
+    refRunPlan,
+    neverWrite,
+  );
+
+  refGates.get("r0")!.resolve({ rows: [{}] });
+  await expect(refPromise).rejects.toMatchObject({
+    failedStep: "p2",
+    completedSteps: ["p0"],
+    message: expect.stringMatching(/could not be resolved/),
+  });
+  expect(refSignals.get("r1")?.aborted).toBe(true);
+  expect(refRunPlan).toHaveBeenCalledTimes(2);
+});
+
+it("enforces cumulative and per-step output quota bounds under concurrency", async () => {
+  const gates = new Map<string, PromiseWithResolvers<unknown>>();
+  const signals = new Map<string, AbortSignal | undefined>();
+  const started: string[] = [];
+  const neverWrite = vi.fn(async () => ({ ok: true }));
+
+  const runPlan = vi.fn((planInput: unknown, stepSignal?: AbortSignal) => {
+    const id = (planInput as { sources: { requestId: string }[] }).sources[0].requestId;
+    started.push(id);
+    signals.set(id, stepSignal);
+    const gate = Promise.withResolvers<unknown>();
+    gates.set(id, gate);
+    return gate.promise;
+  });
+
+  const promise = executeWorkflow(
+    {
+      concurrency: 4,
+      steps: [
+        planStep("p0", "r0"),
+        planStep("p1", "r1"),
+        planStep("p2", "r2"),
+        planStep("p3", "r3"),
+        planStep("p4", "r4"),
+        writeStep("w1", "w1"),
+      ],
+    },
+    runPlan,
+    neverWrite,
+  );
+
+  // Each chunk is ~100 KB (<= 128 KB per step), so 2 fit under 256 KB but 3 exceed MAX_WORKFLOW_OUTPUT_BYTES.
+  const payload = { text: "a".repeat(100_000) };
+  gates.get("r2")!.resolve(payload);
+  gates.get("r0")!.resolve(payload);
+  await Promise.resolve();
+  await Promise.resolve();
+
+  // Third completion trips cumulative output quota, aborts in-flight r1/r4, and blocks w1.
+  gates.get("r3")!.resolve(payload);
+
+  await expect(promise).rejects.toMatchObject({
+    failedStep: "p3",
+    completedSteps: ["p0", "p2"],
+    message: expect.stringMatching(/Total workflow output exceeds/),
+  });
+  expect(signals.get("r1")?.aborted).toBe(true);
+  expect(neverWrite).not.toHaveBeenCalled();
+
+  // Exact serialized output size never exceeds MAX_WORKFLOW_OUTPUT_BYTES.
+  const exactBudget = await executeWorkflow(
+    {
+      concurrency: 2,
+      steps: [planStep("a", "ra"), planStep("b", "rb")],
+    },
+    async () => ({ text: "x".repeat(120_000) }),
+    vi.fn(),
+  );
+  expect(Buffer.byteLength(JSON.stringify(exactBudget), "utf8")).toBeLessThanOrEqual(
+    MAX_WORKFLOW_OUTPUT_BYTES,
+  );
+
+  // Exact 1-byte over boundary rejects.
+  const emptyResult = await executeWorkflow(
+    { concurrency: 2, steps: [planStep("a", "ra"), planStep("b", "rb"), planStep("c", "rc")] },
+    async () => ({ t: "" }),
+    vi.fn(),
+  );
+  const overhead = Buffer.byteLength(JSON.stringify(emptyResult), "utf8");
+  const exactFill = MAX_WORKFLOW_OUTPUT_BYTES - overhead;
+  const part1 = 100_000;
+  const part2 = 100_000;
+  const part3 = exactFill - part1 - part2;
+  const sizes: Record<string, number> = { ra: part1, rb: part2, rc: part3 };
+
+  const atLimit = await executeWorkflow(
+    { concurrency: 3, steps: [planStep("a", "ra"), planStep("b", "rb"), planStep("c", "rc")] },
+    async (planInput) => {
+      const id = (planInput as { sources: { requestId: string }[] }).sources[0].requestId;
+      return { t: "k".repeat(sizes[id]) };
+    },
+    vi.fn(),
+  );
+  expect(Buffer.byteLength(JSON.stringify(atLimit), "utf8")).toBe(MAX_WORKFLOW_OUTPUT_BYTES);
+
+  sizes.rc = part3 + 1;
+  await expect(
+    executeWorkflow(
+      { concurrency: 3, steps: [planStep("a", "ra"), planStep("b", "rb"), planStep("c", "rc")] },
+      async (planInput) => {
+        const id = (planInput as { sources: { requestId: string }[] }).sources[0].requestId;
+        return { t: "k".repeat(sizes[id]) };
+      },
+      vi.fn(),
+    ),
+  ).rejects.toThrow(/Total workflow output exceeds/);
+});
+
+it("handles external AbortSignal cancellation deterministically while parallel plan steps are in flight", async () => {
+  const controller = new AbortController();
+  const gates = new Map<string, PromiseWithResolvers<unknown>>();
+  const signals = new Map<string, AbortSignal | undefined>();
+  const neverWrite = vi.fn(async () => ({ ok: true }));
+
+  const promise = executeWorkflow(
+    {
+      concurrency: 3,
+      steps: [
+        planStep("p0", "r0"),
+        planStep("p1", "r1"),
+        planStep("p2", "r2"),
+        writeStep("w1", "w1"),
+      ],
+    },
+    (planInput, stepSignal) => {
+      const id = (planInput as { sources: { requestId: string }[] }).sources[0].requestId;
+      signals.set(id, stepSignal);
+      const gate = Promise.withResolvers<unknown>();
+      gates.set(id, gate);
+      return gate.promise;
+    },
+    neverWrite,
+    controller.signal,
+  );
+
+  // p0 completes; p1 and p2 remain in flight when external abort arrives.
+  gates.get("r0")!.resolve({ rows: [{ id: 0 }] });
+  await Promise.resolve();
+  await Promise.resolve();
+
+  controller.abort(new Error("user stopped"));
+
+  let caught: unknown;
+  try {
+    await promise;
+  } catch (error) {
+    caught = error;
+  }
+
+  expect(caught).toBeInstanceOf(WorkflowError);
+  const wfErr = caught as WorkflowError;
+  expect(wfErr.name).toBe("AbortError");
+  expect(wfErr.failedStep).toBe("p1");
+  expect(wfErr.completedSteps).toEqual(["p0"]);
+  expect(wfErr.message).toContain("user stopped");
+  expect(signals.get("r1")?.aborted).toBe(true);
+  expect(signals.get("r2")?.aborted).toBe(true);
+  expect(neverWrite).not.toHaveBeenCalled();
+
+  // Late rejections of orphaned promises must not cause unhandled rejections.
+  gates.get("r1")!.reject(new Error("late r1"));
+  gates.get("r2")!.reject(new Error("late r2"));
+  await Promise.resolve();
+});
+
+it("enforces resolved $from amplification bounds and write output omission with parallel plans", async () => {
+  // 1. Oversized resolved arguments in a parallel dependent plan step cancel still-running siblings.
+  const gates = new Map<string, PromiseWithResolvers<unknown>>();
+  const signals = new Map<string, AbortSignal | undefined>();
+  const chunk = "y".repeat(Math.floor(MAX_WORKFLOW_REF_VALUE_BYTES * 0.75));
+  const copies = Math.ceil(MAX_WORKFLOW_ARGUMENTS_BYTES / chunk.length) + 1;
+  const amplifiedArgs = Object.fromEntries(
+    Array.from({ length: copies }, (_, i) => [`k${i}`, { $from: "p0.rows.0.chunk" }]),
+  );
+
+  const ampPromise = executeWorkflow(
+    {
+      concurrency: 2,
+      steps: [planStep("p0", "r0"), planStep("p1", "r1"), planStep("p2", "r2", amplifiedArgs)],
+    },
+    (planInput, stepSignal) => {
+      const id = (planInput as { sources: { requestId: string }[] }).sources[0].requestId;
+      signals.set(id, stepSignal);
+      const gate = Promise.withResolvers<unknown>();
+      gates.set(id, gate);
+      return gate.promise;
+    },
+    vi.fn(),
+  );
+
+  gates.get("r0")!.resolve({ rows: [{ chunk }] });
+  await expect(ampPromise).rejects.toMatchObject({
+    failedStep: "p2",
+    completedSteps: ["p0"],
+    message: expect.stringMatching(/Resolved arguments exceed/),
+  });
+  expect(signals.get("r1")?.aborted).toBe(true);
+
+  // 2. Write step after parallel plan steps omits its payload when combined output would exceed MAX_WORKFLOW_OUTPUT_BYTES.
+  const writeOmittedResult = await executeWorkflow(
+    {
+      concurrency: 2,
+      steps: [planStep("p0", "r0"), planStep("p1", "r1"), writeStep("w1", "w1")],
+    },
+    async () => ({ text: "a".repeat(120_000) }),
+    async () => ({ text: "b".repeat(30_000) }),
+  );
+  expect(writeOmittedResult.steps[2]?.output).toEqual({ outputOmitted: true, bytes: 30011 });
+  expect(Buffer.byteLength(JSON.stringify(writeOmittedResult), "utf8")).toBeLessThanOrEqual(
+    MAX_WORKFLOW_OUTPUT_BYTES,
+  );
 });

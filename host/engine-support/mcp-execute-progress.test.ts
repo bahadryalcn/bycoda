@@ -58,6 +58,28 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it("matches concurrent programs with the same tools by base ID without exposing code", () => {
+  const input = (requestId: string) => ({
+    program: {
+      requestId,
+      reads: { issues: { server: "tracker", tool: "list" } },
+      code: "mcp => mcp.issues({})",
+    },
+  });
+  const first = makeHubToolBlock("a", input("one"));
+  const second = makeHubToolBlock("b", input("two"));
+  const target = extractMcpExecuteProgressTarget(input("two"));
+  expect(target.sources).toEqual([{ server: "tracker", tool: "list", requestId: "two" }]);
+  expect(mcpExecuteCall(second)?.sources).toEqual([{ server: "tracker", tool: "list" }]);
+  expect(findRunningMcpExecuteBlock([first, second], target)).toBe(second);
+  const workflow = (id: string) => ({ steps: [{ name: "issues", plan: input(id) }] });
+  const a = makeHubToolBlock("a", workflow("one"), { action: "mcp.workflow" });
+  const b = makeHubToolBlock("b", workflow("two"), { action: "mcp.workflow" });
+  expect(
+    findRunningMcpExecuteBlock([a, b], extractMcpExecuteProgressTarget(workflow("two"), true)),
+  ).toBe(b);
+});
+
 describe("sanitizeMcpExecuteProgress", () => {
   it("projects only allowlisted progress fields and scrubs credentials and control characters", () => {
     const sanitized = sanitizeMcpExecuteProgress({

@@ -126,6 +126,7 @@ export type McpConnectionCheck =
       checkedAt: number;
       failed: true;
       reason?: "sign-in" | "forbidden" | "credentials" | "timeout" | "unavailable";
+      credentialName?: "JIRA_API_TOKEN";
     }
   | { checkedAt: number; toolCount: number; tools: string[] };
 

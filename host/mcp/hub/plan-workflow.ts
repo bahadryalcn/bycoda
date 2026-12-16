@@ -1,6 +1,7 @@
-import { executionPlanSchema } from "./execution-plan";
+import { executionPlanSchema, parseExecutionPlan } from "./execution-plan";
 
 export const MAX_WORKFLOW_STEPS = 10;
+export const MAX_WORKFLOW_CONCURRENCY = 4;
 export const MAX_WORKFLOW_INPUT_BYTES = 256 * 1024;
 export const MAX_WORKFLOW_ARGUMENTS_BYTES = 64 * 1024;
 export const MAX_WORKFLOW_REF_VALUE_BYTES = 32 * 1024;
@@ -90,12 +91,20 @@ export const workflowSchema = {
   $schema: "http://json-schema.org/draft-07/schema#",
   type: "object",
   properties: {
+    concurrency: {
+      type: "integer",
+      minimum: 1,
+      maximum: MAX_WORKFLOW_CONCURRENCY,
+      default: 1,
+      description:
+        "Maximum number of independent read-only plan steps to run concurrently (1 to 4, default 1). Steps with $from dependencies wait for referenced prior steps, and write steps always run sequentially as strict barriers.",
+    },
     steps: {
       type: "array",
       minItems: 1,
       maxItems: MAX_WORKFLOW_STEPS,
       description:
-        "Bounded sequential workflow steps. Each step runs either a read-only mcp.execute plan or a write tool call. Use {$from: 'priorStep.path'} inside arguments to reference earlier step outputs.",
+        "Bounded workflow steps. Each step runs either a read-only mcp.execute plan or a write tool call. Use {$from: 'priorStep.path'} inside arguments to reference earlier step outputs. Independent read-only plan steps may run concurrently when concurrency > 1; write steps always run sequentially.",
       items: {
         oneOf: [
           {
@@ -162,18 +171,26 @@ export class WorkflowError extends Error {
 }
 
 type ValidatedPlanStep = {
+  index: number;
   name: string;
   kind: "plan";
   plan: Record<string, unknown>;
+  dependencyIndices: readonly number[];
 };
 
 type ValidatedWriteStep = {
+  index: number;
   name: string;
   kind: "write";
   write: WorkflowWriteInput;
 };
 
 type ValidatedStep = ValidatedPlanStep | ValidatedWriteStep;
+
+type ValidatedWorkflow = {
+  concurrency: number;
+  steps: ValidatedStep[];
+};
 
 type ValidationBudget = {
   nodes: number;
@@ -319,11 +336,13 @@ function validateJsonValue(
     stepName?: string;
     priorSteps?: ReadonlySet<string>;
     allStepNames?: ReadonlySet<string>;
+    dependencies?: Set<string>;
     depth: number;
     budget: ValidationBudget;
   },
 ): void {
-  const { context, allowRefs, stepName, priorSteps, allStepNames, depth, budget } = options;
+  const { context, allowRefs, stepName, priorSteps, allStepNames, dependencies, depth, budget } =
+    options;
   if (depth > MAX_WORKFLOW_DEPTH)
     throw new Error(`Value exceeds maximum nesting depth (${MAX_WORKFLOW_DEPTH}) in ${context}.`);
   if (++budget.nodes > MAX_NODES)
@@ -368,7 +387,8 @@ function validateJsonValue(
       throw new Error(
         `Invalid $from reference in ${context}: must contain only the "$from" property.`,
       );
-    parseFromRef(value.$from, stepName!, priorSteps!, allStepNames!);
+    const segments = parseFromRef(value.$from, stepName!, priorSteps!, allStepNames!);
+    dependencies?.add(segments[0]);
     return;
   }
 
@@ -396,6 +416,7 @@ function validateArgumentsObject(
   priorSteps: ReadonlySet<string>,
   allStepNames: ReadonlySet<string>,
   context: string,
+  dependencies?: Set<string>,
 ): Record<string, unknown> {
   if (!isPlainObject(args)) throw new Error(`Expected an arguments object in ${context}.`);
   const keys = ownKeysChecked(args, context);
@@ -415,6 +436,7 @@ function validateArgumentsObject(
       stepName,
       priorSteps,
       allStepNames,
+      dependencies,
       depth: 1,
       budget,
     });
@@ -443,11 +465,32 @@ function validateNonEmptyString(
   return value;
 }
 
-function validateWorkflowInput(input: unknown): ValidatedStep[] {
+function validateWorkflowInput(input: unknown): ValidatedWorkflow {
   if (!isPlainObject(input)) throw new Error("Invalid workflow: expected an object with steps.");
   const rootKeys = ownKeysChecked(input, "workflow");
-  if (rootKeys.some((key) => key !== "steps"))
-    throw new Error('Invalid workflow: only the "steps" property is allowed.');
+  if (rootKeys.some((key) => key !== "steps" && key !== "concurrency"))
+    throw new Error('Invalid workflow: only "steps" and "concurrency" properties are allowed.');
+
+  let concurrency = 1;
+  if (Object.hasOwn(input, "concurrency") && input.concurrency !== undefined) {
+    const rawConcurrency = input.concurrency;
+    if (isPlainObject(rawConcurrency) && Object.hasOwn(rawConcurrency, "$from"))
+      throw new Error(
+        "$from references are only allowed inside step arguments (workflow.concurrency).",
+      );
+    if (
+      typeof rawConcurrency !== "number" ||
+      !Number.isInteger(rawConcurrency) ||
+      rawConcurrency < 1 ||
+      rawConcurrency > MAX_WORKFLOW_CONCURRENCY
+    ) {
+      throw new Error(
+        `Invalid workflow: concurrency must be an integer from 1 to ${MAX_WORKFLOW_CONCURRENCY}.`,
+      );
+    }
+    concurrency = rawConcurrency;
+  }
+
   if (
     !Array.isArray(input.steps) ||
     input.steps.length < 1 ||
@@ -457,6 +500,7 @@ function validateWorkflowInput(input: unknown): ValidatedStep[] {
 
   // Quick structural pre-scan for step names (and duplicate/dangerous name detection) before ref validation.
   const allStepNames = new Set<string>();
+  const stepIndexByName = new Map<string, number>();
   const rawSteps = input.steps;
   for (let i = 0; i < rawSteps.length; i++) {
     const step = rawSteps[i];
@@ -469,6 +513,7 @@ function validateWorkflowInput(input: unknown): ValidatedStep[] {
     if (allStepNames.has(validName))
       throw new Error(`Duplicate workflow step name "${validName}".`);
     allStepNames.add(validName);
+    stepIndexByName.set(validName, i);
   }
 
   const priorSteps = new Set<string>();
@@ -497,65 +542,93 @@ function validateWorkflowInput(input: unknown): ValidatedStep[] {
         if (!allowedPlanKeys.has(key))
           throw new Error(`Unknown plan field "${key}" in workflow step "${name}".`);
       }
-      if (
-        !Array.isArray(plan.sources) ||
-        plan.sources.length < 1 ||
-        plan.sources.length > maxPlanSources
-      )
-        throw new Error(`Step "${name}" plan.sources must contain 1 to ${maxPlanSources} sources.`);
-
-      const nonArgBudget: ValidationBudget = { nodes: 1 };
-      for (const key of planKeys) {
-        if (key === "sources") continue;
-        validateJsonValue(plan[key], {
-          context: `steps[${i}].plan.${key}`,
-          allowRefs: false,
-          depth: 1,
-          budget: nonArgBudget,
-        });
-      }
-
-      for (let s = 0; s < plan.sources.length; s++) {
-        const source = plan.sources[s];
-        const sourceCtx = `steps[${i}].plan.sources[${s}]`;
-        if (!isPlainObject(source)) throw new Error(`Invalid plan source at ${sourceCtx}.`);
-        const sourceKeys = ownKeysChecked(source, sourceCtx);
-        for (const key of sourceKeys) {
-          if (!allowedPlanSourceKeys.has(key))
-            throw new Error(`Unknown plan source field "${key}" at ${sourceCtx}.`);
-        }
-        validateNonEmptyString(source.server, 100, `${sourceCtx}.server`);
-        validateNonEmptyString(source.tool, 200, `${sourceCtx}.tool`);
-        const requestId = validateNonEmptyString(
-          source.requestId,
-          100,
-          `${sourceCtx}.requestId`,
-          REQUEST_ID_RE,
+      const stepDependencies = new Set<string>();
+      if (Object.hasOwn(plan, "program")) {
+        if (!isPlainObject(plan.program)) throw new Error("Invalid workflow program.");
+        const { arguments: args = {}, ...declaration } = plan.program;
+        validateJsonValue(
+          { ...plan, program: declaration },
+          { context: `steps[${i}].plan`, allowRefs: false, depth: 1, budget: { nodes: 1 } },
         );
-        if (seenRequestIds.has(requestId))
-          throw new Error(`Duplicate workflow requestId "${requestId}".`);
-        seenRequestIds.add(requestId);
-
         validateArgumentsObject(
-          source.arguments,
+          args,
           name,
           priorSteps,
           allStepNames,
-          `${sourceCtx}.arguments`,
+          `steps[${i}].plan.program.arguments`,
+          stepDependencies,
         );
+        const { program } = parseExecutionPlan(plan).data;
+        if (!program) throw new Error("Invalid workflow program.");
+        if (seenRequestIds.has(program.requestId))
+          throw new Error(`Duplicate workflow requestId "${program.requestId}".`);
+        seenRequestIds.add(program.requestId);
+      } else {
+        if (
+          !Array.isArray(plan.sources) ||
+          plan.sources.length < 1 ||
+          plan.sources.length > maxPlanSources
+        )
+          throw new Error(
+            `Step "${name}" plan.sources must contain 1 to ${maxPlanSources} sources.`,
+          );
 
-        for (const key of sourceKeys) {
-          if (key === "arguments") continue;
-          validateJsonValue(source[key], {
-            context: `${sourceCtx}.${key}`,
+        const nonArgBudget: ValidationBudget = { nodes: 1 };
+        for (const key of planKeys) {
+          if (key === "sources") continue;
+          validateJsonValue(plan[key], {
+            context: `steps[${i}].plan.${key}`,
             allowRefs: false,
             depth: 1,
             budget: nonArgBudget,
           });
         }
-      }
 
-      validated.push({ name, kind: "plan", plan });
+        for (let s = 0; s < plan.sources.length; s++) {
+          const source = plan.sources[s];
+          const sourceCtx = `steps[${i}].plan.sources[${s}]`;
+          if (!isPlainObject(source)) throw new Error(`Invalid plan source at ${sourceCtx}.`);
+          const sourceKeys = ownKeysChecked(source, sourceCtx);
+          for (const key of sourceKeys) {
+            if (!allowedPlanSourceKeys.has(key))
+              throw new Error(`Unknown plan source field "${key}" at ${sourceCtx}.`);
+          }
+          validateNonEmptyString(source.server, 100, `${sourceCtx}.server`);
+          validateNonEmptyString(source.tool, 200, `${sourceCtx}.tool`);
+          const requestId = validateNonEmptyString(
+            source.requestId,
+            100,
+            `${sourceCtx}.requestId`,
+            REQUEST_ID_RE,
+          );
+          if (seenRequestIds.has(requestId))
+            throw new Error(`Duplicate workflow requestId "${requestId}".`);
+          seenRequestIds.add(requestId);
+
+          validateArgumentsObject(
+            source.arguments,
+            name,
+            priorSteps,
+            allStepNames,
+            `${sourceCtx}.arguments`,
+            stepDependencies,
+          );
+
+          for (const key of sourceKeys) {
+            if (key === "arguments") continue;
+            validateJsonValue(source[key], {
+              context: `${sourceCtx}.${key}`,
+              allowRefs: false,
+              depth: 1,
+              budget: nonArgBudget,
+            });
+          }
+        }
+      }
+      const dependencyIndices = Array.from(stepDependencies, (depName) =>
+        stepIndexByName.get(depName)!,
+      ).sort((a, b) => a - b);
+      validated.push({ index: i, name, kind: "plan", plan, dependencyIndices });
     } else {
       const write = step.write;
       const writeCtx = `steps[${i}].write`;
@@ -584,6 +657,7 @@ function validateWorkflowInput(input: unknown): ValidatedStep[] {
         `${writeCtx}.arguments`,
       );
       validated.push({
+        index: i,
         name,
         kind: "write",
         write: { server, tool, arguments: args, requestId },
@@ -596,7 +670,7 @@ function validateWorkflowInput(input: unknown): ValidatedStep[] {
   if (safeJsonByteLength(input, "workflow") > MAX_WORKFLOW_INPUT_BYTES)
     throw new Error(`Workflow input exceeds ${MAX_WORKFLOW_INPUT_BYTES} bytes.`);
 
-  return validated;
+  return { concurrency, steps: validated };
 }
 
 function cloneAndValidateResolved(
@@ -775,11 +849,24 @@ function resolvePlanInput(
   outputs: ReadonlyMap<string, unknown>,
   stepName: string,
 ): Record<string, unknown> {
-  const sources = (plan.sources as Record<string, unknown>[]).map((source) => ({
+  const bind = (source: Record<string, unknown>) => ({
     ...source,
-    arguments: resolveArguments(source.arguments as Record<string, unknown>, outputs, stepName),
-  }));
-  return { ...plan, sources };
+    arguments: resolveArguments(
+      (source.arguments ?? {}) as Record<string, unknown>,
+      outputs,
+      stepName,
+    ),
+  });
+  const resolved = isPlainObject(plan.program)
+    ? { ...plan, program: bind(plan.program) }
+    : { ...plan, sources: (plan.sources as Record<string, unknown>[]).map(bind) };
+  if (
+    safeJsonByteLength(resolved, `resolved plan of step "${stepName}"`) > MAX_WORKFLOW_INPUT_BYTES
+  )
+    throw new Error(
+      `Resolved plan exceeds ${MAX_WORKFLOW_INPUT_BYTES} bytes in step "${stepName}".`,
+    );
+  return resolved;
 }
 
 function isErrorStepOutput(value: unknown): string | undefined {
@@ -868,26 +955,46 @@ function formatFailure(
   return `Workflow ${verb} at step "${stepName}"${completedNote}: ${reason}`;
 }
 
+const WORKFLOW_RESULT_BASE_BYTES = 12; // Buffer.byteLength('{"steps":[]}', "utf8")
+
+function stepResultEntryBytes(step: ValidatedStep, stepBytes: number, isFirst: boolean): number {
+  // Exact UTF-8 JSON length of {"name":"<ascii>","kind":"plan|write","output":<json>} plus leading comma.
+  return stepBytes + step.name.length + step.kind.length + 31 + (isFirst ? 0 : 1);
+}
+
 export async function executeWorkflow(
   input: unknown,
-  runPlan: (input: unknown) => Promise<unknown>,
+  runPlan: (input: unknown, signal?: AbortSignal) => Promise<unknown>,
   runWrite: (input: WorkflowWriteInput) => Promise<unknown>,
   signal?: AbortSignal,
 ): Promise<WorkflowResult> {
   if (signal?.aborted) throw abortError(signal);
 
-  const steps = validateWorkflowInput(input);
+  const { concurrency, steps } = validateWorkflowInput(input);
   const rawOutputs = new Map<string, unknown>();
-  const completedNames: string[] = [];
-  const results: WorkflowStepResult[] = [];
-  let totalOutputBytes = 2;
+  const completedFlags = Array.from({ length: steps.length }, () => false);
+  const results = Array.from<unknown, WorkflowStepResult | undefined>(
+    { length: steps.length },
+    () => undefined,
+  );
+  let totalOutputBytes = WORKFLOW_RESULT_BASE_BYTES;
+  let completedCount = 0;
 
-  for (const step of steps) {
+  const getCompletedNames = (): string[] => {
+    const names: string[] = [];
+    for (let i = 0; i < steps.length; i++) {
+      if (completedFlags[i]) names.push(steps[i].name);
+    }
+    return names;
+  };
+
+  const runWriteStep = async (step: ValidatedWriteStep): Promise<void> => {
     if (signal?.aborted) {
       const err = abortError(signal);
-      throw new WorkflowError(formatFailure("cancelled", step.name, completedNames, err.message), {
+      const completed = getCompletedNames();
+      throw new WorkflowError(formatFailure("cancelled", step.name, completed, err.message), {
         failedStep: step.name,
-        completedSteps: completedNames,
+        completedSteps: completed,
         cause: err,
         name: "AbortError",
       });
@@ -895,30 +1002,26 @@ export async function executeWorkflow(
 
     let stepOutput: unknown;
     try {
-      if (step.kind === "plan") {
-        const resolvedPlan = resolvePlanInput(step.plan, rawOutputs, step.name);
-        stepOutput = await awaitWithSignal(runPlan(resolvedPlan), signal);
-      } else {
-        const resolvedArgs = resolveArguments(step.write.arguments, rawOutputs, step.name);
-        stepOutput = await awaitWithSignal(
-          runWrite({
-            server: step.write.server,
-            tool: step.write.tool,
-            arguments: resolvedArgs,
-            requestId: step.write.requestId,
-          }),
-          signal,
-          true,
-        );
-      }
+      const resolvedArgs = resolveArguments(step.write.arguments, rawOutputs, step.name);
+      stepOutput = await awaitWithSignal(
+        runWrite({
+          server: step.write.server,
+          tool: step.write.tool,
+          arguments: resolvedArgs,
+          requestId: step.write.requestId,
+        }),
+        signal,
+        true,
+      );
     } catch (error) {
       const cancelled = signal?.aborted === true;
       const reason = error instanceof Error ? error.message : String(error);
+      const completed = getCompletedNames();
       throw new WorkflowError(
-        formatFailure(cancelled ? "cancelled" : "failed", step.name, completedNames, reason),
+        formatFailure(cancelled ? "cancelled" : "failed", step.name, completed, reason),
         {
           failedStep: step.name,
-          completedSteps: completedNames,
+          completedSteps: completed,
           cause: error,
           name: cancelled ? "AbortError" : "WorkflowError",
         },
@@ -927,57 +1030,291 @@ export async function executeWorkflow(
 
     const errorText = isErrorStepOutput(stepOutput);
     if (errorText !== undefined) {
-      throw new WorkflowError(formatFailure("failed", step.name, completedNames, errorText), {
+      const completed = getCompletedNames();
+      throw new WorkflowError(formatFailure("failed", step.name, completed, errorText), {
         failedStep: step.name,
-        completedSteps: completedNames,
+        completedSteps: completed,
       });
     }
 
-    if (step.kind === "write") completedNames.push(step.name);
+    completedFlags[step.index] = true;
     let returnedOutput = sanitizeOutputForReturn(stepOutput);
-    let stepBytes = safeJsonByteLength(returnedOutput, `output of step "${step.name}"`);
+    let stepBytes: number;
+    try {
+      stepBytes = safeJsonByteLength(returnedOutput, `output of step "${step.name}"`);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      const completed = getCompletedNames();
+      throw new WorkflowError(formatFailure("failed", step.name, completed, reason), {
+        failedStep: step.name,
+        completedSteps: completed,
+        cause: error,
+      });
+    }
+
+    let entryBytes = stepResultEntryBytes(step, stepBytes, completedCount === 0);
     if (
-      step.kind === "write" &&
-      (stepBytes > MAX_WORKFLOW_STEP_OUTPUT_BYTES ||
-        totalOutputBytes + stepBytes + step.name.length + 32 > MAX_WORKFLOW_OUTPUT_BYTES)
+      stepBytes > MAX_WORKFLOW_STEP_OUTPUT_BYTES ||
+      totalOutputBytes + entryBytes > MAX_WORKFLOW_OUTPUT_BYTES
     ) {
       returnedOutput = { outputOmitted: true, bytes: stepBytes };
       stepBytes = safeJsonByteLength(returnedOutput, "omitted write output");
+      entryBytes = stepResultEntryBytes(step, stepBytes, completedCount === 0);
     }
     if (stepBytes > MAX_WORKFLOW_STEP_OUTPUT_BYTES) {
+      const completed = getCompletedNames();
       throw new WorkflowError(
         formatFailure(
           "failed",
           step.name,
-          completedNames,
+          completed,
           `Step output exceeds ${MAX_WORKFLOW_STEP_OUTPUT_BYTES} bytes.`,
         ),
         {
           failedStep: step.name,
-          completedSteps: completedNames,
+          completedSteps: completed,
         },
       );
     }
-    totalOutputBytes += stepBytes + step.name.length + 32;
-    if (totalOutputBytes > MAX_WORKFLOW_OUTPUT_BYTES) {
+    if (totalOutputBytes + entryBytes > MAX_WORKFLOW_OUTPUT_BYTES) {
+      const completed = getCompletedNames();
       throw new WorkflowError(
         formatFailure(
           "failed",
           step.name,
-          completedNames,
+          completed,
           `Total workflow output exceeds ${MAX_WORKFLOW_OUTPUT_BYTES} bytes.`,
         ),
         {
           failedStep: step.name,
-          completedSteps: completedNames,
+          completedSteps: completed,
         },
       );
     }
 
+    totalOutputBytes += entryBytes;
+    completedCount++;
     rawOutputs.set(step.name, stepOutput);
-    if (step.kind === "plan") completedNames.push(step.name);
-    results.push({ name: step.name, kind: step.kind, output: returnedOutput });
+    results[step.index] = { name: step.name, kind: "write", output: returnedOutput };
+  };
+
+  const runPlanBlock = (block: readonly ValidatedPlanStep[]): Promise<void> => {
+    if (signal?.aborted) {
+      const err = abortError(signal);
+      const completed = getCompletedNames();
+      return Promise.reject(
+        new WorkflowError(formatFailure("cancelled", block[0].name, completed, err.message), {
+          failedStep: block[0].name,
+          completedSteps: completed,
+          cause: err,
+          name: "AbortError",
+        }),
+      );
+    }
+
+    return new Promise<void>((resolve, reject) => {
+      const blockAbort = new AbortController();
+      const planSignal = signal ? AbortSignal.any([signal, blockAbort.signal]) : blockAbort.signal;
+      const states = Array.from<unknown, "pending" | "running" | "done">(
+        { length: block.length },
+        () => "pending",
+      );
+      const inFlight = new Set<number>();
+      let doneCount = 0;
+      let settled = false;
+
+      const cleanup = () => {
+        if (signal) signal.removeEventListener("abort", onOuterAbort);
+      };
+
+      const lowestInFlightOrPending = (fallback?: ValidatedPlanStep): ValidatedPlanStep => {
+        for (let k = 0; k < block.length; k++) {
+          if (inFlight.has(k)) return block[k];
+        }
+        if (fallback) return fallback;
+        for (let k = 0; k < block.length; k++) {
+          if (states[k] === "pending") return block[k];
+        }
+        return block[block.length - 1];
+      };
+
+      const failWithError = (step: ValidatedPlanStep, error: unknown) => {
+        if (settled) return;
+        settled = true;
+        const cancelled = signal?.aborted === true;
+        const target = cancelled ? lowestInFlightOrPending(step) : step;
+        const effectiveError = cancelled ? abortError(signal) : error;
+        blockAbort.abort(effectiveError);
+        cleanup();
+        const completed = getCompletedNames();
+        const reason =
+          effectiveError instanceof Error ? effectiveError.message : String(effectiveError);
+        reject(
+          new WorkflowError(
+            formatFailure(cancelled ? "cancelled" : "failed", target.name, completed, reason),
+            {
+              failedStep: target.name,
+              completedSteps: completed,
+              cause: effectiveError,
+              name: cancelled ? "AbortError" : "WorkflowError",
+            },
+          ),
+        );
+      };
+
+      const failWithMessage = (step: ValidatedPlanStep, reason: string) => {
+        if (settled) return;
+        settled = true;
+        blockAbort.abort(new Error(reason));
+        cleanup();
+        const completed = getCompletedNames();
+        reject(
+          new WorkflowError(formatFailure("failed", step.name, completed, reason), {
+            failedStep: step.name,
+            completedSteps: completed,
+          }),
+        );
+      };
+
+      const onOuterAbort = () => {
+        if (settled) return;
+        const target = lowestInFlightOrPending();
+        failWithError(target, abortError(signal!));
+      };
+
+      if (signal) {
+        signal.addEventListener("abort", onOuterAbort, { once: true });
+      }
+
+      const isReady = (step: ValidatedPlanStep): boolean => {
+        for (const depIndex of step.dependencyIndices) {
+          if (!completedFlags[depIndex]) return false;
+        }
+        return true;
+      };
+
+      const dispatch = () => {
+        if (settled) return;
+        if (signal?.aborted) {
+          onOuterAbort();
+          return;
+        }
+
+        for (let k = 0; k < block.length && inFlight.size < concurrency; k++) {
+          if (settled) return;
+          if (states[k] !== "pending") continue;
+          const step = block[k];
+          if (!isReady(step)) continue;
+
+          if (signal?.aborted) {
+            onOuterAbort();
+            return;
+          }
+
+          states[k] = "running";
+          inFlight.add(k);
+
+          let promise: Promise<unknown>;
+          try {
+            const resolvedPlan = resolvePlanInput(step.plan, rawOutputs, step.name);
+            promise = Promise.resolve(runPlan(resolvedPlan, planSignal));
+          } catch (error) {
+            inFlight.delete(k);
+            states[k] = "pending";
+            failWithError(step, error);
+            return;
+          }
+
+          if (settled) {
+            void promise.catch(() => {});
+            return;
+          }
+
+          promise.then(
+            (stepOutput) => {
+              if (settled) return;
+              inFlight.delete(k);
+
+              if (signal?.aborted) {
+                failWithError(step, abortError(signal));
+                return;
+              }
+
+              const errorText = isErrorStepOutput(stepOutput);
+              if (errorText !== undefined) {
+                failWithMessage(step, errorText);
+                return;
+              }
+
+              const returnedOutput = sanitizeOutputForReturn(stepOutput);
+              let stepBytes: number;
+              try {
+                stepBytes = safeJsonByteLength(returnedOutput, `output of step "${step.name}"`);
+              } catch (error) {
+                failWithError(step, error);
+                return;
+              }
+
+              if (stepBytes > MAX_WORKFLOW_STEP_OUTPUT_BYTES) {
+                failWithMessage(
+                  step,
+                  `Step output exceeds ${MAX_WORKFLOW_STEP_OUTPUT_BYTES} bytes.`,
+                );
+                return;
+              }
+
+              const entryBytes = stepResultEntryBytes(step, stepBytes, completedCount === 0);
+              if (totalOutputBytes + entryBytes > MAX_WORKFLOW_OUTPUT_BYTES) {
+                failWithMessage(
+                  step,
+                  `Total workflow output exceeds ${MAX_WORKFLOW_OUTPUT_BYTES} bytes.`,
+                );
+                return;
+              }
+
+              totalOutputBytes += entryBytes;
+              completedCount++;
+              rawOutputs.set(step.name, stepOutput);
+              completedFlags[step.index] = true;
+              results[step.index] = { name: step.name, kind: "plan", output: returnedOutput };
+              states[k] = "done";
+              doneCount++;
+
+              if (doneCount === block.length) {
+                settled = true;
+                cleanup();
+                resolve();
+                return;
+              }
+
+              dispatch();
+            },
+            (error: unknown) => {
+              if (settled) return;
+              inFlight.delete(k);
+              failWithError(step, error);
+            },
+          );
+        }
+      };
+
+      dispatch();
+    });
+  };
+
+  let cursor = 0;
+  while (cursor < steps.length) {
+    if (steps[cursor].kind === "write") {
+      await runWriteStep(steps[cursor] as ValidatedWriteStep);
+      cursor++;
+    } else {
+      const start = cursor;
+      while (cursor < steps.length && steps[cursor].kind === "plan") {
+        cursor++;
+      }
+      await runPlanBlock(steps.slice(start, cursor) as ValidatedPlanStep[]);
+    }
   }
 
-  return { steps: results };
+  return { steps: results as WorkflowStepResult[] };
 }

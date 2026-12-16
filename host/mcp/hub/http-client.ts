@@ -269,15 +269,15 @@ export class McpHttpClient {
       });
       if (response.status === 401 || response.status === 403) {
         await response.body?.cancel().catch(() => undefined);
-        if (credential)
-          throw new McpConnectionError(
-            "credentials",
-            `${def.name} rejected its saved credentials.`,
-          );
         if (response.status === 403)
           throw new McpConnectionError(
             "forbidden",
             `${def.name} refused access. Check the connected account's permissions.`,
+          );
+        if (credential || (!currentAuth && base.has("Authorization")))
+          throw new McpConnectionError(
+            "credentials",
+            `${def.name} rejected its saved credentials.`,
           );
         if (currentAuth) {
           const ref = this.oauthRef(def, cwd);

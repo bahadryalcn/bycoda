@@ -5,6 +5,7 @@ import { z } from "zod";
 import { readLoadingPolicy, writeLoadingPolicy } from "../hub/load-policy";
 import { hubGatewayTools } from "../hub/external-tools";
 import { McpConnectionError } from "../hub/http-client";
+import { JiraCredentialsError } from "../hub/jira-check";
 import { isLegacyControlClient } from "../hub/policy";
 import { sharingOf, type McpHub } from "../hub/hub";
 import { isOAuthMethod, isSignInRequestMethod, oauthRpc, signInRequestRpc } from "../hub/oauth/rpc";
@@ -127,6 +128,7 @@ export class McpOwnerRpc {
             checkedAt: this.now(),
             failed: true as const,
             reason: error instanceof McpConnectionError ? error.reason : "unavailable",
+            ...(error instanceof JiraCredentialsError ? { credentialName: "JIRA_API_TOKEN" } : {}),
           }));
           if (!(await owner())) throw new Error("Owner device credential required.");
           await this.recordCheck(cwdStr, name, result).catch(() => undefined);

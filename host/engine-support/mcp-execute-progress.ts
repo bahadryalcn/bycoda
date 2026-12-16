@@ -142,11 +142,16 @@ export function extractMcpExecuteProgressTarget(
       const record = asRecord(step);
       if (record?.write) pushSource(record.write);
       const plan = asRecord(record?.plan);
-      if (Array.isArray(plan?.sources)) {
-        for (const source of plan.sources) pushSource(source);
-      }
+      if (plan) sources.push(...extractMcpExecuteProgressTarget(plan).sources);
     }
     return { workflow: true, sources };
+  }
+  const program = asRecord(args.program);
+  const reads = asRecord(program?.reads);
+  if (program && reads) {
+    for (const read of Object.values(reads).slice(0, 8))
+      pushSource({ ...asRecord(read), requestId: program.requestId });
+    return { sources };
   }
   const rawSources = Array.isArray(args.sources) ? args.sources : [];
   for (const source of rawSources) pushSource(source);
@@ -201,6 +206,8 @@ function extractBlockRequestIds(block: Block): Set<string> {
     if (typeof args.requestId === "string" && args.requestId.trim()) ids.add(args.requestId.trim());
     addFromSources(args.sources);
     const input = asRecord(args.input);
+    const programId = asRecord(input?.program ?? args.program)?.requestId;
+    if (typeof programId === "string" && programId.trim()) ids.add(programId.trim());
     if (input) {
       if (typeof input.requestId === "string" && input.requestId.trim())
         ids.add(input.requestId.trim());
@@ -210,7 +217,10 @@ function extractBlockRequestIds(block: Block): Set<string> {
           const rec = asRecord(step);
           const writeReq = asRecord(rec?.write)?.requestId;
           if (typeof writeReq === "string" && writeReq.trim()) ids.add(writeReq.trim());
-          addFromSources(asRecord(rec?.plan)?.sources);
+          const plan = asRecord(rec?.plan);
+          const baseId = asRecord(plan?.program)?.requestId;
+          if (typeof baseId === "string" && baseId.trim()) ids.add(baseId.trim());
+          addFromSources(plan?.sources);
         }
       }
     }

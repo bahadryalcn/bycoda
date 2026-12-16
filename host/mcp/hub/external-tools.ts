@@ -20,6 +20,7 @@ import {
 } from "../../conversation/tool-schema-signature";
 import { scoreSearchDocument } from "../../conversation/tool-search";
 import { readAppView } from "./app-resource";
+import { checkJiraAccount } from "./jira-check";
 import {
   mcpCallApproval,
   mcpToolAccess,
@@ -359,6 +360,10 @@ export class HubExternalMcpTools implements ExternalMcpTools {
       const tools = init.capabilities.tools
         ? asTools(await collectMcpTools((params) => rpc("tools/list", params)))
         : [];
+      if (def.kind === "stdio" && tools.some((tool) => tool.name === "jira_search")) {
+        const credentials = await this.options.hub.projectCredentialsFor?.(cwd, def);
+        await checkJiraAccount(def.env, credentials?.values, this.options.fetch);
+      }
       return {
         checkedAt: Date.now(),
         toolCount: tools.length,
@@ -880,6 +885,8 @@ export class HubExternalMcpTools implements ExternalMcpTools {
       .digest("hex");
     const key = `${baseSession(ctx.sessionId)}\0${input.requestId}`;
     const reuse = (receipt: CallReceipt) => {
+      if (input.forPlan && !receipt.resumable)
+        throw new Error("MCP plans require trusted read-only tools.");
       // A completed trusted read has no remaining upstream timeout to enforce.
       if (
         receipt.fingerprint !== fingerprint ||
@@ -900,6 +907,9 @@ export class HubExternalMcpTools implements ExternalMcpTools {
     if (input.signal?.aborted) throw cancelledError(input.signal);
     const raced = this.receipts.get(key);
     if (raced) return await reuse(raced);
+    // The effective connection can change between plan preflight and dispatch.
+    if (input.forPlan && !trustedRead)
+      throw new Error("MCP plans require trusted read-only tools.");
     const entries = this.receipts.size >= MAX_RECEIPTS ? [...this.receipts] : [];
     // Prefer dropping continuation pages. A stream's first receipt keys the summary, and a
     // long read should not displace earlier write receipts that can still return a result.

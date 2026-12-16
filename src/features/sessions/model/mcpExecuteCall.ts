@@ -169,7 +169,12 @@ function parseSources(planInput: Record<string, unknown> | undefined): {
   streaming?: boolean;
 } {
   if (!planInput) return { sources: [] };
-  const rawSources = Array.isArray(planInput.sources) ? planInput.sources : [];
+  const reads = asRecord(asRecord(planInput.program)?.reads);
+  const rawSources = reads
+    ? Object.values(reads).slice(0, 8)
+    : Array.isArray(planInput.sources)
+      ? planInput.sources
+      : [];
   const sources: McpExecuteSource[] = [];
   let streaming = false;
   for (const item of rawSources) {
@@ -231,7 +236,7 @@ function extractPlanInput(block: Block): {
           : [];
       return { matchedByInput: true, sources };
     }
-    if (Array.isArray(args.sources)) {
+    if (Array.isArray(args.sources) || asRecord(args.program)?.reads) {
       return { matchedByInput: false, ...parseSources(args) };
     }
   }

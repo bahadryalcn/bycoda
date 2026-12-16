@@ -106,6 +106,65 @@ it("runs saved templates with fresh IDs, new inputs and current read permissions
 });
 
 describe("MCP workflow approvals", () => {
+  const parallelReads = ["alpha", "beta"].map((name) => ({
+    name,
+    plan: { sources: [{ ...callArgs, tool: "list", requestId: name, format: "text" }] },
+  }));
+
+  it("reports concurrent operations on one block without forwarding sibling page counts", async () => {
+    const { mcp, tools, context } = fixture({ kind: "read" });
+    const reporter = { update: vi.fn(), clear: vi.fn(), release: vi.fn() };
+    const gate = Promise.withResolvers<void>();
+    tools.call.mockImplementation(async (_ctx, input) => {
+      if (input.requestId === "alpha") await gate.promise;
+      else gate.resolve();
+      return { text: input.requestId, isError: false, truncated: false, omittedParts: 0 };
+    });
+    await mcp.call(
+      "mcp.workflow",
+      { concurrency: 2, steps: parallelReads },
+      context({ onPlanProgress: () => reporter }),
+    );
+    expect(reporter.update.mock.calls.map(([detail]) => JSON.parse(detail).progress)).toEqual([
+      { completed: 1, total: 2 },
+      { completed: 2, total: 2 },
+    ]);
+    expect(reporter.clear).not.toHaveBeenCalled();
+    expect(reporter.release).toHaveBeenCalledTimes(1);
+  });
+
+  it("aborts the other active read before reaching a write after parallel failure", async () => {
+    const { mcp, tools, context, desktop } = fixture({ kind: "read" });
+    const ready = Promise.withResolvers<void>();
+    const stopped = vi.fn();
+    tools.call.mockImplementation(async (_ctx, input) => {
+      if (input.requestId === "beta") {
+        await ready.promise;
+        throw new Error("second read failed");
+      }
+      return new Promise((_resolve, reject) => {
+        input.signal!.addEventListener(
+          "abort",
+          () => {
+            stopped();
+            reject(input.signal!.reason);
+          },
+          { once: true },
+        );
+        ready.resolve();
+      });
+    });
+    await expect(
+      mcp.call(
+        "mcp.workflow",
+        { concurrency: 2, steps: [...parallelReads, { name: "last", write: callArgs }] },
+        context(),
+      ),
+    ).rejects.toThrow(/beta/);
+    expect(stopped).toHaveBeenCalledTimes(1);
+    expect(tools.call).toHaveBeenCalledTimes(2);
+    expect(desktop.call).not.toHaveBeenCalled();
+  });
   const steps = [
     { name: "first", write: callArgs },
     {

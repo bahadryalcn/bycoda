@@ -507,6 +507,15 @@ export function useMcpHub(
               cacheMcpChecks(cacheKey, results);
               return { key: cacheKey, results };
             });
+            // A probe can invalidate a previously signed-in token on the Host.
+            // Refresh before polling a new login so the transition back to
+            // signed-in is visible even if the redirect completes immediately.
+            if (
+              "failed" in result &&
+              result.reason === "sign-in" &&
+              oauth?.some((server) => server.name === name && server.state === "signed-in")
+            )
+              await load();
           }
           return result;
         }

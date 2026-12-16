@@ -677,7 +677,9 @@ describe("HubExternalMcpTools", () => {
         requestId,
         timeoutSeconds: 0.02,
       });
-    await expect(call("denied")).rejects.toThrow(/^remote requires sign-in\.$/);
+    await expect(call("denied")).rejects.toThrow(/^remote rejected its saved credentials\.$/);
+    request.mockImplementationOnce(async () => new Response(marker, { status: 403 }));
+    await expect(tools.probe("remote")).rejects.toMatchObject({ reason: "forbidden" });
     request.mockImplementationOnce(async (_url, init) => {
       const signal = init!.signal!;
       return new Promise((_resolve, reject) => {
@@ -1224,42 +1226,24 @@ describe("HubExternalMcpTools", () => {
     ).rejects.toThrow(/MCP request failed/);
     expect(toolCalls).toBe(1);
 
-    // 5. Write tool never auto-retries even with forPlan:true, and retains failed receipt.
+    // The gateway must also reject unsafe plans after preflight, before dispatch.
     toolCalls = 0;
     plan = ["429", "ok"];
+    const write = { server: "api", tool: "write_item", arguments: {}, requestId: "write-no-retry" };
+    await expect(tools.call(ctx(), { ...write, forPlan: true })).rejects.toThrow(
+      /trusted read-only/,
+    );
     await expect(
-      tools.call(ctx(), {
-        server: "api",
-        tool: "write_item",
-        arguments: {},
-        requestId: "write-no-retry",
-        forPlan: true,
-      }),
-    ).rejects.toThrow(/429/);
-    expect(toolCalls).toBe(1);
-    await expect(
-      tools.call(ctx(), {
-        server: "api",
-        tool: "write_item",
-        arguments: {},
-        requestId: "write-no-retry",
-        forPlan: true,
-      }),
-    ).rejects.toThrow(/429/);
-    expect(toolCalls).toBe(1);
+      tools.call(ctx(), { ...write, server: "proj", tool: "read_items", forPlan: true }),
+    ).rejects.toThrow(/trusted read-only/);
+    expect(toolCalls).toBe(0);
 
-    // 6. Untrusted project-file read never auto-retries.
-    toolCalls = 0;
-    plan = ["429", "ok"];
-    await expect(
-      tools.call(ctx(), {
-        server: "proj",
-        tool: "read_items",
-        arguments: {},
-        requestId: "untrusted-no-retry",
-        forPlan: true,
-      }),
-    ).rejects.toThrow(/429/);
+    // Ordinary writes retain their failed receipt. Plans cannot reuse it.
+    await expect(tools.call(ctx(), write)).rejects.toThrow(/429/);
+    await expect(tools.call(ctx(), write)).rejects.toThrow(/429/);
+    await expect(tools.call(ctx(), { ...write, forPlan: true })).rejects.toThrow(
+      /trusted read-only/,
+    );
     expect(toolCalls).toBe(1);
 
     // 7. Ordinary read without forPlan:true never auto-retries.
@@ -1394,7 +1378,7 @@ describe("HubExternalMcpTools", () => {
         tool,
         arguments: {},
         requestId: "shared-req",
-        forPlan: true,
+        forPlan: tool === "slow_read",
         signal: ac1.signal,
       });
       const rejoin = () =>
@@ -1403,7 +1387,7 @@ describe("HubExternalMcpTools", () => {
           tool,
           arguments: {},
           requestId: "shared-req",
-          forPlan: true,
+          forPlan: tool === "slow_read",
         });
       const second = tool === "slow_read" ? rejoin() : undefined;
       await vi.waitFor(() => expect(callSignal).toBeDefined());
@@ -1436,7 +1420,7 @@ describe("HubExternalMcpTools", () => {
           tool,
           arguments: {},
           requestId: "shared-req",
-          forPlan: true,
+          forPlan: tool === "slow_read",
           cachedOnly: true,
         }),
       ).toMatchObject({ isError: false, text: "shared-ok" });

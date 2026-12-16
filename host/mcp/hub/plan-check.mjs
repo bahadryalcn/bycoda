@@ -3,7 +3,7 @@ import { planLib } from "./plan-lib.mjs";
 
 // The compiler can see exactly two virtual files. Neither module resolution nor
 // triple-slash references can read a file from the project or the Host.
-export function checkTransform(code, types, where, stateType) {
+export function checkTransform(code, types, where, stateType, isProgram) {
   if (/@ts-(ignore|nocheck|expect-error)/i.test([code, where].join("\n")))
     return { error: "TypeScript suppression directives are unavailable." };
   const lib = typeof __BYCODA_PLAN_LIB__ === "string" ? __BYCODA_PLAN_LIB__ : planLib(ts);
@@ -15,12 +15,15 @@ export function checkTransform(code, types, where, stateType) {
     fragments.push({ name, start: source.length, end: source.length + body.length });
     source += body + "\n);";
   }
+  const result = "type Result = string | number | boolean | Record<string, unknown> | object[];\n";
   append("where", "const predicate: (row: Row) => unknown", where);
   append(
-    stateType ? "reduce" : "transform",
-    stateType
-      ? "type State = " + stateType + ";\nconst reduce: (state:State, rows:Row[]) => State"
-      : "type Result = string | number | boolean | Record<string, unknown> | object[];\nconst transform: (rows: Row[]) => Result",
+    isProgram ? "program" : stateType ? "reduce" : "transform",
+    isProgram
+      ? result + "const program: (mcp: Mcp, input: Record<string, unknown>) => Result"
+      : stateType
+        ? "type State = " + stateType + ";\nconst reduce: (state:State, rows:Row[]) => State"
+        : result + "const transform: (rows: Row[]) => Result",
     code,
   );
   const options = {

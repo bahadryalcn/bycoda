@@ -1442,6 +1442,23 @@ export function searchHubTools(entries: readonly ManagedTool[], input: ToolSearc
     tools: page.tools.map((tool) => {
       const entry = byId.get(tool.id)!;
       const size = JSON.stringify(entry.inputSchema).length;
+      // Plans embed the source schema, sometimes several times. A focused lookup
+      // should give the model a callable signature without repeating describe.
+      if (
+        direct &&
+        size > BROAD_INLINE_BUDGET &&
+        entry.group === "conversation" &&
+        ["mcp.execute", "mcp.workflow", "mcp.templates"].includes(entry.action)
+      ) {
+        return {
+          ...tool,
+          signature: formatToolSignature(entry.action, entry.inputSchema, {
+            maxChars: 3_000,
+            maxDepth: 10,
+          }),
+          describe: tool.id,
+        };
+      }
       if (!input.family && !namedByQuery(entry, input.query)) {
         if (size <= BROAD_INLINE_SCHEMA_MAX && size <= broadRemaining) {
           broadRemaining -= size;

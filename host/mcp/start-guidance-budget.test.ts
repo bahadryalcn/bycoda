@@ -33,7 +33,7 @@ const bridge = { command: "node", args: ["bycoda-host.mjs"] };
 const cases = ["minimal", "full", "child", "advisor"] as const;
 // The owner text names bycoda's domains once and carves out managed dev servers, devices, and browsers against raw shell commands.
 const hintCeilings = { minimal: 795, full: 1170, child: 550, advisor: 188 };
-it("bounds exact plan discovery while retaining the full JSON schema on both routes", () => {
+it("bounds direct plan discovery and retains the full JSON contract on describe", () => {
   const tools = createManagedToolCatalog("conversation", mcpCatalog("conversation")).filter(
     (t) => t.id === "conversation:mcp.execute",
   );
@@ -42,7 +42,11 @@ it("bounds exact plan discovery while retaining the full JSON schema on both rou
   expect(describe.nextCursor).toBeNull();
   const schema = JSON.parse(describe.content).tools[0].inputSchema;
   expect(schema.properties.sources.items.properties.requestId.pattern).toBeDefined();
-  expect(search.tools[0]).toMatchObject({ inputSchema: schema });
+  expect(schema.properties.program.properties.maxCalls.maximum).toBe(64);
+  expect(search.tools[0]).toMatchObject({
+    describe: "conversation:mcp.execute",
+    signature: expect.stringContaining("program?"),
+  });
   const signature = describeManagedTools(tools, {
     ids: ["conversation:mcp.execute"],
     format: "typescript",
@@ -60,6 +64,7 @@ it("bounds exact plan discovery while retaining the full JSON schema on both rou
     );
   });
   if (process.env.BYCODA_MEASURE_GUIDANCE) console.log("Discovery bytes", sizes);
+  expect(sizes[0]).toBeLessThan(5500);
   expect(sizes[0] + sizes[1]).toBeLessThan(34000);
   expect(sizes[2]).toBeLessThan(sizes[1] / 2);
 });

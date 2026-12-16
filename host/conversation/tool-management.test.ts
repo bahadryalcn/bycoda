@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { bycodaToolGuidance } from "../../src/shared/model/bycoda-tool-guidance";
 import { CONVERSATION_READ_ACTIONS } from "./conversation-read-actions";
+import { executionPlanSchema } from "../mcp/hub/execution-plan";
 import {
   createManagedToolCatalog,
   describeManagedTools,
@@ -30,6 +31,33 @@ function tool(
 const text = { type: "string" };
 
 describe("managed tool discovery", () => {
+  it("keeps the real plan signature callable on direct lookup and preserves JSON describe", () => {
+    const catalog = createManagedToolCatalog("conversation", [
+      { ...tool("mcp.execute"), inputSchema: executionPlanSchema },
+    ]);
+    const id = "conversation:mcp.execute";
+    const page = searchHubTools(catalog, { query: id });
+    expect(page.tools[0]).toMatchObject({
+      id,
+      describe: id,
+      signature: expect.stringContaining("sources?:"),
+    });
+    expect(page.tools[0]).not.toHaveProperty("inputSchema");
+    expect(JSON.stringify(page.tools[0])).toContain("requestId:");
+    expect(JSON.stringify(page.tools[0])).toContain("transform?");
+    expect(JSON.stringify(page.tools[0])).toContain("program?");
+    expect(JSON.stringify(page).length).toBeLessThan(
+      JSON.stringify(executionPlanSchema).length / 2,
+    );
+    let cursor: string | undefined;
+    let content = "";
+    do {
+      const part = describeManagedTools(catalog, { ids: [id], format: "json", cursor });
+      content += part.content;
+      cursor = part.nextCursor ?? undefined;
+    } while (cursor);
+    expect(JSON.parse(content).tools[0].inputSchema).toEqual(executionPlanSchema);
+  });
   it("gives creation guidance only to owner sessions with the conversation tools", () => {
     const groups = { conversation: true };
     for (const tool of ["automations.create", "epics.create", "tasks.create"]) {
@@ -364,7 +392,7 @@ describe("managed tool discovery", () => {
     expect(searchHubTools(entries, { query: "list_issues", limit: 6 }).tools).toHaveLength(6);
   });
 
-  it("answers keyword searches with a complete compact signature and keeps exact lookups and family pages full", () => {
+  it("answers keyword searches with a complete compact signature and keeps multi-tool lookups and family pages full", () => {
     const fields = Object.fromEntries(
       Array.from({ length: 12 }, (_, index) => [
         `field${index}`,
@@ -390,7 +418,9 @@ describe("managed tool discovery", () => {
     );
     expect(JSON.stringify(keyword).length).toBeLessThan(JSON.stringify(plan.inputSchema).length);
 
-    for (const query of ["mcp.execute", "conversation:mcp.execute", "mcp.execute mcp.list"])
+    for (const query of ["mcp.execute", "conversation:mcp.execute"])
+      expect(searchHubTools(catalog, { query }).tools[0]).toMatchObject({ id: plan.id, signature });
+    for (const query of ["mcp.execute mcp.list", "conversation:mcp.execute mcp.list"])
       expect(searchHubTools(catalog, { query }).tools[0], query).toMatchObject({
         id: plan.id,
         inputSchema: plan.inputSchema,
