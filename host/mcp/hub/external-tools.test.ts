@@ -1538,16 +1538,26 @@ describe("HubExternalMcpTools durable write replay protection", () => {
     const state = tempDir();
     const first = host(state);
     const save = callInput("mutate", "save");
-    const [pending, joined] = [first.tools.call(ctx(), save), first.tools.call(ctx(), save)];
-    await vi.waitFor(() => expect(writes(state)).toBe(1));
+    // Start the stdio fixture before measuring dispatch on slow Windows workers.
+    await first.tools.classify(ctx(), "ann", "mutate");
+    const replies = Promise.allSettled([
+      first.tools.call(ctx(), save),
+      first.tools.call(ctx(), save),
+    ]);
+    try {
+      await vi.waitFor(() => expect(writes(state)).toBe(1), { timeout: 10_000 });
 
-    // A new Host instance finds the dispatched entry without a recorded reply.
-    const second = host(state);
-    await expect(second.tools.call(ctx(), save)).rejects.toThrow(/outcome unknown/);
-
-    writeFileSync(join(state, "writes.ready"), "ok");
-    expect(await pending).toMatchObject({ text: "saved" });
-    expect(await joined).toMatchObject({ text: "saved" });
+      // A new Host instance finds the dispatched entry without a recorded reply.
+      const second = host(state);
+      await expect(second.tools.call(ctx(), save)).rejects.toThrow(/outcome unknown/);
+    } finally {
+      writeFileSync(join(state, "writes.ready"), "ok");
+      await replies;
+    }
+    expect(await replies).toMatchObject([
+      { status: "fulfilled", value: { text: "saved" } },
+      { status: "fulfilled", value: { text: "saved" } },
+    ]);
     expect(writes(state)).toBe(1);
   });
 
