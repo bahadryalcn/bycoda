@@ -214,6 +214,8 @@ export type ExternalMcpToolsOptions = {
    * only as long as the receipt.
    */
   ledger?: McpCallLedger;
+  /** Optional smaller in-memory cache for completed calls. Durable write keys stay in the ledger. */
+  receiptCapacity?: number;
 };
 
 type Tool = {
@@ -333,6 +335,11 @@ export class HubExternalMcpTools implements ExternalMcpTools {
   readonly http: McpHttpClient;
 
   constructor(private readonly options: ExternalMcpToolsOptions) {
+    if (
+      options.receiptCapacity !== undefined &&
+      (!Number.isSafeInteger(options.receiptCapacity) || options.receiptCapacity < 1)
+    )
+      throw new RangeError("MCP receipt capacity must be a positive integer.");
     this.http = new McpHttpClient(options);
     options.hub.onConnectionReset?.(() => {
       this.httpPeeks.clear();
@@ -910,7 +917,8 @@ export class HubExternalMcpTools implements ExternalMcpTools {
     // The effective connection can change between plan preflight and dispatch.
     if (input.forPlan && !trustedRead)
       throw new Error("MCP plans require trusted read-only tools.");
-    const entries = this.receipts.size >= MAX_RECEIPTS ? [...this.receipts] : [];
+    const capacity = Math.min(MAX_RECEIPTS, this.options.receiptCapacity ?? MAX_RECEIPTS);
+    const entries = this.receipts.size >= capacity ? [...this.receipts] : [];
     // Prefer dropping continuation pages. A stream's first receipt keys the summary, and a
     // long read should not displace earlier write receipts that can still return a result.
     const evicted =

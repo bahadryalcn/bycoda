@@ -1503,14 +1503,18 @@ describe("HubExternalMcpTools durable write replay protection", () => {
   it("never resends a finished write after receipt eviction or a Host restart", async () => {
     const state = tempDir();
     writeFileSync(join(state, "writes.ready"), "ok");
-    const first = host(state);
+    // Exercise real eviction without 500 synchronous ledger writes on the Windows runner.
+    const first = setup(() => [writer(state)], undefined, {
+      ledger: new McpCallLedger(callLedgerPath(state)),
+      receiptCapacity: 1,
+    });
     const save = { ...callInput("mutate", "save"), arguments: { note: "private-note-body" } };
     const done = await first.tools.call(ctx(), save);
     expect(done).toMatchObject({ isError: false, text: "saved" });
     // The active receipt still returns the real result.
     expect(await first.tools.call(ctx({ sessionId: "s1#9" }), save)).toBe(done);
 
-    for (let i = 0; i < 500; i++) await first.tools.call(ctx(), callInput("risky", `fill-${i}`));
+    await first.tools.call(ctx(), callInput("risky", "evict-save"));
     await expect(first.tools.call(ctx(), save)).rejects.toThrow(/already ran.*succeeded/);
     expect(writes(state)).toBe(1);
 
