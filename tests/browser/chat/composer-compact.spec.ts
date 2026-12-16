@@ -732,7 +732,9 @@ test("an unreachable host still takes a send that can wait for it", async ({ pag
   await expect.poll(async () => (await fixtureEvents(page)).sends).toBe(1);
 });
 
-test("reading hides the queue and keeps jump clear of messages", async ({ page }) => {
+test("reading hides the queue and leaves messages interactive beside the floating jump button", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 710, height: 501 });
   await open(page, { draft: "short", queue: "" });
   const rows = page.locator("[data-message-queue-rows]");
@@ -744,7 +746,22 @@ test("reading hides the queue and keeps jump clear of messages", async ({ page }
   await expect(jump).toBeInViewport();
   const viewport = (await scroller(page).boundingBox())!;
   const button = (await jump.boundingBox())!;
-  expect(viewport.y + viewport.height).toBeLessThanOrEqual(button.y);
+  // The transcript now extends behind the floating dock. The full-width row must
+  // leave the transcript selectable on both sides of its centered button.
+  expect(viewport.y + viewport.height).toBeGreaterThanOrEqual(button.y + button.height);
+  expect(
+    await scroller(page).evaluate(
+      (node, { viewport, button }) => {
+        const y = button.y + button.height / 2;
+        const points = [
+          (viewport.x + button.x) / 2,
+          (button.x + button.width + viewport.x + viewport.width) / 2,
+        ];
+        return points.map((x) => node.contains(document.elementFromPoint(x, y)));
+      },
+      { viewport, button },
+    ),
+  ).toEqual([true, true]);
   expect(button.y + button.height).toBeLessThanOrEqual(
     (await page.locator("[data-session-composer]").boundingBox())!.y,
   );

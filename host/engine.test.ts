@@ -4583,12 +4583,15 @@ describe("handoff context capacity", () => {
     const hints = vi.spyOn(runtimeGuidance, "harnessRuntimeHints").mockResolvedValue(hint);
     const kit = vi.spyOn(bykit, "bykitHint").mockResolvedValue(bykit.BYKIT_HINT);
     cleanups.push(() => (hints.mockRestore(), kit.mockRestore()));
-    const { engine, turns, id, waitForTurnStart } = await seedHandoff(1024);
+    const { engine, store, turns, id, waitForTurnStart } = await seedHandoff(1024);
+    const saved = await store.session(id);
     await engine.command({ type: "send", commandId: "bykit-turn", sessionId: id, text: "Go." });
     await waitForTurnStart();
     expect(kit).toHaveBeenCalledWith(expect.anything(), undefined, undefined, undefined, {
       role: "owner",
       harness: "codex",
+      providerAccountId: saved.session.providerAccountId,
+      cwd: saved.session.worktreeCwd || saved.session.cwd,
     });
     expect(turns[0].input.launchInstructions).toBe(`${hint}\n${bykit.BYKIT_HINT}`);
     turns[0].finish();
@@ -4626,6 +4629,8 @@ describe("handoff context capacity", () => {
     expect(kit).toHaveBeenCalledWith(expect.anything(), undefined, undefined, undefined, {
       role: "child",
       harness: "codex",
+      providerAccountId: saved.session.providerAccountId,
+      cwd: saved.session.worktreeCwd || saved.session.cwd,
     });
     expect(turns[0].input.launchInstructions).toBe(`${hint}\n${bykit.BYKIT_CHILD_HINT}`);
     expect(turns[0].input.launchInstructions).not.toContain("Emir");
