@@ -53,7 +53,6 @@ const alwaysFalse = () => false;
 const emptySource = () => "\n";
 
 const sessionDraftListeners = new Map<string, Set<() => void>>();
-const sessionDraftSubscribers = new Map<string, (listener: () => void) => () => void>();
 let stopSharedDraftSubscription: (() => void) | undefined;
 
 function subscribeSessionDraft(sessionId: string, listener: () => void): () => void {
@@ -76,22 +75,12 @@ function subscribeSessionDraft(sessionId: string, listener: () => void): () => v
     current.delete(listener);
     if (current.size === 0) {
       sessionDraftListeners.delete(sessionId);
-      sessionDraftSubscribers.delete(sessionId);
     }
     if (sessionDraftListeners.size === 0) {
       stopSharedDraftSubscription?.();
       stopSharedDraftSubscription = undefined;
     }
   };
-}
-
-function draftSubscriberFor(sessionId: string): (listener: () => void) => () => void {
-  let subscribe = sessionDraftSubscribers.get(sessionId);
-  if (!subscribe) {
-    subscribe = (listener: () => void) => subscribeSessionDraft(sessionId, listener);
-    sessionDraftSubscribers.set(sessionId, subscribe);
-  }
-  return subscribe;
 }
 
 /**
@@ -109,21 +98,20 @@ export function useSavedDraftProjection(
 ) {
   const active = !!block;
   const key = block ? `${sessionId}:${block.id}` : undefined;
-  const subscribeDraft = active ? draftSubscriberFor(sessionId) : noSubscription;
   const loaded = useSyncExternalStore(
     active ? subscribeComposerDraftLoadState : noSubscription,
     active ? composerDraftsLoaded : alwaysFalse,
     active ? composerDraftsLoaded : alwaysFalse,
   );
   const empty = useSyncExternalStore(
-    subscribeDraft,
+    active ? (listener) => subscribeSessionDraft(sessionId, listener) : noSubscription,
     active ? () => composerEmpty(sessionId) : alwaysFalse,
     active ? () => composerEmpty(sessionId) : alwaysFalse,
   );
   const projectInto = useStableCallback(onProject);
   const digest = block ? sourceDigest(block) : undefined;
   const source = useSyncExternalStore(
-    subscribeDraft,
+    active ? (listener) => subscribeSessionDraft(sessionId, listener) : noSubscription,
     active ? () => composerSource(sessionId) : emptySource,
     active ? () => composerSource(sessionId) : emptySource,
   );
