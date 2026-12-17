@@ -6,7 +6,10 @@ import { runSetupCommand, VoiceSetupService } from "./voice-setup";
 import type { VoiceRuntimeConfig } from "./voice-runtime";
 
 const { spawn, folderBytes } = vi.hoisted(() => ({ spawn: vi.fn(), folderBytes: vi.fn() }));
-vi.mock("node:child_process", () => ({ spawn }));
+vi.mock("node:child_process", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("node:child_process")>()),
+  spawn,
+}));
 vi.mock("./voice-models", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./voice-models")>()),
   folderBytes,

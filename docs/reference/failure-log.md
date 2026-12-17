@@ -7,6 +7,10 @@ entry here in the same change as the fix. When it repeats a known reason,
 sharpen the existing rule instead of adding another entry. Keep entries short: what
 failed, why, and what to do. No session logs, SHAs or run IDs.
 
+## Partial child_process mocks and Node TypeScript imports
+
+Replacing direct `node:child_process` calls with `processExecution.node` broke a test that mocked `node:child_process` without preserving `execFile`, and an extensionless import broke Node's native TypeScript loader in script fixture tests. Keep `node:child_process` mocks partial with `importOriginal`, use explicit `.ts` extensions in modules loaded directly by Node scripts, and run `dev-native.test.mjs` alongside mocked child-process suites.
+
 ## Passive SSH requests
 
 A missing tunnel was reported as automatic reconnect being switched off. A
