@@ -50,6 +50,7 @@ function fakeContext(setSinkId: (id: Sink) => Promise<void> = async () => {}) {
   const context = Object.assign(new EventTarget(), {
     state: "running" as AudioContextState,
     setSinkId: vi.fn(setSinkId),
+    suspend: vi.fn(async () => {}),
     resume: vi.fn(async () => {}),
     to(state: AudioContextState) {
       context.state = state;
@@ -458,6 +459,21 @@ it("says so when the platform cannot play on the chosen output", async () => {
   await settle();
   expect(notice.mock.calls).toEqual([[VOICE_OUTPUT_NOTICES.unsupported, "headset"]]);
   expect(problem).not.toHaveBeenCalled();
+});
+
+it("keeps a deliberately paused clock stopped through device changes", async () => {
+  vi.useFakeTimers();
+  const context = fakeContext();
+  const { setPaused, problem, stop } = route(context);
+  setPaused(true);
+  context.to("suspended");
+  plug([output("speakers")]);
+  await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_RESUME_MS + 100);
+  expect(context.resume).not.toHaveBeenCalled();
+  expect(problem).not.toHaveBeenCalled();
+  setPaused(false);
+  expect(context.resume).toHaveBeenCalledOnce();
+  stop();
 });
 
 it("starts a stopped audio clock again and reports each time it stays stopped", async () => {

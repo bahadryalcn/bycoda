@@ -86,6 +86,9 @@ class Context {
   state = "running";
   currentTime = 0;
   destination = {};
+  suspend = vi.fn(async () => {
+    this.state = "suspended";
+  });
   resume = vi.fn(async () => {});
   close = vi.fn(async () => {
     this.state = "closed";
@@ -325,6 +328,50 @@ it("semantic VAD binds provider commit to acoustic onset and never manually comm
   });
   expect(activated).toHaveBeenCalledExactlyOnceWith("original");
   expect(socket.sent().filter((event) => event.type === "response.create")).toHaveLength(1);
+  voice.close();
+});
+
+it("yields to local speech in semantic mode before the final transcript cancels playback", async () => {
+  setup();
+  autoSessionUpdate = false;
+  const activate = vi.fn();
+  const events = { ...callbacks(), captureTurn: () => activate };
+  const voice = new RealtimeVoice("openai", events, "tr", undefined, undefined, "", "auto", {
+    experimentalSemanticVad: true,
+  });
+  const connecting = voice.connect(secret("openai"));
+  await vi.waitFor(() => expect(sockets[0]?.sent()).toHaveLength(1));
+  const socket = sockets[0];
+  socket.emit({
+    type: "session.updated",
+    session: {
+      audio: { input: { turn_detection: socket.sent()[0].session.audio.input.turn_detection } },
+    },
+  });
+  await connecting;
+  voice.speak("Update");
+  socket.emit({ type: "response.created", response: { id: "r1" } });
+  socket.emit({ type: "response.output_audio.delta", response_id: "r1", delta: "AAA=" });
+  const output = contexts[1];
+  const player = output.createBufferSource.mock.results[0].value;
+  socket.emit({ type: "input_audio_buffer.speech_started", item_id: "s" });
+  expect(output.suspend).not.toHaveBeenCalled();
+  const speech = Int16Array.from({ length: 1024 }, (_, i) =>
+    Math.round(4000 * Math.sin((2 * Math.PI * 150 * i) / 24000)),
+  );
+  for (let i = 0; i < 9; i++) pushFrame(speech);
+  expect(output.suspend).toHaveBeenCalledOnce();
+  expect(activate).not.toHaveBeenCalled();
+  expect(player.stop).not.toHaveBeenCalled();
+  socket.emit({ type: "input_audio_buffer.committed", item_id: "s" });
+  socket.emit({
+    type: "conversation.item.input_audio_transcription.completed",
+    item_id: "s",
+    transcript: "Şu anki oturumda düzelttir.",
+  });
+  expect(activate).toHaveBeenCalledOnce();
+  expect(player.stop).toHaveBeenCalledOnce();
+  expect(socket.sent().filter((event) => event.type === "response.cancel")).toHaveLength(1);
   voice.close();
 });
 
@@ -2051,6 +2098,45 @@ it.each([
   }
 });
 
+it.each(["openai", "xai"] as const)(
+  "pauses %s output at local onset, keeps capture live and resumes on rejected sound",
+  async (provider) => {
+    setup();
+    const events = callbacks();
+    const voice = new RealtimeVoice(provider, events, "tr");
+    await voice.connect(secret(provider));
+    const socket = sockets[0];
+    const [input, output] = contexts;
+    output.resume.mockClear();
+    voice.speak("Agent finished.");
+    socket.emit({ type: "response.created", response: { id: "r1" } });
+    const audio = { type: "response.output_audio.delta", response_id: "r1", delta: "AAA=" };
+    socket.emit(audio);
+    const speech = Int16Array.from({ length: 1024 }, (_, i) =>
+      Math.round(4000 * Math.sin((2 * Math.PI * 150 * i) / 24000)),
+    );
+    for (let i = 0; i < 9; i++) pushFrame(speech);
+    expect(commitsOf(socket)).toHaveLength(0);
+    expect(input.suspend).not.toHaveBeenCalled();
+    expect(output.suspend).toHaveBeenCalledOnce();
+    socket.emit(audio);
+    for (let i = 0; i < 30; i++) pushFrame(new Int16Array(1024));
+    expect(output.resume).not.toHaveBeenCalled();
+    expect(commitsOf(socket)).toHaveLength(1);
+    socket.emit({ type: "input_audio_buffer.committed", item_id: "noise" });
+    socket.emit({
+      type: "conversation.item.input_audio_transcription.completed",
+      item_id: "noise",
+      transcript: "[coughing]",
+    });
+    expect(output.resume).toHaveBeenCalledOnce();
+    expect(output.createBufferSource.mock.results[0].value.stop).not.toHaveBeenCalled();
+    expect(events.turnStart).not.toHaveBeenCalled();
+    expect(socket.sent().some((event) => event.type === "response.cancel")).toBe(false);
+    voice.close();
+  },
+);
+
 it("only confirmed lexical input interrupts playback and discards later audio of that response", async () => {
   setup();
   const events = callbacks();
@@ -2065,6 +2151,7 @@ it("only confirmed lexical input interrupts playback and discards later audio of
   expect(events.playback).toHaveBeenLastCalledWith(true);
   const player = output.createBufferSource.mock.results[0].value;
   socket.emit({ type: "input_audio_buffer.speech_started" });
+  expect(output.suspend).not.toHaveBeenCalled();
   expect(player.stop).not.toHaveBeenCalled();
   candidateInput(socket, "noise");
   expect(socket.sent().filter((event) => event.type === "input_audio_buffer.commit")).toHaveLength(
@@ -3181,6 +3268,7 @@ it("pause suppresses a response created after the wait without authorizing its t
   const events = callbacks();
   const voice = new RealtimeVoice("openai", events, "tr");
   await voice.connect(secret("openai"));
+  vi.useFakeTimers();
   const socket = sockets.at(-1)!;
   acceptInput(socket, "first question", "first");
   voice.pause();
@@ -3198,6 +3286,9 @@ it("pause suppresses a response created after the wait without authorizing its t
   expect(events.playback).not.toHaveBeenCalledWith(true);
   expect(events.tool).not.toHaveBeenCalled();
   socket.emit({ type: "response.done", response: { id: "late", output: [] } });
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(events.error).not.toHaveBeenCalled();
+  expect(socket.sent().filter((event) => event.type === "response.create")).toHaveLength(1);
   acceptInput(socket, "next question", "next");
   expect(socket.sent().filter((event) => event.type === "response.create")).toHaveLength(2);
   voice.close();
@@ -4576,6 +4667,7 @@ it("ignores the assistant's own echoed words in OpenAI partials and transcripts 
   expect(events.playback).toHaveBeenLastCalledWith(true);
 
   candidateInput(socket, "echo1");
+  expect(contexts[1].suspend).toHaveBeenCalledOnce();
   socket.emit({
     type: "conversation.item.input_audio_transcription.delta",
     item_id: "echo1",
@@ -4590,6 +4682,7 @@ it("ignores the assistant's own echoed words in OpenAI partials and transcripts 
   expect(activate).not.toHaveBeenCalled();
   expect(events.transcript).not.toHaveBeenCalled();
   expect(consumeOwnerTranscript).not.toHaveBeenCalled();
+  expect(contexts[1].resume).toHaveBeenCalledTimes(2);
   expect(player.stop).not.toHaveBeenCalled();
   expect(socket.sent().filter((event) => event.type === "response.cancel")).toHaveLength(0);
 
@@ -4739,6 +4832,7 @@ it("discards an unsubmitted speech fragment when playback begins with allowBarge
   socket.emit({ type: "response.created", response: { id: "r1" } });
   socket.emit({ type: "response.output_audio.delta", response_id: "r1", delta: "AAA=" });
   socket.emit({ type: "response.done", response: { id: "r1", output: [] } });
+  expect(contexts[1].suspend).not.toHaveBeenCalled();
   contexts[1].createBufferSource.mock.results[0].value.onended?.();
   for (let i = 0; i < 30; i++) pushFrame(new Int16Array(1024));
   expect(commitsOf(socket)).toHaveLength(1);

@@ -118,8 +118,17 @@ function applyMachineRoles(machines: readonly RemoteMachine[]): void {
     openable.map((machine) => ({
       environmentId: machine.environmentId,
       name: machine.name,
+      statFolders: (paths) =>
+        remoteRequest(
+          machine.id,
+          "workspace.run",
+          { command: "stat_files", args: { paths } },
+          false,
+          false,
+          machine.environmentId,
+        ),
       request: (method, params, userInitiated) =>
-        remoteRequest(machine.id, method, params, false, userInitiated),
+        remoteRequest(machine.id, method, params, false, userInitiated, machine.environmentId),
     })),
   );
 }

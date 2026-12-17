@@ -14,6 +14,28 @@ const createSession = (speech: string, prompt: string, previous?: string) =>
 
 describe("voice work admission", () => {
   it.each([
+    "Tamam, yaptırmaya başla seşinde dediğimi.",
+    "Hani şu anki ne düzelttir.",
+    "Şu anki oturumda bunu düzelttir.",
+  ])("admits a spoken fix request and retains it for a short answer: %s", (speech) => {
+    const brief = "Fix the layout described in the current conversation.";
+    const carried = voiceCarriedWorkSpeech(speech);
+    expect(carried).toBe(speech);
+    expect(createSession(speech, brief)).toBeUndefined();
+    expect(voiceWorkRefusal(speech, "submit_work", undefined, undefined, brief)).toBeUndefined();
+    expect(createSession("Evet.", brief, carried)).toBeUndefined();
+    expect(voiceWorkRefusal("Evet.", "submit_work", undefined, carried, brief)).toBeUndefined();
+  });
+
+  it.each(["Evet.", "Yaptırmaya başlama.", "Düzelttirme.", "Düzelttirsek mi?", "Düzelttirdin mi?"])(
+    "does not authorize a new brief from %s",
+    (speech) => {
+      expect(voiceCarriedWorkSpeech(speech)).toBe("");
+      expect(createSession(speech, "Fix the layout")).toMatchObject({ accepted: false });
+    },
+  );
+
+  it.each([
     pacMan,
     "make me a small pac man game",
     "Bana bir todo uygulaması hazırlar mısın?",
@@ -276,6 +298,8 @@ describe("refusal diagnostics", () => {
     "Hangisini de yapabiliyorsan onunla yap",
     "Başla",
     "Hadi başla artık",
+    "Tamam, yaptırmaya başla.",
+    "Düzelttirmeye başlayın.",
     "Yapsana!",
     "Ve ekle",
     "Start",

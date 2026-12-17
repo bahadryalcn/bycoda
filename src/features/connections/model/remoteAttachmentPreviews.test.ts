@@ -229,6 +229,23 @@ it("does not spend the next page's preview budget on known missing images", asyn
   expect(read).toHaveBeenCalledTimes(33);
 });
 
+it("leaves unavailable previews on demand across syncs and can retry after restoration", async () => {
+  const value = snapshot();
+  const file = value.session.blocks[0].attachments![0];
+  file.deferPreview = true;
+  const read = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("Attachment file is missing on this machine."))
+    .mockResolvedValue({ data: btoa("saved"), size: 5, offset: 5 });
+  const bound = await withRemoteAttachmentPreviews("legacy", value, undefined, read);
+  const reader = bound.session.blocks[0].attachments![0].loadPreview!;
+  expect(read).not.toHaveBeenCalled();
+  await expect(reader()).rejects.toThrow("missing");
+  await withRemoteAttachmentPreviews("legacy", value, bound, read);
+  expect(read).toHaveBeenCalledOnce();
+  expect(await reader()).toBe(btoa("saved"));
+});
+
 it("keeps the transcript available when an image is missing", async () => {
   const value = snapshot();
   const read = vi.fn(async () => {

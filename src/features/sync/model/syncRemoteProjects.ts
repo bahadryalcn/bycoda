@@ -13,7 +13,7 @@ import {
   notifyProjectPathsChanged,
   rememberImportedProjects,
 } from "../../projects/model/recents";
-import { resolveProjectLocation } from "../../../platform/tauri/fs";
+import { MAX_STAT_FILES, resolveProjectLocation, type FileMtime } from "../../../platform/tauri/fs";
 import { dismissProjectIds, markAutoAdded, persistDismissed } from "./syncAutoAdded";
 import { knownRecordValue } from "./syncPeerState";
 import {
@@ -30,6 +30,7 @@ import {
 export type RemoteOpenTarget = {
   environmentId: string;
   name: string;
+  statFolders?: (paths: string[]) => Promise<FileMtime[]>;
   /** `userInitiated` requests may bring a dropped connection back up. */
   request: (method: string, params: unknown, userInitiated: boolean) => Promise<unknown>;
 };
@@ -201,14 +202,52 @@ function announce(): void {
   for (const listener of [...addedListeners]) listener();
 }
 
-/** Puts every synced project that is only on a connected machine on the rail
- * as a remote project. Each project is added at most once: one the user later
- * removes is remembered as dismissed. A machine that cannot be reached is
- * retried on later calls, with a growing delay. Returns the added rail keys. */
 function requireCurrent(current: () => boolean): void {
   if (!current()) throw new Error("SYNC_STOPPED");
 }
 
+/** Synced paths can outlive their folders. Only a definite negative on the owning
+ * machine may skip an open. Unsupported and restricted probes prove nothing. */
+async function checkSyncedFolders(
+  projects: RemoteOnlyProject[],
+  now: number,
+  current: () => boolean,
+) {
+  const groups = new Map<RemoteOpenTarget, RemoteOnlyProject[]>();
+  for (const project of projects) {
+    const target = remoteOpenMatch(project)?.target;
+    if (
+      !target?.statFolders ||
+      missing.has(project.projectId) ||
+      now < (retries.get(project.projectId)?.nextAt ?? -Infinity)
+    )
+      continue;
+    const group = groups.get(target);
+    if (group) group.push(project);
+    else groups.set(target, [project]);
+  }
+  for (const [target, group] of groups) {
+    for (let i = 0; i < group.length; i += MAX_STAT_FILES) {
+      requireCurrent(current);
+      const batch = group.slice(i, i + MAX_STAT_FILES);
+      const entries = await target.statFolders!(batch.map((project) => project.path)).catch(
+        () => undefined,
+      );
+      requireCurrent(current);
+      if (!Array.isArray(entries)) break;
+      for (const project of batch) {
+        const entry = entries.find((item) => item?.path === project.path);
+        if (entry?.isDir === false && entry.mtimeMs === null && !entry.unverified)
+          missing.add(project.projectId);
+      }
+    }
+  }
+}
+
+/** Puts every synced project that is only on a connected machine on the rail
+ * as a remote project. Each project is added at most once: one the user later
+ * removes is remembered as dismissed. A machine that cannot be reached is
+ * retried on later calls, with a growing delay. Returns the added rail keys. */
 export async function autoAddRemoteProjects(
   now: number = Date.now(),
   current: () => boolean = () => true,
@@ -216,9 +255,12 @@ export async function autoAddRemoteProjects(
   requireCurrent(current);
   persistDismissed();
   if (openTargets.length === 0) return [];
+  const projects = remoteOnlyProjects();
+  if (openTargets.some((target) => target.statFolders))
+    await checkSyncedFolders(projects, now, current);
   const added: string[] = [];
   const failedTargets = new Set<string>();
-  for (const project of remoteOnlyProjects()) {
+  for (const project of projects) {
     requireCurrent(current);
     const match = remoteOpenMatch(project);
     if (!match || missing.has(project.projectId)) continue;

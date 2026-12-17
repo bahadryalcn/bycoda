@@ -485,6 +485,7 @@ export class RealtimeVoice {
       this.speakingOverlapped = false;
       this.speaking = false;
       this.vad?.reset();
+      this.syncPlaybackPause();
       this.endLocalWords();
       this.level.current = 0;
       this.swappingMicrophone = true;
@@ -556,6 +557,7 @@ export class RealtimeVoice {
     this.configureEndpoint();
     this.vad?.setManualTurnEnd(this.pushToTalkActive || options.manualTurnEnd === true);
     if (this.playing && options.allowBargeIn === false) this.discardActiveSpeech();
+    this.syncPlaybackPause();
     return true;
   }
   private configureEndpoint() {
@@ -774,7 +776,8 @@ export class RealtimeVoice {
               this.pendingInput.activate = this.activateCandidate;
               if (this.speakingOverlapped) this.pendingInput.overlapped = true;
             }
-            // Onset is only an acoustic candidate; do not interrupt playback yet.
+            // Yield the speaker now. Only accepted words may cancel the reply.
+            this.syncPlaybackPause();
           },
           (audio, continued) => {
             if (this.conversation.experimentalSemanticVad) {
@@ -783,6 +786,7 @@ export class RealtimeVoice {
                 this.activateCandidate = undefined;
                 this.speakingOverlapped = false;
               }
+              this.syncPlaybackPause();
               return;
             }
             if (continued) {
@@ -816,6 +820,7 @@ export class RealtimeVoice {
               this.activateCandidate = undefined;
               this.speakingOverlapped = false;
             }
+            this.syncPlaybackPause();
             this.flushUpdates();
           },
           {
@@ -1498,6 +1503,7 @@ export class RealtimeVoice {
     this.activateCandidate = undefined;
     this.speakingOverlapped = false;
     if (!audio?.length || epoch !== this.inputEpoch) {
+      this.syncPlaybackPause();
       this.endLocalWords();
       return;
     }
@@ -1514,8 +1520,8 @@ export class RealtimeVoice {
   }
 
   private commitCandidate() {
-    // One committed candidate may await ASR. An already-created response keeps
-    // playing; every NEW response waits for ASR to accept or delete this item.
+    this.syncPlaybackPause();
+    // One committed candidate may await ASR. Every new response waits for its resolution.
     // Pending tool calls hold the commit too: the provider may not answer a commit
     // while a function call is open, which would look like a lost acknowledgement.
     // A call that waits for the owner does not: their spoken answer is what ends it.
@@ -1571,6 +1577,7 @@ export class RealtimeVoice {
     clearTimeout(pending.timer);
     this.pendingInput = undefined;
     this.clearPartial();
+    this.syncPlaybackPause();
     this.clearInputBuffer();
     // The provider may never send `input_audio_buffer.cleared`: release on that event, on the
     // next unrelated provider frame, or after a short timer, never by failing the session.
@@ -2407,6 +2414,7 @@ export class RealtimeVoice {
     this.heldTurn = undefined;
     this.activateCandidate = undefined;
     this.speakingOverlapped = false;
+    this.syncPlaybackPause();
     this.stream?.getAudioTracks().forEach((track) => {
       track.enabled = !value;
     });
@@ -2465,6 +2473,8 @@ export class RealtimeVoice {
 
   /** Explicitly yield the turn, including responses that have not been created yet. */
   pause() {
+    this.settleAwaitingTurns();
+    this.pendingAdmissionAt = undefined;
     this.pendingTurn = false;
     this.continueAfterTools = false;
     if (this.expectedResponse) {
@@ -2550,6 +2560,18 @@ export class RealtimeVoice {
     this.endLocalWords();
   }
 
+  private syncPlaybackPause() {
+    if (this.closed || !this.output) return;
+    // Provider-only semantic VAD events have no local speech snapshot.
+    const pending = this.pendingInput?.epoch === this.inputEpoch ? this.pendingInput : undefined;
+    const listening = this.conversation.experimentalSemanticVad
+      ? (this.speaking && !!this.activateCandidate) || !!pending?.activate
+      : this.speaking || !!pending || !!this.candidates.length;
+    this.output.setPaused(
+      this.playing && !this.muted && this.conversation.allowBargeIn !== false && listening,
+    );
+  }
+
   private setPlaying(active: boolean) {
     if (this.playing === active) return;
     this.playing = active;
@@ -2563,6 +2585,7 @@ export class RealtimeVoice {
       if (this.conversation.allowBargeIn === false) this.discardActiveSpeech();
     }
     this.vad?.setStrict(active);
+    this.syncPlaybackPause();
     this.callbacks.playback(active);
   }
 
@@ -2681,7 +2704,7 @@ export class RealtimeVoice {
     player.start(start);
     this.nextAudio = start + buffer.duration;
     if (context.state === "running") this.setPlaying(true);
-    else this.resumeOutput();
+    else if (!this.output.paused) this.resumeOutput();
   }
 
   /**
@@ -2693,7 +2716,7 @@ export class RealtimeVoice {
     const since = monotonicNow();
     const check = () => {
       this.outputWait = undefined;
-      if (this.closed || !this.players.size) return;
+      if (this.closed || !this.players.size || this.output?.paused) return;
       // Read again: a stuck output is replaced while this waits.
       const { context } = this.output!;
       if (context.state === "running") this.setPlaying(true);

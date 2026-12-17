@@ -81,6 +81,7 @@ export interface SessionReadPorts<
     read(id: string): Promise<{ title: string; html: string; height: number }>;
   };
   transcript: {
+    prepareAttachments?(blocks: View["session"]["blocks"]): Promise<View["session"]["blocks"]>;
     page(
       load: () => View | Promise<View>,
       sessionId: string,
@@ -177,6 +178,12 @@ export function createSessionReadService<
         : ports.repository.sessionSync(id, revision));
       const current = stored.current;
       let sync: Sync = stored.sync;
+      // Partial history strips recorded paths, so check changed blocks first.
+      if (sync.kind === "delta" && ports.transcript.prepareAttachments) {
+        const blocks = await ports.transcript.prepareAttachments(sync.blocks);
+        context.signal?.throwIfAborted();
+        if (blocks !== sync.blocks) sync = { ...sync, blocks };
+      }
       if (params.partial === true && (!epoch || params.sourceEpoch === epoch)) {
         const ids = params.loadedBlockIds ?? [];
         if (
@@ -219,6 +226,16 @@ export function createSessionReadService<
           params.digests === true,
         );
         if (page.before !== undefined) sync = { kind: "snapshot", value: page.value };
+      }
+      if (
+        sync.kind === "snapshot" &&
+        !("history" in sync.value) &&
+        ports.transcript.prepareAttachments
+      ) {
+        const blocks = await ports.transcript.prepareAttachments(sync.value.session.blocks);
+        context.signal?.throwIfAborted();
+        if (blocks !== sync.value.session.blocks)
+          sync = { ...sync, value: { ...sync.value, session: { ...sync.value.session, blocks } } };
       }
       if (sync.kind === "snapshot" && !complete)
         sync = { ...sync, value: ports.transcript.preview(sync.value, params.digests === true) };

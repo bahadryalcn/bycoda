@@ -1149,8 +1149,10 @@ segmentation and manual response creation after a matching completed transcript;
 provider speech-start events cannot interrupt playback or authorize work. Empty
 results and non-speech event annotations do not request a reply or run tools.
 Short words such as “evet”, “hayır”, “dur”, “yes”, “no” and “stop” remain valid.
-Interruption now waits for recognition, so speaking over a reply can take longer
-than the first microphone onset. These checks reduce false triggers; a cough that
+With barge-in enabled, OpenAI and Grok pause speaker playback when the local
+detector hears speech. The microphone stays live. Rejected noise or echo lets the
+reply resume, while a new request cancels it. Say “Tamam, konuşma” or “Stop talking”
+to silence the reply without stopping work. These checks reduce false triggers; a cough that
 the recognizer confidently invents as actual words still needs acoustic validation.
 
 General conversation uses the existing isolated, read-only text runner for the

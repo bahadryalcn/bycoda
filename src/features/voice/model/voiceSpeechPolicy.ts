@@ -6,6 +6,13 @@ export function shouldWaitForVoice(transcript: string): boolean {
     .replace(/[.,!?…]/gu, " ")
     .trim()
     .replace(/\s+/g, " ");
+  if (
+    /^(?:tamam |lütfen )?(?:konuşma|sus|sessiz ol|beni dinle|sadece dinle|sus artık|konuşmayı kes)(?: lütfen)?$/.test(
+      text,
+    ) ||
+    /^(?:please )?(?:stop talking|stop speaking|be quiet|just listen|listen to me)$/.test(text)
+  )
+    return true;
   return /^(dur|bekle|bir saniye|bir dakika|(?:bir (?:saniye|dakika) dur)|(?:dur bir (?:saniye|dakika))|biraz bekle|dur bakayım|düşünüyorum|bir saniye düşünüyorum|bir dakika düşünüyorum|hold on|wait|one moment|one second|wait a moment|wait a (?:sec|second|minute)|hold on a (?:sec|second|minute|moment)|let me think)$/.test(
     text,
   );

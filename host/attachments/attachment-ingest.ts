@@ -1,11 +1,74 @@
 import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { chmod, copyFile, lstat, mkdir, rename, stat, unlink } from "node:fs/promises";
-import { dirname, isAbsolute, join, resolve } from "node:path";
-import type { Attachment } from "../../src/features/sessions/model/session";
+import { tmpdir } from "node:os";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { forEachConcurrent } from "../../src/shared/lib/concurrent";
+import type { Attachment, Block } from "../../src/features/sessions/model/session";
 import { HOST_ATTACHMENT_ID as UUID } from "../../src/shared/model/hostAttachmentId";
 import type { HostStore } from "../store";
 import { MAX_REMOTE_ATTACHMENT_BYTES } from "./attachments";
+
+async function absent(path: string) {
+  try {
+    await lstat(path);
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT";
+  }
+}
+
+/** Old desktop pastes could disappear from the OS temp directory before ingestion.
+ * Check only those references, never arbitrary paths. Keep this hint out of the
+ * stored session and recheck on later reads, including cached history pages. */
+export async function deferMissingPreviews(
+  store: HostStore,
+  blocks: Block[],
+  start = 0,
+  end = blocks.length,
+): Promise<Block[]> {
+  const legacy = join(tmpdir(), "bycoda-attachments");
+  const candidates: { index: number; file: Attachment }[] = [];
+  for (let index = end - 1; index >= start; index--) {
+    const files = blocks[index]?.attachments;
+    if (!files) continue;
+    for (let j = files.length - 1; j >= 0; j--) {
+      const file = files[j]!;
+      if (
+        file.kind !== "image" ||
+        file.data ||
+        file.previewUrl ||
+        typeof file.path !== "string" ||
+        !UUID.test(file.id) ||
+        !isAbsolute(file.path) ||
+        relative(legacy, dirname(file.path)) !== ""
+      )
+        continue;
+      candidates.push({ index, file });
+    }
+  }
+  if (!candidates.length) return blocks;
+  const deferred = new Set<Attachment>();
+  // Match desktop prefetch capacity. Older temporary files remain available on demand.
+  await forEachConcurrent(candidates.slice(0, 32), 4, async ({ file }) => {
+    if ((await absent(join(store.attachmentDir, file.id))) && (await absent(file.path!)))
+      deferred.add(file);
+  });
+  for (let i = 32; i < candidates.length; i++) deferred.add(candidates[i]!.file);
+  if (!deferred.size) return blocks;
+  const projected = blocks.slice();
+  for (const { index, file } of candidates) {
+    const block = blocks[index]!;
+    if (!deferred.has(file) || projected[index] !== block) continue;
+    projected[index] = {
+      ...block,
+      attachments: block.attachments!.map((item) =>
+        deferred.has(item) ? { ...item, deferPreview: true } : item,
+      ),
+    };
+  }
+  return projected;
+}
 
 /**
  * Copies files a session recorded only by local path (pasted images and screenshots the desktop

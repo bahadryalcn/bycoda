@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -196,6 +196,68 @@ async function setupWiredHttpServer() {
 afterEach(async () => {
   vi.restoreAllMocks();
   for (const cleanup of cleanups.splice(0)) await cleanup();
+});
+
+it("defers only absent temporary images on remote pages and full sync without changing stored history", async () => {
+  const { store, sessionId, sessionService } = await setupWiredSessionServices();
+  const source = await store.session(sessionId);
+  const temp = join(tmpdir(), "bycoda-attachments");
+  const files = Array.from({ length: 9 }, (_, i) => ({
+    id: crypto.randomUUID(),
+    name: "image.png",
+    size: 3,
+    kind: "image" as const,
+    mimeType: "image/png",
+    path: join(temp, `${sessionId}-${i}-image.png`),
+  }));
+  const revision = source.revision + 1;
+  await store.save(
+    {
+      ...source,
+      revision,
+      session: {
+        ...source.session,
+        blocks: [{ id: "images", role: "user", text: "", attachments: files }],
+      },
+      blockRevisions: { images: revision },
+    },
+    { type: "session-services-test" },
+  );
+  const context = { authorized: async () => true };
+  const params = { sessionId, preview: true, digests: true };
+  const page = await sessionService.page(params, context);
+  const full = await sessionService.sync(params, context);
+  for (const sync of [page.sync, full]) {
+    if (sync.kind !== "snapshot") throw new Error("Expected snapshot");
+    const projected = sync.value.session.blocks[0]!.attachments!;
+    expect(projected).toHaveLength(9);
+    for (const file of projected) {
+      expect(file.deferPreview).toBe(true);
+      expect(file.path).toBeUndefined();
+    }
+  }
+  const delta = await sessionService.sync(
+    {
+      ...params,
+      partial: true,
+      loadedBlockIds: ["images"],
+      revision: source.revision,
+      sourceEpoch: "epoch-1",
+    },
+    context,
+  );
+  if (delta.kind !== "delta") throw new Error("Expected delta");
+  expect(delta.blocks[0]!.attachments![0]!.deferPreview).toBe(true);
+  expect(delta.blocks[0]!.attachments![0]!.path).toBeUndefined();
+  expect((await store.session(sessionId)).session.blocks[0]!.attachments).toEqual(files);
+  mkdirSync(store.attachmentDir, { recursive: true });
+  writeFileSync(join(store.attachmentDir, files[0]!.id), "png");
+  const restored = await sessionService.page({ ...params, revision }, context);
+  if (restored.sync.kind !== "snapshot" || page.sync.kind !== "snapshot")
+    throw new Error("Expected snapshot");
+  expect(restored.sync.value.head).toEqual(page.sync.value.head);
+  expect(restored.sync.value.session.blocks[0]!.attachments![0]!.deferPreview).toBeUndefined();
+  expect(restored.sync.value.session.blocks[0]!.attachments![1]!.deferPreview).toBe(true);
 });
 
 describe("wired session services cancellation", () => {

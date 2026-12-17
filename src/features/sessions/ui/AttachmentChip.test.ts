@@ -297,6 +297,26 @@ describe("AttachmentChip image preview", () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
+  it("skips automatic reads of unavailable thumbnails but still allows explicit open", async () => {
+    const loadPreview = vi.fn(async () => btoa("restored"));
+    act(() =>
+      root.render(
+        createElement(AttachmentChip, {
+          attachment: { ...attachment, previewUrl: undefined, deferPreview: true, loadPreview },
+        }),
+      ),
+    );
+    await enterViewport();
+    expect(loadPreview).not.toHaveBeenCalled();
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>('[aria-label="Open diagram.png full screen"]')!
+        .click(),
+    );
+    expect(loadPreview).toHaveBeenCalledOnce();
+    expect(document.querySelector('[role="dialog"] img')).not.toBeNull();
+  });
+
   it("allows click retry after a thumbnail preload fails", async () => {
     const loadPreview = vi
       .fn()

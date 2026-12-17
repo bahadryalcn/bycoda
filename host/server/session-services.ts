@@ -5,6 +5,7 @@ import {
   type SessionSyncResponse,
 } from "../../src/features/connections/model/protocol";
 import { resolveAttachments } from "../attachments/attachments";
+import { deferMissingPreviews } from "../attachments/attachment-ingest";
 import { queueMergeFailure } from "../../src/features/connections/model/sharedQueue";
 import { browseHostDirectories, createHostDirectory } from "../browser/browse";
 import { initializeEmptyProjectRepository } from "../git/git-init";
@@ -126,7 +127,18 @@ export function createSessionServicesRuntime(
       read: (id) => readInlineVisual(dirname(dependencies.engine.store.attachmentDir), id),
     },
     transcript: {
-      page: (...args) => dependencies.transcriptPages.page(...args),
+      prepareAttachments: (blocks) => deferMissingPreviews(dependencies.engine.store, blocks),
+      page: (read, id, before, revision, preview, digests) =>
+        dependencies.transcriptPages.page(
+          read,
+          id,
+          before,
+          revision,
+          preview,
+          digests,
+          (blocks, start, end) =>
+            deferMissingPreviews(dependencies.engine.store, blocks, start, end),
+        ),
       preview: previewSession,
       summaryPage: (value) => transcriptPage(value, undefined, undefined, true),
       partial: partialSessionSync,

@@ -240,6 +240,51 @@ describe("autoAddRemoteProjects", () => {
     expect(remoteOnlyProjects()).toEqual([]);
   });
 
+  it("checks synced folders together before opening and lets the user retry a restored folder", async () => {
+    const sync = await load();
+    const pc = target("env-a");
+    const statFolders = vi.fn(async (paths: string[]) =>
+      paths.map((path) => ({
+        path,
+        mtimeMs: null,
+        isDir: path === "/code/site",
+        unverified: path === "/code/private",
+      })),
+    );
+    sync.setRemoteOpenTargets([{ ...pc.value, statFolders }]);
+    applyRemoteProjectRecords(PEER, [
+      pathRecord("/code/gone", "env-a"),
+      pathRecord("/code/site", "env-a"),
+      pathRecord("/code/private", "env-a"),
+    ]);
+    expect((await sync.autoAddRemoteProjects(0)).sort()).toEqual([
+      "remote://env-a/code/private",
+      "remote://env-a/code/site",
+    ]);
+    expect(await sync.autoAddRemoteProjects(60_000)).toEqual([]);
+    expect(statFolders).toHaveBeenCalledTimes(1);
+    expect(pc.calls).toHaveLength(2);
+    expect(await sync.openSyncedProjectRemotely(idOf("/code/gone", "env-a"))).toMatchObject({
+      status: "opened",
+    });
+    expect(pc.calls.at(-1)).toEqual({ cwd: "/code/gone", userInitiated: true });
+  });
+
+  it("falls back to opening on an older Host and checks ownership after a folder probe", async () => {
+    const sync = await load();
+    const pc = target("env-a");
+    let current = true;
+    const statFolders = vi.fn(async () => {
+      current = false;
+      throw new Error("Unsupported workspace command");
+    });
+    sync.setRemoteOpenTargets([{ ...pc.value, statFolders }]);
+    applyRemoteProjectRecords(PEER, [pathRecord("/code/site", "env-a")]);
+    await expect(sync.autoAddRemoteProjects(0, () => current)).rejects.toThrow("SYNC_STOPPED");
+    expect(pc.calls).toHaveLength(0);
+    expect(await sync.autoAddRemoteProjects(0)).toEqual(["remote://env-a/code/site"]);
+  });
+
   it("stops asking for a folder its machine reports missing, without backing the machine off", async () => {
     const sync = await load();
     const pc = target("env-a");

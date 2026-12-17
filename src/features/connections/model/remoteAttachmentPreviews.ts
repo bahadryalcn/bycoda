@@ -5,7 +5,7 @@ import { MAX_ATTACHMENT_UPLOAD_BYTES } from "../../../shared/model/attachmentLim
 
 type Chunk = { data: string; offset: number; size: number };
 type PreviewRead = (params: { sessionId: string; id: string; offset: number }) => Promise<Chunk>;
-type AttachmentSource = Pick<Attachment, "id" | "size" | "path"> & {
+type AttachmentSource = Pick<Attachment, "id" | "size" | "path" | "deferPreview"> & {
   storageId?: string | null;
   name?: string;
 };
@@ -97,7 +97,7 @@ export async function downloadPreview(
     throw new Error(`File is too large to preview (maximum ${limit / 1024 / 1024} MB).`);
   if (!hostMayHaveBytes(file)) throw new Error(MISSING_ON_HOST);
   const key = downloadKey(machineId, sessionId, file);
-  if (missingOnHost.has(key)) throw new Error(MISSING_ON_HOST);
+  if (missingOnHost.has(key) && !(manual && file.deferPreview)) throw new Error(MISSING_ON_HOST);
   if (!manual && (failures.get(key)?.retryAt ?? 0) > Date.now())
     throw new Error("Preview retry is waiting");
   let download = downloads.get(key);
@@ -124,6 +124,7 @@ export async function downloadPreview(
         offset = chunk.offset;
       }
       failures.delete(key);
+      missingOnHost.delete(key);
       return pieces.join("");
     })
       .catch((error: unknown) => {
@@ -246,7 +247,11 @@ export async function withRemoteAttachmentPreviews(
         const file = attachments[j]!;
         if (!canPreview(file) || file.previewUrl || !hostMayHaveBytes(file)) continue;
         if (selected?.has(file.id)) continue;
-        if (!file.data && missingOnHost.has(downloadKey(machineId, sessionId, file))) continue;
+        if (
+          !file.data &&
+          (file.deferPreview || missingOnHost.has(downloadKey(machineId, sessionId, file)))
+        )
+          continue;
         if ((selected?.size ?? 0) >= MAX_PREVIEWS || bytes + file.size > PREVIEW_BUDGET_BYTES)
           continue;
         if (!selected) selected = new Set<string>();

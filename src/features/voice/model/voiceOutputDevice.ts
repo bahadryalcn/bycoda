@@ -88,7 +88,7 @@ export function routeVoiceOutput(
   context: AudioContext,
   reports: VoiceOutputRouteReports,
   previous?: { choice: string; notice?: string },
-): { switched: () => Promise<void>; stop: () => void } {
+) {
   const sink = context as SinkContext;
   // A new context already plays on the system default.
   let applied: string | undefined = "";
@@ -99,6 +99,7 @@ export function routeVoiceOutput(
   /** Whether nothing was shown since the last withdrawal. */
   let withdrawn = false;
   let resumeTimer: ReturnType<typeof setTimeout> | undefined;
+  let paused = false;
   // A replacement must run at once; nobody else waits for its first start.
   let started = previous !== undefined || context.state === "running";
   let avoided = previous?.choice;
@@ -212,7 +213,8 @@ export function routeVoiceOutput(
   const onSettings = () => schedule(false);
   const onDevices = () => {
     // A clock that did not come back may run on the devices that exist now.
-    if (started && context.state !== "running" && !closed()) void context.resume().catch(() => {});
+    if (started && !paused && context.state !== "running" && !closed())
+      void context.resume().catch(() => {});
     schedule(true);
   };
 
@@ -230,7 +232,7 @@ export function routeVoiceOutput(
       return;
     }
     // Before the first start the caller resumes the context under its own deadline.
-    if (!started || resumeTimer !== undefined) return;
+    if (paused || !started || resumeTimer !== undefined) return;
     resumeTimer = setTimeout(() => {
       resumeTimer = undefined;
       if (context.state !== "running") problem(VOICE_OUTPUT_PROBLEMS.suspended);
@@ -244,7 +246,25 @@ export function routeVoiceOutput(
   context.addEventListener("statechange", onState);
   schedule(false);
   if (previous) onState();
-  return { switched: () => queue, stop };
+  // Freeze the output clock, including already queued samples. Input has its own clock.
+  const setPaused = (value: boolean) => {
+    if (closed() || paused === value) return;
+    paused = value;
+    if (!paused) return onState();
+    clearTimeout(resumeTimer);
+    resumeTimer = undefined;
+    void context.suspend().catch(() => {
+      if (paused && !closed()) problem(VOICE_OUTPUT_PROBLEMS.suspended);
+    });
+  };
+  return {
+    switched: () => queue,
+    stop,
+    setPaused,
+    get paused() {
+      return paused;
+    },
+  };
 }
 
 /**
@@ -283,6 +303,12 @@ export class VoiceOutput {
   }
   get meter() {
     return this.live.meter;
+  }
+  get paused() {
+    return this.live.route.paused;
+  }
+  setPaused(value: boolean) {
+    this.live.route.setPaused(value);
   }
   /** Whether every context it opened is really closed. */
   get closed() {

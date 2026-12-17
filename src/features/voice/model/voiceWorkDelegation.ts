@@ -33,7 +33,7 @@ export const voiceWorkStateQuestion =
 const negativeResearchOrUpdate =
   /\b(?:arastirma|guncell?eme)(?:y[ai]n(?:iz)?|s[ai]n(?:lar)?)?\b(?!\s+yap(?:ar|in|iniz|abilir\w*)?\b)/;
 const negativeWorkVerb =
-  /\b(?:hallet|yurut|devret|incele|duzelt|ekle|calistir|bitir|tamamla|uygula|gelistir|yaz|yap|olustur|hazirla|basla|baslat|(?:analiz|kontrol|test|devam) et)m[ae](?:y[ai]n(?:iz)?|s[ai]n(?:lar)?)?\b/;
+  /\b(?:hallet|yurut|devret|incele|duzelt|duzelttir|ekle|calistir|bitir|tamamla|uygula|gelistir|yaz|yap|yaptir|olustur|hazirla|basla|baslat|(?:analiz|kontrol|test|devam) et)m[ae](?:y[ai]n(?:iz)?|s[ai]n(?:lar)?)?\b/;
 const withdrawnWork =
   /\b(?:do not|don['’]?t|never)\s+(?:\w+\s+){0,2}(?:handle|run|do|research|investigate|look into|analy[sz]e|update|migrate|bump|finish|complete|take care of|work on|check|review|test|write|add|prepare|continue|execute|send)\b|\b(?:vazgec\w*|istemiyorum|gerek yok|bos ?ver|never ?mind|forget it|i (?:cancell?ed|(?:do not|don['’]?t) want))\b|^(?:(?:please|lutfen)\s+)?(?:cancel\b|iptal(?: et\w*)?\b|stop(?: (?:it|working|running|the work|the request))?\s*[.!?]*$)/;
 

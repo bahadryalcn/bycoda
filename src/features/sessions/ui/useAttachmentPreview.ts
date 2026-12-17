@@ -181,7 +181,7 @@ export function useAttachmentPreview(attachment: Attachment, preload = false) {
   });
 
   useEffect(() => {
-    if (!preload || !canOpen || preview || loadedPreview) return;
+    if (!preload || attachment.deferPreview || !canOpen || preview || loadedPreview) return;
     let cancelled = false;
     queueMicrotask(() => {
       if (!cancelled) void load(false).catch(() => update({ error: true, loading: false }));
@@ -189,7 +189,7 @@ export function useAttachmentPreview(attachment: Attachment, preload = false) {
     return () => {
       cancelled = true;
     };
-  }, [preload, canOpen, preview, loadedPreview, load, update]);
+  }, [preload, attachment.deferPreview, canOpen, preview, loadedPreview, load, update]);
 
   const show = () => load(true);
   const retry = () => {

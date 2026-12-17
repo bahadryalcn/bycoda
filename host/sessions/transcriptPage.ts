@@ -537,6 +537,7 @@ export function partialSessionSync(
       .map((block) => previewBlock(block, current.revision, digests)),
   };
 }
+const PAGE_BLOCK_LIMIT = 100;
 export class TranscriptPages {
   private snapshots = new Map<string, { value: HostSession; expires: number; bytes: number }>();
   async page(
@@ -546,11 +547,24 @@ export class TranscriptPages {
     revision?: number,
     preview = true,
     digests = false,
+    prepareAttachments?: (blocks: Block[], start: number, end: number) => Promise<Block[]>,
   ) {
     const key = `${id}:${revision}`;
     const captured = revision === undefined ? undefined : this.snapshots.get(key);
     const value = captured && captured.expires > Date.now() ? captured.value : await read();
-    const page = transcriptPage(value, before, revision, preview, digests);
+    const blocks = value.session.blocks;
+    const end = before ?? blocks.length;
+    const prepared =
+      preview && prepareAttachments && Number.isSafeInteger(end) && end > 0 && end <= blocks.length
+        ? await prepareAttachments(blocks, Math.max(0, end - PAGE_BLOCK_LIMIT), end)
+        : blocks;
+    const page = transcriptPage(
+      prepared === blocks ? value : { ...value, session: { ...value.session, blocks: prepared } },
+      before,
+      revision,
+      preview,
+      digests,
+    );
     const captureKey = `${id}:${value.revision}`;
     this.snapshots.delete(captureKey);
     this.snapshots.set(captureKey, {
@@ -602,7 +616,7 @@ export function transcriptPage(
     throw new Error("Transcript metadata exceeds the page transfer budget");
   const blockBudget = preview ? 1024 * 1024 - pageOverhead : 1024 * 1024;
   const pageBlocks: Block[] = [];
-  while (start > 0 && end - start < 100) {
+  while (start > 0 && end - start < PAGE_BLOCK_LIMIT) {
     const block = value.session.blocks[start - 1]!;
     let bounded = preview ? previewBlock(block, value.revision, digests) : block;
     let size = Buffer.byteLength(JSON.stringify(bounded));

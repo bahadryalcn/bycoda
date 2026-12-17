@@ -34,11 +34,11 @@ it("accepts a clicked draft without treating a displayed form as consent to send
 
 beforeEach(() => run.mockReset());
 
-it("keeps interim progress phrases in the owner's language", () => {
-  expect(voiceInstructions("en", "", "auto")).toContain(
-    "Progress phrases use the owner's language; at most one per turn.",
-  );
-  expect(VOICE_SHARED_POLICY).toContain("Progress phrases use the owner's language");
+it("skips spoken preambles and keeps follow-ups in the intended session", () => {
+  expect(voiceInstructions("tr")).toContain("Default to one short sentence");
+  expect(VOICE_SHARED_POLICY).toContain("Call tools silently");
+  expect(VOICE_SHARED_POLICY).toContain("Use submit_work for the bound session when available");
+  expect(VOICE_SHARED_POLICY).toContain("wait for the application's approval flow");
 });
 
 it("uses the same policy text in the realtime and local prompts", async () => {

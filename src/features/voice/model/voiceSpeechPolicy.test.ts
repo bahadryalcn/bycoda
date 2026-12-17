@@ -50,6 +50,10 @@ describe("voice speech policy", () => {
     );
   });
   it.each([
+    "Tamam, konuşma.",
+    "Konuşmayı kes!",
+    "Sadece dinle.",
+    "Please stop talking.",
     "bir dakika dur",
     "biraz bekle",
     "dur bir saniye",
@@ -57,8 +61,10 @@ describe("voice speech policy", () => {
     "Hold on a sec.",
     "hold on a second",
   ])("waits on %s", (text) => expect(shouldWaitForVoice(text)).toBe(true));
-  it.each(["dur bakayım ekipleri aç", "biraz bekle ve testleri çalıştır"])(
-    "does not wait on compound speech %s",
-    (text) => expect(shouldWaitForVoice(text)).toBe(false),
-  );
+  it.each([
+    "dur bakayım ekipleri aç",
+    "biraz bekle ve testleri çalıştır",
+    "Konuşma geçmişini göster",
+    "Tamam, konuşma ve testleri çalıştır",
+  ])("does not wait on compound speech %s", (text) => expect(shouldWaitForVoice(text)).toBe(false));
 });

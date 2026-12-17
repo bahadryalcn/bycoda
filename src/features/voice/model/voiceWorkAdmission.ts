@@ -17,7 +17,7 @@ const readRequest =
   /\b(?:goster(?:ir|ebilir|in|iniz)?|listele(?:r|yebilir|yin)?|karsilastir(?:ir|abilir)?|oku(?:r|yabilir|yun)?|ozetle(?:r|yebilir)?|ne kadar|kac|hangi|what is|what are|show|list|read|summarize|plot|compare|breakdown|how many|how much)\b/;
 const chartRequest = /\b(?:grafi(?:k|ge|gi)\w*|charts?|graphs?)\b/;
 const implementation =
-  /\b(?:uygula(?:r|yabilir|yin)?|gelistir(?:ir|ebilir|in)?|duzelt(?:ir|ebilir|in)?|implement(?:ing)?|fix|repair|patch|refactor)\b/;
+  /\b(?:uygula(?:r|yabilir|yin)?|gelistir(?:ir|ebilir|in)?|duzelt(?:ir|ebilir|in|tir(?:in|ir|ebilir)?)?|(?:yaptirmaya|duzelttirmeye) basla(?:yin)?|implement(?:ing)?|fix|repair|patch|refactor)\b/;
 const persistentArtifact =
   /\b(?:bilesen\w*|ozellik\w*|feature\w*|widget\w*|reusable|kalici|kalicilastir\w*|dosya\w*|kod|tests?|script\w*|file\w*)\b/;
 const artifactChange = /\b(?:ekle\w*|yaz\w*|olustur\w*|add|create|build|code)\b/;
@@ -37,7 +37,7 @@ const urgesCarried =
   /\b(?:onunla yap\w*|yapsana|yapsin|basla\w*|hangisi\w*|soyledigimi yap\w*|hangisini de yap\w*)\b/;
 // The whole utterance is a follow-up: handed over on its own it names no work at all.
 const bareFollowUp =
-  /^(?:(?:duydun mu beni|hadi|haydi|tamam|evet|peki|lutfen|artik|simdi|o zaman|ok|okay|yes|please|now|then|so) )*(?:(?:hangisini (?:de )?\w+ )?onunla yap\w*|(?:hangisini (?:de )?yapabil\w+|soyledigimi|sunu|bunu|onu) yap(?:sana)?|hangisi(?:ni)? (?:olursa(?: olsun)?|istersen)(?: yap)?|yapsana|yapsin|basla|baslat|basla(?:sana|yin|yalim)|ve (?:bunu |onu |sunu )?ekle|(?:bunu |onu )?koru(?:yun)?|do (?:it|that|this|that one|this one)(?: with (?:it|that|that one|this one))?|do whichever(?: one)? you can|go ahead|start|get started|begin|(?:and )?add(?: it| that)?|also check(?: it| that)?|(?:keep|preserve|retain)(?: it| that)?)(?: (?:hadi|artik|simdi|lutfen|please|now|then))*$/;
+  /^(?:(?:duydun mu beni|hadi|haydi|tamam|evet|peki|lutfen|artik|simdi|o zaman|ok|okay|yes|please|now|then|so) )*(?:(?:hangisini (?:de )?\w+ )?onunla yap\w*|(?:hangisini (?:de )?yapabil\w+|soyledigimi|sunu|bunu|onu) yap(?:sana)?|hangisi(?:ni)? (?:olursa(?: olsun)?|istersen)(?: yap)?|yapsana|yapsin|(?:(?:yaptirmaya|duzelttirmeye) )?basla(?:sana|yin|yalim)?|baslat|ve (?:bunu |onu |sunu )?ekle|(?:bunu |onu )?koru(?:yun)?|do (?:it|that|this|that one|this one)(?: with (?:it|that|that one|this one))?|do whichever(?: one)? you can|go ahead|start|get started|begin|(?:and )?add(?: it| that)?|also check(?: it| that)?|(?:keep|preserve|retain)(?: it| that)?)(?: (?:hadi|artik|simdi|lutfen|please|now|then))*$/;
 const isBareFollowUp = (speech: string) =>
   bareFollowUp.test(speech.match(/[\p{L}\p{N}]+/gu)?.join(" ") ?? "");
 const declined =
@@ -136,7 +136,7 @@ function acceptedIntent(speech: string) {
     readRequest.test(speech) ||
     (usageSubject.test(speech) && usageDimension.test(speech) && chartRequest.test(speech));
   const explicitWork =
-    implementation.test(speech) ||
+    (implementation.test(speech) && !isBareFollowUp(speech)) ||
     editSurface.test(speech) ||
     sessionRequested(speech) ||
     trackedHandoff.test(speech) ||

@@ -347,6 +347,8 @@ export type Attachment = {
   previewUrl?: string;
   /** Remote history preview loaded on explicit user action. Never persisted. */
   loadPreview?: () => Promise<string>;
+  /** The Host could not find this legacy image. Only try again on explicit open. */
+  deferPreview?: true;
   /** Restored from a saved queue, and the file (or pasted data) is gone. */
   missing?: boolean;
 };
