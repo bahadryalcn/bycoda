@@ -931,16 +931,11 @@ function ProjectBrowserPanel({
       }
       liveReading.current = true;
       lastInputFrameAt.current = performance.now();
-      // A slow screenshot must not hold up the next wheel or pointer event.
+      // Non-streaming frame reads acquire SharedBrowser's busy gate, so keep them serialized with input.
       const version = generation.current;
-      const revision = readRevision.current;
-      const stopped = () =>
-        !alive.current ||
-        !activeRef.current ||
-        version !== generation.current ||
-        revision !== readRevision.current;
+      const stopped = () => !alive.current || !activeRef.current || version !== generation.current;
       void readFrameWithRetry(
-        () => (stopped() ? Promise.resolve(undefined) : request("browser.frame", {}, true)),
+        () => (stopped() ? Promise.resolve(undefined) : request("browser.frame")),
         stopped,
       )
         .catch((cause) => {

@@ -730,7 +730,7 @@ it("sends pointer down and up in order without a duplicate click", async () => {
   expect(inputs.every((input) => input?.documentId === "doc")).toBe(true);
 });
 
-it("scrolls an unfocused actual-size preview that fits, even during a slow frame read", async () => {
+it("scrolls an unfocused actual-size preview that fits and serializes input behind a slow frame read", async () => {
   vi.spyOn(toolPreferences.browserActualSize, "load").mockReturnValueOnce(true);
   const state = {
     open: true,
@@ -773,7 +773,8 @@ it("scrolls an unfocused actual-size preview that fits, even during a slow frame
   await act(async () => vi.advanceTimersByTimeAsync(60));
   expect(vi.mocked(hostFeatureRequest).mock.calls.at(-1)?.[2]).toBe("browser.frame");
   await act(async () => image.dispatchEvent(new WheelEvent("wheel", { deltaY: 50 })));
-  expect(vi.mocked(hostFeatureRequest).mock.calls.at(-1)?.[2]).toBe("browser.input");
+  // Input must wait for the non-streaming frame read so SharedBrowser does not refuse with BROWSER_BUSY.
+  expect(vi.mocked(hostFeatureRequest).mock.calls.at(-1)?.[2]).toBe("browser.frame");
   await act(async () => finish());
   const inputs = vi
     .mocked(hostFeatureRequest)
@@ -783,6 +784,7 @@ it("scrolls an unfocused actual-size preview that fits, even during a slow frame
     expect.arrayContaining([
       expect.objectContaining({ kind: "pointer", action: "move", x: 80, y: 90 }),
       expect.objectContaining({ kind: "scroll", x: 3, y: 40 }),
+      expect.objectContaining({ kind: "scroll", x: 0, y: 50 }),
     ]),
   );
 });
