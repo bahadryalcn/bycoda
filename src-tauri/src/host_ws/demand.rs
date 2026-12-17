@@ -606,10 +606,13 @@ impl DemandUnion {
         Ok(effects)
     }
     pub fn detach(&mut self, active: impl Fn(&str) -> bool) -> Effects {
+        self.detach_members(|member| active(&member.owner))
+    }
+    pub fn detach_members(&mut self, active: impl Fn(&MemberId) -> bool) -> Effects {
         let removed: Vec<_> = self
             .members
             .keys()
-            .filter(|member| !active(&member.owner))
+            .filter(|member| !active(member))
             .cloned()
             .collect();
         let mut effects = Effects::default();

@@ -16,6 +16,7 @@ import { UsageLimitNotice } from "./UsageLimitNotice";
 import {
   buildErrorAssistDraft,
   DecisionAssistTrigger,
+  useDecisionAssistAvailable,
 } from "../../decision-assist/public/decisionAssist";
 
 export type ErrorAssistContextValue = {
@@ -66,6 +67,8 @@ export function SessionErrorNotice({ text, errorId }: { text: string; errorId?: 
   const recovery = useFailedTurnRecovery(errorId);
   const usageLimitRecovery = useContext(UsageLimitRecoveryContext);
   const errorAssist = useContext(ErrorAssistContext);
+  const assistAvailable = useDecisionAssistAvailable({ cwd: errorAssist?.cwd });
+  const showErrorAssist = Boolean(errorAssist) && assistAvailable;
   if (text === REMOVED_WORKTREE_ERROR) text = t("Worktree unavailable");
   const message = sessionErrorPresentation(text);
   const missingPath = isMissingPathError(text);
@@ -125,14 +128,14 @@ export function SessionErrorNotice({ text, errorId }: { text: string; errorId?: 
           : undefined
       }
       extra={
-        recoveryNote || errorAssist ? (
+        recoveryNote || showErrorAssist ? (
           <div className="flex flex-wrap items-center gap-2">
             {recoveryNote ? (
               <Text as="div" size="caption" tone="secondary">
                 {recoveryNote}
               </Text>
             ) : null}
-            {errorAssist ? (
+            {showErrorAssist && errorAssist ? (
               <SessionErrorAssistButton
                 assist={errorAssist}
                 errorId={errorId}

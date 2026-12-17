@@ -85,6 +85,23 @@ function accountColor(provider: ProfileProvider, id: string): string {
   return providerAccountColorValue({ provider, id });
 }
 
+async function readTerminalProfilesRegistry(root: string): Promise<Record<string, unknown> | null> {
+  const registry = join(root, "terminal-profiles.json");
+  const registrySize = (await stat(registry).catch(() => null))?.size;
+  if (registrySize === undefined || registrySize > 256 * 1024) return null;
+  const raw = await readFile(registry, "utf8").catch(() => null);
+  if (!raw) return null;
+  try {
+    const value: unknown = JSON.parse(raw);
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null;
+  } catch {
+    /* Malformed registry grants no account selection. */
+    return null;
+  }
+}
+
 /** Safe Host-machine inventory only. An account is listed only with signed-in
  * evidence, checked as a boolean. No credential contents, auth output, email,
  * external profile path or renderer-side account metadata is returned or logged. */
@@ -93,69 +110,77 @@ export async function hostProviderAccounts(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<HostProviderAccountCatalog> {
   const roots = givenRoots ?? (await desktopDataDirs());
-  const catalog: HostProviderAccountCatalog = {};
-  for (const provider of PROFILE_PROVIDERS) {
-    const ids = new Set<string>();
-    for (const root of [...new Set(roots)].slice(0, 16)) {
-      const entries = await readdir(join(root, "provider-accounts", provider), {
-        withFileTypes: true,
-      }).catch(() => []);
-      for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-        if (ids.size >= MAX_CATALOG_ACCOUNTS) break;
-        if (
-          entry.name !== DEFAULT_ACCOUNT_ID &&
-          !entry.name.startsWith(TERMINAL_PREFIX) &&
-          ACCOUNT_ID.test(entry.name) &&
-          (await hasSignedInEvidence(
-            provider,
-            join(root, "provider-accounts", provider, entry.name),
-          ))
-        )
-          ids.add(entry.name);
-      }
-      if (provider === "antigravity") continue;
-      const registry = join(root, "terminal-profiles.json");
-      const registrySize = (await stat(registry).catch(() => null))?.size;
-      if (registrySize !== undefined && registrySize <= 256 * 1024) {
-        const raw = await readFile(registry, "utf8").catch(() => null);
-        try {
-          const value: unknown = raw ? JSON.parse(raw) : null;
-          if (value && typeof value === "object" && !Array.isArray(value)) {
-            for (const key of Object.keys(value).sort()) {
-              if (ids.size >= MAX_CATALOG_ACCOUNTS) break;
+  const uniqueRoots = [...new Set(roots)].slice(0, 16);
+  const registries = await Promise.all(uniqueRoots.map(readTerminalProfilesRegistry));
+  const entries = await Promise.all(
+    PROFILE_PROVIDERS.map(async (provider) => {
+      const ids = new Set<string>();
+      for (let rootIndex = 0; rootIndex < uniqueRoots.length; rootIndex++) {
+        const root = uniqueRoots[rootIndex]!;
+        const dirEntries = await readdir(join(root, "provider-accounts", provider), {
+          withFileTypes: true,
+        }).catch(() => []);
+        const candidates = dirEntries
+          .sort((a, b) => a.name.localeCompare(b.name))
+          .filter(
+            (entry) =>
+              entry.name !== DEFAULT_ACCOUNT_ID &&
+              !entry.name.startsWith(TERMINAL_PREFIX) &&
+              ACCOUNT_ID.test(entry.name),
+          );
+        const evidence = await Promise.all(
+          candidates.map((entry) =>
+            hasSignedInEvidence(provider, join(root, "provider-accounts", provider, entry.name)),
+          ),
+        );
+        for (let index = 0; index < candidates.length; index++) {
+          if (ids.size >= MAX_CATALOG_ACCOUNTS) break;
+          if (evidence[index]) ids.add(candidates[index]!.name);
+        }
+        if (provider === "antigravity") continue;
+        const registry = registries[rootIndex];
+        if (registry) {
+          const terminalCandidates = Object.keys(registry)
+            .sort()
+            .flatMap((key) => {
               const id = key.startsWith(`${provider}:`) ? key.slice(provider.length + 1) : "";
-              const path = (value as Record<string, unknown>)[key];
-              if (
-                id.startsWith(TERMINAL_PREFIX) &&
+              const path = registry[key];
+              return id.startsWith(TERMINAL_PREFIX) &&
                 ACCOUNT_ID.test(id) &&
-                typeof path === "string" &&
-                (await hasSignedInEvidence(provider, path))
-              )
-                ids.add(id);
-            }
+                typeof path === "string"
+                ? [{ id, path }]
+                : [];
+            });
+          const terminalEvidence = await Promise.all(
+            terminalCandidates.map((item) => hasSignedInEvidence(provider, item.path)),
+          );
+          for (let index = 0; index < terminalCandidates.length; index++) {
+            if (ids.size >= MAX_CATALOG_ACCOUNTS) break;
+            if (terminalEvidence[index]) ids.add(terminalCandidates[index]!.id);
           }
-        } catch {
-          /* Malformed registry grants no account selection. */
         }
       }
-    }
-    const duplicateOf =
-      provider === "claude" ? await claudeDefaultDuplicate(ids, roots, env) : undefined;
-    catalog[provider] = [
-      {
-        id: DEFAULT_ACCOUNT_ID,
-        label: "Host default",
-        color: accountColor(provider, DEFAULT_ACCOUNT_ID),
-        ...(duplicateOf ? { duplicateOf } : {}),
-      },
-      ...[...ids].sort().map((id, index) => ({
-        id,
-        label: `${PROFILES[provider].label} account ${index + 1}`,
-        color: accountColor(provider, id),
-      })),
-    ];
-  }
-  return catalog;
+      const duplicateOf =
+        provider === "claude" ? await claudeDefaultDuplicate(ids, roots, env) : undefined;
+      return [
+        provider,
+        [
+          {
+            id: DEFAULT_ACCOUNT_ID,
+            label: "Host default",
+            color: accountColor(provider, DEFAULT_ACCOUNT_ID),
+            ...(duplicateOf ? { duplicateOf } : {}),
+          },
+          ...[...ids].sort().map((id, index) => ({
+            id,
+            label: `${PROFILES[provider].label} account ${index + 1}`,
+            color: accountColor(provider, id),
+          })),
+        ],
+      ] as const;
+    }),
+  );
+  return Object.fromEntries(entries);
 }
 
 /** Read-only validation before a configure transaction mutates its session. */

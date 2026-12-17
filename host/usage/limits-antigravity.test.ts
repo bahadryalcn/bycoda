@@ -5,14 +5,23 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { hostUsageLimitsDeps } from "../server/usage-limits-deps";
 import { fetchGrokRateLimits } from "../../src/integrations/harness/providers/grok/grokQuota";
 import { errorRateLimits, unavailableRateLimits } from "../../src/shared/model/provider-quota";
-import { fetchAntigravityLimits, parseAntigravityUsage } from "./limits-antigravity";
+import * as processModule from "../process";
+import {
+  clearAgyUsageBinaryCache,
+  fetchAntigravityLimits,
+  parseAntigravityUsage,
+} from "./limits-antigravity";
 
 vi.mock("../server/support", () => ({ resolveBinary: {} }));
 vi.mock("../../src/integrations/harness/providers/grok/grokQuota", () => ({
   fetchGrokRateLimits: vi.fn(),
 }));
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  clearAgyUsageBinaryCache();
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
 
 describe("parseAntigravityUsage", () => {
   const now = Date.parse("2026-12-06T00:00:00Z");
@@ -175,6 +184,53 @@ describe("fetchAntigravityLimits", () => {
       );
       expect(run).toHaveBeenCalledWith(path, undefined);
       expect(result.status).toBe("ok");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("caches the discovered agy usage binary across reads and re-scans if removed", async () => {
+    const root = await mkdtemp(join(tmpdir(), "antigravity-usage-cache-"));
+    try {
+      const firstDir = join(root, "first");
+      const secondDir = join(root, "second");
+      await mkdir(firstDir, { recursive: true });
+      await mkdir(secondDir, { recursive: true });
+      const file = process.platform === "win32" ? "agy.exe" : "agy";
+      const firstPath = join(firstDir, file);
+      const secondPath = join(secondDir, file);
+      await writeFile(firstPath, "", { mode: 0o755 });
+      await writeFile(secondPath, "", { mode: 0o755 });
+      vi.stubEnv("PATH", firstDir);
+      vi.stubEnv("LOCALAPPDATA", root);
+      const run = vi.fn(async () => ({
+        stdout: JSON.stringify({ buckets: [{ id: "5h", remaining_fraction: 0.5 }] }),
+        stderr: "",
+      }));
+      const launchSpy = vi.spyOn(processModule, "providerLaunch");
+      const resolveAcp = async () => ({ path: join(root, "antigravity-acp") });
+      await expect(fetchAntigravityLimits(resolveAcp, run)).resolves.toMatchObject({
+        status: "ok",
+      });
+      expect(run).toHaveBeenLastCalledWith(firstPath, undefined);
+      expect(launchSpy).toHaveBeenCalledTimes(1);
+
+      // Repeated read with the same PATH reuses the cached binary without re-scanning PATH.
+      await expect(fetchAntigravityLimits(resolveAcp, run)).resolves.toMatchObject({
+        status: "ok",
+      });
+      expect(launchSpy).toHaveBeenCalledTimes(1);
+
+      // Removing the cached file forces a rescan and discovers the fallback on PATH.
+      vi.stubEnv("PATH", `${firstDir}${process.platform === "win32" ? ";" : ":"}${secondDir}`);
+      await expect(fetchAntigravityLimits(resolveAcp, run)).resolves.toMatchObject({
+        status: "ok",
+      });
+      await rm(firstPath);
+      await expect(fetchAntigravityLimits(resolveAcp, run)).resolves.toMatchObject({
+        status: "ok",
+      });
+      expect(run).toHaveBeenLastCalledWith(secondPath, undefined);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

@@ -219,9 +219,12 @@ function SessionReviewContent({
     const unsubReview = subscribeReviewChanged((id) => {
       if (!id || id === sessionId) schedule();
     });
-    const unsubGit = subscribeGitChanged(() => {
-      if (filesRef.current.length > 0) schedule();
-    });
+    const unsubGit = subscribeGitChanged(
+      () => {
+        if (filesRef.current.length > 0) schedule();
+      },
+      { cwd },
+    );
     const onResume = () => {
       if (filesRef.current.length > 0) schedule();
     };
@@ -234,7 +237,7 @@ function SessionReviewContent({
       unsubReview();
       unsubGit();
     };
-  }, [enabled, load, sessionId, busy]);
+  }, [enabled, load, sessionId, busy, cwd]);
 
   // While the Host records the turn, poll with backoff, a capped attempt count and no polling
   // while the page is hidden; after the cap the card stalls until an explicit refresh or a return

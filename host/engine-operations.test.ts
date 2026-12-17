@@ -249,3 +249,41 @@ it("allows awaited nested operations and retires inherited owners before later c
   expect(await operations.run("a", () => "after failure")).toBe("after failure");
   await operations.drain();
 });
+
+it("validates managed workspace outside the global database writer during updateSession", async () => {
+  const { engine, store, id } = await setup("codex");
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  engine.setManagedTurnHistoryAdapter({
+    workspaceForSession: async () => {
+      entered.resolve();
+      await release.promise;
+      return null;
+    },
+    assertWritable: async () => {},
+    history: {
+      list: async () => [],
+      begin: async () => ({}) as never,
+      end: async () => ({}) as never,
+    },
+    activity: {
+      start: async () => ({ id: "a" }) as never,
+      stop: async () => {},
+    },
+    exactGitRewindEnabled: async () => false,
+  } as never);
+
+  const update = engine.updateSession(id, { title: "Updated without holding writer" });
+  await entered.promise;
+  try {
+    const outcome = await Promise.race([
+      store.db.scope(() => "written"),
+      new Promise((resolve) => setTimeout(resolve, 500, "blocked")),
+    ]);
+    expect(outcome).toBe("written");
+  } finally {
+    release.resolve();
+  }
+  const summary = await update;
+  expect(summary.title).toBe("Updated without holding writer");
+});

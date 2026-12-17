@@ -75,6 +75,17 @@ it("lets an abandoned file query leave without cancelling the shared scan", asyn
   expect((await next).map((entry) => entry.path)).toEqual(["result.txt"]);
 });
 
+it("lets an abandoned indexHostFiles caller leave without cancelling the shared scan", async () => {
+  const root = folder();
+  writeFileSync(join(root, "result.txt"), "");
+  const controller = new AbortController();
+  const first = indexHostFiles(root, controller.signal);
+  const next = indexHostFiles(root);
+  controller.abort();
+  await expect(first).rejects.toMatchObject({ name: "AbortError" });
+  expect(await next).toEqual(["result.txt"]);
+});
+
 it("stops scanning after the first 200 matching paths in index order", async () => {
   const root = folder();
   writeFileSync(join(root, "a.txt"), "");

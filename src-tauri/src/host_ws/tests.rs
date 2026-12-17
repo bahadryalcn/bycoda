@@ -2987,3 +2987,91 @@ fn a_lane_in_reconnect_backoff_reports_retrying_for_the_http_fallback() {
     assert!(broker.route_retrying(&route));
     broker.shutdown();
 }
+
+#[test]
+fn detached_consumer_reattaching_immediately_does_not_leak_previous_subscriptions() {
+    let closed_tx = Arc::new(Mutex::new(None::<mpsc::SyncSender<String>>));
+    let (tx, closed_rx) = mpsc::sync_channel::<String>(4);
+    *closed_tx.lock().unwrap() = Some(tx);
+    let server = Server::spawn(move |listener| async move {
+        let mut socket = accept(&listener).await;
+        hello(
+            &mut socket,
+            &["subscriptions.open", "subscriptions.close"],
+            "host.1",
+        )
+        .await;
+        loop {
+            let Some(Ok(Message::Text(text))) = socket.next().await else {
+                break;
+            };
+            let Ok(request) = serde_json::from_str::<Value>(&text) else {
+                break;
+            };
+            match request["method"].as_str() {
+                Some("subscriptions.open") => {
+                    let wire = request["params"]["subscriptionId"]
+                        .as_str()
+                        .unwrap_or("")
+                        .to_owned();
+                    result(
+                        &mut socket,
+                        &request,
+                        json!({"subscriptionId": wire, "streamId": format!("stream-{wire}")}),
+                    )
+                    .await;
+                }
+                Some("subscriptions.close") => {
+                    let wire = request["params"]["subscriptionId"]
+                        .as_str()
+                        .unwrap_or("")
+                        .to_owned();
+                    result(&mut socket, &request, json!({"accepted": true})).await;
+                    if let Some(sender) = closed_tx.lock().unwrap().as_ref() {
+                        let _ = sender.try_send(wire);
+                    }
+                }
+                _ => {}
+            }
+        }
+    });
+    let route = server.route();
+    let broker = HostWsBroker::default();
+    // Keep a sibling consumer attached so detaching `window.main` keeps the physical pipe alive.
+    broker
+        .attach(&route, "window.keep", Arc::new(|_| {}))
+        .unwrap();
+    broker
+        .attach(&route, "window.main", Arc::new(|_| {}))
+        .unwrap();
+    broker
+        .request(
+            &route,
+            "window.main",
+            "subscriptions.open",
+            json!({"subscriptionId":"sub.old","target":{"kind":"project","projectId":"p.1"}}),
+            RequestOptions::default(),
+        )
+        .unwrap();
+    // Immediately detach and re-attach the same window label before the worker wakes up.
+    broker.detach_machine("machine.1", "window.main");
+    broker
+        .attach(&route, "window.main", Arc::new(|_| {}))
+        .unwrap();
+    // Opening a fresh subscription on the new attachment must retire the old one on upstream
+    // and never collide with the detached runtime's member ID.
+    broker
+        .request(
+            &route,
+            "window.main",
+            "subscriptions.open",
+            json!({"subscriptionId":"sub.old","target":{"kind":"project","projectId":"p.2"}}),
+            RequestOptions::default(),
+        )
+        .unwrap();
+    assert!(
+        closed_rx.recv_timeout(Duration::from_secs(2)).is_ok(),
+        "detached consumer's old subscription was leaked after immediate re-attach"
+    );
+    broker.shutdown();
+}

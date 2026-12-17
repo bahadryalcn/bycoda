@@ -523,8 +523,13 @@ export class PullRequestService {
   async listLinks(projectId: string, sessionId?: string) {
     if (sessionId) await this.assertSession(projectId, sessionId);
     const stored = await this.links.list(sessionId ? { sessionId } : { projectId });
+    const limited = stored.slice(0, 1_000);
+    await this.cache.prefetch(
+      limited.map((link) => link.ref),
+      ["snapshot", "detail"],
+    );
     return {
-      links: await Promise.all(stored.slice(0, 1_000).map((link) => this.decorate(link))),
+      links: await Promise.all(limited.map((link) => this.decorate(link))),
     };
   }
 
@@ -852,6 +857,12 @@ export class PullRequestService {
   ): Promise<{ link: SessionPullRequestLink; labelError?: string }> {
     await this.assertSession(projectId, sessionId);
     const created = await this.provider.createPullRequest(input, INTERACTIVE);
+    const branch = input.head.includes(":")
+      ? input.head.slice(input.head.indexOf(":") + 1)
+      : input.head;
+    for (const key of this.branchReads.keys()) {
+      if (key.endsWith(`\n${branch}`)) this.branchReads.delete(key);
+    }
     const { link } = await this.linkSet(projectId, sessionId, created.ref, "created");
     return { link, ...(created.labelError ? { labelError: created.labelError } : {}) };
   }
@@ -1279,7 +1290,7 @@ export class PullRequestService {
     const current = this.branchReads.get(key);
     if (current) return await current.promise;
     const promise = (async () => {
-      const { origin, upstream } = await git.githubRemotes(checkout);
+      const { origin, upstream } = await git.githubRemotes(checkout, branch);
       let snapshot: PullRequestSnapshot | null = null;
       // A fork's pull request lives in the upstream repository, headed by the fork's owner.
       if (upstream && upstream.toLowerCase() !== origin?.toLowerCase())

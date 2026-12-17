@@ -33,7 +33,7 @@ import {
 } from "../providers/provider-account-styles";
 import { readDisabledModels } from "../providers/disabled-models";
 import { readDisabledProviders } from "../providers/disabled-providers";
-import { providerAuthStatus } from "../providers/provider-auth";
+import { reusedProviderAuthStatus } from "../providers/provider-auth";
 import {
   createProviderAccountStatusCache,
   withProviderAccountStatus,
@@ -51,7 +51,7 @@ export function onProviderAccountStatusChange(listener: () => void): () => void 
 }
 const accountStatuses = createProviderAccountStatusCache({
   probe: async (provider, id) =>
-    providerAuthStatus(provider, (await resolveBinary[provider]()).path, id),
+    reusedProviderAuthStatus(provider, (await resolveBinary[provider]()).path, id),
   onChange: () => {
     for (const listener of accountStatusListeners) listener();
   },

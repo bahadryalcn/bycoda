@@ -19,6 +19,7 @@ import {
   buildSessionAssistDraft,
   DecisionAssistModal,
   useDecisionAssist,
+  useDecisionAssistAvailable,
 } from "../../decision-assist/public/decisionAssist";
 import "./chat-controls.css";
 
@@ -79,6 +80,9 @@ export function ContextMeter({
   const format = useFormat();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+  const assistAvailable = useDecisionAssistAvailable({ cwd: sessionAssist?.cwd });
+  const showSessionAssist =
+    assistAvailable && Boolean(sessionAssist?.onNewSession && contextBlocks.length > 0);
   // Keep the assist modal controller at the meter root so opening it from the transient hover card
   // does not unmount the dialog when hover closes.
   const assist = useDecisionAssist({
@@ -232,7 +236,7 @@ export function ContextMeter({
           </ul>
         </section>
       ) : null}
-      {onCompact || (sessionAssist?.onNewSession && contextBlocks.length > 0) ? (
+      {onCompact || showSessionAssist ? (
         <div
           {...surfaceAttributes(
             { frame: "pane", edge: "block-start" },
@@ -255,7 +259,7 @@ export function ContextMeter({
               {t("Compact now")}
             </Button>
           ) : null}
-          {sessionAssist?.onNewSession && contextBlocks.length > 0 ? (
+          {showSessionAssist && sessionAssist ? (
             <Button
               fullWidth
               size="sm"

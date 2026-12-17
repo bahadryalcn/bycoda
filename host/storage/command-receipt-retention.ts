@@ -50,19 +50,70 @@ export async function initializeCommandReceiptRetention(db: StoreDatabase): Prom
     WHEN EXISTS (SELECT 1 FROM compact_workspace_receipts WHERE scope=NEW.scope AND idempotency_key=NEW.idempotency_key)
     BEGIN SELECT RAISE(ABORT, 'Workspace idempotency key was already used'); END;
   `);
-  // Databases created before compact rows carried a timestamp. Legacy rows get a full window.
+  // Databases created before compact rows carried a timestamp. Legacy rows get a full window,
+  // backfilled once instead of scanning both compact tables on every boot.
+  let needsTimestampBackfill = !(await db
+    .prepare("SELECT 1 FROM metadata WHERE key='compact_receipt_timestamps_backfilled'")
+    .get());
   for (const table of ["compact_command_receipts", "compact_workspace_receipts"]) {
     const columns = await db.prepare(`PRAGMA table_info(${table})`).all();
-    if (!columns.some((column) => column.name === "created_at"))
+    if (!columns.some((column) => column.name === "created_at")) {
       await db.exec(`ALTER TABLE ${table} ADD COLUMN created_at INTEGER`);
-    await db.prepare(`UPDATE ${table} SET created_at=? WHERE created_at IS NULL`).run(Date.now());
+      needsTimestampBackfill = true;
+    }
+    if (needsTimestampBackfill)
+      await db.prepare(`UPDATE ${table} SET created_at=? WHERE created_at IS NULL`).run(Date.now());
     if (!columns.some((column) => column.name === "issued_at"))
       await db.exec(`ALTER TABLE ${table} ADD COLUMN issued_at INTEGER`);
   }
+  if (needsTimestampBackfill)
+    await db
+      .prepare(
+        "INSERT OR REPLACE INTO metadata VALUES ('compact_receipt_timestamps_backfilled', '1')",
+      )
+      .run();
   await db.exec(`
     CREATE INDEX IF NOT EXISTS compact_command_receipts_issued_at ON compact_command_receipts(issued_at);
     CREATE INDEX IF NOT EXISTS compact_workspace_receipts_issued_at ON compact_workspace_receipts(issued_at);
   `);
+}
+
+/** Indexed check before opening a critical FULL-sync prune transaction on startup or periodic runs. */
+export async function hasReceiptsToPrune(
+  db: StoreDatabase,
+  receiptCutoff: number,
+  now: number,
+): Promise<boolean> {
+  const fenceCutoff = now - REPLAY_HORIZON_MS - FENCE_DELETE_MARGIN_MS;
+  if (
+    await db
+      .prepare(
+        `SELECT 1 FROM receipts
+         WHERE created_at < ? AND NOT EXISTS (SELECT 1 FROM desktop_command_delivery d WHERE d.id=receipts.id)
+         LIMIT 1`,
+      )
+      .get(receiptCutoff)
+  )
+    return true;
+  if (
+    await db
+      .prepare("SELECT 1 FROM workspace_mutation_receipts WHERE created_at < ? LIMIT 1")
+      .get(receiptCutoff)
+  )
+    return true;
+  if (
+    await db
+      .prepare(
+        "SELECT 1 FROM compact_command_receipts WHERE issued_at IS NOT NULL AND issued_at < ? LIMIT 1",
+      )
+      .get(fenceCutoff)
+  )
+    return true;
+  return !!(await db
+    .prepare(
+      "SELECT 1 FROM compact_workspace_receipts WHERE issued_at IS NOT NULL AND issued_at < ? LIMIT 1",
+    )
+    .get(fenceCutoff));
 }
 
 export async function readWorkspaceReceipt<T>(

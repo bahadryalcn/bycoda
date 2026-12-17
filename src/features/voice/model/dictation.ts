@@ -6,7 +6,7 @@ import {
 } from "./localVoiceClient";
 import { VoiceVad, pcmBase64, resamplePcm } from "../../../shared/model/voice-realtime/voiceVad";
 import { errorText } from "../../../shared/lib/errors";
-import { openMicrophone, stopMicrophone } from "./microphoneAccess";
+import { openMicrophone, silenceCaptureAudioOutput, stopMicrophone } from "./microphoneAccess";
 import { t } from "../../../shared/i18n";
 import { processDictationText, type DictationProcessingOptions } from "./dictationProcessing";
 import { reportDictationLanguage } from "./dictationActivity";
@@ -150,6 +150,7 @@ export class Dictation {
       for (const track of stream.getTracks())
         track.addEventListener?.("ended", () => this.microphoneLost());
       const audio = (this.audio = new AudioContext({ sampleRate: 16000 }));
+      void silenceCaptureAudioOutput(audio);
       await audio.resume();
       await audio.audioWorklet.addModule(captureUrl);
       if (this.ended()) return this.stopCapture();
@@ -336,8 +337,11 @@ export class Dictation {
       return;
     }
     if (this.previewing) return;
-    const audio = this.phraseAudio(this.previewed + rate * PREVIEW_SECONDS);
-    if (!audio) return;
+    // Long speech is recognized less often, because each preview covers all of it.
+    const step = Math.max(rate * PREVIEW_SECONDS, this.previewed * 0.1);
+    const audio = this.phraseAudio(this.previewed + step);
+    // The Host recognizes at most 30 s at a time; longer phrases keep their last preview until sent.
+    if (!audio || audio.length > rate * 25) return;
     this.previewed = audio.length;
     this.previewing = true;
     const phrase = this.phrase;

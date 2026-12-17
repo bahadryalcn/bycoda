@@ -283,11 +283,13 @@ export async function handleUsageRpc(
       const limits = hostUsageLimitsDeps(environmentId);
       request.result = await readUsageLimits({
         ...limits,
-        accounts: async () =>
-          applyProviderAccountStyles(
-            await limits.accounts(),
-            await readProviderAccountStyles(dependencies.engine.store),
-          ),
+        accounts: async () => {
+          const [accounts, styles] = await Promise.all([
+            limits.accounts(),
+            readProviderAccountStyles(dependencies.engine.store),
+          ]);
+          return applyProviderAccountStyles(accounts, styles);
+        },
       });
       break;
     case HOST_USAGE_QUOTA_HISTORY_METHOD: {

@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { HostStore } from "../store";
 import { HARNESSES } from "../../src/shared/model/harnessIdentity";
 import {
@@ -50,4 +50,24 @@ it("distinguishes a list never published from an empty one and an invalid stored
     await store.close();
     await rm(root, { recursive: true, force: true });
   }
+});
+
+it("reads through readScope without taking the writer lock and tolerates a missing table", async () => {
+  const scope = vi.fn();
+  const readScope = vi.fn((fn: () => Promise<unknown>) => fn());
+  const store = {
+    ready: Promise.resolve(),
+    db: {
+      scope,
+      readScope,
+      prepare: () => ({
+        get: async () => {
+          throw new Error("no such table: host_settings");
+        },
+      }),
+    },
+  };
+  await expect(readDisabledProviders(store as never)).resolves.toBeUndefined();
+  expect(readScope).toHaveBeenCalledTimes(1);
+  expect(scope).not.toHaveBeenCalled();
 });

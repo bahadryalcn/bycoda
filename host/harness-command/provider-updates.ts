@@ -62,23 +62,35 @@ async function npmVersion(url: string): Promise<string | undefined> {
   return typeof version === "string" && version.trim() ? version.trim() : undefined;
 }
 
-/** The newest release of a provider CLI. */
-export async function latestProviderVersion(provider: HarnessUpdatableProvider): Promise<string> {
-  const feed = FEEDS[provider];
-  if (feed === "cursor") {
-    const script = await fetchText(CURSOR_INSTALL_URL, "text/plain");
-    const build = script.match(/downloads\.cursor\.com\/lab\/([0-9][A-Za-z0-9.-]*)\//)?.[1];
-    if (!build) throw new Error("Cursor install script names no build");
-    return build;
-  }
-  if ("npm" in feed) {
-    const version = await npmVersion(`${REGISTRY_URL}/${feed.npm}/latest`);
-    if (!version) throw new Error("npm registry returned no version");
-    return version;
-  }
-  const line = (await fetchText(feed.text, "text/plain")).split(/\r?\n/)[0]?.trim() ?? "";
-  if (!/\d/.test(line) || line.length > 128) throw new Error(`${feed.text} returned no version`);
-  return line;
+const latestInFlight = new Map<HarnessUpdatableProvider, Promise<string>>();
+
+/** The newest release of a provider CLI. Concurrent lookups for the same provider share one request. */
+export function latestProviderVersion(provider: HarnessUpdatableProvider): Promise<string> {
+  const existing = latestInFlight.get(provider);
+  if (existing) return existing;
+  const pending = (async () => {
+    const feed = FEEDS[provider];
+    if (feed === "cursor") {
+      const script = await fetchText(CURSOR_INSTALL_URL, "text/plain");
+      const build = script.match(/downloads\.cursor\.com\/lab\/([0-9][A-Za-z0-9.-]*)\//)?.[1];
+      if (!build) throw new Error("Cursor install script names no build");
+      return build;
+    }
+    if ("npm" in feed) {
+      const version = await npmVersion(`${REGISTRY_URL}/${feed.npm}/latest`);
+      if (!version) throw new Error("npm registry returned no version");
+      return version;
+    }
+    const line = (await fetchText(feed.text, "text/plain")).split(/\r?\n/)[0]?.trim() ?? "";
+    if (!/\d/.test(line) || line.length > 128) throw new Error(`${feed.text} returned no version`);
+    return line;
+  })();
+  latestInFlight.set(provider, pending);
+  const done = () => {
+    if (latestInFlight.get(provider) === pending) latestInFlight.delete(provider);
+  };
+  pending.then(done, done);
+  return pending;
 }
 
 const running = new Map<string, { cancelled: boolean; stop?: () => void }>();

@@ -88,6 +88,16 @@ export async function hostSupports(cwd: string, capability: string): Promise<boo
   return (await machineCapabilities(host.machine)).includes(capability);
 }
 
+/** Session-scoped refusals prove the project and machine route itself are still valid. */
+const SESSION_SCOPE_REFUSAL =
+  /^Host rejected request: (?:Session not found on this machine|Session belongs to another project\.)$/;
+
+function isSessionScopeRefusal(error: unknown): boolean {
+  const message =
+    typeof error === "string" ? error : error instanceof Error ? error.message : String(error);
+  return SESSION_SCOPE_REFUSAL.test(message);
+}
+
 export async function hostFeatureRequest<T>(
   cwd: string,
   capability: string,
@@ -98,8 +108,9 @@ export async function hostFeatureRequest<T>(
   try {
     return await remoteRequest<T>(machine.id, method, { ...params, projectId });
   } catch (error) {
-    // A removed project or replaced machine must be resolved again next time.
-    resolved.delete(cwd);
+    // A removed project or replaced machine must be resolved again next time;
+    // a session-only refusal does not invalidate the project's Host mapping.
+    if (!isSessionScopeRefusal(error)) resolved.delete(cwd);
     throw error;
   }
 }

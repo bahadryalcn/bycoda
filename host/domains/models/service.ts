@@ -36,14 +36,10 @@ export function createModelsService(ports: ModelsPorts) {
       const params = options.legacy ? raw : ModelsListParamsSchema.parse(raw);
       const accounts = await ports.accounts();
       await assertDomainAuthority(context);
-      const catalog = await ports.read(
-        params.projectId,
-        params.progressive === true,
-        params.refresh === true,
-      );
       // A failed settings read rejects the list: serving the catalog unfiltered would show
       // models the owner turned off as selectable. `undefined` still means "never published".
-      const [disabled, disabledProviders] = await Promise.all([
+      const [catalog, disabled, disabledProviders] = await Promise.all([
+        ports.read(params.projectId, params.progressive === true, params.refresh === true),
         ports.disabledModels?.(),
         ports.disabledProviders?.(),
       ]);

@@ -171,3 +171,47 @@ it.each(["resume", "worklet"])("closes tracks and context after %s failure", asy
   expect(stop).toHaveBeenCalledTimes(1);
   expect(close).toHaveBeenCalledTimes(1);
 });
+
+it.each(["supported", "rejected", "throws"])(
+  "keeps capture working with a %s silent sink",
+  async (mode) => {
+    const setSinkId = vi.fn(() => {
+      if (mode === "throws") throw new TypeError("Unsupported sink");
+      if (mode === "rejected") return Promise.reject(new Error("Unavailable"));
+      return Promise.resolve();
+    });
+    const close = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal(
+      "AudioContext",
+      class {
+        sampleRate = 16000;
+        state = "running";
+        destination = {};
+        setSinkId = setSinkId;
+        close = close;
+        resume = vi.fn().mockResolvedValue(undefined);
+        audioWorklet = { addModule: vi.fn().mockResolvedValue(undefined) };
+        createMediaStreamSource = vi.fn(() => ({ connect: vi.fn(), disconnect: vi.fn() }));
+      },
+    );
+    vi.stubGlobal(
+      "AudioWorkletNode",
+      class {
+        port = { onmessage: null };
+        connect = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia: vi.fn() },
+    });
+    const capture = await localWakeDeps({ config: {} }).openCapture(
+      () => {},
+      new AbortController().signal,
+    );
+    expect(setSinkId).toHaveBeenCalledWith({ type: "none" });
+    capture.close();
+    expect(close).toHaveBeenCalledTimes(1);
+  },
+);

@@ -174,11 +174,13 @@ export function createHostModelRoutingService(ports: {
                   entry,
                 ]),
               );
-              for (const { harness, providerAccountId } of targets.values()) {
-                const left = QUOTA_WARM_TIMEOUT_MS - elapsedSince(started);
-                if (left <= 0) break;
-                await quota.warm(harness, left, providerAccountId);
-              }
+              await Promise.all(
+                [...targets.values()].map(async ({ harness, providerAccountId }) => {
+                  const left = QUOTA_WARM_TIMEOUT_MS - elapsedSince(started);
+                  if (left <= 0) return;
+                  await quota.warm(harness, left, providerAccountId);
+                }),
+              );
             })()
           : undefined,
       ]);

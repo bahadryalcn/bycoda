@@ -356,7 +356,7 @@ export class DeviceHost {
   private touchInventory?: { key: string; at: number; devices: Promise<DeviceSummary[]> };
   /** Live H.264 view; long-poll reads stay outside the per-device lane. */
   readonly streams = new DeviceStreams({
-    device: (id) => this.device(id),
+    device: (id) => this.device(id, true),
     platform: () => this.platform,
     iosVideo: (id, signal, publish) => {
       if (!this.origin)
@@ -560,8 +560,7 @@ export class DeviceHost {
     return result;
   }
 
-  // Touch needs only the current ADB serial, never AVD names or the optional hub.
-  // Share one native read across preparation, the first press and rapid taps.
+  // Touch and preview need only the current ADB serial. Share one native read.
   private async runningAndroid(id: string) {
     const key = this.discoveryKey();
     let cached = this.touchInventory;
@@ -574,7 +573,9 @@ export class DeviceHost {
       });
     }
     const devices = await cached.devices;
-    return this.touchInventory === cached && devices.some((device) => device.id === id);
+    return this.touchInventory === cached && this.discoveryKey() === key
+      ? devices.find((device) => device.id === id && device.booted)
+      : undefined;
   }
 
   async sendTouch(
@@ -1245,8 +1246,14 @@ export class DeviceHost {
     }
     return inventory;
   }
-  private async device(id: string) {
+  private async device(id: string, preview = false) {
     if (typeof id !== "string" || !id || id.length > 200) throw new Error("Invalid device ID");
+    // On reconnect a live serial can be ready long before the stopped AVD catalog.
+    // Retain full discovery for hub targets and any existing authoritative refresh.
+    if (preview && this.platform === "win32" && !this.discovery && this.findAndroidBinary("adb")) {
+      const online = await this.runningAndroid(id);
+      if (online && !this.discovery) return online;
+    }
     // Start one shared refresh before expiry while a device is active. Never use retained
     // presentation data after expiry, an SDK change, or a fresh native removal.
     if (this.discovery) {
@@ -1567,7 +1574,7 @@ export class DeviceHost {
     effect?: DeviceEffectContext,
     maxEdge?: number,
   ): Promise<DeviceFrame> {
-    const device = await this.device(id);
+    const device = await this.device(id, true);
     await assertDeviceAuthority(effect);
     if (!device.booted)
       throw new HostDomainRefusalError(

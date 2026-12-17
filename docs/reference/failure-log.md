@@ -808,6 +808,16 @@ ACP turn or stream step, reset at the next turn, and test a partial final update
   operation stays near 50 ms: split bulk index or cleanup work into short
   transactions and keep the visible state consistent between them. To find such a
   read, sample per-thread CPU of the Host and trace the store workers' statements.
+  Exercise committed reads with a writer deliberately held. Keep filesystem
+  checks outside that writer. Mirror only changed turns and batch small CLI logs
+  with their scan offsets so that a failed transaction remains replayable.
+
+### A reattached window exhausted the live subscription limit
+
+The same window label could become active again before the worker observed
+its removal. Bind each subscription to the consumer lifetime, retire stale
+members before admitting replacements and count pending closes against capacity.
+Test immediate reattachment and late open replies with all slots occupied.
 
 ### Existing conversation lost its account marker
 

@@ -220,6 +220,20 @@ it.each([false, true])(
 it("forwards strict checkpoint command input metadata without reading a new floor into the intent", async () => {
   const f = await fixture();
   const commands = new WorkspaceCommands(f.store, async (_id, work) => work(), f.checkpoints);
+  const cancelled = AbortSignal.abort(new Error("Caller disconnected"));
+  await expect(
+    commands.run(
+      "session_checkpoint_status",
+      {
+        cwd: f.cwd,
+        sessionId: "session",
+        authorityGeneration: 2,
+      },
+      "local",
+      undefined,
+      { signal: cancelled },
+    ),
+  ).rejects.toThrow("Caller disconnected");
   const reviewed = (await commands.run("session_checkpoint_status", {
     cwd: f.cwd,
     sessionId: "session",

@@ -1,8 +1,12 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { StoreDatabase } from "../store-db";
 import { ProviderInboxBridge } from "./provider-inbox";
 import type { RemoteInboxOperation } from "../../src/features/inbox/model/remoteInbox";
 const databases: StoreDatabase[] = [];
+const tempDirs: string[] = [];
 const read: RemoteInboxOperation = { action: "providers" };
 const write: RemoteInboxOperation = {
   action: "comment",
@@ -32,6 +36,7 @@ function setup() {
 }
 afterEach(async () => {
   for (const db of databases.splice(0)) await db.close();
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 describe("desktop provider inbox job bridge", () => {
   it("dispatches messages once to a local desktop and keeps text out of job storage", async () => {
@@ -290,5 +295,34 @@ describe("desktop provider inbox job bridge", () => {
     const result = await bridge.result("client", "send-1");
     expect(result.state).toBe("uncertain");
     expect(result.error).not.toContain("private-key");
+  });
+  it("answers an idle heartbeat beside a held writer queue without stalling", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bycoda-inbox-beat-"));
+    tempDirs.push(dir);
+    const db = new StoreDatabase(join(dir, "host.db"));
+    databases.push(db);
+    await db.scope(() => db.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000"));
+    const bridge = new ProviderInboxBridge(db, () => 100_000);
+    await bridge.ready;
+
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const writer = db.scope(async () => {
+      entered.resolve();
+      await release.promise;
+    });
+    await entered.promise;
+    try {
+      const outcome = await Promise.race([
+        bridge.beat("native", "desktop", { version: 1 }),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error("idle inbox beat waited behind writer")), 1_000),
+        ),
+      ]);
+      expect(outcome).toEqual({ jobs: [], acked: [] });
+    } finally {
+      release.resolve();
+      await writer;
+    }
   });
 });

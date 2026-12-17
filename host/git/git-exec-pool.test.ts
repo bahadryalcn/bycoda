@@ -428,3 +428,54 @@ it("stops grandchildren when the pool closes", async () => {
   await pending;
   await expectTreeStopped(grandchild);
 });
+
+it("runs at least four control commands concurrently and labels taskkill safely", async () => {
+  pool = new GitExecPool(1, 16);
+  const directory = await markerDirectory();
+  const controls = Array.from({ length: 4 }, (_, index) => {
+    const marker = join(directory, `control-${index}`);
+    return {
+      marker,
+      result: node(waitingChild(marker), { lane: "control" }).catch((error) => error),
+    };
+  });
+  await Promise.all(controls.map(({ marker }) => waitForPid(marker)));
+  await pool.close();
+  for (const { result } of controls) expect(await result).toMatchObject({ code: "ECANCELED" });
+
+  warn.mockClear();
+  vi.useFakeTimers({ toFake: ["performance"] });
+  pool = new GitExecPool(
+    1,
+    8,
+    () =>
+      new Worker(
+        `const { parentPort } = require("node:worker_threads");
+      parentPort.on("message", ({ type }) => { if (type === "close") parentPort.close(); });`,
+        { eval: true, execArgv: [] },
+      ),
+    2,
+    1,
+    1,
+  );
+  const active = pool
+    .exec("C:/Windows/System32/taskkill.exe", ["/PID", "99999", "/T", "/F"], {
+      timeout: 10_000,
+      lane: "control",
+    })
+    .catch((error) => error);
+  try {
+    await expect(
+      pool.exec("C:/Windows/System32/taskkill.exe", ["/PID", "99998", "/T", "/F"], {
+        timeout: 10,
+        lane: "control",
+      }),
+    ).rejects.toMatchObject({ code: "ETIMEDOUT" });
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      "git pool busy lane=control waitedMs=0 queued=1 active=1 top=taskkill:2 suppressed=0",
+    );
+  } finally {
+    await pool.close();
+    await active;
+  }
+});

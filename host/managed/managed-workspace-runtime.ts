@@ -81,25 +81,36 @@ export function createManagedWorkspaceRuntime(
     await store.project(workspace.projectId);
     return { ...workspace, path: await canonicalWorkspaceEntry(workspace.path) };
   };
+  const listRaw = async (): Promise<ManagedWorkspace[]> =>
+    store.db.readScope(async () => {
+      const [projects, workspaces] = await Promise.all([
+        store.projects(),
+        store.managedWorkspaces({ environmentId: store.environmentId }),
+      ]);
+      const byProject = new Map<string, ManagedWorkspace[]>();
+      for (const workspace of workspaces) {
+        const group = byProject.get(workspace.projectId);
+        if (group) group.push(workspace);
+        else byProject.set(workspace.projectId, [workspace]);
+      }
+      const ordered: ManagedWorkspace[] = [];
+      for (const project of projects) {
+        const group = byProject.get(project.id);
+        if (group) ordered.push(...group);
+      }
+      return ordered;
+    });
   const list = async () =>
     Promise.all(
-      (
-        await Promise.all(
-          (await store.projects()).map((project) =>
-            store.managedWorkspaces({ projectId: project.id, environmentId: store.environmentId }),
-          ),
-        )
-      )
-        .flat()
-        .map(async (workspace) => {
-          try {
-            return { ...workspace, path: await canonicalWorkspaceEntry(workspace.path) };
-          } catch {
-            // Keep unavailable rows visible for recovery. A targeted operation
-            // must validate its own entry without blocking unrelated workspaces.
-            return workspace;
-          }
-        }),
+      (await listRaw()).map(async (workspace) => {
+        try {
+          return { ...workspace, path: await canonicalWorkspaceEntry(workspace.path) };
+        } catch {
+          // Keep unavailable rows visible for recovery. A targeted operation
+          // must validate its own entry without blocking unrelated workspaces.
+          return workspace;
+        }
+      }),
     );
   const probe = async (workspaceId: string) =>
     (await options.probe?.(await get(workspaceId))) ?? [];
@@ -357,13 +368,14 @@ export function createManagedWorkspaceRuntime(
     workspaceForSession: async (value) => {
       const id = value.session.workspaceId;
       if (!id) {
-        const cwd = await canonicalWorkspaceDirectory(
-          value.session.worktreeCwd ?? value.session.cwd,
+        const [cwd, registered] = await Promise.all([
+          canonicalWorkspaceDirectory(value.session.worktreeCwd ?? value.session.cwd),
+          listRaw(),
+        ]);
+        const registeredPaths = await Promise.all(
+          registered.map((item) => canonicalWorkspaceDirectory(item.path).catch(() => item.path)),
         );
-        for (const registered of await list()) {
-          const registeredPath = await canonicalWorkspaceDirectory(registered.path).catch(
-            () => registered.path,
-          );
+        for (const registeredPath of registeredPaths) {
           if (inManagedWorkspace(cwd, registeredPath))
             throw new Error(
               "This managed directory requires its authoritative workspace identity; create a separate managed workspace",
@@ -575,13 +587,12 @@ export function createManagedWorkspaceRuntime(
         await step("fetch-refs", async () => {
           // Best effort and isolated per repository: a crash can leave fetch landing refs behind.
           const repositories = new Set<string>();
-          for (const project of await store.projects()) repositories.add(project.cwd);
-          for (const workspace of await list())
-            for (const sibling of await store.workspaceSiblings({
-              workspaceId: workspace.id,
-              committedOnly: true,
-            }))
-              repositories.add(sibling.repository);
+          const [projects, siblingRepos] = await Promise.all([
+            store.projects(),
+            store.committedSiblingRepositories(),
+          ]);
+          for (const project of projects) repositories.add(project.cwd);
+          for (const repo of siblingRepos) repositories.add(repo);
           // Repositories are independent, so a few run at once (the Git pool's own width) instead
           // of one after another; few enough to stay below the pool's queue limit. This stays
           // before `listen`: it deletes every landing ref, including one a live fetch would own.

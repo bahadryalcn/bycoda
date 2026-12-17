@@ -46,8 +46,37 @@ const ABANDONED_REQUEST = new Set<RequestOutcome>(["cancelled", "disconnected", 
 type StartPhases = Partial<Record<"probe" | "recognizer" | "speech", StartPhase>>;
 
 function recognizerKey(config: VoiceRuntimeConfig): string {
-  const { ttsPath: _ttsPath, engine: _engine, voiceId: _voiceId, ...recognizer } = config;
-  return JSON.stringify(recognizer);
+  const {
+    ttsPath: _ttsPath,
+    engine: _engine,
+    voiceId: _voiceId,
+    natural,
+    dictationLanguage,
+    dictationSilenceFilter,
+    ...recognizer
+  } = config;
+  // `natural` affects the recognizer only when it selects an owned GGUF model (`natural === false`).
+  // `"auto"` language and `true` silence filter match the Python worker's defaults.
+  return JSON.stringify({
+    ...recognizer,
+    ...(ownedGgufModel(homedir(), config.whisperPath) ? { natural } : {}),
+    ...(dictationLanguage && dictationLanguage !== "auto" ? { dictationLanguage } : {}),
+    ...(dictationSilenceFilter === false ? { dictationSilenceFilter: false } : {}),
+  });
+}
+
+/** Installation fields that `inspectVoiceRuntime` actually checks; ignores dictation/voice preferences. */
+function probeKey(config: VoiceRuntimeConfig): string {
+  return JSON.stringify({
+    ...(config.python ? { python: config.python } : {}),
+    ...(config.whisperPath ? { whisperPath: config.whisperPath } : {}),
+    ...(config.whisperModel ? { whisperModel: config.whisperModel } : {}),
+    ...(config.whisperExact ? { whisperExact: config.whisperExact } : {}),
+    ...(config.ttsPath ? { ttsPath: config.ttsPath } : {}),
+    natural: config.natural !== false,
+    ...(config.engine ? { engine: config.engine } : {}),
+    ...(config.device ? { device: config.device } : {}),
+  });
 }
 
 async function timeStartPhase<T>(
@@ -157,6 +186,8 @@ export class LocalVoiceService {
   private warm?: ReturnType<typeof setTimeout>;
   /** Last ready probe; survives `close` so reconnecting skips the Python scan. */
   private probe?: { key: string; at: number; found: VoiceRuntimeStatus };
+  /** In-flight installation probes coalesced by normalized `probeKey`. */
+  private probing = new Map<string, Promise<VoiceRuntimeStatus>>();
   private probeRevision = 0;
 
   /** `cloudKey` (Host vault) enables the ElevenLabs reply voice; omitted, it reports no key. */
@@ -322,7 +353,7 @@ export class LocalVoiceService {
       join("Voice settings changed. Disconnect voice in other windows before reconnecting.");
     if (!this.loading) {
       if (value !== undefined) {
-        const found = await this.inspectInstallation(key, config, phases);
+        const found = await this.inspectInstallation(config, phases);
         if (!found.ready) {
           refusal.reason = "probe";
           const page = recognitionOnly ? "Dictation" : "Voice assistant";
@@ -349,7 +380,7 @@ export class LocalVoiceService {
     }
     if (adopt) {
       // The dictation probe did not look for speech files; this call's settings must be installed.
-      const found = await this.inspectInstallation(key, config, phases);
+      const found = await this.inspectInstallation(config, phases);
       if (!found.ready) {
         refusal.reason = "probe";
         throw new Error(
@@ -413,33 +444,44 @@ export class LocalVoiceService {
       cloudKey: async (provider) => Boolean(await this.dependencies.cloudKey?.(provider)),
     });
     if (config.natural === false && revision === this.probeRevision) {
-      const key = JSON.stringify(config);
+      const key = probeKey(config);
       if (found.ready) this.probe = { key, at: monotonicNow(), found };
       else if (this.probe?.key === key) this.probe = undefined;
     }
     return found;
   }
 
-  private async inspectInstallation(key: string, config: VoiceRuntimeConfig, phases: StartPhases) {
+  private async inspectInstallation(config: VoiceRuntimeConfig, phases: StartPhases) {
+    const key = probeKey(config);
     const known = this.probe;
     if (known?.key === key && elapsedSince(known.at) < VOICE_PROBE_REUSE_MS) {
       phases.probe = { at: monotonicNow(), outcome: "cached", ms: 0 };
       return known.found;
     }
+    const existing = this.probing.get(key);
+    if (existing) {
+      const found = await timeStartPhase(phases, "probe", () => existing);
+      if (!found.ready && phases.probe) phases.probe.outcome = "not-ready";
+      return found;
+    }
     const revision = ++this.probeRevision;
     const cloudKey = this.dependencies.cloudKey;
-    const found = await timeStartPhase(phases, "probe", () =>
-      measure("voice.local.start.inspect", () =>
-        inspectVoiceRuntime(config, {
-          readinessOnly: true,
-          cloudKey: async (provider) => Boolean(await cloudKey?.(provider)),
-        }),
-      ),
+    const scan = measure("voice.local.start.inspect", () =>
+      inspectVoiceRuntime(config, {
+        readinessOnly: true,
+        cloudKey: async (provider) => Boolean(await cloudKey?.(provider)),
+      }),
     );
-    if (!found.ready && phases.probe) phases.probe.outcome = "not-ready";
-    if (revision === this.probeRevision)
-      this.probe = found.ready ? { key, at: monotonicNow(), found } : undefined;
-    return found;
+    this.probing.set(key, scan);
+    try {
+      const found = await timeStartPhase(phases, "probe", () => scan);
+      if (!found.ready && phases.probe) phases.probe.outcome = "not-ready";
+      if (revision === this.probeRevision)
+        this.probe = found.ready ? { key, at: monotonicNow(), found } : undefined;
+      return found;
+    } finally {
+      if (this.probing.get(key) === scan) this.probing.delete(key);
+    }
   }
 
   /**
@@ -480,6 +522,7 @@ export class LocalVoiceService {
   forgetRuntime() {
     this.probeRevision++;
     this.probe = undefined;
+    this.probing.clear();
   }
 
   keepAlive(lease: unknown) {

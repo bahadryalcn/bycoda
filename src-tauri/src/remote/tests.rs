@@ -2886,3 +2886,104 @@ fn missing_key_recovery_does_not_cache_cleared_secrets_if_key_returns() {
     credential_store::set_test_key_state(&path, None);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn retrying_ws_and_http_fallback_share_one_deadline_and_skip_local_refusal_restack() {
+    use std::cell::Cell;
+    use std::time::{Duration, Instant};
+
+    assert!(!super::http_fallback_to_retrying_ws(
+        super::transport_health::LOCAL_HOST_REFUSED
+    ));
+    assert!(!super::http_fallback_to_retrying_ws(
+        super::transport_health::LOCAL_HOST_UPDATING
+    ));
+    assert!(super::http_fallback_to_retrying_ws(
+        "Host rejected request: Unsupported host method"
+    ));
+    assert!(super::http_fallback_to_retrying_ws(
+        super::CONNECTION_REFUSED
+    ));
+    assert!(!super::http_fallback_to_retrying_ws(
+        "Host rejected request: Workspace is busy"
+    ));
+
+    // When WS is already retrying and local HTTP returned LOCAL_HOST_REFUSED,
+    // do not stack another retrying WS admission wait.
+    let ws_called = Cell::new(false);
+    let result = super::dispatch_ws_or_http(
+        true,
+        Instant::now() + Duration::from_secs(10),
+        |_| {
+            ws_called.set(true);
+            Err(super::WsFailure::local("RPC_WS_DEADLINE", "deadline"))
+        },
+        |_| Ok(json!({})),
+        |_| Err(super::transport_health::LOCAL_HOST_REFUSED.into()),
+    );
+    assert_eq!(
+        result.unwrap_err(),
+        super::transport_health::LOCAL_HOST_REFUSED
+    );
+    assert!(!ws_called.get());
+
+    // WS-only method over retrying lane still falls back to WS while deadline remains.
+    let ws_called = Cell::new(false);
+    let ws_bound = Cell::new(None);
+    let result = super::dispatch_ws_or_http(
+        true,
+        Instant::now() + Duration::from_secs(10),
+        |bound| {
+            ws_called.set(true);
+            ws_bound.set(bound);
+            Err(super::WsFailure::local("RPC_WS_REMOTE", "ws ran"))
+        },
+        |_| Ok(json!({})),
+        |_| Err("Host rejected request: Unsupported host method".into()),
+    );
+    assert!(ws_called.get());
+    assert!(ws_bound.get().is_none());
+    assert_eq!(result.unwrap_err(), "Host rejected request: ws ran");
+
+    // In WS-first mode, an elapsed shared deadline skips HTTP instead of stacking a fresh 30s/10s wait.
+    let http_called = Cell::new(false);
+    let expired = Instant::now() - Duration::from_millis(1);
+    let result = super::dispatch_ws_or_http(
+        false,
+        expired,
+        |_| {
+            Err(super::WsFailure::local(
+                "RPC_WS_DEADLINE",
+                "admission elapsed",
+            ))
+        },
+        |_| Ok(json!({})),
+        |_| {
+            http_called.set(true);
+            Ok(json!({}))
+        },
+    );
+    assert!(!http_called.get());
+    assert!(result.unwrap_err().contains("RPC_WS_DEADLINE"));
+
+    // When time remains after a WS failure, HTTP receives the exact shared deadline.
+    let shared_deadline = Instant::now() + Duration::from_secs(20);
+    let observed_http_deadline = Cell::new(None);
+    let result = super::dispatch_ws_or_http(
+        false,
+        shared_deadline,
+        |_| {
+            Err(super::WsFailure::local(
+                "RPC_WS_DEADLINE",
+                "admission elapsed",
+            ))
+        },
+        |_| Ok(json!({})),
+        |deadline| {
+            observed_http_deadline.set(Some(deadline));
+            Ok(json!({"ok": true}))
+        },
+    );
+    assert_eq!(result.unwrap(), json!({"ok": true}));
+    assert_eq!(observed_http_deadline.get(), Some(shared_deadline));
+}

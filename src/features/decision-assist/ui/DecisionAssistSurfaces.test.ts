@@ -12,6 +12,10 @@ import { RetryFailedTurn } from "../../sessions/ui/RetryFailedTurn";
 import { TaskDetail } from "../../tasks/ui/TaskDetail";
 import type { BoardTask } from "../../tasks/model/taskClient";
 import type { Session } from "../../sessions/model/session";
+import {
+  invalidateDecisionAssistAvailability,
+  seedDecisionAssistAvailabilityForTest,
+} from "../model/decisionAssistAvailability";
 
 const rpcMocks = vi.hoisted(() => ({
   localHostRequest: vi.fn(),
@@ -42,6 +46,8 @@ beforeEach(() => {
   );
   rpcMocks.localHostRequest.mockReset();
   rpcMocks.remoteRequest.mockReset();
+  seedDecisionAssistAvailabilityForTest({}, true);
+  seedDecisionAssistAvailabilityForTest({ machineId: "m-1" }, true);
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -49,6 +55,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(async () => root.unmount());
+  invalidateDecisionAssistAvailability();
   host.remove();
   vi.unstubAllGlobals();
 });

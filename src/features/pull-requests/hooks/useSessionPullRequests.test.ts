@@ -26,4 +26,16 @@ describe("cachedPullRequestLinks", () => {
     expect(cachedPullRequestLinks(client, "/repo").map((entry) => entry.id)).toEqual(["a", "b"]);
     expect(cachedPullRequestLinks(client, "/missing")).toEqual([]);
   });
+
+  it("does not retry definitive session-not-found refusals on pullRequests.links", () => {
+    const query = pullRequestLinksQuery("/repo", "draft-1");
+    const retry = query.retry as (failureCount: number, error: unknown) => boolean;
+    expect(typeof retry).toBe("function");
+    expect(retry(0, new Error("Host rejected request: Session not found on this machine"))).toBe(
+      false,
+    );
+    expect(retry(0, "Host rejected request: Session belongs to another project.")).toBe(false);
+    expect(retry(0, new Error("Machine is unreachable"))).toBe(true);
+    expect(retry(3, new Error("Machine is unreachable"))).toBe(false);
+  });
 });

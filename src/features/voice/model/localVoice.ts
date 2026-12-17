@@ -16,7 +16,7 @@ import { errorText } from "../../../shared/lib/errors";
 import { removeSpeechFillers, speechTranscript } from "./voiceTranscript";
 import type { TranscriptUtterance } from "./liveTranscript";
 import { MICROPHONE_KEPT_NOTICE, openVoiceMicrophone, swapMicrophone } from "./microphoneSwap";
-import { stopMicrophone } from "./microphoneAccess";
+import { silenceCaptureAudioOutput, stopMicrophone } from "./microphoneAccess";
 import { VOICE_MICROPHONE_STEP_MS, voiceConnectionStep } from "./voiceConnectionStep";
 import { t } from "../../../shared/i18n";
 import { elapsedSince, monotonicNow } from "../../../shared/lib/time/timestamps";
@@ -200,6 +200,7 @@ export class LocalVoice {
       for (const track of this.stream.getAudioTracks()) track.onended = this.microphoneLost;
       navigator.mediaDevices?.addEventListener?.("devicechange", this.deviceChanged);
       this.audio = new AudioContext({ sampleRate: 16000 });
+      void silenceCaptureAudioOutput(this.audio);
       await this.audio.resume();
       await this.audio.audioWorklet.addModule(captureUrl);
       if (this.closed) return;

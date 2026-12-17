@@ -223,34 +223,153 @@ export function inlineAnswerText({ groups }: InlineQuestionSet, reply: UserQuest
   return answers.join("\n");
 }
 
+export type InlineQuestionAnswerEntry = { prompt: string; answers: string[] };
+
+/**
+ * Matches a user reply produced by `inlineAnswerText` against the printed question set
+ * immediately preceding it. Returns structured question/answer pairs only when every
+ * question 1..N is answered in order; arbitrary user messages return null.
+ */
+export function parseInlineQuestionAnswers(
+  { groups }: InlineQuestionSet,
+  text: string,
+): InlineQuestionAnswerEntry[] | null {
+  if (!groups.length || !text.startsWith("1) ")) return null;
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  const buckets: { first: string; extra: string[] }[] = [];
+  for (const line of lines) {
+    const nextNumber = buckets.length + 1;
+    const prefix = `${nextNumber}) `;
+    if (line.startsWith(prefix)) {
+      buckets.push({ first: line.slice(prefix.length), extra: [] });
+      continue;
+    }
+    if (!buckets.length) return null;
+    buckets[buckets.length - 1]!.extra.push(line);
+  }
+  if (buckets.length !== groups.length) return null;
+  const result: InlineQuestionAnswerEntry[] = [];
+  for (const [i, group] of groups.entries()) {
+    const bucket = buckets[i]!;
+    const first = bucket.first.trim();
+    const extra = bucket.extra.join("\n").trim();
+    if (!first) return null;
+    const matchedOption = group.options.find((option) => {
+      const detail = option.description ? ` — ${option.description}` : "";
+      const full = `[${option.index}] ${option.title}${detail}`;
+      const short = `[${option.index}] ${option.title}`;
+      return first === full || first === short;
+    });
+    if (matchedOption) {
+      const detail = matchedOption.description ? ` — ${matchedOption.description}` : "";
+      const primary = `${matchedOption.title}${detail}`;
+      result.push({
+        prompt: group.prompt,
+        answers: extra ? [primary, extra] : [primary],
+      });
+    } else {
+      const custom = extra ? `${first}\n${extra}` : first;
+      result.push({
+        prompt: group.prompt,
+        answers: [custom],
+      });
+    }
+  }
+  return result;
+}
+
+type ProjectedInlineAnswer = { assistant: Block; user: Block };
+// Keeps projected block object identities stable across renders for unchanged settled turns.
+const projectedInlineAnswerCache = new WeakMap<
+  Block,
+  WeakMap<Block, ProjectedInlineAnswer | null>
+>();
+
+function projectAnsweredInlineQuestion(
+  assistant: Block,
+  user: Block,
+): ProjectedInlineAnswer | null {
+  let byUser = projectedInlineAnswerCache.get(assistant);
+  if (byUser?.has(user)) return byUser.get(user) ?? null;
+  const list = extractTrailingChoiceOptions(assistant.text);
+  const questions = list ? inlineQuestionSet(list) : undefined;
+  const answers = questions ? parseInlineQuestionAnswers(questions, user.text) : null;
+  const projected =
+    questions && answers
+      ? {
+          assistant: { ...assistant, text: questions.body },
+          user: { ...user, questionAnswers: answers },
+        }
+      : null;
+  if (!byUser) {
+    byUser = new WeakMap();
+    projectedInlineAnswerCache.set(assistant, byUser);
+  }
+  byUser.set(user, projected);
+  return projected;
+}
+
 // Display only. Keep the stored transcript intact and never cross a turn boundary.
 export function withoutQuestionEcho(
   blocks: Block[],
   pending?: { questions: readonly Pick<UserQuestion, "prompt" | "options">[] } | null,
   inline?: LatestInlineChoices | "streaming" | null,
 ): Block[] {
-  if (!pending?.questions.length && !inline) return blocks;
-  for (let i = blocks.length - 1; i >= 0; i--) {
-    const block = blocks[i]!;
+  let visible: Block[] | null = null;
+  // Pair completed printed-question replies with the preceding assistant block so the
+  // transcript renders an answered QuestionAnswerCard instead of raw bullets + numbered text.
+  for (let i = 1; i < blocks.length; i++) {
+    const user = blocks[i]!;
+    if (
+      user.role !== "user" ||
+      user.questionAnswers?.length ||
+      user.draft ||
+      user.internal ||
+      user.remoteContent ||
+      user.author ||
+      !user.text.startsWith("1) ")
+    ) {
+      continue;
+    }
+    for (let j = i - 1; j >= 0; j--) {
+      const candidate = blocks[j]!;
+      if (candidate.role === "user" || candidate.role === "system" || candidate.role === "handoff")
+        break;
+      if (candidate.role !== "assistant") continue;
+      if (candidate.streaming || candidate.remoteContent || !candidate.text.includes("[")) break;
+      const projected = projectAnsweredInlineQuestion(candidate, user);
+      if (projected) {
+        if (!visible) visible = blocks.slice();
+        visible[j] = projected.assistant;
+        visible[i] = projected.user;
+      }
+      break;
+    }
+  }
+
+  const base = visible ?? blocks;
+  if (!pending?.questions.length && !inline) return base;
+  for (let i = base.length - 1; i >= 0; i--) {
+    const block = base[i]!;
     if (block.role === "user" || block.role === "system" || block.role === "handoff") break;
     if (block.role !== "assistant") continue;
     if (!pending?.questions.length) {
       // A provider can print the entire questionnaire before the turn settles.
       // Only hide complete groups in that gap. Never make streamed choices actionable.
-      if (!inline || block.remoteContent || !block.text) return blocks;
+      if (!inline || block.remoteContent || !block.text) return base;
       let body: string | undefined;
       if (inline === "streaming") {
-        if (!/\[(?:2|[Bb])\]\s/.test(block.text)) return blocks;
+        if (!/\[(?:2|[Bb])\]\s/.test(block.text)) return base;
         const list = extractTrailingChoiceOptions(block.text);
         body = list ? inlineQuestionSet(list)?.body : undefined;
-        if (body === undefined) return blocks;
+        if (body === undefined) return base;
       } else {
-        if (block.id !== inline.blockId || block.text !== inline.sourceText) return blocks;
+        if (block.id !== inline.blockId || block.text !== inline.sourceText) return base;
         body = inline.body;
       }
-      const visible = blocks.slice();
-      visible[i] = { ...block, text: body };
-      return visible;
+      const next = visible ?? blocks.slice();
+      next[i] = { ...block, text: body };
+      return next;
     }
     if (
       block.streaming ||
@@ -265,7 +384,7 @@ export function withoutQuestionEcho(
       const list = extractTrailingChoiceOptions(body);
       const prefix = list?.body ?? body;
       const start = prefix.lastIndexOf("\n") + 1;
-      if (stripOuterEmphasis(prefix.slice(start)) !== question.prompt.trim()) return blocks;
+      if (stripOuterEmphasis(prefix.slice(start)) !== question.prompt.trim()) return base;
       if (
         list &&
         (list.options.length !== question.options.length ||
@@ -277,14 +396,14 @@ export function withoutQuestionEcho(
             );
           }))
       )
-        return blocks;
+        return base;
       body = prefix.slice(0, start).trimEnd();
     }
-    const visible = blocks.slice();
-    visible[i] = { ...block, text: body };
-    return visible;
+    const next = visible ?? blocks.slice();
+    next[i] = { ...block, text: body };
+    return next;
   }
-  return blocks;
+  return base;
 }
 
 /**

@@ -6,7 +6,7 @@ vi.mock("../../connections/model/hostFeatureClient", () => ({
   hostToolRequest: vi.fn(),
 }));
 vi.mock("./assistantHostRead", () => ({
-  captureAssistantHostRead: vi.fn(async () => ({ environmentId: "env" })),
+  captureAssistantHostRead: vi.fn(async () => ({ environmentId: "env", backgroundSnapshot: true })),
 }));
 // The real parse always returns a new object; cloning keeps that behavior under test.
 vi.mock("../../../shared/model/host-contracts/assistant", async (importOriginal) => ({
@@ -29,7 +29,31 @@ import {
   refreshAssistantQuietly,
   useAssistantSnapshot,
   watchAssistantSnapshot,
+  useAssistantIdentity,
 } from "./assistantClient";
+
+it("loads the profile without disclosure, then fetches history when the Room mounts", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const root = createRoot(document.createElement("div"));
+  const calls = vi.mocked(hostToolRequest);
+  function Consumer({ room }: { room: boolean }) {
+    useAssistantSnapshot(room ? "room" : undefined);
+    return null;
+  }
+  try {
+    calls.mockResolvedValue({ snapshot: { profile: { name: "Ready" } } } as never);
+    await act(async () => root.render(createElement(Consumer, { room: false })));
+    expect(calls.mock.calls.at(-1)?.[3]).toMatchObject({ omitActionHistory: true });
+    await act(async () => root.render(createElement(Consumer, { room: true })));
+    expect(calls.mock.calls.at(-1)?.[3]).toEqual({ op: "snapshot", limit: 100 });
+    await act(async () => root.render(createElement(Consumer, { room: false })));
+    await act(() => refreshAssistantQuietly());
+    expect(calls.mock.calls.at(-1)?.[3]).toMatchObject({ omitActionHistory: true });
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
 
 it.each([
   ["Emir", "Emir'in"],
@@ -148,6 +172,11 @@ it("selected consumers skip heartbeat-only changes and background refreshes, and
   const container = document.createElement("div");
   const root = createRoot(container);
   let selectedRenders = 0;
+  let labelRenders = 0;
+  function Label() {
+    labelRenders++;
+    return useAssistantIdentity().room;
+  }
   let plainRenders = 0;
   let selected: string | null | undefined;
   function Selected() {
@@ -166,11 +195,20 @@ it("selected consumers skip heartbeat-only changes and background refreshes, and
   try {
     vi.mocked(hostToolRequest).mockResolvedValue(reply(1) as never);
     await act(async () =>
-      root.render(createElement("div", null, createElement(Selected), createElement(Plain))),
+      root.render(
+        createElement(
+          "div",
+          null,
+          createElement(Selected),
+          createElement(Plain),
+          createElement(Label),
+        ),
+      ),
     );
     await act(() => refreshAssistant());
     expect(selected).toBe("env");
     const selectedBase = selectedRenders;
+    const labelBase = labelRenders;
     const plainBase = plainRenders;
 
     await act(() => refreshAssistantQuietly());
@@ -181,6 +219,7 @@ it("selected consumers skip heartbeat-only changes and background refreshes, and
     await act(() => refreshAssistantQuietly());
     expect(selectedRenders).toBe(selectedBase);
     expect(plainRenders).toBe(plainBase + 1);
+    expect(labelRenders).toBe(labelBase);
 
     const { captureAssistantHostRead } = await import("./assistantHostRead");
     vi.mocked(captureAssistantHostRead).mockResolvedValueOnce({ environmentId: "env-2" } as never);

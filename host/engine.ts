@@ -1850,53 +1850,56 @@ export class HostEngine {
       const canClearTerminationFailure =
         value.session.blocks.some((block) => block.shell?.terminationFailed) &&
         !(await hasShellPhysicalOwner(store, "session", value.session.id));
-      if (hasRunningShell || canClearTerminationFailure)
-        value = await this.save(
-          {
-            ...value,
-            session: {
-              ...value.session,
-              blocks: value.session.blocks.map((block) => {
-                if (block.shell?.running)
-                  return interruptShellBlock(block, "Host restarted before this command finished.");
-                if (canClearTerminationFailure && block.shell?.terminationFailed) {
-                  const { terminationFailed: _retired, ...rest } = block.shell;
-                  return { ...block, shell: rest };
-                }
-                return block;
-              }),
-            },
-          },
-          { type: "shell.interrupted" },
-        );
-      if (value.status === "running") {
+      const shellUpdated =
+        hasRunningShell || canClearTerminationFailure
+          ? {
+              ...value,
+              session: {
+                ...value.session,
+                blocks: value.session.blocks.map((block) => {
+                  if (block.shell?.running)
+                    return interruptShellBlock(
+                      block,
+                      "Host restarted before this command finished.",
+                    );
+                  if (canClearTerminationFailure && block.shell?.terminationFailed) {
+                    const { terminationFailed: _retired, ...rest } = block.shell;
+                    return { ...block, shell: rest };
+                  }
+                  return block;
+                }),
+              },
+            }
+          : value;
+      if (shellUpdated.status === "running") {
         if (!managed) {
           void this.checkpoints
-            .recover(value.session.id, value.session.cwd, value.runId)
+            .recover(shellUpdated.session.id, shellUpdated.session.cwd, shellUpdated.runId)
             .catch((error) => console.warn("Checkpoint recovery failed", error));
         } else if (exactGitRewind) {
           for (const record of await this.managedTurns!.history.list(
             managed.workspaceId,
-            value.session.id,
+            shellUpdated.session.id,
           )) {
             if (!record.after && record.before.status === "complete")
               await this.managedTurns!.history.end({
                 workspaceId: managed.workspaceId,
-                sessionId: value.session.id,
+                sessionId: shellUpdated.session.id,
                 userBlockId: record.userBlockId,
                 runId: record.runId,
               });
           }
         }
         const settled = this.settled(
-          value,
+          shellUpdated,
           "interrupted",
           "Host restarted. This turn was interrupted; inspect its work before continuing.",
-          value.updatedAt,
+          shellUpdated.updatedAt,
         );
         // Live output and streamed text reached readers at revisions the crash lost. Skip past
         // every revision a reader may hold and restamp each block, so any such reader reloads.
-        await this.store.save(
+        // Combine shell interruption and turn interruption into a single snapshot write.
+        value = await this.store.save(
           {
             ...settled,
             revision: value.revision + RECOVERY_REVISION_GAP,
@@ -1909,6 +1912,8 @@ export class HostEngine {
           },
         );
         this.recoveredInterrupted.push(value.session.id);
+      } else if (hasRunningShell || canClearTerminationFailure) {
+        value = await this.save(shellUpdated, { type: "shell.interrupted" });
       }
       if (value.session.providerSessionId)
         this.provider(value.session.harness).bind(
@@ -2459,16 +2464,30 @@ export class HostEngine {
     authorityGeneration?: number,
   ) {
     await this.ready;
-    const summary = await this.sessionScope(id, async () => {
-      await this.store.assertAuthority(id, authorityGeneration);
-      if (this.rewinding.has(id)) throw new Error("A conversation change is in progress");
-      await this.managedWorkspace(await this.store.session(id));
-      await this.flush(id);
-      const summary = await this.store.updateSession(id, patch, authorityGeneration);
-      const live = this.live.get(id);
-      if (live) live.value = await this.store.session(id);
-      return summary;
-    });
+    const commit = (validateWorkspace: boolean) =>
+      this.sessionScope(id, async () => {
+        await this.store.assertAuthority(id, authorityGeneration);
+        if (this.rewinding.has(id)) throw new Error("A conversation change is in progress");
+        if (validateWorkspace) await this.managedWorkspace(await this.store.session(id));
+        await this.flush(id);
+        const updated = await this.store.updateSession(id, patch, authorityGeneration);
+        const live = this.live.get(id);
+        if (live) live.value = await this.store.session(id);
+        return updated;
+      });
+    const summary = this.store.db.ownsScope
+      ? await commit(true)
+      : await this.operations.run(id, async () => {
+          // Validate managed workspace identity (filesystem/Git I/O) under only this session's
+          // operation lock so slow workspace checks never hold the global SQLite writer.
+          const current = await this.sessionScope(id, async () => {
+            await this.store.assertAuthority(id, authorityGeneration);
+            if (this.rewinding.has(id)) throw new Error("A conversation change is in progress");
+            return await this.store.session(id);
+          });
+          await this.managedWorkspace(current);
+          return await commit(false);
+        });
     if (patch.archived === true) await this.sessionArchived(id);
     return summary;
   }

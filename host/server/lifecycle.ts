@@ -301,7 +301,7 @@ export async function createLifecycleRuntime(
     stopSessionWork(dependencies.engine.store);
     releaseRejectionGuard();
     const closing = dependencies.engine.store.db.outsideScope(async () => {
-      const pending: Promise<unknown>[] = [];
+      const pending: Promise<{ label: string; reason?: unknown }>[] = [];
       const drain = (name: string, action: () => unknown) => {
         pendingDrainLabels.add(name);
         let result: Promise<unknown>;
@@ -310,7 +310,18 @@ export async function createLifecycleRuntime(
         } catch (error) {
           result = Promise.reject(error);
         }
-        pending.push(result.finally(() => pendingDrainLabels.delete(name)));
+        pending.push(
+          result.then(
+            () => {
+              pendingDrainLabels.delete(name);
+              return { label: name };
+            },
+            (reason: unknown) => {
+              pendingDrainLabels.delete(name);
+              return { label: name, reason };
+            },
+          ),
+        );
       };
       // First, so no side question starts or gets a place while the rest shuts down.
       drain("sideThreads", () => dependencies.sideThreads.close());
@@ -395,7 +406,7 @@ export async function createLifecycleRuntime(
       drain("live streaming", () => dependencies.liveStream.close());
       drain("xBrowser", async () => await dependencies.xBrowser.stop(dependencies.social));
       // Attach rejection handlers immediately while startup is still settling.
-      const drained = Promise.allSettled(pending);
+      const drained = Promise.all(pending);
       const requested = Promise.allSettled(dependencies.requests).finally(() =>
         pendingDrainLabels.delete("requests"),
       );
@@ -407,18 +418,40 @@ export async function createLifecycleRuntime(
       dependencies.crews.stop();
       dependencies.attachmentOwnership.close();
       pendingDrainLabels.add("socialDispose");
-      const final = Promise.allSettled([
-        Promise.resolve(dependencies.social.dispose()).finally(() =>
-          pendingDrainLabels.delete("socialDispose"),
-        ),
+      const socialDispose = Promise.resolve(dependencies.social.dispose()).then(
+        () => {
+          pendingDrainLabels.delete("socialDispose");
+          return { label: "socialDispose" } as { label: string; reason?: unknown };
+        },
+        (reason: unknown) => {
+          pendingDrainLabels.delete("socialDispose");
+          return { label: "socialDispose", reason };
+        },
+      );
+      const [drainedResults, socialResult, requestResults] = await Promise.all([
+        drained,
+        socialDispose,
         requested,
       ]);
-      const results = [...(await drained), ...(await final)];
-      const errors = results.flatMap((result) =>
-        result.status === "rejected" ? [result.reason] : [],
-      );
+      const failedLabels: string[] = [];
+      const errors: unknown[] = [];
+      for (const item of [...drainedResults, socialResult]) {
+        if ("reason" in item) {
+          failedLabels.push(item.label);
+          errors.push(item.reason);
+        }
+      }
+      for (const result of requestResults) {
+        if (result.status === "rejected") {
+          if (!failedLabels.includes("requests")) failedLabels.push("requests");
+          errors.push(result.reason);
+        }
+      }
       if (errors.length)
-        throw new AggregateError(errors, "Host resources did not all close cleanly.");
+        throw new AggregateError(
+          errors,
+          `Host resources did not all close cleanly (${failedLabels.join(", ")}).`,
+        );
     });
     resourceClose = Object.assign(closing, {
       // The 0.7.46 update's forced exit said only "requests"; name the calls still open.
@@ -431,7 +464,13 @@ export async function createLifecycleRuntime(
     return resourceClose;
   };
   dependencies.server.on("close", () => {
-    void closeResources().catch(() => console.warn("Host resources did not all close cleanly."));
+    void closeResources().catch((error: unknown) =>
+      console.warn(
+        error instanceof AggregateError
+          ? error.message
+          : "Host resources did not all close cleanly.",
+      ),
+    );
   });
   try {
     // Each step logs its own time: this phase alone holds the Host's listen back.

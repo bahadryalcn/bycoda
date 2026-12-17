@@ -1494,6 +1494,18 @@ it("reports a conversation the host does not store as absent, except while a sen
   expect(claimed.snapshot().error).toMatch(/Session not found on this machine/);
 });
 
+it("sends only one sessions.queue.get when initializing a clean queue", async () => {
+  const calls: string[] = [];
+  const transport: QueueTransport = async <T>(method: string) => {
+    calls.push(method);
+    return { messages: [], revision: 1 } as T;
+  };
+  const client = new SharedQueueClient("machine", "host", "clean-chat", "desktop:a", transport);
+  await client.initialize();
+  expect(calls).toEqual(["sessions.queue.get"]);
+  expect(client.snapshot().loaded).toBe(true);
+});
+
 describe("pasted images of queued messages", () => {
   const owner = (id: string) => `bycoda:shared-queue:v2:${JSON.stringify(["host", "chat", id])}`;
   /** The saved record of a window, as the durable store holds it. */

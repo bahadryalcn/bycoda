@@ -2305,9 +2305,9 @@ function Workspace({
     useMemo(
       () =>
         lastSessionsOpen
-          ? listedRemoteSessions
-              .filter(({ session }) => !session.draft)
-              .map(({ project, session }) => remoteSessionSummary(session, project))
+          ? listedRemoteSessions.map(({ project, session }) =>
+              remoteSessionSummary(session, project),
+            )
           : [],
       [lastSessionsOpen, listedRemoteSessions],
     ),

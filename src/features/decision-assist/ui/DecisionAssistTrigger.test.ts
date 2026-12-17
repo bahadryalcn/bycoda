@@ -3,6 +3,11 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DecisionAssistTrigger } from "./DecisionAssistTrigger";
+import {
+  hasAvailableDecisionAssistSource,
+  invalidateDecisionAssistAvailability,
+  seedDecisionAssistAvailabilityForTest,
+} from "../model/decisionAssistAvailability";
 import type { DecisionAssistDraft } from "../model/decisionAssistTypes";
 import { buildErrorAssistDraft } from "../model/decisionBuilders";
 
@@ -403,5 +408,58 @@ describe("DecisionAssistTrigger", () => {
     expect(document.body.textContent).toContain("Could not get a suggestion.");
     expect(findButton("Retry")).toBeUndefined();
     expect(sendRequest).not.toHaveBeenCalled();
+  });
+
+  it("hides the trigger when the suggestion service is unavailable and shows it when available", async () => {
+    invalidateDecisionAssistAvailability();
+    seedDecisionAssistAvailabilityForTest({}, false);
+    await act(async () => {
+      root.render(
+        createElement(DecisionAssistTrigger, {
+          kind: "error",
+          label: "Classify error",
+          buildDraft: sampleDraft,
+          onApply: vi.fn(),
+        }),
+      );
+    });
+    expect(host.querySelector('[data-decision-assist-trigger="error"]')).toBeNull();
+
+    await act(async () => {
+      seedDecisionAssistAvailabilityForTest({}, true);
+    });
+    expect(host.querySelector('[data-decision-assist-trigger="error"]')).not.toBeNull();
+    invalidateDecisionAssistAvailability();
+  });
+
+  it("matches Host remote-HTTPS eligibility and localOnlyPersonalData rules", () => {
+    const remoteApi = {
+      id: "src-1",
+      kind: "api",
+      adapter: "systemone",
+      endpoint: "https://api.example.com/v1/systemone",
+      status: "ready",
+    };
+    const localSource = {
+      id: "src-local",
+      kind: "local",
+      adapter: "systemone",
+      endpoint: "http://127.0.0.1:8080/v1/systemone",
+      status: "ready",
+    };
+    expect(hasAvailableDecisionAssistSource([], undefined, false)).toBe(false);
+    expect(hasAvailableDecisionAssistSource([localSource], undefined, false)).toBe(false);
+    expect(hasAvailableDecisionAssistSource([remoteApi], undefined, true)).toBe(false);
+    expect(hasAvailableDecisionAssistSource([remoteApi], undefined, false)).toBe(true);
+    expect(
+      hasAvailableDecisionAssistSource(
+        [remoteApi],
+        { generic: { sourceIds: ["src-local"] } },
+        false,
+      ),
+    ).toBe(false);
+    expect(
+      hasAvailableDecisionAssistSource([{ ...remoteApi, status: "stopped" }], undefined, false),
+    ).toBe(false);
   });
 });

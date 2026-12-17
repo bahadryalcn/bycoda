@@ -18,11 +18,14 @@ export async function readDisabledProviders(
   store: Pick<HostStore, "ready" | "db">,
 ): Promise<string[] | undefined> {
   await store.ready;
-  return store.db.scope(async () => {
-    await store.db.exec(
-      "CREATE TABLE IF NOT EXISTS host_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
-    );
-    const row = await store.db.prepare("SELECT value FROM host_settings WHERE key=?").get(KEY);
+  return store.db.readScope(async () => {
+    let row: Record<string, unknown> | undefined;
+    try {
+      row = await store.db.prepare("SELECT value FROM host_settings WHERE key=?").get(KEY);
+    } catch (error) {
+      if (error instanceof Error && /no such table/i.test(error.message)) return undefined;
+      throw error;
+    }
     if (!row) return undefined;
     let value: unknown;
     try {

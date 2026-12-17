@@ -270,6 +270,11 @@ export class GithubProvider implements PullRequestProvider {
       repo: `${owner}/${name}`,
       number: chosen.number as number,
     };
+    if (typeof chosen.url === "string" && "commits" in chosen) {
+      const contexts = contextsConnection(chosen);
+      if (contexts.nodes.length === 0 && !contexts.hasNextPage)
+        return parseSnapshot(ref, chosen, [], this.now());
+    }
     const [result] = await this.snapshots([ref], options);
     if (!result || "error" in result) throw new Error(result?.error ?? errorText(notFound(ref)));
     return result;

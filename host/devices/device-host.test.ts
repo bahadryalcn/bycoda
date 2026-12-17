@@ -13,6 +13,34 @@ vi.mock("node:child_process", async (importOriginal) => {
   return { ...actual, spawn: vi.fn(actual.spawn) };
 });
 describe("device boundaries", () => {
+  it("opens cold Windows preview frames from one online serial check without waiting for AVD names", async () => {
+    const host = new DeviceHost(tmpdir(), { platform: "win32" });
+    const request = vi.fn(async () => Response.json({}));
+    const binaryCommand = vi.fn(async () => Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    Object.assign(host, {
+      origin: "http://127.0.0.1:12345",
+      request,
+      binaryCommand,
+      findAndroidBinary: (tool: string) => tool,
+    });
+    const command = vi
+      .spyOn(deviceProcesses, "deviceCommand")
+      .mockImplementation(async (_, args) => {
+        if (args[0] === "devices")
+          return "List of devices attached\nemulator-5554 device\nphone device\n";
+        throw new Error("AVD catalog unavailable");
+      });
+    try {
+      const frames = await Promise.all([host.capture("emulator-5554"), host.capture("phone")]);
+      expect(frames.map((frame) => frame.mime)).toEqual(["image/png", "image/png"]);
+      expect(command.mock.calls.map(([, args]) => args)).toEqual([["devices", "-l"]]);
+      expect(request).not.toHaveBeenCalled();
+      await expect(host.capture("removed")).rejects.toThrow();
+      expect(binaryCommand).toHaveBeenCalledTimes(2);
+    } finally {
+      command.mockRestore();
+    }
+  });
   it("starts Android touches without waiting for hub discovery or the AVD catalog", async () => {
     const host = new DeviceHost(tmpdir(), { platform: "win32", env: { ANDROID_HOME: tmpdir() } });
     const send = vi.fn(async () => {});

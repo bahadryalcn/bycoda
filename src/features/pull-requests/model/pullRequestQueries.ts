@@ -224,6 +224,15 @@ export function pullRequestReviewDraftQuery(target: Target) {
   });
 }
 
+const DEFINITIVE_LINKS_REFUSAL =
+  /Host rejected request: (?:Session not found on this machine|Session belongs to another project\.)/;
+
+function isDefinitiveLinksRefusal(error: unknown): boolean {
+  const message =
+    typeof error === "string" ? error : error instanceof Error ? error.message : String(error);
+  return DEFINITIVE_LINKS_REFUSAL.test(message);
+}
+
 /** One session's links, or every link of the project without `sessionId`. */
 export function pullRequestLinksQuery(cwd: string | undefined, sessionId?: string, enabled = true) {
   const checkout = enabled ? projectCheckout(cwd) : undefined;
@@ -235,6 +244,7 @@ export function pullRequestLinksQuery(cwd: string | undefined, sessionId?: strin
             .links
       : skipToken,
     staleTime: HOST_CACHED_MS,
+    retry: (failureCount, error) => failureCount < 3 && !isDefinitiveLinksRefusal(error),
   });
 }
 

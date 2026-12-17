@@ -34,7 +34,7 @@ import { voiceNoticeToolAllowed } from "./voiceNoticeTools";
 import { refusedVoiceCancel } from "./realtimeVoiceErrors";
 import { voiceSeedItems } from "./voiceOpenWork";
 import { MICROPHONE_KEPT_NOTICE, openVoiceMicrophone, swapMicrophone } from "./microphoneSwap";
-import { stopMicrophone } from "./microphoneAccess";
+import { silenceCaptureAudioOutput, stopMicrophone } from "./microphoneAccess";
 import {
   VOICE_AUDIO_STEP_MS,
   VOICE_HOST_STEP_MS,
@@ -736,6 +736,7 @@ export class RealtimeVoice {
         navigator.mediaDevices.addEventListener?.("devicechange", this.deviceChanged);
         // Capture at the provider's PCM rate; play at the device rate.
         this.input = new AudioContext({ sampleRate: 24000 });
+        void silenceCaptureAudioOutput(this.input);
         this.openOutput();
         const audioStalled = t("Voice could not start: audio did not initialize.");
         await voiceConnectionStep(

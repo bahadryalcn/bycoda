@@ -1,3 +1,4 @@
+import { ASSISTANT_BACKGROUND_SNAPSHOT } from "../../src/shared/model/host-contracts/assistant";
 import { VOICE_ROUTING_CAPABILITY } from "../../src/shared/model/voiceRouting";
 import {
   HOST_OPERATOR_CAPABILITY,
@@ -149,6 +150,7 @@ export function createEnvironmentRuntime(
         "browser.activityRead.v1",
         "devices.holder.v1",
         "assistant.v1",
+        ASSISTANT_BACKGROUND_SNAPSHOT,
         VOICE_ROUTING_CAPABILITY,
         "desktop.control.v1",
         HOST_WS_READ_CAPABILITY,

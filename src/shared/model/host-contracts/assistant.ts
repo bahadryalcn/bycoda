@@ -402,6 +402,7 @@ const quickJobCreateSchema = z.strictObject({
   idempotencyKey: id,
   quickAction: z.discriminatedUnion("kind", [quickNoteActionSchema, AutomationQuickActionSchema]),
 });
+export const ASSISTANT_BACKGROUND_SNAPSHOT = "assistant.backgroundSnapshot.v1";
 export const AssistantRequestValidationSchema = z.union([
   z.discriminatedUnion("op", [
     AssistantVoiceContextOpenSchema,
@@ -415,7 +416,11 @@ export const AssistantRequestValidationSchema = z.union([
     AssistantOwnerQuestionSnoozeSchema,
     AssistantOwnerQuestionCancelSchema,
     z.strictObject({ op: z.literal("projects.list") }),
-    z.strictObject({ op: z.literal("snapshot"), limit }),
+    z.strictObject({
+      op: z.literal("snapshot"),
+      limit,
+      omitActionHistory: z.literal(true).optional(),
+    }),
     z.strictObject({ op: z.literal("profile.get") }),
     ...AssistantModelPoolOps,
     ...AssistantRoomSettingsOps,

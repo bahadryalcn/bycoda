@@ -25,6 +25,7 @@ let pending: Promise<void> | null = null;
 let mutationGeneration = 0;
 let consumers = 0;
 let backgroundConsumers = 0;
+let roomReaders = 0;
 let poller: ReturnType<typeof setInterval> | undefined;
 /** Notifies only when a field actually changes, so repeated identical refreshes are silent. */
 const emit = (patch: Partial<State>) => {
@@ -47,6 +48,8 @@ function runRefresh(showLoading: boolean): Promise<void> {
     let patch: Partial<State> = { loading: false };
     try {
       const owner = await captureAssistantHostRead();
+      // Only the Room renders journal entries. Its native source needs the initial profile first.
+      const history = roomReaders > 0 && owner.environmentId === state.environmentId;
       const result = AssistantResponseValidationSchema.parse(
         await hostToolRequest<AssistantResponse>(
           "",
@@ -55,6 +58,7 @@ function runRefresh(showLoading: boolean): Promise<void> {
           {
             op: "snapshot",
             limit: 100,
+            ...(owner.backgroundSnapshot && !history ? { omitActionHistory: true } : {}),
           },
           { kind: "local" },
           owner.environmentId,
@@ -207,18 +211,20 @@ export function watchAssistantSnapshot(listener: (state: AssistantClientState) =
  * Without arguments returns the whole state plus `refresh` and re-renders on every change.
  * With a selector it returns only the selection and re-renders when `isEqual` says it changed.
  */
-export function useAssistantSnapshot(): AssistantClientState & { refresh: typeof refreshAssistant };
+export function useAssistantSnapshot(
+  select?: "room",
+): AssistantClientState & { refresh: typeof refreshAssistant };
 export function useAssistantSnapshot<T>(
   select: (state: AssistantClientState) => T,
   isEqual?: (a: T, b: T) => boolean,
 ): T;
 export function useAssistantSnapshot<T>(
-  select?: (state: AssistantClientState) => T,
+  select?: "room" | ((state: AssistantClientState) => T),
   isEqual: (a: T, b: T) => boolean = Object.is,
 ) {
   const cache = useRef<{ state: State; select: unknown; value: T } | null>(null);
   const value = useSyncExternalStore(subscribe, () => {
-    if (!select) return state;
+    if (typeof select !== "function") return state;
     const hit = cache.current;
     if (hit && hit.state === state && hit.select === select) return hit.value;
     const next = select(state);
@@ -229,7 +235,23 @@ export function useAssistantSnapshot<T>(
   });
   // Effect reason: keep the shared snapshot poller alive while this view is mounted.
   useEffect(() => retainSnapshotPolling(), []);
-  if (select) return value;
+  const roomHost = select === "room" ? (value as State).environmentId : null;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Subscribe the mounted Room to Host history after bootstrap, including mid-poll opens.
+  useEffect(() => {
+    if (!roomHost) return;
+    roomReaders++;
+    const load = () => {
+      if (roomReaders && state.environmentId === roomHost) void refreshAssistantQuietly();
+    };
+    if (roomReaders === 1) {
+      if (pending) void pending.then(load).catch(() => {});
+      else load();
+    }
+    return () => {
+      roomReaders--;
+    };
+  }, [roomHost]);
+  if (typeof select === "function") return value;
   return { ...(value as State), refresh: refreshAssistant };
 }
 
@@ -267,10 +289,17 @@ export function assistantIdentity(
   };
 }
 
+function selectIdentity({ snapshot, loading, error }: State) {
+  return { profile: snapshot?.profile, loading, error };
+}
+
 export function useAssistantIdentity() {
   const locale = useLocale();
-  const { snapshot, loading, error } = useAssistantSnapshot();
-  return { ...assistantIdentity(snapshot?.profile, locale), loading, error };
+  const { profile, loading, error } = useAssistantSnapshot(
+    selectIdentity,
+    (a, b) => a.profile === b.profile && a.loading === b.loading && a.error === b.error,
+  );
+  return { ...assistantIdentity(profile, locale), loading, error };
 }
 
 /** Rail label for the assistant room; before setup it names the tool instead of "Set up". */

@@ -43,8 +43,17 @@ export function rpcErrorCode(error: unknown): string {
     if (error === "Host rejected request: Attachment file is missing on this machine.")
       return "ATTACHMENT_MISSING";
     if (error === "Host rejected request: Invalid attachment ID") return "ATTACHMENT_INVALID_ID";
+    if (error === "Host rejected request: Session not found on this machine")
+      return "SESSION_NOT_FOUND";
+    if (error === "Host rejected request: Session belongs to another project.")
+      return "SESSION_PROJECT_MISMATCH";
+    if (error === "Host rejected request: Unsupported host method") return "UNSUPPORTED_METHOD";
     if (error === "Machine connection is disabled." || error === "Machine connection is disabled")
       return "RPC_WS_DISABLED";
+    if (error === "Machine is unreachable. Automatic reconnect is off; reconnect it yourself.")
+      return "AUTO_RECONNECT_OFF";
+    if (error === "Machine is unreachable. Account route identity could not be verified.")
+      return "ACCOUNT_ROUTE_UNVERIFIED";
     if (
       error === "Machine is unreachable. Check the host and SSH tunnel, then reconnect." ||
       error === "Machine is unreachable." ||
@@ -55,13 +64,23 @@ export function rpcErrorCode(error: unknown): string {
     if (/^SSH timed out\b/u.test(error)) return "SSH_TIMEOUT";
     if (/^Host is not running on the machine\b/u.test(error)) return "HOST_NOT_RUNNING";
     if (LEGACY_MISSING_PROVIDER.test(error)) return "PROVIDER_BINARY_UNAVAILABLE";
+    const httpStatus = /^Host returned HTTP (\d{3})$/u.exec(error);
+    if (httpStatus?.[1]) return `HTTP_${httpStatus[1]}`;
+    const authProofCode =
+      /^Host rejected request \[RPC_AUTHORIZATION\] \[(RPC_PROOF_REQUIRED)\]/u.exec(error);
+    if (authProofCode?.[1]) return authProofCode[1];
+    const authCode =
+      /^Host rejected request \[(RPC_(?:AUTHORIZATION|ROUTE_REJECTED|PROOF_INVALID))\]/u.exec(
+        error,
+      );
+    if (authCode?.[1]) return authCode[1];
     const httpRpcCode =
       /^The host request did not complete \[(RPC_(?:HOST_UNAVAILABLE|CONNECTION_INTERRUPTED|TIMEOUT|DNS|PROXY|PROTOCOL|ROUTE_REJECTED))\]/u.exec(
         error,
       );
     if (httpRpcCode?.[1]) return httpRpcCode[1];
     const nativeCode =
-      /^(RPC_WS_(?:DETACHED|DEADLINE|OVERLOAD|CANCELLED|INTERRUPTED|BLOCKED|SCHEMA|UNAVAILABLE|IDENTITY|UNSUPPORTED|DISABLED)):/u.exec(
+      /^(RPC_WS_(?:DETACHED|DEADLINE|OVERLOAD|CANCELLED|INTERRUPTED|BLOCKED|SCHEMA|UNAVAILABLE|IDENTITY|UNSUPPORTED|DISABLED|SUBSCRIPTION|RESULT|RESOURCE_RETIRED|COMMAND_ID|ROUTE|TLS|BULK|BULK_GRANT|VALIDATION|DUPLICATE_ID|REMOTE|CONSUMER|ADMISSION)):/u.exec(
         error,
       );
     return nativeCode?.[1] ?? HOST_REFUSAL_CODE.exec(error)?.[1] ?? "string";

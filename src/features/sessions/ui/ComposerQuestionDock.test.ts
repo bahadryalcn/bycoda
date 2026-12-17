@@ -171,7 +171,7 @@ function typeInComposer(text: string) {
 }
 
 describe("Composer unified question dock — inline choices", () => {
-  it("steps through a printed question set and adds one editable reply without a provider answer", async () => {
+  it("steps through a printed question set and sends one reply directly without leaving answers in the composer", async () => {
     const text = [
       "Summary",
       "Kriterler listesi nasıl görünsün?",
@@ -218,11 +218,66 @@ describe("Composer unified question dock — inline choices", () => {
     expect(dock().textContent).toContain("Skor testi");
     choose(1);
     expect(onInlineChoicesDismiss).not.toHaveBeenCalled();
-    click("Add to chat");
-    expect(onInlineChoicesDismiss).toHaveBeenCalledExactlyOnceWith(
+    expect(buttonByText("Add to chat")).toBeUndefined();
+    click("Send answer");
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith(
       "1) [1] Tek ekran — Grupları koru\nKompakt\n2) Yan panel\n3) [2] Kaldır",
+      [],
+      expect.objectContaining({ intent: "default" }),
     );
+    expect(onInlineChoicesDismiss).toHaveBeenCalledExactlyOnceWith();
     expect(onQuestionReply).not.toHaveBeenCalled();
+  });
+
+  it("keeps printed question answers and allows retry when submission is rejected, and dismisses without sending", async () => {
+    const text = [
+      "İlk sürümde ne yapalım?",
+      "- [1] (Önerilen) TOTP + kurtarma kodları",
+      "- [2] WebAuthn açalım",
+      "",
+      "Geçiş nasıl yürüsün?",
+      "- [1] (Önerilen) Tek dikey dilim",
+      "- [2] Hemen kapat",
+    ].join("\n");
+    const inlineChoices = latestTrailingChoices([{ role: "assistant", id: "a", text }])!;
+    const onSubmit = vi.fn<SubmitSpy>(() => false);
+    const { onInlineChoicesDismiss } = await renderComposer({
+      inlineChoices,
+      onSubmit,
+    });
+    const dock = () => container.querySelector("[data-composer-question-dock]")!;
+    const choose = (index: number) =>
+      act(() => dock().querySelectorAll<HTMLInputElement>('input[type="radio"]')[index]!.click());
+
+    typeInComposer("bu nedemek");
+    act(() => buttonByText("Next")!.click());
+    choose(0);
+    act(() => {
+      textarea().dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+    });
+
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0]![0]).toBe("1) bu nedemek\n2) [1] Tek dikey dilim");
+    expect(onInlineChoicesDismiss).not.toHaveBeenCalled();
+    expect(dock().textContent).toContain("The message was not accepted.");
+
+    onSubmit.mockReturnValueOnce(true);
+    act(() => buttonByText("Send answer")!.click());
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+    expect(onInlineChoicesDismiss).toHaveBeenCalledExactlyOnceWith();
+
+    // Dismissing a printed question never sends a message.
+    onSubmit.mockClear();
+    const dismissOnly = vi.fn();
+    await renderComposer({
+      inlineChoices: { ...inlineChoices, blockId: "a-dismiss" },
+      onSubmit,
+      onInlineChoicesDismiss: dismissOnly,
+    });
+    act(() => buttonByText("Dismiss")!.click());
+    expect(dismissOnly).toHaveBeenCalledExactlyOnceWith();
     expect(onSubmit).not.toHaveBeenCalled();
   });
 

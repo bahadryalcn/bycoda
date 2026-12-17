@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   message: vi.fn(async () => {}),
   confirm: vi.fn(async (_request: { title: string; confirmLabel: string }) => true),
   trust: vi.fn(async (_cwd: string) => {}),
+  subscribeGitChanged: vi.fn((_listener: () => void, _filter?: { cwd?: string }) => () => {}),
 }));
 vi.mock("../model/checkpoint", () => ({
   sessionCheckpointStatus: mocks.status,
@@ -31,7 +32,7 @@ vi.mock("../../connections/public/remoteCapabilities", async (importOriginal) =>
 }));
 vi.mock("../../../platform/tauri/fs", () => ({
   basename: (path: string) => path.split("/").pop(),
-  subscribeGitChanged: () => () => {},
+  subscribeGitChanged: mocks.subscribeGitChanged,
   notifyGitChanged: vi.fn(),
   gitTrustRepository: mocks.trust,
   revealPath: mocks.reveal,
@@ -728,4 +729,8 @@ it("explains that an orchestration run locks Undo", async () => {
 
 it("omits Preview for source files without a rendered viewer", () => {
   expect(item(openMenu(), "Preview")).toBeUndefined();
+});
+
+it("scopes git-change refreshes to the session checkout", () => {
+  expect(mocks.subscribeGitChanged).toHaveBeenCalledWith(expect.any(Function), { cwd: "/repo" });
 });

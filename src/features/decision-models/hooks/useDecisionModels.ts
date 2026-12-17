@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { invalidateDecisionAssistAvailability } from "../../decision-assist/public/decisionAssist";
 import type { DecisionModelsClient } from "../model/decisionModelsClient";
 import type {
   DecisionCatalogEntry,
@@ -156,6 +157,7 @@ export function useDecisionModels(client: DecisionModelsClient) {
         client.sources.add({ source, ...(apiKey ? { apiKey } : {}) }),
       );
       await reloadSources();
+      invalidateDecisionAssistAvailability();
       return created;
     },
     [client, reloadSources, track],
@@ -167,6 +169,7 @@ export function useDecisionModels(client: DecisionModelsClient) {
         client.sources.update({ id, patch, ...(apiKey ? { apiKey } : {}) }),
       );
       await reloadSources();
+      invalidateDecisionAssistAvailability();
       return updated;
     },
     [client, reloadSources, track],
@@ -176,6 +179,7 @@ export function useDecisionModels(client: DecisionModelsClient) {
     async (id: string) => {
       const result = await track(`remove:${id}`, () => client.sources.remove({ id }));
       await reloadSources();
+      invalidateDecisionAssistAvailability();
       return result;
     },
     [client, reloadSources, track],
@@ -185,6 +189,7 @@ export function useDecisionModels(client: DecisionModelsClient) {
     async (id: string) => {
       const result = await track(`test:${id}`, () => client.sources.test({ id }));
       await reloadSources();
+      invalidateDecisionAssistAvailability();
       return result;
     },
     [client, reloadSources, track],
@@ -194,6 +199,7 @@ export function useDecisionModels(client: DecisionModelsClient) {
     async (id: string) => {
       const result = await track(`evaluate:${id}`, () => client.sources.evaluate({ id }));
       await reloadSources();
+      invalidateDecisionAssistAvailability();
       return result;
     },
     [client, reloadSources, track],
@@ -206,6 +212,7 @@ export function useDecisionModels(client: DecisionModelsClient) {
       );
       setRouting(result.routing);
       setLocalOnly(result.localOnlyPersonalData);
+      invalidateDecisionAssistAvailability();
       return result;
     },
     [client, track],
@@ -218,6 +225,7 @@ export function useDecisionModels(client: DecisionModelsClient) {
       );
       setRouting(result.routing);
       setLocalOnly(result.localOnlyPersonalData);
+      invalidateDecisionAssistAvailability();
       return result;
     },
     [client, track],
@@ -233,6 +241,7 @@ export function useDecisionModels(client: DecisionModelsClient) {
             : client.local.uninstall({ id });
       const result = await track(`local:${id}`, call);
       await reloadSources();
+      invalidateDecisionAssistAvailability();
       return result;
     },
     [client, reloadSources, track],

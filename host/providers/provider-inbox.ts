@@ -278,19 +278,62 @@ export class ProviderInboxBridge {
     jobs: DeliveredInboxJob[];
     acked: string[];
   }> {
+    await this.ready;
+    const now = this.now();
+    const validPayload =
+      !!payload &&
+      typeof payload === "object" &&
+      !Array.isArray(payload) &&
+      (payload as DesktopInboxPayload).version === REMOTE_INBOX_VERSION &&
+      typeof clientId === "string" &&
+      /^[A-Za-z0-9_-]{1,200}$/.test(clientId);
+    const input = validPayload ? (payload as DesktopInboxPayload) : undefined;
+    const replies = input && Array.isArray(input.replies) ? input.replies.slice(0, 16) : [];
+    const hasReplies = replies.some((reply) => !!reply && typeof reply.id === "string");
+    if (!hasReplies) {
+      // Idle heartbeats inspect the WAL read pool first so a busy writer never causes a
+      // heartbeat fallback when there are no replies, queued jobs or expired rows.
+      const needsWrite = await this.db.readScope(async () => {
+        const anyRow = await this.db.prepare("SELECT 1 FROM remote_inbox_jobs LIMIT 1").get();
+        if (!anyRow) return false;
+        const clientKey = validPayload ? `${ownerHash}:${clientId as string}` : undefined;
+        if (validPayload) {
+          const messaging = thisComputer && input!.messaging === true;
+          const queued = await this.db
+            .prepare(
+              "SELECT 1 FROM remote_inbox_jobs WHERE state='queued' AND operation_json<>? LIMIT 1",
+            )
+            .get(messaging ? "" : MESSAGE_MARKER);
+          if (queued) return true;
+        }
+        for (const [key, time] of this.clients) {
+          if (key !== clientKey && now - time > CLIENT_STALE_MS) return true;
+        }
+        const due = await this.db
+          .prepare(
+            "SELECT 1 FROM remote_inbox_jobs WHERE expires<? OR (state IN ('queued','running') AND deadline<?) LIMIT 1",
+          )
+          .get(now, now);
+        return !!due;
+      });
+      if (!needsWrite) {
+        this.pruneMemory(now);
+        if (!validPayload) return { jobs: [], acked: [] };
+        const clientKey = `${ownerHash}:${clientId as string}`;
+        if (!this.clients.has(clientKey) && this.clients.size >= 16)
+          throw new Error("Too many desktop inbox clients.");
+        this.clients.set(clientKey, this.now());
+        const messaging = thisComputer && input!.messaging === true;
+        if (messaging) this.messagingClients.add(clientKey);
+        else this.messagingClients.delete(clientKey);
+        return { jobs: [], acked: [] };
+      }
+    }
     return this.db.scope(async () => {
       await this.ready;
       await this.prune();
-      if (!payload || typeof payload !== "object" || Array.isArray(payload))
-        return { jobs: [], acked: [] };
-      const input = payload as DesktopInboxPayload;
-      if (
-        input.version !== REMOTE_INBOX_VERSION ||
-        typeof clientId !== "string" ||
-        !/^[A-Za-z0-9_-]{1,200}$/.test(clientId)
-      )
-        return { jobs: [], acked: [] };
-      const clientKey = `${ownerHash}:${clientId}`;
+      if (!validPayload || !input) return { jobs: [], acked: [] };
+      const clientKey = `${ownerHash}:${clientId as string}`;
       if (!this.clients.has(clientKey) && this.clients.size >= 16)
         throw new Error("Too many desktop inbox clients.");
       this.clients.set(clientKey, this.now());
@@ -407,6 +450,13 @@ export class ProviderInboxBridge {
       ...(result === null ? {} : { result: JSON.parse(result) as unknown }),
       ...(row.error ? { error: row.error } : {}),
     };
+  }
+  private pruneMemory(now: number): void {
+    for (const [id, message] of this.messages) if (message.expires <= now) this.messages.delete(id);
+    for (const key of this.messagingClients)
+      if (now - (this.clients.get(key) ?? 0) > CLIENT_STALE_MS) this.messagingClients.delete(key);
+    for (const [key, time] of this.clients)
+      if (now - time > CLIENT_STALE_MS) this.clients.delete(key);
   }
   private async prune(): Promise<void> {
     const now = this.now();

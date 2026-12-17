@@ -50,11 +50,6 @@ it("lists bounded canonical available reads and hints only for invalid read valu
   expect(() => byfuseCall({ reads: { a: "bench/github" }, extra: true }, reads)).toThrow(
     /^Unknown field/,
   );
-  expect(() =>
-    byfuseCall({
-      reads: { j: { server: "bycoda:jira", tool: "list", arguments: { state: "open" } } },
-    }),
-  ).toThrow(/reads\.j takes \{server,tool,path\?\} only; pass filters in m\.j/);
 });
 
 const pages: Record<string, { items: { kind: string; ms: number }[]; nextCursor?: string }> = {
@@ -287,6 +282,125 @@ it("binds single-read filters without changing inline calls or trusting invalid 
   await expect(
     run({ ...args, arguments: { nested: { constructor: 1 } }, code: "m=>m.a()" }),
   ).rejects.toThrow(/reserved/);
+});
+
+it("accepts per-read arguments across declarative, single-read, and multi-read programs while rejecting conflicts", async () => {
+  const declarative = await run(
+    {
+      reads: { e: { server: "bench", tool: "events", path: "items", arguments: { cursor: "1" } } },
+      groupBy: "kind",
+    },
+    "0",
+  );
+  expect(declarative.seen).toEqual(["bench/events:1"]);
+  expect(declarative.data.rows).toEqual([{ key: "ok", count: 1 }]);
+
+  const singleCode = await run(
+    {
+      reads: { a: { server: "srv", tool: "a", arguments: { cursor: "1" } } },
+      code: "m=>({n:m.a().filter(r=>r.kind==='ok').length})",
+    },
+    "0",
+  );
+  expect(singleCode.seen).toEqual(["srv/a:1"]);
+  expect(singleCode.data.rows).toEqual([{ n: 1 }]);
+
+  const multiCode = await run(
+    {
+      reads: {
+        a: { server: "srv", tool: "a", arguments: { cursor: "all" } },
+        b: { server: "srv", tool: "b", arguments: { cursor: "1" } },
+      },
+      code: "m=>({a:m.a().filter(r=>r.ms>0).length,b:m.b().filter(({ms})=>ms>0).length})",
+    },
+    "0",
+  );
+  expect(multiCode.seen).toEqual(["srv/a:all", "srv/b:1"]);
+  expect(multiCode.data.rows).toEqual([{ a: 3, b: 1 }]);
+
+  const emptyReadArgs = await run(
+    {
+      reads: { a: { server: "srv", tool: "a", arguments: {} } },
+      code: 'm=>({n:m.a({cursor:"1"}).length})',
+    },
+    "0",
+  );
+  expect(emptyReadArgs.seen).toEqual(["srv/a:1"]);
+  expect(emptyReadArgs.data.rows).toEqual([{ n: 1 }]);
+
+  const matchingTopAndRead = await run(
+    {
+      reads: { a: { server: "srv", tool: "a", path: "items", arguments: { cursor: "1" } } },
+      arguments: { cursor: "1" },
+    },
+    "0",
+  );
+  expect(matchingTopAndRead.data.rows).toEqual([{ kind: "ok", ms: 11 }]);
+
+  expect(() =>
+    byfuseCall({
+      reads: { a: { server: "srv", tool: "a", arguments: { cursor: "0" } } },
+      arguments: { cursor: "1" },
+    }),
+  ).toThrow(/Conflicting read arguments/);
+  expect(() =>
+    byfuseCall({
+      reads: { a: { server: "srv", tool: "a", arguments: { cursor: "0" } } },
+      arguments: { cursor: "1" },
+      code: "m=>m.a()",
+    }),
+  ).toThrow(/Conflicting read arguments/);
+  await expect(
+    run({
+      reads: { a: { server: "srv", tool: "a", arguments: { cursor: "all" } } },
+      code: 'm=>m.a({cursor:"0"})',
+    }),
+  ).rejects.toThrow(/Conflicting read arguments/);
+});
+
+it("accepts untyped JS helpers and local accumulators in ByFuse while keeping MCP schema checks strict", async () => {
+  const reads = { s: "bench/samples" };
+  const helpers = await run({
+    reads,
+    code: "m=>{const twice=n=>n*2;const pick=({ms})=>twice(ms);return {sum:m.s().reduce((t,r)=>t+pick(r),0)}}",
+  });
+  expect(helpers.data.rows).toEqual([{ sum: 148 }]);
+
+  const loopCounts = await run({
+    reads,
+    code: "m=>{const c={};for(const r of m.s())c[r.kind]=(c[r.kind]||0)+1;return c}",
+  });
+  expect(loopCounts.data.rows).toEqual([{ ok: 2, bad: 1 }]);
+
+  const reduceCounts = await run({
+    reads,
+    code: "m=>m.s().reduce((acc,r)=>((acc[r.kind]=(acc[r.kind]||0)+1),acc),{})",
+  });
+  expect(reduceCounts.data.rows).toEqual([{ ok: 2, bad: 1 }]);
+
+  const arrayAcc = await run({
+    reads,
+    code: "m=>{const out=[];for(const r of m.s())if(r.ms>20)out.push({ms:r.ms});return out}",
+  });
+  expect(arrayAcc.data.rows).toEqual([{ ms: 49 }]);
+
+  let calls = 0;
+  const neverFetch = async () => {
+    calls++;
+    throw new Error("Unexpected read");
+  };
+  for (const [badCode, expected] of [
+    ["m=>m['other']()", /TS7053|Declared read methods/],
+    ["m=>m.s[0]", /Call m\.s/],
+    ["m=>m.s()['items']", /TS7015/],
+    ["m=>m.s().map(r=>({v:r['unknown']}))", /TS7053/],
+    ["m=>{const id=x=>x;return m.s().map(r=>({v:id(r.unknown)}))}", /TS2339/],
+  ] as const) {
+    await expect(
+      executePlan(byfuseCall({ reads, code: badCode }).input, check, neverFetch),
+    ).rejects.toThrow(expected);
+  }
+  expect(calls).toBe(0);
 });
 
 it("explains invalid reads without echoing validator internals", () => {

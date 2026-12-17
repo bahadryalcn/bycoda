@@ -2253,3 +2253,90 @@ describe("HostStore checkpointed streaming saves", () => {
     }
   });
 });
+
+describe("HostStore concurrent reads and writer isolation", () => {
+  it("serves readScope, summaries, pairedDeviceDetails, managedWorkspaces and sessionStatus beside an open transaction", async () => {
+    const store = new HostStore(join(open(), "concurrent.db"));
+    cleanups.push(async () => await store.close());
+    await store.ready;
+    const project = await store.addProject(open(), "Concurrent");
+    const device = await store.issueDevice("Desktop", "desktop", true);
+    const base = {
+      projectId: project.id,
+      revision: 1,
+      status: "idle" as const,
+      updatedAt: 100,
+      session: {
+        id: "s1",
+        cwd: project.cwd,
+        title: "Committed",
+        harness: "codex" as const,
+        model: "codex:test",
+        runtimeMode: "supervised" as const,
+        blocks: [],
+      },
+    } as unknown as HostSession;
+    await store.save(base, { type: "created" });
+
+    // Hold an open write transaction that mutates `pending` before committing.
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const tx = store.transaction(async () => {
+      await store.save(
+        {
+          ...base,
+          revision: 2,
+          updatedAt: 200,
+          session: { ...base.session, title: "Uncommitted" },
+        },
+        { type: "delta" },
+        { deferred: true },
+      );
+      entered.resolve();
+      await release.promise;
+    });
+    await entered.promise;
+
+    try {
+      const within = <T>(work: Promise<T>, label: string) =>
+        Promise.race([
+          work,
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error(`${label} stalled behind open transaction`)), 1_000),
+          ),
+        ]);
+
+      // Pure reads must complete beside the open transaction without seeing uncommitted pending state.
+      const [list, devices, workspaces, status, running, pendingValues] = await within(
+        Promise.all([
+          store.summaries(project.id),
+          store.pairedDeviceDetails(device.token),
+          store.managedWorkspaces({ projectId: project.id }),
+          store.sessionStatus("s1"),
+          store.hasRunning(project.id),
+          store.readScope(async () => store.pendingSessionValues()),
+        ]),
+        "concurrent reads",
+      );
+      expect(list.map((row) => row.title)).toEqual(["Committed"]);
+      expect(devices.devices.map((row) => row.id)).toContain(device.id);
+      expect(workspaces).toEqual([]);
+      expect(status).toBe("idle");
+      expect(running).toBe(false);
+      expect(pendingValues).toEqual([]);
+
+      // Cancelled readScope during an active transaction must honor AbortSignal immediately.
+      const cancelled = new AbortController();
+      cancelled.abort();
+      await expect(
+        within(
+          store.readScope(async () => "never", cancelled.signal),
+          "cancelled readScope",
+        ),
+      ).rejects.toThrow("cancelled");
+    } finally {
+      release.resolve();
+      await tx;
+    }
+  });
+});

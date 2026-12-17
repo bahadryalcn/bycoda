@@ -130,6 +130,7 @@ export function useSharedRemoteQueue(
     let polling: Promise<void> | undefined;
     let wakePending = false;
     let failures = 0;
+    let absentMisses = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const initialize = (): Promise<void> => {
       if (stopped) return Promise.resolve();
@@ -156,16 +157,27 @@ export function useSharedRemoteQueue(
         .finally(() => {
           polling = undefined;
           if (stopped) return;
-          failures = client.snapshot().error ? Math.min(4, failures + 1) : 0;
+          const absent = client.absent();
+          if (absent) {
+            absentMisses = Math.min(5, absentMisses + 1);
+            failures = 0;
+          } else {
+            absentMisses = 0;
+            failures = client.snapshot().error ? Math.min(4, failures + 1) : 0;
+          }
           // A hidden window waits for being shown (`visible`); a visible one only
           // keeps the slow safety pass, plus the backoff of a failing read.
+          // An absent session (not yet stored on Host) backs off gently instead of
+          // hammering the fast failure ladder.
           const delay = wakePending
             ? 0
             : document.hidden
               ? undefined
-              : failures
-                ? remoteBackoffDelay(failures)
-                : REMOTE_QUEUE_SAFETY_MS;
+              : absent
+                ? Math.min(300_000, REMOTE_QUEUE_SAFETY_MS * 2 ** (absentMisses - 1))
+                : failures
+                  ? remoteBackoffDelay(failures)
+                  : REMOTE_QUEUE_SAFETY_MS;
           if (delay !== undefined)
             timer = setTimeout(() => {
               if (!document.hidden) poll();

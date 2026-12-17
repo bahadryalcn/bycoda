@@ -150,6 +150,19 @@ describe("host shutdown drains", () => {
       await closing;
     }
   });
+
+  it("names failing resource drains in the closeResources rejection", async () => {
+    const runtime = await createLifecycleRuntime(
+      dependenciesWith({
+        devServers: { close: async () => Promise.reject(new Error("dev server timeout")) },
+        tunnels: { close: async () => Promise.reject(new Error("tunnel stop failed")) },
+      }) as never,
+      () => undefined,
+    );
+    await expect(runtime.closeResources()).rejects.toThrow(
+      /Host resources did not all close cleanly \(devServers, tunnels\)/,
+    );
+  });
 });
 
 describe("armShutdownDeadline", () => {

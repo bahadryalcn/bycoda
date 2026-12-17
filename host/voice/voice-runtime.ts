@@ -144,9 +144,12 @@ def model_path(path, repo, required):
     except Exception: return None
 if not available('faster_whisper'): missing.append('faster-whisper')
 w = None
-for size in ['small', 'base', 'tiny']:
-    w = model_path(c.get('whisperPath'), 'Systran/faster-whisper-' + size, ['model.bin', 'config.json', 'tokenizer.json'])
-    if w: break
+if c.get('whisperPath'):
+    w = model_path(c.get('whisperPath'), '', ['model.bin', 'config.json', 'tokenizer.json'])
+else:
+    for size in ['small', 'base', 'tiny']:
+        w = model_path(None, 'Systran/faster-whisper-' + size, ['model.bin', 'config.json', 'tokenizer.json'])
+        if w: break
 if not w: missing.append('Whisper model')
 def torch_cuda():
     # Inspect the installed wheel without importing torch, which takes seconds.

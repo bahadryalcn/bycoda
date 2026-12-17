@@ -24,6 +24,7 @@ impl PreparedQueue {
         let shared = Arc::new(Shared {
             route: route.clone(),
             consumers: Mutex::new(HashMap::new()),
+            next_consumer_epoch: AtomicU64::new(0),
             cancelled: Arc::new(Mutex::new(HashSet::new())),
             ids: Arc::new(Mutex::new(HashMap::new())),
             stop: AtomicBool::new(false),
@@ -107,8 +108,8 @@ fn only_a_repeatedly_failing_lane_reports_retrying() {
 fn resume_requires_prior_committed_cursor_unique_owner_and_live_resource() {
     let fixture = PreparedQueue::new();
     let shared = &fixture.handle.shared;
-    shared.consumers().insert("a".into(), None);
-    shared.consumers().insert("b".into(), None);
+    shared.ensure_consumer("a", None);
+    shared.ensure_consumer("b", None);
     let member = super::super::demand::MemberId::new("a", "logical");
     let other = super::super::demand::MemberId::new("b", "other");
     let shape = json!({"target":{"kind":"session","sessionId":"s"}});
@@ -160,8 +161,8 @@ fn retirement_cut_requires_every_exact_live_proof() {
     use super::super::demand::MemberId;
     let fixture = PreparedQueue::new();
     let shared = &fixture.handle.shared;
-    shared.consumers().insert("a".into(), None);
-    shared.consumers().insert("b".into(), None);
+    shared.ensure_consumer("a", None);
+    shared.ensure_consumer("b", None);
     let a = MemberId::new("a", "a");
     let b = MemberId::new("b", "b");
     let shape = json!({"target":{"kind":"session","sessionId":"s"}});
@@ -190,7 +191,7 @@ fn retirement_cut_requires_every_exact_live_proof() {
 fn reconnect_queue_expires_unsent_effect_using_injected_monotonic_time() {
     let fixture = PreparedQueue::new();
     let shared = &fixture.handle.shared;
-    shared.consumers().insert("native".into(), None);
+    shared.ensure_consumer("native", None);
     let mut prepared = fixture.prepare("queued-effect");
     let now = Instant::now();
     let mut request = prepared.request.take().unwrap();

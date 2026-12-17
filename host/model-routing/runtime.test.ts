@@ -213,6 +213,33 @@ it("awaits one bounded quota warm-up for the settings status read only", async (
   }
 });
 
+it("warms distinct routing quota targets concurrently within the shared budget", async () => {
+  createHostModelRoutingService({
+    store: {} as never,
+    catalog: async () => ({ models: {} }),
+    command: async () => "cli",
+    readLimits: vi.fn(),
+  });
+  const ports = vi.mocked(createModelRoutingService).mock.calls.at(-1)![0] as ModelRoutingPorts;
+  const entry = (id: string, harness: "claude" | "codex") => ({
+    id,
+    harness,
+    model: "m",
+    modelSettings: {},
+    unknownLimit: "use" as const,
+  });
+  const state = { ...EMPTY_MODEL_ROUTING, entries: [entry("a", "claude"), entry("b", "codex")] };
+  const first = Promise.withResolvers<undefined>();
+  const second = Promise.withResolvers<undefined>();
+  warm.mockReset();
+  warm.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  const pending = ports.signals(state, { awaitQuota: true });
+  await vi.waitFor(() => expect(warm).toHaveBeenCalledTimes(2));
+  first.resolve(undefined);
+  second.resolve(undefined);
+  await pending;
+});
+
 it("gives a store without a registered service a store-only one instead of failing runs", async () => {
   const store = {} as never;
   const service = hostModelRoutingService(store);

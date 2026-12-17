@@ -560,7 +560,7 @@ export function useSharedLocalQueues(
      * shared queue: without an entry their own queue is sent as on a local-only
      * install. The Host is asked again when their turn starts or ends, when it
      * reports a change, or on the idle pass while work waits; never as a failure. */
-    const unshared = new Map<string, { stateKey: string; askAt: number }>();
+    const unshared = new Map<string, { stateKey: string; askAt: number; misses: number }>();
     windowSessions = () => sessionsRef.current;
     /** A conversation that left this window (moved or deleted) is no longer its queue to serve:
      * the lease it holds is not renewed, so it runs out and the queue goes to whoever shows it now. */
@@ -858,9 +858,15 @@ export function useSharedLocalQueues(
               if (entry.client.absent() && !entry.claiming) {
                 localQueues.delete(session.id);
                 owned.delete(session.id);
+                const stateKey = stateKeyOf(session);
+                const previous = unshared.get(session.id);
+                const misses =
+                  previous && previous.stateKey === stateKey ? Math.min(4, previous.misses + 1) : 1;
+                const backoff = Math.min(10 * 60_000, IDLE_SYNC_MS * 2 ** (misses - 1));
                 unshared.set(session.id, {
-                  stateKey: stateKeyOf(session),
-                  askAt: Date.now() + IDLE_SYNC_MS,
+                  stateKey,
+                  askAt: Date.now() + backoff,
+                  misses,
                 });
                 notifyQueues();
                 // Sending waited for this answer: the dispatcher looks at waiting rows again.

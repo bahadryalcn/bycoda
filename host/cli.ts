@@ -850,9 +850,15 @@ Connect another computer using an SSH forward to the loopback port.`);
           pendingSteps.add(name);
           try {
             await work();
-          } catch {
+          } catch (error) {
             failed = true;
-            console.error(`Host shutdown could not drain ${name}.`);
+            const detail =
+              error instanceof AggregateError
+                ? error.message
+                : error instanceof Error
+                  ? error.name
+                  : "unknown";
+            console.error(`Host shutdown could not drain ${name}: ${detail}`);
           }
           pendingSteps.delete(name);
         };
@@ -866,15 +872,17 @@ Connect another computer using an SSH forward to the loopback port.`);
           server.reminderDelivery.close(),
           Promise.resolve(server.harnessCommands.close()),
         ]).finally(() => pendingSteps.delete("schedulers"));
+        // Start closing resources immediately so `closing=true` aborts held RPC polls in parallel
+        // with listener teardown and scheduler drains.
+        const resources = server.closeResources();
         server.close();
         server.closeAllConnections();
-        await drain("server resources", () => server.closeResources());
+        await drain("server resources", () => resources);
         const schedulerResults = await schedulers;
         if (schedulerResults.some((result) => result.status === "rejected")) {
           failed = true;
           console.error("Host shutdown could not drain every scheduler.");
         }
-        await drain("tunnels", () => server.tunnels.close());
         await drain("engine", () => engine.close());
         await drain("provider backend", () => backend.close());
         unregisterProcessExecution?.();

@@ -330,7 +330,7 @@ fn expiry_failure(
     now: Instant,
     phase: ExpiryPhase,
 ) -> Option<(&'static str, &'static str)> {
-    if !shared.active(&request.consumer) {
+    if !shared.active_epoch(&request.consumer, request.consumer_epoch) {
         return Some((
             "RPC_WS_DETACHED",
             match phase {
@@ -406,7 +406,7 @@ pub(super) fn prune_reconnect_queue(
 ) {
     for _ in 0..queue.len() {
         let request = queue.pop_front().expect("queue length checked");
-        let reason = if !shared.active(&request.consumer)
+        let reason = if !shared.active_epoch(&request.consumer, request.consumer_epoch)
             || shared.cancelled(&request.id)
             || request
                 .issuer
@@ -688,12 +688,13 @@ struct DelayedOperation {
     retry_at: Instant,
     overload_retries: u8,
 }
-type SubscriptionBinding = (
-    String,
-    Value,
-    Arc<ResourceScope>,
-    Option<Arc<crate::control::receipts::WindowIssuer>>,
-);
+struct SubscriptionBinding {
+    consumer_epoch: u64,
+    token: String,
+    target: Value,
+    resource: Arc<ResourceScope>,
+    issuer: Option<Arc<crate::control::receipts::WindowIssuer>>,
+}
 struct SubscriptionWork {
     union: DemandUnion,
     waiters: HashMap<MemberId, Request>,
@@ -778,7 +779,7 @@ impl SubscriptionWork {
                 match notice {
                     Notice::Opened { member, stream } => {
                         if let Some(request) = self.waiters.remove(&member) {
-                            if !shared.active(&member.owner)
+                            if !shared.active_epoch(&member.owner, request.consumer_epoch)
                                 || shared.cancelled(&request.id)
                                 || request
                                     .issuer
@@ -823,17 +824,20 @@ impl SubscriptionWork {
                             Notice::Evicted { member, event } => (member, event, true),
                             _ => unreachable!("only event notices reach this arm"),
                         };
-                        let Some((token, target, _, issuer)) = self.bindings.get(&member) else {
+                        let Some(binding) = self.bindings.get(&member) else {
                             continue;
                         };
+                        if !shared.active_epoch(&member.owner, binding.consumer_epoch) {
+                            continue;
+                        }
                         if shared
                             .stream_grant(
                                 contracts,
                                 generation,
                                 &member.owner,
                                 &event,
-                                token,
-                                target,
+                                &binding.token,
+                                &binding.target,
                                 isolated,
                             )
                             .map_err(|category| (category, category != "overload"))?
@@ -849,7 +853,7 @@ impl SubscriptionWork {
                                 );
                                 Ok(())
                             };
-                            if let Some(issuer) = issuer {
+                            if let Some(issuer) = &binding.issuer {
                                 let _ = issuer.with_live(emit);
                             } else {
                                 let _ = emit();
@@ -858,11 +862,11 @@ impl SubscriptionWork {
                     }
                     Notice::Rejected { member } => {
                         shared.remove_resume(&member);
-                        if let Some((token, _, _, _)) = self.bindings.remove(&member) {
+                        if let Some(binding) = self.bindings.remove(&member) {
                             shared.permits.revoke_attempt(
                                 &member.owner,
                                 &member.logical_id,
-                                &token,
+                                &binding.token,
                             );
                         }
                         if let Some(request) = self.waiters.remove(&member) {
@@ -880,6 +884,40 @@ impl SubscriptionWork {
         }
         Ok(())
     }
+    fn detach_stale(
+        &mut self,
+        shared: &Shared,
+        contracts: &Contracts,
+        generation: u64,
+    ) -> Result<(), (&'static str, bool)> {
+        let stale_waiters: Vec<_> = self
+            .waiters
+            .iter()
+            .filter(|(_, request)| !shared.active_epoch(&request.consumer, request.consumer_epoch))
+            .map(|(member, _)| member.clone())
+            .collect();
+        for member in stale_waiters {
+            if let Some(request) = self.waiters.remove(&member) {
+                settle(
+                    request,
+                    generation,
+                    false,
+                    "RPC_WS_DETACHED",
+                    "Native consumer detached before subscription registered",
+                );
+            }
+        }
+        let bindings = &self.bindings;
+        let detached = self.union.detach_members(|member| {
+            bindings.get(member).map_or_else(
+                || shared.active(&member.owner),
+                |binding| shared.active_epoch(&member.owner, binding.consumer_epoch),
+            )
+        });
+        self.bindings
+            .retain(|member, binding| shared.active_epoch(&member.owner, binding.consumer_epoch));
+        self.effects(shared, contracts, generation, detached)
+    }
     fn request(
         &mut self,
         shared: &Shared,
@@ -887,19 +925,23 @@ impl SubscriptionWork {
         generation: u64,
         mut request: Request,
     ) -> Result<Option<Request>, (&'static str, bool)> {
+        // Retire subscriptions from any detached attachment before admitting a fresh
+        // request from a re-attached window with the same label.
+        self.detach_stale(shared, contracts, generation)?;
         let logical_id = request.params["subscriptionId"]
             .as_str()
             .unwrap_or("")
             .to_owned();
         let member = MemberId::new(&request.consumer, &logical_id);
         if request.method != "subscriptions.open" {
-            if let Some((_, _, _, original)) = self.bindings.get(&member) {
+            if let Some(binding) = self.bindings.get(&member) {
                 let current = request.issuer.as_ref();
-                let same = match (original.as_ref(), current) {
-                    (Some(a), Some(b)) => Arc::ptr_eq(a, b) && a.is_live(),
-                    (None, None) => true,
-                    _ => false,
-                };
+                let same = binding.consumer_epoch == request.consumer_epoch
+                    && match (binding.issuer.as_ref(), current) {
+                        (Some(a), Some(b)) => Arc::ptr_eq(a, b) && a.is_live(),
+                        (None, None) => true,
+                        _ => false,
+                    };
                 if !same {
                     settle(
                         request,
@@ -1049,12 +1091,13 @@ impl SubscriptionWork {
                         }
                         self.bindings.insert(
                             member.clone(),
-                            (
-                                request.subscription_epoch.clone().unwrap_or_default(),
-                                request.params["target"].clone(),
-                                request.resource_scope.clone(),
-                                request.issuer.clone(),
-                            ),
+                            SubscriptionBinding {
+                                consumer_epoch: request.consumer_epoch,
+                                token: request.subscription_epoch.clone().unwrap_or_default(),
+                                target: request.params["target"].clone(),
+                                resource: request.resource_scope.clone(),
+                                issuer: request.issuer.clone(),
+                            },
                         );
                         if let Some(proof) = adopted {
                             shared.adopt_resume(
@@ -1092,8 +1135,9 @@ impl SubscriptionWork {
             "subscriptions.ack" => {
                 match self.union.acknowledge(&member, &request.params["cursor"]) {
                     Ok(effects) => {
-                        if let Some((_, _, resource, issuer)) = self.bindings.get(&member) {
-                            let same_issuer = issuer
+                        if let Some(binding) = self.bindings.get(&member) {
+                            let same_issuer = binding
+                                .issuer
                                 .as_ref()
                                 .zip(request.issuer.as_ref())
                                 .is_some_and(|(a, b)| Arc::ptr_eq(a, b));
@@ -1102,7 +1146,7 @@ impl SubscriptionWork {
                                     &member,
                                     generation,
                                     request.params["cursor"].clone(),
-                                    resource.clone(),
+                                    binding.resource.clone(),
                                     request.issuer.as_ref(),
                                 );
                             }
@@ -1188,10 +1232,7 @@ impl SubscriptionWork {
                 }
             }
         }
-        let detached = self.union.detach(|owner| shared.active(owner));
-        self.bindings
-            .retain(|member, _| shared.active(&member.owner));
-        self.effects(shared, contracts, generation, detached)
+        self.detach_stale(shared, contracts, generation)
             .map_err(|failure| (failure, "subscription detach".into()))?;
         let now = Instant::now();
         if let Some(id) = self
@@ -1292,8 +1333,7 @@ impl SubscriptionWork {
             );
         }
         // A window can close while a queued open is waiting for wire capacity.
-        let detached = self.union.detach(|owner| shared.active(owner));
-        self.effects(shared, contracts, generation, detached)
+        self.detach_stale(shared, contracts, generation)
     }
     fn response(
         &mut self,
@@ -1369,10 +1409,10 @@ impl SubscriptionWork {
                     | Notice::Evicted { member, .. }
                     | Notice::Rejected { member } => member,
                 };
-                if let Some((_, target, _, _)) = self.bindings.get(member) {
+                if let Some(binding) = self.bindings.get(member) {
                     shared
                         .permits
-                        .retire_resource(target, value["params"]["kind"] == "closed");
+                        .retire_resource(&binding.target, value["params"]["kind"] == "closed");
                 }
             }
         }
@@ -1449,7 +1489,7 @@ async fn serve(
         for _ in 0..parked_controls.len() {
             let request = parked_controls.pop_front().unwrap();
             if Instant::now() >= request.admission_deadline
-                || !shared.active(&request.consumer)
+                || !shared.active_epoch(&request.consumer, request.consumer_epoch)
                 || shared.cancelled(&request.id)
                 || request
                     .issuer
@@ -1473,7 +1513,7 @@ async fn serve(
             let Some(mut request) = parked_controls.pop_front() else {
                 break;
             };
-            if !shared.active(&request.consumer)
+            if !shared.active_epoch(&request.consumer, request.consumer_epoch)
                 || shared.cancelled(&request.id)
                 || request
                     .issuer
@@ -1603,7 +1643,7 @@ async fn serve(
                     settle(request, generation, false, "RPC_WS_DETACHED", "Native connection detached before dispatch");
                     break ("unavailable", false);
                 }
-                if !shared.active(&request.consumer) || shared.cancelled(&request.id) || request.issuer.as_ref().is_some_and(|issuer| !issuer.is_live()) {
+                if !shared.active_epoch(&request.consumer, request.consumer_epoch) || shared.cancelled(&request.id) || request.issuer.as_ref().is_some_and(|issuer| !issuer.is_live()) {
                     settle(request, generation, false, "RPC_WS_CANCELLED", "Host request was cancelled before dispatch"); continue;
                 }
                 if !request.resource_scope.live() {
@@ -1857,7 +1897,14 @@ mod maintenance_deadline_tests {
         Shared {
             permits: Arc::new(permits::Permits::new(&route.environment_id)),
             route,
-            consumers: Mutex::new(HashMap::from([("window.a".into(), None)])),
+            consumers: Mutex::new(HashMap::from([(
+                "window.a".into(),
+                super::super::ConsumerEntry {
+                    epoch: 1,
+                    sink: None,
+                },
+            )])),
+            next_consumer_epoch: AtomicU64::new(1),
             cancelled: Arc::new(Mutex::new(HashSet::new())),
             ids: Arc::new(Mutex::new(HashMap::new())),
             stop: AtomicBool::new(false),

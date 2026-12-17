@@ -1,8 +1,10 @@
 import { constants } from "node:fs";
+import type { BigIntStats } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
 import { execFileAsync } from "../../src/shared/lib/processExecution.node";
+import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 import { providerLaunch } from "../process";
 import type { LimitsFetch } from "./limits-fetch";
 import {
@@ -25,7 +27,25 @@ const SIGNED_OUT_PATTERN =
 const UNSUPPORTED_PATTERN =
   /unknown command|unknown flag|unrecognized|invalid subcommand|usage of agy/i;
 
-async function findAgyUsageBinary(acpPath: string): Promise<string | undefined> {
+const AGY_BINARY_CACHE_TTL_MS = 60_000;
+const MAX_AGY_BINARY_CACHE = 16;
+const agyBinaryCache = new Map<string, { at: number; path: string; signature: string }>();
+const agyBinaryScanning = new Map<string, Promise<string | undefined>>();
+let agyBinaryGeneration = 0;
+
+const agyFileSignature = (info: BigIntStats) =>
+  [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(":");
+
+/** Clear cached `agy` usage binary lookups (used in tests and after binary changes). */
+export function clearAgyUsageBinaryCache(): void {
+  agyBinaryGeneration++;
+  agyBinaryCache.clear();
+  agyBinaryScanning.clear();
+}
+
+async function scanAgyUsageBinary(
+  acpPath: string,
+): Promise<{ path: string; signature: string } | undefined> {
   const home = homedir();
   const localAppData = process.env.LOCALAPPDATA ?? join(home, "AppData", "Local");
   const appData = process.env.APPDATA ?? join(home, "AppData", "Roaming");
@@ -45,14 +65,55 @@ async function findAgyUsageBinary(acpPath: string): Promise<string | undefined> 
       const candidate = join(directory, name);
       try {
         await access(candidate, windows ? constants.F_OK : constants.X_OK);
-        if (!(await stat(candidate)).isFile()) continue;
+        const info = await stat(candidate, { bigint: true });
+        if (!info.isFile()) continue;
         await providerLaunch(candidate, []);
-        return candidate;
+        return { path: candidate, signature: agyFileSignature(info) };
       } catch {
         // Look for another installed launcher.
       }
     }
   }
+  return undefined;
+}
+
+async function findAgyUsageBinary(acpPath: string): Promise<string | undefined> {
+  const key = [
+    dirname(acpPath),
+    process.platform,
+    process.env.PATH ?? "",
+    process.env.LOCALAPPDATA ?? "",
+    process.env.APPDATA ?? "",
+    homedir(),
+  ].join("\0");
+  const cached = agyBinaryCache.get(key);
+  if (cached && elapsedSince(cached.at) < AGY_BINARY_CACHE_TTL_MS) {
+    try {
+      const info = await stat(cached.path, { bigint: true });
+      if (info.isFile() && agyFileSignature(info) === cached.signature) return cached.path;
+    } catch {
+      // Removed or replaced: rescan below.
+    }
+    agyBinaryCache.delete(key);
+  }
+  const inFlight = agyBinaryScanning.get(key);
+  if (inFlight) return inFlight;
+  const generation = agyBinaryGeneration;
+  const scan = scanAgyUsageBinary(acpPath).then((found) => {
+    if (found && generation === agyBinaryGeneration) {
+      agyBinaryCache.delete(key);
+      while (agyBinaryCache.size >= MAX_AGY_BINARY_CACHE)
+        agyBinaryCache.delete(agyBinaryCache.keys().next().value!);
+      agyBinaryCache.set(key, { at: monotonicNow(), path: found.path, signature: found.signature });
+    }
+    return found?.path;
+  });
+  agyBinaryScanning.set(key, scan);
+  const done = () => {
+    if (agyBinaryScanning.get(key) === scan) agyBinaryScanning.delete(key);
+  };
+  scan.then(done, done);
+  return scan;
 }
 
 const record = (value: unknown): Record<string, unknown> | null =>

@@ -6,6 +6,8 @@ import { DatabaseSync } from "node:sqlite";
 import type { HostSession } from "../../src/features/connections/model/protocol";
 import { HostStore, summary } from "../store";
 import { HostEngine } from "../engine";
+import { deleteStaleFetchRefs } from "../git/git-worktrees";
+import { hostGitExec } from "../git/git-exec-pool";
 
 const cleanups: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
@@ -158,5 +160,73 @@ describe("HostStore startup columns", () => {
     expect(bind).toHaveBeenCalledWith("bound", "prov-1", "/work");
     expect(bind).toHaveBeenCalledTimes(2);
     expect((await store.session("running")).status).toBe("interrupted");
+  });
+
+  it("combines running-shell and running-turn crash recovery into a single snapshot write", async () => {
+    const directory = open();
+    const path = join(directory, "host.db");
+    const store = new HostStore(path);
+    await store.ready;
+    const project = await store.addProject(directory, "Startup");
+    await store.save(
+      session("both", project.id, {
+        status: "running",
+        revision: 3,
+        session: {
+          ...session("both", project.id).session,
+          blocks: [
+            {
+              id: "b1",
+              role: "assistant",
+              text: "",
+              shell: { command: "echo", output: "", exitCode: null, running: true },
+            },
+          ],
+        },
+      }),
+      { type: "running" },
+    );
+    await store.close();
+
+    const reopened = new HostStore(path);
+    cleanups.push(async () => await reopened.close());
+    await reopened.ready;
+    const writesBefore = reopened.snapshotWrites;
+    const engine = new HostEngine(reopened, {
+      codex: {
+        send: vi.fn(),
+        stop: async () => {},
+        cancel: async () => {},
+        bind: vi.fn(),
+        approve: () => {},
+        answer: () => {},
+      },
+    });
+    await engine.ready;
+    cleanups.push(async () => await engine.close());
+    expect(reopened.snapshotWrites - writesBefore).toBe(1);
+    const recovered = await reopened.session("both");
+    expect(recovered.status).toBe("interrupted");
+    expect(recovered.session.blocks[0].shell?.running).toBeFalsy();
+  });
+
+  it("skips opening a critical FULL-sync transaction in pruneReceipts when nothing is due", async () => {
+    const directory = open();
+    const path = join(directory, "host.db");
+    const store = new HostStore(path);
+    cleanups.push(async () => await store.close());
+    await store.ready;
+    const durableSpy = vi.spyOn(store.db, "durableScope");
+    await store.pruneReceipts();
+    expect(durableSpy).not.toHaveBeenCalled();
+  });
+
+  it("skips spawning Git in deleteStaleFetchRefs for missing and non-Git folders", async () => {
+    const nonGit = open();
+    const missingDir = join(nonGit, "does-not-exist");
+    const gitSpy = vi.spyOn(hostGitExec, "exec");
+    await deleteStaleFetchRefs(nonGit);
+    await deleteStaleFetchRefs(missingDir);
+    expect(gitSpy).not.toHaveBeenCalled();
   });
 });

@@ -1145,6 +1145,28 @@ it("finds a Host notice on the safety pass when the wake for an unshared idle co
   expect(sessionsRef.current[0].queuedMessages).toEqual([notice]);
 });
 
+it("backs off repeated absent-session checks when the conversation does not change", async () => {
+  sessionsRef.current = [
+    { ...sessionsRef.current[0], queuedMessages: undefined, queueStatus: undefined },
+  ];
+  mocks.request.mockRejectedValue(
+    new Error("Host rejected request: Session not found on this machine"),
+  );
+  await mount();
+  const initialCalls = mocks.request.mock.calls.length;
+  expect(initialCalls).toBe(1);
+  // Over 10 minutes of idle safety passes, exponential backoff prevents polling every 60 s.
+  await act(async () => {
+    for (let elapsed = 0; elapsed < 600_000; elapsed += 15_000) {
+      vi.advanceTimersByTime(15_000);
+      for (let i = 0; i < 20; i++) await flushTurn();
+    }
+  });
+  // Without backoff, 10 minutes at 60 s safety cadence triggers 10 extra calls.
+  // With exponential backoff (1m, 2m, 4m, 8m), at most 4 extra calls run in 10 minutes.
+  expect(mocks.request.mock.calls.length - initialCalls).toBeLessThanOrEqual(4);
+});
+
 /** Per-conversation host queues; `gate` answers every request of the conversations it names later. */
 function stalledHost(gated: Set<string>) {
   const queues = new Map<string, SharedQueue>();

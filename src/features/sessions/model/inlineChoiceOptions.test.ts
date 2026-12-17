@@ -5,6 +5,7 @@ import {
   inlineAnswerText,
   inlineQuestionPrompt,
   latestTrailingChoices,
+  parseInlineQuestionAnswers,
   withoutQuestionEcho,
 } from "./inlineChoiceOptions";
 import type { Block } from "./session";
@@ -39,6 +40,57 @@ it("hides only the current printed questions between the final text chunk and th
       custom: { 1: "Only security fixes" },
     }),
   ).toBe("1) Only security fixes\n2) [2] Owner");
+});
+
+it("projects answered printed questions into QuestionAnswerCard entries and strips the raw echo", () => {
+  const text = [
+    "Intro",
+    "WebAuthn ikinci faktörü ADR D4'ü karşılamıyor. İlk sürümde ne yapalım?",
+    "- [1] (Önerilen) Yalnız TOTP + kurtarma kodları — WebAuthn sonraya",
+    "- [2] WebAuthn'u açalım",
+    "",
+    "Geçiş nasıl yürüsün?",
+    "- [1] (Önerilen) Tek dikey dilim",
+    "- [2] Keycloak'ı hemen kapat",
+  ].join("\n");
+  const assistant = assistantBlock("a", text);
+  const answer = userBlock("u", "1) bu nedemek\n2) [1] Tek dikey dilim\nÖnce web ile başlayalım");
+  const projected = withoutQuestionEcho([assistant, answer]);
+  expect(projected[0]?.text).toBe("Intro");
+  expect(projected[1]?.questionAnswers).toEqual([
+    {
+      prompt: "WebAuthn ikinci faktörü ADR D4'ü karşılamıyor. İlk sürümde ne yapalım?",
+      answers: ["bu nedemek"],
+    },
+    {
+      prompt: "Geçiş nasıl yürüsün?",
+      answers: ["Tek dikey dilim", "Önce web ile başlayalım"],
+    },
+  ]);
+  // Re-running with the same settled block objects returns stable projected references.
+  const again = withoutQuestionEcho([assistant, answer]);
+  expect(again[0]).toBe(projected[0]);
+  expect(again[1]).toBe(projected[1]);
+  // Unrelated follow-up messages are never misclassified as question answers.
+  const unrelated = [assistant, userBlock("u2", "tamam devam et")];
+  expect(withoutQuestionEcho(unrelated)).toBe(unrelated);
+  const partial = [assistant, userBlock("u3", "1) sadece ilk soru")];
+  expect(withoutQuestionEcho(partial)).toBe(partial);
+  expect(
+    parseInlineQuestionAnswers(
+      latestTrailingChoices([assistant])!.questions!,
+      "1) a\n2) [2] Keycloak'ı hemen kapat",
+    ),
+  ).toEqual([
+    {
+      prompt: "WebAuthn ikinci faktörü ADR D4'ü karşılamıyor. İlk sürümde ne yapalım?",
+      answers: ["a"],
+    },
+    {
+      prompt: "Geçiş nasıl yürüsün?",
+      answers: ["Keycloak'ı hemen kapat"],
+    },
+  ]);
 });
 
 it("only suppresses exact pending question echoes in the current reply", () => {

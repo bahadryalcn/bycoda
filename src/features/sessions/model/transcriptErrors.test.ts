@@ -69,3 +69,13 @@ it("keeps a new failure after a handoff without a new user prompt", () => {
   ];
   expect(collapseTranscriptErrors(blocks)).toBe(blocks);
 });
+
+it("hides an assistant or system warning block that echoes the immediately following error notice", () => {
+  const quota =
+    "Third-party quota reached. Please switch to Gemini models or upgrade your subscription to increase your limits. Resets in 100h31m37s.";
+  const echo: Block = { id: "echo", role: "assistant", text: `⚠️ ${quota}` };
+  const notice = error("err", quota);
+  const blocks: Block[] = [user, echo, notice];
+  expect(collapseTranscriptErrors(blocks)).toEqual([user, notice]);
+  expect(blocks).toHaveLength(3);
+});

@@ -1631,4 +1631,77 @@ describe("environment logical runtime", () => {
     expect(runtime.subscriptionCount).toBe(1);
     expect(calls("subscriptions.open")).toHaveLength(4);
   });
+
+  it("closes an orphaned in-flight open when a refresh replaces its subscription id", async () => {
+    const { runtime, port, calls } = fixture();
+    let resolveFirstOpen!: (value: { generation: number; result: unknown }) => void;
+    let firstOpen = true;
+    let releaseClose!: () => void;
+    const base = vi.mocked(port.request).getMockImplementation()!;
+    vi.mocked(port.request).mockImplementation((method, params, options) => {
+      if (method === "subscriptions.open" && firstOpen) {
+        firstOpen = false;
+        return new Promise((resolve) => {
+          resolveFirstOpen = resolve;
+        });
+      }
+      if (method === "subscriptions.close") {
+        return new Promise((resolve) => {
+          releaseClose = () => resolve({ generation: 1, result: { accepted: true } });
+        });
+      }
+      return base(method, params, options);
+    });
+    const release = runtime.retain(
+      { kind: "session", sessionId: "s-orphan" },
+      { parse: (value) => value, commit: vi.fn() },
+    );
+    await flush();
+    const firstId = (calls("subscriptions.open")[0]![1] as { subscriptionId: string })
+      .subscriptionId;
+    // Simulate a second consumer triggering refresh while the first open is still in flight,
+    // or a resync-required control arriving before the open reply settled.
+    // Force streamId unset -> resync via control overflow isn't needed; retain a second consumer after
+    // resolving or release during in-flight open.
+    release();
+    await flush();
+    // Release sent a close while open was in flight; let that early close finish first.
+    expect(calls("subscriptions.close")).toHaveLength(1);
+    releaseClose();
+    await flush();
+    // Now the in-flight open resolves on native AFTER the early close already failed/settled.
+    resolveFirstOpen({ generation: 1, result: { subscriptionId: firstId, streamId: "stream-1" } });
+    await flush();
+    // Runtime must close the newly opened subscription so native does not leak it.
+    expect(calls("subscriptions.close")).toHaveLength(2);
+    releaseClose();
+    await flush();
+    expect(runtime.reservedSubscriptionCount).toBe(0);
+  });
+
+  it("does not send a spurious close when subscriptions.open is refused pre-admission", async () => {
+    const { runtime, port, calls } = fixture();
+    const base = vi.mocked(port.request).getMockImplementation()!;
+    vi.mocked(port.request).mockImplementation(async (method, params, options) => {
+      if (method === "subscriptions.open") {
+        throw Object.assign(
+          new Error(
+            "RPC_WS_SUBSCRIPTION: Subscription identity, ownership or capacity is unavailable",
+          ),
+          { code: "RPC_WS_SUBSCRIPTION", uncertain: false },
+        );
+      }
+      return base(method, params, options);
+    });
+    let release!: () => void;
+    const errors = vi.fn(() => release());
+    release = runtime.retain(
+      { kind: "session", sessionId: "s-refused" },
+      { parse: (value) => value, commit: vi.fn(), onError: errors },
+    );
+    await flush();
+    expect(errors).toHaveBeenCalledOnce();
+    expect(calls("subscriptions.close")).toHaveLength(0);
+    expect(runtime.reservedSubscriptionCount).toBe(0);
+  });
 });

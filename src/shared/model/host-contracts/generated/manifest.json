@@ -1732,6 +1732,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "limit": { "maximum": 100, "minimum": 1, "type": "integer" },
+                  "omitActionHistory": { "const": true, "type": "boolean" },
                   "op": { "const": "snapshot", "type": "string" }
                 },
                 "required": ["op"],
@@ -102589,6 +102590,7 @@
                       "additionalProperties": false,
                       "properties": {
                         "limit": { "maximum": 100, "minimum": 1, "type": "integer" },
+                        "omitActionHistory": { "const": true, "type": "boolean" },
                         "op": { "const": "snapshot", "type": "string" }
                       },
                       "required": ["op"],
@@ -134551,5 +134553,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "9a18f191fc28104fd5083303d81d4ea7515cdfd22e258eca6427733fd5499caf"
+  "schemaHash": "a6973bf5e718a05e04f416a4e0b593552a40f338e0a075377fca42a085404015"
 }

@@ -127,7 +127,14 @@ async function transform(data, id) {
 async function handleJob(data, id) {
   if (data.types !== undefined) {
     const checkTransform = await loadCheckTransform();
-    return checkTransform(data.code, data.types, data.where, data.stateType, data.program);
+    return checkTransform(
+      data.code,
+      data.types,
+      data.where,
+      data.stateType,
+      data.program,
+      data.allowImplicitAny,
+    );
   }
   try {
     return await transform(data, id);

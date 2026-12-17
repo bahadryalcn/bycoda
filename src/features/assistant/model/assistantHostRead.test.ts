@@ -68,6 +68,11 @@ it("uses the real default remoteRequest transport with one captured native ident
     "snapshot",
   ]);
 });
+it("only requests background snapshots from a Host advertising support", async () => {
+  expect((await captureAssistantHostRead()).backgroundSnapshot).toBeUndefined();
+  native.capabilities.push("assistant.backgroundSnapshot.v1");
+  expect((await captureAssistantHostRead()).backgroundSnapshot).toBe(true);
+});
 it("captures voice routing only from the verified Host descriptor", async () => {
   native.capabilities.push("voice.routing.v1");
   const reader = await captureAssistantHostRead();

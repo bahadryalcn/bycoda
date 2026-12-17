@@ -1301,13 +1301,37 @@ const missing = (error: unknown) => (error as NodeJS.ErrnoException | null)?.cod
 async function mayHoldFetchRefs(cwd: string): Promise<boolean> {
   if (process.env.GIT_DIR || process.env.GIT_COMMON_DIR) return true;
   try {
-    const dotGit = join(cwd, ".git");
+    // A missing project folder cannot hold Git refs and would only spawn a failing Git process.
+    const cwdInfo = await stat(cwd).catch((error: unknown) => {
+      if (missing(error)) return null;
+      throw error;
+    });
+    if (!cwdInfo) return false;
+    // Walk up ancestors like Git does so non-Git folders and subdirectory projects never spawn Git.
+    let dir = resolve(cwd);
+    let dotGit: string | undefined;
+    let dotGitInfo: Awaited<ReturnType<typeof stat>> | undefined;
+    for (;;) {
+      const candidate = join(dir, ".git");
+      const info = await stat(candidate).catch((error: unknown) => {
+        if (missing(error)) return null;
+        throw error;
+      });
+      if (info) {
+        dotGit = candidate;
+        dotGitInfo = info;
+        break;
+      }
+      const parent = dirname(dir);
+      if (parent === dir) return false;
+      dir = parent;
+    }
     let commonDir = dotGit;
-    if (!(await stat(dotGit)).isDirectory()) {
+    if (!dotGitInfo.isDirectory()) {
       // A linked worktree: `.git` points at its own Git folder, whose `commondir` names the shared one.
       const pointer = /^gitdir:\s*(.+?)\s*$/m.exec(await readFile(dotGit, "utf8"));
       if (!pointer) return true;
-      const gitDir = resolve(cwd, pointer[1]);
+      const gitDir = resolve(dir, pointer[1]);
       const common = await readFile(join(gitDir, "commondir"), "utf8").then(
         (text) => text.trim(),
         (error: unknown) => {

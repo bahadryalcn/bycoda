@@ -28,11 +28,13 @@ import {
   UNWRITTEN_REVISION_LIMIT,
 } from "./storage/session-revision";
 import { trimSessionEvents } from "./storage/event-retention";
+import { withShortBusyTimeout } from "./storage/short-busy-timeout";
 import { scheduleHostDbMaintenance } from "./storage/host-db-maintenance";
 import { scheduleEventCompaction } from "./storage/event-compaction-task";
 import { SessionReadProcesses } from "./session-read-process";
 import {
   compactCommandReceipts,
+  hasReceiptsToPrune,
   initializeCommandReceiptRetention,
   deleteExpiredReceiptFences,
   readCommandReceipt,
@@ -445,6 +447,8 @@ export class HostStore {
   private authCache = new Map<string, number>();
   private authGeneration = 0;
   private deviceLastSeen = new Map<string, number>();
+  private pendingDeviceSeen = new Map<string, number>();
+  private deviceSeenFlush?: Promise<void>;
   private pendingBefore?: Map<string, PendingWrite | undefined>;
   /** Values taken from `pending` whose checkpoint has not committed yet. */
   private readonly flushing = new Map<string, HostSession>();
@@ -648,18 +652,22 @@ export class HostStore {
   }
   /** Patch one streamed row instead of reparsing the project's entire history. */
   private async savedSummary(value: HostSession): Promise<void> {
-    if (this.closePromise) return;
+    if (this.closePromise || !this.summaryRows.has(value.projectId)) return;
     if (value.authorityGeneration !== undefined)
       await assertHostAuthority(this.db, value.session.id, value.authorityGeneration);
     if (this.inTransaction) {
       this.afterCommit(() => {
+        if (this.closePromise || !this.summaryRows.has(value.projectId)) return;
         // Registered in the tick that publishes the commit: a list served from the cache
         // overlays this save until the queued patch below has applied it.
         this.expectSummaryPatch(value);
         if (this.closePromise) return this.settleSummaryPatch(value);
         return this.db
           .scope(() => {
-            if (this.unpatchedSummaries.get(value.projectId)?.get(value.session.id) === value)
+            if (
+              this.summaryRows.has(value.projectId) &&
+              this.unpatchedSummaries.get(value.projectId)?.get(value.session.id) === value
+            )
               return this.savedSummary(value);
           })
           .finally(() => this.settleSummaryPatch(value));
@@ -1002,19 +1010,25 @@ export class HostStore {
     if (!workspaceReceiptColumns.some((column) => column.name === "created_at")) {
       await this.db.exec(`ALTER TABLE workspace_mutation_receipts ADD COLUMN created_at INTEGER`);
     }
-    // These three receipts are created atomically with their complete SQLite
-    // mutations. Legacy rows get a full retention window; operation receipts
-    // and unknown delivery evidence have no age-based deletion here.
-    await this.db
-      .prepare(
-        `UPDATE workspace_mutation_receipts SET created_at=?
-      WHERE created_at IS NULL AND (scope LIKE 'workspace-policy:%' OR
-        scope LIKE 'workspace-feature-acquire:%' OR scope LIKE 'workspace-feature-release:%')`,
-      )
-      .run(Date.now());
     await this.db.exec(
       "CREATE INDEX IF NOT EXISTS workspace_receipts_created_at ON workspace_mutation_receipts(created_at)",
     );
+    // These three receipts are created atomically with their complete SQLite
+    // mutations. Legacy rows get a full retention window; operation receipts
+    // and unknown delivery evidence have no age-based deletion here.
+    if (
+      await this.db
+        .prepare("SELECT 1 FROM workspace_mutation_receipts WHERE created_at IS NULL LIMIT 1")
+        .get()
+    ) {
+      await this.db
+        .prepare(
+          `UPDATE workspace_mutation_receipts SET created_at=?
+        WHERE created_at IS NULL AND (scope LIKE 'workspace-policy:%' OR
+          scope LIKE 'workspace-feature-acquire:%' OR scope LIKE 'workspace-feature-release:%')`,
+        )
+        .run(Date.now());
+    }
     await initializeCommandReceiptRetention(this.db);
     await this.pruneReceipts();
     await this.migrateSessionState();
@@ -1087,11 +1101,20 @@ export class HostStore {
         NEW.provider_session_id, NEW.harness, NEW.session_cwd, COALESCE(NEW.shell_running, 0));
     END;`);
     // Idempotent: also adopts rows added while the triggers did not exist.
-    await this.db.exec(`INSERT OR IGNORE INTO session_state
-      (id, project_id, summary, revision, updated_at, status, provider_session_id, harness, session_cwd, shell_running)
-      SELECT id, project_id, summary, revision, updated_at, status,
-        provider_session_id, harness, session_cwd, shell_running
-      FROM sessions WHERE id NOT IN (SELECT id FROM session_state)`);
+    // Check via primary-key autoindexes first so normal boots never read `sessions` snapshot pages.
+    if (
+      await this.db
+        .prepare(
+          "SELECT 1 FROM sessions s LEFT JOIN session_state st ON st.id = s.id WHERE st.id IS NULL LIMIT 1",
+        )
+        .get()
+    ) {
+      await this.db.exec(`INSERT OR IGNORE INTO session_state
+        (id, project_id, summary, revision, updated_at, status, provider_session_id, harness, session_cwd, shell_running)
+        SELECT id, project_id, summary, revision, updated_at, status,
+          provider_session_id, harness, session_cwd, shell_running
+        FROM sessions WHERE id NOT IN (SELECT id FROM session_state)`);
+    }
   }
   /** The retired desktop-ownership columns of `table` that still exist. */
   private async legacyDesktopColumns(table: "sessions" | "session_state", names: string[]) {
@@ -1233,7 +1256,7 @@ export class HostStore {
     });
   }
   conversationImagesUsed(sessionId: string): Promise<number> {
-    return this.db.storeScope(async () => {
+    return this.db.readScope(async () => {
       const row = await this.db
         .prepare("SELECT used FROM conversation_image_budget WHERE session_id=?")
         .get(sessionId);
@@ -1241,7 +1264,7 @@ export class HostStore {
     });
   }
   async managedWorkspace(id: string): Promise<ManagedWorkspace | null> {
-    return this.db.storeScope(async () => {
+    return this.db.readScope(async () => {
       const row = await this.db
         .prepare("SELECT payload FROM managed_workspaces WHERE id=?")
         .get(id);
@@ -1280,7 +1303,7 @@ export class HostStore {
   async workspaceSiblings(
     filter: { operationId: string } | { workspaceId: string; committedOnly: true },
   ): Promise<{ repository: string; path: string; branch: string; base?: string }[]> {
-    return this.db.storeScope(async () => {
+    return this.db.readScope(async () => {
       const rows =
         "operationId" in filter
           ? await this.db
@@ -1301,6 +1324,16 @@ export class HostStore {
       }));
     });
   }
+  /** Distinct repositories with committed sibling worktrees, for startup ref cleanup. */
+  async committedSiblingRepositories(): Promise<string[]> {
+    return this.db.readScope(async () =>
+      (
+        await this.db
+          .prepare("SELECT DISTINCT repository FROM workspace_siblings WHERE committed=1")
+          .all()
+      ).map((row) => String(row.repository)),
+    );
+  }
   /** Follows a branch rename in the workspace's committed sibling rows. */
   async renameWorkspaceSiblingBranches(workspaceId: string, from: string, to: string) {
     return this.db.storeScope(async () => {
@@ -1312,7 +1345,7 @@ export class HostStore {
   }
   /** Whether any journal row of the operation is already committed. */
   async hasCommittedSiblings(operationId: string): Promise<boolean> {
-    return this.db.storeScope(
+    return this.db.readScope(
       async () =>
         !!(await this.db
           .prepare("SELECT 1 AS one FROM workspace_siblings WHERE operation_id=? AND committed=1")
@@ -1337,7 +1370,7 @@ export class HostStore {
   }
   /** Operations that journaled siblings but never committed their prepare result. */
   async uncommittedSiblingOperations(): Promise<string[]> {
-    return this.db.storeScope(async () =>
+    return this.db.readScope(async () =>
       (
         await this.db
           .prepare("SELECT DISTINCT operation_id FROM workspace_siblings WHERE committed=0")
@@ -1360,7 +1393,7 @@ export class HostStore {
   async pendingWorkspaceBranchRenames(): Promise<
     { workspaceId: string; from: string; to: string }[]
   > {
-    return this.db.storeScope(async () =>
+    return this.db.readScope(async () =>
       (await this.db.prepare("SELECT * FROM workspace_branch_renames").all()).map((row) => ({
         workspaceId: String(row.workspace_id),
         from: String(row.old_branch),
@@ -1401,7 +1434,7 @@ export class HostStore {
       states?: WorkspaceState[];
     } = {},
   ): Promise<ManagedWorkspace[]> {
-    return this.db.storeScope(async () => {
+    return this.db.readScope(async () => {
       const clauses: string[] = [],
         values: string[] = [];
       for (const [column, value] of [
@@ -1583,7 +1616,7 @@ export class HostStore {
     };
   }
   async workspaceOperations(workspaceId?: string): Promise<WorkspaceOperation[]> {
-    return this.db.storeScope(async () => {
+    return this.db.readScope(async () => {
       const rows =
         workspaceId === undefined
           ? await this.db.prepare("SELECT payload FROM workspace_operations ORDER BY id").all()
@@ -1599,7 +1632,7 @@ export class HostStore {
     except?: string,
     includeUnfinalizedRewinds = true,
   ): Promise<boolean> {
-    return this.db.storeScope(async () => {
+    return this.db.readScope(async () => {
       const row = await this.db
         .prepare(
           `SELECT 1 AS pending FROM workspace_operations
@@ -1626,7 +1659,7 @@ export class HostStore {
     kind: WorkspaceOperation["kind"];
     idempotencyKey: string;
   }): Promise<WorkspaceOperation | null> {
-    return this.db.storeScope(async () => {
+    return this.db.readScope(async () => {
       const row = await this.db
         .prepare(
           "SELECT payload FROM workspace_operations WHERE workspace_id=? AND kind=? AND idempotency_key=?",
@@ -1751,7 +1784,7 @@ export class HostStore {
     projectId: string,
     environmentId: string,
   ): Promise<{ revision: number; policy: WorkspacePolicyOverride } | null> {
-    return this.db.storeScope(async () => {
+    return this.db.readScope(async () => {
       const row = await this.db
         .prepare(
           "SELECT revision, payload FROM workspace_policies WHERE project_id=? AND environment_id=?",
@@ -1900,22 +1933,42 @@ export class HostStore {
    * Pure reads of stored and unwritten session state beside the writer queue, on one committed
    * snapshot. The unwritten (not yet flushed) sessions are captured before the snapshot, so a
    * flush that commits meanwhile still shows its newer value. While a transaction holds
-   * uncommitted in-memory state the read waits behind it instead, like a writer scope.
+   * uncommitted in-memory state the snapshot uses the pre-transaction committed pending entries,
+   * matching SQLite WAL's committed read snapshot without waiting behind the writer.
    * Inside a writer scope it runs there and sees that scope's own writes.
    */
   readScope<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
     if (this.db.ownsScope || this.readStates.getStore()) return this.db.readScope(work, signal);
-    if (this.inTransaction) return this.db.storeScope(work, undefined);
-    return this.readStates.run({ pending: new Map(this.pending) }, () =>
+    return this.readStates.run({ pending: this.committedPendingSnapshot() }, () =>
       this.db.readScope(work, signal),
     );
   }
   private readonly readStates = new AsyncLocalStorage<{
-    pending: ReadonlyMap<string, PendingWrite>;
+    pending: ReadonlyMap<string, HostSession>;
   }>();
-  /** Unwritten sessions this read works from: the captured set inside a read scope, else the live one. */
-  private get readPending(): ReadonlyMap<string, PendingWrite> {
-    return this.readStates.getStore()?.pending ?? this.pending;
+  /** Pre-transaction committed view of unwritten sessions, matching a WAL reader's snapshot. */
+  private committedPendingSnapshot(): ReadonlyMap<string, HostSession> {
+    const snapshot = new Map<string, HostSession>();
+    for (const [id, entry] of this.pending) snapshot.set(id, entry.value);
+    for (const [id, value] of this.flushing) snapshot.set(id, value);
+    if (this.pendingBefore) {
+      for (const [id, entry] of this.pendingBefore) {
+        if (entry) snapshot.set(id, entry.value);
+        else snapshot.delete(id);
+      }
+    }
+    return snapshot;
+  }
+  /** Unwritten session this read works from: the captured committed set inside a read scope, else live. */
+  private readPendingValue(id: string): HostSession | undefined {
+    const captured = this.readStates.getStore();
+    if (captured) return captured.pending.get(id);
+    return this.pending.get(id)?.value;
+  }
+  private readPendingEntries(): Iterable<[string, HostSession]> {
+    const captured = this.readStates.getStore();
+    if (captured) return captured.pending.entries();
+    return Array.from(this.pending, ([id, entry]) => [id, entry.value]);
   }
   private matchingFolderProjects(project: HostProject, all: readonly HostProject[]): HostProject[] {
     const path = normalizeProjectPath(project.cwd);
@@ -2222,9 +2275,9 @@ export class HostStore {
   }
   /** Lightweight existence/running check for queue RPCs; never loads blocks. */
   async sessionStatus(id: string): Promise<string> {
-    return this.db.storeScope(async () => {
-      const pending = this.pending.get(id);
-      if (pending) return pending.value.status;
+    return this.readScope(async () => {
+      const pending = this.readPendingValue(id);
+      if (pending) return pending.status;
       const row = await this.db.prepare("SELECT status FROM session_state WHERE id=?").get(id);
       if (!row) throw sessionNotFound();
       return String(row.status);
@@ -2232,9 +2285,9 @@ export class HostStore {
   }
   /** Latest turn id of a session from its state row; never loads or parses the transcript. */
   async sessionRunId(id: string): Promise<string | undefined> {
-    return this.db.storeScope(async () => {
-      const pending = this.pending.get(id);
-      if (pending) return pending.value.runId;
+    return this.readScope(async () => {
+      const pending = this.readPendingValue(id);
+      if (pending) return pending.runId;
       // Legacy rows without a summary fall back to the snapshot inside SQLite.
       const row = await this.db
         .prepare(
@@ -2260,8 +2313,8 @@ export class HostStore {
       }
     | undefined
   > {
-    return this.db.storeScope(async () => {
-      const pending = this.pending.get(id)?.value;
+    return this.readScope(async () => {
+      const pending = this.readPendingValue(id);
       if (pending)
         return {
           projectId: pending.projectId,
@@ -2294,7 +2347,7 @@ export class HostStore {
    * rebuilt and written back (legacy projections) take the writer queue.
    */
   async summaries(projectId: string): Promise<HostSessionSummary[]> {
-    if (this.db.ownsScope || this.inTransaction) return this.summariesLocked(projectId);
+    if (this.db.ownsScope) return this.summariesLocked(projectId);
     // Everything the cache is keyed by is read before the snapshot: a later change moves
     // one of these, so rows older than their key are never cached.
     const outermost = !this.readStates.getStore();
@@ -2304,12 +2357,7 @@ export class HostStore {
     const saves = this.summarySaves;
     const entry = this.summaryRows.get(projectId);
     // A nested read keeps its outer scope's snapshot; the live cache may already be newer.
-    if (
-      outermost &&
-      !this.inTransaction &&
-      entry?.version === version &&
-      entry.external === external
-    ) {
+    if (outermost && entry?.version === version && entry.external === external) {
       const unpatched = this.unpatchedSummaries.get(projectId);
       if (!unpatched?.size) {
         entry.sorted ??= [...entry.rows.values()].sort(compareSummaryActivity);
@@ -2353,7 +2401,6 @@ export class HostStore {
     projectId: string,
     entry: SummaryEntry | undefined,
   ): Promise<{ list: HostSessionSummary[]; raws: Map<string, string> } | undefined> {
-    const unwritten = this.readPending;
     const rows = await this.db
       .prepare("SELECT id, revision, summary FROM session_state WHERE project_id=?")
       .all(projectId);
@@ -2361,11 +2408,11 @@ export class HostStore {
     const raws = new Map<string, string>();
     for (const row of rows) {
       const id = String(row.id);
-      const pending = unwritten.get(id);
+      const pending = this.readPendingValue(id);
       if (pending) {
-        if (pending.value.authorityGeneration !== undefined)
-          await assertHostAuthority(this.db, id, pending.value.authorityGeneration);
-        list.push(this.summaryOf(pending.value));
+        if (pending.authorityGeneration !== undefined)
+          await assertHostAuthority(this.db, id, pending.authorityGeneration);
+        list.push(this.summaryOf(pending));
         continue;
       }
       const stored = row.summary == null ? undefined : String(row.summary);
@@ -2477,12 +2524,12 @@ export class HostStore {
   /** Whether any session of the project is running, without building
    * summaries. Unwritten state wins over the stored row. */
   async hasRunning(projectId: string): Promise<boolean> {
-    return this.db.storeScope(async () => {
+    return this.readScope(async () => {
       const ids = isProjectlessScope(projectId)
         ? [projectId]
         : await this.projectFolderIds(projectId).catch(() => [projectId]);
       const idSet = new Set(ids);
-      for (const { value } of this.pending.values())
+      for (const [, value] of this.readPendingEntries())
         if (idSet.has(value.projectId) && value.status === "running") return true;
       const placeholders = ids.map(() => "?").join(",");
       for (const row of await this.db
@@ -2490,13 +2537,13 @@ export class HostStore {
           `SELECT id FROM session_state WHERE project_id IN (${placeholders}) AND status='running'`,
         )
         .all(...ids))
-        if (!this.pending.has(String(row.id))) return true;
+        if (!this.readPendingValue(String(row.id))) return true;
       return false;
     });
   }
   /** Exact run identities for admission, with unwritten state taking precedence. */
   async runningSessionRuns(): Promise<{ sessionId: string; projectId: string; runId: string }[]> {
-    return this.db.storeScope(async () => {
+    return this.readScope(async () => {
       // Only legacy rows without a summary need to extract the ID from the snapshot in SQLite.
       const rows = await this.db
         .prepare(
@@ -2509,10 +2556,10 @@ export class HostStore {
       const runs: { sessionId: string; projectId: string; runId: string }[] = [];
       for (const row of rows) {
         const sessionId = String(row.id);
-        if (!this.pending.has(sessionId) && typeof row.run_id === "string" && row.run_id)
+        if (!this.readPendingValue(sessionId) && typeof row.run_id === "string" && row.run_id)
           runs.push({ sessionId, projectId: String(row.project_id), runId: row.run_id });
       }
-      for (const [sessionId, { value }] of this.pending) {
+      for (const [sessionId, value] of this.readPendingEntries()) {
         if (value.status === "running" && value.runId)
           runs.push({ sessionId, projectId: value.projectId, runId: value.runId });
       }
@@ -2578,12 +2625,12 @@ export class HostStore {
   }
   /** Candidate metadata is bounded before loading any transcript. */
   async recentSessionIds(projectId: string, limit: number): Promise<string[]> {
-    return this.db.storeScope(async () => {
+    return this.readScope(async () => {
       if (!Number.isInteger(limit) || limit < 1 || limit > 100)
         throw new Error("Invalid candidate limit");
-      const pending = [...this.pending.values()]
-        .map(({ value }) => value)
-        .filter((value) => value.projectId === projectId);
+      const pending: HostSession[] = [];
+      for (const [, value] of this.readPendingEntries())
+        if (value.projectId === projectId) pending.push(value);
       const rows = await this.db
         .prepare(
           "SELECT id,updated_at FROM session_state WHERE project_id=? ORDER BY updated_at DESC,id ASC LIMIT ?",
@@ -2599,7 +2646,7 @@ export class HostStore {
   }
   /** Sessions whose latest state is still in memory, for readers that query SQLite directly. */
   pendingSessionValues(): HostSession[] {
-    return [...this.readPending.values()].map((entry) => entry.value);
+    return Array.from(this.readPendingEntries(), ([, value]) => value);
   }
   /** Usage reads expose only timing/token metadata. SQLite projects persisted JSON;
    * no transcript text or full snapshot is parsed into JS on this read path. */
@@ -3526,14 +3573,17 @@ export class HostStore {
   private eventBytes = new Map<string, number>();
   /** Drops a session's oldest events until the rest fit the byte cap (always keeping the
    * newest). Only a contiguous newest suffix stays, which is what `events()` replays; a
-   * client behind it gets the snapshot. A session not measured yet in this run is measured
-   * on its first write, which also trims what earlier runs accumulated. */
+   * client behind it gets the snapshot. Measured once a session writes `EVENT_PRUNE_AFTER_BYTES`
+   * in this run so tiny recovery or metadata writes never scan cold event payload pages;
+   * hourly maintenance (`capEventsGlobally`) still enforces the global cap across restarts. */
   private async capEvents(id: string, written: (string | number | null)[][]): Promise<void> {
     const added = written.reduce((sum, row) => sum + String(row[2]).length, 0);
-    const since = (this.eventBytes.get(id) ?? Infinity) + added;
+    const since = (this.eventBytes.get(id) ?? 0) + added;
     this.eventBytes.delete(id);
     if (since < EVENT_PRUNE_AFTER_BYTES) {
       this.eventBytes.set(id, since);
+      while (this.eventBytes.size > 1024)
+        this.eventBytes.delete(this.eventBytes.keys().next().value!);
       return;
     }
     this.eventBytes.set(id, 0);
@@ -3550,12 +3600,13 @@ export class HostStore {
     this.eventCompaction ??= scheduleEventCompaction(this);
   }
   async pruneReceipts(now = Date.now()): Promise<void> {
-    return this.db.storeScope(() =>
-      this.transaction(async () => {
+    return this.db.storeScope(async () => {
+      if (!(await hasReceiptsToPrune(this.db, now - RECEIPT_RETENTION_MS, now))) return;
+      await this.transaction(async () => {
         await compactCommandReceipts(this.db, now - RECEIPT_RETENTION_MS);
         await deleteExpiredReceiptFences(this.db, now);
-      }, "critical"),
-    );
+      }, "critical");
+    });
   }
   async events(
     id: string,
@@ -3750,7 +3801,7 @@ export class HostStore {
     devices: { id: string; name: string; isCurrent: boolean }[];
     devicesTruncated: boolean;
   }> {
-    return this.db.storeScope(async () => {
+    return this.db.readScope(async () => {
       const hash = this.hash(currentToken);
       if (!(await this.db.prepare("SELECT id FROM devices WHERE hash=?").get(hash)))
         throw new Error("Device authorization was revoked");
@@ -3785,7 +3836,9 @@ export class HostStore {
     }[];
     devicesTruncated: boolean;
   }> {
-    return this.db.storeScope(async () => {
+    if (this.deviceSeenFlush && !this.db.ownsScope && this.db.activeScopeCount <= 1)
+      await this.deviceSeenFlush.catch(() => undefined);
+    return this.db.readScope(async () => {
       const paired = await this.pairedDevices(currentToken);
       const rows = await this.db
         .prepare(
@@ -3919,13 +3972,37 @@ export class HostStore {
     this.deviceLastSeen.set(hash, now);
     while (this.deviceLastSeen.size > 256)
       this.deviceLastSeen.delete(this.deviceLastSeen.keys().next().value!);
-    try {
-      await this.db.storeScope(() =>
-        this.db.prepare("UPDATE devices SET last_seen_at=? WHERE hash=?").run(now, hash),
-      );
-    } catch {
-      // Activity metadata is best effort; valid credentials still authenticate.
-    }
+    this.pendingDeviceSeen.set(hash, now);
+    while (this.pendingDeviceSeen.size > 256)
+      this.pendingDeviceSeen.delete(this.pendingDeviceSeen.keys().next().value!);
+    if (this.deviceSeenFlush) return this.deviceSeenFlush;
+    // Publish the shared promise before the first drain, even when closing or when
+    // storeScope rejects synchronously. Same-tick observations join the first batch.
+    const flush = Promise.resolve().then(async () => {
+      try {
+        while (this.pendingDeviceSeen.size > 0 && !this.closePromise) {
+          const batch = [...this.pendingDeviceSeen.entries()];
+          this.pendingDeviceSeen.clear();
+          await this.db.storeScope(() =>
+            withShortBusyTimeout(this.db, async () => {
+              const stmt = this.db.prepare("UPDATE devices SET last_seen_at=? WHERE hash=?");
+              if (batch.length === 1) {
+                const [entryHash, seenAt] = batch[0];
+                await stmt.run(seenAt, entryHash);
+              } else {
+                await stmt.runMany(batch.map(([entryHash, seenAt]) => [seenAt, entryHash]));
+              }
+            }),
+          );
+        }
+      } catch {
+        // Activity metadata is best effort; valid credentials still authenticate.
+      } finally {
+        this.deviceSeenFlush = undefined;
+      }
+    });
+    this.deviceSeenFlush = flush;
+    return flush;
   }
 
   /** Positive credentials are cached for 1.5s. Reads use committed device rows unless
@@ -4023,6 +4100,7 @@ export class HostStore {
     this.authorizationListeners.clear();
     this.authCache.clear();
     this.deviceLastSeen.clear();
+    this.pendingDeviceSeen.clear();
     void this.sessionReadProcesses.close().catch(() => undefined);
     const closing = this.db.close(() => this.flushAll());
     if (this.db.ownsScope) return closing;

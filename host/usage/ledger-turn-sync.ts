@@ -31,7 +31,7 @@ const BACKFILL_VERSION = "v2";
 const BACKFILL_KEY = "backfill_done";
 const BACKFILL_BATCH = 20;
 const STYLES_TTL_MS = 30_000;
-const FINGERPRINTS_MAX = 1_000;
+const FINGERPRINTS_MAX = 10_000;
 
 const counter = (value: unknown): number | null =>
   typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
@@ -166,18 +166,21 @@ async function cachedLookups(store: SyncStore, nowMs: number): Promise<Lookups> 
   return lookups;
 }
 
-/** Last written content of each session, so a save that changed no turn writes nothing. */
+/** Bound by turn count, independent of how many sessions are open. */
 const fingerprints = new WeakMap<object, Map<string, string>>();
 
-function unchanged(store: object, sessionId: string, events: readonly UsageEventInput[]): boolean {
+function changedTurns(store: object, events: readonly UsageEventInput[]): UsageEventInput[] {
   const known = fingerprints.get(store) ?? new Map<string, string>();
   fingerprints.set(store, known);
-  const print = createHash("sha1").update(JSON.stringify(events)).digest("hex");
-  if (known.get(sessionId) === print) return true;
-  known.delete(sessionId);
-  known.set(sessionId, print);
-  if (known.size > FINGERPRINTS_MAX) known.delete(known.keys().next().value as string);
-  return false;
+  const changed: UsageEventInput[] = [];
+  for (const event of events) {
+    const print = createHash("sha1").update(JSON.stringify(event)).digest("hex");
+    if (known.get(event.eventKey) !== print) changed.push(event);
+    known.delete(event.eventKey);
+    known.set(event.eventKey, print);
+  }
+  while (known.size > FINGERPRINTS_MAX) known.delete(known.keys().next().value as string);
+  return changed;
 }
 
 async function eventsOf(
@@ -206,12 +209,12 @@ export async function syncSessionUsageToLedger(
 ): Promise<number> {
   try {
     await store.ready;
-    const events = await eventsOf(store, value, nowMs);
-    if (!events.length || unchanged(store.db, value.session.id, events)) return 0;
+    const events = changedTurns(store.db, await eventsOf(store, value, nowMs));
+    if (!events.length) return 0;
     return await upsertUsageEvents(store.db, events, nowMs);
   } catch {
     // A failed mirror is repaired by the next save of the session; the turn itself is stored.
-    fingerprints.get(store.db)?.delete(value.session.id);
+    fingerprints.delete(store.db);
     return 0;
   }
 }

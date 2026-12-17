@@ -297,19 +297,21 @@ export async function writeCrewState(store: HostStore, state: CrewState): Promis
 }
 
 export async function readCrewSchedulerRuns(store: HostStore): Promise<CrewRun[]> {
-  const state = await store.db
-    .prepare(`SELECT CASE WHEN json_valid(value)
+  return store.db.readScope(async () => {
+    const state = await store.db
+      .prepare(`SELECT CASE WHEN json_valid(value)
     THEN json_type(value,'$.definitions')='array' ELSE 0 END AS valid FROM metadata WHERE key=?`)
-    .get(stateKey);
-  if (!state || Number(state.valid) !== 1)
-    throw new Error("Crew storage is invalid or unavailable");
-  const rows = await store.db
-    .prepare(`SELECT payload FROM crew_runs_v2
+      .get(stateKey);
+    if (!state || Number(state.valid) !== 1)
+      throw new Error("Crew storage is invalid or unavailable");
+    const rows = await store.db
+      .prepare(`SELECT payload FROM crew_runs_v2
     WHERE status='active' AND ((coordinator_session_id IS NOT NULL AND coordinator_session_id<>'')
       OR json_type(payload,'$.routingWait')='object')
     ORDER BY ordinal`)
-    .all();
-  return rows.map((row) => parseStoredRun(row.payload));
+      .all();
+    return rows.map((row) => parseStoredRun(row.payload));
+  });
 }
 
 export async function readCrewSchedulerRun(store: HostStore, id: string) {

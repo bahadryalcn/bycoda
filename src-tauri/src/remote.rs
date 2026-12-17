@@ -1428,14 +1428,18 @@ fn machine_rpc_for_consumer(
                 {
                     let route = account_routes::native_route(machine, endpoint)
                         .map_err(|error| error.to_string())?;
-                    let ws_reply = || {
+                    let deadline = std::time::Instant::now() + rpc_timeout(method, &params);
+                    let ws_reply = |ws_deadline: Option<std::time::Instant>| {
                         with_current_ws_machine(app, state, machine, || {
                             state.ws.begin_request(
                                 &route,
                                 consumer,
                                 method,
                                 params.clone(),
-                                RequestOptions::default(),
+                                RequestOptions {
+                                    absolute_deadline: ws_deadline,
+                                    ..RequestOptions::default()
+                                },
                             )
                         })
                         .and_then(|pending| pending.wait())
@@ -1453,38 +1457,24 @@ fn machine_rpc_for_consumer(
                         Ok(value)
                     };
                     // Compatibility fallbacks reuse the same params, so a durable commandId is unchanged.
-                    let http = || {
-                        rpc_with_pin(
+                    let http = |http_deadline: std::time::Instant| {
+                        rpc_until(
                             endpoint,
                             pin,
                             &machine.token,
                             Some(&machine.environment_id),
                             method,
                             params.clone(),
+                            http_deadline,
                         )
                     };
-                    if state.ws.route_retrying(&route) {
-                        // A lane that keeps failing to connect would hold the request for its
-                        // whole admission budget, so HTTP goes first. A request HTTP proves it
-                        // never delivered (a refused connection while the Host restarts, or a
-                        // method with no HTTP route) still gets the lane's admission window.
-                        match http() {
-                            Err(error) if http_never_reached_owner(&error) => match ws_reply() {
-                                Ok(reply) => accept(reply),
-                                Err(ws_error) if ws_failure_allows_http_fallback(&ws_error) => {
-                                    Err(error)
-                                }
-                                Err(ws_error) => Err(native_ws_failure(ws_error)),
-                            },
-                            other => other,
-                        }
-                    } else {
-                        match ws_reply() {
-                            Ok(reply) => accept(reply),
-                            Err(error) if ws_failure_allows_http_fallback(&error) => http(),
-                            Err(error) => Err(native_ws_failure(error)),
-                        }
-                    }
+                    dispatch_ws_or_http(
+                        state.ws.route_retrying(&route),
+                        deadline,
+                        ws_reply,
+                        accept,
+                        http,
+                    )
                 } else {
                     rpc_with_pin(
                         endpoint,
@@ -1565,6 +1555,58 @@ fn http_never_reached_owner(error: &str) -> bool {
         "Host rejected request: Unsupported host method",
     ]
     .contains(&error)
+}
+
+/// When HTTP went first because the WS lane is already in `retry-wait`, local Host
+/// restart refusals have already waited out their budget over HTTP and must not stack
+/// another retrying WS admission wait. WS-only methods and non-local refusals still
+/// fall back while time remains on the shared deadline.
+fn http_fallback_to_retrying_ws(error: &str) -> bool {
+    http_never_reached_owner(error)
+        && !matches!(
+            error,
+            transport_health::LOCAL_HOST_REFUSED | transport_health::LOCAL_HOST_UPDATING
+        )
+}
+
+fn dispatch_ws_or_http(
+    route_retrying: bool,
+    deadline: std::time::Instant,
+    ws_reply: impl FnOnce(Option<std::time::Instant>) -> Result<WsReply, WsFailure>,
+    accept: impl FnOnce(WsReply) -> Result<Value, String>,
+    http: impl FnOnce(std::time::Instant) -> Result<Value, String>,
+) -> Result<Value, String> {
+    if route_retrying {
+        match http(deadline) {
+            Err(error) if http_fallback_to_retrying_ws(&error) => {
+                if std::time::Instant::now() < deadline {
+                    // Bound WS admission on a refused fallback so it cannot overrun the
+                    // shared deadline; WS-only methods keep normal bulk download extension.
+                    let ws_deadline = (error == CONNECTION_REFUSED).then_some(deadline);
+                    match ws_reply(ws_deadline) {
+                        Ok(reply) => accept(reply),
+                        Err(ws_error) if ws_failure_allows_http_fallback(&ws_error) => Err(error),
+                        Err(ws_error) => Err(native_ws_failure(ws_error)),
+                    }
+                } else {
+                    Err(error)
+                }
+            }
+            other => other,
+        }
+    } else {
+        match ws_reply(None) {
+            Ok(reply) => accept(reply),
+            Err(error) if ws_failure_allows_http_fallback(&error) => {
+                if std::time::Instant::now() < deadline {
+                    http(deadline)
+                } else {
+                    Err(native_ws_failure(error))
+                }
+            }
+            Err(error) => Err(native_ws_failure(error)),
+        }
+    }
 }
 
 /// Formats a WS failure the way the HTTP path reports a Host refusal, so the

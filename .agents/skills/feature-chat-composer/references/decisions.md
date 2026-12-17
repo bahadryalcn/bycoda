@@ -100,11 +100,15 @@ Recorded decision: Steer never stops, cancels or kills running work, and the ear
 
 ## Questions advance in the composer
 
-Owner decision, 2026-12-15, from chat
+Owner decision, 2026-12-15, from chat:
 
 > düzelt o zaman hepsi composer üzerinden sırasıyla gösterilsin
 
-Show one question at a time in the composer, including question lists printed at the end of a reply. Keep the original transcript intact. Printed answers go into the editable draft together. Only a provider request can receive a direct answer.
+Refinement, 2026-12-17, from chat:
+
+> soru geldi aslında direk composer da gözüktü seçim yapıp yazı yapıp gönderdim ama resimdeki gibi oldu ve gönderilmedi hem transcriptte soru gözüküyor şimdi hem composer da cevaplarım gözüküyor. nedne bunu düzeltmemiz gerekiyor.
+
+Show one question at a time in the composer, including question lists printed at the end of a reply. Keep the original stored transcript intact. Finishing a printed question set submits the combined answers directly as a chat message (leaving any stashed composer draft intact) instead of dumping them into the composer draft; only a provider request sends a Host question answer, and Dismiss closes the dock locally without sending. Once answered, display projection (`withoutQuestionEcho`) pairs the printed questions with the numbered reply so the transcript renders an answered `QuestionAnswerCard` (desktop) / `QuestionAnswerEcho` (mobile) instead of duplicating the raw option list above the reply.
 
 ## The open question is the last item of the chat (superseded)
 

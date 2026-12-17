@@ -1,6 +1,11 @@
 /** Public contextual decision-assist surface for workbench features. */
 export { requestDecisionAssist, parseDecisionAssistResponse } from "../model/decisionAssistClient";
 export {
+  hasAvailableDecisionAssistSource,
+  invalidateDecisionAssistAvailability,
+} from "../model/decisionAssistAvailability";
+export { useDecisionAssistAvailable } from "../hooks/useDecisionAssistAvailable";
+export {
   DECISION_ASSIST_KINDS,
   DECISION_ASSIST_MAX_CHOICES,
   DECISION_ASSIST_MAX_STATE_BYTES,

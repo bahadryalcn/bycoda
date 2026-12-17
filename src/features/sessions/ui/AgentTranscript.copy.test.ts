@@ -397,6 +397,19 @@ it("copies the full user prompt and confirms success", async () => {
 });
 
 it("lets keyboard users expand and collapse a truncated prompt", async () => {
+  const measures: Array<() => void> = [];
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private deliver: ResizeObserverCallback) {}
+      observe(target: Element) {
+        if (target.getAttribute("data-selectable-agent-response") === "prompt")
+          measures.push(() => this.deliver([{ target } as ResizeObserverEntry], this));
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(100);
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(20);
   act(() =>
@@ -413,6 +426,7 @@ it("lets keyboard users expand and collapse a truncated prompt", async () => {
     ),
   );
 
+  act(() => measures.forEach((measure) => measure()));
   const button = container.querySelector<HTMLButtonElement>('button[aria-expanded="false"]');
   expect(button?.textContent).toBe("Show more");
   expect(button?.parentElement?.classList).toContain("justify-end");

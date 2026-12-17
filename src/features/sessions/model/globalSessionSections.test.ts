@@ -178,6 +178,35 @@ describe("catalog totals", () => {
       ["settled", 900],
     ]);
   });
+
+  it("orders state groups by actionable priority so Idle never buries active or draft rows", () => {
+    const stateById: Record<string, string> = {
+      "newest-idle": "idle",
+      "older-draft": "draft",
+      "older-done": "done",
+      "older-working": "working",
+      "older-stopped": "stopped",
+      "older-failed": "failed",
+      "older-input": "input",
+    };
+    const rows = [
+      row("newest-idle", "G:/a", 100),
+      row("older-stopped", "G:/a", 90),
+      row("older-draft", "G:/a", 80),
+      row("older-done", "G:/a", 70),
+      row("older-working", "G:/a", 60),
+      row("older-failed", "G:/a", 50),
+      row("older-input", "G:/a", 40),
+    ];
+    const sections = buildGlobalSessionSections(
+      rows,
+      { groupBy: "state", sort: "newest" },
+      (session) => stateById[session.id] ?? "idle",
+    );
+    expect(
+      sections.map((section) => (section.kind === "group" ? section.key : section.kind)),
+    ).toEqual(["input", "failed", "working", "done", "draft", "stopped", "idle"]);
+  });
 });
 
 describe("globalSessionQuerySince", () => {

@@ -9,6 +9,7 @@ import {
   type HostAutomation,
 } from "../../../shared/model/host-contracts/automations";
 import {
+  ASSISTANT_BACKGROUND_SNAPSHOT,
   AssistantResponseValidationSchema,
   type AssistantSnapshot,
 } from "../../../shared/model/host-contracts/assistant";
@@ -17,6 +18,7 @@ import {
 export type AssistantHostRead = {
   environmentId: string;
   voiceRouting?: boolean;
+  backgroundSnapshot?: true;
   epics(): Promise<HostEpic[]>;
   automations(): Promise<HostAutomation[]>;
   session(sessionId: string): Promise<HostSession>;
@@ -52,6 +54,9 @@ export async function captureAssistantHostRead(
   ) => remoteRequest<T>(id, method, params, false, false, environmentId);
   return Object.freeze({
     environmentId,
+    ...(descriptor.capabilities.includes(ASSISTANT_BACKGROUND_SNAPSHOT)
+      ? { backgroundSnapshot: true as const }
+      : {}),
     ...(descriptor.capabilities.includes(VOICE_ROUTING_CAPABILITY) ? { voiceRouting: true } : {}),
     epics: () => read<HostEpic[]>("epics.list", {}),
     automations: async () => {

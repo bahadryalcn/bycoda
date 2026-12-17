@@ -44,6 +44,27 @@ export type GlobalSessionCatalogTotals = {
 
 const activityAt = (session: SessionSummary) => session.lastActivityAt ?? session.updatedAt;
 
+/** Actionable states lead when grouping by state so Idle never buries active or draft work. */
+const STATE_GROUP_ORDER: readonly string[] = [
+  "input",
+  "failed",
+  "usage-limited",
+  "retrying",
+  "interrupted",
+  "working",
+  "waiting",
+  "opening",
+  "done",
+  "draft",
+  "stopped",
+  "idle",
+];
+
+function stateGroupRank(state: string): number {
+  const index = STATE_GROUP_ORDER.indexOf(state);
+  return index === -1 ? STATE_GROUP_ORDER.length : index;
+}
+
 /**
  * Splits the listed sessions like the project list does: pinned sessions keep their own block
  * whatever their group or settle state, and settled sessions move to the shelf at the end.
@@ -113,6 +134,9 @@ export function buildGlobalSessionSections(
     groupOrder = [...groups.keys()].sort((a, b) =>
       view.sort === "oldest" ? latest(a) - latest(b) : latest(b) - latest(a),
     );
+  }
+  if (view.groupBy === "state") {
+    groupOrder.sort((a, b) => stateGroupRank(a) - stateGroupRank(b));
   }
   if (view.groupBy === "project") {
     groupOrder = groupOrder.filter((key) => key !== PROJECTLESS_GROUP_KEY);

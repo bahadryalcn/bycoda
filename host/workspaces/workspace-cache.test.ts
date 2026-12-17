@@ -55,8 +55,8 @@ function gitReplies() {
               ? `true\n\n${"a".repeat(40)}\n`
               : args.includes("--verify")
                 ? "head\n"
-                : command === "ls-files" && !args.includes("--deleted")
-                  ? "a.txt\0"
+                : command === "ls-files" && args.includes("--others")
+                  ? "H a.txt\0"
                   : "";
     return { stdout, stderr: "" };
   });
@@ -158,12 +158,11 @@ it("starts the file-list freshness window on completion and keeps another root c
   const a = await repo(),
     b = await repo();
   let now = 1000,
-    listing = "a.txt\0",
+    listing = "H a.txt\0",
     release!: () => void;
   vi.spyOn(Date, "now").mockImplementation(() => now);
   api.exec.mockImplementation(async (_file: string, args: string[]) => {
-    if (args.includes("--is-inside-work-tree")) return { stdout: "true", stderr: "" };
-    if (args.includes("--deleted")) return { stdout: "", stderr: "" };
+    if (args.includes("--is-inside-work-tree")) return { stdout: "true\n\n", stderr: "" };
     if (args.includes("--stage")) return { stdout: "", stderr: "" };
     if (args.includes("--show-prefix")) return { stdout: "", stderr: "" };
     if (args.includes("check-ignore")) throw Object.assign(new Error("No"), { code: 1 });
@@ -177,7 +176,7 @@ it("starts the file-list freshness window on completion and keeps another root c
   now = 10_000;
   release();
   expect(await pending).toEqual(["a.txt"]);
-  listing = "a.txt\0new.txt\0";
+  listing = "H a.txt\0H new.txt\0";
   now++;
   invalidateHostFilePaths(a);
   expect(await indexHostFiles(b)).toEqual(["a.txt"]);
@@ -185,9 +184,9 @@ it("starts the file-list freshness window on completion and keeps another root c
 
 it("keeps a file list incomplete when Git could not open a folder or lists too many files", async () => {
   const root = await repo();
-  let listing = { stdout: "a.txt\0", stderr: "warning: could not open directory 'docs/'" };
+  let listing = { stdout: "H a.txt\0", stderr: "warning: could not open directory 'docs/'" };
   api.exec.mockImplementation(async (_file: string, args: string[]) => {
-    if (args.includes("--is-inside-work-tree")) return { stdout: "true", stderr: "" };
+    if (args.includes("--is-inside-work-tree")) return { stdout: "true\n\n", stderr: "" };
     if (args.includes("check-ignore")) throw Object.assign(new Error("No"), { code: 1 });
     return args.includes("--others") ? listing : { stdout: "", stderr: "" };
   });
@@ -197,7 +196,7 @@ it("keeps a file list incomplete when Git could not open a folder or lists too m
   expect(await listAllHostFiles(root)).toEqual(partial);
   expect(api.exec).toHaveBeenCalledTimes(calls);
 
-  const files = (count: number) => Array.from({ length: count }, (_, index) => `${index}\0`);
+  const files = (count: number) => Array.from({ length: count }, (_, index) => `H ${index}\0`);
   for (const [count, complete] of [
     [20_000, true],
     [20_001, false],
@@ -225,9 +224,9 @@ it.each<[string, object | undefined, boolean]>([
         if (failure) throw Object.assign(new Error("git"), failure);
       }
       const stdout = args.includes("--is-inside-work-tree")
-        ? "true"
+        ? "true\n\n"
         : args.includes("--others")
-          ? "a.txt\0"
+          ? "H a.txt\0"
           : "";
       return { stdout, stderr: "" };
     },
@@ -243,8 +242,8 @@ it("still lists files when the index listing for gitlinks overflows its buffer",
       throw Object.assign(new RangeError("stdout maxBuffer length exceeded"), {
         code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER",
       });
-    if (args.includes("--is-inside-work-tree")) return { stdout: "true", stderr: "" };
-    return { stdout: args.includes("--others") ? "a.txt\0" : "", stderr: "" };
+    if (args.includes("--is-inside-work-tree")) return { stdout: "true\n\n", stderr: "" };
+    return { stdout: args.includes("--others") ? "H a.txt\0" : "", stderr: "" };
   });
   expect(await listAllHostFiles(root)).toEqual({ paths: ["a.txt"], complete: false });
 });
@@ -257,4 +256,28 @@ it("keeps a file list incomplete when Git could not say where the folder is", as
     return { stdout: args.includes("--is-inside-work-tree") ? "true" : "", stderr: "" };
   });
   expect(await listAllHostFiles(root)).toEqual({ paths: [], complete: false });
+});
+
+it("skips ignore checks and separate deleted scans for indexHostFiles while keeping listAllHostFiles complete", async () => {
+  const root = await repo();
+  api.exec.mockImplementation(async (_file: string, args: string[]) => {
+    if (args.includes("--is-inside-work-tree")) return { stdout: "true\n\n", stderr: "" };
+    if (args.includes("check-ignore")) throw Object.assign(new Error("No"), { code: 1 });
+    if (args.includes("--others"))
+      return { stdout: "H kept.txt\0H gone.txt\0R gone.txt\0? fresh.txt\0", stderr: "" };
+    return { stdout: "", stderr: "" };
+  });
+  expect(await indexHostFiles(root)).toEqual(["kept.txt", "fresh.txt"]);
+  expect(api.exec.mock.calls.some(([, args]) => args.includes("check-ignore"))).toBe(false);
+  expect(
+    api.exec.mock.calls.filter(
+      ([, args]) => args.includes("ls-files") && !args.includes("--stage"),
+    ),
+  ).toHaveLength(1);
+  // A subsequent completeness-aware read checks ignore state without falsely assuming complete.
+  expect(await listAllHostFiles(root)).toEqual({
+    paths: ["kept.txt", "fresh.txt"],
+    complete: true,
+  });
+  expect(api.exec.mock.calls.some(([, args]) => args.includes("check-ignore"))).toBe(true);
 });

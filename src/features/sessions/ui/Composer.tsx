@@ -477,7 +477,7 @@ type Props = {
   handoffCard?: HandoffComposerCard;
   /** Trailing bracketed choices from the latest completed reply, docked directly on this composer. */
   inlineChoices?: ComposerInlineChoices;
-  onInlineChoicesDismiss?: (answer?: string) => void;
+  onInlineChoicesDismiss?: () => void;
   /** Provider question taking precedence over choices parsed from the latest reply. */
   question?: UserQuestionPrompt;
   /** A question is open on this surface, wherever it shows: the composer leaves focus to it. */
@@ -1361,6 +1361,7 @@ export const Composer = memo(function Composer({
     () => (printed && choiceBlockId ? inlineQuestionPrompt(choiceBlockId, printed) : undefined),
     [choiceBlockId, printed],
   );
+  const submitPrintedReplyRef = useRef<(reply: UserQuestionReply) => boolean>(() => false);
   const liveQuestionAttachmentsSupported =
     !printed && attachmentsSupported && (!remote || !!remoteFeatures?.questionAttachments);
   const liveQuestion = useQuestionFormController({
@@ -1378,9 +1379,7 @@ export const Composer = memo(function Composer({
     externalDropHost: true,
     onReply: printed ? undefined : onQuestionReply,
     dismissEntirePrompt: !!printed,
-    onDraftReply: printed
-      ? (reply) => onInlineChoicesDismiss?.(inlineAnswerText(printed, reply) || undefined)
-      : undefined,
+    onDraftReply: printed ? (reply) => submitPrintedReplyRef.current(reply) : undefined,
     onInteraction: onQuestionInteraction,
   });
   const liveQuestionActive = liveQuestion.active;
@@ -3373,8 +3372,80 @@ export const Composer = memo(function Composer({
     setPasteError(null);
     syncHasText("");
   };
+  const submitPrintedReply = (reply: UserQuestionReply): boolean => {
+    if (!printed) return false;
+    if (reply.kind === "skipped") {
+      onInlineChoicesDismiss?.();
+      return true;
+    }
+    const answerText = inlineAnswerText(printed, reply);
+    if (!answerText) return false;
+    if (disabled || worktreeRemoved || workspaceActionBlocked || sendHeldReason) {
+      liveQuestionRef.current.setAttachmentNotice(
+        sendHeldReason ||
+          t(
+            "The message was not sent. Resolve the conversation or workspace blocker and try again.",
+          ),
+      );
+      return false;
+    }
+    const originalParentIdentity = parentChanged.identity();
+    const dispatchInput = {
+      source: "composer-printed-question-intent",
+      disposition: "dispatching",
+      composerSessionId: sessionId,
+      rawText: answerText,
+      text: answerText,
+      attachments: [],
+      busy,
+      harness,
+      model,
+      modelSettings,
+      runtimeMode,
+      providerAccountId,
+    };
+    const retained = retainParentInput({
+      kind: "composer-parent",
+      sessionId: logicalParentSessionId,
+      snapshot: () => dispatchInput,
+      missingCoverage: ["decision-conservation"],
+    });
+    const accepted = onSubmit(answerText, [], {
+      intent: "default",
+      onSendRejected: () => {
+        retained.update({
+          ...dispatchInput,
+          disposition: "late-send-rejection",
+        });
+        if (parentChanged.identity() !== originalParentIdentity) return false;
+        if (
+          !ref.current ||
+          ref.current.value ||
+          attachmentsRef.current.length ||
+          liveCitations(citationsRef.current).length ||
+          selectedMcpRef.current.length ||
+          draftModeRef.current
+        )
+          return false;
+        restoreDraft(answerText, []);
+        return true;
+      },
+    });
+    if (accepted === false) {
+      retained.release();
+      liveQuestionRef.current.setAttachmentNotice(
+        t("The message was not accepted. Your text and files are kept."),
+      );
+      return false;
+    }
+    retained.update({ ...dispatchInput, disposition: "accepted-unknown" });
+    liveQuestionRef.current.setAttachmentNotice(null);
+    onInlineChoicesDismiss?.();
+    return true;
+  };
   useLayoutEffect(() => {
     submitContinuationRef.current = completeSubmit;
+    submitPrintedReplyRef.current = submitPrintedReply;
   });
   const suggestionId = useId();
   const { suggestion, dismiss: dismissSuggestion } = useMessageSuggestion(
@@ -5566,9 +5637,7 @@ export const Composer = memo(function Composer({
                       liveQuestion.continueCurrent();
                     }}
                   >
-                    {liveQuestion.draftOnly && liveQuestion.last
-                      ? t("Add to chat")
-                      : liveQuestion.presentation.submitLabel}
+                    {liveQuestion.presentation.submitLabel}
                   </Button>
                   {busy && onStop ? (
                     <Button

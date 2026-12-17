@@ -23,6 +23,17 @@ export type { CheckpointFile, CheckpointStatus, CheckpointFileDiff } from "./che
 
 const REVIEW_CHANGED = "bycoda-review-changed";
 const checkpointQueues = new Map<string, Promise<void>>();
+const inFlightStatus = new Map<string, Promise<CheckpointStatus>>();
+
+function invalidateStatus(sessionId?: string) {
+  if (!sessionId) {
+    inFlightStatus.clear();
+    return;
+  }
+  for (const key of inFlightStatus.keys()) {
+    if (key.startsWith(`${sessionId}\0`)) inFlightStatus.delete(key);
+  }
+}
 
 function enqueueCheckpoint<T>(sessionId: string, operation: () => Promise<T>): Promise<T> {
   const previous = checkpointQueues.get(sessionId) ?? Promise.resolve();
@@ -53,6 +64,7 @@ export function flushSessionCheckpoint(sessionId: string): Promise<void> {
 }
 
 export function notifyReviewChanged(sessionId?: string) {
+  invalidateStatus(sessionId);
   window.dispatchEvent(new CustomEvent(REVIEW_CHANGED, { detail: sessionId ?? "" }));
 }
 
@@ -65,7 +77,10 @@ export function subscribeReviewChanged(listener: (sessionId: string) => void): (
 }
 
 export function sessionCheckpointStatus(sessionId: string, cwd: string): Promise<CheckpointStatus> {
-  return enqueueCheckpoint(sessionId, () =>
+  const key = `${sessionId}\0${cwd}`;
+  const existing = inFlightStatus.get(key);
+  if (existing) return existing;
+  const promise = enqueueCheckpoint(sessionId, () =>
     invoke<CheckpointStatus>("session_checkpoint_status", {
       sessionId,
       cwd,
@@ -83,6 +98,13 @@ export function sessionCheckpointStatus(sessionId: string, cwd: string): Promise
       return status;
     }),
   );
+  inFlightStatus.set(key, promise);
+  void promise
+    .finally(() => {
+      if (inFlightStatus.get(key) === promise) inFlightStatus.delete(key);
+    })
+    .catch(() => undefined);
+  return promise;
 }
 
 /** The exact before/after contents captured for one session-owned file. */
@@ -112,6 +134,7 @@ export function undoSessionChanges(
   cwd: string,
   relative?: string,
 ): Promise<CheckpointStatus> {
+  invalidateStatus(sessionId);
   return enqueueCheckpoint(sessionId, () =>
     invoke<CheckpointStatus>("session_checkpoint_undo", {
       sessionId,
@@ -126,6 +149,7 @@ export function keepSessionChanges(
   cwd: string,
   relative?: string,
 ): Promise<CheckpointStatus> {
+  invalidateStatus(sessionId);
   return enqueueCheckpoint(sessionId, () =>
     invoke<CheckpointStatus>("session_checkpoint_keep", {
       sessionId,

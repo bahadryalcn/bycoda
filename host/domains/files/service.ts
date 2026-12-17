@@ -19,7 +19,7 @@ export interface FileServicePorts {
   files: {
     read(cwd: string, path: unknown): Promise<string>;
     list(cwd: string, path: unknown): Promise<HostFileEntry[]>;
-    index(cwd: string): Promise<string[]>;
+    index(cwd: string, signal?: AbortSignal): Promise<string[]>;
     search(cwd: string, query: unknown, signal?: AbortSignal): Promise<HostFileEntry[]>;
     searchContent(
       cwd: string,
@@ -91,7 +91,7 @@ export function createFileService(ports: FileServicePorts) {
         : action === "list"
           ? await ports.files.list(cwd, params.path)
           : action === "index"
-            ? await ports.files.index(cwd)
+            ? await ports.files.index(cwd, context.signal)
             : action === "search"
               ? await ports.files.search(cwd, params.query, context.signal)
               : await ports.files.searchContent(cwd, params, context.signal);

@@ -51,8 +51,8 @@ const contextsPage = (numberVar: string, after = "") => `
     }
   }`;
 
-/** What a snapshot shows: one pull request's state, merge standing and checks. */
-const snapshotFields = (numberVar: string) => `
+/** Snapshot fields that do not need the pull request number as a GraphQL argument. */
+const snapshotBaseFields = `
   id
   number
   title
@@ -71,7 +71,11 @@ const snapshotFields = (numberVar: string) => `
   headRefOid
   author { __typename login avatarUrl }
   autoMergeRequest { mergeMethod }
-  mergeQueueEntry { id }
+  mergeQueueEntry { id }`;
+
+/** What a snapshot shows: one pull request's state, merge standing and checks. */
+const snapshotFields = (numberVar: string) => `
+  ${snapshotBaseFields}
   ${contextsPage(numberVar)}`;
 
 const actor = "{ __typename login avatarUrl }";
@@ -309,12 +313,28 @@ query PullRequestFilesViewed($owner: String!, $name: String!, $number: Int!, $af
   }
 }`;
 
-/** Pull requests whose head branch has this name, newest first. */
+/** Pull requests whose head branch has this name, newest first. Includes base snapshot fields
+ * and a 1-context probe so check-free PRs finish in one round-trip without a snapshot follow-up. */
 export const BRANCH_PULL_REQUEST = `
 query BranchPullRequest($owner: String!, $name: String!, $branch: String!) {
   repository(owner: $owner, name: $name) {
     pullRequests(headRefName: $branch, first: 10, orderBy: { field: UPDATED_AT, direction: DESC }) {
-      nodes { number state headRepositoryOwner { login } }
+      nodes {
+        ${snapshotBaseFields}
+        headRepositoryOwner { login }
+        commits(last: 1) {
+          nodes {
+            commit {
+              statusCheckRollup {
+                contexts(first: 1) {
+                  pageInfo { hasNextPage endCursor }
+                  nodes { __typename }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }`;

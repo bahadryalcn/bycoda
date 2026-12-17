@@ -100,9 +100,19 @@ pub fn dial_order(target: &SshTarget) -> Vec<SshTarget> {
 }
 
 fn dial_order_for(target: &SshTarget, reconnect_deadline: Option<Instant>) -> Vec<SshTarget> {
+    dial_order_with_reachability(target, reconnect_deadline)
+        .into_iter()
+        .map(|(dial, _)| dial)
+        .collect()
+}
+
+fn dial_order_with_reachability(
+    target: &SshTarget,
+    reconnect_deadline: Option<Instant>,
+) -> Vec<(SshTarget, Option<bool>)> {
     let candidates = candidates_for(target, reconnect_deadline);
     if candidates.len() == 1 {
-        return candidates;
+        return candidates.into_iter().map(|dial| (dial, None)).collect();
     }
     let probes: Vec<_> = candidates
         .iter()
@@ -125,14 +135,26 @@ fn dial_order_for(target: &SshTarget, reconnect_deadline: Option<Instant>) -> Ve
             None => probe.recv().ok().flatten(),
         })
         .collect();
-    rank_dials(candidates, answers, reconnect_deadline.is_some())
+    rank_dials_with_reachability(candidates, answers, reconnect_deadline.is_some())
 }
 
+#[cfg(test)]
 fn rank_dials(
     candidates: Vec<SshTarget>,
     answers: Vec<Option<bool>>,
     skip_silent: bool,
 ) -> Vec<SshTarget> {
+    rank_dials_with_reachability(candidates, answers, skip_silent)
+        .into_iter()
+        .map(|(dial, _)| dial)
+        .collect()
+}
+
+fn rank_dials_with_reachability(
+    candidates: Vec<SshTarget>,
+    answers: Vec<Option<bool>>,
+    skip_silent: bool,
+) -> Vec<(SshTarget, Option<bool>)> {
     // The saved address keeps first place unless its port is known to be silent.
     let rank = |index: usize, answer: Option<bool>| match answer {
         Some(true) => 0,
@@ -151,7 +173,10 @@ fn rank_dials(
             .count();
         order.truncate(usable.max(1));
     }
-    order.into_iter().map(|(_, dial)| dial).collect()
+    order
+        .into_iter()
+        .map(|(index, dial)| (dial, answers[index]))
+        .collect()
 }
 
 /// The name ssh files the primary address's host key under: its
@@ -399,8 +424,35 @@ fn command(target: &SshTarget, interactive: bool) -> Command {
     command_with_keepalive(target, interactive, 15)
 }
 
+const DEFAULT_CONNECT_TIMEOUT_SECS: u64 = 15;
+
+fn connect_timeout_secs_from(remaining: Duration) -> u64 {
+    if remaining.is_zero() {
+        return 1;
+    }
+    remaining
+        .as_millis()
+        .div_ceil(1000)
+        .clamp(1, u128::from(DEFAULT_CONNECT_TIMEOUT_SECS)) as u64
+}
+
+fn connect_timeout_secs(deadline: Option<Instant>) -> u64 {
+    deadline.map_or(DEFAULT_CONNECT_TIMEOUT_SECS, |end| {
+        connect_timeout_secs_from(end.saturating_duration_since(Instant::now()))
+    })
+}
+
 fn command_with_keepalive(target: &SshTarget, interactive: bool, keepalive: u32) -> Command {
-    command_shared(target, interactive, keepalive, None)
+    command_with_keepalive_and_timeout(target, interactive, keepalive, DEFAULT_CONNECT_TIMEOUT_SECS)
+}
+
+fn command_with_keepalive_and_timeout(
+    target: &SshTarget,
+    interactive: bool,
+    keepalive: u32,
+    connect_timeout_secs: u64,
+) -> Command {
+    command_shared_with_timeout(target, interactive, keepalive, connect_timeout_secs, None)
 }
 
 /// ssh uses the first value it gets for an option and command-line `-o` beats
@@ -415,14 +467,31 @@ fn command_shared(
     keepalive: u32,
     socket: Option<&std::path::Path>,
 ) -> Command {
+    command_shared_with_timeout(
+        target,
+        interactive,
+        keepalive,
+        DEFAULT_CONNECT_TIMEOUT_SECS,
+        socket,
+    )
+}
+
+fn command_shared_with_timeout(
+    target: &SshTarget,
+    interactive: bool,
+    keepalive: u32,
+    connect_timeout_secs: u64,
+    socket: Option<&std::path::Path>,
+) -> Command {
     let mut command = Command::new("ssh");
     for option in mux::options(socket) {
         command.args(["-o", &option]);
     }
+    let connect_timeout = format!("ConnectTimeout={connect_timeout_secs}");
     command.args([
         "-T",
         "-o",
-        "ConnectTimeout=15",
+        &connect_timeout,
         "-o",
         "ConnectionAttempts=1",
         "-o",
@@ -1113,6 +1182,47 @@ fn tcp_reachable(
     Some(false)
 }
 
+/// OpenSSH stderr lines that already prove the TCP/DNS connection failed before
+/// authentication, so a second `ssh -G` + TCP reachability probe would only add wait.
+fn stderr_implies_unreachable(stderr: &str) -> Option<bool> {
+    let lower = stderr.to_ascii_lowercase();
+    const UNREACHABLE: &[&str] = &[
+        "connection timed out",
+        "operation timed out",
+        "connection refused",
+        "could not resolve hostname",
+        "no route to host",
+        "network is unreachable",
+        "host is down",
+        "no address associated with hostname",
+        "temporary failure in name resolution",
+        "nodename nor servname provided",
+        "name or service not known",
+        "no such host is known",
+    ];
+    UNREACHABLE
+        .iter()
+        .any(|phrase| lower.contains(phrase))
+        .then_some(false)
+}
+
+fn resolve_exit_255_reachability(
+    stderr: &str,
+    known_reachable: Option<bool>,
+    reconnect_deadline: Option<Instant>,
+    probe: impl FnOnce(Option<Instant>) -> Option<bool>,
+) -> Option<bool> {
+    stderr_implies_unreachable(stderr)
+        .or(known_reachable)
+        .or_else(|| {
+            if reconnect_deadline.is_some_and(|end| Instant::now() >= end) {
+                None
+            } else {
+                probe(reconnect_deadline)
+            }
+        })
+}
+
 /// What the renderer reads to classify a failed start: ssh's exit status and
 /// whether the server's port answered, next to ssh's own words.
 fn failure_tag(exit: Option<i32>, reachable: Option<bool>) -> String {
@@ -1309,14 +1419,20 @@ impl Tunnel {
 
     fn reconnect(target: &SshTarget, deadline: Instant) -> Result<Self, String> {
         let probe_deadline = deadline.min(Instant::now() + RECONNECT_PROBE_BUDGET);
-        let dials = dial_order_for(target, Some(probe_deadline));
-        Self::start_dials(target, None, dials, Some(deadline), |dial| {
-            Self::start_with_command(
+        let dials = dial_order_with_reachability(target, Some(probe_deadline));
+        Self::start_dials_with_reachability(target, None, dials, Some(deadline), |dial, known| {
+            Self::start_with_command_probed(
                 dial,
                 None,
                 None,
-                command_with_keepalive(dial, false, TUNNEL_KEEPALIVE_SECS),
+                command_with_keepalive_and_timeout(
+                    dial,
+                    false,
+                    TUNNEL_KEEPALIVE_SECS,
+                    connect_timeout_secs(Some(deadline)),
+                ),
                 Some(deadline),
+                known,
             )
         })
     }
@@ -1328,12 +1444,23 @@ impl Tunnel {
         deadline: Option<Instant>,
         mut start: impl FnMut(&SshTarget) -> Result<Self, String>,
     ) -> Result<Self, String> {
+        let dials = dials.into_iter().map(|dial| (dial, None)).collect();
+        Self::start_dials_with_reachability(target, job, dials, deadline, |dial, _| start(dial))
+    }
+
+    fn start_dials_with_reachability(
+        target: &SshTarget,
+        job: Option<&Arc<Job>>,
+        dials: Vec<(SshTarget, Option<bool>)>,
+        deadline: Option<Instant>,
+        mut start: impl FnMut(&SshTarget, Option<bool>) -> Result<Self, String>,
+    ) -> Result<Self, String> {
         let mut failures = Vec::new();
-        for dial in dials {
+        for (dial, known_reachable) in dials {
             if deadline.is_some_and(|end| Instant::now() >= end) {
                 break;
             }
-            match start(&dial) {
+            match start(&dial, known_reachable) {
                 Ok(mut tunnel) => {
                     tunnel.target = Some(target.clone());
                     tunnel.dialed = Some(dial);
@@ -1372,8 +1499,19 @@ impl Tunnel {
         target: &SshTarget,
         job: Option<&Arc<Job>>,
         askpass: Option<&Askpass>,
+        command: Command,
+        reconnect_deadline: Option<Instant>,
+    ) -> Result<Self, String> {
+        Self::start_with_command_probed(target, job, askpass, command, reconnect_deadline, None)
+    }
+
+    fn start_with_command_probed(
+        target: &SshTarget,
+        job: Option<&Arc<Job>>,
+        askpass: Option<&Askpass>,
         mut command: Command,
         reconnect_deadline: Option<Instant>,
+        known_reachable: Option<bool>,
     ) -> Result<Self, String> {
         if reconnect_deadline.is_some_and(|end| Instant::now() >= end) {
             return Err(SSH_TIMEOUT.into());
@@ -1414,20 +1552,27 @@ impl Tunnel {
                     .ok()
                     .flatten()
                     .and_then(|status| status.code());
-                // Exit 255 is ssh's own failure; whether the server answers on
-                // its port tells a dead network from a refused sign-in.
-                let reachable = if exit == Some(255) {
-                    ssh_server_reachable_until(target, reconnect_deadline)
-                } else {
-                    None
-                };
-                let stderr_deadline =
-                    Instant::now() + remaining(reconnect_deadline, Duration::from_millis(500));
-                wait_for_stderr_until(&tunnel.stderr_done, stderr_deadline);
+                let stderr_wait = remaining(reconnect_deadline, Duration::from_millis(500))
+                    .max(Duration::from_millis(100));
+                wait_for_stderr_until(&tunnel.stderr_done, Instant::now() + stderr_wait);
                 // Same credential filter and bounds as the exit report, so this
                 // text is safe for every transport that surfaces it.
                 let stderr =
                     stderr_tail(&tunnel.stderr.lock().unwrap_or_else(PoisonError::into_inner));
+                // Exit 255 is ssh's own failure; whether the server answers on
+                // its port tells a dead network from a refused sign-in. Skip the
+                // extra `ssh -G` + TCP probe when stderr or an earlier dial probe
+                // already answers it, or when the reconnect budget is exhausted.
+                let reachable = if exit == Some(255) {
+                    resolve_exit_255_reachability(
+                        &stderr,
+                        known_reachable,
+                        reconnect_deadline,
+                        |deadline| ssh_server_reachable_until(target, deadline),
+                    )
+                } else {
+                    None
+                };
                 return Err(format!(
                     "SSH connection failed{}: {}. Open Settings → Machines and reconnect to check access.",
                     failure_tag(exit, reachable),

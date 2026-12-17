@@ -30,3 +30,24 @@ it("still rejects other child read failures", async () => {
   const { input } = options(new SessionReadError("overloaded"));
   await expect(prefetchColdSession(input)).rejects.toMatchObject({ kind: "overloaded" });
 });
+
+it("passes the abort signal to storeScope so cancelled prefetches leave a busy writer queue", async () => {
+  const controller = new AbortController();
+  const storeScope = vi.fn(
+    async (_work: () => unknown, _options?: unknown, signal?: AbortSignal) => {
+      expect(signal).toBe(controller.signal);
+    },
+  );
+  await prefetchColdSession({
+    id: "s",
+    signal: controller.signal,
+    path: "host.db",
+    processes: {
+      read: async () => ({ revision: 1, session: { id: "s" } }),
+    } as unknown as SessionReadProcesses,
+    db: { storeScope } as unknown as StoreDatabase,
+    resident: () => false,
+    admit: vi.fn(),
+  });
+  expect(storeScope).toHaveBeenCalledOnce();
+});

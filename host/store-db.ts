@@ -668,8 +668,16 @@ export class StoreDatabase {
     if (admitBefore !== undefined && monotonicNow() >= admitBefore)
       throw new StoreAdmissionExpiredError(0);
   }
-  storeScope<T>(work: () => T | Promise<T>, options?: ScopeOptions): Promise<T> {
-    return this.scope(() => this.internal.run(true, work), undefined, options);
+  storeScope<T>(
+    work: () => T | Promise<T>,
+    options?: ScopeOptions,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    return this.scope(() => this.internal.run(true, work), signal, options);
+  }
+  /** Active and queued writer scopes, for best-effort callers avoiding writer stalls. */
+  get activeScopeCount(): number {
+    return this.activeScopes;
   }
   /**
    * One timer for the whole queue: it names a holder that kept the writer through a whole

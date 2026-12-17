@@ -1667,3 +1667,166 @@ fn timeout_keeps_what_ssh_said_without_credentials() {
         format!("{message}\nInstalling host…\nwaiting for lock")
     );
 }
+
+#[test]
+fn ssh_exit_255_with_unreachable_stderr_skips_extra_probe_wait() {
+    let primary = SshTarget {
+        target: "fixture@192.0.2.1".into(),
+        port: Some(22),
+        remote_port: 3774,
+        alternate: None,
+        host_key_alias: None,
+        identity_file: None,
+    };
+    #[cfg(windows)]
+    let mut command = {
+        let mut command = Command::new("cmd");
+        command
+            .args([
+                "/C",
+                "echo ssh: connect to host 192.0.2.1 port 22: Connection timed out 1>&2 & exit /B 255",
+            ])
+            .stderr(Stdio::piped());
+        command
+    };
+    #[cfg(not(windows))]
+    let mut command = {
+        let mut command = Command::new("sh");
+        command
+            .args([
+                "-c",
+                "echo 'ssh: connect to host 192.0.2.1 port 22: Connection timed out' >&2; exit 255",
+            ])
+            .stderr(Stdio::piped());
+        command
+    };
+    crate::hide_window_console(&mut command);
+    let started = Instant::now();
+    let error = Tunnel::start_with_command(
+        &primary,
+        None,
+        None,
+        command,
+        Some(started + Duration::from_secs(2)),
+    )
+    .err()
+    .expect("expected ssh exit 255 failure");
+    assert!(error.contains("exit 255, host unreachable"), "{error}");
+    assert!(error.contains("Connection timed out"), "{error}");
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "unexpected extra reachability probe wait: {:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn stderr_unreachable_classification_and_bounded_connect_timeout() {
+    use std::cell::Cell;
+
+    for line in [
+        "ssh: connect to host mini port 22: Connection timed out",
+        "ssh: connect to host mini port 22: Operation timed out",
+        "ssh: connect to host mini port 22: Connection refused",
+        "ssh: Could not resolve hostname mini.local: No such host is known.",
+        "ssh: connect to host 10.0.0.2 port 22: Network is unreachable",
+    ] {
+        assert_eq!(stderr_implies_unreachable(line), Some(false), "{line}");
+        let probed = Cell::new(false);
+        assert_eq!(
+            resolve_exit_255_reachability(
+                line,
+                None,
+                Some(Instant::now() + Duration::from_secs(10)),
+                |_| {
+                    probed.set(true);
+                    Some(true)
+                },
+            ),
+            Some(false)
+        );
+        assert!(
+            !probed.get(),
+            "unreachable stderr must skip extra reachability probe"
+        );
+    }
+    for auth_or_other in [
+        "me@mini: Permission denied (publickey).",
+        "Host key verification failed.",
+        "",
+    ] {
+        assert_eq!(
+            stderr_implies_unreachable(auth_or_other),
+            None,
+            "{auth_or_other}"
+        );
+    }
+
+    // Reusing an earlier dial probe result avoids a duplicate probe on auth refusal.
+    let probed = Cell::new(false);
+    assert_eq!(
+        resolve_exit_255_reachability(
+            "me@mini: Permission denied (publickey).",
+            Some(true),
+            Some(Instant::now() + Duration::from_secs(10)),
+            |_| {
+                probed.set(true);
+                Some(false)
+            },
+        ),
+        Some(true)
+    );
+    assert!(!probed.get());
+
+    // Without stderr/dial evidence, auth refusal still probes while budget remains,
+    // and skips once the reconnect deadline has elapsed.
+    let probed = Cell::new(false);
+    assert_eq!(
+        resolve_exit_255_reachability(
+            "me@mini: Permission denied (publickey).",
+            None,
+            Some(Instant::now() + Duration::from_secs(10)),
+            |_| {
+                probed.set(true);
+                Some(true)
+            },
+        ),
+        Some(true)
+    );
+    assert!(probed.get());
+
+    let probed = Cell::new(false);
+    assert_eq!(
+        resolve_exit_255_reachability(
+            "me@mini: Permission denied (publickey).",
+            None,
+            Some(Instant::now() - Duration::from_millis(1)),
+            |_| {
+                probed.set(true);
+                Some(true)
+            },
+        ),
+        None
+    );
+    assert!(!probed.get());
+
+    assert_eq!(connect_timeout_secs_from(Duration::ZERO), 1);
+    assert_eq!(connect_timeout_secs_from(Duration::from_millis(250)), 1);
+    assert_eq!(connect_timeout_secs_from(Duration::from_millis(4200)), 5);
+    assert_eq!(connect_timeout_secs_from(Duration::from_secs(15)), 15);
+    assert_eq!(connect_timeout_secs_from(Duration::from_secs(30)), 15);
+
+    let target = SshTarget {
+        target: "me@host".into(),
+        port: None,
+        remote_port: 3774,
+        alternate: None,
+        host_key_alias: None,
+        identity_file: None,
+    };
+    let args: Vec<String> = command_with_keepalive_and_timeout(&target, false, 15, 6)
+        .get_args()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    assert!(args.contains(&"ConnectTimeout=6".to_string()), "{args:?}");
+}

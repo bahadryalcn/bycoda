@@ -39,12 +39,16 @@ export async function prefetchColdSession(options: {
   }
   signal.throwIfAborted();
   if (!value || value.session.id !== id) return;
-  await db.storeScope(async () => {
-    if (signal.aborted || options.resident(id)) return;
-    const source = await db.prepare("SELECT revision FROM session_state WHERE id=?").get(id);
-    if (!source || Number(source.revision) !== value.revision) return;
-    if (value.authorityGeneration !== undefined)
-      await assertHostAuthority(db, id, value.authorityGeneration);
-    options.admit(value);
-  });
+  await db.storeScope(
+    async () => {
+      if (signal.aborted || options.resident(id)) return;
+      const source = await db.prepare("SELECT revision FROM session_state WHERE id=?").get(id);
+      if (!source || Number(source.revision) !== value.revision) return;
+      if (value.authorityGeneration !== undefined)
+        await assertHostAuthority(db, id, value.authorityGeneration);
+      options.admit(value);
+    },
+    undefined,
+    signal,
+  );
 }

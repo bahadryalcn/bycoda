@@ -250,14 +250,28 @@ export async function checkTransform(
 }
 
 /** Type-checks `(mcp: Mcp) => Result` against declarations that define `Mcp`. */
-export async function checkProgram(code: string, types: string, signal?: AbortSignal) {
-  await checkCode({ code, types, program: true }, signal);
+export async function checkProgram(
+  code: string,
+  types: string,
+  signal?: AbortSignal,
+  allowImplicitAny?: boolean,
+) {
+  await checkCode({ code, types, program: true, allowImplicitAny }, signal);
 }
 
 async function checkCode(data: CheckData, signal?: AbortSignal) {
   signal?.throwIfAborted();
   const key = createHash("sha256")
-    .update(JSON.stringify([data.code, data.types, data.where, data.stateType, data.program]))
+    .update(
+      JSON.stringify([
+        data.code,
+        data.types,
+        data.where,
+        data.stateType,
+        data.program,
+        Boolean(data.allowImplicitAny),
+      ]),
+    )
     .digest("hex");
   if (checked.has(key)) return;
   if (data.program && programSlots.hasCapacity()) programPool.prepare(signal);
@@ -361,6 +375,7 @@ type CheckData = {
   where?: string;
   stateType?: string;
   program?: boolean;
+  allowImplicitAny?: boolean;
 };
 
 export class MissingRowFields extends Error {

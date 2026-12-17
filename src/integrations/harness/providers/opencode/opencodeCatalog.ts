@@ -75,29 +75,16 @@ export async function discoverOpenCodeModels(workingDirectory?: string): Promise
     return discoverOpenCodeV2Models(path, cwd);
   }
 
-  const modelsOut = await execChild(
-    path,
-    ["models", "--verbose"],
-    cwd,
-    "opencode",
-    undefined,
-    "management",
-  );
+  const [modelsOut, agents] = await Promise.all([
+    execChild(path, ["models", "--verbose"], cwd, "opencode", undefined, "management"),
+    execChild(path, ["agent", "list"], cwd, "opencode", undefined, "management")
+      .then((agentsOut) => parseAgentListCliOutput(agentsOut))
+      .catch((error: unknown) => {
+        console.debug("[bycoda] opencode agents", error);
+        return [] as OpenCodeAgent[];
+      }),
+  ]);
   const parsed = parseModelsCliOutput(modelsOut);
-  let agents: OpenCodeAgent[] = [];
-  try {
-    const agentsOut = await execChild(
-      path,
-      ["agent", "list"],
-      cwd,
-      "opencode",
-      undefined,
-      "management",
-    );
-    agents = parseAgentListCliOutput(agentsOut);
-  } catch (error) {
-    console.debug("[bycoda] opencode agents", error);
-  }
   return flattenOpenCodeModels(parsed, agents).map(withAutoCompactToggle);
 }
 

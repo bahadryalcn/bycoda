@@ -1783,7 +1783,9 @@ export class HostAssistant {
       if (thread.projectId) projects.add(thread.projectId);
       if (message.sessionId) {
         try {
-          projects.add((await this.store.session(message.sessionId)).projectId);
+          const session = await this.store.sessionAuthority(message.sessionId);
+          if (!session) return value;
+          projects.add(session.projectId);
         } catch {
           return value;
         }
@@ -3478,7 +3480,7 @@ export class HostAssistant {
       case "projects.list":
         return { projects: ((await this.ports.listProjects?.()) ?? []).slice(0, 1000) };
       case "snapshot": {
-        const snapshot = await this.snapshot(input.limit ?? 50, admission);
+        const snapshot = await this.snapshot(input.limit ?? 50, admission, input.omitActionHistory);
         const holds = await this.store.db.readScope(async () => ({
           modelHolds: await modelHold.loadModelHolds(this.store.db),
           dependencies: await jobAfter.loadJobDependencies(this.store.db),
@@ -7244,6 +7246,7 @@ export class HostAssistant {
   private async snapshot(
     limit: number,
     admission?: RoomManagementAdmission,
+    omitActionHistory = false,
   ): Promise<AssistantSnapshot> {
     const records = await this.store.db.readScope(async () => {
       const profile = await this.profile();
@@ -7313,9 +7316,11 @@ export class HostAssistant {
         ...activity,
         // Action history is disclosed under its Room's native source, which the Room
         // registers only after this snapshot loads; failing here would deadlock it.
-        ...(await this.actionJournal
-          .activity(limit, this.ports, admission, (await this.globalRoomBinding())?.id)
-          .catch(() => [])),
+        ...(omitActionHistory
+          ? []
+          : await this.actionJournal
+              .activity(limit, this.ports, admission, (await this.globalRoomBinding())?.id)
+              .catch(() => [])),
       ]
         .sort((left, right) => right.createdAt - left.createdAt)
         .slice(0, limit),

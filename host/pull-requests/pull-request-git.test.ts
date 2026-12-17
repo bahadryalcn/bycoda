@@ -172,4 +172,29 @@ describe("githubRemotes", () => {
     expect(await git.githubRemotes("/repo")).toEqual({});
     expect(calls.filter((call) => call.file === "ssh")).toHaveLength(1);
   });
+
+  it("reuses a known branch and runs tracking config alongside remote URL reads", async () => {
+    const started: string[] = [];
+    let releaseConfig!: () => void;
+    const configGate = new Promise<void>((resolve) => {
+      releaseConfig = resolve;
+    });
+    const run: CommandRunner = async (_file, args) => {
+      started.push(args.join(" "));
+      if (args[0] === "remote" && args.length === 1) return "origin\n";
+      if (args[0] === "config") {
+        await configGate;
+        return "origin\n";
+      }
+      if (args[0] === "remote" && args[1] === "get-url") {
+        releaseConfig();
+        return "https://github.com/acme/app.git\n";
+      }
+      throw new Error(`unexpected git ${args.join(" ")}`);
+    };
+    const result = await createPullRequestGit(run).githubRemotes("/repo", "feature");
+    expect(result).toEqual({ origin: "acme/app", originRemote: "origin" });
+    expect(started.some((cmd) => cmd.startsWith("symbolic-ref"))).toBe(false);
+    expect(started).toContain("remote get-url origin");
+  });
 });

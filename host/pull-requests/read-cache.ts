@@ -88,7 +88,8 @@ type Entry = {
 };
 
 export type ReadCacheOptions = {
-  storage: Pick<PullRequestStorage, "cacheRow" | "putCacheRow" | "expireCache" | "pruneCache">;
+  storage: Pick<PullRequestStorage, "cacheRow" | "putCacheRow" | "expireCache" | "pruneCache"> &
+    Partial<Pick<PullRequestStorage, "cacheRows">>;
   now?: () => number;
   memoryEntries?: number;
   memoryChars?: number;
@@ -161,6 +162,69 @@ export class PullRequestReadCache {
     const flight = this.inFlight.get(key);
     if (flight) return flight as Promise<CacheRead<T>>;
     return this.start(key, input);
+  }
+
+  /** Hydrates persisted keys for `refs` in one batched SQLite read to avoid N+1 link queries. */
+  async prefetch(refs: readonly PullRequestRef[], parts: readonly CachePart[]): Promise<void> {
+    const persistedParts = parts.filter((part) => PERSISTED_PARTS.has(part));
+    if (!refs.length || !persistedParts.length) return;
+    const missing: string[] = [];
+    const seen = new Set<string>();
+    const wait: Promise<void>[] = [];
+    for (const ref of refs) {
+      for (const part of persistedParts) {
+        const key = cacheKey(ref, part);
+        if (seen.has(key) || this.persisted.has(key)) continue;
+        seen.add(key);
+        const existing = this.lookups.get(key);
+        if (existing) {
+          wait.push(existing);
+          continue;
+        }
+        if (this.checked.has(key)) continue;
+        missing.push(key);
+      }
+    }
+    if (missing.length) {
+      if (this.storage.cacheRows) {
+        for (const key of missing) this.checked.add(key);
+        const batch = this.storage
+          .cacheRows(missing)
+          .then(
+            (rows) => {
+              for (const [key, row] of rows) {
+                if (this.persisted.has(key)) continue;
+                this.persisted.set(key, {
+                  value: row.payload,
+                  etag: row.etag,
+                  headSha: row.headSha,
+                  fetchedAt: row.fetchedAt,
+                  expiresAt: row.expiresAt,
+                  chars: 0,
+                });
+              }
+            },
+            (error: unknown) => {
+              for (const key of missing) this.checked.delete(key);
+              this.onError(error);
+            },
+          )
+          .finally(() => {
+            for (const key of missing) {
+              if (this.lookups.get(key) === batch) this.lookups.delete(key);
+            }
+          });
+        for (const key of missing) this.lookups.set(key, batch);
+        wait.push(batch);
+      } else {
+        for (const key of missing) {
+          const lookup = this.hydrate(key).finally(() => this.lookups.delete(key));
+          this.lookups.set(key, lookup);
+          wait.push(lookup);
+        }
+      }
+    }
+    if (wait.length) await Promise.all(wait);
   }
 
   /** The stored value without reading GitHub, expired or not. */

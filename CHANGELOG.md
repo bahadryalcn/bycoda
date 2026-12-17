@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.78]
+
+### Changed
+
+- Active conversations and drafts appear ahead of idle sessions when grouped by status. Answering a set of questions in the composer sends the answers together and keeps your earlier draft.
+- The Host batches workspace and usage lookups, keeps more reads available during saves, and checks large checkpoint histories in a separate worker.
+- Model discovery shares duplicate checks. Local dictation can reuse a warm speech recognizer when switching from wake listening.
+- ByFuse accepts arguments for individual reads and supports JavaScript helpers in multi-step programs.
+
+### Fixed
+
+- Reconnecting a window releases its old live subscriptions. Active chats keep priority when many projects are open.
+- Background assistant updates no longer wait for Room history. Opening the Room still checks history permissions.
+- Session review refreshes follow the current folder, and repeated error messages no longer appear twice in the transcript.
+
 ## [0.7.77]
 
 ### Added

@@ -68,8 +68,8 @@ export type QuestionControllerOptions = {
   /** When true, the host composer owns drag-and-drop wiring onto `containerRef`. */
   externalDropHost?: boolean;
   onReply?: (requestId: number, reply: UserQuestionReply) => void;
-  /** Printed questions produce a local draft, never a provider delivery. */
-  onDraftReply?: (reply: UserQuestionReply) => void;
+  /** Printed questions send as a regular chat message (or dismiss locally), never a Host question reply. */
+  onDraftReply?: (reply: UserQuestionReply) => boolean | void;
   onInteraction?: (requestId: number) => void;
 };
 
@@ -278,8 +278,8 @@ export function useQuestionFormController({
     if (!admitted) return;
     applyAdmitted(admitted, () => {
       if (onDraftReply) {
+        if (onDraftReply(reply) === false) return;
         submitted.current = true;
-        onDraftReply(reply);
         if (draftScope) discardQuestionDraft(draftScope, prompt);
         return;
       }

@@ -162,3 +162,29 @@ it("rechecks grant after account IO before launching provider discovery", async 
   await expect(f.service.list({}, f.context)).rejects.toThrow("revoked");
   expect(f.ports.read).not.toHaveBeenCalled();
 });
+
+it("reads disabled model and provider preferences concurrently with catalog discovery", async () => {
+  const f = fixture();
+  const catalogRead = Promise.withResolvers<typeof f.catalog>();
+  let disabledModelsStarted = false;
+  let disabledProvidersStarted = false;
+  const service = createModelsService({
+    ...f.ports,
+    read: vi.fn(() => catalogRead.promise),
+    disabledModels: vi.fn(async () => {
+      disabledModelsStarted = true;
+      return [];
+    }),
+    disabledProviders: vi.fn(async () => {
+      disabledProvidersStarted = true;
+      return [];
+    }),
+  });
+  const listing = service.list({}, f.context);
+  await vi.waitFor(() => {
+    expect(disabledModelsStarted).toBe(true);
+    expect(disabledProvidersStarted).toBe(true);
+  });
+  catalogRead.resolve(f.catalog);
+  await expect(listing).resolves.toMatchObject({ models: f.catalog.models });
+});

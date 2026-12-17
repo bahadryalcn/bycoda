@@ -94,7 +94,7 @@ export function useAssistantRoomState(props: AssistantViewProps, lock: Assistant
     loading,
     error: readError,
     refresh,
-  } = useAssistantSnapshot();
+  } = useAssistantSnapshot("room");
   const environmentId = snapshotEnvironmentId ?? undefined;
   const assistantRequest: OwnerRequest = (
     input,

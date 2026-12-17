@@ -8,6 +8,42 @@ import { localVoicePython } from "./voice-python";
 const python = process.platform === "win32" ? "python" : "python3";
 const available = spawnSync(python, ["--version"], { windowsHide: true }).status === 0;
 it.skipIf(!available)(
+  "defers huggingface_hub and turn mel initialization and bounds the CUDA DLL probe",
+  () => {
+    const result = spawnSync(
+      python,
+      [
+        "-c",
+        String.raw`
+import ast, sys
+source = sys.stdin.read()
+tree = ast.parse(source)
+# huggingface_hub must not be imported eagerly at top level of the startup try block.
+startup_try = next(n for n in tree.body if isinstance(n, ast.Try))
+top_imports = [
+    n.module for n in startup_try.body
+    if isinstance(n, ast.ImportFrom)
+]
+assert 'huggingface_hub' not in top_imports, f'eager import found: {top_imports}'
+# TURN_MEL must not be computed eagerly at module top level.
+top_assigns = [
+    t.id for n in tree.body if isinstance(n, ast.Assign)
+    for t in n.targets if isinstance(t, ast.Name)
+]
+assert 'TURN_MEL' not in top_assigns, 'TURN_MEL should be initialized lazily'
+# CUDA smoke-test decode must disable previous-text conditioning, VAD, and cap max_new_tokens.
+assert 'condition_on_previous_text=False' in source
+assert 'max_new_tokens' in source
+`,
+      ],
+      { input: localVoicePython, encoding: "utf8", windowsHide: true, timeout: 10000 },
+    );
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+  },
+);
+
+it.skipIf(!available)(
   "defers the optional turn model until a pause and caches success or failure",
   () => {
     const result = spawnSync(

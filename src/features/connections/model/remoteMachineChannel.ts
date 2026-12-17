@@ -30,6 +30,7 @@ import {
   SessionSummarySchema,
   SessionViewSchema,
   SessionSyncSchema,
+  WS_LIMITS,
 } from "../../../shared/model/host-contracts";
 import { createTauriHostConnection } from "../../../platform/tauri/hostConnection";
 import {
@@ -107,6 +108,8 @@ type Channel = {
   /** Watches the route's readiness so a stuck WebSocket falls back to HTTP. */
   wsWatch?: ReturnType<typeof setInterval>;
   wsSubscriptions: Map<string, () => void>;
+  /** Cancels a pending wake waiting for an evicted WS subscription close to free a slot. */
+  wsSlotWake?: () => void;
   /** Streams that failed in their consumer; they stay on HTTP until the route resets. */
   wsExcluded?: Set<string>;
 };
@@ -169,11 +172,19 @@ export function acquireRemoteHostRuntime(
 function releaseWs(channel: Channel) {
   if (channel.wsWatch) clearInterval(channel.wsWatch);
   channel.wsWatch = undefined;
+  channel.wsSlotWake?.();
+  channel.wsSlotWake = undefined;
   for (const release of channel.wsSubscriptions.values()) release();
   channel.wsSubscriptions.clear();
   channel.wsRoute?.release();
   channel.wsRoute = undefined;
 }
+/** Slots reserved under `maxSubscriptionsPerSocket` for sibling streams (models, PRs, video, delegation). */
+const CHANNEL_WS_HEADROOM = 8;
+const CHANNEL_WS_PROJECT_CEILING = Math.max(
+  0,
+  WS_LIMITS.maxSubscriptionsPerSocket - CHANNEL_WS_HEADROOM,
+);
 /** A WS route that is not ready (connecting or retry-wait) this long is abandoned for HTTP. */
 const WS_NOT_READY_MS = 5_000;
 /** First WebSocket retry after a fallback; it doubles per fallback up to the cap. */
@@ -246,8 +257,15 @@ export class MachineChannelStreamError extends Error {
   }
 }
 /** A consumer error is not a transport failure: only its own stream falls back to HTTP. */
-function failWsStream(machineId: string, channel: Channel, key: string, error: unknown) {
-  if (channel.stopped || channel.wsFailed || !channel.wsSubscriptions.has(key)) return;
+function failWsStream(
+  machineId: string,
+  channel: Channel,
+  key: string,
+  error: unknown,
+  allowUnregistered = false,
+) {
+  if (channel.stopped || channel.wsFailed) return;
+  if (!allowUnregistered && !channel.wsSubscriptions.has(key)) return;
   (channel.wsExcluded ??= new Set()).add(key);
   channel.wsSubscriptions.get(key)?.();
   channel.wsSubscriptions.delete(key);
@@ -608,9 +626,25 @@ function transportDemand(machineId: string, channel: Channel): MachineChangesReq
     environmentId &&
     cachedRemoteCapabilities(environmentId)?.includes("transport.ws.sessions.v2");
   const desired = new Set<string>();
+  const projectPriority = new Map<string, number>();
   if (enabled) {
-    for (const project of demand.projects) desired.add(`project:${project.projectId}`);
-    for (const sessionId of demand.inlineSessionIds ?? []) desired.add(`session:${sessionId}`);
+    const activeSessions = new Map(
+      (demand.activeSessions ?? []).map((entry) => [entry.sessionId, entry.lastActiveAt]),
+    );
+    const orderedSessions = [...(demand.inlineSessionIds ?? [])].sort(
+      (a, b) => (activeSessions.get(b) ?? 0) - (activeSessions.get(a) ?? 0),
+    );
+    for (const sessionId of orderedSessions) desired.add(`session:${sessionId}`);
+    const orderedProjects = [...demand.projects].sort(
+      (a, b) =>
+        (channel.recentProjects.get(b.projectId) ?? 0) -
+        (channel.recentProjects.get(a.projectId) ?? 0),
+    );
+    for (const [index, project] of orderedProjects.entries()) {
+      const key = `project:${project.projectId}`;
+      desired.add(key);
+      projectPriority.set(key, index);
+    }
     for (const key of channel.wsExcluded ?? []) desired.delete(key);
   }
   for (const [key, release] of channel.wsSubscriptions)
@@ -625,15 +659,54 @@ function transportDemand(machineId: string, channel: Channel): MachineChangesReq
   if (!desired.size && channel.wsRoute) {
     if (channel.wsWatch) clearInterval(channel.wsWatch);
     channel.wsWatch = undefined;
+    channel.wsSlotWake?.();
+    channel.wsSlotWake = undefined;
     channel.wsRoute.release();
     channel.wsRoute = undefined;
   }
   const route = channel.wsRoute;
-  if (route)
+  if (route) {
+    const reservedCount = () =>
+      typeof route.runtime.reservedSubscriptionCount === "number"
+        ? route.runtime.reservedSubscriptionCount
+        : route.runtime.subscriptionCount;
+    const evictLowestProject = (): boolean => {
+      let victim: string | undefined;
+      let worstRank = -1;
+      for (const existing of channel.wsSubscriptions.keys()) {
+        if (!existing.startsWith("project:")) continue;
+        const rank = projectPriority.get(existing) ?? Number.MAX_SAFE_INTEGER;
+        if (rank > worstRank) {
+          worstRank = rank;
+          victim = existing;
+        }
+      }
+      if (!victim) return false;
+      channel.wsSubscriptions.get(victim)?.();
+      channel.wsSubscriptions.delete(victim);
+      return true;
+    };
+    const scheduleSlotWake = () => {
+      if (channel.wsSlotWake || typeof route.runtime.onceSubscriptionSlotFreed !== "function")
+        return;
+      channel.wsSlotWake = route.runtime.onceSubscriptionSlotFreed(() => {
+        channel.wsSlotWake = undefined;
+        if (channel.stopped || channels.get(machineId) !== channel) return;
+        transportDemand(machineId, channel);
+      });
+    };
     for (const key of desired) {
       if (channel.wsSubscriptions.has(key)) continue;
       const id = key.slice(key.indexOf(":") + 1);
       const kind = key.startsWith("session:") ? "session" : "project";
+      if (kind === "project") {
+        // Keep headroom under the 64-subscription ceiling for active sessions and sibling streams;
+        // overflow projects stay on the batched HTTP machine.changes poll without rejections.
+        if (reservedCount() >= CHANNEL_WS_PROJECT_CEILING) continue;
+      } else if (reservedCount() >= WS_LIMITS.maxSubscriptionsPerSocket) {
+        if (evictLowestProject()) scheduleSlotWake();
+        if (reservedCount() >= WS_LIMITS.maxSubscriptionsPerSocket) continue;
+      }
       const tail =
         kind === "session" &&
         !!environmentId &&
@@ -842,11 +915,19 @@ function transportDemand(machineId: string, channel: Channel): MachineChangesReq
                 },
               );
       } catch (error) {
-        onError(error);
+        // Capacity exhaustion is not a broken stream: leave remaining lower-priority keys on HTTP.
+        if (error instanceof Error && error.message === "Host subscription limit reached") {
+          scheduleSlotWake();
+          break;
+        }
+        const code = nativeConnectionFailureCode(error);
+        if (code && code !== "RPC_WS_SUBSCRIPTION") failWs(machineId, channel, error);
+        else failWsStream(machineId, channel, key, error, true);
         break;
       }
       channel.wsSubscriptions.set(key, release);
     }
+  }
   const sessions = demand.sessions.filter(
     (session) => !channel.wsSubscriptions.has(`session:${session.sessionId}`),
   );

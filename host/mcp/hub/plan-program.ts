@@ -50,6 +50,7 @@ export const programSchema = z
       "Base read ID. Each call derives its own from this and its arguments; change it for fresh reads.",
     ),
     inferRowPath: z.boolean().optional(),
+    allowImplicitAny: z.boolean().optional(),
     maxCalls: z.number().int().min(1).max(64).optional().describe("Default 16."),
   })
   .describe("Instead of sources: call declared reads from TypeScript with computed arguments.");
@@ -168,14 +169,14 @@ export async function runProgram(
   });
   async function validateProgram() {
     try {
-      await checkProgram(program.code, programTypes(reads, schemas), signal);
+      await checkProgram(
+        program.code,
+        programTypes(reads, schemas),
+        signal,
+        program.allowImplicitAny,
+      );
     } catch (error) {
-      if (
-        !(error instanceof Error) ||
-        !error.message.includes("TS2339") ||
-        error.message.includes("on type 'Mcp'")
-      )
-        throw error;
+      if (!(error instanceof Error)) throw error;
       // Recheck once before any dispatch. Valid root programs are never rewritten.
       if (program.inferRowPath && error instanceof MissingRowFields) {
         let changed = false;
@@ -189,8 +190,19 @@ export async function runProgram(
           reads[i] = [alias, { ...spec, path }];
           changed = true;
         }
-        if (changed) return checkProgram(program.code, programTypes(reads, schemas), signal);
+        if (changed)
+          return checkProgram(
+            program.code,
+            programTypes(reads, schemas),
+            signal,
+            program.allowImplicitAny,
+          );
       }
+      if (
+        (!error.message.includes("TS2339") && !error.message.includes("TS2345")) ||
+        error.message.includes("on type 'Mcp'")
+      )
+        throw error;
       const paths = reads.flatMap(([alias, spec], i) => {
         if (spec.path || (spec.format && spec.format !== "json")) return [];
         const path = singleRowArray(schemas[i]?.outputSchema);

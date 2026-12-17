@@ -104,6 +104,9 @@ describe("SessionListWindow", () => {
       })) as SessionListEntry[],
       false,
     );
+    const offscreen = rows[120];
+    const readKey = vi.fn(() => "session:s120");
+    Object.defineProperty(offscreen, "key", { get: readKey });
     const renderRow = vi.fn((row: SessionListRow, props: SessionListVirtualProps) =>
       createElement("li", { key: row.key, ...props }, row.key),
     );
@@ -116,6 +119,7 @@ describe("SessionListWindow", () => {
           rows,
           scrollRef: scrollRef as RefObject<HTMLDivElement | null>,
           activeKey: null,
+          activeRowKey: "session:s199",
           renderRow,
         }),
       );
@@ -133,12 +137,16 @@ describe("SessionListWindow", () => {
         );
       const before = rendered();
       expect(before.has(0)).toBe(true);
+      expect(before.has(199)).toBe(true);
+      readKey.mockClear();
       renderRow.mockClear();
 
       const scroller = container.querySelector<HTMLElement>("[data-scroller]")!;
       scroller.scrollTop = 58 * 6;
       await act(async () => scroller.dispatchEvent(new Event("scroll")));
       const after = rendered();
+      expect(after.has(199)).toBe(true);
+      expect(readKey).not.toHaveBeenCalled();
       const entered = [...after].filter((index) => !before.has(index));
       expect(entered.length).toBeGreaterThan(0);
       // Rows that stayed in the range keep their element; only the new ones render.

@@ -7,18 +7,29 @@ os.environ['HF_HUB_DISABLE_IMPLICIT_TOKEN'] = '1'
 try:
     import numpy as np
     from faster_whisper import WhisperModel
-    from huggingface_hub import try_to_load_from_cache
     config = json.loads(os.environ.get('BYCODA_VOICE_CONFIG', '{}'))
+    def hf_cached(repo, filename, **kwargs):
+        try:
+            # Newer huggingface_hub rejects offline snapshots that lack optional
+            # files, so look up the required file itself. Imported lazily so owned
+            # local models skip the huggingface_hub/requests import chain at startup.
+            from huggingface_hub import try_to_load_from_cache
+            return try_to_load_from_cache(repo, filename, **kwargs)
+        except Exception:
+            return None
     def cached(repo, folder=None):
-        # Newer huggingface_hub rejects offline snapshots that lack optional
-        # files, so look up the model files themselves.
         required = ['model.bin', 'config.json', 'tokenizer.json']
-        if not folder:
-            found = try_to_load_from_cache(repo, 'model.bin')
+        if not folder and repo:
+            found = hf_cached(repo, 'model.bin')
             folder = os.path.dirname(found) if isinstance(found, str) else None
         return folder if folder and all(os.path.isfile(os.path.join(folder, f)) for f in required) else None
     model_path = config.get('whisperPath')
     model_name = 'custom' if model_path else None
+    if not model_path:
+        owned_small = os.path.join(os.path.expanduser('~'), '.bycoda', 'voice', 'models', 'whisper-small')
+        if cached(None, owned_small):
+            model_path = owned_small
+            model_name = 'small'
     for name in ['small', 'base', 'tiny']:
         if model_path: break
         model_path = cached('Systran/faster-whisper-' + name)
@@ -35,14 +46,17 @@ try:
         # The owner's CPU choice keeps recognition off the GPU entirely.
         if config.get('device') == 'cpu':
             raise RuntimeError('cpu-requested')
-        import ctranslate2
+        import ctranslate2, inspect
         if not ctranslate2.get_cuda_device_count():
             raise RuntimeError('no-cuda')
         model = WhisperModel(turbo or model_path, device='cuda', compute_type='float16', local_files_only=True)
         # Test runtime DLL availability now, before the microphone opens.
-        # A single decode exercises the runtime. Temperature retries on silence
-        # cannot improve this probe and delay the first real request.
-        list(model.transcribe(np.zeros(1600, dtype=np.float32), language='tr', beam_size=1, temperature=0.0, without_timestamps=True)[0])
+        # A single one-token decode exercises encoder+decoder CUDA/cuDNN DLLs
+        # without hallucinating a full sequence on silence.
+        probe_opts = dict(language='tr', beam_size=1, temperature=0.0, without_timestamps=True, condition_on_previous_text=False, vad_filter=False)
+        if 'max_new_tokens' in inspect.signature(model.transcribe).parameters:
+            probe_opts['max_new_tokens'] = 1
+        list(model.transcribe(np.zeros(1600, dtype=np.float32), **probe_opts)[0])
         device = 'cuda'
         if turbo: model_name = 'large-v3-turbo'
     except Exception:
@@ -51,14 +65,16 @@ try:
     # Smart Turn v3.2 (BSD-2, 23 languages): judges from the audio whether a
     # pause ends the sentence. Optional; without it the app uses a fixed pause.
     turn = None
+    turn_path = None
     try:
         import importlib.util
-        turn_path = os.path.join(os.path.expanduser('~'), '.bycoda', 'voice', 'models', 'smart-turn', 'smart-turn-v3.2-gpu.onnx')
-        if not os.path.isfile(turn_path):
-            found = try_to_load_from_cache('pipecat-ai/smart-turn-v3', 'smart-turn-v3.2-gpu.onnx', revision='f766f81d3cfdf7737ac64aad813d91bbfd56bf93')
-            turn_path = found if isinstance(found, str) else None
-        if not importlib.util.find_spec('onnxruntime'):
-            turn_path = None
+        if importlib.util.find_spec('onnxruntime'):
+            candidate = os.path.join(os.path.expanduser('~'), '.bycoda', 'voice', 'models', 'smart-turn', 'smart-turn-v3.2-gpu.onnx')
+            if os.path.isfile(candidate):
+                turn_path = candidate
+            else:
+                found = hf_cached('pipecat-ai/smart-turn-v3', 'smart-turn-v3.2-gpu.onnx', revision='f766f81d3cfdf7737ac64aad813d91bbfd56bf93')
+                turn_path = found if isinstance(found, str) else None
     except Exception:
         turn_path = None
     print(json.dumps({'ready': True, 'model': model_name, 'device': device, 'turn': bool(turn_path)}), flush=True)
@@ -93,15 +109,19 @@ def turn_mel():
     diff = np.diff(edges)
     bank = np.maximum(0.0, np.minimum(-slopes[:, :-2] / diff[:-1], slopes[:, 2:] / diff[1:]))
     return bank * (2.0 / (edges[2:82] - edges[:80]))
-TURN_MEL = turn_mel()
-TURN_WINDOW = 0.5 - 0.5 * np.cos(2.0 * np.pi * np.arange(400) / 400)
+_turn_mel_bank = None
+_turn_window = None
 def turn_complete(audio):
     """Probability that the speaker finished: last 8 s, left-padded, Whisper log-mel."""
+    global _turn_mel_bank, _turn_window
+    if _turn_mel_bank is None:
+        _turn_mel_bank = turn_mel()
+        _turn_window = 0.5 - 0.5 * np.cos(2.0 * np.pi * np.arange(400) / 400)
     x = audio.astype(np.float64)[-128000:]
     x = np.concatenate([np.zeros(128000 - x.size), x])
     x = np.pad((x - x.mean()) / np.sqrt(x.var() + 1e-7), 200, mode='reflect')
     frames = np.lib.stride_tricks.sliding_window_view(x, 400)[::160]
-    mel = (np.abs(np.fft.rfft(frames * TURN_WINDOW, axis=1)) ** 2)[:-1] @ TURN_MEL
+    mel = (np.abs(np.fft.rfft(frames * _turn_window, axis=1)) ** 2)[:-1] @ _turn_mel_bank
     log = np.log10(np.maximum(mel, 1e-10)).T
     log = (np.maximum(log, log.max() - 8.0) + 4.0) / 4.0
     return float(turn.run(None, {'input_features': log[None].astype(np.float32)})[0][0, 0])

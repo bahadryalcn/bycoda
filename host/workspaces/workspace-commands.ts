@@ -271,6 +271,8 @@ function isInsidePhysicalDir(candidate: string, dir: string): boolean {
 
 /** Installed by the execution Host, never supplied in workspace.run arguments. */
 export interface WorkspaceRunAuthority {
+  /** The execution Host cancels stale reads when the caller disconnects. */
+  signal?: AbortSignal;
   /** Whether the authenticated caller may read files outside registered projects. */
   readAllFiles?: boolean;
 }
@@ -559,7 +561,7 @@ export class WorkspaceCommands {
       case "session_checkpoint_undo":
       case "session_checkpoint_keep":
       case "session_checkpoint_cleanup_safe":
-        return await this.checkpoint(command as string, input);
+        return await this.checkpoint(command as string, input, authority?.signal);
       case "list_dir":
         return await this.listDir(input.path);
       case "browse_dir":
@@ -1675,7 +1677,8 @@ export class WorkspaceCommands {
     return path;
   }
 
-  private async checkpoint(command: string, input: Record<string, unknown>) {
+  private async checkpoint(command: string, input: Record<string, unknown>, signal?: AbortSignal) {
+    if (command === "session_checkpoint_status") signal?.throwIfAborted();
     input = { ...input };
     const generation = fileRevertGeneration(input.authorityGeneration);
     const cwd = await this.gitRoot(input.cwd);
@@ -1683,7 +1686,7 @@ export class WorkspaceCommands {
     const path = input.relative == null ? undefined : String(input.relative);
     if (command === "session_checkpoint_status")
       return await this.checkpoints
-        .status(input.sessionId, cwd, generation)
+        .status(input.sessionId, cwd, generation, signal)
         .catch((error: unknown): CheckpointStatus => {
           // An answer, not a rejection: only the owner can trust the folder, and chats read this often.
           if (error instanceof CheckpointUntrusted) return { files: [], failure: "untrusted" };

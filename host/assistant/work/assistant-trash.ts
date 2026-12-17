@@ -23,8 +23,8 @@ export async function readAssistantTrash(
   deps: TrashDeps,
   limit: number,
 ): Promise<AssistantSnapshot["trash"]> {
-  const trash: AssistantSnapshot["trash"] = [];
-  const groups = await deps.db.readScope(async () => {
+  // Resolve only the visible page, including its linked records, on one committed reader.
+  return deps.db.readScope(async () => {
     const stored = [];
     for (const kind of ["jobs", "memory", "activity", "messages", "notetrash"] as const) {
       const rows = await deps.db
@@ -32,12 +32,12 @@ export async function readAssistantTrash(
           `SELECT id,value,deleted_at FROM assistant_${kind} WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT ?`,
         )
         .all(limit);
-      stored.push({ kind, rows });
+      for (const row of rows) stored.push({ kind, row });
     }
-    return stored;
-  });
-  for (const { kind, rows } of groups) {
-    for (const row of rows) {
+    const page = stored.sort((a, b) => b.row.deleted_at - a.row.deleted_at).slice(0, limit);
+    const trash: AssistantSnapshot["trash"] = [];
+    let supervisionProjects: Map<string, string> | undefined;
+    for (const { kind, row } of page) {
       const value = JSON.parse(row.value);
       let projectId: string | null | undefined, projectIds: string[] | undefined;
       if (kind === "memory" || kind === "notetrash") {
@@ -62,9 +62,13 @@ export async function readAssistantTrash(
             projectIds = assistantJobProjectIds(job);
           }
         } else if (typeof value.supervisionId === "string") {
-          projectId = (await deps.manual?.listAllForUsage())?.find(
-            (grant) => grant.id === value.supervisionId,
-          )?.source.projectId;
+          if (!supervisionProjects) {
+            supervisionProjects = new Map();
+            for (const grant of (await deps.manual?.listAllForUsage()) ?? [])
+              if (!supervisionProjects.has(grant.id))
+                supervisionProjects.set(grant.id, grant.source.projectId);
+          }
+          projectId = supervisionProjects.get(value.supervisionId);
           if (projectId) projectIds = [projectId];
         }
       }
@@ -81,6 +85,6 @@ export async function readAssistantTrash(
         expiresAt: row.deleted_at + 7 * DAY,
       });
     }
-  }
-  return trash.sort((a, b) => b.deletedAt - a.deletedAt).slice(0, limit);
+    return trash;
+  });
 }

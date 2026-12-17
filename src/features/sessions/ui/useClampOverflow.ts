@@ -20,9 +20,6 @@ export function useClampOverflow(
   layoutKey?: number,
 ): boolean {
   const [overflows, setOverflows] = useState(false);
-  const measured = useRef<{ element: HTMLElement; content?: string; layoutKey?: number } | null>(
-    null,
-  );
   const subscription = useRef<{ element: HTMLElement; dispose: () => void } | null>(null);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Remeasure the DOM before paint while keeping its resize subscription.
   useLayoutEffect(() => {
@@ -31,25 +28,13 @@ export function useClampOverflow(
       subscription.current.dispose();
       subscription.current = null;
     }
-    if (!el) {
-      measured.current = null;
-      return;
-    }
+    if (!el) return;
     const measure = () => {
       setOverflows(el.scrollHeight > el.clientHeight + 1);
     };
-    // React reconnects layout effects when a warm tab becomes visible. Keep its last
-    // result until the observer's first delivery checks the new layout.
-    const last = measured.current;
-    if (
-      last?.element !== el ||
-      last.content !== content ||
-      last.layoutKey !== layoutKey ||
-      typeof ResizeObserver === "undefined"
-    ) {
-      measure();
-      measured.current = { element: el, content, layoutKey };
-    }
+    // A new subscription gets an initial delivery after layout, shared by the whole transcript.
+    // An existing clamp can change text without changing its box, so recheck it on updates.
+    if (subscription.current || typeof ResizeObserver === "undefined") measure();
     if (!subscription.current)
       subscription.current = { element: el, dispose: observeResize(el, measure) };
   }, [ref, enabled, expanded, content, layoutKey]);

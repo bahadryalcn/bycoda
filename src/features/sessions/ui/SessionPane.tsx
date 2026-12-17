@@ -1794,9 +1794,8 @@ const LocalSessionPane = memo(function LocalSessionPane({
       : null,
     sameLatestInlineChoices,
   );
-  const dismissInlineChoices = useStableCallback((answer?: string) => {
+  const dismissInlineChoices = useStableCallback(() => {
     if (activeInlineChoices) {
-      if (answer) addSelectionToChat(answer, "plain");
       setDismissedChoice({ sessionId: session.id, blockId: activeInlineChoices.blockId });
     }
   });

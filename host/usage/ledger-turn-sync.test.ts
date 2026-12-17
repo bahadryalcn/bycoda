@@ -323,7 +323,14 @@ describe("syncSessionUsageToLedger", () => {
       ]),
       project.id,
     );
-    expect(await syncSessionUsageToLedger(store, changed, NOW + 1)).toBe(2);
+    // Only t2 changed. Keep t1 and its historical slot untouched.
+    expect(await syncSessionUsageToLedger(store, changed, NOW + 1)).toBe(1);
+    expect(await syncSessionUsageToLedger(store, changed, NOW + 2)).toBe(0);
+    expect(
+      await store.db
+        .prepare("SELECT updated_at FROM usage_events WHERE event_key=?")
+        .get("host_turn:s1:t1"),
+    ).toEqual({ updated_at: NOW });
     expect(await eventCount(store)).toBe(2);
     const row = await store.db
       .prepare("SELECT input_tokens, project FROM usage_events WHERE event_key=?")

@@ -1,5 +1,9 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { PushDeviceStore, PushRecipient } from "./push-store";
+import { StoreDatabase } from "../store-db";
+import { PushDeviceStore, type PushRecipient } from "./push-store";
 import { PushNotifications } from "./push-service";
 
 function recipient(patch: Partial<PushRecipient["events"]>): PushRecipient {
@@ -73,5 +77,44 @@ describe("ownedEvents heartbeat lookup", () => {
     state.recipients = [];
     state.fingerprint = "1:0";
     expect(await push.ownedEvents()).toEqual([]);
+  });
+
+  it("reads recipientsFingerprint and recipients beside a held writer queue on WAL", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bycoda-push-read-"));
+    const db = new StoreDatabase(join(dir, "host.db"));
+    try {
+      await db.scope(() =>
+        db.exec(
+          "PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; CREATE TABLE devices (id TEXT PRIMARY KEY, name TEXT NOT NULL, hash TEXT NOT NULL UNIQUE); INSERT INTO devices VALUES ('d1', 'Phone', 'device-a');",
+        ),
+      );
+      const store = new PushDeviceStore(db);
+      await store.prepare();
+      await store.register("device-a", recipient({ finished: true }));
+
+      const entered = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const writer = db.scope(async () => {
+        entered.resolve();
+        await release.promise;
+      });
+      await entered.promise;
+      try {
+        const [fingerprint, list] = await Promise.race([
+          Promise.all([store.recipientsFingerprint(), store.recipients()]),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error("push store read waited behind writer")), 1_000),
+          ),
+        ]);
+        expect(fingerprint).toBe("1:1");
+        expect(list).toHaveLength(1);
+      } finally {
+        release.resolve();
+        await writer;
+      }
+    } finally {
+      await db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

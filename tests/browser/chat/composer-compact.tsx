@@ -420,7 +420,7 @@ function Fixture() {
     onSubmit: (_id, text) => {
       events.sends++;
       events.lastMessage = text;
-      if (ownerStopped) {
+      if (ownerStopped || params.has("printed-questions")) {
         setSession((value) => ({
           ...value,
           busy: true,

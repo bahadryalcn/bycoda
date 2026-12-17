@@ -641,6 +641,53 @@ it.each([
   },
 );
 
+it("reuses warm recognizer across wake and dictation defaults and coalesces concurrent probes", async () => {
+  const service = new LocalVoiceService();
+  const gate = Promise.withResolvers<runtime.VoiceRuntimeStatus>();
+  const inspect = vi
+    .spyOn(runtime, "inspectVoiceRuntime")
+    .mockReturnValueOnce(gate.promise)
+    .mockResolvedValue({ ready: true, missing: [], python: "python" });
+  const internals = service as unknown as {
+    ensureWorker: () => Promise<unknown>;
+    child?: unknown;
+  };
+  vi.spyOn(internals, "ensureWorker").mockImplementation(async () => {
+    internals.child = { kill: () => {} };
+    (service as unknown as { loading: Promise<unknown> }).loading = Promise.resolve(workerInfo);
+    return workerInfo;
+  });
+  const close = vi.spyOn(service, "close");
+  try {
+    // Two concurrent cold starts with equivalent installation settings coalesce into one probe.
+    const a = service.start({ natural: false }, true);
+    const b = service.start({ natural: false }, true);
+    await vi.waitFor(() => expect(inspect).toHaveBeenCalledTimes(1));
+    gate.resolve({ ready: true, missing: [], python: "python" });
+    const [first, second] = await Promise.all([a, b]);
+    expect(inspect).toHaveBeenCalledTimes(1);
+    service.release(first.lease);
+    service.release(second.lease);
+    expect(close).not.toHaveBeenCalled();
+
+    // Dictation with default auto/silenceFilter or natural=true reuses the warm Whisper worker.
+    const dictationAuto = await service.start(
+      { natural: false, dictationLanguage: "auto", dictationSilenceFilter: true },
+      true,
+    );
+    service.release(dictationAuto.lease);
+    const dictationNatural = await service.start({ natural: true }, true);
+    service.release(dictationNatural.lease);
+    expect(close).not.toHaveBeenCalled();
+    expect(inspect).toHaveBeenCalledTimes(1);
+  } finally {
+    inspect.mockRestore();
+    close.mockRestore();
+    internals.child = undefined;
+    service.close();
+  }
+});
+
 it("names why a start was refused in the startup log", async () => {
   const service = new LocalVoiceService();
   const inspect = vi

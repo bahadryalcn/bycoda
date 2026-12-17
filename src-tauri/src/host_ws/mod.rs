@@ -521,6 +521,7 @@ struct Request {
     id: String,
     wire_id: String,
     consumer: String,
+    consumer_epoch: u64,
     issuer: Option<Arc<crate::control::receipts::WindowIssuer>>,
     method: String,
     params: Value,
@@ -574,9 +575,15 @@ impl Drop for Slot {
     }
 }
 
+struct ConsumerEntry {
+    epoch: u64,
+    sink: Option<EventSink>,
+}
+
 struct Shared {
     route: NativeRoute,
-    consumers: Mutex<HashMap<String, Option<EventSink>>>,
+    consumers: Mutex<HashMap<String, ConsumerEntry>>,
+    next_consumer_epoch: AtomicU64,
     cancelled: Arc<Mutex<HashSet<String>>>,
     ids: Arc<Mutex<HashMap<String, String>>>,
     stop: AtomicBool,
@@ -771,13 +778,30 @@ impl Shared {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(member);
     }
-    fn consumers(&self) -> std::sync::MutexGuard<'_, HashMap<String, Option<EventSink>>> {
+    fn consumers(&self) -> std::sync::MutexGuard<'_, HashMap<String, ConsumerEntry>> {
         self.consumers
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
+    fn ensure_consumer(&self, consumer: &str, sink: Option<EventSink>) -> u64 {
+        let mut consumers = self.consumers();
+        if let Some(entry) = consumers.get_mut(consumer) {
+            if sink.is_some() {
+                entry.sink = sink;
+            }
+            return entry.epoch;
+        }
+        let epoch = self.next_consumer_epoch.fetch_add(1, Ordering::AcqRel) + 1;
+        consumers.insert(consumer.into(), ConsumerEntry { epoch, sink });
+        epoch
+    }
     fn active(&self, consumer: &str) -> bool {
         self.consumers().contains_key(consumer)
+    }
+    fn active_epoch(&self, consumer: &str, epoch: u64) -> bool {
+        self.consumers()
+            .get(consumer)
+            .is_some_and(|entry| entry.epoch == epoch)
     }
     fn stream_grant(
         &self,
@@ -836,7 +860,7 @@ impl Shared {
             .consumers()
             .iter()
             .filter(|(id, _)| owner.is_none_or(|owner| owner == id.as_str()))
-            .filter_map(|(_, sink)| sink.clone())
+            .filter_map(|(_, entry)| entry.sink.clone())
             .collect();
         for sink in sinks {
             sink(event.clone());
@@ -1044,7 +1068,11 @@ enum RequestScope {
 }
 
 impl HostWsBroker {
-    fn connection(&self, route: &NativeRoute, consumer: &str) -> Result<Arc<Handle>, WsFailure> {
+    fn connection(
+        &self,
+        route: &NativeRoute,
+        consumer: &str,
+    ) -> Result<(Arc<Handle>, u64), WsFailure> {
         if consumer.is_empty() {
             return Err(WsFailure::local(
                 "RPC_WS_CONSUMER",
@@ -1060,12 +1088,8 @@ impl HostWsBroker {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         connections.retain(|_, handle| !handle.shared.stop.load(Ordering::Acquire));
         if let Some(handle) = connections.get(&route.key) {
-            handle
-                .shared
-                .consumers()
-                .entry(consumer.into())
-                .or_insert(None);
-            return Ok(handle.clone());
+            let epoch = handle.shared.ensure_consumer(consumer, None);
+            return Ok((handle.clone(), epoch));
         }
         if connections.len() >= contracts.limit("maxAuthenticatedSockets") {
             return Err(WsFailure::local(
@@ -1082,7 +1106,14 @@ impl HostWsBroker {
         );
         let shared = Arc::new(Shared {
             route: route.clone(),
-            consumers: Mutex::new(HashMap::from([(consumer.into(), None)])),
+            consumers: Mutex::new(HashMap::from([(
+                consumer.into(),
+                ConsumerEntry {
+                    epoch: 1,
+                    sink: None,
+                },
+            )])),
+            next_consumer_epoch: AtomicU64::new(1),
             cancelled: Arc::new(Mutex::new(HashSet::new())),
             resume: Mutex::new(HashMap::new()),
             resume_cuts: Mutex::new(HashMap::new()),
@@ -1120,7 +1151,7 @@ impl HostWsBroker {
             connection::worker(shared, contracts, rx).await;
         });
         connections.insert(route.key.clone(), handle.clone());
-        Ok(handle)
+        Ok((handle, 1))
     }
 
     /// Sink implementations must enqueue/emit promptly and must not block on an RPC.
@@ -1130,11 +1161,8 @@ impl HostWsBroker {
         consumer: &str,
         sink: EventSink,
     ) -> Result<(), WsFailure> {
-        let handle = self.connection(route, consumer)?;
-        handle
-            .shared
-            .consumers()
-            .insert(consumer.into(), Some(sink));
+        let (handle, _) = self.connection(route, consumer)?;
+        handle.shared.ensure_consumer(consumer, Some(sink));
         // Replay while holding the state ordering lock, so a newly attached window
         // cannot observe a cached ready state after a newer retry/blocked state.
         let state = handle
@@ -1385,7 +1413,7 @@ impl HostWsBroker {
                 "A durable command identity is required",
             ));
         }
-        let handle = self.connection(route, consumer)?;
+        let (handle, consumer_epoch) = self.connection(route, consumer)?;
         if method == "subscriptions.close" {
             if let Some(logical) = params["subscriptionId"].as_str() {
                 handle.shared.permits.revoke_member(consumer, logical);
@@ -1514,6 +1542,7 @@ impl HostWsBroker {
             id: id.clone(),
             wire_id,
             consumer: consumer.into(),
+            consumer_epoch,
             issuer: options.issuer.clone(),
             method: method.into(),
             params,

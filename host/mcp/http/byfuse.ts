@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 
 import { BYFUSE, byfuseReference } from "../../../src/shared/model/bycoda-tool-guidance";
+import { assertDepth, canonicalJson } from "../hub/plan-arguments";
 
 const PATH = "[\\w-]+(?:\\.[\\w-]+){0,7}";
 const field = z.string().regex(new RegExp(`^${PATH}$`));
@@ -16,6 +17,7 @@ export const byfuseInput = z.strictObject({
         server: z.string(),
         tool: z.string(),
         path: z.string().optional(),
+        arguments: z.record(z.string(), z.unknown()).optional(),
       }),
     ]),
   ),
@@ -87,9 +89,30 @@ export function byfuseToolFor(reads?: readonly string[]) {
     : byfuseTool;
 }
 
-function readSpec(read: z.infer<typeof byfuseInput>["reads"][string]) {
-  if (typeof read !== "string") return read;
-  return byfuseReference(read)!;
+function readSpec(read: z.infer<typeof byfuseInput>["reads"][string]): {
+  server: string;
+  tool: string;
+  path?: string;
+  fixedArguments?: Record<string, unknown>;
+} {
+  if (typeof read === "string") return byfuseReference(read)!;
+  const { arguments: readArgs, ...spec } = read;
+  return readArgs && Object.keys(readArgs).length ? { ...spec, fixedArguments: readArgs } : spec;
+}
+
+function mergeReadArguments(
+  fixedArguments: Record<string, unknown> | undefined,
+  topArguments: Record<string, unknown> | undefined,
+) {
+  const hasTop = !!topArguments && Object.keys(topArguments).length > 0;
+  if (fixedArguments && hasTop) {
+    assertDepth(fixedArguments);
+    assertDepth(topArguments);
+    if (canonicalJson(fixedArguments) !== canonicalJson(topArguments))
+      throw new Error("Conflicting read arguments. Pass filters in one place only.");
+    return fixedArguments;
+  }
+  return fixedArguments ?? (hasTop ? topArguments : undefined);
 }
 
 const READ_FORM =
@@ -111,13 +134,11 @@ function inputError(raw: unknown, issue: z.core.$ZodIssue, availableReads?: read
     return 'Name the read: {"reads":{"a":"server/tool#items"}}. In code use m=>m.a().';
   if (issue.code === "invalid_key" || !/^[a-z][a-zA-Z0-9]{0,31}$/.test(String(alias)))
     return "Read aliases are short identifiers such as a or issues.";
-  if (issue.code === "unrecognized_keys" && issue.keys.includes("arguments"))
-    return `reads.${String(alias)} takes {server,tool,path?} only; pass filters in m.${String(alias)}({...}) or top-level arguments.`;
   const read = (raw as { reads: Record<string, unknown> }).reads[String(alias)];
   const message =
     typeof read === "string" && !read.includes("/") && !read.startsWith("external:")
       ? `reads.${String(alias)} has no server. ${READ_FORM}`
-      : `Invalid reads.${String(alias)}. ${READ_FORM} Or {server,tool,path?}.`;
+      : `Invalid reads.${String(alias)}. ${READ_FORM} Or {server,tool,path?,arguments?}.`;
   const listed = listReads(availableReads);
   return listed ? `${message} Available: ${listed}.` : message;
 }
@@ -165,7 +186,9 @@ export function byfuseCall(raw: unknown, availableReads?: readonly string[]) {
         'With code, move arguments into each read call, e.g. m.a({state:"open"}). Top-level arguments require a single read.',
       );
     // Never distribute a filter to other servers or interpolate it into code.
-    Object.assign(sources[0], { fixedArguments: args });
+    Object.assign(sources[0], {
+      fixedArguments: mergeReadArguments(sources[0].fixedArguments, args),
+    });
   }
   // Leave arbitrary JS (including comments and string literals) to the compiler.
   if (code !== undefined && /^\s*async\s*(?:\(|[\w$]+\s*=>|function\b)/.test(code))
@@ -174,35 +197,56 @@ export function byfuseCall(raw: unknown, availableReads?: readonly string[]) {
     throw new Error(
       "Wrap the code in a sync arrow: m=>{const rows=m.a({});return rows.length}. Use your read alias in place of a.",
     );
-  if (code === undefined && options.groupBy !== undefined) {
-    const { groupBy, ...page } = options;
+  if (code === undefined) {
+    const { fixedArguments, ...source } = sources[0];
+    const sourceArguments = mergeReadArguments(fixedArguments, args) ?? {};
+    if (options.groupBy !== undefined) {
+      const { groupBy, ...page } = options;
+      return {
+        id: "conversation:mcp.execute",
+        input: {
+          ...page,
+          ...rank,
+          sources: [
+            {
+              ...source,
+              arguments: sourceArguments,
+              requestId: id,
+              stream: true,
+              countBy: groupBy,
+            },
+          ],
+        },
+      };
+    }
     return {
       id: "conversation:mcp.execute",
       input: {
-        ...page,
+        ...options,
         ...rank,
         sources: [
-          { ...sources[0], arguments: args ?? {}, requestId: id, stream: true, countBy: groupBy },
+          {
+            ...source,
+            arguments: sourceArguments,
+            requestId: id,
+            ...(options.sortBy === undefined ? { collectCursor: true } : {}),
+          },
         ],
       },
     };
   }
   return {
     id: "conversation:mcp.execute",
-    input:
-      code === undefined
-        ? {
-            ...options,
-            ...rank,
-            sources: [
-              {
-                ...sources[0],
-                arguments: args ?? {},
-                requestId: id,
-                ...(options.sortBy === undefined ? { collectCursor: true } : {}),
-              },
-            ],
-          }
-        : { ...options, ...rank, program: { reads, code, requestId: id, inferRowPath: true } },
+    input: {
+      ...options,
+      ...rank,
+      program: {
+        reads,
+        code,
+        requestId: id,
+        inferRowPath: true,
+        allowImplicitAny: true,
+      },
+    },
   };
 }

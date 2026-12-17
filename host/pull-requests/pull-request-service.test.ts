@@ -243,6 +243,47 @@ describe("pull request service reads", () => {
     expect(s.provider.forBranch).toHaveBeenCalledTimes(2);
   });
 
+  it("passes the checked-out branch to githubRemotes and batches cold link snapshot decoration", async () => {
+    const githubRemotes = vi.fn(async () => ({ origin: "acme/app" }));
+    const git: PullRequestGit = {
+      branch: vi.fn(async () => "feature"),
+      githubRemotes,
+      hasCommits: async () => false,
+      fullDiff: async () => "",
+    };
+    const s = setup({ git });
+    s.details.set(1, detail(1));
+    s.details.set(2, detail(2));
+    await s.service.forBranch("p1", "/repo-wt");
+    expect(githubRemotes).toHaveBeenCalledWith("/repo-wt", "feature");
+
+    // Populate persisted cache and links, then read from a fresh cold service sharing the store.
+    await s.service.linkSet("p1", "s1", ref(1), "user");
+    s.advance(1);
+    await s.service.linkSet("p1", "s1", ref(2), "user");
+    await s.service.cache.flush();
+    const coldStorage = new PullRequestStorage(stores[stores.length - 1]!);
+    const rowSpy = vi.spyOn(coldStorage, "cacheRow");
+    const cold = new PullRequestService({
+      provider: s.provider as unknown as PullRequestProvider,
+      storage: coldStorage,
+      archive: { record: vi.fn(async () => undefined), forget: vi.fn(async () => undefined) },
+      projects: {
+        project: async () => ({ cwd: "/repo" }),
+        resolveWorktree: async (_root, requested) => String(requested),
+      },
+      sessions: {
+        session: async () => ({ projectId: "p1", session: { cwd: "/repo", worktreeCwd: "" } }),
+      },
+      git,
+      streamId: "stream-2",
+    });
+    services.push(cold);
+    const listed = await cold.listLinks("p1");
+    expect(listed.links.map((link) => link.snapshot?.ref.number)).toEqual([1, 2]);
+    expect(rowSpy).not.toHaveBeenCalled();
+  });
+
   it("builds a full-context diff from the checkout when it has both commits", async () => {
     const fullDiff = vi.fn(async () => "diff --git a/x b/x\n@@ whole file @@\n");
     const git: PullRequestGit = {

@@ -259,6 +259,20 @@ describe("reading the queue", () => {
       hidden.mockRestore();
     }
   });
+
+  it("backs off absent remote sessions instead of retrying on the fast failure ladder", async () => {
+    await act(async () => root.unmount());
+    vi.useFakeTimers();
+    mocks.request
+      .mockReset()
+      .mockRejectedValue(new Error("Host rejected request: Session not found on this machine"));
+    root = createRoot(document.createElement("div"));
+    await act(async () => root.render(createElement(Probe)));
+    expect(reads()).toBe(1);
+    // In 20 s, fast failure backoff (1.5, 3, 6, 12 s) would retry 3+ times; absent sessions wait at least REMOTE_QUEUE_SAFETY_MS.
+    await advance(14_000);
+    expect(reads()).toBe(1);
+  });
 });
 
 describe("keeping a follow-up the host did not take", () => {

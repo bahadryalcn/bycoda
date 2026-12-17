@@ -1,8 +1,12 @@
 import { forEachAsync } from "../async-collections";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { HostStore } from "../store";
 import {
   initializeCrewSchedulerProjection,
+  readCrewSchedulerRuns,
   readCrewState,
   writeCrewState,
 } from "./crew-scheduler-projection";
@@ -107,6 +111,35 @@ async function setup(runs: CrewRun[], tasks: HostTask[]) {
       ),
   };
 }
+
+it("reads committed scheduler work while an unrelated writer is busy", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "crew-scheduler-"));
+  const store = new HostStore(join(dir, "host.db"));
+  try {
+    await initializeCrewSchedulerProjection(store);
+    const state = await readCrewState(store);
+    await store.transaction(() => writeCrewState(store, { ...state, runs: [run("r1", "p1")] }));
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const writer = store.db.storeScope(async () => {
+      entered.resolve();
+      await release.promise;
+    });
+    await entered.promise;
+    const timeout = setTimeout(release.resolve, 2000);
+    try {
+      await expect(readCrewSchedulerRuns(store)).resolves.toMatchObject([{ id: "r1" }]);
+      expect(store.db.activeScopeCount).toBeGreaterThan(0);
+    } finally {
+      clearTimeout(timeout);
+      release.resolve();
+      await writer;
+    }
+  } finally {
+    await store.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
 describe("listActiveCrewMembers", () => {
   it("lists working members across projects, includes paused runs, skips finished runs", async () => {

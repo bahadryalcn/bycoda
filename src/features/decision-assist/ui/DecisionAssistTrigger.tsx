@@ -10,6 +10,7 @@ import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { Text } from "../../../shared/ui/Text";
 import { TextareaField } from "../../../shared/ui/TextareaField";
 import { useDecisionAssist } from "../hooks/useDecisionAssist";
+import { useDecisionAssistAvailable } from "../hooks/useDecisionAssistAvailable";
 import {
   DECISION_ASSIST_MAX_STATE_BYTES,
   type DecisionAssistDraft,
@@ -309,7 +310,13 @@ export function DecisionAssistTrigger<T = unknown>({
   "data-testid": testId,
 }: DecisionAssistTriggerProps<T>) {
   const t = useT();
+  const available = useDecisionAssistAvailable({
+    cwd,
+    machineId,
+    bypass: Boolean(sendRequest),
+  });
   const assist = useDecisionAssist<T>({ cwd, machineId, scopeKey, onApply, sendRequest });
+  if (!available) return null;
   const buttonLabel = label ?? t("Suggest");
 
   const open = () => {

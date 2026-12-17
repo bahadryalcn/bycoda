@@ -147,21 +147,27 @@ export class PushDeviceStore {
    */
   async recipientsFingerprint(): Promise<string> {
     await this.prepare();
-    const row = await this.db
-      .prepare("SELECT COUNT(*) AS n FROM push_devices p JOIN devices d ON d.hash = p.device_hash")
-      .get();
-    return `${this.revision}:${Number(row?.n ?? 0)}`;
+    return this.db.readScope(async () => {
+      const row = await this.db
+        .prepare(
+          "SELECT COUNT(*) AS n FROM push_devices p JOIN devices d ON d.hash = p.device_hash",
+        )
+        .get();
+      return `${this.revision}:${Number(row?.n ?? 0)}`;
+    });
   }
 
   async recipients(deviceHash?: string): Promise<PushRecipient[]> {
     await this.prepare();
-    const rows = await this.db
-      .prepare(
-        `SELECT p.device_hash, p.push_token, p.settings FROM push_devices p
-         JOIN devices d ON d.hash = p.device_hash
-         WHERE ? IS NULL OR p.device_hash = ?`,
-      )
-      .all(deviceHash ?? null, deviceHash ?? null);
+    const rows = await this.db.readScope(() =>
+      this.db
+        .prepare(
+          `SELECT p.device_hash, p.push_token, p.settings FROM push_devices p
+           JOIN devices d ON d.hash = p.device_hash
+           WHERE ? IS NULL OR p.device_hash = ?`,
+        )
+        .all(deviceHash ?? null, deviceHash ?? null),
+    );
     const recipients: PushRecipient[] = [];
     for (const row of rows) {
       try {

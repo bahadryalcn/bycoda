@@ -629,9 +629,11 @@ export class SharedQueueClient {
       // A store that cannot be read fails again where a row is uploaded, with the reason shown.
       await this.loadPayloads().catch(() => {});
       await this.recoverAcknowledgement();
+      let fetched = false;
       if (!this.dirty()) {
         const previous = this.hasBaseline ? this.base : undefined;
         const value = await this.call<SharedQueue>("get");
+        fetched = true;
         this.base = value;
         this.desired = value;
         // A nonzero revision includes an empty, previously consumed queue.
@@ -661,8 +663,19 @@ export class SharedQueueClient {
           );
         }
       }
-      this.emit(true);
-      await this.sync();
+      if (fetched && !this.dirty() && !this.conflict && !this.journal()) {
+        // The Host just answered `sessions.queue.get` and nothing local needs pushing:
+        // settle ownership and persistence directly instead of issuing a second read.
+        if (this.leased && this.mayHold() && this.wantsLease(this.base))
+          this.base = this.desired = await this.acquire(this.base, false);
+        this.restored.clear();
+        this.persist();
+        this.emit(true);
+        await this.forgetCopies();
+      } else {
+        this.emit(true);
+        await this.sync();
+      }
     } catch (error) {
       const message = String(error).replace(/^Error: /, "");
       this.missing = SESSION_UNKNOWN.test(message) && !this.journal();

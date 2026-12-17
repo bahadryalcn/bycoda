@@ -1446,3 +1446,97 @@ it("isolates RPC_WS_SUBSCRIPTION to the refused stream without detaching the rou
   expect(calls("subscriptions.ack").length).toBeGreaterThan(0);
   stop();
 });
+
+it("prioritizes active inline sessions and leaves headroom under the 64-subscription ceiling when many projects exist", async () => {
+  const { calls } = nativeFixture("ws-many-projects");
+  const errors = vi.fn();
+  const projects = Array.from({ length: 70 }, (_, index) => ({ projectId: `p-${index}` }));
+  const stop = subscribeRemoteMachineChannel(
+    "ws-many-projects",
+    {
+      active: { projectId: "p-69", sessionId: "s-active", lastActiveAt: 100 },
+      inlineSync: true,
+      projects,
+      sessions: [{ sessionId: "s-active", revision: 1 }],
+    },
+    vi.fn(),
+    errors,
+  );
+  await flushNative();
+  const openedTargets = calls("subscriptions.open").map(
+    ([, params]) =>
+      (params as { target: { kind: string; projectId?: string; sessionId?: string } }).target,
+  );
+  expect(errors).not.toHaveBeenCalled();
+  // Active inline session and active project are prioritized first and headroom remains below 64.
+  expect(openedTargets).toContainEqual(
+    expect.objectContaining({ kind: "session", sessionId: "s-active" }),
+  );
+  expect(openedTargets).toContainEqual(
+    expect.objectContaining({ kind: "project", projectId: "p-69" }),
+  );
+  expect(openedTargets.length).toBeLessThan(64);
+  // Overflow projects stay on the batched HTTP machine.changes demand without hammering native.
+  const route = acquireRemoteHostRuntime("ws-many-projects")!;
+  expect(() =>
+    route.runtime.retain(
+      { kind: "models", projectId: "p-69" },
+      { parse: (v) => v, commit: vi.fn() },
+    ),
+  ).not.toThrow();
+  route.release();
+  stop();
+});
+
+it("evicts a lower-priority project stream to HTTP when an active session needs a WS slot at capacity", async () => {
+  const { calls } = nativeFixture("ws-evict-project");
+  const errors = vi.fn();
+  const projects = Array.from({ length: 60 }, (_, index) => ({ projectId: `p-${index}` }));
+  let activeSession: string | undefined;
+  const stop = subscribeRemoteMachineChannel(
+    "ws-evict-project",
+    () => ({
+      inlineSync: !!activeSession,
+      projects,
+      sessions: activeSession ? [{ sessionId: activeSession, revision: 1 }] : [],
+    }),
+    vi.fn(),
+    errors,
+  );
+  await flushNative();
+  // Fill remaining headroom with sibling non-channel subscriptions up to the 64 ceiling.
+  const route = acquireRemoteHostRuntime("ws-evict-project")!;
+  const extraReleases: Array<() => void> = [];
+  while (route.runtime.reservedSubscriptionCount < 64) {
+    extraReleases.push(
+      route.runtime.retain(
+        { kind: "models", projectId: `extra-${extraReleases.length}` },
+        { parse: (v) => v, commit: vi.fn() },
+      ),
+    );
+  }
+  expect(route.runtime.reservedSubscriptionCount).toBe(64);
+  await flushNative();
+  activeSession = "s-urgent";
+  const stopSecond = subscribeRemoteMachineChannel(
+    "ws-evict-project",
+    {
+      inlineSync: true,
+      sessions: [{ sessionId: "s-urgent", revision: 1 }],
+    },
+    vi.fn(),
+    errors,
+  );
+  await flushNative();
+  const openedTargets = calls("subscriptions.open").map(
+    ([, params]) => (params as { target: { kind: string; sessionId?: string } }).target,
+  );
+  expect(openedTargets).toContainEqual(
+    expect.objectContaining({ kind: "session", sessionId: "s-urgent" }),
+  );
+  expect(errors).not.toHaveBeenCalled();
+  for (const release of extraReleases) release();
+  route.release();
+  stopSecond();
+  stop();
+});

@@ -20,10 +20,24 @@ export function readHostAccountQuota(
   if (isTauri()) return readLocalHostQuota(provider, accountId, intent, maxAgeMs);
 }
 
+let remoteMachinesInFlight: Promise<RemoteMachine[]> | undefined;
+
+function readRemoteMachines(): Promise<RemoteMachine[]> {
+  if (!remoteMachinesInFlight) {
+    const pending = invoke<RemoteMachine[]>("remote_machines");
+    remoteMachinesInFlight = pending;
+    const clear = () => {
+      if (remoteMachinesInFlight === pending) remoteMachinesInFlight = undefined;
+    };
+    pending.then(clear, clear);
+  }
+  return remoteMachinesInFlight;
+}
+
 /** This computer's Host when it offers `capability`; undefined outside the desktop app. */
 export async function localHostWith(capability: string): Promise<RemoteMachine | undefined> {
   if (!isTauri()) return undefined;
-  const machine = (await invoke<RemoteMachine[]>("remote_machines")).find(isLocalSyncMachine);
+  const machine = (await readRemoteMachines()).find(isLocalSyncMachine);
   if (!machine) return undefined;
   const cached = cachedRemoteCapabilities(machine.environmentId);
   const capabilities = cached?.includes(capability)

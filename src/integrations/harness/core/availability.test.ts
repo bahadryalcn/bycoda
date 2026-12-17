@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const resolvers = vi.hoisted(() => ({ claude: vi.fn(), codex: vi.fn() }));
 const missing = (name: string) => () =>
-  Promise.reject(new Error(`${name} CLI not found. Install.`));
+  stalled.all
+    ? new Promise(() => {})
+    : Promise.reject(new Error(`${name} CLI not found. Install.`));
+const stalled = vi.hoisted(() => ({ all: false }));
 
 vi.mock("./child", () => ({
   resolveClaudeBinary: () => resolvers.claude(),
@@ -32,6 +35,7 @@ describe("probeHarnessAvailability", () => {
     resolvers.codex.mockResolvedValue({ path: "codex" });
   });
   afterEach(() => {
+    stalled.all = false;
     vi.useRealTimers();
     vi.restoreAllMocks();
     resolvers.claude.mockReset();
@@ -76,6 +80,29 @@ describe("probeHarnessAvailability", () => {
     await mod.probeHarnessAvailability();
     expect(mod.isHarnessAvailable("claude")).toBe(true);
     expect(mod.hasProbedHarnessAvailability()).toBe(true);
+  });
+
+  it("shares the original ten-second deadline across waves when the Host stops responding", async () => {
+    stalled.all = true;
+    resolvers.claude.mockReturnValue(new Promise(() => {}));
+    resolvers.codex.mockReturnValue(new Promise(() => {}));
+    const mod = await load();
+    const pending = mod.probeHarnessAvailability();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(mod.isHarnessAvailabilityProbing()).toBe(false);
+    await pending;
+    expect(mod.hasProbedHarnessAvailability()).toBe(false);
+    expect(mod.harnessAvailabilityVerdict("antigravity")).toBe("unknown");
+  });
+
+  it("retries a failed forced check inside the previous successful round's TTL", async () => {
+    const mod = await load();
+    await mod.probeHarnessAvailability();
+    resolvers.claude.mockRejectedValueOnce(new Error("Host unavailable"));
+    await mod.probeHarnessAvailability({ force: true });
+    await mod.probeHarnessAvailability();
+    expect(resolvers.claude).toHaveBeenCalledTimes(3);
+    expect(resolvers.codex).toHaveBeenCalledTimes(2);
   });
 
   it("bounds a hung resolver so a forced probe can start again", async () => {
@@ -148,5 +175,24 @@ describe("probeHarnessAvailability", () => {
     await mod.probeHarnessAvailability();
     expect(mod.harnessAvailabilityVerdict("codex")).toBe("present");
     expect(mod.harnessAvailabilityVerdict("claude")).toBe("present");
+  });
+
+  it("retries only failed harnesses on non-forced follow-up within TTL instead of reprobing healthy ones", async () => {
+    resolvers.codex.mockRejectedValueOnce(new Error("Host is unreachable"));
+    const mod = await load();
+    await mod.probeHarnessAvailability();
+    expect(resolvers.claude).toHaveBeenCalledTimes(1);
+    expect(resolvers.codex).toHaveBeenCalledTimes(1);
+
+    resolvers.codex.mockResolvedValueOnce({ path: "codex" });
+    await mod.probeHarnessAvailability();
+    expect(resolvers.claude).toHaveBeenCalledTimes(1);
+    expect(resolvers.codex).toHaveBeenCalledTimes(2);
+    expect(mod.hasProbedHarnessAvailability()).toBe(true);
+
+    // Explicit force still reprobes every provider.
+    await mod.probeHarnessAvailability({ force: true });
+    expect(resolvers.claude).toHaveBeenCalledTimes(2);
+    expect(resolvers.codex).toHaveBeenCalledTimes(3);
   });
 });

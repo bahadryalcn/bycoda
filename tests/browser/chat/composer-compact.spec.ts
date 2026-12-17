@@ -111,12 +111,25 @@ test("printed questions stay in the composer and preserve the existing draft", a
   await dock.getByText("Side panel", { exact: true }).click();
   await next.click();
   await dock.getByText("Last tab", { exact: true }).click();
-  await composer.getByRole("button", { name: "Add to chat", exact: true }).click();
+  await composer.getByRole("button", { name: "Send answer", exact: true }).click();
   await expect(dock).toHaveCount(0);
-  await expect(field(page)).toHaveValue(
-    /Summarise the failing tests\s+1\) \[1\] One row per item — Keep the filter\n2\) \[2\] Side panel\n3\) \[2\] Last tab/,
-  );
-  expect((await fixtureEvents(page)).sends).toBe(0);
+  await expect(field(page)).toHaveValue("Summarise the failing tests");
+  const answeredCard = scroller(page).locator("[data-question-answer]");
+  await expect(answeredCard).toHaveCount(1);
+  await expect(answeredCard).toContainText("Answered");
+  await expect(answeredCard).toContainText("How should the list");
+  await expect(answeredCard).toContainText("One row per item — Keep the filter");
+  await expect(answeredCard).toContainText("How should editing");
+  await expect(answeredCard).toContainText("Side panel");
+  await expect(answeredCard).toContainText("Where should the test go?");
+  await expect(answeredCard).toContainText("Last tab");
+  await expect(scroller(page)).not.toContainText("[1]");
+  await expect(scroller(page)).not.toContainText("[2]");
+  await capture(page, "printed-questions-answered");
+  expect(await fixtureEvents(page)).toMatchObject({
+    sends: 1,
+    lastMessage: "1) [1] One row per item — Keep the filter\n2) [2] Side panel\n3) [2] Last tab",
+  });
 });
 
 for (const width of [1280, 800, 320]) {

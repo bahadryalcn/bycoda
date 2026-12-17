@@ -49,6 +49,7 @@ const RETENTION_MS = USAGE_LEDGER_RETENTION_DAYS * 86_400_000;
 const STAT_CONCURRENCY = 64;
 const CHECKPOINT_BATCH_SIZE = 512;
 const INDEX_BATCH_SIZE = 500;
+const CHECKPOINT_WRITE_BATCH = 32;
 
 function yieldToEventLoop(): Promise<void> {
   return new Promise<void>((resolve) => setImmediate(resolve));
@@ -194,8 +195,7 @@ async function readEvents(
   }
 }
 
-async function indexFile(
-  db: LedgerDb,
+async function readChangedFile(
   path: string,
   account: CliAccountRoot,
   nowMs: number,
@@ -237,7 +237,31 @@ async function indexFile(
   const retained = events.filter((event) => event.timestampMs >= nowMs - RETENTION_MS);
   const distinctCount = new Set(retained.map((event) => event.eventKey)).size;
   const carry: ScanCarry = { codex, identity, label: account.label, kind: account.kind };
-  const saveCheckpoint = async () => {
+  return {
+    retained,
+    distinctCount,
+    checkpoint: [
+      path,
+      account.provider,
+      account.accountId,
+      file.size,
+      file.mtimeMs,
+      offset,
+      JSON.stringify(carry),
+      nowMs,
+    ],
+  };
+}
+
+async function writeBatch(
+  db: LedgerDb,
+  events: UsageEventInput[],
+  checkpoints: (string | number)[][],
+  nowMs: number,
+) {
+  if (!checkpoints.length) return;
+  await withLedgerTransaction(db, async () => {
+    if (events.length) await upsertUsageEvents(db, events, nowMs);
     await db
       .prepare(`
       INSERT INTO usage_scan_checkpoints
@@ -248,39 +272,9 @@ async function indexFile(
         mtime_ms = excluded.mtime_ms, byte_offset = excluded.byte_offset,
         carry_json = excluded.carry_json, updated_at = excluded.updated_at
     `)
-      .run(
-        path,
-        account.provider,
-        account.accountId,
-        file.size,
-        file.mtimeMs,
-        offset,
-        JSON.stringify(carry),
-        nowMs,
-      );
-  };
-
-  if (retained.length <= INDEX_BATCH_SIZE) {
-    return withLedgerTransaction(db, async () => {
-      if (retained.length) await upsertUsageEvents(db, retained, nowMs);
-      await saveCheckpoint();
-      return distinctCount;
-    });
-  }
-
-  // Commit large files in bounded writer scopes and yield between batches so interactive
-  // Host RPCs are not starved behind a single multi-thousand-event transaction.
-  let index = 0;
-  for (; index + INDEX_BATCH_SIZE < retained.length; index += INDEX_BATCH_SIZE) {
-    await upsertUsageEvents(db, retained.slice(index, index + INDEX_BATCH_SIZE), nowMs);
-    await yieldToEventLoop();
-  }
-  const finalBatch = retained.slice(index);
-  return withLedgerTransaction(db, async () => {
-    if (finalBatch.length) await upsertUsageEvents(db, finalBatch, nowMs);
-    await saveCheckpoint();
-    return distinctCount;
+      .runMany(checkpoints);
   });
+  await yieldToEventLoop();
 }
 
 async function indexAccounts(
@@ -320,25 +314,38 @@ async function indexAccounts(
           .all(JSON.stringify(files.map(({ path }) => path))),
       );
       const checkpoints = new Map((rows as Checkpoint[]).map((row) => [row.file_path, row]));
+      const pendingEvents: UsageEventInput[] = [];
+      const pendingFiles: (string | number)[][] = [];
+      const flush = () => writeBatch(db, pendingEvents.splice(0), pendingFiles.splice(0), nowMs);
       for (const { path, file } of files) {
-        try {
-          const events = await indexFile(
-            db,
-            path,
-            account,
-            nowMs,
-            projects,
-            checkpoints.get(path),
-            file,
-          );
-          if (events === null) continue;
-          result.filesScanned++;
-          result.eventsUpserted += events;
-          await yieldToEventLoop();
-        } catch (error) {
+        const changed = await readChangedFile(
+          path,
+          account,
+          nowMs,
+          projects,
+          checkpoints.get(path),
+          file,
+        ).catch((error: unknown) => {
           if (!disappeared(error)) throw error;
+          return null;
+        });
+        if (!changed) continue;
+        const { retained, distinctCount, checkpoint } = changed;
+        if (pendingEvents.length + retained.length > INDEX_BATCH_SIZE) await flush();
+        // Large files commit in bounded chunks. Advance their checkpoint only with the
+        // final events, so an interruption can replay the file idempotently.
+        let index = 0;
+        for (; index + INDEX_BATCH_SIZE < retained.length; index += INDEX_BATCH_SIZE) {
+          await upsertUsageEvents(db, retained.slice(index, index + INDEX_BATCH_SIZE), nowMs);
+          await yieldToEventLoop();
         }
+        pendingEvents.push(...retained.slice(index));
+        pendingFiles.push(checkpoint);
+        if (pendingFiles.length >= CHECKPOINT_WRITE_BATCH) await flush();
+        result.filesScanned++;
+        result.eventsUpserted += distinctCount;
       }
+      await flush();
     };
     const batch: string[] = [];
     for (const root of account.roots) {

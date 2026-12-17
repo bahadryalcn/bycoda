@@ -6,6 +6,23 @@ import { claimMicrophone, MicrophoneBusyError } from "./microphoneOwnership";
 
 const captures = new WeakMap<MediaStream, () => void>();
 
+type CaptureSinkContext = AudioContext & {
+  setSinkId?: (sinkId: string | { type: "none" }) => Promise<void>;
+};
+
+/**
+ * Capture-only AudioContexts never play audio. Routing them to the silent sink prevents
+ * Chromium/WebView2's Audio Service from running an active speaker render stream while listening.
+ */
+export async function silenceCaptureAudioOutput(context: AudioContext): Promise<void> {
+  const sink = context as CaptureSinkContext;
+  try {
+    await sink.setSinkId?.({ type: "none" });
+  } catch {
+    // Older WebViews may only support device IDs. Keep recording with the default sink.
+  }
+}
+
 export function stopMicrophone(stream: MediaStream | undefined) {
   if (!stream) return;
   stream.getTracks().forEach((track) => track.stop());

@@ -36,7 +36,9 @@ function commandLabel({ file, args }: Command): string {
     }
     return subcommand && gitCommands.has(subcommand) ? `git ${subcommand}` : "git";
   }
-  return ["powershell", "pwsh", "node"].includes(executable) ? executable : "other";
+  return ["powershell", "pwsh", "node", "taskkill", "gh", "ssh"].includes(executable)
+    ? executable
+    : "other";
 }
 
 type Output = string | Buffer<ArrayBuffer>;
@@ -332,6 +334,7 @@ export class GitExecPool {
       new Worker(source, { eval: true, execArgv: [], env: SHARE_ENV }),
     private readonly networkConcurrency = 2,
     private readonly backgroundConcurrency = 2,
+    private readonly controlConcurrency = 6,
   ) {
     if (
       !Number.isSafeInteger(concurrency) ||
@@ -341,7 +344,9 @@ export class GitExecPool {
       !Number.isSafeInteger(networkConcurrency) ||
       networkConcurrency < 1 ||
       !Number.isSafeInteger(backgroundConcurrency) ||
-      backgroundConcurrency < 1
+      backgroundConcurrency < 1 ||
+      !Number.isSafeInteger(controlConcurrency) ||
+      controlConcurrency < 1
     )
       throw new RangeError("Invalid Git command pool capacity");
   }
@@ -353,7 +358,7 @@ export class GitExecPool {
       default: this.concurrency,
       network: this.networkConcurrency,
       background: this.backgroundConcurrency,
-      control: 2,
+      control: this.controlConcurrency,
     };
     return active < capacity[lane];
   }

@@ -329,6 +329,27 @@ it("previews the phrase in progress and replaces it with the final text at the p
   dictation.cancel();
 });
 
+it("scales local preview spacing on long phrases and caps live previews past 25 seconds", async () => {
+  const events = setup();
+  backend.transcribe.mockResolvedValue({ text: "uzun", language: "tr", inferenceMs: 40 });
+  const dictation = new Dictation(events, "tr", undefined, undefined, "local", undefined, {
+    silenceFilter: false,
+  });
+  await dictation.start();
+  await vi.waitFor(() => expect(events.state).toHaveBeenLastCalledWith("listening"));
+  // Push ~14 seconds of speech without flushing: at 16 kHz / 1024 samples per frame, ~220 frames.
+  // Flush raw triggers at 19s (297 frames). Check 18s (280 frames): linear 0.9s would preview ~20 times;
+  // scaled 10% step previews fewer times (<= 16).
+  for (let i = 0; i < 280; i++) {
+    speak(1);
+    await Promise.resolve();
+  }
+  const callsAt18s = backend.transcribe.mock.calls.length;
+  expect(callsAt18s).toBeGreaterThan(0);
+  expect(callsAt18s).toBeLessThanOrEqual(16);
+  dictation.cancel();
+});
+
 it("uses cloud recognition when no local recognizer is installed and reports provider errors", async () => {
   const events = setup();
   backend.start.mockRejectedValueOnce(new Error("Voice setup is incomplete"));

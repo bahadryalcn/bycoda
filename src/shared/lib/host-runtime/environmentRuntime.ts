@@ -191,6 +191,7 @@ export class EnvironmentRuntime {
   private disposed = false;
   private scopeVersion = 0;
   private readonly readyWaiters = new Set<(ready: boolean) => void>();
+  private readonly slotWaiters = new Set<() => void>();
 
   constructor(
     readonly scope: RuntimeScope,
@@ -215,6 +216,30 @@ export class EnvironmentRuntime {
   }
   get subscriptionCount(): number {
     return this.entries.size;
+  }
+  /** Active subscriptions plus in-flight closes that still hold native socket capacity. */
+  get reservedSubscriptionCount(): number {
+    return this.entries.size + this.closingIds.size;
+  }
+  /** Runs once when an in-flight subscription close frees socket capacity (or the route resets). */
+  onceSubscriptionSlotFreed(listener: () => void): () => void {
+    if (this.disposed) return () => {};
+    this.slotWaiters.add(listener);
+    return () => {
+      this.slotWaiters.delete(listener);
+    };
+  }
+  private notifySlotFreed(): void {
+    if (!this.slotWaiters.size) return;
+    const waiters = [...this.slotWaiters];
+    this.slotWaiters.clear();
+    for (const notify of waiters) {
+      try {
+        notify();
+      } catch {
+        /* consumer isolation */
+      }
+    }
   }
   get pendingCount(): number {
     return this.pending.size;
@@ -295,6 +320,7 @@ export class EnvironmentRuntime {
     }
     this.entries.clear();
     this.closingIds.clear();
+    this.slotWaiters.clear();
     this.stopListening?.();
     this.stopListening = undefined;
     await this.port.detach();
@@ -583,7 +609,7 @@ export class EnvironmentRuntime {
       .then(() => undefined)
       .catch(() => {})
       .finally(() => {
-        this.closingIds.delete(subscriptionId);
+        if (this.closingIds.delete(subscriptionId)) this.notifySlotFreed();
       });
   }
 
@@ -635,7 +661,10 @@ export class EnvironmentRuntime {
           generation: event.generation,
         });
         this.registry.setGeneration(event.generation);
-        this.closingIds.clear();
+        if (this.closingIds.size) {
+          this.closingIds.clear();
+          this.notifySlotFreed();
+        }
         for (const [key, entry] of Array.from(this.entries)) {
           entry.generation = undefined;
           entry.streamId = undefined;
@@ -662,7 +691,10 @@ export class EnvironmentRuntime {
         for (const entry of this.entries.values())
           void this.open(entry).catch((error) => this.report(entry, error));
       } else if (event.phase !== "connecting") {
-        this.closingIds.clear();
+        if (this.closingIds.size) {
+          this.closingIds.clear();
+          this.notifySlotFreed();
+        }
         this.stateValue = reduceConnectionState(this.stateValue, {
           type: "failed",
           generation,
@@ -915,7 +947,12 @@ export class EnvironmentRuntime {
     entry.streamId = undefined;
     if (recovery) entry.resyncAttempts++;
     entry.refreshing = (async () => {
-      await this.request("subscriptions.close", { subscriptionId: previousId });
+      this.closingIds.add(previousId);
+      try {
+        await this.request("subscriptions.close", { subscriptionId: previousId });
+      } finally {
+        if (this.closingIds.delete(previousId)) this.notifySlotFreed();
+      }
       if (this.disposed || entry.closed || generation !== this.stateValue.generation) return;
       // Deliberately omit old cursors: the last application stays visible until
       // this fresh snapshot is validated and committed through the registry.
@@ -964,22 +1001,32 @@ export class EnvironmentRuntime {
         ? first
         : undefined;
     entry.opening = (async () => {
-      const result = SubscriptionOpenResultSchema.parse(
-        await this.request("subscriptions.open", {
+      let rawResult: unknown;
+      try {
+        rawResult = await this.request("subscriptions.open", {
           subscriptionId,
           target: entry.target,
           ...(cursor ? { cursor } : {}),
-        }),
-      );
-      if (
-        this.disposed ||
-        generation !== this.stateValue.generation ||
-        entry.version !== entryVersion ||
-        subscriptionId !== entry.id
-      )
-        return;
-      if (entry.closed) {
-        await this.closeSubscription(entry.id);
+        });
+      } catch (error) {
+        const preOpenRefusal =
+          typeof error === "object" &&
+          error !== null &&
+          "uncertain" in error &&
+          error.uncertain === false;
+        if (
+          preOpenRefusal &&
+          entry.generation === generation &&
+          entry.version === entryVersion &&
+          subscriptionId === entry.id
+        )
+          entry.generation = undefined;
+        throw error;
+      }
+      const result = SubscriptionOpenResultSchema.parse(rawResult);
+      if (this.disposed || generation !== this.stateValue.generation) return;
+      if (entry.closed || entry.version !== entryVersion || subscriptionId !== entry.id) {
+        if (this.stateValue.transport === "ready") await this.closeSubscription(subscriptionId);
         return;
       }
       if (result.subscriptionId !== subscriptionId)

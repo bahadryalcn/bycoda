@@ -245,11 +245,7 @@ export class PullRequestStorage {
 
   // Read cache
 
-  async cacheRow(key: string): Promise<CacheRow | undefined> {
-    const row = await this.read(() =>
-      this.store.db.prepare("SELECT * FROM pull_request_cache WHERE key=?").get(key),
-    );
-    if (!row) return undefined;
+  private parseCacheRow(row: StoreRow): CacheRow | undefined {
     let payload: unknown;
     try {
       payload = JSON.parse(String(row.payload_json));
@@ -265,6 +261,33 @@ export class PullRequestStorage {
       fetchedAt: Number(row.fetched_at),
       expiresAt: Number(row.expires_at),
     };
+  }
+
+  async cacheRow(key: string): Promise<CacheRow | undefined> {
+    const row = await this.read(() =>
+      this.store.db.prepare("SELECT * FROM pull_request_cache WHERE key=?").get(key),
+    );
+    return row ? this.parseCacheRow(row) : undefined;
+  }
+
+  async cacheRows(keys: readonly string[]): Promise<Map<string, CacheRow>> {
+    const unique = [...new Set(keys)];
+    const found = new Map<string, CacheRow>();
+    if (!unique.length) return found;
+    await this.read(async () => {
+      for (let offset = 0; offset < unique.length; offset += 200) {
+        const batch = unique.slice(offset, offset + 200);
+        const placeholders = batch.map(() => "?").join(",");
+        const rows = await this.store.db
+          .prepare(`SELECT * FROM pull_request_cache WHERE key IN (${placeholders})`)
+          .all(...batch);
+        for (const row of rows) {
+          const parsed = this.parseCacheRow(row);
+          if (parsed) found.set(parsed.key, parsed);
+        }
+      }
+    });
+    return found;
   }
 
   async putCacheRow(row: CacheRow): Promise<void> {

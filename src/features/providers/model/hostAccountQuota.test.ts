@@ -62,3 +62,20 @@ it("does not return a compatibility fallback when the owning Host rejects a read
     "Host connection retired",
   );
 });
+
+it("coalesces concurrent remote_machines lookups across parallel quota reads", async () => {
+  const machines = Promise.withResolvers<unknown[]>();
+  vi.mocked(invoke).mockReturnValueOnce(machines.promise);
+  vi.mocked(cachedRemoteCapabilities).mockReturnValue([method]);
+  vi.mocked(remoteRequest).mockResolvedValue({ provider: "claude", status: "ok" });
+
+  const reads = Promise.all([
+    readHostAccountQuota("claude", "default", "read"),
+    readHostAccountQuota("codex", "default", "read"),
+    readHostAccountQuota("grok", "default", "read"),
+  ]);
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
+  machines.resolve([local]);
+  await reads;
+  expect(invoke).toHaveBeenCalledTimes(1);
+});

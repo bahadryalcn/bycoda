@@ -2,7 +2,7 @@ import captureUrl from "./voiceCapture.js?url&no-inline";
 import { VAD_TUNING } from "../../../shared/model/voice-realtime/voiceVad";
 import { t } from "../../../shared/i18n";
 import { localVoiceBackend, type VoiceRuntimeConfig } from "./localVoiceClient";
-import { openMicrophone, stopMicrophone } from "./microphoneAccess";
+import { openMicrophone, silenceCaptureAudioOutput, stopMicrophone } from "./microphoneAccess";
 import { withTimeout } from "../../../shared/lib/withTimeout";
 import type { WakeCapture, WakeDeps } from "./voiceWakeListener";
 
@@ -46,6 +46,7 @@ async function openWakeCapture(
   try {
     signal.throwIfAborted();
     audio = new AudioContext({ sampleRate: 16000 });
+    void silenceCaptureAudioOutput(audio);
     await withTimeout(audio.resume(), 5_000, "Wake microphone");
     signal.throwIfAborted();
     await withTimeout(audio.audioWorklet.addModule(captureUrl), 5_000, "Wake capture worklet");

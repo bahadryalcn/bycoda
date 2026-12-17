@@ -1,8 +1,10 @@
 import { redactDiagnosticText } from "@bycoda/account-contracts";
 import type { HarnessId } from "../../../features/sessions/model/session";
 import { errorText } from "../../../shared/lib/errors";
+import { forEachConcurrent } from "../../../shared/lib/concurrent";
 import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
 import { withTimeout } from "../../../shared/lib/withTimeout";
+import { elapsedSince, monotonicNow } from "../../../shared/lib/time/timestamps";
 import {
   HARNESSES,
   setHarnessAttachmentsSupported,
@@ -26,7 +28,6 @@ import { setAntigravitySteerSupported } from "../providers/antigravity/antigravi
 import { isLiveHarness } from "./registry";
 import {
   emitHarnessAvailability,
-  harnessAvailabilityProbedAt,
   markHarnessAvailabilityProbed,
   markHarnessAvailabilitySettled,
   setHarnessAvailabilityProbing,
@@ -75,6 +76,13 @@ const CLI: Record<HarnessId, { name: string; install?: string }> = {
 };
 
 let inflight: Promise<void> | null = null;
+const harnessProbedAt = new Map<HarnessId, number>();
+
+/**
+ * Bound concurrent Host availability probes so opening a picker never launches all 11 CLI
+ * resolutions simultaneously, while still keeping fast answers unblocked by a hung provider.
+ */
+const MAX_CONCURRENT_PROBES = 4;
 
 /**
  * A probe stats ~100 paths across the resolvers. The model picker and the
@@ -108,9 +116,16 @@ function safeErrorText(error: unknown): string {
   return redactDiagnosticText(errorText(error));
 }
 
-async function probeOne(id: HarnessId, check: () => Promise<boolean>): Promise<ProbeOutcome> {
+async function probeOne(
+  id: HarnessId,
+  check: () => Promise<boolean>,
+  started: number,
+): Promise<ProbeOutcome> {
+  // Queue time counts too. Never start another wave after a shared Host outage.
+  const remaining = PROBE_CALL_TIMEOUT_MS - elapsedSince(started);
+  if (remaining <= 0) return "failed";
   try {
-    return (await withTimeout(check(), PROBE_CALL_TIMEOUT_MS, `${id} availability probe`))
+    return (await withTimeout(check(), Math.ceil(remaining), `${id} availability probe`))
       ? "present"
       : "missing";
   } catch (error) {
@@ -167,36 +182,43 @@ export function harnessUnavailableHint(id: HarnessId): string {
 
 export function probeHarnessAvailability(options?: { force?: boolean }): Promise<void> {
   if (inflight) return inflight;
-  const lastProbe = harnessAvailabilityProbedAt();
-  if (!options?.force && lastProbe > 0 && Date.now() - lastProbe < PROBE_TTL_MS) {
-    return Promise.resolve();
-  }
+  const now = Date.now();
+  const force = options?.force === true;
+  const toProbe = force
+    ? HARNESSES
+    : HARNESSES.filter((id) => {
+        const at = harnessProbedAt.get(id);
+        return at === undefined || now < at || now - at >= PROBE_TTL_MS;
+      });
+  if (toProbe.length === 0) return Promise.resolve();
   setHarnessAvailabilityProbing(true);
   emitHarnessAvailability();
-  inflight = Promise.all(
-    HARNESSES.map(async (id) => {
-      const check = CHECKS[id];
-      const outcome: ProbeOutcome =
-        !check || !isLiveHarness(id) ? "missing" : await probeOne(id, check);
-      // Each answer is published as it arrives, so one slow or unreachable provider never holds
-      // back the others. A failed probe keeps what we knew: it is not evidence the CLI is gone.
-      if (outcome !== "failed") {
-        setHarnessVerdict(id, outcome === "present" ? "present" : "missing");
-        emitHarnessAvailability();
-      }
-      return outcome;
-    }),
-  )
-    .then((outcomes) => {
-      // Only a probe that answered for every provider may count as done: that
-      // starts the TTL and lets the UI claim "not found". Otherwise the next
-      // call retries instead of serving the failure from cache.
-      if (outcomes.every((outcome) => outcome !== "failed")) markHarnessAvailabilityProbed();
+  const outcomes = new Map<HarnessId, ProbeOutcome>();
+  const started = monotonicNow();
+  inflight = forEachConcurrent(toProbe, MAX_CONCURRENT_PROBES, async (id) => {
+    const check = CHECKS[id];
+    const outcome: ProbeOutcome =
+      !check || !isLiveHarness(id) ? "missing" : await probeOne(id, check, started);
+    outcomes.set(id, outcome);
+    // Each answer is published as it arrives, so one slow or unreachable provider never holds
+    // back the others. A failed probe keeps what we knew: it is not evidence the CLI is gone.
+    if (outcome !== "failed") {
+      harnessProbedAt.set(id, Date.now());
+      setHarnessVerdict(id, outcome === "present" ? "present" : "missing");
+      emitHarnessAvailability();
+    } else {
+      harnessProbedAt.delete(id);
+    }
+  })
+    .then(() => {
+      // Freshness belongs to each provider. The UI also tracks whether a whole
+      // round ever succeeded, independently of later partial failures.
+      if (toProbe.every((id) => outcomes.get(id) !== "failed")) markHarnessAvailabilityProbed();
     })
     .finally(() => {
       inflight = null;
       setHarnessAvailabilityProbing(false);
-      // Every call above has its own deadline, so a round always ends: a UI that waits for the
+      // All calls share one deadline, so a round always ends: a UI that waits for the
       // first round to settle (not to succeed) can never wait forever.
       markHarnessAvailabilitySettled();
       emitHarnessAvailability();

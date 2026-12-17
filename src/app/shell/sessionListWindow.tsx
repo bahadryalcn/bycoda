@@ -303,28 +303,27 @@ export function SessionListWindow<Row extends SessionListRow | { kind: "heading"
     if (!enabled || !root || !list) return;
     return observeListOffset(list, root, setScrollMargin);
   }, [enabled, scrollElement]);
-  const activeIndex =
-    enabled && (activeRowKey != null || activeKey != null)
-      ? rows.findIndex((row) =>
-          activeRowKey != null
-            ? row.key === activeRowKey
-            : row.kind === "session" && row.session.id === activeKey,
-        )
-      : -1;
-  const focusedIndex =
-    enabled && focusedKey != null ? rows.findIndex((row) => row.key === focusedKey) : -1;
   // oxlint-disable-next-line bycoda/compiler-owns-memo -- the restored scroll offset is a render-time DOM read; keep retained indexes stable between scroll events
-  const rangeExtractor = useMemo(
-    () => (range: Parameters<typeof defaultRangeExtractor>[0]) =>
+  const rangeExtractor = useMemo(() => {
+    const activeIndex =
+      enabled && (activeRowKey != null || activeKey != null)
+        ? rows.findIndex((row) =>
+            activeRowKey != null
+              ? row.key === activeRowKey
+              : row.kind === "session" && row.session.id === activeKey,
+          )
+        : -1;
+    const focusedIndex =
+      enabled && focusedKey != null ? rows.findIndex((row) => row.key === focusedKey) : -1;
+    return (range: Parameters<typeof defaultRangeExtractor>[0]) =>
       [
         ...new Set([
           ...defaultRangeExtractor(range),
           ...(activeIndex >= 0 ? [activeIndex] : []),
           ...(focusedIndex >= 0 ? [focusedIndex] : []),
         ]),
-      ].sort((a, b) => a - b),
-    [activeIndex, focusedIndex],
-  );
+      ].sort((a, b) => a - b);
+  }, [rows, enabled, activeKey, activeRowKey, focusedKey]);
   // oxlint-disable-next-line bycoda/compiler-owns-memo -- this uncompiled scroll window must retain TanStack's measurement keys until the rows change
   const getItemKey = useMemo(() => (index: number) => rows[index].key, [rows]);
   const virtualizer = useCollectionVirtualizer({

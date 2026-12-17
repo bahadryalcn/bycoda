@@ -1,4 +1,5 @@
 import { hostGitExec } from "../git/git-exec-pool";
+import { forEachConcurrent } from "../../src/shared/lib/concurrent";
 import { setTimeout as delay } from "node:timers/promises";
 import {
   currentHostGitRepository,
@@ -122,8 +123,11 @@ function answeredNo(reason: unknown): boolean {
  * has a tracked file. At the root it would also match a `.gitignore` that ignores `*` and then
  * allows some folders.
  */
-async function mayBeIgnored(root: string): Promise<boolean> {
-  const prefix = await git(root, ["rev-parse", "--show-prefix"]).catch(() => undefined);
+async function mayBeIgnored(root: string, knownPrefix?: string): Promise<boolean> {
+  const prefix =
+    knownPrefix !== undefined
+      ? knownPrefix
+      : await git(root, ["rev-parse", "--show-prefix"]).catch(() => undefined);
   if (prefix === undefined) return true;
   const index = prefix.trim() ? ["--no-index"] : [];
   return git(root, ["check-ignore", "-q", ...index, "."]).then(
@@ -274,13 +278,15 @@ const MAX_INDEXED_FILES = 20_000;
 /** Output cap of the `git ls-files` reads: the full list of a repository with ~500,000 files. */
 const FILE_LIST_MAX_BYTES = 64 * 1024 * 1024;
 
-const FILE_PATHS_TTL_MS = 3_000;
+const FILE_PATHS_TTL_MS = 10_000;
 const FILE_PATHS_CACHE_LIMIT = 16;
+const FILE_INDEX_TIMEOUT_MS = 20_000;
+const NESTED_REPO_CONCURRENCY = 3;
 /** `complete` is false when files may be missing: a limit, a failed read or a skipped folder. */
 type HostFileList = { paths: string[]; complete: boolean };
 const filePathCache = new Map<
   string,
-  { at: number; generation: number; list: Promise<HostFileList> }
+  { at: number; generation: number; hasCompleteness: boolean; list: Promise<HostFileList> }
 >();
 let filePathGeneration = 0;
 
@@ -295,17 +301,40 @@ export function invalidateHostFilePaths(root?: string): void {
   } else filePathCache.delete(root);
 }
 
-/** Cached for a few seconds, so typing in Go to File does not spawn git per key. */
-function hostFilePaths(root: string): Promise<HostFileList> {
+async function raceAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return await promise;
+  signal.throwIfAborted();
+  let abort!: () => void;
+  const cancelled = new Promise<never>((_, reject) => {
+    abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+  });
+  try {
+    const value = await Promise.race([promise, cancelled]);
+    signal.throwIfAborted();
+    return value;
+  } finally {
+    signal.removeEventListener("abort", abort);
+  }
+}
+
+/** Cached briefly, so typing in Go to File or rapid opens do not respawn git repeatedly. */
+function hostFilePaths(root: string, requireComplete = true): Promise<HostFileList> {
   const now = Date.now();
   const hit = filePathCache.get(root);
-  if (hit && hit.generation === filePathGeneration && now - hit.at < FILE_PATHS_TTL_MS)
+  if (
+    hit &&
+    hit.generation === filePathGeneration &&
+    now - hit.at < FILE_PATHS_TTL_MS &&
+    (!requireComplete || hit.hasCompleteness)
+  )
     return hit.list;
   const entry = {
     // An in-flight scan stays shared even when it outlives the cache TTL.
     at: Infinity,
     generation: filePathGeneration,
-    list: scanHostFilePaths(root),
+    hasCompleteness: requireComplete,
+    list: scanHostFilePaths(root, new Set<string>(), requireComplete),
   };
   filePathCache.delete(root);
   filePathCache.set(root, entry);
@@ -329,75 +358,131 @@ function hostFilePaths(root: string): Promise<HostFileList> {
 async function scanHostFilePaths(
   root: string,
   repositories = new Set<string>(),
+  requireComplete = true,
 ): Promise<HostFileList> {
   const actualRoot = await realpath(root);
   if (repositories.has(actualRoot)) return { paths: [], complete: false };
   repositories.add(actualRoot);
   let paths: string[];
-  let complete = true;
+  let complete = requireComplete;
   // A nested folder that lists nothing has no path that shows its name.
   const addNested = (target: string[], folder: string, nested: HostFileList) => {
     if (!nested.complete || !nested.paths.length) complete = false;
     for (const file of nested.paths) target.push(`${folder}/${file}`);
   };
   let repository = false;
+  let knownPrefix: string | undefined;
+  let prefixFailed = false;
   try {
-    repository = (await git(root, ["rev-parse", "--is-inside-work-tree"])).trim() === "true";
+    const probe = await git(
+      root,
+      requireComplete
+        ? ["rev-parse", "--is-inside-work-tree", "--show-prefix"]
+        : ["rev-parse", "--is-inside-work-tree"],
+    );
+    const lines = probe.split(/\r?\n/);
+    repository = lines[0]?.trim() === "true";
+    if (requireComplete && lines.length >= 2) knownPrefix = lines[1];
   } catch (error) {
-    if (!String((error as { stderr?: string }).stderr).includes("not a git repository"))
-      throw error;
+    if (!String((error as { stderr?: string }).stderr).includes("not a git repository")) {
+      if (requireComplete) {
+        try {
+          repository = (await git(root, ["rev-parse", "--is-inside-work-tree"])).trim() === "true";
+          prefixFailed = true;
+        } catch (inner) {
+          if (!String((inner as { stderr?: string }).stderr).includes("not a git repository"))
+            throw inner;
+        }
+      } else {
+        throw error;
+      }
+    }
   }
   if (repository) {
-    const [listed, ignored, deleted, staged] = await Promise.all([
+    const [listed, ignored, staged] = await Promise.all([
       git(
         root,
-        ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        ["ls-files", "-z", "--cached", "--deleted", "--others", "--exclude-standard", "-t"],
         FILE_LIST_MAX_BYTES,
-        undefined,
+        FILE_INDEX_TIMEOUT_MS,
         undefined,
         // Git leaves out a folder it cannot open, with only a warning.
         () => {
           complete = false;
         },
       ),
-      mayBeIgnored(root),
-      git(root, ["ls-files", "-z", "--deleted"], FILE_LIST_MAX_BYTES),
+      requireComplete
+        ? prefixFailed
+          ? Promise.resolve(true)
+          : mayBeIgnored(root, knownPrefix)
+        : Promise.resolve(false),
       // The index listing only finds gitlinks. Past the buffer it is skipped and the list is
       // marked incomplete instead of failing every scan of a very large repository.
-      git(root, ["ls-files", "-z", "--stage"], FILE_LIST_MAX_BYTES).catch((error: unknown) => {
-        if ((error as { code?: string }).code !== "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") throw error;
-        complete = false;
-        return "";
-      }),
+      git(root, ["ls-files", "-z", "--stage"], FILE_LIST_MAX_BYTES, FILE_INDEX_TIMEOUT_MS).catch(
+        (error: unknown) => {
+          if ((error as { code?: string }).code !== "ERR_CHILD_PROCESS_STDIO_MAXBUFFER")
+            throw error;
+          complete = false;
+          return "";
+        },
+      ),
     ]);
     if (ignored) complete = false;
-    // Cached entries include worktree deletions. Keep those in Changes, but not
-    // in file-opening results; both Git lists use the same relative coordinates.
-    const deletedPaths = new Set(deleted.split("\0"));
-    paths = listed.split("\0").filter((path) => path.length > 0 && !deletedPaths.has(path));
+    // Cached entries include worktree deletions (`R `). Keep those in Changes, but not
+    // in file-opening results; `-t` reports both in a single `git ls-files` pass.
+    const candidates = new Set<string>();
+    const deletedPaths = new Set<string>();
+    for (const entry of listed.split("\0")) {
+      if (entry.length <= 2 || entry[1] !== " ") continue;
+      const path = entry.slice(2);
+      if (!path) continue;
+      if (entry[0] === "R") deletedPaths.add(path);
+      else candidates.add(path);
+    }
+    paths = [];
+    for (const path of candidates) if (!deletedPaths.has(path)) paths.push(path);
     const submodules = new Set(
       staged
         .split("\0")
         .filter((entry) => entry.startsWith("160000 "))
         .map((entry) => entry.slice(entry.indexOf("\t") + 1)),
     );
-    const expanded: string[] = [];
+    const nestedEntries: { slotIndex: number; child: string }[] = [];
+    const slots: (string | { child: string; nested?: HostFileList })[] = [];
     for (const path of paths) {
       if (!path.endsWith("/") && !submodules.has(path)) {
-        expanded.push(path);
+        slots.push(path);
         continue;
       }
       const child = path.replace(/\/+$/, "");
-      const childPath = workspacePath(root, child);
-      // Gitlinks and untracked nested repositories are directory records. Never
-      // follow a symlink out of the owning project's authorized filesystem root.
-      const info = await lstat(childPath).catch(() => undefined);
-      if (!info?.isDirectory() || info.isSymbolicLink()) {
-        complete = false;
-        continue;
-      }
-      const verified = await existingPath(root, child);
-      addNested(expanded, child, await scanHostFilePaths(verified, repositories));
+      const slotIndex = slots.length;
+      slots.push({ child });
+      nestedEntries.push({ slotIndex, child });
+    }
+    if (nestedEntries.length) {
+      await forEachConcurrent(
+        nestedEntries,
+        NESTED_REPO_CONCURRENCY,
+        async ({ slotIndex, child }) => {
+          const childPath = workspacePath(root, child);
+          // Gitlinks and untracked nested repositories are directory records. Never
+          // follow a symlink out of the owning project's authorized filesystem root.
+          const info = await lstat(childPath).catch(() => undefined);
+          if (!info?.isDirectory() || info.isSymbolicLink()) {
+            complete = false;
+            return;
+          }
+          const verified = await existingPath(root, child);
+          const slot = slots[slotIndex];
+          if (typeof slot !== "string")
+            slot.nested = await scanHostFilePaths(verified, repositories, requireComplete);
+        },
+      );
+    }
+    const expanded: string[] = [];
+    for (const slot of slots) {
+      if (typeof slot === "string") expanded.push(slot);
+      else if (slot.nested) addNested(expanded, slot.child, slot.nested);
     }
     paths = expanded;
   } else {
@@ -422,7 +507,11 @@ async function scanHostFilePaths(
               () => false,
             )
           ) {
-            addNested(paths, path, await scanHostFilePaths(nestedRoot, repositories));
+            addNested(
+              paths,
+              path,
+              await scanHostFilePaths(nestedRoot, repositories, requireComplete),
+            );
           } else pending.push(path);
         } else if (entry.isFile()) paths.push(path);
         // A link is never followed, so its name and what is behind it are missing.
@@ -439,7 +528,7 @@ async function scanHostFilePaths(
  * something because a file is not listed must check `complete` first.
  */
 export async function listAllHostFiles(root: string): Promise<HostFileList> {
-  const { paths, complete } = await hostFilePaths(root);
+  const { paths, complete } = await hostFilePaths(root, true);
   return {
     paths: paths.slice(0, MAX_INDEXED_FILES),
     complete: complete && paths.length <= MAX_INDEXED_FILES,
@@ -447,8 +536,9 @@ export async function listAllHostFiles(root: string): Promise<HostFileList> {
 }
 
 /** The same paths, also when some are missing. Only for showing them, as in Go to File. */
-export async function indexHostFiles(root: string): Promise<string[]> {
-  return (await listAllHostFiles(root)).paths;
+export async function indexHostFiles(root: string, signal?: AbortSignal): Promise<string[]> {
+  const list = await raceAbort(hostFilePaths(root, false), signal);
+  return list.paths.slice(0, MAX_INDEXED_FILES);
 }
 
 /** Bounded filename search for the remote Explorer. */
@@ -462,22 +552,8 @@ export async function searchHostFiles(
   const query = input.trim().toLocaleLowerCase();
   if (!query) return [];
   const matches: HostFileEntry[] = [];
-  const scan = hostFilePaths(root);
   // Other Explorer clients may still need the same scan.
-  let list: HostFileList;
-  if (signal) {
-    let abort!: () => void;
-    const cancelled = new Promise<never>((_, reject) => {
-      abort = () => reject(signal.reason);
-      signal.addEventListener("abort", abort, { once: true });
-    });
-    try {
-      list = await Promise.race([scan, cancelled]);
-    } finally {
-      signal.removeEventListener("abort", abort);
-    }
-    signal.throwIfAborted();
-  } else list = await scan;
+  const list = await raceAbort(hostFilePaths(root, false), signal);
   for (const path of list.paths) {
     if (!path.toLocaleLowerCase().includes(query)) continue;
     matches.push({

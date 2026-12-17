@@ -222,6 +222,42 @@ describe("GithubProvider reads", () => {
     });
   });
 
+  it("reads a check-free branch pull request in one GraphQL request without a snapshot follow-up", async () => {
+    const { provider, requests } = github({
+      BranchPullRequest: () => ({
+        data: {
+          repository: {
+            pullRequests: {
+              nodes: [
+                {
+                  ...prNode(50),
+                  headRepositoryOwner: { login: "acme" },
+                  commits: {
+                    nodes: [
+                      {
+                        commit: {
+                          statusCheckRollup: {
+                            contexts: {
+                              pageInfo: { hasNextPage: false, endCursor: null },
+                              nodes: [],
+                            },
+                          },
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        },
+      }),
+    });
+    const snapshot = await provider.forBranch("acme/widgets", "feature");
+    expect(snapshot).toMatchObject({ ref: { number: 50 }, title: "PR 50" });
+    expect(requests.map((request) => request.operation)).toEqual(["BranchPullRequest"]);
+  });
+
   it("rebuilds the diff from file patches when GitHub refuses the whole diff", async () => {
     const { provider, requests } = github(
       {},

@@ -81,6 +81,7 @@ function getProgramMcpInfo(checker, file) {
   const mcpType = checker.getTypeAtLocation(mcpDecl);
   const methods = new Map();
   const returnTypes = new Set();
+  const rowTypes = new Set();
   const aliases = [];
   for (const prop of mcpType.getProperties()) {
     aliases.push(prop.name);
@@ -88,10 +89,54 @@ function getProgramMcpInfo(checker, file) {
     const sig = type.getCallSignatures()[0];
     const optional = sig ? checker.signatureToString(sig).startsWith("(args?:") : false;
     const returnType = sig?.getReturnType();
-    if (returnType) returnTypes.add(returnType);
+    if (returnType) {
+      returnTypes.add(returnType);
+      if (checker.isArrayType(returnType)) {
+        const [elem] = checker.getTypeArguments(returnType);
+        if (elem) rowTypes.add(elem);
+      }
+    }
     methods.set(type, { alias: prop.name, optional, returnType });
   }
-  return { mcpType, methods, returnTypes, aliases };
+  return { mcpType, methods, returnTypes, rowTypes, aliases };
+}
+
+const IMPLICIT_ANY_CODES = new Set([7005, 7006, 7031, 7034]);
+
+function isLocalObjectIndexedDiagnostic(diagnostic, checker, file, fragmentStart, mcpInfo) {
+  if (typeof diagnostic.start !== "number") return false;
+  const token = findTokenAtPosition(file, diagnostic.start);
+  for (let node = token; node && node.getStart(file) === diagnostic.start; node = node.parent) {
+    if (!ts.isElementAccessExpression(node)) continue;
+    const sym = checker.getSymbolAtLocation(node.expression);
+    const valDecl = sym?.valueDeclaration;
+    if (
+      valDecl &&
+      ts.isParameter(valDecl) &&
+      ts.isArrowFunction(valDecl.parent) &&
+      valDecl.parent.parameters[0] === valDecl &&
+      ts.isCallExpression(valDecl.parent.parent) &&
+      valDecl.parent.parent.arguments[0] === valDecl.parent &&
+      valDecl.parent.parent.arguments[1] &&
+      ts.isObjectLiteralExpression(valDecl.parent.parent.arguments[1])
+    )
+      return true;
+    const type = checker.getTypeAtLocation(node.expression);
+    if (
+      mcpInfo &&
+      (type === mcpInfo.mcpType ||
+        mcpInfo.methods.has(type) ||
+        mcpInfo.returnTypes.has(type) ||
+        mcpInfo.rowTypes.has(type))
+    )
+      return false;
+    const declarations = type.getSymbol()?.getDeclarations();
+    if (!declarations?.length) return false;
+    return declarations.every(
+      (decl) => decl.getSourceFile() === file && decl.getStart(file) >= fragmentStart,
+    );
+  }
+  return false;
 }
 
 // Attribute a missing property to the exact declared read's row type.
@@ -100,25 +145,56 @@ function missingRowFields(program, file, diagnostics) {
   const checker = program.getTypeChecker();
   const info = getProgramMcpInfo(checker, file);
   if (!info) return [];
-  const fields = [];
-  for (const diagnostic of diagnostics.slice(0, 32)) {
-    if (diagnostic.code !== 2339 || diagnostic.start === undefined) continue;
-    const token = findTokenAtPosition(file, diagnostic.start);
-    if (
-      !token?.parent ||
-      !ts.isPropertyAccessExpression(token.parent) ||
-      token.parent.name !== token ||
-      !IDENTIFIER.test(token.text)
-    )
-      continue;
-    const receiver = checker.getTypeAtLocation(token.parent.expression);
+  const matchAlias = (receiver) => {
     const matches = [...info.methods.values()].filter(
       ({ returnType }) =>
         returnType &&
         checker.isArrayType(returnType) &&
         checker.getTypeArguments(returnType)[0] === receiver,
     );
-    if (matches.length === 1) fields.push([matches[0].alias, token.text]);
+    return matches.length === 1 ? matches[0].alias : undefined;
+  };
+  const fields = [];
+  for (const diagnostic of diagnostics.slice(0, 32)) {
+    if (diagnostic.start === undefined) continue;
+    const token = findTokenAtPosition(file, diagnostic.start);
+    if (diagnostic.code === 2339) {
+      if (
+        token?.parent &&
+        ts.isPropertyAccessExpression(token.parent) &&
+        token.parent.name === token &&
+        IDENTIFIER.test(token.text)
+      ) {
+        const alias = matchAlias(checker.getTypeAtLocation(token.parent.expression));
+        if (alias) fields.push([alias, token.text]);
+      } else if (
+        token?.parent &&
+        ts.isBindingElement(token.parent) &&
+        ts.isObjectBindingPattern(token.parent.parent)
+      ) {
+        const rawName = token.parent.propertyName ?? token.parent.name;
+        if (ts.isIdentifier(rawName) && IDENTIFIER.test(rawName.text)) {
+          const alias = matchAlias(checker.getTypeAtLocation(token.parent.parent));
+          if (alias) fields.push([alias, rawName.text]);
+        }
+      }
+    } else if (diagnostic.code === 2345) {
+      for (let node = token; node && node.getStart(file) === diagnostic.start; node = node.parent) {
+        if (!node.parent || !ts.isCallExpression(node.parent)) continue;
+        if (!node.parent.arguments.includes(node)) continue;
+        const receiver = checker.getTypeAtLocation(node);
+        const alias = matchAlias(receiver);
+        const expected = alias ? checker.getContextualType(node) : undefined;
+        if (alias && expected) {
+          for (const prop of expected.getProperties()) {
+            if (IDENTIFIER.test(prop.name) && !checker.getPropertyOfType(receiver, prop.name)) {
+              fields.push([alias, prop.name]);
+            }
+          }
+        }
+        break;
+      }
+    }
   }
   return fields;
 }
@@ -290,7 +366,7 @@ function diagnosticHint(diagnostic, program, file, isProgram, semantic) {
 
 // The compiler can see exactly two virtual files. Neither module resolution nor
 // triple-slash references can read a file from the project or the Host.
-export function checkTransform(code, types, where, stateType, isProgram) {
+export function checkTransform(code, types, where, stateType, isProgram, allowImplicitAny) {
   if (/@ts-(ignore|nocheck|expect-error)/i.test([code, where].join("\n")))
     return { error: "TypeScript suppression directives are unavailable." };
   const lib = getLib();
@@ -345,7 +421,19 @@ export function checkTransform(code, types, where, stateType, isProgram) {
         "Remove async and await. MCP reads return rows synchronously. Use mcp => mcp.alias({}).length.",
     };
   }
-  const semantic = syntax.length ? [] : program.getSemanticDiagnostics(file);
+  const rawSemantic = syntax.length ? [] : program.getSemanticDiagnostics(file);
+  const programFragment = fragments.find(({ name }) => name === "program");
+  let semantic = rawSemantic;
+  if (isProgram && allowImplicitAny && programFragment && rawSemantic.length) {
+    const checker = program.getTypeChecker();
+    const mcpInfo = getProgramMcpInfo(checker, file);
+    semantic = rawSemantic.filter((d) => {
+      if (IMPLICIT_ANY_CODES.has(d.code)) return false;
+      if (d.code === 7053)
+        return !isLocalObjectIndexedDiagnostic(d, checker, file, programFragment.start, mcpInfo);
+      return true;
+    });
+  }
   const diagnostic = syntax[0] ?? semantic[0];
   if (diagnostic) {
     // Report coordinates in the supplied expression, excluding generated schema declarations.
@@ -367,10 +455,9 @@ export function checkTransform(code, types, where, stateType, isProgram) {
       ? ""
       : diagnosticHint(diagnostic, program, file, isProgram, semantic);
     const prefix = "TypeScript TS" + diagnostic.code + ": " + location;
+    const missing = isProgram ? missingRowFields(program, file, semantic) : [];
     return {
-      ...(isProgram && diagnostic.code === 2339
-        ? { missingFields: missingRowFields(program, file, semantic) }
-        : {}),
+      ...(missing.length ? { missingFields: missing } : {}),
       error: hint ? prefix + hint + " " + message.slice(0, 240) : prefix + message.slice(0, 300),
     };
   }

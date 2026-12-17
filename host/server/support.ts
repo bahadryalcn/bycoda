@@ -128,8 +128,13 @@ export async function body(request: IncomingMessage): Promise<Record<string, unk
   return value as Record<string, unknown>;
 }
 
-export async function providerBinaries(providers: RemoteProvider[]): Promise<string> {
-  const binaries = await Promise.all(
+const binariesInFlight = new Map<string, Promise<string>>();
+
+export function providerBinaries(providers: RemoteProvider[]): Promise<string> {
+  const key = providers.join("\0");
+  const existing = binariesInFlight.get(key);
+  if (existing) return existing;
+  const pending = Promise.all(
     providers.map(async (provider) => {
       try {
         const file = await realpath((await resolveBinary[provider]()).path);
@@ -138,8 +143,13 @@ export async function providerBinaries(providers: RemoteProvider[]): Promise<str
         return "";
       }
     }),
-  );
-  return binaries.join("\n");
+  ).then((binaries) => binaries.join("\n"));
+  binariesInFlight.set(key, pending);
+  const done = () => {
+    if (binariesInFlight.get(key) === pending) binariesInFlight.delete(key);
+  };
+  pending.then(done, done);
+  return pending;
 }
 
 export type HostPrivateControlHandler = (

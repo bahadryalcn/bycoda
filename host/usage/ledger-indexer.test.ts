@@ -66,8 +66,12 @@ describe("incremental CLI usage indexer", () => {
     await Promise.all(
       Array.from({ length: 70 }, (_, i) => writeFile(join(root, i + ".jsonl"), "")),
     );
-    await indexCliLogsIncremental(db, [account("codex")], now);
     const prepare = vi.spyOn(db, "prepare");
+    expect((await indexCliLogsIncremental(db, [account("codex")], now)).filesScanned).toBe(70);
+    expect(
+      prepare.mock.calls.filter(([sql]) => /INSERT INTO usage_scan_checkpoints/.test(sql)),
+    ).toHaveLength(3);
+    prepare.mockClear();
     expect((await indexCliLogsIncremental(db, [account("codex")], now)).filesScanned).toBe(0);
     expect(
       prepare.mock.calls.filter(([sql]) => /FROM usage_scan_checkpoints/.test(sql)).length,

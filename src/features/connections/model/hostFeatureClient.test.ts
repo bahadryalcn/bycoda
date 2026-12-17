@@ -126,6 +126,19 @@ describe("hostFeatureRequest", () => {
     );
   });
 
+  it("keeps cached project host discovery on a session-level refusal", async () => {
+    remoteRequest.mockRejectedValueOnce(
+      new Error("Host rejected request: Session not found on this machine"),
+    );
+    await expect(
+      hostFeatureRequest("/repo", "dev.servers", "pullRequests.links", { sessionId: "draft-1" }),
+    ).rejects.toThrow("Session not found on this machine");
+    await hostFeatureRequest("/repo", "dev.servers", "pullRequests.links", { sessionId: "s-1" });
+    expect(invoke.mock.calls.filter(([command]) => command === "local_host_connect")).toHaveLength(
+      1,
+    );
+  });
+
   it("uses the host now running on this computer before an older saved local link", async () => {
     invoke.mockImplementation(async (command: string) =>
       command === "remote_machines"

@@ -2,6 +2,62 @@ import type { Block, HarnessId } from "./session";
 import { sessionErrorPresentation } from "./sessionErrorPresentation";
 import { isSessionErrorBlock } from "./sessionIssue";
 
+const ERROR_ECHO_PREFIX = /^(?:[\u26a0\u274c\u26d4]\ufe0f?\s*|error:\s*)/i;
+
+function normalizeErrorEcho(text: string): string {
+  return text.trim().replace(ERROR_ECHO_PREFIX, "").trim();
+}
+
+function isPlainErrorEchoCandidate(block: Block): boolean {
+  if (block.role === "assistant") {
+    return (
+      !block.tool &&
+      !block.agentRun &&
+      !block.attachments?.length &&
+      !block.inlineVisual &&
+      !block.image &&
+      !block.imageGeneration &&
+      block.text.trim().length > 0
+    );
+  }
+  if (block.role === "system") {
+    return (
+      !isSessionErrorBlock(block) &&
+      !block.shell &&
+      !block.branchOrigin &&
+      !block.modelSwitch &&
+      !block.interjection &&
+      block.text.trim().length > 0
+    );
+  }
+  return false;
+}
+
+/** Find an immediately preceding plain block in the same attempt that echoes the error notice. */
+function precedingEchoIndex(
+  blocks: readonly Block[],
+  errorIndex: number,
+  hidden: ReadonlySet<number>,
+  summaryText: string,
+  rawText: string,
+): number | undefined {
+  for (let i = errorIndex - 1; i >= 0; i -= 1) {
+    if (hidden.has(i)) continue;
+    const prev = blocks[i];
+    if (
+      prev.role === "reasoning" ||
+      (prev.role === "assistant" && !prev.text.trim() && !prev.tool && !prev.agentRun)
+    ) {
+      continue;
+    }
+    if (!isPlainErrorEchoCandidate(prev)) return undefined;
+    const normalized = normalizeErrorEcho(prev.text);
+    if (normalized && (normalized === summaryText || normalized === rawText)) return i;
+    return undefined;
+  }
+  return undefined;
+}
+
 /** Keep each submitted attempt and show the latest notice for a repeated weekly reset. */
 export function collapseTranscriptErrors(blocks: Block[]): Block[] {
   const seen = new Set<string>();
@@ -23,6 +79,14 @@ export function collapseTranscriptErrors(blocks: Block[]): Block[] {
     }
     if (!isSessionErrorBlock(block)) continue;
     const message = sessionErrorPresentation(block.text);
+    const echo = precedingEchoIndex(
+      blocks,
+      index,
+      hidden,
+      normalizeErrorEcho(message.summary ?? block.text),
+      normalizeErrorEcho(block.text),
+    );
+    if (echo !== undefined) hidden.add(echo);
     const reset = message.weekly && message.summary?.match(/^resets\s+(.+)/i)?.[1];
     if (reset) {
       if (weekly?.reset === reset) hidden.add(weekly.index);

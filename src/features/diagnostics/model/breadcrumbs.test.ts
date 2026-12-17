@@ -99,6 +99,50 @@ describe("breadcrumbs", () => {
       rpcErrorCode("The host request did not complete [RPC_HOST_UNAVAILABLE] (sessions.list)."),
     ).toBe("RPC_HOST_UNAVAILABLE");
     expect(rpcErrorCode("Machine is unreachable. private suffix")).toBe("string");
+    expect(rpcErrorCode("Host rejected request: Session not found on this machine")).toBe(
+      "SESSION_NOT_FOUND",
+    );
+    expect(rpcErrorCode("Host rejected request: Session belongs to another project.")).toBe(
+      "SESSION_PROJECT_MISMATCH",
+    );
+    expect(rpcErrorCode("Host rejected request: Unsupported host method")).toBe(
+      "UNSUPPORTED_METHOD",
+    );
+    expect(
+      rpcErrorCode("Machine is unreachable. Automatic reconnect is off; reconnect it yourself."),
+    ).toBe("AUTO_RECONNECT_OFF");
+    expect(
+      rpcErrorCode("Machine is unreachable. Account route identity could not be verified."),
+    ).toBe("ACCOUNT_ROUTE_UNVERIFIED");
+    expect(
+      rpcErrorCode(
+        "Host rejected request [RPC_AUTHORIZATION] (environment.describe). This machine no longer accepts this computer's pairing; pair it again.",
+      ),
+    ).toBe("RPC_AUTHORIZATION");
+    expect(
+      rpcErrorCode(
+        "Host rejected request [RPC_ROUTE_REJECTED] (sessions.queue.get). A proxy or origin header in front of the machine was refused; check the route to it.",
+      ),
+    ).toBe("RPC_ROUTE_REJECTED");
+    expect(
+      rpcErrorCode(
+        "Host rejected request [RPC_AUTHORIZATION] [RPC_PROOF_REQUIRED] (environment.describe). Re-pair this computer",
+      ),
+    ).toBe("RPC_PROOF_REQUIRED");
+    expect(
+      rpcErrorCode(
+        "Host rejected request [RPC_PROOF_INVALID] (environment.describe). This computer's device proof was not accepted.",
+      ),
+    ).toBe("RPC_PROOF_INVALID");
+    expect(
+      rpcErrorCode(
+        "RPC_WS_SUBSCRIPTION: Subscription identity, ownership or capacity is unavailable",
+      ),
+    ).toBe("RPC_WS_SUBSCRIPTION");
+    expect(rpcErrorCode("RPC_WS_RESULT: Host result does not match its canonical contract")).toBe(
+      "RPC_WS_RESULT",
+    );
+    expect(rpcErrorCode("Host returned HTTP 502")).toBe("HTTP_502");
   });
 
   it("keeps a confirmed missing CLI visible to the caller without warning about discovery", async () => {

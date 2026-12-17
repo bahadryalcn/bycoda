@@ -46,8 +46,8 @@ export type CommandRunner = (
 export type PullRequestGit = {
   /** The checked-out branch, or null when HEAD is detached. */
   branch(cwd: string): Promise<string | null>;
-  /** The checkout's github.com repositories; see `GithubRemotes`. */
-  githubRemotes(cwd: string): Promise<GithubRemotes>;
+  /** The checkout's github.com repositories; see `GithubRemotes`. Pass `knownBranch` to skip a second HEAD read. */
+  githubRemotes(cwd: string, knownBranch?: string | null): Promise<GithubRemotes>;
   /** The branch `refs/remotes/<remote>/HEAD` names (the remote's default), or null. */
   defaultBranch?(cwd: string, remote: string): Promise<string | null>;
   /** Whether every commit exists in the checkout. */
@@ -130,14 +130,26 @@ export function createPullRequestGit(run: CommandRunner): PullRequestGit {
     while (aliases.size > ALIAS_ENTRIES) aliases.delete(aliases.keys().next().value!);
     return hostname;
   };
-  const branch = async (cwd: string) => {
-    try {
-      const name = (await git(cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"])).trim();
-      return name || null;
-    } catch {
-      // Detached HEAD exits non-zero.
-      return null;
-    }
+  const branchFlights = new Map<string, Promise<string | null>>();
+  const branch = (cwd: string) => {
+    const existing = branchFlights.get(cwd);
+    if (existing) return existing;
+    const lookup = (async () => {
+      try {
+        const name = (await git(cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"])).trim();
+        return name || null;
+      } catch {
+        // Detached HEAD exits non-zero.
+        return null;
+      }
+    })();
+    branchFlights.set(cwd, lookup);
+    void lookup
+      .finally(() => {
+        if (branchFlights.get(cwd) === lookup) branchFlights.delete(cwd);
+      })
+      .catch(() => {});
+    return lookup;
   };
   // An unset key or a missing remote exits non-zero: nothing to read.
   const read = (cwd: string, args: string[]) =>
@@ -148,28 +160,35 @@ export function createPullRequestGit(run: CommandRunner): PullRequestGit {
 
   return {
     branch,
-    async githubRemotes(cwd) {
-      const names = (await git(cwd, ["remote"]).catch(() => ""))
+    async githubRemotes(cwd, knownBranch) {
+      const [rawNames, current] = await Promise.all([
+        git(cwd, ["remote"]).catch(() => ""),
+        knownBranch !== undefined ? Promise.resolve(knownBranch) : branch(cwd),
+      ]);
+      const names = rawNames
         .split(/\r?\n/)
         .map((name) => name.trim())
         .filter((name) => REMOTE_NAME.test(name));
       if (!names.length) return {};
-      const current = await branch(cwd);
-      const tracking = current
-        ? await read(cwd, ["config", "--get", `branch.${current}.remote`])
-        : "";
-      const order = [...new Set([tracking, "origin", "upstream", ...[...names].sort()])]
+      const baseOrder = [...new Set(["origin", "upstream", ...[...names].sort()])]
         .filter((name) => names.includes(name))
         .slice(0, MAX_REMOTES);
       const repos = new Map<string, string>();
-      await Promise.all(
-        order.map(async (name) => {
-          // `get-url` applies `url.<base>.insteadOf` rewrites.
-          const url = await read(cwd, ["remote", "get-url", name]);
-          const repo = url ? await resolveGithubRemote(url, sshHostname) : undefined;
-          if (repo) repos.set(name, repo);
-        }),
-      );
+      const resolveRemote = async (name: string) => {
+        // `get-url` applies `url.<base>.insteadOf` rewrites.
+        const url = await read(cwd, ["remote", "get-url", name]);
+        const repo = url ? await resolveGithubRemote(url, sshHostname) : undefined;
+        if (repo) repos.set(name, repo);
+      };
+      const [tracking] = await Promise.all([
+        current ? read(cwd, ["config", "--get", `branch.${current}.remote`]) : Promise.resolve(""),
+        ...baseOrder.map(resolveRemote),
+      ]);
+      if (tracking && names.includes(tracking) && !baseOrder.includes(tracking))
+        await resolveRemote(tracking);
+      const order = [...new Set([tracking, ...baseOrder])]
+        .filter((name) => names.includes(name))
+        .slice(0, MAX_REMOTES);
       const head = order.find(
         (name) => repos.has(name) && (name !== "upstream" || name === tracking),
       );

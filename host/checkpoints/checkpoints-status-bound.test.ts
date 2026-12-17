@@ -67,6 +67,42 @@ it("bounds git processes for checkpoint status and gives numstat a deadline", as
   const prefixes = calls.args.filter(({ args }) => args.includes("--show-prefix"));
   expect(prefixes.length).toBeLessThanOrEqual(1);
   const numstat = calls.args.filter(({ args }) => args.includes("--numstat"));
-  expect(numstat).toHaveLength(names.length);
-  expect(numstat.every(({ options }) => typeof options.timeout === "number")).toBe(true);
+  expect(numstat).toHaveLength(0);
+
+  calls.args = [];
+  const diff = await checkpoints.fileDiff("session", cwd, "file-0.txt");
+  expect(diff.original).toBe("base\n");
+  expect(diff.current).toBe("base\nchanged\n");
+  expect(calls.args.filter(({ args }) => args.includes("--numstat"))).toHaveLength(0);
+});
+
+it("skips active-index and head probes when a checkpoint has no changed files", async () => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "bycoda-checkpoint-empty-")));
+  roots.push(dir);
+  const cwd = join(dir, "repo");
+  await mkdir(cwd);
+  const git = (...args: string[]) =>
+    exec("git", args, { cwd, encoding: "utf8", windowsHide: true });
+  await git("init", "-q");
+  await git("config", "user.email", "test@example.invalid");
+  await git("config", "user.name", "Test");
+  await writeFile(join(cwd, "a.txt"), "base\n");
+  await git("add", "--", "a.txt");
+  await git("commit", "-qm", "base");
+  const checkpoints = new HostCheckpoints(join(dir, "checkpoints"), undefined, async () => {});
+  await checkpoints.begin("session", cwd, "one");
+  await checkpoints.finish("session", cwd, "one");
+
+  const target = checkpoints as unknown as { refreshActiveIndex: () => Promise<void> };
+  const refreshSpy = vi.spyOn(target, "refreshActiveIndex");
+  calls.args = [];
+  try {
+    const status = await checkpoints.status("session", cwd);
+    expect(status.files).toEqual([]);
+    expect(status.expectedCheckpoint).toMatch(/^[a-f0-9]{64}$/);
+    expect(refreshSpy).not.toHaveBeenCalled();
+    expect(calls.args.filter(({ args }) => args.includes("HEAD"))).toHaveLength(0);
+  } finally {
+    refreshSpy.mockRestore();
+  }
 });

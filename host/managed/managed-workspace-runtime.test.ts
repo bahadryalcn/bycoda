@@ -1123,3 +1123,33 @@ it("closes a workspace without waiting for a busy retention pass", async () => {
   expect(closed.state).toBe("abandoned");
   expect(queued).toHaveBeenCalledWith(workspace.id);
 });
+
+it("lists managed workspaces and validates unmanaged sessions with a single store query across many projects", async () => {
+  const f = await fixture();
+  await f.runtime.recover();
+  const extraBase = mkdtempSync(join(tmpdir(), "bycoda-many-projects-"));
+  cleanups.push(async () => rmSync(extraBase, { recursive: true, force: true }));
+  for (let i = 0; i < 12; i++) {
+    const dir = join(extraBase, `proj-${i}`);
+    mkdirSync(dir, { recursive: true });
+    await f.store.addProject(dir, `Project ${i}`);
+  }
+  const spy = vi.spyOn(f.store, "managedWorkspaces");
+  const listed = await f.runtime.list();
+  expect(listed).toEqual([]);
+  expect(spy).toHaveBeenCalledTimes(1);
+
+  spy.mockClear();
+  const session = await f.engine.command({
+    type: "create",
+    commandId: "unmanaged-create",
+    projectId: f.project.id,
+    harness: "codex",
+    model: "fixture",
+    runtimeMode: "supervised",
+  });
+  const stored = await f.store.session(session.sessionId);
+  spy.mockClear();
+  expect(await f.runtime.turnHistory.workspaceForSession(stored)).toBeNull();
+  expect(spy).toHaveBeenCalledTimes(1);
+});

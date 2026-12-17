@@ -1,6 +1,7 @@
 import { remoteMachineFor, remoteRequest } from "../../connections/public/connections";
 import { localHostRequest } from "../../connections/public/localHost";
 import { parseRemotePath } from "../../connections/public/remoteProjects";
+import { invalidateDecisionAssistAvailability } from "./decisionAssistAvailability";
 import {
   DECISION_ASSIST_METHOD,
   DECISION_ASSIST_MIN_CHOICES,
@@ -110,6 +111,7 @@ export async function requestDecisionAssist({
     }
   }
   const result = parseDecisionAssistResponse(raw, wireChoices);
+  if (result.status === "unavailable") invalidateDecisionAssistAvailability();
   const original = result.choice && aliases.get(result.choice);
   return original ? { ...result, choice: original } : result;
 }
