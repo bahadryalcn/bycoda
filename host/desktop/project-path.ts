@@ -1,6 +1,8 @@
 import { realpath, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
+import { forEachConcurrent } from "../../src/shared/lib/concurrent";
 
 // Project lists are rebuilt several times a second, each time matching every
 // registered and desktop cwd. A synchronous realpath blocks the whole Host
@@ -26,9 +28,11 @@ type Entry = { value: string; at: number; used: number; refreshing: boolean };
 const normalizedPaths = new Map<string, Entry>();
 let lastSweep = 0;
 let refreshes = 0;
+let cacheGeneration = 0;
 
 /** Forgets every resolved path, for workers that must not trust earlier jobs' mappings. */
 export function resetProjectPathCache() {
+  cacheGeneration++;
   normalizedPaths.clear();
   lastSweep = 0;
 }
@@ -75,6 +79,27 @@ function refresh(key: string, expanded: string, platform: NodeJS.Platform, entry
     if (normalizedPaths.get(key) === entry)
       remember(key, { value, at: Date.now(), used: entry.used, refreshing: false });
     else entry.refreshing = false;
+  });
+}
+
+const resolveNative = promisify(realpath.native);
+
+/** Resolve a cold registry off the event loop before the synchronous grouping pass. */
+export async function warmProjectPaths(paths: readonly string[], platform: NodeJS.Platform) {
+  const generation = cacheGeneration;
+  await forEachConcurrent([...new Set(paths)], MAX_REFRESHES, async (path) => {
+    const key = `${platform}\0${path}`;
+    if (generation !== cacheGeneration || normalizedPaths.has(key)) return;
+    const expanded = expand(path);
+    let resolved = expanded;
+    try {
+      resolved = await resolveNative(expanded);
+    } catch {
+      // Missing folders compare as written, just like a synchronous lookup.
+    }
+    if (generation !== cacheGeneration || normalizedPaths.has(key)) return;
+    const now = Date.now();
+    remember(key, { value: canonical(resolved, platform), at: now, used: now, refreshing: false });
   });
 }
 

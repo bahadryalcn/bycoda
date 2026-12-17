@@ -159,7 +159,9 @@ export function useAutomationSessionOpeners({
           const project = rememberRemoteProject(remote.environmentId, owner);
           if (!sameProjectPath(project.key, target.cwd))
             throw new Error("This conversation belongs to another project.");
-          const snapshot = await loadRemoteSession(machine.id, target.sessionId);
+          const snapshot = await loadRemoteSession(machine.id, target.sessionId, undefined, {
+            deferPreviews: true,
+          });
           if (snapshot.projectId !== owner.id || snapshot.session.id !== target.sessionId)
             throw new Error("This conversation belongs to another project.");
           const existing = sessionsRef.current.find(

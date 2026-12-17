@@ -730,7 +730,8 @@ it("sends pointer down and up in order without a duplicate click", async () => {
   expect(inputs.every((input) => input?.documentId === "doc")).toBe(true);
 });
 
-it("forwards focused hover and cancels wheel locally before scrolling the browser", async () => {
+it("scrolls an unfocused actual-size preview that fits, even during a slow frame read", async () => {
+  vi.spyOn(toolPreferences.browserActualSize, "load").mockReturnValueOnce(true);
   const state = {
     open: true,
     controlling: true,
@@ -754,7 +755,6 @@ it("forwards focused hover and cancels wheel locally before scrolling the browse
     width: 800,
     height: 600,
   } as DOMRect);
-  image.focus();
   const wheel = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaX: 3, deltaY: 40 });
   await act(async () => {
     image.dispatchEvent(
@@ -763,6 +763,18 @@ it("forwards focused hover and cancels wheel locally before scrolling the browse
     image.dispatchEvent(wheel);
   });
   expect(wheel.defaultPrevented).toBe(true);
+  let finish!: () => void;
+  vi.mocked(hostFeatureRequest).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve(state);
+      }),
+  );
+  await act(async () => vi.advanceTimersByTimeAsync(60));
+  expect(vi.mocked(hostFeatureRequest).mock.calls.at(-1)?.[2]).toBe("browser.frame");
+  await act(async () => image.dispatchEvent(new WheelEvent("wheel", { deltaY: 50 })));
+  expect(vi.mocked(hostFeatureRequest).mock.calls.at(-1)?.[2]).toBe("browser.input");
+  await act(async () => finish());
   const inputs = vi
     .mocked(hostFeatureRequest)
     .mock.calls.filter((call) => call[2] === "browser.input")

@@ -791,3 +791,283 @@ it("drops every summary row of a thread that no longer exists but never a runnin
       .all(),
   ).toEqual([{ id: "orphan-running" }]);
 });
+
+it("backs off and suppresses unchanged source-blocked auto retries without churning public updatedAt", async () => {
+  const f = await fixture();
+  await f.fill(19);
+  const bad = await f.append("Legacy assistant speech", "assistant");
+  await f.fill(25);
+  await f.summary().drain();
+  const initial = (await f.current()).summaryState!;
+  expect(initial.status).toBe("blocked");
+  const readState = async () =>
+    JSON.parse(
+      String(
+        (await f.store.db
+          .prepare("SELECT value FROM assistant_summary_states WHERE thread_id=?")
+          .get(f.thread.id))!.value,
+      ),
+    ) as {
+      blocked?: string;
+      retryAfter?: number;
+      public?: { status: string; message?: string; updatedAt: number };
+    };
+  const firstState = await readState();
+  expect(firstState.blocked).toBe("source");
+  expect(firstState.retryAfter).toBeDefined();
+
+  const worker = f.summary() as unknown as {
+    ports: { message: (id: string) => Promise<unknown> };
+  };
+  const messageReads = vi.spyOn(worker.ports, "message");
+
+  // First due check with identical inputs suppresses message re-reads, backs off > 60s, and keeps updatedAt.
+  f.advance(60_001);
+  await f.summary().drain();
+  expect(messageReads).not.toHaveBeenCalled();
+  const secondState = await readState();
+  expect(secondState.public).toEqual(initial);
+  const secondDelay = secondState.retryAfter! - (firstState.retryAfter! + 1);
+  expect(secondDelay).toBeGreaterThan(60_000);
+
+  // 60s later is still inside backoff, so nothing runs or changes.
+  f.advance(60_000);
+  await f.summary().drain();
+  expect(messageReads).not.toHaveBeenCalled();
+  expect((await readState()).retryAfter).toBe(secondState.retryAfter);
+  expect((await f.current()).summaryState).toEqual(initial);
+
+  // Appending another message past the oldest blocked batch does not churn public state or wake retries.
+  await f.append("New message past blocked batch");
+  expect((await f.current()).summaryState).toEqual(initial);
+  expect((await readState()).blocked).toBe("source");
+
+  // Backoff grows exponentially across unchanged retries, is bounded, and persists across restart.
+  const delays: number[] = [secondDelay];
+  let lastCheck = firstState.retryAfter! - 60_000;
+  for (let step = 0; step < 10; step++) {
+    const stateBefore = await readState();
+    f.advance(stateBefore.retryAfter! - f.ports.now!() + 1);
+    const attemptAt = f.ports.now!();
+    await f.summary().drain();
+    const stateAfter = await readState();
+    expect(stateAfter.public).toEqual(initial);
+    // Access to a project can recover without any change to the message or its version.
+    if (attemptAt - lastCheck >= 6 * 60 * 60_000) {
+      expect(messageReads).toHaveBeenCalledTimes(20);
+      lastCheck = attemptAt;
+      messageReads.mockClear();
+    } else {
+      expect(messageReads).not.toHaveBeenCalled();
+    }
+    delays.push(stateAfter.retryAfter! - attemptAt);
+  }
+  expect(lastCheck).toBeGreaterThan(firstState.retryAfter!);
+  expect(delays[1]).toBeGreaterThan(delays[0]);
+  expect(delays.at(-1)!).toBe(6 * 60 * 60_000);
+  await f.restart();
+  expect((await f.current()).summaryState).toEqual(initial);
+
+  // Deleting the offending message restores automatic summarization immediately without waiting for backoff.
+  await f.service.request(
+    { op: "messages.delete", id: bad.id, expectedVersion: bad.version },
+    "owner",
+  );
+  await f.summary().drain();
+  expect(f.calls).toHaveLength(1);
+  expect((await f.current()).summary).toBe("Verified summary 1");
+  expect((await f.current()).summaryState?.status).not.toBe("blocked");
+  messageReads.mockRestore();
+});
+
+it("preserves public updatedAt on legacy unkeyed source-blocked rows and recovers when unproven summary is cleared", async () => {
+  const f = await fixture();
+  await f.fill(20);
+  const thread = await f.current();
+  await f.service.request(
+    {
+      op: "threads.summary",
+      threadId: thread.id,
+      expectedVersion: thread.version,
+      summary: "Unproven legacy summary",
+    },
+    "assistant",
+  );
+  const legacyUpdatedAt = 12345;
+  await f.store.db
+    .prepare(
+      "INSERT INTO assistant_summary_states(thread_id,value) VALUES(?,?) ON CONFLICT(thread_id) DO UPDATE SET value=excluded.value",
+    )
+    .run(
+      thread.id,
+      JSON.stringify({
+        cursor: 0,
+        epoch: 0,
+        pending: false,
+        blocked: "source",
+        retryAfter: 1,
+        public: {
+          status: "blocked",
+          message:
+            "The existing summary has no verified source artifact. Clear or replace it explicitly before refreshing.",
+          updatedAt: legacyUpdatedAt,
+        },
+      }),
+    );
+  await f.summary().drain();
+  const afterUpgrade = JSON.parse(
+    String(
+      (await f.store.db
+        .prepare("SELECT value FROM assistant_summary_states WHERE thread_id=?")
+        .get(thread.id))!.value,
+    ),
+  ) as { sourceKey?: string; public?: { updatedAt: number } };
+  expect(afterUpgrade.sourceKey).toBeTruthy();
+  expect(afterUpgrade.public?.updatedAt).toBe(legacyUpdatedAt);
+
+  // Clearing the unproven summary is a meaningful input change that immediately unblocks summarization.
+  const latest = await f.current();
+  await f.service.request(
+    {
+      op: "threads.summary",
+      threadId: latest.id,
+      expectedVersion: latest.version,
+      summary: "",
+    },
+    "assistant",
+  );
+  await f.summary().drain();
+  expect(f.calls).toHaveLength(1);
+  expect((await f.current()).summary).toBe("Verified summary 1");
+});
+
+it("allows manual retry during source-block backoff and resumes bounded backoff if still blocked", async () => {
+  const f = await fixture();
+  await f.fill(19);
+  await f.append("Legacy assistant speech", "assistant");
+  await f.summary().drain();
+  const initial = (await f.current()).summaryState!;
+  expect(initial.status).toBe("blocked");
+
+  // Push into backoff beyond 60s.
+  f.advance(60_001);
+  await f.summary().drain();
+  const backedOff = JSON.parse(
+    String(
+      (await f.store.db
+        .prepare("SELECT value FROM assistant_summary_states WHERE thread_id=?")
+        .get(f.thread.id))!.value,
+    ),
+  ) as { retryAfter: number };
+
+  // Manual retry bypasses backoff immediately and re-runs source validation.
+  const worker = f.summary() as unknown as {
+    ports: { message: (id: string) => Promise<unknown> };
+  };
+  const messageReads = vi.spyOn(worker.ports, "message");
+  await f.request({
+    op: "threads.summary.refresh",
+    threadId: f.thread.id,
+    requestId: "manual-during-backoff",
+  });
+  await f.summary().drain();
+  expect(messageReads.mock.calls.length).toBeGreaterThan(0);
+  const afterManual = (await f.current()).summaryState!;
+  expect(afterManual.status).toBe("blocked");
+  expect(afterManual.updatedAt).toBeGreaterThan(initial.updatedAt);
+
+  // Subsequent automatic retry does not stay stuck in manual mode and backs off without re-reading messages.
+  messageReads.mockClear();
+  f.advance(60_001);
+  await f.summary().drain();
+  expect(messageReads).not.toHaveBeenCalled();
+  expect((await f.current()).summaryState).toEqual(afterManual);
+  expect(backedOff.retryAfter).toBeGreaterThan(0);
+  messageReads.mockRestore();
+});
+
+it("batches snapshot thread listing projections in readScope without N+1 or duplicate state loads", async () => {
+  const f = await fixture({ project: true, visible: async () => true, qualified: true });
+  // Open 7 additional project threads (+ global + fixture project = 9 total, 0 summaries).
+  for (let i = 0; i < 7; i++) {
+    const extra = await f.store.addProject(join(f.project.cwd, `extra-${i}`), `Extra ${i}`);
+    await f.request({ op: "threads.open", projectId: extra.id });
+  }
+
+  const stateQueries: { sql: string; inReadScope: boolean }[] = [];
+  let readScopeDepth = 0;
+  const origReadScope = f.store.db.readScope.bind(f.store.db);
+  const readScopeSpy = vi
+    .spyOn(f.store.db, "readScope")
+    .mockImplementation(async (work, signal) => {
+      readScopeDepth++;
+      try {
+        return await origReadScope(work, signal);
+      } finally {
+        readScopeDepth--;
+      }
+    });
+  const origPrepare = f.store.db.prepare.bind(f.store.db);
+  const prepareSpy = vi.spyOn(f.store.db, "prepare").mockImplementation((sql: string) => {
+    if (sql.includes("assistant_summary_states"))
+      stateQueries.push({ sql, inReadScope: readScopeDepth > 0 });
+    return origPrepare(sql);
+  });
+
+  const snap = await f.request({ op: "snapshot" });
+  expect(snap.snapshot!.threads).toHaveLength(9);
+  expect(stateQueries).toHaveLength(1);
+  expect(stateQueries[0].inReadScope).toBe(true);
+
+  // Now create a verified summary on one thread and an unproven legacy summary on another.
+  await f.fill(20);
+  await f.summary().drain();
+  const legacyThread = snap.snapshot!.threads.find((t) => t.id !== f.thread.id)!;
+  await f.service.request(
+    {
+      op: "threads.summary",
+      threadId: legacyThread.id,
+      expectedVersion: legacyThread.version,
+      summary: "Unverified legacy summary",
+    },
+    "assistant",
+  );
+
+  stateQueries.length = 0;
+  const artifactQueries: string[] = [];
+  prepareSpy.mockImplementation((sql: string) => {
+    if (sql.includes("assistant_summary_states"))
+      stateQueries.push({ sql, inReadScope: readScopeDepth > 0 });
+    if (sql.includes("assistant_summary_artifacts")) artifactQueries.push(sql);
+    return origPrepare(sql);
+  });
+
+  const snapWithSummaries = await f.request({ op: "snapshot" });
+  const verifiedListed = snapWithSummaries.snapshot!.threads.find((t) => t.id === f.thread.id)!;
+  const legacyListed = snapWithSummaries.snapshot!.threads.find((t) => t.id === legacyThread.id)!;
+  expect(verifiedListed.summary).toBe("");
+  expect(verifiedListed.summaryProof).toBeUndefined();
+  expect(verifiedListed.summaryState?.status).toBe("ready");
+  expect(legacyListed.summary).toBe("");
+  expect(legacyListed.summaryProof).toBeUndefined();
+  expect(legacyListed.summaryState?.status).toBe("blocked");
+  // Exactly one batched state query and one batched artifact query, all in readScope.
+  expect(stateQueries).toHaveLength(1);
+  expect(stateQueries[0].inReadScope).toBe(true);
+  expect(artifactQueries).toHaveLength(1);
+
+  // Retargeting the project invalidates the verified summary's listing badge to blocked.
+  await f.store.withProjectIdentityWrite(() =>
+    f.store.db
+      .prepare("UPDATE projects SET cwd=? WHERE id=?")
+      .run(`${f.project.cwd}-retargeted`, f.project.id)
+      .then(() => undefined),
+  );
+  const snapAfterRetarget = await f.request({ op: "snapshot" });
+  const retargetedListed = snapAfterRetarget.snapshot!.threads.find((t) => t.id === f.thread.id)!;
+  expect(retargetedListed.summary).toBe("");
+  expect(retargetedListed.summaryState?.status).toBe("blocked");
+
+  prepareSpy.mockRestore();
+  readScopeSpy.mockRestore();
+});

@@ -20,6 +20,7 @@ import {
   readProjectImage,
   prepareLocalFileCopy,
   setRemoteCommandRunner,
+  statFilesSettled,
 } from "./fs";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -383,5 +384,104 @@ describe("listProjectFiles", () => {
     const full = [{ name: "a.ts", path: "remote://m/p/a.ts", relative: "a.ts" }];
     vi.mocked(invoke).mockResolvedValueOnce(full);
     await expect(listProjectFiles("/p")).resolves.toBe(full);
+  });
+});
+
+describe("statFilesSettled", () => {
+  it("releases machine capacity after synchronous dispatch errors", async () => {
+    const path = "remote://reconnected/work/a";
+    setRemoteCommandRunner(() => {
+      throw new Error("Unavailable");
+    });
+    for (let i = 0; i < 4; i++)
+      expect((await statFilesSettled([path]))[0]).toHaveProperty("unavailable");
+    const answer = [{ path, mtimeMs: 3 }];
+    setRemoteCommandRunner(async () => answer);
+    await expect(statFilesSettled([path])).resolves.toEqual(answer);
+  }, 1000);
+
+  it("chunks per machine to at most 64 unique paths, bounds concurrency, and marks omitted entries unverified", async () => {
+    const sentLengths: number[] = [];
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const remote = vi.fn(async (command: string, args: Record<string, unknown>) => {
+      expect(command).toBe("stat_files");
+      const batch = args.paths as string[];
+      sentLengths.push(batch.length);
+      if (batch.length > 64) throw new Error("Host rejected request: Too many paths");
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      inFlight -= 1;
+      // Intentionally omit one path to verify it is treated as unverified rather than missing.
+      return batch
+        .filter((path) => !path.endsWith("/200"))
+        .map((path) => ({ path, mtimeMs: 1, isDir: false }));
+    });
+    setRemoteCommandRunner(remote);
+    const paths = [
+      ...Array.from({ length: 300 }, (_, i) => `remote://box/work/${i}`),
+      "remote://box/work/0",
+    ];
+    const outcomes = await statFilesSettled(paths);
+    expect(outcomes).toHaveLength(301);
+    expect(sentLengths.every((len) => len > 0 && len <= 64)).toBe(true);
+    expect(sentLengths.reduce((sum, len) => sum + len, 0)).toBe(300);
+    expect(maxInFlight).toBeLessThanOrEqual(4);
+    expect(outcomes[0]).toEqual({ path: "remote://box/work/0", mtimeMs: 1, isDir: false });
+    expect(outcomes[300]).toEqual({ path: "remote://box/work/0", mtimeMs: 1, isDir: false });
+    expect(outcomes[200]).toEqual({
+      path: "remote://box/work/200",
+      mtimeMs: null,
+      unverified: true,
+    });
+  });
+
+  it("keeps malformed remote paths unverified without poisoning local or remote chunks", async () => {
+    vi.mocked(invoke).mockResolvedValueOnce([{ path: "/local/ok.ts", mtimeMs: 9, isDir: false }]);
+    const remote = vi.fn(async (_command: string, args: Record<string, unknown>) =>
+      (args.paths as string[]).map((path) => ({ path, mtimeMs: 4, isDir: false })),
+    );
+    setRemoteCommandRunner(remote);
+    const outcomes = await statFilesSettled([
+      "/local/ok.ts",
+      "remote://",
+      "remote:///missing-env",
+      "remote://box",
+      "remote://box/work/ok.ts",
+    ]);
+    expect(outcomes).toEqual([
+      { path: "/local/ok.ts", mtimeMs: 9, isDir: false },
+      { path: "remote://", mtimeMs: null, unverified: true },
+      { path: "remote:///missing-env", mtimeMs: null, unverified: true },
+      { path: "remote://box", mtimeMs: null, unverified: true },
+      { path: "remote://box/work/ok.ts", mtimeMs: 4, isDir: false },
+    ]);
+    expect(remote).toHaveBeenCalledTimes(1);
+    expect(remote).toHaveBeenCalledWith("stat_files", { paths: ["remote://box/work/ok.ts"] });
+  });
+
+  it("matches remote stat entries normalized to forward slashes back to the requested path", async () => {
+    setRemoteCommandRunner(async () => [
+      { path: "remote://box/C:/work/file.ts", mtimeMs: 12, isDir: false },
+    ]);
+    const outcomes = await statFilesSettled(["remote://box/C:\\work\\file.ts"]);
+    expect(outcomes).toEqual([
+      { path: "remote://box/C:\\work\\file.ts", mtimeMs: 12, isDir: false },
+    ]);
+  });
+
+  it("aborts queued chunks for the same machine after a chunk fails", async () => {
+    const remote = vi.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      throw new Error("Machine is unreachable");
+    });
+    setRemoteCommandRunner(remote);
+    // 400 unique paths = 7 chunks of <= 64; at most 4 in-flight start before failure aborts the queued 3.
+    const paths = Array.from({ length: 400 }, (_, i) => `remote://down/work/${i}`);
+    const outcomes = await statFilesSettled(paths);
+    expect(outcomes).toHaveLength(400);
+    expect(outcomes.every((entry) => "unavailable" in entry)).toBe(true);
+    expect(remote.mock.calls.length).toBeLessThanOrEqual(4);
   });
 });

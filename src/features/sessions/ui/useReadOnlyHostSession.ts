@@ -213,6 +213,7 @@ function startReadOnlyReader({
           const original = snapshot;
           const next = await loadRemoteSession(binding.machineId, binding.sessionId, original, {
             pages: true,
+            deferPreviews: true,
             // Capable Hosts answer an unchanged transcript with a revision check, not a tail page.
             partialHistory: machineSupportsLazyHistory(binding.machineId),
             executionClient: client,

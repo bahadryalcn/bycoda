@@ -50,6 +50,12 @@ export class ProviderInboxBridge {
     string,
     { expires: number; payload: string; completed?: boolean }
   >();
+  // In-memory summary of `remote_inbox_jobs` so idle desktop heartbeats do zero SQLite reads.
+  private scheduleKnown = false;
+  private hasRows = false;
+  private hasQueuedPublic = false;
+  private hasQueuedPrivate = false;
+  private nextDueAt: number | null = null;
   readonly ready: Promise<void>;
   constructor(
     private readonly db: StoreDatabase,
@@ -86,6 +92,30 @@ export class ProviderInboxBridge {
       )
       .run(MESSAGE_MARKER);
     await this.prune();
+    await this.syncSchedule();
+  }
+  private async syncSchedule(): Promise<void> {
+    const row = (await this.db
+      .prepare(
+        `SELECT
+           COUNT(*) AS total,
+           SUM(CASE WHEN state='queued' AND operation_json<>? THEN 1 ELSE 0 END) AS queued_public,
+           SUM(CASE WHEN state='queued' AND operation_json=? THEN 1 ELSE 0 END) AS queued_private,
+           MIN(CASE WHEN state IN ('queued','running') AND deadline < expires THEN deadline ELSE expires END) AS next_due
+         FROM remote_inbox_jobs`,
+      )
+      .get(MESSAGE_MARKER, MESSAGE_MARKER)) as {
+      total: number;
+      queued_public: number | null;
+      queued_private: number | null;
+      next_due: number | null;
+    };
+    this.hasRows = Number(row.total) > 0;
+    this.hasQueuedPublic = Number(row.queued_public ?? 0) > 0;
+    this.hasQueuedPrivate = Number(row.queued_private ?? 0) > 0;
+    this.nextDueAt =
+      row.next_due === null || row.next_due === undefined ? null : Number(row.next_due);
+    this.scheduleKnown = true;
   }
   async availability(): Promise<RemoteInboxAvailability> {
     return this.db.scope(async () => {
@@ -147,6 +177,7 @@ export class ProviderInboxBridge {
         throw new Error(
           "This device’s inbox request budget is full. Retry after older receipts expire.",
         );
+      this.scheduleKnown = false;
       const id = randomUUID();
       const writes = inboxOperationWrites(operation);
       await this.db
@@ -175,6 +206,7 @@ export class ProviderInboxBridge {
             "UPDATE remote_inbox_jobs SET state='failed',error=? WHERE owner_hash=? AND state='queued' AND writes=0 AND id<>? AND json_extract(operation_json,'$.action')='list'",
           )
           .run("A newer inbox list replaced this request.", ownerHash, id);
+      await this.syncSchedule();
       return { id, state: "queued" };
     });
   }
@@ -291,31 +323,50 @@ export class ProviderInboxBridge {
     const replies = input && Array.isArray(input.replies) ? input.replies.slice(0, 16) : [];
     const hasReplies = replies.some((reply) => !!reply && typeof reply.id === "string");
     if (!hasReplies) {
-      // Idle heartbeats inspect the WAL read pool first so a busy writer never causes a
-      // heartbeat fallback when there are no replies, queued jobs or expired rows.
-      const needsWrite = await this.db.readScope(async () => {
-        const anyRow = await this.db.prepare("SELECT 1 FROM remote_inbox_jobs LIMIT 1").get();
-        if (!anyRow) return false;
+      let needsWrite: boolean;
+      if (this.scheduleKnown) {
         const clientKey = validPayload ? `${ownerHash}:${clientId as string}` : undefined;
-        if (validPayload) {
-          const messaging = thisComputer && input!.messaging === true;
-          const queued = await this.db
+        const messaging = validPayload && thisComputer && input!.messaging === true;
+        const queued =
+          validPayload && (this.hasQueuedPublic || (messaging && this.hasQueuedPrivate));
+        let staleClient = false;
+        if (this.hasRows) {
+          for (const [key, time] of this.clients) {
+            if (key !== clientKey && now - time > CLIENT_STALE_MS) {
+              staleClient = true;
+              break;
+            }
+          }
+        }
+        const due = this.nextDueAt !== null && now >= this.nextDueAt;
+        needsWrite = this.hasRows && (queued || staleClient || due);
+      } else {
+        // Idle heartbeats inspect the WAL read pool first so a busy writer never causes a
+        // heartbeat fallback when there are no replies, queued jobs or expired rows.
+        needsWrite = await this.db.readScope(async () => {
+          const anyRow = await this.db.prepare("SELECT 1 FROM remote_inbox_jobs LIMIT 1").get();
+          if (!anyRow) return false;
+          const clientKey = validPayload ? `${ownerHash}:${clientId as string}` : undefined;
+          if (validPayload) {
+            const messaging = thisComputer && input!.messaging === true;
+            const queued = await this.db
+              .prepare(
+                "SELECT 1 FROM remote_inbox_jobs WHERE state='queued' AND operation_json<>? LIMIT 1",
+              )
+              .get(messaging ? "" : MESSAGE_MARKER);
+            if (queued) return true;
+          }
+          for (const [key, time] of this.clients) {
+            if (key !== clientKey && now - time > CLIENT_STALE_MS) return true;
+          }
+          const due = await this.db
             .prepare(
-              "SELECT 1 FROM remote_inbox_jobs WHERE state='queued' AND operation_json<>? LIMIT 1",
+              "SELECT 1 FROM remote_inbox_jobs WHERE expires<? OR (state IN ('queued','running') AND deadline<?) LIMIT 1",
             )
-            .get(messaging ? "" : MESSAGE_MARKER);
-          if (queued) return true;
-        }
-        for (const [key, time] of this.clients) {
-          if (key !== clientKey && now - time > CLIENT_STALE_MS) return true;
-        }
-        const due = await this.db
-          .prepare(
-            "SELECT 1 FROM remote_inbox_jobs WHERE expires<? OR (state IN ('queued','running') AND deadline<?) LIMIT 1",
-          )
-          .get(now, now);
-        return !!due;
-      });
+            .get(now, now);
+          return !!due;
+        });
+      }
       if (!needsWrite) {
         this.pruneMemory(now);
         if (!validPayload) return { jobs: [], acked: [] };
@@ -331,8 +382,12 @@ export class ProviderInboxBridge {
     }
     return this.db.scope(async () => {
       await this.ready;
+      this.scheduleKnown = false;
       await this.prune();
-      if (!validPayload || !input) return { jobs: [], acked: [] };
+      if (!validPayload || !input) {
+        await this.syncSchedule();
+        return { jobs: [], acked: [] };
+      }
       const clientKey = `${ownerHash}:${clientId as string}`;
       if (!this.clients.has(clientKey) && this.clients.size >= 16)
         throw new Error("Too many desktop inbox clients.");
@@ -424,6 +479,7 @@ export class ProviderInboxBridge {
           ...(row.requested_by ? { requestedBy: row.requested_by } : {}),
         });
       }
+      await this.syncSchedule();
       return { jobs, acked };
     });
   }
@@ -468,8 +524,14 @@ export class ProviderInboxBridge {
     if (!(await this.db.prepare("SELECT 1 FROM remote_inbox_jobs LIMIT 1").get())) {
       for (const [key, time] of this.clients)
         if (now - time > CLIENT_STALE_MS) this.clients.delete(key);
+      this.hasRows = false;
+      this.hasQueuedPublic = false;
+      this.hasQueuedPrivate = false;
+      this.nextDueAt = null;
+      this.scheduleKnown = true;
       return;
     }
+    this.scheduleKnown = false;
     await this.db
       .prepare(
         "UPDATE remote_inbox_jobs SET state='failed',error=? WHERE state='queued' AND deadline<?",
@@ -493,5 +555,6 @@ export class ProviderInboxBridge {
           key,
         );
     }
+    await this.syncSchedule();
   }
 }

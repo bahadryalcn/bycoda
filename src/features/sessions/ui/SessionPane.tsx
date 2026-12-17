@@ -1315,6 +1315,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       scope.style.removeProperty("--transcript-dock-clearance");
       return;
     }
+    if (!visible) return;
     const measure = () => Math.max(dock.getBoundingClientRect().height, dock.offsetHeight);
     const sync = (height: number) => {
       // Hidden or parked tabs measure 0; never clobber a valid clearance with 0px.

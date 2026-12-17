@@ -159,3 +159,12 @@ it("skips what an automation opened: its task's branch, or its account while it 
   expect(numbers("github.pull_request_opened")).toEqual([2, 4, 5]);
   expect(numbers("github.issue_opened")).toEqual([2, 4, 5]);
 });
+
+it("avoids repeated SQLite reads when no GitHub event automations are configured", async () => {
+  const f = await fixture();
+  const events = f.create();
+  await events.poll([]);
+  const prepare = vi.spyOn(f.store.db, "prepare");
+  for (let i = 0; i < 10; i++) await events.poll([]);
+  expect(prepare).not.toHaveBeenCalled();
+});

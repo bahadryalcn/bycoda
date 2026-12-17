@@ -136,6 +136,10 @@ export class AutomationEventOutbox {
 
   async drain(consume: (event: AutomationTransitionEvent) => Promise<void>): Promise<void> {
     await this.prepare();
+    const pending = await this.store.db.readScope(() =>
+      this.store.db.prepare("SELECT 1 FROM automation_event_outbox LIMIT 1").get(),
+    );
+    if (!pending) return;
     await this.store.transaction(async () => {
       const events = await this.store.db
         .prepare(

@@ -1,6 +1,19 @@
 import { queryOptions, skipToken } from "@tanstack/react-query";
 import { errorText } from "../../../shared/lib/errors";
+import { pathKey } from "../../../shared/lib/paths";
 import { hostSupports } from "../../connections/public/hostFeatureClient";
+import {
+  localHostIdentity,
+  localHostProject,
+  localHostSessionRow,
+  sameLocalHostFolder,
+} from "../../connections/public/localHost";
+import { subscribeRemoteRecovered } from "../../connections/public/remoteHealth";
+import { parseRemotePath, subscribeRemoteProjects } from "../../connections/public/remoteProjects";
+import {
+  hostSessionBinding,
+  subscribeHostSessionBindings,
+} from "../../connections/public/sessionExecutionBinding";
 import type { PullRequestRef } from "../../../shared/model/host-contracts/pull-requests";
 import {
   loadPullRequestSnapshot,
@@ -225,11 +238,169 @@ export function pullRequestReviewDraftQuery(target: Target) {
   });
 }
 
-const DEFINITIVE_LINKS_REFUSAL =
-  /Host rejected request: (?:Session not found on this machine|Session belongs to another project\.)/;
+const SESSION_NOT_FOUND_REFUSAL = /Host rejected request: Session not found on this machine/;
+const SESSION_PROJECT_MISMATCH_REFUSAL =
+  /Host rejected request: Session belongs to another project\./;
 
-function isDefinitiveLinksRefusal(error: unknown): boolean {
-  return DEFINITIVE_LINKS_REFUSAL.test(errorText(error));
+export type SessionLinksRefusalKind = "not-found" | "mismatch";
+
+export function classifySessionLinksRefusal(error: unknown): SessionLinksRefusalKind | undefined {
+  const message = errorText(error);
+  if (SESSION_PROJECT_MISMATCH_REFUSAL.test(message)) return "mismatch";
+  if (SESSION_NOT_FOUND_REFUSAL.test(message)) return "not-found";
+  return undefined;
+}
+
+export function isDefinitiveLinksRefusal(error: unknown): boolean {
+  return classifySessionLinksRefusal(error) !== undefined;
+}
+
+type RefusedSessionLinksEntry = {
+  kind: SessionLinksRefusalKind;
+  cwd: string;
+  cwdKey: string;
+  remoteEnvironmentId: string | undefined;
+  localProjectId: string | undefined;
+  sessionId: string;
+  error: unknown;
+};
+
+const MAX_REFUSED_SESSION_LINKS = 512;
+const refusedSessionLinks = new Map<string, RefusedSessionLinksEntry>();
+
+function sessionLinksRefusalKey(cwd: string, sessionId: string): string {
+  return `${pathKey(cwd)}\n${sessionId}`;
+}
+
+function recordSessionLinksRefusal(
+  cwd: string,
+  sessionId: string,
+  kind: SessionLinksRefusalKind,
+  error: unknown,
+): void {
+  observeRefusalInvalidations();
+  const key = sessionLinksRefusalKey(cwd, sessionId);
+  if (refusedSessionLinks.size >= MAX_REFUSED_SESSION_LINKS && !refusedSessionLinks.has(key)) {
+    const oldest = refusedSessionLinks.keys().next().value;
+    if (oldest !== undefined) refusedSessionLinks.delete(oldest);
+  }
+  const remote = parseRemotePath(cwd);
+  refusedSessionLinks.set(key, {
+    kind,
+    cwd,
+    cwdKey: pathKey(cwd),
+    remoteEnvironmentId: remote?.environmentId,
+    localProjectId: remote ? undefined : localHostProject(cwd)?.id,
+    sessionId,
+    error,
+  });
+}
+
+function getLatchedSessionLinksRefusal(
+  cwd: string,
+  sessionId: string,
+): RefusedSessionLinksEntry | undefined {
+  return refusedSessionLinks.get(sessionLinksRefusalKey(cwd, sessionId));
+}
+
+/**
+ * Clears latched definitive `pullRequests.links` refusals when host, project, or session
+ * identity changes so valid mappings recover on the next read.
+ */
+export function clearSessionLinksRefusals(filter?: {
+  cwd?: string;
+  environmentId?: string;
+  remoteOnly?: boolean;
+  localOnly?: boolean;
+  sessionId?: string;
+}): void {
+  if (!filter) {
+    refusedSessionLinks.clear();
+    return;
+  }
+  const targetCwdKey = filter.cwd ? pathKey(filter.cwd) : undefined;
+  for (const [key, entry] of refusedSessionLinks) {
+    if (targetCwdKey !== undefined && entry.cwdKey !== targetCwdKey) continue;
+    if (filter.environmentId !== undefined && entry.remoteEnvironmentId !== filter.environmentId)
+      continue;
+    if (filter.remoteOnly && !entry.remoteEnvironmentId) continue;
+    if (filter.localOnly && entry.remoteEnvironmentId) continue;
+    if (filter.sessionId !== undefined && entry.sessionId !== filter.sessionId) continue;
+    refusedSessionLinks.delete(key);
+  }
+}
+
+export function resetSessionLinksRefusalsForTests(): void {
+  refusedSessionLinks.clear();
+  lastLocalLinksIdentity = localLinksIdentityKey();
+}
+
+function localLinksIdentityKey(): string {
+  const identity = localHostIdentity();
+  return identity ? `${identity.machineId}\n${identity.environmentId}` : "";
+}
+
+let lastLocalLinksIdentity = "";
+
+function reconcileLocalSessionLinksRefusals(): void {
+  const nextIdentity = localLinksIdentityKey();
+  if (nextIdentity !== lastLocalLinksIdentity) {
+    lastLocalLinksIdentity = nextIdentity;
+    clearSessionLinksRefusals({ localOnly: true });
+    return;
+  }
+  for (const [key, entry] of refusedSessionLinks) {
+    if (entry.remoteEnvironmentId) continue;
+    const currentProjectId = localHostProject(entry.cwd)?.id;
+    if (currentProjectId !== entry.localProjectId) {
+      refusedSessionLinks.delete(key);
+      continue;
+    }
+    const row = localHostSessionRow(entry.sessionId);
+    if (entry.kind === "not-found") {
+      if (row || hostSessionBinding({ id: entry.sessionId, cwd: entry.cwd })?.created) {
+        refusedSessionLinks.delete(key);
+      }
+      continue;
+    }
+    if (row && currentProjectId && sameLocalHostFolder(row.projectId, currentProjectId)) {
+      refusedSessionLinks.delete(key);
+    }
+  }
+}
+
+let observingRefusals = false;
+function observeRefusalInvalidations() {
+  if (observingRefusals) return;
+  observingRefusals = true;
+  lastLocalLinksIdentity = localLinksIdentityKey();
+  subscribeHostSessionBindings(reconcileLocalSessionLinksRefusals);
+  subscribeRemoteRecovered((environmentId) => {
+    if (environmentId) clearSessionLinksRefusals({ environmentId });
+    else clearSessionLinksRefusals();
+  });
+  if (typeof window !== "undefined") {
+    window.addEventListener("bycoda:remote-machines", () => clearSessionLinksRefusals());
+    subscribeRemoteProjects(() => clearSessionLinksRefusals({ remoteOnly: true }));
+  }
+}
+
+/**
+ * True when a cached `pullRequests.links` query for `(cwd, sessionId)` currently has a latched
+ * definitive refusal, so focus/mount/reconnect/poll observers skip repeating the rejected RPC.
+ */
+export function isSessionLinksQueryRefused(query: { queryKey: readonly unknown[] }): boolean {
+  const key = query.queryKey;
+  if (
+    !Array.isArray(key) ||
+    key[0] !== PULL_REQUEST_QUERY_ROOT ||
+    key[2] !== "links" ||
+    typeof key[1] !== "string" ||
+    typeof key[3] !== "string" ||
+    key[3] === "*"
+  )
+    return false;
+  return getLatchedSessionLinksRefusal(key[1], key[3]) !== undefined;
 }
 
 /** One session's links, or every link of the project without `sessionId`. */
@@ -238,12 +409,33 @@ export function pullRequestLinksQuery(cwd: string | undefined, sessionId?: strin
   return queryOptions({
     queryKey: [PULL_REQUEST_QUERY_ROOT, cwd ?? "", "links", sessionId ?? "*"] as const,
     queryFn: checkout
-      ? async () =>
-          (await pullRequestRequest(checkout, "pullRequests.links", sessionId ? { sessionId } : {}))
-            .links
+      ? async () => {
+          if (sessionId) {
+            const latched = getLatchedSessionLinksRefusal(checkout, sessionId);
+            if (latched) throw latched.error;
+          }
+          try {
+            return (
+              await pullRequestRequest(
+                checkout,
+                "pullRequests.links",
+                sessionId ? { sessionId } : {},
+              )
+            ).links;
+          } catch (error) {
+            if (sessionId) {
+              const kind = classifySessionLinksRefusal(error);
+              if (kind) recordSessionLinksRefusal(checkout, sessionId, kind, error);
+            }
+            throw error;
+          }
+        }
       : skipToken,
     staleTime: HOST_CACHED_MS,
     retry: (failureCount, error) => failureCount < 3 && !isDefinitiveLinksRefusal(error),
+    refetchOnWindowFocus: (query) => !isSessionLinksQueryRefused(query),
+    refetchOnReconnect: (query) => !isSessionLinksQueryRefused(query),
+    refetchOnMount: (query) => !isSessionLinksQueryRefused(query),
   });
 }
 

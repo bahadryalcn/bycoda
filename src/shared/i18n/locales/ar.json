@@ -1990,6 +1990,8 @@
   "remaining": "متبقٍ",
   "used": "مستخدم",
   "{p0} window": "نافذة {p0}",
+  "Grok did not report a usage percentage.": "لم يقدّم Grok نسبة الاستخدام.",
+  "Plan changed": "تغيّرت الخطة",
   "Banked resets": "إعادات الضبط المدّخرة",
   "{p0} available": "متاح {p0}",
   "Available banked resets": "إعادات الضبط المدّخرة المتاحة",

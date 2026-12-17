@@ -2,6 +2,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { boundDraftSessionIds } from "../../connections/public/connections";
 import { localHostRequest } from "../../connections/public/localHost";
 import { createStore } from "../../../shared/lib/store";
+import type {
+  ComposerDraftsListResult,
+  ComposerDraftsWriteResult,
+} from "../../../shared/model/host-contracts/composer-drafts";
 import {
   composerDraftOf,
   composerDraftRevision,
@@ -13,16 +17,21 @@ import {
   setComposerDraftSnapshot,
   UNSENT_ROW_PREFIX,
 } from "../model/draftCache";
-import { draftFingerprint } from "../model/draftFingerprint";
+import { attachmentDataMetrics } from "../model/draftFingerprint";
 import { draftWritesFree } from "../model/draftHandover";
 import {
-  composerDraftBytes,
   COMPOSER_DRAFT_MAX_BYTES,
+  composerDraftFingerprint,
+  draftEnvelopeFingerprint,
+  draftNonTextEnvelopeFingerprint,
   persistableDraft,
+  persistableDraftWithBytes,
   restoreDraft,
   settleRestoredDraft,
   type ComposerDraft,
 } from "../model/draftPersistence";
+import { MAX_PERSISTED_ATTACHMENT_CHARS } from "../model/queuePersistence";
+import type { Attachment } from "../model/session";
 import { existingPaths, isPersistableId } from "./sessionStore";
 import {
   rendererPersistenceDrain,
@@ -49,11 +58,38 @@ type ScheduledDraft = { wake(): void; promise: Promise<void> };
 const scheduled = new Map<string, ScheduledDraft>();
 const dirty = new Set<string>();
 const inFlight = new Map<string, Promise<void>>();
+type HydratedBaseline = {
+  kind: "hydrated";
+  envelopeFingerprint: string;
+  tokens: symbol[];
+};
+
+type CompactTextBaseline = {
+  token: string;
+  text: string;
+  nonTextEnvelopeFingerprint: string;
+  tokens: symbol[];
+};
+
+type WrittenBaseline = string | null | HydratedBaseline;
+
 /**
  * What was last sent for each session, so an unchanged draft is not written twice.
- * A fingerprint, never the payload: a row can carry megabytes of inline bytes.
+ * A fingerprint (or bounded hydrated token baseline), never the payload: a row can
+ * carry megabytes of inline bytes.
  */
-const written = new Map<string, string | null>();
+const written = new Map<string, WrittenBaseline>();
+/**
+ * Host-confirmed non-text baselines eligible for compact text-only `textPatch` updates.
+ * Holds only opaque tokens and fingerprints, never inline attachment bytes.
+ */
+const compactTextBaselines = new Map<string, CompactTextBaseline>();
+/**
+ * Identity token and original `data` reference captured per confirmed Attachment object.
+ * WeakMap-keyed on the Attachment so zero bytes are retained once it leaves the cache,
+ * while detecting any in-place mutation of `file.data` in O(1).
+ */
+const confirmedAttachments = new WeakMap<Attachment, { token: symbol; data: string | undefined }>();
 /**
  * Reuse produced files across autosaves. Keeps the owned path (custody of the
  * spilled file) and a fingerprint of its bytes, never the bytes themselves.
@@ -104,12 +140,112 @@ function sameDraft(a: ComposerDraft, b: ComposerDraft): boolean {
   );
 }
 
-async function payloadFor(sessionId: string, snapshot: ComposerDraft): Promise<string | null> {
-  const bounded = persistableDraft(snapshot);
-  if (!bounded) {
-    spilled.delete(sessionId);
-    return null;
+type PreparedDraft = {
+  draft: ComposerDraft | null;
+  fingerprint: string | null;
+};
+
+function captureAttachmentTokens(attachments: ComposerDraft["attachments"]): symbol[] {
+  return attachments.map((file) => {
+    const data = typeof file.data === "string" && file.data.length > 0 ? file.data : undefined;
+    const existing = confirmedAttachments.get(file);
+    if (existing && existing.data === data) return existing.token;
+    const token = Symbol();
+    confirmedAttachments.set(file, { token, data });
+    return token;
+  });
+}
+
+function attachmentsMatchTokens(
+  tokens: symbol[],
+  attachments: ComposerDraft["attachments"],
+): boolean {
+  if (attachments.length !== tokens.length) return false;
+  for (let index = 0; index < tokens.length; index += 1) {
+    const current = attachments[index];
+    const record = confirmedAttachments.get(current);
+    if (!record || record.token !== tokens[index]) return false;
+    if (record.data !== undefined) {
+      if (current.data !== record.data) return false;
+    } else if (typeof current.data === "string" && current.data.length > 0) {
+      return false;
+    }
   }
+  return true;
+}
+
+function buildCompactTextBaseline(token: string, snapshot: ComposerDraft): CompactTextBaseline {
+  return {
+    token,
+    text: snapshot.text,
+    nonTextEnvelopeFingerprint: draftNonTextEnvelopeFingerprint(snapshot),
+    tokens: captureAttachmentTokens(snapshot.attachments),
+  };
+}
+
+function matchesCompactTextBaseline(
+  baseline: CompactTextBaseline,
+  snapshot: ComposerDraft,
+): boolean {
+  return (
+    attachmentsMatchTokens(baseline.tokens, snapshot.attachments) &&
+    draftNonTextEnvelopeFingerprint(snapshot) === baseline.nonTextEnvelopeFingerprint
+  );
+}
+
+function isCompactPatchUnsupportedError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return (
+    message.includes("textPatch") ||
+    message.includes("unrecognized_keys") ||
+    message.includes("Unrecognized key") ||
+    (message.includes("invalid_type") && message.includes('"draft"')) ||
+    /unsupported/i.test(message)
+  );
+}
+
+function hydratedBaselineFor(draft: ComposerDraft): WrittenBaseline | undefined {
+  if (!draft.text.trim() && draft.attachments.length === 0 && !draft.sourceDraftId)
+    return undefined;
+  let hasInlineData = false;
+  let inlineChars = 0;
+  let canDefer = true;
+  for (const file of draft.attachments) {
+    if (typeof file.data === "string" && file.data.length > 0) {
+      hasInlineData = true;
+      inlineChars += file.data.length;
+      if (file.path || file.data.length > MAX_PERSISTED_ATTACHMENT_CHARS) {
+        canDefer = false;
+        break;
+      }
+    }
+  }
+  if (!hasInlineData || !canDefer || inlineChars + draft.text.length > COMPOSER_DRAFT_MAX_BYTES) {
+    const persistable = persistableDraft(draft);
+    return persistable ? composerDraftFingerprint(persistable) : undefined;
+  }
+  const tokens = captureAttachmentTokens(draft.attachments);
+  return {
+    kind: "hydrated",
+    envelopeFingerprint: draftEnvelopeFingerprint(draft),
+    tokens,
+  };
+}
+
+function matchesHydratedBaselineFast(baseline: HydratedBaseline, snapshot: ComposerDraft): boolean {
+  return (
+    attachmentsMatchTokens(baseline.tokens, snapshot.attachments) &&
+    draftEnvelopeFingerprint(snapshot) === baseline.envelopeFingerprint
+  );
+}
+
+async function prepareDraft(sessionId: string, snapshot: ComposerDraft): Promise<PreparedDraft> {
+  const boundedResult = persistableDraftWithBytes(snapshot);
+  if (!boundedResult) {
+    spilled.delete(sessionId);
+    return { draft: null, fingerprint: null };
+  }
+  const bounded = boundedResult.draft;
   const files = spilled.get(sessionId) ?? new Map<string, { fingerprint: string; path: string }>();
   for (const id of files.keys()) {
     if (!snapshot.attachments.some((file) => file.id === id)) files.delete(id);
@@ -121,12 +257,14 @@ async function payloadFor(sessionId: string, snapshot: ComposerDraft): Promise<s
   // Spill those before persisting; a failed spill rejects the write and keeps
   // the live draft dirty for retry, never claiming that missing bytes were saved.
   const attachments: ComposerDraft["attachments"] = [];
+  let didSpill = false;
   for (const [index, file] of snapshot.attachments.entries()) {
     if (!file.data || file.path || !bounded.attachments[index]?.missing) {
       attachments.push(file);
       continue;
     }
-    const fingerprint = draftFingerprint(file.data);
+    didSpill = true;
+    const fingerprint = attachmentDataMetrics(file).fingerprint;
     let produced = files.get(file.id);
     if (produced?.fingerprint !== fingerprint) {
       const path = await invoke<string>("write_attachment", { name: file.name, data: file.data });
@@ -138,17 +276,21 @@ async function payloadFor(sessionId: string, snapshot: ComposerDraft): Promise<s
     }
     attachments.push({ ...file, path: produced.path, data: undefined, missing: undefined });
   }
-  const draft = persistableDraft({ ...snapshot, attachments });
-  if (draft && composerDraftBytes(draft) > COMPOSER_DRAFT_MAX_BYTES) {
+  const prepared = didSpill
+    ? persistableDraftWithBytes({ ...snapshot, attachments })
+    : boundedResult;
+  if (!prepared) return { draft: null, fingerprint: null };
+  if (prepared.bytes > COMPOSER_DRAFT_MAX_BYTES) {
     throw new Error(
       "This draft is too large to save. Reduce its text or attachment metadata and retry.",
     );
   }
-  return draft ? JSON.stringify(draft) : null;
+  const draft: ComposerDraft =
+    prepared.draft.mcpTags.length > 0
+      ? { ...prepared.draft, mcpTags: JSON.parse(JSON.stringify(prepared.draft.mcpTags)) }
+      : prepared.draft;
+  return { draft, fingerprint: composerDraftFingerprint(draft) };
 }
-
-const payloadFingerprint = (payload: string | null): string | null =>
-  payload === null ? null : draftFingerprint(payload);
 
 /**
  * The row is known absent after a confirmed clear, so the per-session entry
@@ -156,6 +298,7 @@ const payloadFingerprint = (payload: string | null): string | null =>
  * listing records the absence; without a successful listing the entry stays.
  */
 function forgetClearedRow(sessionId: string): void {
+  compactTextBaselines.delete(sessionId);
   if (!listedSessions) return;
   written.delete(sessionId);
   listedSessions.delete(sessionId);
@@ -183,24 +326,112 @@ function write(sessionId: string, parent?: PersistenceWork): Promise<void> {
         if (!isPersistableId(sessionId)) return;
         const snapshot = composerDraftOf(sessionId);
         const pending = (async () => {
-          const payload = await payloadFor(sessionId, snapshot);
-          const fingerprint = payloadFingerprint(payload);
           const baseline = written.has(sessionId)
             ? written.get(sessionId)
             : listedSessions && !listedSessions.has(sessionId)
               ? null
               : undefined;
+          if (
+            baseline &&
+            typeof baseline === "object" &&
+            !failedDrafts.has(sessionId) &&
+            matchesHydratedBaselineFast(baseline, snapshot)
+          ) {
+            notifyPersisted(sessionId, snapshot);
+            if (sameDraft(snapshot, composerDraftOf(sessionId))) dirty.delete(sessionId);
+            return;
+          }
+          const compact = !failedDrafts.has(sessionId)
+            ? compactTextBaselines.get(sessionId)
+            : undefined;
+          if (compact && matchesCompactTextBaseline(compact, snapshot)) {
+            if (snapshot.text === compact.text) {
+              notifyPersisted(sessionId, snapshot);
+              if (sameDraft(snapshot, composerDraftOf(sessionId))) dirty.delete(sessionId);
+              return;
+            }
+            if (snapshot.text.length <= COMPOSER_DRAFT_MAX_BYTES) {
+              let compactApplied = false;
+              let nextCompactToken: string | undefined;
+              try {
+                const result = await localHostRequest<ComposerDraftsWriteResult | null | undefined>(
+                  "composerDrafts.set",
+                  {
+                    sessionId,
+                    textPatch: { text: snapshot.text, baseToken: compact.token },
+                  },
+                );
+                if (result && typeof result === "object" && result.applied === true) {
+                  compactApplied = true;
+                  if (typeof result.compactTextToken === "string" && result.compactTextToken) {
+                    nextCompactToken = result.compactTextToken;
+                  }
+                } else {
+                  compactTextBaselines.delete(sessionId);
+                }
+              } catch (error: unknown) {
+                compactTextBaselines.delete(sessionId);
+                if (isCompactPatchUnsupportedError(error)) {
+                  compactTextBaselines.clear();
+                } else {
+                  throw error;
+                }
+              }
+              if (compactApplied) {
+                work.confirmRecovery();
+                failedDrafts.delete(sessionId);
+                if (nextCompactToken) {
+                  compactTextBaselines.set(sessionId, {
+                    ...compact,
+                    token: nextCompactToken,
+                    text: snapshot.text,
+                  });
+                } else {
+                  compactTextBaselines.delete(sessionId);
+                }
+                written.set(sessionId, {
+                  kind: "hydrated",
+                  envelopeFingerprint: draftEnvelopeFingerprint(snapshot),
+                  tokens: compact.tokens,
+                });
+                notifyPersisted(sessionId, snapshot);
+                if (sameDraft(snapshot, composerDraftOf(sessionId))) dirty.delete(sessionId);
+                return;
+              }
+            }
+          }
+          const { draft, fingerprint } = await prepareDraft(sessionId, snapshot);
           if (baseline === fingerprint && !failedDrafts.has(sessionId)) {
             notifyPersisted(sessionId, snapshot);
             if (sameDraft(snapshot, composerDraftOf(sessionId))) dirty.delete(sessionId);
             return;
           }
-          if (payload === null) await localHostRequest("composerDrafts.clear", { sessionId });
-          else
-            await localHostRequest("composerDrafts.set", {
-              sessionId,
-              draft: JSON.parse(payload),
-            });
+          if (draft === null) {
+            await localHostRequest("composerDrafts.clear", { sessionId });
+            compactTextBaselines.delete(sessionId);
+          } else {
+            const result = await localHostRequest<ComposerDraftsWriteResult | null | undefined>(
+              "composerDrafts.set",
+              {
+                sessionId,
+                draft,
+              },
+            );
+            if (
+              result &&
+              typeof result === "object" &&
+              typeof result.compactTextToken === "string" &&
+              result.compactTextToken &&
+              snapshot.attachments.length > 0
+            ) {
+              compactTextBaselines.set(
+                sessionId,
+                buildCompactTextBaseline(result.compactTextToken, snapshot),
+              );
+            } else {
+              compactTextBaselines.delete(sessionId);
+            }
+          }
           work.confirmRecovery();
           failedDrafts.delete(sessionId);
           written.set(sessionId, fingerprint);
@@ -218,6 +449,7 @@ function write(sessionId: string, parent?: PersistenceWork): Promise<void> {
       { parent },
     )
     .catch((error: unknown) => {
+      compactTextBaselines.delete(sessionId);
       failedDrafts.add(sessionId);
       throw error;
     });
@@ -424,19 +656,23 @@ export async function hydrateComposerDrafts(): Promise<void> {
       // No time budget: boot keeps its loading shell (with retry) until the saved
       // drafts are in the cache. Resolving early would mount composers on empty
       // drafts and leave `draftsLoaded` false for the life of the window.
-      const rows = await draftPersistence.run(
+      const listed = await draftPersistence.run(
         "profile",
         "draft-list",
         async (read) => {
-          const result = await localHostRequest<{ drafts: { sessionId?: unknown }[] }>(
-            "composerDrafts.list",
-          );
+          const result = await localHostRequest<ComposerDraftsListResult>("composerDrafts.list");
           read.confirmRecovery();
-          return result.drafts;
+          return result;
         },
         { parent: work },
       );
+      const rows = listed?.drafts;
+      const compactTokens =
+        listed?.compactTextTokens && typeof listed.compactTextTokens === "object"
+          ? listed.compactTextTokens
+          : undefined;
       if (Array.isArray(rows)) {
+        compactTextBaselines.clear();
         listedSessions = new Set(
           rows.flatMap((row) =>
             row && typeof row === "object" && typeof row.sessionId === "string"
@@ -444,7 +680,15 @@ export async function hydrateComposerDrafts(): Promise<void> {
               : [],
           ),
         );
-        await Promise.all(rows.map((row) => hydrateRow(row, startedAt, work)));
+        await Promise.all(
+          rows.map((row) => {
+            const token =
+              row && typeof row === "object" && typeof row.sessionId === "string"
+                ? compactTokens?.[row.sessionId]
+                : undefined;
+            return hydrateRow(row, startedAt, work, token);
+          }),
+        );
         setDraftsLoaded(true);
         work.confirmRecovery();
       }
@@ -468,6 +712,7 @@ async function hydrateRow(
   row: unknown,
   startedAt: number,
   parent?: PersistenceWork,
+  compactToken?: string,
 ): Promise<void> {
   if (!row || typeof row !== "object") return;
   const { sessionId, draft } = row as { sessionId?: unknown; draft?: unknown };
@@ -497,11 +742,18 @@ async function hydrateRow(
           // The row still holds the dropped attachments: replace it, even if
           // nothing is left of the draft.
           written.set(sessionId, STALE);
+          compactTextBaselines.delete(sessionId);
           schedule(sessionId, work);
         } else {
           // What is on disk is what was just loaded; the next change replaces it.
-          const persistable = persistableDraft(composerDraftOf(sessionId));
-          if (persistable) written.set(sessionId, draftFingerprint(JSON.stringify(persistable)));
+          const current = composerDraftOf(sessionId);
+          const baseline = hydratedBaselineFor(current);
+          if (baseline !== undefined) written.set(sessionId, baseline);
+          if (typeof compactToken === "string" && compactToken && current.attachments.length > 0) {
+            compactTextBaselines.set(sessionId, buildCompactTextBaseline(compactToken, current));
+          } else {
+            compactTextBaselines.delete(sessionId);
+          }
         }
       }
       work.confirmRecovery();

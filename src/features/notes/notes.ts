@@ -131,21 +131,29 @@ const MAX_CACHED_NOTE_BODIES = 8;
 // Fulfilled local Native results only, scoped to this renderer/profile lifetime.
 // Reading this data never refreshes a file grant or bypasses the asset protocol.
 const noteImagePathCache = new Map<string, string>();
-let noteImagePathGeneration = {};
+let pendingImagePaths = new Map<string, Promise<string>>();
 const MAX_CACHED_NOTE_IMAGE_PATHS = 256;
+// ASCII data URLs. Leave room for the largest permitted 20 MiB image after base64.
+const MAX_CACHED_NOTE_IMAGE_CHARS = 32 * 1024 * 1024;
+let noteImageChars = 0;
+function dropNoteImagePath(asset: string) {
+  noteImageChars -= noteImagePathCache.get(asset)?.length ?? 0;
+  noteImagePathCache.delete(asset);
+}
 export function peekNoteImagePath(asset: string): string | null {
   return noteImagePathCache.get(asset) ?? null;
 }
 /** Discard derived display data on a physical profile/window reset, not note writes. */
 export function invalidateNoteImagePaths() {
-  noteImagePathGeneration = {};
+  pendingImagePaths = new Map();
   noteImagePathCache.clear();
+  noteImageChars = 0;
 }
 export function forgetNoteImagePaths(id: string) {
-  noteImagePathGeneration = {};
+  pendingImagePaths = new Map();
   const prefix = `/note-assets/${id}/`;
   for (const asset of noteImagePathCache.keys())
-    if (asset.startsWith(prefix)) noteImagePathCache.delete(asset);
+    if (asset.startsWith(prefix)) dropNoteImagePath(asset);
 }
 
 function cacheNoteDetail(note: Note) {
@@ -300,6 +308,13 @@ export async function readNoteImage(
   return localHostRequest<{ mimeType: string; dataBase64: string }>("notes.images.read", { asset });
 }
 
+/** Eviction must not hide a mounted image. A profile reset must discard an old result. */
+export async function noteImageForDisplay(asset: string) {
+  const generation = pendingImagePaths;
+  const path = await resolveNoteImagePath(asset);
+  return generation === pendingImagePaths ? path : undefined;
+}
+
 /** A `data:` URL for a note image; the renderer owns no files, so the Host serves the bytes. */
 export async function resolveNoteImagePath(asset: string, parent?: NoteInputWork): Promise<string> {
   // A rendered image can consume an already fulfilled result while admission is
@@ -307,25 +322,38 @@ export async function resolveNoteImagePath(asset: string, parent?: NoteInputWork
   const cached = !parent && peekNoteImagePath(asset);
   if (cached) return cached;
   const work = requireNoteWork("note-image-path", parent);
-  const generation = noteImagePathGeneration;
+  const generation = pendingImagePaths;
   try {
+    const pending = !parent && generation.get(asset);
+    if (pending) return await pending;
     const args = { asset };
-    return await beginNoteServiceIntent("notes_image_path", args, work).execute(
+    const read = beginNoteServiceIntent("notes_image_path", args, work).execute(
       async () => {
         const image = await readNoteImage(asset);
         return `data:${image.mimeType};base64,${image.dataBase64}`;
       },
       (path) => {
-        if (generation !== noteImagePathGeneration)
+        if (generation !== pendingImagePaths)
           throw new Error("Image path source changed before display preparation.");
         if (typeof path !== "string" || !path)
           throw new Error("Image path resolution was not observed.");
-        noteImagePathCache.delete(asset);
+        dropNoteImagePath(asset);
         noteImagePathCache.set(asset, path);
-        while (noteImagePathCache.size > MAX_CACHED_NOTE_IMAGE_PATHS)
-          noteImagePathCache.delete(noteImagePathCache.keys().next().value!);
+        noteImageChars += path.length;
+        while (
+          noteImagePathCache.size > MAX_CACHED_NOTE_IMAGE_PATHS ||
+          noteImageChars > MAX_CACHED_NOTE_IMAGE_CHARS
+        )
+          dropNoteImagePath(noteImagePathCache.keys().next().value!);
       },
     );
+    if (parent) return await read;
+    generation.set(asset, read);
+    try {
+      return await read;
+    } finally {
+      generation.delete(asset);
+    }
   } finally {
     work();
   }

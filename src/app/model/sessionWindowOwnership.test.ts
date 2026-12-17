@@ -154,3 +154,33 @@ it("scopes remote session ownership to the physical environment", async () => {
   );
   expect(() => store.remoteSessionOwnershipKey("/local", "same")).toThrow();
 });
+
+it("opens locally only after native confirmation when the other window closed its tab", async () => {
+  const store = await import("./sessionWindowOwnership");
+  store.configureSessionWindowFocus(api.focus);
+  api.invoke
+    .mockResolvedValueOnce({ status: "other", sessionId: "a", ownerWindowLabel: "old" })
+    .mockResolvedValueOnce({ status: "owned", tokens: { a: "new" } });
+  api.focus.mockRejectedValueOnce(new store.SessionOwnerChanged());
+  const finish = await store.reserveSessionWindow(["a"]);
+  expect(finish).toBeTypeOf("function");
+  await finish?.();
+  expect(api.invoke).toHaveBeenLastCalledWith("release_session_windows", { tokens: { a: "new" } });
+});
+
+it("follows a transferred session once and never bypasses an unchanged live owner", async () => {
+  const store = await import("./sessionWindowOwnership");
+  store.configureSessionWindowFocus(api.focus);
+  const other = (ownerWindowLabel: string) => ({
+    status: "other",
+    sessionId: "a",
+    ownerWindowLabel,
+  });
+  api.invoke.mockResolvedValueOnce(other("old")).mockResolvedValue(other("current"));
+  api.focus.mockRejectedValueOnce(new store.SessionOwnerChanged());
+  expect(await store.reserveSessionWindow(["a"], "child")).toBeNull();
+  expect(api.focus).toHaveBeenLastCalledWith("current", "a", "child");
+  api.focus.mockRejectedValueOnce(new store.SessionOwnerChanged());
+  await expect(store.reserveSessionWindow(["a"])).rejects.toBeInstanceOf(store.SessionOwnerChanged);
+  expect(api.focus).toHaveBeenCalledTimes(3);
+});

@@ -273,11 +273,13 @@ export class HostAssistantOwnerQuestions {
   }
   async dueSnoozed(): Promise<AssistantOwnerQuestion[]> {
     await this.ready;
-    const rows = await this.store.db
-      .prepare(
-        "SELECT value FROM assistant_owner_questions WHERE json_extract(value,'$.status')='snoozed' AND json_extract(value,'$.snoozedUntil')<=? LIMIT 20",
-      )
-      .all(this.now());
+    const rows = await this.store.db.readScope(() =>
+      this.store.db
+        .prepare(
+          "SELECT value FROM assistant_owner_questions WHERE json_extract(value,'$.status')='snoozed' AND json_extract(value,'$.snoozedUntil')<=? LIMIT 20",
+        )
+        .all(this.now()),
+    );
     return rows.map((row) => AssistantOwnerQuestionSchema.parse(JSON.parse(row.value)));
   }
   async ask(

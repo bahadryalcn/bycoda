@@ -34,9 +34,11 @@ export async function desktopAttachmentInventory(
   );
   if (fallbackQueueId) queues.add(fallbackQueueId);
   if (queues.size > MAX_QUEUES) throw new Error("Too many saved queues to inventory");
-  const [saved, drafts] = await Promise.all([
+  // Finish all storage reads before sampling live IDs. A file can be acquired during an outbox read.
+  const [saved, drafts, pending] = await Promise.all([
     queues.size ? savedQueues([...queues]) : Promise.resolve<Record<string, string[]>>({}),
-    savedDrafts(),
+    savedDrafts(shellId),
+    durableRemoteAttachmentIds(environmentId, project, shellId),
   ]);
   // Unsent messages are kept under the chat, and under the tab until the chat exists. Each has its
   // own row, which ends with that id.
@@ -54,7 +56,7 @@ export async function desktopAttachmentInventory(
         ...unsentAttachmentIds(unsent),
       ]),
     ],
-    pending: await durableRemoteAttachmentIds(environmentId, project, shellId),
+    pending,
   };
   for (const id of queues)
     sources[`queue:${id}`] = [
@@ -68,11 +70,15 @@ export async function globalDesktopAttachmentInventory(
   _sessionId: string,
   environmentId: string,
 ): Promise<Record<string, string[]>> {
-  const [saved, drafts] = await Promise.all([savedQueues(), savedDrafts()]);
+  const [saved, drafts, pending] = await Promise.all([
+    savedQueues(),
+    savedDrafts(),
+    durableRemoteAttachmentIds(environmentId),
+  ]);
   return {
     draft: [...new Set([...[...drafts.values()].flat(), ...allComposerAttachmentIds()])],
     queues: [...new Set([...Object.values(saved).flat(), ...liveRemoteQueueAttachmentIds()])],
-    pending: await durableRemoteAttachmentIds(environmentId),
+    pending,
   };
 }
 
@@ -99,9 +105,12 @@ async function savedQueues(sessionIds?: string[]): Promise<Record<string, string
   );
 }
 
-/** The attachment ids of every composer draft the Host holds, per conversation. */
-async function savedDrafts(): Promise<Map<string, string[]>> {
-  const raw = await localHostRequest<{ drafts?: unknown }>("composerDrafts.list");
+/** The attachment ids of one tab and unsent rows, or every draft for orphan recovery. */
+async function savedDrafts(sessionId?: string): Promise<Map<string, string[]>> {
+  const raw = await localHostRequest<{ drafts?: unknown }>("composerDrafts.list", {
+    scope: "attachments",
+    sessionId,
+  });
   if (!raw || !Array.isArray(raw.drafts)) throw new Error("Invalid saved attachment inventory");
   const drafts = new Map<string, string[]>();
   for (const row of raw.drafts as { sessionId?: unknown; draft?: unknown }[]) {

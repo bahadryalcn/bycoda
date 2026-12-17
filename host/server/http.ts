@@ -38,6 +38,7 @@ import { assertResponseFits, HostResultTooLargeError } from "./http-result-limit
 import type { HttpToolRequest } from "./http-tool-context";
 import {
   dispatchOwnerRpc,
+  hasOwnerRpcMethod,
   HostStoppingError,
   isInternalFailure,
   OwnerRpcCancelledError,
@@ -866,7 +867,7 @@ export function createHttpRuntime(
               if (syncMethod) syncAdmittedAt = monotonicNow();
               // Only registered names are recorded; a held long poll is never a stall suspect.
               const done = trackRpc(
-                getHostRpcMethod(method) ? method : "unknown",
+                hasOwnerRpcMethod(method) ? method : "unknown",
                 undefined,
                 slowRpcThresholdMs(method, params) > slowRpcThresholdMs("", {}),
               );

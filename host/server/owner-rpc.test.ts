@@ -14,6 +14,7 @@ import { SSH_SOURCE_METHODS } from "../devices/ssh/ssh-source-rpc";
 import { ProviderBinaryUnavailableError } from "../process";
 import {
   dispatchOwnerRpc,
+  hasOwnerRpcMethod,
   HOST_STOP_GRACE_MS,
   HostStoppingError,
   isInternalFailure,
@@ -148,6 +149,14 @@ it("reports a call that queued past its threshold before a quick handler", async
     /slow call method=machine\.changes ms=0 traceId=r[0-9a-z]+ transport=http totalMs=6000 admissionMs=6000 handlerMs=0 heldWaitMs=1000 thresholdMs=3000/,
   );
   expect(log).not.toContain("private-token");
+});
+
+it("recognizes owner-only methods for stall attribution without accepting arbitrary labels", () => {
+  expect(hasOwnerRpcMethod("git.diff")).toBe(true);
+  expect(hasOwnerRpcMethod("workspace.run")).toBe(true);
+  expect(hasOwnerRpcMethod("pullRequests.links")).toBe(true);
+  expect(hasOwnerRpcMethod("constructor")).toBe(false);
+  expect(hasOwnerRpcMethod("private/path")).toBe(false);
 });
 
 it("logs only registered workspace command names on failed workspace calls", () => {

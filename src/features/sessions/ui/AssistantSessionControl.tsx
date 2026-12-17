@@ -60,7 +60,7 @@ function LocalControl({
   management: AssistantSessionManagement;
 }) {
   const t = useT(),
-    environmentId = useAssistantSnapshot(selectEnvironmentId);
+    environmentId = useAssistantSnapshot(selectEnvironmentId, Object.is, "profile");
   const [open, setOpen] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),

@@ -346,3 +346,48 @@ it("adopts a cross-session jump in one pass: query, open find and the matching b
     vi.unstubAllGlobals();
   }
 });
+
+it("skips DOM ancestor scans and keybinding reads on unmodified keys while find is closed", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("requestAnimationFrame", () => 1);
+  vi.stubGlobal("cancelAnimationFrame", vi.fn());
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const read = vi.spyOn(Storage.prototype, "getItem");
+  const closest = vi.spyOn(Element.prototype, "closest");
+  try {
+    await act(async () =>
+      root.render(
+        createElement(TranscriptFind, {
+          blocks: [],
+          visible: true,
+          focused: true,
+          onNavigate: () => true,
+        }),
+      ),
+    );
+    read.mockClear();
+    closest.mockClear();
+    const input = document.createElement("textarea");
+    container.append(input);
+    for (const init of [
+      { key: "a", code: "KeyA" },
+      { key: "Backspace", code: "Backspace" },
+      { key: "Enter", code: "Enter" },
+      { key: "Shift", code: "ShiftLeft", shiftKey: true },
+    ]) {
+      await act(async () => {
+        input.dispatchEvent(new KeyboardEvent("keydown", { ...init, bubbles: true }));
+      });
+    }
+    expect(read).not.toHaveBeenCalled();
+    expect(closest).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    read.mockRestore();
+    closest.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});

@@ -99,6 +99,21 @@ describe("runProviderOperation", () => {
     await expect(runProviderOperation(operation, { signal: controller.signal })).rejects.toThrow();
     expect(calls).toEqual([]);
   });
+
+  it("stops immediately without retrying or cancelling stale ids when the operation is gone or Host is updating", async () => {
+    for (const message of [
+      "This provider operation is no longer running.",
+      "Machine is unreachable. This app is updating bycoda Host on this computer; it answers again in about a minute.",
+    ]) {
+      calls.length = 0;
+      poll = async () => {
+        throw new Error(message);
+      };
+      await expect(runProviderOperation(operation)).rejects.toThrow(message);
+      expect(calls.filter((command) => command === "provider.poll")).toHaveLength(1);
+      expect(calls).not.toContain("provider.cancel");
+    }
+  });
 });
 
 describe("reviveProviderError", () => {

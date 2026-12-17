@@ -404,6 +404,9 @@ export class StoreDatabase {
   get ownsScope(): boolean {
     return this.owners.getStore()?.phase === "open";
   }
+  get ownsReadScope(): boolean {
+    return !!this.readLeases.getStore();
+  }
   get restartRequired(): boolean {
     return !!this.failed;
   }

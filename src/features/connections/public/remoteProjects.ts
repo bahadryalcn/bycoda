@@ -5,5 +5,6 @@ export {
   remoteProjectsOn,
   remoteProjectFor,
   rememberRemoteProject,
+  subscribeRemoteProjects,
 } from "../model/remoteProjects";
 export { useRemoteProjectsOn } from "../model/useRemoteProject";

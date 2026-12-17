@@ -1,10 +1,18 @@
 import { invoke } from "@tauri-apps/api/core";
 import { errorText } from "../../../shared/lib/errors";
+import { pathKey } from "../../../shared/lib/paths";
 import { withTimeout } from "../../../shared/lib/withTimeout";
 import { LIVE_STREAM_RPC } from "../../../shared/model/host-contracts/live-stream";
 import { backgroundMachineFor, hostProjectFor } from "../../automations/model/hostAutomationClient";
-import { machineCapabilities } from "../../automations/model/machineSnapshot";
-import { remoteRequest } from "./connections";
+import { machineCapabilities, machineProjects } from "../../automations/model/machineSnapshot";
+import { cachedRemoteSessionSummary, remoteRequest } from "./connections";
+import {
+  localHostIdentity,
+  localHostProject,
+  localHostSessionRow,
+  sameLocalHostFolder,
+  subscribeLocalHost,
+} from "./localHostState";
 import { acquireRemoteHostRuntime } from "./remoteMachineChannel";
 import { bindMachineEnvironment } from "./remoteLifecycle";
 import {
@@ -14,7 +22,7 @@ import {
   type DeviceStreamChunk,
 } from "../../../shared/model/host-contracts/native-devices";
 import { subscribeRemoteRecovered } from "./remoteHealth";
-import { parseRemotePath } from "./remoteProjects";
+import { parseRemotePath, subscribeRemoteProjects } from "./remoteProjects";
 import type { RemoteMachine } from "./protocol";
 import {
   dedupeHostToolMachines,
@@ -31,16 +39,61 @@ type ResolvedHost = { machine: RemoteMachine; projectId: string };
 /** Resolving a local project may spawn the host launcher, so one answer per
  * project is shared by every tool request. Failures are never kept. */
 const resolved = new Map<string, Promise<ResolvedHost>>();
+const resolvedLocalProjectIds = new Map<string, { projectId: string; knownInIndex: boolean }>();
 const toolHosts = new Map<string, Promise<RemoteMachine>>();
+
+function localIdentityKey(): string {
+  const identity = localHostIdentity();
+  return identity ? `${identity.machineId}\n${identity.environmentId}` : "";
+}
+
+let lastLocalIdentityKey = localIdentityKey();
 
 export function invalidateFeatureHosts() {
   resolved.clear();
+  resolvedLocalProjectIds.clear();
   toolHosts.clear();
+  lastLocalIdentityKey = localIdentityKey();
 }
 
+function invalidateLocalFeatureHosts() {
+  const nextIdentity = localIdentityKey();
+  if (nextIdentity !== lastLocalIdentityKey) {
+    lastLocalIdentityKey = nextIdentity;
+    for (const cwd of resolved.keys()) {
+      if (!parseRemotePath(cwd)) resolved.delete(cwd);
+    }
+    resolvedLocalProjectIds.clear();
+    toolHosts.delete("local");
+    return;
+  }
+  for (const [cwd, entry] of resolvedLocalProjectIds) {
+    const current = localHostProject(cwd)?.id;
+    if (entry.knownInIndex) {
+      if (current !== entry.projectId) {
+        resolved.delete(cwd);
+        resolvedLocalProjectIds.delete(cwd);
+      }
+    } else if (current === entry.projectId) {
+      entry.knownInIndex = true;
+    } else if (current !== undefined) {
+      resolved.delete(cwd);
+      resolvedLocalProjectIds.delete(cwd);
+    }
+  }
+}
+
+function invalidateRemoteFeatureHosts() {
+  for (const cwd of resolved.keys()) {
+    if (parseRemotePath(cwd)) resolved.delete(cwd);
+  }
+}
+
+subscribeLocalHost(invalidateLocalFeatureHosts);
 if (typeof window !== "undefined") {
   window.addEventListener("bycoda:remote-machines", invalidateFeatureHosts);
   subscribeRemoteRecovered(invalidateFeatureHosts);
+  subscribeRemoteProjects(invalidateRemoteFeatureHosts);
 }
 
 async function resolveHost(cwd: string): Promise<ResolvedHost> {
@@ -97,6 +150,43 @@ function isSessionScopeRefusal(error: unknown): boolean {
   return SESSION_SCOPE_REFUSAL.test(errorText(error));
 }
 
+/**
+ * When a folder has alias Host project rows (e.g. different Windows path spellings), a session
+ * may live under a sibling row for the exact same folder. Only resolve an alias proven to point
+ * at the same folder on the same machine; never cross into a different project.
+ */
+async function resolveSessionProjectId(
+  cwd: string,
+  machine: RemoteMachine,
+  projectId: string,
+  sessionId: unknown,
+): Promise<string> {
+  if (typeof sessionId !== "string" || !sessionId) return projectId;
+  const remote = parseRemotePath(cwd);
+  if (!remote) {
+    const identity = localHostIdentity();
+    if (
+      !identity ||
+      identity.machineId !== machine.id ||
+      identity.environmentId !== machine.environmentId
+    )
+      return projectId;
+    const row = localHostSessionRow(sessionId);
+    if (row && row.projectId !== projectId && sameLocalHostFolder(row.projectId, projectId))
+      return row.projectId;
+    return projectId;
+  }
+  if (typeof cachedRemoteSessionSummary !== "function" || typeof machineProjects !== "function")
+    return projectId;
+  const summary = cachedRemoteSessionSummary(cwd, sessionId);
+  if (!summary?.projectId || summary.projectId === projectId) return projectId;
+  const projects = await machineProjects(machine).catch(() => []);
+  const alias = projects.find(
+    (entry) => entry.id === summary.projectId && pathKey(entry.cwd) === pathKey(remote.hostPath),
+  );
+  return alias ? alias.id : projectId;
+}
+
 export async function hostFeatureRequest<T>(
   cwd: string,
   capability: string,
@@ -104,12 +194,30 @@ export async function hostFeatureRequest<T>(
   params: Record<string, unknown> = {},
 ): Promise<T> {
   const { machine, projectId } = await featureHost(cwd, capability);
+  if (!parseRemotePath(cwd)) {
+    resolvedLocalProjectIds.set(cwd, {
+      projectId,
+      knownInIndex: localHostProject(cwd)?.id === projectId,
+    });
+  }
+  const effectiveProjectId = await resolveSessionProjectId(
+    cwd,
+    machine,
+    projectId,
+    params.sessionId,
+  );
   try {
-    return await remoteRequest<T>(machine.id, method, { ...params, projectId });
+    return await remoteRequest<T>(machine.id, method, {
+      ...params,
+      projectId: effectiveProjectId,
+    });
   } catch (error) {
     // A removed project or replaced machine must be resolved again next time;
     // a session-only refusal does not invalidate the project's Host mapping.
-    if (!isSessionScopeRefusal(error)) resolved.delete(cwd);
+    if (!isSessionScopeRefusal(error)) {
+      resolved.delete(cwd);
+      resolvedLocalProjectIds.delete(cwd);
+    }
     throw error;
   }
 }

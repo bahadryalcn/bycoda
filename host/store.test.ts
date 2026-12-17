@@ -1266,6 +1266,37 @@ it("keeps session revisions in bounded metadata memory after the first indexed r
   expect((await reopened.sessionStateMetadata("metadata"))?.status).toBe("idle");
   expect(prepare).toHaveBeenCalledTimes(1);
 });
+it("reads watch status for one session without loading a project list or a transcript", async () => {
+  const path = join(open(), "watch.db");
+  const initial = new HostStore(path);
+  const project = await initial.addProject("/tmp", "Watch");
+  await initial.save(session("watched", project.id, { archived: true }), {});
+  await initial.close();
+  const store = new HostStore(path);
+  cleanups.push(async () => await store.close());
+  await store.ready;
+  const list = vi.spyOn(store, "summaries");
+  const transcript = vi.spyOn(store, "session");
+  expect(await store.sessionWatchState("missing")).toBeUndefined();
+  expect(await store.sessionWatchState("watched")).toEqual({
+    status: "idle",
+    archived: true,
+    delegated: false,
+  });
+  expect(list).not.toHaveBeenCalled();
+  expect(transcript).not.toHaveBeenCalled();
+  await store.save(
+    session("watched", project.id, { revision: 2, archived: false, status: "running" }),
+    {},
+    { deferred: true },
+  );
+  expect(await store.sessionWatchState("watched")).toEqual({
+    status: "running",
+    archived: false,
+    delegated: false,
+  });
+});
+
 describe("reads beside the writer queue", () => {
   it("serves summaries and projects while a writer scope holds the queue", async () => {
     const store = new HostStore(join(open(), "beside-writer.db"));

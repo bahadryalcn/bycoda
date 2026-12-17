@@ -161,7 +161,9 @@ const findStable = (stableId: string): Entry | undefined =>
   [...entries.values()].find((entry) => entry.stableId === stableId);
 
 async function savedRows(): Promise<SavedRow[]> {
-  const { drafts } = await localHostRequest<{ drafts: SavedRow[] }>("composerDrafts.list");
+  const { drafts } = await localHostRequest<{ drafts: SavedRow[] }>("composerDrafts.list", {
+    scope: "unsent",
+  });
   return drafts;
 }
 

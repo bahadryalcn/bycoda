@@ -1,4 +1,8 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { HostSession } from "../../src/features/connections/model/protocol";
 import {
   PULL_REQUEST_LIMITS,
   pullRequestError,
@@ -8,7 +12,9 @@ import {
   type PullRequestSnapshot,
   type PullRequestWakeNotification,
 } from "../../src/shared/model/host-contracts/pull-requests";
+import { HostAuthorityFenceError } from "../storage/authority-fence";
 import { HostStore } from "../store";
+import { RequestAuthorizationError } from "../store-db";
 import { GITHUB_CAPABILITIES } from "./github/github-provider";
 import type { PullRequestFingerprint, PullRequestProvider } from "./provider";
 import type { PullRequestGit } from "./pull-request-git";
@@ -97,9 +103,12 @@ const print = (
 
 const stores: HostStore[] = [];
 const services: PullRequestService[] = [];
+const tempDirs: string[] = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const service of services.splice(0)) await service.close();
   for (const store of stores.splice(0)) await store.close();
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function setup(options: { git?: PullRequestGit } = {}) {
@@ -168,6 +177,7 @@ function setup(options: { git?: PullRequestGit } = {}) {
         projectId: id === "other" ? "p2" : "p1",
         session: { cwd: "/repo", worktreeCwd: "" },
       }),
+      membership: async (id) => ({ projectId: id === "other" ? "p2" : "p1" }),
     },
     git: options.git,
     clock: () => clock.now,
@@ -274,6 +284,7 @@ describe("pull request service reads", () => {
       },
       sessions: {
         session: async () => ({ projectId: "p1", session: { cwd: "/repo", worktreeCwd: "" } }),
+        membership: async () => ({ projectId: "p1" }),
       },
       git,
       streamId: "stream-2",
@@ -803,5 +814,308 @@ describe("snapshotOf", () => {
     expect(snapshot).not.toHaveProperty("body");
     expect(snapshot).not.toHaveProperty("checkRuns");
     expect(snapshot.headSha).toBe(HEAD);
+  });
+});
+
+describe("narrow session membership and read-pool isolation", () => {
+  const makeSession = (
+    id: string,
+    projectId: string,
+    cwd: string,
+    overrides: Partial<HostSession> = {},
+  ): HostSession =>
+    ({
+      projectId,
+      revision: 1,
+      status: "idle",
+      updatedAt: 1_000,
+      session: {
+        id,
+        cwd,
+        title: `Session ${id}`,
+        harness: "codex",
+        model: "codex:test",
+        runtimeMode: "supervised",
+        blocks: [],
+      },
+      ...overrides,
+    }) as unknown as HostSession;
+
+  const within = <T>(work: Promise<T>, label: string) =>
+    Promise.race([
+      work,
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error(`${label} stalled behind writer`)), 2_000),
+      ),
+    ]);
+
+  function realService(store: HostStore, details: Map<number, PullRequestDetail>) {
+    const provider = {
+      capabilities: GITHUB_CAPABILITIES,
+      snapshots: vi.fn(async (refs: readonly PullRequestRef[]) =>
+        refs.map((entry) => {
+          const found = details.get(entry.number);
+          return found
+            ? snapshotOf(found)
+            : { ref: entry, error: "PULL_REQUEST_NOT_FOUND: no such pull request" };
+        }),
+      ),
+      detail: vi.fn(async (entry: PullRequestRef) => {
+        const found = details.get(entry.number);
+        if (!found) throw pullRequestError("NOT_FOUND", "no such pull request");
+        return found;
+      }),
+      activity: vi.fn(async () => activity),
+      fingerprints: vi.fn(async () => []),
+      quota: () => ({ resources: [] }),
+    };
+    const storage = new PullRequestStorage(store);
+    const sessionSpy = vi.fn((id: string) => store.session(id));
+    const service = new PullRequestService({
+      provider: provider as unknown as PullRequestProvider,
+      storage,
+      archive: { record: vi.fn(async () => undefined), forget: vi.fn(async () => undefined) },
+      projects: {
+        project: (id) => store.project(id),
+        resolveWorktree: async (_root, requested) => String(requested),
+      },
+      // Mirrors host/server/projects.ts wiring: no custom membership callback supplied.
+      sessions: { session: sessionSpy },
+      streamId: "real-stream",
+    });
+    services.push(service);
+    return { service, storage, sessionSpy };
+  }
+
+  it("serves read-only links on a cold store without waiting on the writer or reading full snapshots", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bycoda-pr-reads-"));
+    tempDirs.push(dir);
+    const dbPath = join(dir, "host.db");
+    const details = new Map<number, PullRequestDetail>([[1, detail(1)]]);
+
+    const seedStore = new HostStore(dbPath);
+    stores.push(seedStore);
+    await seedStore.ready;
+    const p1 = await seedStore.addProject(join(dir, "p1"), "P1");
+    const p2 = await seedStore.addProject(join(dir, "p2"), "P2");
+    await seedStore.save(makeSession("s1", p1.id, p1.cwd), { type: "created" });
+    await seedStore.save(makeSession("s2", p2.id, p2.cwd), { type: "created" });
+    const seed = realService(seedStore, details);
+    await seed.service.linkSet(p1.id, "s1", ref(1), "user");
+    await seed.service.cache.flush();
+    await seed.service.close();
+    await seedStore.close();
+
+    // Reopen on disk so the session cache and PR read cache are both genuinely cold.
+    const coldStore = new HostStore(dbPath);
+    stores.push(coldStore);
+    await coldStore.ready;
+    const cold = realService(coldStore, details);
+    await cold.storage.ready();
+
+    const preparedSql: string[] = [];
+    const origPrepare = coldStore.db.prepare.bind(coldStore.db);
+    vi.spyOn(coldStore.db, "prepare").mockImplementation((sql: string) => {
+      preparedSql.push(sql);
+      return origPrepare(sql);
+    });
+
+    let writerScopes = 0;
+    const origScope = coldStore.db.scope.bind(coldStore.db);
+    vi.spyOn(coldStore.db, "scope").mockImplementation((...args) => {
+      if (!coldStore.db.ownsScope) writerScopes += 1;
+      return origScope(...args);
+    });
+
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const held = coldStore.db.storeScope(async () => {
+      entered.resolve();
+      await release.promise;
+    });
+    await entered.promise;
+    writerScopes = 0;
+    preparedSql.length = 0;
+
+    try {
+      const [listed, legacy, target] = await within(
+        Promise.all([
+          cold.service.listLinks(p1.id, "s1"),
+          cold.service.legacyLinked(p1.id, "s1"),
+          cold.service.sessionTarget(p1.id, "s1", {
+            url: "https://github.com/acme/app/pull/1",
+          }),
+        ]),
+        "read-only PR queries beside open writer",
+      );
+      expect(listed.links).toHaveLength(1);
+      expect(listed.links[0]!.snapshot?.ref).toEqual(ref(1));
+      expect(legacy.watches).toHaveLength(1);
+      expect(legacy.watches[0]!.number).toBe(1);
+      expect(target).toEqual(ref(1));
+
+      await expect(
+        within(cold.service.listLinks(p1.id, "s2"), "cross-project refusal"),
+      ).rejects.toThrow("Session belongs to another project.");
+      await expect(
+        within(cold.service.listLinks(p1.id, "missing"), "missing session refusal"),
+      ).rejects.toThrow("Session not found on this machine");
+    } finally {
+      release.resolve();
+      await held;
+    }
+
+    expect(cold.sessionSpy).not.toHaveBeenCalled();
+    expect(writerScopes).toBe(0);
+    expect(preparedSql.some((sql) => /\bFROM\s+sessions\b/i.test(sql))).toBe(false);
+    expect(preparedSql.some((sql) => /\bFROM\s+session_state\b/i.test(sql))).toBe(true);
+  });
+
+  it("preserves committed pending, in-flight flushing, and transaction isolation semantics", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bycoda-pr-tx-"));
+    tempDirs.push(dir);
+    const store = new HostStore(join(dir, "host.db"));
+    stores.push(store);
+    await store.ready;
+    const p1 = await store.addProject(join(dir, "p1"), "P1");
+    const p2 = await store.addProject(join(dir, "p2"), "P2");
+    const s1 = makeSession("s1", p1.id, p1.cwd);
+    await store.save(s1, { type: "created" });
+
+    const { service, storage, sessionSpy } = realService(store, new Map([[1, detail(1)]]));
+    await storage.ready();
+
+    // Deferred pending write in memory is visible to narrow membership reads.
+    const s1Deferred = makeSession("s1", p1.id, p1.cwd, { revision: 2, updatedAt: 2_000 });
+    await store.save(s1Deferred, { type: "delta" }, { deferred: true });
+    expect((await service.listLinks(p1.id, "s1")).links).toEqual([]);
+    expect(sessionSpy).not.toHaveBeenCalled();
+
+    // In-flight flush (moved from pending -> flushing) remains visible while writer flushes.
+    const flushEntered = Promise.withResolvers<void>();
+    const flushRelease = Promise.withResolvers<void>();
+    const target = store as unknown as { writeJournal(...args: unknown[]): Promise<void> };
+    const origWriteJournal = target.writeJournal.bind(store);
+    target.writeJournal = async (...args: unknown[]) => {
+      flushEntered.resolve();
+      await flushRelease.promise;
+      return origWriteJournal(...args);
+    };
+    const flushing = store.flushAll();
+    await flushEntered.promise;
+    try {
+      expect((await within(service.listLinks(p1.id, "s1"), "in-flight flush read")).links).toEqual(
+        [],
+      );
+    } finally {
+      flushRelease.resolve();
+      await flushing;
+      target.writeJournal = origWriteJournal;
+    }
+
+    // Open transaction: external reads never see uncommitted create/move; writer scope sees its own.
+    const txEntered = Promise.withResolvers<void>();
+    const txRelease = Promise.withResolvers<void>();
+    const tx = store.transaction(async () => {
+      await store.save(makeSession("sNew", p1.id, p1.cwd), { type: "created" });
+      await store.save(makeSession("s1", p2.id, p2.cwd, { revision: 3, updatedAt: 3_000 }), {
+        type: "moved",
+      });
+      // Inside the same writer transaction, reads see the transaction's own uncommitted writes.
+      expect((await service.listLinks(p1.id, "sNew")).links).toEqual([]);
+      expect((await service.listLinks(p2.id, "s1")).links).toEqual([]);
+      txEntered.resolve();
+      await txRelease.promise;
+    });
+    await txEntered.promise;
+    // A mutation submitted during a move must follow the commit, unlike a read.
+    const mutation = service.legacyUnlink(p1.id, "s1", "missing").then(
+      () => "accepted",
+      (error: Error) => error.message,
+    );
+    try {
+      await expect(
+        within(service.listLinks(p1.id, "sNew"), "uncommitted session hidden"),
+      ).rejects.toThrow("Session not found on this machine");
+      expect(
+        (await within(service.listLinks(p1.id, "s1"), "pre-tx membership kept")).links,
+      ).toEqual([]);
+      await expect(
+        within(service.listLinks(p2.id, "s1"), "uncommitted move hidden"),
+      ).rejects.toThrow("Session belongs to another project.");
+    } finally {
+      txRelease.resolve();
+      await tx;
+    }
+
+    // After commit, the new session and moved project membership are visible.
+    expect(await mutation).toBe("Session belongs to another project.");
+    expect((await service.listLinks(p1.id, "sNew")).links).toEqual([]);
+    expect((await service.listLinks(p2.id, "s1")).links).toEqual([]);
+    await expect(service.listLinks(p1.id, "s1")).rejects.toThrow(
+      "Session belongs to another project.",
+    );
+    expect(sessionSpy).not.toHaveBeenCalled();
+  });
+
+  it("enforces host authority fencing and request authorization on narrow membership reads", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bycoda-pr-auth-"));
+    tempDirs.push(dir);
+    const store = new HostStore(join(dir, "host.db"));
+    stores.push(store);
+    await store.ready;
+    const p1 = await store.addProject(join(dir, "p1"), "P1");
+    await store.db
+      .prepare("INSERT INTO host_authority_heads VALUES (?, ?, ?, ?, ?)")
+      .run(store.environmentId, "fenced", 1, "mig-1", "host-active");
+    const fenced = makeSession("fenced", p1.id, p1.cwd, { authorityGeneration: 1 });
+    await store.save(fenced, { type: "created" });
+
+    const { service, storage, sessionSpy } = realService(store, new Map([[1, detail(1)]]));
+    await storage.ready();
+
+    // Matching generation succeeds without loading full snapshot.
+    expect((await service.listLinks(p1.id, "fenced")).links).toEqual([]);
+
+    // Request authorization guard still applies even when the session is buffered in pending.
+    await store.save(
+      makeSession("fenced", p1.id, p1.cwd, {
+        revision: 2,
+        updatedAt: 2_000,
+        authorityGeneration: 1,
+      }),
+      { type: "delta" },
+      { deferred: true },
+    );
+    await expect(
+      store.db.withAuthorization(
+        () => false,
+        () => service.listLinks(p1.id, "fenced"),
+      ),
+    ).rejects.toBeInstanceOf(RequestAuthorizationError);
+
+    // Advancing the authority head fences both pending and stored narrow membership reads.
+    await store.db
+      .prepare("UPDATE host_authority_heads SET generation=2 WHERE session_id='fenced'")
+      .run();
+    await expect(service.listLinks(p1.id, "fenced")).rejects.toBeInstanceOf(
+      HostAuthorityFenceError,
+    );
+
+    // Clear pending by closing/reopening and verify stored summary generation is also fenced.
+    // Closing rejects because the fenced deferred write cannot flush; that is expected.
+    await service.close();
+    stores.splice(stores.indexOf(store), 1);
+    await expect(store.close()).rejects.toBeInstanceOf(HostAuthorityFenceError);
+    const reopened = new HostStore(join(dir, "host.db"));
+    stores.push(reopened);
+    await reopened.ready;
+    const afterReopen = realService(reopened, new Map([[1, detail(1)]]));
+    await afterReopen.storage.ready();
+    await expect(afterReopen.service.listLinks(p1.id, "fenced")).rejects.toBeInstanceOf(
+      HostAuthorityFenceError,
+    );
+    expect(sessionSpy).not.toHaveBeenCalled();
+    expect(afterReopen.sessionSpy).not.toHaveBeenCalled();
   });
 });

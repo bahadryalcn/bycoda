@@ -228,16 +228,7 @@ export function createProjectsRuntime(
     service: pullRequests,
     engine: dependencies.engine,
     sessions: {
-      state: async (sessionId) => {
-        const meta = await store.sessionStateMetadata(sessionId);
-        if (!meta) return undefined;
-        const row = (await store.summaries(meta.projectId)).find((s) => s.id === sessionId);
-        return {
-          status: meta.status,
-          archived: row?.archived === true,
-          delegated: !!row?.delegationParent,
-        };
-      },
+      state: (sessionId) => store.sessionWatchState(sessionId),
       ranOwnEnd: async (sessionId, ref) =>
         ranOwnEndIn((await store.session(sessionId)).session.blocks, ref.number),
     },

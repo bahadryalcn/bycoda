@@ -4,7 +4,12 @@ const statFiles = vi.hoisted(() => vi.fn());
 
 vi.mock("../../../platform/tauri/fs", () => ({ statFiles, statFilesSettled: statFiles }));
 
-import { invalidateWatchedFiles, nudgeWatchedFiles, watchFile } from "./fileWatch";
+import {
+  invalidateWatchedFiles,
+  nudgeWatchedFiles,
+  syncWatchedMtime,
+  watchFile,
+} from "./fileWatch";
 
 describe("file watch", () => {
   const stops: Array<() => void> = [];
@@ -110,5 +115,34 @@ describe("file watch", () => {
 
     await vi.waitFor(() => expect(statFiles).toHaveBeenCalledTimes(2));
     expect(changed).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the known mtime when a post-save check cannot verify the file", async () => {
+    const path = "/repo/saved.md";
+    statFiles
+      .mockResolvedValueOnce([{ path, mtimeMs: 7 }])
+      .mockResolvedValueOnce([{ path, mtimeMs: null, unverified: true }])
+      .mockResolvedValueOnce([{ path, mtimeMs: 7 }]);
+    const changed = vi.fn();
+    stops.push(watchFile(path, changed));
+    await vi.waitFor(() => expect(changed).toHaveBeenCalledOnce());
+    await expect(syncWatchedMtime(path)).resolves.toBeUndefined();
+    nudgeWatchedFiles([path]);
+    await vi.waitFor(() => expect(statFiles).toHaveBeenCalledTimes(3));
+    expect(changed).toHaveBeenCalledOnce();
+  });
+
+  it("does not report an unverified stat as a file deletion", async () => {
+    statFiles
+      .mockResolvedValueOnce([{ path: "/repo/protected.md", mtimeMs: 2 }])
+      .mockResolvedValueOnce([{ path: "/repo/protected.md", mtimeMs: null, unverified: true }]);
+    const changed = vi.fn();
+    stops.push(watchFile("/repo/protected.md", changed));
+    await vi.waitFor(() => expect(changed).toHaveBeenCalledWith(2));
+
+    nudgeWatchedFiles(["/repo/protected.md"]);
+
+    await vi.waitFor(() => expect(statFiles).toHaveBeenCalledTimes(2));
+    expect(changed).toHaveBeenCalledOnce();
   });
 });

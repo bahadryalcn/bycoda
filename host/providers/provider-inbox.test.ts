@@ -325,4 +325,48 @@ describe("desktop provider inbox job bridge", () => {
       await writer;
     }
   });
+  it("avoids repeated SQLite reads on idle heartbeats and wakes on request or expiry", async () => {
+    const { bridge, db, advance } = setup();
+    await bridge.ready;
+    // Empty table: repeated idle heartbeats do zero SQLite reads.
+    const prepare = vi.spyOn(db, "prepare");
+    for (let i = 0; i < 10; i++) {
+      advance(5_000);
+      expect(await bridge.beat("native", "desktop", { version: 1 })).toEqual({
+        jobs: [],
+        acked: [],
+      });
+    }
+    expect(prepare).not.toHaveBeenCalled();
+
+    // New request wakes the very next beat and delivers the job.
+    const receipt = await bridge.request("client", "idle-wake", read);
+    const delivered = await bridge.beat("native", "desktop", { version: 1 });
+    expect(delivered.jobs.map((job) => job.id)).toEqual([receipt.id]);
+    await bridge.beat("native", "desktop", {
+      version: 1,
+      replies: [{ id: receipt.id, result: { ok: true } }],
+    });
+
+    // Completed non-expired receipts still allow zero-read idle heartbeats until expiry.
+    prepare.mockClear();
+    for (let i = 0; i < 10; i++) {
+      advance(5_000);
+      expect(await bridge.beat("native", "desktop", { version: 1 })).toEqual({
+        jobs: [],
+        acked: [],
+      });
+    }
+    expect(prepare).not.toHaveBeenCalled();
+
+    // Once the receipt's 15-minute expiry passes, the next beat prunes it.
+    advance(15 * 60_000);
+    await bridge.beat("native", "desktop", { version: 1 });
+    expect(
+      prepare.mock.calls.some(([sql]) =>
+        String(sql).includes("DELETE FROM remote_inbox_jobs WHERE expires<?"),
+      ),
+    ).toBe(true);
+    await expect(bridge.result("client", "idle-wake")).rejects.toThrow(/not found or expired/i);
+  });
 });

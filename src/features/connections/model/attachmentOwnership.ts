@@ -6,6 +6,8 @@ import {
 } from "./durableClientStore";
 
 const LEDGER_SCOPE = "attachment-ownership.v2";
+/** Re-confirm claims and re-audit Host inventory well inside the 7-day partial-upload grace. */
+export const ATTACHMENT_CLAIM_RENEWAL_MS = 12 * 60 * 60 * 1000;
 
 /** Nonsecret, durable claim/release intent. Bytes and credentials never enter this ledger. */
 export const ATTACHMENT_OWNERSHIP_CAPABILITY = "attachments.ownership.v1";
@@ -20,6 +22,7 @@ type Ledger = {
   releases: Release[];
   claims: Record<string, string>;
   cacheGeneration?: string;
+  claimGeneration?: string;
 };
 
 /** Work shared by every instance over one ledger key, so a reopened scope never runs beside an old one. */
@@ -67,10 +70,51 @@ function readLedger(value: Ledger | undefined): Ledger {
     !Object.values(state.sources).every(
       (ids) => Array.isArray(ids) && ids.every((id) => typeof id === "string"),
     ) ||
-    !Object.values(state.claims).every((id) => typeof id === "string")
+    !Object.values(state.claims).every((id) => typeof id === "string") ||
+    (state.cacheGeneration !== undefined && typeof state.cacheGeneration !== "string") ||
+    (state.claimGeneration !== undefined && typeof state.claimGeneration !== "string")
   )
     throw new Error("Could not read attachment ownership ledger");
   return state;
+}
+function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+function sameStringSet(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  if (sameStringArray(a, b)) return true;
+  const set = new Set(a);
+  if (set.size !== a.length) return false;
+  for (const item of b) if (!set.has(item)) return false;
+  return true;
+}
+function sameLedger(a: Ledger, b: Ledger): boolean {
+  if (a.cacheGeneration !== b.cacheGeneration || a.claimGeneration !== b.claimGeneration)
+    return false;
+  if (!sameStringArray(a.held, b.held)) return false;
+  if (a.releases.length !== b.releases.length) return false;
+  for (let i = 0; i < a.releases.length; i++)
+    if (a.releases[i].id !== b.releases[i].id || a.releases[i].claimId !== b.releases[i].claimId)
+      return false;
+  const aClaimKeys = Object.keys(a.claims);
+  const bClaimKeys = Object.keys(b.claims);
+  if (aClaimKeys.length !== bClaimKeys.length) return false;
+  for (const key of aClaimKeys) if (a.claims[key] !== b.claims[key]) return false;
+  const aSourceKeys = Object.keys(a.sources);
+  const bSourceKeys = Object.keys(b.sources);
+  if (aSourceKeys.length !== bSourceKeys.length) return false;
+  for (const key of aSourceKeys) {
+    const bIds = b.sources[key];
+    if (!bIds || !sameStringSet(a.sources[key], bIds)) return false;
+  }
+  return true;
+}
+/** Reuse the active claim generation while no release targets it; otherwise rotate to a fresh one. */
+function activeClaimGeneration(current: string | undefined, releases: readonly Release[]): string {
+  if (current && !releases.some((entry) => entry.claimId === current)) return current;
+  return crypto.randomUUID();
 }
 /** Ledger keys are `JSON.stringify([scope, ownerId])`; this prefix matches every owner of one scope. */
 function scopePrefix(scope: string): string {
@@ -92,7 +136,27 @@ export class AttachmentOwnership {
   private version: DurableVersion | undefined;
   /** Used only when the durable store cannot supply a queue generation. */
   private fallbackGeneration: string | undefined;
+  /** Claims confirmed on the Host by this instance, with the wall-clock time confirmed. */
+  private readonly confirmedClaims = new Map<string, { claimId: string; at: number }>();
+  /** Wall-clock time of the last completed Host `attachments.claims` audit for this instance. */
+  private hostAuditedAt: number | undefined;
+  /** `cacheClaimId()` calls not yet paired with an `adoptClaimed()` or Host audit. */
+  private unadoptedCacheClaims = 0;
   private readonly key: string;
+  private isFresh(at: number | undefined, now: number): boolean {
+    return at !== undefined && now >= at && now - at < ATTACHMENT_CLAIM_RENEWAL_MS;
+  }
+  private isClaimConfirmed(id: string, claimId: string, now: number): boolean {
+    const confirmed = this.confirmedClaims.get(id);
+    return !!confirmed && confirmed.claimId === claimId && this.isFresh(confirmed.at, now);
+  }
+  private confirmClaims(ids: readonly string[], claimId: string, at: number): void {
+    for (const id of ids) this.confirmedClaims.set(id, { claimId, at });
+  }
+  private dropConfirmed(id: string, claimId: string | undefined): void {
+    if (claimId === undefined || this.confirmedClaims.get(id)?.claimId === claimId)
+      this.confirmedClaims.delete(id);
+  }
   beginJob(source: string): void {
     laneFor(this.key).activeSources.add(source);
   }
@@ -123,12 +187,20 @@ export class AttachmentOwnership {
     private readonly store: DurableClientStore = durableClientStore(LEDGER_SCOPE),
     /** Called after an operation settles when this ledger is empty and no work uses it. */
     private readonly onIdle?: (ownership: AttachmentOwnership) => void,
+    private readonly now: () => number = Date.now,
   ) {
     this.key = JSON.stringify([scope, ownerId]);
   }
   /** Another instance over the same key may have written since this one last read. */
   private async refresh(): Promise<void> {
     const { ledger, version } = await this.readStored();
+    if (
+      (this.hostAuditedAt !== undefined || this.confirmedClaims.size > 0) &&
+      version !== this.version
+    ) {
+      this.hostAuditedAt = undefined;
+      this.confirmedClaims.clear();
+    }
     this.state = ledger;
     this.version = version;
   }
@@ -161,13 +233,14 @@ export class AttachmentOwnership {
   /** Adds a durable reference without declaring any older reference removed. */
   retain(source: string, ids: string[]): Promise<void> {
     return this.ordered(async () => {
-      await this.save({
+      const next: Ledger = {
         ...this.state,
         sources: {
           ...this.state.sources,
           [source]: [...new Set([...(this.state.sources[source] ?? []), ...ids])],
         },
-      });
+      };
+      if (!sameLedger(this.state, next)) await this.save(next);
     });
   }
   acquire(source: string, ids: string[]): Promise<void> {
@@ -175,14 +248,16 @@ export class AttachmentOwnership {
       const unique = [...new Set(ids)];
       if (!unique.length) return;
       const claims = { ...this.state.claims };
-      const nonce = crypto.randomUUID();
+      let claimGeneration = this.state.claimGeneration;
       for (const id of unique)
         if (
           !claims[id] ||
           this.state.releases.some((release) => release.id === id && release.claimId === claims[id])
-        )
-          claims[id] = nonce;
-      await this.save({
+        ) {
+          claimGeneration = activeClaimGeneration(claimGeneration, this.state.releases);
+          claims[id] = claimGeneration;
+        }
+      const next: Ledger = {
         ...this.state,
         held: [...new Set([...this.state.held, ...unique])],
         sources: {
@@ -190,15 +265,20 @@ export class AttachmentOwnership {
           [source]: [...new Set([...(this.state.sources[source] ?? []), ...unique])],
         },
         claims,
-      });
+        claimGeneration,
+      };
+      if (!sameLedger(this.state, next)) await this.save(next);
       for (const claimId of new Set(unique.map((id) => claims[id]))) {
-        const ids = unique.filter((id) => claims[id] === claimId);
-        for (let index = 0; index < ids.length; index += 20)
+        const group = unique.filter((id) => claims[id] === claimId);
+        for (let index = 0; index < group.length; index += 20) {
+          const batch = group.slice(index, index + 20);
           await this.request("attachments.claim", {
             ownerId: this.ownerId,
             claimId,
-            ids: ids.slice(index, index + 20),
+            ids: batch,
           });
+          this.confirmClaims(batch, claimId, this.now());
+        }
       }
     });
   }
@@ -221,53 +301,112 @@ export class AttachmentOwnership {
       true,
     );
   }
+  /** Retires this owner using an already-fetched Host claim inventory (no second `claims` scan). */
+  retireWithHostClaims(remoteClaims: Release[]): Promise<void> {
+    return this.reconcile(
+      () =>
+        Object.fromEntries(
+          [...laneFor(this.key).activeSources].map((source) => [
+            source,
+            this.state.sources[source] ?? [],
+          ]),
+        ),
+      true,
+      remoteClaims,
+    );
+  }
   private reconcile(
     readSources: () => Record<string, string[]>,
     repairHost = false,
+    preFetchedHostClaims?: Release[],
   ): Promise<void> {
     return this.ordered(async () => {
       const sources = Object.fromEntries(
-        Object.entries(readSources()).filter(([, ids]) => ids.length > 0),
+        Object.entries(readSources())
+          .map(([source, ids]): [string, string[]] => [source, [...new Set(ids)]])
+          .filter(([, ids]) => ids.length > 0),
       );
       const referenced = new Set(Object.values(sources).flat());
       const releases = [...this.state.releases];
+      let claimGeneration = this.state.claimGeneration;
+      const claims = repairHost ? { ...this.state.claims } : this.state.claims;
+      const held = repairHost ? [...new Set([...this.state.held, ...referenced])] : this.state.held;
+      const now = this.now();
+      let auditedThisPass = false;
+      let snapshotUnadopted = 0;
       if (repairHost) {
-        const claims = { ...this.state.claims };
-        const nonce = crypto.randomUUID();
         for (const id of referenced)
           if (
             !claims[id] ||
             releases.some((entry) => entry.id === id && entry.claimId === claims[id])
-          )
-            claims[id] = nonce;
-        await this.save({
-          ...this.state,
-          sources,
-          claims,
-          held: [...new Set([...this.state.held, ...referenced])],
-        });
-        for (const claimId of new Set([...referenced].map((id) => claims[id]))) {
-          const ids = [...referenced].filter((id) => claims[id] === claimId);
-          for (let index = 0; index < ids.length; index += 20)
-            await this.request("attachments.claim", {
-              ownerId: this.ownerId,
-              claimId,
-              ids: ids.slice(index, index + 20),
-            });
+          ) {
+            claimGeneration = activeClaimGeneration(claimGeneration, releases);
+            claims[id] = claimGeneration;
+          }
+        const toClaim = [...referenced].filter((id) => !this.isClaimConfirmed(id, claims[id], now));
+        if (toClaim.length) {
+          const claimedLedger: Ledger = {
+            ...this.state,
+            sources,
+            claims,
+            held,
+            claimGeneration,
+          };
+          if (!sameLedger(this.state, claimedLedger)) await this.save(claimedLedger);
+          for (const claimId of new Set(toClaim.map((id) => claims[id]))) {
+            const group = toClaim.filter((id) => claims[id] === claimId);
+            for (let index = 0; index < group.length; index += 20) {
+              const batch = group.slice(index, index + 20);
+              await this.request("attachments.claim", {
+                ownerId: this.ownerId,
+                claimId,
+                ids: batch,
+              });
+              this.confirmClaims(batch, claimId, this.now());
+            }
+          }
         }
-        for (const entry of await hostClaims(this.request, this.ownerId))
-          if (
-            (!referenced.has(entry.id) || claims[entry.id] !== entry.claimId) &&
-            !releases.some((old) => old.id === entry.id && old.claimId === entry.claimId)
-          )
-            releases.push(entry);
+        const needsHostAudit =
+          preFetchedHostClaims !== undefined ||
+          this.unadoptedCacheClaims > 0 ||
+          !this.isFresh(this.hostAuditedAt, now);
+        if (needsHostAudit) {
+          snapshotUnadopted = this.unadoptedCacheClaims;
+          const remoteClaims =
+            preFetchedHostClaims ?? (await hostClaims(this.request, this.ownerId));
+          for (const entry of remoteClaims)
+            if (!referenced.has(entry.id) || claims[entry.id] !== entry.claimId) {
+              if (!releases.some((old) => old.id === entry.id && old.claimId === entry.claimId))
+                releases.push(entry);
+              this.dropConfirmed(entry.id, entry.claimId);
+              if (entry.claimId && entry.claimId === claimGeneration) claimGeneration = undefined;
+            } else {
+              this.confirmClaims([entry.id], entry.claimId, this.now());
+            }
+          auditedThisPass = true;
+        }
       }
-      for (const id of this.state.held.filter((id) => !referenced.has(id))) {
-        const claimId = this.state.claims[id];
+      for (const id of held) {
+        if (referenced.has(id)) continue;
+        const claimId = claims[id];
         if (!releases.some((entry) => entry.id === id && entry.claimId === claimId))
           releases.push({ id, claimId });
+        this.dropConfirmed(id, claimId);
+        if (claimId && claimId === claimGeneration) claimGeneration = undefined;
       }
-      await this.save({ ...this.state, sources, releases });
+      const next: Ledger = {
+        ...this.state,
+        sources,
+        releases,
+        claims,
+        held,
+        claimGeneration,
+      };
+      if (!sameLedger(this.state, next)) await this.save(next);
+      if (auditedThisPass) {
+        this.hostAuditedAt = this.now();
+        this.unadoptedCacheClaims = Math.max(0, this.unadoptedCacheClaims - snapshotUnadopted);
+      }
       await this.drain();
     });
   }
@@ -283,6 +422,7 @@ export class AttachmentOwnership {
    * safe direction; the next reconcileDurable repairs a claim the ledger never recorded.
    */
   async cacheClaimId(): Promise<string> {
+    this.unadoptedCacheClaims++;
     try {
       const { ledger, version } = await this.readStored();
       if (
@@ -316,27 +456,36 @@ export class AttachmentOwnership {
   /** A queue.get response has already atomically claimed these bytes on the host. */
   adoptClaimed(source: string, ids: string[], claimId: string): Promise<void> {
     return this.ordered(async () => {
+      const unique = [...new Set(ids)];
       // Nothing to record for an attachment-free queue snapshot without a ledger row.
-      if (!ids.length && this.version === undefined) return;
+      if (!unique.length && this.version === undefined) {
+        this.unadoptedCacheClaims = Math.max(0, this.unadoptedCacheClaims - 1);
+        return;
+      }
       const claims = { ...this.state.claims };
       const releases = [...this.state.releases];
-      for (const id of ids) {
-        if (
-          claims[id] &&
-          claims[id] !== claimId &&
-          !releases.some((entry) => entry.id === id && entry.claimId === claims[id])
-        )
-          releases.push({ id, claimId: claims[id] });
+      let claimGeneration = this.state.claimGeneration;
+      for (const id of unique) {
+        if (claims[id] && claims[id] !== claimId) {
+          if (!releases.some((entry) => entry.id === id && entry.claimId === claims[id]))
+            releases.push({ id, claimId: claims[id] });
+          this.dropConfirmed(id, claims[id]);
+          if (claims[id] === claimGeneration) claimGeneration = undefined;
+        }
         claims[id] = claimId;
       }
-      await this.save({
+      const next: Ledger = {
         ...this.state,
         cacheGeneration: claimId,
+        claimGeneration,
         claims,
         releases,
-        held: [...new Set([...this.state.held, ...ids])],
-        sources: { ...this.state.sources, [source]: [...new Set(ids)] },
-      });
+        held: [...new Set([...this.state.held, ...unique])],
+        sources: { ...this.state.sources, [source]: unique },
+      };
+      if (!sameLedger(this.state, next)) await this.save(next);
+      this.confirmClaims(unique, claimId, this.now());
+      this.unadoptedCacheClaims = Math.max(0, this.unadoptedCacheClaims - 1);
     });
   }
   private async drain() {
@@ -352,9 +501,14 @@ export class AttachmentOwnership {
     if (!ids.length) return;
     await this.request("attachments.release", { ownerId: this.ownerId, claimId, ids });
     const claims = { ...this.state.claims };
-    for (const id of ids) if (claims[id] === claimId) delete claims[id];
+    for (const id of ids) {
+      if (claims[id] === claimId) delete claims[id];
+      this.dropConfirmed(id, claimId);
+    }
     await this.save({
       ...this.state,
+      claimGeneration:
+        claimId && this.state.claimGeneration === claimId ? undefined : this.state.claimGeneration,
       releases: this.state.releases.filter(
         (entry) => entry.claimId !== claimId || !ids.includes(entry.id),
       ),
@@ -467,15 +621,12 @@ export async function retireClosedAttachmentOwners(
   machineId: string,
   environmentId: string,
   current: AttachmentOwnership,
-  sources: Record<string, string[]>,
+  sources: Record<string, string[]> | (() => Promise<Record<string, string[]>>),
   request: AttachmentOwnershipRequest,
   store: DurableClientStore = durableClientStore(LEDGER_SCOPE),
 ): Promise<boolean> {
   const [kind, logical] = JSON.parse(current.ownerId) as string[];
-  const live = new Set((await getAllWindows()).map((window) => window.label));
-  const retiring: string[] = [];
-  /** Ids the retiring owners claim, locally or on the Host; only these lose a claim. */
-  const retiringIds = new Set<string>();
+  const siblings: Array<{ ownerId: string; label: string; ledger: Ledger }> = [];
   // An unreadable ledger throws here, before anything is released.
   for (const { ownerId, ledger } of await listLedgers(
     store,
@@ -483,7 +634,16 @@ export async function retireClosedAttachmentOwners(
   )) {
     if (ownerId === current.ownerId) continue;
     const [storedKind, storedLogical, label] = JSON.parse(ownerId) as string[];
-    if (storedKind !== kind || storedLogical !== logical || live.has(label)) continue;
+    if (storedKind !== kind || storedLogical !== logical) continue;
+    siblings.push({ ownerId, label, ledger });
+  }
+  if (!siblings.length) return false;
+  const live = new Set((await getAllWindows()).map((window) => window.label));
+  const retiring: string[] = [];
+  /** Ids the retiring owners claim, locally or on the Host; only these lose a claim. */
+  const retiringIds = new Set<string>();
+  for (const { ownerId, label, ledger } of siblings) {
+    if (live.has(label)) continue;
     for (const id of [
       ...ledger.held,
       ...Object.values(ledger.sources).flat(),
@@ -493,12 +653,19 @@ export async function retireClosedAttachmentOwners(
     retiring.push(ownerId);
   }
   if (!retiring.length) return false;
+  // A queue only needs a global inventory when a previous window has claims to hand off.
+  // Fail before releasing anything if that inventory cannot be established.
+  const inventory = typeof sources === "function" ? await sources() : sources;
   // Releasing a retiring owner drops every claim the Host holds for it, including ones its
   // ledger never recorded (a save that failed after the Host claimed).
-  for (const ownerId of retiring)
-    for (const claim of await hostClaims(request, ownerId)) retiringIds.add(claim.id);
+  const remoteByOwner = new Map<string, Release[]>();
+  for (const ownerId of retiring) {
+    const remote = await hostClaims(request, ownerId);
+    remoteByOwner.set(ownerId, remote);
+    for (const claim of remote) retiringIds.add(claim.id);
+  }
   // Adopting every global reference made each queue ledger a copy of all drafts.
-  for (const [source, ids] of Object.entries(sources)) {
+  for (const [source, ids] of Object.entries(inventory)) {
     const held = ids.filter((id) => retiringIds.has(id));
     if (held.length) await current.acquire(source, held);
   }
@@ -510,7 +677,7 @@ export async function retireClosedAttachmentOwners(
       ownerId,
       request,
       store,
-    ).reconcileDurable({});
+    ).retireWithHostClaims(remoteByOwner.get(ownerId) ?? []);
   return true;
 }
 

@@ -1178,6 +1178,8 @@
   "remaining": "restante",
   "used": "usado",
   "{p0} window": "Janela {p0}",
+  "Grok did not report a usage percentage.": "O Grok não informou a porcentagem de uso.",
+  "Plan changed": "Plano alterado",
   "Banked resets": "Redefinições bancárias",
   "reset": "redefinir",
   "Available banked resets": "Reinicializações bancárias disponíveis",

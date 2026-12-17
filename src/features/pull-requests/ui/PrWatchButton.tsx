@@ -1,11 +1,10 @@
 import { QueryClientContext } from "@tanstack/react-query";
-import { useContext, useState } from "react";
+import { useContext } from "react";
 import { useT } from "../../../shared/i18n";
 import type { PullRequestRef } from "../../../shared/model/host-contracts/pull-requests";
 import { Button } from "../../../shared/ui/Button";
 import { Eye } from "../../../shared/ui/icons";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { remoteSessionFor } from "../../connections/public/connections";
 import { useSessionPullRequests } from "../hooks/useSessionPullRequests";
 import { pullRequestErrorMessage } from "../model/prErrors";
 import { isSamePullRequest } from "../model/sessionBadge";
@@ -21,9 +20,7 @@ type Props = {
 
 function WatchButton({ cwd, sessionId: shellId, pullRequest, open }: Props) {
   const t = useT();
-  // The tab binding lives in storage; read it once per mount, as the composer's watching line does.
-  const [sessionId] = useState(() => (shellId ? (remoteSessionFor(shellId) ?? shellId) : shellId));
-  const pullRequests = useSessionPullRequests({ cwd, sessionId });
+  const pullRequests = useSessionPullRequests({ cwd, sessionId: shellId });
   const link = pullRequests.links.data?.find((entry) => isSamePullRequest(entry.ref, pullRequest));
   if (!open || !link || link.watch) return null;
   return (

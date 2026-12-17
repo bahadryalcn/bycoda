@@ -50,6 +50,8 @@ export function useSessionTitleRegeneration({
           const snapshot = await loadRemoteSession(
             machine.id,
             remoteSessionFor(sessionId) ?? sessionId,
+            undefined,
+            { deferPreviews: true },
           );
           session = { ...snapshot.session, cwd };
         }

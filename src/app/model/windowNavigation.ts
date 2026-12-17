@@ -6,6 +6,7 @@ import type { ToolId } from "./toolWindows";
 import type { BackgroundSessionTarget } from "../../features/tasks/model/backgroundSession";
 import { pathKey } from "../../shared/lib/paths";
 import { listenWindowAsync } from "../../platform/tauri/listenWindow";
+import { SessionOwnerChanged } from "./sessionWindowOwnership";
 import { restoreWindowFocus } from "./windowFocus";
 
 export type WindowDestination =
@@ -154,7 +155,8 @@ export function routeWindowDestination(
   return result;
 }
 
-export async function focusSessionWindow(
+const pendingFocus = new Map<string, Promise<void>>();
+export function focusSessionWindow(
   ownerLabel: string,
   sessionId: string,
   inspectSessionId?: string,
@@ -165,7 +167,14 @@ export async function focusSessionWindow(
     requireOwned: true,
     inspectSessionId,
   };
-  await deliverWindowDestination(ownerLabel, target);
+  const key = JSON.stringify([ownerLabel, sessionId, inspectSessionId]);
+  const existing = pendingFocus.get(key);
+  if (existing) return existing;
+  const delivery = deliverWindowDestination(ownerLabel, target).finally(() =>
+    pendingFocus.delete(key),
+  );
+  pendingFocus.set(key, delivery);
+  return delivery;
 }
 
 async function deliverWindowDestination(
@@ -174,18 +183,26 @@ async function deliverWindowDestination(
 ): Promise<void> {
   const source = getCurrentWindow().label;
   const destination = (await getAllWindows()).find((entry) => entry.label === ownerLabel);
-  if (!destination) throw new Error("The destination window has closed. Retry opening it.");
+  if (!destination) {
+    if (target.kind === "session" && target.requireOwned) throw new SessionOwnerChanged();
+    throw new Error("The destination window has closed. Retry opening it.");
+  }
   const id = crypto.randomUUID();
-  let complete!: (error?: string) => void;
+  let complete!: (error?: string, ownerChanged?: boolean) => void;
   const result = new Promise<void>((resolve, reject) => {
-    complete = (error) => (error ? reject(new Error(error)) : resolve());
+    complete = (error, ownerChanged) => {
+      if (ownerChanged) reject(new SessionOwnerChanged());
+      else if (error) reject(new Error(error));
+      else resolve();
+    };
   });
-  const stop = await getCurrentWindow().listen<{ id: string; error?: string }>(
-    RESULT,
-    ({ payload }) => {
-      if (payload.id === id) complete(payload.error);
-    },
-  );
+  const stop = await getCurrentWindow().listen<{
+    id: string;
+    error?: string;
+    ownerChanged?: boolean;
+  }>(RESULT, ({ payload }) => {
+    if (payload.id === id) complete(payload.error, payload.ownerChanged);
+  });
   const timer = setTimeout(
     () => complete("The destination window did not respond. Retry opening it."),
     15000,
@@ -251,6 +268,7 @@ export function useWindowNavigation(
           async ({ payload }) => {
             if (disposed) return;
             let error: string | undefined;
+            let ownerChanged = false;
             try {
               const own = { ...current.current.state, label };
               // A tab closed while its turn runs keeps the native claim until the process exits,
@@ -261,17 +279,20 @@ export function useWindowNavigation(
                     sessionId: payload.target.sessionId,
                   }))
                 )
-                  throw new Error(
-                    "The conversation is no longer open in this window. Retry opening it.",
-                  );
+                  throw new SessionOwnerChanged();
               }
               if (!chooseNavigationWindow([own], payload.target, label))
                 throw new Error("The destination changed. Retry opening it.");
               await current.current.open(payload.target);
             } catch (cause) {
+              ownerChanged = cause instanceof SessionOwnerChanged;
               error = String(cause);
             }
-            await emitTo(payload.replyTo, RESULT, { id: payload.id, error }).catch(() => {});
+            await emitTo(payload.replyTo, RESULT, {
+              id: payload.id,
+              error,
+              ...(ownerChanged && { ownerChanged }),
+            }).catch(() => {});
           },
         ),
       ].map(async (subscription) => {

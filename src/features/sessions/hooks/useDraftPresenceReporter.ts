@@ -100,7 +100,7 @@ export function useDraftPresenceReporter(): void {
           await flushComposerDrafts();
           const { drafts: rows } = await localHostRequest<{
             drafts: Array<{ sessionId: string }>;
-          }>("composerDrafts.list");
+          }>("composerDrafts.list", { scope: "ids" });
           if (!Array.isArray(rows) || rows.some((row) => typeof row?.sessionId !== "string"))
             return;
           for (const row of rows)

@@ -2820,6 +2820,8 @@
   "remaining": "còn lại",
   "used": "đã dùng",
   "{p0} window": "Khung {p0}",
+  "Grok did not report a usage percentage.": "Grok không báo cáo phần trăm sử dụng.",
+  "Plan changed": "Gói đã thay đổi",
   "Banked resets": "Lượt đặt lại tích lũy",
   "reset": "đặt lại",
   "Available banked resets": "Lượt đặt lại tích lũy còn dùng được",

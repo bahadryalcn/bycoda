@@ -58,6 +58,33 @@ it("keeps job planning separate, durable and text-only before explicit job admis
   expect(roomManagement).not.toHaveBeenCalled();
 });
 
+it("serves background profile checks on the read pool without reconciling supervision", async () => {
+  const onPause = vi.fn(),
+    onResume = vi.fn(),
+    onChange = vi.fn();
+  const f = await setup({ onPause, onResume, onChange });
+  for (const enabled of [false, true]) {
+    if (enabled) await f.configure();
+    onPause.mockClear();
+    onResume.mockClear();
+    onChange.mockClear();
+    const read = vi.spyOn(f.store.db, "readScope");
+    const prepare = vi.spyOn(f.store.db, "prepare");
+    try {
+      const result = await f.request({ op: "profile.get" });
+      expect(result.profile?.enabled).toBe(enabled);
+      expect(onPause).not.toHaveBeenCalled();
+      expect(onResume).not.toHaveBeenCalled();
+      expect(onChange).not.toHaveBeenCalled();
+      expect(read).toHaveBeenCalled();
+      expect(prepare).toHaveBeenCalledTimes(1);
+      expect(prepare.mock.calls[0]?.[0]).toContain("FROM assistant_profile");
+    } finally {
+      prepare.mockRestore();
+      read.mockRestore();
+    }
+  }
+});
 it("reads the profile alone, without Room history that needs project disclosure", async () => {
   const f = await setup({});
   await f.request({ op: "threads.open" });

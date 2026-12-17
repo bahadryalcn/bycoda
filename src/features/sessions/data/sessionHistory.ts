@@ -18,7 +18,7 @@ import {
   prepareFuzzyQuery,
   type PreparedFuzzyQuery,
 } from "../../../shared/lib/fuzzy";
-import { projectName } from "../../../shared/lib/paths";
+import { pathKey, projectName } from "../../../shared/lib/paths";
 import { sameProjectPath } from "../../projects/public/recents";
 import {
   sessionDisplayTitle,
@@ -53,19 +53,72 @@ export function mergeHistorySummary(
   );
 }
 
+function plainEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || !a || !b) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) {
+    const bArr = b as unknown[];
+    if (a.length !== bArr.length) return false;
+    for (let i = 0; i < a.length; i += 1) {
+      if (!plainEqual(a[i], bArr[i])) return false;
+    }
+    return true;
+  }
+  const aObj = a as Record<string, unknown>;
+  const bObj = b as Record<string, unknown>;
+  let aCount = 0;
+  for (const key in aObj) {
+    if (!Object.prototype.hasOwnProperty.call(aObj, key)) continue;
+    const value = aObj[key];
+    if (value === undefined) continue;
+    aCount += 1;
+    if (!plainEqual(value, bObj[key])) return false;
+  }
+  let bCount = 0;
+  for (const key in bObj) {
+    if (!Object.prototype.hasOwnProperty.call(bObj, key)) continue;
+    if (bObj[key] !== undefined) bCount += 1;
+  }
+  return aCount === bCount;
+}
+
 /**
  * Swap in one project's freshly fetched rows while leaving every other
  * project's cached rows alone. `history` is keyed only by the `cwd` on each
  * row, so holding several projects at once costs nothing and lets a revisit
- * paint from cache instead of from an empty list.
+ * paint from cache instead of from an empty list. Returns `current` unchanged
+ * when the project's slice is already identical, and reuses equal row objects
+ * so downstream selectors short-circuit by reference.
  */
 export function replaceProjectHistory(
   current: SessionSummary[],
   cwd: string,
   rows: SessionSummary[],
 ): SessionSummary[] {
-  const others = current.filter((entry) => !sameProjectPath(entry.cwd, cwd));
-  return [...others, ...rows];
+  const targetKey = pathKey(cwd);
+  const existing: SessionSummary[] = [];
+  const others: SessionSummary[] = [];
+  for (const entry of current) {
+    if (pathKey(entry.cwd) === targetKey) existing.push(entry);
+    else others.push(entry);
+  }
+  if (
+    existing.length === rows.length &&
+    existing.every((entry, index) => plainEqual(entry, rows[index]))
+  ) {
+    return current;
+  }
+  if (existing.length === 0) return [...others, ...rows];
+  const byId = new Map<string, SessionSummary>();
+  for (const entry of existing) {
+    if (!byId.has(entry.id)) byId.set(entry.id, entry);
+  }
+  const merged = rows.map((row) => {
+    const previous = byId.get(row.id);
+    return previous && plainEqual(previous, row) ? previous : row;
+  });
+  return [...others, ...merged];
 }
 
 /**
@@ -167,29 +220,109 @@ function indexRowsById(rows: readonly SessionSummary[]): Map<string, number> {
   return index;
 }
 
+type ProjectHistoryBase = {
+  rows: SessionSummary[];
+  rowIndex: Map<string, number>;
+};
+
+type HistoryCache = {
+  storedWorkerIds: ReadonlySet<string>;
+  byProject: Map<string, ProjectHistoryBase>;
+};
+
+const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
+const historyCaches = new WeakMap<SessionSummary[], HistoryCache>();
+
+function historyCacheFor(history: SessionSummary[]): HistoryCache {
+  let cached = historyCaches.get(history);
+  if (!cached) {
+    const storedWorkerIds = new Set<string>();
+    for (const row of history) {
+      const tasks = row.orchestration?.tasks;
+      if (!tasks) continue;
+      for (const task of tasks) storedWorkerIds.add(task.sessionId);
+    }
+    cached = { storedWorkerIds, byProject: new Map() };
+    historyCaches.set(history, cached);
+  }
+  return cached;
+}
+
+function projectBaseFor(
+  history: SessionSummary[],
+  cwdKey: string,
+): {
+  storedWorkerIds: ReadonlySet<string>;
+  base: ProjectHistoryBase;
+} {
+  const cached = historyCacheFor(history);
+  let base = cached.byProject.get(cwdKey);
+  if (!base) {
+    const rows: SessionSummary[] = [];
+    for (const entry of history) {
+      if (
+        !entry.orchestrationLeadId &&
+        !cached.storedWorkerIds.has(entry.id) &&
+        pathKey(entry.cwd) === cwdKey
+      ) {
+        rows.push(entry);
+      }
+    }
+    rows.sort(compareSessionSummaries);
+    base = { rows, rowIndex: indexRowsById(rows) };
+    cached.byProject.set(cwdKey, base);
+  }
+  return { storedWorkerIds: cached.storedWorkerIds, base };
+}
+
 export function historyWithLiveSessions(
   history: SessionSummary[],
   sessions: Session[],
   cwd: string,
   git?: SessionGitHint,
   runs: readonly OrchestrationRun[] = [],
-  composerDraftIds: ReadonlySet<string> = new Set(),
+  composerDraftIds: ReadonlySet<string> = EMPTY_STRING_SET,
 ): SessionSummary[] {
-  const workerIds = new Set([
-    ...sessions.filter((session) => session.orchestrationLeadId).map((session) => session.id),
-    ...history.flatMap((row) => row.orchestration?.tasks.map((task) => task.sessionId) ?? []),
-    ...runs.flatMap((run) => run.tasks.map((task) => task.sessionId)),
-  ]);
-  // The Host's list already left out idle inbox discussions.
-  let rows = history.filter(
-    (entry) =>
-      !entry.orchestrationLeadId && !workerIds.has(entry.id) && sameProjectPath(entry.cwd, cwd),
-  );
-  let rowIndex = indexRowsById(rows);
-  const hint = projectGitHint(rows, gitOverlayForCwd(cwd, git));
+  const cwdKey = pathKey(cwd);
+  const { storedWorkerIds, base } = projectBaseFor(history, cwdKey);
+
+  let extraWorkerIds: Set<string> | undefined;
   for (const session of sessions) {
-    if (isHiddenDiscussion(session) || workerIds.has(session.id)) continue;
-    if (!sameProjectPath(session.cwd, cwd)) continue;
+    if (session.orchestrationLeadId) (extraWorkerIds ??= new Set()).add(session.id);
+  }
+  for (const run of runs) {
+    for (const task of run.tasks) (extraWorkerIds ??= new Set()).add(task.sessionId);
+  }
+
+  const isWorker = (id: string) =>
+    storedWorkerIds.has(id) || (extraWorkerIds !== undefined && extraWorkerIds.has(id));
+
+  let rows = base.rows;
+  let rowIndex = base.rowIndex;
+  let copiedRows = false;
+  let copiedIndex = false;
+  let needsSort = false;
+
+  if (extraWorkerIds) {
+    let excluded = false;
+    for (const id of extraWorkerIds) {
+      if (rowIndex.has(id)) {
+        excluded = true;
+        break;
+      }
+    }
+    if (excluded) {
+      rows = rows.filter((entry) => !extraWorkerIds!.has(entry.id));
+      rowIndex = indexRowsById(rows);
+      copiedRows = true;
+      copiedIndex = true;
+    }
+  }
+
+  let hint: SessionGitHint | undefined;
+  for (const session of sessions) {
+    if (isHiddenDiscussion(session) || isWorker(session.id)) continue;
+    if (pathKey(session.cwd) !== cwdKey) continue;
     // A blank conversation with unsent composer text is listed as a draft.
     const live = session.busy || sessionNeedsInput(session) || composerDraftIds.has(session.id);
     if (!live) continue;
@@ -199,10 +332,8 @@ export function historyWithLiveSessions(
       const draft = !!sessionDraftBlock(session);
       const automationId = session.automationId || stored.automationId;
       const linkedWorkItem = session.linkedWorkItem ?? stored.linkedWorkItem;
-      const lastActivityAt = Math.max(
-        stored.lastActivityAt ?? stored.updatedAt,
-        sessionActivityAt(session),
-      );
+      const previousActivity = stored.lastActivityAt ?? stored.updatedAt;
+      const lastActivityAt = Math.max(previousActivity, sessionActivityAt(session));
       const providerHistory =
         session.historyPartial || session.historyLoading
           ? (stored.providerHistory ?? sessionProviderHistory(session))
@@ -219,7 +350,7 @@ export function historyWithLiveSessions(
         sessionTurnStatus(session) ??
         (shouldInheritStoredIssue(session) ? stored.issue : undefined);
       if (
-        (stored.lastActivityAt ?? stored.updatedAt) !== lastActivityAt ||
+        previousActivity !== lastActivityAt ||
         stored.issue !== issue ||
         !!stored.interrupted !== !!interrupted ||
         !!stored.draft !== draft ||
@@ -228,6 +359,11 @@ export function historyWithLiveSessions(
         stored.linkedWorkItem !== linkedWorkItem ||
         providerHistoryChanged
       ) {
+        if (!copiedRows) {
+          rows = [...rows];
+          copiedRows = true;
+        }
+        if (previousActivity !== lastActivityAt) needsSort = true;
         rows[storedIndex] = {
           ...stored,
           providerHistory,
@@ -242,18 +378,38 @@ export function historyWithLiveSessions(
       }
       continue;
     }
+    hint ??= projectGitHint(rows, gitOverlayForCwd(cwd, git));
     const sessionHint: SessionGitHint = {
       ...hint,
       ...(session.branch ? { branch: session.branch } : {}),
     };
-    rows = mergeHistorySummary(rows, summaryFromSession(session, sessionHint));
-    rowIndex = indexRowsById(rows);
+    const created = summaryFromSession(session, sessionHint);
+    if (!copiedRows) {
+      rows = [...rows];
+      copiedRows = true;
+    }
+    if (!copiedIndex) {
+      rowIndex = new Map(rowIndex);
+      copiedIndex = true;
+    }
+    rowIndex.set(created.id, rows.length);
+    rows.push(created);
+    needsSort = true;
   }
-  const byLead = new Map(runs.map((run) => [run.leadId, run]));
-  return rows
-    .map((row) => {
-      const run = byLead.get(row.id);
-      return run ? { ...row, orchestration: summarizeOrchestration(run, sessions) } : row;
-    })
-    .sort(compareSessionSummaries);
+
+  if (runs.length > 0) {
+    const byLead = new Map(runs.map((run) => [run.leadId, run]));
+    for (let index = 0; index < rows.length; index += 1) {
+      const run = byLead.get(rows[index].id);
+      if (!run) continue;
+      if (!copiedRows) {
+        rows = [...rows];
+        copiedRows = true;
+      }
+      rows[index] = { ...rows[index], orchestration: summarizeOrchestration(run, sessions) };
+    }
+  }
+
+  if (needsSort) rows.sort(compareSessionSummaries);
+  return rows;
 }

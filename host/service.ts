@@ -8,9 +8,11 @@ import {
   WINDOWS_SERVICE_INSTALL_TIMEOUT_MS,
   windowsCoreModulesImport,
   windowsScheduledTasksImport,
+  windowsUninstallPreflightScript,
   windowsTaskScript,
   windowsUninstallScript,
 } from "./windows";
+import { elapsedSince, monotonicNow } from "../src/shared/lib/time/timestamps";
 import { preparePosixNode } from "./node-engine";
 import { verifyHostStopped } from "./lifecycle-state";
 import { probeHostOwner } from "./owner";
@@ -259,6 +261,7 @@ export async function uninstallService(
     uid?: number;
     run?: Run;
     powershell?: (script: string) => Promise<unknown>;
+    preflightStoppedTask?: boolean;
   } = {},
 ): Promise<string[]> {
   const platform = system.platform ?? process.platform;
@@ -354,7 +357,9 @@ export async function uninstallService(
     ];
   }
   if (platform === "win32") {
-    await (system.powershell ?? runPowerShell)(windowsUninstallScript());
+    const preflight = system.preflightStoppedTask ? windowsUninstallPreflightScript() : "";
+    const script = `${windowsCoreModulesImport}\n${windowsScheduledTasksImport}\n${preflight}\n${windowsUninstallScript()}`;
+    await (system.powershell ?? runPowerShell)(script);
     return [];
   }
   throw new Error("bycoda Host supports Windows, Linux and macOS");
@@ -387,8 +392,9 @@ export function commandSucceeds(
   });
 }
 
-/** 180 s at the 200 ms poll below. */
-const START_WAIT_ATTEMPTS = 900;
+/** 180 s at the 100 ms poll below. */
+const START_WAIT_ATTEMPTS = 1800;
+const START_WAIT_POLL_MS = 100;
 
 export async function installService(
   options: ServiceOptions,
@@ -403,6 +409,7 @@ export async function installService(
   if ((await probeHostOwner(options.directory)) === "active")
     return waitForServiceConnection(options);
   await verifyHostStopped(options.directory);
+  const serviceSwitchStarted = monotonicNow();
   const path = posixHostPath();
   const run = async (command: string, args: string[], env = process.env) =>
     exec(command, args, { env, timeout: 15_000, maxBuffer: 128 * 1024 });
@@ -476,7 +483,16 @@ export async function installService(
   } else {
     throw new Error("bycoda Host supports Windows, Linux and macOS");
   }
-  return waitForServiceConnection(options);
+  const serviceSwitchMs = Math.round(elapsedSince(serviceSwitchStarted));
+  const listenStarted = monotonicNow();
+  const connection = await waitForServiceConnection(options);
+  const listenMs = Math.round(elapsedSince(listenStarted));
+  if (process.env.BYCODA_HOST_REPORT_TIMING === "1") {
+    process.stderr.write(
+      `BYCODA_SERVICE_TIMING ${JSON.stringify({ serviceSwitchMs, listenMs })}\n`,
+    );
+  }
+  return connection;
 }
 
 export function posixHostPath(): string {
@@ -502,7 +518,7 @@ async function waitForServiceConnection(options: ServiceOptions) {
     } catch {
       /* starting */
     }
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => setTimeout(resolve, START_WAIT_POLL_MS));
   }
   throw new Error(
     process.platform === "win32"

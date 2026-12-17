@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { WebSocket, type ClientOptions } from "ws";
 import { HostBulkTransfers } from "../http/bulk";
+import { hasActiveRpc, inflightRpcSummary } from "../../diagnostics/loop-stall";
 import { HostSubscriptionHub } from "./subscriptions";
 import { HostDispatchError, createHostDispatcher } from "../dispatch";
 import { HostDomainOutcomeError, HostDomainRefusalError } from "../../domains/context";
@@ -725,6 +726,23 @@ describe("WebSocket read admission and safe disclosure", () => {
       );
     },
   );
+
+  it("keeps prewarm out of active socket reads and excludes held polls from stall suspects", async () => {
+    const observed: string[] = [];
+    const host = await fixture({
+      methods: ["projects.list", "native.services.conversation.desktop.take"],
+      dispatch: async () => {
+        observed.push(inflightRpcSummary());
+        throw new Error("interrupted");
+      },
+    });
+    const client = await host.ready();
+    await client.request("private-id", "projects.list");
+    expect(hasActiveRpc()).toBe(false);
+    await client.request("poll", "native.services.conversation.desktop.take", { waitMs: 10_000 });
+    expect(observed).toEqual([expect.stringMatching(/^projects\.list \d+ms$/), ""]);
+    expect(hasActiveRpc()).toBe(false);
+  });
 
   it("does not leak data read after its device grant was revoked", async () => {
     const started = deferred<void>();

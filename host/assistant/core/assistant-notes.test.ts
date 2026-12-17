@@ -49,6 +49,12 @@ it("creates an assistant Room note without an id using real HostNotes while reta
   expect(created.id).toBeTruthy();
   expect((await notes.get(created.id))?.body).toBe("The exact retained Markdown **body**");
   expect((await notes.get(created.id))?.sourceCwd).toBeUndefined();
+  const reads = vi.spyOn(notes, "get");
+  expect(await ports.listNotes!()).toContainEqual(
+    expect.objectContaining({ id: created.id, body: created.body }),
+  );
+  expect(reads).not.toHaveBeenCalled();
+  reads.mockRestore();
   await expect(
     ports.saveNote!({ id: created.id, title: created.title, body: "No implicit overwrite" }),
   ).rejects.toThrow();

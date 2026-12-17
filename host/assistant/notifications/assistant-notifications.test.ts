@@ -52,7 +52,10 @@ async function read(
     ...(options.followed === false ? {} : { followed }),
   };
   const [item] = await readAssistantNotifications(profile, {
-    db: { prepare: () => ({ all: async () => [{ value: JSON.stringify({ value: row }) }] }) },
+    db: {
+      readScope: (read: () => Promise<unknown>) => read(),
+      prepare: () => ({ all: async () => [{ value: JSON.stringify({ value: row }) }] }),
+    },
     presence: async () => presence,
     now: () => options.now ?? noon,
     manualPolicy: async () => ({ enabled: false, projectIds: [] }),
@@ -95,6 +98,28 @@ async function dbFixture() {
     });
   return { dir, store, repository, putNotification, readAll };
 }
+
+it("reads pending notifications without waiting for an unrelated write", async () => {
+  const { store, readAll } = await dbFixture();
+  const locked = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const writer = store.db.scope(async () => {
+    locked.resolve();
+    await release.promise;
+  });
+  await locked.promise;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("waiting for writer")), 1500);
+    });
+    expect(await Promise.race([readAll(noon), timeout])).toEqual([]);
+  } finally {
+    clearTimeout(timer);
+    release.resolve();
+    await writer;
+  }
+});
 
 it("pushes followed job.waiting while the owner is away, and keeps the internal marker private", async () => {
   const item = await read("job.waiting", "away");

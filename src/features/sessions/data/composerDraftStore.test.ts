@@ -5,11 +5,29 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invoke(
 // The Host owns draft rows; the spy keeps the row-level shape the assertions read.
 vi.mock("../../connections/public/localHost", async (original) => ({
   ...(await original<typeof import("../../connections/public/localHost")>()),
-  localHostRequest: async (method: string, params?: { sessionId: string; draft?: unknown }) => {
-    if (method === "composerDrafts.list")
-      return { drafts: (await invoke("session_list_drafts")) ?? [] };
-    if (method === "composerDrafts.set")
+  localHostRequest: async (
+    method: string,
+    params?: {
+      sessionId: string;
+      draft?: unknown;
+      textPatch?: { text: string; baseToken: string };
+    },
+  ) => {
+    if (method === "composerDrafts.list") {
+      const listed = await invoke("session_list_drafts");
+      return listed && !Array.isArray(listed) && typeof listed === "object" && "drafts" in listed
+        ? listed
+        : { drafts: listed ?? [] };
+    }
+    if (method === "composerDrafts.set") {
+      if (params && "textPatch" in params && params.textPatch) {
+        return invoke("session_patch_draft_text", {
+          sessionId: params.sessionId,
+          textPatch: params.textPatch,
+        });
+      }
       return invoke("session_set_draft", { sessionId: params?.sessionId, draft: params?.draft });
+    }
     if (method === "composerDrafts.clear")
       return invoke("session_set_draft", { sessionId: params?.sessionId, draft: null });
     throw new Error(`unexpected Host method ${method}`);
@@ -623,6 +641,456 @@ describe("composer draft store", () => {
       expect(observed).toHaveBeenCalledWith("d1", []);
     } finally {
       stop();
+    }
+  });
+
+  it("avoids serializing, UTF-8 encoding or parsing unchanged inline attachment data across hydration and keystroke autosaves", async () => {
+    const id = "large-inline-autosave";
+    const data = "A".repeat(5_000_000);
+    const savedRow = saved(id, {
+      text: "initial [image1]",
+      mcpTags: [],
+      attachments: [
+        {
+          id: "img-5m",
+          name: "big.png",
+          kind: "image",
+          mimeType: "image/png",
+          size: 3_750_000,
+          data,
+        },
+      ],
+    });
+    answer([savedRow]);
+
+    let largeStringifies = 0;
+    let largeEncodes = 0;
+    let largeParses = 0;
+    const origStringify = JSON.stringify;
+    const origParse = JSON.parse;
+    const origEncode = TextEncoder.prototype.encode;
+    const stringifySpy = vi.spyOn(JSON, "stringify").mockImplementation(((...args: unknown[]) => {
+      const result = (origStringify as (...a: unknown[]) => string)(...args);
+      if (typeof result === "string" && result.length >= 1_000_000) largeStringifies += 1;
+      return result;
+    }) as typeof JSON.stringify);
+    const parseSpy = vi.spyOn(JSON, "parse").mockImplementation(((...args: unknown[]) => {
+      if (typeof args[0] === "string" && args[0].length >= 1_000_000) largeParses += 1;
+      return (origParse as (...a: unknown[]) => unknown)(...args);
+    }) as typeof JSON.parse);
+    const encodeSpy = vi.spyOn(TextEncoder.prototype, "encode").mockImplementation(function (
+      this: TextEncoder,
+      input?: string,
+    ) {
+      if (typeof input === "string" && input.length >= 1_000_000) largeEncodes += 1;
+      return origEncode.call(this, input);
+    });
+
+    try {
+      await store.hydrateComposerDrafts();
+      expect(cache.getComposerDraft(id)).toBe("initial [image1]");
+      expect(cache.getComposerAttachments(id)[0]?.data).toBe(data);
+      expect({ largeStringifies, largeEncodes, largeParses }).toEqual({
+        largeStringifies: 0,
+        largeEncodes: 0,
+        largeParses: 0,
+      });
+
+      // Editing text and reverting back to the exact hydrated draft skips a redundant write.
+      cache.setComposerDraft(id, "initial [image1]!");
+      cache.setComposerDraft(id, "initial [image1]");
+      await store.flushComposerDrafts();
+      expect(writes().filter((write) => write.sessionId === id)).toEqual([]);
+      expect({ largeStringifies, largeEncodes, largeParses }).toEqual({
+        largeStringifies: 0,
+        largeEncodes: 0,
+        largeParses: 0,
+      });
+
+      // Repeated keystroke autosaves keep the exact wire shape without re-stringifying/encoding/parsing data.
+      for (const text of ["edit 1 [image1]", "edit 2 [image1]", "edit 3 [image1]"]) {
+        cache.setComposerDraft(id, text);
+        await store.flushComposerDrafts();
+      }
+      const sessionWrites = writes().filter((write) => write.sessionId === id);
+      expect(sessionWrites.map((write) => write.draft.text)).toEqual([
+        "edit 1 [image1]",
+        "edit 2 [image1]",
+        "edit 3 [image1]",
+      ]);
+      expect(sessionWrites.every((write) => write.draft.attachments[0]?.data === data)).toBe(true);
+      expect({ largeStringifies, largeEncodes, largeParses }).toEqual({
+        largeStringifies: 0,
+        largeEncodes: 0,
+        largeParses: 0,
+      });
+
+      // Reverting back to the last written text still deduplicates the write.
+      cache.setComposerDraft(id, "transient");
+      cache.setComposerDraft(id, "edit 3 [image1]");
+      await store.flushComposerDrafts();
+      expect(writes().filter((write) => write.sessionId === id)).toHaveLength(3);
+
+      // In-place mutation of inline attachment bytes is never treated as stale.
+      const mutated = "A".repeat(4_999_999) + "B";
+      cache.getComposerAttachments(id)[0]!.data = mutated;
+      cache.setComposerDraft(id, "edit 3 [image1]!");
+      cache.setComposerDraft(id, "edit 3 [image1]");
+      await store.flushComposerDrafts();
+      const afterMutation = writes().filter((write) => write.sessionId === id);
+      expect(afterMutation).toHaveLength(4);
+      expect(afterMutation[3]?.draft.attachments[0]?.data).toBe(mutated);
+    } finally {
+      stringifySpy.mockRestore();
+      parseSpy.mockRestore();
+      encodeSpy.mockRestore();
+      cache.clearComposerDraft(id);
+      await store.flushComposerDrafts();
+    }
+  });
+
+  it("detects in-place mutation of a hydrated inline attachment before any prior write", async () => {
+    const id = "hydrated-mutation-nonstale";
+    const originalData = "A".repeat(1_385_600);
+    answer([
+      saved(id, {
+        text: "same text",
+        mcpTags: [],
+        attachments: [
+          {
+            id: "img-1m",
+            name: "shot.png",
+            kind: "image",
+            mimeType: "image/png",
+            size: 1_039_200,
+            data: originalData,
+          },
+        ],
+      }),
+    ]);
+    await store.hydrateComposerDrafts();
+    const mutated = "A".repeat(1_385_599) + "Z";
+    cache.getComposerAttachments(id)[0]!.data = mutated;
+    cache.setComposerDraft(id, "same text!");
+    cache.setComposerDraft(id, "same text");
+    await store.flushComposerDrafts();
+    const sessionWrites = writes().filter((write) => write.sessionId === id);
+    expect(sessionWrites).toHaveLength(1);
+    expect(sessionWrites[0]?.draft.attachments[0]?.data).toBe(mutated);
+    cache.clearComposerDraft(id);
+    await store.flushComposerDrafts();
+  });
+
+  it("upgrades a hydrated baseline after replacing an attachment and deduplicates identical content afterward", async () => {
+    const id = "hydrated-cloned-dedup";
+    answer([
+      saved(id, {
+        text: "same text",
+        mcpTags: [],
+        attachments: [
+          {
+            id: "img-clone",
+            name: "shot.png",
+            kind: "image",
+            mimeType: "image/png",
+            size: 1_039_200,
+            data: "A".repeat(1_385_600),
+          },
+        ],
+      }),
+    ]);
+    await store.hydrateComposerDrafts();
+    cache.setComposerAttachments(id, [
+      {
+        id: "img-clone",
+        name: "shot.png",
+        kind: "image",
+        mimeType: "image/png",
+        size: 1_039_200,
+        data: ["A".repeat(1_385_000), "A".repeat(600)].join(""),
+      },
+    ]);
+    await store.flushComposerDrafts();
+    expect(writes().filter((write) => write.sessionId === id)).toHaveLength(1);
+    // Subsequent replacement with another separate identical-content string now hits the content fingerprint.
+    cache.setComposerAttachments(id, [
+      {
+        id: "img-clone",
+        name: "shot.png",
+        kind: "image",
+        mimeType: "image/png",
+        size: 1_039_200,
+        data: ["A".repeat(1_000_000), "A".repeat(385_600)].join(""),
+      },
+    ]);
+    await store.flushComposerDrafts();
+    expect(writes().filter((write) => write.sessionId === id)).toHaveLength(1);
+    cache.clearComposerDraft(id);
+    await store.flushComposerDrafts();
+  });
+
+  it("avoids re-stringifying aggregate oversized inline attachments across repeated keystroke autosaves", async () => {
+    const id = "aggregate-no-reserialize";
+    answer([]);
+    await store.hydrateComposerDrafts();
+    let spills = 0;
+    invoke.mockImplementation(async (command: string, args?: any) => {
+      if (command === "write_attachment") return `/owned/${++spills}-${args.name}`;
+      return [];
+    });
+    const images = ["one", "two"].map((name) => ({
+      id: name,
+      name: `${name}.png`,
+      kind: "image" as const,
+      mimeType: "image/png",
+      size: 3_375_000,
+      data: "A".repeat(4_500_000),
+    }));
+    let largeStringifies = 0;
+    let largeEncodes = 0;
+    let largeParses = 0;
+    const origStringify = JSON.stringify;
+    const origParse = JSON.parse;
+    const origEncode = TextEncoder.prototype.encode;
+    const stringifySpy = vi.spyOn(JSON, "stringify").mockImplementation(((...args: unknown[]) => {
+      const result = (origStringify as (...a: unknown[]) => string)(...args);
+      if (typeof result === "string" && result.length >= 1_000_000) largeStringifies += 1;
+      return result;
+    }) as typeof JSON.stringify);
+    const parseSpy = vi.spyOn(JSON, "parse").mockImplementation(((...args: unknown[]) => {
+      if (typeof args[0] === "string" && args[0].length >= 1_000_000) largeParses += 1;
+      return (origParse as (...a: unknown[]) => unknown)(...args);
+    }) as typeof JSON.parse);
+    const encodeSpy = vi.spyOn(TextEncoder.prototype, "encode").mockImplementation(function (
+      this: TextEncoder,
+      input?: string,
+    ) {
+      if (typeof input === "string" && input.length >= 1_000_000) largeEncodes += 1;
+      return origEncode.call(this, input);
+    });
+    try {
+      cache.setComposerDraft(id, "first [image1] [image2]");
+      cache.setComposerAttachments(id, images);
+      await store.flushComposerDrafts();
+      cache.setComposerDraft(id, "second [image1] [image2]");
+      await store.flushComposerDrafts();
+      cache.setComposerDraft(id, "third [image1] [image2]");
+      await store.flushComposerDrafts();
+      expect(spills).toBe(1);
+      expect({ largeStringifies, largeEncodes, largeParses }).toEqual({
+        largeStringifies: 0,
+        largeEncodes: 0,
+        largeParses: 0,
+      });
+    } finally {
+      stringifySpy.mockRestore();
+      parseSpy.mockRestore();
+      encodeSpy.mockRestore();
+      cache.clearComposerDraft(id);
+      await store.flushComposerDrafts();
+    }
+  });
+
+  it("still rejects an oversized text-only draft that cannot be spilled below the row cap", async () => {
+    const id = "oversized-text";
+    answer([]);
+    await store.hydrateComposerDrafts();
+    cache.setComposerDraft(id, "x".repeat(8_000_001));
+    await expect(store.flushComposerDrafts()).rejects.toThrow("too large to save");
+    expect(writes().filter((write) => write.sessionId === id)).toEqual([]);
+    cache.clearComposerDraft(id);
+    await store.flushComposerDrafts();
+  });
+
+  it("uses guarded compact text-only IPC updates on unchanged 5M-char attachments and falls back safely on stale, unsupported, non-text or overflow changes", async () => {
+    const id = "compact-5m-ipc";
+    const data = "A".repeat(5_000_000);
+    const patchCalls = () =>
+      invoke.mock.calls
+        .filter(([cmd]) => cmd === "session_patch_draft_text")
+        .map(
+          ([, args]) =>
+            args as { sessionId: string; textPatch: { text: string; baseToken: string } },
+        );
+
+    let tokenSeq = 1;
+    let patchMode: "ok" | "stale" | "unsupported" | "disk-error" = "ok";
+    let persisted: {
+      text: string;
+      attachments: { id: string; data?: string; path?: string }[];
+      mode?: string;
+    } = {
+      text: "initial [image1]",
+      attachments: [{ id: "img-5m", data }],
+    };
+
+    invoke.mockImplementation(async (command: string, args?: any) => {
+      if (command === "session_list_drafts") {
+        return {
+          drafts: [
+            saved(id, {
+              text: persisted.text,
+              mcpTags: [],
+              attachments: [
+                {
+                  id: "img-5m",
+                  name: "big.png",
+                  kind: "image",
+                  mimeType: "image/png",
+                  size: 3_750_000,
+                  data,
+                },
+              ],
+            }),
+          ],
+          compactTextTokens: { [id]: `tok-${tokenSeq}` },
+        };
+      }
+      if (command === "session_patch_draft_text" && args?.sessionId === id) {
+        if (patchMode === "unsupported") {
+          throw new Error(
+            '[{"code":"unrecognized_keys","keys":["textPatch"],"message":"Unrecognized key: \\"textPatch\\""}]',
+          );
+        }
+        if (patchMode === "disk-error") {
+          throw new Error("disk unavailable");
+        }
+        if (patchMode === "stale" || args.textPatch.baseToken !== `tok-${tokenSeq}`) {
+          return { revision: tokenSeq, applied: false };
+        }
+        if (args.textPatch.text.length + data.length > 8_000_000) {
+          return { revision: tokenSeq, applied: false };
+        }
+        persisted = { ...persisted, text: args.textPatch.text };
+        tokenSeq += 1;
+        return { revision: tokenSeq, applied: true, compactTextToken: `tok-${tokenSeq}` };
+      }
+      if (command === "session_set_draft" && args?.sessionId === id) {
+        if (args.draft === null) return { revision: ++tokenSeq };
+        persisted = args.draft;
+        tokenSeq += 1;
+        return args.draft.attachments.some((file: any) => typeof file.data === "string")
+          ? { revision: tokenSeq, compactTextToken: `tok-${tokenSeq}` }
+          : { revision: tokenSeq };
+      }
+      if (command === "write_attachment") {
+        return `/owned/${args.name}`;
+      }
+      return [];
+    });
+
+    let largeStringifies = 0;
+    let largeParses = 0;
+    let largeEncodes = 0;
+    const origStringify = JSON.stringify;
+    const origParse = JSON.parse;
+    const origEncode = TextEncoder.prototype.encode;
+    const stringifySpy = vi.spyOn(JSON, "stringify").mockImplementation(((...args: unknown[]) => {
+      const result = (origStringify as (...a: unknown[]) => string)(...args);
+      if (typeof result === "string" && result.length >= 1_000_000) largeStringifies += 1;
+      return result;
+    }) as typeof JSON.stringify);
+    const parseSpy = vi.spyOn(JSON, "parse").mockImplementation(((...args: unknown[]) => {
+      if (typeof args[0] === "string" && args[0].length >= 1_000_000) largeParses += 1;
+      return (origParse as (...a: unknown[]) => unknown)(...args);
+    }) as typeof JSON.parse);
+    const encodeSpy = vi.spyOn(TextEncoder.prototype, "encode").mockImplementation(function (
+      this: TextEncoder,
+      input?: string,
+    ) {
+      if (typeof input === "string" && input.length >= 1_000_000) largeEncodes += 1;
+      return origEncode.call(this, input);
+    });
+
+    try {
+      await store.hydrateComposerDrafts();
+
+      // Warm text-only edits send only compact textPatch without touching the 5MB payload.
+      for (const next of ["edit 1 [image1]", "edit 2 [image1]", "edit 3 [image1]"]) {
+        cache.setComposerDraft(id, next);
+        await store.flushComposerDrafts();
+      }
+      expect(writes().filter((w) => w.sessionId === id)).toEqual([]);
+      expect(patchCalls().map((call) => call.textPatch.text)).toEqual([
+        "edit 1 [image1]",
+        "edit 2 [image1]",
+        "edit 3 [image1]",
+      ]);
+      expect(persisted.text).toBe("edit 3 [image1]");
+      expect({ largeStringifies, largeParses, largeEncodes }).toEqual({
+        largeStringifies: 0,
+        largeParses: 0,
+        largeEncodes: 0,
+      });
+
+      // Reverting back to the latest compact text deduplicates in O(1) with zero IPC.
+      cache.setComposerDraft(id, "transient");
+      cache.setComposerDraft(id, "edit 3 [image1]");
+      await store.flushComposerDrafts();
+      expect(patchCalls()).toHaveLength(3);
+      expect(writes().filter((w) => w.sessionId === id)).toEqual([]);
+
+      // Stale Host baseline falls back immediately to full set and restores compact token.
+      patchMode = "stale";
+      cache.setComposerDraft(id, "after stale");
+      await store.flushComposerDrafts();
+      expect(patchCalls()).toHaveLength(4);
+      expect(writes().filter((w) => w.sessionId === id)).toHaveLength(1);
+      expect(persisted.text).toBe("after stale");
+
+      patchMode = "ok";
+      cache.setComposerDraft(id, "compact again");
+      await store.flushComposerDrafts();
+      expect(patchCalls()).toHaveLength(5);
+      expect(writes().filter((w) => w.sessionId === id)).toHaveLength(1);
+
+      // Older Host rejecting textPatch schema falls back immediately to full set.
+      patchMode = "unsupported";
+      cache.setComposerDraft(id, "old host fallback");
+      await store.flushComposerDrafts();
+      expect(patchCalls()).toHaveLength(6);
+      expect(writes().filter((w) => w.sessionId === id)).toHaveLength(2);
+      expect(persisted.text).toBe("old host fallback");
+
+      // Non-text edit (mode change) bypasses compact path and writes full draft.
+      patchMode = "ok";
+      cache.setComposerDraftMode(id, "save");
+      await store.flushComposerDrafts();
+      expect(patchCalls()).toHaveLength(6);
+      expect(writes().filter((w) => w.sessionId === id)).toHaveLength(3);
+      expect(persisted.mode).toBe("save");
+
+      // Real transport/disk error propagates without silently swallowing, then retries with full set.
+      patchMode = "disk-error";
+      cache.setComposerDraft(id, "retry after disk error");
+      await expect(store.flushComposerDrafts()).rejects.toThrow("disk unavailable");
+      patchMode = "ok";
+      await store.flushComposerDrafts();
+      expect(writes().filter((w) => w.sessionId === id)).toHaveLength(4);
+      expect(persisted.text).toBe("retry after disk error");
+
+      // In-place mutation of inline attachment bytes invalidates compact baseline immediately.
+      const mutated = "A".repeat(4_999_999) + "Z";
+      cache.getComposerAttachments(id)[0]!.data = mutated;
+      cache.setComposerDraft(id, "after inline mutation");
+      await store.flushComposerDrafts();
+      expect(patchCalls()).toHaveLength(7);
+      expect(writes().filter((w) => w.sessionId === id)).toHaveLength(5);
+      expect(persisted.attachments[0]?.data).toBe(mutated);
+
+      // Text growth that pushes inline bytes over 8MB falls back to spill instead of failing.
+      const hugeText = "t".repeat(3_500_000);
+      cache.setComposerDraft(id, hugeText);
+      await store.flushComposerDrafts();
+      expect(writes().filter((w) => w.sessionId === id)).toHaveLength(6);
+      expect(persisted.text).toBe(hugeText);
+      expect(persisted.attachments[0]?.path).toBe("/owned/big.png");
+    } finally {
+      stringifySpy.mockRestore();
+      parseSpy.mockRestore();
+      encodeSpy.mockRestore();
+      cache.clearComposerDraft(id);
+      await store.flushComposerDrafts();
     }
   });
 });

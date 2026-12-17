@@ -1178,6 +1178,8 @@
   "remaining": "restant",
   "used": "utilisé",
   "{p0} window": "Fenêtre {p0}",
+  "Grok did not report a usage percentage.": "Grok n’a pas indiqué le pourcentage utilisé.",
+  "Plan changed": "Forfait modifié",
   "Banked resets": "Réinitialisations en banque",
   "reset": "réinitialiser",
   "Available banked resets": "Réinitialisations bancaires disponibles",

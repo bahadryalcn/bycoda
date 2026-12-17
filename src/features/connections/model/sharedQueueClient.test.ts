@@ -32,14 +32,15 @@ import {
   attachmentOwnerId,
   attachmentOwnershipScope,
 } from "./attachmentOwnership";
-const inventory = vi.hoisted(() => ({ draftIds: [] as string[] }));
+const inventory = vi.hoisted(() => ({ draftIds: [] as string[], read: vi.fn() }));
 vi.mock("@tauri-apps/api/core", async (original) => ({
   ...(await original<typeof import("@tauri-apps/api/core")>()),
   invoke: vi.fn(async () => undefined),
 }));
 vi.mock("../public/localHost", () => ({
-  localHostRequest: async (method: string) =>
-    method === "composerDrafts.list"
+  localHostRequest: async (method: string) => {
+    inventory.read(method);
+    return method === "composerDrafts.list"
       ? {
           drafts: [
             {
@@ -48,7 +49,8 @@ vi.mock("../public/localHost", () => ({
             },
           ],
         }
-      : { queues: {} },
+      : { queues: {} };
+  },
 }));
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({ label: "main" }),
@@ -516,6 +518,56 @@ it("atomically claims host-owned queue views on every reply and releases only af
   );
   for (const call of calls.filter((call) => call.method.startsWith("sessions.queue.")))
     expect(call.params).toMatchObject({ ownerId: expect.any(String), claimId: expect.any(String) });
+});
+
+it("opens a queue without scanning global drafts, queues or outbox when no owner needs recovery", async () => {
+  const environment = "clean-queue-host";
+  recordRemoteCapabilities(environment, [ATTACHMENT_OWNERSHIP_CAPABILITY]);
+  const { durableRemoteAttachmentIds } = await import("./remoteOutbox");
+  vi.mocked(durableRemoteAttachmentIds).mockClear();
+  inventory.read.mockClear();
+  const calls: string[] = [];
+  const request: QueueTransport = async (method) => {
+    calls.push(method);
+    return (
+      method === "attachments.claims" ? { claims: [] } : { messages: [], revision: 0 }
+    ) as never;
+  };
+  const client = new SharedQueueClient("m", environment, "clean-session", "desktop:main", request);
+  await client.initialize();
+  await vi.waitFor(() => expect(calls).toContain("attachments.claims"));
+  expect(inventory.read).not.toHaveBeenCalled();
+  expect(durableRemoteAttachmentIds).not.toHaveBeenCalled();
+});
+
+it("rechecks previously adopted global drafts when reopening with no closed window", async () => {
+  const environment = "adopted-queue-host";
+  recordRemoteCapabilities(environment, [ATTACHMENT_OWNERSHIP_CAPABILITY]);
+  const calls: string[] = [];
+  const request: QueueTransport = async (method) => {
+    calls.push(method);
+    return (
+      method === "attachments.claims" ? { claims: [] } : { messages: [], revision: 0 }
+    ) as never;
+  };
+  const owner = attachmentOwnerId("desktop-queue", "reopen");
+  await attachmentOwnershipScope("m", environment, owner, request).acquire("recovered:draft", [
+    "held",
+  ]);
+  inventory.draftIds = ["held"];
+  inventory.read.mockClear();
+  try {
+    const client = new SharedQueueClient("m", environment, "reopen", "desktop:main", request);
+    await client.initialize();
+    await vi.waitFor(() => expect(calls).toContain("attachments.claims"));
+    expect(inventory.read).toHaveBeenCalledWith("composerDrafts.list");
+    expect(calls).not.toContain("attachments.release");
+    inventory.draftIds = [];
+    await client.sync();
+    await vi.waitFor(() => expect(calls).toContain("attachments.release"));
+  } finally {
+    inventory.draftIds = [];
+  }
 });
 
 it("hands closed-window queue claims to durable global drafts and retires them after that draft clears", async () => {
@@ -2223,5 +2275,357 @@ describe("a change the Host refuses", () => {
     state.down = undefined;
     await client.sync();
     expect(await saved()).toEqual(["First"]);
+  });
+});
+
+describe("snapshot identity and subscriber notifications", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(10_000_000);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("retains snapshot identity and notifies 0 times across unchanged syncs even when hostTime advances or payloads are large", async () => {
+    const store = createMemoryDurableStore();
+    const writes = vi.spyOn(store, "write");
+    const host = leasedHost();
+    const bigPayload = "X".repeat(256 * 1024);
+    const request: QueueTransport = async (method, params) => {
+      const action = method.split(".").pop() as "get" | "change" | "claim" | "finish" | "lease";
+      vi.setSystemTime(host.clock.at);
+      return structuredClone(
+        await host.queues.serve(
+          action,
+          String(params.sessionId),
+          String(params.clientId),
+          params,
+          action === "change" ? { before: params.before, after: params.after } : undefined,
+        ),
+      ) as never;
+    };
+    const client = new SharedQueueClient(
+      "machine",
+      "host",
+      "chat",
+      "desktop:main",
+      request,
+      async (_m, files) => files,
+      store,
+    );
+    await client.initialize();
+    client.update((queue) =>
+      enqueueRemoteMessage(queue, {
+        id: "a",
+        text: "with attachment",
+        attachments: [
+          {
+            id: "f1",
+            name: "shot.png",
+            mimeType: "image/png",
+            kind: "image",
+            size: bigPayload.length,
+            path: "/host/shot.png",
+            hostEnvironmentId: "host",
+            previewUrl: `data:image/png;base64,${bigPayload}`,
+          },
+        ],
+      }),
+    );
+    await client.sync();
+    // Flush any pending microtasks/durable writes.
+    await vi.advanceTimersByTimeAsync(20);
+    writes.mockClear();
+
+    const listener = vi.fn();
+    const unsubscribe = client.subscribe(listener);
+    const stringify = vi.spyOn(JSON, "stringify");
+    const initial = client.snapshot();
+
+    for (let i = 0; i < 10; i++) {
+      host.clock.at += 1_000;
+      await client.sync();
+      expect(client.snapshot()).toBe(initial);
+    }
+
+    unsubscribe();
+    expect(listener).not.toHaveBeenCalled();
+    expect(writes).not.toHaveBeenCalled();
+    expect(stringify).not.toHaveBeenCalled();
+  });
+
+  it("notifies when a foreign or own lease expires across unchanged drain payloads as hostTime advances", async () => {
+    const host = leasedHost();
+    const owner = host.client("desktop:other");
+    const viewer = host.client("desktop:viewer");
+    await owner.initialize();
+    owner.update((queue) => enqueueRemoteMessage(queue, waitingRow("a")));
+    await owner.sync();
+    // Pause the queue so viewer will not automatically acquire the lease when it expires.
+    owner.update((queue) => ({ ...queue, status: "paused" }));
+    await owner.sync();
+
+    await viewer.initialize();
+    expect(viewer.heldByOther()).toBe(true);
+    expect(viewer.canSendSelected()).toBe(false);
+
+    const listener = vi.fn();
+    const unsubscribe = viewer.subscribe(listener);
+    const whileHeld = viewer.snapshot();
+
+    // Still live: advancing hostTime does not notify or break snapshot identity.
+    host.clock.at += 10_000;
+    await viewer.sync();
+    expect(viewer.snapshot()).toBe(whileHeld);
+    expect(listener).not.toHaveBeenCalled();
+    expect(viewer.heldByOther()).toBe(true);
+
+    // Past lease expiry: Host returns the exact same drain object, only hostTime advanced.
+    host.clock.at += QUEUE_LEASE_TTL_MS + 5_000;
+    await viewer.sync();
+    expect(viewer.heldByOther()).toBe(false);
+    expect(viewer.canSendSelected()).toBe(true);
+    expect(viewer.snapshot()).not.toBe(whileHeld);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    // Subsequent poll while still expired: quiet again and retains identity.
+    const afterExpiry = viewer.snapshot();
+    host.clock.at += 5_000;
+    await viewer.sync();
+    expect(viewer.snapshot()).toBe(afterExpiry);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    unsubscribe();
+
+    // Own lease expiring on a paused queue: owner's canDrain flips true -> false and notifies.
+    const owner2 = host.client("desktop:own");
+    await owner2.initialize();
+    owner2.update((queue) => ({ ...queue, status: "active" }), true);
+    await owner2.sync();
+    owner2.update((queue) => ({ ...queue, status: "paused" }));
+    await owner2.sync();
+    expect(owner2.canDrain()).toBe(true);
+
+    const ownListener = vi.fn();
+    const stopOwn = owner2.subscribe(ownListener);
+    const beforeOwnExpiry = owner2.snapshot();
+
+    host.clock.at += 10_000;
+    await owner2.sync();
+    expect(owner2.snapshot()).toBe(beforeOwnExpiry);
+    expect(ownListener).not.toHaveBeenCalled();
+
+    host.clock.at += QUEUE_LEASE_TTL_MS + 5_000;
+    await owner2.sync();
+    expect(owner2.canDrain()).toBe(false);
+    expect(owner2.snapshot()).not.toBe(beforeOwnExpiry);
+    expect(ownListener).toHaveBeenCalledTimes(1);
+
+    stopOwn();
+  });
+
+  it("still notifies on real queue, metadata, lease, claim, error, recovery, and notice changes", async () => {
+    let queue: SharedQueue = {
+      messages: [waitingRow("a")],
+      status: "paused",
+      revision: 1,
+      leased: true,
+      hostTime: 1_000,
+    };
+    let nextError: string | undefined;
+    const request: QueueTransport = async (method, params) => {
+      if (nextError) throw new Error(nextError);
+      if (method.endsWith(".claim")) {
+        queue = {
+          ...queue,
+          revision: queue.revision + 1,
+          claim: { id: String(params.id), clientId: String(params.clientId), token: "tok-1" },
+        };
+      }
+      if (method.endsWith(".finish")) {
+        queue = { ...queue, revision: queue.revision + 1, claim: undefined };
+      }
+      return structuredClone(queue) as never;
+    };
+    const client = new SharedQueueClient("machine", "host", "chat", "desktop:main", request);
+    await client.initialize();
+
+    const listener = vi.fn();
+    const unsubscribe = client.subscribe(listener);
+    const expectNotified = (prev: ReturnType<SharedQueueClient["snapshot"]>) => {
+      expect(listener).toHaveBeenCalled();
+      expect(client.snapshot()).not.toBe(prev);
+      listener.mockClear();
+    };
+
+    // Unchanged with advancing hostTime -> silent.
+    let snap = client.snapshot();
+    queue = { ...queue, hostTime: 2_000 };
+    await client.sync();
+    expect(listener).not.toHaveBeenCalled();
+    expect(client.snapshot()).toBe(snap);
+
+    // Metadata: holdReason added, then cleared.
+    queue = { ...queue, holdReason: "Provider crashed", hostTime: 3_000 };
+    await client.sync();
+    expectNotified(snap);
+    expect(client.snapshot().queue.holdReason).toBe("Provider crashed");
+
+    snap = client.snapshot();
+    queue = { ...queue, holdReason: undefined, hostTime: 4_000 };
+    await client.sync();
+    expectNotified(snap);
+    expect(client.snapshot().queue.holdReason).toBeUndefined();
+
+    // Metadata: steerWhenReady added and changed.
+    snap = client.snapshot();
+    queue = { ...queue, steerWhenReady: { a: "run-1" }, hostTime: 5_000 };
+    await client.sync();
+    expectNotified(snap);
+    expect(client.snapshot().queue.steerWhenReady).toEqual({ a: "run-1" });
+
+    // Lease granted, renewed, and lost via noteLease.
+    snap = client.snapshot();
+    queue = {
+      ...queue,
+      drain: { holder: "desktop:main", epoch: 1, expiresAt: 65_000 },
+      hostTime: 6_000,
+    };
+    await client.sync();
+    expectNotified(snap);
+    expect(client.canDrain()).toBe(true);
+
+    snap = client.snapshot();
+    client.noteLease({ holder: "desktop:main", epoch: 1, expiresAt: 65_000 });
+    expect(listener).not.toHaveBeenCalled();
+    expect(client.snapshot()).toBe(snap);
+
+    client.noteLease({ holder: "desktop:main", epoch: 1, expiresAt: 95_000 });
+    expectNotified(snap);
+    expect(client.snapshot().queue.drain?.expiresAt).toBe(95_000);
+
+    snap = client.snapshot();
+    client.noteLease(null);
+    expectNotified(snap);
+    expect(client.canDrain()).toBe(false);
+
+    // Claim added and cleared (and settled metadata).
+    snap = client.snapshot();
+    queue = {
+      ...queue,
+      claim: { id: "a", clientId: "desktop:main", token: "tok-1" },
+      hostTime: 7_000,
+    };
+    await client.sync();
+    expectNotified(snap);
+    expect(client.snapshot().queue.claim?.token).toBe("tok-1");
+
+    snap = client.snapshot();
+    queue = {
+      ...queue,
+      claim: undefined,
+      settled: { token: "tok-1", clientId: "desktop:main", accepted: true },
+      hostTime: 8_000,
+    };
+    await client.sync();
+    expectNotified(snap);
+    expect(client.snapshot().queue.claim).toBeUndefined();
+    expect(client.snapshot().queue.settled?.accepted).toBe(true);
+
+    // Stalled / error / recovery to healthy.
+    snap = client.snapshot();
+    client.noteStalled("Still waiting");
+    expectNotified(snap);
+    expect(client.snapshot().error).toBe("Still waiting");
+
+    snap = client.snapshot();
+    nextError = "Network lost";
+    await expect(client.sync()).rejects.toThrow("Network lost");
+    expectNotified(snap);
+    expect(client.snapshot().error).toBe("Network lost");
+
+    snap = client.snapshot();
+    nextError = undefined;
+    queue = { ...queue, hostTime: 9_000 };
+    await client.sync();
+    expectNotified(snap);
+    expect(client.snapshot().error).toBeUndefined();
+
+    // Conflict notice set while paused, then cleared when resumed.
+    snap = client.snapshot();
+    // Force a real merge conflict so notice is set.
+    client.mergeLocal(
+      { messages: [{ id: "a", text: "different-before", attachments: [] }], status: "paused" },
+      { messages: [{ id: "a", text: "my-edit", attachments: [] }], status: "paused" },
+    );
+    expectNotified(snap);
+    expect(client.snapshot().notice).toMatch(/another computer/i);
+
+    unsubscribe();
+  });
+
+  it("notifies when unconfirmed recovery state and recoveryAuthor appear and clear", async () => {
+    const store = createMemoryDurableStore();
+    const author = {
+      kind: "subagent",
+      name: "Reviewer",
+      blockId: "review",
+      address: { harness: "codex", providerSessionId: "thread", id: "child" },
+      reason: "message",
+    } as const;
+    let queue: SharedQueue = {
+      messages: [{ id: "a", text: "agent notice", attachments: [], author }],
+      status: "active",
+      revision: 2,
+      leased: true,
+      hostTime: 1_000,
+      drain: { holder: "desktop:main", epoch: 1, expiresAt: 120_000 },
+      claim: { id: "a", clientId: "desktop:main", token: "tok-rec" },
+    };
+    const request: QueueTransport = async (method) => {
+      if (method.endsWith(".finish")) {
+        queue = { ...queue, messages: [], status: undefined, claim: undefined, revision: 3 };
+      }
+      return structuredClone(queue) as never;
+    };
+    const journalKey = `${JSON.stringify(["host", "chat", "desktop:main"])}:send`;
+    await store.write(
+      journalKey,
+      {
+        id: "a",
+        token: "tok-rec",
+        clientId: "desktop:main",
+        accepted: null,
+      },
+      undefined,
+    );
+    const client = new SharedQueueClient(
+      "machine",
+      "host",
+      "chat",
+      "desktop:main",
+      request,
+      async (_m, files) => files,
+      store,
+    );
+    const listener = vi.fn();
+    const unsubscribe = client.subscribe(listener);
+
+    await client.initialize();
+    expect(listener).toHaveBeenCalled();
+    expect(client.snapshot().recovery).toBe("agent notice");
+    expect(client.snapshot().recoveryAuthor).toEqual(author);
+
+    const duringRecovery = client.snapshot();
+    listener.mockClear();
+    await client.resolveRecovery(true);
+    expect(listener).toHaveBeenCalled();
+    expect(client.snapshot()).not.toBe(duringRecovery);
+    expect(client.snapshot().recovery).toBeUndefined();
+    expect(client.snapshot().recoveryAuthor).toBeUndefined();
+
+    unsubscribe();
   });
 });

@@ -180,12 +180,24 @@ export class HostAutomations {
   private pollGithub(): void {
     const github = this.github;
     if (!github || this.githubPoll || this.closing) return;
-    this.githubPoll = this.list()
+    this.githubPoll = this.githubEventAutomations()
       .then((automations) => github.poll(automations))
       .catch((error) => console.error("Could not read GitHub events:", errorMessage(error)))
       .finally(() => {
         this.githubPoll = undefined;
       });
+  }
+  private async githubEventAutomations(): Promise<HostAutomation[]> {
+    await this.ready;
+    return (
+      await this.store.db.readScope(() =>
+        this.store.db
+          .prepare(
+            "SELECT value FROM automations WHERE json_valid(value) AND json_extract(value,'$.trigger.kind')='event'",
+          )
+          .all(),
+      )
+    ).map((row) => JSON.parse(String(row.value)) as HostAutomation);
   }
   /** Canonical Task service, shared with project boards and delivery review. */
   bindTasks(tasks: HostTasks): void {
@@ -255,7 +267,10 @@ export class HostAutomations {
       CREATE INDEX IF NOT EXISTS automation_runs_history_idx ON automation_runs (automation_id, created_at DESC);
       CREATE INDEX IF NOT EXISTS automation_runs_status_idx ON automation_runs (automation_id, json_extract(value, '$.status'));
       CREATE INDEX IF NOT EXISTS automation_runs_started_idx ON automation_runs (automation_id, json_extract(value, '$.startedAt'));
-      CREATE INDEX IF NOT EXISTS automation_runs_cleanup_idx ON automation_runs (json_extract(value, '$.status'), json_extract(value, '$.cleanupPending'));`);
+      CREATE INDEX IF NOT EXISTS automation_runs_cleanup_idx ON automation_runs (json_extract(value, '$.status'), json_extract(value, '$.cleanupPending'));
+      CREATE INDEX IF NOT EXISTS automation_runs_active_idx ON automation_runs (created_at DESC)
+        WHERE json_extract(value, '$.status') IN ('running','pending')
+          OR (json_extract(value, '$.status')='failed' AND json_type(value, '$.cleanupPending')='true');`);
       });
       await addMissingColumns(store, "automation_events", { data: "TEXT" });
       await outbox.prepare();
@@ -328,11 +343,13 @@ export class HostAutomations {
     await this.ready;
 
     return (
-      await this.store.db
-        .prepare(
-          `SELECT value, rowid FROM automations WHERE ${SCHEDULED_AUTOMATION} AND ${DUE_AT}<=?`,
-        )
-        .all(now)
+      await this.store.db.readScope(() =>
+        this.store.db
+          .prepare(
+            `SELECT value, rowid FROM automations WHERE ${SCHEDULED_AUTOMATION} AND ${DUE_AT}<=?`,
+          )
+          .all(now),
+      )
     )
       .map((row) => ({
         automation: JSON.parse(String(row.value)) as HostAutomation,
@@ -1043,11 +1060,13 @@ export class HostAutomations {
   private async activeRuns(): Promise<HostAutomationRun[]> {
     // SQL narrows history before parsing; pending managed ownership remains recoverable.
     return (
-      await this.store.db
-        .prepare(
-          `SELECT r.value FROM automation_runs r JOIN automations a ON a.id=r.automation_id WHERE json_extract(r.value, '$.status') IN ('running','failed','pending') AND (json_extract(r.value, '$.status')='running' OR (json_extract(r.value, '$.status')='failed' AND json_type(r.value, '$.cleanupPending')='true') OR (json_extract(r.value, '$.status')='pending' AND (${truthyJson("r.value", "$.workspaceId")} OR json_type(r.value, '$.workPending')='true' OR ${truthyJson("r.value", "$.taskId")}))) ORDER BY json_extract(a.value, '$.createdAt'), r.created_at DESC, r.rowid DESC`,
-        )
-        .all()
+      await this.store.db.readScope(() =>
+        this.store.db
+          .prepare(
+            `SELECT r.value FROM automation_runs r JOIN automations a ON a.id=r.automation_id WHERE json_extract(r.value, '$.status') IN ('running','failed','pending') AND (json_extract(r.value, '$.status')='running' OR (json_extract(r.value, '$.status')='failed' AND json_type(r.value, '$.cleanupPending')='true') OR (json_extract(r.value, '$.status')='pending' AND (${truthyJson("r.value", "$.workspaceId")} OR json_type(r.value, '$.workPending')='true' OR ${truthyJson("r.value", "$.taskId")}))) ORDER BY json_extract(a.value, '$.createdAt'), r.created_at DESC, r.rowid DESC`,
+          )
+          .all(),
+      )
     )
       .map((row) => JSON.parse(String(row.value)) as ManagedAutomationRun)
       .filter((run) => run.status !== "pending" || !this.launching.has(run.automationId));

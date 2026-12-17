@@ -258,7 +258,17 @@ it.skipIf(!shell)(
     const fixture = await install(false);
     expect(JSON.parse((await fixture.run(false, true)).stdout).port).toBe(3774);
     const oldRuntime = readFileSync(join(fixture.base, "runtime-path"), "utf8");
-    await fixture.run(true, true);
+    const upgraded = await fixture.run(true, true, { BYCODA_HOST_REPORT_TIMING: "1" });
+    expect(JSON.parse(upgraded.stdout).port).toBe(3774);
+    const timingLine = upgraded.stderr
+      .split(/\r?\n/)
+      .find((line) => line.startsWith("BYCODA_TIMING "));
+    expect(timingLine).toBeDefined();
+    const timing = JSON.parse(timingLine!.slice("BYCODA_TIMING ".length));
+    expect(typeof timing.verifyMs).toBe("number");
+    expect(typeof timing.uninstallMs).toBe("number");
+    expect(typeof timing.installMs).toBe("number");
+    expect(typeof timing.connectMs).toBe("number");
     expect(readFileSync(join(fixture.base, "runtime-path"), "utf8")).not.toBe(oldRuntime);
     expect(existsSync(fixture.downloads)).toBe(false);
   },

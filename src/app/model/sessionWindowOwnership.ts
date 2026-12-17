@@ -11,6 +11,12 @@ type ClaimResult =
   | { status: "owned"; tokens: Record<string, string> }
   | { status: "other"; sessionId: string; ownerWindowLabel: string };
 
+export class SessionOwnerChanged extends Error {
+  constructor() {
+    super("The conversation is no longer open in this window. Retry opening it.");
+  }
+}
+
 let focusOwner: ((owner: string, session: string, inspect?: string) => Promise<void>) | undefined;
 export function configureSessionWindowFocus(
   focus: (owner: string, session: string, inspect?: string) => Promise<void>,
@@ -164,7 +170,16 @@ async function reserve(
     if (result.status === "other") {
       if (focusRequested) {
         if (!focusOwner) throw new Error("Conversation window focus is unavailable.");
-        await focusOwner(result.ownerWindowLabel, result.sessionId, inspectSessionId);
+        try {
+          await focusOwner(result.ownerWindowLabel, result.sessionId, inspectSessionId);
+        } catch (error) {
+          if (!(error instanceof SessionOwnerChanged)) throw error;
+          // The tab closed or moved during delivery. Only native ownership can authorize opening here.
+          const current = await claimNative(unique);
+          if (current.status === "owned") return finish;
+          if (current.ownerWindowLabel === result.ownerWindowLabel) throw error;
+          await focusOwner(current.ownerWindowLabel, current.sessionId, inspectSessionId);
+        }
       }
       await finish();
       return null;

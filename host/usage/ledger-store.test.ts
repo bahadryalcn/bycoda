@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { USAGE_LEDGER_RETENTION_DAYS } from "../../src/shared/model/host-contracts/usage-ledger";
 import { StoreDatabase } from "../store-db";
 import { initUsageLedgerTables } from "./ledger-schema";
 import {
   createUsageProjectResolver,
+  migrateCliUsageIdentities,
   migrateUsageProjects,
   pruneUsageLedger,
   queryUsageLedger,
@@ -412,7 +413,15 @@ describe("usage ledger store", () => {
     );
     const resolver = createUsageProjectResolver([repo, `${repo}\\src-tauri`]);
     expect(await migrateUsageProjects(db, resolver, now + 900_000)).toBe(2);
+    const prepare = vi.spyOn(db, "prepare");
     expect(await migrateUsageProjects(db, resolver, now + 900_000)).toBe(0);
+    expect(prepare).not.toHaveBeenCalled();
+    prepare.mockRestore();
+    await migrateCliUsageIdentities(db, now + 900_000);
+    const exec = vi.spyOn(db, "exec");
+    await migrateCliUsageIdentities(db, now + 900_000);
+    expect(exec).not.toHaveBeenCalled();
+    exec.mockRestore();
 
     const result = await queryUsageLedger(
       db,

@@ -1551,6 +1551,8 @@
   "remaining": "resterend",
   "used": "gebruikt",
   "{p0} window": "{p0}-venster",
+  "Grok did not report a usage percentage.": "Grok heeft geen gebruikspercentage doorgegeven.",
+  "Plan changed": "Abonnement gewijzigd",
   "Banked resets": "Opgespaarde resets",
   "reset": "reset",
   "Available banked resets": "Beschikbare opgespaarde resets",

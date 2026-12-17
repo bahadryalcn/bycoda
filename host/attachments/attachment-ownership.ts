@@ -3,6 +3,8 @@ import { lstatSync } from "node:fs";
 import type { HostStore } from "../store";
 import { attachmentPath, collectAttachmentGarbage, type AttachmentScanResume } from "./attachments";
 export const ATTACHMENT_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
+/** Renew incomplete-file claim timestamps once per hour (well inside the 7-day grace). */
+const CLAIM_REFRESH_WINDOW_MS = 60 * 60 * 1000;
 const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
 /** The first sweep waits out start-up: on a cold page cache one slice held the queue 3 s. */
 const STARTUP_SWEEP_DELAY_MS = 5 * 60 * 1000;
@@ -127,6 +129,14 @@ export class AttachmentOwnership {
         throw new Error("Question attachment requires its original binding");
     });
   }
+  private validateIds(raw: readonly string[]): string[] {
+    return [...new Set(raw)].map((id) => {
+      attachmentPath(this.store, id);
+      if (id !== id.toLowerCase())
+        throw new Error("Managed attachment IDs must use lowercase UUIDs");
+      return id;
+    });
+  }
   private parse(input: Record<string, unknown>): {
     ids: string[];
     ownerId: string;
@@ -153,43 +163,95 @@ export class AttachmentOwnership {
         hasControlCharacter(input.claimId))
     )
       throw new Error("Invalid attachment claim ID");
-    const ids = [...new Set(input.ids as string[])].map((id) => {
-      attachmentPath(this.store, id);
-      if (id !== id.toLowerCase())
-        throw new Error("Managed attachment IDs must use lowercase UUIDs");
-      return id;
-    });
+    const ids = this.validateIds(input.ids as string[]);
     return {
       ids,
       ownerId: input.ownerId,
       claimId: typeof input.claimId === "string" ? input.claimId : "",
     };
   }
+  private async claimValidated(
+    principal: string,
+    ids: readonly string[],
+    ownerId: string,
+    claimId: string,
+  ): Promise<void> {
+    if (!ids.length) return;
+    const actor = createHash("sha256").update(principal).digest("hex");
+    const now = this.now();
+    const existing = await this.store.db
+      .prepare(
+        `SELECT
+          req.value AS id,
+          file.id AS file_exists,
+          file.complete AS file_complete,
+          file.updated_at AS file_updated_at,
+          claim.updated_at AS claim_updated_at
+        FROM json_each(?) req
+        LEFT JOIN attachment_ownership_files file ON file.id = req.value
+        LEFT JOIN attachment_ownership_claims claim
+          ON claim.id = req.value AND claim.principal = ? AND claim.owner_id = ? AND claim.claim_id = ?`,
+      )
+      .all(JSON.stringify(ids), actor, ownerId, claimId);
+    const newFiles: Array<[string, number, number]> = [];
+    const refreshFiles: Array<[number, string]> = [];
+    const claimsToUpsert: Array<[string, string, string, number, string]> = [];
+    for (const row of existing) {
+      const id = String(row.id);
+      const hasFile = row.file_exists !== null && row.file_exists !== undefined;
+      const complete = Number(row.file_complete ?? 0) === 1;
+      const fileUpdatedAt =
+        row.file_updated_at === null || row.file_updated_at === undefined
+          ? undefined
+          : Number(row.file_updated_at);
+      const claimUpdatedAt =
+        row.claim_updated_at === null || row.claim_updated_at === undefined
+          ? undefined
+          : Number(row.claim_updated_at);
+      const claimNeedsWrite =
+        claimUpdatedAt === undefined ||
+        (!complete && (now < claimUpdatedAt || now - claimUpdatedAt >= CLAIM_REFRESH_WINDOW_MS));
+      if (!hasFile) {
+        // A new ownership claim cannot retroactively establish the owners of an
+        // existing legacy file, even when its bytes happen to match.
+        const preexisting = !!lstatSync(attachmentPath(this.store, id), {
+          throwIfNoEntry: false,
+        });
+        newFiles.push([id, preexisting ? 1 : 0, now]);
+      } else if (
+        !complete &&
+        (fileUpdatedAt === undefined ||
+          now < fileUpdatedAt ||
+          now - fileUpdatedAt >= CLAIM_REFRESH_WINDOW_MS)
+      ) {
+        refreshFiles.push([now, id]);
+      }
+      if (claimNeedsWrite) claimsToUpsert.push([id, actor, ownerId, now, claimId]);
+    }
+    if (!newFiles.length && !refreshFiles.length && !claimsToUpsert.length) return;
+    await this.store.transaction(async () => {
+      if (newFiles.length)
+        await this.store.db.runMany(
+          "INSERT INTO attachment_ownership_files(id,legacy,updated_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET updated_at=excluded.updated_at",
+          newFiles,
+        );
+      if (refreshFiles.length)
+        await this.store.db.runMany(
+          "UPDATE attachment_ownership_files SET updated_at=? WHERE id=?",
+          refreshFiles,
+        );
+      if (claimsToUpsert.length)
+        await this.store.db.runMany(
+          "INSERT INTO attachment_ownership_claims VALUES(?,?,?,?,?) ON CONFLICT(id,principal,owner_id,claim_id) DO UPDATE SET updated_at=excluded.updated_at",
+          claimsToUpsert,
+        );
+    });
+  }
   async claim(principal: string, input: Record<string, unknown>): Promise<void> {
     return this.store.db.scope(async () => {
       await this.ready;
       const { ids, ownerId, claimId } = this.parse(input);
-      const actor = createHash("sha256").update(principal).digest("hex");
-      const now = this.now();
-      await this.store.transaction(async () => {
-        for (const id of ids) {
-          // A new ownership claim cannot retroactively establish the owners of an
-          // existing legacy file, even when its bytes happen to match.
-          const preexisting = !!lstatSync(attachmentPath(this.store, id), {
-            throwIfNoEntry: false,
-          });
-          await this.store.db
-            .prepare(
-              "INSERT INTO attachment_ownership_files(id,legacy,updated_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET updated_at=excluded.updated_at",
-            )
-            .run(id, preexisting ? 1 : 0, now);
-          await this.store.db
-            .prepare(
-              "INSERT INTO attachment_ownership_claims VALUES(?,?,?,?,?) ON CONFLICT(id,principal,owner_id,claim_id) DO UPDATE SET updated_at=excluded.updated_at",
-            )
-            .run(id, actor, ownerId, now, claimId);
-        }
-      });
+      await this.claimValidated(principal, ids, ownerId, claimId);
     });
   }
   /** Called before status/upload; absent ownership is a permanent compatibility pin. */
@@ -224,19 +286,34 @@ export class AttachmentOwnership {
     return this.store.db.scope(async () => {
       await this.ready;
       const { ids, ownerId, claimId } = this.parse(input);
+      if (!ids.length) return;
       const actor = createHash("sha256").update(principal).digest("hex");
+      const existing = (
+        await this.store.db
+          .prepare(
+            `SELECT id FROM attachment_ownership_claims
+             WHERE principal=? AND owner_id=? AND claim_id=?
+               AND id IN (SELECT value FROM json_each(?))`,
+          )
+          .all(actor, ownerId, claimId, JSON.stringify(ids))
+      ).map((row) => String(row.id));
+      if (!existing.length) return;
+      const now = this.now();
+      const json = JSON.stringify(existing);
       await this.store.transaction(async () => {
-        for (const id of ids) {
-          const removed = await this.store.db
-            .prepare(
-              "DELETE FROM attachment_ownership_claims WHERE id=? AND principal=? AND owner_id=? AND claim_id=?",
-            )
-            .run(id, actor, ownerId, claimId);
-          if (removed.changes)
-            await this.store.db
-              .prepare("UPDATE attachment_ownership_files SET updated_at=? WHERE id=?")
-              .run(this.now(), id);
-        }
+        await this.store.db
+          .prepare(
+            `DELETE FROM attachment_ownership_claims
+             WHERE principal=? AND owner_id=? AND claim_id=?
+               AND id IN (SELECT value FROM json_each(?))`,
+          )
+          .run(actor, ownerId, claimId, json);
+        await this.store.db
+          .prepare(
+            `UPDATE attachment_ownership_files SET updated_at=?
+             WHERE id IN (SELECT value FROM json_each(?))`,
+          )
+          .run(now, json);
       });
     });
   }
@@ -255,8 +332,11 @@ export class AttachmentOwnership {
       claimId: string;
     };
   }> {
-    return this.store.db.scope(async () => {
-      await this.ready;
+    await this.ready;
+    const db = this.store.db;
+    // Nested reads reuse the existing lease without a new admission check.
+    if (db.ownsReadScope && !db.ownsScope) await db.checkAuthorization();
+    return db.readScope(async () => {
       const { ownerId } = this.parse({ ids: [], ownerId: input.ownerId });
       let afterId = "",
         afterClaimId = "";
@@ -289,8 +369,11 @@ export class AttachmentOwnership {
     });
   }
   async validateExposure(input: Record<string, unknown>): Promise<void> {
-    return this.store.db.scope(async () => {
-      await this.ready;
+    await this.ready;
+    const db = this.store.db;
+    // Nested reads reuse the existing lease without a new admission check.
+    if (db.ownsReadScope && !db.ownsScope) await db.checkAuthorization();
+    return db.readScope(() => {
       if (input.ownerId !== undefined || input.claimId !== undefined)
         this.parse({ ids: [], ownerId: input.ownerId, claimId: input.claimId });
     });
@@ -302,31 +385,28 @@ export class AttachmentOwnership {
     ids: readonly string[],
     input: Record<string, unknown>,
   ): Promise<void> {
+    if (ids.length === 0) return this.validateExposure(input);
     return this.store.db.scope(async () => {
       await this.ready;
       const managed = input.ownerId !== undefined || input.claimId !== undefined;
-      if (managed) this.parse({ ids: [], ownerId: input.ownerId, claimId: input.claimId });
+      const parsed = managed
+        ? this.parse({ ids: [], ownerId: input.ownerId, claimId: input.claimId })
+        : undefined;
       const unique = [...new Set(ids)];
-      // Most queue replies carry no attachment. The scope above already queued
-      // FIFO and rechecked authority, so nothing is left to write or lock.
-      if (!unique.length) return;
-      await this.store.transaction(async () => {
-        if (managed) {
-          for (let at = 0; at < unique.length; at += 20)
-            await this.claim(principal, {
-              ids: unique.slice(at, at + 20),
-              ownerId: input.ownerId,
-              claimId: input.claimId,
-            });
-        } else {
-          // Older clients do not report when a cached queue becomes a local
-          // draft. Their unknown references must conservatively pin known files.
-          const pin = this.store.db.prepare(
+      if (managed) {
+        const validated = this.validateIds(unique);
+        await this.claimValidated(principal, validated, parsed!.ownerId, parsed!.claimId);
+      } else {
+        // Older clients do not report when a cached queue becomes a local
+        // draft. Their unknown references must conservatively pin known files.
+        await this.store.transaction(async () => {
+          const now = this.now();
+          await this.store.db.runMany(
             "UPDATE attachment_ownership_files SET legacy=1,updated_at=? WHERE id=?",
+            unique.map((id) => [now, id.toLowerCase()]),
           );
-          for (const id of unique) await pin.run(this.now(), id.toLowerCase());
-        }
-      });
+        });
+      }
     });
   }
   /** Startup/hourly sweeps are bounded, non-overlapping and never touch legacy files. */

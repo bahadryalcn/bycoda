@@ -49,6 +49,9 @@ const DAY_MS = 86_400_000;
  */
 const SCAN_SPAN_MS = { fiveHour: DAY_MS, weekly: 8 * DAY_MS } as const;
 const SESSION_LABEL_MAX = 120;
+const CACHE_MS = 60_000;
+const planShareCache = new Map<string, { settledAt?: number; value: Promise<PlanShareResult> }>();
+export const clearPlanShareCache = () => planShareCache.clear();
 
 const folderName = (path: string) =>
   path
@@ -64,46 +67,77 @@ const folderName = (path: string) =>
 export async function readPlanShare(deps: PlanShareDeps, value: unknown): Promise<PlanShareResult> {
   const params = PlanShareParamsSchema.parse(value);
   const now = (deps.now ?? Date.now)();
-  const sinceMs = now - SCAN_SPAN_MS[params.window];
-  const roots = await deps.accountRoots();
-  const wanted = Object.entries(roots).filter(
-    ([account]) => !params.accounts || params.accounts.includes(account),
-  );
-  const { pricing, source } = await loadPricing(now);
-  const turns: PlanShareTurn[] = [];
-  let files = 0;
-  let truncated = false;
-  for (const [account, { provider, roots: dirs }] of wanted) {
-    const scan = await scanLogs(dirs, provider, sinceMs);
-    files += scan.files;
-    truncated ||= scan.truncated;
-    for (const request of scan.requests) {
-      const row = { ...request, slot: request.ts };
-      turns.push({
-        account,
-        at: request.ts * 1000,
-        sessionId: request.session ?? "unknown",
-        label: folderName(request.project).slice(0, SESSION_LABEL_MAX) || undefined,
-        tokens: rowTokens(row),
-        costUsd: rowCost(row, pricing),
-      });
-    }
+  const cacheable = params.observations === undefined;
+  const cacheKey = cacheable
+    ? JSON.stringify([
+        deps.environmentId,
+        params.window,
+        params.accounts ? [...params.accounts].sort() : null,
+        params.sessionIds ? [...params.sessionIds].sort() : null,
+        params.taskIds ? [...params.taskIds].sort() : null,
+        params.limit ?? null,
+      ])
+    : undefined;
+  if (cacheKey !== undefined) {
+    const hit = planShareCache.get(cacheKey);
+    if (hit && (hit.settledAt === undefined || now - hit.settledAt < CACHE_MS)) return hit.value;
   }
-  return {
-    environmentId: deps.environmentId,
-    sampledAt: now,
-    window: params.window,
-    estimate: true,
-    coverage: { pricing: source, filesScanned: files, truncated },
-    accounts: computePlanShare({
+  const compute = async (): Promise<PlanShareResult> => {
+    const sinceMs = now - SCAN_SPAN_MS[params.window];
+    const roots = await deps.accountRoots();
+    const wanted = Object.entries(roots).filter(
+      ([account]) => !params.accounts || params.accounts.includes(account),
+    );
+    const { pricing, source } = await loadPricing(now);
+    const turns: PlanShareTurn[] = [];
+    let files = 0;
+    let truncated = false;
+    for (const [account, { provider, roots: dirs }] of wanted) {
+      const scan = await scanLogs(dirs, provider, sinceMs);
+      files += scan.files;
+      truncated ||= scan.truncated;
+      for (const request of scan.requests) {
+        const row = { ...request, slot: request.ts };
+        turns.push({
+          account,
+          at: request.ts * 1000,
+          sessionId: request.session ?? "unknown",
+          label: folderName(request.project).slice(0, SESSION_LABEL_MAX) || undefined,
+          tokens: rowTokens(row),
+          costUsd: rowCost(row, pricing),
+        });
+      }
+    }
+    return {
+      environmentId: deps.environmentId,
+      sampledAt: now,
       window: params.window,
-      now,
-      observations: await recordedObservations(deps, params),
-      turns,
-      accounts: params.accounts,
-      sessionIds: params.sessionIds,
-      taskIds: params.taskIds,
-      limit: params.limit,
-    }),
+      estimate: true,
+      coverage: { pricing: source, filesScanned: files, truncated },
+      accounts: computePlanShare({
+        window: params.window,
+        now,
+        observations: await recordedObservations(deps, params),
+        turns,
+        accounts: params.accounts,
+        sessionIds: params.sessionIds,
+        taskIds: params.taskIds,
+        limit: params.limit,
+      }),
+    };
   };
+  if (cacheKey === undefined) return compute();
+  if (planShareCache.size > 16) planShareCache.clear();
+  const pending = compute();
+  const entry: { settledAt?: number; value: Promise<PlanShareResult> } = { value: pending };
+  planShareCache.set(cacheKey, entry);
+  pending.then(
+    () => {
+      entry.settledAt = (deps.now ?? Date.now)();
+    },
+    () => {
+      if (planShareCache.get(cacheKey) === entry) planShareCache.delete(cacheKey);
+    },
+  );
+  return pending;
 }

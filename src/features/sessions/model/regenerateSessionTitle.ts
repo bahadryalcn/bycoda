@@ -58,7 +58,10 @@ export async function regenerateSessionTitle(
     const sessionId = binding?.sessionId ?? remoteSessionFor(session.id) ?? session.id;
     const access = sessionAccessForMachine(machineId, false, true, environmentId);
     const executionClient = sessionExecutionClient(environmentId, access);
-    const original = await loadRemoteSession(machineId, sessionId, undefined, { executionClient });
+    const original = await loadRemoteSession(machineId, sessionId, undefined, {
+      executionClient,
+      deferPreviews: true,
+    });
     if (original.session.id !== sessionId || (binding && original.projectId !== binding.projectId))
       throw new Error("The conversation owner changed.");
     if (
@@ -95,7 +98,10 @@ export async function regenerateSessionTitle(
     }
     if (receipt.commandId !== options.commandId || receipt.sessionId !== sessionId)
       throw new Error("The conversation owner changed.");
-    const result = await loadRemoteSession(machineId, sessionId, undefined, { executionClient });
+    const result = await loadRemoteSession(machineId, sessionId, undefined, {
+      executionClient,
+      deferPreviews: true,
+    });
     if (result.session.id !== sessionId || result.projectId !== original.projectId)
       throw new Error("The conversation owner changed.");
     // Readback contributes title only; preserve the renderer's active transcript.

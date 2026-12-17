@@ -45,10 +45,25 @@ export function parseGrokBilling(value: unknown): ProviderRateLimits {
       : period?.type === "USAGE_PERIOD_TYPE_MONTHLY"
         ? "monthly"
         : null;
-  if (typeof used !== "number" || !Number.isFinite(used) || !windowKey)
-    return errorRateLimits("grok", "Grok usage response was unexpected");
   const start = timestamp(period?.start);
   const end = timestamp(period?.end);
+  if (
+    used == null &&
+    config?.isUnifiedBillingUser === true &&
+    windowKey &&
+    start !== null &&
+    end !== null &&
+    end > start
+  ) {
+    return {
+      ...idleRateLimits("grok"),
+      status: "ok",
+      updatedAt: Date.now(),
+      billingPeriod: { kind: windowKey, endsAt: end },
+    };
+  }
+  if (typeof used !== "number" || !Number.isFinite(used) || !windowKey)
+    return errorRateLimits("grok", "Grok usage response was unexpected");
   const duration = start !== null && end !== null && end > start ? (end - start) / 60_000 : null;
   return {
     ...idleRateLimits("grok"),

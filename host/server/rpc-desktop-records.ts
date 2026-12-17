@@ -126,12 +126,20 @@ export async function handleDesktopRecordsRpc(
   const dataDir = () => dirname(dependencies.engine.store.attachmentDir);
   switch (request.input.method) {
     case COMPOSER_DRAFTS_LIST_METHOD:
-      ComposerDraftsListParamsSchema.parse(params);
-      request.result = await dependencies.composerDrafts.list();
+      request.result = await dependencies.composerDrafts.list(
+        ComposerDraftsListParamsSchema.parse(params),
+      );
       break;
     case COMPOSER_DRAFTS_SET_METHOD: {
-      const { sessionId, draft } = ComposerDraftsSetParamsSchema.parse(params);
-      request.result = await dependencies.composerDrafts.set(sessionId, draft);
+      const parsed = ComposerDraftsSetParamsSchema.parse(params);
+      request.result =
+        "textPatch" in parsed
+          ? await dependencies.composerDrafts.patchText(
+              parsed.sessionId,
+              parsed.textPatch.text,
+              parsed.textPatch.baseToken,
+            )
+          : await dependencies.composerDrafts.set(parsed.sessionId, parsed.draft);
       break;
     }
     case COMPOSER_DRAFTS_CLEAR_METHOD:

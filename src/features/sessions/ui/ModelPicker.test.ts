@@ -1105,3 +1105,50 @@ it("does not refresh or erase model search when a host source object is republis
     container.querySelector<HTMLInputElement>('input[aria-label="Search models"]')!.value,
   ).toBe("Opus");
 });
+
+it("attaches no window keydown listener while closed without hotkeys and skips plain typing when active", async () => {
+  const add = vi.spyOn(window, "addEventListener");
+  const read = vi.spyOn(Storage.prototype, "getItem");
+  try {
+    await act(async () =>
+      root.render(
+        createElement(ModelPicker, {
+          harness: "grok",
+          model: "grok:grok-4.6",
+          values: {},
+          hotkeys: false,
+          onChange: vi.fn(),
+          onSettingsChange: vi.fn(),
+        }),
+      ),
+    );
+    expect(add.mock.calls.filter(([type]) => String(type) === "keydown")).toHaveLength(0);
+
+    await act(async () =>
+      root.render(
+        createElement(ModelPicker, {
+          harness: "grok",
+          model: "grok:grok-4.6",
+          values: {},
+          hotkeys: true,
+          onChange: vi.fn(),
+          onSettingsChange: vi.fn(),
+        }),
+      ),
+    );
+    read.mockClear();
+    for (const init of [
+      { key: "a", code: "KeyA" },
+      { key: "Backspace", code: "Backspace" },
+      { key: "Enter", code: "Enter" },
+    ]) {
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { ...init, bubbles: true }));
+      });
+    }
+    expect(read).not.toHaveBeenCalled();
+  } finally {
+    add.mockRestore();
+    read.mockRestore();
+  }
+});

@@ -957,7 +957,8 @@ fn rpc_exchange(
     }
     let pinned_agent = ca_pin.map(pooled_agent::pinned_agent).transpose()?;
     let payload = json!({ "version": 1, "environmentId": environment_id, "method": method, "params": params }).to_string();
-    let exchange = transport_health::Exchange::new(endpoint, environment_id, method, timeout);
+    let exchange = transport_health::Exchange::new(endpoint, environment_id, method, timeout)
+        .with_restart_wait(transport_health::should_wait_for_restart(method, &params));
     let response = exchange.send(|timeout| {
         // Per attempt: waiting for a restarting Host can outlast a client's pool age.
         let mut request = pinned_agent

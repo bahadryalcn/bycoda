@@ -252,11 +252,21 @@ describe("parseClaudeOAuthUsage", () => {
     });
   });
 
+  it("distinguishes plan ineligibility from omitted reset information", () => {
+    const data = { eligible: false, ineligible_reason: "plan_changed", grants: [] };
+    expect(parseClaudeOAuthUsage(JSON.stringify({ cedar_ember: data }))).toMatchObject({
+      resetCredits: null,
+      resetInfo: "plan_changed",
+    });
+    expect(parseClaudeOAuthUsage("{}").resetCredits).toBeNull();
+  });
+
   it("has no banked resets when cedar_ember lists none", () => {
     const limits = parseClaudeOAuthUsage(
       JSON.stringify({ seven_day: { utilization: 1 }, cedar_ember: { grants: [] } }),
     );
     expect(limits.resetCredits).toBeNull();
+    expect(limits.resetInfo).toBe("unknown");
   });
 
   it("returns an error for garbage", () => {
@@ -485,4 +495,12 @@ describe("explicit-translator variants", () => {
     expect(formatResetCountdownWith(0, shout, boundFormat())).toBe("X:Resets now");
     expect(formatResetCountdownWith(3_600_000, shout, boundFormat())).toContain("X:Resets in");
   });
+});
+
+it("rejects malformed Codex reset counts instead of reporting zero", () => {
+  for (const availableCount of [-1, 0.5, 1e12]) {
+    expect(
+      parseCodexRateLimits({ rateLimitResetCredits: { availableCount } }).resetCredits,
+    ).toBeNull();
+  }
 });

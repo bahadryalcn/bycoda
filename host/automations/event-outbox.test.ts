@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { HostStore } from "../store";
 import {
   AutomationEventOutbox,
@@ -172,4 +172,12 @@ it("keeps no event when no automation service shares the store", async () => {
   const { store } = await fixture();
   await store.db.exec("DROP TABLE automation_event_outbox");
   await enqueueAutomationEvent(store, { id: "social:one", kind: "social.comment_received" });
+});
+it("skips opening a critical write transaction when draining an empty outbox", async () => {
+  const { store, outbox } = await fixture();
+  const transaction = vi.spyOn(store, "transaction");
+  const consume = vi.fn(async () => undefined);
+  await outbox.drain(consume);
+  expect(transaction).not.toHaveBeenCalled();
+  expect(consume).not.toHaveBeenCalled();
 });

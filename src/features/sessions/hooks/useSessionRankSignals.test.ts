@@ -71,6 +71,25 @@ it("publishes draft and done changes while preserving the opened done rank", asy
   expect(result.doneIds.size).toBe(0);
 });
 
+it("refreshes a reused list when its draft was cleared while another project was open", async () => {
+  const first = sessions;
+  await act(async () => root.render(createElement(Probe)));
+  await act(async () => {
+    drafts.ids.add("first");
+    for (const listener of drafts.listeners) listener();
+  });
+  expect(result.draftIds.has("first")).toBe(true);
+  sessions = [{ id: "other" }];
+  await act(async () => root.render(createElement(Probe)));
+  await act(async () => {
+    drafts.ids.clear();
+    for (const listener of drafts.listeners) listener();
+  });
+  sessions = first;
+  await act(async () => root.render(createElement(Probe)));
+  expect(result.draftIds.size).toBe(0);
+});
+
 it("resolves local composer drafts stored under a bound remote tab alias", async () => {
   const rows = [
     { id: "first", cwd: "/repo" },

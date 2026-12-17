@@ -1178,6 +1178,8 @@
   "remaining": "残り",
   "used": "使用済み",
   "{p0} window": "{p0} ウィンドウ",
+  "Grok did not report a usage percentage.": "Grok から使用率が報告されませんでした。",
+  "Plan changed": "プラン変更済み",
   "Banked resets": "バンクされたリセット",
   "reset": "リセット",
   "Available banked resets": "利用可能なバンクリセット",

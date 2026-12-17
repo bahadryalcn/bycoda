@@ -7,6 +7,7 @@ import { HostStore } from "../../store";
 import { HostTasks } from "../../tasks/tasks";
 import { HostEpics } from "../../epics/epics";
 import { HostAssistant, type AssistantPorts } from "../service";
+import type { AssistantRepository } from "../repository";
 import { ASSISTANT_PRESENCE_FRESH_MS } from "../../../src/shared/model/host-contracts/assistant";
 import { assistantExecutionPorts } from "./assistant-runtime";
 import { createAssistantChiefContext } from "../chief/assistant-chief-context";
@@ -694,6 +695,57 @@ it("rereads an away computer within seconds of owner activity instead of the nex
   expect(readPresence).toHaveBeenCalledTimes(2);
   await f.request({ op: "presence.set", state: "dnd" });
   expect(await f.service.nativePresenceStatus()).toMatchObject({ state: "dnd", choice: "dnd" });
+});
+
+it("invalidates the Telegram target learned by a concurrent reader before profile commit", async () => {
+  const f = await fixture();
+  await f.configure();
+  const { profile } = await f.snapshot();
+  const { repository } = f.service as unknown as { repository: AssistantRepository };
+  await f.store.transaction(async () => {
+    await repository.put("profile", {
+      ...profile,
+      id: "profile",
+      createdAt: f.clock.now,
+      updatedAt: f.clock.now,
+      notificationTelegram: { accountId: "telegram", conversationId: "owner" },
+    });
+    expect(await f.store.db.outsideScope(() => f.service.hasTelegramDeliveryTarget())).toBe(false);
+  });
+  expect(await f.service.hasTelegramDeliveryTarget()).toBe(true);
+});
+
+it("avoids repeated SQLite reads on idle presence heartbeats and unconfigured Telegram checks", async () => {
+  const readPresence = vi.fn(async () => ({ supported: true, locked: false, idleMs: 0 }));
+  const f = await fixture({ readPresence });
+  const beat = async () => {
+    f.service.refreshPresenceSoon();
+    await (f.service as unknown as { presenceRefresh?: Promise<void> }).presenceRefresh;
+  };
+  // Disabled / unconfigured Assistant: initial checks learn state, subsequent idle beats do 0 reads.
+  expect(await f.service.hasTelegramDeliveryTarget()).toBe(false);
+  await beat();
+
+  const prepare = vi.spyOn(f.store.db, "prepare");
+  for (let i = 0; i < 10; i++) {
+    f.clock.now += 5000;
+    await beat();
+    expect(await f.service.hasTelegramDeliveryTarget()).toBe(false);
+  }
+  expect(prepare).not.toHaveBeenCalled();
+
+  // Configuring Assistant invalidates cached state; once present, heartbeats stay zero-read.
+  await f.configure();
+  await f.service.tick();
+  expect(await f.service.hasTelegramDeliveryTarget()).toBe(false);
+  await beat();
+  prepare.mockClear();
+  for (let i = 0; i < 10; i++) {
+    f.clock.now += 5000;
+    await beat();
+    expect(await f.service.hasTelegramDeliveryTarget()).toBe(false);
+  }
+  expect(prepare).not.toHaveBeenCalled();
 });
 
 it("reports away when the desktop presence has never been read", async () => {

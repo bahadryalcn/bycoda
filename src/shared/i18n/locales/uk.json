@@ -1551,6 +1551,8 @@
   "remaining": "залишилося",
   "used": "використано",
   "{p0} window": "Вікно {p0}",
+  "Grok did not report a usage percentage.": "Grok не вказав відсоток використання.",
+  "Plan changed": "Тариф змінено",
   "Banked resets": "Накопичені скидання",
   "reset": "скидання",
   "Available banked resets": "Доступні накопичені скидання",

@@ -779,6 +779,8 @@
   "used": "उपयोग किया गया",
   "%": "%",
   "{p0} window": "{p0} विंडो",
+  "Grok did not report a usage percentage.": "Grok ने उपयोग का प्रतिशत नहीं बताया।",
+  "Plan changed": "प्लान बदल गया",
   "Banked resets": "संचित रीसेट",
   "{p0} available": "{p0} उपलब्ध",
   "Available banked resets": "उपलब्ध संचित रीसेट",

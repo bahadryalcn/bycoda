@@ -258,6 +258,36 @@ describe("historyWithLiveSessions", () => {
     expect(rows).toEqual([]);
   });
 
+  it("merges multiple new live sessions with stored history in recency order without duplicates", () => {
+    const cwd = "/tmp/project-a";
+    const stored = [summary("stored-old", cwd, 100), summary("stored-mid", cwd, 300)];
+    const liveA: Session = {
+      ...newSession("codex", cwd),
+      id: "live-newest",
+      busy: true,
+      blocks: [{ id: "u1", role: "user", text: "A", startedAt: 400, durationMs: 50 }],
+    };
+    const liveB: Session = {
+      ...newSession("codex", cwd),
+      id: "live-older",
+      busy: true,
+      blocks: [{ id: "u2", role: "user", text: "B", startedAt: 150, durationMs: 50 }],
+    };
+    const duplicateLive: Session = {
+      ...liveA,
+      title: "Updated live title",
+    };
+
+    const rows = historyWithLiveSessions(stored, [liveB, liveA, duplicateLive], cwd);
+    expect(rows.map((row) => row.id)).toEqual([
+      "live-newest",
+      "stored-mid",
+      "live-older",
+      "stored-old",
+    ]);
+    expect(rows[0].title).toBe("Updated live title");
+  });
+
   it("includes live sessions for the active project", () => {
     const session = newSession("cursor", "/tmp/project-a");
     session.blocks = [{ id: "u1", role: "user", text: "hello" }];
@@ -439,6 +469,40 @@ describe("replaceProjectHistory", () => {
     const current = [summary("a1", "/tmp/project-a", 3), summary("b1", "/tmp/project-b", 2)];
     const next = replaceProjectHistory(current, "/tmp/project-a", []);
     expect(next.map((row) => row.id)).toEqual(["b1"]);
+  });
+
+  it("returns the same array when the project slice is unchanged and reuses equal rows on partial updates", () => {
+    const a1 = {
+      ...summary("a1", "/tmp/project-a", 5),
+      providerHistory: { providers: ["codex" as const], activeHarness: "codex" as const },
+    };
+    const a2 = summary("a2", "/tmp/project-a", 3);
+    const b1 = summary("b1", "/tmp/project-b", 2);
+    const current = [a1, a2, b1];
+
+    const unchanged = replaceProjectHistory(current, "/tmp/project-a", [
+      { ...a1, providerHistory: { providers: ["codex"], activeHarness: "codex" } },
+      { ...a2 },
+    ]);
+    expect(unchanged).toBe(current);
+
+    const updated = replaceProjectHistory(current, "/tmp/project-a", [
+      { ...a1, providerHistory: { providers: ["codex"], activeHarness: "codex" } },
+      { ...a2, title: "Updated title" },
+    ]);
+    expect(updated).not.toBe(current);
+    expect(updated.find((row) => row.id === "a1")).toBe(a1);
+    expect(updated.find((row) => row.id === "a2")?.title).toBe("Updated title");
+    expect(updated.find((row) => row.id === "b1")).toBe(b1);
+
+    const nestedChanged = replaceProjectHistory(current, "/tmp/project-a", [
+      { ...a1, providerHistory: { providers: ["claude"], activeHarness: "claude" } },
+      { ...a2 },
+    ]);
+    expect(nestedChanged).not.toBe(current);
+    expect(nestedChanged.find((row) => row.id === "a1")?.providerHistory?.activeHarness).toBe(
+      "claude",
+    );
   });
 });
 

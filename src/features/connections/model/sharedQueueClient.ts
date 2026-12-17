@@ -67,6 +67,62 @@ const queueFields = (queue: RemoteQueue): RemoteQueue => ({
   editingId: queue.editingId,
 });
 
+/** Structural equality for JSON-shaped queue values without serialization or allocation. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a === "number" && typeof b === "number") return Number.isNaN(a) && Number.isNaN(b);
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!sameValue(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  let leftDefined = 0;
+  for (const key in left) {
+    if (!Object.prototype.hasOwnProperty.call(left, key)) continue;
+    const value = left[key];
+    if (value === undefined) continue;
+    leftDefined++;
+    if (!Object.prototype.hasOwnProperty.call(right, key)) return false;
+    if (!sameValue(value, right[key])) return false;
+  }
+  let rightDefined = 0;
+  for (const key in right) {
+    if (!Object.prototype.hasOwnProperty.call(right, key)) continue;
+    if (right[key] !== undefined) rightDefined++;
+  }
+  return leftDefined === rightDefined;
+}
+
+/**
+ * Compares two shared queue snapshots while ignoring wire-only `hostTime`, which
+ * advances on every Host read even when the queue itself did not change.
+ */
+function sameSharedQueue(a: SharedQueue, b: SharedQueue): boolean {
+  if (a === b) return true;
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  let leftDefined = 0;
+  for (const key in left) {
+    if (key === "hostTime" || !Object.prototype.hasOwnProperty.call(left, key)) continue;
+    const value = left[key];
+    if (value === undefined) continue;
+    leftDefined++;
+    if (!Object.prototype.hasOwnProperty.call(right, key)) return false;
+    if (!sameValue(value, right[key])) return false;
+  }
+  let rightDefined = 0;
+  for (const key in right) {
+    if (key === "hostTime" || !Object.prototype.hasOwnProperty.call(right, key)) continue;
+    if (right[key] !== undefined) rightDefined++;
+  }
+  return leftDefined === rightDefined;
+}
+
 /** Recognizes a removed row's text, or its files when it has none. */
 const textKey = (row: RemoteQueue["messages"][number]): string =>
   row.text.trim() || JSON.stringify(row.attachments.map((file) => file.id));
@@ -109,6 +165,15 @@ export class SharedQueueClient {
     queue: this.base,
     loaded: false,
   };
+  private emittedAuthority?: {
+    leased: boolean | undefined;
+    dirty: boolean;
+    holder: string | undefined;
+    canDrain: boolean;
+    canSendSelected: boolean;
+    heldByOther: boolean;
+  };
+  private recordSavedBase?: SharedQueue;
   private notice?: string;
   /**
    * The unsent copy of each row whose change was refused and is not undone yet. Saved with the
@@ -194,20 +259,79 @@ export class SharedQueueClient {
   noteStalled(message: string) {
     this.emit(this.state.loaded, message);
   }
+  private authority(loaded: boolean, error?: string) {
+    const dirty = this.dirty();
+    const holder = this.holder();
+    const settled = loaded && !error && !dirty && !this.base.claim;
+    const canDrain =
+      settled &&
+      (this.leased
+        ? this.mayHold() && holder === this.clientId
+        : this.base.consumer === this.clientId);
+    const canSendSelected = !this.leased
+      ? canDrain
+      : settled && (!holder || holder === this.clientId);
+    const heldByOther = !!this.leased && !!holder && holder !== this.clientId;
+    return {
+      leased: this.leased,
+      dirty,
+      holder,
+      canDrain,
+      canSendSelected,
+      heldByOther,
+    };
+  }
   private emit(loaded = this.state.loaded, error?: string) {
     if (this.desired.status !== "paused") this.notice = undefined;
+    const prev = this.state;
+    const nextError = error || undefined;
+    const nextRecovery = this.recovery;
+    const nextRecoveryAuthor =
+      nextRecovery && this.recoveryAuthor ? this.recoveryAuthor : undefined;
+    const nextNotice = this.notice && this.desired.status === "paused" ? this.notice : undefined;
+    const nextQueue: SharedQueue =
+      this.base === this.desired ? this.base : { ...this.base, ...this.fields(this.desired) };
+    const sameQueue = sameSharedQueue(prev.queue, nextQueue);
+    const nextAuthority = this.authority(loaded, nextError);
+    const prevAuthority = this.emittedAuthority;
+    const sameAuthority =
+      !!prevAuthority &&
+      prevAuthority.leased === nextAuthority.leased &&
+      prevAuthority.dirty === nextAuthority.dirty &&
+      prevAuthority.holder === nextAuthority.holder &&
+      prevAuthority.canDrain === nextAuthority.canDrain &&
+      prevAuthority.canSendSelected === nextAuthority.canSendSelected &&
+      prevAuthority.heldByOther === nextAuthority.heldByOther;
+    if (
+      sameQueue &&
+      sameAuthority &&
+      prev.loaded === loaded &&
+      prev.error === nextError &&
+      prev.recovery === nextRecovery &&
+      sameValue(prev.recoveryAuthor, nextRecoveryAuthor) &&
+      prev.notice === nextNotice
+    ) {
+      return;
+    }
+    this.emittedAuthority = nextAuthority;
     this.state = {
-      queue: { ...this.base, ...this.desired },
+      queue: sameQueue ? prev.queue : this.base === this.desired ? { ...this.base } : nextQueue,
       loaded,
-      ...(error ? { error } : {}),
-      recovery: this.recovery,
-      ...(this.recovery && this.recoveryAuthor ? { recoveryAuthor: this.recoveryAuthor } : {}),
-      ...(this.notice && this.desired.status === "paused" ? { notice: this.notice } : {}),
+      ...(nextError ? { error: nextError } : {}),
+      recovery: nextRecovery,
+      ...(nextRecoveryAuthor ? { recoveryAuthor: nextRecoveryAuthor } : {}),
+      ...(nextNotice ? { notice: nextNotice } : {}),
     };
     this.listeners.forEach((listener) => listener());
   }
   private dirty() {
-    return !sameQueueValue(this.fields(this.base), this.fields(this.desired)) || this.takeOwnership;
+    if (this.takeOwnership) return true;
+    if (this.base === this.desired) return false;
+    return (
+      this.base.status !== this.desired.status ||
+      this.base.editingId !== this.desired.editingId ||
+      !sameValue(this.base.messages, this.desired.messages)
+    );
   }
   private fields(queue: RemoteQueue): RemoteQueue {
     return queueFields(queue);
@@ -336,7 +460,9 @@ export class SharedQueueClient {
       this.takeOwnership = !!value.takeOwnership;
       this.copies = new Map(value.copies);
       this.restored = new Set(value.restored);
-      this.state = { queue: { ...this.base, ...this.desired }, loaded: false };
+      this.state = { queue: { ...this.base, ...this.fields(this.desired) }, loaded: false };
+      this.emittedAuthority = undefined;
+      this.recordSavedBase = undefined;
     }
   }
   /**
@@ -410,7 +536,18 @@ export class SharedQueueClient {
   }
   /** Writes the record now; resolves when it (and every earlier write) is durable. */
   private saveRecord(): Promise<void> {
-    return this.write(this.record, this.recordValue()).catch((error) => {
+    const savedBase =
+      this.base === this.desired &&
+      !this.takeOwnership &&
+      !this.copies.size &&
+      !this.restored.size &&
+      !this.inlinePayloads.size
+        ? this.base
+        : undefined;
+    const write = this.write(this.record, this.recordValue());
+    this.recordSavedBase = savedBase;
+    return write.catch((error) => {
+      if (this.recordSavedBase === savedBase) this.recordSavedBase = undefined;
       throw new Error(`Could not save the queued message: ${String(error)}`, { cause: error });
     });
   }
@@ -443,8 +580,8 @@ export class SharedQueueClient {
     if (this.journalSlot.queued !== undefined) return;
     await this.write(this.journalSlot, this.journalState ?? null).catch(() => {});
   }
-  private persist() {
-    this.persistRecord();
+  private persist(skipRecord = false) {
+    if (!skipRecord) this.persistRecord();
     this.hasBaseline = true;
     this.savePayloads();
     if (this.attachmentScope) {
@@ -470,32 +607,38 @@ export class SharedQueueClient {
             !this.recoveredAttachmentOwners ||
             Object.values(this.recoveredSources).some((ids) => ids.length)
           ) {
-            const global = await globalDesktopAttachmentInventory(
-              this.sessionId,
-              this.environmentId,
-            );
-            const recovered = Object.fromEntries(
-              Object.entries(global).map(([key, ids]) => [`recovered:${key}`, ids]),
-            );
+            let inventory: Record<string, string[]> | undefined;
+            const readInventory = async () => {
+              if (inventory) return inventory;
+              const global = await globalDesktopAttachmentInventory(
+                this.sessionId,
+                this.environmentId,
+              );
+              inventory = Object.fromEntries(
+                Object.entries(global).map(([key, ids]) => [`recovered:${key}`, ids]),
+              );
+              return inventory;
+            };
             if (!this.recoveredAttachmentOwners) {
               await retireClosedAttachmentOwners(
                 this.machineId,
                 this.environmentId,
                 scope,
-                recovered,
+                readInventory,
                 this.request,
               );
-              this.recoveredAttachmentOwners = true;
             }
             // Recovered sources only ever shrink: keep the ids this ledger already adopted
             // that some durable reference still needs, never newer global references.
             const adopted = await scope.sourceIds((source) => source.startsWith("recovered:"));
+            const recovered = adopted.size ? await readInventory() : {};
             this.recoveredSources = Object.fromEntries(
               Object.entries(recovered).map(([key, ids]) => [
                 key,
                 ids.filter((id) => adopted.has(id)),
               ]),
             );
+            this.recoveredAttachmentOwners = true;
           }
           await scope.reconcileDurable({ ...savedSources, ...this.recoveredSources });
           this.attachmentFingerprint = fingerprint;
@@ -819,14 +962,26 @@ export class SharedQueueClient {
             this.base = value;
             continue;
           }
+          const cleanBefore = this.base === this.desired ? before : undefined;
           this.base = value;
           this.desired = value;
           // Work waits and nobody holds the queue: this desktop takes the lease
           // so it, not the host, drains. A live holder is left alone.
           if (this.leased && this.mayHold() && this.wantsLease(value))
             this.base = this.desired = await this.acquire(value, false);
+          const hadRestored = this.restored.size > 0;
           this.restored.clear();
-          this.persist();
+          const recordUnchanged =
+            !!cleanBefore &&
+            !hadRestored &&
+            this.recordSavedBase === cleanBefore &&
+            this.record.queued !== undefined &&
+            !this.takeOwnership &&
+            !this.copies.size &&
+            !this.inlinePayloads.size &&
+            sameSharedQueue(cleanBefore, this.base);
+          if (recordUnchanged) this.recordSavedBase = this.base;
+          this.persist(recordUnchanged);
           this.emit(true);
           await this.forgetCopies();
           break;

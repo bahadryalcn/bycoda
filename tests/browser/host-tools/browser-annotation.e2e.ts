@@ -536,6 +536,7 @@ test("Turkish selection remains reviewable at 320px and Escape cancels without a
     await page.screenshot({ path: info.outputPath("selection-tr-320.png"), fullPage: true });
     await page.locator("img.host-browser-frame").focus();
     await page.keyboard.press("Escape");
+    await expect(page.locator('.host-browser-surface[data-selecting="false"]')).toBeVisible();
     await expect(page.locator(".host-browser-selection")).toHaveCount(0);
     expect(
       await f.target.evaluate(

@@ -71,10 +71,13 @@ export class SessionWorkAdapter {
     this.store.db.outsideScope(() => {
       const advance = () => {
         if (this.advancing || this.closing) return;
-        this.advancing = this.work
-          .reconcile()
+        const shouldReconcile = this.work.needsReconcile;
+        const shouldTick = this.work.needsTick;
+        if (!shouldReconcile && !shouldTick) return;
+        this.advancing = Promise.resolve()
+          .then(() => (shouldReconcile ? this.work.reconcile() : undefined))
           .then(() => {
-            if (!this.closing) return this.work.tick();
+            if (!this.closing && (shouldTick || this.work.needsTick)) return this.work.tick();
           })
           .catch((error) => console.error("Work scheduling failed:", error))
           .finally(() => {
@@ -96,6 +99,7 @@ export class SessionWorkAdapter {
     const existing = this.executors.get(key);
     if (existing && existing !== executor) throw new Error("Work executor is already registered.");
     this.executors.set(key, executor);
+    this.work.wake();
   }
   private executor(work: WorkRecord): RegisteredWorkExecutor | undefined {
     return typeof work.payload.executor === "string"

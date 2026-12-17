@@ -25,7 +25,11 @@ let pending: Promise<void> | null = null;
 let mutationGeneration = 0;
 let consumers = 0;
 let backgroundConsumers = 0;
+let profileReaders = 0;
+let profileOnlyPoll = false;
+let skippedSnapshot = false;
 let roomReaders = 0;
+let historyRevision = 0;
 let poller: ReturnType<typeof setInterval> | undefined;
 /** Notifies only when a field actually changes, so repeated identical refreshes are silent. */
 const emit = (patch: Partial<State>) => {
@@ -40,14 +44,37 @@ const subscribe = (listener: () => void) => {
   };
 };
 /** Explicit refreshes show `loading`; background polls stay silent unless the data changes. */
-function runRefresh(showLoading: boolean): Promise<void> {
+function runRefresh(showLoading: boolean, periodic = false): Promise<void> {
+  // An explicit refresh joining a profile check still needs the complete reply.
+  if (!periodic) profileOnlyPoll = false;
   if (pending) return pending;
+  profileOnlyPoll = periodic && profileReaders === consumers;
   if (showLoading) emit({ loading: true });
   const startedGeneration = mutationGeneration;
   pending = (async () => {
     let patch: Partial<State> = { loading: false };
     try {
       const owner = await captureAssistantHostRead();
+      const previousProfile = state.snapshot?.profile;
+      if (
+        profileOnlyPoll &&
+        owner.passiveProfile &&
+        owner.environmentId === state.environmentId &&
+        !state.error &&
+        previousProfile &&
+        (!previousProfile.enabled || !previousProfile.setupComplete)
+      ) {
+        const { profile } = await assistantRequest({ op: "profile.get" }, owner.environmentId);
+        if (
+          profileOnlyPoll &&
+          profileReaders === consumers &&
+          profile &&
+          shareStructure(previousProfile, profile) === previousProfile
+        ) {
+          skippedSnapshot = true;
+          return;
+        }
+      }
       // Only the Room renders journal entries. Its native source needs the initial profile first.
       const history = roomReaders > 0 && owner.environmentId === state.environmentId;
       const result = AssistantResponseValidationSchema.parse(
@@ -68,6 +95,8 @@ function runRefresh(showLoading: boolean): Promise<void> {
       // A mutation finished while this read was in flight: its data may be pre-mutation, so the
       // mutation's own follow-up read replaces it instead of the UI showing and then undoing it.
       if (startedGeneration !== mutationGeneration) return;
+      skippedSnapshot = false;
+      if (history) historyRevision++;
       // Unchanged slices keep their previous references; an identical poll returns the same snapshot.
       const previous = owner.environmentId === state.environmentId ? state.snapshot : null;
       patch = {
@@ -96,18 +125,24 @@ export function refreshAssistantQuietly(): Promise<void> {
   return runRefresh(false);
 }
 
-function retainSnapshotPolling(background = false) {
+/** Profile readers need the rest of the snapshot only while the Assistant is active. */
+function retainSnapshotPolling(background = false, inactive?: "profile") {
   if (background) backgroundConsumers++;
+  if (inactive) profileReaders++;
+  else profileOnlyPoll = false;
   consumers++;
   if (consumers === 1) {
     void refreshAssistant();
     poller = setInterval(() => {
       if (backgroundConsumers > 0 || document.visibilityState !== "hidden") {
-        void refreshAssistantQuietly();
+        void runRefresh(false, true);
       }
     }, 15_000);
+  } else if (!inactive && skippedSnapshot) {
+    void refreshAssistantQuietly();
   }
   return () => {
+    if (inactive) profileReaders--;
     if (background) backgroundConsumers--;
     consumers--;
     if (consumers === 0) {
@@ -187,20 +222,23 @@ export async function assistantRequest(
 
 export type AssistantClientState = Readonly<State>;
 
-/** The latest polled snapshot, read without a Host request. Callers see at most one poll of lag. */
+/** Last complete snapshot. Inactive delivery checks may revalidate only its profile. */
 export function latestAssistantSnapshot() {
   return state.snapshot;
 }
 
 /** Follows snapshot changes without rendering and keeps polling for background delivery. */
-export function watchAssistantSnapshot(listener: (state: AssistantClientState) => void) {
+export function watchAssistantSnapshot(
+  listener: (state: AssistantClientState) => void,
+  inactive?: "profile",
+) {
   let seen = state.snapshot;
   const unsubscribe = subscribe(() => {
     if (state.snapshot === seen) return;
     seen = state.snapshot;
     listener(state);
   });
-  const stopPolling = retainSnapshotPolling(true);
+  const stopPolling = retainSnapshotPolling(true, inactive);
   return () => {
     unsubscribe();
     stopPolling();
@@ -212,15 +250,17 @@ export function watchAssistantSnapshot(listener: (state: AssistantClientState) =
  * With a selector it returns only the selection and re-renders when `isEqual` says it changed.
  */
 export function useAssistantSnapshot(
-  select?: "room",
+  select?: "room" | "profile",
 ): AssistantClientState & { refresh: typeof refreshAssistant };
 export function useAssistantSnapshot<T>(
   select: (state: AssistantClientState) => T,
   isEqual?: (a: T, b: T) => boolean,
+  inactive?: "profile",
 ): T;
 export function useAssistantSnapshot<T>(
-  select?: "room" | ((state: AssistantClientState) => T),
+  select?: "room" | "profile" | ((state: AssistantClientState) => T),
   isEqual: (a: T, b: T) => boolean = Object.is,
+  inactive?: "profile",
 ) {
   const cache = useRef<{ state: State; select: unknown; value: T } | null>(null);
   const value = useSyncExternalStore(subscribe, () => {
@@ -233,15 +273,19 @@ export function useAssistantSnapshot<T>(
     cache.current = { state, select, value: kept };
     return kept;
   });
+  const scope = select === "profile" ? "profile" : inactive;
   // Effect reason: keep the shared snapshot poller alive while this view is mounted.
-  useEffect(() => retainSnapshotPolling(), []);
+  useEffect(() => retainSnapshotPolling(false, scope), [scope]);
   const roomHost = select === "room" ? (value as State).environmentId : null;
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Subscribe the mounted Room to Host history after bootstrap, including mid-poll opens.
   useEffect(() => {
     if (!roomHost) return;
     roomReaders++;
+    const beforeOpen = historyRevision;
     const load = () => {
-      if (roomReaders && state.environmentId === roomHost) void refreshAssistantQuietly();
+      // A profile probe may have upgraded to a full read after this Room joined.
+      if (roomReaders && state.environmentId === roomHost && historyRevision === beforeOpen)
+        void refreshAssistantQuietly();
     };
     if (roomReaders === 1) {
       if (pending) void pending.then(load).catch(() => {});
@@ -298,6 +342,7 @@ export function useAssistantIdentity() {
   const { profile, loading, error } = useAssistantSnapshot(
     selectIdentity,
     (a, b) => a.profile === b.profile && a.loading === b.loading && a.error === b.error,
+    "profile",
   );
   return { ...assistantIdentity(profile, locale), loading, error };
 }

@@ -62,8 +62,10 @@ export function keepAwakeDemand(input: KeepAwakeDemandInput): boolean {
 export async function readKeepAwakeBriefing(
   runtime: <T>(key: string, fallback: T) => Promise<T>,
   now: number,
+  knownSchedule?: { enabled: boolean; time: string },
 ): Promise<NonNullable<KeepAwakeDemandInput["briefing"]>> {
-  const schedule = await runtime("briefingSchedule", { enabled: true, time: "09:00" }),
+  const schedule =
+      knownSchedule ?? (await runtime("briefingSchedule", { enabled: true, time: "09:00" })),
     date = new Date(now),
     day = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
   return {

@@ -67,6 +67,7 @@ function parseItems(text: string): Item[] {
 export class GithubAutomationEvents {
   private readonly next = new Map<string, { at: number; failures: number }>();
   private prepared?: Promise<void>;
+  private cursorsEmpty = false;
   private viewer?: string;
   constructor(
     private readonly store: HostStore,
@@ -97,7 +98,19 @@ export class GithubAutomationEvents {
       if (enabled && projectId && source)
         wanted.set(`${projectId}:${source}`, { projectId, source });
     }
+    if (wanted.size === 0 && this.cursorsEmpty) return;
     await this.prepare();
+    if (wanted.size === 0) {
+      const anyCursor = await this.store.db.readScope(() =>
+        this.store.db.prepare("SELECT 1 FROM automation_github_cursors LIMIT 1").get(),
+      );
+      if (!anyCursor) {
+        this.cursorsEmpty = true;
+        return;
+      }
+    } else {
+      this.cursorsEmpty = false;
+    }
     // A source nobody waits for starts over, so pausing never builds up a backlog.
     const cursors = await this.store.db
       .prepare("SELECT project_id,source FROM automation_github_cursors")
@@ -107,6 +120,7 @@ export class GithubAutomationEvents {
         await this.store.db
           .prepare("DELETE FROM automation_github_cursors WHERE project_id=? AND source=?")
           .run(row.project_id, row.source);
+    if (wanted.size === 0) this.cursorsEmpty = true;
     for (const [key, target] of wanted) {
       const state = this.next.get(key);
       const now = this.now();

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const host = vi.hoisted(() => ({
   rows: new Map<string, unknown>(),
+  reads: 0,
   down: false,
   chats: {} as Record<string, string>,
 }));
@@ -11,6 +12,7 @@ vi.mock("../../connections/public/connections", () => ({
 vi.mock("../../connections/public/localHost", () => ({
   localHostRequest: async (method: string, params: { sessionId: string; draft: unknown }) => {
     if (host.down) throw new Error("This computer's Host is unavailable.");
+    if (method === "composerDrafts.list") host.reads++;
     if (method === "composerDrafts.set") host.rows.set(params.sessionId, params.draft);
     if (method === "composerDrafts.clear") host.rows.delete(params.sessionId);
     return { drafts: [...host.rows].map(([sessionId, draft]) => ({ sessionId, draft })) };
@@ -27,10 +29,18 @@ async function openWindow() {
 
 beforeEach(() => {
   host.rows.clear();
+  host.reads = 0;
   host.down = false;
   host.chats = { tab: "chat" };
 });
 afterEach(() => vi.unstubAllGlobals());
+
+it("checks settled marks and restores a request from the same draft read", async () => {
+  const { requests } = await openWindow();
+  await requests.save("tab", request);
+  expect(await requests.find("tab", "row")).toEqual(request);
+  expect(host.reads).toBe(1);
+});
 
 it("removes a request whose tab was closed or cleared during the send", async () => {
   const { drafts, requests } = await openWindow();

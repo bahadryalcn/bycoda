@@ -129,11 +129,14 @@ const optionalText = (value: unknown) =>
 
 export type LinkFilter = { sessionId?: string; projectId?: string; ref?: PullRequestRef };
 
+type PullRequestStorageStore = Pick<HostStore, "ready" | "db"> &
+  Partial<Pick<HostStore, "readScope" | "sessionProjectMembership">>;
+
 /** Typed row access for every pull request table. Callers own the semantics. */
 export class PullRequestStorage {
   private prepared: Promise<void> | undefined;
 
-  constructor(private readonly store: Pick<HostStore, "ready" | "db">) {}
+  constructor(private readonly store: PullRequestStorageStore) {}
 
   /** Creates the tables once; a failed attempt is retried by the next call. */
   ready(): Promise<void> {
@@ -151,6 +154,24 @@ export class PullRequestStorage {
   async writeScope<T>(work: () => Promise<T>): Promise<T> {
     await this.ready();
     return this.store.db.scope(work);
+  }
+
+  /** Runs `work` on one committed read snapshot beside the writer queue. */
+  async readScope<T>(work: () => Promise<T>): Promise<T> {
+    await this.ready();
+    return this.store.readScope ? this.store.readScope(work) : this.store.db.readScope(work);
+  }
+
+  /** Whether the backing store exposes narrow committed session membership reads. */
+  get hasSessionProjectMembership(): boolean {
+    return typeof this.store.sessionProjectMembership === "function";
+  }
+
+  /** Committed project membership of a session, without loading its transcript snapshot. */
+  async sessionProjectMembership(sessionId: string): Promise<{ projectId: string } | undefined> {
+    await this.store.ready;
+    if (!this.store.sessionProjectMembership) return undefined;
+    return this.store.sessionProjectMembership(sessionId);
   }
 
   private async read<T>(work: () => Promise<T>): Promise<T> {

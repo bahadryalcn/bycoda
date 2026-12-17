@@ -12,7 +12,7 @@ import { InlineMessage } from "../../../shared/ui/InlineError";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { CopyButton } from "../../../shared/ui/CopyButton";
 import { useLocale, useT } from "../../../shared/i18n";
-import { resolveNoteImagePath } from "../../notes/notes";
+import { noteImageForDisplay, peekNoteImagePath } from "../../notes/notes";
 import {
   openWorkspaceUrl,
   useDevelopmentLinkMachine,
@@ -629,6 +629,12 @@ function MarkdownCode({ children, className, node, onContextMenu, ...props }: Ma
           setVerified({ path: ambiguousPath, resolvedPath: ambiguousPath, isDir: direct.isDir });
           return;
         }
+        // Only a confirmed missing direct path should trigger contextual fallback resolution;
+        // an unavailable or refused stat proves nothing and must not launch a fallback storm.
+        if (!direct.missing) {
+          setVerified(undefined);
+          return;
+        }
       }
       const contextual = resolveInMessage ? await resolveInMessage(ambiguousPath) : ambiguousPath;
       if (cancelled) return;
@@ -1014,29 +1020,20 @@ function CodeCopyButton({
 
 type MarkdownImageProps = ComponentProps<"img"> & { node?: unknown };
 
-const noteImageSrcCache = new Map<string, string>();
-
 function NoteAssetImage({
   asset,
   alt,
   ...props
 }: Omit<MarkdownImageProps, "src" | "node"> & { asset: string }) {
   useLocale();
-  const [src, setSrc] = useState(() => noteImageSrcCache.get(asset));
+  const [src, setSrc] = useState(() => peekNoteImagePath(asset) ?? undefined);
 
   useEffect(() => {
     if (src) return;
     let cancelled = false;
-    void resolveNoteImagePath(asset)
+    void noteImageForDisplay(asset)
       .then((next) => {
-        noteImageSrcCache.delete(asset);
-        noteImageSrcCache.set(asset, next);
-        while (noteImageSrcCache.size > 256) {
-          const oldest = noteImageSrcCache.keys().next().value;
-          if (oldest === undefined) break;
-          noteImageSrcCache.delete(oldest);
-        }
-        if (!cancelled) setSrc(next);
+        if (!cancelled && next) setSrc(next);
       })
       .catch((error) => {
         console.warn("AgentMarkdown operation failed", error);

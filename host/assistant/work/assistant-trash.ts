@@ -10,6 +10,14 @@ import type { HostAssistantManualSessions } from "../sessions/assistant-manual-s
 import type { HostAssistantJobDeletion } from "./assistant-job-deletion";
 
 const DAY = 86400000;
+const TRASH_TABLES = ["jobs", "memory", "activity", "messages", "notetrash"] as const;
+type TrashKind = (typeof TRASH_TABLES)[number];
+// SQLite merges the five ordered index cursors, taking ties from the left branch.
+// Per-branch limits would force a second sort over potentially large message bodies.
+const TRASH_SQL = `${TRASH_TABLES.map(
+  (kind) =>
+    `SELECT '${kind}' AS kind,id,value,deleted_at FROM assistant_${kind} WHERE deleted_at IS NOT NULL`,
+).join(" UNION ALL ")} ORDER BY deleted_at DESC LIMIT ?`;
 type TrashDeps = {
   db: StoreDatabase;
   repository: AssistantRepository;
@@ -25,19 +33,11 @@ export async function readAssistantTrash(
 ): Promise<AssistantSnapshot["trash"]> {
   // Resolve only the visible page, including its linked records, on one committed reader.
   return deps.db.readScope(async () => {
-    const stored = [];
-    for (const kind of ["jobs", "memory", "activity", "messages", "notetrash"] as const) {
-      const rows = await deps.db
-        .prepare(
-          `SELECT id,value,deleted_at FROM assistant_${kind} WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT ?`,
-        )
-        .all(limit);
-      for (const row of rows) stored.push({ kind, row });
-    }
-    const page = stored.sort((a, b) => b.row.deleted_at - a.row.deleted_at).slice(0, limit);
+    const page = await deps.db.prepare(TRASH_SQL).all(limit);
     const trash: AssistantSnapshot["trash"] = [];
     let supervisionProjects: Map<string, string> | undefined;
-    for (const { kind, row } of page) {
+    for (const row of page) {
+      const kind = row.kind as TrashKind;
       const value = JSON.parse(row.value);
       let projectId: string | null | undefined, projectIds: string[] | undefined;
       if (kind === "memory" || kind === "notetrash") {

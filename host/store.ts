@@ -1963,7 +1963,7 @@ export class HostStore {
   private readPendingValue(id: string): HostSession | undefined {
     const captured = this.readStates.getStore();
     if (captured) return captured.pending.get(id);
-    return this.pending.get(id)?.value;
+    return this.flushing.get(id) ?? this.pending.get(id)?.value;
   }
   private readPendingEntries(): Iterable<[string, HostSession]> {
     const captured = this.readStates.getStore();
@@ -2264,13 +2264,77 @@ export class HostStore {
   }
   /** Authorization must not parse/load a transcript, even on a cold cache. */
   async sessionAuthority(id: string): Promise<{ projectId: string; provider: string } | undefined> {
-    return this.db.readScope(async () => {
-      const pending = this.pending.get(id)?.value;
+    return this.readScope(async () => {
+      const pending = this.readPendingValue(id);
       if (pending) return { projectId: pending.projectId, provider: pending.session.harness };
       const row = await this.db
         .prepare("SELECT project_id,harness FROM session_state WHERE id=?")
         .get(id);
       return row && { projectId: String(row.project_id), provider: String(row.harness) };
+    });
+  }
+  /**
+   * Committed project membership for a session beside the writer queue, without loading or
+   * parsing its transcript snapshot. Preserves `readScope` pending/flushing/transaction
+   * isolation and enforces host authority fencing when the session carries a generation.
+   */
+  async sessionProjectMembership(id: string): Promise<{ projectId: string } | undefined> {
+    return this.readScope(async () => {
+      const pending = this.readPendingValue(id);
+      if (pending) {
+        if (pending.authorityGeneration !== undefined)
+          await assertHostAuthority(this.db, id, pending.authorityGeneration);
+        return { projectId: pending.projectId };
+      }
+      const row = await this.db
+        .prepare(
+          `SELECT project_id,
+            json_extract(summary, '$.authorityGeneration') AS authority_generation
+          FROM session_state WHERE id=?`,
+        )
+        .get(id);
+      if (!row) return undefined;
+      const authorityGeneration =
+        row.authority_generation == null ? undefined : Number(row.authority_generation);
+      if (authorityGeneration !== undefined)
+        await assertHostAuthority(this.db, id, authorityGeneration);
+      return { projectId: String(row.project_id) };
+    });
+  }
+  /** Watch decisions can retire a link, so observe queued writes, but only read one row. */
+  async sessionWatchState(id: string) {
+    return this.db.storeScope(async () => {
+      let resident = this.readPendingValue(id) ?? this.cache.get(id);
+      if (!resident) {
+        const row = await this.db
+          .prepare(`SELECT status,
+          json_extract(summary, '$.authorityGeneration') AS generation,
+          json_extract(summary, '$.archived') AS archived,
+          json_type(summary, '$.delegationParent') AS parent_type
+          FROM session_state WHERE id=?`)
+          .get(id);
+        if (!row) return undefined;
+        if (row.parent_type != null) {
+          if (row.generation != null)
+            await assertHostAuthority(this.db, id, Number(row.generation));
+          return {
+            status: String(row.status),
+            archived: row.archived === 1,
+            delegated: row.parent_type !== "null",
+          };
+        }
+        // Legacy summaries cannot distinguish a child session from a standalone one.
+        resident = await this.session(id);
+      }
+      if (resident.authorityGeneration !== undefined)
+        await assertHostAuthority(this.db, id, resident.authorityGeneration);
+      return {
+        status: resident.status,
+        archived: resident.archived === true,
+        delegated: !!decodeDelegationParent(
+          resident.session.modelSettings?.[DELEGATION_PARENT_KEY],
+        ),
+      };
     });
   }
   /** Lightweight existence/running check for queue RPCs; never loads blocks. */

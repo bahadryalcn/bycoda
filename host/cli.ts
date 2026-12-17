@@ -342,13 +342,13 @@ Connect another computer using an SSH forward to the loopback port.`);
       await commitServiceMode(directory, "app", serviceRegistered);
       return;
     }
-    // Legacy administrator-owned tasks may be readable/startable but not removable.
-    // Check before sending stop: a failed upgrade must leave the old host serving.
-    if (process.platform === "win32") await preflightWindowsHostUninstall();
     // Windows owns a launcher tree and its log handle. Drain work first.
     // Also stops a manually started host, or one the service manager left.
     const state = readRunning();
     if (!state) await verifyHostStopped(directory);
+    // Check before stopping a live Host. For an already stopped Host do the same
+    // access check inside the removal process to avoid another PowerShell launch.
+    else if (process.platform === "win32") await preflightWindowsHostUninstall();
     let exitedState: Running | undefined;
     if (state) {
       if (process.platform === "win32") {
@@ -373,7 +373,7 @@ Connect another computer using an SSH forward to the loopback port.`);
       if (!exitedState && !hostStateReleased(directory, state.pid))
         throw new Error("The old host did not finish shutting down; service paths were preserved.");
     }
-    const notes = await uninstallService();
+    const notes = await uninstallService({ preflightStoppedTask: !state });
     // A Host that exited without its cleanup (forced exit) leaves its record behind.
     if (state && existsSync(statePath) && hostStateReleased(directory, state.pid))
       rmSync(statePath, { force: true });

@@ -1,5 +1,5 @@
 import type { HostSession } from "./protocol";
-import type { Attachment } from "../../sessions";
+import type { Attachment, Block } from "../../sessions";
 import { HOST_ATTACHMENT_ID } from "../../../shared/model/hostAttachmentId";
 import { MAX_ATTACHMENT_UPLOAD_BYTES } from "../../../shared/model/attachmentLimits";
 
@@ -9,6 +9,8 @@ type AttachmentSource = Pick<Attachment, "id" | "size" | "path"> & {
   storageId?: string | null;
   name?: string;
 };
+type BlockImage = NonNullable<Block["image"]>;
+type CachedPreview = { size: number; path?: string; data?: string };
 const downloads = new Map<string, Promise<string>>();
 export const PREVIEW_BUDGET_BYTES = 40 * 1024 * 1024;
 const MAX_PREVIEWS = 32;
@@ -29,20 +31,25 @@ export function attachmentMissingOnHost(error: unknown): boolean {
   );
 }
 let activeDownloads = 0;
-const waiting: Array<() => void> = [];
-const normalizedBlocks = new WeakMap<object, object>();
+const waiting: Array<{ key: string; manual: boolean; resume: () => void }> = [];
 const completedSnapshots = new WeakSet<object>();
 const retrySnapshots = new WeakMap<object, number>();
 const MAX_ATTACHMENT_PREVIEW_BYTES = 25 * 1024 * 1024;
 
-async function limitedDownload(run: () => Promise<string>): Promise<string> {
-  if (activeDownloads >= 2) await new Promise<void>((resolve) => waiting.push(resolve));
+async function limitedDownload(
+  key: string,
+  manual: boolean,
+  run: () => Promise<string>,
+): Promise<string> {
+  if (activeDownloads >= 2)
+    await new Promise<void>((resume) => waiting.push({ key, manual, resume }));
   else activeDownloads++;
   try {
     return await run();
   } finally {
-    const next = waiting.shift();
-    if (next) next();
+    const priority = waiting.findIndex((item) => item.manual);
+    const next = priority < 0 ? waiting.shift() : waiting.splice(priority, 1)[0];
+    if (next) next.resume();
     else activeDownloads--;
   }
 }
@@ -56,17 +63,22 @@ function hostMayHaveBytes(file: AttachmentSource): boolean {
   return file.storageId === null || HOST_ATTACHMENT_ID.test(file.storageId ?? file.id);
 }
 
-function generatedSource<T extends Pick<AttachmentSource, "size" | "path">>(id: string, image: T) {
-  return { ...image, id, storageId: image.path ? image.path.split(/[\\/]/).pop() : null };
+function generatedSource(id: string, image: BlockImage): AttachmentSource {
+  return {
+    id,
+    size: image.size,
+    path: image.path,
+    name: image.name,
+    storageId: image.path ? image.path.split(/[\\/]/).pop() : null,
+  };
+}
+
+function canPreviewImageSize(size: number): boolean {
+  return Number.isSafeInteger(size) && size >= 0 && size <= MAX_ATTACHMENT_PREVIEW_BYTES;
 }
 
 export function canPreview(file: Attachment): boolean {
-  return (
-    file.kind === "image" &&
-    Number.isSafeInteger(file.size) &&
-    file.size >= 0 &&
-    file.size <= 25 * 1024 * 1024
-  );
+  return file.kind === "image" && canPreviewImageSize(file.size);
 }
 
 export async function downloadPreview(
@@ -89,8 +101,12 @@ export async function downloadPreview(
   if (!manual && (failures.get(key)?.retryAt ?? 0) > Date.now())
     throw new Error("Preview retry is waiting");
   let download = downloads.get(key);
+  if (download && manual) {
+    const queued = waiting.find((item) => item.key === key);
+    if (queued) queued.manual = true;
+  }
   if (!download) {
-    download = limitedDownload(async () => {
+    download = limitedDownload(key, manual, async () => {
       const pieces: string[] = [];
       let offset = 0;
       while (offset < file.size) {
@@ -139,187 +155,286 @@ export function bindRemoteAttachmentReaders(
   snapshot: HostSession,
   read: PreviewRead,
 ): HostSession {
+  const sourceBlocks = snapshot.session.blocks;
   const sessionId = snapshot.session.id;
-  const load = (file: AttachmentSource) => () =>
-    downloadPreview(machineId, sessionId, file, read, true);
-  let changed = false;
-  const blocks = snapshot.session.blocks.map((block) => {
-    let blockChanged = false;
-    const attachments = block.attachments?.map((file) => {
-      if (file.mimeType === "inode/directory" || file.loadPreview) return file;
-      blockChanged = true;
-      return { ...file, loadPreview: load(file) };
-    });
-    const image =
-      block.image && !block.image.loadPreview
-        ? { ...block.image, loadPreview: load(generatedSource(block.id, block.image)) }
-        : block.image;
-    if (!blockChanged && image === block.image) return block;
-    changed = true;
-    return { ...block, attachments, image };
-  });
-  return changed ? { ...snapshot, session: { ...snapshot.session, blocks } } : snapshot;
+  let blocks: typeof sourceBlocks | undefined;
+  for (let i = 0; i < sourceBlocks.length; i++) {
+    const block = sourceBlocks[i]!;
+    const sourceAttachments = block.attachments;
+    let nextAttachments = sourceAttachments;
+    if (sourceAttachments?.length) {
+      let copied: Attachment[] | undefined;
+      for (let j = 0; j < sourceAttachments.length; j++) {
+        const file = sourceAttachments[j]!;
+        if (file.mimeType === "inode/directory" || file.loadPreview) continue;
+        if (!copied) copied = sourceAttachments.slice();
+        copied[j] = {
+          ...file,
+          loadPreview: () => downloadPreview(machineId, sessionId, file, read, true),
+        };
+      }
+      if (copied) nextAttachments = copied;
+    }
+    const sourceImage = block.image;
+    let nextImage = sourceImage;
+    if (sourceImage && !sourceImage.loadPreview) {
+      const source = generatedSource(block.id, sourceImage);
+      nextImage = {
+        ...sourceImage,
+        loadPreview: () => downloadPreview(machineId, sessionId, source, read, true),
+      };
+    }
+    if (nextAttachments === sourceAttachments && nextImage === sourceImage) continue;
+    if (!blocks) blocks = sourceBlocks.slice();
+    blocks[i] =
+      nextAttachments !== sourceAttachments && nextImage !== sourceImage
+        ? { ...block, attachments: nextAttachments, image: nextImage }
+        : nextAttachments !== sourceAttachments
+          ? { ...block, attachments: nextAttachments }
+          : { ...block, image: nextImage };
+  }
+  return blocks ? { ...snapshot, session: { ...snapshot.session, blocks } } : snapshot;
 }
 
 /** Preview bytes live only in desktop snapshots, not in every host database
- * write. Unchanged attachments reuse their previous data across delta syncs. */
-async function attachmentPreviews(
-  machineId: string,
-  snapshot: HostSession,
-  known: HostSession | undefined,
-  read: PreviewRead,
-): Promise<HostSession> {
-  if (
-    snapshot === known &&
-    (completedSnapshots.has(snapshot) || (retrySnapshots.get(snapshot) ?? 0) > Date.now())
-  )
-    return snapshot;
-  const sessionId = snapshot.session.id;
-  const previous = new Map(
-    (known?.session.id === snapshot.session.id ? known.session.blocks : [])
-      .flatMap((block) => block.attachments ?? [])
-      .map((file) => [file.id, file]),
-  );
-  // Favor the newest images. A long conversation must not download its whole
-  // image history or retain an unlimited amount of base64 on every sync.
-  const selected = new Set<string>();
-  let bytes = 0;
-  for (const block of [...snapshot.session.blocks].reverse()) {
-    for (const file of [...(block.attachments ?? [])].reverse()) {
-      if (!canPreview(file) || file.previewUrl || !hostMayHaveBytes(file)) continue;
-      if (selected.has(file.id)) continue;
-      if (selected.size >= MAX_PREVIEWS || bytes + file.size > PREVIEW_BUDGET_BYTES) continue;
-      selected.add(file.id);
-      bytes += file.size;
-    }
-  }
-  let changed = false;
-  const blocks = await Promise.all(
-    snapshot.session.blocks.map(async (block) => {
-      if (!block.attachments?.length) return block;
-      const attachments = await Promise.all(
-        block.attachments.map(async (file) => {
-          if (!hostMayHaveBytes(file)) return file;
-          if (file.kind === "image" && !file.previewUrl && !selected.has(file.id)) {
-            if (!canPreview(file)) return file;
-            if (!file.data && file.loadPreview) return file;
-            const { data: _data, loadPreview: _load, ...metadata } = file;
-            return {
-              ...metadata,
-              loadPreview: () => downloadPreview(machineId, sessionId, metadata, read, true),
-            };
-          }
-          if (file.kind !== "image" || file.data || file.previewUrl || !canPreview(file))
-            return file;
-          try {
-            const prior = previous.get(file.id);
-            let data =
-              prior?.size === file.size && prior.path === file.path ? prior.data : undefined;
-            if (data === undefined) {
-              data = await downloadPreview(machineId, sessionId, file, read);
-            }
-            return { ...file, data };
-          } catch {
-            // Missing images must not hide the conversation or mark its host offline.
-            if (file.loadPreview) return file;
-            return {
-              ...file,
-              loadPreview: () => downloadPreview(machineId, sessionId, file, read, true),
-            };
-          }
-        }),
-      );
-      if (attachments.every((file, index) => file === block.attachments![index])) return block;
-      changed = true;
-      return { ...block, attachments };
-    }),
-  );
-  const result = changed ? { ...snapshot, session: { ...snapshot.session, blocks } } : snapshot;
-  let retryAt = Infinity;
-  let missing = false;
-  for (const block of result.session.blocks)
-    for (const file of block.attachments ?? []) {
-      if (canPreview(file) && selected.has(file.id) && !file.data && !file.previewUrl) {
-        const key = downloadKey(machineId, sessionId, file);
-        // A file the Host does not hold is settled: it must not keep the snapshot retrying.
-        if (missingOnHost.has(key)) continue;
-        missing = true;
-        retryAt = Math.min(retryAt, failures.get(key)?.retryAt ?? 0);
-      }
-    }
-  if (!missing) completedSnapshots.add(result);
-  else retrySnapshots.set(result, retryAt);
-  return result;
-}
-
-/** Generated images use the same bounded, authorized chunk reader as uploads. */
+ * write. Unchanged attachments and generated images reuse their previous data across delta syncs. */
 export async function withRemoteAttachmentPreviews(
   machineId: string,
   snapshot: HostSession,
   known: HostSession | undefined,
   read: PreviewRead,
 ): Promise<HostSession> {
-  snapshot = bindRemoteAttachmentReaders(machineId, snapshot, read);
   if (
     snapshot === known &&
     (completedSnapshots.has(snapshot) || (retrySnapshots.get(snapshot) ?? 0) > Date.now())
   )
     return snapshot;
-  const normalize = (value: HostSession): HostSession => ({
-    ...value,
-    session: {
-      ...value.session,
-      blocks: value.session.blocks.map((block) => {
-        if (!block.image) return block;
-        const cached = normalizedBlocks.get(block);
-        if (cached) return cached as typeof block;
-        const normalized = {
-          ...block,
-          attachments: [
-            ...(block.attachments ?? []),
-            { ...generatedSource(block.id, block.image), kind: "image" as const },
-          ],
-        };
-        normalizedBlocks.set(block, normalized);
-        return normalized;
-      }),
-    },
-  });
-  if (!snapshot.session.blocks.some((block) => block.image))
-    return attachmentPreviews(machineId, snapshot, known, read);
-  const result = await attachmentPreviews(
-    machineId,
-    normalize(snapshot),
-    known && normalize(known),
-    read,
-  );
-  const originals = new Map(snapshot.session.blocks.map((block) => [block.id, block]));
-  const final = {
-    ...result,
-    session: {
-      ...result.session,
-      blocks: result.session.blocks.map((block) => {
-        if (!block.image) return block;
-        const files = block.attachments ?? [];
-        const preview = files[files.length - 1]!;
-        if (preview.data === block.image.data && preview.loadPreview === block.image.loadPreview) {
-          const original = originals.get(block.id);
-          if (original) return original;
+  snapshot = bindRemoteAttachmentReaders(machineId, snapshot, read);
+  const sourceBlocks = snapshot.session.blocks;
+  const sessionId = snapshot.session.id;
+
+  // Favor the newest images. A long conversation must not download its whole
+  // image history or retain an unlimited amount of base64 on every sync.
+  let mediaBlockIndices: number[] | undefined;
+  let selected: Set<string> | undefined;
+  let bytes = 0;
+  for (let i = sourceBlocks.length - 1; i >= 0; i--) {
+    const block = sourceBlocks[i]!;
+    const attachments = block.attachments;
+    const image = block.image;
+    if (!image && !attachments?.length) continue;
+    if (!mediaBlockIndices) mediaBlockIndices = [i];
+    else mediaBlockIndices.push(i);
+
+    if (image && canPreviewImageSize(image.size)) {
+      const source = generatedSource(block.id, image);
+      if (
+        hostMayHaveBytes(source) &&
+        !selected?.has(block.id) &&
+        (image.data || !missingOnHost.has(downloadKey(machineId, sessionId, source))) &&
+        (selected?.size ?? 0) < MAX_PREVIEWS &&
+        bytes + image.size <= PREVIEW_BUDGET_BYTES
+      ) {
+        if (!selected) selected = new Set<string>();
+        selected.add(block.id);
+        bytes += image.size;
+      }
+    }
+
+    if (attachments?.length) {
+      for (let j = attachments.length - 1; j >= 0; j--) {
+        const file = attachments[j]!;
+        if (!canPreview(file) || file.previewUrl || !hostMayHaveBytes(file)) continue;
+        if (selected?.has(file.id)) continue;
+        if (!file.data && missingOnHost.has(downloadKey(machineId, sessionId, file))) continue;
+        if ((selected?.size ?? 0) >= MAX_PREVIEWS || bytes + file.size > PREVIEW_BUDGET_BYTES)
+          continue;
+        if (!selected) selected = new Set<string>();
+        selected.add(file.id);
+        bytes += file.size;
+      }
+    }
+  }
+
+  if (!mediaBlockIndices) {
+    completedSnapshots.add(snapshot);
+    return snapshot;
+  }
+
+  let previous: Map<string, CachedPreview> | null | undefined;
+  const getPrevious = (): Map<string, CachedPreview> | null => {
+    if (previous !== undefined) return previous;
+    if (known?.session.id !== sessionId) {
+      previous = null;
+      return null;
+    }
+    const map = new Map<string, CachedPreview>();
+    const knownBlocks = known.session.blocks;
+    for (let i = 0; i < knownBlocks.length; i++) {
+      const block = knownBlocks[i]!;
+      const attachments = block.attachments;
+      if (attachments?.length) {
+        for (let j = 0; j < attachments.length; j++) {
+          const file = attachments[j]!;
+          map.set(file.id, file);
         }
-        return {
-          ...block,
-          attachments: files.slice(0, -1),
-          image: {
-            ...block.image,
-            data: preview.data,
-            loadPreview: preview.loadPreview,
-          },
-        };
-      }),
-    },
+      }
+      if (block.image) {
+        map.set(block.id, block.image);
+      }
+    }
+    previous = map;
+    return map;
   };
-  if (completedSnapshots.has(result)) completedSnapshots.add(final);
-  const retryAt = retrySnapshots.get(result);
-  if (retryAt !== undefined) retrySnapshots.set(final, retryAt);
-  return final;
+
+  let blocks: typeof sourceBlocks | undefined;
+  const ensureBlocks = () => {
+    if (!blocks) blocks = sourceBlocks.slice();
+    return blocks;
+  };
+  const setAttachment = (blockIndex: number, fileIndex: number, nextFile: Attachment) => {
+    const targetBlocks = ensureBlocks();
+    const currentBlock = targetBlocks[blockIndex]!;
+    const sourceAttachments = sourceBlocks[blockIndex]!.attachments!;
+    const nextAttachments =
+      currentBlock.attachments === sourceAttachments
+        ? sourceAttachments.slice()
+        : currentBlock.attachments!;
+    nextAttachments[fileIndex] = nextFile;
+    if (currentBlock === sourceBlocks[blockIndex] || currentBlock.attachments !== nextAttachments) {
+      targetBlocks[blockIndex] = { ...currentBlock, attachments: nextAttachments };
+    }
+  };
+  const setImage = (blockIndex: number, nextImage: BlockImage) => {
+    const targetBlocks = ensureBlocks();
+    const currentBlock = targetBlocks[blockIndex]!;
+    targetBlocks[blockIndex] = { ...currentBlock, image: nextImage };
+  };
+
+  let pending: Array<Promise<void>> | undefined;
+  const queueDownload = (
+    source: AttachmentSource,
+    onSuccess: (data: string) => void,
+    onFailure: () => void,
+  ) => {
+    const task = downloadPreview(machineId, sessionId, source, read).then(onSuccess, onFailure);
+    if (!pending) pending = [task];
+    else pending.push(task);
+  };
+
+  for (let k = mediaBlockIndices.length - 1; k >= 0; k--) {
+    const blockIndex = mediaBlockIndices[k]!;
+    const block = sourceBlocks[blockIndex]!;
+    const attachments = block.attachments;
+    if (attachments?.length) {
+      for (let j = 0; j < attachments.length; j++) {
+        const file = attachments[j]!;
+        if (!hostMayHaveBytes(file)) continue;
+        if (file.kind === "image" && !file.previewUrl && !selected?.has(file.id)) {
+          if (!canPreview(file)) continue;
+          if (!file.data && file.loadPreview) continue;
+          const { data: _data, loadPreview: _load, ...metadata } = file;
+          setAttachment(blockIndex, j, {
+            ...metadata,
+            loadPreview: () => downloadPreview(machineId, sessionId, metadata, read, true),
+          });
+          continue;
+        }
+        if (file.kind !== "image" || file.data || file.previewUrl || !canPreview(file)) continue;
+        const prior = getPrevious()?.get(file.id);
+        const data = prior?.size === file.size && prior.path === file.path ? prior.data : undefined;
+        if (data !== undefined) {
+          setAttachment(blockIndex, j, { ...file, data });
+        } else {
+          queueDownload(
+            file,
+            (downloaded) => setAttachment(blockIndex, j, { ...file, data: downloaded }),
+            () => {
+              // Missing images must not hide the conversation or mark its host offline.
+              if (file.loadPreview) return;
+              setAttachment(blockIndex, j, {
+                ...file,
+                loadPreview: () => downloadPreview(machineId, sessionId, file, read, true),
+              });
+            },
+          );
+        }
+      }
+    }
+
+    const image = block.image;
+    if (image && canPreviewImageSize(image.size)) {
+      const source = generatedSource(block.id, image);
+      if (hostMayHaveBytes(source)) {
+        if (!selected?.has(block.id)) {
+          if (image.data || !image.loadPreview) {
+            const { data: _data, loadPreview: _load, ...metadata } = image;
+            setImage(blockIndex, {
+              ...metadata,
+              loadPreview: () => downloadPreview(machineId, sessionId, source, read, true),
+            });
+          }
+        } else if (!image.data) {
+          const prior = getPrevious()?.get(block.id);
+          const data =
+            prior?.size === image.size && prior.path === image.path ? prior.data : undefined;
+          if (data !== undefined) {
+            setImage(blockIndex, { ...image, data });
+          } else {
+            queueDownload(
+              source,
+              (downloaded) => setImage(blockIndex, { ...image, data: downloaded }),
+              () => {
+                // Missing images must not hide the conversation or mark its host offline.
+                if (image.loadPreview) return;
+                setImage(blockIndex, {
+                  ...image,
+                  loadPreview: () => downloadPreview(machineId, sessionId, source, read, true),
+                });
+              },
+            );
+          }
+        }
+      }
+    }
+  }
+
+  if (pending) {
+    if (pending.length === 1) await pending[0];
+    else await Promise.all(pending);
+  }
+
+  const result = blocks ? { ...snapshot, session: { ...snapshot.session, blocks } } : snapshot;
+  let retryAt = Infinity;
+  let missing = false;
+  if (selected?.size) {
+    const resultBlocks = result.session.blocks;
+    for (let k = mediaBlockIndices.length - 1; k >= 0; k--) {
+      const block = resultBlocks[mediaBlockIndices[k]!]!;
+      const attachments = block.attachments;
+      if (attachments?.length) {
+        for (let j = 0; j < attachments.length; j++) {
+          const file = attachments[j]!;
+          if (canPreview(file) && selected.has(file.id) && !file.data && !file.previewUrl) {
+            const key = downloadKey(machineId, sessionId, file);
+            // A file the Host does not hold is settled: it must not keep the snapshot retrying.
+            if (missingOnHost.has(key)) continue;
+            missing = true;
+            retryAt = Math.min(retryAt, failures.get(key)?.retryAt ?? 0);
+          }
+        }
+      }
+      const image = block.image;
+      if (image && canPreviewImageSize(image.size) && selected.has(block.id) && !image.data) {
+        const key = downloadKey(machineId, sessionId, generatedSource(block.id, image));
+        if (!missingOnHost.has(key)) {
+          missing = true;
+          retryAt = Math.min(retryAt, failures.get(key)?.retryAt ?? 0);
+        }
+      }
+    }
+  }
+  if (!missing) completedSnapshots.add(result);
+  else retrySnapshots.set(result, retryAt);
+  return result;
 }

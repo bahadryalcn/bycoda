@@ -40,7 +40,7 @@ export function VoiceCompanionGate(props: VoiceCompanionProps) {
       release?.();
     };
   }, [settings.dictationEnabled]);
-  const assistant = useAssistantSnapshot();
+  const assistant = useAssistantSnapshot(settings.enabled ? undefined : "profile");
   const { snapshot } = assistant;
   const hostReady = !!snapshot;
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keep the local Host's phone call default in sync with the desktop provider.

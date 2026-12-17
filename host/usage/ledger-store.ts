@@ -158,10 +158,16 @@ async function rebuildSlots(db: LedgerDb, slots: readonly number[], nowMs: numbe
     .run(nowMs, selected);
 }
 
+const projectRootsVerified = new WeakMap<LedgerDb, string>();
+
 /** Upgrade retained CLI events even when the original transcript is no longer available. */
 export async function migrateCliUsageIdentities(db: LedgerDb, nowMs: number) {
+  const key = "cli_identity_v2";
+  const alreadyDone = await db.readScope(() =>
+    db.prepare("SELECT 1 FROM usage_ledger_meta WHERE key = ?").get(key),
+  );
+  if (alreadyDone) return;
   await withLedgerTransaction(db, async () => {
-    const key = "cli_identity_v2";
     if (await db.prepare("SELECT 1 FROM usage_ledger_meta WHERE key = ?").get(key)) return;
     const legacy = await db
       .prepare(`
@@ -383,10 +389,14 @@ export async function migrateUsageProjects(
   resolver: UsageProjectResolver,
   nowMs: number,
 ): Promise<number> {
-  const done = await db
-    .prepare("SELECT value FROM usage_ledger_meta WHERE key = ?")
-    .get(PROJECT_ROOTS_KEY);
-  if (done?.value === resolver.fingerprint) return 0;
+  if (projectRootsVerified.get(db) === resolver.fingerprint) return 0;
+  const done = await db.readScope(() =>
+    db.prepare("SELECT value FROM usage_ledger_meta WHERE key = ?").get(PROJECT_ROOTS_KEY),
+  );
+  if (done?.value === resolver.fingerprint) {
+    projectRootsVerified.set(db, resolver.fingerprint);
+    return 0;
+  }
   const renames = (await db.prepare("SELECT DISTINCT project FROM usage_events").all())
     .map((row) => String(row.project))
     .map((project) => [project, resolver.resolve(project)] as const)
@@ -426,6 +436,7 @@ export async function migrateUsageProjects(
     `)
       .run(PROJECT_ROOTS_KEY, resolver.fingerprint);
   });
+  projectRootsVerified.set(db, resolver.fingerprint);
   return changed;
 }
 

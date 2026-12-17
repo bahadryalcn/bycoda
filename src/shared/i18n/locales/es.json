@@ -1178,6 +1178,8 @@
   "remaining": "restante",
   "used": "usado",
   "{p0} window": "Ventana {p0}",
+  "Grok did not report a usage percentage.": "Grok no informó del porcentaje de uso.",
+  "Plan changed": "Plan modificado",
   "Banked resets": "Restablecimientos almacenados",
   "reset": "restablecer",
   "Available banked resets": "Restablecimientos bancarios disponibles",

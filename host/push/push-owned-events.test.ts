@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { StoreDatabase } from "../store-db";
 import { PushDeviceStore, type PushRecipient } from "./push-store";
 import { PushNotifications } from "./push-service";
@@ -115,6 +115,34 @@ describe("ownedEvents heartbeat lookup", () => {
     } finally {
       await db.close();
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("avoids repeated SQLite reads when no push devices are registered and wakes on register", async () => {
+    const db = new StoreDatabase(":memory:");
+    try {
+      await db.scope(() =>
+        db.exec(
+          "CREATE TABLE devices (id TEXT PRIMARY KEY, name TEXT NOT NULL, hash TEXT NOT NULL UNIQUE); INSERT INTO devices VALUES ('d1', 'Phone', 'device-a');",
+        ),
+      );
+      const store = new PushDeviceStore(db);
+      await store.prepare();
+      // First read learns push_devices is empty.
+      expect(await store.recipients()).toEqual([]);
+      const prepare = vi.spyOn(db, "prepare");
+      for (let i = 0; i < 10; i++) {
+        expect(await store.recipients()).toEqual([]);
+        expect(await store.recipientsFingerprint()).toBe("0:0");
+      }
+      expect(prepare).not.toHaveBeenCalled();
+
+      // Registering a phone immediately resumes live reads.
+      await store.register("device-a", recipient({ finished: true }));
+      expect(await store.recipientsFingerprint()).toBe("1:1");
+      expect(await store.recipients()).toHaveLength(1);
+    } finally {
+      await db.close();
     }
   });
 });

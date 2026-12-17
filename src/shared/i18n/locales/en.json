@@ -1551,6 +1551,8 @@
   "remaining": "remaining",
   "used": "used",
   "{p0} window": "{p0} window",
+  "Grok did not report a usage percentage.": "Grok did not report a usage percentage.",
+  "Plan changed": "Plan changed",
   "Banked resets": "Banked resets",
   "reset": "reset",
   "Available banked resets": "Available banked resets",

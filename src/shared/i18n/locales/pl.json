@@ -1547,6 +1547,8 @@
   "remaining": "pozostało",
   "used": "wykorzystano",
   "{p0} window": "Okno: {p0}",
+  "Grok did not report a usage percentage.": "Grok nie podał procentowego zużycia.",
+  "Plan changed": "Plan zmieniony",
   "Banked resets": "Zapisane resety",
   "reset": "reset",
   "Available banked resets": "Dostępne zapisane resety",

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HostCheckpoints } from "./checkpoints";
+import { hostGitExec } from "../git/git-exec-pool";
 
 const roots: string[] = [];
 if (process.platform === "win32") vi.setConfig({ testTimeout: 60_000 });
@@ -40,6 +41,33 @@ async function turn(f: Fixture, session: string, id: string, content: string) {
 }
 
 describe("deleted session checkpoint cleanup", () => {
+  it("lists earlier refs during capture and preserves a ref replaced before cleanup", async () => {
+    const f = await fixture();
+    const ref = "refs/bycoda/checkpoints/overlap/previous/after";
+    await f.git("update-ref", ref, "HEAD");
+    await f.checkpoints.begin("overlap", f.cwd, "new");
+    const original = hostGitExec.exec.bind(hostGitExec);
+    const spy = vi.spyOn(hostGitExec, "exec").mockImplementation(async (file, args, options) => {
+      const result = await original(file, args, options);
+      if (args.includes("for-each-ref")) await f.git("update-ref", ref, "HEAD^{tree}");
+      return result;
+    });
+    try {
+      await f.checkpoints.finish("overlap", f.cwd, "new");
+      const commands = spy.mock.calls.map(([, args]) => args);
+      const list = commands.findIndex((args) => args.includes("for-each-ref"));
+      const tree = commands.findIndex((args) => args.includes("write-tree"));
+      expect(list).toBeGreaterThanOrEqual(0);
+      expect(list).toBeLessThan(tree);
+      expect((await f.git("rev-parse", "--verify", ref)).stdout).toEqual(
+        (await f.git("rev-parse", "HEAD^{tree}")).stdout,
+      );
+    } finally {
+      spy.mockRestore();
+      f.checkpoints.close();
+    }
+  });
+
   it("deletes only the deleted session's refs and manifest", async () => {
     const f = await fixture();
     await turn(f, "gone", "one", "gone\n");

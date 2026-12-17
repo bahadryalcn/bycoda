@@ -9,6 +9,8 @@ import {
 import type { WorkspaceActions } from "./useWorkspaceActions";
 import { LAYOUT_SHORTCUTS } from "../../../features/settings/model/appShortcuts";
 import { saveKeybindingOverride } from "../../../features/settings/model/settings";
+import { resetWorkspaceKeyboardTimingForTests } from "../../../features/diagnostics/model/rendererStallLog";
+import { clearUiLog, uiLogSnapshot } from "../../../features/diagnostics/model/uiLogBuffer";
 import { Modal } from "../../../shared/ui/Modal";
 
 const editorFind = vi.hoisted(() => vi.fn(() => false));
@@ -41,19 +43,72 @@ function press(init: KeyboardEventInit) {
   return event;
 }
 
-it("skips workspace shortcut lookups during plain and shifted typing", () => {
+it("skips workspace shortcut lookups during plain, shifted, editing and bare-modifier keys", () => {
   const query = vi.spyOn(document, "querySelector");
   const read = vi.spyOn(Storage.prototype, "getItem");
+  editorFind.mockClear();
   try {
-    expect(press({ key: "a", code: "KeyA" }).defaultPrevented).toBe(false);
-    expect(press({ key: "A", code: "KeyA", shiftKey: true }).defaultPrevented).toBe(false);
+    for (const init of [
+      { key: "a", code: "KeyA" },
+      { key: "A", code: "KeyA", shiftKey: true },
+      { key: "Backspace", code: "Backspace" },
+      { key: "Enter", code: "Enter" },
+      { key: "Tab", code: "Tab", shiftKey: true },
+      { key: "ArrowDown", code: "ArrowDown" },
+      { key: "Shift", code: "ShiftLeft", shiftKey: true },
+      { key: "Control", code: "ControlLeft", ctrlKey: true },
+      { key: "Alt", code: "AltLeft", altKey: true },
+      { key: "Meta", code: "MetaLeft", metaKey: true },
+    ]) {
+      expect(press(init).defaultPrevented).toBe(false);
+    }
     expect(query).not.toHaveBeenCalled();
     expect(read).not.toHaveBeenCalled();
+    expect(editorFind).not.toHaveBeenCalled();
+
+    // Unmodified F11, F3 and Escape still enter the dispatcher.
+    press({ key: "F3", code: "F3" });
+    expect(editorFind).toHaveBeenCalledTimes(1);
     press({ key: "a", code: "KeyA", ctrlKey: true });
     expect(query).toHaveBeenCalled();
   } finally {
     query.mockRestore();
     read.mockRestore();
+  }
+});
+
+it("shares one keybinding override read across a single workspace keydown event", () => {
+  saveKeybindingOverride("App: Open Inbox", { shortcut: "Option+KeyQ" });
+  const read = vi.spyOn(localStorage, "getItem");
+  try {
+    press({ key: "x", code: "KeyX", ctrlKey: true });
+    const overrideReads = read.mock.calls.filter(([key]) => key === "bycoda.keybindingOverrides");
+    expect(overrideReads).toHaveLength(1);
+  } finally {
+    read.mockRestore();
+  }
+});
+
+it("logs safe action and sub-step timings for slow keyboard handlers without raw key data", () => {
+  clearUiLog();
+  resetWorkspaceKeyboardTimingForTests();
+  let now = 1000;
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+  deps.actions.current.onGoToFile = vi.fn(() => {
+    now += 140;
+  });
+  try {
+    press({ key: "p", code: "KeyP", ctrlKey: true });
+    const log = uiLogSnapshot();
+    expect(log).toMatch(
+      /WARN\s+\[ui\.input\] slow keyboard handler action=go_to_file matched=true repeat=false totalMs=140 settingsMs=0 resolveMs=0 actionMs=140/,
+    );
+    expect(log).not.toContain("KeyP");
+    expect(log).not.toContain("ctrlKey");
+  } finally {
+    clock.mockRestore();
+    resetWorkspaceKeyboardTimingForTests();
+    clearUiLog();
   }
 });
 

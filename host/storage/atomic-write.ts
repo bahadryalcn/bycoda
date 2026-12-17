@@ -66,7 +66,7 @@ export class AtomicWritePublishedError extends Error {
 /** Replace `target` with `data` so that readers see either the old or the new content. */
 export async function writeFileAtomic(
   target: string,
-  data: string | Uint8Array,
+  data: string | Uint8Array | readonly Uint8Array[],
   { mode }: WriteOptions = {},
 ): Promise<void> {
   await mkdir(dirname(target), { recursive: true });

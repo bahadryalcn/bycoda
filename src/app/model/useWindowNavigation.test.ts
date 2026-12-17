@@ -129,7 +129,11 @@ it("rejects an owned-focus request when its session has since closed and release
   expect(api.emitTo).toHaveBeenCalledWith(
     "main",
     "workspace_navigation_result",
-    expect.objectContaining({ id: "focus", error: expect.stringContaining("no longer open") }),
+    expect.objectContaining({
+      id: "focus",
+      ownerChanged: true,
+      error: expect.stringContaining("no longer open"),
+    }),
   );
 });
 

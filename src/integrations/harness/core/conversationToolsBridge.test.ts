@@ -495,7 +495,10 @@ describe("Provider conversation tool bridge", () => {
     const claudeLaunch = conversationToolsSpawnArgs("claude", ["--print"], withBykit);
     expect(claudeLaunch).toContain("--strict-mcp-config");
     const claudeConfig = JSON.parse(claudeLaunch[claudeLaunch.lastIndexOf("--mcp-config") + 1]);
-    expect(claudeConfig.mcpServers.bykit).toEqual(bykitMcp);
+    expect(claudeConfig.mcpServers.bykit).toEqual({
+      ...bykitMcp,
+      env: { BYKIT_AGENT: "claude" },
+    });
     expect(claudeConfig.mcpServers.arc.url).toBe("http://127.0.0.1:4555/mcp/ext/arc");
 
     // Claude conflict protection: never overwrite a user-provided bykit MCP server.
@@ -525,6 +528,7 @@ describe("Provider conversation tool bridge", () => {
         "-c",
         'mcp_servers.bykit.args=["mcp"]',
         'mcp_servers.bykit.env.BYKIT_HOST_GUIDED="1"',
+        'mcp_servers.bykit.env.BYKIT_AGENT="codex"',
       ]),
     );
     expect(codexLaunch.at(-1)).toBe("app-server");
@@ -553,6 +557,12 @@ describe("Provider conversation tool bridge", () => {
         env: [],
       },
     ]);
+    expect(conversationToolsAcpServers({ ...bridge, bykitMcp }, "antigravity").at(-1)?.env).toEqual(
+      [{ name: "BYKIT_AGENT", value: "antigravity" }],
+    );
+    expect(
+      conversationToolsAcpServers({ ...bridge, bykitMcp }, "private-profile").at(-1)?.env,
+    ).toEqual([]);
     const acpConflict = conversationToolsAcpServers({
       ...bridge,
       externalMcp: {

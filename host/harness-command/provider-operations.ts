@@ -73,6 +73,7 @@ export function serializeProviderError(error: unknown): ProviderOperationError {
  */
 export class ProviderOperations {
   private readonly jobs = new Map<string, Job>();
+  private closed = false;
 
   constructor(
     private readonly runner: ProviderOperationRunner,
@@ -80,6 +81,7 @@ export class ProviderOperations {
   ) {}
 
   start(operation: ProviderOperation): { id: string } {
+    if (this.closed) throw new DOMException("Host stopping", "AbortError");
     if (this.jobs.size >= MAX_JOBS) throw new Error("Too many provider operations are running.");
     const id = randomUUID();
     const job: Job = { controller: new AbortController(), items: [], base: 0, wake: new Set() };
@@ -149,10 +151,16 @@ export class ProviderOperations {
     return true;
   }
 
-  /** Host shutdown: stops every running operation. */
+  /** Host shutdown: stops every running operation and settles held polls without leaking stale ids. */
   close(): void {
+    this.closed = true;
+    const stopping = new DOMException("Host stopping", "AbortError");
+    const stoppingError = serializeProviderError(stopping);
     for (const [id, job] of this.jobs) {
-      if (!job.outcome) job.controller.abort(new DOMException("Host stopping", "AbortError"));
+      if (!job.outcome) {
+        job.outcome = { error: stoppingError };
+        job.controller.abort(stopping);
+      }
       if (job.lease) clearTimeout(job.lease);
       if (job.retire) clearTimeout(job.retire);
       this.notify(job);

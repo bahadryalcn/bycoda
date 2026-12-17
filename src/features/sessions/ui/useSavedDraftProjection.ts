@@ -48,6 +48,52 @@ function composerEmpty(sessionId: string): boolean {
   return !current.text && !current.attachments.length && !current.mcpTags.length;
 }
 
+const noSubscription = () => () => {};
+const alwaysFalse = () => false;
+const emptySource = () => "\n";
+
+const sessionDraftListeners = new Map<string, Set<() => void>>();
+const sessionDraftSubscribers = new Map<string, (listener: () => void) => () => void>();
+let stopSharedDraftSubscription: (() => void) | undefined;
+
+function subscribeSessionDraft(sessionId: string, listener: () => void): () => void {
+  let set = sessionDraftListeners.get(sessionId);
+  if (!set) {
+    set = new Set();
+    sessionDraftListeners.set(sessionId, set);
+  }
+  set.add(listener);
+  if (!stopSharedDraftSubscription) {
+    stopSharedDraftSubscription = subscribeComposerDrafts((changedId) => {
+      const targets = sessionDraftListeners.get(changedId);
+      if (!targets) return;
+      for (const target of Array.from(targets)) target();
+    });
+  }
+  return () => {
+    const current = sessionDraftListeners.get(sessionId);
+    if (!current) return;
+    current.delete(listener);
+    if (current.size === 0) {
+      sessionDraftListeners.delete(sessionId);
+      sessionDraftSubscribers.delete(sessionId);
+    }
+    if (sessionDraftListeners.size === 0) {
+      stopSharedDraftSubscription?.();
+      stopSharedDraftSubscription = undefined;
+    }
+  };
+}
+
+function draftSubscriberFor(sessionId: string): (listener: () => void) => () => void {
+  let subscribe = sessionDraftSubscribers.get(sessionId);
+  if (!subscribe) {
+    subscribe = (listener: () => void) => subscribeSessionDraft(sessionId, listener);
+    sessionDraftSubscribers.set(sessionId, subscribe);
+  }
+  return subscribe;
+}
+
 /**
  * Puts a saved turn into an empty composer, once, unless `hold`. The composer is tied to it only
  * while it still holds it: emptying the box ends that (draftCache), and then the turn is put back
@@ -61,23 +107,25 @@ export function useSavedDraftProjection(
   onProject?: (block: Block) => void,
   environmentId?: string,
 ) {
+  const active = !!block;
   const key = block ? `${sessionId}:${block.id}` : undefined;
+  const subscribeDraft = active ? draftSubscriberFor(sessionId) : noSubscription;
   const loaded = useSyncExternalStore(
-    subscribeComposerDraftLoadState,
-    composerDraftsLoaded,
-    composerDraftsLoaded,
+    active ? subscribeComposerDraftLoadState : noSubscription,
+    active ? composerDraftsLoaded : alwaysFalse,
+    active ? composerDraftsLoaded : alwaysFalse,
   );
   const empty = useSyncExternalStore(
-    subscribeComposerDrafts,
-    () => composerEmpty(sessionId),
-    () => composerEmpty(sessionId),
+    subscribeDraft,
+    active ? () => composerEmpty(sessionId) : alwaysFalse,
+    active ? () => composerEmpty(sessionId) : alwaysFalse,
   );
   const projectInto = useStableCallback(onProject);
   const digest = block ? sourceDigest(block) : undefined;
   const source = useSyncExternalStore(
-    subscribeComposerDrafts,
-    () => composerSource(sessionId),
-    () => composerSource(sessionId),
+    subscribeDraft,
+    active ? () => composerSource(sessionId) : emptySource,
+    active ? () => composerSource(sessionId) : emptySource,
   );
   const putBack = useStableCallback((saved: Block) => {
     const current = composerDraftOf(sessionId);
@@ -93,6 +141,7 @@ export function useSavedDraftProjection(
   });
   const [failure, setFailure] = useState<string>();
   const [attempt, setAttempt] = useState(0);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Project the saved draft block into the external draft cache once drafts have loaded and the composer is empty.
   useEffect(() => {
     if (!loaded || !block || !key) return;
     // oxlint-disable-next-line react-hooks-js/set-state-in-effect -- Clear the previous draft's failure before this attempt.

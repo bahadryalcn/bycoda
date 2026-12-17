@@ -7,6 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getLanguagePreference, setLanguagePreference } from "../../shared/i18n";
 import type { ProviderRateLimits } from "../../features/providers/model/rateLimits";
 import { providerAccountSignedOut } from "../../features/providers/model/accountUsage";
+import { openExternal } from "../../platform/tauri/openExternal";
 import { UsageProviderChip } from "./UsageProviderChip";
 import { saveShowRemainingUsage } from "../../features/settings/model/displayPrefs";
 import { PROVIDER_ACCOUNT_PROVIDERS } from "../../features/providers/model/providerAccounts";
@@ -16,6 +17,8 @@ import {
   setCachedRateLimits,
 } from "../../features/providers/model/rateLimitsCache";
 import { tooltipText } from "../../shared/ui/testing/tooltipText.test-support";
+
+vi.mock("../../platform/tauri/openExternal", () => ({ openExternal: vi.fn(async () => {}) }));
 
 vi.mock("@tauri-apps/api/core", () => ({
   isTauri: () => false,
@@ -108,6 +111,40 @@ async function openDetails(): Promise<string> {
 }
 
 describe("UsageProviderChip", () => {
+  it("shows the Grok period without a fabricated quota or error", async () => {
+    const limits: ProviderRateLimits = {
+      ...codexLimits(),
+      provider: "grok",
+      session: null,
+      weekly: null,
+      monthly: null,
+      resetCredits: null,
+      billingPeriod: { kind: "weekly", endsAt: now + 3600000 },
+    };
+    act(() => root.render(createElement(UsageProviderChip, { limits, now })));
+    await act(async () => button("Grok Build usage details").click());
+    expect(document.body.textContent).toContain("Grok did not report a usage percentage.");
+    expect(document.body.textContent).toContain("Resets in 1h");
+    expect(document.body.textContent).not.toContain("%");
+  });
+
+  it("shows Claude plan changes without a spend action", async () => {
+    const limits: ProviderRateLimits = {
+      ...codexLimits(),
+      provider: "claude",
+      resetCredits: null,
+      resetInfo: "plan_changed",
+    };
+    act(() => root.render(createElement(UsageProviderChip, { limits, now })));
+    await act(async () => button("Claude Code usage details").click());
+    expect(document.body.textContent).toContain("Banked resets");
+    expect(document.body.textContent).toContain("Plan changed");
+    expect(document.body.textContent).not.toContain("0 available");
+    await act(async () => button("Claude · Usage").click());
+    expect(openExternal).toHaveBeenCalledWith("https://claude.ai/settings/usage");
+    expect(document.body.textContent).not.toContain("Use reset");
+  });
+
   it.each([
     ["claude", "Claude Code"],
     ["grok", "Grok Build"],
@@ -973,13 +1010,25 @@ describe("UsageProviderChip", () => {
     expect(icon?.getAttribute("aria-hidden")).toBe("true");
   });
 
-  it("hides the banked resets card when no resets are available", async () => {
+  it.each(["codex", "claude", "grok", "opencode", "antigravity"] as const)(
+    "does not invent a zero balance or spend action for %s without credits",
+    async (provider) => {
+      const limits = { ...codexLimits(), provider, resetCredits: null };
+      act(() => root.render(createElement(UsageProviderChip, { limits, now })));
+      await act(async () => button(`${HARNESS_TITLE[provider]} usage details`).click());
+      expect(document.body.textContent).not.toContain("0 available");
+      expect(document.body.textContent).not.toContain("Use reset");
+      expect(document.body.textContent).toContain("Resets in");
+    },
+  );
+
+  it("shows an explicit Codex zero without a spend action", async () => {
     const limits = codexLimits();
     limits.resetCredits = { availableCount: 0, credits: [] };
     act(() => root.render(createElement(UsageProviderChip, { limits, now })));
 
     await act(async () => button("Codex usage details").click());
-    expect(document.body.textContent).not.toContain("Banked resets");
+    expect(document.body.textContent).toContain("0 available");
     expect(document.querySelector("[data-quota-reset-icon]")).toBeNull();
     expect(document.querySelector('[aria-label="Available banked resets"]')).toBeNull();
   });

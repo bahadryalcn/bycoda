@@ -25,6 +25,7 @@ vi.mock("@tauri-apps/api/webviewWindow", () => ({
 }));
 import {
   chooseNavigationWindow,
+  focusSessionWindow,
   routeWindowDestination,
   type NavigationWindow,
 } from "./windowNavigation";
@@ -124,6 +125,21 @@ describe("cross-window navigation delivery", () => {
     api.setFocus.mockResolvedValue(undefined);
   });
   afterEach(() => vi.useRealTimers());
+  it("shares one owner delivery across repeated open requests and clears stale results", async () => {
+    api.emitTo.mockImplementationOnce(async (_owner, _name, request) => {
+      listeners.get("workspace_navigation_result")?.({
+        payload: { id: request.id, ownerChanged: true, error: "stale" },
+      });
+    });
+    const first = focusSessionWindow("main", "a");
+    const second = focusSessionWindow("main", "a");
+    expect(second).toBe(first);
+    await expect(first).rejects.toThrow("no longer open");
+    expect(api.setFocus).not.toHaveBeenCalled();
+    await focusSessionWindow("main", "a");
+    expect(api.emitTo).toHaveBeenCalledTimes(2);
+    expect(api.setFocus).toHaveBeenCalledOnce();
+  });
   it("delivers once on repeated clicks, then restores and focuses the destination", async () => {
     const first = routeWindowDestination(worker, true);
     const second = routeWindowDestination(worker, true);

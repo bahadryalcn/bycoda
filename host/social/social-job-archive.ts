@@ -100,20 +100,24 @@ export class SocialJobArchive {
   async compactIfDue(): Promise<void> {
     const now = performance.now();
     if (now < this.nextCompactionAt) return;
-    this.nextCompactionAt = now + 60_000;
-    await this.compact();
+    const archived = await this.compact();
+    // Stay at 60 s while draining a backlog; back off to hourly when settled work fits in the hot set.
+    this.nextCompactionAt = now + (archived >= 100 ? 60_000 : 60 * 60_000);
   }
 
   /** Keep recent settled work hot; all cold payloads and dedupe evidence stay readable. */
-  async compact(): Promise<void> {
-    const rows = await this.store.db
-      .prepare(`SELECT id FROM social_jobs
+  async compact(): Promise<number> {
+    const rows = await this.store.db.readScope(() =>
+      this.store.db
+        .prepare(`SELECT id FROM social_jobs
       WHERE json_type(value,'$.preparation') IS NULL AND json_type(value,'$.delivery') IS NULL
         AND ((status IN ('cancelled','failed') AND json_type(value,'$.dispatchedAt') IS NULL)
           OR (status='succeeded' AND COALESCE(json_extract(value,'$.platformId'),'')!=''))
       ORDER BY scheduled_at DESC,id DESC LIMIT 100 OFFSET 1000`)
-      .all();
+        .all(),
+    );
     if (rows.length) await this.archive(rows.map((row) => String(row.id)));
+    return rows.length;
   }
 
   /** Owner-initiated bounded move. Exclude unresolved, prepared or dispatched failures. */

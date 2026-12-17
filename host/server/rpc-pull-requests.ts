@@ -229,24 +229,26 @@ export async function handlePullRequestsRpc(
   const { params } = request;
   const sessionId = id(params.sessionId, "sessionId");
   const projectId = id(params.projectId, "projectId");
+  const checkMembership = async () => {
+    const session = await dependencies.engine.store.sessionProjectMembership(sessionId);
+    if (!session) throw new Error("Session not found on this machine");
+    if (session.projectId !== projectId) throw new Error("Session belongs to another project.");
+  };
   switch (method) {
     case "pullRequests.link": {
       const target = legacyTarget(params);
-      const session = await dependencies.engine.store.session(sessionId);
-      if (session.projectId !== projectId) throw new Error("Session belongs to another project.");
+      await checkMembership();
       request.result = await service.legacyLink(projectId, sessionId, target);
       break;
     }
     case "pullRequests.unlink": {
       const watchId = id(params.watchId, "watchId");
-      const session = await dependencies.engine.store.session(sessionId);
-      if (session.projectId !== projectId) throw new Error("Session belongs to another project.");
+      await checkMembership();
       request.result = await service.legacyUnlink(projectId, sessionId, watchId);
       break;
     }
     case "pullRequests.linked": {
-      const session = await dependencies.engine.store.session(sessionId);
-      if (session.projectId !== projectId) throw new Error("Session belongs to another project.");
+      await checkMembership();
       request.result = await service.legacyLinked(projectId, sessionId);
       break;
     }

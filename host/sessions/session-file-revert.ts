@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import type { BigIntStats } from "node:fs";
 import {
   chmod,
   link,
@@ -12,10 +13,20 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
+import { setImmediate as yieldToHost } from "node:timers/promises";
+import { manifestChunks } from "../checkpoints/checkpoint-manifest-io";
 import { hostGitExec } from "../git/git-exec-pool";
-import { safeGitPath } from "../workspaces/workspace";
+import { safeGitPath, workspacePath } from "../workspaces/workspace";
 import { writeFileAtomic } from "../storage/atomic-write";
 import { createRevertGuardSession, type RevertFileGuard } from "./session-file-revert-guard";
+import {
+  findGitFilteredPaths,
+  GIT_READ_ENV,
+  readGitBlobs,
+  readGitWorkspaceSnapshot,
+  reconstructExactWorkingTreeBytes,
+  type GitWorkspaceSnapshot,
+} from "./session-file-revert-git";
 import { pathKey } from "../../src/shared/lib/paths";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 import { IdentifierSchema } from "../../src/shared/model/host-contracts/schemas";
@@ -38,10 +49,25 @@ type HistoryIndexEntry = {
   settled: boolean;
 };
 type HistoryIndex = { version: 3; cwd: string; turns: HistoryIndexEntry[]; checksum: string };
+type GitBaselineEntry = {
+  oid: string;
+  diskSize: number;
+  mode: number;
+  statKey: string;
+};
+type BaselineStat = {
+  statKey: string;
+  racy: boolean;
+};
 type Active = {
   cwd: string;
   turn: Turn;
+  beginWallMs: number;
+  gitMode: boolean;
+  gitPrefix: string;
   baseline: Map<string, Image>;
+  baselineStats: Map<string, BaselineStat>;
+  gitBaseline: Map<string, GitBaselineEntry>;
   complete: boolean;
   scanError?: unknown;
   claimed: Map<string, Image>;
@@ -107,6 +133,8 @@ const revertToken = (
     .digest("hex");
 const MAX_FILE = 8 * 1024 * 1024;
 const MAX_HISTORY = 64 * 1024 * 1024;
+const historyHeaderBytes = (cwd: string) =>
+  Buffer.byteLength(JSON.stringify({ version: 1, cwd, turns: [] }));
 export const MAX_NON_GIT_SCAN_FILES = 20_000;
 export const TOO_MANY_FILES_FOR_TURN_HISTORY = "Too many files for turn history";
 /** Cooldown after a non-git folder exceeds the 20k safety limit before rescanning automatically. */
@@ -155,8 +183,24 @@ const fingerprint = async (cwd: string, path: string) => {
   }
 };
 
-/** Files read at once during a workspace scan; their results are still applied in order. */
+/** Initial batch size when an abandonment callback is active, preserving responsive cancellation. */
 const SCAN_BATCH = 4;
+/** High-concurrency stat batch size once the scan passes the initial cancellation window. */
+const SCAN_STAT_BATCH = 64;
+/** Concurrency for eager disk reads (dirty, untracked, filtered, or non-Git files). */
+const SCAN_READ_BATCH = 32;
+/** Files modified within this window of turn start are always re-read at finish to avoid racy timestamps. */
+const RACY_STAT_WINDOW_MS = 2_000;
+const base64Length = (bytes: number) => Math.ceil(bytes / 3) * 4;
+const statFingerprint = (meta: BigIntStats | null) =>
+  meta
+    ? `${meta.dev}:${meta.ino}:${meta.size}:${meta.mtimeNs}:${meta.ctimeNs}:${meta.mode}:${meta.nlink}`
+    : "ENOENT";
+const isRacyStat = (meta: BigIntStats | null, beginWallMs: number) => {
+  if (!meta) return true;
+  const cutoff = beginWallMs - RACY_STAT_WINDOW_MS;
+  return Number(meta.mtimeMs) >= cutoff || Number(meta.ctimeMs) >= cutoff;
+};
 type Settled<T> = { value: T } | { error: unknown };
 const settled = <T>(work: Promise<T>): Promise<Settled<T>> =>
   work.then(
@@ -356,6 +400,99 @@ async function image(cwd: string, path: string, scan?: ScanFolders): Promise<Ima
   }
 }
 
+/**
+ * Validates `path` during a read-only workspace scan where `cwd` is already canonical (`realpath`).
+ * Checks every parent folder once per scan for links and nested repos without redundant `realpath` calls.
+ */
+async function validateScanPath(cwd: string, path: string, scan: ScanFolders): Promise<string> {
+  if (typeof path !== "string") throw new UnrevertablePathError("Invalid Git path");
+  if (path.split(/[\\/]/).includes(".."))
+    throw new UnrevertablePathError("Path is outside the workspace");
+  const abs = workspacePath(cwd, path);
+  const rel = relative(cwd, abs);
+  const parts = rel.split(/[\\/]/);
+  if (
+    parts.some((part) => part.replace(/[. ]+$/, "").toLowerCase() === ".git" || part.includes(":"))
+  )
+    throw new UnrevertablePathError("Git metadata and alternate data streams cannot be reverted");
+  if (parts.length > 1) {
+    const parentAbs = dirname(abs);
+    const cachedParent = scan.get(parentAbs);
+    if (cachedParent) {
+      await cachedParent;
+      return abs;
+    }
+    let cursor = cwd;
+    for (let i = 0; i < parts.length - 1; i++) {
+      cursor = join(cursor, parts[i]);
+      let checked = scan.get(cursor);
+      if (!checked) {
+        checked = plainFolder(cursor);
+        void checked.catch(() => {});
+        scan.set(cursor, checked);
+      }
+      await checked;
+    }
+  }
+  return abs;
+}
+
+type ScanStatResult = { abs: string; meta: BigIntStats | null };
+
+async function scanStat(cwd: string, path: string, scan: ScanFolders): Promise<ScanStatResult> {
+  const abs = await validateScanPath(cwd, path, scan);
+  let meta: BigIntStats;
+  try {
+    meta = await lstat(abs, { bigint: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { abs, meta: null };
+    throw error;
+  }
+  if (meta.isSymbolicLink()) throw new UnrevertablePathError("Linked paths cannot be reverted");
+  if (meta.isDirectory()) {
+    if (
+      await lstat(join(abs, ".git")).then(
+        () => true,
+        (error: NodeJS.ErrnoException) => {
+          if (error.code === "ENOENT") return false;
+          throw error;
+        },
+      )
+    )
+      throw new UnrevertablePathError("Nested repositories cannot be reverted");
+    throw new UnrevertablePathError("File is unsupported or exceeds 8 MiB");
+  }
+  if (meta.isFile() && meta.nlink > 1n)
+    throw new UnrevertablePathError("Hard-linked files cannot be reverted");
+  if (!meta.isFile() || meta.size > BigInt(MAX_FILE))
+    throw new UnrevertablePathError("File is unsupported or exceeds 8 MiB");
+  return { abs, meta };
+}
+
+async function readImageFromMeta(abs: string, meta: BigIntStats | null): Promise<Image> {
+  if (!meta) return null;
+  try {
+    const buf = await readFile(abs);
+    if (buf.length > MAX_FILE)
+      throw new UnrevertablePathError("File is unsupported or exceeds 8 MiB");
+    return { raw: buf.toString("base64"), mode: Number(meta.mode) & 0o777 };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+async function scanFingerprint(cwd: string, path: string, scan: ScanFolders): Promise<string> {
+  try {
+    const abs = await validateScanPath(cwd, path, scan);
+    const meta = await lstat(abs, { bigint: true });
+    if (!meta.isSymbolicLink()) return statFingerprint(meta);
+  } catch {
+    // Fall back to safeGitPath-backed fingerprint for symlinks, nested repos, or missing paths.
+  }
+  return fingerprint(cwd, path);
+}
+
 /** No Git index/tree/ref writes. Only changed files survive a completed turn.
  * The bounded live baseline is discarded on completion; crashes are unavailable. */
 export class SessionFileRevert {
@@ -453,8 +590,17 @@ export class SessionFileRevert {
       .map((owned) => relative(cwd, owned).replace(/\\/g, "/"));
   }
   private async withoutHostOwned(cwd: string, paths: string[]): Promise<string[]> {
+    if (!paths.length) return paths;
+    const base = pathKey(cwd);
+    const ownedRoots = (await this.ownedPaths())
+      .map(pathKey)
+      .filter((root) => root === base || root.startsWith(`${base}/`));
+    if (!ownedRoots.length) return paths;
     const kept: string[] = [];
-    for (const path of paths) if (!(await this.isHostOwned(cwd, path))) kept.push(path);
+    for (const path of paths) {
+      const key = pathKey(join(cwd, path));
+      if (!ownedRoots.some((root) => key === root || key.startsWith(`${root}/`))) kept.push(path);
+    }
     return kept;
   }
   private path(session: string) {
@@ -556,7 +702,7 @@ export class SessionFileRevert {
     previous: HistoryIndexEntry[],
   ) {
     let bytes =
-      Buffer.byteLength(JSON.stringify({ version: 1, cwd, turns: [] })) +
+      historyHeaderBytes(cwd) +
       turns.reduce((sum, entry) => sum + entry.bytes, 0) +
       Math.max(0, turns.length - 1);
     while ((bytes > this.budget || turns.length > 2048) && turns.length) {
@@ -576,22 +722,43 @@ export class SessionFileRevert {
       if (!retained.has(hash))
         await rm(this.blobPath(session, hash), { force: true }).catch(() => undefined);
   }
-  private async storeTurn(session: string, turn: Turn): Promise<HistoryIndexEntry> {
-    const text = JSON.stringify(turn);
-    const hash = createHash("sha256").update(text).digest("hex");
-    const path = this.blobPath(session, hash);
-    try {
-      const stored = await readFile(path, "utf8");
-      if (stored !== text) throw new Error("File history block failed integrity check");
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      await writeFileAtomic(path, text);
+  private async storeTurn(session: string, turn: Turn, cwd: string): Promise<HistoryIndexEntry> {
+    const digest = createHash("sha256");
+    const chunks: Buffer[] = [];
+    let bytes = 0;
+    const limit = this.budget - historyHeaderBytes(cwd);
+    for (const part of manifestChunks(turn)) {
+      const chunk = Buffer.from(part);
+      bytes += chunk.length;
+      digest.update(chunk);
+      if (bytes <= limit) chunks.push(chunk);
+      else chunks.length = 0;
+      if (chunk.length >= 1024 * 1024) await yieldToHost();
+    }
+    const hash = digest.digest("hex");
+    // writeIndex must prune an entry that cannot fit even by itself (or
+    // reject an unresolved capture). Never leave that block behind on disk.
+    if (bytes <= limit) {
+      const path = this.blobPath(session, hash);
+      try {
+        const stored = await readFile(path);
+        let offset = 0;
+        for (const chunk of chunks) {
+          if (!stored.subarray(offset, offset + chunk.length).equals(chunk))
+            throw new Error("File history block failed integrity check");
+          offset += chunk.length;
+        }
+        if (offset !== stored.length) throw new Error("File history block failed integrity check");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        await writeFileAtomic(path, chunks);
+      }
     }
     return {
       id: turn.id,
       userBlockId: turn.userBlockId,
       hash,
-      bytes: Buffer.byteLength(text),
+      bytes,
       settled: !turn.unavailable,
     };
   }
@@ -748,79 +915,54 @@ export class SessionFileRevert {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
     const entries: HistoryIndexEntry[] = [];
-    for (const turn of history.turns) entries.push(await this.storeTurn(session, turn));
+    for (const turn of history.turns)
+      entries.push(await this.storeTurn(session, turn, history.cwd));
     await this.writeIndex(session, history.cwd, entries, previous);
   }
-  private async paths(
-    cwd: string,
-    abandoned?: () => boolean,
-    retryScan = false,
-  ): Promise<string[] | undefined> {
-    // A workspace inside the Host's own storage has nothing to capture.
-    if (await this.isHostOwned(cwd, "")) return [];
-    if (await this.cachedNonGitOverLimit(cwd, retryScan))
-      throw new Error(TOO_MANY_FILES_FOR_TURN_HISTORY);
-    try {
-      const result = await hostGitExec.exec(
-        "git",
-        ["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "."],
-        {
-          cwd,
-          windowsHide: true,
-          encoding: "utf8",
-          maxBuffer: 4 * 1024 * 1024,
-          timeout: 15_000,
-        },
-      );
-      this.nonGitOverLimit.delete(pathKey(cwd));
-      return this.withoutHostOwned(cwd, [...new Set(result.stdout.split("\0").filter(Boolean))]);
-    } catch (error) {
-      if (!String((error as { stderr?: string }).stderr).includes("not a git repository"))
-        throw error;
-      const requested = this.scanPolicy.maxNonGitFiles;
-      const limit =
-        requested !== undefined && Number.isSafeInteger(requested) && requested >= 0
-          ? Math.min(requested, MAX_NON_GIT_SCAN_FILES)
-          : MAX_NON_GIT_SCAN_FILES;
-      const paths: string[] = [];
-      const owned = new Set((await this.ownedPaths()).map(pathKey));
-      let stopped = false;
-      const walk = async (dir: string) => {
+  private async nonGitPaths(cwd: string, abandoned?: () => boolean): Promise<string[] | undefined> {
+    const requested = this.scanPolicy.maxNonGitFiles;
+    const limit =
+      requested !== undefined && Number.isSafeInteger(requested) && requested >= 0
+        ? Math.min(requested, MAX_NON_GIT_SCAN_FILES)
+        : MAX_NON_GIT_SCAN_FILES;
+    const paths: string[] = [];
+    const owned = new Set((await this.ownedPaths()).map(pathKey));
+    let stopped = false;
+    const walk = async (dir: string) => {
+      if (stopped || abandoned?.()) {
+        stopped = true;
+        return;
+      }
+      for (const entry of await readdir(dir, { withFileTypes: true })) {
         if (stopped || abandoned?.()) {
           stopped = true;
           return;
         }
-        for (const entry of await readdir(dir, { withFileTypes: true })) {
-          if (stopped || abandoned?.()) {
-            stopped = true;
-            return;
-          }
-          if ([".git", "node_modules", "temp", "target"].includes(entry.name)) continue;
-          const path = join(dir, entry.name);
-          if (entry.isDirectory() && owned.has(pathKey(path))) continue;
-          if (entry.isFile()) paths.push(relative(cwd, path).replace(/\\/g, "/"));
-          else if (entry.isDirectory()) {
-            if (
-              await lstat(join(path, ".git")).then(
-                () => true,
-                () => false,
-              )
+        if ([".git", "node_modules", "temp", "target"].includes(entry.name)) continue;
+        const path = join(dir, entry.name);
+        if (entry.isDirectory() && owned.has(pathKey(path))) continue;
+        if (entry.isFile()) paths.push(relative(cwd, path).replace(/\\/g, "/"));
+        else if (entry.isDirectory()) {
+          if (
+            await lstat(join(path, ".git")).then(
+              () => true,
+              () => false,
             )
-              continue;
-            await walk(path);
-          }
-          if (stopped) return;
-          if (paths.length > limit) {
-            await this.rememberNonGitOverLimit(cwd);
-            throw new Error(TOO_MANY_FILES_FOR_TURN_HISTORY);
-          }
+          )
+            continue;
+          await walk(path);
         }
-      };
-      await walk(cwd);
-      if (stopped) return undefined;
-      this.nonGitOverLimit.delete(pathKey(cwd));
-      return this.withoutHostOwned(cwd, paths);
-    }
+        if (stopped) return;
+        if (paths.length > limit) {
+          await this.rememberNonGitOverLimit(cwd);
+          throw new Error(TOO_MANY_FILES_FOR_TURN_HISTORY);
+        }
+      }
+    };
+    await walk(cwd);
+    if (stopped) return undefined;
+    this.nonGitOverLimit.delete(pathKey(cwd));
+    return this.withoutHostOwned(cwd, paths);
   }
   /**
    * `abandoned` reports a turn that was stopped while its baseline is still being read. The scan
@@ -851,12 +993,17 @@ export class SessionFileRevert {
       files: Object.create(null),
       unavailable: "Turn file capture was interrupted",
     };
-    const entry = await this.storeTurn(session, turn);
+    const entry = await this.storeTurn(session, turn, cwd);
     await this.writeIndex(session, cwd, [...index.turns, entry], index.turns);
     const active: Active = {
       cwd,
       turn,
+      beginWallMs: Date.now(),
+      gitMode: false,
+      gitPrefix: "",
       baseline: new Map(),
+      baselineStats: new Map(),
+      gitBaseline: new Map(),
       complete: true,
       claimed: new Map(),
       prepared: new Map(),
@@ -867,9 +1014,24 @@ export class SessionFileRevert {
       proofBytes: 0,
     };
     this.active.set(session, active);
+    let gitSnapshot: GitWorkspaceSnapshot | undefined;
     let paths: string[] | undefined;
     try {
-      paths = await this.paths(cwd, abandoned, options?.retryScan);
+      if (await this.isHostOwned(cwd, "")) {
+        paths = [];
+      } else {
+        if (await this.cachedNonGitOverLimit(cwd, options?.retryScan))
+          throw new Error(TOO_MANY_FILES_FOR_TURN_HISTORY);
+        gitSnapshot = await readGitWorkspaceSnapshot(cwd);
+        if (gitSnapshot) {
+          this.nonGitOverLimit.delete(pathKey(cwd));
+          active.gitMode = true;
+          active.gitPrefix = gitSnapshot.prefix;
+          paths = await this.withoutHostOwned(cwd, gitSnapshot.paths);
+        } else {
+          paths = await this.nonGitPaths(cwd, abandoned);
+        }
+      }
     } catch (error) {
       active.complete = false;
       active.scanError = error;
@@ -882,31 +1044,141 @@ export class SessionFileRevert {
     let size = 0;
     const scan: ScanFolders = new Map();
     try {
-      for (let start = 0; start < paths.length; start += SCAN_BATCH) {
-        if (abandoned?.()) {
-          active.complete = false;
-          break;
-        }
-        const batch = paths.slice(start, start + SCAN_BATCH);
-        // Once the budget is spent every later file is excluded whatever it holds: skip its read.
-        const overBudget = size > this.budget;
-        const reads = batch.map((path) =>
-          overBudget ? undefined : settled(image(cwd, path, scan)),
-        );
-        const marks = new Map<string, Promise<string>>();
-        for (let i = 0; i < batch.length; i++) {
-          const path = batch[i];
-          const read = await reads[i];
-          if (read && "value" in read) {
-            size += read.value?.raw.length ?? 0;
-            if (size <= this.budget) {
-              active.baseline.set(path, read.value);
+      if (gitSnapshot) {
+        const cleanInBudget: Array<{ path: string; abs: string; meta: BigIntStats; oid: string }> =
+          [];
+        const eagerInBudget: Array<{ path: string; abs: string; meta: BigIntStats | null }> = [];
+        for (let start = 0; start < paths.length;) {
+          if (abandoned?.()) {
+            active.complete = false;
+            break;
+          }
+          const batchSize = abandoned && start < 12 ? SCAN_BATCH : SCAN_STAT_BATCH;
+          const batch = paths.slice(start, start + batchSize);
+          start += batch.length;
+          // Once the budget is spent every later file is excluded whatever it holds: skip full reads.
+          const overBudget = size > this.budget;
+          const work = batch.map((path) =>
+            overBudget ? scanFingerprint(cwd, path, scan) : settled(scanStat(cwd, path, scan)),
+          );
+          const marks = new Map<string, Promise<string>>();
+          for (let i = 0; i < batch.length; i++) {
+            const path = batch[i];
+            if (overBudget) {
+              active.excluded.set(path, await (work[i] as Promise<string>));
               continue;
             }
+            const statResult = await (work[i] as Promise<Settled<ScanStatResult>>);
+            if ("value" in statResult) {
+              const { abs, meta } = statResult.value;
+              size += meta ? base64Length(Number(meta.size)) : 0;
+              if (size <= this.budget) {
+                const tracked = gitSnapshot.tracked.get(path);
+                if (meta !== null && tracked?.cleanCandidate && !gitSnapshot.statusDirty.has(path))
+                  cleanInBudget.push({ path, abs, meta, oid: tracked.oid });
+                else eagerInBudget.push({ path, abs, meta });
+                continue;
+              }
+              if (meta) {
+                active.excluded.set(path, statFingerprint(meta));
+                continue;
+              }
+            }
+            marks.set(path, scanFingerprint(cwd, path, scan));
           }
-          marks.set(path, fingerprint(cwd, path));
+          for (const [path, mark] of marks) active.excluded.set(path, await mark);
         }
-        for (const [path, mark] of marks) active.excluded.set(path, await mark);
+        if (active.complete) {
+          const filteredPaths = await findGitFilteredPaths(
+            cwd,
+            cleanInBudget.map((item) => item.path),
+          );
+          for (const item of cleanInBudget) {
+            if (filteredPaths.has(item.path)) {
+              eagerInBudget.push({ path: item.path, abs: item.abs, meta: item.meta });
+            } else {
+              active.gitBaseline.set(item.path, {
+                oid: item.oid,
+                diskSize: Number(item.meta.size),
+                mode: Number(item.meta.mode) & 0o777,
+                statKey: statFingerprint(item.meta),
+              });
+            }
+          }
+          for (let start = 0; start < eagerInBudget.length; start += SCAN_READ_BATCH) {
+            if (abandoned?.()) {
+              active.complete = false;
+              break;
+            }
+            const batch = eagerInBudget.slice(start, start + SCAN_READ_BATCH);
+            const reads = batch.map((item) => settled(readImageFromMeta(item.abs, item.meta)));
+            const marks = new Map<string, Promise<string>>();
+            for (let i = 0; i < batch.length; i++) {
+              const item = batch[i];
+              const read = await reads[i];
+              if ("value" in read) {
+                active.baseline.set(item.path, read.value);
+                active.baselineStats.set(item.path, {
+                  statKey: statFingerprint(item.meta),
+                  racy: isRacyStat(item.meta, active.beginWallMs),
+                });
+              } else {
+                marks.set(item.path, scanFingerprint(cwd, item.path, scan));
+              }
+            }
+            for (const [path, mark] of marks) active.excluded.set(path, await mark);
+          }
+        }
+      } else {
+        for (let start = 0; start < paths.length;) {
+          if (abandoned?.()) {
+            active.complete = false;
+            break;
+          }
+          const batchSize = abandoned && start < 12 ? SCAN_BATCH : SCAN_READ_BATCH;
+          const batch = paths.slice(start, start + batchSize);
+          start += batch.length;
+          // Once the budget is spent every later file is excluded whatever it holds: skip its read.
+          const overBudget = size > this.budget;
+          const work = batch.map((path) =>
+            overBudget
+              ? scanFingerprint(cwd, path, scan)
+              : settled(
+                  scanStat(cwd, path, scan).then(async (stat) => ({
+                    meta: stat.meta,
+                    image: await readImageFromMeta(stat.abs, stat.meta),
+                  })),
+                ),
+          );
+          const marks = new Map<string, Promise<string>>();
+          for (let i = 0; i < batch.length; i++) {
+            const path = batch[i];
+            if (overBudget) {
+              active.excluded.set(path, await (work[i] as Promise<string>));
+              continue;
+            }
+            const read = await (work[i] as Promise<
+              Settled<{ meta: BigIntStats | null; image: Image }>
+            >);
+            if ("value" in read) {
+              size += read.value.image?.raw.length ?? 0;
+              if (size <= this.budget) {
+                active.baseline.set(path, read.value.image);
+                active.baselineStats.set(path, {
+                  statKey: statFingerprint(read.value.meta),
+                  racy: isRacyStat(read.value.meta, active.beginWallMs),
+                });
+                continue;
+              }
+              if (read.value.meta) {
+                active.excluded.set(path, statFingerprint(read.value.meta));
+                continue;
+              }
+            }
+            marks.set(path, scanFingerprint(cwd, path, scan));
+          }
+          for (const [path, mark] of marks) active.excluded.set(path, await mark);
+        }
       }
     } catch {
       active.complete = false;
@@ -994,7 +1266,10 @@ export class SessionFileRevert {
         const actual = await image(active.cwd, path);
         const textImage = (
           text: string,
-          mode = actual?.mode ?? active.baseline.get(path)?.mode ?? 0o644,
+          mode = actual?.mode ??
+            active.baseline.get(path)?.mode ??
+            active.gitBaseline.get(path)?.mode ??
+            0o644,
         ): Image => {
           if (Buffer.byteLength(text) > MAX_FILE)
             throw new Error("Provider proof exceeds file capture limits");
@@ -1009,7 +1284,10 @@ export class SessionFileRevert {
           after = textImage(change.contents);
           if (
             !previous &&
-            (active.baseline.get(path) || active.excluded.has(path) || !active.complete)
+            (active.baseline.get(path) ||
+              active.gitBaseline.has(path) ||
+              active.excluded.has(path) ||
+              !active.complete)
           )
             unavailableBefore =
               "Pre-edit contents for overwritten provider AddFile are unavailable";
@@ -1020,6 +1298,7 @@ export class SessionFileRevert {
             try {
               await hostGitExec.exec("git", ["check-ignore", "-q", "--no-index", "--", path], {
                 cwd: active.cwd,
+                env: GIT_READ_ENV,
                 windowsHide: true,
                 encoding: "utf8",
                 maxBuffer: 4096,
@@ -1033,7 +1312,10 @@ export class SessionFileRevert {
                 "Pre-edit contents for ignored or unverified provider AddFile are unavailable";
           }
         } else if (change.kind === "delete") {
-          before = textImage(change.contents, active.baseline.get(path)?.mode ?? 0o644);
+          before = textImage(
+            change.contents,
+            active.baseline.get(path)?.mode ?? active.gitBaseline.get(path)?.mode ?? 0o644,
+          );
           after = null;
         } else if (change.kind === "update") {
           if (!actual) throw new Error("Updated file is missing");
@@ -1072,7 +1354,14 @@ export class SessionFileRevert {
    * claimed or prepared either, the turn changed nothing: it is recorded empty without listing or
    * reading the workspace again, so stopping it is not held behind a second full scan.
    */
-  async finish(session: string, cwd: string, turnId: string, shared = false, untouched = false) {
+  async finish(
+    session: string,
+    cwd: string,
+    turnId: string,
+    shared = false,
+    untouched = false,
+    gitBefore?: Map<string, { oid: string; raw?: string }>,
+  ) {
     const active = this.active.get(session);
     if (!active || active.turn.id !== turnId || active.cwd !== (await realpath(cwd))) return;
     try {
@@ -1083,27 +1372,93 @@ export class SessionFileRevert {
       if (untouched && !active.claimed.size && !active.prepared.size && !active.proofs.size) {
         delete turn.unavailable;
         const entries = [...index.turns];
-        entries[position] = await this.storeTurn(session, turn);
+        entries[position] = await this.storeTurn(session, turn, active.cwd);
         await this.writeIndex(session, active.cwd, entries, index.turns);
         return { files: turn.files, shared };
       }
       if (!shared && active.scanError !== undefined) {
         turn.unavailable = message(active.scanError);
         const entries = [...index.turns];
-        entries[position] = await this.storeTurn(session, turn);
+        entries[position] = await this.storeTurn(session, turn, active.cwd);
         await this.writeIndex(session, active.cwd, entries, index.turns);
         throw active.scanError;
       }
+      if (!active.complete) {
+        turn.unavailable =
+          active.scanError !== undefined
+            ? message(active.scanError)
+            : "The turn exceeded file capture limits or contains unsupported files";
+        const entries = [...index.turns];
+        entries[position] = await this.storeTurn(session, turn, active.cwd);
+        await this.writeIndex(session, active.cwd, entries, index.turns);
+        return undefined;
+      }
+      const scan: ScanFolders = new Map();
+      const finishStats = new Map<string, Settled<ScanStatResult>>();
+      const finishExcluded = new Map<string, string>();
+      const statKnownPaths = async (checkPaths: string[], excludedPaths: string[]) => {
+        for (let start = 0; start < checkPaths.length; start += SCAN_STAT_BATCH) {
+          const batch = checkPaths.slice(start, start + SCAN_STAT_BATCH);
+          const results = await Promise.all(
+            batch.map((path) => settled(scanStat(active.cwd, path, scan))),
+          );
+          for (let i = 0; i < batch.length; i++) finishStats.set(batch[i], results[i]);
+        }
+        for (let start = 0; start < excludedPaths.length; start += SCAN_STAT_BATCH) {
+          const batch = excludedPaths.slice(start, start + SCAN_STAT_BATCH);
+          const results = await Promise.all(
+            batch.map((path) => scanFingerprint(active.cwd, path, scan)),
+          );
+          for (let i = 0; i < batch.length; i++) finishExcluded.set(batch[i], results[i]);
+        }
+      };
+      let finishGit: GitWorkspaceSnapshot | undefined;
       let discovered: Set<string>;
       if (shared || !active.complete) {
         discovered = new Set<string>();
       } else {
         try {
-          discovered = new Set((await this.paths(active.cwd)) ?? []);
+          if (await this.isHostOwned(active.cwd, "")) {
+            discovered = new Set<string>();
+          } else if (active.gitMode) {
+            const knownCheckPaths: string[] = [];
+            for (const path of active.baseline.keys())
+              if (!active.proofs.has(path) && !active.claimed.has(path)) knownCheckPaths.push(path);
+            for (const path of active.gitBaseline.keys())
+              if (!active.proofs.has(path) && !active.claimed.has(path)) knownCheckPaths.push(path);
+            const knownExcludedPaths: string[] = [];
+            for (const path of active.excluded.keys())
+              if (!active.proofs.has(path) && !active.claimed.has(path))
+                knownExcludedPaths.push(path);
+            const [gitSettled] = await Promise.allSettled([
+              readGitWorkspaceSnapshot(active.cwd, active.gitPrefix),
+              statKnownPaths(knownCheckPaths, knownExcludedPaths),
+            ]);
+            if (gitSettled.status === "rejected") throw gitSettled.reason;
+            finishGit = gitSettled.value;
+            if (finishGit) {
+              this.nonGitOverLimit.delete(pathKey(active.cwd));
+              discovered = new Set(await this.withoutHostOwned(active.cwd, finishGit.paths));
+            } else {
+              if (await this.cachedNonGitOverLimit(active.cwd))
+                throw new Error(TOO_MANY_FILES_FOR_TURN_HISTORY);
+              discovered = new Set((await this.nonGitPaths(active.cwd)) ?? []);
+            }
+          } else {
+            if (await this.cachedNonGitOverLimit(active.cwd))
+              throw new Error(TOO_MANY_FILES_FOR_TURN_HISTORY);
+            finishGit = await readGitWorkspaceSnapshot(active.cwd);
+            if (finishGit) {
+              this.nonGitOverLimit.delete(pathKey(active.cwd));
+              discovered = new Set(await this.withoutHostOwned(active.cwd, finishGit.paths));
+            } else {
+              discovered = new Set((await this.nonGitPaths(active.cwd)) ?? []);
+            }
+          }
         } catch (error) {
           turn.unavailable = message(error);
           const entries = [...index.turns];
-          entries[position] = await this.storeTurn(session, turn);
+          entries[position] = await this.storeTurn(session, turn, active.cwd);
           await this.writeIndex(session, active.cwd, entries, index.turns);
           throw error;
         }
@@ -1113,53 +1468,128 @@ export class SessionFileRevert {
         : [
             ...new Set([
               ...active.baseline.keys(),
+              ...active.gitBaseline.keys(),
               ...active.excluded.keys(),
               ...active.claimed.keys(),
               ...active.proofs.keys(),
               ...discovered,
             ]),
           ];
-      const scan: ScanFolders = new Map();
-      // The same checks as before, read a few files ahead: results are still applied in order.
-      const marks = new Map<string, Promise<string>>();
-      const images = new Map<string, Promise<Settled<Image>>>();
-      for (let index = 0; index < candidates.length; index++) {
-        const path = candidates[index];
-        if (index % SCAN_BATCH === 0) {
-          marks.clear();
-          images.clear();
-          for (const next of candidates.slice(index, index + SCAN_BATCH)) {
-            if (active.proofs.has(next) || active.claimed.has(next)) continue;
-            if (active.excluded.has(next)) marks.set(next, fingerprint(active.cwd, next));
-            else images.set(next, settled(image(active.cwd, next, scan)));
-          }
+      const remainingCheck: string[] = [];
+      const remainingExcluded: string[] = [];
+      for (const path of candidates) {
+        if (active.proofs.has(path) || active.claimed.has(path)) continue;
+        if (active.excluded.has(path)) {
+          if (!finishExcluded.has(path)) remainingExcluded.push(path);
+        } else if (!finishStats.has(path)) {
+          if (active.baseline.has(path) || active.gitBaseline.has(path) || active.complete)
+            remainingCheck.push(path);
         }
+      }
+      if (remainingCheck.length || remainingExcluded.length)
+        await statKnownPaths(remainingCheck, remainingExcluded);
+
+      const pendingDiffs: string[] = [];
+      const blobRequests: Array<{ oid: string; expectedDiskSize: number }> = [];
+      const toReadAfter: Array<{ path: string; abs: string; meta: BigIntStats | null }> = [];
+      for (const path of candidates) {
         const proof = active.proofs.get(path);
         if (proof) {
           if (!same(proof.before, proof.after) || proof.conflict) turn.files[path] = proof;
           continue;
         }
         if (active.excluded.has(path)) {
-          if (active.claimed.has(path) || active.excluded.get(path) !== (await marks.get(path)))
+          if (active.claimed.has(path) || active.excluded.get(path) !== finishExcluded.get(path))
             active.complete = false;
           continue;
         }
-        if (!active.baseline.has(path) && !active.complete) continue;
-        const before =
-          (shared || !active.baseline.has(path)) && active.prepared.has(path)
-            ? active.prepared.get(path)!
-            : (active.baseline.get(path) ?? null);
+        const hasBaseline = active.baseline.has(path) || active.gitBaseline.has(path);
+        if (!hasBaseline && !active.complete) continue;
+        const gitEntry = active.gitBaseline.get(path);
+        if (!active.claimed.has(path)) {
+          const finStat = finishStats.get(path);
+          if (!finStat || "error" in finStat) {
+            active.complete = false;
+            continue;
+          }
+          if (gitEntry && !shared && finishGit) {
+            const finTracked = finishGit.tracked.get(path);
+            if (
+              finStat.value.meta !== null &&
+              statFingerprint(finStat.value.meta) === gitEntry.statKey &&
+              !finishGit.statusDirty.has(path) &&
+              finTracked?.cleanCandidate === true &&
+              finTracked.oid === gitEntry.oid
+            )
+              continue;
+          } else if (active.baseline.has(path) && !shared) {
+            const statInfo = active.baselineStats.get(path);
+            if (
+              statInfo &&
+              !statInfo.racy &&
+              statFingerprint(finStat.value.meta) === statInfo.statKey
+            )
+              continue;
+          }
+          toReadAfter.push({ path, abs: finStat.value.abs, meta: finStat.value.meta });
+        }
+        if (gitEntry && !(shared && active.prepared.has(path)))
+          blobRequests.push({ oid: gitEntry.oid, expectedDiskSize: gitEntry.diskSize });
+        pendingDiffs.push(path);
+      }
+
+      let gitBlobs: Map<string, Buffer> | undefined;
+      if (blobRequests.length) {
+        try {
+          gitBlobs = await readGitBlobs(active.cwd, blobRequests);
+        } catch {
+          active.complete = false;
+        }
+      }
+      const afterImages = new Map<string, Settled<Image>>();
+      for (let start = 0; start < toReadAfter.length; start += SCAN_READ_BATCH) {
+        const batch = toReadAfter.slice(start, start + SCAN_READ_BATCH);
+        const reads = await Promise.all(
+          batch.map((item) => settled(readImageFromMeta(item.abs, item.meta))),
+        );
+        for (let i = 0; i < batch.length; i++) afterImages.set(batch[i].path, reads[i]);
+      }
+
+      for (const path of pendingDiffs) {
+        const hasBaseline = active.baseline.has(path) || active.gitBaseline.has(path);
+        let before: Image;
+        if ((shared || !hasBaseline) && active.prepared.has(path)) {
+          before = active.prepared.get(path)!;
+        } else if (active.baseline.has(path)) {
+          before = active.baseline.get(path)!;
+        } else if (active.gitBaseline.has(path)) {
+          const gitEntry = active.gitBaseline.get(path)!;
+          const blob = gitBlobs?.get(gitEntry.oid);
+          const exact = blob
+            ? reconstructExactWorkingTreeBytes(blob, gitEntry.diskSize)
+            : undefined;
+          if (!exact) {
+            // A normalized checkout cannot recover ambiguous original bytes.
+            if (!shared) gitBefore?.set(path, { oid: gitEntry.oid });
+            active.complete = false;
+            continue;
+          }
+          before = { raw: exact.toString("base64"), mode: gitEntry.mode };
+          if (!shared && !active.conflicts.has(path))
+            gitBefore?.set(path, { oid: gitEntry.oid, raw: before.raw });
+        } else {
+          before = null;
+        }
         try {
           const after = active.claimed.has(path)
             ? active.claimed.get(path)!
-            : unwrap(await images.get(path)!);
+            : unwrap(afterImages.get(path)!);
           if (!same(before, after))
             turn.files[path] = {
               before,
               after,
               conflict:
-                (shared || (!active.baseline.has(path) && !discovered.has(path))) &&
-                !active.prepared.has(path)
+                (shared || (!hasBaseline && !discovered.has(path))) && !active.prepared.has(path)
                   ? "Pre-edit contents could not be verified during overlapping turns"
                   : active.conflicts.has(path)
                     ? "File changed outside this session between edits"
@@ -1176,7 +1606,7 @@ export class SessionFileRevert {
             ? message(active.scanError)
             : "The turn exceeded file capture limits or contains unsupported files";
       const entries = [...index.turns];
-      entries[position] = await this.storeTurn(session, turn);
+      entries[position] = await this.storeTurn(session, turn, active.cwd);
       await this.writeIndex(session, active.cwd, entries, index.turns);
       return turn.unavailable ? undefined : { files: turn.files, shared };
     } finally {

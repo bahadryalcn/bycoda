@@ -2,13 +2,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const invoke = vi.fn();
 const remoteRequest = vi.fn();
+const cachedRemoteSessionSummary = vi.fn();
 const machineCapabilities = vi.fn();
+const machineProjects = vi.fn();
 const hostProjectFor = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
-vi.mock("./connections", () => ({ remoteRequest: (...args: unknown[]) => remoteRequest(...args) }));
+vi.mock("./connections", () => ({
+  remoteRequest: (...args: unknown[]) => remoteRequest(...args),
+  cachedRemoteSessionSummary: (...args: unknown[]) => cachedRemoteSessionSummary(...args),
+}));
 vi.mock("./remoteHealth", () => ({ subscribeRemoteRecovered: () => () => undefined }));
 vi.mock("../../automations/model/machineSnapshot", () => ({
   machineCapabilities: (...args: unknown[]) => machineCapabilities(...args),
+  machineProjects: (...args: unknown[]) => machineProjects(...args),
 }));
 vi.mock("../../automations/model/hostAutomationClient", () => ({
   backgroundMachineFor: (machines: { environmentId: string }[], cwd: string) =>
@@ -34,6 +40,13 @@ import {
   openBrowserFrameStream,
   subscribeDeviceVideo,
 } from "./hostFeatureClient";
+import {
+  clearLocalHostMachine,
+  localHostChanged,
+  replaceLocalHostProjects,
+  setLocalHostMachine,
+  setLocalHostProjectSessions,
+} from "./localHostState";
 import type { RemoteMachine } from "./protocol";
 
 describe("hostFeatureRequest", () => {
@@ -89,9 +102,13 @@ describe("hostFeatureRequest", () => {
   });
   beforeEach(() => {
     invalidateFeatureHosts();
+    clearLocalHostMachine();
+    replaceLocalHostProjects([]);
     invoke.mockReset();
     remoteRequest.mockReset();
+    cachedRemoteSessionSummary.mockReset();
     machineCapabilities.mockReset().mockResolvedValue(["dev.servers"]);
+    machineProjects.mockReset().mockResolvedValue([]);
     hostProjectFor.mockReset().mockResolvedValue({ id: "project-1" });
     invoke.mockImplementation(async (command: string) =>
       command === "remote_machines"
@@ -137,6 +154,116 @@ describe("hostFeatureRequest", () => {
     expect(invoke.mock.calls.filter(([command]) => command === "local_host_connect")).toHaveLength(
       1,
     );
+  });
+
+  it("uses a same-folder local alias projectId for a session while preserving cross-project boundaries", async () => {
+    const localMachine = {
+      id: "local",
+      environmentId: "local-env",
+      endpoint: "http://127.0.0.1:1",
+      name: "local",
+    } as RemoteMachine;
+    invoke.mockImplementation(async (command: string) =>
+      command === "remote_machines" ? [] : localMachine,
+    );
+    const primary = { id: "project-1", cwd: "G:\\work\\App", name: "App" };
+    const alias = { id: "project-alias", cwd: "G:/work/App", name: "App" };
+    const other = { id: "project-other", cwd: "G:/work/Other", name: "Other" };
+    setLocalHostMachine(localMachine);
+    replaceLocalHostProjects([primary, alias, other]);
+    setLocalHostProjectSessions(alias, [{ id: "alias-session", projectId: alias.id } as never]);
+    setLocalHostProjectSessions(other, [{ id: "other-session", projectId: other.id } as never]);
+
+    await hostFeatureRequest("G:/work/App", "dev.servers", "pullRequests.links", {
+      sessionId: "alias-session",
+    });
+    expect(remoteRequest).toHaveBeenLastCalledWith("local", "pullRequests.links", {
+      sessionId: "alias-session",
+      projectId: "project-alias",
+    });
+
+    // Cross-project session must never silently cross into another project's projectId.
+    await hostFeatureRequest("G:/work/App", "dev.servers", "pullRequests.links", {
+      sessionId: "other-session",
+    });
+    expect(remoteRequest).toHaveBeenLastCalledWith("local", "pullRequests.links", {
+      sessionId: "other-session",
+      projectId: "project-1",
+    });
+  });
+
+  it("uses a same-folder remote alias projectId only when the machine proves the same folder", async () => {
+    const mac = {
+      id: "mac",
+      environmentId: "mac-env",
+      endpoint: "https://mac.example",
+      name: "Mac",
+    } as RemoteMachine;
+    invoke.mockImplementation(async (command: string) =>
+      command === "remote_machines" ? [mac] : null,
+    );
+    hostProjectFor.mockResolvedValue({ id: "remote-primary" });
+    machineProjects.mockResolvedValue([
+      { id: "remote-primary", cwd: "/Users/me/repo", name: "repo" },
+      { id: "remote-alias", cwd: "/Users/me/repo/", name: "repo" },
+      { id: "remote-other", cwd: "/Users/me/other", name: "other" },
+    ]);
+
+    cachedRemoteSessionSummary.mockReturnValueOnce({ id: "s-alias", projectId: "remote-alias" });
+    await hostFeatureRequest(
+      "remote://mac-env/Users/me/repo",
+      "dev.servers",
+      "pullRequests.links",
+      {
+        sessionId: "s-alias",
+      },
+    );
+    expect(remoteRequest).toHaveBeenLastCalledWith("mac", "pullRequests.links", {
+      sessionId: "s-alias",
+      projectId: "remote-alias",
+    });
+
+    cachedRemoteSessionSummary.mockReturnValueOnce({ id: "s-other", projectId: "remote-other" });
+    await hostFeatureRequest(
+      "remote://mac-env/Users/me/repo",
+      "dev.servers",
+      "pullRequests.links",
+      {
+        sessionId: "s-other",
+      },
+    );
+    expect(remoteRequest).toHaveBeenLastCalledWith("mac", "pullRequests.links", {
+      sessionId: "s-other",
+      projectId: "remote-primary",
+    });
+  });
+
+  it("re-resolves cached local host discovery when local project identity changes", async () => {
+    const localMachine = {
+      id: "local",
+      environmentId: "local-env",
+      endpoint: "http://127.0.0.1:1",
+      name: "local",
+    } as RemoteMachine;
+    invoke.mockImplementation(async (command: string) =>
+      command === "remote_machines" ? [] : localMachine,
+    );
+    setLocalHostMachine(localMachine);
+    replaceLocalHostProjects([{ id: "project-1", cwd: "/repo", name: "repo" }]);
+    await hostFeatureRequest("/repo", "dev.servers", "devServers.list");
+    expect(invoke.mock.calls.filter(([command]) => command === "local_host_connect")).toHaveLength(
+      1,
+    );
+    replaceLocalHostProjects([{ id: "project-rebased", cwd: "/repo", name: "repo" }]);
+    localHostChanged();
+    hostProjectFor.mockResolvedValueOnce({ id: "project-rebased" });
+    await hostFeatureRequest("/repo", "dev.servers", "devServers.list");
+    expect(invoke.mock.calls.filter(([command]) => command === "local_host_connect")).toHaveLength(
+      2,
+    );
+    expect(remoteRequest).toHaveBeenLastCalledWith("local", "devServers.list", {
+      projectId: "project-rebased",
+    });
   });
 
   it("uses the host now running on this computer before an older saved local link", async () => {

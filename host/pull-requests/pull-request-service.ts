@@ -105,7 +105,11 @@ export type PullRequestServiceOptions = {
     /** The checkout itself, or one of its worktrees; refuses any other folder. */
     resolveWorktree(projectCwd: string, requested: unknown): Promise<string>;
   };
-  sessions: { session(id: string): Promise<HostSessionView> };
+  sessions: {
+    session(id: string): Promise<HostSessionView>;
+    /** Narrow committed project membership check, avoiding full session loads. */
+    membership?(id: string): Promise<{ projectId: string } | undefined>;
+  };
   git?: PullRequestGit;
   /** Wall clock for persisted times. */
   now?: () => number;
@@ -229,6 +233,7 @@ export class PullRequestService {
    */
   canWatch?: (sessionId: string) => Promise<void>;
   private readonly provider: PullRequestProvider;
+  private readonly storage: PullRequestStorage;
   private readonly projects: PullRequestServiceOptions["projects"];
   private readonly sessions: PullRequestServiceOptions["sessions"];
   private readonly git?: PullRequestGit;
@@ -246,6 +251,7 @@ export class PullRequestService {
 
   constructor(options: PullRequestServiceOptions) {
     this.provider = options.provider;
+    this.storage = options.storage;
     this.projects = options.projects;
     this.sessions = options.sessions;
     this.git = options.git;
@@ -316,7 +322,28 @@ export class PullRequestService {
     await this.projects.project(projectId);
   }
 
+  async assertSessionMembership(projectId: string, sessionId: string): Promise<void> {
+    let membership: { projectId: string } | undefined;
+    if (this.sessions.membership) {
+      membership = await this.sessions.membership(sessionId);
+    } else if (this.storage.hasSessionProjectMembership) {
+      membership = await this.storage.sessionProjectMembership(sessionId);
+    } else {
+      const session = await this.sessions.session(sessionId);
+      membership = { projectId: session.projectId };
+    }
+    if (!membership) throw new Error("Session not found on this machine");
+    if (membership.projectId !== projectId) throw new Error("Session belongs to another project.");
+  }
+
+  // A move/delete already queued must settle before an external action or a link mutation.
+  // Only the membership projection owns this scope, never the provider call.
+  private assertMutationMembership(projectId: string, sessionId: string) {
+    return this.storage.writeScope(() => this.assertSessionMembership(projectId, sessionId));
+  }
+
   async assertSession(projectId: string, sessionId: string): Promise<HostSessionView> {
+    await this.assertSessionMembership(projectId, sessionId);
     const session = await this.sessions.session(sessionId);
     if (session.projectId !== projectId) throw new Error("Session belongs to another project.");
     return session;
@@ -385,6 +412,12 @@ export class PullRequestService {
   ): Promise<PullRequestsResult<"pullRequests.snapshot">> {
     const wanted = refs.slice(0, PULL_REQUEST_LIMITS.snapshotRefs);
     const pending: PullRequestRef[] = [];
+    if (!fresh) {
+      await this.cache.prefetch(
+        wanted.filter((ref) => isPullRequestRef(ref)),
+        ["snapshot"],
+      );
+    }
     for (const ref of wanted) {
       if (!isPullRequestRef(ref)) continue;
       const cached = fresh ? undefined : await this.cache.cached(ref, "snapshot");
@@ -521,16 +554,18 @@ export class PullRequestService {
   }
 
   async listLinks(projectId: string, sessionId?: string) {
-    if (sessionId) await this.assertSession(projectId, sessionId);
-    const stored = await this.links.list(sessionId ? { sessionId } : { projectId });
-    const limited = stored.slice(0, 1_000);
-    await this.cache.prefetch(
-      limited.map((link) => link.ref),
-      ["snapshot", "detail"],
-    );
-    return {
-      links: await Promise.all(limited.map((link) => this.decorate(link))),
-    };
+    return await this.storage.readScope(async () => {
+      if (sessionId) await this.assertSessionMembership(projectId, sessionId);
+      const stored = await this.links.list(sessionId ? { sessionId } : { projectId });
+      const limited = stored.slice(0, 1_000);
+      await this.cache.prefetch(
+        limited.map((link) => link.ref),
+        ["snapshot", "detail"],
+      );
+      return {
+        links: await Promise.all(limited.map((link) => this.decorate(link))),
+      };
+    });
   }
 
   quota(): PullRequestsResult<"pullRequests.quota"> {
@@ -855,7 +890,7 @@ export class PullRequestService {
     sessionId: string,
     input: CreatePullRequestInput,
   ): Promise<{ link: SessionPullRequestLink; labelError?: string }> {
-    await this.assertSession(projectId, sessionId);
+    await this.assertMutationMembership(projectId, sessionId);
     const created = await this.provider.createPullRequest(input, INTERACTIVE);
     const branch = input.head.includes(":")
       ? input.head.slice(input.head.indexOf(":") + 1)
@@ -875,7 +910,7 @@ export class PullRequestService {
     ref: PullRequestRef,
     source: PullRequestLinkSource = "user",
   ): Promise<{ link: SessionPullRequestLink }> {
-    await this.assertSession(projectId, sessionId);
+    await this.assertMutationMembership(projectId, sessionId);
     const state = await this.stateForLink(projectId, checkedRef(ref));
     const { link } = await this.links.add({
       sessionId,
@@ -893,7 +928,7 @@ export class PullRequestService {
     sessionId: string,
     ref: PullRequestRef,
   ): Promise<{ removed: boolean }> {
-    await this.assertSession(projectId, sessionId);
+    await this.assertMutationMembership(projectId, sessionId);
     const link = await this.links.find(sessionId, checkedRef(ref));
     if (!link) return { removed: false };
     const removed = !!(await this.links.remove(link.id));
@@ -959,7 +994,10 @@ export class PullRequestService {
     sessionId: string,
     input: { number?: number; url?: string },
   ): Promise<z.output<typeof PullRequestsLinkResultSchema>> {
-    const session = await this.assertSession(projectId, sessionId);
+    let session: HostSessionView | undefined;
+    if (input.url !== undefined || input.number !== undefined)
+      await this.assertMutationMembership(projectId, sessionId);
+    else session = await this.assertSession(projectId, sessionId);
     await this.canWatch?.(sessionId);
     const ref = await this.legacyTarget(projectId, session, input);
     const [read] = (await this.snapshots(projectId, [ref])).snapshots;
@@ -995,7 +1033,7 @@ export class PullRequestService {
 
   /** Removes one of the session's own links; another session's id returns false. */
   async legacyUnlink(projectId: string, sessionId: string, watchId: string) {
-    await this.assertSession(projectId, sessionId);
+    await this.assertMutationMembership(projectId, sessionId);
     const link = await this.links.get(watchId);
     if (!link || link.sessionId !== sessionId) return { removed: false };
     const removed = !!(await this.links.remove(link.id));
@@ -1004,21 +1042,27 @@ export class PullRequestService {
   }
 
   async legacyLinked(projectId: string, sessionId: string): Promise<LegacyLinked> {
-    await this.assertSession(projectId, sessionId);
-    const links = await this.links.list({ sessionId });
-    const watches: LegacyWatchView[] = [];
-    for (const link of links.slice(0, 1_000)) {
-      const snapshot = await this.cachedSnapshot(link.ref);
-      watches.push({
-        watchId: link.id,
-        number: link.ref.number,
-        url: link.url,
-        state: snapshot ? snapshot.state.toUpperCase() : "unknown",
-        ...(snapshot ? { snapshot } : {}),
-        ...(link.watch?.lastError ? { lastError: link.watch.lastError } : {}),
-      });
-    }
-    return { watches };
+    return await this.storage.readScope(async () => {
+      await this.assertSessionMembership(projectId, sessionId);
+      const limited = (await this.links.list({ sessionId })).slice(0, 1_000);
+      await this.cache.prefetch(
+        limited.map((link) => link.ref),
+        ["snapshot", "detail"],
+      );
+      const watches: LegacyWatchView[] = [];
+      for (const link of limited) {
+        const snapshot = await this.cachedSnapshot(link.ref);
+        watches.push({
+          watchId: link.id,
+          number: link.ref.number,
+          url: link.url,
+          state: snapshot ? snapshot.state.toUpperCase() : "unknown",
+          ...(snapshot ? { snapshot } : {}),
+          ...(link.watch?.lastError ? { lastError: link.watch.lastError } : {}),
+        });
+      }
+      return { watches };
+    });
   }
 
   /** The pull request a session names: `url`, `number` in the project's repository, or the
@@ -1028,6 +1072,10 @@ export class PullRequestService {
     sessionId: string,
     input: { number?: number; url?: string },
   ): Promise<PullRequestRef> {
+    if (input.url !== undefined || input.number !== undefined) {
+      await this.assertSessionMembership(projectId, sessionId);
+      return await this.legacyTarget(projectId, undefined, input);
+    }
     const session = await this.assertSession(projectId, sessionId);
     return await this.legacyTarget(projectId, session, input);
   }
@@ -1036,7 +1084,7 @@ export class PullRequestService {
 
   private async legacyTarget(
     projectId: string,
-    session: HostSessionView,
+    session: HostSessionView | undefined,
     input: { number?: number; url?: string },
   ): Promise<PullRequestRef> {
     if (input.url !== undefined) {
@@ -1053,6 +1101,7 @@ export class PullRequestService {
       if (!repo) throw new Error("This project has no github.com remote.");
       return { host: "github.com", repo, number: input.number };
     }
+    if (!session) throw new Error("Session not found on this machine");
     const checkout = await this.projects.resolveWorktree(
       project.cwd,
       sessionWorkCwd(session.session),

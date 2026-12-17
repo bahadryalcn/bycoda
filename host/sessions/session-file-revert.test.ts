@@ -581,6 +581,18 @@ describe("session message file revert", () => {
     expect(await f.read("a.txt")).toBe("base\n");
     expect((await readdir(f.cwd)).filter((name) => name.startsWith(".bycoda-"))).toEqual([]);
   });
+  it("does not leave an unreferenced file history blob for a turn larger than the budget", async () => {
+    const f = await fixture();
+    const root = join(f.root, "history");
+    const history = new SessionFileRevert(root, 1800, async () => {});
+    await history.begin("s", f.cwd, "one");
+    await f.write("a.txt", "x".repeat(1024));
+    await f.write("b.txt", "y".repeat(1024));
+    await history.finish("s", f.cwd, "one");
+    const index = JSON.parse(await readFile(join(root, "s", "file-history.v2.json"), "utf8"));
+    expect(index.turns).toEqual([]);
+    expect(await readdir(join(root, "s", "file-history-v2"))).toEqual([]);
+  });
   it("lets an interrupted turn age out instead of blocking the history at capacity", async () => {
     const f = await fixture();
     const root = join(f.root, "history");

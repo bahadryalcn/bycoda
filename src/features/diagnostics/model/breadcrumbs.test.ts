@@ -143,6 +143,14 @@ describe("breadcrumbs", () => {
       "RPC_WS_RESULT",
     );
     expect(rpcErrorCode("Host returned HTTP 502")).toBe("HTTP_502");
+    expect(rpcErrorCode("Host rejected request: Too many paths")).toBe("TOO_MANY_PATHS");
+    expect(rpcErrorCode("Too many paths")).toBe("TOO_MANY_PATHS");
+    expect(rpcErrorCode("Host rejected request: [TOO_MANY_PATHS] limit 64")).toBe("TOO_MANY_PATHS");
+    expect(rpcErrorCode("Too many concurrent remote reads")).toBe(
+      "TOO_MANY_CONCURRENT_REMOTE_READS",
+    );
+    expect(rpcErrorCode("Shared remote read timed out")).toBe("SHARED_REMOTE_READ_TIMEOUT");
+    expect(rpcErrorCode("Shared remote read ended")).toBe("SHARED_REMOTE_READ_ENDED");
   });
 
   it("keeps a confirmed missing CLI visible to the caller without warning about discovery", async () => {

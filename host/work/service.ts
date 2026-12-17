@@ -64,6 +64,18 @@ export class HostWork {
     return launch;
   }
 
+  get needsReconcile(): boolean {
+    return this.storage.needsReconcile;
+  }
+
+  get needsTick(): boolean {
+    return this.storage.needsSchedule;
+  }
+
+  wake(): void {
+    this.storage.wake();
+  }
+
   /** Host timer/domain tick owns wakeups; no competing timer or provider retry loop. */
   tick(): Promise<void> {
     this.ticking ??= this.schedule().finally(() => {

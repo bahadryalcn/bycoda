@@ -120,28 +120,19 @@ export function sessionRunsHere(session: SessionScope): boolean {
   return isLocalProjectCwd(session.cwd) || (session.cwd === "~" && (!target || target === here));
 }
 
-const bindingReads = new Map<
-  string,
-  {
-    hostBinding: HostSessionBinding | undefined;
-    cwd: string | undefined;
-    value: HostSessionBinding | undefined;
-  }
+// Separate mounted shells can share an id while history and a pane hold different
+// bindings. Neither subscriber may invalidate the other's React snapshot.
+const bindingReads = new WeakMap<
+  SessionScope,
+  { revision: number; value: HostSessionBinding | undefined }
 >();
-let bindingReadsRevision = -1;
 
-/** `hostSessionBinding` with one result identity per state, so a snapshot read stays stable. */
 export function hostSessionBindingSnapshot(session: SessionScope): HostSessionBinding | undefined {
   const revision = hostSessionBindingRevision();
-  if (bindingReadsRevision !== revision) {
-    bindingReads.clear();
-    bindingReadsRevision = revision;
-  }
-  const cached = bindingReads.get(session.id);
-  if (cached && cached.hostBinding === session.hostBinding && cached.cwd === session.cwd)
-    return cached.value;
+  const cached = bindingReads.get(session);
+  if (cached?.revision === revision) return cached.value;
   const value = hostSessionBinding(session);
-  bindingReads.set(session.id, { hostBinding: session.hostBinding, cwd: session.cwd, value });
+  bindingReads.set(session, { revision, value });
   return value;
 }
 

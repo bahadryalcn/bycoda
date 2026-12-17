@@ -204,18 +204,27 @@ export async function createSessionListRuntime(
   };
   /** Other registered ids of the same folder (legacy path spellings), in a stable order. */
   // Reuse the loaded rows until a project identity write commits.
-  let registeredProjects:
-    | { version: number; rows: { id: string; cwd: string; name: string }[] }
-    | undefined;
+  const readRegistry = async (version: number) => {
+    const rows = await dependencies.engine.store.projects();
+    await dependencies.desktop.warmProjectPaths?.(rows.map((row) => row.cwd));
+    return { version, rows, byId: new Map(rows.map((row) => [row.id, row])) };
+  };
+  let registeredProjects: { version: number; promise: ReturnType<typeof readRegistry> } | undefined;
   const loadRegistry = async () => {
     const { store } = dependencies.engine;
     const version = store.projectRegistryVersion;
-    let registry = registeredProjects;
-    if (registry?.version !== version) {
-      registry = { version, rows: await store.projects() };
-      registeredProjects = registry;
+    // Never wait on an outside read from a held SQL lease or publish uncommitted rows.
+    if (store.db.ownsScope || store.db.ownsReadScope) return readRegistry(version);
+    if (registeredProjects && registeredProjects.version === version)
+      return registeredProjects.promise;
+    const entry = { version, promise: readRegistry(version) };
+    registeredProjects = entry;
+    try {
+      return await entry.promise;
+    } catch (error) {
+      if (registeredProjects === entry) registeredProjects = undefined;
+      throw error;
     }
-    return registry;
   };
   // Registered ids by folder key. Every project poll asked for its siblings, which compared
   // its path with every registered path (100+ projects: ~10,000 normalizations a round).
@@ -223,14 +232,19 @@ export async function createSessionListRuntime(
   // junction still regroups.
   let folders: { rows: unknown; at: number; ids: Map<string, string[]> } | undefined;
   const FOLDER_KEYS_TTL_MS = 5_000;
-  const siblingProjectIds = async (project: { id: string; cwd: string }) => {
-    const registry = await loadRegistry();
+  const siblingProjectIds = async (
+    project: { id: string; cwd: string },
+    loaded?: Awaited<ReturnType<typeof readRegistry>>,
+  ) => {
+    const registry = loaded ?? (await loadRegistry());
     const now = Date.now();
     if (folders?.rows !== registry.rows || now - folders.at >= FOLDER_KEYS_TTL_MS) {
       const ids = new Map<string, string[]>();
       for (const row of registry.rows) {
         const key = dependencies.desktop.pathKey(row.cwd);
-        ids.set(key, [...(ids.get(key) ?? []), row.id]);
+        const group = ids.get(key);
+        if (group) group.push(row.id);
+        else ids.set(key, [row.id]);
       }
       folders = { rows: registry.rows, at: now, ids };
     }
@@ -273,9 +287,11 @@ export async function createSessionListRuntime(
     const paths = projectless
       ? []
       : [...new Set(summaries.map((session) => session.cwd ?? project.cwd))];
-    const branches = new Map(
-      await Promise.all(paths.map(async (cwd) => [cwd, await branchCache.get(cwd)] as const)),
-    );
+    const [branchEntries] = await Promise.all([
+      Promise.all(paths.map(async (cwd) => [cwd, await branchCache.get(cwd)] as const)),
+      dependencies.desktop.warmProjectPaths?.(paths.filter((path) => path !== project.cwd)),
+    ]);
+    const branches = new Map(branchEntries);
     const marked: string[] = [];
     const decorated = summaries.map((session) => {
       const crewRunId = crews.get(session.id);
@@ -363,7 +379,7 @@ export async function createSessionListRuntime(
     const registry = projectless ? undefined : await loadRegistry();
     const project = projectless
       ? PROJECTLESS_SCOPE
-      : (registry?.rows.find((row) => row.id === projectId) ?? (await store.project(projectId)));
+      : (registry?.byId.get(projectId) ?? (await store.project(projectId)));
     const currentProject = async () => {
       if (projectless || registry?.version === store.projectRegistryVersion) return;
       // The version changed while the list was being built. A different project
@@ -371,7 +387,7 @@ export async function createSessionListRuntime(
       const stored = await store.project(projectId);
       if (stored.cwd !== project.cwd || stored.name !== project.name) {
         // The cached rows are what disagrees; reload them on the next poll.
-        registeredProjects = undefined;
+        if (registeredProjects?.version === registry?.version) registeredProjects = undefined;
         throw new Error("Project changed while reading its sessions.");
       }
     };
@@ -385,7 +401,7 @@ export async function createSessionListRuntime(
     const pullRequests = dependencies.pullRequestWatches.sessionPullRequests(projectId);
     // Reuse the registered folder list until its version changes. Every store call
     // shares the database queue with approvals and authorization.
-    const siblingIds = projectless ? [] : await siblingProjectIds(project);
+    const siblingIds = projectless ? [] : await siblingProjectIds(project, registry);
     const prefix = [
       dependencies.engine.store.projectVersion(projectId),
       siblingIds.map((id) => `${id}:${dependencies.engine.store.projectVersion(id)}`).join(","),

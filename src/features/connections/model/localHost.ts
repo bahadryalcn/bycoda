@@ -2,7 +2,11 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { PROJECTLESS_PROJECT_ID } from "../../../shared/model/host-contracts/projectless-sessions";
 import { forEachConcurrent } from "../../../shared/lib/concurrent";
 import { FAILURE_RETRY_DELAYS_MS } from "../../../shared/ui/reportFailure";
-import { remoteRequest } from "./connections";
+import {
+  COMPOSER_DRAFTS_LIST_METHOD,
+  COMPOSER_DRAFTS_SCOPED_CAPABILITY,
+} from "../../../shared/model/host-contracts/composer-drafts";
+import { loadRemoteCapabilities, remoteRequest } from "./connections";
 import { isLocalSyncMachine } from "./localSync";
 import { isTransientTransportError } from "./remoteFailure";
 import {
@@ -57,6 +61,15 @@ export async function localHostRequest<T>(
   userInitiated = false,
 ): Promise<T> {
   const host = await ensureLocalHost();
+  if (
+    method === COMPOSER_DRAFTS_LIST_METHOD &&
+    params &&
+    typeof params === "object" &&
+    "scope" in params
+  ) {
+    const capabilities = await loadRemoteCapabilities(host.environmentId).catch(() => undefined);
+    if (!capabilities?.includes(COMPOSER_DRAFTS_SCOPED_CAPABILITY)) params = {};
+  }
   return remoteRequest<T>(host.machineId, method, params, false, userInitiated, host.environmentId);
 }
 

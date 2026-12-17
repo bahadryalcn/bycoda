@@ -36,6 +36,7 @@ import {
   keybindingPressed,
   matchCustomKeybinding,
   shortcutMatches,
+  withKeybindingSnapshot,
   loadQuickComposerShortcut,
   loadTabAnimationsEnabled,
   NOTES_ENABLED_DEFAULT,
@@ -233,6 +234,60 @@ describe("keybinding overrides", () => {
       disabled: true,
     };
     expect(loadKeybindingOverrides()["App: Go to File"]).toBeUndefined();
+  });
+
+  it("shares one storage read within withKeybindingSnapshot and invalidates on save", () => {
+    saveKeybindingOverride("App: Search", { shortcut: "Option+KeyQ" });
+    const event = key("KeyQ", { altKey: true });
+    const read = vi.spyOn(localStorage, "getItem");
+    try {
+      withKeybindingSnapshot(event, (snapshot) => {
+        expect(snapshot.customCommand).toBe("App: Search");
+        expect(matchCustomKeybinding(event)).toBe("App: Search");
+        expect(keybindingPressed("App: Search", event, false)).toBe(true);
+        expect(keybindingPressed("App: Go to File", event, false)).toBe(false);
+        expect(read).toHaveBeenCalledTimes(1);
+        // Saving inside an active dispatch invalidates the snapshot immediately.
+        saveKeybindingOverride("App: Search", { disabled: true });
+        expect(matchCustomKeybinding(event)).toBeNull();
+        expect(keybindingPressed("App: Search", event, true)).toBe(false);
+      });
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it("skips storage reads for unmodified non-default keys and shares one read across listeners on one event", () => {
+    saveKeybindingOverride("App: Search", { shortcut: "Option+KeyQ" });
+    const read = vi.spyOn(localStorage, "getItem");
+    try {
+      const plain = key("KeyA");
+      expect(matchCustomKeybinding(plain)).toBeNull();
+      expect(keybindingPressed("App: Switch Model", plain, false)).toBe(false);
+      expect(keybindingPressed("Editor: Find", plain, false)).toBe(false);
+      expect(read).not.toHaveBeenCalled();
+
+      // Multiple listeners inspecting the same KeyboardEvent (including a React SyntheticEvent
+      // wrapping nativeEvent) share a single storage read even after withKeybindingSnapshot ends.
+      const nativeEvent = key("KeyQ", { altKey: true });
+      withKeybindingSnapshot(nativeEvent, (snapshot) => {
+        expect(snapshot.customCommand).toBe("App: Search");
+      });
+      const syntheticEvent = {
+        ...nativeEvent,
+        nativeEvent,
+      };
+      expect(matchCustomKeybinding(nativeEvent)).toBe("App: Search");
+      expect(keybindingPressed("App: Search", nativeEvent, false)).toBe(true);
+      expect(keybindingPressed("App: Search", syntheticEvent, false)).toBe(true);
+      expect(read).toHaveBeenCalledTimes(1);
+
+      // Saving an override immediately invalidates the per-event cache.
+      saveKeybindingOverride("App: Search", { disabled: true });
+      expect(keybindingPressed("App: Search", syntheticEvent, true)).toBe(false);
+    } finally {
+      read.mockRestore();
+    }
   });
 
   it("disables a shortcut and restores the default", () => {

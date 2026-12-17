@@ -403,6 +403,8 @@ const quickJobCreateSchema = z.strictObject({
   quickAction: z.discriminatedUnion("kind", [quickNoteActionSchema, AutomationQuickActionSchema]),
 });
 export const ASSISTANT_BACKGROUND_SNAPSHOT = "assistant.backgroundSnapshot.v1";
+/** profile.get reads the saved profile without reconciling holds or waking subscribers. */
+export const ASSISTANT_PASSIVE_PROFILE = "assistant.passiveProfile.v1";
 export const AssistantRequestValidationSchema = z.union([
   z.discriminatedUnion("op", [
     AssistantVoiceContextOpenSchema,

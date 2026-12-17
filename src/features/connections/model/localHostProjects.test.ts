@@ -4,7 +4,8 @@ import type { HostProject, RemoteMachine } from "./protocol";
 
 const request = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => true, invoke: vi.fn() }));
-vi.mock("./connections", () => ({ remoteRequest: request }));
+const capabilities = vi.hoisted(() => vi.fn());
+vi.mock("./connections", () => ({ remoteRequest: request, loadRemoteCapabilities: capabilities }));
 
 const machine = { id: "m", environmentId: "e", kind: "local-sync" } as unknown as RemoteMachine;
 const first: HostProject = { id: "first", cwd: "G:\\work\\App", name: "App" };
@@ -27,6 +28,22 @@ async function load() {
 }
 
 beforeEach(() => request.mockReset());
+
+it("keeps empty draft params on older Hosts and scopes reads when advertised", async () => {
+  const { host } = await load();
+  capabilities.mockResolvedValueOnce([]).mockResolvedValueOnce(["composerDrafts.scoped.v1"]);
+  for (const expected of [{}, { scope: "unsent" }]) {
+    await host.localHostRequest("composerDrafts.list", { scope: "unsent" });
+    expect(request).toHaveBeenLastCalledWith(
+      "m",
+      "composerDrafts.list",
+      expected,
+      false,
+      false,
+      "e",
+    );
+  }
+});
 
 it("checks 76 cached scopes in three batches and rereads only changed or unchecked lists", async () => {
   const { host } = await load();

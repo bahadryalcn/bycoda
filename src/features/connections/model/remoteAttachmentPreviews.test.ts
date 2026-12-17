@@ -1,5 +1,7 @@
+import { createHook } from "node:async_hooks";
 import { expect, it, vi } from "vitest";
 import {
+  downloadPreview,
   bindRemoteAttachmentReaders,
   PREVIEW_BUDGET_BYTES,
   withRemoteAttachmentPreviews,
@@ -18,6 +20,7 @@ const snapshot = (): HostSession => ({
     cwd: "/repo",
     harness: "codex",
     model: "codex:test",
+    modelSettings: {},
     runtimeMode: "supervised",
     title: "Image",
     blocks: [
@@ -186,6 +189,46 @@ it("reopens image previews from chunks and reuses bytes on subsequent syncs", as
   expect(read).toHaveBeenCalledTimes(2);
 });
 
+it("promotes an opened preview ahead of queued prefetches without a second read", async () => {
+  const order: number[] = [];
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const start = (i: number, manual = false) =>
+    downloadPreview(
+      "priority",
+      "chat",
+      { id: uploadId(i), size: 1, path: "/file" },
+      async () => {
+        order.push(i);
+        if (i < 3) await held;
+        return { data: "YQ==", offset: 1, size: 1 };
+      },
+      manual,
+    );
+  const work = [start(1), start(2), start(3), start(4), start(4, true)];
+  release();
+  await Promise.all(work);
+  expect(order).toEqual([1, 2, 4, 3]);
+});
+
+it("does not spend the next page's preview budget on known missing images", async () => {
+  const value = snapshot();
+  const file = value.session.blocks[0].attachments![0];
+  value.session.blocks[0].attachments = Array.from({ length: 33 }, (_, i) => ({
+    ...file,
+    id: uploadId(i),
+  }));
+  const read = vi.fn(async () => {
+    throw new Error("Attachment file is missing on this machine.");
+  });
+  await withRemoteAttachmentPreviews("budget", value, undefined, read);
+  expect(read).toHaveBeenCalledTimes(32);
+  await withRemoteAttachmentPreviews("budget", value, undefined, read);
+  expect(read).toHaveBeenCalledTimes(33);
+});
+
 it("keeps the transcript available when an image is missing", async () => {
   const value = snapshot();
   const read = vi.fn(async () => {
@@ -340,4 +383,384 @@ it("limits concurrent reads and favors recent previews within the byte budget", 
     oldData,
     oldData,
   ]);
+});
+
+async function countPromiseInits<T>(
+  run: () => Promise<T>,
+): Promise<{ result: T; promises: number }> {
+  let promises = 0;
+  const hook = createHook({
+    init(_asyncId, type) {
+      if (type === "PROMISE") promises++;
+    },
+  });
+  hook.enable();
+  try {
+    const result = await run();
+    return { result, promises };
+  } finally {
+    hook.disable();
+  }
+}
+
+function largeTextSnapshot(blockCount: number, sessionId = "large-session"): HostSession {
+  return {
+    projectId: "project",
+    revision: 1,
+    updatedAt: 0,
+    status: "idle",
+    session: {
+      id: sessionId,
+      cwd: "/repo",
+      harness: "codex",
+      model: "codex:test",
+      modelSettings: {},
+      runtimeMode: "supervised",
+      title: "Large",
+      blocks: Array.from({ length: blockCount }, (_, i) => ({
+        id: `b-${i}`,
+        role: i % 2 === 0 ? ("user" as const) : ("assistant" as const),
+        text: `message ${i}`,
+      })),
+    },
+  };
+}
+
+it("avoids per-block Promise churn on large no-attachment snapshots", async () => {
+  const value = largeTextSnapshot(6522, "no-attachments-large");
+  const read = vi.fn();
+  expect(bindRemoteAttachmentReaders("no-attachments-machine", value, read)).toBe(value);
+  const first = await countPromiseInits(() =>
+    withRemoteAttachmentPreviews("no-attachments-machine", value, undefined, read),
+  );
+  expect(first.result).toBe(value);
+  expect(read).not.toHaveBeenCalled();
+  expect(first.promises).toBeLessThan(20);
+
+  const repeat = await countPromiseInits(() =>
+    withRemoteAttachmentPreviews("no-attachments-machine", first.result, first.result, read),
+  );
+  expect(repeat.result).toBe(value);
+  expect(repeat.promises).toBeLessThan(20);
+});
+
+it("keeps Promise overhead O(downloads) on large sparse-attachment snapshots and reuses cache without Promises", async () => {
+  const buildSparse = (revision: number) => {
+    const value = largeTextSnapshot(6522, "sparse-large");
+    value.revision = revision;
+    value.session.blocks[10] = {
+      id: "b-10",
+      role: "user",
+      text: "first image",
+      attachments: [
+        {
+          id: uploadId(101),
+          name: "one.png",
+          mimeType: "image/png",
+          kind: "image",
+          size: 3,
+          path: "/host/one.png",
+        },
+      ],
+    };
+    value.session.blocks[3000] = {
+      id: "b-3000",
+      role: "user",
+      text: "pdf doc",
+      attachments: [
+        {
+          id: uploadId(102),
+          name: "doc.pdf",
+          mimeType: "application/pdf",
+          kind: "file",
+          size: 3,
+          path: "/host/doc.pdf",
+        },
+      ],
+    };
+    value.session.blocks[6500] = {
+      id: "b-6500",
+      role: "user",
+      text: "second image",
+      attachments: [
+        {
+          id: uploadId(103),
+          name: "two.png",
+          mimeType: "image/png",
+          kind: "image",
+          size: 3,
+          path: "/host/two.png",
+        },
+      ],
+    };
+    return value;
+  };
+
+  const read = vi.fn(async ({ id }: { id: string }) => ({
+    offset: 3,
+    size: 3,
+    data: btoa(id.endsWith("101") ? "one" : id.endsWith("102") ? "pdf" : "two"),
+  }));
+
+  const firstInput = buildSparse(1);
+  const first = await countPromiseInits(() =>
+    withRemoteAttachmentPreviews("sparse-machine", firstInput, undefined, read),
+  );
+  expect(first.result.session.blocks[10]!.attachments![0]!.data).toBe(btoa("one"));
+  expect(first.result.session.blocks[6500]!.attachments![0]!.data).toBe(btoa("two"));
+  expect(first.result.session.blocks[3000]!.attachments![0]!.loadPreview).toBeTypeOf("function");
+  expect(first.result.session.blocks[0]).toBe(firstInput.session.blocks[0]);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(first.promises).toBeLessThan(100);
+
+  // Subsequent sync with a new snapshot reuses cached bytes synchronously without per-block Promises.
+  const secondInput = buildSparse(2);
+  const second = await countPromiseInits(() =>
+    withRemoteAttachmentPreviews("sparse-machine", secondInput, first.result, read),
+  );
+  expect(second.result.session.blocks[10]!.attachments![0]!.data).toBe(btoa("one"));
+  expect(second.result.session.blocks[6500]!.attachments![0]!.data).toBe(btoa("two"));
+  expect(second.result.session.blocks[0]).toBe(secondInput.session.blocks[0]);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(second.promises).toBeLessThan(20);
+  expect(await second.result.session.blocks[3000]!.attachments![0]!.loadPreview!()).toBe(
+    btoa("pdf"),
+  );
+});
+
+it("optimizes large generated-image snapshots, preserves identity and enforces budget", async () => {
+  const buildGenerated = (revision: number) => {
+    const value = largeTextSnapshot(6522, "generated-large");
+    value.revision = revision;
+    value.session.blocks[20] = {
+      id: "gen-1",
+      role: "image",
+      text: "",
+      image: {
+        path: `/host/attachments/${uploadId(201)}`,
+        name: "g1.png",
+        mimeType: "image/png",
+        size: 3,
+      },
+    };
+    value.session.blocks[6510] = {
+      id: "gen-2",
+      role: "image",
+      text: "",
+      image: {
+        path: `/host/attachments/${uploadId(202)}`,
+        name: "g2.png",
+        mimeType: "image/png",
+        size: 3,
+      },
+    };
+    return value;
+  };
+
+  const read = vi.fn(async ({ id }: { id: string }) => ({
+    offset: 3,
+    size: 3,
+    data: btoa(id === "gen-1" ? "gg1" : "gg2"),
+  }));
+
+  const firstInput = buildGenerated(1);
+  const first = await countPromiseInits(() =>
+    withRemoteAttachmentPreviews("gen-large-machine", firstInput, undefined, read),
+  );
+  expect(first.result.session.blocks[20]!.image?.data).toBe(btoa("gg1"));
+  expect(first.result.session.blocks[6510]!.image?.data).toBe(btoa("gg2"));
+  expect(first.result.session.blocks[0]).toBe(firstInput.session.blocks[0]);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(first.promises).toBeLessThan(100);
+
+  // New snapshot reuses cached generated image bytes without extra reads or per-block Promises.
+  const secondInput = buildGenerated(2);
+  const second = await countPromiseInits(() =>
+    withRemoteAttachmentPreviews("gen-large-machine", secondInput, first.result, read),
+  );
+  expect(second.result.session.blocks[20]!.image?.data).toBe(btoa("gg1"));
+  expect(second.result.session.blocks[6510]!.image?.data).toBe(btoa("gg2"));
+  expect(second.result.session.blocks[0]).toBe(secondInput.session.blocks[0]);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(second.promises).toBeLessThan(20);
+
+  // Already-hydrated generated-image snapshot preserves exact identity even without `known`.
+  const hydratedAgain = await countPromiseInits(() =>
+    withRemoteAttachmentPreviews("gen-large-machine", first.result, undefined, read),
+  );
+  expect(hydratedAgain.result).toBe(first.result);
+  expect(hydratedAgain.promises).toBeLessThan(20);
+
+  // Budget eviction drops older generated image bytes while keeping a working deferred reader.
+  const budgetSnap = largeTextSnapshot(3, "generated-budget");
+  const oldData = "already-downloaded-generated";
+  budgetSnap.session.blocks = Array.from({ length: 3 }, (_, i) => ({
+    id: `gen-budget-${i}`,
+    role: "image" as const,
+    text: "",
+    image: {
+      path: `/host/attachments/${uploadId(210 + i)}`,
+      name: `b-${i}.png`,
+      mimeType: "image/png",
+      size: PREVIEW_BUDGET_BYTES / 2,
+      data: oldData,
+    },
+  }));
+  const budgetRead = vi.fn(async () => ({
+    offset: 3,
+    size: 3,
+    data: btoa("abc"),
+  }));
+  const bounded = await withRemoteAttachmentPreviews(
+    "gen-budget-machine",
+    budgetSnap,
+    undefined,
+    budgetRead,
+  );
+  expect(bounded.session.blocks.map((block) => block.image?.data)).toEqual([
+    undefined,
+    oldData,
+    oldData,
+  ]);
+  expect(bounded.session.blocks[0]!.image?.loadPreview).toBeTypeOf("function");
+
+  // Evicted generated image can still be loaded explicitly via its deferred reader.
+  const evictSnap = largeTextSnapshot(3, "generated-evict-manual");
+  evictSnap.session.blocks = [
+    {
+      id: "gen-evict-old",
+      role: "image",
+      text: "",
+      image: {
+        path: `/host/attachments/${uploadId(220)}`,
+        name: "old.png",
+        mimeType: "image/png",
+        size: 3,
+        data: oldData,
+      },
+    },
+    {
+      id: "gen-evict-mid",
+      role: "image",
+      text: "",
+      image: {
+        path: `/host/attachments/${uploadId(221)}`,
+        name: "mid.png",
+        mimeType: "image/png",
+        size: PREVIEW_BUDGET_BYTES / 2,
+        data: oldData,
+      },
+    },
+    {
+      id: "gen-evict-new",
+      role: "image",
+      text: "",
+      image: {
+        path: `/host/attachments/${uploadId(222)}`,
+        name: "new.png",
+        mimeType: "image/png",
+        size: PREVIEW_BUDGET_BYTES / 2,
+        data: oldData,
+      },
+    },
+  ];
+  const evicted = await withRemoteAttachmentPreviews(
+    "gen-evict-machine",
+    evictSnap,
+    undefined,
+    budgetRead,
+  );
+  expect(evicted.session.blocks[0]!.image?.data).toBeUndefined();
+  expect(await evicted.session.blocks[0]!.image?.loadPreview!()).toBe(btoa("abc"));
+  expect(budgetRead).toHaveBeenCalledWith({
+    sessionId: "generated-evict-manual",
+    id: "gen-evict-old",
+    offset: 0,
+  });
+});
+
+it("settles missing generated images without retrying and preserves hidden-path reads", async () => {
+  vi.useFakeTimers();
+  try {
+    const build = (path: string) => {
+      const value = snapshot();
+      value.session.blocks = [
+        {
+          id: "gen-missing",
+          role: "image",
+          text: "",
+          image: {
+            path,
+            name: "missing.png",
+            mimeType: "image/png",
+            size: 3,
+          },
+        },
+      ];
+      return value;
+    };
+    const missingRead = vi.fn(async (): Promise<never> => {
+      throw new Error("Attachment file is missing on this machine.");
+    });
+    const settled = await withRemoteAttachmentPreviews(
+      "gen-missing-machine",
+      build(`/host/attachments/${uploadId(230)}`),
+      undefined,
+      missingRead,
+    );
+    vi.advanceTimersByTime(600_000);
+    expect(
+      await withRemoteAttachmentPreviews("gen-missing-machine", settled, settled, missingRead),
+    ).toBe(settled);
+    expect(missingRead).toHaveBeenCalledTimes(1);
+
+    const hiddenRead = vi.fn(async () => ({ offset: 3, size: 3, data: btoa("hid") }));
+    const hidden = await withRemoteAttachmentPreviews(
+      "gen-hidden-machine",
+      build(""),
+      undefined,
+      hiddenRead,
+    );
+    expect(hidden.session.blocks[0]!.image?.data).toBe(btoa("hid"));
+    expect(hiddenRead).toHaveBeenCalledWith({
+      sessionId: "session",
+      id: "gen-missing",
+      offset: 0,
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("updates attachments without losing them on a block that also carries a generated image", async () => {
+  const value = snapshot();
+  value.session.blocks = [
+    {
+      id: "mixed-block",
+      role: "user",
+      text: "Both",
+      attachments: [
+        {
+          id: uploadId(301),
+          name: "att.png",
+          mimeType: "image/png",
+          kind: "image",
+          size: 3,
+          path: "/host/att.png",
+        },
+      ],
+      image: {
+        path: `/host/attachments/${uploadId(302)}`,
+        name: "gen.png",
+        mimeType: "image/png",
+        size: 3,
+        data: btoa("pre"),
+      },
+    },
+  ];
+  const read = vi.fn(async () => ({ offset: 3, size: 3, data: btoa("att") }));
+  const result = await withRemoteAttachmentPreviews("mixed-machine", value, undefined, read);
+  expect(result.session.blocks[0]!.attachments![0]!.data).toBe(btoa("att"));
+  expect(result.session.blocks[0]!.image?.data).toBe(btoa("pre"));
+  expect(read).toHaveBeenCalledOnce();
 });

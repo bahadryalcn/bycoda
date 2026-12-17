@@ -63,6 +63,15 @@ function pause(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function isTerminalOperationLoss(error: unknown): boolean {
+  const text = error instanceof Error ? error.message : String(error ?? "");
+  return (
+    text.includes("This provider operation is no longer running.") ||
+    text.includes("This app is updating bycoda Host") ||
+    text.includes("Host stopping")
+  );
+}
+
 /**
  * Runs one provider operation on this computer's Host and resolves with its result. The Host owns
  * the provider child; this only starts the job and polls it (a single RPC would hit the short RPC
@@ -111,6 +120,9 @@ export async function runProviderOperation<T>(
         failures = 0;
       } catch (error) {
         if (signal?.aborted && aborted) throw error;
+        // Once the owning Host retired or dropped this job id, polling or cancelling
+        // the stale id again would only carry it onto a restarted Host.
+        if (isTerminalOperationLoss(error)) throw error;
         failures += 1;
         if (failures > POLL_RETRIES) {
           cancel();

@@ -22,7 +22,7 @@ export type PendingNotification = Omit<AssistantNotification, "eligible" | "defe
 };
 
 type NotificationPorts = {
-  db: Pick<StoreDatabase, "prepare">;
+  db: Pick<StoreDatabase, "prepare" | "readScope">;
   presence(): Promise<AssistantEffectivePresence>;
   now(): number;
   manualPolicy(): Promise<{ enabled: boolean; projectIds: string[] }>;
@@ -115,9 +115,10 @@ export async function readAssistantNotifications(
 ): Promise<AssistantNotification[]> {
   const now = ports.now();
   const cutoff = now - PENDING_NOTIFICATION_TTL_MS;
-  const rows = await ports.db
-    .prepare(
-      `SELECT value FROM assistant_runtime
+  const rows = await ports.db.readScope(() =>
+    ports.db
+      .prepare(
+        `SELECT value FROM assistant_runtime
        WHERE id>='notification:' AND id<'notification;'
          AND deleted_at IS NULL
          AND json_extract(value,'$.value.acknowledgedAt') IS NULL
@@ -134,8 +135,10 @@ export async function readAssistantNotifications(
          AND (?=1 OR json_extract(value,'$.value.kind') NOT IN ('task.done','task.needsInput'))
        ORDER BY updated_at DESC, id DESC
        LIMIT 100`,
-    )
-    .all(cutoff, ports.taskNotificationAllowed ? 1 : 0);
+      )
+      .all(cutoff, ports.taskNotificationAllowed ? 1 : 0),
+  );
+  if (!rows.length) return [];
   const presence = await ports.presence(),
     hour = new Date(now).getHours();
   const quiet =

@@ -10,6 +10,7 @@ import { OrchestrationRuns } from "../orchestration/run-state";
 import { ReminderDelivery } from "../reminders/reminder-delivery";
 import { SessionReminders } from "../reminders/session-reminders";
 import { HostStore } from "../store";
+import { handleDesktopRecordsRpc } from "./rpc-desktop-records";
 
 const stores: HostStore[] = [];
 afterEach(async () => {
@@ -44,6 +45,320 @@ describe("assistant draft backups", () => {
 });
 
 describe("composer drafts", () => {
+  it("indexes the saved attachment even if serialization changes the input object", async () => {
+    const drafts = new ComposerDrafts(memoryStore());
+    await drafts.set("chat", {
+      attachments: [{ id: "saved" }],
+      get text() {
+        this.attachments = [];
+        return "changed";
+      },
+    });
+    const inventory = await drafts.list({ scope: "attachments" });
+    expect(inventory.drafts[0]?.draft).toEqual({ attachments: [{ id: "saved" }] });
+  });
+
+  it("rolls back the draft and index together if guard removal fails", async () => {
+    const store = memoryStore();
+    const drafts = new ComposerDrafts(store);
+    await drafts.ready;
+    await store.db
+      .exec(`CREATE TRIGGER forbid_guard_cleanup BEFORE DELETE ON composer_draft_index_guard
+      BEGIN SELECT RAISE(ABORT,'guard cleanup failed'); END;`);
+    await expect(drafts.set("chat", { attachments: [{ id: "new" }] })).rejects.toThrow(
+      "guard cleanup failed",
+    );
+    expect((await drafts.list()).drafts).toEqual([]);
+    expect(
+      await store.db.prepare("SELECT COUNT(*) AS count FROM composer_draft_index_guard").get(),
+    ).toEqual({ count: 0 });
+  });
+
+  it("does not rewrite the attachment index on text-only autosaves", async () => {
+    const store = memoryStore();
+    const drafts = new ComposerDrafts(store);
+    const attachments = [{ id: "kept", data: "x".repeat(64_000) }];
+    await drafts.set("chat", { text: "first", attachments });
+    await store.db.exec(`CREATE TRIGGER forbid_file_delete BEFORE DELETE ON composer_draft_files
+      BEGIN SELECT RAISE(ABORT,'unexpected index delete'); END;
+      CREATE TRIGGER forbid_file_update BEFORE UPDATE ON composer_draft_files
+      BEGIN SELECT RAISE(ABORT,'unexpected index update'); END;
+      CREATE TRIGGER require_index_guard AFTER UPDATE ON composer_drafts
+      BEGIN
+        SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM composer_draft_index_guard)
+          THEN RAISE(ABORT,'normal write should bypass json trigger') END;
+      END;`);
+    const second = await drafts.set("chat", { text: "second", attachments });
+    expect(second.compactTextToken).toBeTruthy();
+    const patched = await drafts.patchText("chat", "second-compact", second.compactTextToken!);
+    expect(patched.applied).toBe(true);
+    expect((await drafts.list()).drafts[0]?.draft).toEqual({
+      text: "second-compact",
+      attachments,
+    });
+    // A non-text metadata edit still updates composer_drafts under the guard without touching composer_draft_files.
+    await drafts.set("chat", { text: "third", mode: "save", attachments });
+    expect((await drafts.list()).drafts[0]?.draft).toEqual({
+      text: "third",
+      mode: "save",
+      attachments,
+    });
+    expect(
+      await store.db.prepare("SELECT COUNT(*) AS count FROM composer_draft_index_guard").get(),
+    ).toEqual({ count: 0 });
+  });
+
+  it("dispatches guarded compact textPatch updates and stale fallbacks over desktop-records RPC", async () => {
+    const store = memoryStore();
+    const drafts = new ComposerDrafts(store);
+    const dependencies = {
+      composerDrafts: drafts,
+      engine: { store },
+    } as unknown as Parameters<typeof handleDesktopRecordsRpc>[0];
+    const callRpc = async (method: string, params: Record<string, unknown> = {}) => {
+      const request = {
+        input: { method },
+        params,
+        domainContext: { authorized: () => true },
+        result: undefined as unknown,
+      };
+      await handleDesktopRecordsRpc(
+        dependencies,
+        request as unknown as Parameters<typeof handleDesktopRecordsRpc>[1],
+      );
+      return request.result;
+    };
+
+    const attachments = [{ id: "img-1", data: "A".repeat(32_000) }];
+    const saved = (await callRpc("composerDrafts.set", {
+      sessionId: "s1",
+      draft: { text: "initial", attachments, mcpTags: [] },
+    })) as { revision: number; compactTextToken?: string };
+    expect(saved.compactTextToken).toBeTruthy();
+
+    const patched = (await callRpc("composerDrafts.set", {
+      sessionId: "s1",
+      textPatch: { text: "patched over rpc", baseToken: saved.compactTextToken! },
+    })) as { revision: number; applied?: boolean; compactTextToken?: string };
+    expect(patched.applied).toBe(true);
+    expect(patched.compactTextToken).toBeTruthy();
+    expect(patched.revision).toBeGreaterThan(saved.revision);
+
+    const stale = (await callRpc("composerDrafts.set", {
+      sessionId: "s1",
+      textPatch: { text: "stale token", baseToken: saved.compactTextToken! },
+    })) as { revision: number; applied?: boolean };
+    expect(stale.applied).toBe(false);
+
+    const listed = (await callRpc("composerDrafts.list")) as {
+      drafts: { sessionId: string; draft: Record<string, unknown> }[];
+      compactTextTokens?: Record<string, string>;
+    };
+    expect(listed.drafts).toEqual([
+      { sessionId: "s1", draft: { text: "patched over rpc", attachments, mcpTags: [] } },
+    ]);
+    expect(listed.compactTextTokens?.s1).toBeTruthy();
+  });
+
+  it("upgrades legacy unguarded triggers, preserves atomicity, handles exotic drafts and older-host writes", async () => {
+    const root = await mkdtemp(join(tmpdir(), "composer-drafts-upgrade-"));
+    const dbPath = join(root, "host.db");
+    try {
+      // Simulate a database created by the previous build with unguarded triggers.
+      const legacy = new HostStore(dbPath);
+      try {
+        await legacy.ready;
+        await legacy.db.exec(`
+          CREATE TABLE composer_drafts (session_id TEXT PRIMARY KEY, draft_json TEXT NOT NULL, updated_at INTEGER NOT NULL);
+          CREATE TABLE composer_draft_files (session_id TEXT PRIMARY KEY, ids TEXT);
+          CREATE TRIGGER composer_draft_insert AFTER INSERT ON composer_drafts BEGIN
+            INSERT INTO composer_draft_files(session_id,ids) VALUES(NEW.session_id,'[]')
+              ON CONFLICT(session_id) DO UPDATE SET ids=excluded.ids WHERE ids IS NOT excluded.ids;
+          END;
+          CREATE TRIGGER composer_draft_update AFTER UPDATE OF session_id,draft_json ON composer_drafts BEGIN
+            INSERT INTO composer_draft_files(session_id,ids) VALUES(NEW.session_id,'[]')
+              ON CONFLICT(session_id) DO UPDATE SET ids=excluded.ids WHERE ids IS NOT excluded.ids;
+          END;
+          CREATE TRIGGER composer_draft_delete AFTER DELETE ON composer_drafts BEGIN
+            DELETE FROM composer_draft_files WHERE session_id=OLD.session_id;
+          END;
+          INSERT INTO composer_drafts VALUES ('legacy','{"attachments":[{"id":"from-legacy"}]}',1);
+        `);
+        await legacy.db.exec("DELETE FROM composer_draft_files");
+      } finally {
+        await legacy.close();
+      }
+
+      const store = new HostStore(dbPath);
+      try {
+        const drafts = new ComposerDrafts(store);
+        await drafts.ready;
+        const triggers = await store.db
+          .prepare(
+            "SELECT name, sql FROM sqlite_master WHERE type='trigger' AND name IN ('composer_draft_insert','composer_draft_update') ORDER BY name",
+          )
+          .all();
+        expect(triggers).toHaveLength(2);
+        for (const trigger of triggers) {
+          expect(String(trigger.sql)).toContain("composer_draft_index_guard");
+        }
+        const inventory = async () => (await drafts.list({ scope: "attachments" })).drafts;
+        expect(await inventory()).toEqual([
+          { sessionId: "legacy", draft: { attachments: [{ id: "from-legacy" }] } },
+        ]);
+
+        // Reopening leaves up-to-date triggers intact.
+        const secondInstance = new ComposerDrafts(store);
+        await secondInstance.ready;
+        expect(
+          await store.db
+            .prepare(
+              "SELECT name, sql FROM sqlite_master WHERE type='trigger' AND name IN ('composer_draft_insert','composer_draft_update') ORDER BY name",
+            )
+            .all(),
+        ).toEqual(triggers);
+
+        // Normal set with undefined attachments, plain attachments, and custom toJSON.
+        await drafts.set("undef", { text: "plain", attachments: undefined });
+        expect((await inventory()).find((row) => row.sessionId === "undef")?.draft).toEqual({
+          attachments: [],
+        });
+        await drafts.set("custom-json", {
+          toJSON: () => ({ attachments: [{ id: "from-tojson" }] }),
+        } as unknown as Record<string, unknown>);
+        expect((await inventory()).find((row) => row.sessionId === "custom-json")?.draft).toEqual({
+          attachments: [{ id: "from-tojson" }],
+        });
+        // Non-enumerable and inherited attachments are omitted by JSON.stringify.
+        const inherited = Object.create({ attachments: [{ id: "proto" }] }) as Record<
+          string,
+          unknown
+        >;
+        Object.defineProperty(inherited, "hidden", { value: 1, enumerable: false });
+        await drafts.set("inherited", inherited);
+        expect((await inventory()).find((row) => row.sessionId === "inherited")?.draft).toEqual({
+          attachments: [],
+        });
+
+        // Atomic rollback when index update fails leaves draft, index, and guard clean.
+        await drafts.set("atomic", { text: "v1", attachments: [{ id: "a1" }] });
+        await store.db
+          .exec(`CREATE TRIGGER forbid_atomic_update BEFORE UPDATE ON composer_draft_files
+          WHEN OLD.session_id='atomic'
+          BEGIN SELECT RAISE(ABORT,'blocked index update'); END;`);
+        await expect(
+          drafts.set("atomic", { text: "v2", attachments: [{ id: "a2" }] }),
+        ).rejects.toThrow("blocked index update");
+        await store.db.exec("DROP TRIGGER forbid_atomic_update");
+        expect(
+          (await drafts.list()).drafts.find((row) => row.sessionId === "atomic")?.draft,
+        ).toEqual({ text: "v1", attachments: [{ id: "a1" }] });
+        expect((await inventory()).find((row) => row.sessionId === "atomic")?.draft).toEqual({
+          attachments: [{ id: "a1" }],
+        });
+        expect(
+          await store.db.prepare("SELECT COUNT(*) AS count FROM composer_draft_index_guard").get(),
+        ).toEqual({ count: 0 });
+
+        // Simulate an older Host after downgrade writing directly to composer_drafts without
+        // touching composer_draft_files or composer_draft_index_guard.
+        await store.db
+          .prepare(
+            "INSERT INTO composer_drafts(session_id,draft_json,updated_at) VALUES(?,?,?) ON CONFLICT(session_id) DO UPDATE SET draft_json=excluded.draft_json, updated_at=excluded.updated_at",
+          )
+          .run(
+            "atomic",
+            JSON.stringify({ text: "downgraded", attachments: [{ id: "old-host" }] }),
+            99,
+          );
+        expect((await inventory()).find((row) => row.sessionId === "atomic")?.draft).toEqual({
+          attachments: [{ id: "old-host" }],
+        });
+        await store.db.prepare("DELETE FROM composer_drafts WHERE session_id='atomic'").run();
+        expect((await inventory()).find((row) => row.sessionId === "atomic")).toBeUndefined();
+
+        // Corrupt or unknown attachment shapes written via drafts.set() must block claim release.
+        const sparse: unknown[] = [];
+        sparse[1] = { id: "after-hole" };
+        for (const badDraft of [
+          { attachments: null },
+          { attachments: "invalid" },
+          { attachments: [null] },
+          { attachments: [{}] },
+          { attachments: [{ id: "" }] },
+          { attachments: [{ id: 123 }] },
+          { attachments: sparse },
+        ]) {
+          await drafts.set("bad-shape", badDraft as Record<string, unknown>);
+          await expect(inventory()).rejects.toThrow("Invalid saved attachment inventory");
+        }
+        await drafts.clear("bad-shape");
+        expect(await inventory()).not.toHaveLength(0);
+      } finally {
+        await store.close();
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("indexes existing and imported attachment references and fails closed on corrupt inventory", async () => {
+    const store = memoryStore();
+    await store.ready;
+    await store.db
+      .exec(`CREATE TABLE composer_drafts(session_id TEXT PRIMARY KEY,draft_json TEXT NOT NULL,updated_at INTEGER NOT NULL);
+      INSERT INTO composer_drafts VALUES ('old','{"attachments":[{"id":"kept"}]}',1)`);
+    const drafts = new ComposerDrafts(store);
+    await drafts.ready;
+    const inventory = async () => (await drafts.list({ scope: "attachments" })).drafts;
+    expect(await inventory()).toEqual([
+      { sessionId: "old", draft: { attachments: [{ id: "kept" }] } },
+    ]);
+    await store.db
+      .exec(`INSERT OR IGNORE INTO composer_drafts VALUES ('imported','{"attachments":[{"id":"extra"}]}',2);
+      UPDATE composer_drafts SET draft_json='{"attachments":[]}' WHERE session_id='old'`);
+    expect(await inventory()).toHaveLength(2);
+    expect((await inventory()).find((row) => row.sessionId === "old")?.draft.attachments).toEqual(
+      [],
+    );
+    await drafts.clear("old");
+    expect(await inventory()).toEqual([
+      { sessionId: "imported", draft: { attachments: [{ id: "extra" }] } },
+    ]);
+    await store.db.exec("DELETE FROM composer_draft_files");
+    await expect(inventory()).rejects.toThrow("Invalid saved attachment inventory");
+    await store.db.exec("UPDATE composer_drafts SET draft_json='{'");
+    await expect(inventory()).rejects.toThrow("Invalid saved attachment inventory");
+  });
+  it("keeps unrelated draft bytes out of relay, presence and attachment reads", async () => {
+    const store = memoryStore();
+    const drafts = new ComposerDrafts(store);
+    const file = { id: "image", data: "x".repeat(200000) };
+    await drafts.set("other", { attachments: [file] });
+    await drafts.set("shell", { text: "saved", attachments: [{ id: "pdf" }] });
+    await drafts.set("unsent:relay-a:shell", { relay: { text: "held" } });
+    expect((await drafts.list({ scope: "unsent" })).drafts).toEqual([
+      { sessionId: "unsent:relay-a:shell", draft: { relay: { text: "held" } } },
+    ]);
+    expect((await drafts.list({ scope: "ids" })).drafts.map((r) => r.draft)).toEqual([{}, {}, {}]);
+    const scoped = await drafts.list({ scope: "attachments", sessionId: "shell" });
+    expect(scoped.drafts.map((r) => r.sessionId).sort()).toEqual(["shell", "unsent:relay-a:shell"]);
+    expect(scoped.drafts.find((r) => r.sessionId === "shell")?.draft).toEqual({
+      attachments: [{ id: "pdf" }],
+    });
+    const global = await drafts.list({ scope: "attachments" });
+    expect(global.drafts.find((r) => r.sessionId === "other")?.draft).toEqual({
+      attachments: [{ id: "image" }],
+    });
+    await drafts.set("other", { attachments: "invalid" });
+    await expect(drafts.list({ scope: "attachments" })).rejects.toThrow();
+    const plan = await store.db
+      .prepare(
+        "EXPLAIN QUERY PLAN SELECT session_id,draft_json FROM composer_drafts ORDER BY updated_at DESC",
+      )
+      .all();
+    expect(plan.some((row) => String(row.detail).includes("TEMP B-TREE"))).toBe(false);
+  });
   it("lists newest first, replaces per conversation, clears and moves the revision", async () => {
     let clock = 100;
     const drafts = new ComposerDrafts(memoryStore(), () => clock);
@@ -74,6 +389,119 @@ describe("composer drafts", () => {
       .prepare("INSERT INTO composer_drafts(session_id,draft_json,updated_at) VALUES('bad','{',?)")
       .run(Date.now() + 1000);
     expect((await drafts.list()).drafts.map((entry) => entry.sessionId)).toEqual(["ok"]);
+  });
+
+  it("reads the full draft list without a SQLite temp B-tree sort and keeps narrow scopes narrow", async () => {
+    const store = memoryStore();
+    let clock = 100;
+    const drafts = new ComposerDrafts(store, () => clock);
+    await drafts.set("older", {
+      text: "first",
+      attachments: [{ id: "a", data: "x".repeat(4096) }],
+    });
+    clock = 200;
+    await drafts.set("newer", { text: "second" });
+    clock = 150;
+    await drafts.set("unsent:relay-1", { text: "held" });
+
+    // Remove the updated_at index so any SQL ORDER BY updated_at would spill to a temp B-tree.
+    await store.db.exec("DROP INDEX IF EXISTS composer_drafts_updated");
+
+    const captureSql = async (run: () => Promise<unknown>): Promise<string[]> => {
+      const prepared: string[] = [];
+      const originalPrepare = store.db.prepare.bind(store.db);
+      const spy = vi.spyOn(store.db, "prepare").mockImplementation((sql: string) => {
+        prepared.push(sql);
+        return originalPrepare(sql);
+      });
+      try {
+        await run();
+      } finally {
+        spy.mockRestore();
+      }
+      return prepared;
+    };
+
+    const explain = async (sql: string) =>
+      (await store.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all()).map((row) => String(row.detail));
+
+    const fullQueries = await captureSql(() => drafts.list());
+    expect(fullQueries).toHaveLength(1);
+    const fullPlan = await explain(fullQueries[0]!);
+    expect(fullPlan.some((detail) => detail.includes("TEMP B-TREE"))).toBe(false);
+    expect((await drafts.list()).drafts.map((entry) => entry.sessionId)).toEqual([
+      "newer",
+      "unsent:relay-1",
+      "older",
+    ]);
+
+    const unsentQueries = await captureSql(() => drafts.list({ scope: "unsent" }));
+    expect(unsentQueries).toHaveLength(1);
+    const unsentPlan = await explain(unsentQueries[0]!);
+    expect(unsentPlan.some((detail) => detail.includes("TEMP B-TREE"))).toBe(false);
+    expect(unsentPlan.some((detail) => detail.includes("SEARCH composer_drafts"))).toBe(true);
+
+    const idsQueries = await captureSql(() => drafts.list({ scope: "ids" }));
+    expect(idsQueries).toHaveLength(1);
+    expect(idsQueries[0]).not.toContain("draft_json");
+    const idsPlan = await explain(idsQueries[0]!);
+    expect(idsPlan.some((detail) => detail.includes("TEMP B-TREE"))).toBe(false);
+    expect(idsPlan.some((detail) => detail.includes("COVERING INDEX"))).toBe(true);
+
+    const attachmentQueries = await captureSql(() => drafts.list({ scope: "attachments" }));
+    expect(attachmentQueries).toHaveLength(1);
+    expect(attachmentQueries[0]).not.toContain("draft_json");
+    const attachmentPlan = await explain(attachmentQueries[0]!);
+    expect(attachmentPlan.some((detail) => detail.includes("TEMP B-TREE"))).toBe(false);
+  });
+
+  it("sorts full and unsent drafts stably by timestamp and handles ties and malformed rows", async () => {
+    const store = memoryStore();
+    const drafts = new ComposerDrafts(store);
+    await drafts.ready;
+    const insertRaw = (sessionId: string, draftJson: string, updatedAt: number | string) =>
+      store.db
+        .prepare("INSERT INTO composer_drafts(session_id,draft_json,updated_at) VALUES(?,?,?)")
+        .run(sessionId, draftJson, updatedAt);
+
+    // Place malformed timestamps between older and newer rows so a NaN comparator breaks order.
+    await insertRaw("old-1", JSON.stringify({ text: "old-1" }), 100);
+    await insertRaw("bad-ts-text", JSON.stringify({ text: "bad-ts-text" }), "not-a-timestamp");
+    await insertRaw("tie-first", JSON.stringify({ text: "tie-first" }), 200);
+    await insertRaw("bad-ts-empty", JSON.stringify({ text: "bad-ts-empty" }), "");
+    await insertRaw("tie-second", JSON.stringify({ text: "tie-second" }), 200);
+    await insertRaw("old-2", JSON.stringify({ text: "old-2" }), 100);
+    await insertRaw("bad-json", "{", 999);
+    await insertRaw("array-json", "[1,2]", 998);
+    await insertRaw("null-json", "null", 997);
+    await insertRaw("newest", JSON.stringify({ text: "newest" }), 300);
+    await store.db.exec(
+      `INSERT INTO composer_drafts(session_id,draft_json,updated_at) VALUES('bad-ts-inf','{"text":"inf"}',9e999)`,
+    );
+
+    expect((await drafts.list()).drafts.map((entry) => entry.sessionId)).toEqual([
+      "newest",
+      "tie-first",
+      "tie-second",
+      "old-1",
+      "old-2",
+      "bad-ts-text",
+      "bad-ts-empty",
+      "bad-ts-inf",
+    ]);
+
+    // Exercise unsent scope with ties, malformed timestamps in PK order, and malformed bodies.
+    await insertRaw("unsent:a", JSON.stringify({ text: "u-old" }), 100);
+    await insertRaw("unsent:b", JSON.stringify({ text: "u-bad-ts" }), "not-a-timestamp");
+    await insertRaw("unsent:c", JSON.stringify({ text: "u-tie-1" }), 200);
+    await insertRaw("unsent:d", JSON.stringify({ text: "u-tie-2" }), 200);
+    await insertRaw("unsent:e", "[1]", 999);
+    await insertRaw("unsent:f", "{", 998);
+    await insertRaw("unsent:z", JSON.stringify({ text: "u-newest" }), 300);
+
+    expect((await drafts.list({ scope: "unsent" })).drafts.map((entry) => entry.sessionId)).toEqual(
+      ["unsent:z", "unsent:c", "unsent:d", "unsent:a", "unsent:b"],
+    );
   });
 });
 

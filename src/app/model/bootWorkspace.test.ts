@@ -31,8 +31,8 @@ beforeEach(() => {
   store.isSessionDeleted.mockReturnValue(false);
 });
 
-function savedWorkspace() {
-  const sessions = Array.from({ length: 10 }, (_, index) => ({
+function savedWorkspace(count = 10) {
+  const sessions = Array.from({ length: count }, (_, index) => ({
     ...newSession("codex", "/repo"),
     id: `session-${index}`,
     blocks: [{ id: `user-${index}`, role: "user" as const, text: "Hello" }],
@@ -257,5 +257,77 @@ it("reports a deferred history timeout without overwriting a newly restored queu
     release(sessions[1]);
     detach();
     vi.useRealTimers();
+  }
+});
+
+it("retries deferred local hydration once after a local Host update interruption", async () => {
+  const sessions = savedWorkspace();
+  let failedOnce = false;
+  store.getSession.mockImplementation(async (id: string) => {
+    if (id === sessions[1].id && !failedOnce) {
+      failedOnce = true;
+      throw new Error(
+        "Machine is unreachable. This app is updating bycoda Host on this computer; it answers again in about a minute.",
+      );
+    }
+    return sessions.find((session) => session.id === id) ?? null;
+  });
+  const lifecycle = await import("./appLifecycle");
+  const restored = (await lifecycle.loadResumedWorkspace())!;
+  const state = await import("../../features/sessions/model/sessionsStore");
+  state.resetSessionsStore(restored.sessions);
+  const detach = lifecycle.setQuitWorkspace(
+    state.getSessions,
+    () => restored.tabs,
+    () => restored.activeTabId,
+    () => restored.projectCwd,
+    () => [],
+    () => new Map(),
+    vi.fn(),
+  );
+  try {
+    await vi.waitFor(() =>
+      expect(state.getSessions().find((session) => session.id === sessions[1].id)?.blocks).toBe(
+        sessions[1].blocks,
+      ),
+    );
+    const hydrated = state.getSessions().find((session) => session.id === sessions[1].id);
+    expect(hydrated?.historyLoading).not.toBe(true);
+    expect(hydrated?.historyLoadError).toBeUndefined();
+  } finally {
+    detach();
+  }
+});
+
+it("batches deferred inactive-tab hydration into bounded shell commits", async () => {
+  const sessions = savedWorkspace(40);
+  const lifecycle = await import("./appLifecycle");
+  const restored = (await lifecycle.loadResumedWorkspace())!;
+  const state = await import("../../features/sessions/model/sessionsStore");
+  state.resetSessionsStore(restored.sessions);
+  let shellNotifications = 0;
+  const unsubscribe = state.subscribeShell(() => {
+    shellNotifications += 1;
+  });
+  const detach = lifecycle.setQuitWorkspace(
+    state.getSessions,
+    () => restored.tabs,
+    () => restored.activeTabId,
+    () => restored.projectCwd,
+    () => [],
+    () => new Map(),
+    vi.fn(),
+  );
+  try {
+    await vi.waitFor(() =>
+      expect(state.getSessions().every((session) => !session.historyLoading)).toBe(true),
+    );
+    expect(state.getSessions().length).toBe(sessions.length);
+    expect(state.getSessions().at(-1)?.blocks).toBe(sessions.at(-1)?.blocks);
+    // 39 inactive tabs hydrated via deferred reads must batch instead of triggering 39 root shell commits.
+    expect(shellNotifications).toBeLessThanOrEqual(4);
+  } finally {
+    unsubscribe();
+    detach();
   }
 });

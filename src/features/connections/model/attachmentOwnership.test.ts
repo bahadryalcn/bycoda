@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, expect, it, vi } from "vitest";
 import {
+  ATTACHMENT_CLAIM_RENEWAL_MS,
   AttachmentOwnership,
   attachmentOwnerId,
   attachmentOwnershipScope,
@@ -230,6 +231,30 @@ it("batches claims and releases at the protocol limit", async () => {
   for (const [, params] of request.mock.calls)
     expect((params as { ids: string[] }).ids.length).toBeLessThanOrEqual(20);
 });
+it("keeps a closed window's claims when lazy inventory is unavailable", async () => {
+  const request = vi.fn(async (_method: string, _params?: unknown) => ({ claims: [] }));
+  const machine = "machine-incomplete";
+  const old = ownedScope(machine, JSON.stringify(["desktop-queue", "chat", "closed"]), request);
+  await old.acquire("queue", ["file"]);
+  windows.live = ["main"];
+  const current = ownedScope(machine, attachmentOwnerId("desktop-queue", "chat"), request);
+  request.mockClear();
+  await expect(
+    retireClosedAttachmentOwners(
+      machine,
+      "host",
+      current,
+      async () => {
+        throw new Error("Inventory unavailable");
+      },
+      request,
+      store,
+    ),
+  ).rejects.toThrow("Inventory unavailable");
+  expect(request).not.toHaveBeenCalled();
+  expect(await old.sourceIds(() => true)).toEqual(new Set(["file"]));
+});
+
 it("acquires surviving references before retiring a closed window, preserving live other owners", async () => {
   const request = vi.fn(async (_method: string, _params?: unknown) => ({ claims: [] }));
   const old = ownedScope(
@@ -354,4 +379,254 @@ it("pages through host claims and bounds orphan releases to twenty IDs", async (
   const releases = request.mock.calls.filter(([method]) => method === "attachments.release");
   expect(pages).toBe(2);
   expect(releases).toHaveLength(11);
+});
+
+it("claims only newly added IDs across incremental reconciles, skips unchanged reconciles, and releases in one batch", async () => {
+  const ids = Array.from(
+    { length: 20 },
+    (_, index) => `aaaaaaaa-aaaa-4aaa-8aaa-${index.toString(16).padStart(12, "0")}`,
+  );
+  const request = vi.fn(async (_method: string, _params?: Record<string, unknown>) => ({
+    claims: [],
+  }));
+  const write = vi.spyOn(store, "write");
+  const scope = ownership("owner", "incremental-20", request);
+
+  for (let i = 0; i < ids.length; i++) {
+    await scope.reconcileDurable({ draft: ids.slice(0, i + 1) });
+  }
+
+  const claimCalls = request.mock.calls.filter(([method]) => method === "attachments.claim");
+  const inventoryCalls = request.mock.calls.filter(([method]) => method === "attachments.claims");
+  expect(claimCalls).toHaveLength(20);
+  expect(inventoryCalls).toHaveLength(1);
+  expect(claimCalls.flatMap(([, params]) => params?.ids as string[])).toEqual(ids);
+  expect(new Set(claimCalls.map(([, params]) => params?.claimId))).toHaveLength(1);
+  expect(write).toHaveBeenCalledTimes(20);
+
+  request.mockClear();
+  write.mockClear();
+  for (let i = 0; i < 10; i++) {
+    await scope.reconcileDurable({ draft: ids });
+  }
+  expect(request).not.toHaveBeenCalled();
+  expect(write).not.toHaveBeenCalled();
+
+  await scope.reconcileDurable({ draft: [] });
+  const releaseCalls = request.mock.calls.filter(([method]) => method === "attachments.release");
+  expect(releaseCalls).toHaveLength(1);
+  expect(releaseCalls[0][1]?.ids).toEqual(ids);
+  expect(await store.list("")).toHaveLength(0);
+});
+
+it("renews claims and re-audits host inventory after the renewal interval or a backward clock jump", async () => {
+  let now = 1_000_000;
+  const ids = Array.from(
+    { length: 20 },
+    (_, index) => `bbbbbbbb-bbbb-4bbb-8bbb-${index.toString(16).padStart(12, "0")}`,
+  );
+  const request = vi.fn(async (_method: string, _params?: Record<string, unknown>) => ({
+    claims: [],
+  }));
+  const scope = new AttachmentOwnership("owner", "renewal", request, store, undefined, () => now);
+  for (let i = 0; i < ids.length; i++) {
+    await scope.reconcileDurable({ draft: ids.slice(0, i + 1) });
+  }
+
+  request.mockClear();
+  now += ATTACHMENT_CLAIM_RENEWAL_MS - 1;
+  await scope.reconcileDurable({ draft: ids });
+  expect(request).not.toHaveBeenCalled();
+
+  now += 1;
+  await scope.reconcileDurable({ draft: ids });
+  expect(request.mock.calls.map(([method]) => method)).toEqual([
+    "attachments.claim",
+    "attachments.claims",
+  ]);
+  expect(request.mock.calls[0][1]?.ids).toEqual(ids);
+
+  request.mockClear();
+  now -= 60_000;
+  await scope.reconcileDurable({ draft: ids });
+  expect(request.mock.calls.map(([method]) => method)).toEqual([
+    "attachments.claim",
+    "attachments.claims",
+  ]);
+});
+
+it("retries only unconfirmed claims and failed host audits without dropping orphans on save failure", async () => {
+  const { control, wrapped } = failingStore(store);
+  let failClaimFor: string | undefined = "file-b";
+  let failClaims = false;
+  let remoteClaims: Array<{ id: string; claimId: string }> = [];
+  const request = vi.fn(async (method: string, params: Record<string, unknown>) => {
+    if (
+      method === "attachments.claim" &&
+      failClaimFor &&
+      (params.ids as string[]).includes(failClaimFor)
+    )
+      throw new Error("claim offline");
+    if (method === "attachments.claims") {
+      if (failClaims) throw new Error("claims offline");
+      return { claims: remoteClaims };
+    }
+    return {};
+  });
+  const scope = ownership("owner", "retry-partial", request, wrapped);
+  await scope.reconcileDurable({ draft: ["file-a"] });
+
+  request.mockClear();
+  await expect(scope.reconcileDurable({ draft: ["file-a", "file-b"] })).rejects.toThrow(
+    "claim offline",
+  );
+  expect(request.mock.calls.map(([method, params]) => [method, params.ids])).toEqual([
+    ["attachments.claim", ["file-b"]],
+  ]);
+
+  failClaimFor = undefined;
+  request.mockClear();
+  await scope.reconcileDurable({ draft: ["file-a", "file-b"] });
+  expect(request.mock.calls.map(([method, params]) => [method, params.ids])).toEqual([
+    ["attachments.claim", ["file-b"]],
+  ]);
+
+  // A failed initial host audit must retry on the next reconcile without re-claiming confirmed IDs.
+  const fresh = ownership("owner-audit", "retry-audit", request, wrapped);
+  failClaims = true;
+  remoteClaims = [{ id: "orphan", claimId: "old-gen" }];
+  await expect(fresh.reconcileDurable({ draft: ["live"] })).rejects.toThrow("claims offline");
+  failClaims = false;
+  // If saving the discovered orphan release fails, the next reconcile must re-audit and still release it.
+  let writes = 0;
+  const originalWrite = wrapped.write;
+  wrapped.write = async (key, value, version) => {
+    writes++;
+    if (writes === 1) return Promise.reject(new Error("conflict"));
+    return originalWrite(key, value, version);
+  };
+  request.mockClear();
+  await expect(fresh.reconcileDurable({ draft: ["live"] })).rejects.toThrow("conflict");
+  expect(request.mock.calls.map(([method]) => method)).toEqual(["attachments.claims"]);
+  wrapped.write = originalWrite;
+  control.fail = false;
+  request.mockClear();
+  await fresh.reconcileDurable({ draft: ["live"] });
+  expect(request.mock.calls.map(([method]) => method)).toEqual([
+    "attachments.claims",
+    "attachments.release",
+  ]);
+  expect(request).toHaveBeenLastCalledWith("attachments.release", {
+    ownerId: "owner-audit",
+    claimId: "old-gen",
+    ids: ["orphan"],
+  });
+});
+
+it("rotates the shared claim generation after any release so a delayed release cannot drop a re-added ID", async () => {
+  const request = vi.fn(async (_method: string, _params?: Record<string, unknown>) => ({
+    claims: [],
+  }));
+  const scope = ownership("owner", "rotate-after-release", request);
+  await scope.reconcileDurable({ draft: ["file-a"] });
+  await scope.reconcileDurable({ draft: ["file-a", "file-b"] });
+  const firstGen = await scope.claimId("file-a");
+  expect(await scope.claimId("file-b")).toBe(firstGen);
+
+  await scope.reconcileDurable({ draft: ["file-a"] });
+  await scope.reconcileDurable({ draft: ["file-a", "file-b"] });
+  expect(await scope.claimId("file-a")).toBe(firstGen);
+  expect(await scope.claimId("file-b")).not.toBe(firstGen);
+});
+
+it("re-repairs after an external ledger write and re-audits after an unadopted cacheClaimId", async () => {
+  let remoteClaims: Array<{ id: string; claimId: string }> = [];
+  const request = vi.fn(async (method: string) =>
+    method === "attachments.claims" ? { claims: remoteClaims } : {},
+  );
+  const primary = ownership("owner", "external-and-cache", request);
+  const secondary = ownership("owner", "external-and-cache", request);
+  await primary.reconcileDurable({ draft: ["file-a"] });
+
+  // A paired cacheClaimId + adoptClaimed does not trigger a redundant host audit.
+  request.mockClear();
+  const paired = await primary.cacheClaimId();
+  await primary.adoptClaimed("cache", [], paired);
+  await primary.reconcileDurable({ draft: ["file-a"] });
+  expect(request).not.toHaveBeenCalled();
+
+  // An unadopted cacheClaimId (lost/stale queue reply) forces a host audit on the next reconcile.
+  const staleGen = await primary.cacheClaimId();
+  remoteClaims = [{ id: "stale-export", claimId: staleGen }];
+  await primary.reconcileDurable({ draft: ["file-a"] });
+  expect(request.mock.calls.map(([method]) => method)).toEqual([
+    "attachments.claims",
+    "attachments.release",
+  ]);
+  expect(request).toHaveBeenLastCalledWith("attachments.release", {
+    ownerId: "owner",
+    claimId: staleGen,
+    ids: ["stale-export"],
+  });
+
+  // Another instance mutating the shared ledger invalidates cached confirmation/audit state.
+  remoteClaims = [];
+  await secondary.retain("other", ["file-b"]);
+  request.mockClear();
+  await primary.reconcileDurable({ draft: ["file-a"], other: ["file-b"] });
+  expect(request.mock.calls.map(([method]) => method)).toEqual([
+    "attachments.claim",
+    "attachments.claims",
+  ]);
+});
+
+it("retires a closed owner with one host claims scan and skips window lookup when no sibling exists", async () => {
+  const tauriWindow = await import("@tauri-apps/api/window");
+  const getAllWindowsSpy = vi.spyOn(tauriWindow, "getAllWindows");
+  const request = vi.fn(async (method: string, params: Record<string, unknown>) =>
+    method === "attachments.claims" && params.ownerId?.toString().includes('"closed"')
+      ? { claims: [{ id: "host-only", claimId: "lost-save" }] }
+      : { claims: [] },
+  );
+  const current = ownedScope(
+    "machine-single",
+    attachmentOwnerId("composer", "solo-shell"),
+    request,
+  );
+  expect(
+    await retireClosedAttachmentOwners("machine-single", "host", current, {}, request, store),
+  ).toBe(false);
+  expect(getAllWindowsSpy).not.toHaveBeenCalled();
+
+  const old = ownedScope(
+    "machine-single",
+    JSON.stringify(["composer", "solo-shell", "closed"]),
+    request,
+  );
+  await old.acquire("draft", ["held"]);
+  request.mockClear();
+  expect(
+    await retireClosedAttachmentOwners(
+      "machine-single",
+      "host",
+      current,
+      { draft: ["held", "host-only"] },
+      request,
+      store,
+    ),
+  ).toBe(true);
+  expect(
+    request.mock.calls.filter(
+      ([method, params]) => method === "attachments.claims" && params.ownerId === old.ownerId,
+    ),
+  ).toHaveLength(1);
+  expect(
+    request.mock.calls
+      .filter(
+        ([method, params]) => method === "attachments.release" && params.ownerId === old.ownerId,
+      )
+      .flatMap(([, params]) => params.ids as string[])
+      .sort(),
+  ).toEqual(["held", "host-only"]);
+  getAllWindowsSpy.mockRestore();
 });

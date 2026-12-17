@@ -147,6 +147,24 @@ export class HostNotes {
     };
   }
 
+  /** Preserve the first library page and check ownership and content in one read. */
+  async assistantNotes(): Promise<HostNote[]> {
+    await this.ready;
+    return this.store.db.readScope(async () => {
+      const rows = await this.store.db
+        .prepare(
+          `SELECT ${NOTE_COLUMNS} FROM notes
+         WHERE id IN (SELECT id FROM notes ORDER BY content_updated_at DESC,id ASC LIMIT 500)
+           AND nullif(source_cwd,'') IS NULL AND nullif(source_session_id,'') IS NULL
+           AND EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(tags_json)
+             THEN CASE WHEN json_type(tags_json)='array' THEN tags_json END END) WHERE value='assistant')
+         ORDER BY content_updated_at DESC,id ASC LIMIT 100`,
+        )
+        .all();
+      return rows.map(noteFromRow);
+    });
+  }
+
   async get(raw: unknown, sourceCwd?: string): Promise<HostNote | null> {
     const id = noteIdentifier(raw);
     await this.ready;

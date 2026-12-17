@@ -292,7 +292,7 @@ describe("keeping a follow-up the host did not take", () => {
   it("waits for a claim in flight and then stores the message, paused when asked", async () => {
     vi.useFakeTimers();
     await claimInFlight();
-    expect(current.queue.claim).toBeDefined();
+    expect(current.queue).toHaveProperty("claim.id", "a");
     let kept: boolean | undefined;
     await act(async () => {
       void current.keep(draft, true).then((value) => (kept = value));
@@ -459,5 +459,349 @@ describe("a failed queue read", () => {
     expect(current.failure).toBeUndefined();
     expect(mocks.request.mock.calls.every((call) => String(call[1]).endsWith(".get"))).toBe(true);
     expect(saved.messages).toHaveLength(1);
+  });
+});
+
+describe("render stability on unchanged polls", () => {
+  it("does not re-render or replace the queue reference when polls return unchanged state with advancing hostTime", async () => {
+    await act(async () => root.unmount());
+    vi.useFakeTimers();
+    let hostTime = 1_000_000;
+    mocks.request.mockReset().mockImplementation(async () => {
+      hostTime += 15_000;
+      return { ...structuredClone(saved), leased: true, hostTime };
+    });
+    let renders = 0;
+    function CountingProbe() {
+      renders++;
+      current = useSharedRemoteQueue("chat", "machine", "host", true, wakeToken);
+      return null;
+    }
+    root = createRoot(document.createElement("div"));
+    await act(async () => root.render(createElement(CountingProbe)));
+    expect(current.loaded).toBe(true);
+
+    const rendersAfterLoad = renders;
+    const queueAfterLoad = current.queue;
+    mocks.request.mockClear();
+
+    for (let i = 0; i < 4; i++) {
+      await act(async () => void (await vi.advanceTimersByTimeAsync(REMOTE_QUEUE_SAFETY_MS)));
+    }
+    expect(mocks.request).toHaveBeenCalledTimes(4);
+    expect(renders).toBe(rendersAfterLoad);
+    expect(current.queue).toBe(queueAfterLoad);
+
+    // A real Host metadata update still triggers a re-render and updates holdReason.
+    saved = { ...saved, holdReason: "Provider crashed", revision: saved.revision + 1 };
+    await act(async () => void (await vi.advanceTimersByTimeAsync(REMOTE_QUEUE_SAFETY_MS)));
+    expect(renders).toBeGreaterThan(rendersAfterLoad);
+    expect(current.queue).not.toBe(queueAfterLoad);
+    expect(queueHoldReason("chat")).toBe("Provider crashed");
+  });
+});
+
+describe("hidden tab and hidden window polling", () => {
+  const getReads = () =>
+    mocks.request.mock.calls.filter((call) => String(call[1]).endsWith(".get")).length;
+  const advance = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+
+  it("stops routine reads across 8 idle hidden tabs in a visible document and on online while window hidden", async () => {
+    await act(async () => root.unmount());
+    vi.useFakeTimers();
+    saved = { messages: [], revision: 1 };
+    const hooks = new Map<string, ReturnType<typeof useSharedRemoteQueue>>();
+    function TabSlot({ id, visible, live }: { id: string; visible: boolean; live: boolean }) {
+      hooks.set(id, useSharedRemoteQueue(id, "machine", "host", true, "idle:", { visible, live }));
+      return null;
+    }
+    function MultiTabs({
+      visibleTabs,
+      liveTabs = [],
+    }: {
+      visibleTabs: number[];
+      liveTabs?: number[];
+    }) {
+      return createElement(
+        "div",
+        null,
+        Array.from({ length: 8 }, (_, i) =>
+          createElement(TabSlot, {
+            key: `chat-${i}`,
+            id: `chat-${i}`,
+            visible: visibleTabs.includes(i),
+            live: liveTabs.includes(i),
+          }),
+        ),
+      );
+    }
+
+    // First mount all 8 tabs as visible so they load, then hide all 8 tabs.
+    mocks.request.mockClear();
+    root = createRoot(document.createElement("div"));
+    await act(async () =>
+      root.render(createElement(MultiTabs, { visibleTabs: [0, 1, 2, 3, 4, 5, 6, 7] })),
+    );
+    expect(getReads()).toBe(8);
+    mocks.request.mockClear();
+
+    await act(async () => root.render(createElement(MultiTabs, { visibleTabs: [] })));
+    // 1 minute with 8 hidden idle tabs in a visible document: 0 syncs (previously 32/min).
+    await advance(60_000);
+    expect(getReads()).toBe(0);
+
+    // 1 visible tab + 7 hidden idle tabs over 1 minute: only the visible tab polls (4/min).
+    await act(async () => root.render(createElement(MultiTabs, { visibleTabs: [0] })));
+    expect(getReads()).toBe(1);
+    mocks.request.mockClear();
+    await advance(60_000);
+    expect(getReads()).toBe(4);
+
+    // Window hidden + online event across 8 mounted idle hooks: 0 syncs (previously 8).
+    mocks.request.mockClear();
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    try {
+      await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+      await act(async () => window.dispatchEvent(new Event("online")));
+      await act(async () => notifyRemoteRecovered("host"));
+      await advance(60_000);
+      expect(getReads()).toBe(0);
+
+      // Window returns visible: only the 1 visible tab catches up, once.
+      hidden.mockReturnValue(false);
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        window.dispatchEvent(new Event("focus"));
+        await vi.advanceTimersToNextFrame();
+      });
+      expect(getReads()).toBe(1);
+    } finally {
+      hidden.mockRestore();
+    }
+  });
+
+  it("avoids initial routine reads on hidden idle mount and catches up once when shown", async () => {
+    await act(async () => root.unmount());
+    vi.useFakeTimers();
+    saved = { messages: [], revision: 1 };
+    let hook!: ReturnType<typeof useSharedRemoteQueue>;
+    function TabProbe({ visible, token }: { visible: boolean; token: string }) {
+      hook = useSharedRemoteQueue("hidden-tab", "machine", "host", true, token, { visible });
+      return null;
+    }
+
+    mocks.request.mockClear();
+    root = createRoot(document.createElement("div"));
+    await act(async () => root.render(createElement(TabProbe, { visible: false, token: ":" })));
+    // Initial snapshot arriving as idle must not wake a hidden idle tab either.
+    await act(async () => root.render(createElement(TabProbe, { visible: false, token: "idle:" })));
+    await advance(60_000);
+    expect(getReads()).toBe(0);
+    expect(hook.loaded).toBe(false);
+
+    // Switching to the tab + immediate window focus coalesces into one read.
+    await act(async () => {
+      root.render(createElement(TabProbe, { visible: true, token: "idle:" }));
+      window.dispatchEvent(new Event("focus"));
+      await vi.advanceTimersToNextFrame();
+    });
+    expect(getReads()).toBe(1);
+    expect(hook.loaded).toBe(true);
+  });
+
+  it("coalesces visibilitychange and focus into a single wake on return", async () => {
+    await act(async () => root.unmount());
+    vi.useFakeTimers();
+    saved = { messages: [], revision: 1 };
+    function VisibleProbe() {
+      current = useSharedRemoteQueue("chat", "machine", "host", true, wakeToken, { visible: true });
+      return null;
+    }
+    root = createRoot(document.createElement("div"));
+    await act(async () => root.render(createElement(VisibleProbe)));
+    mocks.request.mockClear();
+
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    try {
+      await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+      await advance(REMOTE_QUEUE_SAFETY_MS * 2);
+      expect(getReads()).toBe(0);
+
+      hidden.mockReturnValue(false);
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        window.dispatchEvent(new Event("focus"));
+        await vi.advanceTimersToNextFrame();
+      });
+      await advance(200);
+      expect(getReads()).toBe(1);
+
+      // A later standalone focus after the coalesce window still refreshes once.
+      await advance(300);
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+        await vi.advanceTimersToNextFrame();
+      });
+      expect(getReads()).toBe(2);
+    } finally {
+      hidden.mockRestore();
+    }
+  });
+
+  it("preserves active delivery, live/busy, leases, recovery and manual actions while hidden", async () => {
+    await act(async () => root.unmount());
+    vi.useFakeTimers();
+    let hook!: ReturnType<typeof useSharedRemoteQueue>;
+    function HiddenProbe({
+      sessionId = "active-chat",
+      visible = false,
+      live = false,
+      token = "idle:",
+    }: {
+      sessionId?: string;
+      visible?: boolean;
+      live?: boolean;
+      token?: string;
+    }) {
+      hook = useSharedRemoteQueue(sessionId, "machine", "host", true, token, { visible, live });
+      return null;
+    }
+
+    // 1. Active queue delivery keeps polling while tab and window are hidden, then stops once emptied.
+    saved = {
+      messages: [{ id: "m1", text: "queued", attachments: [] }],
+      status: "active",
+      revision: 1,
+    };
+    root = createRoot(document.createElement("div"));
+    await act(async () => root.render(createElement(HiddenProbe, { visible: true })));
+    mocks.request.mockClear();
+    await act(async () => root.render(createElement(HiddenProbe, { visible: false })));
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    try {
+      await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+      await advance(REMOTE_QUEUE_SAFETY_MS);
+      expect(getReads()).toBe(1);
+      // Online event also wakes an active hidden queue.
+      await act(async () => window.dispatchEvent(new Event("online")));
+      expect(getReads()).toBe(2);
+      // Once the Host drains the message, the hidden queue becomes idle and stops polling.
+      saved = { messages: [], revision: 2 };
+      await advance(REMOTE_QUEUE_SAFETY_MS);
+      expect(getReads()).toBe(3);
+      await advance(REMOTE_QUEUE_SAFETY_MS * 3);
+      expect(getReads()).toBe(3);
+
+      // 2. Manual action (enqueue + failed mutation retry) works while hidden.
+      mocks.request.mockRejectedValueOnce(new Error("offline"));
+      await act(async () => {
+        expect(hook.enqueue({ id: "m2", text: "manual", attachments: [] })).toBe(true);
+      });
+      await act(async () => window.dispatchEvent(new Event("online")));
+      expect(saved.messages.map((row) => row.id)).toEqual(["m2"]);
+
+      // Removing the last row while offline keeps retrying the pending mutation on online while hidden.
+      mocks.request.mockRejectedValueOnce(new Error("offline"));
+      await act(async () => {
+        expect(hook.remove("m2")).toBe(true);
+      });
+      expect(saved.messages.map((row) => row.id)).toEqual(["m2"]);
+      await act(async () => window.dispatchEvent(new Event("online")));
+      expect(saved.messages).toEqual([]);
+
+      // 3. Live/busy hidden tab wakes on turn start/end and then settles back to quiet once idle.
+      mocks.request.mockClear();
+      await act(async () =>
+        root.render(
+          createElement(HiddenProbe, { visible: false, live: true, token: "running:r1" }),
+        ),
+      );
+      expect(getReads()).toBe(1);
+      await advance(REMOTE_QUEUE_SAFETY_MS);
+      expect(getReads()).toBe(2);
+      // Turn ends: one final wake so follow-ups can drain, then quiet because queue is empty.
+      await act(async () =>
+        root.render(createElement(HiddenProbe, { visible: false, live: false, token: "idle:" })),
+      );
+      expect(getReads()).toBe(3);
+      await advance(REMOTE_QUEUE_SAFETY_MS * 3);
+      expect(getReads()).toBe(3);
+
+      // 4. Durable send journal recovery still initializes immediately on hidden mount.
+      await act(async () => root.unmount());
+      const recoveryKey = JSON.stringify(["host", "journal-chat", "remote"]);
+      await durable.store.write(
+        `${recoveryKey}:send`,
+        {
+          id: "m-journal",
+          clientId: "remote:test",
+          token: "tok-1",
+          accepted: null,
+        },
+        undefined,
+      );
+      saved = {
+        messages: [{ id: "m-journal", text: "unconfirmed", attachments: [] }],
+        status: "paused",
+        revision: 3,
+      };
+      mocks.request.mockClear();
+      root = createRoot(document.createElement("div"));
+      await act(async () =>
+        root.render(createElement(HiddenProbe, { sessionId: "journal-chat", visible: false })),
+      );
+      expect(getReads()).toBeGreaterThanOrEqual(1);
+      expect(hook.error).toContain("Delivery of a queued message is unknown");
+
+      // 5. Unconfirmed delivery (deliveryUnknown) on a paused hidden queue still polls while hidden.
+      await act(async () => root.unmount());
+      hidden.mockReturnValue(false);
+      saved = {
+        messages: [{ id: "m-doubt", text: "doubt", attachments: [], deliveryUnknown: true }],
+        status: "paused",
+        revision: 4,
+      };
+      root = createRoot(document.createElement("div"));
+      await act(async () =>
+        root.render(createElement(HiddenProbe, { sessionId: "doubt-chat", visible: true })),
+      );
+      expect(hook.loaded).toBe(true);
+      mocks.request.mockClear();
+      hidden.mockReturnValue(true);
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        root.render(createElement(HiddenProbe, { sessionId: "doubt-chat", visible: false }));
+      });
+      await advance(REMOTE_QUEUE_SAFETY_MS);
+      expect(getReads()).toBe(1);
+
+      // 6. Foreign drain lease on a hidden active queue still polls on safety/expiry.
+      await act(async () => root.unmount());
+      hidden.mockReturnValue(false);
+      saved = {
+        messages: [{ id: "m-lease", text: "leased", attachments: [] }],
+        status: "active",
+        revision: 5,
+        leased: true,
+        hostTime: Date.now(),
+        drain: { holder: "desktop:other", epoch: 1, expiresAt: Date.now() + 5_000 },
+      };
+      root = createRoot(document.createElement("div"));
+      await act(async () =>
+        root.render(createElement(HiddenProbe, { sessionId: "lease-chat", visible: true })),
+      );
+      expect(hook.loaded).toBe(true);
+      expect(hook.queue).toHaveProperty("drain.holder", "desktop:other");
+      mocks.request.mockClear();
+      hidden.mockReturnValue(true);
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        root.render(createElement(HiddenProbe, { sessionId: "lease-chat", visible: false }));
+      });
+      await advance(REMOTE_QUEUE_SAFETY_MS);
+      expect(getReads()).toBeGreaterThanOrEqual(1);
+    } finally {
+      hidden.mockRestore();
+    }
   });
 });

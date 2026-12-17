@@ -321,3 +321,45 @@ it("offers local file-manager reveal in the remote context menu", async () => {
   expect(actions.openLiveRemoteFolder).toHaveBeenCalledWith("remote://env/repo/assets");
   expect(document.querySelector('[role="dialog"]')).toBeNull();
 });
+
+it("avoids contextual fallback storms when remote direct stats are unavailable, while keeping valid resolution", async () => {
+  const { resetChatPathChecksForTests } = await import("../../files/model/chatPathChecks");
+  resetChatPathChecksForTests();
+  actions.statFiles.mockImplementation(async (paths: string[]) =>
+    paths.map((path) => ({ path, unavailable: new Error("offline") })),
+  );
+  await render(
+    "Klasör `remote://env/repo/assets/`: `alpha.p7s`, `beta.p7s`, `gamma.p7s`, `delta.p7s`.",
+    "remote://env/repo",
+  );
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  // Only the single batched direct stat ran; no fallback candidate storm followed.
+  expect(actions.statFiles).toHaveBeenCalledTimes(1);
+  expect(actions.statFiles.mock.calls[0]?.[0]).not.toContain("remote://env/repo/assets/alpha.p7s");
+
+  // Once the remote machine confirms direct paths are missing, fallback candidates batch together.
+  resetChatPathChecksForTests();
+  actions.statFiles.mockClear();
+  actions.statFiles.mockImplementation(async (paths: string[]) =>
+    paths.map((path) => ({
+      path,
+      mtimeMs: path === "remote://env/repo/assets/alpha.p7s" ? 1 : null,
+      isDir: path === "remote://env/repo/assets",
+    })),
+  );
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await render(
+    "Klasör `remote://env/repo/assets/`: `alpha.p7s`, `beta.p7s`, `gamma.p7s`, `delta.p7s`.",
+    "remote://env/repo",
+  );
+  await vi.waitFor(() => {
+    const links = [...container.querySelectorAll<HTMLElement>('code[role="link"]')];
+    expect(links.some((el) => el.textContent?.includes("alpha.p7s"))).toBe(true);
+  });
+  // One direct batch + one consolidated candidate batch (not 4 separate fallback calls).
+  expect(actions.statFiles.mock.calls.length).toBeLessThanOrEqual(2);
+});

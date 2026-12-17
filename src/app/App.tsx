@@ -7,6 +7,7 @@ import {
 } from "../features/connections/model/sessionMachineTarget";
 import {
   configureSessionWindowFocus,
+  SessionOwnerChanged,
   remoteSessionOwnershipKey,
   syncSessionWindowOwnership,
 } from "./model/sessionWindowOwnership";
@@ -2315,14 +2316,23 @@ function Workspace({
   );
 
   // Which conversations a live crew manages: the session surfaces lock their stop, delete and
-  // composer controls from this index.
-  const crewFeedCwds = useMemo(
-    () => [
-      sidebarCwd,
-      ...sessions.map((session) => session.cwd),
-      ...history.map((entry) => entry.cwd),
-    ],
-    [sidebarCwd, sessions, history],
+  // composer controls from this index. Deduplicate and keep reference identity stable so
+  // large history or session updates do not rebuild thousands of duplicate entries.
+  const crewFeedCwds = useStableValue(
+    useMemo(() => {
+      const unique: string[] = [];
+      const seen = new Set<string>();
+      const add = (cwd: string) => {
+        if (!cwd || cwd === "~" || seen.has(cwd)) return;
+        seen.add(cwd);
+        unique.push(cwd);
+      };
+      add(sidebarCwd);
+      for (const session of sessions) add(session.cwd);
+      for (const entry of history) add(entry.cwd);
+      return unique;
+    }, [sidebarCwd, sessions, history]),
+    shallowArrayEqual,
   );
 
   // `history` now spans every visited project; consumers that expect the
@@ -2594,9 +2604,7 @@ function Workspace({
           if (target.requireOwned) {
             // Still natively owned but its tab was closed: the turn runs here, so it reopens here.
             if (!focusOpenSession(localId) && !(await onSelectHistorySession(localId)))
-              throw new Error(
-                "The conversation is no longer open in this window. Retry opening it.",
-              );
+              throw new SessionOwnerChanged();
             if (target.inspectSessionId) setInspectedWorkerId(target.inspectSessionId);
           } else {
             await onOpenAutomationSession(localId, true);

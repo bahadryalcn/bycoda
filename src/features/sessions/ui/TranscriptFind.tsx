@@ -176,6 +176,7 @@ export const TranscriptFind = memo(function TranscriptFind({
 
   const onFindKey = useEffectEvent((event: KeyboardEvent) => {
     if (event.isComposing) return;
+    if (!open && !event.metaKey && !event.ctrlKey && !event.altKey) return;
     const target = event.target instanceof Element ? event.target : null;
     if (target?.closest(".cm-editor, .bycoda-terminal, [role='dialog'], [data-app-search]")) return;
     const mod = event.metaKey || event.ctrlKey;

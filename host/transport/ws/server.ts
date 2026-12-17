@@ -36,6 +36,7 @@ import {
 } from "../../../src/shared/model/host-contracts";
 import { HostDispatchError, type HostDispatchContext } from "../dispatch";
 import { createLogger } from "../../diagnostics/logger";
+import { trackRpc } from "../../diagnostics/loop-stall";
 import {
   heldPollWaitMs,
   runWithRequestTrace,
@@ -555,7 +556,10 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
     const deadline = setTimeout(() => controller.abort(new RequestExpired()), responseTimeoutMs);
     deadline.unref();
     let dispatchStarted = false;
+    let finishRpc: (() => void) | undefined;
+    let heldWaitMs = 0;
     try {
+      heldWaitMs = heldPollWaitMs(request.method, request.params ?? {});
       // A queued subscription control waits its admission time at most; nothing has run yet.
       if (laneLease)
         await laneLease.held(
@@ -719,6 +723,9 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
       // A queued budget slot may start this from another request's async context.
       const tracedAction: typeof action = (track) =>
         runWithRequestTrace(trace, () => action(track));
+      // Track only registered socket RPCs. End on cancellation even if a
+      // detached handler never settles, so it cannot defer prewarm forever.
+      finishRpc = trackRpc(request.method, undefined, heldWaitMs > 0);
       const result = await waitFor(
         workBudget.runScoped(peer.principal.id, tracedAction, control ? "control" : "read"),
         controller.signal,
@@ -880,13 +887,13 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
             : undefined,
         );
     } finally {
+      finishRpc?.();
       clearTimeout(deadline);
       const started = peer.inflight.get(request.id);
       // A slow request explains a later client deadline or interruption. `*.wait`
       // methods, and requests the Host holds (`waitMs`, such as the desktop command
       // take), are long polls: only time past the wait the Host really grants is slow.
       // Logging every held take buried the real stalls in the Host log.
-      const heldWaitMs = heldPollWaitMs(request.method, request.params ?? {});
       const thresholdMs = (limits.slowRequestMs ?? SLOW_REQUEST_MS) + heldWaitMs;
       trace.outcome ??= controller.signal.aborted
         ? requestOutcome(undefined, controller.signal, peer.closed)

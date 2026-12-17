@@ -14,6 +14,7 @@ import {
 } from "./noteImages";
 import {
   resolveNoteImagePath,
+  noteImageForDisplay,
   peekNoteImagePath,
   deleteNote,
   invalidateNotes,
@@ -300,6 +301,35 @@ describe("original image display continuation", () => {
     data.release();
     expect(writes).toBe(2);
   });
+  it("shares pending display reads only within the same profile and retries failures", async () => {
+    hostImages();
+    const asset = "/note-assets/owner/shared.png";
+    request.mockRejectedValueOnce(new Error("not ready"));
+    const results = await Promise.allSettled([
+      resolveNoteImagePath(asset),
+      resolveNoteImagePath(asset),
+    ]);
+    expect(results.map((result) => result.status)).toEqual(["rejected", "rejected"]);
+    expect(calls("notes.images.read")).toHaveLength(1);
+    const pending = resolveNoteImagePath(asset);
+    invalidateNoteImagePaths();
+    await Promise.all([pending, resolveNoteImagePath(asset), resolveNoteImagePath(asset)]);
+    expect(calls("notes.images.read")).toHaveLength(3);
+    expect(peekNoteImagePath(asset)).toBe(shown(asset));
+  });
+
+  it("bounds retained data URLs by size and releases their weight on reset", async () => {
+    hostImages();
+    request.mockResolvedValue({ mimeType: "image/png", dataBase64: "a".repeat(12 * 1024 * 1024) });
+    const assets = ["one", "two", "three"].map((id) => `/note-assets/owner/${id}.png`);
+    for (const asset of assets) await resolveNoteImagePath(asset);
+    expect(peekNoteImagePath(assets[0]!) === null).toBe(true);
+    expect(peekNoteImagePath(assets[1]!) !== null).toBe(true);
+    invalidateNoteImagePaths();
+    for (const asset of assets.slice(0, 2)) await resolveNoteImagePath(asset);
+    expect(peekNoteImagePath(assets[0]!) !== null).toBe(true);
+  });
+
   it("does not republish a path from an old pending profile generation after cache reset", async () => {
     hostImages();
     let resolve!: (image: ReturnType<typeof hostImage>) => void;
@@ -309,10 +339,12 @@ describe("original image display continuation", () => {
       }),
     );
     const pending = resolveNoteImagePath("/note-assets/original/old.png");
+    const display = noteImageForDisplay("/note-assets/original/old.png");
     invalidateNoteImagePaths();
     resolve(hostImage("old-profile"));
     // Preserve the actual Host outcome while retaining unverified application.
     expect(await pending).toBe(shown("old-profile"));
+    expect(await display).toBeUndefined();
     expect(peekNoteImagePath("/note-assets/original/old.png")).toBeNull();
     const data = await captureNotesInputs("target");
     expect(

@@ -40,21 +40,31 @@ function restoreRequest(raw: unknown): SubagentMessageRequest | undefined {
     : undefined;
 }
 
+type RelayRow = { sessionId?: unknown; draft?: { relay?: unknown } };
+
+export async function readRelayDrafts() {
+  const { drafts } = await localHostRequest<{ drafts: RelayRow[] }>("composerDrafts.list", {
+    scope: "unsent",
+  });
+  return drafts;
+}
+
+export function findSavedRelay(drafts: RelayRow[], sessionId: string, blockId: string) {
+  for (const { sessionId: row, draft } of drafts) {
+    const request = restoreRequest(draft?.relay);
+    if (
+      request?.blockId === blockId &&
+      row === rowOf(sessionId, request.messageId) &&
+      !settled.has(request.messageId)
+    )
+      return request;
+  }
+  return undefined;
+}
+
 export const savedRelays: RelayStorage = {
   async find(sessionId, blockId) {
-    const { drafts } = await localHostRequest<{
-      drafts: { sessionId?: unknown; draft?: { relay?: unknown } }[];
-    }>("composerDrafts.list");
-    for (const { sessionId: row, draft } of drafts) {
-      const request = restoreRequest(draft?.relay);
-      if (
-        request?.blockId === blockId &&
-        row === rowOf(sessionId, request.messageId) &&
-        !settled.has(request.messageId)
-      )
-        return request;
-    }
-    return undefined;
+    return findSavedRelay(await readRelayDrafts(), sessionId, blockId);
   },
   async save(sessionId, request) {
     const row = rowOf(sessionId, request.messageId);

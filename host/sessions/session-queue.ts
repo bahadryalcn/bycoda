@@ -152,6 +152,32 @@ export type SteerQueue = Pick<
   | "rowSource"
 >;
 
+/** Attachment ids referenced by one stored queue payload; fails closed on any corrupt shape. */
+function extractQueueAttachmentIds(payload: unknown): string[] {
+  if (typeof payload !== "string") throw new Error("Invalid saved queue attachment inventory");
+  const queue: unknown = JSON.parse(payload);
+  if (!queue || typeof queue !== "object" || Array.isArray(queue))
+    throw new Error("Invalid saved queue attachment inventory");
+  const messages = (queue as { messages?: unknown }).messages;
+  if (!Array.isArray(messages)) throw new Error("Invalid saved queue attachment inventory");
+  const ids = new Set<string>();
+  for (const message of messages) {
+    if (!message || typeof message !== "object" || Array.isArray(message))
+      throw new Error("Invalid saved queue attachment inventory");
+    const attachments = (message as { attachments?: unknown }).attachments;
+    if (!Array.isArray(attachments)) throw new Error("Invalid saved queue attachment inventory");
+    for (const file of attachments) {
+      if (!file || typeof file !== "object" || Array.isArray(file))
+        throw new Error("Invalid saved queue attachment inventory");
+      const id = (file as { id?: unknown }).id;
+      if (typeof id !== "string" || !id)
+        throw new Error("Invalid saved queue attachment inventory");
+      ids.add(id);
+    }
+  }
+  return [...ids];
+}
+
 /** Separate durable state: provider snapshots cannot erase it. */
 export class SessionQueues {
   /** Called after a queue was stored or deleted (not for lease renewals). */
@@ -446,23 +472,25 @@ export class SessionQueues {
   }
   /** Attachment ids of the saved queues (all, or the named ones), a plain read: no lease, no reaping. */
   async attachmentIds(sessionIds?: readonly string[]): Promise<Record<string, string[]>> {
-    return this.db.scope(async () => {
-      await this.ready;
-      const wanted = sessionIds && new Set(sessionIds);
-      const queues: Record<string, string[]> = {};
-      for (const row of await this.db
-        .prepare("SELECT session_id, payload FROM session_queues")
-        .all()) {
-        const id = String(row.session_id);
-        if (wanted && !wanted.has(id)) continue;
-        const queue = JSON.parse(String(row.payload)) as SharedQueue;
-        queues[id] = [
-          ...new Set(
-            queue.messages.flatMap((message) => message.attachments.map((file) => file.id)),
-          ),
-        ];
-      }
-      return queues;
+    await this.ready;
+    const wanted = sessionIds ? [...new Set(sessionIds)] : undefined;
+    return this.db.readScope(async () => {
+      if (wanted && !wanted.length) return {};
+      const rows =
+        wanted === undefined
+          ? await this.db.prepare("SELECT session_id, payload FROM session_queues").all()
+          : wanted.length === 1
+            ? await this.db
+                .prepare("SELECT session_id, payload FROM session_queues WHERE session_id=?")
+                .all(wanted[0]!)
+            : await this.db
+                .prepare(
+                  "SELECT session_id, payload FROM session_queues WHERE session_id IN (SELECT value FROM json_each(?))",
+                )
+                .all(JSON.stringify(wanted));
+      return Object.fromEntries(
+        rows.map((row) => [String(row.session_id), extractQueueAttachmentIds(row.payload)]),
+      );
     });
   }
   async get(id: string): Promise<SharedQueue> {

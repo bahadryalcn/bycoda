@@ -31,6 +31,23 @@ function sourceKey(source: WorkSource): string {
 export class WorkStorage {
   readonly ready: Promise<void>;
   private nextArchiveAt = 0;
+  private reservedGeneration = 0;
+  private pendingGeneration = 0;
+  private reservedEmpty = false;
+  private pendingEmpty = false;
+
+  get needsReconcile(): boolean {
+    return !this.reservedEmpty;
+  }
+
+  get needsSchedule(): boolean {
+    return !this.pendingEmpty || this.now() >= this.nextArchiveAt;
+  }
+
+  wake(): void {
+    this.pendingGeneration++;
+    this.pendingEmpty = false;
+  }
 
   constructor(
     readonly store: HostStore,
@@ -125,12 +142,20 @@ export class WorkStorage {
     return rows.map((row) => WorkRecordSchema.parse(JSON.parse(String(row.value))));
   }
 
-  listPending(): Promise<WorkRecord[]> {
-    return this.listQueue(`${PENDING} = 1`);
+  async listPending(): Promise<WorkRecord[]> {
+    const generation = this.pendingGeneration;
+    const rows = await this.listQueue(`${PENDING} = 1`);
+    if (rows.length > 0) this.pendingEmpty = false;
+    else if (generation === this.pendingGeneration) this.pendingEmpty = true;
+    return rows;
   }
 
-  listReserved(): Promise<WorkRecord[]> {
-    return this.listQueue(`${RESERVED} = 1`);
+  async listReserved(): Promise<WorkRecord[]> {
+    const generation = this.reservedGeneration;
+    const rows = await this.listQueue(`${RESERVED} = 1`);
+    if (rows.length > 0) this.reservedEmpty = false;
+    else if (generation === this.reservedGeneration) this.reservedEmpty = true;
+    return rows;
   }
 
   private async listQueue(predicate: string): Promise<WorkRecord[]> {
@@ -149,6 +174,15 @@ export class WorkStorage {
     if (now < this.nextArchiveAt) return;
     await this.ready;
     const cutoff = now - COMPLETED_QUEUE_RETENTION_MS;
+    const hasExpired = await this.store.readScope(() =>
+      this.store.db
+        .prepare(`SELECT 1 FROM work_queue WHERE ${COMPLETED} AND ${UPDATED_AT} < ? LIMIT 1`)
+        .get(cutoff),
+    );
+    if (!hasExpired) {
+      this.nextArchiveAt = now + HOUR_MS;
+      return;
+    }
     const batch = `FROM work_queue WHERE ${COMPLETED} AND ${UPDATED_AT} < ? ORDER BY ${UPDATED_AT}, sequence LIMIT ?`;
     const count = await this.store.transaction(async () => {
       await this.store.db
@@ -166,6 +200,20 @@ export class WorkStorage {
     if (Number(count) < ARCHIVE_BATCH_SIZE) this.nextArchiveAt = now + HOUR_MS;
   }
 
+  private wakeAfterCommit(work: WorkRecord): void {
+    const pending = work.state === "queued" || work.state === "waiting";
+    const reserved = work.reserved;
+    if (!pending && !reserved) return;
+    // A concurrent WAL reader can still observe an empty queue until commit.
+    this.store.afterCommit(() => {
+      if (reserved) {
+        this.reservedGeneration++;
+        this.reservedEmpty = false;
+      }
+      if (pending) this.wake();
+    });
+  }
+
   async save(work: WorkRecord): Promise<WorkRecord> {
     const next = WorkRecordSchema.parse({ ...work, updatedAt: this.now() });
     const value = JSON.stringify(next);
@@ -174,6 +222,7 @@ export class WorkStorage {
       .run(value, next.id);
     if (Number(saved.changes) === 0)
       await this.store.db.prepare("UPDATE work_history SET value=? WHERE id=?").run(value, next.id);
+    this.wakeAfterCommit(next);
     return next;
   }
 
@@ -200,6 +249,7 @@ export class WorkStorage {
         ) {
           throw new Error("Work occurrence already has different input.");
         }
+        this.wakeAfterCommit(work);
         return work;
       }
       const id = randomUUID();
@@ -219,6 +269,7 @@ export class WorkStorage {
           MAX(COALESCE((SELECT MAX(sequence) FROM work_queue),0),
               COALESCE((SELECT MAX(sequence) FROM work_history),0)) + 1, ?, ?, ?)`)
         .run(id, key, JSON.stringify(work));
+      this.wakeAfterCommit(work);
       return work;
     }, "critical");
   }

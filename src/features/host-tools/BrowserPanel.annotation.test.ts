@@ -280,6 +280,16 @@ it("does not resend an accepted capture after a later delivery fails", async () 
     stop();
   }
 });
+it("uses the same toolbar button to exit picking and resumes page input", async () => {
+  await render();
+  const toggle = button("Select element and add to composer");
+  await start();
+  expect(button("Cancel selection")).toBe(toggle);
+  await act(async () => toggle.click());
+  await select();
+  expect(vi.mocked(hostFeatureRequest).mock.calls.at(-1)?.[2]).toBe("browser.input");
+});
+
 it("clears on remove, Escape, navigation and lease loss", async () => {
   await render();
   await start();
@@ -292,14 +302,8 @@ it("clears on remove, Escape, navigation and lease loss", async () => {
       .querySelector("img")!
       .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
   );
-  // The shared overlay owns the first Escape; selection stays until explicitly cancelled.
   expect(document.body.querySelector(".host-browser-selection textarea")).toBeNull();
-  expect(button("Cancel selection")).toBeDefined();
-  await act(async () =>
-    container
-      .querySelector("img")!
-      .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
-  );
+  expect(state.annotationId).toBeUndefined();
   expect(button("Cancel selection")).toBeUndefined();
   await start();
   await select();

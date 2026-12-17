@@ -438,8 +438,8 @@ export class PushNotifications {
     const { assistant, assistantLedger: ledger } = this.deps;
     if (!assistant || !ledger || !recipients.some((recipient) => recipient.events.assistant))
       return;
-    // One read of the pending items and the phones per tick; each send re-verifies against it.
-    let view = await this.readAssistantView(assistant);
+    // One read of the pending items per tick, reusing the recipients already fetched for this tick.
+    let view = await this.readAssistantView(assistant, recipients);
     const sends: { deviceHash: string; id: string }[] = [];
     for (const phone of view.phones.values()) {
       if (!phone.events.assistant) continue;
@@ -506,8 +506,13 @@ export class PushNotifications {
   }
 
   /** One Assistant profile read and one recipient read; their timestamp starts the recheck age. */
-  private async readAssistantView(assistant: AssistantPushSource): Promise<AssistantView> {
-    const [pending, phones] = await Promise.all([assistant(), this.deps.store.recipients()]);
+  private async readAssistantView(
+    assistant: AssistantPushSource,
+    knownRecipients?: PushRecipient[],
+  ): Promise<AssistantView> {
+    const [pending, phones] = knownRecipients
+      ? [await assistant(), knownRecipients]
+      : await Promise.all([assistant(), this.deps.store.recipients()]);
     return {
       readAt: this.now(),
       pending: new Map(pending.map((item) => [item.id, item])),

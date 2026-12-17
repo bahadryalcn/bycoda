@@ -234,3 +234,43 @@ it("retries an expired unclaimed Native preparation with its original occurrence
   expect(f.ids).toEqual([originalId]);
   expect(send).toHaveBeenCalledOnce();
 });
+
+it("skips global room and notification reads when Telegram delivery is unconfigured or idle", async () => {
+  const db = new StoreDatabase(":memory:");
+  databases.push(db);
+  const ledger = new AssistantPushLedger(db);
+  const globalRoomBinding = vi.fn(async () => ({ id: "global-room" }));
+  const notifications = vi.fn(async () => []);
+  const notificationDeliveryActive = vi.fn(async () => true);
+  let target: { accountId: string; conversationId: string } | null = null;
+  const assistant = {
+    profile: async () => ({
+      enabled: true,
+      setupComplete: true,
+      notificationTelegram: target,
+    }),
+    globalRoomBinding,
+    notifications,
+    notificationDeliveryActive,
+  } as unknown as HostAssistant;
+  const run = () =>
+    tickAssistantTelegram({
+      assistant,
+      social: { store: { environmentId: "host" } } as unknown as SocialService,
+      ledger,
+      execute: vi.fn(),
+      status: vi.fn(),
+      withSources: vi.fn(),
+    });
+  await run();
+  expect(globalRoomBinding).not.toHaveBeenCalled();
+  expect(notifications).not.toHaveBeenCalled();
+  expect(notificationDeliveryActive).not.toHaveBeenCalled();
+
+  // Configured with no pending notifications still skips globalRoomBinding.
+  target = { accountId: "telegram", conversationId: "owner" };
+  await run();
+  expect(notificationDeliveryActive).toHaveBeenCalledTimes(1);
+  expect(notifications).toHaveBeenCalledTimes(1);
+  expect(globalRoomBinding).not.toHaveBeenCalled();
+});

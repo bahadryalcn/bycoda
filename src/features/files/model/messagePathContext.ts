@@ -1,4 +1,5 @@
-import { listDir, statFiles } from "../../../platform/tauri/fs";
+import { listDir } from "../../../platform/tauri/fs";
+import { chatPathInfo } from "./chatPathChecks";
 import {
   isEqualOrInside,
   isRemoteProjectPath,
@@ -10,12 +11,22 @@ import {
 } from "../../../shared/lib/paths";
 
 const MAX_MESSAGE_FOLDERS = 24;
+type DirListing = Awaited<ReturnType<typeof listDir>>;
+let cachedMessageFolders: { text: string; cwd: string; folders: readonly string[] } | null = null;
+const inFlightListDir = new Map<string, Promise<DirListing>>();
 
 /**
  * Folders named by paths elsewhere in the same message. Agents often give a
  * folder once and then list its files by name only.
  */
 export function messageReferenceFolders(text: string, cwd: string): string[] {
+  if (
+    cachedMessageFolders &&
+    cachedMessageFolders.text === text &&
+    cachedMessageFolders.cwd === cwd
+  ) {
+    return [...cachedMessageFolders.folders];
+  }
   const folders = new Map<string, string>();
   const add = (path: string) => {
     const key = pathKey(path);
@@ -50,7 +61,9 @@ export function messageReferenceFolders(text: string, cwd: string): string[] {
       add(folder);
     }
   }
-  return [...folders.values()].slice(0, MAX_MESSAGE_FOLDERS);
+  const result = [...folders.values()].slice(0, MAX_MESSAGE_FOLDERS);
+  cachedMessageFolders = { text, cwd, folders: result };
+  return [...result];
 }
 
 /** The same project-relative reference placed under each folder the message names. */
@@ -172,7 +185,18 @@ async function sessionNeighborCandidates(
       (!isRemoteProjectPath(root) && !isRemoteProjectPath(cwd)) || isEqualOrInside(root, cwd),
   );
   if (listableRoots.length === 0) return [];
-  const listings = await Promise.all(listableRoots.map((root) => listDir(root).catch(() => [])));
+  const readDirShared = (root: string): Promise<DirListing> => {
+    const existing = inFlightListDir.get(root);
+    if (existing) return existing;
+    const request = listDir(root)
+      .catch(() => [] as DirListing)
+      .finally(() => {
+        if (inFlightListDir.get(root) === request) inFlightListDir.delete(root);
+      });
+    inFlightListDir.set(root, request);
+    return request;
+  };
+  const listings = await Promise.all(listableRoots.map(readDirShared));
   const seen = new Set<string>();
   const candidates: string[] = [];
   for (const entries of listings) {
@@ -190,10 +214,6 @@ async function sessionNeighborCandidates(
   return candidates;
 }
 
-function firstExisting(infos: { path: string; isDir?: boolean; mtimeMs?: number | null }[]) {
-  return infos.find((info) => info.isDir || info.mtimeMs != null)?.path;
-}
-
 /**
  * Resolves a reference that does not exist at the project root against the
  * folders the message names, then beside files the session touched, then one
@@ -207,16 +227,28 @@ export async function resolveMessageFileReference(
   sessionPaths: readonly string[] = [],
 ): Promise<string> {
   if (!cwd) return path;
-  const candidates = [
+  const seen = new Set([pathKey(path)]);
+  const candidates: string[] = [];
+  for (const candidate of [
     ...messageFileCandidates(path, cwd, text),
     ...sessionFileCandidates(path, cwd, sessionPaths),
-  ];
+  ]) {
+    const key = pathKey(candidate);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    candidates.push(candidate);
+  }
   if (candidates.length === 0) return path;
-  const existing = firstExisting(await statFiles([path, ...candidates]).catch(() => []));
-  if (existing) return existing;
+  const [direct, ...candidateInfos] = await Promise.all([path, ...candidates].map(chatPathInfo));
+  // Existing direct paths win, and an unverified/unavailable stat must not trigger fallback storms.
+  if (direct.exists || !direct.missing) return path;
+  const matchedIndex = candidateInfos.findIndex((info) => info.exists);
+  if (matchedIndex >= 0) return candidates[matchedIndex]!;
   const relative = projectRelative(path, cwd);
   if (!relative || sessionPaths.length === 0) return path;
   const neighbors = await sessionNeighborCandidates(relative, cwd, sessionPaths);
   if (neighbors.length === 0) return path;
-  return firstExisting(await statFiles(neighbors).catch(() => [])) ?? path;
+  const neighborInfos = await Promise.all(neighbors.map(chatPathInfo));
+  const neighborIndex = neighborInfos.findIndex((info) => info.exists);
+  return neighborIndex >= 0 ? neighbors[neighborIndex]! : path;
 }

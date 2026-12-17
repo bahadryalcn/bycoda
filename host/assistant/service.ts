@@ -491,6 +491,18 @@ type ChiefIntent = {
 const DAY = 86400000;
 const HOUR = 3600000;
 const EPIC_MISSING_TICK_LIMIT = 3;
+const SNAPSHOT_RUNTIME_STATIC_KEYS = [
+  "briefingSchedule",
+  "manualPolicy",
+  "conversationRetentionDays",
+  "lastSpokenLanguage",
+  "presence",
+  "automaticPresence",
+  "chiefPendingIntent",
+  "paused",
+  "heartbeat",
+  "briefing",
+] as const;
 class AssistantProjectUnavailable extends Error {}
 /** A narration claim that never settles stops suppressing the phone push after this long. */
 const NARRATION_CLAIM_GRACE_MS = 90_000;
@@ -515,6 +527,10 @@ export class HostAssistant {
   private closing = false;
   private emergencyStop = false;
   private presenceRefresh?: Promise<void>;
+  private presenceCheckGeneration = 0;
+  private presenceSkipUntil?: number;
+  private telegramTargetKnown?: boolean;
+  private nextCleanupAt?: number;
   private chiefTurn = false;
   private disposal?: Promise<void>;
   private keepAwakeStatus?: AssistantKeepAwakeStatus;
@@ -536,6 +552,26 @@ export class HostAssistant {
     private readonly ports: AssistantPorts = {},
   ) {
     this.repository = new AssistantRepository(store);
+    this.repository.onWrite = (table, id) => {
+      const cleanup = table === "runtime" && id === "cleanupAt";
+      const presence = table === "runtime" && (id === "presence" || id === "automaticPresence");
+      if (!cleanup && !presence && table !== "profile") return;
+      const invalidate = () => {
+        if (cleanup) {
+          this.nextCleanupAt = undefined;
+          return;
+        }
+        if (table === "profile") this.telegramTargetKnown = undefined;
+        this.presenceCheckGeneration++;
+        this.presenceSkipUntil = undefined;
+      };
+      invalidate();
+      // The writer sees the new row immediately, concurrent readers still see the old one.
+      if (store.transactionActive) {
+        store.afterCommit(invalidate);
+        store.afterRollback(invalidate);
+      }
+    };
     this.actionJournal = new AssistantActionJournal(store, () => this.now());
     const repositoryReady = this.repository.initialize();
     this.ownerQuestions = new HostAssistantOwnerQuestions(
@@ -1145,16 +1181,28 @@ export class HostAssistant {
     await this.ready;
     return this.runtime("presence", { state: "present", since: this.now(), updatedAt: this.now() });
   }
+  private computeEffectivePresence(
+    manual: AssistantPresence,
+    automatic: AssistantAutomaticPresence | null,
+  ): AssistantEffectivePresence {
+    if (manual.state !== "present") return manual.state;
+    return this.automaticEffectivePresence(automatic);
+  }
   private async effectivePresence(): Promise<AssistantEffectivePresence> {
     await this.ready;
     return this.store.db.readScope(async () => {
-      const manual = await this.ownerPresence();
-      if (manual.state !== "present") return manual.state;
-      const automatic = await this.runtime<AssistantAutomaticPresence | null>(
+      const runtime = await this.repository.getMany<Runtime>("runtime", [
+        "presence",
         "automaticPresence",
-        null,
-      );
-      return this.automaticEffectivePresence(automatic);
+      ]);
+      const manual = (runtime.get("presence")?.value as AssistantPresence | undefined) ?? {
+        state: "present",
+        since: this.now(),
+        updatedAt: this.now(),
+      };
+      const automatic =
+        (runtime.get("automaticPresence")?.value as AssistantAutomaticPresence | null) ?? null;
+      return this.computeEffectivePresence(manual, automatic);
     });
   }
   private automaticEffectivePresence(
@@ -1172,14 +1220,47 @@ export class HostAssistant {
    */
   refreshPresenceSoon(): void {
     if (this.closing || this.presenceRefresh) return;
+    const startedAt = this.now();
+    if (this.presenceSkipUntil !== undefined && startedAt < this.presenceSkipUntil) return;
     const run = async () => {
       await this.ready;
-      const profile = await this.profile();
-      if (!profile.enabled || !profile.setupComplete) return;
-      if ((await this.ownerPresence()).state !== "present") return;
-      if ((await this.effectivePresence()) === "present") return;
-      const old = await this.runtime<AssistantAutomaticPresence | null>("automaticPresence", null);
-      if (old && this.now() - old.updatedAt < 15000 && this.now() >= old.updatedAt) return;
+      const generation = this.presenceCheckGeneration;
+      const state = await this.store.db.readScope(async () => {
+        const profile = await this.profile();
+        if (!profile.enabled || !profile.setupComplete)
+          return { profile, manual: undefined, automatic: null };
+        const runtime = await this.repository.getMany<Runtime>("runtime", [
+          "presence",
+          "automaticPresence",
+        ]);
+        return {
+          profile,
+          manual: runtime.get("presence")?.value as AssistantPresence | undefined,
+          automatic:
+            (runtime.get("automaticPresence")?.value as AssistantAutomaticPresence | null) ?? null,
+        };
+      });
+      const setSkipUntil = (until: number) => {
+        if (generation === this.presenceCheckGeneration) this.presenceSkipUntil = until;
+      };
+      if (!state.profile.enabled || !state.profile.setupComplete) {
+        setSkipUntil(Infinity);
+        return;
+      }
+      if (state.manual && state.manual.state !== "present") {
+        setSkipUntil(Infinity);
+        return;
+      }
+      const now = this.now();
+      if (this.automaticEffectivePresence(state.automatic) === "present") {
+        setSkipUntil(state.automatic!.updatedAt + ASSISTANT_PRESENCE_FRESH_MS);
+        return;
+      }
+      const old = state.automatic;
+      if (old && now - old.updatedAt < 15000 && now >= old.updatedAt) {
+        setSkipUntil(old.updatedAt + 15000);
+        return;
+      }
       // Read before joining the queue, as tick() does: the native read takes seconds.
       const observation = await readAssistantPresence(this.ports.readPresence);
       await this.serialize(() => this.syncPresence(observation));
@@ -1190,6 +1271,18 @@ export class HostAssistant {
         .catch(this.report)
         .finally(() => (this.presenceRefresh = undefined)),
     );
+  }
+  /** Fast check for the 4 s Telegram notification poller: avoids repeated profile reads when unconfigured. */
+  async hasTelegramDeliveryTarget(): Promise<boolean> {
+    await this.ready;
+    if (this.telegramTargetKnown !== undefined) return this.telegramTargetKnown;
+    const generation = this.presenceCheckGeneration;
+    const profile = await this.store.db.readScope(() => this.profile());
+    const configured = Boolean(
+      profile.enabled && profile.setupComplete && profile.notificationTelegram,
+    );
+    if (generation === this.presenceCheckGeneration) this.telegramTargetKnown = configured;
+    return configured;
   }
   private async syncPresence(observed?: AssistantPresenceObservation) {
     const old = await this.runtime<AssistantAutomaticPresence | null>("automaticPresence", null);
@@ -1251,19 +1344,41 @@ export class HostAssistant {
         : {}),
     });
   }
-  async notifications(profile: AssistantProfile): Promise<AssistantNotification[]> {
+  async notifications(
+    profile: AssistantProfile,
+    known?: {
+      effectivePresence?: AssistantEffectivePresence;
+      safeOutput?: (text: string) => Promise<string>;
+      jobs?: readonly AssistantJob[];
+    },
+  ): Promise<AssistantNotification[]> {
+    let memoryPromise: Promise<readonly AssistantMemory[]> | undefined;
+    const safeOutput =
+      known?.safeOutput ??
+      (async (text: string) =>
+        this.redactOutput(
+          text,
+          await (memoryPromise ??= this.store.db.readScope(() =>
+            this.repository.memory<AssistantMemory>(),
+          )),
+        ));
     return readAssistantNotifications(profile, {
       db: this.store.db,
-      presence: () => this.effectivePresence(),
+      presence: () =>
+        known?.effectivePresence !== undefined
+          ? Promise.resolve(known.effectivePresence)
+          : this.effectivePresence(),
       now: () => this.now(),
       manualPolicy: () => this.manualPolicy(),
       profile: () => this.profile(),
       taskNotificationAllowed: this.ports.taskNotificationAllowed,
       jobWaitingApprovals: async (id) => {
-        const job = await this.repository.get<AssistantJob>("jobs", id);
+        const job =
+          known?.jobs?.find((item) => item.id === id) ??
+          (await this.repository.get<AssistantJob>("jobs", id));
         return !!job && (await readBriefingApprovals(this.store, [job], 1)).items.length > 0;
       },
-      safeOutput: (text) => this.safeOutput(text),
+      safeOutput,
     });
   }
   /** Outbound message effects stop with Assistant pause/Stop; passive notification reads remain available. */
@@ -3079,24 +3194,32 @@ export class HostAssistant {
   }
   private async safeOutput(text: string) {
     const entries = await this.store.db.readScope(() => this.repository.memory<AssistantMemory>());
+    return this.redactOutput(text, entries);
+  }
+  private async redactOutput(
+    text: string,
+    entries: readonly AssistantMemory[],
+    fallbackContext?: { profile: AssistantProfile; lastSpokenLanguage: string | null },
+  ): Promise<string> {
     const blocked = entries
       .filter((entry) => entry.active && entry.kind === "rule")
       .flatMap((entry) => entry.forbiddenTerms);
-    let safe = text;
     for (const term of blocked) {
       // Unicode-aware case folding, with literal matching rather than a rule-
       // supplied regular expression. No topic text is echoed in the fallback.
-      if (safe.toLocaleLowerCase().includes(term.toLocaleLowerCase())) {
-        const profile = await this.profile();
-        return assistantUpdateFallback(
+      if (text.toLocaleLowerCase().includes(term.toLocaleLowerCase())) {
+        const profile = fallbackContext?.profile ?? (await this.profile());
+        const language =
           profile.language === "auto"
-            ? (await this.runtime<{ language: string } | null>("lastSpokenLanguage", null))
-                ?.language
-            : profile.language,
-        );
+            ? fallbackContext
+              ? (fallbackContext.lastSpokenLanguage ?? undefined)
+              : (await this.runtime<{ language: string } | null>("lastSpokenLanguage", null))
+                  ?.language
+            : profile.language;
+        return assistantUpdateFallback(language);
       }
     }
-    return safe;
+    return text;
   }
   /** Direct Room notebook port. Never re-enters the serialized assistant request queue. */
   async roomNotebookList() {
@@ -3333,6 +3456,12 @@ export class HostAssistant {
               },
             )
           : await dispatchFenced(() => true);
+        // Background profile probes must not pause turns, change power state or notify listeners.
+        if (input.op === "profile.get") {
+          AssistantResponseValidationSchema.parse(response);
+          settled = true;
+          return response;
+        }
         if (response.profile) await this.syncHoursHolds(response.profile);
         if (response.job) response.job = this.jobOutput(response.job);
         if (response.snapshot)
@@ -3342,13 +3471,9 @@ export class HostAssistant {
         if (response.snapshot)
           // Summary text is disclosed per thread (threads.open/messages) under that Room's
           // source; listing it here made every snapshot need each summarized Room open.
-          response.snapshot.threads = await Promise.all(
-            response.snapshot.threads.map(async (thread) => {
-              const { summaryProof: _proof, ...listed } =
-                await this.threadSummaries.listingProjection(thread);
-              return { ...listed, summary: "" };
-            }),
-          );
+          response.snapshot.threads = (
+            await this.threadSummaries.listingProjections(response.snapshot.threads)
+          ).map(({ summaryProof: _proof, ...listed }) => ({ ...listed, summary: "" }));
         if (response.message) await this.threadSummaries.record(response.message.id);
         if (response.message)
           response.message = await this.messageAnnotations(
@@ -3371,7 +3496,18 @@ export class HostAssistant {
           for (let index = 0; index < safe.length; index++)
             response.messages[index] = await this.messageAnnotations(safe[index], known);
         }
-        await this.syncKeepAwake();
+        await this.syncKeepAwake(
+          response.snapshot
+            ? {
+                profile: response.snapshot.profile,
+                paused: response.snapshot.paused,
+                effectivePresence: response.snapshot.effectivePresence,
+                briefingSchedule: response.snapshot.briefingSchedule,
+              }
+            : response.profile
+              ? { profile: response.profile }
+              : undefined,
+        );
         if (response.snapshot && this.keepAwakeStatus)
           response.snapshot.keepAwake = this.keepAwakeStatus;
         if (response.message) response.message = await this.accountSafeMessage(response.message);
@@ -3480,17 +3616,13 @@ export class HostAssistant {
       case "projects.list":
         return { projects: ((await this.ports.listProjects?.()) ?? []).slice(0, 1000) };
       case "snapshot": {
-        const snapshot = await this.snapshot(input.limit ?? 50, admission, input.omitActionHistory);
-        const holds = await this.store.db.readScope(async () => ({
-          modelHolds: await modelHold.loadModelHolds(this.store.db),
-          dependencies: await jobAfter.loadJobDependencies(this.store.db),
-        }));
         return {
-          snapshot: withJobHolds(snapshot, {
-            emergencyStop: this.emergencyStop,
-            canCreateEpic: !!this.ports.createEpic,
-            ...holds,
-          }),
+          snapshot: await this.snapshot(
+            input.limit ?? 50,
+            admission,
+            input.omitActionHistory,
+            true,
+          ),
         };
       }
       case "models.pool.get":
@@ -3513,7 +3645,7 @@ export class HostAssistant {
         });
       case "profile.get":
         // Carries no project data, so no Room disclosure capture runs for it.
-        return { profile: await this.profile() };
+        return { profile: await this.store.db.readScope(() => this.profile()) };
       case "voice.runtime.register": {
         this.owner(principal);
         if (!admission || !(await admission.authorized()) || admission.signal?.aborted)
@@ -3765,16 +3897,20 @@ export class HostAssistant {
             return { profile: await this.profile() };
           }, "critical");
         const previous = await this.profile();
+        const previousSummaryInterval = assistantPolicy(previous).summaryRefreshMessages;
         const removesVoiceSource =
           (previous.enabled && input.patch.enabled === false) ||
           (previous.setupComplete && input.patch.setupComplete === false) ||
           (previous.voiceSetupComplete && input.patch.voiceSetupComplete === false);
-        if (removesVoiceSource && this.ports.withNativeVoiceSourcesRetired) {
-          return this.ports.withNativeVoiceSourcesRetired((valid) =>
-            this.store.db.withAuthorization(async () => valid(), save),
-          );
-        }
-        return save();
+        const result =
+          removesVoiceSource && this.ports.withNativeVoiceSourcesRetired
+            ? await this.ports.withNativeVoiceSourcesRetired((valid) =>
+                this.store.db.withAuthorization(async () => valid(), save),
+              )
+            : await save();
+        if (assistantPolicy(result.profile).summaryRefreshMessages !== previousSummaryInterval)
+          await this.threadSummaries.notifySourceChanged();
+        return result;
       }
       case "memory.save": {
         if (principal !== "owner" && (input.kind !== "fact" || input.source !== "learned"))
@@ -3924,14 +4060,16 @@ export class HostAssistant {
       }
       case "conversations.retention": {
         this.owner(principal);
+        let retentionChanged = false;
         await this.store.transaction(async () => {
           await this.setRuntime("conversationRetentionDays", input.days);
-          await this.applyConversationRetention();
+          retentionChanged = await this.applyConversationRetention();
           await this.activity(
             "conversation.retention",
             "The owner changed conversation retention.",
           );
         }, "critical");
+        if (retentionChanged) await this.threadSummaries.notifySourceChanged();
         return { ok: true };
       }
       case "tracked.follow":
@@ -4786,23 +4924,26 @@ export class HostAssistant {
         if (principal === "owner")
           throw new Error("Conversation summaries are generated by the assistant.");
         const thread = await this.require<AssistantThread>("threads", input.threadId);
-        return {
-          thread: await this.store.transaction(() =>
-            this.repository.put(
-              "threads",
-              { ...thread, summary: input.summary, updatedAt: this.now() },
-              input.expectedVersion,
-            ),
+        const updated = await this.store.transaction(() =>
+          this.repository.put(
+            "threads",
+            { ...thread, summary: input.summary, updatedAt: this.now() },
+            input.expectedVersion,
           ),
-        };
-      }
-      case "messages.delete":
-        this.owner(principal);
-        await this.store.transaction(
-          () => this.repository.trash("messages", input.id, input.expectedVersion, this.now()),
-          "critical",
         );
+        await this.threadSummaries.notifySourceChanged(input.threadId);
+        return { thread: updated };
+      }
+      case "messages.delete": {
+        this.owner(principal);
+        const deletedThreadId = await this.store.transaction(async () => {
+          const message = await this.repository.get<AssistantMessage>("messages", input.id);
+          await this.repository.trash("messages", input.id, input.expectedVersion, this.now());
+          return message?.threadId;
+        }, "critical");
+        if (deletedThreadId) await this.threadSummaries.notifySourceChanged(deletedThreadId);
         return { ok: true };
+      }
       case "jobs.create": {
         const profile = await this.profile();
         if (!profile.setupComplete || !profile.enabled)
@@ -5339,17 +5480,23 @@ export class HostAssistant {
           )
             return { ok: true };
         }
+        let restoredThreadId: string | undefined;
         await this.store.transaction(async () => {
-          if (input.op === "trash.restore")
+          if (input.op === "trash.restore") {
             await this.store.db
               .prepare(`UPDATE assistant_${table} SET deleted_at=NULL WHERE id=?`)
               .run(id);
-          else {
+            if (table === "messages")
+              restoredThreadId = (await this.repository.get<AssistantMessage>("messages", id))
+                ?.threadId;
+          } else {
             if (table === "jobs") await this.ports.jobDeletion?.purge(id);
             await this.repository.purge(table, id);
             if (table === "messages") await this.threadSummaries.reclaim();
           }
         }, "critical");
+        if (restoredThreadId)
+          await this.threadSummaries.notifySourceChanged(restoredThreadId, true);
         return { ok: true };
       }
       case "pauseAll": {
@@ -5638,16 +5785,23 @@ export class HostAssistant {
       return next;
     }, "critical");
   }
-  private async usage(profile: AssistantProfile, includeCache = false): Promise<AssistantUsage> {
-    const day = utcDay(this.now());
-    const old = await this.runtime<AssistantUsage>(`usage:${day}`, {
+  private async usage(
+    profile: AssistantProfile,
+    includeCache = false,
+    prefetched?: { day: string; runtime: ReadonlyMap<string, Runtime> },
+  ): Promise<AssistantUsage> {
+    const day = prefetched?.day ?? utcDay(this.now());
+    const fallback: AssistantUsage = {
       day,
       chiefTokens: 0,
       workerTokens: 0,
       total: 0,
       mode: "run",
       estimated: false,
-    });
+    };
+    const old = prefetched
+      ? ((prefetched.runtime.get(`usage:${day}`)?.value as AssistantUsage | undefined) ?? fallback)
+      : await this.runtime<AssistantUsage>(`usage:${day}`, fallback);
     if (!includeCache)
       return { ...old, mode: tokenBudgetMode(old.total, profile.dailyTokenBudget) };
     const rows = await this.store.db
@@ -5924,9 +6078,11 @@ export class HostAssistant {
         if (this.ports.manualUsage) {
           // An unchanged transcript has no new usage: skip loading and walking it (and evicting
           // open conversations from the session cache) on every tick.
-          const state = await this.store.db
-            .prepare("SELECT revision,updated_at FROM session_state WHERE id=?")
-            .get(grant.sessionId);
+          const state = await this.store.db.readScope(() =>
+            this.store.db
+              .prepare("SELECT revision,updated_at FROM session_state WHERE id=?")
+              .get(grant.sessionId),
+          );
           const revision = state ? `${state.revision}:${state.updated_at}` : undefined;
           if (revision === undefined || this.manualUsageRevisions.get(grant.id) !== revision) {
             const usage = await this.ports.manualUsage(grant);
@@ -6533,19 +6689,24 @@ export class HostAssistant {
         await this.setRuntime(key, "abandoned");
     }
   }
-  private async syncKeepAwake() {
+  private async syncKeepAwake(known?: {
+    profile?: AssistantProfile;
+    paused?: boolean;
+    effectivePresence?: AssistantEffectivePresence;
+    briefingSchedule?: { enabled: boolean; time: string };
+  }) {
     if (!this.ports.keepAwake) return;
-    const profile = await this.profile();
+    const profile = known?.profile ?? (await this.profile());
     const eligible =
       !this.closing &&
       !this.emergencyStop &&
       profile.enabled &&
       profile.setupComplete &&
-      !(await this.runtime("paused", false));
+      !(known?.paused ?? (await this.runtime("paused", false)));
     const away =
       eligible &&
       profile.keepAwakeWhileAway !== false &&
-      (await this.effectivePresence()) === "away";
+      (known?.effectivePresence ?? (await this.effectivePresence())) === "away";
     const working = eligible && !!profile.keepAwakeWhileWorking;
     let running = false;
     let queuedJobs = false;
@@ -6579,7 +6740,11 @@ export class HostAssistant {
         policy: profile,
         now: this.now(),
         briefing: working
-          ? await readKeepAwakeBriefing((id, fallback) => this.runtime(id, fallback), this.now())
+          ? await readKeepAwakeBriefing(
+              (id, fallback) => this.runtime(id, fallback),
+              this.now(),
+              known?.briefingSchedule,
+            )
           : undefined,
       });
     try {
@@ -6660,21 +6825,23 @@ export class HostAssistant {
     });
     await this.observedTaskPoll;
     return this.serialize(async () => {
+      let currentProfile: AssistantProfile | undefined;
       try {
-        await this.tickInner(undefined, presence);
+        currentProfile = await this.tickInner(undefined, presence);
       } finally {
-        await this.syncKeepAwake();
+        await this.syncKeepAwake(currentProfile ? { profile: currentProfile } : undefined);
       }
     });
   }
-  private async applyConversationRetention() {
+  private async applyConversationRetention(): Promise<boolean> {
     const days = await this.runtime<number>("conversationRetentionDays", 0);
-    if (!days) return;
-    await this.store.db
+    if (!days) return false;
+    const result = await this.store.db
       .prepare(
         "UPDATE assistant_messages SET deleted_at=? WHERE deleted_at IS NULL AND json_extract(value,'$.createdAt')<?",
       )
       .run(this.now(), this.now() - days * DAY);
+    return Number(result.changes) > 0;
   }
   /**
    * Hourly sweep. The due check is a plain read outside any write transaction, so an idle tick
@@ -6682,10 +6849,21 @@ export class HostAssistant {
    * meanwhile is not repeated.
    */
   private async cleanupDeletedRecords() {
-    if (this.now() < (await this.runtime<number>("cleanupAt", 0))) return;
+    const now = this.now();
+    if (this.nextCleanupAt !== undefined && now < this.nextCleanupAt) return;
+    const cleanupAt = await this.runtime<number>("cleanupAt", 0);
+    if (now < cleanupAt) {
+      this.nextCleanupAt = cleanupAt;
+      return;
+    }
+    let retentionChanged = false;
     await this.store.transaction(async () => {
-      if (this.now() < (await this.runtime<number>("cleanupAt", 0))) return;
-      await this.applyConversationRetention();
+      const current = await this.runtime<number>("cleanupAt", 0);
+      if (this.now() < current) {
+        this.nextCleanupAt = current;
+        return;
+      }
+      retentionChanged = await this.applyConversationRetention();
       for (const table of ["jobs", "memory", "activity", "messages", "notetrash"] as const) {
         const expired = await this.store.db
           .prepare(
@@ -6706,8 +6884,11 @@ export class HostAssistant {
       await retireStaleNotifications(this.store.db, this.now());
       await this.threadSummaries.reclaim();
       await this.pruneReceipts();
-      await this.setRuntime("cleanupAt", this.now() + HOUR);
+      const nextAt = this.now() + HOUR;
+      await this.setRuntime("cleanupAt", nextAt);
+      this.nextCleanupAt = nextAt;
     }, "critical");
+    if (retentionChanged) await this.threadSummaries.notifySourceChanged();
   }
   /** Hourly: bounds the voice provenance versions and Chief read receipts that nothing can still replay. */
   private async pruneReceipts() {
@@ -6857,7 +7038,7 @@ export class HostAssistant {
   private async tickInner(
     chief: (turn: () => Promise<void>) => unknown = (turn) => turn(),
     presence?: AssistantPresenceObservation,
-  ) {
+  ): Promise<AssistantProfile> {
     await this.cleanupDeletedRecords();
     // Read outside the transaction; only a tick with a due reminder takes the write lock.
     // The reminders are re-read inside it, so a question resolved meanwhile is not notified.
@@ -6883,7 +7064,7 @@ export class HostAssistant {
       !profile.setupComplete ||
       (await this.runtime("paused", false))
     )
-      return;
+      return profile;
     await this.store.transaction(() => this.setRuntime("heartbeat", this.now()));
     await this.syncBudgetHolds(profile);
     let usage = await this.usage(profile);
@@ -7226,6 +7407,7 @@ export class HostAssistant {
       }, "critical");
     await chief(() => this.runChief(profile, manualState.digest));
     this.ports.onChange?.();
+    return profile;
   }
   private appendDailyNote(
     profile: AssistantProfile,
@@ -7247,45 +7429,137 @@ export class HostAssistant {
     limit: number,
     admission?: RoomManagementAdmission,
     omitActionHistory = false,
+    includeJobHolds = false,
   ): Promise<AssistantSnapshot> {
+    const now = this.now();
+    const day = utcDay(now);
     const records = await this.store.db.readScope(async () => {
       const profile = await this.profile();
+      const runtime = await this.repository.getMany<Runtime>("runtime", [
+        ...SNAPSHOT_RUNTIME_STATIC_KEYS,
+        `usage:${day}`,
+      ]);
+      const getRuntime = <T>(id: string, fallback: T): T =>
+        (runtime.get(id)?.value as T) ?? fallback;
+      const presence = getRuntime<AssistantPresence>("presence", {
+        state: "present",
+        since: now,
+        updatedAt: now,
+      });
+      const automatic = getRuntime<AssistantAutomaticPresence | null>("automaticPresence", null);
+      const jobs = await this.repository.list<AssistantJob>("jobs", limit);
+      const memory = await this.repository.list<AssistantSnapshot["memory"][number]>(
+        "memory",
+        limit,
+      );
+      const threads = await this.repository.list<AssistantThread>("threads", limit);
+      const activity = await this.repository.list<AssistantActivity>("activity", limit);
+      const usage = await this.usage(profile, true, { day, runtime });
+      const paused = getRuntime("paused", false);
+      const workHoursActive = assistantActiveHours(profile, now);
+      const trash = await readAssistantTrash(
+        {
+          db: this.store.db,
+          repository: this.repository,
+          manual: this.ports.manual,
+          jobDeletion: this.ports.jobDeletion,
+          messageProjectScope: (message) => this.messageProjectScope(message),
+        },
+        limit,
+      );
+      const modelHolds: Record<string, modelHold.AssistantModelHold> = {};
+      const dependencies: Record<string, string> = {};
+      if (
+        includeJobHolds &&
+        profile.enabled &&
+        profile.setupComplete &&
+        !paused &&
+        !this.emergencyStop &&
+        usage.mode === "run" &&
+        profile.autonomy !== "report" &&
+        workHoursActive
+      ) {
+        const queuedProjectJobIds = jobs
+          .filter(
+            (job) =>
+              job.kind !== "quick" &&
+              job.status === "queued" &&
+              assistantProjectMutationAllowed(profile, assistantJobProjectIds(job)),
+          )
+          .map((job) => job.id);
+        if (queuedProjectJobIds.length) {
+          const holdRows = await this.repository.getMany<Runtime>(
+            "runtime",
+            queuedProjectJobIds.flatMap((id) => [
+              modelHold.modelHoldKey(id),
+              jobAfter.jobAfterKey(id),
+            ]),
+          );
+          for (const id of queuedProjectJobIds) {
+            const hold = holdRows.get(modelHold.modelHoldKey(id))?.value as
+              | modelHold.AssistantModelHold
+              | undefined;
+            if (hold?.held != null) modelHolds[id] = hold;
+            const after = (
+              holdRows.get(jobAfter.jobAfterKey(id))?.value as { after?: unknown } | undefined
+            )?.after;
+            if (typeof after === "string") dependencies[id] = after;
+          }
+        }
+      }
       return {
         profile,
-        briefingSchedule: await this.runtime("briefingSchedule", { enabled: true, time: "09:00" }),
-        manualPolicy: await this.manualPolicy(),
-        conversationRetentionDays: await this.runtime<number>("conversationRetentionDays", 0),
-        lastSpokenLanguage:
-          (await this.runtime<{ language: string } | null>("lastSpokenLanguage", null))?.language ??
-          null,
-        jobs: await this.repository.list<AssistantJob>("jobs", limit),
-        memory: await this.repository.list<AssistantSnapshot["memory"][number]>("memory", limit),
-        threads: await this.repository.list<AssistantThread>("threads", limit),
-        activity: await this.repository.list<AssistantActivity>("activity", limit),
-        presence: await this.runtime<AssistantPresence>("presence", {
-          state: "present",
-          since: this.now(),
-          updatedAt: this.now(),
+        briefingSchedule: getRuntime("briefingSchedule", { enabled: true, time: "09:00" }),
+        manualPolicy: getRuntime<ManualSupervisionPolicy>("manualPolicy", {
+          enabled: false,
+          version: 0,
+          projectIds: [],
         }),
-        automatic: await this.runtime<AssistantAutomaticPresence | null>("automaticPresence", null),
-        review: await this.runtime<ChiefIntent | null>("chiefPendingIntent", null),
-        usage: await this.usage(profile, true),
-        paused: await this.runtime("paused", false),
-        lastHeartbeatAt: await this.runtime<number | null>("heartbeat", null),
-        briefing: await this.runtime<AssistantSnapshot["briefing"]>("briefing", null),
+        conversationRetentionDays: getRuntime<number>("conversationRetentionDays", 0),
+        lastSpokenLanguage:
+          getRuntime<{ language: string } | null>("lastSpokenLanguage", null)?.language ?? null,
+        jobs,
+        memory,
+        threads,
+        activity,
+        presence,
+        automatic,
+        effectivePresence: this.computeEffectivePresence(presence, automatic),
+        review: getRuntime<ChiefIntent | null>("chiefPendingIntent", null),
+        usage,
+        paused,
+        lastHeartbeatAt: getRuntime<number | null>("heartbeat", null),
+        briefing: getRuntime<AssistantSnapshot["briefing"]>("briefing", null),
+        workHoursActive,
+        trash,
+        modelHolds,
+        dependencies,
       };
     });
-    const { profile, activity, automatic, review, ...snapshotRecords } = records;
-    const trash = await readAssistantTrash(
-      {
-        db: this.store.db,
-        repository: this.repository,
-        manual: this.ports.manual,
-        jobDeletion: this.ports.jobDeletion,
-        messageProjectScope: (message) => this.messageProjectScope(message),
-      },
-      limit,
-    );
+    const {
+      profile,
+      activity,
+      automatic,
+      review,
+      effectivePresence,
+      trash,
+      modelHolds,
+      dependencies,
+      ...snapshotRecords
+    } = records;
+    let allMemoryPromise: Promise<readonly AssistantMemory[]> | undefined;
+    const snapshotSafeOutput = async (text: string) => {
+      const entries =
+        records.memory.length < limit
+          ? records.memory
+          : await (allMemoryPromise ??= this.store.db.readScope(() =>
+              this.repository.memory<AssistantMemory>(),
+            ));
+      return this.redactOutput(text, entries, {
+        profile,
+        lastSpokenLanguage: records.lastSpokenLanguage,
+      });
+    };
     let notes: AssistantNote[] = [];
     let notesError: string | undefined;
     try {
@@ -7299,16 +7573,15 @@ export class HostAssistant {
       review && ["unknown", "capacity"].includes(review.status)
         ? {
             blocked: true,
-            message: await this.safeOutput(
+            message: await snapshotSafeOutput(
               review.status === "capacity"
                 ? "The review exceeds its context reservation. No provider call was made. Increase review capacity or retry review."
                 : "The last reasoning result is uncertain. No new Host actions were issued. Inspect History, then retry review.",
             ),
           }
         : undefined;
-    return {
+    const base: AssistantSnapshot = {
       ...snapshotRecords,
-      workHoursActive: assistantActiveHours(profile, this.now()),
       ownerQuestions: await this.ownerQuestions.list(),
       profile,
       manualGrants: (await this.ports.manual?.list()) ?? [],
@@ -7316,7 +7589,7 @@ export class HostAssistant {
         ...activity,
         // Action history is disclosed under its Room's native source, which the Room
         // registers only after this snapshot loads; failing here would deadlock it.
-        ...(omitActionHistory
+        ...(omitActionHistory || !admission || !this.ports.withRoomResponseDisclosure
           ? []
           : await this.actionJournal
               .activity(limit, this.ports, admission, (await this.globalRoomBinding())?.id)
@@ -7329,8 +7602,12 @@ export class HostAssistant {
       trash,
       ...(automatic?.supported ? { automaticPresence: automatic } : {}),
       ...(chiefReview ? { chiefReview } : {}),
-      effectivePresence: await this.effectivePresence(),
-      notifications: await this.notifications(profile),
+      effectivePresence,
+      notifications: await this.notifications(profile, {
+        effectivePresence,
+        safeOutput: snapshotSafeOutput,
+        jobs: records.jobs,
+      }),
       capabilities: {
         jobs: !!this.ports.createEpic,
         chief: !!this.ports.chiefWake,
@@ -7345,5 +7622,13 @@ export class HostAssistant {
         conversations: !!this.ports.reply,
       },
     };
+    return includeJobHolds
+      ? withJobHolds(base, {
+          emergencyStop: this.emergencyStop,
+          canCreateEpic: !!this.ports.createEpic,
+          modelHolds,
+          dependencies,
+        })
+      : base;
   }
 }

@@ -641,21 +641,24 @@ function ConnectedRemoteSession({
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Acquires Host attachment ownership for draft attachments and tracks draft store changes while mounted.
   useEffect(() => {
     if (!ownership) return;
-    // Restored drafts keep their references even before a new disk write occurs.
-    void ownership
-      .acquire(
-        "draft",
-        getComposerAttachments(shell.id).map((file) => file.id),
-      )
-      .catch(console.warn);
+    // Text and tag edits also notify this subscription. A claim writes the ledger
+    // and contacts the Host, so only repeat it for changed IDs or a failed claim.
+    let previous: string[] | undefined;
+    const claim = (source: "draft" | "draft-live") => {
+      const ids = getComposerAttachments(shell.id)
+        .map((file) => file.id)
+        .sort();
+      if (previous?.length === ids.length && ids.every((id, i) => previous?.[i] === id)) return;
+      previous = ids;
+      if (!ids.length) return;
+      void ownership.acquire(source, ids).catch((error: unknown) => {
+        if (previous === ids) previous = undefined;
+        console.warn(error);
+      });
+    };
+    claim("draft");
     return subscribeComposerDrafts((id) => {
-      if (id === shell.id)
-        void ownership
-          .acquire(
-            "draft-live",
-            getComposerAttachments(shell.id).map((file) => file.id),
-          )
-          .catch(console.warn);
+      if (id === shell.id) claim("draft-live");
     });
   }, [ownership, shell.id]);
   const [online, setOnline] = useState(false);
@@ -1078,6 +1081,10 @@ function ConnectedRemoteSession({
     // stays "running") still changes this. Not the snapshot revision, which moves with every
     // streamed flush.
     `${snapshot?.status ?? ""}:${snapshot?.runId ?? ""}`,
+    {
+      visible,
+      live: busy || snapshot?.status === "interrupted",
+    },
   );
   // The inline delivered / send again / keep / discard choice of an unconfirmed row
   // decides through the shared queue of this host, not through a store that does not own it.
@@ -1447,6 +1454,7 @@ function ConnectedRemoteSession({
         let next = sessionId
           ? await loadRemoteSession(machine.id, sessionId, known, {
               executionClient,
+              deferPreviews: !visibleRef.current || document.hidden,
               waitMs:
                 !unsubscribeChannel &&
                 visibleRef.current &&
@@ -5849,6 +5857,7 @@ function ConnectedRemoteSession({
       for (let attempt = 0; attempt < 3 && stillCurrent(); attempt += 1) {
         const candidate = await loadRemoteSession(machine.id, targetSessionId, known, {
           executionClient,
+          deferPreviews: true,
           waitMs: 0,
           pages,
           partialHistory,

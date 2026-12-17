@@ -640,6 +640,11 @@ function ProjectBrowserPanel({
         navigationId: previous.navigationId,
       }).catch(() => {});
   };
+  const closeSelectionReview = () => {
+    // Keep annotated drafts available for review until explicitly cancelled.
+    if (comment.trim() || captures.length || uncertainDelivery || busy) setSelectionOpen(false);
+    else cancelSelection();
+  };
   const inspectHover = (point: { x: number; y: number }) => {
     hoverActive.current = true;
     pointer.current = point;
@@ -860,7 +865,11 @@ function ProjectBrowserPanel({
     enabled: liveEnabled && !nativeStream,
     read: (after, beside) => request("browser.frame", { after, waitMs: 1000 }, beside),
     idle: () =>
-      !pending.current && queuedInputs.current === 0 && !hoverReading.current && !mode.current,
+      !pending.current &&
+      !liveReading.current &&
+      queuedInputs.current === 0 &&
+      !hoverReading.current &&
+      !mode.current,
     onError: (cause) => {
       if (!alive.current) return;
       inputBlockedRef.current = true;
@@ -922,11 +931,20 @@ function ProjectBrowserPanel({
       }
       liveReading.current = true;
       lastInputFrameAt.current = performance.now();
+      // A slow screenshot must not hold up the next wheel or pointer event.
+      const version = generation.current;
+      const revision = readRevision.current;
+      const stopped = () =>
+        !alive.current ||
+        !activeRef.current ||
+        version !== generation.current ||
+        revision !== readRevision.current;
       void readFrameWithRetry(
-        () => request("browser.frame"),
-        () => !alive.current,
+        () => (stopped() ? Promise.resolve(undefined) : request("browser.frame", {}, true)),
+        stopped,
       )
         .catch((cause) => {
+          if (stopped()) return;
           inputBlockedRef.current = true;
           setInputBlocked(true);
           if (alive.current)
@@ -1104,9 +1122,13 @@ function ProjectBrowserPanel({
     ? undefined
     : browserInputDisabledReason({ busy, state, frameCurrent, inputBlocked, selecting });
   wheelHandler.current = (event) => {
+    const preview = previewImage.current?.closest(".host-browser-preview");
     if (
       !canPageInput ||
       (actualSize &&
+        preview &&
+        ((event.deltaY && preview.scrollHeight > preview.clientHeight) ||
+          (event.deltaX && preview.scrollWidth > preview.clientWidth)) &&
         document.activeElement !== previewImage.current &&
         document.activeElement !== inputReceiver.current)
     )
@@ -1127,7 +1149,7 @@ function ProjectBrowserPanel({
     const handle = (event: WheelEvent) => wheelHandler.current(event);
     element.addEventListener("wheel", handle, { passive: false });
     return () => element.removeEventListener("wheel", handle);
-  }, [Boolean(frame)]);
+  }, [Boolean(frame), localPage]);
   const setupRequired = state?.runtime?.installed === false;
   const validUrl = !!resolveBrowserAddress(url, searchSettings);
 
@@ -1384,56 +1406,54 @@ function ProjectBrowserPanel({
                 type="button"
                 variant="ghost"
                 iconOnly
-                label={t("Select element and add to composer")}
+                label={selecting ? t("Cancel selection") : t("Select element and add to composer")}
                 pressed={selecting}
                 disabled={
-                  !canInput ||
-                  !sessionId ||
-                  !frame?.navigationId ||
-                  selecting ||
-                  !annotationsAllowed
+                  !selecting &&
+                  (!canInput || !sessionId || !frame?.navigationId || !annotationsAllowed)
                 }
                 disabledReason={
-                  !annotationsAllowed
-                    ? t(
-                        "Browser selections can be attached only on this conversation's project host.",
-                      )
-                    : (inputDisabledReason ??
-                      t("Select a conversation and refresh the frame first."))
+                  selecting
+                    ? undefined
+                    : !annotationsAllowed
+                      ? t(
+                          "Browser selections can be attached only on this conversation's project host.",
+                        )
+                      : (inputDisabledReason ??
+                        t("Select a conversation and refresh the frame first."))
                 }
-                onClick={() =>
-                  void action(async () => {
-                    await inputQueue.current.catch(() => {});
-                    if (inputFrameTimer.current) {
-                      clearTimeout(inputFrameTimer.current);
-                      inputFrameTimer.current = undefined;
-                    }
-                    const fresh = await request("browser.frame");
-                    if (!fresh?.navigationId) return;
-                    const result = await request("browser.annotation.start", {
-                      navigationId: fresh.navigationId,
-                    });
-                    if (!result?.annotationId || !result.navigationId) return;
-                    mode.current = { id: result.annotationId, navigationId: result.navigationId };
-                    setSelecting(true);
-                    setNotice("");
-                    setSelection(undefined);
-                  })
+                onClick={
+                  selecting
+                    ? cancelSelection
+                    : () =>
+                        void action(async () => {
+                          await inputQueue.current.catch(() => {});
+                          if (inputFrameTimer.current) {
+                            clearTimeout(inputFrameTimer.current);
+                            inputFrameTimer.current = undefined;
+                          }
+                          const fresh = await request("browser.frame");
+                          if (!fresh?.navigationId) return;
+                          const result = await request("browser.annotation.start", {
+                            navigationId: fresh.navigationId,
+                          });
+                          if (!result?.annotationId || !result.navigationId) return;
+                          mode.current = {
+                            id: result.annotationId,
+                            navigationId: result.navigationId,
+                          };
+                          setSelecting(true);
+                          setNotice("");
+                          setSelection(undefined);
+                        })
                 }
               >
-                <CursorMagicSelection className="icon-sm" aria-hidden />
-              </Button>
-              {selecting ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  iconOnly
-                  label={t("Cancel selection")}
-                  onClick={cancelSelection}
-                >
+                {selecting ? (
                   <X className="icon-sm" aria-hidden />
-                </Button>
-              ) : null}
+                ) : (
+                  <CursorMagicSelection className="icon-sm" aria-hidden />
+                )}
+              </Button>
               {selection || captures.length ? (
                 <Button
                   ref={selectionTrigger}
@@ -2051,12 +2071,14 @@ function ProjectBrowserPanel({
           autoFocus
           variant="panel"
           className="host-browser-selection-popover bycoda-arc"
-          onDismiss={() => setSelectionOpen(false)}
+          onDismiss={(reason) =>
+            reason === "escape" ? closeSelectionReview() : setSelectionOpen(false)
+          }
         >
           <PanelHeader
             title={t("Selected browser element")}
             closeLabel={t("Close")}
-            onClose={() => setSelectionOpen(false)}
+            onClose={closeSelectionReview}
           />
           <section
             {...surfaceAttributes(

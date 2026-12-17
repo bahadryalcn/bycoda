@@ -50,7 +50,6 @@ import {
 import { peakUsedPercent, usageAttentionTone } from "./usageProviderLabels";
 import { StatusDot } from "../../shared/ui/StatusDot";
 import { WorkingIndicator } from "../../shared/ui/WorkingIndicator";
-import { motionAttributes } from "../../shared/ui/Motion";
 import { observeVisible } from "../../shared/lib/observeVisible";
 import { useShowRemainingUsage } from "../../features/settings/model/displayPrefs";
 import { providerAccountSignedOut } from "../../features/providers/model/accountUsage";
@@ -441,7 +440,7 @@ export function UsageFooter({
   );
 
   const unifiedPopover = embedded || single;
-  const rotating = embedded && !single && providerEntries.length > 1;
+  const rotating = showStandardUsage && embedded && !single && providerEntries.length > 1;
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Syncs rotation pause state with element visibility.
   useEffect(() => {
@@ -461,13 +460,28 @@ export function UsageFooter({
       return;
     }
     const count = providerEntries.length;
-    const timer = window.setInterval(
-      () => {
-        setRotationIndex((current) => (current + 1) % count);
-      },
-      rail ? 12_000 : USAGE_ROTATION_MS,
-    );
-    return () => window.clearInterval(timer);
+    let timer: number | undefined;
+    const pause = () => {
+      window.clearInterval(timer);
+      timer = undefined;
+    };
+    const resume = () => {
+      if (timer !== undefined || !document.hasFocus()) return;
+      timer = window.setInterval(
+        () => {
+          setRotationIndex((current) => (current + 1) % count);
+        },
+        rail ? 12_000 : USAGE_ROTATION_MS,
+      );
+    };
+    resume();
+    window.addEventListener("focus", resume);
+    window.addEventListener("blur", pause);
+    return () => {
+      pause();
+      window.removeEventListener("focus", resume);
+      window.removeEventListener("blur", pause);
+    };
   }, [rotating, rail, hovered, focused, openProvider, stripVisible, providerEntries.length]);
 
   const dismissPopover = useDismissPopover((next) => {
@@ -575,13 +589,7 @@ export function UsageFooter({
         ) : null
       ) : embedded ? (
         primaryEntry ? (
-          <div
-            key={primaryEntry.provider}
-            {...motionAttributes(
-              { enter: "rise", duration: "standard" },
-              "flex min-w-0 items-center gap-0.5",
-            )}
-          >
+          <div className="flex min-w-0 items-center gap-0.5">
             <UsageProviderChip
               {...primaryEntry.props}
               compactStat={rail ? "rail" : true}

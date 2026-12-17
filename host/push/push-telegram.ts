@@ -33,9 +33,13 @@ export async function tickAssistantTelegram(input: {
   now?: () => number;
 }): Promise<void> {
   const { assistant, social, ledger } = input;
+  if (
+    typeof assistant.hasTelegramDeliveryTarget === "function" &&
+    !(await assistant.hasTelegramDeliveryTarget())
+  )
+    return;
   const profile = await assistant.profile();
   const target = profile.notificationTelegram;
-  const room = await assistant.globalRoomBinding();
   if (
     !profile.enabled ||
     !profile.setupComplete ||
@@ -44,6 +48,7 @@ export async function tickAssistantTelegram(input: {
   )
     return;
   const channel = `telegram:${createHash("sha256").update(JSON.stringify(target)).digest("hex")}`;
+  let room: { id: string } | null | undefined;
   for (const notification of await assistant.notifications(profile)) {
     // Telegram has no phone-specific quiet override. Current Host quiet/DND and privacy verdicts apply.
     if (!notification.eligible) continue;
@@ -68,8 +73,10 @@ export async function tickAssistantTelegram(input: {
           continue;
         retrySource = original;
       }
+      if (room === undefined) room = await assistant.globalRoomBinding();
       if (!room) continue;
-      await input.withSources(notification, room.id, target.accountId, async (sourceValid) => {
+      const boundRoom = room;
+      await input.withSources(notification, boundRoom.id, target.accountId, async (sourceValid) => {
         const current = async () => {
           if (!sourceValid()) return false;
           const saved = await assistant.profile();
@@ -78,7 +85,7 @@ export async function tickAssistantTelegram(input: {
             !saved.setupComplete ||
             !(await assistant.notificationDeliveryActive()) ||
             JSON.stringify(saved.notificationTelegram) !== JSON.stringify(target) ||
-            (await assistant.globalRoomBinding())?.id !== room.id
+            (await assistant.globalRoomBinding())?.id !== boundRoom.id
           )
             return false;
           const pending = (await assistant.notifications(saved)).find(
@@ -103,7 +110,7 @@ export async function tickAssistantTelegram(input: {
             notificationId: notification.id,
             ...target,
             text,
-            threadId: room.id,
+            threadId: boundRoom.id,
           },
           current,
         );
@@ -111,7 +118,7 @@ export async function tickAssistantTelegram(input: {
           // A retry keeps the original operation and Room. Fresh source authority may narrow it, never replace it.
           if (
             retrySource.environmentId !== social.store.environmentId ||
-            retrySource.threadId !== room.id ||
+            retrySource.threadId !== boundRoom.id ||
             retrySource.action !== preliminary.operation.action ||
             JSON.stringify(retrySource.input) !== JSON.stringify(preliminary.operation.input)
           )
@@ -123,7 +130,7 @@ export async function tickAssistantTelegram(input: {
         const operationId = `assistant-notification:${identity}:${occurrence}`;
         await ledger.saveOperation(channel, notification.id, occurrence, {
           environmentId: social.store.environmentId,
-          threadId: room.id,
+          threadId: boundRoom.id,
           operationId,
           action: preliminary.operation.action,
           input: preliminary.operation.input,
@@ -141,7 +148,7 @@ export async function tickAssistantTelegram(input: {
                 notificationId: notification.id,
                 ...target,
                 text,
-                threadId: room.id,
+                threadId: boundRoom.id,
               },
               current,
             );

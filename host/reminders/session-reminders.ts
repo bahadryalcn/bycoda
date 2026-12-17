@@ -19,6 +19,9 @@ export class SessionReminders {
   readonly ready: Promise<void>;
   // Distinguishes a new host instance from an older instance with the same write count.
   private version = Date.now();
+  /** Earliest unfired `due_at`, `null` when none exist, `undefined` until loaded or after writes. */
+  private nextDueAt: number | null | undefined;
+  private writeGeneration = 0;
   constructor(store: HostStore, now = Date.now) {
     this.store = store;
     this.now = now;
@@ -45,6 +48,19 @@ export class SessionReminders {
     return { reminders: rows.map(reminderOf), revision: this.version };
   }
 
+  private scheduleChanged(next?: number | null): void {
+    this.writeGeneration++;
+    this.nextDueAt = undefined;
+    this.store.afterRollback(() => {
+      this.writeGeneration++;
+      this.nextDueAt = undefined;
+    });
+    this.store.afterCommit(() => {
+      this.writeGeneration++;
+      this.nextDueAt = next;
+    });
+  }
+
   /** Setting again re-arms a reminder that already fired. */
   async set(sessionIds: readonly string[], dueAt: number): Promise<SessionRemindersWriteResult> {
     await this.ready;
@@ -55,6 +71,7 @@ export class SessionReminders {
             "INSERT INTO session_reminders(session_id,due_at,fired_at) VALUES(?,?,NULL) ON CONFLICT(session_id) DO UPDATE SET due_at=excluded.due_at, fired_at=NULL",
           )
           .run(id, dueAt);
+      this.scheduleChanged();
     });
     return { revision: ++this.version };
   }
@@ -71,6 +88,7 @@ export class SessionReminders {
           : this.store.db
               .prepare("DELETE FROM session_reminders WHERE session_id=? AND due_at=?")
               .run(id, expectedDueAt));
+      this.scheduleChanged();
     });
     return { revision: ++this.version };
   }
@@ -79,14 +97,24 @@ export class SessionReminders {
   async takeDue(): Promise<SessionRemindersTakeDueResult> {
     await this.ready;
     const now = this.now();
-    // The delivery timer asks every few seconds and almost never finds one: look beside the
-    // writer queue first, so an idle pass neither waits for a writer nor becomes one.
-    const waiting = await this.store.db.readScope(() =>
-      this.store.db
-        .prepare("SELECT 1 FROM session_reminders WHERE fired_at IS NULL AND due_at<=? LIMIT 1")
-        .get(now),
-    );
-    if (!waiting) return { due: [], revision: this.version };
+    if (this.nextDueAt === null || (this.nextDueAt !== undefined && now < this.nextDueAt)) {
+      return { due: [], revision: this.version };
+    }
+    // The delivery timer asks every few seconds and almost never finds one: cache the earliest
+    // unfired due time from the read pool so idle ticks avoid repeating SQLite queries.
+    if (this.nextDueAt === undefined) {
+      const generation = this.writeGeneration;
+      const next = await this.store.db.readScope(() =>
+        this.store.db
+          .prepare("SELECT MIN(due_at) AS due_at FROM session_reminders WHERE fired_at IS NULL")
+          .get(),
+      );
+      const nextDue =
+        next?.due_at === null || next?.due_at === undefined ? null : Number(next.due_at);
+      if (!this.store.transactionActive && generation === this.writeGeneration)
+        this.nextDueAt = nextDue;
+      if (nextDue === null || now < nextDue) return { due: [], revision: this.version };
+    }
     const due = await this.store.transaction(async () => {
       const rows = await this.store.db
         .prepare(
@@ -99,6 +127,14 @@ export class SessionReminders {
             "UPDATE session_reminders SET fired_at=? WHERE session_id=? AND fired_at IS NULL AND due_at<=?",
           )
           .run(now, row.session_id, now);
+      const remaining = await this.store.db
+        .prepare("SELECT MIN(due_at) AS due_at FROM session_reminders WHERE fired_at IS NULL")
+        .get();
+      this.scheduleChanged(
+        remaining?.due_at === null || remaining?.due_at === undefined
+          ? null
+          : Number(remaining.due_at),
+      );
       return rows.map((row) => ({ ...reminderOf(row), firedAt: now }));
     });
     if (due.length) this.version++;

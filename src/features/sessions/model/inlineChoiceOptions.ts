@@ -26,6 +26,8 @@ export type ExtractedInlineChoices = {
 };
 
 const BRACKETED_OPTION = /^\s*(?:[-*+]\s+)?\[([1-9]\d?|[A-Ha-h])\]\s+(.+)$/;
+// Valid lists have 2..8 sequential numeric or alphabetic items, so the final option line is never [1]/[A].
+const LAST_BRACKETED_OPTION = /^\s*(?:[-*+]\s+)?\[(?:[2-8]|[B-Hb-h])\]\s+\S/;
 const RECOMMENDED_PREFIX = /^(?:\*\*)?\((Recommended|Önerilen)\)(?:\*\*)?\s*[:\-–—]?\s*/i;
 const RECOMMENDED_SUFFIX = /\s*(?:\*\*)?\((Recommended|Önerilen)\)(?:\*\*)?\s*$/i;
 const TRAILING_PAREN = /^(.+?)\s+\(([^()]{10,})\)\s*$/;
@@ -87,12 +89,31 @@ function parseBracketedOption(line: string): InlineChoiceOption | null {
 }
 
 /**
+ * Returns the last non-blank line when at least one line precedes it (two lines minimum are
+ * needed for a trailing choice list), scanning from the end without splitting the full document.
+ */
+function lastTrailingLine(markdown: string): string | null {
+  let lineEnd = markdown.length;
+  let lineStart = lineEnd > 0 ? markdown.lastIndexOf("\n", lineEnd - 1) + 1 : 0;
+  while (lineStart > 0 && markdown.slice(lineStart, lineEnd).trim() === "") {
+    lineEnd = lineStart - 1;
+    lineStart = lineEnd > 0 ? markdown.lastIndexOf("\n", lineEnd - 1) + 1 : 0;
+  }
+  if (lineStart === 0) return null;
+  return lineEnd > lineStart && markdown.charCodeAt(lineEnd - 1) === 13
+    ? markdown.slice(lineStart, lineEnd - 1)
+    : markdown.slice(lineStart, lineEnd);
+}
+
+/**
  * Extracts a trailing bracketed choice list (e.g. `- [1] (Recommended) ...` / `- [2] ...`) from a
  * completed assistant reply so the composer can offer unified radio choices with notes, dictation
  * and attachments. Never extracts from inside a fenced code block or mid-document lists.
  */
 export function extractTrailingChoiceOptions(markdown: string): ExtractedInlineChoices | null {
-  if (!markdown || !markdown.includes("[")) return null;
+  if (!markdown) return null;
+  const lastLine = lastTrailingLine(markdown);
+  if (!lastLine || !LAST_BRACKETED_OPTION.test(lastLine)) return null;
   const normalized = markdown.replace(/\r\n/g, "\n");
   const lines = normalized.split("\n");
 
@@ -359,7 +380,6 @@ export function withoutQuestionEcho(
       if (!inline || block.remoteContent || !block.text) return base;
       let body: string | undefined;
       if (inline === "streaming") {
-        if (!/\[(?:2|[Bb])\]\s/.test(block.text)) return base;
         const list = extractTrailingChoiceOptions(block.text);
         body = list ? inlineQuestionSet(list)?.body : undefined;
         if (body === undefined) return base;

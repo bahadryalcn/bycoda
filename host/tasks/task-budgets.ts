@@ -605,13 +605,8 @@ export class HostTaskBudgets {
   /** Refresh epic ledger receipts on the scheduler, off the list request path. */
   async syncEpicUsage(): Promise<void> {
     await this.ready;
-    await this.store.db.scope(async () => {
-      // Only open rows are visited, and of those only the ones that can still change or are
-      // due to seal (superseded and old enough); the work tracks live sessions, never the
-      // lifetime run count. A settled run whose session did not change has nothing to re-read.
-      const rows = await this.store.db
-        .prepare(
-          `SELECT ledger.value FROM task_run_budget_ledger ledger
+    const cutoff = this.now() - BUDGET_RUN_SEAL_AFTER_MS;
+    const query = `SELECT ledger.value FROM task_run_budget_ledger ledger
          LEFT JOIN session_state session ON session.id=ledger.session_id
          WHERE ledger.goal_id IS NOT NULL AND ledger.${OPEN}
            AND CASE WHEN json_extract(ledger.value,'$.receiptKind')='helper'
@@ -621,9 +616,14 @@ export class HostTaskBudgets {
                OR json_extract(ledger.value,'$.awaitingFinishCheckpoint')=1
                OR json_extract(ledger.value,'$.observedRevision') IS NOT session.revision
                OR (json_extract(ledger.value,'$.superseded')=1
-                 AND json_extract(ledger.value,'$.settledAt')<=?)) END`,
-        )
-        .all(this.now() - BUDGET_RUN_SEAL_AFTER_MS);
+                 AND json_extract(ledger.value,'$.settledAt')<=?)) END`;
+    const initial = await this.store.db.readScope(() => this.store.db.prepare(query).all(cutoff));
+    if (!initial.length) return;
+    await this.store.db.scope(async () => {
+      // Only open rows are visited, and of those only the ones that can still change or are
+      // due to seal (superseded and old enough); the work tracks live sessions, never the
+      // lifetime run count. A settled run whose session did not change has nothing to re-read.
+      const rows = await this.store.db.prepare(query).all(cutoff);
       await this.syncRows(rows);
     });
   }

@@ -1,3 +1,4 @@
+import { codexResetCount } from "../../src/shared/model/provider-quota";
 import type { LimitWindow } from "./limits-pace";
 
 /** Parsers for provider quota payloads, mirroring the desktop's
@@ -187,12 +188,10 @@ export function parseCodexLimits(result: unknown): ParsedLimits {
       windows.push(...codexWindows(entry, name, `${id.slice(0, 40)}:`));
     }
   }
-  const credits = record(source?.rateLimitResetCredits ?? source?.rate_limit_reset_credits);
-  const count = credits
-    ? (number(credits, "availableCount") ?? number(credits, "available_count"))
-    : null;
   return {
     windows,
-    resetCredits: count === null ? null : Math.max(0, Math.floor(count)),
+    resetCredits: codexResetCount(
+      source?.rateLimitResetCredits ?? source?.rate_limit_reset_credits,
+    ),
   };
 }

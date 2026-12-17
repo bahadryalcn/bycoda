@@ -2,7 +2,12 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { normalizeProjectPath, resetProjectPathCache, sameProjectPath } from "./project-path";
+import {
+  normalizeProjectPath,
+  resetProjectPathCache,
+  sameProjectPath,
+  warmProjectPaths,
+} from "./project-path";
 
 const folders: string[] = [];
 afterEach(() => {
@@ -25,6 +30,21 @@ function retargetable() {
 }
 
 describe("normalizeProjectPath", () => {
+  it("warms real folder identities and respects cache resets during a cold batch", async () => {
+    const { a, b, alias, link } = retargetable();
+    await warmProjectPaths([alias, alias, a], process.platform);
+    unlinkSync(alias);
+    link(b);
+    expect(sameProjectPath(alias, a)).toBe(true);
+    resetProjectPathCache();
+    const pending = warmProjectPaths([alias], process.platform);
+    resetProjectPathCache();
+    await pending;
+    unlinkSync(alias);
+    link(a);
+    expect(sameProjectPath(alias, a)).toBe(true);
+  });
+
   it("refreshes an expired path off the event loop and serves the known value meanwhile", async () => {
     const { a, b, alias, link } = retargetable();
     const now = Date.now();

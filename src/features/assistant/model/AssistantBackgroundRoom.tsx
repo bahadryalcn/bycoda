@@ -5,7 +5,7 @@ import { useAssistantControlSource } from "./useAssistantControlSource";
 
 /** Keeps the real global Room registered to the owner window while Assistant is enabled. */
 export function AssistantBackgroundRoom() {
-  const { snapshot, environmentId, error } = useAssistantSnapshot();
+  const { snapshot, environmentId, error } = useAssistantSnapshot("profile");
   const [room, setRoom] = useState<{ threadId: string; environmentId: string }>();
   let primary = false;
   try {

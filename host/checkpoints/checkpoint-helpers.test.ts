@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { diffLineStats } from "./checkpoint-diff-stats";
-import { activeManifestDirectories } from "./manifest-index";
+import { activeManifestDirectories, inspectActiveManifestFile } from "./manifest-index";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -87,16 +87,103 @@ describe("activeManifestDirectories", () => {
 
   it.each([
     "broken json",
+    "",
+    "   \n\t ",
+    '\uFEFF{"cwd":"/repo"}',
     '{"cwd":"/repo",}',
     '{"cwd":"/repo","n":1e+}',
+    '{"cwd":"/repo","n":01}',
+    '{"cwd":"/repo","n":1.}',
+    '{"cwd":"/repo","n":1e}',
     '{"cwd":"/repo"} trailing',
     '{"cwd":"/repo","s":"\\u123"}',
+    '{"cwd":"/repo","s":"\\x20"}',
+    '{"cwd":"/repo","s":"raw\x01ctrl"}',
+    '{"cwd" "/repo"}',
+    '{"cwd":"/repo","a":[1,]}',
     '{"cwd":"/repo"',
+    "null",
+    "[]",
+    "123",
+    '"str"',
+    "true",
   ])("fails closed on malformed manifest JSON: %s", async (payload) => {
     const dir = await mkdtemp(join(tmpdir(), "bycoda-manifest-corrupt-"));
     roots.push(dir);
     const file = join(dir, "manifest.json");
     await writeFile(file, payload);
     await expect(activeManifestDirectories([file])).rejects.toMatchObject({ name: "SyntaxError" });
+  });
+
+  it("validates every byte position in long skipped strings, including controls and escapes", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bycoda-manifest-payload-"));
+    roots.push(dir);
+    const file = join(dir, "manifest.json");
+    for (let offset = 0; offset < 8; offset++) {
+      const text = "a".repeat(64 + offset) + "\n" + "b".repeat(16);
+      const encoded = JSON.stringify({ files: { payload: text }, active: {}, cwd: "/repo" });
+      await writeFile(file, encoded);
+      expect(await inspectActiveManifestFile(file)).toBe("/repo");
+      await writeFile(file, encoded.replace("\\n", "\n"));
+      await expect(inspectActiveManifestFile(file)).rejects.toThrow(SyntaxError);
+    }
+  });
+
+  it("handles unicode escapes, UTF-8 chunk boundaries, duplicate keys, and active/cwd type rules", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bycoda-manifest-edges-"));
+    roots.push(dir);
+    const file = join(dir, "manifest.json");
+
+    // Escaped top-level key names and multi-byte UTF-8 cwd split across 1-byte and 7-byte chunks.
+    await writeFile(
+      file,
+      '{"\\u0063wd":"/repo/\\u015eehir/🚀/\\"q\\"","\\u0061ctive":{"id":"t1"},"files":{}}',
+    );
+    expect(await inspectActiveManifestFile(file, { chunkSize: 1 })).toBe('/repo/Şehir/🚀/"q"');
+    expect(await inspectActiveManifestFile(file, { chunkSize: 7 })).toBe('/repo/Şehir/🚀/"q"');
+
+    // Duplicate top-level keys: last wins (matching JSON.parse).
+    await writeFile(file, '{"cwd":"/first","active":{"id":"t1"},"cwd":"/second","active":null}');
+    expect(await activeManifestDirectories([file])).toEqual([null]);
+
+    await writeFile(file, '{"cwd":"/first","active":null,"cwd":"/second","active":{"id":"t2"}}');
+    expect(await activeManifestDirectories([file])).toEqual(["/second"]);
+
+    // Falsy active values return null.
+    for (const falsy of ["null", "false", "0", "-0.0e5", '""']) {
+      await writeFile(file, `{"cwd":"/repo","active":${falsy}}`);
+      expect(await activeManifestDirectories([file])).toEqual([null]);
+    }
+
+    // Truthy non-object active or invalid/missing cwd for active object fails closed.
+    for (const invalid of [
+      '{"cwd":"/repo","active":true}',
+      '{"cwd":"/repo","active":1}',
+      '{"cwd":"/repo","active":"yes"}',
+      '{"cwd":"","active":{"id":"t1"}}',
+      '{"cwd":"/ok","cwd":123,"active":{"id":"t1"}}',
+      '{"active":{"id":"t1"}}',
+    ]) {
+      await writeFile(file, invalid);
+      await expect(activeManifestDirectories([file])).rejects.toMatchObject({
+        name: "SyntaxError",
+      });
+    }
+
+    // Excessive nesting fails closed without overflowing the JS call stack.
+    await writeFile(file, "[".repeat(5000) + "]".repeat(5000));
+    await expect(activeManifestDirectories([file])).rejects.toMatchObject({ name: "SyntaxError" });
+  });
+
+  it("streams multi-megabyte manifests without materializing base64 payloads", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bycoda-manifest-big-"));
+    roots.push(dir);
+    const file = join(dir, "manifest.json");
+    const payload = "A".repeat(12 * 1024 * 1024);
+    await writeFile(
+      file,
+      `{"files":{"big":{"rawAfter":"${payload}"}},"active":{"id":"t1"},"cwd":"/repo/big"}`,
+    );
+    expect(await activeManifestDirectories([file])).toEqual(["/repo/big"]);
   });
 });

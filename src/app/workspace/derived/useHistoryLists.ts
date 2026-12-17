@@ -1,8 +1,5 @@
-import { useMemo, useRef, useSyncExternalStore } from "react";
-import {
-  hasUnsentComposerDraft,
-  subscribeComposerDraftPresence,
-} from "../../../features/sessions/model/draftCache";
+import { useMemo, useRef } from "react";
+import { useComposerDraftIds } from "../../../features/sessions/hooks/useSessionRankSignals";
 import { isHiddenDiscussion } from "../../../features/sessions/model/discussionVisibility";
 import { type Session } from "../../../features/sessions/model/session";
 import { type SessionSummary } from "../../../features/sessions/data/sessionStore";
@@ -55,20 +52,9 @@ export function useHistoryLists(deps: HistoryListsDeps): HistoryLists {
     [history, sidebarCwd],
   );
 
-  // Open conversations whose composer holds unsent text; re-renders only when the set changes.
-  const composerDraftKey = useSyncExternalStore(
-    subscribeComposerDraftPresence,
-    () =>
-      sessions
-        .filter((session) => hasUnsentComposerDraft(session.id))
-        .map((session) => session.id)
-        .join("\0"),
-    () => "",
-  );
-  const composerDraftIds = useMemo(
-    () => new Set(composerDraftKey ? composerDraftKey.split("\0") : []),
-    [composerDraftKey],
-  );
+  const currentBranch = projectBranches?.current;
+  // Open conversations whose composer holds unsent text; coalesces presence bursts.
+  const composerDraftIds = useComposerDraftIds(sessions);
 
   const nextSidebarHistory = useMemo(
     () =>
@@ -77,13 +63,13 @@ export function useHistoryLists(deps: HistoryListsDeps): HistoryLists {
         sessions,
         sidebarCwd,
         {
-          ...(projectBranches?.current ? { branch: projectBranches.current } : {}),
+          ...(currentBranch ? { branch: currentBranch } : {}),
           ...(sidebarCwd && sidebarCwd !== "~" ? { repo: projectName(sidebarCwd) } : {}),
         },
         orchestrationRuns,
         composerDraftIds,
       ),
-    [history, projectBranches, sessions, sidebarCwd, orchestrationRuns, composerDraftIds],
+    [history, currentBranch, sessions, sidebarCwd, orchestrationRuns, composerDraftIds],
   );
   const sidebarHistoryRef = useRef(nextSidebarHistory);
   if (!sessionSummariesEqual(sidebarHistoryRef.current, nextSidebarHistory)) {
@@ -102,11 +88,11 @@ export function useHistoryLists(deps: HistoryListsDeps): HistoryLists {
         )
         .map((session) =>
           summaryFromSession(session, {
-            ...(projectBranches?.current ? { branch: projectBranches.current } : {}),
+            ...(currentBranch ? { branch: currentBranch } : {}),
             ...(sidebarCwd && sidebarCwd !== "~" ? { repo: projectName(sidebarCwd) } : {}),
           }),
         ),
-    [projectBranches, sessions, sidebarCwd],
+    [currentBranch, sessions, sidebarCwd],
   );
   const openProjectSessionsRef = useRef(nextOpenProjectSessions);
   if (!sessionSummariesEqual(openProjectSessionsRef.current, nextOpenProjectSessions)) {

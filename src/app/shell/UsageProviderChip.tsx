@@ -8,6 +8,7 @@ import {
 } from "./usageProviderLabels";
 import { StatusDot } from "../../shared/ui/StatusDot";
 import { UsageWindowStat } from "./UsageWindowStat";
+import { AccountExternalLink } from "../../features/account/ui/AccountExternalLink";
 import { UsageRefreshButton } from "./UsageRefreshButton";
 import { UnknownUsageBar } from "./UnknownUsageBar";
 import { Text } from "../../shared/ui/Text";
@@ -603,6 +604,21 @@ export function UsageProviderDetails({
                   />
                 ))}
               </div>
+            ) : detailLimits.status === "ok" &&
+              detailLimits.billingPeriod &&
+              detailLimits.billingPeriod.endsAt > now ? (
+              <div className="flex flex-col gap-1">
+                <Text size="caption">
+                  {detailLimits.billingPeriod.kind === "weekly"
+                    ? t("Weekly limit")
+                    : t("Monthly limit")}
+                  {" · "}
+                  {formatResetCountdownWith(detailLimits.billingPeriod.endsAt - now, t, format)}
+                </Text>
+                <Text size="caption" tone="secondary">
+                  {t("Grok did not report a usage percentage.")}
+                </Text>
+              </div>
             ) : (
               <EmptyUsageState limits={detailLimits} loading={detailLoading} />
             )}
@@ -1063,7 +1079,28 @@ function BankedResets({
 }) {
   const t = useT();
   const count = limits.resetCredits?.availableCount ?? 0;
-  if (count <= 0) return null;
+  if (count <= 0) {
+    if (limits.resetCredits?.availableCount === 0) {
+      return (
+        <Text as="p" size="caption" tone="secondary">
+          {t("Banked resets")} · {t("{p0} available", { p0: 0 })}
+        </Text>
+      );
+    }
+    if (limits.provider !== "claude" || !limits.resetInfo) return null;
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-1">
+        <Text as="p" size="caption" tone="secondary">
+          {t("Banked resets")} · {t("Unknown")}
+          {limits.resetInfo === "plan_changed" ? ` · ${t("Plan changed")}` : null}
+        </Text>
+        <AccountExternalLink
+          url="https://claude.ai/settings/usage"
+          label={`Claude · ${t("Usage")}`}
+        />
+      </div>
+    );
+  }
   const detailedCredits = (limits.resetCredits?.credits ?? []).filter(
     (credit) => credit.status === "available" || credit.status === "unknown",
   );

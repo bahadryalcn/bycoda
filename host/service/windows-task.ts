@@ -8,19 +8,35 @@ export type WindowsServiceOptions = {
   entry: string;
 };
 
+/** Fast buffered SHA-256 helper without Get-FileHash pipeline overhead. */
+const sha256Helper = `
+function Get-BycodaFileSha256([string] $Path) {
+  $sha = [Security.Cryptography.SHA256]::Create()
+  try {
+    $stream = [IO.File]::OpenRead($Path)
+    try {
+      $buffered = [IO.BufferedStream]::new($stream, 131072)
+      try { [BitConverter]::ToString($sha.ComputeHash($buffered)).Replace('-', '') }
+      finally { $buffered.Dispose() }
+    } finally { $stream.Dispose() }
+  } finally { $sha.Dispose() }
+}
+`;
+
 /** Keep executable identity stable; never overwrite a locked runtime in place. */
 function executableSetupScript(source: string, directory: string, name: string): string {
   const engine = join(directory, "engine");
   return `
+${sha256Helper}
 $sourceBinary = ${psQuote(source)}
 $stableBinary = ${psQuote(join(engine, name))}
-$sourceHash = (Get-FileHash -LiteralPath $sourceBinary -Algorithm SHA256 -ErrorAction Stop).Hash
-if (-not [IO.File]::Exists($stableBinary) -or (Get-FileHash -LiteralPath $stableBinary -Algorithm SHA256 -ErrorAction Stop).Hash -ne $sourceHash) {
+$sourceHash = Get-BycodaFileSha256 $sourceBinary
+if (-not [IO.File]::Exists($stableBinary) -or (Get-BycodaFileSha256 $stableBinary) -ne $sourceHash) {
   [IO.Directory]::CreateDirectory(${psQuote(engine)}) | Out-Null
   $stagedBinary = Join-Path ${psQuote(engine)} ('stage-' + [Guid]::NewGuid().ToString('N') + '.tmp')
   try {
     [IO.File]::Copy($sourceBinary, $stagedBinary)
-    if ((Get-FileHash -LiteralPath $stagedBinary -Algorithm SHA256 -ErrorAction Stop).Hash -ne $sourceHash) { throw 'The staged host executable checksum changed.' }
+    if ((Get-BycodaFileSha256 $stagedBinary) -ne $sourceHash) { throw 'The staged host executable checksum changed.' }
     if ([IO.File]::Exists($stableBinary)) {
       [IO.File]::Replace($stagedBinary, $stableBinary, [Management.Automation.Language.NullString]::Value)
     } else {
@@ -69,8 +85,9 @@ if ($null -ne $task -and $task.State -eq 'Running') {
       -not [IO.File]::Exists(${psQuote(configPath)}) -or [IO.File]::ReadAllText(${psQuote(configPath)}) -ne $configuration) {
     throw 'Stop the existing host before changing its service runtime.'
   }
+  ${sha256Helper}
   foreach ($pair in @(@(${psQuote(executable)}, ${psQuote(options.executable)}), @(${psQuote(launcher)}, ${psQuote(sourceLauncher)}))) {
-    if ((Get-FileHash -LiteralPath $pair[0] -Algorithm SHA256 -ErrorAction Stop).Hash -ne (Get-FileHash -LiteralPath $pair[1] -Algorithm SHA256 -ErrorAction Stop).Hash) {
+    if ((Get-BycodaFileSha256 $pair[0]) -ne (Get-BycodaFileSha256 $pair[1])) {
       throw 'Stop the existing host before changing its service executables.'
     }
   }

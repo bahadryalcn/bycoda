@@ -1,12 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { statFiles, listDir } = vi.hoisted(() => ({ statFiles: vi.fn(), listDir: vi.fn() }));
-vi.mock("../../../platform/tauri/fs", () => ({ statFiles, listDir }));
+vi.mock("../../../platform/tauri/fs", () => ({
+  statFiles,
+  statFilesSettled: statFiles,
+  listDir,
+}));
 
 const existsOnly = (expected: string) => async (paths: string[]) =>
   paths.map((path) => ({ path, mtimeMs: path === expected ? 1 : null }));
 const folder = (path: string) => ({ name: path.split("/").pop()!, path, isDir: true });
 
+import { resetChatPathChecksForTests } from "./chatPathChecks";
 import {
   messageFileCandidates,
   resolveMessageFileReference,
@@ -21,6 +26,7 @@ const message = [
 
 describe("message path context", () => {
   beforeEach(() => {
+    resetChatPathChecksForTests();
     statFiles.mockReset();
     listDir.mockReset();
     listDir.mockResolvedValue([]);
@@ -178,11 +184,62 @@ describe("message path context", () => {
     expect(listDir).not.toHaveBeenCalled();
 
     // Direct in-cwd candidates still resolve through statFiles without listing outside folders.
+    resetChatPathChecksForTests();
     const inWorkspace = `${cwd}/src/deep/read.rs`;
     statFiles.mockImplementation(existsOnly(inWorkspace));
     await expect(
       resolveMessageFileReference(`${cwd}/read.rs`, cwd, "`read.rs`", sessionPaths),
     ).resolves.toBe(inWorkspace);
+    expect(listDir).not.toHaveBeenCalled();
+  });
+
+  it("consolidates concurrent candidate stats and neighbor listings across references", async () => {
+    const cwd = "G:/Projects/my_projects/workspace";
+    const expectedA = "G:/Projects/my_projects/bykit/src/alpha.rs";
+    const expectedB = "G:/Projects/my_projects/bykit/src/beta.rs";
+    listDir.mockImplementation(async (path: string) =>
+      path === "G:/Projects/my_projects/bykit" ? [folder("G:/Projects/my_projects/bykit/src")] : [],
+    );
+    statFiles.mockImplementation(async (paths: string[]) =>
+      paths.map((path) => ({
+        path,
+        mtimeMs: path === expectedA || path === expectedB ? 1 : null,
+      })),
+    );
+    const sessionPaths = ["G:/Projects/my_projects/bykit/temp/read.patch"];
+    const [a, b] = await Promise.all([
+      resolveMessageFileReference(`${cwd}/alpha.rs`, cwd, "`alpha.rs` `beta.rs`", sessionPaths),
+      resolveMessageFileReference(`${cwd}/beta.rs`, cwd, "`alpha.rs` `beta.rs`", sessionPaths),
+    ]);
+    expect(a).toBe(expectedA);
+    expect(b).toBe(expectedB);
+    // One batched stat call for direct+candidate paths, one for neighbors; each root listed once.
+    expect(statFiles).toHaveBeenCalledTimes(2);
+    expect(listDir).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not fall back or list neighbors when the direct path stat is unverified or unavailable", async () => {
+    const cwd = "G:/Projects/my_projects/workspace";
+    const sessionPaths = ["G:/Projects/my_projects/bykit/temp/read.patch"];
+    statFiles.mockImplementation(async (paths: string[]) =>
+      paths.map((path) =>
+        path === `${cwd}/read.rs`
+          ? { path, mtimeMs: null, unverified: true }
+          : { path, mtimeMs: 1 },
+      ),
+    );
+    await expect(
+      resolveMessageFileReference(`${cwd}/read.rs`, cwd, "`read.rs`", sessionPaths),
+    ).resolves.toBe(`${cwd}/read.rs`);
+    expect(listDir).not.toHaveBeenCalled();
+
+    resetChatPathChecksForTests();
+    statFiles.mockImplementation(async (paths: string[]) =>
+      paths.map((path) => ({ path, unavailable: new Error("offline") })),
+    );
+    await expect(
+      resolveMessageFileReference(`${cwd}/read.rs`, cwd, "`read.rs`", sessionPaths),
+    ).resolves.toBe(`${cwd}/read.rs`);
     expect(listDir).not.toHaveBeenCalled();
   });
 

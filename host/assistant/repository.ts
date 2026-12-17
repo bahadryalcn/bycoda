@@ -26,6 +26,7 @@ export const assistantTables = [
 export type AssistantTable = (typeof assistantTables)[number];
 export type RecordValue = { id: string; version: number; createdAt: number; updatedAt: number };
 export class AssistantRepository {
+  onWrite?: (table: AssistantTable, id: string) => void;
   constructor(readonly store: HostStore) {}
   async initialize() {
     await this.store.ready;
@@ -227,6 +228,7 @@ export class AssistantRepository {
       .prepare(`INSERT INTO assistant_${table}(id,value,version,updated_at,request_key) VALUES(?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET value=excluded.value,version=excluded.version,updated_at=excluded.updated_at`)
       .run(next.id, JSON.stringify(next), next.version, next.updatedAt, key ?? null);
+    this.onWrite?.(table, next.id);
     return next;
   }
   async purge(table: AssistantTable, id: string) {
@@ -242,6 +244,7 @@ export class AssistantRepository {
         )
         .run(table, row.request_key, id);
     await this.store.db.prepare(`DELETE FROM assistant_${table} WHERE id=?`).run(id);
+    this.onWrite?.(table, id);
   }
   async trash(table: AssistantTable, id: string, expectedVersion: number, now: number) {
     const row = await this.store.db
@@ -252,6 +255,7 @@ export class AssistantRepository {
     await this.store.db
       .prepare(`UPDATE assistant_${table} SET deleted_at=? WHERE id=?`)
       .run(now, id);
+    this.onWrite?.(table, id);
   }
   /** Soft-deletes every live activity row in one statement, or only those of `jobId` when given; like `trash`, versions are not bumped. */
   async trashActivity(jobId: string | undefined, now: number) {

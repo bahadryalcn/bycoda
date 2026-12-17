@@ -185,6 +185,23 @@ describe("ProviderOperations", () => {
     expect(operations.cancel("00000000-0000-4000-8000-000000000000")).toBe(false);
     operations.close();
   });
+
+  it("terminates held polls as failed on close and rejects new starts after close", async () => {
+    const operations = new ProviderOperations(
+      (_operation, { signal }) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        }),
+    );
+    const { id } = operations.start(login);
+    const waiting = operations.poll(id, 0, 15_000);
+    operations.close();
+    await expect(waiting).resolves.toMatchObject({
+      state: "failed",
+      error: { name: "AbortError", message: "Host stopping" },
+    });
+    expect(() => operations.start(login)).toThrow(/stopping/i);
+  });
 });
 
 describe("the Host's operation runner", () => {

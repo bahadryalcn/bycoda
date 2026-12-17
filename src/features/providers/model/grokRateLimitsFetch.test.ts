@@ -72,6 +72,23 @@ describe("Grok quota", () => {
     });
   });
 
+  it("retains the unified billing period without inventing a percentage", () => {
+    expect(
+      parseGrokBilling({
+        config: {
+          currentPeriod: billing.config.currentPeriod,
+          isUnifiedBillingUser: true,
+          prepaidBalance: { val: 0 },
+        },
+      }),
+    ).toMatchObject({
+      status: "ok",
+      weekly: null,
+      error: null,
+      billingPeriod: { kind: "weekly", endsAt: Date.parse(billing.config.currentPeriod.end) },
+    });
+  });
+
   it("keeps zero distinct from missing or invalid data", () => {
     expect(
       parseGrokBilling({ config: { ...billing.config, creditUsagePercent: 0 } }).weekly

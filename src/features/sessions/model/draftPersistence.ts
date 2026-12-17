@@ -1,5 +1,12 @@
 import { t } from "../../../shared/i18n";
 import {
+  attachmentDataMetrics,
+  draftFingerprint,
+  forgetAttachmentDataMetrics,
+  seedAttachmentDataMetrics,
+} from "./draftFingerprint";
+import {
+  MAX_PERSISTED_ATTACHMENT_CHARS,
   markMissingAttachments,
   persistableQueue,
   restoreQueuedMessages,
@@ -36,20 +43,158 @@ export type RestoredDraft = { draft: ComposerDraft; dropped: string[] };
 const DRAFT_ID = "draft";
 /** Matches session_store.rs. Inline bytes can be spilled before serialization. */
 export const COMPOSER_DRAFT_MAX_BYTES = 8_000_000;
+const utf8Encoder = new TextEncoder();
+
+function utf8Bytes(text: string): number {
+  return utf8Encoder.encode(text).byteLength;
+}
+
+function hasCustomToJson(value: unknown): boolean {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as { toJSON?: unknown }).toJSON === "function"
+  );
+}
 
 export function composerDraftBytes(draft: ComposerDraft): number {
-  return new TextEncoder().encode(JSON.stringify(draft)).byteLength;
+  if (hasCustomToJson(draft)) return utf8Bytes(JSON.stringify(draft));
+  let hasInlineData = false;
+  for (const file of draft.attachments) {
+    if (hasCustomToJson(file)) return utf8Bytes(JSON.stringify(draft));
+    if (typeof file.data === "string" && Object.prototype.propertyIsEnumerable.call(file, "data")) {
+      hasInlineData = true;
+    }
+  }
+  if (!hasInlineData) return utf8Bytes(JSON.stringify(draft));
+  let inlineDelta = 0;
+  const envelope: ComposerDraft = {
+    ...draft,
+    attachments: draft.attachments.map((file) => {
+      if (
+        typeof file.data !== "string" ||
+        !Object.prototype.propertyIsEnumerable.call(file, "data")
+      ) {
+        return file;
+      }
+      // Replacing the inline string with `""` (2 bytes) keeps key order and punctuation identical.
+      inlineDelta += attachmentDataMetrics(file).jsonBytes - 2;
+      return { ...file, data: "" };
+    }),
+  };
+  return utf8Bytes(JSON.stringify(envelope)) + inlineDelta;
+}
+
+/**
+ * Structural fingerprint of a persisted draft. Replaces inline attachment `data`
+ * strings with their cached content fingerprints so unchanged megabyte payloads
+ * are never stringified or rescanned across keystroke autosaves.
+ */
+export function composerDraftFingerprint(draft: ComposerDraft): string {
+  let hasInlineData = false;
+  for (const file of draft.attachments) {
+    if (typeof file.data === "string") {
+      hasInlineData = true;
+      break;
+    }
+  }
+  if (!hasInlineData) return draftFingerprint(JSON.stringify(draft));
+  return draftFingerprint(
+    JSON.stringify({
+      ...draft,
+      attachments: draft.attachments.map((file) =>
+        typeof file.data === "string"
+          ? { ...file, data: attachmentDataMetrics(file).fingerprint }
+          : file,
+      ),
+    }),
+  );
+}
+
+function envelopeAttachments(attachments: Attachment[]) {
+  return attachments.map((file) => {
+    const base = {
+      id: file.id,
+      ...(file.hostEnvironmentId ? { hostEnvironmentId: file.hostEnvironmentId } : {}),
+      name: file.name,
+      mimeType: file.mimeType,
+      kind: file.kind,
+      size: file.size,
+      ...(file.browserAnnotation ? { browserAnnotation: file.browserAnnotation } : {}),
+    };
+    if (file.path) {
+      return { ...base, path: file.path, ...(file.missing ? { missing: true } : {}) };
+    }
+    if (file.data && file.data.length <= MAX_PERSISTED_ATTACHMENT_CHARS) {
+      return { ...base, hasInlineData: true };
+    }
+    if (file.externalPayload && !file.data && !file.missing) {
+      return { ...base, externalPayload: true };
+    }
+    if (file.hostEnvironmentId && !file.missing) return base;
+    return { ...base, missing: true };
+  });
+}
+
+/**
+ * Fingerprint of a draft's persisted non-byte envelope (text, tags, mode, lineage,
+ * and attachment metadata with inline `data` represented only as a presence marker).
+ * Used to track hydrated baselines without scanning inline attachment bytes at boot.
+ */
+export function draftEnvelopeFingerprint(draft: ComposerDraft): string {
+  return draftFingerprint(
+    JSON.stringify({
+      text: draft.text,
+      attachments: envelopeAttachments(draft.attachments),
+      mcpTags: draft.mcpTags,
+      ...(draft.mode === "save" ? { mode: "save" as const } : {}),
+      ...(draft.sourceDraftId ? { sourceDraftId: draft.sourceDraftId } : {}),
+      ...(draft.sourceDraftId && draft.sourceDraftDigest
+        ? { sourceDraftDigest: draft.sourceDraftDigest }
+        : {}),
+    }),
+  );
+}
+
+/**
+ * Fingerprint of a draft's persisted non-text envelope (tags, mode, lineage, and
+ * attachment metadata excluding `text` and inline `data` bytes). Used together with
+ * per-Attachment identity tokens to confirm only `text` changed before compact writes.
+ */
+export function draftNonTextEnvelopeFingerprint(draft: ComposerDraft): string {
+  return draftFingerprint(
+    JSON.stringify({
+      attachments: envelopeAttachments(draft.attachments),
+      mcpTags: draft.mcpTags,
+      ...(draft.mode === "save" ? { mode: "save" as const } : {}),
+      ...(draft.sourceDraftId ? { sourceDraftId: draft.sourceDraftId } : {}),
+      ...(draft.sourceDraftId && draft.sourceDraftDigest
+        ? { sourceDraftDigest: draft.sourceDraftDigest }
+        : {}),
+    }),
+  );
 }
 
 function asMessage(draft: Pick<ComposerDraft, "text" | "attachments">): QueuedMessage {
   return { id: DRAFT_ID, text: draft.text, attachments: draft.attachments };
 }
 
-/** The draft as written to the store, or null when there is nothing worth keeping. */
-export function persistableDraft(draft: ComposerDraft): ComposerDraft | null {
+/** The persistable draft together with its exact UTF-8 JSON byte length, or null when empty. */
+export function persistableDraftWithBytes(
+  draft: ComposerDraft,
+): { draft: ComposerDraft; bytes: number } | null {
   if (!draft.text.trim() && draft.attachments.length === 0 && !draft.sourceDraftId) return null;
   const [message] = persistableQueue([asMessage(draft)]) ?? [];
   if (!message) return null;
+  for (let index = 0; index < message.attachments.length; index += 1) {
+    const savedFile = message.attachments[index];
+    const sourceFile = draft.attachments[index];
+    if (typeof savedFile.data === "string" && sourceFile && sourceFile.data === savedFile.data) {
+      // Cache on the live source attachment so later keystrokes reuse its metrics in O(1).
+      const metrics = attachmentDataMetrics(sourceFile);
+      seedAttachmentDataMetrics(savedFile, savedFile.data, metrics);
+    }
+  }
   const saved: ComposerDraft = {
     text: message.text,
     attachments: message.attachments,
@@ -68,12 +213,19 @@ export function persistableDraft(draft: ComposerDraft): ComposerDraft | null {
   )) {
     if (bytes <= COMPOSER_DRAFT_MAX_BYTES) break;
     if (!file.data) continue;
-    const previousBytes = new TextEncoder().encode(JSON.stringify(file)).byteLength;
+    const dataJsonBytes = attachmentDataMetrics(file).jsonBytes;
     delete file.data;
+    forgetAttachmentDataMetrics(file);
     file.missing = true;
-    bytes -= previousBytes - new TextEncoder().encode(JSON.stringify(file)).byteLength;
+    // Replacing `,"data":<dataJsonBytes>` (8 + dataJsonBytes) with `,"missing":true` (15).
+    bytes = bytes - dataJsonBytes + 7;
   }
-  return saved;
+  return { draft: saved, bytes };
+}
+
+/** The draft as written to the store, or null when there is nothing worth keeping. */
+export function persistableDraft(draft: ComposerDraft): ComposerDraft | null {
+  return persistableDraftWithBytes(draft)?.draft ?? null;
 }
 
 function restoreMcpTags(raw: unknown): McpTag[] {

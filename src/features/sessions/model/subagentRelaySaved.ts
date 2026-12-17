@@ -1,7 +1,12 @@
 import { errorText } from "../../../shared/lib/errors";
 import { localHostRequest } from "../../connections/public/localHost";
 import { markUnsentRow, UNSENT_ROW_PREFIX } from "./draftCache";
-import { savedRelays, type RelayStorage } from "./subagentRelayStore";
+import {
+  findSavedRelay,
+  readRelayDrafts,
+  savedRelays,
+  type RelayStorage,
+} from "./subagentRelayStore";
 
 /**
  * The saved requests as all windows of this computer share them. The window that settles a
@@ -21,10 +26,8 @@ const RELAY_ROW = `${UNSENT_ROW_PREFIX}relay-`;
 /** The rows this window has seen. When one is gone, another window settled it. */
 const seen = new Set<string>();
 
-async function relayRows(): Promise<string[]> {
-  const { drafts } = await localHostRequest<{ drafts: { sessionId?: unknown }[] }>(
-    "composerDrafts.list",
-  );
+async function relayRows() {
+  const drafts = await readRelayDrafts();
   const rows = new Set(
     drafts.flatMap(({ sessionId: row }) =>
       typeof row === "string" && row.startsWith(RELAY_ROW) ? [row] : [],
@@ -36,17 +39,16 @@ async function relayRows(): Promise<string[]> {
       markUnsentRow(row, false);
     }
   for (const row of rows) seen.add(row);
-  return [...rows];
+  return { rows: [...rows], drafts };
 }
 
 const rowsOf = async (messageId: string) =>
-  (await relayRows()).filter((row) => row.startsWith(`${RELAY_ROW}${messageId}:`));
+  (await relayRows()).rows.filter((row) => row.startsWith(`${RELAY_ROW}${messageId}:`));
 
 export const relayRequests: RelayRequests = {
   find: async (sessionId, blockId) => {
     // Also takes away the marks of requests that another window settled.
-    await relayRows();
-    return savedRelays.find(sessionId, blockId);
+    return findSavedRelay((await relayRows()).drafts, sessionId, blockId);
   },
   async save(sessionId, request) {
     try {

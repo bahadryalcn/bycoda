@@ -1538,6 +1538,8 @@
   "remaining": "осталось",
   "used": "использовано",
   "{p0} window": "Окно {p0}",
+  "Grok did not report a usage percentage.": "Grok не указал процент использования.",
+  "Plan changed": "Тариф изменён",
   "Banked resets": "Накопленные сбросы",
   "reset": "сброс",
   "Available banked resets": "Доступные накопленные сбросы",

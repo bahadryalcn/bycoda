@@ -1,5 +1,8 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import type { BundledHostStatus } from "../../features/connections/public/bundledHostStatus";
+import {
+  isBundledHostUpgradeActive,
+  type BundledHostStatus,
+} from "../../features/connections/public/bundledHostStatus";
 import { ensureLocalHost } from "../../features/connections/public/localHost";
 import {
   startLocalHost,
@@ -92,7 +95,12 @@ function phaseForStatus(
 ): "starting" | "updating" {
   if (state === "updating") {
     // Fast-starting a stopped, already-current service holds the install lock without updating.
-    if (bundle?.installed && bundle?.bundled && bundle.installed === bundle.bundled) {
+    if (
+      bundle?.state !== "upgraded" &&
+      bundle?.installed &&
+      bundle?.bundled &&
+      bundle.installed === bundle.bundled
+    ) {
       return "starting";
     }
     return "updating";
@@ -111,14 +119,20 @@ export async function ensureBootLocalHost(
 ): Promise<void> {
   const deps: BootLocalHostDeps = { ...defaultDeps, ...overrides };
   if (!deps.isDesktop()) return;
-  try {
-    await deps.connect();
-    return;
-  } catch {
-    // Inspect lifecycle status below before deciding whether to wait or start the Host.
+  const prefetchedBundle = await deps.readBundleStatus();
+  const upgradingAtBoot = isBundledHostUpgradeActive(prefetchedBundle);
+  if (!upgradingAtBoot) {
+    try {
+      await deps.connect();
+      return;
+    } catch {
+      // Inspect lifecycle status below before deciding whether to wait or start the Host.
+    }
   }
 
-  const initialStatus = await deps.readStatus();
+  const initialStatus = upgradingAtBoot
+    ? { state: "updating" as LocalHostState }
+    : await deps.readStatus();
   if (!initialStatus?.state || initialStatus.state === "absent") {
     return;
   }
@@ -138,18 +152,43 @@ export async function ensureBootLocalHost(
       resolve();
     };
 
-    const runAttempt = async (initialState?: LocalHostState) => {
+    const runAttempt = async (
+      initialState?: LocalHostState,
+      knownBundle?: BundledHostStatus | null,
+    ) => {
       const token = ++attemptToken;
       const startedAt = deps.now();
       let startAttempted = false;
 
-      const initialBundle = await deps.readBundleStatus();
+      let bundle = knownBundle !== undefined ? knownBundle : await deps.readBundleStatus();
       if (settled || token !== attemptToken) return;
       setSnapshot({
-        phase: phaseForStatus(initialState ?? "starting", initialBundle),
+        phase: isBundledHostUpgradeActive(bundle)
+          ? "updating"
+          : phaseForStatus(initialState ?? "starting", bundle),
       });
+      let firstIteration = true;
 
       while (!settled && token === attemptToken) {
+        if (!firstIteration) {
+          bundle = await deps.readBundleStatus();
+          if (settled || token !== attemptToken) return;
+        }
+        firstIteration = false;
+
+        if (isBundledHostUpgradeActive(bundle)) {
+          // Do not connect or start boot queries against a retiring local Host while
+          // the bundled upgrade is checking/applying. The loop remains bounded by timeoutMs
+          // and Continue so a stalled installer can never block the app indefinitely.
+          setSnapshot({ phase: "updating" });
+          if (elapsedSince(startedAt, deps.now()) >= timeoutMs) {
+            setSnapshot({ phase: "failed" });
+            return;
+          }
+          await deps.sleep(pollMs);
+          continue;
+        }
+
         try {
           await deps.connect();
           finish();
@@ -159,8 +198,22 @@ export async function ensureBootLocalHost(
         }
         if (settled || token !== attemptToken) return;
 
-        const [status, bundle] = await Promise.all([deps.readStatus(), deps.readBundleStatus()]);
+        const [status, latestBundle] = await Promise.all([
+          deps.readStatus(),
+          deps.readBundleStatus(),
+        ]);
         if (settled || token !== attemptToken) return;
+        bundle = latestBundle;
+
+        if (isBundledHostUpgradeActive(bundle)) {
+          setSnapshot({ phase: "updating" });
+          if (elapsedSince(startedAt, deps.now()) >= timeoutMs) {
+            setSnapshot({ phase: "failed" });
+            return;
+          }
+          await deps.sleep(pollMs);
+          continue;
+        }
 
         const state = status?.state;
         if (!state || state === "absent") {
@@ -225,6 +278,6 @@ export async function ensureBootLocalHost(
       proceed: finish,
     };
 
-    void runAttempt(initialStatus.state);
+    void runAttempt(initialStatus.state, prefetchedBundle);
   });
 }

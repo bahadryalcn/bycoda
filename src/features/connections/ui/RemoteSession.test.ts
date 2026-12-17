@@ -86,7 +86,11 @@ import {
   type RemotePageSnapshot,
 } from "../model/remotePageCache";
 import { watchKey, watchRun, watchedRun } from "../model/remoteTurnWatch";
-import { clearComposerDraft } from "../../sessions/model/draftCache";
+import {
+  clearComposerDraft,
+  setComposerAttachments,
+  setComposerDraft,
+} from "../../sessions/model/draftCache";
 import { captureApprovalRequest, readApprovalIntent } from "../../sessions/model/approvalIntents";
 import { captureRemoteSessionActions } from "../model/remoteSessionActions";
 import { saveDraftTarget } from "../model/draftTarget";
@@ -190,6 +194,7 @@ vi.mock("../model/localHost", async (original) => {
     ...real,
     localHostRequest: async (method: string, params: { sessionId: string; draft: object }) => {
       const { rows } = hostDrafts;
+      if (rows && method === "queues.attachmentIds") return { queues: {} };
       if (!rows || !method.startsWith("composerDrafts."))
         return real.localHostRequest(method, params);
       if (method.endsWith(".set")) rows.set(params.sessionId, structuredClone(params.draft));
@@ -5372,6 +5377,45 @@ it("does not leak a conversation refresh toast from a hidden tab and merges conc
   }
 });
 
+it("propagates tab visibility and live activity to the shared queue in RemoteSession", async () => {
+  sharedQueueSupported = true;
+  openExistingChat();
+  const queueReads = () =>
+    vi
+      .mocked(invoke)
+      .mock.calls.filter(
+        ([command, input]) =>
+          command === "remote_request" &&
+          (input as { method?: string } | undefined)?.method === "sessions.queue.get",
+      ).length;
+  const advance = startPollingClock();
+  try {
+    // Hidden idle tab performs no routine queue reads across 60 s or online events.
+    await renderRemoteProbe(false);
+    await advance(60_000);
+    await act(async () => window.dispatchEvent(new Event("online")));
+    expect(queueReads()).toBe(0);
+
+    // Becoming visible loads the queue once.
+    await renderRemoteProbe(true);
+    expect(queueReads()).toBe(1);
+
+    // Hiding the idle tab stops routine 15 s safety reads.
+    const readsBeforeHide = queueReads();
+    await renderRemoteProbe(false);
+    await advance(60_000);
+    expect(queueReads()).toBe(readsBeforeHide);
+
+    // A live running session still reads its queue even while the tab is hidden.
+    setHost({ status: "running", runId: "run-live", busy: true });
+    await act(async () => notifyRemoteRecovered("env"));
+    await advance(20_000);
+    expect(queueReads()).toBeGreaterThan(readsBeforeHide);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("refreshes without remounting the composer or clearing its draft", async () => {
   lazyHistorySupported = true;
   openExistingChat();
@@ -8991,6 +9035,66 @@ it("updates the Host transcript without replacing pane props for streamed words"
   expect(transportProbe.current?.onSubmit).toBe(before.onSubmit);
   expect(transportProbe.current?.remoteFeatures).toBe(before.remoteFeatures);
   expect(container.textContent).toContain(reply.text);
+});
+
+function attachmentClaimsFor(id: string) {
+  return vi.mocked(invoke).mock.calls.filter(([command, input]) => {
+    const request = input as { method?: string; params?: { ids?: string[] } };
+    return (
+      command === "remote_request" &&
+      request.method === "attachments.claim" &&
+      request.params?.ids?.includes(id)
+    );
+  });
+}
+
+it("keeps an attachment claimed while typing and claims it again after removal and re-add", async () => {
+  hostDrafts.rows = new Map();
+  attachmentOwnershipSupported = true;
+  openExistingChat();
+  await renderRemoteProbe();
+  const file = {
+    id: "typing-file",
+    name: "a.txt",
+    kind: "file" as const,
+    mimeType: "text/plain",
+    size: 1,
+  };
+  const claims = () => attachmentClaimsFor(file.id);
+  await act(async () => {
+    setComposerAttachments("shell", [file]);
+    for (let i = 1; i <= 20; i++) setComposerDraft("shell", "x".repeat(i));
+  });
+  await settle();
+  await vi.waitFor(() => expect(claims()).toHaveLength(1));
+  await act(async () => {
+    setComposerAttachments("shell", []);
+    setComposerAttachments("shell", [{ ...file }]);
+  });
+  await vi.waitFor(() => expect(claims()).toHaveLength(2));
+});
+
+it("retries a failed draft claim on the next edit with unchanged attachments", async () => {
+  hostDrafts.rows = new Map();
+  attachmentOwnershipSupported = true;
+  openExistingChat();
+  await renderRemoteProbe();
+  const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    machineDown = "Claim unavailable";
+    await act(async () => {
+      setComposerAttachments("shell", [
+        { id: "retry-file", name: "a.txt", kind: "file", mimeType: "text/plain", size: 1 },
+      ]);
+    });
+    await vi.waitFor(() => expect(warning).toHaveBeenCalled());
+    machineDown = undefined;
+    await act(async () => setComposerDraft("shell", "retry"));
+    await vi.waitFor(() => expect(attachmentClaimsFor("retry-file")).toHaveLength(2));
+  } finally {
+    machineDown = undefined;
+    warning.mockRestore();
+  }
 });
 
 it("releases desktop attachment ownership only after a successful host handoff", async () => {

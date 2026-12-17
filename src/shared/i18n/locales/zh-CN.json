@@ -1178,6 +1178,8 @@
   "remaining": "剩余",
   "used": "已使用",
   "{p0} window": "{p0} 窗口",
+  "Grok did not report a usage percentage.": "Grok 未提供使用百分比。",
+  "Plan changed": "套餐已更改",
   "Banked resets": "银行重置",
   "reset": "重置",
   "Available banked resets": "可用的存储重置",

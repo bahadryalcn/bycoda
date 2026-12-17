@@ -110,7 +110,7 @@ export async function syncWatchedMtime(path: string): Promise<number | null | un
   if (!listeners.has(path)) return undefined;
   try {
     const [stat] = await statFiles([path]);
-    if (stat && listeners.has(path)) {
+    if (stat && !stat.unverified && listeners.has(path)) {
       mtimes.set(path, stat.mtimeMs);
       unobserved.delete(path);
       return stat.mtimeMs;
@@ -149,6 +149,7 @@ async function poll(paths: string[] | "all") {
           reportUnavailable(stat.path, stat.unavailable);
           continue;
         }
+        if (stat.unverified) continue;
         unavailableReported.delete(stat.path);
         const previous = mtimes.get(stat.path);
         const firstObservation = unobserved.delete(stat.path);

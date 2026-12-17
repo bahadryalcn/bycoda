@@ -88,3 +88,15 @@ it("re-saving the same owner neither notifies subscribers nor copies the session
   binding.saveHostSessionBinding(saved, { ...owner, authorityGeneration: 3 });
   expect(listener).toHaveBeenCalledTimes(2);
 });
+
+it("keeps simultaneous views of one conversation stable and separates remote drafts", async () => {
+  const { binding } = await load();
+  const local = { id: "s", cwd: "~" } as const;
+  const snapshot = binding.hostSessionBindingSnapshot(local);
+  expect(snapshot).toBeDefined();
+  binding.hostSessionBindingSnapshot({ ...local, hostBinding: snapshot });
+  expect(binding.hostSessionBindingSnapshot(local)).toBe(snapshot);
+  expect(
+    binding.hostSessionBindingSnapshot({ ...local, remoteExecutionEnvironmentId: "other" }),
+  ).toBeUndefined();
+});

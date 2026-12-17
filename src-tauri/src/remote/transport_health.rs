@@ -60,8 +60,23 @@ pub(super) struct Exchange<'a> {
     method: &'a str,
     started: Instant,
     timeout: Duration,
+    /// Whether this request may wait for a restarting/updating local Host before
+    /// its first send. Process-local job operations (`provider.poll`, `provider.cancel`)
+    /// reference an in-memory job id that cannot exist on a restarted Host.
+    wait_for_restart: bool,
     /// Whether this app is installing a Host update now, which stops the Host on purpose.
     updating: fn() -> bool,
+}
+
+/// Process-local provider job operations bind to the Host process that created their job id;
+/// holding them across a local Host restart or upgrade only stalls the caller and forwards a
+/// stale id to the replacement Host.
+pub(super) fn should_wait_for_restart(method: &str, params: &serde_json::Value) -> bool {
+    !(method == "harness.command"
+        && matches!(
+            params.get("command").and_then(serde_json::Value::as_str),
+            Some("provider.poll" | "provider.cancel")
+        ))
 }
 
 /// The bundled-Host installer holds its lock while it replaces the Host on this computer.
@@ -82,8 +97,14 @@ impl<'a> Exchange<'a> {
             method,
             started: Instant::now(),
             timeout,
+            wait_for_restart: true,
             updating: local_host_updating,
         }
+    }
+
+    pub(super) fn with_restart_wait(mut self, wait_for_restart: bool) -> Self {
+        self.wait_for_restart = wait_for_restart;
+        self
     }
 
     /// Runs `attempt` with the time left before the original deadline. It runs
@@ -300,7 +321,11 @@ impl TransportHealth {
             }
         }
         self.failed(exchange, &refusal);
-        if !super::connection_refused(&refusal) || !local() || !self.may_be_restarting(exchange) {
+        if !super::connection_refused(&refusal)
+            || !exchange.wait_for_restart
+            || !local()
+            || !self.may_be_restarting(exchange)
+        {
             return Err(refusal);
         }
         // Nothing was delivered by the refused attempt. Probe the port and send
@@ -732,5 +757,54 @@ mod tests {
         assert_eq!(response.into_string().unwrap(), "{\"authorized\":false}");
         assert!(health.with(endpoint, |health| health.reached
             && health.down_since.is_none()));
+    }
+
+    #[test]
+    fn process_local_provider_polls_and_cancels_do_not_wait_across_host_restart() {
+        assert!(!should_wait_for_restart(
+            "harness.command",
+            &serde_json::json!({ "command": "provider.poll", "args": { "id": "old-id" } }),
+        ));
+        assert!(!should_wait_for_restart(
+            "harness.command",
+            &serde_json::json!({ "command": "provider.cancel", "args": { "id": "old-id" } }),
+        ));
+        assert!(should_wait_for_restart(
+            "harness.command",
+            &serde_json::json!({ "command": "binary.paths.read", "args": {} }),
+        ));
+        assert!(should_wait_for_restart(
+            "environment.describe",
+            &serde_json::json!({}),
+        ));
+
+        let health = TransportHealth::default();
+        let endpoint = "http://127.0.0.1:3776";
+        reached(&health, endpoint);
+        let attempts = Cell::new(0);
+        let started = Instant::now();
+        let request = Exchange {
+            updating: || true,
+            ..Exchange::new(
+                endpoint,
+                Some("host.1"),
+                "harness.command",
+                Duration::from_secs(15),
+            )
+            .with_restart_wait(false)
+        };
+        assert!(health
+            .send(
+                &request,
+                || true,
+                |_| panic!("A stale provider job poll must not wait for a replacement Host"),
+                |_| {
+                    attempts.set(attempts.get() + 1);
+                    Err(refused())
+                },
+            )
+            .is_err());
+        assert_eq!(attempts.get(), 1);
+        assert!(started.elapsed() < Duration::from_secs(2));
     }
 }

@@ -171,6 +171,27 @@ describe("extractTrailingChoiceOptions", () => {
   it("ignores non-sequential bracketed references or single items", () => {
     expect(extractTrailingChoiceOptions("- [1] Only one option")).toBeNull();
     expect(extractTrailingChoiceOptions("- [2] Second\n- [4] Fourth")).toBeNull();
+    expect(extractTrailingChoiceOptions("\n")).toBeNull();
+    expect(extractTrailingChoiceOptions("\n\n  \r\n")).toBeNull();
+    expect(extractTrailingChoiceOptions("Intro\n[1] First only\n\n")).toBeNull();
+  });
+
+  it("extracts CRLF and alphabetic trailing choice lists with trailing blank lines", () => {
+    const crlf = "Choose?\r\n- [A] Alpha\r\n- [b] Beta\r\n\r\n";
+    const parsed = extractTrailingChoiceOptions(crlf);
+    expect(parsed).not.toBeNull();
+    expect(parsed!.body).toBe("Choose?");
+    expect(parsed!.options.map((option) => `${option.index}:${option.title}`)).toEqual([
+      "A:Alpha",
+      "B:Beta",
+    ]);
+  });
+
+  it("returns the original blocks array when streaming text only contains earlier bracketed references", () => {
+    const streaming = [
+      assistantBlock("s", "[2] Reference near top\n" + "ordinary text\n".repeat(100), true),
+    ];
+    expect(withoutQuestionEcho(streaming, undefined, "streaming")).toBe(streaming);
   });
 });
 

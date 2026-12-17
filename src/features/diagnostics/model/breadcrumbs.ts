@@ -16,7 +16,7 @@ export function recordHostConnection(status: string, previous?: string): void {
 
 const CODE = /^[A-Za-z0-9_.:-]{1,48}$/;
 const HOST_REFUSAL_CODE =
-  /^Host rejected request: \[(HOST_STOPPING|HOST_RPC_DEADLINE|HOST_DB_CLOSING|REQUEST_CANCELLED|RPC_WS_RETRYABLE|PROVIDER_BINARY_UNAVAILABLE)\] /u;
+  /^Host rejected request: \[(HOST_STOPPING|HOST_RPC_DEADLINE|HOST_DB_CLOSING|REQUEST_CANCELLED|RPC_WS_RETRYABLE|PROVIDER_BINARY_UNAVAILABLE|TOO_MANY_PATHS)\] /u;
 const LEGACY_MISSING_PROVIDER =
   /^Host rejected request: [a-z]+ is not installed on this host or is missing from its PATH\. Install its native CLI or standard npm package\.$/u;
 
@@ -48,6 +48,11 @@ export function rpcErrorCode(error: unknown): string {
     if (error === "Host rejected request: Session belongs to another project.")
       return "SESSION_PROJECT_MISMATCH";
     if (error === "Host rejected request: Unsupported host method") return "UNSUPPORTED_METHOD";
+    if (error === "Host rejected request: Too many paths" || error === "Too many paths")
+      return "TOO_MANY_PATHS";
+    if (error === "Too many concurrent remote reads") return "TOO_MANY_CONCURRENT_REMOTE_READS";
+    if (error === "Shared remote read timed out") return "SHARED_REMOTE_READ_TIMEOUT";
+    if (error === "Shared remote read ended") return "SHARED_REMOTE_READ_ENDED";
     if (error === "Machine connection is disabled." || error === "Machine connection is disabled")
       return "RPC_WS_DISABLED";
     if (error === "Machine is unreachable. Automatic reconnect is off; reconnect it yourself.")

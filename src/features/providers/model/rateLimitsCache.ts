@@ -230,7 +230,13 @@ function loadAutomaticRateLimits(
 }
 
 function hasWindows(limits: ProviderRateLimits): boolean {
-  return Boolean(limits.session || limits.weekly || limits.monthly || limits.resetCredits);
+  return Boolean(
+    limits.session ||
+    limits.weekly ||
+    limits.monthly ||
+    limits.billingPeriod ||
+    limits.resetCredits,
+  );
 }
 
 /**

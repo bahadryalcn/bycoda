@@ -244,18 +244,7 @@ export function assistantExecutionPorts(
               throw new Error("This is not a global assistant note.");
             return assistantNoteDto(note);
           },
-          listNotes: async () => {
-            const list = await notes().list();
-            const found = list.notes
-              .filter(
-                (note) =>
-                  !note.sourceCwd && !note.sourceSessionId && note.tags.includes("assistant"),
-              )
-              .slice(0, 100);
-            return (await Promise.all(found.map((note) => notes().get(note.id))))
-              .filter((note) => note !== null)
-              .map(assistantNoteDto);
-          },
+          listNotes: async () => (await notes().assistantNotes()).map(assistantNoteDto),
           saveNote: async (
             input: {
               id?: string;

@@ -19,6 +19,7 @@ export {
   localHostSessionRow,
   localHostSessionRows,
   patchLocalHostSession,
+  sameLocalHostFolder,
   subscribeLocalHost,
 } from "../model/localHostState";
 export type { LocalHostIdentity, LocalHostSessionRow } from "../model/localHostState";

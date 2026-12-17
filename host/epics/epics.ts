@@ -603,7 +603,8 @@ export class HostEpics {
    * the task board's tick, before queued tasks start. */
   private async work(): Promise<void> {
     const now = this.now();
-    for (const epic of await this.all(false, true)) {
+    const active = await this.all(false, true);
+    for (const epic of active) {
       if (this.tasks.isAssistantDeletionHeld(epic.id) || epic.awaitingOwnerRestart) continue;
       try {
         const budgetRun =
@@ -661,18 +662,20 @@ export class HostEpics {
         console.error("Could not settle an epic planner:", errorMessage(error));
       }
     }
-    const following = await this.follow(await this.all(true), now);
-    for (const epic of following) {
-      if (epic.status !== "running" && epic.status !== "blocked") continue;
-      if (epic.finalReview && epic.finalAcceptance?.status === "pending")
-        await this.startFinalReview(epic, now);
-      else if (epic.finalReview && epic.finalAcceptance?.status === "running")
-        await this.settleFinalReview(epic, now);
+    if (active.length) {
+      const following = await this.follow(await this.all(true), now);
+      for (const epic of following) {
+        if (epic.status !== "running" && epic.status !== "blocked") continue;
+        if (epic.finalReview && epic.finalAcceptance?.status === "pending")
+          await this.startFinalReview(epic, now);
+        else if (epic.finalReview && epic.finalAcceptance?.status === "running")
+          await this.settleFinalReview(epic, now);
+      }
     }
     await this.tasks.budgets.syncEpicUsage();
   }
   private async all(followOnly = false, planningOnly = false): Promise<HostEpic[]> {
-    return await this.store.db.scope(async () => {
+    return await this.store.db.readScope(async () => {
       return (
         await this.store.db
           .prepare(

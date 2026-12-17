@@ -740,7 +740,9 @@ export function ModelPicker({
     refreshSource([visibleTab]);
   }, [open, visibleTab, source.id, refreshSource]);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Attach window shortcut listeners only while this picker owns hotkeys or is open.
   useEffect(() => {
+    if (!hotkeys && !open) return;
     const inBlockingUi = (target: EventTarget | null) => {
       if (!(target instanceof Element)) return false;
       if (target.closest(".bycoda-terminal")) return true;
@@ -753,6 +755,7 @@ export function ModelPicker({
 
     const onKey = (event: KeyboardEvent) => {
       if (event.isComposing || event.repeat) return;
+      if (!openRef.current && !event.metaKey && !event.ctrlKey && !event.altKey) return;
       const mod = event.metaKey || event.ctrlKey;
       const defaultSwitch = mod && !event.altKey && event.shiftKey && event.code === "Period";
       if (hotkeys && keybindingPressed("App: Switch Model", event, defaultSwitch)) {
@@ -801,7 +804,7 @@ export function ModelPicker({
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("open_model_picker", onMenu);
     };
-  }, [hotkeys, source, providerKey, catalogVersion, visibilityVersion, projectVersion]);
+  }, [hotkeys, open, source, providerKey, catalogVersion, visibilityVersion, projectVersion]);
 
   const settingLockOf = (setting: ModelSetting) =>
     settingLock(setting, current, values, extrasDisabled, extrasDisabledReason);

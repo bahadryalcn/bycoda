@@ -1566,35 +1566,156 @@ export type FileMtime = {
  */
 export type FileStatOutcome = FileMtime | { path: string; unavailable: unknown };
 
+/** Maximum paths accepted in one `stat_files` call by both Host and local Rust. */
+export const MAX_STAT_FILES = 64;
+/** Maximum concurrent `stat_files` calls in flight per owning machine. */
+const MAX_STAT_CONCURRENCY_PER_MACHINE = 4;
+
+type MachineStatLimiter = {
+  active: number;
+  queue: (() => void)[];
+};
+
+const statLimiters = new Map<string, MachineStatLimiter>();
+
+function runWithMachineStatLimit<T>(machine: string, task: () => Promise<T>): Promise<T> {
+  let limiter = statLimiters.get(machine);
+  if (!limiter) {
+    limiter = { active: 0, queue: [] };
+    statLimiters.set(machine, limiter);
+  }
+  const start = () => {
+    limiter.active += 1;
+    // Dispatch may throw before it returns a promise. Always release the slot.
+    return Promise.resolve()
+      .then(task)
+      .finally(() => {
+        limiter.active -= 1;
+        const next = limiter.queue.shift();
+        if (next) {
+          next();
+        } else if (limiter.active === 0) {
+          statLimiters.delete(machine);
+        }
+      });
+  };
+  if (limiter.active < MAX_STAT_CONCURRENCY_PER_MACHINE) return start();
+  return new Promise<T>((resolve, reject) => {
+    limiter.queue.push(() => {
+      void start().then(resolve, reject);
+    });
+  });
+}
+
 /**
- * Stats paths in input order, one `stat_files` call per owning machine. A machine
- * that fails marks only its own paths `unavailable`; other machines and this
- * computer keep their results.
+ * Parses the owning machine for `stat_files` routing, returning `undefined` for
+ * malformed `remote://` paths (missing environment ID or host path) so they stay
+ * `unverified` without poisoning valid local or remote chunks.
+ */
+function statMachineOf(path: string): string | undefined {
+  if (!path.startsWith(REMOTE_PATH_PREFIX)) return "";
+  const rest = slash(path).slice(REMOTE_PATH_PREFIX.length);
+  const separator = rest.indexOf("/");
+  if (separator <= 0 || separator === rest.length - 1) return undefined;
+  return rest.slice(0, separator);
+}
+
+/** Matches the `remote://` normalization `remoteCommands` applies round-trip. */
+function canonicalStatPath(path: string): string {
+  if (!path.startsWith(REMOTE_PATH_PREFIX)) return path;
+  const rest = slash(path).slice(REMOTE_PATH_PREFIX.length);
+  const separator = rest.indexOf("/");
+  if (separator <= 0) return path;
+  const env = rest.slice(0, separator);
+  const rawHost = rest.slice(separator + 1);
+  const hostPath = /^[A-Za-z]:$/.test(rawHost)
+    ? `${rawHost}/`
+    : /^[A-Za-z]:\//.test(rawHost)
+      ? rawHost
+      : `/${rawHost}`;
+  return `${REMOTE_PATH_PREFIX}${env}/${hostPath.startsWith("//") ? hostPath.slice(1) : hostPath.replace(/^\/+/, "")}`;
+}
+
+/**
+ * Stats paths in input order, chunked to at most {@link MAX_STAT_FILES} unique
+ * paths per `stat_files` call and bounded in concurrency per owning machine. A
+ * machine or chunk that fails marks only its own paths `unavailable` and aborts
+ * unstarted chunks for that machine in the same call; omitted or malformed
+ * `remote://` paths stay `unverified` rather than reading as missing.
  */
 export async function statFilesSettled(paths: string[]): Promise<FileStatOutcome[]> {
   if (paths.length === 0) return [];
   const groups = new Map<string, string[]>();
+  const seenPerMachine = new Map<string, Set<string>>();
   for (const path of paths) {
-    const machine = path.startsWith(REMOTE_PATH_PREFIX)
-      ? path.slice(REMOTE_PATH_PREFIX.length).split("/", 1)[0]
-      : "";
-    const group = groups.get(machine) ?? [];
-    group.push(path);
-    groups.set(machine, group);
-  }
-  const settled = await Promise.allSettled(
-    [...groups.values()].map((group) => invoke<FileMtime[]>("stat_files", { paths: group })),
-  );
-  const byPath = new Map<string, FileStatOutcome>();
-  [...groups.values()].forEach((group, index) => {
-    const result = settled[index];
-    if (result.status === "fulfilled") {
-      for (const entry of result.value) byPath.set(entry.path, entry);
-    } else {
-      for (const path of group) byPath.set(path, { path, unavailable: result.reason });
+    const machine = statMachineOf(path);
+    if (machine === undefined) continue;
+    let seen = seenPerMachine.get(machine);
+    if (!seen) {
+      seen = new Set();
+      seenPerMachine.set(machine, seen);
+      groups.set(machine, []);
     }
-  });
-  return paths.map((path) => byPath.get(path) ?? { path, mtimeMs: null });
+    if (seen.has(path)) continue;
+    seen.add(path);
+    groups.get(machine)!.push(path);
+  }
+  const byPath = new Map<string, FileStatOutcome>();
+  await Promise.all(
+    [...groups.entries()].map(async ([machine, group]) => {
+      const chunks: string[][] = [];
+      for (let offset = 0; offset < group.length; offset += MAX_STAT_FILES) {
+        chunks.push(group.slice(offset, offset + MAX_STAT_FILES));
+      }
+      let failed = false;
+      let failureReason: unknown;
+      await Promise.all(
+        chunks.map(async (chunk) => {
+          if (failed) {
+            for (const path of chunk) byPath.set(path, { path, unavailable: failureReason });
+            return;
+          }
+          try {
+            const entries = await runWithMachineStatLimit(machine, () => {
+              if (failed) return Promise.reject(failureReason);
+              return Promise.resolve()
+                .then(() => invoke<FileMtime[]>("stat_files", { paths: chunk }))
+                .catch((reason: unknown) => {
+                  if (!failed) {
+                    failed = true;
+                    failureReason = reason;
+                  }
+                  throw reason;
+                });
+            });
+            const byCanonical = new Map<string, string[]>();
+            for (const requested of chunk) {
+              const key = canonicalStatPath(requested);
+              const list = byCanonical.get(key);
+              if (list) list.push(requested);
+              else byCanonical.set(key, [requested]);
+            }
+            for (const entry of entries) {
+              byPath.set(entry.path, entry);
+              const aliases = byCanonical.get(canonicalStatPath(entry.path));
+              if (aliases) {
+                for (const requested of aliases) {
+                  if (!byPath.has(requested)) byPath.set(requested, { ...entry, path: requested });
+                }
+              }
+            }
+          } catch (reason) {
+            if (!failed) {
+              failed = true;
+              failureReason = reason;
+            }
+            for (const path of chunk) byPath.set(path, { path, unavailable: reason });
+          }
+        }),
+      );
+    }),
+  );
+  return paths.map((path) => byPath.get(path) ?? { path, mtimeMs: null, unverified: true });
 }
 
 /** This computer's Windows drive roots (`C:/`) from the OS bitmask; empty elsewhere. Reads no disk. */

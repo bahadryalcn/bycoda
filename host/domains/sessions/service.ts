@@ -140,6 +140,10 @@ export function createSessionReadService<
     await assertSessionAuthority(context);
     return value;
   };
+  const readSession = (id: string, signal?: AbortSignal) => {
+    if (signal?.aborted) throw new Error("Request cancelled");
+    return signal ? ports.repository.session(id, signal) : ports.repository.session(id);
+  };
   const readSync = (params: LegacyParams, context: SessionDomainContext, complete = false) => {
     return read(context, async () => {
       const id = String(params.sessionId ?? "");
@@ -259,16 +263,19 @@ export function createSessionReadService<
       return read(context, async () => {
         const id = String(params.sessionId ?? "");
         const epoch = await ports.sourceEpoch?.(id);
+        if (context.signal?.aborted) throw new Error("Request cancelled");
         const { value, ...page } = await ports.transcript.page(
-          () => ports.repository.session(id),
+          () => readSession(id, context.signal),
           id,
           params.before === undefined ? undefined : Number(params.before),
           params.revision === undefined ? undefined : Number(params.revision),
           params.preview === true,
           params.digests === true,
         );
+        if (context.signal?.aborted) throw new Error("Request cancelled");
         if (epoch && epoch !== (await ports.sourceEpoch?.(id)))
           throw new SessionReadError("source-changed");
+        if (context.signal?.aborted) throw new Error("Request cancelled");
         return {
           ...page,
           sync: ports.transfers.respond(id, {
@@ -327,7 +334,8 @@ export function createSessionReadService<
           blockId = String(params.blockId ?? "");
         if (!blockId || blockId.length > 512 || !Number.isSafeInteger(params.revision))
           throw new Error("Invalid transcript block request");
-        const value = await ports.repository.session(id);
+        const value = await readSession(id, context.signal);
+        if (context.signal?.aborted) throw new Error("Request cancelled");
         // A running turn moves the session on all the time. A block that has not changed since
         // the reader's revision is still the one its preview shows.
         const asked = Number(params.revision);
@@ -348,13 +356,14 @@ export function createSessionReadService<
     },
     /** The whole transcript an attachment download resolves against: the same source a page reads. */
     attachmentView(sessionId: string, context: SessionDomainContext) {
-      return read(context, async () => ports.repository.session(sessionId));
+      return read(context, async () => readSession(sessionId, context.signal));
     },
     inlineVisual(params: LegacyParams, context: SessionDomainContext) {
       return read(context, async () => {
         const sessionId = String(params.sessionId ?? "");
         const id = String(params.id ?? "");
-        const value = await ports.repository.session(sessionId);
+        const value = await readSession(sessionId, context.signal);
+        if (context.signal?.aborted) throw new Error("Request cancelled");
         if (!ports.visuals.contains(value.session.blocks, id))
           throw new Error("Visual is unavailable in this conversation");
         return ports.visuals.read(id);
@@ -364,7 +373,7 @@ export function createSessionReadService<
     workedTime(params: LegacyParams, context: SessionDomainContext) {
       return read(context, async () => {
         const id = String(params.sessionId ?? "");
-        const value = await ports.repository.session(id);
+        const value = await readSession(id, context.signal);
         let workedMs = 0;
         for (const block of value.session.blocks) {
           const ms = block.durationMs;

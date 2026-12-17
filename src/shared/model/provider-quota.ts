@@ -67,6 +67,9 @@ export type ProviderRateLimits = {
   session: RateLimitWindow | null;
   weekly: RateLimitWindow | null;
   monthly: RateLimitWindow | null;
+  /** Grok unified billing can report a period without utilization. */
+  billingPeriod?: { kind: "weekly" | "monthly"; endsAt: number };
+  resetInfo?: "plan_changed" | "unknown";
   /** Banked rate-limit resets (Codex app-server, Claude OAuth usage). */
   resetCredits: RateLimitResetCredits | null;
   updatedAt: number;
@@ -121,7 +124,11 @@ export function fetchingRateLimits(
 ): ProviderRateLimits {
   if (
     previous &&
-    (previous.session || previous.weekly || previous.monthly || previous.resetCredits)
+    (previous.session ||
+      previous.weekly ||
+      previous.monthly ||
+      previous.billingPeriod ||
+      previous.resetCredits)
   ) {
     const { reason: _previousReason, ...retained } = previous;
     return { ...retained, status: "fetching" };
@@ -165,7 +172,11 @@ export function errorRateLimits(
 ): ProviderRateLimits {
   if (
     previous &&
-    (previous.session || previous.weekly || previous.monthly || previous.resetCredits)
+    (previous.session ||
+      previous.weekly ||
+      previous.monthly ||
+      previous.billingPeriod ||
+      previous.resetCredits)
   ) {
     const {
       reason: _previousReason,
@@ -249,12 +260,22 @@ export function parseClaudeOAuthUsage(body: string): ProviderRateLimits {
   if (!rec) {
     return errorRateLimits("claude", "Claude usage response was empty");
   }
+  const program = asRecord(rec.cedar_ember);
+  const resetCredits = parseClaudeResetGrants(program);
   return {
     provider: "claude",
     session: mapUsageWindow(rec.five_hour, SESSION_WINDOW_MINUTES),
     weekly: mapUsageWindow(rec.seven_day, WEEKLY_WINDOW_MINUTES),
     monthly: null,
-    resetCredits: parseClaudeResetGrants(rec.cedar_ember),
+    resetCredits,
+    ...(!resetCredits && Array.isArray(program?.grants) && !program.grants.length
+      ? {
+          resetInfo:
+            program.eligible === false && program.ineligible_reason === "plan_changed"
+              ? ("plan_changed" as const)
+              : ("unknown" as const),
+        }
+      : {}),
     updatedAt: Date.now(),
     error: null,
     status: "ok",
@@ -359,10 +380,18 @@ function mapOpencodeGoWindow(raw: unknown, windowMinutes: number): RateLimitWind
   };
 }
 
-function parseResetCredits(raw: unknown): RateLimitResetCredits | null {
+/** Share the mobile report's count bounds and keep missing balances unknown. */
+export function codexResetCount(raw: unknown): number | null {
   const rec = asRecord(raw);
   if (!rec) return null;
   const count = numberField(rec, "availableCount") ?? numberField(rec, "available_count");
+  return count !== null && Number.isInteger(count) && count >= 0 && count <= 1000 ? count : null;
+}
+
+function parseResetCredits(raw: unknown): RateLimitResetCredits | null {
+  const rec = asRecord(raw);
+  if (!rec) return null;
+  const count = codexResetCount(rec);
   if (count == null) return null;
   const rawCredits = rec.credits;
   const credits = Array.isArray(rawCredits)
@@ -371,7 +400,7 @@ function parseResetCredits(raw: unknown): RateLimitResetCredits | null {
         .filter((credit): credit is RateLimitResetCredit => credit != null)
     : null;
   return {
-    availableCount: Math.max(0, Math.floor(count)),
+    availableCount: count,
     credits,
   };
 }

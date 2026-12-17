@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanups, setup } from "../engine-support/engine.test-support";
+import { WorkStorage } from "./storage";
 import {
   bindSessionWork,
   markSessionWorkCoverage,
@@ -56,5 +57,78 @@ it("serializes shared queue maintenance and prevents dispatch after shutdown", a
   } finally {
     runtime.stop();
     retirement.resolve();
+  }
+});
+
+it("keeps the scheduler awake when an idle reader ran between submit and commit", async () => {
+  const { store } = await setup();
+  const storage = new WorkStorage(store, () => 10_000);
+  await storage.ready;
+  await storage.archiveCompleted();
+  await store.transaction(async () => {
+    await storage.submit({
+      source: { kind: "assistant", id: "thread-1", occurrence: "occ-1" },
+      rootWorkId: "room:thread-1",
+      payload: { executor: "idle-test" },
+    });
+    expect(await store.db.outsideScope(() => storage.listPending())).toEqual([]);
+  }, "critical");
+  expect(storage.needsSchedule).toBe(true);
+  expect(await storage.listPending()).toHaveLength(1);
+});
+
+it("stops polling SQLite on the 1s timer while the work queue is idle and wakes on submit", async () => {
+  const f = await setup();
+  let clock = 10_000;
+  const runtime = bindSessionWork(f.store, f.engine, undefined, () => clock);
+  await runtime.work.ready;
+  let launched = 0;
+  runtime.registerExecutor("idle-test", {
+    resolve: async () => ({
+      target: {
+        execution: { kind: "room", threadId: "thread-1" },
+        model: { harness: "codex", model: "gpt-5", modelSettings: {} },
+        runtimeMode: "supervised",
+        permissionRevision: "revision:1",
+      },
+    }),
+    launch: async (_work, accept) => {
+      launched++;
+      const receipt = { sessionId: "s-idle", runId: "r-idle" };
+      await accept(receipt);
+      return receipt;
+    },
+    observe: async () => ({
+      state: "completed",
+      receipt: { sessionId: "s-idle", runId: "r-idle" },
+      outcome: { status: "succeeded" },
+    }),
+    stop: async () => {},
+  });
+  vi.useFakeTimers();
+  try {
+    runtime.start();
+    // Fake timers cannot flush SQLite worker messages. Wait for the actual pass.
+    const pass = runtime as unknown as { advancing?: Promise<void> };
+    await pass.advancing;
+    const prepare = vi.spyOn(f.store.db, "prepare");
+    for (let i = 0; i < 10; i++) {
+      clock += 1000;
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+    expect(prepare).not.toHaveBeenCalled();
+
+    // Submitting new work wakes the next 1s tick and dispatches without manual intervention.
+    await runtime.work.submit({
+      source: { kind: "assistant", id: "thread-1", occurrence: "occ-1" },
+      rootWorkId: "room:thread-1",
+      payload: { executor: "idle-test" },
+    });
+    clock += 1000;
+    await vi.advanceTimersByTimeAsync(1000);
+    await pass.advancing;
+    expect(launched).toBe(1);
+  } finally {
+    runtime.stop();
   }
 });

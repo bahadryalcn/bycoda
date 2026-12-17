@@ -15,6 +15,14 @@ import { monotonicNow } from "../../../src/shared/lib/time/timestamps";
 /** Gap between passes while one pass keeps finding work, and after a pass that threw. */
 const CONTINUE_MS = 1000;
 const FAILED_PASS_RETRY_MS = 5000;
+const BLOCK_RETRY_MS = 60_000;
+/** Upper bound for exponential backoff on unchanged source-blocked automatic retries. */
+const SOURCE_BLOCK_MAX_RETRY_MS = 6 * 60 * 60_000;
+const sourceRetryDelay = (attempts: number) =>
+  Math.min(
+    SOURCE_BLOCK_MAX_RETRY_MS,
+    BLOCK_RETRY_MS * 2 ** Math.min(20, Math.max(0, attempts - 1)),
+  );
 /** States a pass may pick up once their `retryAfter` has passed. */
 const ELIGIBLE_STATE =
   "(json_extract(s.value,'$.pending')=1 OR json_extract(s.value,'$.manual')=1 OR json_extract(s.value,'$.blocked') IN ('privacy','source','budget','capacity'))";
@@ -28,6 +36,9 @@ type State = {
   public?: AssistantThreadSummaryState;
   blocked?: "unknown" | "privacy" | "source" | "capacity" | "budget";
   capacityKey?: string;
+  sourceKey?: string;
+  sourceAttempts?: number;
+  sourceRecheckAt?: number;
   retryAfter?: number;
   requests?: string[];
 };
@@ -209,15 +220,37 @@ export class HostAssistantThreadSummaries {
       .get(threadId);
     return row ? (JSON.parse(row.value) as State) : { cursor: 0, epoch: 0 };
   }
+  private async states(threadIds: readonly string[]): Promise<Map<string, State>> {
+    const found = new Map<string, State>(),
+      unique = [...new Set(threadIds)];
+    for (let start = 0; start < unique.length; start += 500) {
+      const chunk = unique.slice(start, start + 500),
+        rows = await this.store.db
+          .prepare(
+            `SELECT thread_id,value FROM assistant_summary_states WHERE thread_id IN (${chunk.map(() => "?").join(",")})`,
+          )
+          .all(...chunk);
+      for (const row of rows)
+        found.set(String(row.thread_id), JSON.parse(String(row.value)) as State);
+    }
+    return found;
+  }
   private async writeState(id: string, state: State) {
+    if (!state.sourceKey && state.sourceRecheckAt !== undefined)
+      state = { ...state, sourceRecheckAt: undefined };
     if (state.public) {
       const previous = await this.state(id);
+      const samePublic =
+        previous.public?.status === state.public.status &&
+        previous.public?.message === state.public.message;
       state = {
         ...state,
-        public: {
-          ...state.public,
-          updatedAt: Math.max(state.public.updatedAt, (previous.public?.updatedAt ?? -1) + 1),
-        },
+        public: samePublic
+          ? previous.public
+          : {
+              ...state.public,
+              updatedAt: Math.max(state.public.updatedAt, (previous.public?.updatedAt ?? -1) + 1),
+            },
       };
     }
     await this.store.db
@@ -240,13 +273,64 @@ export class HostAssistantThreadSummaries {
       .get(id);
     return row ? (JSON.parse(row.value) as Artifact) : undefined;
   }
+  private async artifacts(ids: readonly string[]): Promise<Map<string, Artifact>> {
+    const found = new Map<string, Artifact>(),
+      unique = [...new Set(ids)];
+    for (let start = 0; start < unique.length; start += 500) {
+      const chunk = unique.slice(start, start + 500),
+        rows = await this.store.db
+          .prepare(
+            `SELECT id,value FROM assistant_summary_artifacts WHERE id IN (${chunk.map(() => "?").join(",")})`,
+          )
+          .all(...chunk);
+      for (const row of rows) found.set(String(row.id), JSON.parse(String(row.value)) as Artifact);
+    }
+    return found;
+  }
   /** Queue rows past the cursor whose message is live: trashed or purged messages are omitted, never a source failure. */
   private async rows(threadId: string, cursor: number, limit: number) {
     return this.store.db
       .prepare(
-        "SELECT q.sequence,q.message_id FROM assistant_summary_queue q JOIN assistant_messages m ON m.id=q.message_id AND m.deleted_at IS NULL WHERE q.thread_id=? AND q.sequence>? ORDER BY q.sequence LIMIT ?",
+        "SELECT q.sequence,q.message_id,m.version,m.updated_at FROM assistant_summary_queue q JOIN assistant_messages m ON m.id=q.message_id AND m.deleted_at IS NULL WHERE q.thread_id=? AND q.sequence>? ORDER BY q.sequence LIMIT ?",
       )
       .all(threadId, cursor, limit);
+  }
+  private sourceKey(
+    state: State,
+    interval: number,
+    thread: AssistantThread,
+    previous: Artifact | undefined,
+    rows: readonly Record<string, unknown>[],
+  ): string {
+    return hash({
+      epoch: state.epoch,
+      cursor: state.cursor,
+      interval,
+      artifactId: state.artifactId ?? null,
+      threadProjectId: thread.projectId ?? null,
+      threadSummary: hash(thread.summary),
+      previous: previous ? hash(previous) : null,
+      rows: rows.map((row) => [
+        Number(row.sequence),
+        String(row.message_id),
+        Number(row.version ?? 0),
+        Number(row.updated_at ?? 0),
+      ]),
+    });
+  }
+  private async currentSourceKey(
+    threadId: string,
+    state: State,
+    interval: number,
+    rows: readonly Record<string, unknown>[],
+  ): Promise<string | undefined> {
+    const threadRow = await this.store.db
+      .prepare("SELECT value FROM assistant_threads WHERE id=? AND deleted_at IS NULL")
+      .get(threadId);
+    if (!threadRow) return undefined;
+    const thread = JSON.parse(String(threadRow.value)) as AssistantThread;
+    const previous = await this.artifact(state.artifactId);
+    return this.sourceKey(state, interval, thread, previous, rows);
   }
   private async live(messageId: string) {
     return !!(await this.store.db
@@ -386,7 +470,27 @@ export class HostAssistantThreadSummaries {
       const state = await this.state(message.threadId),
         interval = assistantPolicy(await this.ports.profile()).summaryRefreshMessages;
       if (state.blocked === "unknown") return;
-      if ((await this.rows(message.threadId, state.cursor, interval)).length >= interval) {
+      const rows = await this.rows(message.threadId, state.cursor, interval);
+      if (rows.length >= interval) {
+        if (state.blocked === "source") {
+          const key = await this.currentSourceKey(message.threadId, state, interval, rows);
+          if (state.sourceKey !== undefined && key === state.sourceKey) return;
+          const legacyUnkeyed = state.sourceKey === undefined;
+          await this.writeState(message.threadId, {
+            ...state,
+            pending: legacyUnkeyed ? false : true,
+            blocked: legacyUnkeyed ? "source" : undefined,
+            sourceKey: undefined,
+            sourceAttempts: undefined,
+            retryAfter: undefined,
+            public:
+              legacyUnkeyed || state.public?.status === "working"
+                ? state.public
+                : this.status("pending"),
+          });
+          queued = true;
+          return;
+        }
         await this.writeState(message.threadId, {
           ...state,
           pending: true,
@@ -397,6 +501,58 @@ export class HostAssistantThreadSummaries {
     }, "critical");
     // Only after the commit, so the pass it wakes can read the pending state.
     if (queued) this.wake();
+  }
+  /**
+   * Re-enables a source-blocked thread immediately when a meaningful source input changes
+   * (deleted/restored message, updated summary, or changed refresh batch size).
+   */
+  async notifySourceChanged(threadId?: string, force = false): Promise<void> {
+    await this.ready;
+    const ids = threadId
+      ? [threadId]
+      : (
+          await this.store.db.readScope(() =>
+            this.store.db
+              .prepare(
+                "SELECT thread_id AS id FROM assistant_summary_states WHERE json_extract(value,'$.blocked')='source'",
+              )
+              .all(),
+          )
+        ).map((row) => String(row.id));
+    if (!ids.length) return;
+    const interval = assistantPolicy(await this.ports.profile()).summaryRefreshMessages;
+    let woke = false;
+    for (const id of ids) {
+      const check = await this.store.db.readScope(async () => {
+        const state = await this.state(id);
+        if (state.blocked !== "source") return undefined;
+        const rows = await this.rows(id, state.cursor, interval);
+        let changed = force || !state.sourceKey;
+        if (!changed) {
+          const key = await this.currentSourceKey(id, state, interval, rows);
+          changed = key !== state.sourceKey;
+        }
+        return changed ? { state, readyToRetry: rows.length >= interval } : undefined;
+      });
+      if (!check) continue;
+      await this.store.transaction(async () => {
+        const current = await this.state(id);
+        if (
+          current.blocked !== "source" ||
+          current.epoch !== check.state.epoch ||
+          current.cursor !== check.state.cursor
+        )
+          return;
+        await this.writeState(id, {
+          ...current,
+          sourceKey: undefined,
+          sourceAttempts: undefined,
+          retryAfter: check.readyToRetry ? undefined : current.retryAfter,
+        });
+      }, "critical");
+      if (check.readyToRetry) woke = true;
+    }
+    if (woke) this.wake();
   }
   async refresh(threadId: string, requestId: string): Promise<void> {
     await this.ready;
@@ -423,6 +579,8 @@ export class HostAssistantThreadSummaries {
         pending: true,
         manual: true,
         blocked: undefined,
+        sourceKey: undefined,
+        sourceAttempts: undefined,
         retryAfter: undefined,
         requests: [...new Set([...(state.requests ?? []), requestKey])].slice(0, 20),
         public: this.status("pending"),
@@ -447,46 +605,53 @@ export class HostAssistantThreadSummaries {
         pending: false,
         manual: false,
         blocked: undefined,
+        sourceKey: undefined,
+        sourceAttempts: undefined,
+        retryAfter: undefined,
         requests: [],
         public: this.status("ready"),
       });
     }, "critical");
   }
-  async proof(
+  private async resolveValidProjects(projectIds: Iterable<string>): Promise<Set<string>> {
+    const valid = new Set<string>();
+    for (const projectId of new Set(projectIds)) {
+      try {
+        await this.store.project(projectId);
+        valid.add(projectId);
+      } catch {
+        /* Missing project invalidates any proof referencing it. */
+      }
+    }
+    return valid;
+  }
+  private artifactProof(
     threadId: string,
     text: string,
-    id?: string,
-  ): Promise<AssistantThreadSummaryProof | undefined> {
-    await this.ready;
-    const artifact = await this.artifact(id ?? (await this.state(threadId)).artifactId);
+    artifact: Artifact | undefined,
+    explicitId: boolean,
+    validProjects: ReadonlySet<string>,
+  ): AssistantThreadSummaryProof | undefined {
     if (
       !artifact ||
       artifact.threadId !== threadId ||
       artifact.textHash !== hash(artifact.text) ||
-      (!id && artifact.textHash !== hash(text))
+      (!explicitId && artifact.textHash !== hash(text))
     )
       return;
-    for (const projectId of artifact.proof.projectIds) {
-      try {
-        await this.store.project(projectId);
-      } catch {
-        return;
-      }
-    }
+    if (artifact.proof.projectIds.some((projectId) => !validProjects.has(projectId))) return;
     return { ...artifact.proof, projectIds: [...artifact.proof.projectIds] };
   }
-  async sourceProofs(
+  private extractSourceProofs(
     threadId: string,
-    id: string,
-  ): Promise<
+    artifact: Artifact | undefined,
+  ):
     | {
         projectProofs: { projectId: string; cwd: string }[];
         accountProofs: { accountId: string; version: string }[];
         nativeProofs?: NativeLibraryProof[];
       }
-    | undefined
-  > {
-    const artifact = await this.artifact(id);
+    | undefined {
     if (
       !artifact ||
       artifact.threadId !== threadId ||
@@ -504,12 +669,47 @@ export class HostAssistantThreadSummaries {
       ...(artifact.nativeProofs?.length ? { nativeProofs: artifact.nativeProofs } : {}),
     };
   }
+  async proof(
+    threadId: string,
+    text: string,
+    id?: string,
+  ): Promise<AssistantThreadSummaryProof | undefined> {
+    await this.ready;
+    return this.store.db.readScope(async () => {
+      const artifact = await this.artifact(id ?? (await this.state(threadId)).artifactId);
+      if (!artifact) return;
+      const validProjects = await this.resolveValidProjects(artifact.proof.projectIds);
+      return this.artifactProof(threadId, text, artifact, Boolean(id), validProjects);
+    });
+  }
+  async sourceProofs(
+    threadId: string,
+    id: string,
+  ): Promise<
+    | {
+        projectProofs: { projectId: string; cwd: string }[];
+        accountProofs: { accountId: string; version: string }[];
+        nativeProofs?: NativeLibraryProof[];
+      }
+    | undefined
+  > {
+    const artifact = await this.store.db.readScope(() => this.artifact(id));
+    return this.extractSourceProofs(threadId, artifact);
+  }
   async projection(thread: AssistantThread): Promise<AssistantThread> {
+    await this.ready;
     const { summaryProof: _, summaryState: __, ...raw } = thread;
-    const state = await this.state(thread.id),
-      proof = await this.proof(thread.id, thread.summary);
+    const { state, artifact, validProjects } = await this.store.db.readScope(async () => {
+      const state = await this.state(thread.id);
+      const artifact = await this.artifact(state.artifactId);
+      const validProjects = artifact
+        ? await this.resolveValidProjects(artifact.proof.projectIds)
+        : new Set<string>();
+      return { state, artifact, validProjects };
+    });
+    const proof = this.artifactProof(thread.id, thread.summary, artifact, false, validProjects);
     if (thread.summary && this.ports.validateSourceProofs) {
-      const sources = proof ? await this.sourceProofs(thread.id, proof.id) : undefined;
+      const sources = proof ? this.extractSourceProofs(thread.id, artifact) : undefined;
       if (!sources || !(await this.ports.validateSourceProofs(thread.id, sources)))
         return {
           ...raw,
@@ -526,14 +726,72 @@ export class HostAssistantThreadSummaries {
       ...(state.public ? { summaryState: state.public } : {}),
     };
   }
-  // Snapshot listings drop the proof and summary text, so a thread that needs no source
-  // validation only has its state badge to resolve. Summary-bearing threads keep the full
-  // projection because validation can downgrade their badge to "blocked".
+  // Snapshot listings drop the proof and summary text, so threads that need no source
+  // validation only resolve their state badge. Summary-bearing threads keep full proof
+  // validation because validation can downgrade their badge to "blocked". All state and
+  // artifact reads batch in one readScope to avoid N+1 writer-queue queries.
+  async listingProjections(threads: readonly AssistantThread[]): Promise<AssistantThread[]> {
+    if (!threads.length) return [];
+    await this.ready;
+    const validate = this.ports.validateSourceProofs;
+    const { stateByThread, artifactById, validProjects } = await this.store.db.readScope(
+      async () => {
+        const stateByThread = await this.states(threads.map((thread) => thread.id));
+        const artifactIds: string[] = [];
+        if (validate) {
+          for (const thread of threads) {
+            if (!thread.summary) continue;
+            const artifactId = stateByThread.get(thread.id)?.artifactId;
+            if (artifactId) artifactIds.push(artifactId);
+          }
+        }
+        const artifactById = artifactIds.length
+          ? await this.artifacts(artifactIds)
+          : new Map<string, Artifact>();
+        const projectIds = new Set<string>();
+        for (const artifact of artifactById.values())
+          for (const projectId of artifact.proof.projectIds) projectIds.add(projectId);
+        const validProjects = projectIds.size
+          ? await this.resolveValidProjects(projectIds)
+          : new Set<string>();
+        return { stateByThread, artifactById, validProjects };
+      },
+    );
+    return Promise.all(
+      threads.map(async (thread) => {
+        const { summaryProof: _, summaryState: __, ...raw } = thread;
+        const state = stateByThread.get(thread.id);
+        if (thread.summary && validate) {
+          const artifact = state?.artifactId ? artifactById.get(state.artifactId) : undefined;
+          const proof = this.artifactProof(
+            thread.id,
+            thread.summary,
+            artifact,
+            false,
+            validProjects,
+          );
+          const sources = proof ? this.extractSourceProofs(thread.id, artifact) : undefined;
+          if (!sources || !(await validate(thread.id, sources)))
+            return {
+              ...raw,
+              summary: "",
+              summaryState: this.status(
+                "blocked",
+                "Summary source access changed or needs a verified rebuild.",
+              ),
+            };
+          return {
+            ...raw,
+            ...(proof ? { summaryProof: proof } : {}),
+            ...(state?.public ? { summaryState: state.public } : {}),
+          };
+        }
+        return { ...raw, ...(state?.public ? { summaryState: state.public } : {}) };
+      }),
+    );
+  }
   async listingProjection(thread: AssistantThread): Promise<AssistantThread> {
-    if (thread.summary && this.ports.validateSourceProofs) return this.projection(thread);
-    const { summaryProof: _, summaryState: __, ...raw } = thread;
-    const state = await this.state(thread.id);
-    return { ...raw, ...(state.public ? { summaryState: state.public } : {}) };
+    return (await this.listingProjections([thread]))[0];
   }
   async drain(): Promise<void> {
     await this.ready;
@@ -554,14 +812,27 @@ export class HostAssistantThreadSummaries {
     state: State,
     kind: State["blocked"],
     message: string,
-    capacityKey?: string,
+    options: { capacityKey?: string; sourceKey?: string } = {},
   ) {
+    const sameSource =
+      kind === "source" &&
+      !state.manual &&
+      state.blocked === "source" &&
+      options.sourceKey !== undefined &&
+      state.sourceKey === options.sourceKey;
+    const sourceAttempts =
+      kind === "source" ? (sameSource ? (state.sourceAttempts ?? 1) + 1 : 1) : undefined;
+    const retryDelay = kind === "source" ? sourceRetryDelay(sourceAttempts!) : BLOCK_RETRY_MS;
     await this.writeState(threadId, {
       ...state,
       pending: false,
+      manual: kind === "source" || kind === "unknown" ? false : state.manual,
       blocked: kind,
-      capacityKey,
-      retryAfter: this.now() + 60000,
+      capacityKey: kind === "capacity" ? options.capacityKey : undefined,
+      sourceKey: kind === "source" ? options.sourceKey : undefined,
+      sourceRecheckAt: kind === "source" ? this.now() + SOURCE_BLOCK_MAX_RETRY_MS : undefined,
+      sourceAttempts,
+      retryAfter: kind === "unknown" ? undefined : this.now() + retryDelay,
       public: this.status("blocked", message),
     });
   }
@@ -587,6 +858,35 @@ export class HostAssistantThreadSummaries {
         continue;
       const rows = await this.rows(threadId, state.cursor, interval);
       if (!state.manual && rows.length < interval) continue;
+      const threadRow = await this.store.db
+        .prepare("SELECT value FROM assistant_threads WHERE id=? AND deleted_at IS NULL")
+        .get(threadId);
+      if (!threadRow) continue;
+      const thread = JSON.parse(threadRow.value) as AssistantThread,
+        previous = await this.artifact(state.artifactId),
+        currentSourceKey = this.sourceKey(state, interval, thread, previous, rows);
+      if (
+        state.blocked === "source" &&
+        !state.manual &&
+        state.sourceKey !== undefined &&
+        state.sourceKey === currentSourceKey &&
+        // Access may recover without a message version change. Always revalidate at the cap.
+        state.sourceRecheckAt !== undefined &&
+        state.sourceRecheckAt > this.now()
+      ) {
+        const attempts = (state.sourceAttempts ?? 1) + 1;
+        const delayed = {
+          ...state,
+          pending: false,
+          sourceAttempts: attempts,
+          retryAfter: Math.min(state.sourceRecheckAt, this.now() + sourceRetryDelay(attempts)),
+        };
+        // A manual refresh or a source change during the reads must win over this delay.
+        await this.store.db
+          .prepare("UPDATE assistant_summary_states SET value=? WHERE thread_id=? AND value=?")
+          .run(JSON.stringify(delayed), threadId, JSON.stringify(state));
+        continue;
+      }
       const admission = await this.ports.admission();
       if (!admission) {
         await this.block(
@@ -602,16 +902,10 @@ export class HostAssistantThreadSummaries {
         state.capacityKey === admission.capacityKey &&
         !state.manual
       ) {
-        await this.writeState(threadId, { ...state, retryAfter: this.now() + 60000 });
+        await this.writeState(threadId, { ...state, retryAfter: this.now() + BLOCK_RETRY_MS });
         continue;
       }
-      const threadRow = await this.store.db
-        .prepare("SELECT value FROM assistant_threads WHERE id=? AND deleted_at IS NULL")
-        .get(threadId);
-      if (!threadRow) continue;
-      const thread = JSON.parse(threadRow.value) as AssistantThread,
-        previous = await this.artifact(state.artifactId),
-        messages: AssistantMessage[] = [],
+      const messages: AssistantMessage[] = [],
         projects = new Set(previous?.proof.projectIds ?? []);
       if (thread.projectId) projects.add(thread.projectId);
       if (
@@ -623,7 +917,9 @@ export class HostAssistantThreadSummaries {
           state,
           "source",
           "The verified summary no longer matches this conversation.",
+          { sourceKey: currentSourceKey },
         );
+        if (state.blocked === "source" && !state.manual) continue;
         return true;
       }
       if (thread.summary && !previous) {
@@ -632,9 +928,12 @@ export class HostAssistantThreadSummaries {
           state,
           "source",
           "The existing summary has no verified source artifact. Clear or replace it explicitly before refreshing.",
+          { sourceKey: currentSourceKey },
         );
+        if (state.blocked === "source" && !state.manual) continue;
         return true;
       }
+      let sourceFailed = false;
       for (const row of rows) {
         const message = await this.ports.message(String(row.message_id));
         // A message trashed or purged after the queue read is omitted from the summary; any
@@ -646,11 +945,17 @@ export class HostAssistantThreadSummaries {
             state,
             "source",
             "Some conversation sources cannot be verified. Restore or clear their source before updating the summary.",
+            { sourceKey: currentSourceKey },
           );
-          return true;
+          sourceFailed = true;
+          break;
         }
         messages.push(message);
         for (const id of message.projectIds) projects.add(id);
+      }
+      if (sourceFailed) {
+        if (state.blocked === "source" && !state.manual) continue;
+        return true;
       }
       if (rows.length && !messages.length) {
         // Every queued source was omitted: move past them instead of re-reading them each minute.
@@ -663,6 +968,8 @@ export class HostAssistantThreadSummaries {
             pending: false,
             manual: false,
             blocked: undefined,
+            sourceKey: undefined,
+            sourceAttempts: undefined,
             retryAfter: undefined,
             requests: [],
             public: this.status("ready"),
@@ -675,6 +982,10 @@ export class HostAssistantThreadSummaries {
           ...state,
           pending: false,
           manual: false,
+          blocked: undefined,
+          sourceKey: undefined,
+          sourceAttempts: undefined,
+          retryAfter: undefined,
           requests: [],
           public: this.status("ready"),
         });
@@ -709,7 +1020,9 @@ export class HostAssistantThreadSummaries {
           state,
           "source",
           "The existing summary has no complete source identity proof. Clear or rebuild it explicitly.",
+          { sourceKey: currentSourceKey },
         );
+        if (state.blocked === "source" && !state.manual) continue;
         return true;
       }
       let sourceProofs:
@@ -901,6 +1214,8 @@ export class HostAssistantThreadSummaries {
               cursor: intent.throughSequence,
               artifactId: id,
               blocked: undefined,
+              sourceKey: undefined,
+              sourceAttempts: undefined,
               retryAfter: undefined,
               pending,
               public: pending ? this.status("pending") : this.status("ready"),
@@ -948,7 +1263,7 @@ export class HostAssistantThreadSummaries {
                     ? "The summary did not fit its current capacity. Change settings or refresh explicitly."
                     : "No model was called. Summary generation is waiting for current source access or enabled settings."
                   : "The summary attempt could not be confirmed. Refresh explicitly to request a new attempt.",
-                admission.capacityKey,
+                { capacityKey: admission.capacityKey },
               );
             await this.ports.event(
               zero ? "conversation.summaryDeferred" : "conversation.summaryUnknown",

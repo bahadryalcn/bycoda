@@ -6,8 +6,14 @@ import type {
   PullRequestSnapshot,
   PullRequestWakeNotification,
 } from "../../../shared/model/host-contracts/pull-requests";
+import { hostFeatureRequest } from "../../connections/public/hostFeatureClient";
 import type { PullRequestHostRoute } from "./pullRequestClient";
-import { pullRequestKeys, REVIEW_DRAFT_SAVE_KEY } from "./pullRequestQueries";
+import {
+  pullRequestKeys,
+  pullRequestLinksQuery,
+  resetSessionLinksRefusalsForTests,
+  REVIEW_DRAFT_SAVE_KEY,
+} from "./pullRequestQueries";
 import {
   PullRequestRefreshManager,
   changedQueries,
@@ -239,7 +245,11 @@ function harness(options: { stream?: boolean; wsRoute?: boolean } = {}) {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("PullRequestRefreshManager", () => {
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    resetSessionLinksRefusalsForTests();
+    vi.mocked(hostFeatureRequest).mockReset();
+    vi.restoreAllMocks();
+  });
 
   it("invalidates the changed parts of mounted checkouts from the WebSocket stream", async () => {
     const h = harness();
@@ -378,5 +388,39 @@ describe("PullRequestRefreshManager", () => {
     h.manager.start(h.client);
     await settle();
     expect(h.ports.open).not.toHaveBeenCalled();
+  });
+
+  it("skips definitively refused session links on stream/poll invalidations and clears them on Host restart", async () => {
+    const h = harness();
+    vi.mocked(hostFeatureRequest).mockRejectedValueOnce(
+      new Error("Host rejected request: Session belongs to another project."),
+    );
+    const linksOpts = pullRequestLinksQuery(CWD, "foreign-session");
+    await expect(h.client.fetchQuery({ ...linksOpts, retry: false })).rejects.toThrow(
+      "Session belongs to another project.",
+    );
+    expect(hostFeatureRequest).toHaveBeenCalledTimes(1);
+
+    h.manager.retain(CWD, REF);
+    h.manager.start(h.client);
+    await settle();
+    h.handlers().snapshot(ring("s1", 2));
+    // Live change touching links must not re-fire the refused per-session query.
+    h.handlers().snapshot(ring("s1", 3, [change(3, REF, ["links"])]));
+    await settle();
+    expect(hostFeatureRequest).toHaveBeenCalledTimes(1);
+
+    // Non-live fallback poll must also leave the refused per-session query alone.
+    h.handlers().down();
+    await settle();
+    await h.tick();
+    await settle();
+    expect(hostFeatureRequest).toHaveBeenCalledTimes(1);
+
+    // Host restart (new streamId) clears the refusal latch so the next read can recover.
+    vi.mocked(hostFeatureRequest).mockResolvedValueOnce({ links: [] });
+    h.handlers().snapshot(ring("s2", 1));
+    await expect(h.client.fetchQuery({ ...linksOpts, retry: false })).resolves.toEqual([]);
+    expect(hostFeatureRequest).toHaveBeenCalledTimes(2);
   });
 });

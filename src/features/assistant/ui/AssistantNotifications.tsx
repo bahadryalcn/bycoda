@@ -45,7 +45,7 @@ function sameDelivery(a: AssistantNotificationInput | null, b: AssistantNotifica
 
 /** Main-window bridge. No permission prompt, microphone, or background execution grant. */
 export function AssistantNotifications() {
-  const snapshot = useAssistantSnapshot(selectDelivery, sameDelivery);
+  const snapshot = useAssistantSnapshot(selectDelivery, sameDelivery, "profile");
   const current = useRef(snapshot);
   current.current = snapshot;
   const pump = useRef<AssistantNotificationDelivery | null>(null);
@@ -85,7 +85,7 @@ export function AssistantNotifications() {
       if (input) void pump.current!.check(input).catch(() => undefined);
     };
     check(current.current);
-    return watchAssistantSnapshot((state) => check(selectDelivery(state)));
+    return watchAssistantSnapshot((state) => check(selectDelivery(state)), "profile");
   }, []);
   const ready = snapshot?.profile.enabled === true && snapshot.profile.setupComplete;
   // Effect reason: the daily-summary schedule and its due-time check. It re-runs when the

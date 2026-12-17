@@ -3,13 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { clearScanCache, sessionOf } from "./cost-scan";
-import { readPlanShare } from "./plan-share-read";
+import { clearPlanShareCache, readPlanShare } from "./plan-share-read";
 
 const NOW = Date.parse("2026-11-09T12:00:00Z");
 const dirs: string[] = [];
 afterEach(async () => {
   vi.unstubAllGlobals();
   clearScanCache();
+  clearPlanShareCache();
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
@@ -151,4 +152,29 @@ it("rejects a malformed request", async () => {
       { window: "daily", observations: [] },
     ),
   ).rejects.toThrow();
+});
+
+it("reuses cached Host history plan-share results within 60 s without rescanning log roots", async () => {
+  vi.stubGlobal("fetch", () => Promise.reject(new Error("offline")));
+  const dir = await mkdtemp(join(tmpdir(), "plan-share-cache-"));
+  dirs.push(dir);
+  await writeFile(join(dir, "s1.jsonl"), line("2026-11-09T10:00:00Z", "m1"));
+  let clock = NOW;
+  const accountRoots = vi.fn(async () => ({
+    "claude:a": { provider: "claude" as const, roots: [dir] },
+  }));
+  const history = {
+    read: vi.fn(async () => ({ samples: [], truncated: false })),
+  };
+  const deps = { environmentId: "env-cache", now: () => clock, accountRoots, history };
+  await readPlanShare(deps, { window: "fiveHour" });
+  clock += 15_000;
+  await readPlanShare(deps, { window: "fiveHour" });
+  clock += 30_000;
+  await readPlanShare(deps, { window: "fiveHour" });
+  expect(accountRoots).toHaveBeenCalledTimes(1);
+  expect(history.read).toHaveBeenCalledTimes(1);
+  clock += 20_000;
+  await readPlanShare(deps, { window: "fiveHour" });
+  expect(accountRoots).toHaveBeenCalledTimes(2);
 });

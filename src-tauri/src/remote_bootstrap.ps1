@@ -51,14 +51,18 @@ function Download-Bycoda([string] $Url, [string] $Destination) {
   } finally { $client.Dispose(); $handler.Dispose() }
 }
 
+$script:bycodaSha256 = $null
 function Get-BycodaSha256([string] $Path) {
-  $sha256 = [Security.Cryptography.SHA256]::Create()
+  if ($null -eq $script:bycodaSha256) {
+    $script:bycodaSha256 = [Security.Cryptography.SHA256]::Create()
+  }
+  $stream = [IO.File]::OpenRead($Path)
   try {
-    $stream = [IO.File]::OpenRead($Path)
+    $buffered = [IO.BufferedStream]::new($stream, 131072)
     try {
-      [BitConverter]::ToString($sha256.ComputeHash($stream)).Replace('-', '')
-    } finally { $stream.Dispose() }
-  } finally { $sha256.Dispose() }
+      [BitConverter]::ToString($script:bycodaSha256.ComputeHash($buffered)).Replace('-', '')
+    } finally { $buffered.Dispose() }
+  } finally { $stream.Dispose() }
 }
 
 function Move-BycodaRuntime([string] $Source, [string] $Destination) {
@@ -83,6 +87,8 @@ New-Item -ItemType Directory -Force -Path $base | Out-Null
 Protect-BycodaDirectory $base
 $lock = $null
 $temporary = $null
+$reportTiming = $env:BYCODA_HOST_REPORT_TIMING -eq '1'
+$timings = [ordered]@{}
 try {
   # File sharing locks serialize separate SSH logons, too.
   for ($attempt = 0; $attempt -lt 120; $attempt++) {
@@ -127,6 +133,7 @@ try {
         Download-Bycoda "$release/$filename.sha256" $checksum
       } catch { throw "The Windows host package for version $version could not be downloaded. Install a release with host packages. $($_.Exception.Message)" }
     }
+    $verifyWatch = [Diagnostics.Stopwatch]::StartNew()
     $expected = ((Get-Content -LiteralPath $checksum -Raw).Trim() -split '\s+')[0]
     if ($expected -notmatch '^[a-fA-F0-9]{64}$') { throw 'Invalid host package checksum.' }
     if ((Get-BycodaSha256 $archiveSource) -ne $expected) { throw 'bycoda Host package checksum mismatch.' }
@@ -152,6 +159,8 @@ try {
         $actual = & (Join-Path $runtime 'node.exe') (Join-Path $runtime 'host.mjs') --version
         if ($LASTEXITCODE -ne 0 -or $actual -ne $version) { throw 'bycoda Host version mismatch.' }
       }
+      $verifyWatch.Stop()
+      $timings.verifyMs = $verifyWatch.ElapsedMilliseconds
     } else {
       $unpacked = Join-Path $temporary 'unpacked'
       Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -168,6 +177,8 @@ try {
         [IO.File]::WriteAllText((Join-Path $unpacked '.package-files.json'), (ConvertTo-Json -InputObject $inventory), (New-Object Text.UTF8Encoding($false)))
       }
       Move-BycodaRuntime $unpacked $runtime
+      $verifyWatch.Stop()
+      $timings.verifyMs = $verifyWatch.ElapsedMilliseconds
     }
     if ($stageOnly) { return }
     $bin = Join-Path $base 'bin'
@@ -184,7 +195,10 @@ try {
   $modePath = Join-Path $base 'lifecycle.json'
   $appMode = (Test-Path -LiteralPath $modePath) -and ((Get-Content -Raw -LiteralPath $modePath | ConvertFrom-Json).mode -eq 'app')
   if (-not $noService -and -not $appMode -and $existed -and ($forceUpgrade -or $repair)) {
+    $uninstallWatch = [Diagnostics.Stopwatch]::StartNew()
     & $node $entry service uninstall --preserve-mode | Out-Null
+    $uninstallWatch.Stop()
+    $timings.uninstallMs = $uninstallWatch.ElapsedMilliseconds
     if ($LASTEXITCODE -ne 0) { throw 'Could not stop the old host service.' }
   }
   try {
@@ -198,13 +212,19 @@ try {
     } else {
       $installArgs = @('service', 'install', '--port', $hostPort)
       if (-not $bundledArchive) { $installArgs += '--ssh-setup' }
+      $installWatch = [Diagnostics.Stopwatch]::StartNew()
       $installed = & $node $entry @installArgs
+      $installWatch.Stop()
+      $timings.installMs = $installWatch.ElapsedMilliseconds
       if ($LASTEXITCODE -ne 0) { throw 'Host service setup failed. Check the error above and sign in to the Windows desktop as the SSH user.' }
       $connectionArgs = @('connection-info')
       if (($installed | Select-Object -Last 1) -match '"enabledBackgroundService":true') {
         $connectionArgs += '--background-service-enabled'
       }
+      $connectWatch = [Diagnostics.Stopwatch]::StartNew()
       $connection = & $node $entry @connectionArgs
+      $connectWatch.Stop()
+      $timings.connectMs = $connectWatch.ElapsedMilliseconds
       if ($LASTEXITCODE -ne 0) { throw 'The host did not report a connection.' }
     }
     # Publish the installed version only after the new service answers.
@@ -252,6 +272,10 @@ try {
     throw $failure
   }
 } finally {
+  if ($reportTiming -and $timings.Count -gt 0) {
+    [Console]::Error.WriteLine('BYCODA_TIMING ' + ($timings | ConvertTo-Json -Compress))
+  }
+  if ($null -ne $script:bycodaSha256) { $script:bycodaSha256.Dispose() }
   if ($null -ne $lock) { $lock.Dispose() }
   # A lock that outlasts promotion can also block removal of the staged copy.
   if ($temporary -and (Test-Path -LiteralPath $temporary)) { Remove-Item -LiteralPath $temporary -Recurse -Force -ErrorAction SilentlyContinue }

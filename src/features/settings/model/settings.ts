@@ -2831,7 +2831,7 @@ export function validateKeybindingShortcut(command: string, shortcut: string): s
 
 /** Commands that use the saved hold key's modifiers with another key. */
 export function keybindingsSharingHoldKey(command: string): string[] {
-  const shortcut = loadKeybindingOverrides()[command]?.shortcut;
+  const shortcut = readKeybindingIndex().overrides[command]?.shortcut;
   return acceptsHoldKey(command) && shortcut
     ? commandsSharingHoldKey(shortcut, shortcutOwners())
     : [];
@@ -2839,7 +2839,7 @@ export function keybindingsSharingHoldKey(command: string): string[] {
 
 /** The shortcut a command uses now, in stored form; null when it is off or unset. */
 export function storedKeybinding(command: string): string | null {
-  const override = loadKeybindingOverrides()[command];
+  const override = readKeybindingIndex().overrides[command];
   if (override?.disabled) return null;
   return override?.shortcut ?? defaultShortcutsFor(command)[0] ?? null;
 }
@@ -2848,9 +2848,51 @@ function storedShortcutLabel(shortcut: string): string {
   return holdKeyLabel(shortcut) ?? quickComposerShortcutLabel(shortcut);
 }
 
+type KeybindingIndex = {
+  readonly overrides: Readonly<KeybindingOverrides>;
+  readonly byChord: ReadonlyMap<string, string>;
+  readonly chordsByCommand: ReadonlyMap<string, ReadonlySet<string>>;
+};
+
+const EMPTY_KEYBINDING_INDEX: KeybindingIndex = {
+  overrides: {},
+  byChord: new Map(),
+  chordsByCommand: new Map(),
+};
+
 let cacheStorage: Storage | null = null;
 let cacheRaw: string | null = null;
-let cacheValue: KeybindingOverrides = {};
+let cacheIndex: KeybindingIndex = EMPTY_KEYBINDING_INDEX;
+
+function buildKeybindingIndex(overrides: KeybindingOverrides): KeybindingIndex {
+  const byChord = new Map<string, string>();
+  const chordsByCommand = new Map<string, Set<string>>();
+  for (const [command, override] of Object.entries(overrides)) {
+    if (!override.shortcut) continue;
+    const chords = overrideChords(command, override.shortcut);
+    chordsByCommand.set(command, new Set(chords));
+    for (const chord of chords) {
+      if (!byChord.has(chord)) byChord.set(chord, command);
+    }
+  }
+  return { overrides, byChord, chordsByCommand };
+}
+
+function readKeybindingIndex(strict = false): KeybindingIndex {
+  try {
+    const storage = localStorage;
+    const raw = storage.getItem(KEYBINDING_OVERRIDES_KEY);
+    if (cacheStorage === storage && cacheRaw === raw) return cacheIndex;
+    const next = buildKeybindingIndex(parseKeybindingOverrides(raw));
+    cacheStorage = storage;
+    cacheRaw = raw;
+    cacheIndex = next;
+    return next;
+  } catch (error) {
+    if (strict) throw error;
+    return EMPTY_KEYBINDING_INDEX;
+  }
+}
 
 function parseKeybindingOverrides(raw: string | null): KeybindingOverrides {
   const value = JSON.parse(raw ?? "{}");
@@ -2875,19 +2917,7 @@ function parseKeybindingOverrides(raw: string | null): KeybindingOverrides {
 
 /** Cached per raw value. Strict reads prevent mutations from replacing unreadable data. Returns a fresh object. */
 export function loadKeybindingOverrides(strict = false): KeybindingOverrides {
-  try {
-    const storage = localStorage;
-    const raw = storage.getItem(KEYBINDING_OVERRIDES_KEY);
-    if (cacheStorage === storage && cacheRaw === raw) return { ...cacheValue };
-    const next = parseKeybindingOverrides(raw);
-    cacheStorage = storage;
-    cacheRaw = raw;
-    cacheValue = next;
-    return { ...next };
-  } catch (error) {
-    if (strict) throw error;
-    return {};
-  }
+  return { ...readKeybindingIndex(strict).overrides };
 }
 
 export function prepareKeybindingOverride(
@@ -2917,6 +2947,8 @@ export function saveKeybindingOverride(
   } catch {
     throw new Error("Could not save shortcuts");
   }
+  activeKeybindingDispatch = null;
+  keybindingDispatchGeneration += 1;
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent(KEYBINDINGS_CHANGE_EVENT));
   }
@@ -2925,34 +2957,99 @@ export function saveKeybindingOverride(
 
 export type ShortcutEvent = Pick<KeyboardEvent, "code"> &
   Pick<KeyboardEvent, "metaKey" | "ctrlKey" | "altKey" | "shiftKey"> &
-  Partial<Pick<KeyboardEvent, "isComposing" | "keyCode">>;
+  Partial<Pick<KeyboardEvent, "isComposing" | "keyCode">> & {
+    readonly nativeEvent?: ShortcutEvent;
+  };
 
-export function shortcutMatches(shortcut: string, event: ShortcutEvent): boolean {
-  if (isImeComposition(event)) return false;
+export type KeybindingSnapshot = {
+  readonly overrides: Readonly<KeybindingOverrides>;
+  readonly customCommand: string | null;
+};
+
+type ActiveKeybindingDispatch = {
+  event: object;
+  index: KeybindingIndex;
+  eventChord: string | null;
+  customCommand: string | null;
+};
+
+let activeKeybindingDispatch: ActiveKeybindingDispatch | null = null;
+let keybindingDispatchGeneration = 0;
+const keybindingDispatches = new WeakMap<
+  object,
+  { generation: number; dispatch: ActiveKeybindingDispatch }
+>();
+
+function eventDispatchKey(event: ShortcutEvent): object {
+  return event.nativeEvent ?? event;
+}
+
+function eventHasChordModifier(event: ShortcutEvent): boolean {
+  return event.metaKey || event.ctrlKey || event.altKey;
+}
+
+function eventShortcutChord(event: ShortcutEvent): string | null {
+  if (isImeComposition(event) || !eventHasChordModifier(event)) return null;
   // Copy the fields: real keyboard events expose modifiers as prototype
   // accessors, so spreading the event would silently drop all of them.
-  return (
-    shortcutFromKeyEvent({
-      code: event.code,
-      metaKey: event.metaKey,
-      ctrlKey: event.ctrlKey,
-      altKey: event.altKey,
-      shiftKey: event.shiftKey,
-    }) === shortcut
-  );
+  return shortcutFromKeyEvent({
+    code: event.code,
+    metaKey: event.metaKey,
+    ctrlKey: event.ctrlKey,
+    altKey: event.altKey,
+    shiftKey: event.shiftKey,
+  });
+}
+
+function resolveKeybindingDispatch(event: ShortcutEvent): ActiveKeybindingDispatch {
+  const key = eventDispatchKey(event);
+  if (activeKeybindingDispatch && activeKeybindingDispatch.event === key) {
+    return activeKeybindingDispatch;
+  }
+  const cached = keybindingDispatches.get(key);
+  if (cached && cached.generation === keybindingDispatchGeneration) {
+    return cached.dispatch;
+  }
+  const index = readKeybindingIndex();
+  const eventChord = index.byChord.size > 0 ? eventShortcutChord(event) : null;
+  const customCommand = eventChord ? (index.byChord.get(eventChord) ?? null) : null;
+  const dispatch: ActiveKeybindingDispatch = { event: key, index, eventChord, customCommand };
+  keybindingDispatches.set(key, { generation: keybindingDispatchGeneration, dispatch });
+  return dispatch;
+}
+
+/**
+ * Shares one keybinding storage read and custom chord lookup across every
+ * shortcut check run during a single synchronous keyboard event dispatch.
+ */
+export function withKeybindingSnapshot<T>(
+  event: ShortcutEvent,
+  fn: (snapshot: KeybindingSnapshot) => T,
+): T {
+  const key = eventDispatchKey(event);
+  if (activeKeybindingDispatch && activeKeybindingDispatch.event === key) {
+    return fn({
+      overrides: activeKeybindingDispatch.index.overrides,
+      customCommand: activeKeybindingDispatch.customCommand,
+    });
+  }
+  const previous = activeKeybindingDispatch;
+  const next = resolveKeybindingDispatch(event);
+  activeKeybindingDispatch = next;
+  try {
+    return fn({ overrides: next.index.overrides, customCommand: next.customCommand });
+  } finally {
+    if (activeKeybindingDispatch === next) activeKeybindingDispatch = previous;
+  }
+}
+
+export function shortcutMatches(shortcut: string, event: ShortcutEvent): boolean {
+  return eventShortcutChord(event) === shortcut;
 }
 
 export function matchCustomKeybinding(event: ShortcutEvent): string | null {
-  if (isImeComposition(event)) return null;
-  for (const [command, override] of Object.entries(loadKeybindingOverrides())) {
-    if (
-      override.shortcut &&
-      overrideChords(command, override.shortcut).some((chord) => shortcutMatches(chord, event))
-    ) {
-      return command;
-    }
-  }
-  return null;
+  if (isImeComposition(event) || !eventHasChordModifier(event)) return null;
+  return resolveKeybindingDispatch(event).customCommand;
 }
 
 export function keybindingPressed(
@@ -2961,23 +3058,29 @@ export function keybindingPressed(
   defaultMatch: boolean,
 ): boolean {
   if (isImeComposition(event)) return false;
-  const override = loadKeybindingOverrides()[command];
+  // Custom shortcuts always require Command, Control or Option, so an unmodified
+  // non-default press can never match an override and needs no storage lookup.
+  if (!defaultMatch && !eventHasChordModifier(event)) return false;
+  const dispatch = resolveKeybindingDispatch(event);
+  const override = dispatch.index.overrides[command];
   if (override?.disabled) return false;
-  if (override?.shortcut)
-    return overrideChords(command, override.shortcut).some((chord) =>
-      shortcutMatches(chord, event),
+  if (override?.shortcut) {
+    return (
+      dispatch.eventChord !== null &&
+      (dispatch.index.chordsByCommand.get(command)?.has(dispatch.eventChord) ?? false)
     );
+  }
   return defaultMatch;
 }
 
 export function keybindingShortcutLabel(command: string, fallback: string): string | null {
-  const override = loadKeybindingOverrides()[command];
+  const override = readKeybindingIndex().overrides[command];
   if (override?.disabled) return null;
   return override?.shortcut ? overrideLabel(command, override.shortcut) : fallback;
 }
 
 export function keybindingShortcutTokens(command: string, fallback: string): string | null {
-  const override = loadKeybindingOverrides()[command];
+  const override = readKeybindingIndex().overrides[command];
   if (override?.disabled) return null;
   return override?.shortcut ? shortcutTokens(override.shortcut) : fallback;
 }

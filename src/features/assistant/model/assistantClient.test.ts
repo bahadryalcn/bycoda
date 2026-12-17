@@ -6,7 +6,11 @@ vi.mock("../../connections/model/hostFeatureClient", () => ({
   hostToolRequest: vi.fn(),
 }));
 vi.mock("./assistantHostRead", () => ({
-  captureAssistantHostRead: vi.fn(async () => ({ environmentId: "env", backgroundSnapshot: true })),
+  captureAssistantHostRead: vi.fn(async () => ({
+    environmentId: "env",
+    backgroundSnapshot: true,
+    passiveProfile: true,
+  })),
 }));
 // The real parse always returns a new object; cloning keeps that behavior under test.
 vi.mock("../../../shared/model/host-contracts/assistant", async (importOriginal) => ({
@@ -19,6 +23,7 @@ vi.mock("../../../shared/i18n", () => ({
   useLocale: () => "tr",
 }));
 import { hostToolRequest } from "../../connections/model/hostFeatureClient";
+import { captureAssistantHostRead } from "./assistantHostRead";
 import {
   assistantRequest,
   possessiveName,
@@ -55,6 +60,41 @@ it("loads the profile without disclosure, then fetches history when the Room mou
   }
 });
 
+it("loads Room history once when opening after a passive poll or during one", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  const calls = vi.mocked(hostToolRequest);
+  const profile = { enabled: false, setupComplete: true };
+  calls.mockResolvedValue({ snapshot: { profile } } as never);
+  const stop = watchAssistantSnapshot(vi.fn(), "profile");
+  function Room() {
+    useAssistantSnapshot("room");
+    return null;
+  }
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    for (const inFlight of [false, true]) {
+      const root = createRoot(document.createElement("div"));
+      const probe = Promise.withResolvers<{ profile: typeof profile }>();
+      calls.mockReturnValueOnce(probe.promise as never);
+      if (!inFlight) probe.resolve({ profile });
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(calls.mock.calls.at(-1)?.[3]).toEqual({ op: "profile.get" });
+      calls.mockClear();
+      try {
+        await act(async () => root.render(createElement(Room)));
+        if (inFlight) await act(async () => probe.resolve({ profile }));
+        expect(calls.mock.calls.map((args) => args[3])).toEqual([{ op: "snapshot", limit: 100 }]);
+      } finally {
+        await act(async () => root.unmount());
+      }
+    }
+  } finally {
+    stop();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
 it.each([
   ["Emir", "Emir'in"],
   ["Ayşe", "Ayşe'nin"],
@@ -106,6 +146,114 @@ it("shares one snapshot poll with background watchers and pauses hidden view-onl
     vi.unstubAllGlobals();
   }
 });
+it("keeps polling snapshots when an older Host can change supervision on profile.get", async () => {
+  vi.useFakeTimers();
+  const request = vi.mocked(hostToolRequest);
+  request.mockResolvedValue({
+    snapshot: { profile: { enabled: false, setupComplete: true } },
+  } as never);
+  const stop = watchAssistantSnapshot(vi.fn(), "profile");
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    request.mockClear();
+    vi.mocked(captureAssistantHostRead).mockResolvedValueOnce({
+      ...(await captureAssistantHostRead()),
+      passiveProfile: undefined,
+    });
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0]?.[3]).toMatchObject({ op: "snapshot" });
+  } finally {
+    stop();
+    vi.useRealTimers();
+  }
+});
+it("checks only the inactive profile between delivery ticks and sees activation on the same tick", async () => {
+  vi.useFakeTimers();
+  const request = vi.mocked(hostToolRequest);
+  const inactive = { name: "A", enabled: false, setupComplete: true };
+  const active = { ...inactive, enabled: true };
+  const listener = vi.fn();
+  request.mockResolvedValue({ snapshot: { profile: inactive } } as never);
+  const stop = watchAssistantSnapshot(listener, "profile");
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    request.mockClear();
+    listener.mockClear();
+    request.mockResolvedValue({ profile: inactive } as never);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(request.mock.calls.map((args) => args[3])).toEqual([
+      { op: "profile.get" },
+      { op: "profile.get" },
+    ]);
+    expect(listener).not.toHaveBeenCalled();
+    request.mockResolvedValueOnce({ profile: active } as never);
+    request.mockResolvedValue({ snapshot: { profile: active } } as never);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(request.mock.calls.at(-1)?.[3]).toMatchObject({ op: "snapshot" });
+    expect(latestAssistantSnapshot()?.profile.enabled).toBe(true);
+    expect(listener).toHaveBeenCalledTimes(1);
+    request.mockClear();
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(request.mock.calls.map((args) => args[3])).toEqual([
+      { op: "snapshot", omitActionHistory: true, limit: 100 },
+    ]);
+  } finally {
+    stop();
+    vi.useRealTimers();
+  }
+});
+
+it("loads current work immediately when a full view joins inactive delivery polling", async () => {
+  vi.useFakeTimers();
+  const request = vi.mocked(hostToolRequest);
+  const profile = { enabled: true, setupComplete: false };
+  request.mockResolvedValue({ snapshot: { profile } } as never);
+  const stop = watchAssistantSnapshot(vi.fn(), "profile");
+  let stopView: (() => void) | undefined;
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    request.mockResolvedValueOnce({ profile } as never);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(request.mock.calls.at(-1)?.[3]).toEqual({ op: "profile.get" });
+    request.mockClear();
+    stopView = watchAssistantSnapshot(vi.fn());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0]?.[3]).toMatchObject({ op: "snapshot" });
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(request.mock.calls.at(-1)?.[3]).toMatchObject({ op: "snapshot" });
+  } finally {
+    stopView?.();
+    stop();
+    vi.useRealTimers();
+  }
+});
+
+it("honors an explicit refresh that joins an inactive profile read", async () => {
+  vi.useFakeTimers();
+  const request = vi.mocked(hostToolRequest);
+  const profile = { enabled: false, setupComplete: true };
+  request.mockResolvedValue({ snapshot: { profile } } as never);
+  const stop = watchAssistantSnapshot(vi.fn(), "profile");
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    request.mockClear();
+    const probe = Promise.withResolvers<{ profile: typeof profile }>();
+    request.mockReturnValueOnce(probe.promise as never);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(request.mock.calls[0]?.[3]).toEqual({ op: "profile.get" });
+    const refresh = refreshAssistant();
+    probe.resolve({ profile });
+    await refresh;
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls[1]?.[3]).toMatchObject({ op: "snapshot" });
+  } finally {
+    stop();
+    vi.useRealTimers();
+  }
+});
+
 it("uses setup navigation until a name exists, and keeps the chosen name unchanged", () => {
   expect(assistantIdentity(undefined, "en")).toMatchObject({
     name: "",

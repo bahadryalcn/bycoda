@@ -127,7 +127,6 @@ const homeDirPrimed = Promise.allSettled([
   homeDir().then(setHomeDir),
   pathEnvironment().then(setPathEnvironment),
 ]);
-void initializeProviderBinaryPaths().catch(() => undefined);
 
 function dismissBootSplash() {
   const splash = document.getElementById("boot-splash");
@@ -198,6 +197,7 @@ void bootstrap(
     if (!hostToolsWindow && !bootToolWindow) {
       await ensureBootLocalHost();
     }
+    void initializeProviderBinaryPaths().catch(() => undefined);
     const [[homeResult, surface, languageResult], workspace, drafts] = await Promise.all([
       shellPrerequisites,
       hostToolsWindow

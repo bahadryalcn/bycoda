@@ -44,6 +44,14 @@ export interface TabActivation {
   appendTab: (tab: WorkspaceTab, cwd?: string) => void;
 }
 
+/** True only when `selectPaneTab` would actually switch a local pane tab group. */
+function needsPaneTabSelection(node: WorkspaceTab["layout"], paneId: string): boolean {
+  if (node.type === "leaf") {
+    return Boolean(node.tabIds?.includes(paneId) && node.id !== paneId);
+  }
+  return node.children.some((child) => needsPaneTabSelection(child, paneId));
+}
+
 /** Tab activation and insertion. Pure callbacks only; no effects. */
 export function useTabActivation(deps: TabActivationDeps): TabActivation {
   const {
@@ -93,18 +101,24 @@ export function useTabActivation(deps: TabActivationDeps): TabActivation {
       if (reason === "workspace") setActiveTabIdState(id);
       else setActiveTabId(id);
       if (tab && nextFocusedId) {
-        setTabs((prev) =>
-          prev.map((entry) =>
-            entry.id === id
-              ? {
-                  ...entry,
-                  layout: selectPaneTab(entry.layout, nextFocusedId),
-                  focusedId: nextFocusedId,
-                  diffFocused: false,
-                }
-              : entry,
-          ),
-        );
+        setTabs((prev) => {
+          let changed = false;
+          const next = prev.map((entry) => {
+            if (entry.id !== id) return entry;
+            const selectNeeded = needsPaneTabSelection(entry.layout, nextFocusedId);
+            if (!selectNeeded && entry.focusedId === nextFocusedId && !entry.diffFocused) {
+              return entry;
+            }
+            changed = true;
+            return {
+              ...entry,
+              layout: selectNeeded ? selectPaneTab(entry.layout, nextFocusedId) : entry.layout,
+              focusedId: nextFocusedId,
+              diffFocused: false,
+            };
+          });
+          return changed ? next : prev;
+        });
       }
 
       // Project opening already selects and remembers the project in its own privacy mutation.

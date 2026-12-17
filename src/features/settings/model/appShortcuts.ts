@@ -1,4 +1,4 @@
-import { keybindingPressed, matchCustomKeybinding, type ShortcutEvent } from "./settings";
+import { keybindingPressed, withKeybindingSnapshot, type ShortcutEvent } from "./settings";
 import { isImeComposition } from "../../../shared/lib/keyboard";
 import type { LayoutPreset } from "../../workspace";
 import type { FocusDir } from "../../workspace/model/layout";
@@ -37,11 +37,13 @@ export const PANE_MOVE_COMMANDS: Record<string, { dir: FocusDir; key: string }> 
 
 /** The pane move direction a key press requests, or null. */
 export function paneMoveDirection(event: ShortcutEvent & { key: string }): FocusDir | null {
-  const modified = (event.metaKey || event.ctrlKey) && event.altKey && event.shiftKey;
-  for (const [command, { dir, key }] of Object.entries(PANE_MOVE_COMMANDS)) {
-    if (keybindingPressed(command, event, modified && event.key === key)) return dir;
-  }
-  return null;
+  return withKeybindingSnapshot(event, () => {
+    const modified = (event.metaKey || event.ctrlKey) && event.altKey && event.shiftKey;
+    for (const [command, { dir, key }] of Object.entries(PANE_MOVE_COMMANDS)) {
+      if (keybindingPressed(command, event, modified && event.key === key)) return dir;
+    }
+    return null;
+  });
 }
 
 type AppShortcutEvent = ShortcutEvent & {
@@ -82,17 +84,19 @@ const APP_COMMANDS = new Set([
  */
 export function resolveAppShortcut(event: AppShortcutEvent): string | null {
   if (isImeComposition(event)) return null;
-  // A rebound chord is resolved before the default table, otherwise recording
-  // a new combination could never fire, and it may legitimately be Alt-only.
-  const custom = matchCustomKeybinding(event);
-  if (custom && APP_COMMANDS.has(custom))
-    return keybindingPressed(custom, event, false) ? custom : null;
-  if (!event.metaKey && !event.ctrlKey) return null;
-  if (event.altKey) return null;
-  const key = event.key.toLowerCase();
-  for (const [command, expected, shift] of APP_SHORTCUTS) {
-    if (key !== expected || event.shiftKey !== shift) continue;
-    return keybindingPressed(command, event, true) ? command : null;
-  }
-  return null;
+  return withKeybindingSnapshot(event, (bindings) => {
+    // A rebound chord is resolved before the default table, otherwise recording
+    // a new combination could never fire, and it may legitimately be Alt-only.
+    const custom = bindings.customCommand;
+    if (custom && APP_COMMANDS.has(custom))
+      return keybindingPressed(custom, event, false) ? custom : null;
+    if (!event.metaKey && !event.ctrlKey) return null;
+    if (event.altKey) return null;
+    const key = event.key.toLowerCase();
+    for (const [command, expected, shift] of APP_SHORTCUTS) {
+      if (key !== expected || event.shiftKey !== shift) continue;
+      return keybindingPressed(command, event, true) ? command : null;
+    }
+    return null;
+  });
 }

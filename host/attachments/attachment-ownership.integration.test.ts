@@ -133,3 +133,83 @@ it("uploads with desktop ownership over real authenticated RPC and collects afte
   expect(await collector.collect()).toEqual([id]);
   expect(existsSync(attachmentPath(store, id))).toBe(false);
 });
+
+it("avoids quadratic RPCs and redundant host writes across 20 incremental reconciles and 10 unchanged reconciles", async () => {
+  const prefix = join(tmpdir(), "attachment-reconcile-perf-");
+  const directory = mkdtempSync(prefix);
+  const store = new HostStore(join(directory, "host.db"));
+  const engine = new HostEngine(store, {});
+  const server = await createHostServer(engine, []);
+  cleanups.push(async () => {
+    await engine.close();
+    server.closeAllConnections();
+    if (server.listening)
+      await new Promise<void>((done) => {
+        server.close(() => done());
+      });
+    await store.close();
+    if (!resolve(directory).startsWith(resolve(prefix))) throw new Error("Unsafe fixture cleanup");
+    await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const device = await store.issueDevice("Synthetic desktop");
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/rpc`;
+  const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
+  const request = async (method: string, params: Record<string, unknown>) => {
+    calls.push({ method, params });
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${device.token}` },
+      body: JSON.stringify({ version: 1, environmentId: store.environmentId, method, params }),
+    });
+    const value = (await response.json()) as { result?: unknown; error?: string };
+    if (value.error) throw new Error(value.error);
+    return value.result;
+  };
+
+  const ids = Array.from(
+    { length: 20 },
+    (_, index) => `aaaaaaaa-aaaa-4aaa-8aaa-${index.toString(16).padStart(12, "0")}`,
+  );
+  const owner = new AttachmentOwnership(
+    "desktop:perf-reconcile",
+    store.environmentId,
+    request,
+    createMemoryDurableStore(),
+  );
+
+  for (let i = 0; i < ids.length; i++) {
+    await owner.reconcileDurable({ draft: ids.slice(0, i + 1) });
+  }
+  const addClaims = calls.filter((call) => call.method === "attachments.claim");
+  const addInventories = calls.filter((call) => call.method === "attachments.claims");
+  expect(addClaims).toHaveLength(20);
+  expect(addInventories).toHaveLength(1);
+
+  const changesBeforeUnchanged = Number(
+    (await store.db.prepare("SELECT total_changes() AS changes").get())?.changes,
+  );
+  calls.length = 0;
+  for (let i = 0; i < 10; i++) {
+    await owner.reconcileDurable({ draft: ids });
+  }
+  expect(calls).toHaveLength(0);
+  expect(Number((await store.db.prepare("SELECT total_changes() AS changes").get())?.changes)).toBe(
+    changesBeforeUnchanged,
+  );
+
+  // Host still holds all 20 claims under one generation and releases all 20 in one RPC.
+  const hostInventory = (await request("attachments.claims", { ownerId: owner.ownerId })) as {
+    claims: Array<{ id: string; claimId: string }>;
+  };
+  expect(hostInventory.claims.map((entry) => entry.id)).toEqual(ids);
+  expect(new Set(hostInventory.claims.map((entry) => entry.claimId))).toHaveLength(1);
+
+  calls.length = 0;
+  await owner.reconcileDurable({ draft: [] });
+  expect(calls.filter((call) => call.method === "attachments.release")).toHaveLength(1);
+  const afterRelease = (await request("attachments.claims", { ownerId: owner.ownerId })) as {
+    claims: Array<{ id: string; claimId: string }>;
+  };
+  expect(afterRelease.claims).toEqual([]);
+});

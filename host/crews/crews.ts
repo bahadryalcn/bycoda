@@ -146,6 +146,9 @@ export class HostCrews {
     return pending;
   }
   private timer?: ReturnType<typeof setInterval>;
+  private unsubscribeCrewMutations?: () => void;
+  private schedulerDirty = true;
+  private schedulerMutationGeneration = 0;
   private readonly coordinatorLaunches = new Map<string, Promise<CrewRun>>();
   readonly ready: Promise<void>;
   constructor(
@@ -176,20 +179,29 @@ export class HostCrews {
   }
   start() {
     if (this.closing || this.timer) return;
+    this.schedulerDirty = true;
+    this.unsubscribeCrewMutations ??= this.store.db.subscribeMutationTopics?.((topics) => {
+      if (topics.has("crewRuns")) {
+        this.schedulerMutationGeneration++;
+        this.schedulerDirty = true;
+      }
+    });
     this.store.db.outsideScope(() => {
-      this.timer = setInterval(
-        () =>
-          void this.ready
-            .then(async () => await this.tick())
-            .catch((error) => console.error("Crew scheduling failed:", error)),
-        1500,
-      );
+      this.timer = setInterval(() => {
+        if (!this.schedulerDirty) return;
+        void this.ready
+          .then(async () => await this.tick())
+          .catch((error) => console.error("Crew scheduling failed:", error));
+      }, 1500);
       this.timer.unref?.();
     });
   }
   stop() {
     clearInterval(this.timer);
     this.timer = undefined;
+    this.unsubscribeCrewMutations?.();
+    this.unsubscribeCrewMutations = undefined;
+    this.schedulerDirty = true;
   }
   close(): Promise<void> {
     if (this.disposal) return this.disposal;
@@ -1819,7 +1831,11 @@ export class HostCrews {
     if (this.busy) return;
     this.busy = true;
     try {
+      const generation = this.schedulerMutationGeneration;
       const active = await this.readActiveRuns();
+      if (active.length > 0) this.schedulerDirty = true;
+      else if (this.unsubscribeCrewMutations && generation === this.schedulerMutationGeneration)
+        this.schedulerDirty = false;
       for (const run of active) {
         if (run.routingWait && !run.coordinatorSessionId) {
           if (run.sourceTaskId) {

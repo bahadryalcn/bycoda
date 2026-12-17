@@ -480,14 +480,15 @@ export async function schedulerSnapshot(
   dependencies = true,
   persisted?: Map<string, string>,
 ): Promise<Map<string, HostTask>> {
-  return await context.store.db.scope(async () => {
-    const rows = await context.store.db
-      .prepare(`
+  const query = `
       SELECT value FROM tasks WHERE json_extract(value, '$.status') IN ('queued','running','verifying','review','blocked')
       UNION ALL SELECT value FROM tasks WHERE json_extract(value, '$.status')='done' AND json_extract(value, '$.merged')=1
         AND (json_extract(value, '$.worktreeCwd') IS NOT NULL OR json_array_length(value, '$.historyRecovery')>0)
-    `)
-      .all();
+    `;
+  const initialRows = await context.store.db.readScope(() => context.store.db.prepare(query).all());
+  if (!initialRows.length) return new Map();
+  return await context.store.db.scope(async () => {
+    const rows = await context.store.db.prepare(query).all();
     const result = new Map<string, HostTask>();
     const queue = await mapAsync(rows, async (row) => {
       const value = String(row.value);

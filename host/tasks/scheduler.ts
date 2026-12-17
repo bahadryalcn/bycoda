@@ -126,9 +126,9 @@ const historyCutoff = (context: TaskContext) =>
 
 export async function work(context: TaskContext): Promise<void> {
   const now = context.now();
-  // Idle Hosts have nothing to prune on most ticks: look without BEGIN IMMEDIATE, keeping the
-  // read in the same SQL FIFO as writers, and open the write transaction only when a row is due.
-  const due = await context.store.db.scope(async () => Boolean(await historyCutoff(context)));
+  // Idle Hosts have nothing to prune on most ticks: check via readScope so an idle tick
+  // neither holds the writer queue nor opens a write transaction until a row is due.
+  const due = await context.store.db.readScope(async () => Boolean(await historyCutoff(context)));
   if (due) {
     await context.store.transaction(async () => {
       // Re-check inside the transaction: another writer may have pruned or shrunk history since.
@@ -345,7 +345,7 @@ export async function work(context: TaskContext): Promise<void> {
     return written;
   };
   const launchQueued = async () => {
-    if (context.closing) return;
+    if (context.closing || byId.size === 0) return;
     const tasks = Array.from(byId.values()).sort(
       (a, b) => (a.position ?? a.createdAt) - (b.position ?? b.createdAt),
     );

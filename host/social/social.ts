@@ -610,6 +610,7 @@ export class SocialService implements SocialServiceApi {
   private nextTickAt = 0;
   /** Consecutive ticks that found nothing to do; they stretch the wait up to `SOCIAL_IDLE_TICK_MS`. */
   private idleTicks = 0;
+  private lastTickUnused = false;
   private tickActive = false;
   private tickToken = 0;
   private busy = false;
@@ -5780,6 +5781,7 @@ export class SocialService implements SocialServiceApi {
     if (epoch !== this.backgroundEpoch) return;
     this.store.db.outsideScope(() => {
       this.idleTicks = 0;
+      this.lastTickUnused = false;
       this.scheduleTick(0);
     });
   }
@@ -5829,11 +5831,14 @@ export class SocialService implements SocialServiceApi {
   private async nextDelay(): Promise<number> {
     const delay = Math.min(SOCIAL_IDLE_TICK_MS, SOCIAL_TICK_MS * 2 ** this.idleTicks);
     if (delay <= SOCIAL_TICK_MS) return delay;
+    if (this.lastTickUnused) return delay;
     // A queued job due sooner than the idle wait is not made to wait for it.
     try {
-      const next = await this.store.db
-        .prepare("SELECT MIN(scheduled_at) AS at FROM social_jobs WHERE status='queued'")
-        .get();
+      const next = await this.store.db.readScope(() =>
+        this.store.db
+          .prepare("SELECT MIN(scheduled_at) AS at FROM social_jobs WHERE status='queued'")
+          .get(),
+      );
       if (next?.at !== null && next?.at !== undefined)
         return Math.max(SOCIAL_TICK_MS, Math.min(delay, Number(next.at) - this.now()));
     } catch {
@@ -5844,6 +5849,7 @@ export class SocialService implements SocialServiceApi {
   /** A write to social data ends any idle wait, so changes are noticed within a normal tick. */
   private wake(): void {
     this.idleTicks = 0;
+    this.lastTickUnused = false;
     // A write while a tick runs (a job sent, a plan advanced) means that tick had work.
     if (this.busy) this.tickActive = true;
     if (this.timer && !this.busy && this.nextTickAt - Date.now() > SOCIAL_TICK_MS)
@@ -5898,11 +5904,13 @@ export class SocialService implements SocialServiceApi {
   /** No social records, jobs or programs at all. */
   private async unused(): Promise<boolean> {
     try {
-      return !(await this.store.db
-        .prepare(
-          "SELECT 1 FROM social_records UNION ALL SELECT 1 FROM social_jobs_all UNION ALL SELECT 1 FROM social_programs LIMIT 1",
-        )
-        .get());
+      return !(await this.store.db.readScope(() =>
+        this.store.db
+          .prepare(
+            "SELECT 1 FROM social_records UNION ALL SELECT 1 FROM social_jobs_all UNION ALL SELECT 1 FROM social_programs LIMIT 1",
+          )
+          .get(),
+      ));
     } catch {
       return false;
     }
@@ -5929,10 +5937,13 @@ export class SocialService implements SocialServiceApi {
     const background: Promise<unknown>[] = [];
     let generation: Promise<boolean> | undefined;
     try {
+      const unused = await this.unused();
+      this.lastTickUnused = unused;
       // Archival never blocks delivery; failures retain hot rows for a later tick.
-      await this.jobArchive
-        .compactIfDue()
-        .catch((error) => console.error("Social job archival failed; retrying later:", error));
+      if (!unused)
+        await this.jobArchive
+          .compactIfDue()
+          .catch((error) => console.error("Social job archival failed; retrying later:", error));
       await this.audience
         .pruneSpentCountersIfDue(this.now())
         .catch((error) => console.error("Social counter retention failed; retrying later:", error));
@@ -5942,10 +5953,10 @@ export class SocialService implements SocialServiceApi {
       await this.pruneAuditIfDue().catch((error) =>
         console.error("Social audit retention failed; retrying later:", error),
       );
-      if ((await this.setting("stopped")) === "true") return;
       // A host that never used social media has nothing to refresh, generate,
-      // poll or send: skip the scans this 5 s tick would otherwise repeat.
-      if (await this.unused()) return;
+      // poll or send: skip the scans this tick would otherwise repeat.
+      if (unused) return;
+      if ((await this.setting("stopped")) === "true") return;
       const accounts = await this.list<SocialAccount>("account");
       // Credential rotation remains a preflight barrier: dispatch must not race
       // a refresh that can invalidate the currently stored access token.

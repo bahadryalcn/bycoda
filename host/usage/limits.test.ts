@@ -273,3 +273,9 @@ it("groups accounts into one card per window, best headroom first, and survives 
   expect(claude.accounts.find((a) => a.id === "a3")).toMatchObject({ status: "error" });
   expect(report.providers.find((p) => p.provider === "codex")!.cards).toEqual([]);
 });
+
+it("rejects malformed Codex reset counts instead of reporting zero", () => {
+  for (const availableCount of [-1, 0.5, 1e12]) {
+    expect(parseCodexLimits({ rateLimitResetCredits: { availableCount } }).resetCredits).toBeNull();
+  }
+});

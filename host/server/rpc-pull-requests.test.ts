@@ -33,7 +33,12 @@ function setup(projectId = "p1") {
   };
   const dependencies = {
     pullRequests: service,
-    engine: { store: { session: async () => ({ projectId }) } },
+    engine: {
+      store: {
+        sessionProjectMembership: async (id: string) =>
+          id === "missing" ? undefined : { projectId },
+      },
+    },
   };
   const run = async (method: string, params: Record<string, unknown>) => {
     const request = {
@@ -95,6 +100,15 @@ describe("pullRequests owner RPC: mobile's original trio", () => {
       s.run("pullRequests.unlink", { projectId: "p1", sessionId: "s1" }),
     ).rejects.toThrow("watchId is required.");
     expect(s.service.legacyLink).not.toHaveBeenCalled();
+  });
+
+  it("refuses missing legacy sessions using membership alone", async () => {
+    const s = setup();
+    for (const method of ["pullRequests.link", "pullRequests.unlink", "pullRequests.linked"]) {
+      await expect(
+        s.run(method, { projectId: "p1", sessionId: "missing", number: 12, watchId: "w1" }),
+      ).rejects.toThrow("Session not found on this machine");
+    }
   });
 
   it("refuses a session of another project", async () => {

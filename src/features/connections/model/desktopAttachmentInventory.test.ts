@@ -11,11 +11,12 @@ import { savePendingRemoteCommand } from "./remoteOutbox";
 const host = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("../public/localHost", () => ({ localHostRequest: host.request }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => false }));
-const database = vi.hoisted(() => ({ unavailable: false }));
+const database = vi.hoisted(() => ({ unavailable: false, onRead: vi.fn() }));
 vi.mock("./remoteOutboxDatabase", async (original) => ({
   ...(await original<typeof import("./remoteOutboxDatabase")>()),
   readOutboxDatabasePage: async () => {
     if (database.unavailable) throw new Error("storage unavailable");
+    database.onRead();
     return { values: [], revision: 0 };
   },
   readOutboxDatabaseRecord: async () => ({ revision: 0 }),
@@ -64,6 +65,10 @@ it("rebuilds the draft and queue references from the Host's saved drafts and que
   );
   expect(await inventory()).toEqual({ draft: ["draft"], pending: [], "queue:queue": ["queued"] });
   expect(host.request).toHaveBeenCalledWith("queues.attachmentIds", { sessionIds: ["queue"] });
+  expect(host.request).toHaveBeenCalledWith("composerDrafts.list", {
+    scope: "attachments",
+    sessionId: "shell",
+  });
 });
 
 it("counts a draft edit still waiting in this window as a reference", async () => {
@@ -110,6 +115,18 @@ it.each([
   answer(drafts, queues);
   await expect(inventory()).rejects.toThrow();
 });
+
+it.each(["chat", "global"])(
+  "keeps newly claimed files while the %s inventory waits for the outbox",
+  async (kind) => {
+    answer([], {});
+    database.onRead.mockImplementationOnce(() => setComposerAttachments("shell", [file("new")]));
+    const sources = await (kind === "chat"
+      ? inventory()
+      : globalDesktopAttachmentInventory("shell", "host"));
+    expect(sources.draft).toContain("new");
+  },
+);
 
 it("preserves claims when a Host read fails", async () => {
   host.request.mockRejectedValue(new Error("Host unreachable"));

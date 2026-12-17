@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { DesktopSessions } from "../desktop/desktopSessions";
+import { resetProjectPathCache } from "../desktop/project-path";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HostStore } from "../store";
@@ -11,7 +13,7 @@ afterEach(async () => {
   while (cleanups.length) await cleanups.pop()!();
 });
 
-async function setup(projects: number) {
+async function setup(projects: number, desktop?: DesktopSessions) {
   const directory = mkdtempSync(join(tmpdir(), "bycoda-session-list-scopes-"));
   const store = new HostStore(join(directory, "host.db"));
   cleanups.push(async () => {
@@ -25,7 +27,7 @@ async function setup(projects: number) {
   await createSessionListRuntime(
     {
       engine: { store },
-      desktop: {
+      desktop: desktop ?? {
         samePath: (x: string, y: string) => x === y,
         pathKey: (path: string) => path,
       },
@@ -58,6 +60,59 @@ async function setup(projects: number) {
   }) as never);
   return { store, runtime, ids, counter };
 }
+
+it("shares one cold registry read across parallel polls and resolves folders asynchronously", async () => {
+  const { store, runtime, ids } = await setup(100, new DesktopSessions());
+  resetProjectPathCache();
+  const projects = vi.spyOn(store, "projects");
+  const sync = vi.spyOn(realpathSync, "native");
+  await Promise.all(ids.map((id) => runtime.projectSessionList(id)));
+  expect({
+    reads: projects.mock.calls.length,
+    syncLookups: sync.mock.calls.filter(([path]) => String(path).includes("scopes-")).length,
+  }).toEqual({ reads: 1, syncLookups: 0 });
+});
+
+it("retries a failed registry read on the next poll", async () => {
+  const { store, runtime, ids } = await setup(2);
+  const projects = vi.spyOn(store, "projects").mockRejectedValueOnce(new Error("read interrupted"));
+  await expect(runtime.projectSessionList(ids[0]!)).rejects.toThrow("read interrupted");
+  await expect(runtime.projectSessionList(ids[1]!)).resolves.toBeDefined();
+  expect(projects).toHaveBeenCalledTimes(2);
+});
+
+it("keeps a registry read within its existing database lease", async () => {
+  const { store, runtime, ids } = await setup(2);
+  const projects = vi.spyOn(store, "projects");
+  await store.db.readScope(() => runtime.projectSessionList(ids[0]!));
+  expect(projects).toHaveBeenCalledTimes(1);
+  await runtime.projectSessionList(ids[1]!);
+  expect(projects).toHaveBeenCalledTimes(2);
+});
+
+it("does not let a stale registry read displace a newer version", async () => {
+  const { store, runtime, ids } = await setup(2);
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const read = store.projects.bind(store);
+  const projects = vi.spyOn(store, "projects").mockImplementationOnce(async () => {
+    const rows = await read();
+    entered.resolve();
+    await release.promise;
+    return rows;
+  });
+  const stale = expect(runtime.projectSessionList(ids[0]!)).rejects.toThrow(/Project changed/);
+  await entered.promise;
+  try {
+    await store.db.prepare("UPDATE projects SET name=? WHERE id=?").run("New name", ids[0]!);
+    await runtime.projectSessionList(ids[1]!);
+  } finally {
+    release.resolve();
+  }
+  await stale;
+  await runtime.projectSessionList(ids[0]!);
+  expect(projects).toHaveBeenCalledTimes(2);
+});
 
 it("serves a warm round of 100 projects without database reads", async () => {
   const { store, runtime, ids, counter } = await setup(100);

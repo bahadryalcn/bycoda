@@ -316,6 +316,24 @@ its write, an unsaved queue). The global inventory also protects exports from a
 closed window into another local draft. A failed or malformed read rejects, so it
 never counts as an empty reference set and never releases a claim.
 
+Hosts advertising `composerDrafts.scoped.v1` accept an optional `scope` on
+`composerDrafts.list`. The `ids` scope returns only session keys with empty draft
+objects. The `unsent` scope returns full `unsent:*` rows, newest first. The
+`attachments` scope returns attachment IDs without pasted data. Supplying a
+`sessionId` includes that tab and all unsent rows so the client can check both
+tab and chat ownership. Omit it for global reconciliation. A missing or invalid
+attachment index entry stops reconciliation. Clients use the full, newest-first
+list without a scope for hydration and for Hosts without this capability.
+
+For large inline drafts the Host may return a per-session `compactTextToken`
+on save or tokens in `compactTextTokens` on full hydration. A client with an
+unchanged attachment and metadata snapshot can send `composerDrafts.set` with
+`{ sessionId, textPatch: { text, baseToken } }`. The Host verifies the saved
+row's version and attachment inventory in the write transaction. Only
+`applied: true` confirms the edit. A stale token requires a full save. Clients
+without a token continue to send the full draft. The stored JSON always holds
+the latest text and attachments, including for older readers.
+
 The host runs collection at startup and hourly. Explicit release starts a seven-day
 grace period; incomplete uploads may also become eligible after seven idle days.
 Before removing a managed file, collection checks current claims, durable session,
@@ -324,6 +342,14 @@ state defers deletion. Files touched by legacy clients without ownership metadat
 and pre-existing files whose external draft ownership is unknown, remain protected.
 Clients without this capability retain the existing upload contract. This migration
 does not authorize guessing that an old file or an offline device has no owners.
+
+## Assistant background reads
+
+Hosts advertising `assistant.passiveProfile.v1` serve `profile.get` as a read
+without reconciling supervision, changing power state or notifying subscribers.
+While the Assistant is disabled or setup is incomplete, desktop background
+listeners can use this read to detect activation. A changed profile, a full
+view or a manual refresh requires a snapshot. Older Hosts keep snapshot polling.
 
 ## Phone push notifications
 

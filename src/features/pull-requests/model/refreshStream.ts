@@ -19,6 +19,8 @@ import {
   type PullRequestHostRoute,
 } from "./pullRequestClient";
 import {
+  clearSessionLinksRefusals,
+  isSessionLinksQueryRefused,
   pullRequestKeys,
   REVIEW_DRAFT_SAVE_KEY,
   type PullRequestQueryPart,
@@ -245,7 +247,12 @@ export class PullRequestRefreshManager {
       if (this.routes.get(cwd)?.status === "ready" && !this.isLive(cwd))
         for (const part of pollFallbackParts(client))
           void client
-            .invalidateQueries({ queryKey: pullRequestKeys.part(cwd, part) })
+            .invalidateQueries({
+              queryKey: pullRequestKeys.part(cwd, part),
+              ...(part === "links"
+                ? { predicate: (query) => !isSessionLinksQueryRefused(query) }
+                : {}),
+            })
             .catch(() => {});
     await Promise.all(
       [...this.interests].map(([cwd, interest]) =>
@@ -335,12 +342,21 @@ export class PullRequestRefreshManager {
   private receive(stream: Stream, value: PullRequestRefreshSnapshot): void {
     const client = this.client;
     if (!client) return;
+    const streamRestarted = !!stream.cursor && stream.cursor.streamId !== value.streamId;
     const plan = planRefresh(stream.cursor, value);
     stream.cursor = plan.cursor;
     stream.live = true;
     for (const cwd of stream.cwds) {
       if (plan.invalidateAll) {
-        void client.invalidateQueries({ queryKey: pullRequestKeys.checkout(cwd) }).catch(() => {});
+        if (streamRestarted) clearSessionLinksRefusals({ cwd });
+        void client
+          .invalidateQueries({
+            queryKey: pullRequestKeys.checkout(cwd),
+            ...(streamRestarted
+              ? {}
+              : { predicate: (query) => !isSessionLinksQueryRefused(query) }),
+          })
+          .catch(() => {});
         continue;
       }
       for (const change of plan.changes)
@@ -361,7 +377,11 @@ export class PullRequestRefreshManager {
     const invalidate = (filters: Parameters<QueryClient["invalidateQueries"]>[0]) =>
       void client.invalidateQueries(filters).catch(() => {});
     for (const part of plan.perRef) invalidate({ queryKey: pullRequestKeys.part(cwd, part, ref) });
-    if (plan.links) invalidate({ queryKey: pullRequestKeys.part(cwd, "links") });
+    if (plan.links)
+      invalidate({
+        queryKey: pullRequestKeys.part(cwd, "links"),
+        predicate: (query) => !isSessionLinksQueryRefused(query),
+      });
     if (plan.forBranch)
       invalidate({
         queryKey: pullRequestKeys.part(cwd, "forBranch"),

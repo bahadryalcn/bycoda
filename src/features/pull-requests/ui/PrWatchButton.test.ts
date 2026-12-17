@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { QueryClientProvider, notifyManager } from "@tanstack/react-query";
-import { act, createElement, Fragment } from "react";
+import { act, createElement, Fragment, Profiler } from "react";
+import { localHostChanged } from "../../connections/model/localHostState";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { SessionPullRequestLink } from "../../../shared/model/host-contracts/pull-requests";
 import { createAppQueryClient } from "../../../shared/lib/queryClient";
 
@@ -11,8 +12,11 @@ vi.mock("../../connections/public/hostFeatureClient", () => ({
   hostFeatureRequest,
   featureHost: vi.fn(() => Promise.reject(new Error("No Host in this test"))),
 }));
-vi.mock("../../connections/public/connections", () => ({ remoteSessionFor: () => undefined }));
 
+import {
+  pullRequestLinksQuery,
+  resetSessionLinksRefusalsForTests,
+} from "../model/pullRequestQueries";
 import { PrWatchButton } from "./PrWatchButton";
 import { PrWatchingNotice } from "./PrWatchingNotice";
 
@@ -102,6 +106,7 @@ beforeEach(() => {
   // Complete query notifications inside `act`.
   notifyManager.setScheduler(queueMicrotask);
   client.clear();
+  resetSessionLinksRefusalsForTests();
   links = [userLink()];
   answerHost();
   container = document.createElement("div");
@@ -118,6 +123,72 @@ afterEach(() => {
 });
 
 describe("PrWatchButton", () => {
+  it("keeps a stable watch button when unrelated Host rows change", async () => {
+    const renderCount = vi.fn();
+    await act(async () =>
+      root.render(
+        createElement(
+          QueryClientProvider,
+          { client },
+          createElement(
+            Profiler,
+            { id: "watch", onRender: renderCount },
+            createElement(PrWatchButton, {
+              cwd: "/repo",
+              sessionId: "session-1",
+              pullRequest: ref,
+              open: true,
+            }),
+          ),
+        ),
+      ),
+    );
+    expect(watchButton()).toBeDefined();
+    renderCount.mockClear();
+    await act(async () => {
+      localHostChanged();
+    });
+    expect(renderCount).not.toHaveBeenCalled();
+  });
+
+  it("never offers a cached project-wide link to an unbound remote tab", async () => {
+    const cwd = "remote://box/work";
+    localStorage.setItem("bycoda.remote-tabs.v2", "{}");
+    onTestFinished(() => localStorage.removeItem("bycoda.remote-tabs.v2"));
+    client.setQueryData(pullRequestLinksQuery(cwd).queryKey, [userLink()]);
+    await act(async () =>
+      root.render(
+        createElement(
+          QueryClientProvider,
+          { client },
+          createElement(PrWatchButton, { cwd, sessionId: "unbound", pullRequest: ref, open: true }),
+        ),
+      ),
+    );
+    expect(watchButton()).toBeUndefined();
+    expect(hostFeatureRequest).not.toHaveBeenCalled();
+  });
+
+  it("switches watch reads when the open tab becomes bound to a Host session", async () => {
+    await render();
+    try {
+      await act(async () => {
+        localStorage.setItem(
+          "bycoda.remote-tabs.v2",
+          JSON.stringify({ "session-1": "bound-chat" }),
+        );
+        window.dispatchEvent(new Event("storage"));
+      });
+      expect(hostFeatureRequest).toHaveBeenCalledWith(
+        "/repo",
+        "pullRequests.service.v1",
+        "pullRequests.links",
+        { sessionId: "bound-chat" },
+      );
+    } finally {
+      localStorage.removeItem("bycoda.remote-tabs.v2");
+    }
+  });
   it("starts the Host's default watch and the composer line follows", async () => {
     await render();
     expect(container.querySelector("[data-pr-watching]")).toBeNull();
@@ -140,5 +211,50 @@ describe("PrWatchButton", () => {
     client.clear();
     await render();
     expect(watchButton()).toBeUndefined();
+  });
+
+  it("does not repeat pullRequests.links across remounts after SESSION_PROJECT_MISMATCH until binding changes", async () => {
+    hostFeatureRequest.mockImplementation(async (_cwd, _cap, method, params) => {
+      if (method === "pullRequests.links" && params?.sessionId === "session-1") {
+        throw new Error("Host rejected request: Session belongs to another project.");
+      }
+      if (method === "pullRequests.links") return { links };
+      return {};
+    });
+    await render();
+    const initialCalls = hostFeatureRequest.mock.calls.filter(
+      ([, , method, params]) =>
+        method === "pullRequests.links" && params?.sessionId === "session-1",
+    );
+    expect(initialCalls).toHaveLength(1);
+
+    // Unmount and remount (matching turnOpen toggling in SessionPane): zero repeat RPCs.
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render();
+    const afterRemountCalls = hostFeatureRequest.mock.calls.filter(
+      ([, , method, params]) =>
+        method === "pullRequests.links" && params?.sessionId === "session-1",
+    );
+    expect(afterRemountCalls).toHaveLength(1);
+
+    // Once the tab binds to a new Host session, links read resumes for the new identity.
+    try {
+      await act(async () => {
+        localStorage.setItem(
+          "bycoda.remote-tabs.v2",
+          JSON.stringify({ "session-1": "bound-chat" }),
+        );
+        window.dispatchEvent(new Event("storage"));
+      });
+      expect(hostFeatureRequest).toHaveBeenCalledWith(
+        "/repo",
+        "pullRequests.service.v1",
+        "pullRequests.links",
+        { sessionId: "bound-chat" },
+      );
+    } finally {
+      localStorage.removeItem("bycoda.remote-tabs.v2");
+    }
   });
 });

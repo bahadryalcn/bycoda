@@ -98,3 +98,44 @@ it("never reports a path the machine refused to look at as missing", async () =>
   ]);
   expect(await chatPathInfo("/outside/notes.md")).toEqual({ exists: true, isDir: false });
 });
+
+it("splits large batches to at most 64 paths per stat call and caches verified results", async () => {
+  vi.mocked(statFilesSettled).mockReset();
+  const seenBatchSizes: number[] = [];
+  vi.mocked(statFilesSettled).mockImplementation(async (paths) => {
+    seenBatchSizes.push(paths.length);
+    if (paths.length > 64) {
+      return paths.map((path) => ({ path, unavailable: new Error("Too many paths") }));
+    }
+    return paths.map((path) => ({ path, isDir: false, mtimeMs: 1 }));
+  });
+  const paths = Array.from({ length: 201 }, (_, i) => `remote://mock/batch-201/${i}`);
+  const first = await Promise.all(paths.map(chatPathInfo));
+  expect(first.every((entry) => entry.exists)).toBe(true);
+  expect(seenBatchSizes.every((size) => size > 0 && size <= 64)).toBe(true);
+  const callsAfterFirst = vi.mocked(statFilesSettled).mock.calls.length;
+  const second = await Promise.all(paths.map(chatPathInfo));
+  expect(second.every((entry) => entry.exists)).toBe(true);
+  expect(vi.mocked(statFilesSettled)).toHaveBeenCalledTimes(callsAfterFirst);
+});
+
+it("stops remaining chunks for an offline machine in the same large batch without blocking local checks", async () => {
+  vi.mocked(statFilesSettled).mockReset();
+  vi.mocked(statFilesSettled).mockImplementation(async (paths) =>
+    paths.map((path) =>
+      path.startsWith("remote://offline/")
+        ? { path, unavailable: new Error("offline") }
+        : { path, isDir: false, mtimeMs: 7 },
+    ),
+  );
+  const remotePaths = Array.from({ length: 140 }, (_, i) => `remote://offline/batch/${i}`);
+  const localPaths = ["/local/batch-ok.ts"];
+  const results = await Promise.all([...remotePaths, ...localPaths].map(chatPathInfo));
+  expect(results.slice(0, 140).every((entry) => !entry.exists && !entry.missing)).toBe(true);
+  expect(results[140]).toEqual({ exists: true, isDir: false });
+  const remoteCalls = vi
+    .mocked(statFilesSettled)
+    .mock.calls.filter(([chunk]) => chunk.some((p) => p.startsWith("remote://offline/")));
+  // Chunk 1 failed completely, so chunks 2 and 3 for the same offline machine are skipped.
+  expect(remoteCalls).toHaveLength(1);
+});

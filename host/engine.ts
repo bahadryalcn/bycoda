@@ -7364,6 +7364,7 @@ export class HostEngine {
 
   private async closeOwned(): Promise<void> {
     this.closing = true;
+    this.checkpoints.close();
     for (const id of this.running.keys()) endOperatorRun(this.store, id);
     this.sessionApprovalGrants.clear();
     // Revoke every original scope immediately; process shutdown can stay held.

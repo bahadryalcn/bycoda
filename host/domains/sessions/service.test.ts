@@ -388,3 +388,137 @@ it("sums finished submitted turns for the worked-time read", async () => {
   });
   expect(f.auth.authorized).toHaveBeenCalled();
 });
+
+describe("session read cancellation", () => {
+  type FivePath = "page" | "block" | "attachmentView" | "inlineVisual" | "workedTime";
+  const visualId = "a".repeat(64);
+
+  function invokePath(
+    service: ReturnType<typeof setup>["service"],
+    path: FivePath,
+    auth: SessionDomainContext,
+  ) {
+    switch (path) {
+      case "page":
+        return service.page(
+          { sessionId: "s", before: 2, revision: 8, preview: true, digests: true },
+          auth,
+        );
+      case "block":
+        return service.block({ sessionId: "s", blockId: "a", revision: 8 }, auth);
+      case "attachmentView":
+        return service.attachmentView("s", auth);
+      case "inlineVisual":
+        return service.inlineVisual({ sessionId: "s", id: visualId }, auth);
+      case "workedTime":
+        return service.workedTime({ sessionId: "s" }, auth);
+    }
+  }
+
+  it.each(["page", "block", "attachmentView", "inlineVisual", "workedTime"] as const)(
+    "interrupts a 120ms %s read when aborted after 10ms instead of running to completion",
+    async (path) => {
+      const { service, ports, auth, value } = setup();
+      vi.mocked(ports.visuals.contains).mockReturnValue(true);
+      let completed = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let receivedSignal: AbortSignal | undefined;
+
+      vi.mocked(ports.repository.session).mockImplementation(
+        (_id, signal) =>
+          new Promise<View>((resolve, reject) => {
+            receivedSignal = signal;
+            const onAbort = () => {
+              if (timer) clearTimeout(timer);
+              reject(new Error("Session read cancelled before completion."));
+            };
+            if (signal?.aborted) {
+              onAbort();
+              return;
+            }
+            signal?.addEventListener("abort", onAbort, { once: true });
+            timer = setTimeout(() => {
+              signal?.removeEventListener("abort", onAbort);
+              completed = true;
+              resolve(value);
+            }, 120);
+          }),
+      );
+
+      const abort = new AbortController();
+      const abortTimer = setTimeout(() => abort.abort(), 10);
+      try {
+        await expect(invokePath(service, path, { ...auth, signal: abort.signal })).rejects.toThrow(
+          /cancelled/i,
+        );
+      } finally {
+        clearTimeout(abortTimer);
+        if (timer) clearTimeout(timer);
+      }
+
+      expect(receivedSignal).toBe(abort.signal);
+      expect(ports.repository.session).toHaveBeenCalledWith("s", abort.signal);
+      expect(completed).toBe(false);
+      expect(ports.visuals.read).not.toHaveBeenCalled();
+      expect(ports.transfers.respond).not.toHaveBeenCalled();
+    },
+  );
+
+  it("stops page before reading transcript or cache when aborted during sourceEpoch", async () => {
+    const { service, ports, auth } = setup();
+    const abort = new AbortController();
+    ports.sourceEpoch = vi.fn(async () => {
+      abort.abort();
+      return "epoch-1";
+    });
+
+    await expect(
+      service.page({ sessionId: "s", revision: 8 }, { ...auth, signal: abort.signal }),
+    ).rejects.toThrow("Request cancelled");
+    expect(ports.transcript.page).not.toHaveBeenCalled();
+    expect(ports.repository.session).not.toHaveBeenCalled();
+    expect(ports.transfers.respond).not.toHaveBeenCalled();
+  });
+
+  it("stops inlineVisual before reading visual storage if aborted as session read settles", async () => {
+    const { service, ports, auth, value } = setup();
+    const abort = new AbortController();
+    vi.mocked(ports.visuals.contains).mockReturnValue(true);
+    vi.mocked(ports.repository.session).mockImplementation(async (_id, signal) => {
+      expect(signal).toBe(abort.signal);
+      abort.abort();
+      return value;
+    });
+
+    await expect(
+      service.inlineVisual({ sessionId: "s", id: visualId }, { ...auth, signal: abort.signal }),
+    ).rejects.toThrow("Request cancelled");
+    expect(ports.visuals.read).not.toHaveBeenCalled();
+  });
+
+  it.each(["page", "block", "attachmentView", "inlineVisual", "workedTime"] as const)(
+    "preserves revocation checks on %s when a live signal is present",
+    async (path) => {
+      const { service, ports, auth } = setup();
+      vi.mocked(ports.visuals.contains).mockReturnValue(true);
+      vi.mocked(auth.authorized).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+      const abort = new AbortController();
+
+      await expect(invokePath(service, path, { ...auth, signal: abort.signal })).rejects.toThrow(
+        "Device authorization was revoked",
+      );
+      expect(ports.repository.session).toHaveBeenCalledWith("s", abort.signal);
+    },
+  );
+
+  it("preserves sourceEpoch mismatch detection on page when a live signal is present", async () => {
+    const { service, ports, auth } = setup();
+    const abort = new AbortController();
+    ports.sourceEpoch = vi.fn().mockResolvedValueOnce("epoch-1").mockResolvedValueOnce("epoch-2");
+
+    await expect(
+      service.page({ sessionId: "s", revision: 8 }, { ...auth, signal: abort.signal }),
+    ).rejects.toEqual(new SessionReadError("source-changed"));
+    expect(ports.repository.session).toHaveBeenCalledWith("s", abort.signal);
+  });
+});

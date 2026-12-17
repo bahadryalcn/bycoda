@@ -2834,6 +2834,8 @@
   "remaining": "rimanente",
   "used": "usato",
   "{p0} window": "Finestra {p0}",
+  "Grok did not report a usage percentage.": "Grok non ha indicato la percentuale di utilizzo.",
+  "Plan changed": "Piano cambiato",
   "Banked resets": "Azzeramenti accumulati",
   "reset": "azzeramento",
   "Available banked resets": "Azzeramenti accumulati disponibili",

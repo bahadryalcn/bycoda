@@ -10,6 +10,8 @@ import type { WorkspaceSessionPaneProps } from "./WorkspaceMainArea";
 
 type P = WorkspaceSessionPaneProps;
 
+const EMPTY_SESSION_IDS: ReadonlySet<string> = new Set();
+
 export interface SessionPaneDeps {
   onKeepSession: (sessionId: string) => void;
   tabs: WorkspaceTab[];
@@ -139,15 +141,16 @@ export function useSessionPaneProps({
   onRunSessionCode,
   onRunRemoteSessionCode,
 }: SessionPaneDeps) {
-  const windowMovingSessionIds = useMemo(
-    () =>
-      new Set(
-        tabs
-          .filter((tab) => windowTransferPending || movingWindows.has(tab.id))
-          .flatMap((tab) => leafIds(tab.layout)),
-      ),
-    [tabs, movingWindows, windowTransferPending],
-  );
+  const windowMovingSessionIds = useMemo(() => {
+    if (!windowTransferPending && movingWindows.size === 0) return EMPTY_SESSION_IDS;
+    const ids = new Set<string>();
+    for (const tab of tabs) {
+      if (windowTransferPending || movingWindows.has(tab.id)) {
+        for (const id of leafIds(tab.layout)) ids.add(id);
+      }
+    }
+    return ids.size ? ids : EMPTY_SESSION_IDS;
+  }, [tabs, movingWindows, windowTransferPending]);
   const sessionPaneProps = {
     windowMovingSessionIds,
     workspaceSwitchingSessionId: workspaceNavigation.pending ? active?.id : undefined,

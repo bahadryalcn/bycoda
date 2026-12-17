@@ -47,8 +47,7 @@ export function createSessionServicesRuntime(
     | "sessionQueues"
     | "attachmentOwnership"
     | "localSessionReference"
-    | "mcpHub"
-  >,
+  > & { mcpHub: Pick<ServerBindings["mcpHub"], "warmProject"> },
 ) {
   const projectsService = createProjectsService({
     list: dependencies.namedProjects,

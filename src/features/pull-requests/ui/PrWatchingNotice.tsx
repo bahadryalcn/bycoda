@@ -1,7 +1,6 @@
 import { QueryClientContext } from "@tanstack/react-query";
 import { useContext, useState, type ReactNode } from "react";
 import { useT } from "../../../shared/i18n";
-import { remoteSessionFor } from "../../connections/public/connections";
 import type { SessionPullRequestLink } from "../../../shared/model/host-contracts/pull-requests";
 import { Button } from "../../../shared/ui/Button";
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
@@ -80,11 +79,7 @@ function MenuAction({
 
 function WatchingNotice({ cwd, sessionId: shellId, onOpen }: Props) {
   const t = useT();
-  // The tab binding lives in storage; read it once per mount (the caller keys this by session).
-  // shortcut: a binding made while the notice is mounted is seen on the next mount; subscribe to
-  // tab bindings if a session can gain a remote binding while its pane stays open.
-  const [sessionId] = useState(() => (shellId ? (remoteSessionFor(shellId) ?? shellId) : shellId));
-  const pullRequests = useSessionPullRequests({ cwd, sessionId });
+  const pullRequests = useSessionPullRequests({ cwd, sessionId: shellId });
   const holding = (pullRequests.links.data ?? []).filter(linkHolds);
   const [first] = holding;
   if (!first) return null;

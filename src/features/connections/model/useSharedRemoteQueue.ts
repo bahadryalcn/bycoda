@@ -1,12 +1,17 @@
-import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
+import {
+  foregroundPollsVisible,
+  subscribeAppForeground,
+} from "../../../shared/lib/foregroundPolling";
+import { elapsedSince, monotonicNow } from "../../../shared/lib/time/timestamps";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { durableClientStore } from "./durableClientStore";
 import { classifyQueueReadFailure } from "./remoteQueueReadFailure";
 import { subscribeRemoteRecovered, useEnvironmentReadable } from "./remoteHealth";
 import { remoteBackoffDelay } from "./remotePollingPolicy";
 import type { Attachment } from "../../sessions";
 import { createQueuedUndoOrder } from "../../sessions/public/messageQueue";
 import { SharedQueueClient } from "./sharedQueueClient";
-import type { SharedQueue } from "./sharedQueue";
+import { sameQueueValue, type SharedQueue } from "./sharedQueue";
 import {
   editRemoteMessage,
   enqueueRemoteMessage,
@@ -17,6 +22,7 @@ import {
   reorderRemoteMessages,
   resolveUnknownRow,
   setRemoteEditing,
+  type RemoteQueue,
   type RemoteQueueDraft,
 } from "./remoteQueue";
 import { useRemoteQueue } from "./useRemoteQueue";
@@ -27,9 +33,10 @@ import {
 
 /**
  * The queue is read when something says it may have changed (the session's
- * snapshot moved, the window was shown or focused, the host came back) and, as a
- * safety net, on this slow cadence while the window is visible. A hidden window
- * reads nothing until it is shown again.
+ * snapshot moved, the window or tab was shown or focused, the host came back)
+ * and, as a safety net, on this slow cadence while the tab and window are
+ * visible (or while active work, leases, delivery or recovery need background
+ * sync). Hidden idle queues read nothing until shown again.
  */
 export const REMOTE_QUEUE_SAFETY_MS = 15_000;
 /**
@@ -44,9 +51,83 @@ export const REMOTE_QUEUE_WAKE_MIN_MS = 4_000;
  * answers late; only a failure that outlasts this is shown.
  */
 export const REMOTE_QUEUE_READ_GRACE_MS = 20_000;
+/** Visibility, tab activation and focus events arriving together coalesce into one catch-up read. */
+const FOREGROUND_WAKE_COALESCE_MS = 250;
 /** A follow-up that could not be stored is tried again this many times, a little later each time. */
 const KEEP_ATTEMPTS = 4;
 const KEEP_RETRY_MS = 1_000;
+const NOOP_SUBSCRIBE = () => () => {};
+const EMPTY_SHARED_QUEUE_STATE: ReturnType<SharedQueueClient["snapshot"]> = {
+  queue: { messages: [], revision: 0 },
+  loaded: false,
+};
+const getEmptySharedQueueState = () => EMPTY_SHARED_QUEUE_STATE;
+
+export type SharedRemoteQueueOptions = {
+  /** Whether this session's tab is currently visible in the workspace (default: true). */
+  visible?: boolean;
+  /** Whether the session is actively running, sending, or awaiting turn recovery (default: false). */
+  live?: boolean;
+};
+
+type DurableQueueRecord = {
+  base?: SharedQueue;
+  desired?: RemoteQueue;
+  takeOwnership?: boolean;
+};
+
+function hasActiveQueueWork(
+  queue: SharedQueue,
+  options?: {
+    live?: boolean;
+    recovery?: string;
+    hasPendingMutation?: boolean;
+    heldLease?: boolean;
+    foreignLease?: boolean;
+  },
+): boolean {
+  if (
+    options?.live ||
+    options?.recovery ||
+    options?.hasPendingMutation ||
+    options?.heldLease ||
+    options?.foreignLease
+  )
+    return true;
+  if (queue.claim) return true;
+  if (queue.steerWhenReady && Object.keys(queue.steerWhenReady).length > 0) return true;
+  if (queue.messages.length === 0) return false;
+  if (queue.messages.some((row) => row.deliveryUnknown)) return true;
+  return queue.status !== "paused" && queue.status !== "restored";
+}
+
+async function hasDurablePendingWork(environmentId: string, sessionId: string): Promise<boolean> {
+  try {
+    const store = durableClientStore("shared-queue.v3");
+    const tuple = JSON.stringify([environmentId, sessionId, "remote"]);
+    const [stored, journal] = await Promise.all([
+      store.read<DurableQueueRecord>(tuple),
+      store.read<unknown>(`${tuple}:send`),
+    ]);
+    if (journal?.value) return true;
+    const record = stored?.value;
+    if (!record) return false;
+    if (record.takeOwnership) return true;
+    const { base, desired } = record;
+    if (base && desired) {
+      if (
+        base.status !== desired.status ||
+        base.editingId !== desired.editingId ||
+        !sameQueueValue(base.messages, desired.messages)
+      )
+        return true;
+      return hasActiveQueueWork({ ...base, ...desired });
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
 
 /** Old hosts retain their existing local queue; upgraded hosts own shared state. */
 export function useSharedRemoteQueue(
@@ -57,7 +138,10 @@ export function useSharedRemoteQueue(
   /** Changes when the host reported the session moved (its snapshot revision or status):
    * the queue is read at once instead of waiting for the safety pass. */
   wakeToken?: unknown,
+  options?: SharedRemoteQueueOptions,
 ) {
+  const tabVisible = options?.visible ?? true;
+  const live = options?.live ?? false;
   const fallback = useRemoteQueue(enabled ? undefined : key);
   const readable = useEnvironmentReadable(enabled ? environmentId : undefined);
   const client = useMemo(
@@ -66,10 +150,9 @@ export function useSharedRemoteQueue(
   );
   // oxlint-disable-next-line react-hooks/exhaustive-deps -- Undo ordering belongs to this shared queue client and resets with it.
   const undoOrder = useMemo(() => createQueuedUndoOrder(), [client]);
-  const empty = useMemo(() => ({ queue: { messages: [], revision: 0 }, loaded: false }), []);
   const state = useSyncExternalStore(
-    client?.subscribe ?? (() => () => {}),
-    client?.snapshot ?? (() => empty),
+    client?.subscribe ?? NOOP_SUBSCRIBE,
+    client?.snapshot ?? getEmptySharedQueueState,
   );
   // When the current read error was first seen. Reason: the client holds only the error text, and a
   // retry that fails the same way must keep the first time instead of looking newly failed.
@@ -93,36 +176,25 @@ export function useSharedRemoteQueue(
           at: errorSeen.at,
         })
       : undefined;
+  const tabVisibleRef = useRef(tabVisible);
+  tabVisibleRef.current = tabVisible;
+  const liveRef = useRef(live);
+  liveRef.current = live;
+  const prevVisibleRef = useRef(tabVisible);
+  const prevLiveRef = useRef(live);
+  const mutationTokenRef = useRef(0);
+  const pendingMutationClientRef = useRef<SharedQueueClient | undefined>(undefined);
   const initializeRef = useRef<(() => Promise<void>) | undefined>(undefined);
   const wakeRef = useRef<(() => void) | undefined>(undefined);
-  const lastWake = useRef(0);
+  const shouldSyncRef = useRef<() => boolean>(() => false);
+  const syncActivityRef = useRef<((prevVisible: boolean, prevLive: boolean) => void) | undefined>(
+    undefined,
+  );
+  const lastWake = useRef<number | undefined>(undefined);
   const mounted = useRef(false);
+  const activityMounted = useRef(false);
   const hasWaiting = useEffectEvent(() => !!client?.snapshot().queue.messages.length);
-  useEffect(() => {
-    // The first token is the initial read, which the client effect makes itself.
-    if (!mounted.current) {
-      mounted.current = true;
-      return;
-    }
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const read = () => {
-      lastWake.current = Date.now();
-      wakeRef.current?.();
-    };
-    const run = () => {
-      read();
-      // The Host takes a started message off the queue just after its turn shows, so this read can
-      // still list it. While messages wait, one more read follows instead of the safety pass.
-      timer = setTimeout(() => {
-        if (!document.hidden && hasWaiting()) read();
-      }, REMOTE_QUEUE_WAKE_MIN_MS);
-    };
-    const wait = lastWake.current + REMOTE_QUEUE_WAKE_MIN_MS - Date.now();
-    // Too soon after the last wake: one read at the end of the window.
-    if (wait > 0) timer = setTimeout(run, wait);
-    else run();
-    return () => clearTimeout(timer);
-  }, [wakeToken]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Owns Host queue polling timers, visibility/focus/online listeners and recovery subscriptions while mounted.
   useEffect(() => {
     if (!client || !key || !readable) return;
     let stopped = false;
@@ -131,7 +203,54 @@ export function useSharedRemoteQueue(
     let wakePending = false;
     let failures = 0;
     let absentMisses = 0;
+    let lastForegroundWakeAt: number | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const isVisible = () => tabVisibleRef.current && foregroundPollsVisible();
+    const needsBackgroundSync = () => {
+      const current = client.snapshot();
+      return hasActiveQueueWork(current.queue, {
+        live: liveRef.current,
+        recovery: current.recovery,
+        hasPendingMutation: pendingMutationClientRef.current === client,
+        heldLease: !!client.heldLease(),
+        foreignLease: client.foreignLeaseEnds() !== undefined,
+      });
+    };
+    const shouldSync = () => isVisible() || needsBackgroundSync();
+    shouldSyncRef.current = shouldSync;
+    const clearScheduled = () => {
+      clearTimeout(timer);
+      timer = undefined;
+    };
+    const scheduleNext = () => {
+      if (stopped || polling) return;
+      clearScheduled();
+      if (!shouldSync()) {
+        wakePending = false;
+        return;
+      }
+      const absent = client.absent();
+      const foreignLeaseEnds = client.foreignLeaseEnds();
+      const leaseDelay =
+        foreignLeaseEnds !== undefined
+          ? Math.max(250, foreignLeaseEnds - Date.now() + 250)
+          : undefined;
+      // A hidden idle queue waits for visibility/focus or active work; visible or active queues
+      // keep the slow safety pass, lease-expiry check, or failure/absent backoff.
+      const baseDelay = absent
+        ? Math.min(300_000, REMOTE_QUEUE_SAFETY_MS * 2 ** Math.max(0, absentMisses - 1))
+        : failures
+          ? remoteBackoffDelay(failures)
+          : leaseDelay !== undefined
+            ? Math.min(REMOTE_QUEUE_SAFETY_MS, leaseDelay)
+            : REMOTE_QUEUE_SAFETY_MS;
+      const delay = wakePending ? 0 : baseDelay;
+      wakePending = false;
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (shouldSync()) poll();
+      }, delay);
+    };
     const initialize = (): Promise<void> => {
       if (stopped) return Promise.resolve();
       if (initializing) return initializing;
@@ -149,6 +268,7 @@ export function useSharedRemoteQueue(
         wakePending = true;
         return;
       }
+      clearScheduled();
       const request = client.snapshot().loaded ? client.sync() : initialize();
       polling = request
         .catch((error) => {
@@ -165,54 +285,140 @@ export function useSharedRemoteQueue(
             absentMisses = 0;
             failures = client.snapshot().error ? Math.min(4, failures + 1) : 0;
           }
-          // A hidden window waits for being shown (`visible`); a visible one only
-          // keeps the slow safety pass, plus the backoff of a failing read.
-          // An absent session (not yet stored on Host) backs off gently instead of
-          // hammering the fast failure ladder.
-          const delay = wakePending
-            ? 0
-            : document.hidden
-              ? undefined
-              : absent
-                ? Math.min(300_000, REMOTE_QUEUE_SAFETY_MS * 2 ** (absentMisses - 1))
-                : failures
-                  ? remoteBackoffDelay(failures)
-                  : REMOTE_QUEUE_SAFETY_MS;
-          if (delay !== undefined)
-            timer = setTimeout(() => {
-              if (!document.hidden) poll();
-            }, delay);
-          wakePending = false;
+          if (!client.snapshot().error && pendingMutationClientRef.current === client) {
+            pendingMutationClientRef.current = undefined;
+          }
+          scheduleNext();
         });
     };
     const wake = () => {
       if (stopped) return;
-      clearTimeout(timer);
+      clearScheduled();
       poll();
     };
-    wakeRef.current = wake;
-    const visible = () => {
-      if (!document.hidden) wake();
+    const wakeForeground = () => {
+      if (stopped || !isVisible()) return;
+      if (
+        lastForegroundWakeAt !== undefined &&
+        elapsedSince(lastForegroundWakeAt) < FOREGROUND_WAKE_COALESCE_MS
+      )
+        return;
+      lastForegroundWakeAt = monotonicNow();
+      wake();
     };
-    const stopRecovered = subscribeRemoteRecovered((recovered) => {
-      if (!recovered || recovered === environmentId) wake();
+    const wakeIfActive = () => {
+      if (stopped || !shouldSync()) return;
+      wake();
+    };
+    wakeRef.current = wake;
+    syncActivityRef.current = (prevVisible: boolean, prevLive: boolean) => {
+      if (stopped) return;
+      const nextVisible = tabVisibleRef.current;
+      const nextLive = liveRef.current;
+      if (!nextVisible && prevVisible) {
+        lastForegroundWakeAt = undefined;
+        if (!needsBackgroundSync()) clearScheduled();
+      }
+      if (nextVisible && !prevVisible) {
+        wakeForeground();
+        return;
+      }
+      if (nextLive && !prevLive) {
+        if (!polling) wake();
+        return;
+      }
+      if (!nextLive && prevLive && !shouldSync()) clearScheduled();
+    };
+    const onVisibility = () => {
+      if (!isVisible()) {
+        lastForegroundWakeAt = undefined;
+        if (!needsBackgroundSync()) clearScheduled();
+        return;
+      }
+      wakeForeground();
+    };
+    const stopClient = client.subscribe(() => {
+      if (stopped || polling) return;
+      if (!shouldSync()) {
+        clearScheduled();
+        return;
+      }
+      if (client.snapshot().error && failures === 0) failures = 1;
+      if (timer === undefined) scheduleNext();
     });
-    const stopAppForeground = subscribeAppForeground(wake);
-    window.addEventListener("online", wake);
-    document.addEventListener("visibilitychange", visible);
-    poll();
+    const stopRecovered = subscribeRemoteRecovered((recovered) => {
+      if (!recovered || recovered === environmentId) wakeIfActive();
+    });
+    const stopAppForeground = subscribeAppForeground(wakeForeground);
+    window.addEventListener("online", wakeIfActive);
+    document.addEventListener("visibilitychange", onVisibility);
+    if (shouldSync()) {
+      poll();
+    } else {
+      void hasDurablePendingWork(environmentId, key).then((pending) => {
+        if (!stopped && pending) poll();
+      });
+    }
     return () => {
       stopped = true;
-      clearTimeout(timer);
+      clearScheduled();
       if (wakeRef.current === wake) wakeRef.current = undefined;
+      if (shouldSyncRef.current === shouldSync) shouldSyncRef.current = () => false;
+      syncActivityRef.current = undefined;
+      stopClient();
       stopRecovered();
       stopAppForeground();
-      window.removeEventListener("online", wake);
-      document.removeEventListener("visibilitychange", visible);
+      window.removeEventListener("online", wakeIfActive);
+      document.removeEventListener("visibilitychange", onVisibility);
       if (initializeRef.current === initialize) initializeRef.current = undefined;
     };
   }, [client, key, environmentId, readable]);
-  // Why the host or this window holds the queue, for the banner of this pane.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Schedules throttled queue reads when the session's turn wake token moves.
+  useEffect(() => {
+    // The first token is the initial read, which the client effect makes itself.
+    if (!mounted.current) {
+      mounted.current = true;
+      return;
+    }
+    const turnEnded = prevLiveRef.current && !liveRef.current;
+    if (!shouldSyncRef.current() && !turnEnded) return;
+    const allowHiddenOnce = turnEnded;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = () => {
+      lastWake.current = monotonicNow();
+      wakeRef.current?.();
+    };
+    const run = () => {
+      if (!shouldSyncRef.current() && !allowHiddenOnce) return;
+      read();
+      // The Host takes a started message off the queue just after its turn shows, so this read can
+      // still list it. While messages wait, one more read follows instead of the safety pass.
+      timer = setTimeout(() => {
+        if (shouldSyncRef.current() && hasWaiting()) read();
+      }, REMOTE_QUEUE_WAKE_MIN_MS);
+    };
+    const wait =
+      lastWake.current === undefined
+        ? 0
+        : REMOTE_QUEUE_WAKE_MIN_MS - elapsedSince(lastWake.current);
+    // Too soon after the last wake: one read at the end of the window.
+    if (wait > 0) timer = setTimeout(run, wait);
+    else run();
+    return () => clearTimeout(timer);
+  }, [wakeToken]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Syncs queue polling timers and coalesced wakeups when tab visibility or live session activity changes.
+  useEffect(() => {
+    const prevVisible = prevVisibleRef.current;
+    const prevLive = prevLiveRef.current;
+    prevVisibleRef.current = tabVisible;
+    prevLiveRef.current = live;
+    if (!activityMounted.current) {
+      activityMounted.current = true;
+      return;
+    }
+    syncActivityRef.current?.(prevVisible, prevLive);
+  }, [tabVisible, live]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Publishes this pane's queue hold reason to the shared delivery-review store while mounted.
   useEffect(() => {
     if (!client || !key) return;
     setQueueHoldReason(
@@ -225,8 +431,35 @@ export function useSharedRemoteQueue(
   }, [client, key, state.queue, state.notice]);
   const retryRead = async () => {
     if (!client) return;
-    const read = state.loaded ? client.retry() : (initializeRef.current?.() ?? Promise.resolve());
+    const read = client.snapshot().loaded
+      ? client.retry()
+      : (initializeRef.current?.() ?? Promise.resolve());
     await read.catch((error) => client.hold(error));
+  };
+  const mutate = (change: (queue: RemoteQueue) => RemoteQueue, takeOwnership = false): boolean => {
+    if (!client) return false;
+    const previous = pendingMutationClientRef.current;
+    const token = ++mutationTokenRef.current;
+    pendingMutationClientRef.current = client;
+    const ok = client.update(change, takeOwnership);
+    if (!ok) {
+      if (mutationTokenRef.current === token) pendingMutationClientRef.current = previous;
+      return false;
+    }
+    void client.sync().then(
+      () => {
+        if (
+          mutationTokenRef.current === token &&
+          pendingMutationClientRef.current === client &&
+          !client.snapshot().error
+        )
+          pendingMutationClientRef.current = undefined;
+      },
+      () => {
+        // Failed mutation stays pending so recovery, online or backoff retries it even while hidden.
+      },
+    );
+    return true;
   };
   if (!enabled || !client)
     return {
@@ -271,13 +504,12 @@ export function useSharedRemoteQueue(
     retry: () => void retryRead(),
     /** The same read, as a promise that settles when it ends, so a quiet retry waits for it. */
     retryRead,
-    enqueue: (message: RemoteQueueDraft) =>
-      client.update((queue) => enqueueRemoteMessage(queue, message)),
-    remove: (id: string) => client.update((queue) => removeRemoteMessage(queue, id)),
+    enqueue: (message: RemoteQueueDraft) => mutate((queue) => enqueueRemoteMessage(queue, message)),
+    remove: (id: string) => mutate((queue) => removeRemoteMessage(queue, id)),
     removeUndoable: (id: string) => {
       const before = client.snapshot().queue;
       const message = before.messages.find((row) => row.id === id);
-      if (!message || !client.update((queue) => removeRemoteMessage(queue, id))) return false;
+      if (!message || !mutate((queue) => removeRemoteMessage(queue, id))) return false;
       const restored = { ...message, id: crypto.randomUUID() };
       const order = undoOrder.capture(
         before.messages.map((row) => row.id),
@@ -294,7 +526,7 @@ export function useSharedRemoteQueue(
           const current = client.snapshot().queue;
           if (
             !current.messages.some((row) => row.id === restored.id || row.id === id) &&
-            !client.update((queue) =>
+            !mutate((queue) =>
               restoreRemoteMessage(queue, restored, order.ids(), id, before.status),
             )
           ) {
@@ -310,19 +542,19 @@ export function useSharedRemoteQueue(
       };
     },
     edit: (id: string, text: string, attachments: Attachment[]) =>
-      client.update((queue) => editRemoteMessage(queue, id, text, attachments)),
-    setEditing: (id?: string) => client.update((queue) => setRemoteEditing(queue, id)),
-    reorder: (ids: string[]) => client.update((queue) => reorderRemoteMessages(queue, ids)),
+      mutate((queue) => editRemoteMessage(queue, id, text, attachments)),
+    setEditing: (id?: string) => mutate((queue) => setRemoteEditing(queue, id)),
+    reorder: (ids: string[]) => mutate((queue) => reorderRemoteMessages(queue, ids)),
     release: async (isCurrent: () => boolean = () => true) => {
       await client.retry();
       if (!isCurrent()) throw new Error("Queue resume was cancelled. The messages remain queued.");
-      if (!client.update((queue) => ({ ...releaseRemoteQueue(queue), editingId: undefined }), true))
+      if (!mutate((queue) => ({ ...releaseRemoteQueue(queue), editingId: undefined }), true))
         throw new Error(
           client.snapshot().error ?? "The queue is being sent elsewhere. Wait and try again.",
         );
       await client.sync();
       if (!isCurrent()) {
-        client.update(pauseRemoteQueue);
+        mutate(pauseRemoteQueue);
         await client.sync();
         throw new Error("Queue resume was cancelled. The messages remain queued.");
       }
@@ -334,7 +566,7 @@ export function useSharedRemoteQueue(
         throw new Error("Queue resume was cancelled. The messages remain queued.");
       return true;
     },
-    pause: () => client.update(pauseRemoteQueue),
+    pause: () => mutate(pauseRemoteQueue),
     /**
      * Settles a row whose delivery nobody confirmed, from this computer: the host
      * never sends such a row by itself. Delivered and discard take it out, send
@@ -344,7 +576,7 @@ export function useSharedRemoteQueue(
       if (client.snapshot().error || !client.snapshot().loaded) await client.retry();
       const row = client.snapshot().queue.messages.find((entry) => entry.id === id);
       if (!row?.deliveryUnknown) return; // another computer already decided
-      if (!client.update((queue) => resolveUnknownRow(queue, id, outcome)))
+      if (!mutate((queue) => resolveUnknownRow(queue, id, outcome)))
         throw new Error(
           client.snapshot().error ?? "The queue is being sent elsewhere. Wait and try again.",
         );
@@ -367,7 +599,7 @@ export function useSharedRemoteQueue(
         }
         try {
           if (
-            client.update((queue) => {
+            mutate((queue) => {
               const kept = queue.messages.some((row) => row.id === message.id)
                 ? queue
                 : enqueueRemoteMessage(queue, message);
@@ -402,7 +634,7 @@ export function useSharedRemoteQueue(
         if (!read || client.snapshot().error) return false;
       }
       if (
-        !client.update(
+        !mutate(
           (queue) => ({
             ...(pause ? pauseRemoteQueue(queue) : queue),
             editingId: undefined,

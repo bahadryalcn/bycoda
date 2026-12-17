@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MAX_PERSISTED_ATTACHMENT_CHARS } from "./queuePersistence";
 import {
   canRestoreOver,
@@ -89,6 +89,47 @@ describe("persistableDraft", () => {
     const saved = persistableDraft(draft({ attachments: [file] }));
     expect(saved?.attachments[0].path).toBe("/tmp/a.png");
     expect(saved?.attachments[0].data).toBeUndefined();
+  });
+
+  it("computes exact UTF-8 JSON byte length without stringifying large inline attachment data", () => {
+    const cases: ComposerDraft[] = [
+      draft({
+        text: 'café 😀 "quoted" \\slash\n\t\x00\x0b\ud800',
+        attachments: [
+          image({ id: "a1", data: "A".repeat(1_385_600) }),
+          image({
+            id: "a2",
+            data: 'a"b\\c\b\f\n\r\t\x00\x0b\x1f\x7f\u0080\u07ff\u0800\uffff😀\ud800\udc00\ud83d\ud83d\ude00',
+          }),
+          image({ id: "a3", data: "" }),
+        ],
+      }),
+      draft({
+        text: "only escaped",
+        attachments: [image({ id: "a4", data: "中".repeat(20_000) })],
+      }),
+    ];
+    for (const candidate of cases) {
+      const expected = new TextEncoder().encode(JSON.stringify(candidate)).byteLength;
+      expect(composerDraftBytes(candidate)).toBe(expected);
+    }
+
+    const huge = draft({ attachments: [image({ id: "huge", data: "A".repeat(5_000_000) })] });
+    const expectedHuge = new TextEncoder().encode(JSON.stringify(huge)).byteLength;
+    let largeStringifies = 0;
+    const origStringify = JSON.stringify;
+    const stringifySpy = vi.spyOn(JSON, "stringify").mockImplementation(((...args: unknown[]) => {
+      const result = (origStringify as (...a: unknown[]) => string)(...args);
+      if (typeof result === "string" && result.length >= 1_000_000) largeStringifies += 1;
+      return result;
+    }) as typeof JSON.stringify);
+    try {
+      expect(composerDraftBytes(huge)).toBe(expectedHuge);
+      expect(persistableDraft(huge)).not.toBeNull();
+      expect(largeStringifies).toBe(0);
+    } finally {
+      stringifySpy.mockRestore();
+    }
   });
 });
 

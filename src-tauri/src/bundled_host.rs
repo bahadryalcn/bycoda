@@ -121,7 +121,7 @@ const SCRIPT_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BundledHostStatus {
-    /// installed | upgraded | current | deferred | failed | unavailable
+    /// checking | installing | installed | upgraded | current | deferred | failed | unavailable
     pub state: String,
     /// Display text only; never branch on it. Older renderers ignore `reason`.
     pub message: Option<String>,
@@ -398,14 +398,14 @@ pub(crate) fn probe_lifecycle_status(
 
 // A pointer records installed files, not the executable serving requests. Verify
 // the private lifecycle endpoint and the actual entry point before saying current.
-fn host_healthy(base: &Path) -> bool {
+fn host_healthy_with_retries(base: &Path, unconfirmed_retries: usize) -> bool {
     let probe = || -> Option<bool> {
         let runtime = std::fs::read_to_string(base.join("runtime-path")).ok()?;
         let version = installed_version(base)?;
         // A busy host can miss a probe; repairing (restarting) a healthy but slow
         // host would interrupt the owner's work, so retry before calling it unhealthy.
         let mut probe = probe_lifecycle_status(base);
-        for _ in 0..2 {
+        for _ in 0..unconfirmed_retries {
             if probe != Err(LifecycleProbeError::Unconfirmed) {
                 break;
             }
@@ -423,17 +423,21 @@ fn host_healthy(base: &Path) -> bool {
     probe().unwrap_or(false)
 }
 
+fn host_healthy(base: &Path) -> bool {
+    host_healthy_with_retries(base, 2)
+}
+
 /// The service may still be starting when the installer returns.
 pub(crate) fn host_healthy_within(base: &Path, limit: Duration) -> bool {
     let deadline = std::time::Instant::now() + limit;
     loop {
-        if host_healthy(base) {
+        if host_healthy_with_retries(base, 0) {
             return true;
         }
         if std::time::Instant::now() >= deadline {
             return false;
         }
-        std::thread::sleep(Duration::from_secs(1));
+        std::thread::sleep(Duration::from_millis(200));
     }
 }
 
@@ -727,6 +731,41 @@ enum InstallerPass {
     Switch { replace: bool, repair: bool },
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+struct InstallerTiming {
+    verify_ms: Option<u64>,
+    uninstall_ms: Option<u64>,
+    install_ms: Option<u64>,
+    service_switch_ms: Option<u64>,
+    listen_ms: Option<u64>,
+    connect_ms: Option<u64>,
+}
+
+const TIMING_PREFIX: &str = "BYCODA_TIMING ";
+const SERVICE_TIMING_PREFIX: &str = "BYCODA_SERVICE_TIMING ";
+
+fn parse_installer_timing(stderr: &str) -> InstallerTiming {
+    let mut timing = InstallerTiming::default();
+    for line in stderr.lines().map(str::trim) {
+        if let Some(json) = line.strip_prefix(TIMING_PREFIX) {
+            if let Ok(value) = serde_json::from_str::<serde_json::Value>(json) {
+                timing.verify_ms = value.get("verifyMs").and_then(serde_json::Value::as_u64);
+                timing.uninstall_ms = value.get("uninstallMs").and_then(serde_json::Value::as_u64);
+                timing.install_ms = value.get("installMs").and_then(serde_json::Value::as_u64);
+                timing.connect_ms = value.get("connectMs").and_then(serde_json::Value::as_u64);
+            }
+        } else if let Some(json) = line.strip_prefix(SERVICE_TIMING_PREFIX) {
+            if let Ok(value) = serde_json::from_str::<serde_json::Value>(json) {
+                timing.service_switch_ms = value
+                    .get("serviceSwitchMs")
+                    .and_then(serde_json::Value::as_u64);
+                timing.listen_ms = value.get("listenMs").and_then(serde_json::Value::as_u64);
+            }
+        }
+    }
+    timing
+}
+
 /// Runs the bootstrap script against the bundled archive.
 fn run_installer(
     base: &Path,
@@ -735,7 +774,7 @@ fn run_installer(
     app_mode: bool,
     port: Option<u16>,
     lock: std::sync::Arc<InstallLock>,
-) -> Result<(), String> {
+) -> Result<InstallerTiming, String> {
     let windows = cfg!(windows);
     let platform = if windows {
         HostPlatform::Windows
@@ -769,6 +808,7 @@ fn run_installer(
         // Keep verified package bytes across failed retries and app restarts.
         // Explicit SSH upgrades retain their fresh-extraction semantics.
         .env("BYCODA_HOST_REUSE_PACKAGE", "1")
+        .env("BYCODA_HOST_REPORT_TIMING", "1")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped());
@@ -817,6 +857,8 @@ fn installer_error(stderr: &str) -> Option<&str> {
     let is_record = |line: &str| {
         line.starts_with('+')
             || line.starts_with('~')
+            || line.starts_with(TIMING_PREFIX)
+            || line.starts_with(SERVICE_TIMING_PREFIX)
             || (line.starts_with("At ") && line.contains(" char:"))
     };
     stderr
@@ -831,7 +873,7 @@ fn run_with_timeout(
     timeout: Duration,
     lock: std::sync::Arc<InstallLock>,
     script: std::path::PathBuf,
-) -> Result<(), String> {
+) -> Result<InstallerTiming, String> {
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(error) => {
@@ -854,7 +896,7 @@ fn run_with_timeout(
                 let errors = reader.join().unwrap_or_default();
                 let _ = std::fs::remove_file(&script);
                 if status.success() {
-                    return Ok(());
+                    return Ok(parse_installer_timing(&errors));
                 }
                 return Err(installer_error(&errors)
                     .unwrap_or("The host installer failed.")
@@ -934,6 +976,28 @@ fn record(status: BundledHostStatus) {
     }
 }
 
+fn status_is_checking() -> bool {
+    STATUS
+        .lock()
+        .ok()
+        .and_then(|slot| slot.as_ref().map(|status| status.state == "checking"))
+        .unwrap_or(false)
+}
+
+fn initial_upgrade_status(base: &Path, bundled: &str) -> Option<BundledHostStatus> {
+    let installed = installed_version(base)?;
+    if !is_newer(bundled, &installed) {
+        return None;
+    }
+    Some(BundledHostStatus {
+        state: "checking".into(),
+        message: None,
+        reason: None,
+        bundled: Some(bundled.to_string()),
+        installed: Some(installed),
+    })
+}
+
 /// One attempt; returns the delay before another useful probe. `owner_approved`
 /// is the owner's explicit confirmation to interrupt running work.
 fn ensure_once(app: &AppHandle, owner_approved: bool) -> Option<Duration> {
@@ -960,7 +1024,7 @@ fn ensure_once(app: &AppHandle, owner_approved: bool) -> Option<Duration> {
         return None;
     };
     let Some(lock) = InstallLock::acquire(&base) else {
-        if owner_approved {
+        if owner_approved || status_is_checking() {
             record(BundledHostStatus {
                 state: "deferred".into(),
                 message: Some(OTHER_INSTALL.into()),
@@ -1076,6 +1140,7 @@ fn ensure_once(app: &AppHandle, owner_approved: bool) -> Option<Duration> {
                 || (repair && installed.as_deref() == Some(bundled.as_str()))
                 || (app_mode && installed.is_none() && base.join("runtime-path").is_file());
             let port = running_port(&base);
+            record(status("installing", None));
             let result = (|| -> Result<Option<&str>, String> {
                 if fast_service_start {
                     log::info!(
@@ -1094,10 +1159,13 @@ fn ensure_once(app: &AppHandle, owner_approved: bool) -> Option<Duration> {
                 log::info!(
                     "bundled host: installer start action={decision:?} replace={replace} repair={repair} installed={installed:?} bundled={bundled}"
                 );
+                let mut stage_ms: Option<u64> = None;
+                let mut stage_verify_ms: Option<u64> = None;
                 if owner != OwnerState::Stopped && (upgrade || repair) {
                     // Keep the install lock across both passes. The existing
                     // Host continues to serve requests during staging.
-                    run_installer(
+                    let stage_started = std::time::Instant::now();
+                    let stage_timing = run_installer(
                         &base,
                         &archive,
                         InstallerPass::Stage,
@@ -1105,7 +1173,13 @@ fn ensure_once(app: &AppHandle, owner_approved: bool) -> Option<Duration> {
                         port,
                         lock.clone(),
                     )?;
+                    stage_ms = Some(
+                        u64::try_from(stage_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                    );
+                    stage_verify_ms = stage_timing.verify_ms;
                 }
+                let downtime_started = (owner != OwnerState::Stopped).then(std::time::Instant::now);
+                let stop_started = std::time::Instant::now();
                 // The Host checks for new work atomically with stop admission.
                 // Only a version upgrade replaces a live service Host unasked.
                 if !app_mode && !owner_approved && owner != OwnerState::Stopped {
@@ -1130,7 +1204,9 @@ fn ensure_once(app: &AppHandle, owner_approved: bool) -> Option<Duration> {
                         );
                     }
                 }
-                run_installer(
+                let stop_ms = u64::try_from(stop_started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                let switch_started = std::time::Instant::now();
+                let switch_timing = run_installer(
                     &base,
                     &archive,
                     InstallerPass::Switch { replace, repair },
@@ -1138,20 +1214,38 @@ fn ensure_once(app: &AppHandle, owner_approved: bool) -> Option<Duration> {
                     port,
                     lock.clone(),
                 )?;
+                let switch_ms =
+                    u64::try_from(switch_started.elapsed().as_millis()).unwrap_or(u64::MAX);
                 if app_mode {
                     crate::host_lifecycle::ensure_child(&base, true, true)?;
                 }
+                let healthy_started = std::time::Instant::now();
+                let healthy_after = host_healthy_within(
+                    &base,
+                    if app_mode {
+                        HOST_BOOT_GRACE
+                    } else {
+                        Duration::from_secs(30)
+                    },
+                );
+                let healthy_ms =
+                    u64::try_from(healthy_started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                let downtime_ms = downtime_started.map(|started| {
+                    u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
+                });
+                log::info!(
+                    "bundled host: installer timing action={decision:?} stage_ms={stage_ms:?} stage_verify_ms={stage_verify_ms:?} stop_ms={stop_ms} switch_ms={switch_ms} verify_ms={:?} uninstall_ms={:?} install_ms={:?} service_switch_ms={:?} listen_ms={:?} connect_ms={:?} healthy_ms={healthy_ms} downtime_ms={downtime_ms:?}",
+                    switch_timing.verify_ms,
+                    switch_timing.uninstall_ms,
+                    switch_timing.install_ms,
+                    switch_timing.service_switch_ms,
+                    switch_timing.listen_ms,
+                    switch_timing.connect_ms,
+                );
                 if installation_confirmed(
                     installed_version(&base).as_deref(),
                     &bundled,
-                    host_healthy_within(
-                        &base,
-                        if app_mode {
-                            HOST_BOOT_GRACE
-                        } else {
-                            Duration::from_secs(30)
-                        },
-                    ),
+                    healthy_after,
                 ) {
                     Ok(None)
                 } else {
@@ -1203,6 +1297,18 @@ fn ensure_once(app: &AppHandle, owner_approved: bool) -> Option<Duration> {
 pub fn start(app: &AppHandle) {
     if app.config().identifier != RELEASE_IDENTIFIER {
         return;
+    }
+    if crate::debug_profile::profile_id().is_none() {
+        let bundled = app.package_info().version.to_string();
+        if let (Some(base), Some(name), Ok(dir)) =
+            (data_dir(), archive_name(), app.path().resource_dir())
+        {
+            if dir.join("host").join(name).exists() {
+                if let Some(checking) = initial_upgrade_status(&base, &bundled) {
+                    record(checking);
+                }
+            }
+        }
     }
     let app = app.clone();
     std::thread::spawn(move || {
@@ -1290,7 +1396,7 @@ fn stop_host_if_idle(base: &Path) -> IdleStop {
     }
     let deadline = std::time::Instant::now() + IDLE_STOP_WAIT;
     while !owner_verified_stopped(base) && std::time::Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(250));
+        std::thread::sleep(Duration::from_millis(50));
     }
     // The Host accepted the stop; the installer's own service stop finishes a slow drain.
     IdleStop::Stopped
@@ -2204,5 +2310,45 @@ mod tests {
             true,
             true,
         ));
+    }
+
+    #[test]
+    fn installer_timing_parses_phases_without_masking_installer_errors() {
+        let stderr = "BYCODA_SERVICE_TIMING {\"serviceSwitchMs\":420,\"listenMs\":910}\r\n\
+            Host service setup failed.\r\n\
+            BYCODA_TIMING {\"verifyMs\":310,\"uninstallMs\":450,\"installMs\":1350,\"connectMs\":40}\r\n";
+        assert_eq!(installer_error(stderr), Some("Host service setup failed."));
+        assert_eq!(
+            parse_installer_timing(stderr),
+            InstallerTiming {
+                verify_ms: Some(310),
+                uninstall_ms: Some(450),
+                install_ms: Some(1350),
+                service_switch_ms: Some(420),
+                listen_ms: Some(910),
+                connect_ms: Some(40),
+            }
+        );
+    }
+
+    #[test]
+    fn initial_upgrade_status_marks_checking_only_for_strictly_older_installed_host() {
+        let base = scratch("initial-upgrade-status");
+        assert!(initial_upgrade_status(&base, "0.7.78").is_none());
+        let runtime = base.join("runtime").join("0.7.76-win32-x64-test");
+        std::fs::create_dir_all(&runtime).unwrap();
+        std::fs::write(
+            base.join("runtime-path"),
+            runtime.to_string_lossy().as_bytes(),
+        )
+        .unwrap();
+        std::fs::write(runtime.join("version.json"), r#"{"version":"0.7.76"}"#).unwrap();
+        let checking = initial_upgrade_status(&base, "0.7.78").expect("upgrade checking");
+        assert_eq!(checking.state, "checking");
+        assert_eq!(checking.installed.as_deref(), Some("0.7.76"));
+        assert_eq!(checking.bundled.as_deref(), Some("0.7.78"));
+        assert!(initial_upgrade_status(&base, "0.7.76").is_none());
+        assert!(initial_upgrade_status(&base, "0.7.75").is_none());
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

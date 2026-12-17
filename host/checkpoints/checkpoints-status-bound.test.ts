@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, expect, it, vi } from "vitest";
@@ -74,6 +74,106 @@ it("bounds git processes for checkpoint status and gives numstat a deadline", as
   expect(diff.original).toBe("base\n");
   expect(diff.current).toBe("base\nchanged\n");
   expect(calls.args.filter(({ args }) => args.includes("--numstat"))).toHaveLength(0);
+});
+
+it("reads HEAD once when starting a file-history turn with unresolved changes", async () => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "bycoda-history-head-")));
+  roots.push(dir);
+  const cwd = join(dir, "repo");
+  await mkdir(cwd);
+  const git = (...args: string[]) =>
+    exec("git", args, { cwd, encoding: "utf8", windowsHide: true });
+  await git("init", "-q");
+  await writeFile(join(cwd, "a.txt"), "old\n");
+  await git("add", "--", "a.txt");
+  await git(
+    "-c",
+    "user.email=test@example.invalid",
+    "-c",
+    "user.name=Test",
+    "commit",
+    "-qm",
+    "base",
+  );
+  const checkpoints = new HostCheckpoints(join(dir, "checkpoints"), undefined, async () => {});
+  try {
+    await checkpoints.beginFilesTurn("session", cwd, "one");
+    await writeFile(join(cwd, "a.txt"), "new\n");
+    await checkpoints.finishFilesTurn("session", cwd, "one");
+    expect((await checkpoints.status("session", cwd)).files).toHaveLength(1);
+    calls.args = [];
+    await checkpoints.beginFilesTurn("session", cwd, "two");
+    expect(
+      calls.args.filter(({ args }) => args.includes("--verify") && args.includes("HEAD")),
+    ).toHaveLength(1);
+    await checkpoints.finishFilesTurn("session", cwd, "two");
+    expect((await checkpoints.status("session", cwd)).files).toHaveLength(1);
+    await git("add", "--", "a.txt");
+    await git(
+      "-c",
+      "user.email=test@example.invalid",
+      "-c",
+      "user.name=Test",
+      "commit",
+      "-qm",
+      "accept",
+    );
+    calls.peak = 0;
+    calls.args = [];
+    expect((await checkpoints.status("session", cwd)).files).toHaveLength(0);
+    expect(calls.peak).toBeGreaterThan(1);
+    expect(
+      calls.args.filter(({ args }) => args.includes("--verify") && args.includes("HEAD")),
+    ).toHaveLength(2);
+  } finally {
+    checkpoints.close();
+  }
+});
+
+it("records the latest edit without reloading or rewriting a manifest for a repeated claim", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "bycoda-repeat-claim-")));
+  roots.push(root);
+  const cwd = join(root, "repo");
+  await mkdir(cwd);
+  await exec("git", ["init", "-q"], { cwd, windowsHide: true });
+  const checkpoints = new HostCheckpoints(join(root, "checkpoints"), undefined, async () => {});
+  try {
+    await checkpoints.begin("session", cwd, "one");
+    const path = join(cwd, "a.txt");
+    await writeFile(path, "first\n");
+    await checkpoints.claim("session", cwd, "one", ["a.txt"]);
+    const target = checkpoints as unknown as {
+      load: (id: string) => Promise<unknown>;
+      save: (id: string) => Promise<void>;
+    };
+    const load = vi.spyOn(target, "load");
+    const save = vi.spyOn(target, "save");
+    await writeFile(path, "last\n");
+    await checkpoints.claim("session", cwd, "one", [path]);
+    expect(load).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+    // Another process can replace the manifest between two notifications.
+    const manifest = join(root, "checkpoints", "session", "manifest.json");
+    const prior = JSON.parse(await readFile(manifest, "utf8"));
+    delete prior.active.claimed;
+    await writeFile(manifest, JSON.stringify(prior));
+    await checkpoints.claim("session", cwd, "one", [path]);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledTimes(1);
+    await writeFile(join(cwd, "b.txt"), "second file\n");
+    await checkpoints.claim("session", cwd, "one", ["b.txt"]);
+    expect(save).toHaveBeenCalledTimes(2);
+    load.mockClear();
+    await checkpoints.claim("session", cwd, "one", ["a.txt", "b.txt"]);
+    await checkpoints.claim("session", cwd, "one", [path]);
+    expect(load).not.toHaveBeenCalled();
+    expect(save).toHaveBeenCalledTimes(2);
+    await checkpoints.finish("session", cwd, "one");
+    expect((await checkpoints.status("session", cwd)).files).toHaveLength(2);
+    expect((await checkpoints.fileDiff("session", cwd, "a.txt")).current).toBe("last\n");
+  } finally {
+    checkpoints.close();
+  }
 });
 
 it("skips active-index and head probes when a checkpoint has no changed files", async () => {

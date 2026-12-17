@@ -1,6 +1,13 @@
 import { toolsSessionsFor } from "./useActiveTabContext";
 import { useLockSnapshot } from "../../../features/group-lock/hooks/useGroupLock";
-import { memo, useLayoutEffect, type ComponentProps, type RefCallback } from "react";
+import {
+  memo,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  type ComponentProps,
+  type RefCallback,
+} from "react";
 import { useStableHandlers } from "../../../shared/hooks/useStableHandlers";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { ProjectTerminalDock } from "../../../features/terminal/ui/ProjectTerminalDock";
@@ -268,10 +275,13 @@ function WorkspaceMainAreaComponent({
     ?.editorPanes.some((pane) =>
       pane.files.some((file) => file.id === pane.activeFileId && file.integration),
     );
-  const subagentOpenActions = {
-    openTab: onOpenSubagent,
-    switchTab: onSwitchSubagentTab,
-  };
+  const subagentOpenActions = useMemo(
+    () => ({
+      openTab: onOpenSubagent,
+      switchTab: onSwitchSubagentTab,
+    }),
+    [onOpenSubagent, onSwitchSubagentTab],
+  );
   return (
     <main className="relative flex min-h-0 min-w-0 flex-1">
       {/* The session workspace's one h1; a routed screen brings its own (NavigationBoundary). */}
@@ -327,86 +337,88 @@ function WorkspaceMainAreaComponent({
               );
             })}
             <div className="relative flex min-h-0 min-w-0 flex-col [grid-area:main]">
-              <div className="relative min-h-0 min-w-0 flex-1">
-                {tabs.map((tab) => (
-                  <div
-                    key={tab.id}
-                    aria-hidden={tab.id !== activeTabId}
-                    className={
-                      tab.id === activeTabId
-                        ? "absolute inset-0 flex h-full min-h-0 flex-col"
-                        : "hidden"
-                    }
-                  >
-                    <div
-                      inert={windowTransferPending || movingWindows.has(tab.id)}
-                      aria-busy={windowTransferPending || movingWindows.has(tab.id)}
-                      className="flex h-full min-h-0 min-w-0 flex-1 flex-col"
-                    >
-                      {isHibernated(tab) ? null : (
-                        <ChatIntegrationOpenContext.Provider
-                          value={routeOpen ? null : onOpenIntegration}
+              <ChatIntegrationOpenContext.Provider value={routeOpen ? null : onOpenIntegration}>
+                <SubagentOpenContext.Provider value={routeOpen ? null : subagentOpenActions}>
+                  <div className="relative min-h-0 min-w-0 flex-1">
+                    {tabs.map((tab) => {
+                      const tabVisible = tab.id === activeTabId && !inboxViewOpen;
+                      return (
+                        <div
+                          key={tab.id}
+                          aria-hidden={tab.id !== activeTabId}
+                          className={
+                            tab.id === activeTabId
+                              ? "absolute inset-0 flex h-full min-h-0 flex-col"
+                              : "hidden"
+                          }
                         >
-                          <SubagentOpenContext.Provider
-                            value={routeOpen ? null : subagentOpenActions}
+                          <div
+                            inert={windowTransferPending || movingWindows.has(tab.id)}
+                            aria-busy={windowTransferPending || movingWindows.has(tab.id)}
+                            className="flex h-full min-h-0 min-w-0 flex-1 flex-col"
                           >
-                            <PaneTree
-                              {...sessionPaneProps}
-                              previewSessionId={tab.previewSessionId}
-                              sessionOutlet={
-                                voiceWorkspaceOutlet?.kind === "session"
-                                  ? voiceWorkspaceOutlet
-                                  : undefined
-                              }
-                              visible={tab.id === activeTabId && !inboxViewOpen}
-                              layout={tab.layout}
-                              maximizedPaneId={
-                                maximizedPane?.tabId === tab.id ? maximizedPane.paneId : null
-                              }
-                              onToggleMaximizePane={onToggleMaximizePane}
-                              editorPanes={tabPanes(tab)}
-                              dirtyFileIds={dirtyFiles}
-                              fileErrorCounts={fileErrorCounts}
-                              focusedId={
-                                tab.id === activeTabId &&
-                                !inboxViewOpen &&
-                                !tab.diffFocused &&
-                                !projectTerminalFocused
-                                  ? tab.focusedId
-                                  : ""
-                              }
-                              addToChatSessionId={
-                                tab.id === activeTabId ? activeSessionId : undefined
-                              }
-                              composerFocused={composerFocused && !projectTerminalFocused}
-                              composerFocusToken={composerFocusToken}
-                              onSelectFile={onSelectFileSurface}
-                              onCloseFile={onCloseFile}
-                              onCloseOtherFiles={onCloseOtherFiles}
-                              onOpenInNewWindow={onOpenFileInNewWindow}
-                              onPinFile={onPinFile}
-                              onReorderFiles={onReorderFiles}
-                              onFileDirtyChange={onFileDirtyChange}
-                              onFileErrorCountChange={onFileErrorCountChange}
-                              transcriptPool={transcriptPool}
-                              onRatio={(splitId, index, ratio) =>
-                                onRatio(tab.id, splitId, index, ratio)
-                              }
-                              editorNavigation={editorNavigation}
-                              onUpdatePlan={onUpdatePlan}
-                              onMovePane={onMovePane}
-                              onMoveFile={onMoveFileBetweenPanes}
-                              onDetachPane={onDetachPane}
-                              onPopOutPane={onPopOutPane}
-                              onTerminalMetaChange={onTerminalMetaChange}
-                            />
-                          </SubagentOpenContext.Provider>
-                        </ChatIntegrationOpenContext.Provider>
-                      )}
-                    </div>
+                            {isHibernated(tab) ? null : (
+                              <WorkspaceTabPane
+                                {...sessionPaneProps}
+                                tabId={tab.id}
+                                workspaceSwitchingSessionId={
+                                  tabVisible
+                                    ? sessionPaneProps.workspaceSwitchingSessionId
+                                    : undefined
+                                }
+                                previewSessionId={tab.previewSessionId}
+                                sessionOutlet={
+                                  tabVisible && voiceWorkspaceOutlet?.kind === "session"
+                                    ? voiceWorkspaceOutlet
+                                    : undefined
+                                }
+                                visible={tabVisible}
+                                layout={tab.layout}
+                                maximizedPaneId={
+                                  maximizedPane?.tabId === tab.id ? maximizedPane.paneId : null
+                                }
+                                onToggleMaximizePane={onToggleMaximizePane}
+                                editorPanes={tabPanes(tab)}
+                                dirtyFileIds={dirtyFiles}
+                                fileErrorCounts={fileErrorCounts}
+                                focusedId={
+                                  tabVisible && !tab.diffFocused && !projectTerminalFocused
+                                    ? tab.focusedId
+                                    : ""
+                                }
+                                addToChatSessionId={
+                                  tab.id === activeTabId ? activeSessionId : undefined
+                                }
+                                composerFocused={
+                                  tabVisible && composerFocused && !projectTerminalFocused
+                                }
+                                composerFocusToken={tabVisible ? composerFocusToken : 0}
+                                onSelectFile={onSelectFileSurface}
+                                onCloseFile={onCloseFile}
+                                onCloseOtherFiles={onCloseOtherFiles}
+                                onOpenInNewWindow={onOpenFileInNewWindow}
+                                onPinFile={onPinFile}
+                                onReorderFiles={onReorderFiles}
+                                onFileDirtyChange={onFileDirtyChange}
+                                onFileErrorCountChange={onFileErrorCountChange}
+                                transcriptPool={transcriptPool}
+                                onTabRatio={onRatio}
+                                editorNavigation={editorNavigation}
+                                onUpdatePlan={onUpdatePlan}
+                                onMovePane={onMovePane}
+                                onMoveFile={onMoveFileBetweenPanes}
+                                onDetachPane={onDetachPane}
+                                onPopOutPane={onPopOutPane}
+                                onTerminalMetaChange={onTerminalMetaChange}
+                              />
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
-                ))}
-              </div>
+                </SubagentOpenContext.Provider>
+              </ChatIntegrationOpenContext.Provider>
             </div>
           </div>
           {[...linkedWorkItemPanels.values()].map((panel) => (
@@ -441,6 +453,21 @@ function WorkspaceMainAreaComponent({
     </main>
   );
 }
+
+const WorkspaceTabPane = memo(function WorkspaceTabPane({
+  tabId,
+  onTabRatio,
+  ...paneProps
+}: Omit<PaneTreeProps, "onRatio"> & {
+  tabId: string;
+  onTabRatio: WorkspaceMainAreaProps["onRatio"];
+}) {
+  const handleRatio = useCallback(
+    (splitId: string, index: number, ratio: number) => onTabRatio(tabId, splitId, index, ratio),
+    [onTabRatio, tabId],
+  );
+  return <PaneTree {...paneProps} onRatio={handleRatio} />;
+});
 
 const MemoWorkspaceMainArea = memo(WorkspaceMainAreaComponent);
 

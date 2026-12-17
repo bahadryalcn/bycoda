@@ -72,7 +72,7 @@ it("hydrates the exact remote coordinator without creating or selecting a tab", 
   };
   await act(async () => actions.onOpenBackgroundSession(target, true, true));
   expect(api.reserve).toHaveBeenCalledWith(['remote-session:["crew-environment","lead"]']);
-  expect(api.load).toHaveBeenCalledWith("machine", "lead");
+  expect(api.load).toHaveBeenCalledWith("machine", "lead", undefined, { deferPreviews: true });
   expect(navigate).not.toHaveBeenCalled();
   expect(sessionsRef.current).toHaveLength(1);
   const id = sessionsRef.current[0]!.id;

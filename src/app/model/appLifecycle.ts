@@ -1,7 +1,7 @@
 import { t } from "../../shared/i18n";
 import { PRODUCT_IDENTITY } from "../../shared/lib/productIdentity";
 import { serverTerminalRestoreState } from "../../features/connections/model/serverTerminalRestoreState";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { message } from "@tauri-apps/plugin-dialog";
 import { prepareEditorsToClose } from "../../features/files/model/editorClose";
@@ -30,7 +30,12 @@ import { remoteSessionProjectKey } from "../../features/connections/model/sessio
 import { parseRemotePath } from "../../features/connections/model/remoteProjects";
 import { remoteSessionFor } from "../../features/connections/model/connections";
 import { subscribeLocalHost } from "../../features/connections/model/localHostState";
+import {
+  isBundledHostUpgradeActive,
+  type BundledHostStatus,
+} from "../../features/connections/public/bundledHostStatus";
 import { isTransientTransportError } from "../../features/connections/model/remoteFailure";
+import { elapsedSince, monotonicNow } from "../../shared/lib/time/timestamps";
 import { killPty } from "../../platform/tauri/pty";
 import {
   projectTerminalFileIds,
@@ -167,53 +172,143 @@ let quitting = false;
 let quitDialogOpen = false;
 let bootingResumed: ResumedWorkspace | null = null;
 /** One hidden chat's history read; `timedOut` publishes the retryable error state. */
-type DeferredBootRead = { run: () => Promise<void>; timedOut: () => void };
+type DeferredBootRead = {
+  run: (allowRetry: boolean) => Promise<"done" | "updating">;
+  timedOut: () => void;
+};
 let deferredBootReads: DeferredBootRead[] = [];
 /** A single stuck history read must not hold up the rest of the queue. */
 const BOOT_READ_TIMEOUT_MS = 10_000;
+/** Bounded wait when a local Host upgrade interrupts deferred hidden-tab hydration. */
+const BOOT_READ_UPDATE_WAIT_MS = 20_000;
+const BOOT_READ_UPDATE_POLL_MS = 300;
 const HISTORY_LOAD_ERROR = "Earlier messages could not be loaded. Reopen this chat to retry.";
+let deferredUpdateWait: Promise<void> | null = null;
 
-function publishBootSession(original: Session, hydrated: Session): void {
+function isLocalHostUpdateInterruption(error: unknown): boolean {
+  const text = error instanceof Error ? error.message : String(error ?? "");
+  return text.includes("This app is updating bycoda Host") || isTransientBootHostError(error);
+}
+
+/** Pause deferred local hydration briefly while a local Host upgrade settles, never indefinitely. */
+function waitForLocalHostUpdateSettlement(): Promise<void> {
+  if (deferredUpdateWait) return deferredUpdateWait;
+  deferredUpdateWait = (async () => {
+    const started = monotonicNow();
+    while (!quitting && elapsedSince(started) < BOOT_READ_UPDATE_WAIT_MS) {
+      if (isTauri()) {
+        const [bundle, status] = await Promise.all([
+          invoke<BundledHostStatus | null>("local_host_bundle_status").catch(() => null),
+          invoke<{ state?: string } | null>("local_host_status").catch(() => null),
+        ]);
+        if (!isBundledHostUpgradeActive(bundle) && status?.state !== "updating") {
+          return;
+        }
+      } else {
+        // Non-Tauri / test environment: yield once so a transient update mock can settle.
+        await new Promise((resolve) => setTimeout(resolve, BOOT_READ_UPDATE_POLL_MS));
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, BOOT_READ_UPDATE_POLL_MS));
+    }
+  })().finally(() => {
+    deferredUpdateWait = null;
+  });
+  return deferredUpdateWait;
+}
+
+const BOOT_PUBLISH_BATCH_MS = 16;
+const pendingBootPublishes = new Map<string, { original: Session; hydrated: Session }>();
+let bootPublishTimer: ReturnType<typeof setTimeout> | undefined;
+let activeBootWorkers = 0;
+
+function flushPendingBootSessions(): void {
+  if (bootPublishTimer !== undefined) {
+    clearTimeout(bootPublishTimer);
+    bootPublishTimer = undefined;
+  }
+  if (pendingBootPublishes.size === 0) return;
+  const batch = new Map(pendingBootPublishes);
+  pendingBootPublishes.clear();
   if (quitting) return;
   const apply = (session: Session): Session => {
-    if (session.id !== original.id || session.busy || session.blocks !== original.blocks)
-      return session;
+    const entry = batch.get(session.id);
+    if (!entry) return session;
+    const { original, hydrated } = entry;
+    if (session.busy || session.blocks !== original.blocks) return session;
     if (session.queuedMessages === original.queuedMessages) return hydrated;
     // A restored/edited queue invalidates the snapshot, but the same history
     // placeholder still needs a retry state. Keep the newer queue intact.
     return session.historyLoading ? { ...session, historyLoadError: HISTORY_LOAD_ERROR } : session;
   };
-  if (bootingResumed) bootingResumed.sessions = bootingResumed.sessions.map(apply);
-  if (liveWorkspace) setSessions((sessions) => sessions.map(apply));
+  const applyList = (sessions: Session[]): Session[] => {
+    let changed = false;
+    const next = sessions.map((session) => {
+      const updated = apply(session);
+      if (updated !== session) changed = true;
+      return updated;
+    });
+    return changed ? next : sessions;
+  };
+  if (bootingResumed) bootingResumed.sessions = applyList(bootingResumed.sessions);
+  if (liveWorkspace) setSessions(applyList);
+}
+
+function publishBootSession(original: Session, hydrated: Session): void {
+  if (quitting) return;
+  pendingBootPublishes.set(original.id, { original, hydrated });
+  if (bootPublishTimer === undefined) {
+    bootPublishTimer = setTimeout(flushPendingBootSessions, BOOT_PUBLISH_BATCH_MS);
+  }
 }
 
 function startDeferredBootReads(): void {
   const jobs = deferredBootReads;
   deferredBootReads = [];
+  const runBounded = async (
+    job: DeferredBootRead,
+    allowRetry: boolean,
+  ): Promise<"done" | "updating" | "timeout"> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const outcome = await Promise.race([
+      job.run(allowRetry).catch((error: unknown) => {
+        console.warn("appLifecycle boot hydration failed", error);
+        return "done" as const;
+      }),
+      new Promise<"timeout">((resolve) => {
+        timer = setTimeout(() => resolve("timeout"), BOOT_READ_TIMEOUT_MS);
+      }),
+    ]);
+    clearTimeout(timer);
+    return outcome;
+  };
   const worker = async () => {
-    while (jobs.length && !quitting) {
-      const job = jobs.shift()!;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const outcome = await Promise.race([
-        job.run().then(
-          () => "done" as const,
-          (error: unknown) => {
-            console.warn("appLifecycle boot hydration failed", error);
-            return "done" as const;
-          },
-        ),
-        new Promise<"timeout">((resolve) => {
-          timer = setTimeout(() => resolve("timeout"), BOOT_READ_TIMEOUT_MS);
-        }),
-      ]);
-      clearTimeout(timer);
-      if (outcome === "timeout") {
-        console.warn("appLifecycle boot hydration timed out; continuing with the next chat");
-        job.timedOut();
+    activeBootWorkers += 1;
+    try {
+      while (jobs.length && !quitting) {
+        if (deferredUpdateWait) await deferredUpdateWait;
+        if (quitting) break;
+        const job = jobs.shift()!;
+        let outcome = await runBounded(job, true);
+        if (outcome === "updating" && !quitting) {
+          await waitForLocalHostUpdateSettlement();
+          if (quitting) {
+            jobs.unshift(job);
+            break;
+          }
+          outcome = await runBounded(job, false);
+        }
+        if (outcome === "timeout" || outcome === "updating") {
+          console.warn("appLifecycle boot hydration timed out; continuing with the next chat");
+          job.timedOut();
+        }
       }
+      // A quit that was called off must not leave the unread chats stuck loading.
+      if (jobs.length) deferredBootReads = [...jobs.splice(0), ...deferredBootReads];
+    } finally {
+      activeBootWorkers = Math.max(0, activeBootWorkers - 1);
+      if (activeBootWorkers === 0) flushPendingBootSessions();
     }
-    // A quit that was called off must not leave the unread chats stuck loading.
-    if (jobs.length) deferredBootReads = [...jobs.splice(0), ...deferredBootReads];
   };
   // Earlier-page hydration shares native storage. Avoid flooding it with all
   // hidden tabs at once, and never start before the workspace owns live state.
@@ -264,6 +359,7 @@ export function setQuitWorkspace(
   };
   // Hydration that finished after the workspace read its initial state but before
   // this registration only reached the booting copy; carry it into live state.
+  flushPendingBootSessions();
   const booted = bootingResumed;
   bootingResumed = null;
   if (booted) {
@@ -354,6 +450,7 @@ export async function handleQuitRequested(commitId?: number): Promise<boolean> {
     return true;
   }
   const { resumed } = await loadBootWorkspace();
+  flushPendingBootSessions();
   const pending = resumed ?? bootingResumed;
   quitting = true;
   if (!pending) return true;
@@ -767,13 +864,19 @@ async function loadResumedWorkspaceOnce(): Promise<ResumedWorkspace | null> {
         publishBootSession(placeholder, { ...placeholder, historyLoadError: HISTORY_LOAD_ERROR });
       deferredBootReads.push({
         timedOut: failed,
-        run: async () => {
-          if (!owns()) return failed();
+        run: async (allowRetry) => {
+          if (!owns()) {
+            failed();
+            return "done";
+          }
           try {
             const record = await getSession(session.id);
             publishBootSession(placeholder, record ?? { ...placeholder, historyLoading: false });
-          } catch {
+            return "done";
+          } catch (error) {
+            if (allowRetry && isLocalHostUpdateInterruption(error)) return "updating";
             failed();
+            return "done";
           }
         },
       });

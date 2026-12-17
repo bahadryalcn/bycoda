@@ -1,4 +1,4 @@
-import { normalizeProjectPath, sameProjectPath } from "./project-path";
+import { normalizeProjectPath, sameProjectPath, warmProjectPaths } from "./project-path";
 import { DesktopLive } from "./desktopLive";
 
 /**
@@ -22,6 +22,10 @@ export class DesktopSessions {
   /** The key `samePath` compares: equal keys are the same folder. */
   pathKey(path: string): string {
     return normalizeProjectPath(path, this.platform);
+  }
+
+  warmProjectPaths(paths: readonly string[]) {
+    return warmProjectPaths(paths, this.platform);
   }
 
   close(): void {}

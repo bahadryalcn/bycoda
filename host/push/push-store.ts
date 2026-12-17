@@ -91,6 +91,9 @@ export class PushDeviceStore {
   private ready: Promise<void> | undefined;
   /** Bumped after each registration write in this process; see `recipientsFingerprint`. */
   private revision = 0;
+  /** True once `push_devices` is observed empty; only `register()` can make it non-empty again. */
+  private empty = false;
+  private writeGeneration = 0;
 
   constructor(private readonly db: StoreDatabase) {}
 
@@ -109,6 +112,8 @@ export class PushDeviceStore {
 
   async register(deviceHash: string, registration: PushRegistration): Promise<void> {
     await this.prepare();
+    this.writeGeneration += 1;
+    this.empty = false;
     const { pushToken, ...settings } = registration;
     // A phone paired again keeps its push token; the old credential's row would double-send.
     await this.db
@@ -121,14 +126,19 @@ export class PushDeviceStore {
            settings=excluded.settings, updated_at=excluded.updated_at`,
       )
       .run(deviceHash, pushToken, JSON.stringify(settings), Date.now());
+    this.writeGeneration += 1;
+    this.empty = false;
     this.revision += 1;
   }
 
   async unregister(deviceHash: string): Promise<boolean> {
     await this.prepare();
+    this.writeGeneration += 1;
+    this.empty = false;
     const result = await this.db
       .prepare("DELETE FROM push_devices WHERE device_hash=?")
       .run(deviceHash);
+    this.writeGeneration += 1;
     this.revision += 1;
     return Number(result.changes) > 0;
   }
@@ -136,7 +146,10 @@ export class PushDeviceStore {
   /** Expo reported the app uninstalled or the token rotated. */
   async forgetToken(pushToken: string): Promise<void> {
     await this.prepare();
+    this.writeGeneration += 1;
+    this.empty = false;
     await this.db.prepare("DELETE FROM push_devices WHERE push_token=?").run(pushToken);
+    this.writeGeneration += 1;
     this.revision += 1;
   }
 
@@ -147,27 +160,41 @@ export class PushDeviceStore {
    */
   async recipientsFingerprint(): Promise<string> {
     await this.prepare();
+    if (this.empty) return `${this.revision}:0`;
+    const generation = this.writeGeneration;
     return this.db.readScope(async () => {
       const row = await this.db
         .prepare(
           "SELECT COUNT(*) AS n FROM push_devices p JOIN devices d ON d.hash = p.device_hash",
         )
         .get();
-      return `${this.revision}:${Number(row?.n ?? 0)}`;
+      const count = Number(row?.n ?? 0);
+      if (count === 0 && generation === this.writeGeneration) {
+        const anyDevice = await this.db.prepare("SELECT 1 FROM push_devices LIMIT 1").get();
+        if (!anyDevice && generation === this.writeGeneration) this.empty = true;
+      }
+      return `${this.revision}:${count}`;
     });
   }
 
   async recipients(deviceHash?: string): Promise<PushRecipient[]> {
     await this.prepare();
-    const rows = await this.db.readScope(() =>
-      this.db
+    if (this.empty) return [];
+    const generation = this.writeGeneration;
+    const rows = await this.db.readScope(async () => {
+      const found = await this.db
         .prepare(
           `SELECT p.device_hash, p.push_token, p.settings FROM push_devices p
            JOIN devices d ON d.hash = p.device_hash
            WHERE ? IS NULL OR p.device_hash = ?`,
         )
-        .all(deviceHash ?? null, deviceHash ?? null),
-    );
+        .all(deviceHash ?? null, deviceHash ?? null);
+      if (deviceHash === undefined && found.length === 0 && generation === this.writeGeneration) {
+        const anyDevice = await this.db.prepare("SELECT 1 FROM push_devices LIMIT 1").get();
+        if (!anyDevice && generation === this.writeGeneration) this.empty = true;
+      }
+      return found;
+    });
     const recipients: PushRecipient[] = [];
     for (const row of rows) {
       try {

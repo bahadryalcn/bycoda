@@ -3492,7 +3492,7 @@ export const Composer = memo(function Composer({
       if (
         busy &&
         onStop &&
-        (keybindingPressed(STOP_TURN_COMMAND, e, isDefaultStopChord(e)) ||
+        (keybindingPressed(STOP_TURN_COMMAND, e.nativeEvent, isDefaultStopChord(e)) ||
           isInterruptChord(e, e.currentTarget.selectionStart !== e.currentTarget.selectionEnd))
       ) {
         e.preventDefault();
@@ -3748,7 +3748,7 @@ export const Composer = memo(function Composer({
       if (
         busy &&
         onStop &&
-        (keybindingPressed(STOP_TURN_COMMAND, e, isDefaultStopChord(e)) ||
+        (keybindingPressed(STOP_TURN_COMMAND, e.nativeEvent, isDefaultStopChord(e)) ||
           isInterruptChord(e, el.selectionStart !== el.selectionEnd))
       ) {
         e.preventDefault();
@@ -3778,7 +3778,7 @@ export const Composer = memo(function Composer({
     // Open slash/mention/picker popups own Tab above and are excluded here.
     if (
       !editingQueuedMessage &&
-      keybindingPressed(QUEUE_MESSAGE_COMMAND, e, isDefaultQueueChord(e)) &&
+      keybindingPressed(QUEUE_MESSAGE_COMMAND, e.nativeEvent, isDefaultQueueChord(e)) &&
       !(slash || mentionOpen || pickerOpen)
     ) {
       const applies = queueShortcutApplies({

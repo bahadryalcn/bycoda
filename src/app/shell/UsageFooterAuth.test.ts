@@ -105,6 +105,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -433,6 +434,7 @@ it("does not commit a usage render for an equal host cache payload", async () =>
 
 it("rotates embedded sidebar providers every 25s and opens a tabbed popover with banked resets", async () => {
   vi.useFakeTimers();
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
   const now = Date.now();
   const claudeLimits: ProviderRateLimits = {
     ...connectedLimits("claude"),
@@ -535,6 +537,39 @@ it("rotates embedded sidebar providers every 25s and opens a tabbed popover with
   const updatedDialog = document.querySelector('[role="dialog"]')!;
   expect(updatedDialog.textContent).toContain("Codex");
   expect(updatedDialog.querySelectorAll('[role="listitem"]')).toHaveLength(1);
+});
+
+it("keeps the rail still in background and updates the same trigger after focus returns", async () => {
+  vi.useFakeTimers();
+  const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+  for (const provider of ["claude", "codex"] as const) {
+    setCachedRateLimits(provider, "default", {
+      ...connectedLimits(provider),
+      weekly: { usedPercent: provider === "codex" ? 92 : 30, windowMinutes: 10080, resetsAt: null },
+    });
+  }
+  await act(async () =>
+    root.render(
+      createElement(UsageFooter, { embedded: true, rail: true, providers: ["claude", "codex"] }),
+    ),
+  );
+  const trigger = button("Codex usage details");
+  await act(async () => vi.advanceTimersByTimeAsync(36_000));
+  expect(button("Codex usage details")).toBe(trigger);
+  focus.mockReturnValue(true);
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await act(async () => vi.advanceTimersByTimeAsync(12_000));
+  expect(button("Claude Code usage details")).toBe(trigger);
+  focus.mockReturnValue(false);
+  act(() => {
+    window.dispatchEvent(new Event("blur"));
+  });
+  await act(async () => vi.advanceTimersByTimeAsync(12_000));
+  expect(button("Claude Code usage details")).toBe(trigger);
+  await act(async () => trigger.click());
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Claude Code");
 });
 
 it("opens a tabbed popover from the single collapsed rail button without rotating", async () => {

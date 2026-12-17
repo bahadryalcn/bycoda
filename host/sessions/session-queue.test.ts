@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { StoreDatabase } from "../store-db";
 import { afterEach, expect, it, vi } from "vitest";
 import {
@@ -910,6 +913,130 @@ it("lists the attachment ids of saved queues without taking a lease", async () =
   expect(await queues.attachmentIds()).toEqual({ a: ["x", "y"], b: ["z"] });
   expect(await queues.attachmentIds(["b", "never"])).toEqual({ b: ["z"] });
   expect(await queues.get("a")).toEqual(before);
+});
+
+it("scopes attachmentIds queries on the reader path and fails closed on corrupt queue payloads", async () => {
+  const root = await mkdtemp(join(tmpdir(), "queue-attachments-"));
+  const db = new StoreDatabase(join(root, "host.db"));
+  try {
+    await db.exec("PRAGMA journal_mode=WAL");
+    const queues = new SessionQueues(db);
+    const file = (id: string) => ({
+      id,
+      name: id,
+      mimeType: "text/plain",
+      kind: "file" as const,
+      size: 1,
+    });
+    const withFiles = (id: string, ...ids: string[]) => ({
+      ...message(id),
+      attachments: ids.map(file),
+    });
+    await queues.change(
+      "target-a",
+      { messages: [] },
+      { messages: [withFiles("1", "x", "y"), withFiles("2", "x")] },
+      "pc",
+    );
+    await queues.change("target-b", { messages: [] }, { messages: [withFiles("3", "z")] }, "pc");
+    for (let index = 0; index < 12; index++) {
+      await queues.change(
+        `other-${index}`,
+        { messages: [] },
+        { messages: [withFiles(`m-${index}`, `f-${index}`)] },
+        "pc",
+      );
+    }
+    // Corrupt an unrelated queue row directly in SQLite: targeted lookups must not read it,
+    // while global orphan reconciliation and lookups targeting it must fail closed.
+    await db
+      .prepare("INSERT INTO session_queues(session_id, payload) VALUES (?, ?)")
+      .run("corrupt-other", "{");
+
+    const readScope = vi.spyOn(db, "readScope");
+    const scope = vi.spyOn(db, "scope");
+
+    // Hold the writer FIFO open: attachmentIds must answer via readScope without waiting.
+    let entered!: () => void;
+    let release!: () => void;
+    const holding = new Promise<void>((resolve) => (entered = resolve));
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const writer = db.scope(async () => {
+      entered();
+      await held;
+    });
+    await holding;
+    scope.mockClear();
+    readScope.mockClear();
+
+    try {
+      expect(await queues.attachmentIds(["target-a"])).toEqual({ "target-a": ["x", "y"] });
+      expect(await queues.attachmentIds(["target-a", "target-b", "missing", "target-a"])).toEqual({
+        "target-a": ["x", "y"],
+        "target-b": ["z"],
+      });
+      expect(await queues.attachmentIds([])).toEqual({});
+      await expect(queues.attachmentIds(["corrupt-other"])).rejects.toThrow();
+      await expect(queues.attachmentIds()).rejects.toThrow();
+      expect(readScope).toHaveBeenCalledTimes(5);
+      expect(scope).not.toHaveBeenCalled();
+    } finally {
+      release();
+      await writer;
+    }
+
+    // Malformed attachment shapes must also fail closed rather than returning invalid ids.
+    for (const payload of [
+      "{}",
+      JSON.stringify({ messages: "bad" }),
+      JSON.stringify({ messages: [{}] }),
+      JSON.stringify({ messages: [{ attachments: [{ id: "" }] }] }),
+      JSON.stringify({ messages: [{ attachments: [{ id: 123 }] }] }),
+    ]) {
+      await db
+        .prepare("UPDATE session_queues SET payload=? WHERE session_id='corrupt-other'")
+        .run(payload);
+      await expect(queues.attachmentIds(["corrupt-other"])).rejects.toThrow();
+      await expect(queues.attachmentIds()).rejects.toThrow();
+    }
+
+    // Removing the corrupt row restores global orphan reconciliation across every saved queue.
+    await db.prepare("DELETE FROM session_queues WHERE session_id='corrupt-other'").run();
+    const all = await queues.attachmentIds();
+    expect(Object.keys(all)).toHaveLength(14);
+    expect(all["target-a"]).toEqual(["x", "y"]);
+    expect(all["target-b"]).toEqual(["z"]);
+    expect(all["other-0"]).toEqual(["f-0"]);
+
+    // A session key that matches an Object prototype property is still an own JSON key.
+    await db
+      .prepare("INSERT INTO session_queues(session_id,payload) VALUES(?,?)")
+      .run("__proto__", JSON.stringify({ messages: [{ attachments: [{ id: "retained" }] }] }));
+    expect(Object.entries(await queues.attachmentIds(["__proto__"]))).toEqual([
+      ["__proto__", ["retained"]],
+    ]);
+
+    // Verify both single-id and multi-id targeted queries use the primary key index.
+    const singlePlan = await db
+      .prepare(
+        "EXPLAIN QUERY PLAN SELECT session_id, payload FROM session_queues WHERE session_id=?",
+      )
+      .all("target-a");
+    expect(
+      singlePlan.some((row) => String(row.detail).includes("SEARCH session_queues USING INDEX")),
+    ).toBe(true);
+    const multiPlan = await db
+      .prepare(
+        "EXPLAIN QUERY PLAN SELECT session_id, payload FROM session_queues WHERE session_id IN (SELECT value FROM json_each(?))",
+      )
+      .all(JSON.stringify(["target-a", "target-b"]));
+    expect(
+      multiPlan.some((row) => String(row.detail).includes("SEARCH session_queues USING INDEX")),
+    ).toBe(true);
+  } finally {
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 const report = (id: string) => ({

@@ -157,7 +157,12 @@ export function conversationToolsAcpServers(
   provider?: string,
 ) {
   if (!bridge) return [];
-  const servers = [
+  const servers: {
+    name: string;
+    command: string;
+    args: string[];
+    env: { name: string; value: string }[];
+  }[] = [
     {
       name: "bycoda-conversation",
       command: bridge.command,
@@ -195,7 +200,11 @@ export function conversationToolsAcpServers(
       name: BYKIT_MCP_SERVER_NAME,
       command: bridge.bykitMcp.command,
       args: [...bridge.bykitMcp.args],
-      env: [],
+      env:
+        provider &&
+        /^(antigravity|gemini|grok|cursor|windsurf|hermes|pi|omp|fx|generic-acp)$/.test(provider)
+          ? [{ name: "BYKIT_AGENT", value: provider }]
+          : [],
     });
   }
   return servers;
@@ -245,7 +254,11 @@ function withBykitMcpArgs(
     ) {
       return args;
     }
-    const server = { command: bykitMcp.command, args: [...bykitMcp.args] };
+    const server = {
+      command: bykitMcp.command,
+      args: [...bykitMcp.args],
+      env: { BYKIT_AGENT: "claude" },
+    };
     const index = args.lastIndexOf("--mcp-config");
     const parsed = index >= 0 ? parseJsonRecord(args[index + 1]) : undefined;
     if (parsed && index >= 0) {
@@ -289,6 +302,8 @@ function withBykitMcpArgs(
       // Codex forwards only selected environment variables to stdio servers.
       "-c",
       `mcp_servers.${BYKIT_MCP_SERVER_NAME}.env.BYKIT_HOST_GUIDED="1"`,
+      "-c",
+      `mcp_servers.${BYKIT_MCP_SERVER_NAME}.env.BYKIT_AGENT="codex"`,
       ...args,
     ];
   }

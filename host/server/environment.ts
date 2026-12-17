@@ -1,4 +1,7 @@
-import { ASSISTANT_BACKGROUND_SNAPSHOT } from "../../src/shared/model/host-contracts/assistant";
+import {
+  ASSISTANT_BACKGROUND_SNAPSHOT,
+  ASSISTANT_PASSIVE_PROFILE,
+} from "../../src/shared/model/host-contracts/assistant";
 import { VOICE_ROUTING_CAPABILITY } from "../../src/shared/model/voiceRouting";
 import {
   HOST_OPERATOR_CAPABILITY,
@@ -36,7 +39,10 @@ import {
   PULL_REQUESTS_STREAM_CAPABILITY,
   PULL_REQUESTS_WRITE_CAPABILITY,
 } from "../../src/shared/model/host-contracts/pull-requests";
-import { COMPOSER_DRAFTS_CAPABILITY } from "../../src/shared/model/host-contracts/composer-drafts";
+import {
+  COMPOSER_DRAFTS_CAPABILITY,
+  COMPOSER_DRAFTS_SCOPED_CAPABILITY,
+} from "../../src/shared/model/host-contracts/composer-drafts";
 import { DESKTOP_IMPORT_CAPABILITY } from "../../src/shared/model/host-contracts/desktop-import";
 import { EDITOR_DRAFTS_CAPABILITY } from "../../src/shared/model/host-contracts/editor-drafts";
 import { HARNESS_COMMAND_CAPABILITY } from "../../src/shared/model/host-contracts/harness-command";
@@ -151,6 +157,7 @@ export function createEnvironmentRuntime(
         "devices.holder.v1",
         "assistant.v1",
         ASSISTANT_BACKGROUND_SNAPSHOT,
+        ASSISTANT_PASSIVE_PROFILE,
         VOICE_ROUTING_CAPABILITY,
         "desktop.control.v1",
         HOST_WS_READ_CAPABILITY,
@@ -407,6 +414,7 @@ export function createEnvironmentRuntime(
         HOST_USAGE_ROWS,
         HOST_USAGE_LEDGER_CAPABILITY,
         COMPOSER_DRAFTS_CAPABILITY,
+        COMPOSER_DRAFTS_SCOPED_CAPABILITY,
         SESSION_REMINDERS_CAPABILITY,
         NOTES_ASSETS_CAPABILITY,
         DESKTOP_IMPORT_CAPABILITY,

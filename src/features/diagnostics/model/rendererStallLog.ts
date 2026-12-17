@@ -3,7 +3,10 @@ import { elapsedSince, isoTimestamp, monotonicNow } from "../../../shared/lib/ti
 import { recordUiLog } from "./uiLogBuffer";
 
 const MIN_STALL_MS = 500;
+const SLOW_KEYBOARD_HANDLER_MS = 100;
 const LOG_INTERVAL_MS = 5_000;
+const RECENT_KEYBOARD_TIMING_LIMIT = 16;
+const SAFE_KEYBOARD_ACTION = /^[a-z0-9][a-z0-9_-]{0,47}$/;
 const SCRIPT_KINDS = new Set([
   "classic-script",
   "module-script",
@@ -12,6 +15,101 @@ const SCRIPT_KINDS = new Set([
   "resolve-promise",
   "reject-promise",
 ]);
+
+export interface WorkspaceKeyboardTiming {
+  startedAt: number;
+  endedAt: number;
+  totalMs: number;
+  settingsMs: number;
+  resolveMs: number;
+  actionMs: number;
+  /** Fixed, content-free action slug (never raw key characters or user input). */
+  action: string;
+  matched: boolean;
+  repeat: boolean;
+}
+
+const recentKeyboardTimings: WorkspaceKeyboardTiming[] = [];
+let lastSlowKeyboardLogAt: number | undefined;
+
+function safeKeyboardAction(action: string): string {
+  return SAFE_KEYBOARD_ACTION.test(action) ? action : "unknown";
+}
+
+/** Clears cached keyboard timing state between isolated tests. */
+export function resetWorkspaceKeyboardTimingForTests(): void {
+  recentKeyboardTimings.length = 0;
+  lastSlowKeyboardLogAt = undefined;
+}
+
+/**
+ * Records timing for one workspace keyboard handler pass without raw key data.
+ * Keeps a bounded ring of recent samples for stall correlation and logs a throttled warning
+ * when the synchronous handler itself exceeds {@link SLOW_KEYBOARD_HANDLER_MS}.
+ */
+export function recordWorkspaceKeyboardTiming(
+  timing: WorkspaceKeyboardTiming,
+  log = recordUiLog,
+): void {
+  const stored: WorkspaceKeyboardTiming = {
+    startedAt: timing.startedAt,
+    endedAt: timing.endedAt,
+    totalMs: Math.max(0, timing.totalMs),
+    settingsMs: Math.max(0, timing.settingsMs),
+    resolveMs: Math.max(0, timing.resolveMs),
+    actionMs: Math.max(0, timing.actionMs),
+    action: safeKeyboardAction(timing.action),
+    matched: timing.matched,
+    repeat: timing.repeat,
+  };
+  recentKeyboardTimings.push(stored);
+  if (recentKeyboardTimings.length > RECENT_KEYBOARD_TIMING_LIMIT) {
+    recentKeyboardTimings.shift();
+  }
+  if (stored.totalMs < SLOW_KEYBOARD_HANDLER_MS) return;
+  if (
+    lastSlowKeyboardLogAt !== undefined &&
+    elapsedSince(lastSlowKeyboardLogAt, stored.endedAt) < LOG_INTERVAL_MS
+  ) {
+    return;
+  }
+  lastSlowKeyboardLogAt = stored.endedAt;
+  log("warn", "ui.input", "slow keyboard handler", {
+    action: stored.action,
+    matched: stored.matched,
+    repeat: stored.repeat,
+    totalMs: Math.round(stored.totalMs),
+    settingsMs: Math.round(stored.settingsMs),
+    resolveMs: Math.round(stored.resolveMs),
+    actionMs: Math.round(stored.actionMs),
+  });
+}
+
+function recentKeyboardFields(entry: PerformanceEntry) {
+  if (recentKeyboardTimings.length === 0) return {};
+  const entryEnd = entry.startTime + entry.duration;
+  let timing: WorkspaceKeyboardTiming | undefined;
+  for (const candidate of recentKeyboardTimings) {
+    if (candidate.endedAt < entry.startTime || candidate.startedAt > entryEnd) continue;
+    if (
+      !timing ||
+      candidate.totalMs > timing.totalMs ||
+      (candidate.totalMs === timing.totalMs && candidate.endedAt >= timing.endedAt)
+    ) {
+      timing = candidate;
+    }
+  }
+  if (!timing) return {};
+  return {
+    keyboardAction: timing.action,
+    keyboardMatched: timing.matched,
+    keyboardRepeat: timing.repeat,
+    keyboardTotalMs: Math.round(timing.totalMs),
+    keyboardSettingsMs: Math.round(timing.settingsMs),
+    keyboardResolveMs: Math.round(timing.resolveMs),
+    keyboardActionMs: Math.round(timing.actionMs),
+  };
+}
 
 function longestScriptFields(entry: PerformanceEntry) {
   const { scripts } = entry as PerformanceEntry & {
@@ -68,6 +166,7 @@ export function startRendererStallLog(log = recordUiLog): (() => void) | undefin
       visible: document.visibilityState === "visible",
       focused: document.hasFocus(),
       ...(frame ? { ...frameMetrics(entry), ...longestScriptFields(entry) } : {}),
+      ...recentKeyboardFields(entry),
     });
   });
   try {

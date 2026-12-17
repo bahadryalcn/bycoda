@@ -423,6 +423,47 @@ it("pins legacy queue exports instead of guessing whether their offline editor s
   clock.now += ATTACHMENT_GRACE_MS * 100;
   expect(await ownership.collect()).toEqual([]);
 });
+it("validates queue ownership and empty exposures without waiting behind a writer", async () => {
+  const { store, ownership } = setup();
+  await ownership.ready;
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const writer = store.db.scope(async () => {
+    entered.resolve();
+    await release.promise;
+  });
+  await entered.promise;
+  const claim = { ownerId: "queue-view", claimId: "generation" };
+  const work = Promise.all([
+    ownership.validateExposure(claim),
+    ownership.expose("device-B", [], claim),
+    ownership.expose("legacy-reader", [], {}),
+  ]);
+  const timeout = Promise.withResolvers<string>();
+  const timer = setTimeout(() => timeout.resolve("blocked"), 1000);
+  try {
+    expect(await Promise.race([work, timeout.promise])).toEqual([undefined, undefined, undefined]);
+  } finally {
+    clearTimeout(timer);
+    release.resolve();
+    await writer;
+    await work;
+  }
+});
+
+it("rejects revoked validation even inside an existing read lease", async () => {
+  const { store, ownership } = setup();
+  await ownership.ready;
+  await store.db.readScope(async () => {
+    await expect(
+      store.db.withAuthorization(
+        () => false,
+        () => ownership.validateExposure({}),
+      ),
+    ).rejects.toThrow("Request authorization was revoked.");
+  });
+});
+
 it("exposes an empty attachment list without a writer transaction", async () => {
   const { store, ownership } = setup();
   await ownership.ready;
@@ -627,4 +668,120 @@ it("recovers and releases a queue claim after its response was lost before the c
     });
   clock.now += ATTACHMENT_GRACE_MS + 10000;
   expect(await ownership.collect()).toEqual([ids[0]]);
+});
+
+it("skips redundant transactions, SQLite writes and legacy disk checks on repeated claims and exposes", async () => {
+  const { ownership, store, clock, upload } = setup();
+  const batch = Array.from(
+    { length: 20 },
+    (_, index) => `dddddddd-dddd-4ddd-8ddd-${index.toString(16).padStart(12, "0")}`,
+  );
+  await ownership.ready;
+
+  const execSpy = vi.spyOn(store.db, "exec");
+  const runManySpy = vi.spyOn(store.db, "runMany");
+  await ownership.claim("device-A", { ids: batch, ownerId: "draft-A", claimId: "gen-1" });
+  expect(execSpy.mock.calls.map(([sql]) => sql)).toEqual(["BEGIN IMMEDIATE", "COMMIT"]);
+  expect(runManySpy).toHaveBeenCalledTimes(2);
+
+  // Even if files appear on disk after tracking began, re-claiming must never re-stat or flip legacy=1,
+  // and repeated claims within the refresh window must open zero transactions and write zero rows.
+  mkdirSync(store.attachmentDir, { recursive: true });
+  writeFileSync(attachmentPath(store, batch[0]), "appeared");
+  const changesBefore = Number(
+    (await store.db.prepare("SELECT total_changes() AS changes").get())?.changes,
+  );
+  execSpy.mockClear();
+  runManySpy.mockClear();
+  for (let i = 0; i < 10; i++) {
+    await ownership.claim("device-A", { ids: batch, ownerId: "draft-A", claimId: "gen-1" });
+    await ownership.expose("device-A", batch, { ownerId: "draft-A", claimId: "gen-1" });
+  }
+  expect(execSpy).not.toHaveBeenCalled();
+  expect(runManySpy).not.toHaveBeenCalled();
+  expect(Number((await store.db.prepare("SELECT total_changes() AS changes").get())?.changes)).toBe(
+    changesBefore,
+  );
+  expect(
+    (
+      await store.db
+        .prepare("SELECT legacy FROM attachment_ownership_files WHERE id=?")
+        .get(batch[0])
+    )?.legacy,
+  ).toBe(0);
+
+  // Complete files with an existing claim remain non-expiring and require zero writes even days later.
+  await upload(ids[0], "draft-complete", true);
+  clock.now += ATTACHMENT_GRACE_MS * 2;
+  const completeChangesBefore = Number(
+    (await store.db.prepare("SELECT total_changes() AS changes").get())?.changes,
+  );
+  execSpy.mockClear();
+  await ownership.claim("device-A", { ids: [ids[0]], ownerId: "draft-complete" });
+  expect(execSpy).not.toHaveBeenCalled();
+  expect(Number((await store.db.prepare("SELECT total_changes() AS changes").get())?.changes)).toBe(
+    completeChangesBefore,
+  );
+  // The complete file stays protected while the expired incomplete batch[0] (still legacy=0) is collected.
+  expect(await ownership.collect()).toEqual([batch[0]]);
+  expect(existsSync(attachmentPath(store, ids[0]))).toBe(true);
+
+  // Stale or duplicate releases for non-existent claims open zero transactions and write zero rows.
+  execSpy.mockClear();
+  await ownership.release("device-B", { ids: batch, ownerId: "draft-A", claimId: "gen-1" });
+  await ownership.release("device-A", { ids: batch, ownerId: "draft-A", claimId: "missing" });
+  expect(execSpy).not.toHaveBeenCalled();
+});
+
+it("renews incomplete-file claims after the refresh window so active partial uploads survive past grace", async () => {
+  const { ownership, clock, upload, store } = setup();
+  await upload(ids[0], "partial", false);
+
+  clock.now += 6 * 24 * 60 * 60 * 1000;
+  await ownership.claim("device-A", { ids: [ids[0]], ownerId: "partial" });
+
+  // 8 days since upload, 2 days since renewal: must still be protected.
+  clock.now += 2 * 24 * 60 * 60 * 1000;
+  expect(await ownership.collect()).toEqual([]);
+  expect(existsSync(attachmentPath(store, ids[0]))).toBe(true);
+
+  // Past grace after the last renewal: expires and collects.
+  clock.now += ATTACHMENT_GRACE_MS + 10_000;
+  expect(await ownership.collect()).toEqual([ids[0]]);
+  expect(existsSync(attachmentPath(store, ids[0]))).toBe(false);
+});
+
+it("serves claims() on the read pool without waiting behind a writer and rejects revoked nested reads", async () => {
+  const { store, ownership } = setup();
+  await ownership.claim("device-A", { ids: [ids[0]], ownerId: "reader", claimId: "gen" });
+
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const writer = store.db.scope(async () => {
+    entered.resolve();
+    await release.promise;
+  });
+  await entered.promise;
+  const timeout = Promise.withResolvers<string>();
+  const timer = setTimeout(() => timeout.resolve("blocked"), 1000);
+  const read = ownership.claims("device-A", { ownerId: "reader" });
+  try {
+    expect(await Promise.race([read, timeout.promise])).toEqual({
+      claims: [{ id: ids[0], claimId: "gen" }],
+    });
+  } finally {
+    clearTimeout(timer);
+    release.resolve();
+    await writer;
+    await read;
+  }
+
+  await store.db.readScope(async () => {
+    await expect(
+      store.db.withAuthorization(
+        () => false,
+        () => ownership.claims("device-A", { ownerId: "reader" }),
+      ),
+    ).rejects.toThrow("Request authorization was revoked.");
+  });
 });

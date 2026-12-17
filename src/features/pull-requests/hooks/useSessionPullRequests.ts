@@ -5,13 +5,33 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useContext } from "react";
+import { useContext, useSyncExternalStore } from "react";
+import {
+  localHostIdentity,
+  localHostIndexed,
+  localHostProject,
+  localHostSessionRow,
+  sameLocalHostFolder,
+} from "../../connections/public/localHost";
+import { parseRemotePath } from "../../connections/public/remoteProjects";
+import {
+  hostSessionBinding,
+  subscribeHostSessionBindings,
+} from "../../connections/public/sessionExecutionBinding";
+import {
+  useRemoteSessionBindings,
+  type RemoteSessionBindings,
+} from "../../connections/public/useRemoteSessionBinding";
 import type {
   PullRequestWatch,
   SessionPullRequestLink,
 } from "../../../shared/model/host-contracts/pull-requests";
 import { pullRequestRequest } from "../model/pullRequestClient";
-import { pullRequestKeys, pullRequestLinksQuery } from "../model/pullRequestQueries";
+import {
+  isSessionLinksQueryRefused,
+  pullRequestKeys,
+  pullRequestLinksQuery,
+} from "../model/pullRequestQueries";
 import {
   linkSummary,
   sessionSummaries,
@@ -40,9 +60,41 @@ export async function setPullRequestWatch(client: QueryClient, change: WatchChan
     ...(change.until ? { until: change.until } : {}),
   });
   void client
-    .invalidateQueries({ queryKey: pullRequestKeys.part(change.cwd, "links") })
+    .invalidateQueries({
+      queryKey: pullRequestKeys.part(change.cwd, "links"),
+      predicate: (query) => !isSessionLinksQueryRefused(query),
+    })
     .catch(() => {});
   return result;
+}
+
+/**
+ * Resolves the Host session ID for `(cwd, shellId)` when the session is eligible to be read
+ * under `cwd`, returning `undefined` when local or remote identity already proves the tab is
+ * unsent/unbound or belongs to another project (preserving project auth without doomed RPCs).
+ */
+export function resolvePullRequestSessionId(
+  cwd: string | undefined,
+  shellId: string | undefined,
+  bindings: RemoteSessionBindings,
+): string | undefined {
+  if (!cwd || !shellId) return undefined;
+  const bound = bindings.sessionFor(shellId);
+  const remote = parseRemotePath(cwd);
+  if (remote) {
+    if (bound) return bound;
+    if (bindings.shellFor(shellId) || bindings.hasRemoteSession(cwd, shellId)) return shellId;
+    return bindings.readable ? undefined : shellId;
+  }
+  const sessionId = bound ?? shellId;
+  if (localHostIdentity()) {
+    const row = localHostSessionRow(sessionId);
+    const project = localHostProject(cwd);
+    if (row && project && !sameLocalHostFolder(row.projectId, project.id)) return undefined;
+    if (localHostIndexed() && !row && hostSessionBinding({ id: sessionId, cwd })?.created === false)
+      return undefined;
+  }
+  return sessionId;
 }
 
 /**
@@ -55,10 +107,19 @@ export function useSessionPullRequests(input: {
   sessionId: string | undefined;
   links?: boolean;
 }) {
-  const { cwd, sessionId, links = true } = input;
+  const { cwd, sessionId: shellId, links = true } = input;
+  const bindings = useRemoteSessionBindings();
+  // A change anywhere in the Host index should only redraw this tab if its binding moved.
+  const sessionId = useSyncExternalStore(
+    subscribeHostSessionBindings,
+    () => resolvePullRequestSessionId(cwd, shellId, bindings),
+    () => undefined,
+  );
   usePullRequestInterest(cwd, "project", !!sessionId);
   const client = useQueryClient();
-  const query = useQuery(pullRequestLinksQuery(cwd, sessionId, links && !!sessionId));
+  // Disabled observers still see cached data. An unresolved tab must not select the
+  // project-wide "*" key and expose another session's watch controls.
+  const query = useQuery(pullRequestLinksQuery(cwd, sessionId ?? "", links && !!sessionId));
   const summaries = query.data?.map(linkSummary) ?? NONE;
   const watch = useMutation({
     mutationFn: (change: WatchChange) => setPullRequestWatch(client, change),

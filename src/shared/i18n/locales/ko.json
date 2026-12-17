@@ -618,6 +618,8 @@
   "remaining": "남음",
   "used": "사용됨",
   "{p0} window": "{p0} 구간",
+  "Grok did not report a usage percentage.": "Grok에서 사용률을 제공하지 않았습니다.",
+  "Plan changed": "요금제 변경됨",
   "Banked resets": "보유 중인 초기화",
   "{p0} available": "{p0}개 사용 가능",
   "Available banked resets": "사용 가능한 보유 초기화",

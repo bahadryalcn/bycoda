@@ -111,6 +111,7 @@ function setup() {
     projects: { project: async () => ({ cwd: "/repo" }), resolveWorktree: async (root) => root },
     sessions: {
       session: async () => ({ projectId: "p1", session: { cwd: "/repo", worktreeCwd: "" } }),
+      membership: async () => ({ projectId: "p1" }),
     },
     now: () => NOW,
     streamId: "stream",

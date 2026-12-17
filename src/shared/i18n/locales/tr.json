@@ -1348,6 +1348,8 @@
   "remaining": "kalan",
   "used": "kullanılmış",
   "{p0} window": "{p0} penceresi",
+  "Grok did not report a usage percentage.": "Grok kullanım yüzdesini bildirmedi.",
+  "Plan changed": "Plan değişti",
   "Banked resets": "Biriktirilmiş sıfırlama hakları",
   "reset": "sıfırlama",
   "Available banked resets": "Kullanılabilir biriktirilmiş sıfırlama hakları",
