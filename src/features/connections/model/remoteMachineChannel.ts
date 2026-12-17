@@ -10,7 +10,11 @@ import type {
 import { remoteBackoffDelay, withBackoffJitter } from "./remotePollingPolicy";
 import { cachedRemoteCapabilities, mayStartTunnel, remoteRequest } from "./connections";
 import { startPerformanceSpan } from "../../../shared/lib/performanceTrace";
-import { subscribeRemoteRecovered } from "./remoteHealth";
+import {
+  isBackgroundPollingSuspended,
+  subscribeBackgroundPollingState,
+  subscribeRemoteRecovered,
+} from "./remoteHealth";
 import {
   isMachineFocused,
   subscribeMachineFocused,
@@ -112,6 +116,8 @@ type Channel = {
   wsSlotWake?: () => void;
   /** Streams that failed in their consumer; they stay on HTTP until the route resets. */
   wsExcluded?: Set<string>;
+  /** Paused while background polling is suspended for this machine; resumes on recovery or opt-in. */
+  suspended?: boolean;
 };
 const channels = new Map<string, Channel>();
 type NativeRoute = {
@@ -193,6 +199,10 @@ const WS_RETRY_MAX_MS = 300_000;
 /** A route this long ready again counts as recovered: the retry ladder starts over. */
 const WS_STABLE_MS = 10_000;
 
+function channelSuspended(machineId: string): boolean {
+  return isBackgroundPollingSuspended(environmentForMachine(machineId));
+}
+
 function clearWsRetry(channel: Channel) {
   if (channel.wsRetryTimer) clearTimeout(channel.wsRetryTimer);
   channel.wsRetryTimer = undefined;
@@ -205,12 +215,20 @@ function rearmWs(channel: Channel) {
 /** Bounded exponential retry: a fallback that HTTP absorbed never raises a recovery event. */
 function scheduleWsRetry(machineId: string, channel: Channel) {
   clearWsRetry(channel);
+  if (channelSuspended(machineId)) {
+    channel.suspended = true;
+    return;
+  }
   const attempts = channel.wsRetryAttempts ?? 0;
   channel.wsRetryAttempts = attempts + 1;
   const delay = withBackoffJitter(Math.min(WS_RETRY_MAX_MS, WS_RETRY_BASE_MS * 2 ** attempts));
   channel.wsRetryTimer = setTimeout(() => {
     channel.wsRetryTimer = undefined;
     if (channel.stopped || channels.get(machineId) !== channel || !channel.wsFailed) return;
+    if (channelSuspended(machineId)) {
+      channel.suspended = true;
+      return;
+    }
     rearmWs(channel);
     // A held poll must be replaced to hand the covered streams to WebSocket; an
     // idle channel opens it on its next poll, which keeps its own failure back-off.
@@ -323,6 +341,30 @@ function startWake() {
     for (const [machineId, channel] of channels) {
       const environment = environmentForMachine(machineId);
       if (environmentId && environment && environment !== environmentId) continue;
+      if (channelSuspended(machineId)) {
+        channel.suspended = true;
+        clearWsRetry(channel);
+        if (channel.timer) {
+          clearTimeout(channel.timer);
+          channel.timer = undefined;
+        }
+        if (reset) {
+          releaseWs(channel);
+          const route = nativeRoutes.get(machineId);
+          if (route) {
+            nativeRoutes.delete(machineId);
+            void route.runtime.close().catch(() => {});
+          }
+          rearmWs(channel);
+          channel.wsRetryAttempts = 0;
+          channel.wsExcluded = undefined;
+          channel.epoch++;
+          channel.refreshPending = true;
+          channel.activePoll = undefined;
+          channel.polling = false;
+        }
+        continue;
+      }
       // A window focus is no news about a down machine nobody works in; its rare check stands.
       if (
         !environmentId &&
@@ -377,6 +419,41 @@ function startWake() {
   const onWake = () => wake();
   const onOnline = () => wake(undefined, false, true);
   const stopFocus = subscribeMachineFocused((environmentId) => wake(environmentId));
+  const stopPollingState = subscribeBackgroundPollingState(() => {
+    for (const [machineId, channel] of channels) {
+      if (channelSuspended(machineId)) {
+        channel.suspended = true;
+        clearWsRetry(channel);
+        if (channel.timer) {
+          clearTimeout(channel.timer);
+          channel.timer = undefined;
+        }
+        if (channel.wsRoute && channel.wsRoute.runtime.state?.transport !== "ready")
+          releaseWs(channel);
+      } else if (channel.suspended) {
+        channel.suspended = false;
+        channel.failures = 0;
+        rearmWs(channel);
+        channel.wsRetryAttempts = 0;
+        channel.refreshPending = true;
+        if (channel.polling) refreshDemand(machineId, channel);
+        else if (!channel.timer) {
+          // Defer one tick so a synchronous `subscribeRemoteRecovered` wake in the same
+          // `notifyRemoteRecovered` call replaces this timer instead of opening WS twice.
+          channel.timer = setTimeout(() => {
+            channel.timer = undefined;
+            if (channel.stopped || channel.polling || !channel.subscribers.size) return;
+            if (channelSuspended(machineId)) {
+              channel.suspended = true;
+              return;
+            }
+            if (!hasHttpDemand(transportDemand(machineId, channel), channel)) return;
+            void poll(machineId, channel);
+          }, 0);
+        }
+      }
+    }
+  });
   const stopAppForeground =
     typeof window !== "undefined" ? subscribeAppForeground(onWake) : undefined;
   if (typeof window !== "undefined") {
@@ -387,6 +464,7 @@ function startWake() {
     unsubscribe();
     stopInvalidation();
     stopFocus();
+    stopPollingState();
     if (typeof window !== "undefined") {
       stopAppForeground?.();
       window.removeEventListener("online", onOnline);
@@ -623,6 +701,7 @@ function transportDemand(machineId: string, channel: Channel): MachineChangesReq
   const environmentId = environmentForMachine(machineId);
   const enabled =
     !channel.wsFailed &&
+    !channelSuspended(machineId) &&
     environmentId &&
     cachedRemoteCapabilities(environmentId)?.includes("transport.ws.sessions.v2");
   const desired = new Set<string>();
@@ -1016,6 +1095,10 @@ function deliver(channel: Channel, changes: MachineChanges, reset: boolean, sequ
 
 /** Update the native union immediately without starting a second held poll. */
 function refreshDemand(machineId: string, channel: Channel) {
+  if (channelSuspended(machineId)) {
+    channel.suspended = true;
+    return;
+  }
   const key = demandKey(transportDemand(machineId, channel));
   if (key === channel.sentDemand) return;
   channel.demandVersion++;
@@ -1074,6 +1157,11 @@ function refreshDemand(machineId: string, channel: Channel) {
 
 function schedule(machineId: string, channel: Channel, delay = 0) {
   if (channel.stopped || channel.polling || channel.timer || !channel.subscribers.size) return;
+  if (channelSuspended(machineId)) {
+    channel.suspended = true;
+    return;
+  }
+  channel.suspended = false;
   if (!hasHttpDemand(transportDemand(machineId, channel), channel)) return;
   channel.timer = setTimeout(() => {
     channel.timer = undefined;
@@ -1083,6 +1171,11 @@ function schedule(machineId: string, channel: Channel, delay = 0) {
 
 async function poll(machineId: string, channel: Channel) {
   if (channel.stopped || channel.polling || !channel.subscribers.size) return;
+  if (channelSuspended(machineId)) {
+    channel.suspended = true;
+    return;
+  }
+  channel.suspended = false;
   channel.polling = true;
   const self = {};
   channel.activePoll = self;
@@ -1139,6 +1232,12 @@ async function poll(machineId: string, channel: Channel) {
       }
     }
     channel.failures = Math.min(6, channel.failures + 1);
+    if (channelSuspended(machineId)) {
+      channel.suspended = true;
+      releaseWs(channel);
+      clearWsRetry(channel);
+      return;
+    }
     const environmentId = environmentForMachine(machineId);
     // A machine nobody works in is not asked every 30 s while it stays down.
     delay =

@@ -1,16 +1,22 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
+  applyRemoteConnection,
   forgetRemoteConnection,
+  isBackgroundPollingSuspended,
   notifyRemoteRecovered,
   readRemoteConnection,
   remotePollDue,
   reportRemoteLoad,
   resetRemoteConnection,
   resetRemoteHealth,
+  subscribeBackgroundPollingState,
   subscribeRemoteRecovered,
   TIMEOUTS_BEFORE_UNREACHABLE,
 } from "./remoteHealth";
+import { saveRemoteAutoReconnect } from "../../settings/model/settings";
+import { pauseConnectionRecovery } from "./remoteLifecycle";
+import { isNoActiveSshTunnelError } from "./remoteFailure";
 import { monotonicNow } from "../../../shared/lib/time/timestamps";
 import { remotePath } from "./remoteProjects";
 import { setMachineEnabled } from "./machineEnabled";
@@ -526,4 +532,68 @@ it("counts a request this computer refused before sending as neither an outage n
   expect(readRemoteConnection("env").status).toBe("unreachable");
   expect(recovered).not.toHaveBeenCalled();
   stop();
+});
+
+it("suspends background polling while automatic reconnect is off or native confirmed a dead tunnel, and clears on recovery", () => {
+  const noTunnel = "Machine is unreachable. No active SSH tunnel.";
+  const autoOff = "Machine is unreachable. Automatic reconnect is off; reconnect it yourself.";
+  expect(isNoActiveSshTunnelError(noTunnel)).toBe(true);
+  expect(isNoActiveSshTunnelError(`RPC_WS_SSH: ${noTunnel}`)).toBe(true);
+  expect(isNoActiveSshTunnelError(autoOff)).toBe(true);
+  expect(isNoActiveSshTunnelError(`RPC_WS_SSH: ${autoOff}`)).toBe(true);
+  expect(isNoActiveSshTunnelError(down)).toBe(false);
+
+  const changes = vi.fn();
+  const stop = subscribeBackgroundPollingState(changes);
+  try {
+    saveRemoteAutoReconnect(false);
+    recordRemoteConnection("env", down);
+    expect(isBackgroundPollingSuspended("env")).toBe(true);
+    expect(remotePollDue(project)).toBe(false);
+    vi.advanceTimersByTime(60 * 60_000);
+    expect(remotePollDue(project)).toBe(false);
+
+    // Turning automatic reconnect back on clears suspension when no dead tunnel was confirmed.
+    saveRemoteAutoReconnect(true);
+    expect(isBackgroundPollingSuspended("env")).toBe(false);
+
+    // A confirmed dead SSH tunnel (`SSH_TUNNEL_NOT_OPEN`, legacy `AUTO_RECONNECT_OFF`, or `tunnel-exit`)
+    // suspends background `allowConnect: false` polling even while automatic reconnect is enabled.
+    recordRemoteConnection("env", noTunnel);
+    expect(isBackgroundPollingSuspended("env")).toBe(true);
+    expect(remotePollDue(project)).toBe(false);
+
+    // Manual recovery clears both outage and dead-tunnel suspension.
+    notifyRemoteRecovered("env");
+    expect(isBackgroundPollingSuspended("env")).toBe(false);
+    expect(remotePollDue(project)).toBe(true);
+
+    // Legacy AUTO_RECONNECT_OFF wording also suspends until recovery.
+    recordRemoteConnection("env", autoOff);
+    expect(isBackgroundPollingSuspended("env")).toBe(true);
+    notifyRemoteRecovered("env");
+    expect(isBackgroundPollingSuspended("env")).toBe(false);
+
+    // A tunnel exit suspends background polling until an explicit/user request succeeds (`ok`).
+    applyRemoteConnection("env", {
+      type: "tunnel-exit",
+      exitCode: 255,
+      stderr: "",
+      at: Date.now(),
+    });
+    expect(isBackgroundPollingSuspended("env")).toBe(true);
+    recordRemoteConnection("env");
+    expect(isBackgroundPollingSuspended("env")).toBe(false);
+
+    // Paused recovery also suspends background polling until reset or recovered.
+    recordRemoteConnection("env", down);
+    pauseConnectionRecovery("env");
+    expect(isBackgroundPollingSuspended("env")).toBe(true);
+    resetRemoteConnection("env");
+    expect(isBackgroundPollingSuspended("env")).toBe(false);
+    expect(changes).toHaveBeenCalled();
+  } finally {
+    saveRemoteAutoReconnect(true);
+    stop();
+  }
 });

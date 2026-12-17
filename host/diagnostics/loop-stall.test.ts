@@ -1,8 +1,12 @@
+import { spawn } from "node:child_process";
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { channel } from "node:diagnostics_channel";
+import { channel, tracingChannel } from "node:diagnostics_channel";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+import { execFileAsync } from "../../src/shared/lib/processExecution.node";
+import { GitExecPool } from "../git/git-exec-pool";
+import { registerHostProcessExecution } from "../git/host-process-execution";
 import {
   inflightRpcSummary,
   setStallProfilesEnabled,
@@ -284,4 +288,35 @@ it("names the RPCs still open, oldest first, for a stuck shutdown", () => {
   newer();
   held();
   expect(inflightRpcSummary(now)).toBe("");
+});
+
+it("records zero main-thread spawn events for worker-offloaded launches while direct spawns still report", async () => {
+  const pool = new GitExecPool();
+  const unregister = registerHostProcessExecution(pool);
+  const spawns = tracingChannel("child_process.spawn");
+  let mainThreadSpawns = 0;
+  const onStart = () => {
+    mainThreadSpawns++;
+  };
+  spawns.start.subscribe(onStart);
+  try {
+    const offloaded = await execFileAsync(process.execPath, ["-e", "process.stdout.write('ok')"], {
+      windowsHide: true,
+      timeout: 10_000,
+      lane: "background",
+    });
+    expect(offloaded.stdout).toBe("ok");
+    expect(mainThreadSpawns).toBe(0);
+
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn(process.execPath, ["-e", ""], { windowsHide: true, stdio: "ignore" });
+      child.once("error", reject);
+      child.once("exit", () => resolve());
+    });
+    expect(mainThreadSpawns).toBe(1);
+  } finally {
+    spawns.start.unsubscribe(onStart);
+    unregister();
+    await pool.close();
+  }
 });

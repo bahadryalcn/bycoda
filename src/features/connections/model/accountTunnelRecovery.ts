@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { isMachineConnectingRefusal } from "./remoteFailure";
+import { isMachineConnectingRefusal, isNoActiveSshTunnelError } from "./remoteFailure";
 
 type Computer = { environmentId: string; routes: { endpoint: string }[] };
 type Dependencies = {
@@ -58,8 +58,9 @@ export async function withAccountTunnelRecovery<T>(
     const text = String(error);
     if (
       method !== "environment.describe" ||
-      // A dial in progress refused it unsent: no known route was tried, so none is exhausted.
+      // A dial in progress or passive tunnel refusal did not exhaust routes.
       isMachineConnectingRefusal(error) ||
+      isNoActiveSshTunnelError(error) ||
       !machine ||
       machine.localHost ||
       !current() ||

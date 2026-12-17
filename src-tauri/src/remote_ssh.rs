@@ -1841,9 +1841,8 @@ impl Tunnels {
     pub fn remove(&self, id: &str) {
         drop(self.detach(id));
     }
-    /// The tunnel to a machine, started if it is down. With `allow_connect`
-    /// off (a background poll while automatic reconnect is off) a missing
-    /// tunnel is an immediate error: no ssh is spawned.
+    /// A passive request can only reuse a live tunnel. The caller may reserve
+    /// new connections for the recovery coordinator even with auto-retry enabled.
     pub fn endpoint(
         &self,
         id: &str,
@@ -1899,9 +1898,7 @@ impl Tunnels {
         if !allow_connect {
             drop(current);
             drop(stale);
-            return Err(
-                "Machine is unreachable. Automatic reconnect is off; reconnect it yourself.".into(),
-            );
+            return Err("Machine is unreachable. No active SSH tunnel.".into());
         }
         // A failure belongs to the exact environment and address it dialed; an
         // edited address or credential, or a new environment, dials at once.

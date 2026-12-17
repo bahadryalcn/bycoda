@@ -42,6 +42,7 @@ import {
 import { t } from "../../../shared/i18n";
 import { syncOwnerFailureText } from "./nativeSyncCompletion";
 import { ROOM_PRIVACY_NOT_CONFIRMED } from "../../connections/model/syncSummary";
+import { isBackgroundPollingSuspended } from "../../connections/public/remoteHealth";
 import { elapsedSince, monotonicNow } from "../../../shared/lib/time/timestamps";
 import { startForegroundPolling } from "../../../shared/lib/foregroundPolling";
 import { parseSyncRecord, syncPushBatches } from "./syncProtocol";
@@ -656,7 +657,15 @@ export function startSyncLoop(
 
   const pump = (): void => {
     while (!stopped && active < MAX_PARALLEL_SYNCS && waiting.length > 0) {
-      void runSlot(waiting.shift() as MachineSlot);
+      const slot = waiting.shift() as MachineSlot;
+      // A tunnel may close while the cycle waits behind other peers.
+      if (!slot.job?.explicit && isBackgroundPollingSuspended(environmentFor?.(slot.id))) {
+        slot.phase = "idle";
+        slot.job?.resolve();
+        slot.job = undefined;
+        continue;
+      }
+      void runSlot(slot);
     }
   };
 

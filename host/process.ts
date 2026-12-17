@@ -261,6 +261,64 @@ let resolutionGeneration = 0;
 const launcherSignature = (info: BigIntStats) =>
   [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs, info.mode].join(":");
 
+/** Stable file identity for persisted probe caches (kept without `mode` for cache compatibility). */
+export async function binaryFileSignature(path: string): Promise<string | undefined> {
+  try {
+    const info = await stat(path, { bigint: true });
+    if (!info.isFile()) return undefined;
+    return [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(":");
+  } catch {
+    return undefined;
+  }
+}
+
+async function findEnclosingPackageManifest(filePath: string): Promise<string | undefined> {
+  if (!/[\\/]node_modules[\\/]/i.test(filePath)) return undefined;
+  let dir = dirname(filePath);
+  for (let hop = 0; hop < 4; hop += 1) {
+    if (basename(dir).toLowerCase() === "node_modules") return undefined;
+    const manifest = join(dir, "package.json");
+    if (await binaryFileSignature(manifest)) return manifest;
+    const parent = dirname(dir);
+    if (parent === dir) return undefined;
+    dir = parent;
+  }
+  return undefined;
+}
+
+/**
+ * Signatures every file in the launch chain (launcher, shim target/script, optional native binary,
+ * and enclosing npm `package.json`) so an in-place package upgrade invalidates cached probes even
+ * when a `.cmd` shim itself is untouched.
+ */
+export async function launchChainSignature(
+  resolvedPath: string,
+  launch: { command: string; args: string[] },
+  extraTargets: readonly (string | undefined)[] = [],
+): Promise<string | undefined> {
+  const extras = new Set<string>();
+  const addExtra = (candidate?: string) => {
+    if (!candidate || candidate === resolvedPath || !isAbsolute(candidate)) return;
+    extras.add(candidate);
+  };
+  if (launch.command !== process.execPath) addExtra(launch.command);
+  const candidateArg = launch.args[0];
+  const scriptArg =
+    candidateArg !== undefined && isAbsolute(candidateArg) && !candidateArg.startsWith("-")
+      ? candidateArg
+      : undefined;
+  if (scriptArg) addExtra(scriptArg);
+  for (const target of extraTargets) addExtra(target);
+  const manifestAnchor =
+    scriptArg ?? (launch.command !== process.execPath ? launch.command : undefined);
+  const manifest = manifestAnchor ? await findEnclosingPackageManifest(manifestAnchor) : undefined;
+  addExtra(manifest);
+  const paths = [resolvedPath, ...extras];
+  const signatures = await Promise.all(paths.map(binaryFileSignature));
+  if (signatures.some((sig) => !sig)) return undefined;
+  return signatures.join("|");
+}
+
 /** Forget remembered provider launchers, e.g. after an install changes PATH. */
 export function clearProviderResolution(): void {
   resolutionGeneration++;

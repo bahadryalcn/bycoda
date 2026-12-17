@@ -17,7 +17,11 @@ import { remoteProjectMachines } from "../model/localSync";
 import { openRemoteProject } from "../model/remoteProjects";
 import type { HostDirectory } from "../model/protocol";
 import { RemoteDataStatus } from "./RemoteDataStatus";
-import { subscribeRemoteRecovered } from "../model/remoteHealth";
+import {
+  isBackgroundPollingSuspended,
+  subscribeBackgroundPollingState,
+  subscribeRemoteRecovered,
+} from "../model/remoteHealth";
 import { connectionOutcome } from "../model/remoteConnection";
 import { remoteBackoffDelay } from "../model/remotePollingPolicy";
 import { isImeComposition } from "../../../shared/lib/keyboard";
@@ -186,18 +190,39 @@ function AddRemoteProjectForm({
     )
       return;
     const wake = () => {
-      if (!document.hidden) void browse(requestedPath.current, false);
+      if (!document.hidden && !isBackgroundPollingSuspended(machine.environmentId))
+        void browse(requestedPath.current, false);
     };
     const stopRecovered = subscribeRemoteRecovered((environmentId) => {
       if (!environmentId || environmentId === machine.environmentId) wake();
     });
     const failures = browseFailures.current;
-    const timer = setTimeout(wake, failures ? remoteBackoffDelay(failures) : 5_000);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const arm = () => {
+      clearTimeout(timer);
+      timer = isBackgroundPollingSuspended(machine.environmentId)
+        ? undefined
+        : setTimeout(wake, failures ? remoteBackoffDelay(failures) : 5_000);
+    };
+    let wasSuspended = isBackgroundPollingSuspended(machine.environmentId);
+    const stopPollingState = subscribeBackgroundPollingState(() => {
+      const suspended = isBackgroundPollingSuspended(machine.environmentId);
+      if (suspended) {
+        wasSuspended = true;
+        clearTimeout(timer);
+        timer = undefined;
+      } else if (wasSuspended) {
+        wasSuspended = false;
+        wake();
+      }
+    });
+    arm();
     window.addEventListener("online", wake);
     const stopAppForeground = subscribeAppForeground(wake);
     return () => {
       clearTimeout(timer);
       stopRecovered();
+      stopPollingState();
       window.removeEventListener("online", wake);
       stopAppForeground();
     };

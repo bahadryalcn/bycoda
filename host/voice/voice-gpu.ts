@@ -1,6 +1,5 @@
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
-import { StringDecoder } from "node:string_decoder";
-import { spawn } from "node:child_process";
+import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 
 export type NvidiaGpu = { name: string; cuda?: string };
 
@@ -11,34 +10,19 @@ const CUDA_TORCH_INDEXES: [tag: string, minimum: number][] = [
   ["cu126", 1206],
 ];
 
-function nvidiaSmi(args: string[]): Promise<string | undefined> {
-  return new Promise((resolve) => {
-    const decoder = new StringDecoder("utf8");
-    let output = "";
-    let settled = false;
-    const finish = (value?: string) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve(value);
-    };
-    let child: ReturnType<typeof spawn>;
-    try {
-      child = spawn("nvidia-smi", args, { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
-    } catch {
-      resolve(undefined);
-      return;
-    }
-    const timer = setTimeout(() => {
-      child.kill();
-      finish();
-    }, 4000);
-    child.stdout?.on("data", (chunk: Buffer) => {
-      output = (output + decoder.write(chunk)).slice(-16_000);
+async function nvidiaSmi(args: string[]): Promise<string | undefined> {
+  try {
+    const { stdout } = await execFileAsync("nvidia-smi", args, {
+      windowsHide: true,
+      timeout: 4000,
+      maxBuffer: 256 * 1024,
+      encoding: "utf8",
+      lane: "background",
     });
-    child.on("error", () => finish());
-    child.on("close", (code) => finish(code === 0 ? output : undefined));
-  });
+    return stdout.slice(-16_000);
+  } catch {
+    return undefined;
+  }
 }
 
 let cached: { at: number; value: Promise<NvidiaGpu | undefined> } | undefined;

@@ -1,10 +1,10 @@
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { uptime } from "node:os";
 import { resolve } from "node:path";
 import type { HostStore } from "../store";
 import type { ShellPhysicalIdentity } from "../../src/features/sessions/model/shellRun";
+import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 
 const PREFIX = "shell-physical-owner.v1:";
@@ -96,39 +96,23 @@ function readLinuxProcessStat(pid: number): LinuxProcessStat | undefined {
   }
 }
 
-function defaultTaskkill(
+async function defaultTaskkill(
   pid: number,
   deadlineMs: number,
 ): Promise<{ code: number | null; error?: string; timedOut?: boolean }> {
-  return new Promise((done) => {
-    let settled = false;
-    let helper: ReturnType<typeof spawn> | undefined;
-    const finish = (result: { code: number | null; error?: string; timedOut?: boolean }) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(deadline);
-      done(result);
-    };
-    const deadline = setTimeout(() => {
-      try {
-        helper?.kill("SIGKILL");
-      } catch {
-        /* Helper may already have exited. */
-      }
-      finish({ code: null, timedOut: true });
-    }, deadlineMs);
-    deadline.unref?.();
-    try {
-      helper = spawn("taskkill", ["/pid", String(pid), "/T", "/F"], {
-        stdio: "ignore",
-        windowsHide: true,
-      })
-        .on("error", (error) => finish({ code: null, error: error.message }))
-        .on("close", (code) => finish({ code }));
-    } catch (error) {
-      finish({ code: null, error: error instanceof Error ? error.message : String(error) });
-    }
-  });
+  try {
+    await execFileAsync("taskkill", ["/pid", String(pid), "/T", "/F"], {
+      windowsHide: true,
+      timeout: deadlineMs,
+      lane: "control",
+    });
+    return { code: 0 };
+  } catch (caught) {
+    const error = caught as { code?: unknown; killed?: boolean; message?: string };
+    if (error?.killed || error?.code === "ETIMEDOUT") return { code: null, timedOut: true };
+    if (typeof error?.code === "number") return { code: error.code };
+    return { code: null, error: error instanceof Error ? error.message : String(caught) };
+  }
 }
 
 const defaultReconcilePorts = (): ShellOwnershipReconcilePorts => ({

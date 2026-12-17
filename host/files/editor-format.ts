@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 
 import { NATIVE_FORMAT_MAX_RESULT_BYTES } from "../../src/shared/model/host-contracts/native-services";
 
@@ -19,39 +19,41 @@ export function formatWorkspaceText(
     (cursorOffset as number) > source.length
   )
     throw new Error("Invalid formatting cursor offset");
-  return new Promise((resolve, reject) => {
-    const child = execFile(
-      process.execPath,
-      ["--input-type=module", "-e", FORMAT_WORKER],
-      {
-        cwd: root,
-        // Launched from bycoda's own Vite+ toolchain, VP_VERSION would make Oxfmt load the
-        // enclosing vite.config `fmt` instead of the project's own .oxfmtrc.
-        env: { ...process.env, VP_VERSION: undefined },
-        windowsHide: true,
-        timeout: 20_000,
-        maxBuffer: NATIVE_FORMAT_MAX_RESULT_BYTES,
-      },
-      (error, stdout, stderr) => {
-        if (error) {
-          reject(
-            new Error(stderr.trim().slice(0, 2000) || "Project formatter failed or timed out."),
-          );
-          return;
-        }
-        try {
-          const result = JSON.parse(stdout);
-          if (Buffer.byteLength(JSON.stringify(result)) > NATIVE_FORMAT_MAX_RESULT_BYTES)
-            throw new Error("Project formatter output exceeds its reserved capacity");
-          resolve(result);
-        } catch {
-          reject(new Error("Invalid project formatter response"));
-        }
-      },
-    );
-    child.stdin?.on("error", () => {});
-    child.stdin?.end(JSON.stringify({ root, path, source, cursorOffset }));
-  });
+  // Launched from bycoda's own Vite+ toolchain, VP_VERSION would make Oxfmt load the
+  // enclosing vite.config `fmt` instead of the project's own .oxfmtrc.
+  const env = { ...process.env };
+  delete env.VP_VERSION;
+  return (async () => {
+    let stdout: string;
+    try {
+      ({ stdout } = await execFileAsync(
+        process.execPath,
+        ["--input-type=module", "-e", FORMAT_WORKER],
+        {
+          cwd: root,
+          env,
+          windowsHide: true,
+          timeout: 20_000,
+          maxBuffer: NATIVE_FORMAT_MAX_RESULT_BYTES,
+          input: JSON.stringify({ root, path, source, cursorOffset }),
+        },
+      ));
+    } catch (caught) {
+      const stderr =
+        typeof (caught as { stderr?: unknown })?.stderr === "string"
+          ? (caught as { stderr: string }).stderr
+          : "";
+      throw new Error(stderr.trim().slice(0, 2000) || "Project formatter failed or timed out.");
+    }
+    try {
+      const result = JSON.parse(stdout);
+      if (Buffer.byteLength(JSON.stringify(result)) > NATIVE_FORMAT_MAX_RESULT_BYTES)
+        throw new Error("Project formatter output exceeds its reserved capacity");
+      return result;
+    } catch {
+      throw new Error("Invalid project formatter response");
+    }
+  })();
 }
 
 // Use the project's installed tools, never npx/downloads or arbitrary package scripts.

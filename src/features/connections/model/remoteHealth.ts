@@ -1,10 +1,15 @@
 import { useSyncExternalStore } from "react";
+import {
+  loadRemoteAutoReconnect,
+  subscribeRemoteAutoReconnect,
+} from "../../settings/public/settings";
 import { isMachineEnabled, subscribeMachineSwitch } from "./machineEnabled";
 import { recordHostConnection } from "../../diagnostics/public/breadcrumbs";
 import {
   classifyRemoteError,
   isConnectionFailure,
   isLocalRefusal,
+  isNoActiveSshTunnelError,
   isTimeoutFailure,
   unreachablePollDelay,
   type RemoteFailure,
@@ -21,8 +26,10 @@ import { parseRemotePath } from "./remoteProjects";
 import {
   invalidateConnection,
   markRemoteFeaturesStale,
+  readRemoteLifecycle,
   recordFeatureHealth,
   resetRemoteLifecyclesForTests,
+  subscribeRemoteLifecycle,
   SUPERSEDED_CONNECTION,
 } from "./remoteLifecycle";
 import { remoteErrorText } from "./remoteFailure";
@@ -41,6 +48,10 @@ const unreachable = new Map<string, { count: number; at: number }>();
 const connections = new Map<string, RemoteConnectionState>();
 /** When each machine's status first left `connected`; cleared once it connects again. */
 const downSince = new Map<string, number>();
+/** Environments where native transport already confirmed there is no live SSH tunnel
+ * (`tunnel-exit` or `AUTO_RECONNECT_OFF`), so `allowConnect: false` requests cannot succeed
+ * until an explicit/fresh dial or recovery restores the link. */
+const tunnelDown = new Set<string>();
 /** Per machine, the run of timeouts with no answer of any kind between, and when (monotonic
  * clock) the latest counted one resolved. Only a request that started after that moment
  * extends the run, so requests stalled by the same hiccup count once. */
@@ -67,17 +78,34 @@ export function applyRemoteConnection(environmentId: string, event: RemoteConnec
     )
   )
     timeouts.delete(environmentId);
+  let tunnelChanged = false;
+  if (
+    event.type === "tunnel-exit" ||
+    (event.type === "failure" && isNoActiveSshTunnelError(event.error))
+  ) {
+    if (!tunnelDown.has(environmentId)) {
+      tunnelDown.add(environmentId);
+      tunnelChanged = true;
+    }
+  } else if (event.type === "ok" || event.type === "recovered" || event.type === "reset") {
+    tunnelChanged = tunnelDown.delete(environmentId);
+  }
   const previous = connections.get(environmentId) ?? INITIAL_CONNECTION;
   const next = reduceConnection(previous, event);
-  if (next === previous) return;
+  if (next === previous) {
+    if (tunnelChanged) emit();
+    return;
+  }
   connections.set(environmentId, next);
-  if (next.status === "connected") downSince.delete(environmentId);
-  else if (next.status !== "connecting" && !downSince.has(environmentId))
+  if (next.status === "connected") {
+    if (tunnelDown.delete(environmentId)) tunnelChanged = true;
+    downSince.delete(environmentId);
+  } else if (next.status !== "connecting" && !downSince.has(environmentId))
     downSince.set(environmentId, "at" in event ? event.at : Date.now());
   if (next.status !== previous.status) recordHostConnection(next.status, previous.status);
   if (next.status !== previous.status && next.status !== "connected")
     markRemoteFeaturesStale(environmentId);
-  if (next.status !== previous.status || next.error !== previous.error) emit();
+  if (tunnelChanged || next.status !== previous.status || next.error !== previous.error) emit();
 }
 
 /** Records one outcome of a request to a machine, from a view that has no cwd.
@@ -237,6 +265,7 @@ export function resetRemoteConnection(environmentId: string): void {
   invalidateConnection(environmentId);
   unreachable.delete(environmentId);
   downSince.delete(environmentId);
+  tunnelDown.delete(environmentId);
   for (const key of Array.from(failures.keys()))
     if (key.startsWith(`${environmentId}\n`)) failures.delete(key);
   applyRemoteConnection(environmentId, { type: "reset" });
@@ -256,12 +285,51 @@ function recover(environmentId: string): void {
   recoveredListeners.forEach((listener) => listener(environmentId));
 }
 
+/**
+ * Whether background pollers should pause for this environment until an explicit
+ * reconnect, user-initiated request, setting change or recovery restores it.
+ *
+ * True when the machine is turned off here, or when it is in a sending-blocked outage
+ * that background `allowConnect: false` polling cannot or must not recover: automatic
+ * reconnecting is disabled, recovery is paused, native transport already confirmed the
+ * SSH tunnel is down (`tunnel-exit` or `AUTO_RECONNECT_OFF`), or pairing/identity failed.
+ */
+export function isBackgroundPollingSuspended(environmentId: string | undefined): boolean {
+  if (!environmentId) return false;
+  if (!isMachineEnabled(environmentId)) return true;
+  const status = readRemoteConnection(environmentId).status;
+  if (!blocksSending(status)) return false;
+  return (
+    !loadRemoteAutoReconnect() ||
+    readRemoteLifecycle(environmentId).paused === true ||
+    tunnelDown.has(environmentId) ||
+    status === "identity-mismatch"
+  );
+}
+
+/** Subscribes to every state change that can pause or resume background polling. */
+export function subscribeBackgroundPollingState(listener: () => void): () => void {
+  const stopChanges = subscribeChanges(listener);
+  const stopSwitch = subscribeMachineSwitch(listener);
+  const stopAutoReconnect = subscribeRemoteAutoReconnect(listener);
+  const stopLifecycle = subscribeRemoteLifecycle(listener);
+  const stopRecovered = subscribeRemoteRecovered(() => listener());
+  return () => {
+    stopChanges();
+    stopSwitch();
+    stopAutoReconnect();
+    stopLifecycle();
+    stopRecovered();
+  };
+}
+
 /** Whether a background poll of this project should run now. Always true
  * unless its machine is unreachable, when polls are slowed to every 15-30
- * seconds. Loads the user triggers themselves skip this check. */
+ * seconds, or when background polling is suspended. Loads the user triggers
+ * themselves skip this check. */
 export function remotePollDue(cwd: string): boolean {
   const environmentId = environmentOf(cwd);
-  if (environmentId && !isMachineEnabled(environmentId)) return false;
+  if (environmentId && isBackgroundPollingSuspended(environmentId)) return false;
   const state = environmentId ? unreachable.get(environmentId) : undefined;
   return !state || elapsedSince(state.at) >= unreachablePollDelay(state.count);
 }
@@ -332,6 +400,7 @@ export function forgetRemoteConnection(environmentId: string): void {
   invalidateConnection(environmentId);
   connections.delete(environmentId);
   downSince.delete(environmentId);
+  tunnelDown.delete(environmentId);
   offlineFailures.delete(environmentId);
   timeouts.delete(environmentId);
   unreachable.delete(environmentId);
@@ -347,6 +416,7 @@ export function resetRemoteHealth(): void {
   unreachable.clear();
   connections.clear();
   downSince.clear();
+  tunnelDown.clear();
   offlineFailures.clear();
   timeouts.clear();
 }

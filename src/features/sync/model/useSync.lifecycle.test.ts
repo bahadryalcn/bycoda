@@ -7,10 +7,11 @@ const mocks = vi.hoisted(() => ({
   recover: vi.fn(),
   stop: vi.fn(),
   capabilities: vi.fn(async () => ["sync"]),
+  cached: vi.fn((_env: string): string[] | undefined => ["sync"]),
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke, isTauri: () => false }));
 vi.mock("../../connections/model/connections", () => ({
-  cachedRemoteCapabilities: () => ["sync"],
+  cachedRemoteCapabilities: mocks.cached,
   loadRemoteCapabilities: mocks.capabilities,
   remoteRequest: vi.fn(),
 }));
@@ -21,7 +22,11 @@ vi.mock("./syncClient", async (original) => ({
 
 import { CYCLE_INTERVAL_MS } from "./syncClient";
 import { startAppSync } from "./useSync";
-import { notifyRemoteRecovered, resetRemoteHealth } from "../../connections/model/remoteHealth";
+import {
+  notifyRemoteRecovered,
+  recordRemoteConnection,
+  resetRemoteHealth,
+} from "../../connections/model/remoteHealth";
 
 const machines = [
   { id: "pc", name: "PC", environmentId: "pc-env", endpoint: "" },
@@ -43,6 +48,23 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 const flush = () => vi.advanceTimersByTimeAsync(0);
+
+it("skips capability reads for a peer without a tunnel until it recovers", async () => {
+  recordRemoteConnection("offline-env", new Error("Machine is unreachable. No active SSH tunnel."));
+  mocks.cached.mockImplementation((env) => (env === "offline-env" ? undefined : ["sync"]));
+  try {
+    stop = startAppSync();
+    await flush();
+    await vi.advanceTimersByTimeAsync(CYCLE_INTERVAL_MS * 2);
+    expect(mocks.capabilities).not.toHaveBeenCalled();
+    notifyRemoteRecovered("offline-env");
+    await flush();
+    expect(mocks.capabilities).toHaveBeenCalledExactlyOnceWith("offline-env");
+    expect(mocks.recover).toHaveBeenCalledWith("offline");
+  } finally {
+    mocks.cached.mockReset();
+  }
+});
 
 it("refreshes and releases sync backoff for a verified recovered peer only", async () => {
   stop = startAppSync();

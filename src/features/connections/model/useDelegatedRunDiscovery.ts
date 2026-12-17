@@ -10,6 +10,8 @@ import { discoverDelegatedRuns, type DelegatedDiscoveryPort } from "./delegatedR
 import type { HostSession, HostSessionSummary } from "./protocol";
 import { isUserConversation } from "../../../shared/model/host-contracts/delegation";
 import { classifyRemoteError, isConnectionFailure } from "./remoteFailure";
+import { useEnvironmentReadable } from "./remoteHealth";
+import { parseRemotePath } from "./remoteProjects";
 import { captureRemoteSessionActions } from "./remoteSessionActions";
 import { useHostSessionBinding } from "./useHostSessionBinding";
 
@@ -62,12 +64,22 @@ export function useDelegatedRunDiscovery(parentId: string, visible: boolean) {
   const [failure, setFailure] = useState<{ parentId: string; cwd: string; message: string }>();
   const [retry, setRetry] = useState(0);
   const cwd = parent?.cwd;
+  const remoteEnvironmentId = cwd ? parseRemotePath(cwd)?.environmentId : undefined;
+  const environmentReadable = useEnvironmentReadable(remoteEnvironmentId);
   // An unsent conversation is unknown to the Host: nothing to poll until its first turn creates it.
   const created = useHostSessionBinding(parent)?.created !== false;
   const eligible = !!parent && isUserConversation(parent) && created;
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Refresh this visible owner's delegated conversation tree with its serving Host until the pane closes.
   useEffect(() => {
-    if (!isTauri() || !visible || !eligible || !cwd || !looksLikeProject(cwd)) return;
+    if (
+      !isTauri() ||
+      !visible ||
+      !eligible ||
+      !cwd ||
+      !looksLikeProject(cwd) ||
+      !environmentReadable
+    )
+      return;
     let current = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const known = new Map<string, HostSession>();
@@ -142,7 +154,7 @@ export function useDelegatedRunDiscovery(parentId: string, visible: boolean) {
       current = false;
       if (timer) clearTimeout(timer);
     };
-  }, [parentId, cwd, visible, eligible, retry]);
+  }, [parentId, cwd, visible, eligible, environmentReadable, retry]);
   return {
     error: failure?.parentId === parentId && failure.cwd === cwd ? failure.message : undefined,
     retry: () => setRetry((value) => value + 1),

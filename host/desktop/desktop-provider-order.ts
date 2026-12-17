@@ -1,8 +1,7 @@
-import { execFile } from "node:child_process";
 import { readFile, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
+import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 import {
   desktopProviderOrder,
   type DesktopProvider,
@@ -33,10 +32,10 @@ export function selectDesktopProvider(
 // and an exact live window are required again before each input.
 export async function chatGptState(): Promise<DesktopProviders["chatgpt"]> {
   try {
-    const { stdout } = await promisify(execFile)(
+    const { stdout } = await execFileAsync(
       join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tasklist.exe"),
       ["/FI", "IMAGENAME eq ChatGPT.exe", "/FO", "CSV", "/NH"],
-      { windowsHide: true, timeout: 2500, maxBuffer: 256 * 1024 },
+      { windowsHide: true, timeout: 2500, maxBuffer: 256 * 1024, lane: "background" },
     );
     if (!/^"ChatGPT\.exe",/im.test(stdout)) return "closed";
     await resolveCodexBinary();

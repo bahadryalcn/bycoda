@@ -1,7 +1,8 @@
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 import { providerLaunch } from "../process";
 import { providerAccountEnvironment } from "../providers/provider-accounts";
 import { readClaudeKeychain, type KeychainRunner } from "./limits-keychain";
@@ -170,14 +171,15 @@ export async function fetchCodexLimits(
       const terminateTree = () => {
         if (exited) return;
         if (process.platform === "win32" && child.pid !== undefined) {
-          execFile(
-            "taskkill",
-            ["/PID", String(child.pid), "/T", "/F"],
-            { windowsHide: true, timeout: 5_000 },
-            () => {
+          void execFileAsync("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
+            windowsHide: true,
+            timeout: 5_000,
+            lane: "control",
+          })
+            .catch(() => undefined)
+            .finally(() => {
               if (!exited) child.kill();
-            },
-          );
+            });
           return;
         }
         child.kill();

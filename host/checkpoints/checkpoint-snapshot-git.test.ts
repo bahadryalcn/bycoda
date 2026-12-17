@@ -185,7 +185,7 @@ describe("checkpoint snapshot Git helper", () => {
       reason: "truncated-header",
     });
 
-    // Staged edit invalidates or changes root cache-tree -> still seedable, requires read-tree -m HEAD.
+    // A staged edit invalidates the cache-tree. Seeding still requires read-tree.
     await writeFile(join(f.cwd, "a.txt"), "staged\n");
     await f.git("add", "--", "a.txt");
     expect(inspectGitIndex(await readFile(join(f.cwd, ".git", "index")), headTree)).toEqual({
@@ -195,7 +195,7 @@ describe("checkpoint snapshot Git helper", () => {
     await f.git("reset", "-q", "HEAD", "--", "a.txt");
 
     // Intent-to-add on a v2/v3 index writes version 3 with extended flags; stays seedable
-    // but must not skip read-tree -m HEAD.
+    // but must not skip read-tree.
     await f.git("update-index", "--index-version", "2");
     await writeFile(join(f.cwd, "intent.txt"), "new\n");
     await f.git("add", "-N", "--", "intent.txt");
@@ -285,17 +285,19 @@ describe("checkpoint snapshot Git helper", () => {
     const f = await fixture();
     const nested = join(f.cwd, "pkg");
 
-    // 1. Staged change outside pkg/ + unstaged edit inside pkg/: must run read-tree -m HEAD so outside staged change is not leaked.
+    // 1. Changes outside pkg/ must stay out of the snapshot even when staged and edited again.
     await writeFile(join(f.cwd, "a.txt"), "staged-outside\n");
     await f.git("add", "--", "a.txt");
+    await writeFile(join(f.cwd, "a.txt"), "unstaged-outside\n");
     await writeFile(join(nested, "c.txt"), "edited-inside\n");
     const stagedIndexBefore = await readFile(join(f.cwd, ".git", "index"));
 
     const spy = vi.spyOn(hostGitExec, "exec");
     const subdirTree = await f.snapshot(nested, "sub", "t1", "before");
-    expect(
-      spy.mock.calls.some(([, args]) => args.includes("read-tree") && args.includes("-m")),
-    ).toBe(true);
+    const reads = spy.mock.calls.filter(([, args]) => args.includes("read-tree"));
+    expect(reads).toHaveLength(1);
+    expect(reads[0][1]).not.toContain("-u");
+    expect(await readFile(join(f.cwd, "a.txt"), "utf8")).toBe("unstaged-outside\n");
     expect(subdirTree).toBe(await referenceTree(nested, f.dir, true));
     expect(await f.git("cat-file", "-p", `${subdirTree}:a.txt`)).toBe("base\n");
     expect(await f.git("cat-file", "-p", `${subdirTree}:pkg/c.txt`)).toBe("edited-inside\n");

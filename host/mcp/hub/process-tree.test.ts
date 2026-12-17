@@ -41,6 +41,34 @@ describe("hub child process trees", () => {
     expect(hubChildLeadsGroup("darwin")).toBe(true);
   });
 
+  it("kills the owned tree via the offloaded control lane by default on Windows and falls back on error", async () => {
+    const exec = vi.fn(async () => ({ stdout: "", stderr: "" }));
+    const ok = fakeProc(4321);
+    killProcessTree(ok, {
+      platform: "win32",
+      exec: exec as unknown as TreePorts["exec"],
+      killGroup: vi.fn(),
+    });
+    await vi.waitFor(() => expect(exec).toHaveBeenCalledTimes(1));
+    expect(exec).toHaveBeenCalledWith("taskkill.exe", ["/pid", "4321", "/T", "/F"], {
+      windowsHide: true,
+      timeout: TREE_KILL_DEADLINE_MS,
+      lane: "control",
+    });
+    expect(ok.kill).not.toHaveBeenCalled();
+
+    const failing = vi.fn(async () => {
+      throw new Error("taskkill failed");
+    });
+    const stuck = fakeProc(4322);
+    killProcessTree(stuck, {
+      platform: "win32",
+      exec: failing as unknown as TreePorts["exec"],
+      killGroup: vi.fn(),
+    });
+    await vi.waitFor(() => expect(stuck.kill).toHaveBeenCalledTimes(1));
+  });
+
   it("kills the owned tree with taskkill /T /F on Windows and never signals a group", () => {
     const { ports: p, spawnMock, killGroup, killer } = ports("win32");
     const proc = fakeProc(4321);

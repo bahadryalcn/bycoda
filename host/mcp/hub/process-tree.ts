@@ -1,18 +1,21 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess, spawn } from "node:child_process";
+import { execFileAsync } from "../../../src/shared/lib/processExecution.node";
 
 export const TREE_KILL_DEADLINE_MS = 5_000;
 
 /** Injectable edges so the platform branches are testable without live processes. */
 export type TreePorts = {
   platform: NodeJS.Platform;
-  spawn: typeof spawn;
+  spawn?: typeof spawn;
+  /** Runs Windows tree kill off the main loop by default. */
+  exec?: typeof execFileAsync;
   /** Signals the whole POSIX process group led by `pid`. */
   killGroup: (pid: number) => void;
 };
 
 const defaultPorts: TreePorts = {
   platform: process.platform,
-  spawn,
+  exec: execFileAsync,
   killGroup: (pid) => process.kill(-pid, "SIGKILL"),
 };
 
@@ -39,13 +42,24 @@ export function killProcessTree(proc: ChildProcess, ports: TreePorts = defaultPo
     }
     return;
   }
+  const fallback = () => {
+    if (running(proc)) proc.kill();
+  };
+  if (!ports.spawn) {
+    const run = ports.exec ?? execFileAsync;
+    void run("taskkill.exe", ["/pid", String(pid), "/T", "/F"], {
+      windowsHide: true,
+      timeout: TREE_KILL_DEADLINE_MS,
+      lane: "control",
+    }).catch(() => {
+      fallback();
+    });
+    return;
+  }
   const killer = ports.spawn("taskkill.exe", ["/pid", String(pid), "/T", "/F"], {
     windowsHide: true,
     stdio: "ignore",
   });
-  const fallback = () => {
-    if (running(proc)) proc.kill();
-  };
   const deadline = setTimeout(() => {
     killer.kill();
     fallback();

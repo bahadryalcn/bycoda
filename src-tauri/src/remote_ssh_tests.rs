@@ -997,7 +997,7 @@ fn a_missing_tunnel_is_not_started_when_connecting_is_not_allowed() {
         .endpoint("m", "env", &target, false)
         .err()
         .expect("no tunnel exists");
-    assert!(error.starts_with("Machine is unreachable. Automatic reconnect is off"));
+    assert_eq!(error, "Machine is unreachable. No active SSH tunnel.");
     assert!(started.elapsed() < Duration::from_secs(1), "spawned ssh");
     // Nothing is cached, so a user-initiated attempt is not answered with it.
     let slot = tunnels.slots().get("m").unwrap().clone();

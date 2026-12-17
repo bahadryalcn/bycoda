@@ -1,13 +1,18 @@
-import { lstat } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { createHash } from "node:crypto";
+import { lstat, open, readFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { hostGitExec } from "../git/git-exec-pool";
 
 /** Read-only Git probes must never take or contend on `.git/index.lock`. */
-export const GIT_READ_ENV: Readonly<Record<string, string>> = { GIT_OPTIONAL_LOCKS: "0" };
+export const GIT_READ_ENV: Readonly<Record<string, string>> = {
+  GIT_OPTIONAL_LOCKS: "0",
+  GIT_TERMINAL_PROMPT: "0",
+};
 
 const GIT_TIMEOUT_MS = 15_000;
 const LIST_MAX_BUFFER = 16 * 1024 * 1024;
-const CHECK_ATTR_BATCH = 4_000;
+const CHECK_ATTR_MAX_BATCH = 24_000;
+const CHECK_ATTR_TARGET_OUT_BYTES = 12 * 1024 * 1024;
 const CHECK_ATTR_MAX_BUFFER = 32 * 1024 * 1024;
 const CAT_FILE_MAX_OIDS = 512;
 const CAT_FILE_MAX_BYTES = 16 * 1024 * 1024;
@@ -27,6 +32,14 @@ export type GitWorkspaceSnapshot = {
   tracked: Map<string, GitStageEntry>;
   /** Paths reported by `git status --porcelain=v1` relative to `cwd`. */
   statusDirty: Set<string>;
+  /** Unique cwd-relative dirty/staged/unmerged/untracked paths in Git's sorted order. */
+  statusPaths: string[];
+  /** True when any status entry indicates a staged difference between HEAD and index. */
+  hasStagedChanges: boolean;
+  /** True when any status entry ends with `/` (e.g. an untracked nested repository). */
+  hasTrailingSlashEntry: boolean;
+  /** Stat signature of the repo's real `.git/index` captured before `git status` ran. */
+  indexSigBefore?: string;
 };
 
 const isNotGitRepositoryError = (error: unknown) =>
@@ -48,12 +61,214 @@ export async function mightBeGitRepo(cwd: string): Promise<boolean> {
   }
 }
 
-async function hasDirectGitMarker(cwd: string): Promise<boolean> {
-  if (process.env.GIT_DIR || process.env.GIT_WORK_TREE) return false;
-  return lstat(join(cwd, ".git")).then(
-    () => true,
-    () => false,
-  );
+/**
+ * Resolves a direct repository/worktree root (prefix `""`) and its `.git/index` path when `cwd`
+ * uses a standard `.git` directory or single-line gitfile without worktree/include overrides.
+ */
+async function probeDirectGitRoot(
+  cwd: string,
+): Promise<{ isDirectRoot: boolean; indexPath?: string; standardSha1Index: boolean }> {
+  if (process.env.GIT_DIR || process.env.GIT_WORK_TREE) {
+    return { isDirectRoot: false, standardSha1Index: false };
+  }
+  const hasIndexOverride = Boolean(process.env.GIT_INDEX_FILE);
+  const dotGit = join(cwd, ".git");
+  const meta = await lstat(dotGit).catch(() => undefined);
+  if (!meta) return { isDirectRoot: false, standardSha1Index: false };
+  if (meta.isFile() && !meta.isSymbolicLink()) {
+    const text = await readFile(dotGit, "utf8").catch(() => undefined);
+    if (text && !text.includes("\0")) {
+      const lines = text.replace(/\r?\n$/, "").split(/\r?\n/);
+      if (lines.length === 1 && lines[0].startsWith("gitdir:")) {
+        const target = lines[0].slice("gitdir:".length).trim();
+        if (target) {
+          const gitdir = resolve(cwd, target);
+          // Worktree gitfiles may use extensions in commondir config; only verify standard SHA-1
+          // when commondir config has no `[extensions]` section.
+          const commonText = await readFile(join(gitdir, "commondir"), "utf8").catch(
+            () => undefined,
+          );
+          const commonDir = commonText ? resolve(gitdir, commonText.trim()) : gitdir;
+          const config = await readFile(join(commonDir, "config"), "utf8").catch(() => undefined);
+          const standardSha1Index =
+            !hasIndexOverride &&
+            config !== undefined &&
+            !/^\s*\[extensions\]/im.test(config) &&
+            !/^\s*(?:worktree\s*=|\[include)/im.test(config);
+          return { isDirectRoot: true, indexPath: join(gitdir, "index"), standardSha1Index };
+        }
+      }
+    }
+    return { isDirectRoot: true, standardSha1Index: false };
+  }
+  if (meta.isDirectory() && !meta.isSymbolicLink()) {
+    const config = await readFile(join(dotGit, "config"), "utf8").catch(() => undefined);
+    if (config === undefined) return { isDirectRoot: false, standardSha1Index: false };
+    if (/^\s*(?:worktree\s*=|\[include)/im.test(config)) {
+      return { isDirectRoot: false, standardSha1Index: false };
+    }
+    const standardSha1Index = !hasIndexOverride && !/^\s*\[extensions\]/im.test(config);
+    return { isDirectRoot: true, indexPath: join(dotGit, "index"), standardSha1Index };
+  }
+  return { isDirectRoot: false, standardSha1Index: false };
+}
+
+const DIRC_SIGNATURE = 0x44495243;
+const ENTRY_FLAG_ASSUME_VALID = 0x8000;
+const ENTRY_FLAG_EXTENDED = 0x4000;
+const ENTRY_FLAG_STAGE_MASK = 0x3000;
+const ENTRY_EXT_SKIP_WORKTREE = 0x4000;
+const ENTRY_EXT_INTENT_TO_ADD = 0x2000;
+const ENTRY_EXT_KNOWN_MASK = ENTRY_EXT_SKIP_WORKTREE | ENTRY_EXT_INTENT_TO_ADD;
+const MODE_TYPE_MASK = 0o170000;
+const MODE_DIR = 0o040000;
+const MAX_V4_VARINT_BYTES = 10;
+
+/**
+ * Parses a standard SHA-1 Git v2/v3/v4 binary index into the same `paths` + `tracked` map that
+ * `git ls-files -v --stage -z -- .` produces. Returns `undefined` for split/sparse/unsupported
+ * or checksum-mismatched indexes so callers fall back to `git ls-files`.
+ */
+export function parseGitIndexStageEntries(
+  buf: Buffer,
+): { paths: string[]; tracked: Map<string, GitStageEntry> } | undefined {
+  const hashLen = 20;
+  const end = buf.length - hashLen;
+  if (end < 12 || buf.readUInt32BE(0) !== DIRC_SIGNATURE) return undefined;
+  const version = buf.readUInt32BE(4);
+  if (version !== 2 && version !== 3 && version !== 4) return undefined;
+  const entryCount = buf.readUInt32BE(8);
+
+  const trailing = buf.subarray(end);
+  let allZeroHash = true;
+  for (let i = 0; i < hashLen; i++) {
+    if (trailing[i] !== 0) {
+      allZeroHash = false;
+      break;
+    }
+  }
+  if (!allZeroHash) {
+    const digest = createHash("sha1").update(buf.subarray(0, end)).digest();
+    if (Buffer.compare(digest, trailing) !== 0) return undefined;
+  }
+
+  const paths: string[] = [];
+  const tracked = new Map<string, GitStageEntry>();
+  let offset = 12;
+  let prevPathBuf: Buffer = Buffer.alloc(0);
+
+  for (let i = 0; i < entryCount; i++) {
+    const entryStart = offset;
+    const flagsOffset = entryStart + 40 + hashLen;
+    if (flagsOffset + 2 > end) return undefined;
+
+    const mode = buf.readUInt32BE(entryStart + 24);
+    if ((mode & MODE_TYPE_MASK) === MODE_DIR) return undefined;
+
+    const oid = buf.subarray(entryStart + 40, entryStart + 40 + hashLen).toString("hex");
+    const flags = buf.readUInt16BE(flagsOffset);
+    const assumeValid = (flags & ENTRY_FLAG_ASSUME_VALID) !== 0;
+    const extended = (flags & ENTRY_FLAG_EXTENDED) !== 0;
+    const stage = (flags & ENTRY_FLAG_STAGE_MASK) >> 12;
+
+    offset = flagsOffset + 2;
+    let skipWorktree = false;
+    let intentToAdd = false;
+    if (extended) {
+      if (version < 3 || offset + 2 > end) return undefined;
+      const extFlags = buf.readUInt16BE(offset);
+      if (extFlags & ~ENTRY_EXT_KNOWN_MASK) return undefined;
+      skipWorktree = (extFlags & ENTRY_EXT_SKIP_WORKTREE) !== 0;
+      intentToAdd = (extFlags & ENTRY_EXT_INTENT_TO_ADD) !== 0;
+      offset += 2;
+    }
+
+    let rawPath: string;
+    if (version === 4) {
+      if (offset >= end) return undefined;
+      let byte = buf[offset++];
+      let strip = byte & 0x7f;
+      let varintBytes = 1;
+      while (byte & 0x80) {
+        if (offset >= end || varintBytes >= MAX_V4_VARINT_BYTES) return undefined;
+        byte = buf[offset++];
+        varintBytes++;
+        strip = (strip + 1) * 128 + (byte & 0x7f);
+      }
+      if (strip > prevPathBuf.length) return undefined;
+      const nul = buf.indexOf(0, offset);
+      if (nul < 0 || nul >= end) return undefined;
+      const suffix = buf.subarray(offset, nul);
+      offset = nul + 1;
+      const keepLen = prevPathBuf.length - strip;
+      const pathBuf =
+        keepLen === 0
+          ? Buffer.from(suffix)
+          : Buffer.concat([prevPathBuf.subarray(0, keepLen), suffix]);
+      prevPathBuf = pathBuf;
+      rawPath = pathBuf.toString("utf8");
+    } else {
+      const nul = buf.indexOf(0, offset);
+      if (nul < 0 || nul >= end) return undefined;
+      rawPath = buf.toString("utf8", offset, nul);
+      offset = nul + 1;
+      const rem = (offset - entryStart) & 7;
+      if (rem !== 0) offset += 8 - rem;
+      if (offset > end) return undefined;
+    }
+
+    if (!rawPath) continue;
+    const modeStr = mode.toString(8);
+    const cleanCandidate =
+      !assumeValid &&
+      !skipWorktree &&
+      !intentToAdd &&
+      stage === 0 &&
+      (mode === 0o100644 || mode === 0o100755);
+    const existing = tracked.get(rawPath);
+    if (!existing) {
+      tracked.set(rawPath, { mode: modeStr, oid, cleanCandidate });
+      paths.push(rawPath);
+    } else {
+      existing.cleanCandidate = false;
+    }
+  }
+
+  while (offset < end) {
+    if (offset + 8 > end) return undefined;
+    const extSig = buf.toString("ascii", offset, offset + 4);
+    const extLen = buf.readUInt32BE(offset + 4);
+    const extEnd = offset + 8 + extLen;
+    if (extEnd > end) return undefined;
+    if (extSig === "link" || extSig === "sdir") return undefined;
+    offset = extEnd;
+  }
+  if (offset !== end) return undefined;
+
+  return { paths, tracked };
+}
+
+async function readIndexFileRaw(
+  indexPath: string,
+  readBytes: boolean,
+): Promise<{ indexSig?: string; buf?: Buffer }> {
+  let handle;
+  try {
+    handle = await open(indexPath, "r");
+  } catch {
+    return {};
+  }
+  try {
+    const meta = await handle.stat({ bigint: true });
+    if (!meta.isFile()) return {};
+    const indexSig = `${meta.dev}:${meta.ino}:${meta.size}:${meta.mtimeNs}:${meta.ctimeNs}`;
+    if (!readBytes) return { indexSig };
+    return { indexSig, buf: await handle.readFile() };
+  } catch {
+    return {};
+  } finally {
+    await handle.close();
+  }
 }
 
 /**
@@ -64,41 +279,52 @@ async function hasDirectGitMarker(cwd: string): Promise<boolean> {
 export async function readGitWorkspaceSnapshot(
   cwd: string,
   knownPrefix?: string,
+  excludes: readonly string[] = [],
 ): Promise<GitWorkspaceSnapshot | undefined> {
   if (!(await mightBeGitRepo(cwd))) return undefined;
 
   let resolvedPrefix = knownPrefix;
-  if (resolvedPrefix === undefined && (await hasDirectGitMarker(cwd))) resolvedPrefix = "";
+  let directIndexPath: string | undefined;
+  let canParseIndexDirectly = false;
+  if (resolvedPrefix === undefined || resolvedPrefix === "") {
+    const direct = await probeDirectGitRoot(cwd);
+    if (resolvedPrefix === undefined && direct.isDirectRoot) resolvedPrefix = "";
+    if (resolvedPrefix === "" && direct.indexPath) {
+      directIndexPath = direct.indexPath;
+      canParseIndexDirectly = direct.standardSha1Index;
+    }
+  }
 
-  const stagePromise = hostGitExec.exec("git", ["ls-files", "-v", "--stage", "-z", "--", "."], {
+  const magic = excludes.length > 0;
+  const statusBaseArgs = [
+    "status",
+    "--porcelain=v1",
+    "-z",
+    "--untracked-files=all",
+    "--no-renames",
+    "--ignored=no",
+    "--ignore-submodules=none",
+    "--",
+  ];
+  const statusArgs = magic
+    ? [...statusBaseArgs, ":(literal).", ...excludes.map((path) => `:(exclude,literal)${path}`)]
+    : [...statusBaseArgs, "."];
+
+  // Capture `.git/index` stat+bytes before launching `git status` (~1ms), then parse the binary
+  // entries while `git status` runs in the worker pool so parsing overlaps with process startup.
+  const rawIndex = directIndexPath
+    ? await readIndexFileRaw(directIndexPath, canParseIndexDirectly)
+    : {};
+  const indexSigBefore = rawIndex.indexSig;
+
+  const statusPromise = hostGitExec.exec("git", statusArgs, {
     cwd,
-    env: GIT_READ_ENV,
+    env: { ...GIT_READ_ENV, GIT_LITERAL_PATHSPECS: magic ? "0" : "1" },
     windowsHide: true,
     encoding: "utf8",
     maxBuffer: LIST_MAX_BUFFER,
     timeout: GIT_TIMEOUT_MS,
   });
-  const statusPromise = hostGitExec.exec(
-    "git",
-    [
-      "status",
-      "--porcelain=v1",
-      "-z",
-      "--untracked-files=all",
-      "--no-renames",
-      "--ignore-submodules=none",
-      "--",
-      ".",
-    ],
-    {
-      cwd,
-      env: GIT_READ_ENV,
-      windowsHide: true,
-      encoding: "utf8",
-      maxBuffer: LIST_MAX_BUFFER,
-      timeout: GIT_TIMEOUT_MS,
-    },
-  );
   const prefixPromise =
     resolvedPrefix === undefined
       ? hostGitExec.exec("git", ["rev-parse", "--show-prefix"], {
@@ -111,8 +337,20 @@ export async function readGitWorkspaceSnapshot(
         })
       : undefined;
 
+  const parsedDirect = rawIndex.buf ? parseGitIndexStageEntries(rawIndex.buf) : undefined;
+  const stagePromise = parsedDirect
+    ? undefined
+    : hostGitExec.exec("git", ["ls-files", "-v", "--stage", "-z", "--", "."], {
+        cwd,
+        env: { ...GIT_READ_ENV, GIT_LITERAL_PATHSPECS: "1" },
+        windowsHide: true,
+        encoding: "utf8",
+        maxBuffer: LIST_MAX_BUFFER,
+        timeout: GIT_TIMEOUT_MS,
+      });
+
   const [stageSettled, statusSettled, prefixSettled] = await Promise.allSettled([
-    stagePromise,
+    stagePromise ?? Promise.resolve(undefined),
     statusPromise,
     prefixPromise ?? Promise.resolve(undefined),
   ]);
@@ -136,55 +374,90 @@ export async function readGitWorkspaceSnapshot(
       .replace(/\r?\n$/, "")
       .replace(/\\/g, "/");
 
-  const paths: string[] = [];
-  const tracked = new Map<string, GitStageEntry>();
-  const stageStdout = String(stageSettled.value.stdout);
-  for (const record of stageStdout.split("\0")) {
-    if (!record) continue;
-    const tab = record.indexOf("\t");
-    if (tab < 0) continue;
-    const rawPath = record.slice(tab + 1);
-    if (!rawPath) continue;
-    const header = record.slice(0, tab).split(" ");
-    if (header.length < 4) continue;
-    const [tag, mode, oid, stage] = header;
-    const cleanCandidate =
-      tag === "H" &&
-      stage === "0" &&
-      (mode === "100644" || mode === "100755") &&
-      /^[a-f0-9]{40,64}$/.test(oid);
-    const existing = tracked.get(rawPath);
-    if (!existing) {
-      tracked.set(rawPath, { mode, oid, cleanCandidate });
-      paths.push(rawPath);
-    } else {
-      existing.cleanCandidate = false;
+  let paths: string[];
+  let tracked: Map<string, GitStageEntry>;
+  if (parsedDirect) {
+    paths = parsedDirect.paths;
+    tracked = parsedDirect.tracked;
+  } else {
+    paths = [];
+    tracked = new Map<string, GitStageEntry>();
+    const stageStdout = String(stageSettled.value?.stdout ?? "");
+    for (const record of stageStdout.split("\0")) {
+      if (!record) continue;
+      const tab = record.indexOf("\t");
+      if (tab < 0) continue;
+      const rawPath = record.slice(tab + 1);
+      if (!rawPath) continue;
+      const header = record.slice(0, tab).split(" ");
+      if (header.length < 4) continue;
+      const [tag, mode, oid, stage] = header;
+      const cleanCandidate =
+        tag === "H" &&
+        stage === "0" &&
+        (mode === "100644" || mode === "100755") &&
+        /^[a-f0-9]{40,64}$/.test(oid);
+      const existing = tracked.get(rawPath);
+      if (!existing) {
+        tracked.set(rawPath, { mode, oid, cleanCandidate });
+        paths.push(rawPath);
+      } else {
+        existing.cleanCandidate = false;
+      }
     }
   }
 
   const statusDirty = new Set<string>();
+  const statusPaths: string[] = [];
   const untrackedSeen = new Set<string>();
-  const statusStdout = String(statusSettled.value.stdout);
-  for (const record of statusStdout.split("\0")) {
-    if (record.length < 4) continue;
-    const xy = record.slice(0, 2);
+  let hasStagedChanges = false;
+  let hasTrailingSlashEntry = false;
+  const caseInsensitive = process.platform === "win32";
+  const normalizedPrefix = caseInsensitive ? prefix.toLowerCase() : prefix;
+  const statusParts = String(statusSettled.value.stdout).split("\0");
+  for (let i = 0; i < statusParts.length; i++) {
+    const record = statusParts[i];
+    if (!record || record.length < 4 || record[2] !== " ") continue;
+    const x = record[0];
+    const y = record[1];
     const statusPath = record.slice(3);
+    if (x === "R" || x === "C" || y === "R" || y === "C") {
+      // Porcelain v1 `-z` emits `XY TO\0FROM\0` for renames/copies.
+      i++;
+    }
+    if (x === "!" && y === "!") continue;
+    if (x !== " " && x !== "?") hasStagedChanges = true;
     let relPath: string;
     if (prefix) {
-      if (!statusPath.startsWith(prefix)) continue;
+      if (statusPath.length <= prefix.length) continue;
+      const head = statusPath.slice(0, prefix.length);
+      if ((caseInsensitive ? head.toLowerCase() : head) !== normalizedPrefix) continue;
       relPath = statusPath.slice(prefix.length);
       if (!relPath) continue;
     } else {
       relPath = statusPath;
     }
-    statusDirty.add(relPath);
-    if (xy === "??" && !tracked.has(relPath) && !untrackedSeen.has(relPath)) {
+    if (relPath.endsWith("/")) hasTrailingSlashEntry = true;
+    if (!statusDirty.has(relPath)) {
+      statusDirty.add(relPath);
+      statusPaths.push(relPath);
+    }
+    if (x === "?" && y === "?" && !tracked.has(relPath) && !untrackedSeen.has(relPath)) {
       untrackedSeen.add(relPath);
       paths.push(relPath);
     }
   }
 
-  return { prefix, paths, tracked, statusDirty };
+  return {
+    prefix,
+    paths,
+    tracked,
+    statusDirty,
+    statusPaths,
+    hasStagedChanges,
+    hasTrailingSlashEntry,
+    indexSigBefore,
+  };
 }
 
 /**
@@ -195,13 +468,26 @@ export async function readGitWorkspaceSnapshot(
 export async function findGitFilteredPaths(
   cwd: string,
   cleanPaths: readonly string[],
+  signal?: AbortSignal,
 ): Promise<Set<string>> {
   const filtered = new Set<string>();
   // Git also sees ignored .gitattributes files, configured attributes and index fallbacks.
   // A clean filter can change bytes without changing their length.
+  if (!cleanPaths.length) return filtered;
 
-  for (let start = 0; start < cleanPaths.length; start += CHECK_ATTR_BATCH) {
-    const batch = cleanPaths.slice(start, start + CHECK_ATTR_BATCH);
+  for (let start = 0; start < cleanPaths.length;) {
+    signal?.throwIfAborted();
+    let end = start;
+    let estOutputBytes = 0;
+    while (end < cleanPaths.length && end - start < CHECK_ATTR_MAX_BATCH) {
+      // Each path emits 3 `path\0attr\0value\0` records; bound conservatively below 32 MiB maxBuffer.
+      const pathEst = 3 * (Buffer.byteLength(cleanPaths[end], "utf8") + 64);
+      if (end > start && estOutputBytes + pathEst > CHECK_ATTR_TARGET_OUT_BYTES) break;
+      estOutputBytes += pathEst;
+      end++;
+    }
+    const batch = cleanPaths.slice(start, end);
+    start = end;
     const result = await hostGitExec.exec(
       "git",
       ["check-attr", "--stdin", "-z", "filter", "ident", "working-tree-encoding"],
@@ -213,6 +499,7 @@ export async function findGitFilteredPaths(
         encoding: "utf8",
         maxBuffer: CHECK_ATTR_MAX_BUFFER,
         timeout: GIT_TIMEOUT_MS,
+        signal,
       },
     );
     const tokens = String(result.stdout).split("\0");

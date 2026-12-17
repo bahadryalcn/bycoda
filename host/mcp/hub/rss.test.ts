@@ -1,10 +1,13 @@
+import { tracingChannel } from "node:diagnostics_channel";
 import { describe, expect, it, vi } from "vitest";
+import { setProcessExecutionBackend } from "../../../src/shared/lib/processExecution.node";
 import type { McpChild } from "./child";
 import {
   HubMemoryWatch,
   parsePsProcessTable,
   parseSmapsRollupPss,
   parseWindowsProcessTable,
+  readProcessTable,
   readTreeRssBytes,
   treeRssBytes,
   WINDOWS_PROCESS_TABLE,
@@ -111,6 +114,31 @@ describe("process table parsers", () => {
   it("asks for Windows private bytes, not the shared working set", () => {
     expect(WINDOWS_PROCESS_TABLE).toContain("PrivatePageCount");
     expect(WINDOWS_PROCESS_TABLE).not.toContain("WorkingSetSize");
+  });
+
+  it("offloads process-table sampling through the Host process backend on the background lane", async () => {
+    const calls: { file: string; lane?: string; windowsHide?: boolean }[] = [];
+    const spawns = tracingChannel("child_process.spawn");
+    let mainThreadSpawns = 0;
+    const onStart = () => {
+      mainThreadSpawns++;
+    };
+    spawns.start.subscribe(onStart);
+    setProcessExecutionBackend(async (file, _args, options) => {
+      calls.push({ file, lane: options.lane, windowsHide: options.windowsHide });
+      return { stdout: "10,1,4096,638000000000000000\r\n", stderr: "" };
+    });
+    try {
+      const rows = await readProcessTable("win32");
+      expect(rows).toEqual([{ pid: 10, parent: 1, bytes: 4096, started: 638000000000000000 }]);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toMatchObject({ lane: "background", windowsHide: true });
+      expect(calls[0]!.file.toLowerCase()).toContain("powershell");
+      expect(mainThreadSpawns).toBe(0);
+    } finally {
+      setProcessExecutionBackend(undefined);
+      spawns.start.unsubscribe(onStart);
+    }
   });
 });
 

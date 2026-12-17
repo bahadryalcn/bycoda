@@ -15,10 +15,14 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../../src/shared/lib/processExecution.node", () => ({
   execFileAsync: mocks.execFileAsync,
 }));
-vi.mock("../process", () => ({
-  providerLaunch: mocks.providerLaunch,
-  codexNativeBinary: mocks.codexNativeBinary,
-}));
+vi.mock("../process", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../process")>();
+  return {
+    ...actual,
+    providerLaunch: mocks.providerLaunch,
+    codexNativeBinary: mocks.codexNativeBinary,
+  };
+});
 vi.mock("./provider-updates", () => ({
   latestProviderVersion: mocks.latestProviderVersion,
   runProviderUpdate: mocks.runProviderUpdate,

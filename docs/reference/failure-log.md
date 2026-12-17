@@ -7,6 +7,13 @@ entry here in the same change as the fix. When it repeats a known reason,
 sharpen the existing rule instead of adding another entry. Keep entries short: what
 failed, why, and what to do. No session logs, SHAs or run IDs.
 
+## Passive SSH requests
+
+A missing tunnel was reported as automatic reconnect being switched off. A
+passive request cannot start SSH while the recovery coordinator owns retries,
+even with automatic reconnect enabled. Report the missing tunnel and check the
+stored preference separately before attributing a disconnect to settings.
+
 ## Live preview test clocks
 
 Replaying a live scene on the virtual clock through save, remove and reapply

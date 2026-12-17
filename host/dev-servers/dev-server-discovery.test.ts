@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { describe, expect, it, vi } from "vitest";
+import { setProcessExecutionBackend } from "../../src/shared/lib/processExecution.node";
 import {
   DevServerDiscovery,
   parseLsofListeners,
@@ -507,6 +508,28 @@ describe("Linux /proc fallback", () => {
         files: unreadable,
       }).listeners(),
     ).rejects.toThrow("proc permission denied");
+  });
+  it("routes default discovery commands through the Host process backend and preserves error details", async () => {
+    const calls: string[] = [];
+    setProcessExecutionBackend(async (file) => {
+      calls.push(file);
+      if (calls.length === 1) return { stdout: windowsSnapshot(), stderr: "" };
+      throw Object.assign(new Error("timed out"), {
+        killed: true,
+        code: null,
+        stdout: "",
+        stderr: "",
+      });
+    });
+    try {
+      const discovery = new DevServerDiscovery({ platform: "win32", cacheMs: 0 });
+      const rows = await discovery.processes();
+      expect(rows).toEqual([processRow]);
+      await expect(discovery.processes()).rejects.toThrow("timed out after 8000 ms");
+      expect(calls).toHaveLength(2);
+    } finally {
+      setProcessExecutionBackend(undefined);
+    }
   });
 });
 

@@ -1,10 +1,9 @@
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstat, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { promisify } from "node:util";
 import { z } from "zod";
+import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 import type { BykitUsageAudit } from "../../src/shared/model/host-contracts/usage-ledger";
 import type { LedgerDb } from "./ledger-schema";
 import { readBykitActivity } from "./bykit-activity";
@@ -157,12 +156,13 @@ async function runAudit(dir: string, pin: string) {
   ) {
     throw new Error("Bykit audit binary unverified");
   }
-  const { stdout } = await promisify(execFile)(binary, ["stats", "--audit", "--json"], {
+  const { stdout } = await execFileAsync(binary, ["stats", "--audit", "--json"], {
     cwd: dir,
     windowsHide: true,
     timeout: 30000,
     maxBuffer: 4 * 1024 * 1024,
     encoding: "utf8",
+    lane: "background",
   });
   return summarizeBykitAudit(JSON.parse(stdout));
 }

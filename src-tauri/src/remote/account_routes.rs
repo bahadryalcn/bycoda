@@ -386,7 +386,7 @@ mod tests {
             .expect("no tunnel exists");
         assert_eq!(failure.code, "RPC_WS_SSH");
         assert!(
-            failure.message.contains("Automatic reconnect is off"),
+            failure.message.contains("No active SSH tunnel."),
             "{failure}"
         );
         assert!(!failure.message.contains("Verified native"), "{failure}");

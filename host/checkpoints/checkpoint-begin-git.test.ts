@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { hostGitExec } from "../git/git-exec-pool";
+import { getDefaultLogSink, LogSink, setDefaultLogSink } from "../diagnostics/logger";
 import { captureBeginDirtyBaseline, parseGitStatusPorcelainV1 } from "./checkpoint-begin-git";
 import { HostCheckpoints } from "./checkpoints";
 
@@ -122,20 +123,21 @@ describe("checkpoint begin() git discovery and dirty baseline capture", () => {
     const elapsedMs = performance.now() - t0;
     spy.mockRestore();
 
-    // Isolate HostCheckpoints.begin() git calls (which pass `--no-pager`) from fileHistory.begin().
-    const checkpointGitCalls = gitCalls.filter((args) => args[0] === "--no-pager");
-    const discoveryCalls = checkpointGitCalls.filter((args) => {
-      const sub = args.find((a) => !a.startsWith("-"));
+    // Count Git calls across the entire begin() (both fileHistory.begin() and HostCheckpoints.begin()).
+    const subcommandOf = (args: string[]) => args.find((a) => !a.startsWith("-"));
+    const discoveryCalls = gitCalls.filter((args) => {
+      const sub = subcommandOf(args);
       return (
         sub === "diff" || sub === "status" || (sub === "ls-files" && args.includes("--others"))
       );
     });
+    const revParseCalls = gitCalls.filter((args) => subcommandOf(args) === "rev-parse");
+    const lsFilesCalls = gitCalls.filter((args) => subcommandOf(args) === "ls-files");
     console.info(
       JSON.stringify({
         beginFixture: "200-tracked-100-mod-50-staged-150-untracked",
         beginElapsedMs: Math.round(elapsedMs),
         totalGitCalls: gitCalls.length,
-        checkpointGitCalls: checkpointGitCalls.length,
         discoveryCalls: discoveryCalls.map((a) => a.join(" ")),
       }),
     );
@@ -144,7 +146,9 @@ describe("checkpoint begin() git discovery and dirty baseline capture", () => {
     expect(Object.keys(manifest.active!.dirty)).toHaveLength(300);
     expect(discoveryCalls).toHaveLength(1);
     expect(discoveryCalls[0]).toContain("status");
-    expect(checkpointGitCalls.some((args) => args.includes("--show-prefix"))).toBe(false);
+    expect(lsFilesCalls).toHaveLength(0);
+    expect(revParseCalls).toHaveLength(1);
+    expect(gitCalls.some((args) => args.includes("--show-prefix"))).toBe(false);
   });
 
   it("preserves exact bytes on staged+unstaged cancel without mutating .git/index", async () => {
@@ -457,5 +461,146 @@ describe("checkpoint begin() git discovery and dirty baseline capture", () => {
     );
     expect(parseGitStatusPorcelainV1(nestedRaw, "pkg/", false)).toEqual(["a.txt"]);
     expect(parseGitStatusPorcelainV1(nestedRaw, "pkg/", true)).toEqual(["a.txt", "c.txt"]);
+  });
+
+  it("uses clean-repo fast path and skips read-tree after git reset while preserving exact trees and fallback safety", async () => {
+    const f = await createRepo();
+    const headTree = (await f.git("rev-parse", "HEAD^{tree}")).trim();
+    const subcommandOf = (args: string[]) => args.find((a) => !a.startsWith("-"));
+
+    // 1. Completely clean root checkout: reuses HEAD^{tree} directly (no read-tree/add/write-tree).
+    const cleanCalls: string[][] = [];
+    const spy1 = vi.spyOn(hostGitExec, "exec").mockImplementation(function (
+      this: typeof hostGitExec,
+      file,
+      args,
+      options,
+    ) {
+      if (file === "git") cleanCalls.push([...args]);
+      return Object.getPrototypeOf(hostGitExec).exec.call(this, file, args, options);
+    });
+    await f.checkpoints.begin("clean", f.cwd, "t1");
+    spy1.mockRestore();
+
+    const cleanManifest = await f.readManifest("clean");
+    expect(cleanManifest.active?.tree).toBe(headTree);
+    expect(cleanCalls.some((a) => subcommandOf(a) === "read-tree")).toBe(false);
+    expect(cleanCalls.some((a) => subcommandOf(a) === "add")).toBe(false);
+    expect(cleanCalls.some((a) => subcommandOf(a) === "write-tree")).toBe(false);
+    expect(cleanCalls.some((a) => subcommandOf(a) === "ls-files")).toBe(false);
+
+    await writeFile(join(f.cwd, "a.txt"), "agent-edit\n");
+    await f.checkpoints.finish("clean", f.cwd, "t1");
+    await f.checkpoints.change("clean", f.cwd, "a.txt", true);
+    expect(await readFile(join(f.cwd, "a.txt"), "utf8")).toBe("base-a\n");
+
+    // 2. After `git add` + `git reset` (invalidates cache-tree) with unstaged edit, deletion, and
+    // wildcard-named untracked file: skips `read-tree` and uses targeted `add -A -- <paths>`.
+    await writeFile(join(f.cwd, "a.txt"), "unstaged-after-reset\n");
+    await f.git("add", "--", "a.txt");
+    await f.git("reset", "-q");
+    await rm(join(f.cwd, "b.txt"));
+    await writeFile(join(f.cwd, "[wild].txt"), "wild\n");
+
+    const resetCalls: string[][] = [];
+    const spy2 = vi.spyOn(hostGitExec, "exec").mockImplementation(function (
+      this: typeof hostGitExec,
+      file,
+      args,
+      options,
+    ) {
+      if (file === "git") resetCalls.push([...args]);
+      return Object.getPrototypeOf(hostGitExec).exec.call(this, file, args, options);
+    });
+    await f.checkpoints.begin("after-reset", f.cwd, "t1");
+    spy2.mockRestore();
+
+    expect(resetCalls.some((a) => subcommandOf(a) === "read-tree")).toBe(false);
+    const addCall = resetCalls.find((a) => subcommandOf(a) === "add");
+    expect(addCall).toBeDefined();
+    expect(addCall).toContain("a.txt");
+    expect(addCall).toContain("b.txt");
+    expect(addCall).toContain("[wild].txt");
+
+    const resetManifest = await f.readManifest("after-reset");
+    expect(await f.git("cat-file", "-p", `${resetManifest.active!.tree}:a.txt`)).toBe(
+      "unstaged-after-reset\n",
+    );
+    expect(await f.git("cat-file", "-p", `${resetManifest.active!.tree}:[wild].txt`)).toBe(
+      "wild\n",
+    );
+    await expect(f.git("cat-file", "-e", `${resetManifest.active!.tree}:b.txt`)).rejects.toThrow();
+
+    await writeFile(join(f.cwd, "a.txt"), "agent-after-reset\n");
+    await f.checkpoints.finish("after-reset", f.cwd, "t1");
+    await f.checkpoints.change("after-reset", f.cwd, "a.txt", true);
+    expect(await readFile(join(f.cwd, "a.txt"), "utf8")).toBe("unstaged-after-reset\n");
+
+    // 3. assume-unchanged file modified while status looks clean: must NOT trust clean fast path.
+    await f.git("checkout", "-fq", "--", "a.txt", "b.txt");
+    await rm(join(f.cwd, "[wild].txt"), { force: true });
+    await f.git("update-index", "--assume-unchanged", "a.txt");
+    await writeFile(join(f.cwd, "a.txt"), "hidden-assume-edit\n");
+
+    await f.checkpoints.begin("assumed", f.cwd, "t1");
+    const assumedManifest = await f.readManifest("assumed");
+    expect(assumedManifest.active!.tree).not.toBe(headTree);
+    expect(await f.git("cat-file", "-p", `${assumedManifest.active!.tree}:a.txt`)).toBe(
+      "hidden-assume-edit\n",
+    );
+    await f.checkpoints.finish("assumed", f.cwd, "t1");
+  });
+
+  it("avoids duplicate manifest load when begin does not wait on overlap and logs begin stage timings", async () => {
+    const f = await createRepo();
+    await f.checkpoints.begin("reuse-load", f.cwd, "t1");
+    await writeFile(join(f.cwd, "a.txt"), "edit-1\n");
+    await f.checkpoints.finish("reuse-load", f.cwd, "t1");
+
+    const target = f.checkpoints as unknown as {
+      load: (session: string) => Promise<unknown>;
+      finishTimings: (timings: Record<string, unknown>, outcome: string) => void;
+    };
+    const loadSpy = vi.spyOn(target, "load");
+    await f.checkpoints.begin("reuse-load", f.cwd, "t2");
+    const selfLoads = loadSpy.mock.calls.filter(([session]) => session === "reuse-load");
+    expect(selfLoads).toHaveLength(1);
+    loadSpy.mockRestore();
+
+    // Verify slow-begin log includes narrow stage attribution without hiding warnings.
+    const previous = getDefaultLogSink();
+    const sink = new LogSink({ dir: join(f.dir, "logs"), minLevel: "info", mirror: false });
+    setDefaultLogSink(sink);
+    try {
+      target.finishTimings(
+        {
+          op: "begin",
+          startedAt: performance.now() - 2_500,
+          fastPath: false,
+          sessionQueueMs: 0,
+          rootResolveMs: 1,
+          overlapQueueMs: 0,
+          readMs: 10,
+          computeMs: 2_489,
+          fileHistoryMs: 300,
+          overlapMs: 40,
+          baselineMs: 2,
+          snapshotMs: 200,
+          saveMs: 8,
+        },
+        "ok",
+      );
+      await sink.flush();
+      const output = await readFile(sink.path, "utf8");
+      expect(output).toContain("slow checkpoint operation");
+      expect(output).toContain("fileHistoryMs=300");
+      expect(output).toContain("overlapMs=40");
+      expect(output).toContain("baselineMs=2");
+      expect(output).toContain("snapshotMs=200");
+      expect(output).toContain("saveMs=8");
+    } finally {
+      setDefaultLogSink(previous);
+      sink.close();
+    }
   });
 });

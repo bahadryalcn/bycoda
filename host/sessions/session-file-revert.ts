@@ -145,6 +145,24 @@ export type FileRevertScanPolicy = {
   overLimitCooldownMs?: number;
   now?: () => number;
 };
+export type FileRevertGitStatusSummary = {
+  prefix: string;
+  /** Unique cwd-relative dirty/staged/unmerged/untracked paths in Git's sorted order. */
+  paths: string[];
+  /** True when any status entry indicates a staged difference between HEAD and index. */
+  hasStagedChanges: boolean;
+  /** True when any status entry ends with `/` (e.g., an untracked nested Git repository). */
+  hasTrailingSlashEntry: boolean;
+  /** Stat signature of the repo's real `.git/index` captured before `git status` ran. */
+  indexSigBefore?: string;
+};
+export type FileRevertBeginReuse = {
+  gitStatus?: FileRevertGitStatusSummary;
+  /** Verified on-disk baseline images read during `fileHistory.begin()`. */
+  baseline?: ReadonlyMap<string, Image>;
+};
+/** Maximum clean candidates prefetched in parallel with `scanStat` via a single `git check-attr`. */
+const PARALLEL_CHECK_ATTR_LIMIT = 24_000;
 type NonGitOverLimitEntry = {
   at: number;
   rootIdentity?: string;
@@ -282,7 +300,7 @@ export function reverseProviderUpdate(current: string, diff: string): string {
  * Parent folders proven plain during one read-only workspace scan. A scan is one snapshot of the
  * checkout; edits, claims and reverts never pass one and check every component each time.
  */
-type ScanFolders = Map<string, Promise<void>>;
+type ScanFolders = Map<string, Promise<void> | true>;
 /**
  * Puts `from` at `to` without replacing anything already there. A hard link is exclusive, but
  * exFAT, FAT32 and some network or FUSE volumes refuse links; there the move is a rename after
@@ -356,10 +374,14 @@ async function filePath(cwd: string, path: string, scan?: ScanFolders) {
     if (scan && i < parts.length - 1) {
       // Thousands of files share a few folders: check each folder once per scan.
       let checked = scan.get(cursor);
+      if (checked === true) continue;
       if (!checked) {
-        checked = plainFolder(cursor);
-        void checked.catch(() => {});
-        scan.set(cursor, checked);
+        const pending = plainFolder(cursor).then(() => {
+          scan.set(cursor, true);
+        });
+        void pending.catch(() => {});
+        scan.set(cursor, pending);
+        checked = pending;
       }
       await checked;
       continue;
@@ -418,6 +440,7 @@ async function validateScanPath(cwd: string, path: string, scan: ScanFolders): P
   if (parts.length > 1) {
     const parentAbs = dirname(abs);
     const cachedParent = scan.get(parentAbs);
+    if (cachedParent === true) return abs;
     if (cachedParent) {
       await cachedParent;
       return abs;
@@ -426,10 +449,14 @@ async function validateScanPath(cwd: string, path: string, scan: ScanFolders): P
     for (let i = 0; i < parts.length - 1; i++) {
       cursor = join(cursor, parts[i]);
       let checked = scan.get(cursor);
+      if (checked === true) continue;
       if (!checked) {
-        checked = plainFolder(cursor);
-        void checked.catch(() => {});
-        scan.set(cursor, checked);
+        const pending = plainFolder(cursor).then(() => {
+          scan.set(cursor, true);
+        });
+        void pending.catch(() => {});
+        scan.set(cursor, pending);
+        checked = pending;
       }
       await checked;
     }
@@ -975,7 +1002,12 @@ export class SessionFileRevert {
     turnId: string,
     userBlockId = turnId,
     abandoned?: () => boolean,
-    options?: { retryScan?: boolean },
+    options?: {
+      retryScan?: boolean;
+      hostOwnedExcludes?: readonly string[];
+      reuseOut?: FileRevertBeginReuse;
+      onGitSnapshotReady?: (status: FileRevertGitStatusSummary) => void;
+    },
   ) {
     validId(turnId);
     // Transcript block IDs are opaque RPC identifiers, never path components.
@@ -1022,11 +1054,21 @@ export class SessionFileRevert {
       } else {
         if (await this.cachedNonGitOverLimit(cwd, options?.retryScan))
           throw new Error(TOO_MANY_FILES_FOR_TURN_HISTORY);
-        gitSnapshot = await readGitWorkspaceSnapshot(cwd);
+        const excludes = options?.hostOwnedExcludes ?? (await this.hostOwnedWithin(cwd));
+        gitSnapshot = await readGitWorkspaceSnapshot(cwd, undefined, excludes);
         if (gitSnapshot) {
           this.nonGitOverLimit.delete(pathKey(cwd));
           active.gitMode = true;
           active.gitPrefix = gitSnapshot.prefix;
+          const gitStatus: FileRevertGitStatusSummary = {
+            prefix: gitSnapshot.prefix,
+            paths: gitSnapshot.statusPaths,
+            hasStagedChanges: gitSnapshot.hasStagedChanges,
+            hasTrailingSlashEntry: gitSnapshot.hasTrailingSlashEntry,
+            indexSigBefore: gitSnapshot.indexSigBefore,
+          };
+          if (options?.reuseOut) options.reuseOut.gitStatus = gitStatus;
+          options?.onGitSnapshotReady?.(gitStatus);
           paths = await this.withoutHostOwned(cwd, gitSnapshot.paths);
         } else {
           paths = await this.nonGitPaths(cwd, abandoned);
@@ -1043,16 +1085,39 @@ export class SessionFileRevert {
     }
     let size = 0;
     const scan: ScanFolders = new Map();
+    const attrAbort = abandoned ? new AbortController() : undefined;
+    let prefetchedFiltered: Promise<Set<string>> | undefined;
+    const startPrefetchFiltered = (snapshot: GitWorkspaceSnapshot) => {
+      if (prefetchedFiltered) return;
+      const candidates: string[] = [];
+      for (const path of paths) {
+        const tracked = snapshot.tracked.get(path);
+        if (tracked?.cleanCandidate && !snapshot.statusDirty.has(path)) {
+          candidates.push(path);
+          if (candidates.length > PARALLEL_CHECK_ATTR_LIMIT) return;
+        }
+      }
+      if (!candidates.length) {
+        prefetchedFiltered = Promise.resolve(new Set<string>());
+        return;
+      }
+      prefetchedFiltered = findGitFilteredPaths(cwd, candidates, attrAbort?.signal);
+      // Consume rejection if scanStat aborts or throws before awaiting `prefetchedFiltered`.
+      void prefetchedFiltered.catch(() => undefined);
+    };
     try {
       if (gitSnapshot) {
+        if (!abandoned) startPrefetchFiltered(gitSnapshot);
         const cleanInBudget: Array<{ path: string; abs: string; meta: BigIntStats; oid: string }> =
           [];
         const eagerInBudget: Array<{ path: string; abs: string; meta: BigIntStats | null }> = [];
         for (let start = 0; start < paths.length;) {
           if (abandoned?.()) {
+            attrAbort?.abort();
             active.complete = false;
             break;
           }
+          if (abandoned && start >= 12) startPrefetchFiltered(gitSnapshot);
           const batchSize = abandoned && start < 12 ? SCAN_BATCH : SCAN_STAT_BATCH;
           const batch = paths.slice(start, start + batchSize);
           start += batch.length;
@@ -1089,10 +1154,15 @@ export class SessionFileRevert {
           for (const [path, mark] of marks) active.excluded.set(path, await mark);
         }
         if (active.complete) {
-          const filteredPaths = await findGitFilteredPaths(
-            cwd,
-            cleanInBudget.map((item) => item.path),
-          );
+          const filteredPaths = cleanInBudget.length
+            ? prefetchedFiltered
+              ? await prefetchedFiltered
+              : await findGitFilteredPaths(
+                  cwd,
+                  cleanInBudget.map((item) => item.path),
+                  attrAbort?.signal,
+                )
+            : new Set<string>();
           for (const item of cleanInBudget) {
             if (filteredPaths.has(item.path)) {
               eagerInBudget.push({ path: item.path, abs: item.abs, meta: item.meta });
@@ -1127,6 +1197,9 @@ export class SessionFileRevert {
               }
             }
             for (const [path, mark] of marks) active.excluded.set(path, await mark);
+          }
+          if (options?.reuseOut) {
+            options.reuseOut.baseline = active.baseline;
           }
         }
       } else {

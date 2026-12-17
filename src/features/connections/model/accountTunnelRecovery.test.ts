@@ -38,6 +38,20 @@ describe("account tunnel recovery", () => {
     expect(recover).not.toHaveBeenCalled();
     expect(send).toHaveBeenCalledOnce();
   });
+  it("never recovers or retries on a passive missing-tunnel refusal", async () => {
+    const recover = vi.fn(async () => true);
+    for (const refused of [
+      "Machine is unreachable. No active SSH tunnel.",
+      "Machine is unreachable. Automatic reconnect is off; reconnect it yourself.",
+    ]) {
+      const send = vi.fn().mockRejectedValue(refused);
+      await expect(
+        withAccountTunnelRecovery("environment.describe", machine, () => true, send, recover),
+      ).rejects.toBe(refused);
+      expect(send).toHaveBeenCalledOnce();
+    }
+    expect(recover).not.toHaveBeenCalled();
+  });
   it("does not learn a different environment or retry failed identity verification", async () => {
     const learn = vi.fn(async () => false);
     expect(

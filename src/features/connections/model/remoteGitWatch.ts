@@ -1,6 +1,10 @@
 import { setRemoteGitWatcher } from "../../../platform/tauri/fs";
 import { cachedRemoteCapabilities, loadRemoteCapabilities, remoteMachineFor } from "./connections";
-import { subscribeRemoteRecovered } from "./remoteHealth";
+import {
+  isBackgroundPollingSuspended,
+  subscribeBackgroundPollingState,
+  subscribeRemoteRecovered,
+} from "./remoteHealth";
 import { subscribeRemoteMachineChannel } from "./remoteMachineChannel";
 import { parseRemotePath } from "./remoteProjects";
 
@@ -27,6 +31,8 @@ export function watchRemoteGit(
   let disposed = false;
   let stopChannel: (() => void) | undefined;
   let stopRecovered: (() => void) | undefined;
+  let stopPollingState: (() => void) | undefined;
+  let suspended = false;
   let known = "";
   let watching = false;
   let retry: ReturnType<typeof setTimeout> | undefined;
@@ -42,6 +48,10 @@ export function watchRemoteGit(
   // waits; a host that answered without `git.watch` is not asked again.
   const retryStart = () => {
     if (disposed || stopChannel || retry !== undefined) return;
+    if (isBackgroundPollingSuspended(environmentId)) {
+      suspended = true;
+      return;
+    }
     const delay = GIT_START_RETRY_DELAYS_MS[failures];
     if (delay === undefined) return;
     failures += 1;
@@ -52,6 +62,13 @@ export function watchRemoteGit(
   };
 
   const begin = () => {
+    if (isBackgroundPollingSuspended(environmentId)) {
+      suspended = true;
+      clearTimeout(retry);
+      retry = undefined;
+      return;
+    }
+    suspended = false;
     start().catch(retryStart);
   };
 
@@ -115,11 +132,25 @@ export function watchRemoteGit(
     retry = undefined;
     begin();
   });
+  stopPollingState = subscribeBackgroundPollingState(() => {
+    if (disposed) return;
+    if (isBackgroundPollingSuspended(environmentId)) {
+      suspended = true;
+      clearTimeout(retry);
+      retry = undefined;
+      return;
+    }
+    if (!suspended || stopChannel) return;
+    suspended = false;
+    failures = 0;
+    begin();
+  });
 
   return () => {
     disposed = true;
     clearTimeout(retry);
     stopRecovered?.();
+    stopPollingState?.();
     stopChannel?.();
     stopChannel = undefined;
   };

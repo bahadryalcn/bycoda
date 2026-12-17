@@ -1,5 +1,5 @@
-import { execFile } from "node:child_process";
 import { join } from "node:path";
+import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 
 export type TaskbarRunner = (
   binary: string,
@@ -64,14 +64,19 @@ for($attempt=0;$attempt -lt 20;$attempt++){
 0
 `;
 
-const runNative: TaskbarRunner = (binary, args, options) =>
-  new Promise((resolve, reject) => {
-    execFile(binary, args, { ...options, shell: false, encoding: "utf8" }, (error, stdout) =>
-      error
-        ? reject(new Error("The browser taskbar button could not be hidden."))
-        : resolve(stdout),
-    );
-  });
+const runNative: TaskbarRunner = async (binary, args, options) => {
+  try {
+    const { stdout } = await execFileAsync(binary, args, {
+      ...options,
+      shell: false,
+      encoding: "utf8",
+      lane: "background",
+    });
+    return stdout;
+  } catch {
+    throw new Error("The browser taskbar button could not be hidden.");
+  }
+};
 
 /**
  * Removes the taskbar and Alt+Tab entry of a hidden social browser's windows. Windows only;

@@ -38,6 +38,8 @@ vi.mock("./connections", () => ({
   },
 }));
 vi.mock("./remoteHealth", () => ({
+  isBackgroundPollingSuspended: () => false,
+  subscribeBackgroundPollingState: () => () => undefined,
   subscribeRemoteRecovered: (listener: () => void) => {
     recovered.listeners.add(listener);
     return () => recovered.listeners.delete(listener);

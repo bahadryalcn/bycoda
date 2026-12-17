@@ -7,7 +7,7 @@ import {
   loadBundledWindowsProcessBirths,
   loadBundledWindowsListeners,
 } from "../host-notes-admission.js";
-import { execFile } from "node:child_process";
+import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 import { parseProcessJson } from "../parse-process-json.mjs";
 import { readFile, readdir, readlink } from "node:fs/promises";
 import { basename } from "node:path";
@@ -65,23 +65,31 @@ const procFiles: DiscoveryFileSystem = {
   link: (path) => readlink(path),
 };
 
-const runCommand: DiscoveryCommand = (executable, args, options) =>
-  new Promise((resolve, reject) => {
-    execFile(executable, args, { ...options, encoding: "utf8" }, (error, stdout, stderr) => {
-      if (error) {
-        const diagnostics =
-          executable === "powershell.exe" ? powershellErrorText(stderr) : stderr.trim();
-        const detail = error.killed
-          ? `timed out after ${options.timeout} ms`
-          : diagnostics.slice(-500) || String(error.code ?? error.signal ?? "unknown error");
-        const failure = Object.assign(
-          new Error(`Process discovery command failed (${executable}): ${detail}`),
-          { code: (error as NodeJS.ErrnoException).code, stdout, stderr },
-        );
-        reject(failure);
-      } else resolve(stdout);
+const runCommand: DiscoveryCommand = async (executable, args, options) => {
+  try {
+    const { stdout } = await execFileAsync(executable, args, { ...options, encoding: "utf8" });
+    return stdout;
+  } catch (caught) {
+    const error = caught as NodeJS.ErrnoException & {
+      killed?: boolean;
+      signal?: NodeJS.Signals | null;
+      stdout?: string | Buffer;
+      stderr?: string | Buffer;
+    };
+    const stdout = typeof error.stdout === "string" ? error.stdout : "";
+    const stderr = typeof error.stderr === "string" ? error.stderr : "";
+    const diagnostics =
+      executable === "powershell.exe" ? powershellErrorText(stderr) : stderr.trim();
+    const detail = error.killed
+      ? `timed out after ${options.timeout} ms`
+      : diagnostics.slice(-500) || String(error.code ?? error.signal ?? "unknown error");
+    throw Object.assign(new Error(`Process discovery command failed (${executable}): ${detail}`), {
+      code: error.code,
+      stdout,
+      stderr,
     });
-  });
+  }
+};
 
 const psProcessProjection = `@{pid=[int]$p.ProcessId;parentPid=[int]$p.ParentProcessId;name=[string]$p.Name;command=[string]$p.CommandLine;startedAt=$birth}`;
 // Birth comes from the native process handle, retaining all FILETIME precision.

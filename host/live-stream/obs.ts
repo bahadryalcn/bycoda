@@ -1,13 +1,13 @@
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { access, mkdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { promisify } from "node:util";
 import OBSWebSocket from "obs-websocket-js";
 import { z } from "zod";
+import { execFileAsync as exec } from "../../src/shared/lib/processExecution.node";
 import type { LiveStreamStatus } from "../../src/shared/model/host-contracts/live-stream";
 import type { SecretValueStore } from "../secrets/secret-store";
 import { readStateFile, writeFileAtomic } from "../storage/atomic-write";
@@ -19,7 +19,6 @@ const previousDestinationSchema = z.object({
   streamServiceType: z.string().min(1),
   streamServiceSettings: z.record(z.string(), z.json()),
 });
-const exec = promisify(execFile);
 const configSchema = z.looseObject({
   server_port: z.number().int().min(1).max(65535).default(4455),
   server_enabled: z.boolean().optional(),

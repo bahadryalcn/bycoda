@@ -5,7 +5,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 import { hostGitExec } from "../git/git-exec-pool";
 import { SessionFileRevert } from "./session-file-revert";
-import { reconstructExactWorkingTreeBytes } from "./session-file-revert-git";
+import {
+  parseGitIndexStageEntries,
+  reconstructExactWorkingTreeBytes,
+} from "./session-file-revert-git";
 
 const fsSpy = vi.hoisted(() => ({ readPaths: [] as string[] }));
 vi.mock("node:fs/promises", async (importOriginal) => {
@@ -158,6 +161,59 @@ describe("SessionFileRevert Git lazy baseline", () => {
     expect((await f.history.revert("s", f.cwd, "t-commit")).reverted).toEqual(["a.txt"]);
     expect(await readFile(join(f.cwd, "a.txt"), "utf8")).toBe("before commit\n");
     expect(await f.git("rev-parse", "HEAD")).toBe(headAfter);
+  }, 60_000);
+
+  it("parses v2, v3, and v4 binary indexes identically to git ls-files and falls back safely on split-index or corrupt checksum", async () => {
+    const f = await gitFixture();
+    await mkdir(join(f.cwd, "dir", "sub"), { recursive: true });
+    await writeFile(join(f.cwd, "alpha.txt"), "a\n");
+    await writeFile(join(f.cwd, "dir", "beta.txt"), "b\n");
+    await writeFile(join(f.cwd, "dir", "sub", "gamma.txt"), "c\n");
+    await f.git("add", ".");
+    await f.git("commit", "-qm", "seed");
+
+    // Verify v2 and v4 indexes match `git ls-files -v --stage -z` entry-for-entry.
+    for (const version of [2, 4]) {
+      await f.git("update-index", "--index-version", String(version));
+      const buf = await readFile(join(f.cwd, ".git", "index"));
+      expect(buf.readUInt32BE(4)).toBe(version);
+      const parsed = parseGitIndexStageEntries(buf);
+      expect(parsed).toBeDefined();
+      expect(parsed!.paths).toEqual(["alpha.txt", "dir/beta.txt", "dir/sub/gamma.txt"]);
+      expect(parsed!.tracked.get("dir/sub/gamma.txt")?.cleanCandidate).toBe(true);
+    }
+
+    // assume-unchanged and skip-worktree mark cleanCandidate=false (matching ls-files tags `h` and `S`).
+    await f.git("update-index", "--assume-unchanged", "alpha.txt");
+    await f.git("update-index", "--skip-worktree", "dir/beta.txt");
+    const flagged = parseGitIndexStageEntries(await readFile(join(f.cwd, ".git", "index")));
+    expect(flagged?.tracked.get("alpha.txt")?.cleanCandidate).toBe(false);
+    expect(flagged?.tracked.get("dir/beta.txt")?.cleanCandidate).toBe(false);
+    expect(flagged?.tracked.get("dir/sub/gamma.txt")?.cleanCandidate).toBe(true);
+    await f.git("update-index", "--no-assume-unchanged", "alpha.txt");
+    await f.git("update-index", "--no-skip-worktree", "dir/beta.txt");
+
+    // v3 index with intent-to-add marks cleanCandidate=false.
+    await f.git("update-index", "--index-version", "2");
+    await writeFile(join(f.cwd, "intent.txt"), "new\n");
+    await f.git("add", "-N", "--", "intent.txt");
+    const v3Buf = await readFile(join(f.cwd, ".git", "index"));
+    expect(v3Buf.readUInt32BE(4)).toBe(3);
+    expect(parseGitIndexStageEntries(v3Buf)?.tracked.get("intent.txt")?.cleanCandidate).toBe(false);
+    await f.git("reset", "-q", "HEAD", "--", "intent.txt");
+    await rm(join(f.cwd, "intent.txt"));
+
+    // Corrupt trailing checksum and split-index return undefined so callers fall back to git ls-files.
+    await f.git("config", "index.skipHash", "false");
+    await f.git("update-index", "--force-write-index");
+    const valid = await readFile(join(f.cwd, ".git", "index"));
+    const corrupt = Buffer.from(valid);
+    corrupt[corrupt.length - 1] ^= 0xff;
+    expect(parseGitIndexStageEntries(corrupt)).toBeUndefined();
+
+    await f.git("config", "core.splitIndex", "true");
+    await f.git("update-index", "--split-index");
+    expect(parseGitIndexStageEntries(await readFile(join(f.cwd, ".git", "index")))).toBeUndefined();
   }, 60_000);
 
   it("captures and reverts edits in a Git subdirectory checkout", async () => {

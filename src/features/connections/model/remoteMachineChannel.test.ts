@@ -1,6 +1,13 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from "vitest";
-import { notifyRemoteRecovered } from "./remoteHealth";
+import {
+  applyRemoteConnection,
+  notifyRemoteRecovered,
+  recordRemoteConnection,
+  resetRemoteHealth,
+} from "./remoteHealth";
+import { focusMachine } from "./machineFocus";
+import { saveRemoteAutoReconnect } from "../../settings/model/settings";
 import { bindMachineEnvironment, invalidateConnection } from "./remoteLifecycle";
 import { cachedRemoteCapabilities, remoteRequest } from "./connections";
 import {
@@ -1539,4 +1546,82 @@ it("evicts a lower-priority project stream to HTTP when an active session needs 
   route.release();
   stopSecond();
   stop();
+});
+
+it("stops repeating machine.changes after AUTO_RECONNECT_OFF or disabled automatic reconnect and resumes on manual reconnect", async () => {
+  vi.useFakeTimers();
+  resetRemoteHealth();
+  saveRemoteAutoReconnect(false);
+  const autoOff = "Machine is unreachable. Automatic reconnect is off; reconnect it yourself.";
+  const machineId = "win-channel-auto-off";
+  const environmentId = "env-win-channel-auto-off";
+  bindMachineEnvironment(machineId, environmentId);
+  const releaseFocus = focusMachine(environmentId);
+  const request = vi.mocked(remoteRequest);
+  request.mockReset();
+  request.mockImplementation(async () => {
+    recordRemoteConnection(environmentId, autoOff);
+    throw new Error(autoOff);
+  });
+  const errors = vi.fn();
+  const received = vi.fn();
+  const stop = subscribeRemoteMachineChannel(
+    machineId,
+    { projects: [{ projectId: "p1" }] },
+    received,
+    errors,
+  );
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(errors).toHaveBeenCalledTimes(1);
+
+    // Timers, focus, visibility, online and machine focus must not repeat machine.changes for an hour.
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    window.dispatchEvent(new Event("focus"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("online"));
+    const refocus = focusMachine(environmentId);
+    refocus();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(request).toHaveBeenCalledTimes(1);
+
+    // Explicit manual reconnect resumes the channel with a fresh reset poll.
+    request.mockResolvedValue({
+      instanceId: "win-restarted",
+      reset: false,
+      sessions: [],
+      projects: [{ projectId: "p1", etag: "e2", sessions: [] }],
+    });
+    notifyRemoteRecovered(environmentId);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(received).toHaveBeenCalledWith(
+      expect.objectContaining({
+        instanceId: "win-restarted",
+        reset: true,
+      }),
+    );
+
+    // A tunnel exit also suspends background channel polls until a user-initiated request succeeds.
+    applyRemoteConnection(environmentId, {
+      type: "tunnel-exit",
+      exitCode: 255,
+      stderr: "",
+      at: Date.now(),
+    });
+    const afterExit = request.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(request).toHaveBeenCalledTimes(afterExit);
+
+    recordRemoteConnection(environmentId);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(request).toHaveBeenCalledTimes(afterExit + 1);
+  } finally {
+    releaseFocus();
+    stop();
+    saveRemoteAutoReconnect(true);
+    resetRemoteHealth();
+    vi.useRealTimers();
+  }
 });

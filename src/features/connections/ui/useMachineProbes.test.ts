@@ -3,6 +3,12 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { remoteRequest } from "../model/connections";
+import {
+  notifyRemoteRecovered,
+  recordRemoteConnection,
+  resetRemoteHealth,
+} from "../model/remoteHealth";
+import { saveRemoteAutoReconnect } from "../../settings/model/settings";
 import { useMachineProbes } from "./useMachineProbes";
 
 vi.mock("../model/connections", () => ({
@@ -63,6 +69,67 @@ it("pauses probes while hidden and preserves unchanged result references on retu
   } finally {
     await act(async () => root.unmount());
     visibility.mockRestore();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("stops probing a machine whose background polling is suspended and probes again on manual reconnect", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  resetRemoteHealth();
+  saveRemoteAutoReconnect(false);
+  const visibility = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  const autoOff = "Machine is unreachable. Automatic reconnect is off; reconnect it yourself.";
+  const request = vi.mocked(remoteRequest);
+  request.mockReset();
+  request.mockImplementation(async (machineId) => {
+    if (machineId === "down-machine") {
+      recordRemoteConnection("env-down-probe", autoOff);
+      throw new Error(autoOff);
+    }
+    return { ...descriptor, environmentId: "env-ok-probe" };
+  });
+  const pair = [
+    {
+      id: "down-machine",
+      environmentId: "env-down-probe",
+      name: "Windows",
+      endpoint: "ssh://owner@win",
+      ssh: { target: "owner@win", remotePort: 3774 },
+    },
+    {
+      id: "ok-machine",
+      environmentId: "env-ok-probe",
+      name: "Healthy",
+      endpoint: "http://localhost:3021",
+    },
+  ];
+  const root = createRoot(document.createElement("div"));
+  function Probe() {
+    useMachineProbes(pair, false);
+    return null;
+  }
+  const callsFor = (id: string) => request.mock.calls.filter(([machineId]) => machineId === id);
+  try {
+    await act(async () => root.render(createElement(Probe)));
+    expect(callsFor("down-machine")).toHaveLength(1);
+    expect(callsFor("ok-machine")).toHaveLength(1);
+
+    // Over several 10s ticks, the healthy machine keeps probing while the suspended one stays quiet.
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(callsFor("down-machine")).toHaveLength(1);
+    expect(callsFor("ok-machine").length).toBeGreaterThan(2);
+
+    // Manual reconnect resumes probing for the recovered machine immediately.
+    request.mockResolvedValue({ ...descriptor, environmentId: "env-down-probe" });
+    await act(async () => notifyRemoteRecovered("env-down-probe"));
+    expect(callsFor("down-machine")).toHaveLength(2);
+  } finally {
+    await act(async () => root.unmount());
+    visibility.mockRestore();
+    saveRemoteAutoReconnect(true);
+    resetRemoteHealth();
     vi.useRealTimers();
     vi.unstubAllGlobals();
   }

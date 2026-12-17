@@ -1,6 +1,6 @@
-import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { formatBytes } from "../../../src/shared/i18n/format";
+import { execFileAsync } from "../../../src/shared/lib/processExecution.node";
 import { powershell, powershellArgs, powershellEnvironment } from "../../windows";
 import type { McpChild } from "./child";
 import type { HubOptions } from "./hub";
@@ -243,28 +243,20 @@ const PLATFORM_PRIVATE_BYTES: ((pid: number) => Promise<number | undefined>) | u
   process.platform === "linux" ? readLinuxPss : undefined;
 
 /** One bounded query for every process: its pid, parent, size and (POSIX) group. */
-export function readProcessTable(platform = process.platform): Promise<ProcessRow[]> {
+export async function readProcessTable(platform = process.platform): Promise<ProcessRow[]> {
   const win = platform === "win32";
   const [command, args, env] = win
     ? [powershell(), powershellArgs(WINDOWS_PROCESS_TABLE), powershellEnvironment()]
     : ["ps", ["-A", "-o", "pid=,ppid=,pgid=,rss="], process.env];
-  return new Promise((resolve, reject) => {
-    execFile(
-      command,
-      args,
-      {
-        env,
-        windowsHide: true,
-        timeout: SAMPLE_DEADLINE_MS,
-        encoding: "utf8",
-        maxBuffer: 8 * 1024 * 1024,
-      },
-      (error, stdout) => {
-        if (error) reject(error);
-        else resolve(win ? parseWindowsProcessTable(stdout) : parsePsProcessTable(stdout));
-      },
-    );
+  const { stdout } = await execFileAsync(command, args, {
+    env,
+    windowsHide: true,
+    timeout: SAMPLE_DEADLINE_MS,
+    encoding: "utf8",
+    maxBuffer: 8 * 1024 * 1024,
+    lane: "background",
   });
+  return win ? parseWindowsProcessTable(stdout) : parsePsProcessTable(stdout);
 }
 
 /**

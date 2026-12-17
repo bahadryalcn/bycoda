@@ -55,8 +55,16 @@ export function rpcErrorCode(error: unknown): string {
     if (error === "Shared remote read ended") return "SHARED_REMOTE_READ_ENDED";
     if (error === "Machine connection is disabled." || error === "Machine connection is disabled")
       return "RPC_WS_DISABLED";
-    if (error === "Machine is unreachable. Automatic reconnect is off; reconnect it yourself.")
-      return "AUTO_RECONNECT_OFF";
+    // The native WebSocket route wraps the same tunnel refusal as HTTP.
+    // Older builds attributed even coordinator backoff to a disabled preference.
+    const tunnelError = error.startsWith("RPC_WS_SSH: ")
+      ? error.slice("RPC_WS_SSH: ".length)
+      : error;
+    if (
+      tunnelError === "Machine is unreachable. No active SSH tunnel." ||
+      tunnelError === "Machine is unreachable. Automatic reconnect is off; reconnect it yourself."
+    )
+      return "SSH_TUNNEL_NOT_OPEN";
     if (error === "Machine is unreachable. Account route identity could not be verified.")
       return "ACCOUNT_ROUTE_UNVERIFIED";
     if (

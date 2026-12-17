@@ -22,9 +22,10 @@ import { createSyncWindowOwner } from "./syncWindowOwner";
 import { forgetRemovedPeerCheckpoints, forgetRemovedSyncMachines } from "./syncPeerState";
 import { setRemoteOpenTargets } from "./syncRemoteProjects";
 import {
+  isBackgroundPollingSuspended,
   readRemoteConnection,
   subscribeRemoteRecovered,
-} from "../../connections/model/remoteHealth";
+} from "../../connections/public/remoteHealth";
 
 export function collectSyncMachineIds(machines: readonly RemoteMachine[]): string[] {
   return machines.map((machine) => machine.id);
@@ -135,10 +136,15 @@ function applyMachineRoles(machines: readonly RemoteMachine[]): void {
 
 const lastCapabilityCheck = new Map<string, number>();
 
-async function syncCapableMachines(machines: readonly RemoteMachine[]): Promise<RemoteMachine[]> {
+async function syncCapableMachines(
+  machines: readonly RemoteMachine[],
+  explicit: boolean,
+): Promise<RemoteMachine[]> {
   const checked = await Promise.all(
     machines.map(async (machine) => {
       let capabilities = cachedRemoteCapabilities(machine.environmentId);
+      if (!explicit && isBackgroundPollingSuspended(machine.environmentId))
+        return machineSupportsSync(capabilities) ? machine : undefined;
       const now = Date.now();
       if (shouldLoadCapabilities(capabilities, lastCapabilityCheck.get(machine.id), now)) {
         lastCapabilityCheck.set(machine.id, now);
@@ -190,7 +196,7 @@ export function startAppSync(): () => void {
         if (cycleStarts !== startedCycles) uncertainAuxiliary.add(name);
       },
     );
-  const refreshMachines = (): Promise<void> => {
+  const refreshMachines = (explicit = false): Promise<void> => {
     if (stopped) return Promise.resolve();
     if (refreshing) return refreshing;
     refreshing = trackAuxiliary(
@@ -210,7 +216,7 @@ export function startAppSync(): () => void {
             console.warn("Could not forget removed machines' sync state", error);
           }
           if (stopped) return undefined;
-          return syncCapableMachines(all);
+          return syncCapableMachines(all, explicit);
         })
         .then((value) => {
           if (stopped || !value) return false;
@@ -229,7 +235,10 @@ export function startAppSync(): () => void {
       remoteRequest(machineId, method, params, false, false, undefined, cycleId),
     (machineId) => machines.find((machine) => machine.id === machineId)?.environmentId,
     ownership.isOwner,
-    refreshMachines,
+    async () => {
+      if (refreshing) await refreshing;
+      await refreshMachines(true);
+    },
     undefined,
     undefined,
   );
@@ -273,7 +282,9 @@ export function startAppSync(): () => void {
   const wake = (catchUp: boolean) => {
     if (stopped || !ownership.isOwner()) return;
     const before = machines;
-    return (localLinked ? refreshMachines() : connectLocalHost().then(refreshMachines)).then(() => {
+    return (
+      localLinked ? refreshMachines() : connectLocalHost().then(() => refreshMachines())
+    ).then(() => {
       // The loop already catches up on show. A new peer needs a follow-up round.
       if (
         catchUp &&

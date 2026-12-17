@@ -48,6 +48,7 @@ import { monotonicNow } from "../../../shared/lib/time/timestamps";
 import {
   bindMachineEnvironment,
   captureConnectionGeneration,
+  environmentForMachine,
   readRemoteLifecycle,
   recordFeatureHealth,
   remoteFeatureForMethod,
@@ -57,9 +58,12 @@ import {
 import {
   announceRemoteRecovery,
   forgetRemoteConnection,
+  isBackgroundPollingSuspended,
   readRemoteConnection,
   recordRemoteConnection,
   resetRemoteConnection,
+  subscribeBackgroundPollingState,
+  subscribeChanges,
 } from "./remoteHealth";
 import {
   bindRemoteAttachmentReaders,
@@ -1493,8 +1497,13 @@ function watchMachineStatus(machineId: string): () => void {
     const watcher: StatusWatcher = { count: 1 };
     statusWatchers.set(machineId, watcher);
     let failures = 0;
+    const environmentId = () =>
+      cachedMachines.find((entry) => entry.id === machineId)?.environmentId ??
+      environmentForMachine(machineId);
+    const suspended = () => isBackgroundPollingSuspended(environmentId());
+    let wasSuspended = suspended();
     const poll = async () => {
-      if (!computerOnline() || statusWatchers.get(machineId) !== watcher) return;
+      if (!computerOnline() || suspended() || statusWatchers.get(machineId) !== watcher) return;
       const machine = cachedMachines.find((entry) => entry.id === machineId);
       const generation = machine ? captureConnectionGeneration(machine.environmentId) : undefined;
       const current = () =>
@@ -1519,28 +1528,49 @@ function watchMachineStatus(machineId: string): () => void {
         }
       }
       if (statusWatchers.get(machineId) !== watcher) return;
+      const nowSuspended = suspended();
+      wasSuspended = nowSuspended;
       polling.setPeriod(
-        computerOnline() ? machineStatusPollDelay(failures, machine?.environmentId) : 0,
+        computerOnline() && !nowSuspended
+          ? machineStatusPollDelay(failures, machine?.environmentId)
+          : 0,
         failures > 0,
       );
-      if (!current() && foregroundPollsVisible()) polling.refresh();
+      if (!current() && !nowSuspended && foregroundPollsVisible()) polling.refresh();
     };
-    const polling = startForegroundPolling(poll, computerOnline() ? 15_000 : 0, {
+    const polling = startForegroundPolling(poll, computerOnline() && !wasSuspended ? 15_000 : 0, {
       immediate: false,
     });
-    const resume = () => polling.refresh();
+    const resume = () => {
+      if (suspended()) return;
+      polling.refresh();
+    };
     const pauseOffline = () => polling.setPeriod(0);
+    const stopPollingState = subscribeBackgroundPollingState(() => {
+      if (statusWatchers.get(machineId) !== watcher) return;
+      const nowSuspended = suspended();
+      if (nowSuspended) {
+        wasSuspended = true;
+        polling.setPeriod(0);
+      } else if (wasSuspended) {
+        wasSuspended = false;
+        failures = 0;
+        polling.setPeriod(computerOnline() ? 15_000 : 0, false);
+        if (computerOnline()) polling.refresh();
+      }
+    });
     watcher.wake = () => {
-      if (failures) resume();
+      if (failures && !suspended()) resume();
     };
     window.addEventListener("online", resume);
     window.addEventListener("offline", pauseOffline);
     watcher.dispose = () => {
       polling.stop();
+      stopPollingState();
       window.removeEventListener("online", resume);
       window.removeEventListener("offline", pauseOffline);
     };
-    resume();
+    if (!wasSuspended) resume();
   }
   return () => {
     const watcher = statusWatchers.get(machineId);
@@ -1818,6 +1848,7 @@ export function useRemoteProjectSessions(
       targets: [remote.projectId],
       foregroundMs: 3_000,
       random: () => 0.5,
+      environmentId: () => remote.environmentId,
       load: async (_target, wake) => {
         const force = firstRead || failures > 0 || wake === true;
         firstRead = false;
@@ -1962,6 +1993,7 @@ export function useRemoteRailSessions(
     for (const environment of [...projectlessEnvironmentIds.split("\n"), localEnvironmentId].filter(
       Boolean,
     )) {
+      if (isBackgroundPollingSuspended(environment)) continue;
       void loadRemoteCapabilities(environment).catch(() => {});
     }
   }, [projectlessEnvironmentIds, localEnvironmentId]);
@@ -2067,6 +2099,25 @@ export function useRemoteRailSessions(
     );
     const fallback = targets.filter((target) => !capable.includes(target));
     const cleanups: (() => void)[] = [];
+    // Mark live rail rows untrusted as soon as their machine drops (e.g. tunnel exit),
+    // even while background polls are paused waiting for manual reconnect.
+    cleanups.push(
+      subscribeChanges(() => {
+        let changed = false;
+        for (const { project, machine } of targets) {
+          const entry = lists.get(project);
+          if (!entry?.fresh || !blocksSending(readRemoteConnection(machine.environmentId).status))
+            continue;
+          lists.set(project, {
+            list: untrustedRailList(entry.list),
+            fresh: false,
+            failures: entry.failures + 1,
+          });
+          changed = true;
+        }
+        if (changed) publish();
+      }),
+    );
     if (fallback.length)
       cleanups.push(
         startRailPoller({
@@ -2102,6 +2153,10 @@ export function useRemoteRailSessions(
       // while it waits does not queue a second one.
       let queued = false;
       const queueLoad = () => {
+        if (isBackgroundPollingSuspended(machine.environmentId)) {
+          recovering = true;
+          return;
+        }
         if (queued) return;
         queued = true;
         void slots

@@ -202,6 +202,15 @@ type CandidateOutcome =
   | { kind: "over-baseline" }
   | { kind: "ok"; raw: string; mode: number };
 
+function base64DecodedLength(encoded: string): number {
+  const len = encoded.length;
+  if (len === 0) return 0;
+  let padding = 0;
+  if (encoded.charCodeAt(len - 1) === 0x3d) padding++;
+  if (len > 1 && encoded.charCodeAt(len - 2) === 0x3d) padding++;
+  return Math.floor((len * 3) / 4) - padding;
+}
+
 async function readBaselineCandidate(
   canonicalRoot: string,
   relPath: string,
@@ -209,11 +218,20 @@ async function readBaselineCandidate(
   remainingBudget: number,
   dirVerified: Map<string, Promise<void>>,
   isHostOwned: (cwd: string, path: string) => Promise<boolean>,
+  prefetched?: ReadonlyMap<string, { raw: string; mode: number } | null>,
 ): Promise<CandidateOutcome> {
   // Never open or stat Host storage files (SQLite WAL/SHM locks).
   if (await isHostOwned(canonicalRoot, relPath)) return { kind: "skip" };
   if (typeof relPath !== "string") throw new Error("Invalid Git path");
   if (relPath.split(/[\\/]/).includes("..")) throw new Error("Path is outside the workspace");
+
+  const cached = prefetched?.get(relPath);
+  if (cached) {
+    if (base64DecodedLength(cached.raw) > maxBytes) return { kind: "too-large" };
+    if (cached.raw.length > remainingBudget) return { kind: "over-baseline" };
+    return { kind: "ok", raw: cached.raw, mode: cached.mode };
+  }
+
   const abs = workspacePath(canonicalRoot, relPath);
 
   let meta: Stats | undefined;
@@ -263,6 +281,8 @@ export type CaptureBeginBaselineOptions = {
   maxBytes: number;
   maxBaselineBytes: number;
   isHostOwned: (cwd: string, path: string) => Promise<boolean>;
+  /** Verified on-disk images already read in the same turn start (plain non-symlink files only). */
+  prefetched?: ReadonlyMap<string, { raw: string; mode: number } | null>;
 };
 
 export type CaptureBeginBaselineResult = {
@@ -279,7 +299,7 @@ export type CaptureBeginBaselineResult = {
 export async function captureBeginDirtyBaseline(
   options: CaptureBeginBaselineOptions,
 ): Promise<CaptureBeginBaselineResult> {
-  const { cwd, paths, maxFiles, maxBytes, maxBaselineBytes, isHostOwned } = options;
+  const { cwd, paths, maxFiles, maxBytes, maxBaselineBytes, isHostOwned, prefetched } = options;
   const dirty: { [path: string]: string } = Object.create(null);
   const modes: { [path: string]: number } = Object.create(null);
   const dirVerified = new Map<string, Promise<void>>([[cwd, Promise.resolve()]]);
@@ -308,6 +328,7 @@ export async function captureBeginDirtyBaseline(
           remainingBudget,
           dirVerified,
           isHostOwned,
+          prefetched,
         ).then(
           (outcome) => ({ ok: true as const, relPath, outcome }),
           (error: unknown) => ({ ok: false as const, relPath, error }),

@@ -5329,12 +5329,21 @@ export class HostAssistant {
         )
           throw new Error("Daily briefing requires a current local calendar date.");
         await this.prepareBriefing(this.now() - DAY, input.day);
-        const snapshot = await this.snapshot(100, admission),
-          savedId = await this.runtime<string | null>(`dailyBriefing:${input.day}`, null);
-        const artifact = await this.runtime<AssistantSnapshot["briefing"]>(
-          `dailyBriefingArtifact:${input.day}`,
-          null,
-        );
+        // Daily briefing callers read the immutable day artifact, not Room action history;
+        // explicit Room snapshots disclose action history under a mounted Room source.
+        const snapshot = await this.snapshot(100, admission, true),
+          { savedId, artifact } = await this.store.db.readScope(async () => {
+            const rows = await this.repository.getMany<Runtime>("runtime", [
+              `dailyBriefing:${input.day}`,
+              `dailyBriefingArtifact:${input.day}`,
+            ]);
+            return {
+              savedId: (rows.get(`dailyBriefing:${input.day}`)?.value as string | null) ?? null,
+              artifact:
+                (rows.get(`dailyBriefingArtifact:${input.day}`)
+                  ?.value as AssistantSnapshot["briefing"]) ?? null,
+            };
+          });
         // A return briefing may replace the global pointer. A daily read must
         // return its own immutable artifact without restoring or notifying it.
         const briefing =

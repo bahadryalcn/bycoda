@@ -7,6 +7,10 @@ import {
   reportRemoteMachineStatus,
 } from "../model/connections";
 import { loadDisabledMachines } from "../model/machineEnabled";
+import {
+  isBackgroundPollingSuspended,
+  subscribeBackgroundPollingState,
+} from "../model/remoteHealth";
 import { REMOTE_PROVIDERS, type HostDescriptor, type RemoteMachine } from "../model/protocol";
 
 import type { MachineProbeResult } from "../model/machineSummary";
@@ -27,12 +31,20 @@ export function useMachineProbes(machines: RemoteMachine[], busy: boolean) {
   useEffect(() => {
     if (!signature || busy) return;
     let disposed = false;
+    const suspendedEnvironments = new Set<string>();
     const check = async () => {
       const disabled = new Set(loadDisabledMachines());
       await Promise.all(
         machinesRef.current.map(async (machine) => {
-          // A machine the owner turned off is not contacted at all.
-          if (disabled.has(machine.environmentId)) return;
+          // A machine the owner turned off, or whose background polling is suspended, is not contacted.
+          if (
+            disabled.has(machine.environmentId) ||
+            isBackgroundPollingSuspended(machine.environmentId)
+          ) {
+            suspendedEnvironments.add(machine.environmentId);
+            return;
+          }
+          suspendedEnvironments.delete(machine.environmentId);
           let label: MachineProbe = "connected";
           try {
             const host = await remoteRequest<HostDescriptor>(machine.id, "environment.describe", {
@@ -74,8 +86,21 @@ export function useMachineProbes(machines: RemoteMachine[], busy: boolean) {
       );
     };
     const polling = startForegroundPolling(check, 10_000, { urgent: true });
+    const stopPollingState = subscribeBackgroundPollingState(() => {
+      if (disposed) return;
+      let resumed = false;
+      for (const machine of machinesRef.current) {
+        if (isBackgroundPollingSuspended(machine.environmentId)) {
+          suspendedEnvironments.add(machine.environmentId);
+        } else if (suspendedEnvironments.delete(machine.environmentId)) {
+          resumed = true;
+        }
+      }
+      if (resumed) polling.refresh();
+    });
     return () => {
       disposed = true;
+      stopPollingState();
       polling.stop();
     };
   }, [signature, busy]);

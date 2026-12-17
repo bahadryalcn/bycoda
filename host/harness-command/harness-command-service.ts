@@ -1,5 +1,4 @@
-import { stat } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join } from "node:path";
+import { join } from "node:path";
 import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 import { errorText } from "../../src/shared/lib/errors";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
@@ -12,7 +11,11 @@ import type {
   HarnessCommandParams,
   HarnessResolvedBinary,
 } from "../../src/shared/model/host-contracts/harness-command";
-import { codexNativeBinary, providerLaunch } from "../process";
+import { codexNativeBinary, launchChainSignature, providerLaunch } from "../process";
+import {
+  configureAntigravityTransportCache,
+  invalidateAntigravityTransportCache,
+} from "../providers/antigravity-transport";
 import { readStateFile, writeFileAtomic } from "../storage/atomic-write";
 import { removeProviderAccountCredentials } from "./account-credentials";
 import { ProviderBinaryPaths } from "./binary-paths";
@@ -68,59 +71,6 @@ type PersistedInspectCache = {
   entries: Record<string, PersistedInspectEntry>;
 };
 
-async function binaryFileSignature(path: string): Promise<string | undefined> {
-  try {
-    const info = await stat(path, { bigint: true });
-    if (!info.isFile()) return undefined;
-    return [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(":");
-  } catch {
-    return undefined;
-  }
-}
-
-async function findEnclosingPackageManifest(filePath: string): Promise<string | undefined> {
-  if (!/[\\/]node_modules[\\/]/i.test(filePath)) return undefined;
-  let dir = dirname(filePath);
-  for (let hop = 0; hop < 4; hop += 1) {
-    if (basename(dir).toLowerCase() === "node_modules") return undefined;
-    const manifest = join(dir, "package.json");
-    if (await binaryFileSignature(manifest)) return manifest;
-    const parent = dirname(dir);
-    if (parent === dir) return undefined;
-    dir = parent;
-  }
-  return undefined;
-}
-
-/**
- * Signatures every file in the launch chain (launcher, shim target/script, optional native binary,
- * and enclosing npm `package.json`) so an in-place package upgrade invalidates cached versions even
- * when the `.cmd` shim itself is untouched.
- */
-async function inspectLaunchSignature(
-  resolvedPath: string,
-  launch: { command: string; args: string[] },
-  nativeTarget?: string,
-): Promise<string | undefined> {
-  const extras = new Set<string>();
-  const addExtra = (candidate?: string) => {
-    if (!candidate || candidate === resolvedPath || !isAbsolute(candidate)) return;
-    extras.add(candidate);
-  };
-  if (launch.command !== process.execPath) addExtra(launch.command);
-  const scriptArg = launch.args.length >= 2 ? launch.args[0] : undefined;
-  if (scriptArg && scriptArg !== "--version") addExtra(scriptArg);
-  addExtra(nativeTarget);
-  const manifestAnchor =
-    scriptArg ?? (launch.command !== process.execPath ? launch.command : undefined);
-  const manifest = manifestAnchor ? await findEnclosingPackageManifest(manifestAnchor) : undefined;
-  addExtra(manifest);
-  const paths = [resolvedPath, ...extras];
-  const signatures = await Promise.all(paths.map(binaryFileSignature));
-  if (signatures.some((sig) => !sig)) return undefined;
-  return signatures.join("|");
-}
-
 function parsePersistedInspectCache(text: string): PersistedInspectCache {
   const parsed: unknown = JSON.parse(text);
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
@@ -171,6 +121,7 @@ export class HarnessCommandService {
   private readonly paths: ProviderBinaryPaths;
   private readonly operations: ProviderOperations;
   private readonly inspectCachePath: string;
+  private readonly releaseAntigravityCache: () => void;
   private readonly resolving = new Map<string, Promise<HarnessResolvedBinary>>();
   private readonly inspecting = new Map<string, Promise<HarnessBinaryInspection>>();
   private readonly inspectCache = new Map<string, CachedInspectEntry>();
@@ -188,12 +139,14 @@ export class HarnessCommandService {
       runtime.operationRunner ?? hostProviderOperationRunner,
     );
     this.inspectCachePath = join(runtime.directory, INSPECT_CACHE_FILE);
+    this.releaseAntigravityCache = configureAntigravityTransportCache(runtime.directory);
   }
 
   /** Host shutdown: stops the provider operations still running. */
   close(): void {
     this.closed = true;
     this.closeController.abort(new DOMException("Host stopping", "AbortError"));
+    this.releaseAntigravityCache();
     this.operations.close();
     this.inspectGeneration++;
     this.resolving.clear();
@@ -301,6 +254,7 @@ export class HarnessCommandService {
     for (const key of this.inspecting.keys()) {
       if (key.startsWith(prefix)) this.inspecting.delete(key);
     }
+    if (provider === "antigravity") await invalidateAntigravityTransportCache();
     if (removed) await this.persistInspectCache();
     else await this.loadInspectCache();
   }
@@ -367,7 +321,7 @@ export class HarnessCommandService {
       };
     }
     const cacheKey = `${provider}\0${resolved.path}`;
-    const signature = await inspectLaunchSignature(resolved.path, launch, nativeTarget);
+    const signature = await launchChainSignature(resolved.path, launch, [nativeTarget]);
     if (signature) {
       const cached = this.inspectCache.get(cacheKey);
       if (

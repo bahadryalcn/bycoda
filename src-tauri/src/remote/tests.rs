@@ -799,7 +799,7 @@ fn ambiguous_or_authorization_failures_never_replay_a_command() {
         "The host request did not complete [RPC_HOST_UNAVAILABLE] (commands.dispatch).",
         "The host request did not complete [RPC_TIMEOUT] (commands.dispatch).",
         "Host rejected request [RPC_AUTHORIZATION] (commands.dispatch).",
-        "Machine is unreachable. Automatic reconnect is off; reconnect it yourself.",
+        "Machine is unreachable. No active SSH tunnel.",
         "Host is not running on the machine. Start bycoda Host there, then reconnect.",
     ] {
         let mut deliveries = 0;
@@ -1013,7 +1013,7 @@ fn conversation_machine_requests_do_not_use_a_stale_saved_ssh_endpoint() {
         false,
     )
     .unwrap_err();
-    assert!(error.contains("Automatic reconnect is off"), "{error}");
+    assert_eq!(error, "Machine is unreachable. No active SSH tunnel.");
 }
 #[test]
 fn transport_diagnostics_identify_timeouts_without_echoing_secrets() {

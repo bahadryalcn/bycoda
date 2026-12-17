@@ -5,7 +5,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { recordRemoteCapabilities, useRemoteRailSessions } from "./connections";
 import { clearLocalHostMachine, setLocalHostMachine } from "./localHostState";
-import { subscribeRemoteMachineChannel } from "./remoteMachineChannel";
+import { applyRemoteConnection, notifyRemoteRecovered, resetRemoteHealth } from "./remoteHealth";
+import { type MachineChannelListener, subscribeRemoteMachineChannel } from "./remoteMachineChannel";
+import { saveRemoteAutoReconnect } from "../../settings/model/settings";
 import { rememberRemoteProject, remoteProjectKey } from "./remoteProjects";
 import { startRailPoller } from "./remoteRailPoller";
 import type { HostProject, RemoteMachine } from "./protocol";
@@ -185,5 +187,79 @@ it("drops a removed remote project's rows when only local folders remain on the 
   } finally {
     act(() => root.unmount());
     clearLocalHostMachine();
+  }
+});
+
+it("marks live rail rows untrusted on tunnel exit and skips initial sessions.list while polling is suspended", async () => {
+  resetRemoteHealth();
+  saveRemoteAutoReconnect(false);
+  const capable = { ...machine, id: "suspended-rail-host", environmentId: "suspended-rail-env" };
+  inventory = [capable];
+  recordRemoteCapabilities(capable.environmentId, ["machine.changes"]);
+  rememberRemoteProject(capable.environmentId, {
+    id: "project-suspended",
+    cwd: "/repo-suspended",
+  } as HostProject);
+  const project = remoteProjectKey(capable.environmentId, "/repo-suspended");
+  let channelListener: MachineChannelListener | undefined;
+  vi.mocked(subscribeRemoteMachineChannel)
+    .mockReset()
+    .mockImplementation((_machineId, _demand, listener) => {
+      channelListener = listener;
+      return vi.fn();
+    });
+  let listCalls = 0;
+  vi.mocked(invoke)
+    .mockReset()
+    .mockImplementation(async (command, args) => {
+      if (command === "remote_machines") return inventory.map((entry) => ({ ...entry }));
+      if (
+        command === "remote_request" &&
+        (args as { method?: string }).method === "sessions.list"
+      ) {
+        listCalls += 1;
+        return [{ id: "live-1", title: "Live", status: "running" }];
+      }
+    });
+  const root = createRoot(document.createElement("div"));
+  let latest: ReturnType<typeof useRemoteRailSessions> | undefined;
+  function Probe() {
+    latest = useRemoteRailSessions([project]);
+    return null;
+  }
+  try {
+    await act(async () => root.render(createElement(Probe)));
+    expect(listCalls).toBe(1);
+    expect(latest?.sessions[0]?.fresh).toBe(true);
+    expect(latest?.sessions[0]?.session.status).toBe("running");
+
+    // Tunnel drops with automatic reconnect off -> row becomes untrusted immediately.
+    await act(async () =>
+      applyRemoteConnection(capable.environmentId, {
+        type: "tunnel-exit",
+        exitCode: 255,
+        stderr: "",
+        at: Date.now(),
+      }),
+    );
+    expect(latest?.sessions[0]?.fresh).toBe(false);
+    expect(latest?.sessions[0]?.session.status).toBe("idle");
+
+    // Manual reconnect clears suspension; the next reset delivery reloads sessions.list.
+    await act(async () => {
+      notifyRemoteRecovered(capable.environmentId);
+      await channelListener?.({
+        instanceId: "restarted",
+        reset: true,
+        sessions: [],
+        projects: [],
+      });
+    });
+    expect(listCalls).toBe(2);
+    expect(latest?.sessions[0]?.fresh).toBe(true);
+  } finally {
+    act(() => root.unmount());
+    saveRemoteAutoReconnect(true);
+    resetRemoteHealth();
   }
 });

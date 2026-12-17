@@ -1,5 +1,5 @@
-import { execFile } from "node:child_process";
 import { join } from "node:path";
+import { execFileAsync } from "../src/shared/lib/processExecution.node";
 import aclScript from "./windows-acl.ps1?raw";
 import taskAccessScript from "./windows-task-access.ps1?raw";
 export { windowsTaskScript, windowsNodeSetupScript } from "./service/windows-task";
@@ -50,8 +50,8 @@ export async function runPowerShell(
   const timeoutMs = options.timeoutMs ?? 30_000;
   // Send script contents through stdin, avoiding Windows' command-line limit
   // when the user's PATH or profile directory is long.
-  return new Promise((resolve, reject) => {
-    const child = execFile(
+  try {
+    const { stdout } = await execFileAsync(
       powershell(),
       [
         "-NoLogo",
@@ -65,30 +65,27 @@ export async function runPowerShell(
         windowsHide: true,
         timeout: timeoutMs,
         maxBuffer: 128 * 1024,
-      },
-      (error, stdout, stderr) => {
-        if (!error) resolve(stdout);
-        else {
-          const text = powershellErrorText(stderr);
-          // Without error text, execFile's message is only the whole command line; name the
-          // outcome instead, so a log says whether the deadline or the process start failed.
-          if (text) reject(new Error(text));
-          else
-            reject(
-              new PowerShellExitError(
-                error.killed
-                  ? `PowerShell did not finish within ${Math.round(timeoutMs / 1000)} s.`
-                  : `PowerShell exited without an error message (code ${String(error.code ?? "none")}${error.signal ? `, signal ${error.signal}` : ""}).`,
-              ),
-            );
-        }
+        input: script,
       },
     );
-    child.stdin!.on("error", () => {
-      /* execFile reports an early exit */
-    });
-    child.stdin!.end(script, "utf8");
-  });
+    return stdout;
+  } catch (caught) {
+    const error = caught as {
+      killed?: boolean;
+      code?: unknown;
+      signal?: unknown;
+      stderr?: unknown;
+    };
+    const text = powershellErrorText(typeof error?.stderr === "string" ? error.stderr : "");
+    // Without error text, execFile's message is only the whole command line; name the
+    // outcome instead, so a log says whether the deadline or the process start failed.
+    if (text) throw new Error(text);
+    throw new PowerShellExitError(
+      error?.killed
+        ? `PowerShell did not finish within ${Math.round(timeoutMs / 1000)} s.`
+        : `PowerShell exited without an error message (code ${String(error?.code ?? "none")}${error?.signal ? `, signal ${String(error.signal)}` : ""}).`,
+    );
+  }
 }
 
 /** Windows PowerShell 5.1 autoloads even its own Management/Utility/Security

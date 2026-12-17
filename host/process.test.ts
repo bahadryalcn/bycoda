@@ -13,6 +13,7 @@ import { join } from "node:path";
 import {
   clearProviderResolution,
   codexNativeBinary,
+  launchChainSignature,
   providerLaunch,
   resolveProvider,
 } from "./process";
@@ -271,6 +272,39 @@ it("resolves the native Windows codex.exe inside @openai/codex without escaping 
     expect(
       await codexNativeBinary(join(codexRoot, "bin", "other.js"), "win32", "x64"),
     ).toBeUndefined();
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it("invalidates launchChainSignature when any file in a shim launch chain changes", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "bycoda-launch-sig-"));
+  const pkgRoot = join(directory, "node_modules", "@example", "agy");
+  const script = join(pkgRoot, "bin", "agy.js");
+  const manifest = join(pkgRoot, "package.json");
+  const shim = join(directory, "agy.cmd");
+  mkdirSync(join(script, ".."), { recursive: true });
+  writeFileSync(shim, "@echo off\r\n");
+  writeFileSync(script, "console.log('v1');\n");
+  writeFileSync(manifest, JSON.stringify({ name: "@example/agy", version: "1.0.0" }));
+  try {
+    const launch = { command: process.execPath, args: [script, "--help"] };
+    const initial = await launchChainSignature(shim, launch);
+    expect(initial).toBeDefined();
+    expect(initial!.split("|")).toHaveLength(3);
+
+    writeFileSync(script, "console.log('v2-updated');\n");
+    const afterScript = await launchChainSignature(shim, launch);
+    expect(afterScript).toBeDefined();
+    expect(afterScript).not.toBe(initial);
+
+    writeFileSync(manifest, JSON.stringify({ name: "@example/agy", version: "1.0.1-beta" }));
+    const afterManifest = await launchChainSignature(shim, launch);
+    expect(afterManifest).toBeDefined();
+    expect(afterManifest).not.toBe(afterScript);
+
+    rmSync(script);
+    expect(await launchChainSignature(shim, launch)).toBeUndefined();
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

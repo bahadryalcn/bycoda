@@ -6,6 +6,13 @@ import {
   startRailPoller,
 } from "./remoteRailPoller";
 import { focusMachine } from "./machineFocus";
+import {
+  applyRemoteConnection,
+  notifyRemoteRecovered,
+  recordRemoteConnection,
+  resetRemoteHealth,
+} from "./remoteHealth";
+import { saveRemoteAutoReconnect } from "../../settings/model/settings";
 import type { HostSessionSummary } from "./protocol";
 
 afterEach(() => {
@@ -357,4 +364,69 @@ it("runs at most the slot limit of limiter tasks in order and skips cancelled on
   for (const release of releases.splice(0)) release();
   expect(await Promise.all(results)).toEqual([0, 1, 2, 3, 4, undefined, undefined]);
   expect(started).toEqual([0, 1, 2, 3, 4]);
+});
+
+it("pauses sessions.list polling when automatic reconnect is off or tunnel exits, and resumes on manual reconnect", async () => {
+  vi.useFakeTimers();
+  resetRemoteHealth();
+  saveRemoteAutoReconnect(false);
+  const { doc, win } = railWindow();
+  const autoOff = "Machine is unreachable. Automatic reconnect is off; reconnect it yourself.";
+  const load = vi.fn(async (_target: string, _force?: boolean): Promise<HostSessionSummary[]> => {
+    recordRemoteConnection("env-win-rail", autoOff);
+    throw new Error(autoOff);
+  });
+  const onResult = vi.fn();
+  const stop = startRailPoller({
+    targets: ["p1"],
+    load,
+    onResult,
+    onError: vi.fn(),
+    environmentId: () => "env-win-rail",
+    random: () => 0.5,
+  });
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    expect(load).toHaveBeenCalledTimes(1);
+
+    // An hour of timers, focus, visibility, online and machine focus triggers zero extra polls.
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    win.dispatchEvent(new Event("focus"));
+    doc.hidden = true;
+    doc.dispatchEvent(new Event("visibilitychange"));
+    doc.hidden = false;
+    doc.dispatchEvent(new Event("visibilitychange"));
+    win.dispatchEvent(new Event("online"));
+    const release = focusMachine("env-win-rail");
+    release();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(load).toHaveBeenCalledTimes(1);
+
+    // Manual reconnect resumes immediately with force = true.
+    load.mockResolvedValue(list());
+    notifyRemoteRecovered("env-win-rail");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(load).toHaveBeenLastCalledWith("p1", true);
+    expect(onResult).toHaveBeenCalledTimes(1);
+
+    // A tunnel exit also suspends even when automatic reconnect is enabled.
+    saveRemoteAutoReconnect(true);
+    applyRemoteConnection("env-win-rail", {
+      type: "tunnel-exit",
+      exitCode: 255,
+      stderr: "",
+      at: Date.now(),
+    });
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(load).toHaveBeenCalledTimes(2);
+
+    notifyRemoteRecovered("env-win-rail");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(load).toHaveBeenCalledTimes(3);
+  } finally {
+    stop();
+    saveRemoteAutoReconnect(true);
+    resetRemoteHealth();
+  }
 });

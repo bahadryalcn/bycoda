@@ -16,12 +16,23 @@ export type SnapshotConfig = {
 };
 
 export type SnapshotRepoProbe =
-  | { hasHead: true; headTreeOid: string; realIndexPath: string }
-  | { hasHead: false; headTreeOid: null; realIndexPath: null };
+  | { hasHead: true; headOid: string; headTreeOid: string; realIndexPath: string }
+  | { hasHead: false; headOid: null; headTreeOid: null; realIndexPath: null };
 
 export type GitIndexInspection =
   | { seedable: true; matchesHeadTree: boolean }
   | { seedable: false; reason: string };
+
+export type DetailedGitIndexInspection =
+  | { seedable: true; matchesHeadTree: boolean; hasIntentToAdd: boolean }
+  | { seedable: false; reason: string };
+
+export type CopySeededIndexDetailedResult = {
+  seeded: boolean;
+  matchesHeadTree: boolean;
+  hasIntentToAdd: boolean;
+  indexSig?: string;
+};
 
 const EMPTY_TREE_SHA1 = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const EMPTY_TREE_SHA256 = "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321";
@@ -99,7 +110,23 @@ export async function readSnapshotConfig(
   }
 }
 
-/** Resolves the real index path and `HEAD^{tree}` in a single `git rev-parse` invocation. */
+function isOwnershipRefusal(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  const stderr = String((error as { stderr?: unknown })?.stderr ?? "");
+  return message.includes("dubious ownership") || stderr.includes("dubious ownership");
+}
+
+function indexSignature(meta: {
+  dev: bigint;
+  ino: bigint;
+  size: bigint;
+  mtimeNs: bigint;
+  ctimeNs: bigint;
+}): string {
+  return `${meta.dev}:${meta.ino}:${meta.size}:${meta.mtimeNs}:${meta.ctimeNs}`;
+}
+
+/** Resolves the real index path, `HEAD` commit OID, and `HEAD^{tree}` in a single `git rev-parse`. */
 export async function probeSnapshotRepo(
   cwd: string,
   runGit: SnapshotGit,
@@ -109,8 +136,7 @@ export async function probeSnapshotRepo(
       "rev-parse",
       "--git-path",
       "index",
-      "--verify",
-      "--quiet",
+      "HEAD^{commit}",
       "HEAD^{tree}",
     ]);
     const lines = out
@@ -118,14 +144,49 @@ export async function probeSnapshotRepo(
       .replace(/\r?\n$/, "")
       .split(/\r?\n/);
     const headTreeOid = lines.pop()?.trim() ?? "";
+    const headOid = lines.pop()?.trim() ?? "";
     const indexPath = lines.join("\n").trim();
-    if (!indexPath || !OID_HEX_RE.test(headTreeOid)) {
-      return { hasHead: false, headTreeOid: null, realIndexPath: null };
+    if (!indexPath || !OID_HEX_RE.test(headOid) || !OID_HEX_RE.test(headTreeOid)) {
+      return { hasHead: false, headOid: null, headTreeOid: null, realIndexPath: null };
     }
-    return { hasHead: true, headTreeOid, realIndexPath: resolve(cwd, indexPath) };
+    return { hasHead: true, headOid, headTreeOid, realIndexPath: resolve(cwd, indexPath) };
   } catch (error) {
-    if (isGitExitNo(error)) return { hasHead: false, headTreeOid: null, realIndexPath: null };
-    throw error;
+    if (isGitExitNo(error)) {
+      return { hasHead: false, headOid: null, headTreeOid: null, realIndexPath: null };
+    }
+    if (isPoolCancellation(error) || isOwnershipRefusal(error)) throw error;
+    // Unborn HEAD exits 128 on `HEAD^{commit}` (unknown revision). Confirm via `--verify --quiet`
+    // which exits 1 for unborn HEAD while still throwing on corrupt repositories or non-Git folders.
+    try {
+      const out = await runGit(cwd, [
+        "rev-parse",
+        "--git-path",
+        "index",
+        "--verify",
+        "--quiet",
+        "HEAD^{tree}",
+      ]);
+      const lines = out
+        .toString("utf8")
+        .replace(/\r?\n$/, "")
+        .split(/\r?\n/);
+      const headTreeOid = lines.pop()?.trim() ?? "";
+      const indexPath = lines.join("\n").trim();
+      if (!indexPath || !OID_HEX_RE.test(headTreeOid)) {
+        return { hasHead: false, headOid: null, headTreeOid: null, realIndexPath: null };
+      }
+      const headOut = await runGit(cwd, ["rev-parse", "--verify", "--quiet", "HEAD"]);
+      const headOid = headOut.toString("utf8").trim();
+      if (!OID_HEX_RE.test(headOid)) {
+        return { hasHead: false, headOid: null, headTreeOid: null, realIndexPath: null };
+      }
+      return { hasHead: true, headOid, headTreeOid, realIndexPath: resolve(cwd, indexPath) };
+    } catch (fallbackError) {
+      if (isGitExitNo(fallbackError)) {
+        return { hasHead: false, headOid: null, headTreeOid: null, realIndexPath: null };
+      }
+      throw fallbackError;
+    }
   }
 }
 
@@ -183,11 +244,12 @@ function inspectCacheTree(
 }
 
 /**
- * Inspects a Git v2/v3/v4 binary index in memory to decide whether it can seed a
- * private checkpoint index without running `git ls-files -v`, and whether its valid
- * cache-tree already equals `headTreeOid` (allowing `git read-tree -m HEAD` to be skipped).
+ * Inspects a Git v2/v3/v4 binary index in memory, including whether any intent-to-add entry exists.
  */
-export function inspectGitIndex(buf: Buffer, headTreeOid: string): GitIndexInspection {
+export function inspectGitIndexDetailed(
+  buf: Buffer,
+  headTreeOid: string,
+): DetailedGitIndexInspection {
   if (!OID_HEX_RE.test(headTreeOid)) return { seedable: false, reason: "invalid-oid" };
   const hashLen = headTreeOid.length / 2;
   const algorithm = hashLen === 32 ? "sha256" : "sha1";
@@ -294,7 +356,17 @@ export function inspectGitIndex(buf: Buffer, headTreeOid: string): GitIndexInspe
     if (headTreeOid === emptyTree) matchesHeadTree = true;
   }
 
-  return { seedable: true, matchesHeadTree };
+  return { seedable: true, matchesHeadTree, hasIntentToAdd };
+}
+
+/**
+ * Inspects a Git v2/v3/v4 binary index in memory to decide whether it can seed a
+ * private checkpoint index without running `git ls-files -v`, and whether its valid
+ * cache-tree already equals `headTreeOid` (allowing `git read-tree` to be skipped).
+ */
+export function inspectGitIndex(buf: Buffer, headTreeOid: string): GitIndexInspection {
+  const result = inspectGitIndexDetailed(buf, headTreeOid);
+  return result.seedable ? { seedable: true, matchesHeadTree: result.matchesHeadTree } : result;
 }
 
 /** Floor nanosecond timestamps to milliseconds so a seeded index is never newer than the real one. */
@@ -303,30 +375,59 @@ function floorNsToSeconds(ns: bigint): number {
 }
 
 /**
+ * Verifies from one open file descriptor that the real Git index still matches `expectedIndexSig`
+ * and is clean/seedable with no intent-to-add entries, allowing a clean root checkout to reuse
+ * `HEAD^{tree}` directly without copying the index or running `add -A` / `write-tree`.
+ */
+export async function verifyCleanIndexUnchanged(
+  realIndexPath: string,
+  headTreeOid: string,
+  expectedIndexSig: string,
+): Promise<boolean> {
+  const handle = await open(realIndexPath, "r");
+  let buf: Buffer;
+  try {
+    const meta = await handle.stat({ bigint: true });
+    if (!meta.isFile() || indexSignature(meta) !== expectedIndexSig) return false;
+    buf = await handle.readFile();
+  } finally {
+    await handle.close();
+  }
+  const inspection = inspectGitIndexDetailed(buf, headTreeOid);
+  return inspection.seedable && !inspection.hasIntentToAdd;
+}
+
+/**
  * Reads, validates and copies the real Git index from one open file descriptor so stat
  * timestamps and bytes come from the same file version without a copy/stat TOCTOU race.
  */
-export async function copySeededIndex(
+export async function copySeededIndexDetailed(
   realIndexPath: string,
   targetIndexPath: string,
   headTreeOid: string,
-): Promise<{ seeded: boolean; matchesHeadTree: boolean }> {
+): Promise<CopySeededIndexDetailedResult> {
   const handle = await open(realIndexPath, "r");
   let buf: Buffer;
   let atimeSec: number;
   let mtimeSec: number;
+  let indexSig: string;
   try {
     const meta = await handle.stat({ bigint: true });
-    if (!meta.isFile()) return { seeded: false, matchesHeadTree: false };
+    if (!meta.isFile()) {
+      return { seeded: false, matchesHeadTree: false, hasIntentToAdd: false };
+    }
     atimeSec = floorNsToSeconds(meta.atimeNs);
     mtimeSec = floorNsToSeconds(meta.mtimeNs);
+    indexSig = indexSignature(meta);
     buf = await handle.readFile();
   } finally {
     await handle.close();
   }
 
-  const inspection = inspectGitIndex(buf, headTreeOid);
-  if (!inspection.seedable) return { seeded: false, matchesHeadTree: false };
+  const inspection = inspectGitIndexDetailed(buf, headTreeOid);
+  if (!inspection.seedable) {
+    return { seeded: false, matchesHeadTree: false, hasIntentToAdd: false };
+  }
 
   const out = await open(targetIndexPath, "wx");
   try {
@@ -337,5 +438,19 @@ export async function copySeededIndex(
   } finally {
     await out.close();
   }
-  return { seeded: true, matchesHeadTree: inspection.matchesHeadTree };
+  return {
+    seeded: true,
+    matchesHeadTree: inspection.matchesHeadTree,
+    hasIntentToAdd: inspection.hasIntentToAdd,
+    indexSig,
+  };
+}
+
+export async function copySeededIndex(
+  realIndexPath: string,
+  targetIndexPath: string,
+  headTreeOid: string,
+): Promise<{ seeded: boolean; matchesHeadTree: boolean }> {
+  const result = await copySeededIndexDetailed(realIndexPath, targetIndexPath, headTreeOid);
+  return { seeded: result.seeded, matchesHeadTree: result.matchesHeadTree };
 }

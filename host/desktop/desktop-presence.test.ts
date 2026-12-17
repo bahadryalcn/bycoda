@@ -1,7 +1,9 @@
+import { tracingChannel } from "node:diagnostics_channel";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import type { ChildProcess } from "node:child_process";
 import { expect, it, vi } from "vitest";
+import { setProcessExecutionBackend } from "../../src/shared/lib/processExecution.node";
 import {
   DesktopPresenceWorker,
   readDesktopPresence,
@@ -136,8 +138,14 @@ it("fails a pending read when the helper exits and stops an idle helper", async 
 });
 
 it.runIf(process.platform === "win32")(
-  "answers repeated reads from one real helper well inside the deadline",
+  "answers repeated reads from one real helper well inside the deadline without spawning on the main loop",
   async () => {
+    const spawns = tracingChannel("child_process.spawn");
+    let mainThreadSpawns = 0;
+    const onStart = () => {
+      mainThreadSpawns++;
+    };
+    spawns.start.subscribe(onStart);
     const worker = new DesktopPresenceWorker();
     try {
       for (let i = 0; i < 3; i++) {
@@ -148,12 +156,38 @@ it.runIf(process.platform === "win32")(
       const started = performance.now();
       await worker.read(15_000);
       expect(performance.now() - started).toBeLessThan(1000);
+      expect(mainThreadSpawns).toBe(0);
     } finally {
+      spawns.start.unsubscribe(onStart);
       worker.stop();
     }
   },
   30_000,
 );
+
+it("routes default POSIX presence probes through the Host process backend", async () => {
+  const seen: { file: string; lane?: string; encoding?: unknown }[] = [];
+  setProcessExecutionBackend(async (file, args, options) => {
+    seen.push({ file, lane: options.lane, encoding: options.encoding });
+    const text = args.includes("IOHIDSystem")
+      ? '"HIDIdleTime" = 250000000'
+      : '"IOConsoleLocked" = No\n"IOConsoleUsers" = ({"kCGSSessionUserIDKey"=501,"kCGSSessionOnConsoleKey"=Yes})';
+    return { stdout: Buffer.from(text, "utf8"), stderr: Buffer.alloc(0) };
+  });
+  try {
+    expect(await readDesktopPresence({ platform: "darwin", uid: 501, warn: vi.fn() })).toEqual({
+      supported: true,
+      locked: false,
+      idleMs: 250,
+    });
+    expect(seen).toHaveLength(2);
+    expect(seen.every((call) => call.lane === "background" && call.encoding === "buffer")).toBe(
+      true,
+    );
+  } finally {
+    setProcessExecutionBackend(undefined);
+  }
+});
 
 it("checks the active Mac console user before allowing local control", async () => {
   const read = (users: string, lock = "No") =>

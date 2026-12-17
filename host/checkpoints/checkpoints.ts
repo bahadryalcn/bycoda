@@ -35,7 +35,15 @@ import {
 import { readCheckpointBeforeBlobs, type CheckpointBlobTarget } from "./checkpoint-blobs";
 import { diffLineStats } from "./checkpoint-diff-stats";
 import { resolveGitToplevelFast } from "./checkpoint-git-root";
-import { copySeededIndex, probeSnapshotRepo, readSnapshotConfig } from "./checkpoint-snapshot-git";
+import {
+  copySeededIndexDetailed,
+  probeSnapshotRepo,
+  readSnapshotConfig,
+  verifyCleanIndexUnchanged,
+  type CopySeededIndexDetailedResult,
+  type SnapshotConfig,
+  type SnapshotRepoProbe,
+} from "./checkpoint-snapshot-git";
 import {
   activeManifestDirectories,
   readPersistedActiveIndex,
@@ -47,6 +55,8 @@ import {
   fileRevertGeneration,
   isUnrevertablePathError,
   type FileRevertAuthority,
+  type FileRevertBeginReuse,
+  type FileRevertGitStatusSummary,
   type FileRevertScanPolicy,
 } from "../sessions/session-file-revert";
 
@@ -102,6 +112,8 @@ const TOKEN_GENERATION_CACHE_LIMIT = 16;
 const SLOW_CHECKPOINT_READ_MS = 500;
 const SLOW_CHECKPOINT_WRITE_MS = 2_000;
 const SLOW_CHECKPOINT_QUEUE_MS = 200;
+const TARGETED_ADD_MAX_PATHS = 200;
+const TARGETED_ADD_MAX_CHARS = 6_000;
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const TOO_LARGE = "Checkpoint file is too large";
 const checkpointLog = createLogger("host.checkpoints");
@@ -187,6 +199,23 @@ type StageTimings = {
   overlapQueueMs: number;
   readMs: number;
   computeMs: number;
+  fileHistoryMs?: number;
+  overlapMs?: number;
+  baselineMs?: number;
+  snapshotMs?: number;
+  saveMs?: number;
+};
+type QueueContext = {
+  previous?: Record;
+  waited: boolean;
+  timings?: StageTimings;
+};
+type SnapshotPrecomputed = {
+  config: SnapshotConfig;
+  probe: SnapshotRepoProbe;
+  hostOwnedRoot: boolean;
+  hostOwnedExcludes: string[];
+  status?: FileRevertGitStatusSummary;
 };
 const summaryToRecord = (summary: ManifestSummary): Record => ({
   cwd: summary.cwd,
@@ -307,7 +336,7 @@ async function dirtyAtBegin(cwd: string, base: string | null, tree: string, path
  * Starts the private snapshot index from a validated copy of the real one, so
  * `add -A` trusts its stat cache and hashes only changed files instead of the
  * whole worktree. When the real index's valid cache-tree already equals
- * `HEAD^{tree}`, `read-tree -m HEAD` is skipped; otherwise it resets staged
+ * `HEAD^{tree}`, `read-tree --reset HEAD` is skipped; otherwise it resets staged
  * entries to HEAD while preserving clean entries' stat cache. Not used when an
  * entry is assume-unchanged, skip-worktree, unmerged, sparse, or with a split
  * index; the caller then starts fresh.
@@ -316,15 +345,30 @@ async function seedIndex(
   cwd: string,
   index: string,
   probe: { splitIndex: boolean; realIndexPath: string; headTreeOid: string },
-): Promise<boolean> {
-  if (probe.splitIndex) return false;
+  skipReadTreeWhenNoStaged?: (copied: CopySeededIndexDetailedResult) => boolean,
+): Promise<{ seeded: boolean; matchesHeadTree: boolean; provenNoStagedChanges: boolean }> {
+  if (probe.splitIndex) {
+    return { seeded: false, matchesHeadTree: false, provenNoStagedChanges: false };
+  }
   try {
-    const copied = await copySeededIndex(probe.realIndexPath, index, probe.headTreeOid);
-    if (!copied.seeded) return false;
-    if (!copied.matchesHeadTree) await git(cwd, ["read-tree", "-m", "HEAD"], index);
-    return true;
+    const copied = await copySeededIndexDetailed(probe.realIndexPath, index, probe.headTreeOid);
+    if (!copied.seeded) {
+      return { seeded: false, matchesHeadTree: false, provenNoStagedChanges: false };
+    }
+    const provenNoStagedChanges =
+      !copied.matchesHeadTree && Boolean(skipReadTreeWhenNoStaged?.(copied));
+    if (!copied.matchesHeadTree && !provenNoStagedChanges) {
+      // Reset only the disposable index, without -u. A merge checks working
+      // files and rejects staged paths edited again, forcing a second read-tree.
+      await git(cwd, ["read-tree", "--reset", "HEAD"], index);
+    }
+    return {
+      seeded: true,
+      matchesHeadTree: copied.matchesHeadTree,
+      provenNoStagedChanges,
+    };
   } catch {
-    return false;
+    return { seeded: false, matchesHeadTree: false, provenNoStagedChanges: false };
   }
 }
 
@@ -709,6 +753,13 @@ export class HostCheckpoints {
       overlapQueueMs,
       readMs: Math.round(timings.readMs),
       computeMs: Math.round(timings.computeMs),
+      ...(timings.fileHistoryMs !== undefined
+        ? { fileHistoryMs: Math.round(timings.fileHistoryMs) }
+        : {}),
+      ...(timings.overlapMs !== undefined ? { overlapMs: Math.round(timings.overlapMs) } : {}),
+      ...(timings.baselineMs !== undefined ? { baselineMs: Math.round(timings.baselineMs) } : {}),
+      ...(timings.snapshotMs !== undefined ? { snapshotMs: Math.round(timings.snapshotMs) } : {}),
+      ...(timings.saveMs !== undefined ? { saveMs: Math.round(timings.saveMs) } : {}),
     });
   }
   private serializeSession<T>(
@@ -810,7 +861,7 @@ export class HostCheckpoints {
   private queue<T>(
     session: string,
     cwds: string[],
-    op: () => Promise<T>,
+    op: (context: QueueContext) => Promise<T>,
     includePrevious = false,
     mode: OperationMode = "exclusive",
     opName?: string,
@@ -829,10 +880,10 @@ export class HostCheckpoints {
         const result = await this.withOverlapGate(
           paths,
           mode,
-          async () => {
+          async (waited) => {
             const computeStartedAt = monotonicNow();
             try {
-              return await op();
+              return await op({ previous, waited, timings });
             } finally {
               if (timings) timings.computeMs += elapsedSince(computeStartedAt);
             }
@@ -1529,75 +1580,142 @@ export class HostCheckpoints {
     }
     return false;
   }
-  private async snapshot(cwd: string, session: string, turn: string, phase: string) {
-    let probeError: unknown;
-    const [config, probe, hostOwnedRoot, hostOwnedExcludes] = await Promise.all([
+  private async snapshotInputs(cwd: string): Promise<SnapshotPrecomputed> {
+    const [config, probe, root, excludes] = await Promise.allSettled([
       readSnapshotConfig(cwd, git),
-      probeSnapshotRepo(cwd, git).catch((error: unknown) => {
-        probeError = error;
-        return undefined;
-      }),
+      probeSnapshotRepo(cwd, git),
       this.fileHistory.isHostOwned(cwd, ""),
       this.fileHistory.hostOwnedWithin(cwd),
     ]);
+    if (config.status === "rejected") throw config.reason;
+    if (config.value.sparseCheckout)
+      throw new Error("Workspace checkpoints are unavailable for sparse checkouts");
+    if (probe.status === "rejected") throw probe.reason;
+    if (root.status === "rejected") throw root.reason;
+    if (excludes.status === "rejected") throw excludes.reason;
+    return {
+      config: config.value,
+      probe: probe.value,
+      hostOwnedRoot: root.value,
+      hostOwnedExcludes: excludes.value,
+    };
+  }
+  private async snapshot(
+    cwd: string,
+    session: string,
+    turn: string,
+    phase: string,
+    precomputed?: SnapshotPrecomputed,
+  ) {
+    const { config, probe, hostOwnedRoot, hostOwnedExcludes } =
+      precomputed ?? (await this.snapshotInputs(cwd));
     if (config.sparseCheckout)
       throw new Error("Workspace checkpoints are unavailable for sparse checkouts");
-    if (probeError !== undefined) throw probeError;
+
+    const refName = `refs/bycoda/checkpoints/${session}/${turn}/${phase}`;
+    if (hostOwnedRoot && probe?.hasHead) {
+      await git(cwd, ["update-ref", refName, probe.headTreeOid]);
+      return probe.headTreeOid;
+    }
+
+    const status = precomputed?.status;
+    const isRootWithoutExcludes =
+      Boolean(status) && status!.prefix === "" && hostOwnedExcludes.length === 0;
+    if (
+      !hostOwnedRoot &&
+      isRootWithoutExcludes &&
+      probe?.hasHead &&
+      !config.splitIndex &&
+      status!.paths.length === 0 &&
+      !status!.hasStagedChanges &&
+      status!.indexSigBefore !== undefined &&
+      (await verifyCleanIndexUnchanged(
+        probe.realIndexPath,
+        probe.headTreeOid,
+        status!.indexSigBefore,
+      ).catch(() => false))
+    ) {
+      await git(cwd, ["update-ref", refName, probe.headTreeOid]);
+      return probe.headTreeOid;
+    }
+
     await mkdir(this.dir(session), { recursive: true });
     const index = join(this.dir(session), `index-${randomUUID()}`);
     try {
+      let seedResult = { seeded: false, matchesHeadTree: false, provenNoStagedChanges: false };
       if (probe?.hasHead) {
-        const seeded = await seedIndex(cwd, index, {
-          splitIndex: config.splitIndex,
-          realIndexPath: probe.realIndexPath,
-          headTreeOid: probe.headTreeOid,
-        });
-        if (!seeded) {
+        seedResult = await seedIndex(
+          cwd,
+          index,
+          {
+            splitIndex: config.splitIndex,
+            realIndexPath: probe.realIndexPath,
+            headTreeOid: probe.headTreeOid,
+          },
+          isRootWithoutExcludes && !status!.hasStagedChanges && status!.indexSigBefore !== undefined
+            ? (copied) => !copied.hasIntentToAdd && copied.indexSig === status!.indexSigBefore
+            : undefined,
+        );
+        if (!seedResult.seeded) {
           await rm(index, { force: true });
           await git(cwd, ["read-tree", "HEAD"], index);
         }
       }
       // Host storage inside the checkout (database, sidecars, attachments, checkpoint data)
       // stays out of the private tree; a checkout inside Host storage adds nothing.
-      if (!hostOwnedRoot)
-        await git(
-          cwd,
-          [
-            "add",
-            "-A",
-            "--",
-            ":(literal).",
-            ...hostOwnedExcludes.map((path) => `:(exclude,literal)${path}`),
-          ],
-          index,
-          undefined,
-          true,
-        );
+      if (!hostOwnedRoot) {
+        const canTargetAdd =
+          seedResult.seeded &&
+          (seedResult.matchesHeadTree || seedResult.provenNoStagedChanges) &&
+          isRootWithoutExcludes &&
+          !status!.hasStagedChanges &&
+          !status!.hasTrailingSlashEntry &&
+          status!.paths.length > 0 &&
+          status!.paths.length <= TARGETED_ADD_MAX_PATHS &&
+          status!.paths.reduce((sum, p) => sum + p.length + 1, 0) <= TARGETED_ADD_MAX_CHARS;
+        let added = false;
+        if (canTargetAdd) {
+          try {
+            await git(cwd, ["add", "-A", "--", ...status!.paths], index, undefined, false);
+            added = true;
+          } catch {
+            // Fall back to full scan if a reported untracked path vanished or changed before add.
+            added = false;
+          }
+        }
+        if (!added) {
+          await git(
+            cwd,
+            [
+              "add",
+              "-A",
+              "--",
+              ":(literal).",
+              ...hostOwnedExcludes.map((path) => `:(exclude,literal)${path}`),
+            ],
+            index,
+            undefined,
+            true,
+          );
+        }
+      }
       const tree = (await git(cwd, ["write-tree"], index)).toString().trim();
-      await git(cwd, ["update-ref", `refs/bycoda/checkpoints/${session}/${turn}/${phase}`, tree]);
+      await git(cwd, ["update-ref", refName, tree]);
       return tree;
     } finally {
       await Promise.all([rm(index, { force: true }), rm(index + ".lock", { force: true })]);
     }
   }
   /** Lenient reads skip symlinks, submodules and nested repositories; Git trees still capture them. */
-  private async raw(cwd: string, path: string, lenient = false): Promise<string | undefined> {
-    const abs = await safeGitPath(cwd, path);
-    // Opening and closing Host database files here would drop SQLite's locks on them.
-    if (await this.fileHistory.isHostOwned(cwd, path)) {
-      if (lenient) return;
-      throw new Error("Host storage is never captured or restored");
-    }
+  private async readAfter(abs: string): Promise<{ rawAfter?: string; tooLarge?: boolean }> {
     try {
       const meta = await lstat(abs);
-      if (!meta.isFile() || meta.isSymbolicLink()) {
-        if (lenient) return;
-        throw new Error("Unsupported checkpoint file");
-      }
-      if (meta.size > MAX_BYTES) throw new CheckpointTooLarge();
-      return (await readFile(abs)).toString("base64");
+      if (!meta.isFile() || meta.isSymbolicLink()) return {};
+      if (meta.size > MAX_BYTES) return { tooLarge: true };
+      const bytes = await readFile(abs);
+      return bytes.length > MAX_BYTES ? { tooLarge: true } : { rawAfter: bytes.toString("base64") };
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") return;
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return {};
       throw e;
     }
   }
@@ -1613,95 +1731,230 @@ export class HostCheckpoints {
     return this.queue(
       session,
       [cwd],
-      async () => {
+      async ({ previous: queuedPrevious, waited, timings }) => {
         cwd = await realpath(cwd);
-        const old = await this.load(session);
+        const old = waited ? await this.load(session) : queuedPrevious;
         if (old?.active?.id === turn && old.cwd === cwd) {
           if (old.error) throw new Error(old.error);
           return;
         }
         let previous = old;
         if (old?.active) {
-          await this.finishNow(session, old.cwd, old.active.id, true).catch(() => undefined);
+          await this.finishNow(session, old.cwd, old.active.id, true, old).catch(() => undefined);
           previous = await this.load(session);
         }
         const shared = await this.leases.publish(session, turn, cwd).catch((e) => {
           throw new Error(`checkpoint-coordination: ${errorText(e)}`);
         });
-        await this.fileHistory.begin(session, cwd, turn, userBlockId, undefined, options);
-        if (previous?.cwd === cwd) await this.retireResolved(session, previous);
         const isGit = await hasGit(cwd);
-        const owned =
-          previous?.cwd === cwd && Object.keys(previous.files).length > 0 ? previous : undefined;
-        const record: Record = {
-          cwd,
-          head: owned ? owned.head : isGit ? await head(cwd) : null,
-          noGit: !isGit,
-          shared: shared || (owned?.shared ?? false),
-          files: owned?.files ?? Object.create(null),
-          active: { id: turn, tree: "", dirty: Object.create(null), modes: Object.create(null) },
-        };
-        // A turn whose capture failed left changes unrecorded. The error clears with this
-        // record, so the files carried forward must not read as a complete checkpoint.
-        if (owned?.error)
-          for (const pair of Object.values(record.files) as Pair[]) {
-            pair.exact = false;
-            pair.uncaptured ??= `an earlier turn's checkpoint failed (${owned.error})`;
-          }
-        await this.save(session, record);
-        if (!isGit) return;
-        try {
-          // Non-Git folders retain structured-edit review; do not manufacture a tree.
-          for (const other of await this.activeCandidates(session, cwd)) {
-            const cachedSummary = await this.cachedSummaryFor(other);
-            if (cachedSummary) {
-              if (!cachedSummary.activeId) {
-                this.legacyActive.delete(other);
-                continue;
-              }
-              if (!overlap(cwd, cachedSummary.cwd)) continue;
-              record.shared = true;
-              if (cachedSummary.shared) continue;
-            }
-            const active = await this.load(other);
-            if (!active?.active) {
-              this.legacyActive.delete(other);
-              continue;
-            }
-            if (!overlap(cwd, active.cwd)) continue;
-            record.shared = true;
-            if (!active.shared) {
-              active.shared = true;
-              await this.save(other, active);
-            }
-          }
-          const paths = (await this.fileHistory.isHostOwned(cwd, ""))
-            ? []
-            : await discoverBeginGitPaths(cwd, git, (dir) => this.fileHistory.hostOwnedWithin(dir));
-          // The private tree below captures every dirty file. Exact bytes are an extra kept
-          // within the existing bounds; past them the baseline degrades instead of failing:
-          // later edits to a file without recorded bytes are listed but never undoable.
-          const baseline = await captureBeginDirtyBaseline({
+        if (!isGit) {
+          const fhAt = monotonicNow();
+          await this.fileHistory.begin(session, cwd, turn, userBlockId, undefined, options);
+          if (timings) timings.fileHistoryMs = (timings.fileHistoryMs ?? 0) + elapsedSince(fhAt);
+          if (previous?.cwd === cwd) await this.retireResolved(session, previous);
+          const owned =
+            previous?.cwd === cwd && Object.keys(previous.files).length > 0 ? previous : undefined;
+          const record: Record = {
             cwd,
-            paths,
-            maxFiles: MAX_FILES,
-            maxBytes: MAX_BYTES,
-            maxBaselineBytes: MAX_BASELINE_BYTES,
-            isHostOwned: (dir, path) => this.fileHistory.isHostOwned(dir, path),
-          });
+            head: owned ? owned.head : null,
+            noGit: true,
+            shared: shared || (owned?.shared ?? false),
+            files: owned?.files ?? Object.create(null),
+            active: { id: turn, tree: "", dirty: Object.create(null), modes: Object.create(null) },
+          };
+          // A turn whose capture failed left changes unrecorded. The error clears with this
+          // record, so the files carried forward must not read as a complete checkpoint.
+          if (owned?.error)
+            for (const pair of Object.values(record.files) as Pair[]) {
+              pair.exact = false;
+              pair.uncaptured ??= `an earlier turn's checkpoint failed (${owned.error})`;
+            }
+          const saveAt = monotonicNow();
+          await this.save(session, record);
+          if (timings) timings.saveMs = (timings.saveMs ?? 0) + elapsedSince(saveAt);
+          return;
+        }
+
+        // Overlap read-only Git repo config/probe with fileHistory.begin() to eliminate redundant
+        // `rev-parse` and `status` processes while keeping file-history startup errors unchanged.
+        const [hostOwnedRoot, hostOwnedExcludes] = await Promise.all([
+          this.fileHistory.isHostOwned(cwd, ""),
+          this.fileHistory.hostOwnedWithin(cwd),
+        ]);
+        const configPromise = readSnapshotConfig(cwd, git).then(
+          (value) => ({ ok: true as const, value }),
+          (error: unknown) => ({ ok: false as const, error }),
+        );
+        const probePromise = probeSnapshotRepo(cwd, git).then(
+          (value) => ({ ok: true as const, value }),
+          (error: unknown) => ({ ok: false as const, error }),
+        );
+        const reuseOut: FileRevertBeginReuse = {};
+        let earlyPhase:
+          | Promise<{
+              record: Record;
+              owned: Record | undefined;
+              knownHead: string | null | undefined;
+              overlapSettled: PromiseSettledResult<boolean>;
+              snapshotSettled: PromiseSettledResult<string>;
+            }>
+          | undefined;
+
+        const runOverlapAndSnapshot = async (status?: FileRevertGitStatusSummary) => {
+          const [configSettled, probeSettled] = await Promise.all([configPromise, probePromise]);
+          const knownHead = probeSettled.ok ? probeSettled.value.headOid : undefined;
+          if (previous?.cwd === cwd) {
+            await this.retireResolved(session, previous, undefined, knownHead);
+          }
+          const owned =
+            previous?.cwd === cwd && Object.keys(previous.files).length > 0 ? previous : undefined;
+          const record: Record = {
+            cwd,
+            head: owned ? owned.head : (knownHead ?? null),
+            noGit: false,
+            shared: shared || (owned?.shared ?? false),
+            files: owned?.files ?? Object.create(null),
+            active: { id: turn, tree: "", dirty: Object.create(null), modes: Object.create(null) },
+          };
+          // A turn whose capture failed left changes unrecorded. The error clears with this
+          // record, so the files carried forward must not read as a complete checkpoint.
+          if (owned?.error)
+            for (const pair of Object.values(record.files) as Pair[]) {
+              pair.exact = false;
+              pair.uncaptured ??= `an earlier turn's checkpoint failed (${owned.error})`;
+            }
+          const save1At = monotonicNow();
+          await this.save(session, record);
+          if (timings) timings.saveMs = (timings.saveMs ?? 0) + elapsedSince(save1At);
+
+          const overlapTask = (async () => {
+            const started = monotonicNow();
+            let markedShared = false;
+            try {
+              for (const other of await this.activeCandidates(session, cwd)) {
+                const cachedSummary = await this.cachedSummaryFor(other);
+                if (cachedSummary) {
+                  if (!cachedSummary.activeId) {
+                    this.legacyActive.delete(other);
+                    continue;
+                  }
+                  if (!overlap(cwd, cachedSummary.cwd)) continue;
+                  markedShared = true;
+                  if (cachedSummary.shared) continue;
+                }
+                const active = await this.load(other);
+                if (!active?.active) {
+                  this.legacyActive.delete(other);
+                  continue;
+                }
+                if (!overlap(cwd, active.cwd)) continue;
+                markedShared = true;
+                if (!active.shared) {
+                  active.shared = true;
+                  await this.save(other, active);
+                }
+              }
+              return markedShared;
+            } finally {
+              if (timings) timings.overlapMs = (timings.overlapMs ?? 0) + elapsedSince(started);
+            }
+          })();
+
+          const snapshotTask = (async () => {
+            const started = monotonicNow();
+            try {
+              if (!configSettled.ok) throw configSettled.error;
+              if (!probeSettled.ok) throw probeSettled.error;
+              return await this.snapshot(cwd, session, turn, "before", {
+                config: configSettled.value,
+                probe: probeSettled.value,
+                hostOwnedRoot,
+                hostOwnedExcludes,
+                status,
+              });
+            } finally {
+              if (timings) timings.snapshotMs = (timings.snapshotMs ?? 0) + elapsedSince(started);
+            }
+          })();
+
+          const [overlapSettled, snapshotSettled] = await Promise.allSettled([
+            overlapTask,
+            snapshotTask,
+          ]);
+          return { record, owned, knownHead, overlapSettled, snapshotSettled };
+        };
+
+        const fhAt = monotonicNow();
+        await this.fileHistory.begin(session, cwd, turn, userBlockId, undefined, {
+          ...options,
+          hostOwnedExcludes,
+          reuseOut,
+          // Once `readGitWorkspaceSnapshot` finishes (after file-history stub persistence),
+          // run record save + overlap check + Git tree snapshot concurrently with `scanStat`.
+          onGitSnapshotReady: (status) => {
+            earlyPhase = runOverlapAndSnapshot(status);
+            void earlyPhase.catch(() => undefined);
+          },
+        });
+        if (timings) timings.fileHistoryMs = (timings.fileHistoryMs ?? 0) + elapsedSince(fhAt);
+
+        const baselineTask = (async () => {
+          const started = monotonicNow();
+          try {
+            const paths = hostOwnedRoot
+              ? []
+              : reuseOut.gitStatus
+                ? reuseOut.gitStatus.paths
+                : await discoverBeginGitPaths(cwd, git, async () => hostOwnedExcludes);
+            // The private tree below captures every dirty file. Exact bytes are an extra kept
+            // within the existing bounds; past them the baseline degrades instead of failing:
+            // later edits to a file without recorded bytes are listed but never undoable.
+            return await captureBeginDirtyBaseline({
+              cwd,
+              paths,
+              maxFiles: MAX_FILES,
+              maxBytes: MAX_BYTES,
+              maxBaselineBytes: MAX_BASELINE_BYTES,
+              isHostOwned: (dir, path) => this.fileHistory.isHostOwned(dir, path),
+              prefetched: reuseOut.baseline,
+            });
+          } finally {
+            if (timings) timings.baselineMs = (timings.baselineMs ?? 0) + elapsedSince(started);
+          }
+        })();
+
+        const [phaseResult, baselineSettled] = await Promise.all([
+          earlyPhase ?? runOverlapAndSnapshot(reuseOut.gitStatus),
+          baselineTask.then(
+            (value) => ({ status: "fulfilled" as const, value }),
+            (reason: unknown) => ({ status: "rejected" as const, reason }),
+          ),
+        ]);
+        const { record, owned, knownHead, overlapSettled, snapshotSettled } = phaseResult;
+        try {
+          if (overlapSettled.status === "fulfilled" && overlapSettled.value) {
+            record.shared = true;
+          }
+          if (overlapSettled.status === "rejected") throw overlapSettled.reason;
+          if (baselineSettled.status === "rejected") throw baselineSettled.reason;
+          if (snapshotSettled.status === "rejected") throw snapshotSettled.reason;
+
+          const baseline = baselineSettled.value;
           record.active!.dirty = baseline.dirty;
           record.active!.modes = baseline.modes;
           if (baseline.reason) {
             record.active!.partial = {
               reason: baseline.reason,
-              base: owned ? await head(cwd) : record.head,
+              base: owned ? (knownHead ?? (await head(cwd))) : record.head,
             };
           }
-          record.active!.tree = await this.snapshot(cwd, session, turn, "before");
+          record.active!.tree = snapshotSettled.value;
         } catch (e) {
           record.error = errorText(e);
         }
+        const save2At = monotonicNow();
         await this.save(session, record);
+        if (timings) timings.saveMs = (timings.saveMs ?? 0) + elapsedSince(save2At);
         if (record.error) throw new Error(record.error);
       },
       true,
@@ -1713,7 +1966,8 @@ export class HostCheckpoints {
     return this.queue(
       session,
       [cwd],
-      () => this.finishNow(session, cwd, turn, interrupted),
+      ({ previous, waited, timings }) =>
+        this.finishNow(session, cwd, turn, interrupted, waited ? undefined : previous, timings),
       true,
       "exclusive",
       "finish",
@@ -1754,8 +2008,15 @@ export class HostCheckpoints {
       await this.save(session, current);
     });
   }
-  private async finishNow(session: string, cwd: string, turn: string, interrupted: boolean) {
-    const record = await this.load(session);
+  private async finishNow(
+    session: string,
+    cwd: string,
+    turn: string,
+    interrupted: boolean,
+    preloaded?: Record,
+    timings?: StageTimings,
+  ) {
+    const record = preloaded ?? (await this.load(session));
     if (!record?.active || record.active.id !== turn || record.cwd !== (await realpath(cwd))) {
       await this.leases.release(session, turn);
       return;
@@ -1770,7 +2031,17 @@ export class HostCheckpoints {
         : undefined;
     try {
       const gitBefore = new Map<string, { oid: string; raw?: string }>();
-      await this.fileHistory.finish(session, cwd, turn, ambiguous, false, gitBefore);
+      // Only read repository metadata in parallel. Drain both tasks before releasing
+      // the overlap gate, and never stage files or publish a ref if history failed.
+      const historyAt = monotonicNow();
+      const [history, inputs] = await Promise.allSettled([
+        this.fileHistory.finish(session, cwd, turn, ambiguous, false, gitBefore).finally(() => {
+          if (timings) timings.fileHistoryMs = elapsedSince(historyAt);
+        }),
+        !record.noGit && record.active.tree ? this.snapshotInputs(record.cwd) : undefined,
+      ]);
+      if (history.status === "rejected") throw history.reason;
+      if (inputs.status === "rejected") throw inputs.reason;
       if (record.noGit) {
         record.shared ||= await this.leases.shared(session, turn);
         record.settledTurnId = turn;
@@ -1780,7 +2051,9 @@ export class HostCheckpoints {
         return;
       }
       if (!record.active.tree) throw new Error(record.error || "Missing turn baseline");
-      const after = await this.snapshot(record.cwd, session, turn, "after");
+      const snapshotAt = monotonicNow();
+      const after = await this.snapshot(record.cwd, session, turn, "after", inputs.value);
+      if (timings) timings.snapshotMs = elapsedSince(snapshotAt);
       const entries: { path: string; fields: string[] }[] = [];
       if (after !== record.active.tree) {
         const raw = (
@@ -1836,24 +2109,27 @@ export class HostCheckpoints {
           partial && dirtyCheckPaths.length
             ? await dirtyAtBegin(record.cwd, partial.base, record.active.tree, dirtyCheckPaths)
             : new Set<string>();
-        const validated: ({ path: string; before: Blob; next: Blob } | undefined)[] = [];
+        const validated: (
+          | { path: string; before: Blob; next: Blob; rawAfter?: string; tooLarge?: boolean }
+          | undefined
+        )[] = [];
         await forEachConcurrent(entries, 16, async ({ path, fields }, index) => {
-          await safeGitPath(record.cwd, path);
+          const abs = await safeGitPath(record.cwd, path);
           // Host storage in the checkout is never read in this process or restored.
           if (await this.fileHistory.isHostOwned(record.cwd, path)) return;
+          const next = blob(fields[1], fields[3]);
+          const old = files[path];
           validated[index] = {
             path,
             before: blob(fields[0], fields[2]),
-            next: blob(fields[1], fields[3]),
+            next,
+            ...(old && same(old.before, next) ? undefined : await this.readAfter(abs)),
           };
         });
         const gitBeforeTargets: CheckpointBlobTarget[] = [];
-        const rawAfterTargets: string[] = [];
         for (const item of validated) {
           if (!item) continue;
           const old = files[item.path];
-          if (old && same(old.before, item.next)) continue;
-          rawAfterTargets.push(item.path);
           if (
             !old &&
             record.active.dirty[item.path] === undefined &&
@@ -1873,33 +2149,9 @@ export class HostCheckpoints {
         }
         let prefixLookup: Promise<string> | undefined;
         const prefix = () => (prefixLookup ??= repositoryPrefix(record.cwd));
-        const rawAfterByPath = new Map<string, { value: string | undefined; tooLarge: boolean }>();
-        let loadFailed = false;
-        const [beforeResults] = await Promise.all([
-          gitBeforeTargets.length
-            ? readCheckpointBeforeBlobs(record.cwd, gitBeforeTargets, MAX_BYTES, prefix).catch(
-                (error) => {
-                  loadFailed = true;
-                  throw error;
-                },
-              )
-            : Promise.resolve(undefined),
-          forEachConcurrent(
-            rawAfterTargets,
-            16,
-            async (path) => {
-              const afterValue = await this.raw(record.cwd, path, true).then(
-                (value) => ({ value, tooLarge: false }),
-                (e: unknown) => {
-                  if (!(e instanceof CheckpointTooLarge)) throw e;
-                  return { value: undefined, tooLarge: true };
-                },
-              );
-              rawAfterByPath.set(path, afterValue);
-            },
-            () => !loadFailed,
-          ),
-        ]);
+        const beforeResults = gitBeforeTargets.length
+          ? await readCheckpointBeforeBlobs(record.cwd, gitBeforeTargets, MAX_BYTES, prefix)
+          : undefined;
         for (const item of validated) {
           if (!item) continue;
           const { path, before, next } = item;
@@ -1932,9 +2184,7 @@ export class HostCheckpoints {
               }
             }
           }
-          const afterLoaded = rawAfterByPath.get(path);
-          if (afterLoaded?.tooLarge) uncaptured ??= UNCAPTURED_LARGE;
-          const rawAfter = afterLoaded?.value;
+          if (item.tooLarge) uncaptured ??= UNCAPTURED_LARGE;
           files[path] = {
             before: old ? old.before : before,
             after: next,
@@ -1942,7 +2192,7 @@ export class HostCheckpoints {
               ? old.modeBefore
               : (record.active.modes?.[path] ?? (before?.mode === "100755" ? 0o755 : 0o644)),
             rawBefore,
-            rawAfter,
+            rawAfter: item.rawAfter,
             exact: !uncaptured && (!old || (old.exact && same(old.after, before))),
             ...(uncaptured ? { uncaptured } : {}),
           };
@@ -1962,7 +2212,9 @@ export class HostCheckpoints {
     record.shared ||= await this.leases.shared(session, turn);
     record.settledTurnId = turn;
     delete record.active;
+    const saveAt = monotonicNow();
     await this.save(session, record);
+    if (timings) timings.saveMs = elapsedSince(saveAt);
     await this.leases.release(session, turn);
     // Each turn's refs keep its trees from GC. Captured contents make earlier
     // turns' trees unnecessary, unless an entry (a symlink or submodule) still
@@ -2006,9 +2258,10 @@ export class HostCheckpoints {
     session: string,
     record: Record,
     signal?: AbortSignal,
+    knownHead?: string | null,
   ): Promise<string | null | undefined> {
     if (record.noGit || record.active || !Object.keys(record.files).length) return undefined;
-    const currentHead = await head(record.cwd, signal);
+    const currentHead = knownHead !== undefined ? knownHead : await head(record.cwd, signal);
     if (!currentHead || currentHead === record.head) return currentHead;
     // Include staged and unstaged changes. Only checkpoint membership changes;
     // the real index and working files remain untouched.

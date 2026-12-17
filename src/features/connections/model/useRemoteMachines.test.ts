@@ -10,6 +10,8 @@ import {
   useRemoteMachines,
 } from "./connections";
 import { focusMachine } from "./machineFocus";
+import { notifyRemoteRecovered, resetRemoteHealth } from "./remoteHealth";
+import { saveRemoteAutoReconnect } from "../../settings/model/settings";
 import type { RemoteMachine } from "./protocol";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -223,6 +225,68 @@ it("pauses offline and hidden status checks and catches up when visible", async 
     act(() => root.unmount());
     online.mockRestore();
     hidden.mockRestore();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("stops repeating environment.describe after AUTO_RECONNECT_OFF when automatic reconnect is off and resumes after manual reconnect", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+  resetRemoteHealth();
+  saveRemoteAutoReconnect(false);
+  const autoOff = "Machine is unreachable. Automatic reconnect is off; reconnect it yourself.";
+  const machine: RemoteMachine = {
+    id: "win-host-auto-off",
+    name: "Windows",
+    endpoint: "ssh://owner@win",
+    environmentId: "env-win-auto-off",
+    ssh: { target: "owner@win", remotePort: 3774 },
+  };
+  adoptRemoteMachineInventory([machine]);
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce({ environmentId: machine.environmentId })
+    .mockRejectedValueOnce(autoOff)
+    .mockResolvedValue({ environmentId: machine.environmentId });
+  vi.mocked(invoke)
+    .mockReset()
+    .mockImplementation(async (command, args) => {
+      if (command === "remote_request") return read(args);
+    });
+  const root = createRoot(document.createElement("div"));
+  let latestOnline: boolean | undefined;
+  function Probe() {
+    latestOnline = useRemoteMachineOnline(machine.id);
+    return null;
+  }
+  const releaseFocus = focusMachine(machine.environmentId);
+  try {
+    await act(async () => root.render(createElement(Probe)));
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(latestOnline).toBe(true);
+
+    // Host restarts and SSH tunnel drops -> next status poll gets AUTO_RECONNECT_OFF.
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(latestOnline).toBe(false);
+
+    // For an hour, timers, focus, visibility and online events must not repeat environment.describe.
+    await act(async () => vi.advanceTimersByTimeAsync(60 * 60_000));
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    await act(async () => window.dispatchEvent(new Event("online")));
+    expect(read).toHaveBeenCalledTimes(2);
+
+    // Explicit manual reconnect recovers the machine and immediately resumes status polling.
+    await act(async () => notifyRemoteRecovered(machine.environmentId));
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(latestOnline).toBe(true);
+  } finally {
+    releaseFocus();
+    act(() => root.unmount());
+    saveRemoteAutoReconnect(true);
+    resetRemoteHealth();
     vi.useRealTimers();
     vi.unstubAllGlobals();
   }

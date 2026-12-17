@@ -509,3 +509,43 @@ it("applies confirmed note deletions without waiting for the Room refresh", asyn
   await refreshAssistantQuietly();
   expect(request).toHaveBeenCalledTimes(callsBeforeRefresh + 1);
 });
+
+it("refreshes briefing.daily without action history in the background and with full history when Room is mounted", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const root = createRoot(document.createElement("div"));
+  const request = vi.mocked(hostToolRequest);
+  const snapshotReply = { snapshot: { profile: { name: "Ready" } } };
+  function Room() {
+    useAssistantSnapshot("room");
+    return null;
+  }
+  try {
+    request.mockResolvedValue(snapshotReply as never);
+    await refreshAssistant();
+    request.mockClear();
+
+    request
+      .mockResolvedValueOnce({ ok: true, snapshot: snapshotReply.snapshot } as never)
+      .mockResolvedValueOnce(snapshotReply as never);
+    await assistantRequest({ op: "briefing.daily", day: "2026-12-17" });
+    expect(request.mock.calls.map((call) => call[3])).toEqual([
+      { op: "briefing.daily", day: "2026-12-17" },
+      { op: "snapshot", limit: 100, omitActionHistory: true },
+    ]);
+
+    await act(async () => root.render(createElement(Room)));
+    request.mockClear();
+
+    request
+      .mockResolvedValueOnce({ ok: true, snapshot: snapshotReply.snapshot } as never)
+      .mockResolvedValueOnce(snapshotReply as never);
+    await assistantRequest({ op: "briefing.daily", day: "2026-12-17" });
+    expect(request.mock.calls.map((call) => call[3])).toEqual([
+      { op: "briefing.daily", day: "2026-12-17" },
+      { op: "snapshot", limit: 100 },
+    ]);
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});

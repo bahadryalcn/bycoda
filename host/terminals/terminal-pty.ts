@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 import { createRequire } from "node:module";
 import { windowsUtf8ConsoleSetup, type ShellProfile } from "../execution/shellProfiles";
 import type { OwnedTerminalProcess } from "../terminal-process";
@@ -62,14 +62,20 @@ function ptyEnvironment(): Record<string, string> {
 function killTree(pty: Pty, ended: () => boolean): void {
   if (process.platform === "win32") {
     // The tree first: closing the pseudo-console alone can leave detached descendants running.
-    execFile("taskkill", ["/T", "/F", "/PID", String(pty.pid)], { windowsHide: true }, () => {
-      if (ended()) return;
-      try {
-        pty.kill();
-      } catch {
-        /* already gone */
-      }
-    });
+    void execFileAsync("taskkill", ["/T", "/F", "/PID", String(pty.pid)], {
+      windowsHide: true,
+      timeout: 5_000,
+      lane: "control",
+    })
+      .catch(() => undefined)
+      .finally(() => {
+        if (ended()) return;
+        try {
+          pty.kill();
+        } catch {
+          /* already gone */
+        }
+      });
     return;
   }
   // node-pty starts the shell as a session leader: its process group holds the jobs it runs.

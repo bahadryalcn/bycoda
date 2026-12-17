@@ -3,6 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { HostStore } from "../../store";
+import { assistantDomain } from "../../domains/assistant/service";
+import { AssistantRepository } from "../repository";
 import { HostAssistant, type AssistantPorts } from "../service";
 import { ConversationDesktopRelay } from "../../conversation/conversation-desktop-relay";
 import type { RoomManagementAdmission } from "./assistant-management-turn";
@@ -124,7 +126,9 @@ async function harness(sourceCount: number) {
     };
   };
   return {
+    store,
     assistant,
+    admission,
     relay,
     snapshot,
     captured,
@@ -192,6 +196,91 @@ it("gives a slow but answering desktop the whole budget and returns the full his
     const { snapshot } = await test.snapshot();
     expect(snapshot!.activity.filter((event) => event.kind.startsWith("action."))).toHaveLength(5);
     expect(test.captured).toHaveLength(4);
+  } finally {
+    await stop();
+  }
+});
+
+it("serves briefing.daily without action-history disclosure while preserving briefing provenance, authorization, and full-history snapshots", async () => {
+  const test = await harness(7);
+  Object.assign(test.assistant.actionJournal, { sourceIdleMs: 400, disclosureBudgetMs: 6000 });
+  await test.relay.take(device);
+
+  // Seed a live project-scoped session event so the daily briefing carries real project provenance.
+  const now = Date.now();
+  const day = new Date(now).toISOString().slice(0, 10);
+  await test.store.save(
+    {
+      projectId: test.projects[0].id,
+      revision: 1,
+      status: "idle",
+      createdAt: now - 1000,
+      updatedAt: now - 1000,
+      session: {
+        id: "daily-briefing-source",
+        cwd: test.projects[0].cwd,
+        harness: "codex",
+        model: "codex:test",
+        modelSettings: {},
+        runtimeMode: "supervised",
+        title: "Daily source",
+        blocks: [],
+      },
+    },
+    {},
+  );
+  await new AssistantRepository(test.store).put("activity", {
+    id: "daily-source-event",
+    version: 0,
+    createdAt: now - 500,
+    updatedAt: now - 500,
+    kind: "manual.checked",
+    sessionId: "daily-briefing-source",
+    summary: "Checked live project session",
+  });
+
+  // Authorization remains owner-only and domain-checked.
+  await expect(
+    test.assistant.request({ op: "briefing.daily", day }, "chief", test.admission),
+  ).rejects.toThrow("owner");
+  const domain = assistantDomain(test.assistant, test.store);
+  await expect(
+    domain({ op: "briefing.daily", day }, { authorized: async () => false, principalId: device }),
+  ).rejects.toThrow();
+
+  // No desktop is answering: briefing.daily must not wait on action-history disclosure sources.
+  const daily = await test.assistant.request(
+    { op: "briefing.daily", day },
+    "owner",
+    test.admission,
+  );
+
+  expect(test.disclosures()).toBe(0);
+  expect(test.captured).toEqual([]);
+  expect(await test.relay.take(device)).toEqual([]);
+  expect(daily.ok).toBe(true);
+  expect(daily.snapshot?.briefing?.projectIds).toEqual([test.projects[0].id]);
+  expect(daily.snapshot?.activity.some((event) => event.id === "daily-source-event")).toBe(true);
+  expect(daily.snapshot?.activity.filter((event) => event.kind.startsWith("action."))).toEqual([]);
+
+  // A repeated daily briefing read reuses the immutable artifact and still skips action disclosure.
+  const repeated = await test.assistant.request(
+    { op: "briefing.daily", day },
+    "owner",
+    test.admission,
+  );
+  expect(repeated.snapshot?.briefing).toEqual(daily.snapshot?.briefing);
+  expect(test.disclosures()).toBe(0);
+
+  // Explicit Room snapshots still disclose every authorized action source and return full history.
+  const stop = test.answering(25);
+  try {
+    const full = await test.snapshot();
+    const actions = full.snapshot!.activity.filter((event) => event.kind.startsWith("action."));
+    expect(actions).toHaveLength(8);
+    expect(actions.some((event) => event.projectIds?.length === 7)).toBe(true);
+    expect(test.disclosures()).toBe(1);
+    expect([...test.captured].sort()).toEqual(test.projects.map((project) => project.id).sort());
   } finally {
     await stop();
   }

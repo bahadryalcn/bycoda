@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.79]
+
+### Changed
+
+- Large workspaces start and finish checkpoints with fewer Git commands. Checkpoints reuse file history reads and keep staged changes separate from edits on disk.
+- Editing the text of a draft with large attachments transfers less data and reduces database writes.
+- Startup checks share provider lookups. Windows runs more background tools off the Host's main thread.
+- Inactive remote tabs pause routine queue checks while active deliveries and recovery continue.
+
+### Fixed
+
+- Daily briefings no longer wait for an open Assistant Room to provide action history.
+- Background requests pause when an SSH tunnel closes and resume after recovery. A missing tunnel no longer implies automatic reconnect was turned off.
+- Browser input and frame refreshes run in order so a refresh cannot interrupt typing or pasting.
+
 ## [0.7.78]
 
 ### Changed

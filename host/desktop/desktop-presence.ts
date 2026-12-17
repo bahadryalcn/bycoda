@@ -1,5 +1,8 @@
-import { execFile, spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { join } from "node:path";
+import { SHARE_ENV, Worker } from "node:worker_threads";
+import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 import { WINDOWS_INVENTORY, parseWindows } from "./windows-inventory";
 import { readLinuxDesktopPresence } from "./linux-desktop-presence";
 import { hostWarnDeduped, type DedupedWarn } from "../diagnostics/log-dedupe";
@@ -59,9 +62,138 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
   [Console]::Out.WriteLine($json); [Console]::Out.Flush()
 }
 `;
-type PresenceSpawn = (binary: string, args: string[]) => ChildProcess;
-const defaultSpawn: PresenceSpawn = (binary, args) =>
-  spawn(binary, args, { windowsHide: true, shell: false, stdio: ["pipe", "pipe", "ignore"] });
+// Inline CommonJS runs in both the bundled Host and source tests, keeping Windows CreateProcessW off the main loop.
+const PRESENCE_WORKER_SOURCE = `
+const { parentPort, workerData } = require("node:worker_threads");
+const { spawn, execFileSync } = require("node:child_process");
+let child;
+let closed = false;
+const finish = (type, detail) => {
+  if (closed) return;
+  closed = true;
+  try { parentPort.postMessage({ type, ...detail }); } catch {}
+  parentPort.close();
+};
+const kill = (sync) => {
+  if (!child || child.exitCode !== null) return;
+  if (sync && process.platform === "win32" && child.pid !== undefined) {
+    try {
+      execFileSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
+        windowsHide: true,
+        stdio: "ignore",
+        timeout: 2000,
+      });
+      return;
+    } catch {}
+  }
+  try { child.kill(); } catch {}
+};
+try {
+  child = spawn(workerData.binary, workerData.args, {
+    windowsHide: true,
+    shell: false,
+    stdio: ["pipe", "pipe", "ignore"],
+  });
+} catch (error) {
+  finish("error", { message: error instanceof Error ? error.message : String(error) });
+}
+if (child) {
+  child.stdout.on("data", (chunk) => {
+    const bytes = new Uint8Array(chunk.length);
+    bytes.set(chunk);
+    parentPort.postMessage({ type: "stdout", bytes }, [bytes.buffer]);
+  });
+  child.stdin.on("error", (error) => finish("stdin-error", { message: error.message }));
+  child.once("error", (error) => finish("error", { message: error.message }));
+  child.once("exit", (code) => finish("exit", { code: code ?? 1 }));
+  parentPort.on("message", (message) => {
+    if (message.type === "write") {
+      try { child.stdin.write(message.data); } catch (error) {
+        finish("stdin-error", { message: error instanceof Error ? error.message : String(error) });
+      }
+    } else if (message.type === "kill") {
+      kill(false);
+      finish("exit", { code: 1 });
+    }
+  });
+  parentPort.on("close", () => kill(false));
+  process.on("exit", () => kill(true));
+}
+`;
+type PresenceChild = Pick<ChildProcess, "exitCode" | "kill" | "on"> & {
+  stdin: {
+    write(chunk: string): unknown;
+    on(event: "error", listener: () => void): unknown;
+  } | null;
+  stdout: { on(event: "data", listener: (chunk: Uint8Array) => void): unknown } | null;
+};
+type PresenceSpawn = (binary: string, args: string[]) => PresenceChild;
+const defaultSpawn: PresenceSpawn = (binary, args) => {
+  const handle = new EventEmitter() as EventEmitter & {
+    exitCode: number | null;
+    stdin: EventEmitter & { write(chunk: string): boolean };
+    stdout: EventEmitter;
+    kill(): boolean;
+  };
+  let worker: Worker;
+  let settled = false;
+  const finish = (code: number, event: "exit" | "error" = "exit", message?: string) => {
+    if (settled) return;
+    settled = true;
+    handle.exitCode = code;
+    if (event === "error")
+      handle.emit("error", new Error(message ?? "presence helper unavailable"));
+    else handle.emit("exit", code);
+  };
+  const stdin = Object.assign(new EventEmitter(), {
+    write(chunk: string) {
+      if (settled) {
+        stdin.emit("error", new Error("presence helper exited"));
+        return false;
+      }
+      worker.postMessage({ type: "write", data: chunk });
+      return true;
+    },
+  });
+  const stdout = new EventEmitter();
+  handle.exitCode = null;
+  handle.stdin = stdin;
+  handle.stdout = stdout;
+  handle.kill = () => {
+    if (settled) return false;
+    handle.exitCode = 1;
+    try {
+      worker.postMessage({ type: "kill" });
+    } catch {
+      /* worker already closing */
+    }
+    return true;
+  };
+  worker = new Worker(PRESENCE_WORKER_SOURCE, {
+    eval: true,
+    execArgv: [],
+    env: SHARE_ENV,
+    workerData: { binary, args },
+  });
+  worker.unref();
+  worker.on(
+    "message",
+    (message: { type: string; bytes?: Uint8Array; code?: number; message?: string }) => {
+      if (message.type === "stdout" && message.bytes) stdout.emit("data", message.bytes);
+      else if (message.type === "stdin-error") {
+        settled = true;
+        handle.exitCode = 1;
+        stdin.emit("error", new Error(message.message ?? "presence helper stdin error"));
+      } else if (message.type === "error") finish(1, "error", message.message);
+      else if (message.type === "exit") finish(message.code ?? 1, "exit");
+    },
+  );
+  worker.once("error", (error) =>
+    finish(1, "error", error instanceof Error ? error.message : String(error)),
+  );
+  worker.once("exit", (code) => finish(code || 1, "exit"));
+  return handle as unknown as PresenceChild;
+};
 const MAX_LINE = 16384;
 
 /**
@@ -72,7 +204,7 @@ const MAX_LINE = 16384;
  * idle or when the Host closes its stdin.
  */
 export class DesktopPresenceWorker {
-  private child?: ChildProcess;
+  private child?: PresenceChild;
   private partial = "";
   private waiter?: { resolve(line: string): void; reject(error: Error): void };
   private inflight?: Promise<string>;
@@ -193,17 +325,16 @@ export const readWindowsInventory = (app: string, includeChat: boolean) =>
 
 export type IoregRun = (args: string[], timeoutMs: number) => Promise<string>;
 export type PresenceCommand = (file: string, args: string[], timeoutMs: number) => Promise<string>;
-const runCommand: PresenceCommand = (file, args, timeoutMs) =>
-  new Promise((resolve, reject) => {
-    execFile(
-      file,
-      args,
-      { timeout: timeoutMs, maxBuffer: 1024 * 1024, encoding: "buffer" },
-      // Lossy decoding: one invalid byte never fails the reading.
-      (error, stdout) =>
-        error ? reject(error) : resolve(new TextDecoder("utf-8", { fatal: false }).decode(stdout)),
-    );
+const runCommand: PresenceCommand = async (file, args, timeoutMs) => {
+  const { stdout } = await execFileAsync(file, args, {
+    timeout: timeoutMs,
+    maxBuffer: 1024 * 1024,
+    encoding: "buffer",
+    lane: "background",
   });
+  // Lossy decoding: one invalid byte never fails the reading.
+  return new TextDecoder("utf-8", { fatal: false }).decode(stdout);
+};
 
 const runIoreg: IoregRun = (args, timeoutMs) => runCommand("/usr/sbin/ioreg", args, timeoutMs);
 

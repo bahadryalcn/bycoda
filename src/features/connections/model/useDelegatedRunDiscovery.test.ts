@@ -10,6 +10,8 @@ import {
 import { remoteRequest } from "./connections";
 import { getSessions, resetSessionsStore, setSessions } from "../../sessions/model/sessionsStore";
 import { registerRemoteSessionActions } from "./remoteSessionActions";
+import { notifyRemoteRecovered, recordRemoteConnection, resetRemoteHealth } from "./remoteHealth";
+import { remotePath } from "./remoteProjects";
 import type { Session } from "../../sessions/model/session";
 
 const discover = vi.hoisted(() => vi.fn(async (_parent: { id: string }): Promise<Session[]> => []));
@@ -286,6 +288,40 @@ it("does not poll a conversation the Host has not created, and starts once it is
   } finally {
     await act(async () => root.unmount());
     resetSessionsStore([]);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("stops its 5-second remote discovery loop while the machine is offline and resumes on reconnect", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  resetRemoteHealth();
+  const remoteCwd = remotePath("env-win-del", "C:/repo");
+  const parent = { id: "p-remote", cwd: remoteCwd, modelSettings: {} } as Session;
+  resetSessionsStore([parent]);
+  discover.mockReset().mockResolvedValue([]);
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(createElement(Probe, { id: "p-remote" })));
+    expect(discover).toHaveBeenCalledTimes(1);
+
+    await act(async () =>
+      recordRemoteConnection(
+        "env-win-del",
+        "Machine is unreachable. Automatic reconnect is off; reconnect it yourself.",
+      ),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(60 * 60_000));
+    expect(discover).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+
+    await act(async () => notifyRemoteRecovered("env-win-del"));
+    expect(discover).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async () => root.unmount());
+    resetSessionsStore([]);
+    resetRemoteHealth();
     vi.useRealTimers();
     vi.unstubAllGlobals();
   }

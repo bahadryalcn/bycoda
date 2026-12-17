@@ -108,9 +108,16 @@ describe("breadcrumbs", () => {
     expect(rpcErrorCode("Host rejected request: Unsupported host method")).toBe(
       "UNSUPPORTED_METHOD",
     );
-    expect(
-      rpcErrorCode("Machine is unreachable. Automatic reconnect is off; reconnect it yourself."),
-    ).toBe("AUTO_RECONNECT_OFF");
+    for (const prefix of ["", "RPC_WS_SSH: "]) {
+      expect(
+        rpcErrorCode(
+          `${prefix}Machine is unreachable. Automatic reconnect is off; reconnect it yourself.`,
+        ),
+      ).toBe("SSH_TUNNEL_NOT_OPEN");
+      expect(rpcErrorCode(`${prefix}Machine is unreachable. No active SSH tunnel.`)).toBe(
+        "SSH_TUNNEL_NOT_OPEN",
+      );
+    }
     expect(
       rpcErrorCode("Machine is unreachable. Account route identity could not be verified."),
     ).toBe("ACCOUNT_ROUTE_UNVERIFIED");

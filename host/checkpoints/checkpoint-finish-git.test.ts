@@ -36,6 +36,7 @@ vi.mock("../git/git-exec-pool", async (importOriginal) => {
 
 const { execFileAsync: exec } = await import("../../src/shared/lib/processExecution.node");
 const { HostCheckpoints } = await import("./checkpoints");
+const { SessionFileRevert } = await import("../sessions/session-file-revert");
 const {
   CatFileBatchParser,
   canMaterializeForCheckoutIndex,
@@ -48,6 +49,7 @@ if (process.platform === "win32") vi.setConfig({ testTimeout: 120_000 });
 else vi.setConfig({ testTimeout: 60_000 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const root of roots.splice(0))
     await rm(root, { recursive: true, force: true, maxRetries: 5 });
 });
@@ -77,6 +79,41 @@ async function createRepo(autocrlf: "false" | "true" | "input" = "false") {
 }
 
 describe("host checkpoint finish Git batching", () => {
+  it("overlaps Git probes with history but never publishes a snapshot after a history failure", async () => {
+    const f = await createRepo();
+    await f.checkpoints.begin("session", f.cwd, "turn");
+    calls.reset();
+    const gate = Promise.withResolvers<void>();
+    const finish = vi
+      .spyOn(SessionFileRevert.prototype, "finish")
+      .mockImplementationOnce(async () => {
+        await gate.promise;
+        throw new Error("history rejected");
+      });
+    const completion = expect(f.checkpoints.finish("session", f.cwd, "turn")).rejects.toThrow(
+      "history rejected",
+    );
+    try {
+      await vi.waitFor(
+        () => {
+          expect(finish).toHaveBeenCalledOnce();
+          expect(calls.args.map(({ args }) => gitSubcommand(args))).toEqual(
+            expect.arrayContaining(["config", "rev-parse"]),
+          );
+        },
+        { timeout: 3000 },
+      );
+    } finally {
+      gate.resolve();
+      finish.mockRestore();
+      await completion;
+      f.checkpoints.close();
+    }
+    expect(calls.args.some(({ args }) => args.includes("add") || args.includes("update-ref"))).toBe(
+      false,
+    );
+  });
+
   it("restores the actual bytes when an ignored attributes file supplies a length-preserving filter", async () => {
     const f = await createRepo("false");
     await f.git("config", "filter.example.clean", 'sed "s/LOCAL/CLEAN/g"');
@@ -169,9 +206,11 @@ describe("host checkpoint finish Git batching", () => {
     await writeFile(join(f.cwd, "brand-new.txt"), "new-file\n");
 
     calls.reset();
+    const ownership = vi.spyOn(SessionFileRevert.prototype, "isHostOwned");
     const start = performance.now();
     await f.checkpoints.finish("session", f.cwd, "turn-1");
     const elapsedMs = Math.round(performance.now() - start);
+    expect(ownership.mock.calls.filter(([, path]) => path === "brand-new.txt")).toHaveLength(1);
     const catFileCalls = calls.args.filter((c) => gitSubcommand(c.args) === "cat-file");
     expect(elapsedMs).toBeGreaterThanOrEqual(0);
 

@@ -7,6 +7,7 @@ import {
 } from "../../../shared/lib/foregroundPolling";
 import type { HostSessionSummary } from "./protocol";
 import { subscribeMachineFocused } from "./machineFocus";
+import { isBackgroundPollingSuspended, subscribeBackgroundPollingState } from "./remoteHealth";
 import {
   machineStatusPollDelay,
   remoteBackoffDelay,
@@ -95,17 +96,20 @@ export function startRailPoller<T>(options: {
     running: boolean;
     wakePending: boolean;
     force: boolean;
+    suspended: boolean;
     /** When the last read settled, on the monotonic clock. */
     settledAt?: number;
     list?: HostSessionSummary[];
     timer?: ReturnType<typeof setTimeout>;
   };
+  const isSuspended = (target: T) => isBackgroundPollingSuspended(options.environmentId?.(target));
   const states: TargetState[] = options.targets.map((target) => ({
     target,
     failures: 0,
     running: false,
     wakePending: false,
     force: false,
+    suspended: isSuspended(target),
   }));
   const online = () => typeof navigator === "undefined" || navigator.onLine !== false;
   const active = () => online() && foregroundPollsVisible();
@@ -134,6 +138,11 @@ export function startRailPoller<T>(options: {
   const schedule = (state: TargetState, delay: number) => {
     if (stopped) return;
     clear(state);
+    if (isSuspended(state.target)) {
+      state.suspended = true;
+      return;
+    }
+    state.suspended = false;
     if (!active()) return;
     const timer = setTimeout(() => {
       timers.delete(timer);
@@ -146,13 +155,19 @@ export function startRailPoller<T>(options: {
 
   const poll = async (state: TargetState) => {
     if (stopped || state.running) return;
+    if (isSuspended(state.target)) {
+      state.suspended = true;
+      clear(state);
+      return;
+    }
+    state.suspended = false;
     state.running = true;
     await acquire();
     let list: HostSessionSummary[] | undefined;
     let cause: unknown;
     let attempted = false;
     try {
-      if (!stopped && active()) {
+      if (!stopped && active() && !isSuspended(state.target)) {
         attempted = true;
         const force = state.force;
         state.force = false;
@@ -190,6 +205,11 @@ export function startRailPoller<T>(options: {
 
   const wake = (force: boolean) => {
     for (const state of states) {
+      if (isSuspended(state.target)) {
+        state.suspended = true;
+        clear(state);
+        continue;
+      }
       if (active() && !force) {
         // A focus or visibility change is not new evidence about a machine: a read in
         // flight or settled just now already answers it, and a failing target keeps its
@@ -224,8 +244,25 @@ export function startRailPoller<T>(options: {
   const stopFocusWatch = options.environmentId
     ? subscribeMachineFocused((environmentId) => {
         for (const state of states) {
-          if (state.failures === 0 || state.running || !active()) continue;
+          if (state.failures === 0 || state.running || !active() || isSuspended(state.target))
+            continue;
           if (options.environmentId?.(state.target) === environmentId) schedule(state, 0);
+        }
+      })
+    : undefined;
+  const stopPollingState = options.environmentId
+    ? subscribeBackgroundPollingState(() => {
+        for (const state of states) {
+          if (isSuspended(state.target)) {
+            state.suspended = true;
+            clear(state);
+          } else if (state.suspended) {
+            state.suspended = false;
+            state.failures = 0;
+            state.force = active();
+            if (state.running) state.wakePending = state.force;
+            else if (state.force) schedule(state, 0);
+          }
         }
       })
     : undefined;
@@ -236,7 +273,7 @@ export function startRailPoller<T>(options: {
     window.addEventListener("offline", onNetwork);
     if (options.refreshEvent) window.addEventListener(options.refreshEvent, onRefresh);
   }
-  if (active()) for (const state of states) void poll(state);
+  if (active()) for (const state of states) if (!state.suspended) void poll(state);
   return () => {
     stopped = true;
     if (typeof window !== "undefined") {
@@ -246,6 +283,7 @@ export function startRailPoller<T>(options: {
     }
     stopWatching();
     stopFocusWatch?.();
+    stopPollingState?.();
     // Let queued polls run to their `stopped` check instead of leaving them pending.
     drain();
     timers.forEach(clearTimeout);

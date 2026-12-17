@@ -1,8 +1,8 @@
-import { execFile } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { z } from "zod";
+import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 import { PROVIDER_MCP_COMMANDS } from "./provider-mcp";
 
 const commands = z.enum([
@@ -82,28 +82,25 @@ export async function nativeMcpConfig(
   if (Buffer.byteLength(payload) > 1024 * 1024)
     throw new Error("MCP configuration exceeds the allowed size.");
   if (!(await authorized())) throw new Error("Owner device credential required.");
-  const result = await new Promise<string>((resolve, reject) => {
-    const child = execFile(
-      executable,
-      ["control", "mcp-config-helper"],
-      { windowsHide: true, timeout: 35_000, maxBuffer: 1024 * 1024 },
-      (error, stdout) => {
-        if (error && stdout.includes("Unknown action: mcp-config-helper."))
-          reject(new NativeMcpConfigUnavailableError());
-        else if (error)
-          reject(
-            new Error(
-              "The owning PC could not complete the MCP configuration operation. Refresh before retrying.",
-            ),
-          );
-        else resolve(stdout);
-      },
+  let result: string;
+  try {
+    ({ stdout: result } = await execFileAsync(executable, ["control", "mcp-config-helper"], {
+      windowsHide: true,
+      timeout: 35_000,
+      maxBuffer: 1024 * 1024,
+      input: payload,
+    }));
+  } catch (caught) {
+    const stdout =
+      typeof (caught as { stdout?: unknown })?.stdout === "string"
+        ? (caught as { stdout: string }).stdout
+        : "";
+    if (stdout.includes("Unknown action: mcp-config-helper."))
+      throw new NativeMcpConfigUnavailableError();
+    throw new Error(
+      "The owning PC could not complete the MCP configuration operation. Refresh before retrying.",
     );
-    // A stopped or older process can close its pipe before accepting the request.
-    // The subprocess callback owns the outcome and never includes its transcript.
-    child.stdin?.on("error", () => {});
-    child.stdin?.end(payload);
-  });
+  }
   const reply = parseReply(result);
   if ("Err" in reply) throw new Error(reply.Err);
   return reply.Ok;

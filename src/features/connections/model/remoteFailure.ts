@@ -28,6 +28,10 @@ const UNREACHABLE =
   /RPC_HOST_UNAVAILABLE|RPC_CONNECTION_INTERRUPTED|RPC_DNS|RPC_PROXY|Machine is unreachable|Host is not running on the machine|SSH connection failed|SSH timed out|Could not start OpenSSH|Machine is no longer connected|machine isn.t connected on this computer|Connect this project.s machine|Connection ?(reset|aborted)|ConnectionReset|ConnectionAborted|ConnectionRefused|TimedOut|forcibly closed|os error 10(053|054|060)|Broken pipe/i;
 /** The native SSH slot refused the request before sending anything: another dial is in progress. */
 const MACHINE_CONNECTING = "Machine is unreachable right now: a connection attempt is in progress.";
+/** `remote_ssh.rs` refused to start a missing SSH tunnel for a passive background request (`allowConnect: false`).
+ * Matches both the current wording and the legacy `AUTO_RECONNECT_OFF` wording. */
+const NO_ACTIVE_SSH_TUNNEL =
+  /^(?:Error: )?(?:RPC_WS_SSH:\s*)?Machine is unreachable\. (?:No active SSH tunnel\.|Automatic reconnect is off; reconnect it yourself\.)$/;
 /** `LOCAL_HOST_UPDATING` from `transport_health.rs`: this app stopped the Host on this computer to
  * install its update, so the refused connect is a planned pause, not an outage. Nothing was sent. */
 const LOCAL_HOST_UPDATING =
@@ -178,6 +182,11 @@ export function classifyRemoteError(error: unknown): RemoteFailure {
   if (UNREACHABLE.test(text)) return { kind: "unreachable", message };
   if (TEMPORARY.test(text)) return { kind: "temporary", message };
   return { kind: "other", message };
+}
+
+/** Whether the native SSH layer refused to dial a missing tunnel for a passive request (`allowConnect: false`). */
+export function isNoActiveSshTunnelError(error: unknown): boolean {
+  return NO_ACTIVE_SSH_TUNNEL.test(remoteErrorText(error).trim());
 }
 
 /** The queue's deadline expired before a Git child process could run. */

@@ -847,6 +847,34 @@ describe("sync loop pacing", () => {
     vi.useRealTimers();
   });
 
+  it("skips a closed SSH tunnel on background rounds, allowing manual sync and recovery", async () => {
+    const { recordRemoteConnection, notifyRemoteRecovered, resetRemoteHealth } =
+      await import("../../connections/model/remoteHealth");
+    recordRemoteConnection("down-env", new Error("Machine is unreachable. No active SSH tunnel."));
+    const down = vi.fn(async () => ({ rev: 1, records: [] }));
+    const up = vi.fn(async () => ({ rev: 1, records: [] }));
+    const loop = startSyncLoop(
+      () => ["up", "down"],
+      (id) => (id === "up" ? up : down),
+      (id) => id + "-env",
+    );
+    try {
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(up).toHaveBeenCalled();
+      expect(down).not.toHaveBeenCalled();
+      await syncNow("down");
+      expect(down).toHaveBeenCalled();
+      down.mockClear();
+      notifyRemoteRecovered("down-env");
+      loop.recover("down");
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(down).toHaveBeenCalled();
+    } finally {
+      await loop.stop();
+      resetRemoteHealth();
+    }
+  });
+
   it("keeps cycles at least 3 s apart, collapses nudges into one trailing run, and idles at 30 s", async () => {
     const request = async () => ({
       rev: 1,

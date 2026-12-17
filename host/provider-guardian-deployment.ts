@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { execFile } from "node:child_process";
+import { execFileAsync } from "../src/shared/lib/processExecution.node.ts";
 import { constants, fstatSync, lstatSync, type Stats } from "node:fs";
 import { lstat, open, realpath, type FileHandle } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -169,14 +169,15 @@ export async function prepareProviderGuardian(
       async supportsTunnelCustody() {
         if (disposed || !["win32", "linux"].includes(process.platform)) return false;
         try {
-          const result = await new Promise<boolean>((done) => {
-            execFile(
-              path,
-              ["--tunnel-custody-capability"],
-              { windowsHide: true, timeout: 3_000, maxBuffer: 1024 },
-              (error, stdout) => done(!error && stdout.trim() === "bycoda-tunnel-custody-v1"),
-            );
-          });
+          const result = await execFileAsync(path, ["--tunnel-custody-capability"], {
+            windowsHide: true,
+            timeout: 3_000,
+            maxBuffer: 1024,
+            lane: "background",
+          }).then(
+            ({ stdout }) => stdout.trim() === "bycoda-tunnel-custody-v1",
+            () => false,
+          );
           return (
             result &&
             identity(lstatSync(path)) === identity(before) &&
@@ -189,14 +190,15 @@ export async function prepareProviderGuardian(
       async supportsBuildReceipt() {
         if (disposed || process.platform !== "win32") return false;
         try {
-          const result = await new Promise<boolean>((done) => {
-            execFile(
-              path,
-              ["--build-receipt-capability"],
-              { windowsHide: true, timeout: 3_000, maxBuffer: 1024 },
-              (error, stdout) => done(!error && stdout.trim() === "bycoda-build-receipt-v1"),
-            );
-          });
+          const result = await execFileAsync(path, ["--build-receipt-capability"], {
+            windowsHide: true,
+            timeout: 3_000,
+            maxBuffer: 1024,
+            lane: "background",
+          }).then(
+            ({ stdout }) => stdout.trim() === "bycoda-build-receipt-v1",
+            () => false,
+          );
           return (
             result &&
             identity(lstatSync(path)) === identity(before) &&

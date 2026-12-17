@@ -1,11 +1,10 @@
-import { EventEmitter } from "node:events";
-import { PassThrough } from "node:stream";
 import { afterEach, expect, it, vi } from "vitest";
+import { setProcessExecutionBackend } from "../../src/shared/lib/processExecution.node";
 import { cudaTorchIndexes } from "./voice-gpu";
 
 afterEach(() => {
+  setProcessExecutionBackend(undefined);
   vi.restoreAllMocks();
-  vi.doUnmock("node:child_process");
 });
 
 it("offers only CUDA wheel indexes the installed driver can run, newest first", () => {
@@ -18,7 +17,7 @@ it("offers only CUDA wheel indexes the installed driver can run, newest first", 
   expect(cudaTorchIndexes("13.0; rm")).toEqual(all);
 });
 
-it("reads the CUDA version from current and older nvidia-smi summaries", async () => {
+it("reads the CUDA version from current and older nvidia-smi summaries via the offloaded backend", async () => {
   vi.resetModules();
   // Exercise the driver summary parser independently of macOS's intentional
   // no-NVIDIA short circuit. The command itself remains a synthetic fixture.
@@ -27,20 +26,18 @@ it("reads the CUDA version from current and older nvidia-smi summaries", async (
     query: "NVIDIA GeForce RTX 4070\n",
     summary: "| NVIDIA-SMI 617.14   KMD Version: 617.14   CUDA UMD Version: 13.4 |",
   };
-  vi.doMock("node:child_process", () => ({
-    spawn: (_program: string, args: string[]) => {
-      const child = Object.assign(new EventEmitter(), {
-        stdout: new PassThrough(),
-        kill: vi.fn(),
-      });
-      queueMicrotask(() => {
-        child.stdout.write(args.length ? outputs.query : outputs.summary);
-        child.emit("close", 0);
-      });
-      return child;
-    },
-  }));
-  const { detectNvidiaGpu } = await import("./voice-gpu");
-  expect(await detectNvidiaGpu()).toEqual({ name: "NVIDIA GeForce RTX 4070", cuda: "13.4" });
-  vi.doUnmock("node:child_process");
+  const lanes: (string | undefined)[] = [];
+  const { setProcessExecutionBackend: setFreshBackend } =
+    await import("../../src/shared/lib/processExecution.node");
+  setFreshBackend(async (_program, args, options) => {
+    lanes.push(options.lane);
+    return { stdout: args.length ? outputs.query : outputs.summary, stderr: "" };
+  });
+  try {
+    const { detectNvidiaGpu } = await import("./voice-gpu");
+    expect(await detectNvidiaGpu()).toEqual({ name: "NVIDIA GeForce RTX 4070", cuda: "13.4" });
+    expect(lanes).toEqual(["background", "background"]);
+  } finally {
+    setFreshBackend(undefined);
+  }
 });
