@@ -55,7 +55,13 @@ export function startModelEnabledHostSync(): () => void {
         return;
       }
       // Older Hosts ignore the provider list and keep honoring the model list.
-      await remoteRequest(machine.id, "host.settings.save", lists, false, true);
+      await remoteRequest(
+        machine.id,
+        "host.settings.save",
+        { ...lists, ackOnly: true, includeUsage: false },
+        false,
+        true,
+      );
       if (attemptEpoch === epoch) sent = body;
       retry.reset();
     })()

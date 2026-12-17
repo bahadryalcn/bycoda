@@ -97,12 +97,26 @@ it("reports a wait still open and a handler that never reached dispatch", () => 
 it("aggregates writer ownership, including one still open at report time", () => {
   const advance = clockAt();
   const trace = startRequestTrace("http");
-  const closed = { guardMs: 1, workerMs: 20, roundTripMs: 30, commitMs: 5, requests: 3 };
+  const closed = {
+    guardMs: 1,
+    workerMs: 20,
+    roundTripMs: 30,
+    replyDelayMs: 2,
+    commitMs: 5,
+    requests: 3,
+  };
   const end = traceWriterHold(trace, closed);
   advance(100);
   end();
   end();
-  const open = { guardMs: 2, workerMs: 40, roundTripMs: 50, commitMs: 0, requests: 2 };
+  const open = {
+    guardMs: 2,
+    workerMs: 40,
+    roundTripMs: 50,
+    replyDelayMs: 8,
+    commitMs: 0,
+    requests: 2,
+  };
   traceWriterHold(trace, open);
   advance(60);
   expect(slowRequestFields(trace, { thresholdMs: 2_000, heldWaitMs: 0 })).toMatchObject({
@@ -111,6 +125,7 @@ it("aggregates writer ownership, including one still open at report time", () =>
     writerGuardMs: 3,
     writerWorkerMs: 60,
     writerRoundTripMs: 80,
+    writerReplyDelayMs: 10,
     writerCommitMs: 5,
     writerRequests: 5,
   });

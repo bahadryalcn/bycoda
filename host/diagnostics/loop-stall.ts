@@ -1,3 +1,4 @@
+import { tracingChannel } from "node:diagnostics_channel";
 import { readdir, rm } from "node:fs/promises";
 import { Session } from "node:inspector/promises";
 import { join } from "node:path";
@@ -150,6 +151,26 @@ export function watchLoopStalls(options: {
   let lastWarn: number | undefined;
   let suppressed = 0;
   let maxLag = 0;
+  let peakSpawnMs = 0;
+  let spawnMs = 0;
+  // Node brackets only the synchronous spawn call, not the child's lifetime.
+  // Keep timings on this thread only. Never retain arguments, paths or environment.
+  const spawns = tracingChannel("child_process.spawn");
+  const starts = new WeakMap<object, number>();
+  const onStart = (event: unknown) => {
+    const child = (event as { process?: object })?.process;
+    if (child && typeof child === "object") starts.set(child, now());
+  };
+  const onEnd = (event: unknown) => {
+    const child = (event as { process?: object })?.process;
+    if (!child) return;
+    const start = starts.get(child);
+    if (start === undefined) return;
+    starts.delete(child);
+    spawnMs += elapsedSince(start, now());
+  };
+  spawns.start.subscribe(onStart);
+  spawns.end.subscribe(onEnd);
   let recent: number[] = [];
   let lastProfile: number | undefined;
   let profiling = false;
@@ -177,6 +198,8 @@ export function watchLoopStalls(options: {
     last = at;
     lastWall = wallAt;
     const lag = elapsed - TICK_MS;
+    const syncSpawnMs = Math.round(spawnMs);
+    spawnMs = 0;
     const settled = takeFinished();
     // The monotonic clock stands still while the machine sleeps (macOS/Linux), the wall clock
     // does not. On Windows both advance, so a pause past PAUSE_MS is logged and kept in the
@@ -200,7 +223,10 @@ export function watchLoopStalls(options: {
       return;
     }
     const paused = lag >= PAUSE_MS;
-    maxLag = Math.max(maxLag, lag);
+    if (lag > maxLag) {
+      maxLag = lag;
+      peakSpawnMs = syncSpawnMs;
+    }
     if (!paused) {
       lastStall = at;
       recent = [...recent.filter((time) => elapsedSince(time, at) < PROFILE_WINDOW_MS), at];
@@ -218,6 +244,7 @@ export function watchLoopStalls(options: {
         .slice(0, INFLIGHT_REPORTED);
       options.log.warn("event loop stalled", {
         lagMs: Math.round(lag),
+        ...(syncSpawnMs ? { syncSpawnMs } : {}),
         ...(lag >= PAUSE_MS ? { gapMs: Math.round(elapsed), cause: "uncertain" } : {}),
         recentStalls: recent.length,
         rpcCompleted: completedRpcs - completedBefore,
@@ -255,14 +282,20 @@ export function watchLoopStalls(options: {
   const timer = setInterval(tick, TICK_MS);
   timer.unref();
   return {
-    /** Longest stall since the previous call, for the periodic health line. */
-    takeMaxLagMs() {
-      const value = Math.round(maxLag);
+    /** Include the worst tick even when its individual warning was suppressed. */
+    takeStallPeak() {
+      const value = {
+        stallMaxMs: Math.round(maxLag),
+        ...(peakSpawnMs ? { syncSpawnMs: peakSpawnMs } : {}),
+      };
       maxLag = 0;
+      peakSpawnMs = 0;
       return value;
     },
     stop() {
       clearInterval(timer);
+      spawns.start.unsubscribe(onStart);
+      spawns.end.unsubscribe(onEnd);
     },
   };
 }

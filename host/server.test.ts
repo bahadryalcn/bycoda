@@ -17,6 +17,7 @@ import {
 } from "../src/shared/model/host-contracts";
 import { HostEngine } from "./engine";
 import { HostStore } from "./store";
+import { handleDevicesRpc } from "./server/rpc-devices";
 import { HostLimits } from "./limits";
 import { createHostServer } from "./server";
 import { MAX_BODY, REQUEST_RECEIVE_TIMEOUT_MS } from "./server/support";
@@ -4782,13 +4783,8 @@ describe("remote host API", () => {
     } finally {
       other.close();
     }
-    // External SQLite revocation is observed at the 1.5s auth-cache boundary.
-    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 1501);
-    try {
-      expect((await s.call("environment.describe")).status).toBe(401);
-    } finally {
-      clock.mockRestore();
-    }
+    // Fresh HTTP authority must reject the next request even inside the positive auth-cache window.
+    expect((await s.call("environment.describe")).status).toBe(401);
     expect((await s.call("environment.describe", {}, s.second.token)).status).toBe(200);
   });
 
@@ -5638,6 +5634,46 @@ describe("remote host API", () => {
   });
 });
 describe("host settings commands", () => {
+  it("acknowledges startup publications without reading back settings or scanning tools", async () => {
+    const store = new HostStore(":memory:");
+    try {
+      await store.ready;
+      const status = vi.fn();
+      const settings = vi.fn();
+      const tick = vi.fn(async () => undefined);
+      const invalidateModelCatalog = vi.fn();
+      const dependencies = {
+        engine: { store },
+        tasks: { tick, limits: { settings } },
+        bykitUpdater: { status },
+        invalidateModelCatalog,
+      } as unknown as Parameters<typeof handleDevicesRpc>[0];
+      const sql = vi.spyOn(store.db, "prepare");
+      const publish = async (params: Record<string, unknown>) => {
+        const request = {
+          input: { method: "host.settings.save" },
+          params: { ...params, ackOnly: true, includeUsage: false },
+        } as unknown as Parameters<typeof handleDevicesRpc>[1];
+        await handleDevicesRpc(dependencies, request);
+        expect(request.result).toEqual({ saved: true });
+      };
+      await Promise.all([
+        publish({ providerAccountStyles: { codex: { work: { label: "Work" } } } }),
+        publish({ disabledModels: ["test-model"], disabledProviders: [] }),
+      ]);
+      expect(status).not.toHaveBeenCalled();
+      expect(settings).not.toHaveBeenCalled();
+      expect(tick).toHaveBeenCalledTimes(2);
+      expect(invalidateModelCatalog).toHaveBeenCalledTimes(2);
+      // Only the style merge needs the previous value.
+      expect(
+        sql.mock.calls.filter(([text]) => /SELECT .*FROM host_settings/i.test(text)),
+      ).toHaveLength(1);
+    } finally {
+      await store.close();
+    }
+  });
+
   it("answers host.settings.get and save, advertised as a capability", async () => {
     const s = await setup();
     expect((await s.call("environment.describe")).value.result.capabilities).toContain(
@@ -5670,9 +5706,16 @@ describe("host settings commands", () => {
     });
     expect(preferences).not.toHaveProperty("usedMinutes");
     expect(preferences).not.toHaveProperty("limitReached");
+    const ack = await s.call("host.settings.save", {
+      settings: { maxRunningTasks: 3, dailyAgentMinutes: 240 },
+      ackOnly: true,
+    });
+    expect(ack.value.result).toEqual({ saved: true });
+    expect((await s.call("host.settings.get")).value.result.maxRunningTasks).toBe(3);
     expect(
       (
         await s.call("host.settings.save", {
+          ackOnly: true,
           settings: { maxRunningTasks: Number.MAX_SAFE_INTEGER + 1 },
         })
       ).value.error,

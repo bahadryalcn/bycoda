@@ -31,6 +31,7 @@ export class EditorDrafts {
   declare private readonly store: HostStore;
   declare private readonly now: typeof Date.now;
   readonly ready: Promise<void>;
+  private pendingWrites = 0;
   constructor(store: HostStore, now = Date.now) {
     this.store = store;
     this.now = now;
@@ -49,13 +50,28 @@ export class EditorDrafts {
     void this.ready.catch(() => undefined);
   }
 
+  private async write<T>(work: () => Promise<T>): Promise<T> {
+    this.pendingWrites++;
+    try {
+      return await this.store.transaction(work);
+    } finally {
+      this.pendingWrites--;
+    }
+  }
+
+  private query<T>(work: () => Promise<T>): Promise<T> {
+    // Recovery and worktree checks must still observe earlier queued draft edits.
+    const { db } = this.store;
+    return this.pendingWrites ? db.scope(work) : db.readScope(work);
+  }
+
   async put(
     input: EditorDraftPayload & { expectedRevision: number | null },
   ): Promise<EditorDraftReceipt> {
     const { expectedRevision, ...payload } = input;
     const { json, size, payloadDigest } = measure(payload);
     await this.ready;
-    await this.store.transaction(async () => {
+    await this.write(async () => {
       const db = this.store.db;
       const row = await db
         .prepare("SELECT revision, bytes FROM editor_drafts WHERE document_id=?")
@@ -113,7 +129,7 @@ export class EditorDrafts {
   ): Promise<boolean> {
     const { json, size, payloadDigest } = measure(payload);
     await this.ready;
-    return await this.store.transaction(async () => {
+    return await this.write(async () => {
       const db = this.store.db;
       if (
         await db.prepare("SELECT 1 FROM editor_drafts WHERE document_id=?").get(payload.documentId)
@@ -147,9 +163,11 @@ export class EditorDrafts {
 
   async read(documentId: string): Promise<EditorDraftPayload | null> {
     await this.ready;
-    const row = await this.store.db
-      .prepare("SELECT payload_json FROM editor_drafts WHERE document_id=?")
-      .get(documentId);
+    const row = await this.query(() =>
+      this.store.db
+        .prepare("SELECT payload_json FROM editor_drafts WHERE document_id=?")
+        .get(documentId),
+    );
     if (!row) return null;
     try {
       return JSON.parse(String(row.payload_json)) as EditorDraftPayload;
@@ -164,7 +182,7 @@ export class EditorDrafts {
     payloadDigest: string,
   ): Promise<{ cleared: boolean }> {
     await this.ready;
-    return await this.store.transaction(async () => {
+    return await this.write(async () => {
       const result = await this.store.db
         .prepare(
           "DELETE FROM editor_drafts WHERE document_id=? AND revision=? AND payload_digest=?",
@@ -176,11 +194,13 @@ export class EditorDrafts {
 
   async inventory(): Promise<EditorDraftsInventoryResult> {
     await this.ready;
-    const rows = await this.store.db
-      .prepare(
-        "SELECT document_id, path, payload_json, revision, payload_digest, bytes, updated_at FROM editor_drafts WHERE hidden=0 ORDER BY updated_at DESC",
-      )
-      .all();
+    const rows = await this.query(() =>
+      this.store.db
+        .prepare(
+          "SELECT document_id, path, payload_json, revision, payload_digest, bytes, updated_at FROM editor_drafts WHERE hidden=0 ORDER BY updated_at DESC",
+        )
+        .all(),
+    );
     return {
       drafts: rows.map((row) => {
         // An unreadable row stays listed as unsaved: worktree removal relies on seeing it.
@@ -214,7 +234,7 @@ export class EditorDrafts {
     payloadDigest: string,
   ): Promise<{ hidden: boolean }> {
     await this.ready;
-    return await this.store.transaction(async () => {
+    return await this.write(async () => {
       const result = await this.store.db
         .prepare(
           "UPDATE editor_drafts SET hidden=1 WHERE document_id=? AND revision=? AND payload_digest=?",

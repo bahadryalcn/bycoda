@@ -32,6 +32,7 @@ it("publishes the switch on start and after each change, without repeating a sen
   await flush();
   expect(sent()).toEqual([true, false]);
   expect(mocks.request.mock.calls[0]?.[1]).toBe("host.settings.save");
+  expect(mocks.request.mock.calls[0]?.[2]).toMatchObject({ ackOnly: true, includeUsage: false });
 });
 
 it("retries a failed publish on the next change", async () => {

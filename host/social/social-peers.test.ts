@@ -387,6 +387,160 @@ it("answers a peer token miss without SQL and still honors device revocation", a
   );
   prepare.mockRestore();
   expect(await authority.peers.authenticated(enrollment.token)).toBe(source.store.environmentId);
-  await authority.store.revokeDevice(authority.device.id);
+  const db = authority.store.db;
+  await expect(
+    db.withAuthorization(
+      async () => false,
+      () => authority.peers.authenticated(enrollment.token),
+    ),
+  ).rejects.toMatchObject({ name: "RequestAuthorizationError" });
+  await db.readScope(async () => {
+    await db.prepare("SELECT id FROM devices").all();
+    await db.outsideScope(() => authority.store.revokeDevice(authority.device.id));
+    expect(await authority.peers.authenticated(enrollment.token)).toBeUndefined();
+  });
   expect(await authority.peers.authenticated(enrollment.token)).toBeUndefined();
+});
+
+async function holdWriter(store: HostStore) {
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const held = store.db.scope(() => {
+    entered.resolve();
+    return release.promise;
+  });
+  await entered.promise;
+  // Fail immediately if a read tries to queue behind this writer.
+  const scope = vi
+    .spyOn(store.db, "scope")
+    .mockRejectedValue(new Error("Unexpected writer admission"));
+  return {
+    scope,
+    close() {
+      scope.mockRestore();
+      release.resolve();
+      return held;
+    },
+  };
+}
+
+it("serves unpaired status, delegation checks, and remoteAccess without entering the writer FIFO", async () => {
+  const { source } = await pair();
+  await source.peers.ready;
+  const writer = await holdWriter(source.store);
+  const prepareSpy = vi.spyOn(source.store.db, "prepare");
+  try {
+    const status = await source.peers.status();
+    expect(status).toEqual({
+      environmentId: source.store.environmentId,
+      authority: null,
+      projects: [{ id: source.project.id, name: source.project.name }],
+    });
+    expect(await source.social.isDelegated?.()).toBe(false);
+    expect(await source.social.remoteAccess?.("nonexistent-session")).toBeUndefined();
+    expect(writer.scope).not.toHaveBeenCalled();
+    expect(prepareSpy.mock.calls.some(([sql]) => String(sql).includes("social_peers"))).toBe(false);
+
+    // Authorization guard is still enforced on status() outside the writer FIFO.
+    await expect(
+      source.store.db.withAuthorization(
+        async () => false,
+        () => source.peers.status(),
+      ),
+    ).rejects.toThrow();
+  } finally {
+    prepareSpy.mockRestore();
+    await writer.close();
+  }
+});
+
+it("serves paired status, peer token checks, and repeat identity verification without writer contention and reloads across restart", async () => {
+  const { source, authority } = await pair();
+  const sourceId = crypto.randomUUID();
+  source.sessions.set(sourceId, {
+    projectId: source.project.id,
+    session: { id: sourceId, harness: "claude" },
+  } as HostSession);
+  const enrollment = await source.peers.enroll(authority.store.environmentId, source.deviceHash);
+  const mapping = { [source.project.id]: authority.project.id };
+  await authority.peers.register(
+    { ...enrollment, endpoint: source.endpoint, mapping },
+    authority.deviceHash,
+  );
+  await source.peers.useAuthority({
+    environmentId: authority.store.environmentId,
+    endpoint: authority.endpoint,
+    mapping,
+  });
+  const compoundId = `${source.store.environmentId}/${sourceId}`;
+  // First identity verification persists the durable row.
+  expect((await authority.social.sessionIdentity(compoundId)).projectId).toBe(authority.project.id);
+
+  // Hold both hosts' writer FIFOs open simultaneously.
+  const sourceWriter = await holdWriter(source.store);
+  const authorityWriter = await holdWriter(authority.store);
+  try {
+    const status = await source.peers.status();
+    expect(status.authority).toEqual({
+      environmentId: authority.store.environmentId,
+      mapping,
+    });
+    // Mutating the returned mapping must not leak into internal peer state.
+    status.authority!.mapping["tampered"] = "bad";
+    expect((await source.peers.status()).authority?.mapping).toEqual(mapping);
+
+    expect(await source.social.isDelegated?.()).toBe(true);
+    expect(await authority.peers.authenticated(enrollment.token)).toBe(source.store.environmentId);
+    expect((await authority.social.sessionIdentity(compoundId)).projectId).toBe(
+      authority.project.id,
+    );
+    expect(sourceWriter.scope).not.toHaveBeenCalled();
+    expect(authorityWriter.scope).not.toHaveBeenCalled();
+  } finally {
+    await Promise.all([sourceWriter.close(), authorityWriter.close()]);
+  }
+
+  // Reopening a fresh SocialPeers against the same durable store reloads peers and tokens.
+  const reopenedVault = new Map<string, SocialCredential>();
+  const reopenedPeers = new SocialPeers(source.social, {
+    get: async (id) => reopenedVault.get(id),
+    set: async (id, value) => {
+      reopenedVault.set(id, value);
+    },
+    delete: async (id) => {
+      reopenedVault.delete(id);
+    },
+  });
+  const reloadedStatus = await reopenedPeers.status();
+  expect(reloadedStatus.authority).toEqual({
+    environmentId: authority.store.environmentId,
+    mapping,
+  });
+  expect(await reopenedPeers.authenticated(enrollment.token)).toBe(authority.store.environmentId);
+
+  // Denied authorization leaves mirrored peers and tokens untouched.
+  await expect(
+    source.store.db.withAuthorization(
+      async () => false,
+      () => reopenedPeers.enroll(authority.store.environmentId, source.deviceHash),
+    ),
+  ).rejects.toThrow();
+  await expect(
+    source.store.db.withAuthorization(
+      async () => false,
+      () => reopenedPeers.resetAuthority(),
+    ),
+  ).rejects.toThrow();
+  expect(await reopenedPeers.authenticated(enrollment.token)).toBe(authority.store.environmentId);
+  expect((await reopenedPeers.status()).authority).toEqual({
+    environmentId: authority.store.environmentId,
+    mapping,
+  });
+
+  // Reset removes authority from both SQLite and in-memory state.
+  expect((await reopenedPeers.resetAuthority()).authority).toBeNull();
+  expect(await source.social.isDelegated?.()).toBe(false);
+  expect(
+    await source.store.db.prepare("SELECT value FROM social_peers WHERE id='authority'").get(),
+  ).toBeUndefined();
 });

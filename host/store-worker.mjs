@@ -113,8 +113,10 @@ parentPort.on("message", async (message) => {
   }
   const startedAt = performance.now();
   // Worker-side execution time, so the owner can tell it apart from queueing and thread hops.
-  const post = (message) =>
-    parentPort.postMessage({ ...message, ms: performance.now() - startedAt });
+  const post = (message) => {
+    const finishedAt = performance.now();
+    parentPort.postMessage({ ...message, ms: finishedAt - startedAt, finishedAt });
+  };
   try {
     if (!Number.isSafeInteger(id) || typeof owner !== "string" || !Array.isArray(params))
       throw new Error("Invalid database request.");

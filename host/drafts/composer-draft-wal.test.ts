@@ -69,6 +69,71 @@ async function measureTenTextSavesWalBytes(inlineChars: number): Promise<{
 }
 
 describe("composer draft WAL amplification regression", () => {
+  it("skips unchanged large bodies while rechecking stamps and isolating caller mutations", async () => {
+    const { store } = await tempStore("draft-stamps-");
+    const drafts = new ComposerDrafts(store, () => 100);
+    const data = "x".repeat(160_000);
+    await drafts.set("chat", { text: "a", attachments: [{ id: "file", data }] });
+    const first = await drafts.list();
+    first.drafts.find((row) => row.sessionId === "chat")!.draft.attachments = [];
+    await drafts.set("small", { text: "tiny" });
+    const reads = vi.spyOn(store.db, "readScope");
+    const next = await drafts.list();
+    const rows = await reads.mock.results[0]!.value;
+    reads.mockRestore();
+    expect(rows).toContainEqual(expect.objectContaining({ session_id: "chat", draft_json: null }));
+    expect(next.drafts.find((row) => row.sessionId === "chat")!.draft.attachments).toEqual([
+      { id: "file", data },
+    ]);
+    expect(next.compactTextTokens?.chat).not.toBe(first.compactTextTokens?.chat);
+    expect((await drafts.patchText("chat", "b", next.compactTextTokens!.chat!)).applied).toBe(true);
+    expect((await drafts.list()).drafts.find((row) => row.sessionId === "chat")!.draft.text).toBe(
+      "b",
+    );
+    const replacement = data.slice(1) + "y";
+    await store.db
+      .prepare(
+        "UPDATE composer_drafts SET draft_json = replace(draft_json,?,?) WHERE session_id='chat'",
+      )
+      .run(data, replacement);
+    const changed = await drafts.list();
+    expect(changed.drafts.find((row) => row.sessionId === "chat")!.draft.attachments).toEqual([
+      { id: "file", data: replacement },
+    ]);
+    await store.db.prepare("DELETE FROM composer_draft_stamps WHERE session_id='chat'").run();
+    expect((await drafts.list()).drafts).toEqual(changed.drafts);
+    await store.db.prepare("DELETE FROM composer_drafts WHERE session_id='chat'").run();
+    expect((await drafts.list()).drafts).toEqual([{ sessionId: "small", draft: { text: "tiny" } }]);
+  });
+
+  it("expires large bodies after a quiet interval and respects the aggregate byte budget", async () => {
+    const { store } = await tempStore("draft-cache-");
+    const drafts = new ComposerDrafts(store);
+    const data = "x".repeat(4_200_000);
+    for (const id of ["one", "two"]) {
+      await drafts.set(id, { text: id, attachments: [{ id, data }] });
+    }
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await drafts.list();
+      const reads = vi.spyOn(store.db, "readScope");
+      await drafts.list();
+      const warm = await reads.mock.results[0]!.value;
+      expect(warm.filter((row: { draft_json: unknown }) => row.draft_json === null)).toHaveLength(
+        1,
+      );
+      vi.advanceTimersByTime(5001);
+      await drafts.list();
+      const cold = await reads.mock.results[1]!.value;
+      expect(cold.every((row: { draft_json: unknown }) => typeof row.draft_json === "string")).toBe(
+        true,
+      );
+      reads.mockRestore();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("avoids rewriting unchanged 1,385,600-char inline data across 10 text edits", async () => {
     const inlineChars = 1_385_600;
     const { walBytes, finalDraft } = await measureTenTextSavesWalBytes(inlineChars);

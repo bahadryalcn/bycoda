@@ -169,7 +169,7 @@ export function startProviderAccountHostSync(): () => void {
       await remoteRequest(
         machine.id,
         "host.settings.save",
-        { providerAccountStyles: styles },
+        { providerAccountStyles: styles, ackOnly: true, includeUsage: false },
         false,
         true,
       );

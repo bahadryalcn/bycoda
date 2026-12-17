@@ -33,6 +33,7 @@ import { voiceToolFailure as definitiveVoiceToolFailure } from "../voice/voice-t
 import { recordVoiceToolLog } from "../voice/voice-tool-last-error";
 import { roomOperationReadOnly } from "../assistant/management/assistant-permissions";
 import type { ServerBindings } from "./bindings";
+import { createDeviceAdmission } from "./device-admission";
 import { endResponseAndAwaitWrite } from "./http-response-write";
 import { assertResponseFits, HostResultTooLargeError } from "./http-result-limit";
 import type { HttpToolRequest } from "./http-tool-context";
@@ -242,6 +243,7 @@ export function createHttpRuntime(
   const requests = new Set<Promise<void>>();
   // Signals of /rpc calls still in flight, aborted when the Host starts closing.
   const liveRequests = new Set<AbortController>();
+  const admitDevice = createDeviceAdmission(dependencies.engine.store);
   const hostStop = new AbortController();
   const serverOptions = {
     requestTimeout: REQUEST_RECEIVE_TIMEOUT_MS,
@@ -344,14 +346,11 @@ export function createHttpRuntime(
         let peerIdentity = credential
           ? await dependencies.socialPeers.authenticated(credential)
           : undefined;
-        if (
-          !credential ||
-          (!socialPrincipal &&
-            !runtimePrincipal &&
-            !conversationPrincipal &&
-            !peerIdentity &&
-            !(await dependencies.engine.store.authenticateIncomingDevice(credential)))
-        ) {
+        const delegated =
+          socialPrincipal || runtimePrincipal || conversationPrincipal || peerIdentity;
+        const deviceAuthority =
+          credential && !delegated ? await admitDevice(credential) : undefined;
+        if (!credential || (!delegated && !deviceAuthority)) {
           response.writeHead(401, { "X-Bycoda-Auth-Stage": "before-dispatch" }).end(
             JSON.stringify({
               error: "Device credential is invalid or revoked",
@@ -362,10 +361,6 @@ export function createHttpRuntime(
         // Authority comes from the credential and the Host's own ingress, never the socket
         // address: every forwarder reaches this listener from loopback.
         const ingress = requestIngress(request, dependencies.mobileIngressSecret);
-        const deviceAuthority =
-          socialPrincipal || runtimePrincipal || conversationPrincipal || peerIdentity
-            ? undefined
-            : await dependencies.engine.store.deviceAuthority(credential);
         // Phones on the tunnel ingress were refused before any route ran.
         if (ingress === "invalid") {
           response

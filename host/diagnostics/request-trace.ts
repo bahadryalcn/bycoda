@@ -54,6 +54,7 @@ export type DbHoldTimings = {
   guardMs: number;
   workerMs: number;
   roundTripMs: number;
+  replyDelayMs: number;
   commitMs: number;
   requests: number;
 };
@@ -101,6 +102,7 @@ const emptyHold = (): DbHold => ({
   guardMs: 0,
   workerMs: 0,
   roundTripMs: 0,
+  replyDelayMs: 0,
   commitMs: 0,
   requests: 0,
   open: new Map(),
@@ -161,6 +163,7 @@ export function traceWriterHold(trace: RequestTrace, timings: DbHoldTimings): ()
     hold.guardMs += timings.guardMs;
     hold.workerMs += timings.workerMs;
     hold.roundTripMs += timings.roundTripMs;
+    hold.replyDelayMs += timings.replyDelayMs;
     hold.commitMs += timings.commitMs;
     hold.requests += timings.requests;
   };
@@ -287,6 +290,7 @@ function holdFields(hold: DbHold, at: number) {
     writerGuardMs: sum("guardMs"),
     writerWorkerMs: sum("workerMs"),
     writerRoundTripMs: sum("roundTripMs"),
+    writerReplyDelayMs: sum("replyDelayMs"),
     writerCommitMs: sum("commitMs"),
     writerRequests: sum("requests"),
   };

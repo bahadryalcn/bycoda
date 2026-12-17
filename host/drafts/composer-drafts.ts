@@ -94,6 +94,15 @@ const writeDraftSql =
 const stampSql =
   "(SELECT stamp FROM composer_draft_stamps s WHERE s.session_id=composer_drafts.session_id)";
 const fullListSelectSql = `SELECT session_id, draft_json, updated_at, octet_length(draft_json) AS row_bytes, ${stampSql} AS stamp FROM composer_drafts`;
+// CASE is lazy. Only fetch overflow pages on a miss, with stamps and bodies
+// checked in one SQLite snapshot, including writes made by older Hosts.
+const warmListSelectSql = `SELECT d.session_id, d.updated_at, s.stamp,
+  octet_length(d.draft_json) AS row_bytes,
+  CASE WHEN (d.session_id, s.stamp) IN (SELECT key, value FROM json_each(?))
+    THEN NULL ELSE d.draft_json END AS draft_json
+  FROM composer_drafts d LEFT JOIN composer_draft_stamps s ON s.session_id=d.session_id`;
+type ListedBodies = Map<string, { stamp: string; raw: string }>;
+const LIST_BODY_BUDGET = 8 * 1024 * 1024;
 const peekLayoutSql =
   "SELECT octet_length(draft_json) AS row_bytes, substr(draft_json, 1, 1) AS first_ch FROM composer_drafts WHERE session_id=?";
 const insertIndexGuardSql = "INSERT INTO composer_draft_index_guard(session_id) VALUES(?)";
@@ -396,6 +405,8 @@ export class ComposerDrafts {
   private compactTokenSequence = 0;
   private readonly layouts = new Map<string, DraftPaddingLayout>();
   private readonly compactBaselines = new Map<string, CompactTextBaseline>();
+  private listedBodies?: ListedBodies;
+  private expireBodies?: NodeJS.Timeout;
   constructor(store: HostStore, now = Date.now) {
     this.store = store;
     this.now = now;
@@ -436,6 +447,27 @@ export class ComposerDrafts {
   }
   get revision() {
     return this.version;
+  }
+
+  private replaceListedBodies(bodies?: ListedBodies) {
+    clearTimeout(this.expireBodies);
+    // Replace rather than mutate: a pending read still owns its stamp set.
+    this.listedBodies = bodies?.size ? bodies : undefined;
+    this.expireBodies = this.listedBodies
+      ? setTimeout(() => {
+          this.listedBodies = undefined;
+          this.expireBodies = undefined;
+        }, 5000).unref()
+      : undefined;
+  }
+
+  private advanceRevision(sessionId: string) {
+    if (this.listedBodies?.has(sessionId)) {
+      const unchanged = new Map(this.listedBodies);
+      unchanged.delete(sessionId);
+      this.replaceListedBodies(unchanged);
+    }
+    return ++this.version;
   }
 
   private nextCompactToken(): string {
@@ -576,18 +608,24 @@ export class ComposerDrafts {
     const idsOnly = params.scope === "ids";
     const fullRead = params.scope === undefined;
     const revisionBeforeRead = this.version;
-    const rows = await this.store.db.readScope(() =>
-      idsOnly
-        ? this.store.db.prepare("SELECT session_id FROM composer_drafts").all()
-        : params.scope === "unsent"
-          ? this.store.db
-              .prepare(`${fullListSelectSql} WHERE composer_drafts.session_id GLOB 'unsent:*'`)
-              .all()
-          : this.store.db.prepare(fullListSelectSql).all(),
-    );
+    const cached = fullRead ? this.listedBodies : undefined;
+    const { db } = this.store;
+    const rows = await db.readScope(() => {
+      if (idsOnly) return db.prepare("SELECT session_id FROM composer_drafts").all();
+      if (params.scope === "unsent") {
+        return db
+          .prepare(`${fullListSelectSql} WHERE composer_drafts.session_id GLOB 'unsent:*'`)
+          .all();
+      }
+      if (!cached) return db.prepare(fullListSelectSql).all();
+      const stamps = Object.fromEntries(Array.from(cached, ([id, body]) => [id, body.stamp]));
+      return db.prepare(warmListSelectSql).all(JSON.stringify(stamps));
+    });
     if (!idsOnly) rows.sort(compareDraftRowsNewestFirst);
     const drafts: ComposerDraftEntry[] = [];
-    const canSeedBaselines = fullRead && this.version === revisionBeforeRead;
+    const next: ListedBodies | undefined =
+      fullRead && this.version === revisionBeforeRead ? new Map() : undefined;
+    let remaining = LIST_BODY_BUDGET;
     let compactTextTokens: Record<string, string> | undefined;
     for (const row of rows) {
       const sessionId = String(row.session_id);
@@ -596,16 +634,27 @@ export class ComposerDrafts {
         continue;
       }
       try {
-        const raw = String(row.draft_json);
+        const raw = row.draft_json === null ? cached?.get(sessionId)?.raw : String(row.draft_json);
+        if (raw === undefined) continue;
         const draft: unknown = JSON.parse(raw);
         if (draft && typeof draft === "object" && !Array.isArray(draft)) {
           const objectDraft = draft as Record<string, unknown>;
           drafts.push({ sessionId, draft: objectDraft });
-          if (canSeedBaselines) {
+          if (next) {
+            const bytes = Number(row.row_bytes);
+            if (
+              typeof row.stamp === "string" &&
+              bytes >= MIN_PADDED_DRAFT_BYTES &&
+              bytes <= remaining &&
+              next.size < MAX_TRACKED_DRAFT_SESSIONS
+            ) {
+              next.set(sessionId, { stamp: row.stamp, raw });
+              remaining -= bytes;
+            }
             const token = this.seedListedRow(
               sessionId,
               raw,
-              Number(row.row_bytes),
+              bytes,
               row.updated_at,
               typeof row.stamp === "string" ? row.stamp : null,
               objectDraft,
@@ -620,6 +669,7 @@ export class ComposerDrafts {
         /* an unreadable row is skipped */
       }
     }
+    if (next) this.replaceListedBodies(next);
     return compactTextTokens
       ? { drafts, revision: this.version, compactTextTokens }
       : { drafts, revision: this.version };
@@ -691,9 +741,8 @@ export class ComposerDrafts {
       this.compactBaselines.delete(sessionId);
       throw error;
     }
-    return compactTextToken
-      ? { revision: ++this.version, compactTextToken }
-      : { revision: ++this.version };
+    const revision = this.advanceRevision(sessionId);
+    return compactTextToken ? { revision, compactTextToken } : { revision };
   }
 
   /**
@@ -804,9 +853,10 @@ export class ComposerDrafts {
     if (!applied) {
       return { revision: this.version, applied: false };
     }
+    const revision = this.advanceRevision(sessionId);
     return compactTextToken
-      ? { revision: ++this.version, applied: true, compactTextToken }
-      : { revision: ++this.version, applied: true };
+      ? { revision, applied: true, compactTextToken }
+      : { revision, applied: true };
   }
 
   async clear(sessionId: string): Promise<ComposerDraftsWriteResult> {
@@ -824,6 +874,6 @@ export class ComposerDrafts {
       this.compactBaselines.delete(sessionId);
       throw error;
     }
-    return { revision: ++this.version };
+    return { revision: this.advanceRevision(sessionId) };
   }
 }

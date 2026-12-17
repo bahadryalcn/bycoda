@@ -16,6 +16,13 @@ type Identity = {
   provider: HostSession["session"]["harness"];
 };
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+function clonePeer(peer: Peer): Peer {
+  return {
+    environmentId: peer.environmentId,
+    endpoint: peer.endpoint,
+    mapping: { ...peer.mapping },
+  };
+}
 function endpoint(value: unknown): string {
   const url = new URL(String(value));
   if (
@@ -35,9 +42,10 @@ function endpoint(value: unknown): string {
  * directly between the two hosts; neither renderer nor model ever receives it. */
 export class SocialPeers {
   readonly ready: Promise<void>;
-  // Mirror of social_peer_tokens keyed by token hash. This class is the only writer
-  // of that table, so the mirror is exact: a miss proves no peer token, without SQL.
-  // Device revocation is still checked against the devices table on every hit.
+  // Exact mirrors of social_peers and social_peer_tokens. This class is the only writer
+  // of both tables, so reads and misses never need the Host DB writer FIFO.
+  // Device revocation is still checked against the devices table on every token hit.
+  private readonly peers = new Map<string, Peer>();
   private readonly tokens = new Map<string, { peerId: string; deviceHash: string }>();
   constructor(
     private readonly service: SocialService,
@@ -51,6 +59,8 @@ export class SocialPeers {
         await service.store.db.exec(
           "CREATE TABLE IF NOT EXISTS social_peers (id TEXT PRIMARY KEY,value TEXT NOT NULL); CREATE TABLE IF NOT EXISTS social_peer_tokens (hash TEXT PRIMARY KEY,peer_id TEXT NOT NULL,device_hash TEXT NOT NULL); CREATE TABLE IF NOT EXISTS social_peer_identities (id TEXT PRIMARY KEY, value TEXT NOT NULL)",
         );
+        for (const row of await service.store.db.prepare("SELECT id,value FROM social_peers").all())
+          this.peers.set(String(row.id), clonePeer(JSON.parse(String(row.value)) as Peer));
         for (const row of await service.store.db
           .prepare("SELECT hash,peer_id,device_hash FROM social_peer_tokens")
           .all())
@@ -63,27 +73,29 @@ export class SocialPeers {
           async (id) => await this.verify(id),
         );
         service.remoteAccess = async (id) => await this.access(id);
-        service.isDelegated = async () => !!(await this.get("authority"));
+        service.isDelegated = () => this.peers.has("authority");
       });
     })();
   }
-  private async get(id: string): Promise<Peer | undefined> {
-    const row = await this.service.store.db
-      .prepare("SELECT value FROM social_peers WHERE id=?")
-      .get(id);
-    return row ? (JSON.parse(String(row.value)) as Peer) : undefined;
+  private peer(id: string): Peer | undefined {
+    const peer = this.peers.get(id);
+    return peer ? clonePeer(peer) : undefined;
   }
   private async save(id: string, peer: Peer) {
-    await this.service.store.db
-      .prepare(
-        "INSERT INTO social_peers VALUES (?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value WHERE value<>excluded.value",
-      )
-      .run(id, JSON.stringify(peer));
+    const stored = clonePeer(peer);
+    await this.service.store.db.scope(async () => {
+      await this.service.store.db
+        .prepare(
+          "INSERT INTO social_peers VALUES (?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value WHERE value<>excluded.value",
+        )
+        .run(id, JSON.stringify(stored));
+      this.peers.set(id, stored);
+    });
   }
   async status() {
     await this.ready;
 
-    const authority = await this.get("authority");
+    const authority = this.peer("authority");
     return {
       environmentId: this.service.store.environmentId,
       authority: authority
@@ -98,29 +110,31 @@ export class SocialPeers {
     if (!targetId || targetId === this.service.store.environmentId || targetId.length > 200)
       throw new Error("Invalid social authority.");
     const token = randomBytes(32).toString("base64url");
-    this.dropPeerTokens(targetId);
-    await this.service.store.db
-      .prepare("DELETE FROM social_peer_tokens WHERE peer_id=?")
-      .run(targetId);
-    await this.service.store.db
-      .prepare("INSERT INTO social_peer_tokens VALUES (?,?,?)")
-      .run(hash(token), targetId, deviceHash);
-    this.tokens.set(hash(token), { peerId: targetId, deviceHash });
+    await this.service.store.db.scope(async () => {
+      this.dropPeerTokens(targetId);
+      await this.service.store.db
+        .prepare("DELETE FROM social_peer_tokens WHERE peer_id=?")
+        .run(targetId);
+      await this.service.store.db
+        .prepare("INSERT INTO social_peer_tokens VALUES (?,?,?)")
+        .run(hash(token), targetId, deviceHash);
+      this.tokens.set(hash(token), { peerId: targetId, deviceHash });
+    });
     await this.vault.set(`social-peer:${targetId}`, { accessToken: token });
     return { token, environmentId: this.service.store.environmentId };
   }
   async authenticated(token: string): Promise<string | undefined> {
     await this.ready;
 
-    const row = this.tokens.get(hash(token));
-    if (
-      !row ||
-      !(await this.service.store.db
-        .prepare("SELECT id FROM devices WHERE hash=?")
-        .get(row.deviceHash))
-    )
-      return undefined;
-    return row.peerId;
+    const key = hash(token);
+    const row = this.tokens.get(key);
+    if (!row) return undefined;
+    const db = this.service.store.db;
+    const read = () => db.prepare("SELECT id FROM devices WHERE hash=?").get(row.deviceHash);
+    // A nested reader might predate a revocation. Use the writer in that case
+    // to keep request authorization without waiting for a second reader lease.
+    const device = await (db.ownsReadScope ? db.scope(read) : db.readScope(read));
+    return device && this.tokens.get(key) === row ? row.peerId : undefined;
   }
   private dropPeerTokens(peerId: string) {
     // Drop before the durable delete so a revoked token fails closed during the write.
@@ -199,15 +213,17 @@ export class SocialPeers {
         throw new Error("Source project identity was not verified.");
       await this.service.store.project(to);
     }
-    await this.save(environmentId, peer);
-    this.dropPeerTokens(environmentId);
-    await this.service.store.db
-      .prepare("DELETE FROM social_peer_tokens WHERE peer_id=?")
-      .run(environmentId);
-    await this.service.store.db
-      .prepare("INSERT INTO social_peer_tokens VALUES (?,?,?)")
-      .run(hash(String(input.token)), environmentId, deviceHash);
-    this.tokens.set(hash(String(input.token)), { peerId: environmentId, deviceHash });
+    await this.service.store.db.scope(async () => {
+      await this.save(environmentId, peer);
+      this.dropPeerTokens(environmentId);
+      await this.service.store.db
+        .prepare("DELETE FROM social_peer_tokens WHERE peer_id=?")
+        .run(environmentId);
+      await this.service.store.db
+        .prepare("INSERT INTO social_peer_tokens VALUES (?,?,?)")
+        .run(hash(String(input.token)), environmentId, deviceHash);
+      this.tokens.set(hash(String(input.token)), { peerId: environmentId, deviceHash });
+    });
     return { connected: true, environmentId, mapping };
   }
   async useAuthority(input: Record<string, unknown>) {
@@ -234,14 +250,19 @@ export class SocialPeers {
     await this.ready;
 
     await this.service.suspendLocalExecution();
-    const authority = await this.get("authority");
-    if (authority) {
-      this.dropPeerTokens(authority.environmentId);
-      await this.service.store.db
-        .prepare("DELETE FROM social_peer_tokens WHERE peer_id=?")
-        .run(authority.environmentId);
+    if (this.peers.has("authority")) {
+      await this.service.store.db.scope(async () => {
+        const authority = this.peers.get("authority");
+        if (authority) {
+          this.dropPeerTokens(authority.environmentId);
+          await this.service.store.db
+            .prepare("DELETE FROM social_peer_tokens WHERE peer_id=?")
+            .run(authority.environmentId);
+        }
+        await this.service.store.db.prepare("DELETE FROM social_peers WHERE id='authority'").run();
+        this.peers.delete("authority");
+      });
     }
-    await this.service.store.db.prepare("DELETE FROM social_peers WHERE id='authority'").run();
     return await this.status();
   }
   async peerRpc(peerId: string, method: string, params: Record<string, unknown>) {
@@ -259,9 +280,8 @@ export class SocialPeers {
       } satisfies Identity;
     }
     if (method === "social.peer.grant") {
-      if (await this.get("authority"))
-        throw new Error("Only the central authority issues peer grants.");
-      const peer = await this.get(peerId);
+      if (this.peer("authority")) throw new Error("Only the central authority issues peer grants.");
+      const peer = this.peer(peerId);
       if (!peer) throw new Error("Peer project mapping is not registered.");
       const id = `${peerId}/${String(params.sessionId ?? "")}`;
       await this.verify(id);
@@ -276,11 +296,11 @@ export class SocialPeers {
     if (!id.includes("/")) return undefined;
     // A durable row alone never upgrades restart state into verified authority.
     await this.verify(id);
-    const peer = await this.get(id.slice(0, id.indexOf("/")));
-    if (!peer || (await this.get("authority"))) return undefined;
-    const row = await this.service.store.db
-      .prepare("SELECT value FROM social_peer_identities WHERE id=?")
-      .get(id);
+    const peer = this.peer(id.slice(0, id.indexOf("/")));
+    if (!peer || this.peer("authority")) return undefined;
+    const row = await this.service.store.db.readScope(() =>
+      this.service.store.db.prepare("SELECT value FROM social_peer_identities WHERE id=?").get(id),
+    );
     if (!row) return undefined;
     const identity = JSON.parse(String(row.value)) as HostSession;
     if (!Object.values(peer.mapping).includes(identity.projectId)) return undefined;
@@ -293,8 +313,8 @@ export class SocialPeers {
     const split = id.indexOf("/");
     const peerId = id.slice(0, split);
     const sessionId = id.slice(split + 1);
-    const peer = await this.get(peerId);
-    if (!peer || (await this.get("authority"))) {
+    const peer = this.peer(peerId);
+    if (!peer || this.peer("authority")) {
       throw new Error("Social peer was removed or is no longer an authority.");
     }
     {
@@ -308,9 +328,11 @@ export class SocialPeers {
       if (identity.sessionId !== sessionId || !projectId || typeof identity.provider !== "string")
         throw new Error("Source session/project identity changed.");
       await this.service.store.project(projectId);
-      const saved = await this.service.store.db
-        .prepare("SELECT value FROM social_peer_identities WHERE id=?")
-        .get(id);
+      const saved = await this.service.store.db.readScope(() =>
+        this.service.store.db
+          .prepare("SELECT value FROM social_peer_identities WHERE id=?")
+          .get(id),
+      );
       if (saved) {
         const previous = JSON.parse(String(saved.value)) as HostSession;
         if (
@@ -322,25 +344,31 @@ export class SocialPeers {
       }
       // Persist only the exact freshly verified mapping. Yielded verification may
       // not overwrite a removed/replaced peer's identity.
-      const current = await this.get(peerId);
+      const current = this.peer(peerId);
       const currentCredential = await this.vault.get(`social-peer:${peerId}`);
       if (
         !current ||
         JSON.stringify(current) !== JSON.stringify(peer) ||
-        (await this.get("authority")) ||
+        this.peer("authority") ||
         currentCredential?.accessToken !== credential.accessToken ||
         (await this.authenticated(credential.accessToken)) !== peerId
       )
         throw new Error("Peer identity changed while verifying.");
-      await this.service.store.db
-        .prepare(
-          "INSERT INTO social_peer_identities VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET value=excluded.value WHERE value<>excluded.value",
-        )
-        .run(id, JSON.stringify({ projectId, session: { id, harness: identity.provider } }));
+      const nextValue = JSON.stringify({
+        projectId,
+        session: { id, harness: identity.provider },
+      });
+      if (!saved || String(saved.value) !== nextValue) {
+        await this.service.store.db
+          .prepare(
+            "INSERT INTO social_peer_identities VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET value=excluded.value WHERE value<>excluded.value",
+          )
+          .run(id, nextValue);
+      }
     }
   }
   private async access(sessionId: string) {
-    const authority = await this.get("authority");
+    const authority = this.peer("authority");
     if (!authority) return undefined;
     // Verify locally before requesting a central grant; tools cannot choose a
     // different session identity by passing JSON fields.

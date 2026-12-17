@@ -136,6 +136,8 @@ type ScopeTimings = {
   workerMs: number;
   /** Time from posting a request to its reply, which includes worker execution and thread hops. */
   roundTripMs: number;
+  /** Portion of roundTripMs spent delivering completed replies to the Host. */
+  replyDelayMs: number;
   /** Round trip of COMMIT, the durable flush. */
   commitMs: number;
   requests: number;
@@ -206,6 +208,7 @@ type Reply = {
   value?: any;
   /** Worker-side execution time of this request. */
   ms?: number;
+  finishedAt?: number;
   error?: string;
   code?: string;
   errcode?: number;
@@ -323,10 +326,18 @@ export class StoreDatabase {
       this.pending.delete(reply.id!);
       const timings = request.owner.timings;
       if (timings) {
-        const roundTrip = performance.now() - request.sentAt;
+        const receivedAt = performance.now();
+        const roundTrip = receivedAt - request.sentAt;
         timings.requests++;
         timings.roundTripMs += roundTrip;
         timings.workerMs += typeof reply.ms === "number" ? reply.ms : 0;
+        // Node worker threads share the process performance time origin.
+        if (
+          reply.finishedAt !== undefined &&
+          reply.finishedAt >= request.sentAt &&
+          reply.finishedAt <= receivedAt
+        )
+          timings.replyDelayMs += receivedAt - reply.finishedAt;
         if (request.commit) timings.commitMs += roundTrip;
       }
       if (reply.error) {
@@ -848,6 +859,7 @@ export class StoreDatabase {
           guardMs: 0,
           workerMs: 0,
           roundTripMs: 0,
+          replyDelayMs: 0,
           commitMs: 0,
           requests: 0,
         },
@@ -909,7 +921,7 @@ export class StoreDatabase {
           // Numbers only: never SQL text, parameters, payloads, tokens or paths.
           this.scopeWarn(
             `Host database queue held by ${scopeSite(entry)}`,
-            `ms=${ms(held)} queued=${this.admissionVersion - admittedBefore} queue=${ms(timings.queueMs)}ms guard=${ms(timings.guardMs)}ms worker=${ms(timings.workerMs)}ms roundTrip=${ms(timings.roundTripMs)}ms commit=${ms(timings.commitMs)}ms requests=${timings.requests}${traceSuffix}`,
+            `ms=${ms(held)} queued=${this.admissionVersion - admittedBefore} queue=${ms(timings.queueMs)}ms guard=${ms(timings.guardMs)}ms worker=${ms(timings.workerMs)}ms roundTrip=${ms(timings.roundTripMs)}ms replyDelay=${ms(timings.replyDelayMs)}ms commit=${ms(timings.commitMs)}ms requests=${timings.requests}${traceSuffix}`,
           );
         }
         if (workFailed) throw primary;

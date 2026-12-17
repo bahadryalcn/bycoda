@@ -27,7 +27,7 @@ export function startBykitHostSync(): () => void {
       await remoteRequest(
         machine.id,
         "host.settings.save",
-        { bykitInstructions: enabled },
+        { bykitInstructions: enabled, ackOnly: true, includeUsage: false },
         false,
         true,
       );

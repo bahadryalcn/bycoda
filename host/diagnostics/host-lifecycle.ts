@@ -49,7 +49,7 @@ export function startHostDiagnostics(options: {
       heapUsedMb: Math.round(memory.heapUsed / 1_048_576),
       loopLagP99Ms: Math.round(loop.percentile(99) / 1e6),
       loopLagMaxMs: Math.round(loop.max / 1e6),
-      stallMaxMs: stalls.takeMaxLagMs(),
+      ...stalls.takeStallPeak(),
       handles: process.getActiveResourcesInfo?.().length,
     });
     loop.reset();

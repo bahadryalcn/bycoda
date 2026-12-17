@@ -55,6 +55,8 @@ it("publishes the providers turned off with the models, and again when that list
   stop = startModelEnabledHostSync();
   await vi.advanceTimersByTimeAsync(0);
   expect(mocks.request.mock.calls[0]?.[2]).toEqual({
+    ackOnly: true,
+    includeUsage: false,
     disabledModels: ["model-a"],
     disabledProviders: ["opencode"],
   });

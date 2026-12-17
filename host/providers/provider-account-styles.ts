@@ -105,17 +105,20 @@ export async function readProviderAccountStyles(
 export async function saveProviderAccountStyles(
   store: Pick<HostStore, "ready" | "db">,
   raw: unknown,
-): Promise<ProviderAccountStyles> {
+) {
   const incoming = parseProviderAccountStyles(raw);
-  const next = { ...(await readProviderAccountStyles(store)), ...incoming };
-  await store.db.scope(() =>
-    store.db
+  await store.ready;
+  return store.db.scope(async () => {
+    // Pruning removed accounts must compare against the same row we merged.
+    const previous = await readProviderAccountStyles(store);
+    const next = { ...previous, ...incoming };
+    await store.db
       .prepare(
         "INSERT INTO host_settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
       )
-      .run(KEY, JSON.stringify(next)),
-  );
-  return next;
+      .run(KEY, JSON.stringify(next));
+    return { previous, next };
+  });
 }
 
 /** The catalog with the owner's names and colours applied; unstyled accounts keep the Host's. */

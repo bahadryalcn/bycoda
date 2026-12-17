@@ -146,8 +146,7 @@ export async function handleDevicesRpc(
       break;
     case "host.settings.save":
       if (request.params.providerAccountStyles !== undefined) {
-        const prevStyles = await readProviderAccountStyles(dependencies.engine.store);
-        const nextStyles = await saveProviderAccountStyles(
+        const { previous: prevStyles, next: nextStyles } = await saveProviderAccountStyles(
           dependencies.engine.store,
           request.params.providerAccountStyles,
         );
@@ -198,7 +197,11 @@ export async function handleDevicesRpc(
         await saveAgentDevicesEnabled(dependencies.engine.store, request.params.agentDevices);
       if (request.params.settings !== undefined)
         await dependencies.tasks.limits.save(request.params.settings);
-      request.result = await readSettings(dependencies, request.params.includeUsage !== false);
+      // Background publishers only need confirmation after all writes have succeeded.
+      request.result =
+        request.params.ackOnly === true
+          ? { saved: true }
+          : await readSettings(dependencies, request.params.includeUsage !== false);
       void dependencies.tasks
         .tick()
         .catch((error) => console.warn("Task scheduler tick failed", error));

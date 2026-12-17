@@ -515,6 +515,53 @@ describe("editor drafts", () => {
     revision,
   });
 
+  it("reads committed editor drafts beside unrelated writers and preserves draft write order", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bycoda-editor-reads-"));
+    const store = new HostStore(join(dir, "host.db"));
+    try {
+      await store.ready;
+      const drafts = new EditorDrafts(store);
+      await drafts.put({ ...payload(1), expectedRevision: null });
+      const entered = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const held = store.db.scope(() => {
+        entered.resolve();
+        return release.promise;
+      });
+      await entered.promise;
+      const writer = vi.spyOn(store.db, "scope").mockRejectedValue(new Error("Unexpected writer"));
+      try {
+        expect(await drafts.read("doc-1")).toEqual(payload(1));
+        expect((await drafts.inventory()).drafts).toMatchObject([{ revision: 1 }]);
+        expect(writer).not.toHaveBeenCalled();
+        for (const read of [() => drafts.read("doc-1"), () => drafts.inventory()]) {
+          await expect(
+            store.db.withAuthorization(
+              async () => false,
+              async () => {
+                await read();
+              },
+            ),
+          ).rejects.toMatchObject({ name: "RequestAuthorizationError" });
+        }
+      } finally {
+        writer.mockRestore();
+        release.resolve();
+        await held;
+      }
+      const [, saved, inventory] = await Promise.all([
+        drafts.put({ ...payload(2, "changed"), expectedRevision: 1 }),
+        drafts.read("doc-1"),
+        drafts.inventory(),
+      ]);
+      expect(saved).toEqual(payload(2, "changed"));
+      expect(inventory.drafts).toMatchObject([{ revision: 2 }]);
+    } finally {
+      await store.close();
+      await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+    }
+  });
+
   it("writes with an expected revision, reads back and refuses a stale writer", async () => {
     const drafts = new EditorDrafts(memoryStore());
     const receipt = await drafts.put({ ...payload(1), expectedRevision: null });

@@ -46,7 +46,7 @@ it("names the caller that held the store queue past a second, and how many waite
     // The holder, and the request that waited behind it: both name their stages.
     expect(lines).toHaveLength(2);
     expect(lines[0]).toMatch(
-      /^Host database queue held by .*holdTheQueue.* ms=1\d{3} queued=1 queue=\d+ms guard=\d+ms worker=\d+ms roundTrip=\d+ms commit=\d+ms requests=\d+$/,
+      /^Host database queue held by .*holdTheQueue.* ms=1\d{3} queued=1 queue=\d+ms guard=\d+ms worker=\d+ms roundTrip=\d+ms replyDelay=\d+ms commit=\d+ms requests=\d+$/,
     );
     expect(lines[1]).toMatch(/ ms=\d+ queued=0 queue=1\d{3}ms /);
     for (const line of lines) expect(line).not.toMatch(/StoreDatabase|file:|[\\/]/);
@@ -1320,13 +1320,34 @@ it("logs bounded stage timings: queue wait, guard, worker execution, round trip 
   );
   const line = lines.find((text) => /requests=([5-9]|\d{2,})$/.test(text));
   expect(line).toMatch(
-    /queue=\d+ms guard=\d+ms worker=\d+ms roundTrip=\d+ms commit=\d+ms requests=\d+$/,
+    /queue=\d+ms guard=\d+ms worker=\d+ms roundTrip=\d+ms replyDelay=\d+ms commit=\d+ms requests=\d+$/,
   );
   expect(Number(/guard=(\d+)ms/.exec(line!)?.[1])).toBeGreaterThanOrEqual(25);
   const roundTrip = Number(/roundTrip=(\d+)ms/.exec(line!)?.[1]);
   expect(Number(/worker=(\d+)ms/.exec(line!)?.[1])).toBeLessThanOrEqual(roundTrip);
   // Numbers only: no SQL text, bound parameters or payloads.
   expect(line).not.toMatch(/stage_probe|secret-payload-value|INSERT|BEGIN/);
+});
+
+it("separates delayed Host delivery of a finished SQLite reply from worker execution", async () => {
+  const { store } = await fixture();
+  store.db.slowScopeMs = 0;
+  const lines: string[] = [];
+  store.db.scopeWarn = (_, detail) => lines.push(detail ?? "");
+  const worker = (store.db as unknown as { worker: Worker }).worker;
+  await store.db.scope(async () => {
+    // Delay delivery after SQLite has already posted the row.
+    worker.prependOnceListener("message", () => {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40);
+    });
+    await store.db.prepare("SELECT 1").get();
+  });
+  const line = lines.at(-1)!;
+  const delay = Number(/replyDelay=(\d+)ms/.exec(line)?.[1]);
+  expect(delay).toBeGreaterThanOrEqual(35);
+  expect(delay + Number(/worker=(\d+)ms/.exec(line)?.[1])).toBeLessThanOrEqual(
+    Number(/roundTrip=(\d+)ms/.exec(line)?.[1]) + 1,
+  );
 });
 
 it("ties writer stages to the request without changing the warning's dedupe identity", async () => {

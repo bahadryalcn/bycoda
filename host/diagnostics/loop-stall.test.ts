@@ -1,4 +1,5 @@
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { channel } from "node:diagnostics_channel";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -48,7 +49,11 @@ function fixture(profileDir?: string, profilesEnabled: (() => boolean) | null = 
     wallClock += wallJumpMs;
     await vi.advanceTimersByTimeAsync(200);
   };
-  return { log, profiler, watch, tick, sleepTick, now: () => clock };
+  const advance = (ms: number) => {
+    clock += ms;
+    wallClock += ms;
+  };
+  return { log, profiler, watch, tick, sleepTick, advance, now: () => clock };
 }
 
 it("warns about a stall when it happens, rate-limited, and reports the max", async () => {
@@ -63,9 +68,39 @@ it("warns about a stall when it happens, rate-limited, and reports the max", asy
     recentStalls: 1,
     rpcCompleted: 0,
   });
-  expect(watch.takeMaxLagMs()).toBe(1_200);
-  expect(watch.takeMaxLagMs()).toBe(0);
+  expect(watch.takeStallPeak()).toEqual({ stallMaxMs: 1_200 });
+  expect(watch.takeStallPeak()).toEqual({ stallMaxMs: 0 });
   watch.stop();
+});
+
+it("attributes synchronous spawn time to its tick even when a worse stall was rate limited", async () => {
+  const { log, watch, tick, advance } = fixture();
+  const spawn = (ms: number) => {
+    const process = {};
+    channel("tracing:child_process.spawn:start").publish({ process, options: { file: "private" } });
+    advance(ms);
+    channel("tracing:child_process.spawn:end").publish({ process });
+  };
+  try {
+    spawn(10);
+    await tick();
+    spawn(503);
+    await tick();
+    expect(log.warn).toHaveBeenCalledWith("event loop stalled", {
+      lagMs: 503,
+      recentStalls: 1,
+      rpcCompleted: 0,
+      syncSpawnMs: 503,
+    });
+    spawn(600);
+    spawn(520);
+    await tick(127);
+    expect(log.warn).toHaveBeenCalledTimes(1);
+    expect(watch.takeStallPeak()).toEqual({ stallMaxMs: 1247, syncSpawnMs: 1120 });
+    expect(watch.takeStallPeak()).toEqual({ stallMaxMs: 0 });
+  } finally {
+    watch.stop();
+  }
 });
 
 it("saves one CPU profile for repeated stalls and keeps only the newest ones", async () => {
@@ -119,7 +154,7 @@ it("treats a laptop sleep as a resume, not a stall", async () => {
   await sleepTick(15 * 60_000);
   expect(log.warn).not.toHaveBeenCalled();
   expect(log.info).toHaveBeenCalledWith("Host resumed after suspend", { wallGapMs: 900_000 });
-  expect(watch.takeMaxLagMs()).toBe(0);
+  expect(watch.takeStallPeak()).toEqual({ stallMaxMs: 0 });
   expect(profiler).not.toHaveBeenCalled();
   watch.stop();
 });
@@ -159,7 +194,7 @@ it("reports a 35 s unclassified pause with in-flight and recent RPCs", async () 
       finished: "git.status 500ms",
     }),
   );
-  expect(watch.takeMaxLagMs()).toBe(35_000);
+  expect(watch.takeStallPeak()).toEqual({ stallMaxMs: 35_000 });
   expect(profiler).not.toHaveBeenCalled();
   active();
   watch.stop();

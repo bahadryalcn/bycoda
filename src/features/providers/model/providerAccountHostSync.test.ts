@@ -47,6 +47,8 @@ it("publishes account styles on recovery when the Host was unavailable at mount"
     "local",
     "host.settings.save",
     {
+      ackOnly: true,
+      includeUsage: false,
       providerAccountStyles: expect.objectContaining({
         codex: expect.objectContaining({ "account-a": expect.objectContaining({ label: "A" }) }),
       }),
