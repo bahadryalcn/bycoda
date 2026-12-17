@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.77]
+
+### Added
+
+- The composer suggests a follow-up in faint text after a reply, including in remote conversations and when only recent messages are loaded. Press Tab to copy it into your draft or Esc to dismiss it. Suggestions are on by default. Choose a model in Helper models or turn them off in Settings > Chat.
+- MCP workflows can run typed read operations in parallel and reuse saved templates.
+
+### Changed
+
+- The search dialog expands as results arrive. Exact names and prefixes appear before content and approximate matches. Session and project names now match Turkish spellings such as `BEKİR` and `bekir`.
+- Conversation rows show a draft indicator only when a draft is available. Narrow layouts keep subagent titles and project navigation accessible.
+
+### Fixed
+
+- Existing OAuth sign-ins are preserved when adopting MCP provider profiles.
+
 ## [0.7.76]
 
 ### Changed
