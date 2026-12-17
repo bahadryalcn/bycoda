@@ -23,7 +23,12 @@ export function MessageSuggestion({
       role="status"
       className={`pointer-events-none absolute inset-0 flex items-start gap-2 overflow-hidden px-3 select-none ${shell ? "py-4" : "py-3"}`}
     >
-      <Text size="body" tone="secondary" truncate className="min-w-0">
+      <Text
+        size="body"
+        tone="primary"
+        truncate
+        className="min-w-0 opacity-55 forced-colors:opacity-100"
+      >
         <span className="invisible whitespace-pre">{prefix}</span>
         {text.slice(prefix.length)}
       </Text>

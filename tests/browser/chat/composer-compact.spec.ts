@@ -75,7 +75,12 @@ for (const width of [360, 920])
     await expect(input).toHaveValue("");
     await expect(ghost.locator("kbd")).toBeInViewport();
     await expect(ghost.locator("kbd")).toHaveText("⇥ Tab");
+    const hint = ghost.locator(":scope > span").first();
+    await expect(hint).toHaveCSS("opacity", "0.55");
+    await expect(ghost.locator("kbd")).toHaveCSS("opacity", "1");
     await input.fill("Şimdi ");
+    await expect(input).toHaveCSS("opacity", "1");
+    await expect(hint).toHaveCSS("opacity", "0.55");
     await input.press("Tab");
     await expect(input).toHaveValue(
       "Şimdi performans problemleri devam ediyor mu kontrol eder misin?",
