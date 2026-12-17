@@ -2712,7 +2712,10 @@ const LocalSessionPane = memo(function LocalSessionPane({
                 )}
               </ReadHostTranscript>
               {showJumpToBottom || showSubagents ? (
-                <div className="session-jump-to-bottom mx-auto grid w-full max-w-3xl shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-x-1 px-1.5 py-1">
+                <div
+                  data-chat-column
+                  className="session-jump-to-bottom mx-auto grid w-full max-w-3xl shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-x-1 px-1.5 py-1"
+                >
                   <div className="col-start-2">
                     {showJumpToBottom ? (
                       <Button
@@ -2753,6 +2756,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
           <div
             ref={composerDockedRef}
             data-session-composer="docked"
+            data-chat-column
             inert={btw.open}
             // Flex: the composer shrinks into its share instead of scrolling as one piece. A question
             // or a short pane gets a larger share; the last message keeps the rest.

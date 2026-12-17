@@ -53,6 +53,15 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await expect(jump).toHaveCSS("backdrop-filter", /blur\(/);
     await expect(box).toHaveCSS("backdrop-filter", /blur\(/);
     const bottom = await scroller.evaluate((node) => node.getBoundingClientRect().bottom);
+    const transcriptWidth = await page
+      .locator("[data-transcript-content]")
+      .evaluate((node) => node.getBoundingClientRect().width);
+    const dockedWidth = await page
+      .locator('[data-session-composer="docked"]')
+      .evaluate((node) => node.getBoundingClientRect().width);
+    const jumpRowWidth = await row.evaluate((node) => node.getBoundingClientRect().width);
+    expect(Math.abs(dockedWidth - transcriptWidth)).toBeLessThanOrEqual(1);
+    expect(Math.abs(jumpRowWidth - transcriptWidth)).toBeLessThanOrEqual(1);
     const composer = (await box.boundingBox())!;
     expect(bottom).toBeGreaterThanOrEqual(composer.y + composer.height - 1);
     const button = (await jump.boundingBox())!;
