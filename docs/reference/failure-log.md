@@ -7,6 +7,12 @@ entry here in the same change as the fix. When it repeats a known reason,
 sharpen the existing rule instead of adding another entry. Keep entries short: what
 failed, why, and what to do. No session logs, SHAs or run IDs.
 
+## Session status grouping
+
+The browser fixture expected the newest status group first after the list
+switched to action priority. Check the fixed heading order in both directions
+and check date sorting within a group that contains several rows.
+
 ## Session refusal checks and model policy fixtures
 
 Session refusal classifiers duplicated error conversion and failed the shared

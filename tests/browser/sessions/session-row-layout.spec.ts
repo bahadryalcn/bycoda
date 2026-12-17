@@ -1951,12 +1951,15 @@ for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
     await state.click();
     await expect(project).not.toBeChecked();
     await expect(state).toBeChecked();
-    await expect(list.getByRole("heading")).toHaveText(["Idle", "Working", "Interrupted"]);
+    const stateOrder = ["Interrupted", "Working", "Idle"];
+    await expect(list.getByRole("heading")).toHaveText(stateOrder);
+    // Interrupted and Working each have one row. Only Idle has multiple dates.
+    await expect(rows.nth(2)).toHaveAttribute("data-session-card", "row-demo");
     await expect(sort.getByRole("radio", { name: "Newest first" })).toBeChecked();
     await screenshot("state-sort");
     await sort.getByRole("radio", { name: "Oldest first" }).click();
-    // The all-time list now ends with the nine-day-old conversation.
-    await expect(rows.first()).toHaveAttribute("data-session-card", "row-old");
+    await expect(list.getByRole("heading")).toHaveText(stateOrder);
+    await expect(rows.nth(2)).toHaveAttribute("data-session-card", "row-old");
     await menu.getByRole("button", { name: "Working", exact: true }).click();
     await expect(menu.getByText("1 active", { exact: true })).toBeVisible();
     await menu.getByRole("button", { name: "Clear filters", exact: true }).click();
