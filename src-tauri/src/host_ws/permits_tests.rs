@@ -331,6 +331,19 @@ fn rejected_prepared_ack_keeps_slot_cleanup_outside_resource_gates() {
 #[test]
 fn prepared_admission_never_renews_absolute_wait_but_preserves_default_grace() {
     let mut fixture = PreparedQueue::new();
+    // Exercise the default path first so cold compilation of the shared request
+    // validators is outside the short absolute-deadline fixture.
+    let mut normal = fixture.prepare("normal-grace");
+    let pending = normal.enqueue().unwrap();
+    assert!(pending.absolute_deadline.is_none());
+    assert_eq!(
+        pending.wait_budget_at(Instant::now() + Duration::from_secs(120)),
+        pending.wait
+    );
+    assert!(!pending.wait.is_zero());
+    drop(fixture.receiver.try_recv().unwrap());
+    drop(pending);
+
     let deadline = Instant::now() + Duration::from_secs(1);
     let mut prepared = fixture.prepare_until("absolute", Some(deadline));
     let pending = prepared.enqueue().unwrap();
@@ -347,16 +360,6 @@ fn prepared_admission_never_renews_absolute_wait_but_preserves_default_grace() {
         pending.wait_budget_at(deadline + Duration::from_millis(1)),
         Duration::ZERO
     );
-    drop(fixture.receiver.try_recv().unwrap());
-    drop(pending);
-    let mut normal = fixture.prepare("normal-grace");
-    let pending = normal.enqueue().unwrap();
-    assert!(pending.absolute_deadline.is_none());
-    assert_eq!(
-        pending.wait_budget_at(deadline + Duration::from_secs(120)),
-        pending.wait
-    );
-    assert!(!pending.wait.is_zero());
     drop(fixture.receiver.try_recv().unwrap());
 }
 

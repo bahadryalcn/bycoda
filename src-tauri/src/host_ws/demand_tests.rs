@@ -542,7 +542,10 @@ fn only_the_last_window_release_closes_host_demand_and_detach_keeps_other_consum
             &json!({"subscriptionId":op.params["subscriptionId"],"streamId":"host-stream"}),
         )
         .unwrap();
-    assert!(union.detach(|owner| owner == "b").operations.is_empty());
+    assert!(union
+        .detach_members(|member| member.owner == "b")
+        .operations
+        .is_empty());
     let delivery = union.event(&event(&op, "snapshot", 1)).unwrap();
     assert!(matches!(&delivery.notices[..], [Notice::Event { member, .. }] if member.owner == "b"));
     let close = union.close(&b).unwrap();
