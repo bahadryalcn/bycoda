@@ -1479,6 +1479,16 @@ it("scopes access-center device identity and revocation to authenticated paired 
   expect(descriptor.capabilities).toContain("host.access.read");
   expect(descriptor.capabilities).toContain("devices.revokeOther");
   expect(descriptor.capabilities).toContain("devices.paired");
+  // Wait for the initial best-effort lastSeenAt write from environment.describe to commit;
+  // pairedDeviceDetails skips awaiting deviceSeenFlush while startup writer scopes are active.
+  await vi.waitFor(
+    async () => {
+      expect((await s.store.pairedDeviceDetails(s.first.token)).devices[0]?.lastSeenAt).toEqual(
+        expect.any(Number),
+      );
+    },
+    { timeout: 5_000 },
+  );
   const paired = await s.call("devices.paired", {});
   expect(paired.value.error).toBeUndefined();
   expect(paired.value.result).toEqual(await s.store.pairedDeviceDetails(s.first.token));
@@ -1486,6 +1496,7 @@ it("scopes access-center device identity and revocation to authenticated paired 
     id: s.first.id,
     isCurrent: true,
     pairedAt: expect.any(Number),
+    lastSeenAt: expect.any(Number),
   });
   expect((await s.call("devices.paired", { extra: true })).value.error).toMatch(/parameters/);
   for (const params of [null, [], "invalid", 1])
