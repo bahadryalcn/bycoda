@@ -908,3 +908,12 @@ Test immediate reattachment and late open replies with all slots occupied.
   `Number.MAX_SAFE_INTEGER` to the same float so `sameFile(a, b)` returned `true`.
 - **Rule:** Pass `{ bigint: true }` to `stat` / `lstat` / `handle.stat` whenever comparing
   `dev` and `ino` for file identity.
+
+### Cold Windows `ssh -G` timed out before resolving the primary host-key alias
+
+- **What happened:** `remote_ssh::tests::a_machine_with_two_addresses_dials_the_one_that_answers_first`
+  failed on `windows-latest` because the first `ssh.exe -G` lookup hit the 5 s cap under parallel
+  test load, leaving `host_key_alias` as `None` while the subsequent warm reachability probes passed.
+- **Rule:** Reuse the primary target's `ssh -G` config dump between candidate alias resolution and
+  reachability probing, and give unbounded Windows `ssh -G` lookups a 10 s default cap while still
+  honoring any explicit reconnect deadline.

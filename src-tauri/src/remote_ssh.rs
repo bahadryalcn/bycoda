@@ -38,6 +38,13 @@ pub(crate) fn candidates(target: &SshTarget) -> Vec<SshTarget> {
 }
 
 fn candidates_for(target: &SshTarget, reconnect_deadline: Option<Instant>) -> Vec<SshTarget> {
+    candidates_with_primary_config(target, reconnect_deadline).0
+}
+
+fn candidates_with_primary_config(
+    target: &SshTarget,
+    reconnect_deadline: Option<Instant>,
+) -> (Vec<SshTarget>, Option<String>) {
     let primary = SshTarget {
         alternate: None,
         host_key_alias: target.host_key_alias.clone(),
@@ -74,11 +81,14 @@ fn candidates_for(target: &SshTarget, reconnect_deadline: Option<Instant>) -> Ve
             ..target.clone()
         });
     }
+    let mut primary_config = None;
     if !others.is_empty() {
-        let alias = primary
-            .host_key_alias
-            .clone()
-            .or_else(|| known_host_key_name(&primary, reconnect_deadline));
+        let alias = primary.host_key_alias.clone().or_else(|| {
+            primary_config = ssh_config_dump_until(&primary, reconnect_deadline);
+            primary_config
+                .as_deref()
+                .and_then(known_host_key_name_from_config)
+        });
         // A reconnect whose config lookup failed must not authenticate another
         // address against a different machine's known host key.
         if reconnect_deadline.is_some() && alias.is_none() {
@@ -88,7 +98,10 @@ fn candidates_for(target: &SshTarget, reconnect_deadline: Option<Instant>) -> Ve
             other.host_key_alias = alias.clone();
         }
     }
-    crate::remote_routes::arrange(target, std::iter::once(primary).chain(others).collect())
+    (
+        crate::remote_routes::arrange(target, std::iter::once(primary).chain(others).collect()),
+        primary_config,
+    )
 }
 
 /// The addresses to try, in order: `candidates`, each moved ahead of the saved
@@ -110,7 +123,7 @@ fn dial_order_with_reachability(
     target: &SshTarget,
     reconnect_deadline: Option<Instant>,
 ) -> Vec<(SshTarget, Option<bool>)> {
-    let candidates = candidates_for(target, reconnect_deadline);
+    let (candidates, primary_config) = candidates_with_primary_config(target, reconnect_deadline);
     if candidates.len() == 1 {
         return candidates.into_iter().map(|dial| (dial, None)).collect();
     }
@@ -118,9 +131,16 @@ fn dial_order_with_reachability(
         .iter()
         .cloned()
         .map(|candidate| {
+            let cached_dump = (candidate.target == target.target && candidate.port == target.port)
+                .then(|| primary_config.clone())
+                .flatten();
             let (send, receive) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
-                let _ = send.send(ssh_server_reachable_until(&candidate, reconnect_deadline));
+                let reachable = match cached_dump {
+                    Some(dump) => ssh_server_reachable_from_dump(&dump, reconnect_deadline),
+                    None => ssh_server_reachable_until(&candidate, reconnect_deadline),
+                };
+                let _ = send.send(reachable);
             });
             receive
         })
@@ -182,10 +202,6 @@ fn rank_dials_with_reachability(
 /// The name ssh files the primary address's host key under: its
 /// HostKeyAlias when the config sets one (used verbatim by ssh), else the host
 /// name it dials, written `[host]:port` for any port but 22 as OpenSSH files it.
-fn known_host_key_name(primary: &SshTarget, deadline: Option<Instant>) -> Option<String> {
-    known_host_key_name_from_config(&ssh_config_dump_until(primary, deadline)?)
-}
-
 fn known_host_key_name_from_config(output: &str) -> Option<String> {
     let mut hostname = None;
     let mut port = None;
@@ -1082,18 +1098,27 @@ pub(crate) fn ssh_server_reachable(target: &SshTarget) -> Option<bool> {
 }
 
 fn ssh_server_reachable_until(target: &SshTarget, deadline: Option<Instant>) -> Option<bool> {
-    let (host, port) = parse_ssh_config_dump(&ssh_config_dump_until(target, deadline)?)?;
+    ssh_server_reachable_from_dump(&ssh_config_dump_until(target, deadline)?, deadline)
+}
+
+fn ssh_server_reachable_from_dump(dump: &str, deadline: Option<Instant>) -> Option<bool> {
+    let (host, port) = parse_ssh_config_dump(dump)?;
     tcp_reachable(&host, port, Duration::from_secs(3), deadline)
 }
 
 /// `ssh -G` for a target: the settings ssh would use, without connecting.
-/// Capped at 5 seconds and 64 KiB, since a `Match exec` line can hang.
+/// Capped at 10 seconds on Windows (cold first-launch Defender scan) / 5 seconds
+/// elsewhere and 64 KiB, since a `Match exec` line can hang.
 pub(crate) fn ssh_config_dump(target: &SshTarget) -> Option<String> {
     ssh_config_dump_until(target, None)
 }
 
 fn ssh_config_dump_until(target: &SshTarget, deadline: Option<Instant>) -> Option<String> {
-    let config_budget = remaining(deadline, Duration::from_secs(5));
+    #[cfg(windows)]
+    const DEFAULT_CONFIG_TIMEOUT: Duration = Duration::from_secs(10);
+    #[cfg(not(windows))]
+    const DEFAULT_CONFIG_TIMEOUT: Duration = Duration::from_secs(5);
+    let config_budget = remaining(deadline, DEFAULT_CONFIG_TIMEOUT);
     if config_budget.is_zero() {
         return None;
     }
@@ -1135,7 +1160,7 @@ fn ssh_config_dump_until(target: &SshTarget, deadline: Option<Instant>) -> Optio
         return None;
     }
     let output = receive
-        .recv_timeout(remaining(deadline, Duration::from_secs(1)))
+        .recv_timeout(remaining(deadline, Duration::from_secs(2)))
         .ok()?;
     Some(String::from_utf8_lossy(&output).into_owned())
 }

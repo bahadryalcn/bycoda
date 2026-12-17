@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { boundDraftSessionIds } from "../../connections/public/connections";
 import { localHostRequest } from "../../connections/public/localHost";
+import { errorText } from "../../../shared/lib/errors";
 import { createStore } from "../../../shared/lib/store";
 import type {
   ComposerDraftsListResult,
@@ -194,7 +195,7 @@ function matchesCompactTextBaseline(
 }
 
 function isCompactPatchUnsupportedError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error ?? "");
+  const message = errorText(error);
   return (
     message.includes("textPatch") ||
     message.includes("unrecognized_keys") ||

@@ -245,15 +245,15 @@ it("keeps a completed row in place while it is open, then returns it to recency"
   expect(order()).toEqual(["older-done", "done", "history"]);
 });
 
-it("keeps an unsent draft lifted when opened", () => {
+it("keeps an unsent draft lifted when opened", async () => {
   props.sessions = [session("newest", 300), session("middle", 200), session("typed", 100)];
   render();
-  act(() => setComposerDraft("typed", "half a thought"));
+  await act(async () => setComposerDraft("typed", "half a thought"));
   expect(order()).toEqual(["typed", "newest", "middle"]);
   props = { ...props, activeSessionId: "typed" };
   render();
   expect(order()).toEqual(["typed", "newest", "middle"]);
-  act(() => clearComposerDraft("typed"));
+  await act(async () => clearComposerDraft("typed"));
 });
 
 it("does not mark or lift a local row from another device's unsentDraft", () => {
@@ -401,7 +401,7 @@ it("shows standalone remote work, questions and unseen completions until read", 
   }
 });
 
-it("keeps remote rows with only another device's unsentDraft idle until this computer holds a draft", () => {
+it("keeps remote rows with only another device's unsentDraft idle until this computer holds a draft", async () => {
   const now = Date.now();
   const MAC = "remote://mac/repo";
   const remoteOnly = {
@@ -436,7 +436,7 @@ it("keeps remote rows with only another device's unsentDraft idle until this com
   expect(statusText("mac-draft")).toBeUndefined();
 
   // Once this computer holds a local draft in that bound tab, it lifts and uses the Draft label.
-  act(() => setComposerDraft("shell-mac", "Local reply in progress"));
+  await act(async () => setComposerDraft("shell-mac", "Local reply in progress"));
   expect(order()).toEqual(["mac-draft", "recent-local"]);
   expect(statusText("mac-draft")).toBeUndefined();
   props = { ...props, cwd: CWD, activeSessionId: "recent-local" };
@@ -444,11 +444,11 @@ it("keeps remote rows with only another device's unsentDraft idle until this com
   expect(order()).toEqual(["mac-draft", "recent-local"]);
   expect(statusText("mac-draft")).toBe("Draft");
 
-  act(() => clearComposerDraft("shell-mac"));
+  await act(async () => clearComposerDraft("shell-mac"));
   rememberRemoteSession("shell-mac", undefined);
 });
 
-it("keeps stopped rows in recency order and avoids selection-induced reorder or regrouping in All sessions", () => {
+it("keeps stopped rows in recency order and avoids selection-induced reorder or regrouping in All sessions", async () => {
   const now = Date.now();
   const pinned = { ...session("pinned", now - 90_000), pinned: true };
   const newlyWritten = session("new-idle", now - 1_000);
@@ -461,7 +461,7 @@ it("keeps stopped rows in recency order and avoids selection-induced reorder or 
     cwd: "remote://mac/repo",
     unsentDraft: true,
   };
-  act(() => setComposerDraft("local-draft", "Draft text"));
+  await act(async () => setComposerDraft("local-draft", "Draft text"));
   props = {
     ...props,
     lastSessionsOpen: true,
@@ -549,5 +549,5 @@ it("keeps stopped rows in recency order and avoids selection-induced reorder or 
   render();
   expect(order()).toEqual(initialStateOrder);
 
-  act(() => clearComposerDraft("local-draft"));
+  await act(async () => clearComposerDraft("local-draft"));
 });
