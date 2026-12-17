@@ -300,6 +300,7 @@ it("validates sessions.start models with progressive provider-targeted catalog r
       db: {
         withAuthorization: (_authorization: unknown, run: () => Promise<void>) => run(),
         scope: <T>(run: () => Promise<T>) => run(),
+        readScope: <T>(run: () => Promise<T>) => run(),
         exec: async () => undefined,
         prepare: (sql: string) => ({
           get: async (key?: string) => {

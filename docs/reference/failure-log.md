@@ -7,6 +7,14 @@ entry here in the same change as the fix. When it repeats a known reason,
 sharpen the existing rule instead of adding another entry. Keep entries short: what
 failed, why, and what to do. No session logs, SHAs or run IDs.
 
+## Session refusal checks and model policy fixtures
+
+Session refusal classifiers duplicated error conversion and failed the shared
+feature check. Use `errorText` before matching native or JavaScript errors.
+Moving model policy reads to the committed reader also broke a conversation
+fixture that supplied only a writer. Exercise session start through the tool
+dispatcher with a reader when changing model discovery.
+
 ## MCP program cursors
 
 An automatic continuation reused an explicit read's request ID with a
@@ -646,6 +654,8 @@ immediate command acceptance before releasing any held startup work.
 In queue lease tests, wait for the accepted run to settle before moving the
 fake clock and wait for the fixture's next provider start after advancing it.
 Polling with the same fake clock can time out before real checkpoint I/O finishes.
+Account for the virtual time jump in the fixture's database watchdog too.
+The SQLite worker answers on real time while the lease clock skips ahead.
 
 ### Task title typing exceeded the render budget
 

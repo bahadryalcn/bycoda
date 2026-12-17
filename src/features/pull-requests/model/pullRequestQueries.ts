@@ -1,4 +1,5 @@
 import { queryOptions, skipToken } from "@tanstack/react-query";
+import { errorText } from "../../../shared/lib/errors";
 import { hostSupports } from "../../connections/public/hostFeatureClient";
 import type { PullRequestRef } from "../../../shared/model/host-contracts/pull-requests";
 import {
@@ -228,9 +229,7 @@ const DEFINITIVE_LINKS_REFUSAL =
   /Host rejected request: (?:Session not found on this machine|Session belongs to another project\.)/;
 
 function isDefinitiveLinksRefusal(error: unknown): boolean {
-  const message =
-    typeof error === "string" ? error : error instanceof Error ? error.message : String(error);
-  return DEFINITIVE_LINKS_REFUSAL.test(message);
+  return DEFINITIVE_LINKS_REFUSAL.test(errorText(error));
 }
 
 /** One session's links, or every link of the project without `sessionId`. */

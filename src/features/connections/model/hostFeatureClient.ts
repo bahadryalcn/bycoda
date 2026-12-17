@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { errorText } from "../../../shared/lib/errors";
 import { withTimeout } from "../../../shared/lib/withTimeout";
 import { LIVE_STREAM_RPC } from "../../../shared/model/host-contracts/live-stream";
 import { backgroundMachineFor, hostProjectFor } from "../../automations/model/hostAutomationClient";
@@ -93,9 +94,7 @@ const SESSION_SCOPE_REFUSAL =
   /^Host rejected request: (?:Session not found on this machine|Session belongs to another project\.)$/;
 
 function isSessionScopeRefusal(error: unknown): boolean {
-  const message =
-    typeof error === "string" ? error : error instanceof Error ? error.message : String(error);
-  return SESSION_SCOPE_REFUSAL.test(message);
+  return SESSION_SCOPE_REFUSAL.test(errorText(error));
 }
 
 export async function hostFeatureRequest<T>(

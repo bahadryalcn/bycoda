@@ -3442,11 +3442,19 @@ describe("shared queued messages", () => {
       s.finish();
     });
 
+    async function setupWithLeaseClock() {
+      const fixture = await setup();
+      // Lease expiry fast-forwards up to two leases while the SQLite worker runs
+      // in real time. Do not expire an unrelated in-flight read on that clock.
+      fixture.store.db.boundaryDeadlineMs += 2 * QUEUE_LEASE_TTL_MS;
+      return fixture;
+    }
+
     it("sends the queue itself once the holder's lease ran out, and not while it is alive", async () => {
       const realSetTimeout = globalThis.setTimeout;
       vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
       try {
-        const s = await setup();
+        const s = await setupWithLeaseClock();
         const sessionId = await create(s, "lease-drain");
         await s.engine.command({
           type: "send",
@@ -3515,7 +3523,7 @@ describe("shared queued messages", () => {
     it("keeps an older client's queue its own while it keeps asking, and drains it when it goes quiet", async () => {
       vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
       try {
-        const s = await setup();
+        const s = await setupWithLeaseClock();
         const sessionId = await create(s, "lease-legacy");
         await s.engine.command({
           type: "send",
