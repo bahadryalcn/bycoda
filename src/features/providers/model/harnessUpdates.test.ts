@@ -187,6 +187,58 @@ describe("per-harness version check", () => {
       vi.useRealTimers();
     }
   });
+
+  it("keeps inspecting local CLIs when the first release feed hangs at launch", async () => {
+    vi.useFakeTimers();
+    try {
+      const inspected: HarnessId[] = [];
+      const pending = checkHarnessVersions({
+        harnesses: ["grok", "omp", "pi"],
+        serialInspections: true,
+        installedVersion: async (id) => {
+          inspected.push(id);
+          return "1.0.0";
+        },
+        latestVersion: (id) =>
+          id === "grok" ? new Promise<string>(() => undefined) : Promise.resolve("1.0.0"),
+      });
+      await vi.advanceTimersByTimeAsync(1);
+      expect(inspected).toEqual(["grok", "omp", "pi"]);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect((await pending).map((row) => row.status)).toEqual(["unknown", "current", "current"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("bounds simultaneous version probes across six installed harnesses while preserving order", async () => {
+    const six: HarnessId[] = ["claude", "codex", "grok", "opencode", "pi", "omp"];
+    const measure = async (serialInspections = false) => {
+      let active = 0;
+      let peak = 0;
+      const checks = await checkHarnessVersions({
+        harnesses: six,
+        serialInspections,
+        installedVersion: async (id) => {
+          active += 1;
+          peak = Math.max(peak, active);
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          active -= 1;
+          return `${id} 1.0.0`;
+        },
+        latestVersion: async () => "1.0.1",
+      });
+      return { peak, harnesses: checks.map((entry) => entry.harness) };
+    };
+
+    const defaultRun = await measure();
+    expect(defaultRun.peak).toBeLessThanOrEqual(2);
+    expect(defaultRun.harnesses).toEqual(six);
+
+    const launchRun = await measure(true);
+    expect(launchRun.peak).toBe(1);
+    expect(launchRun.harnesses).toEqual(six);
+  });
 });
 
 it("compares Cursor builds from the same day by their full build", () => {

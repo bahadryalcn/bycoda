@@ -47,6 +47,15 @@ export const binaryNames: Record<RemoteProvider, string[]> = {
   acp: [],
 };
 
+const normalizeDirectory = (entry: string, windows: boolean): string => {
+  const cleaned = entry.replace(/^"|"$/g, "").trim();
+  if (!cleaned) return "";
+  if (!windows) return cleaned;
+  return /^[A-Za-z]:[\\/]*$/.test(cleaned)
+    ? `${cleaned.slice(0, 2)}\\`
+    : cleaned.replace(/[\\/]+$/, "");
+};
+
 const providerDirectories = (provider: RemoteProvider): string[] => {
   const home = homedir();
   const localAppData = process.env.LOCALAPPDATA ?? join(home, "AppData", "Local");
@@ -81,20 +90,28 @@ const providerDirectories = (provider: RemoteProvider): string[] => {
       join(localAppData, "agy", "bin"),
     ],
   };
-  return [
-    ...new Set([
-      ...(process.env.PATH ?? "").split(delimiter),
-      join(home, ".local", "bin"),
-      join(home, ".npm-global", "bin"),
-      join(home, ".cargo", "bin"),
-      join(home, "n", "bin"),
-      join(home, ".bun", "bin"),
-      ...(extra[provider] ?? []),
-      ...(windows
-        ? [join(process.env.APPDATA ?? join(home, "AppData", "Roaming"), "npm")]
-        : ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/snap/bin"]),
-    ]),
-  ];
+  const seen = new Set<string>();
+  const directories: string[] = [];
+  for (const raw of [
+    ...(process.env.PATH ?? "").split(delimiter),
+    join(home, ".local", "bin"),
+    join(home, ".npm-global", "bin"),
+    join(home, ".cargo", "bin"),
+    join(home, "n", "bin"),
+    join(home, ".bun", "bin"),
+    ...(extra[provider] ?? []),
+    ...(windows
+      ? [join(process.env.APPDATA ?? join(home, "AppData", "Roaming"), "npm")]
+      : ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/snap/bin"]),
+  ]) {
+    const normalized = normalizeDirectory(raw, windows);
+    if (!normalized) continue;
+    const dedupKey = windows ? normalized.toLowerCase() : normalized;
+    if (seen.has(dedupKey)) continue;
+    seen.add(dedupKey);
+    directories.push(normalized);
+  }
+  return directories;
 };
 
 /** Whether a launcher name needs its content or package inspected to be trusted. */
@@ -109,28 +126,34 @@ function needsIdentityCheck(provider: RemoteProvider, name: string): boolean {
 /** An fx launcher shows its markers early; never read a whole large binary. */
 const FX_SCAN_BYTES = 8 * 1024 * 1024;
 
-/** Verify that an ambiguous launcher name belongs to requested provider. */
+type IdentityWitness = { path: string; signature: string };
+type IdentityMatch = { witnesses: IdentityWitness[]; linkTarget?: string };
+
+/** Verify that an ambiguous launcher name belongs to requested provider, returning extra files that prove it. */
 async function matchesProvider(
   candidate: string,
   provider: RemoteProvider,
   name: string,
-): Promise<boolean> {
+): Promise<IdentityMatch | null> {
   if (provider === "cursor" && name === "agent") {
     try {
-      if ((await readlink(candidate)).toLowerCase().includes("cursor-agent")) return true;
+      const linkTarget = await readlink(candidate);
+      if (linkTarget.toLowerCase().includes("cursor-agent")) return { witnesses: [], linkTarget };
     } catch {
       /* not a symlink */
     }
-    return fileContains(candidate, ["cursor-agent"], 64 * 1024);
+    return (await fileContains(candidate, ["cursor-agent"], 64 * 1024)) ? { witnesses: [] } : null;
   }
   if (provider === "pi" && name === "pi") return isPiLaunchCandidate(candidate);
   if (provider === "fx")
-    return fileContains(
+    return (await fileContains(
       candidate,
       ["vercel-labs/fx", "fx_model", "createfxagent", "fx acp"],
       FX_SCAN_BYTES,
-    );
-  return true;
+    ))
+      ? { witnesses: [] }
+      : null;
+  return { witnesses: [] };
 }
 
 /** Scan file content for any marker, stopping after optional byte limit. */
@@ -176,21 +199,21 @@ const PI_PACKAGE_NAMES = new Set([
  * symlink into `lib/node_modules/<pkg>/...`), then walk up to the nearest
  * `package.json` and check its exact `name` against supported Pi packages.
  */
-async function isPiLaunchCandidate(candidate: string): Promise<boolean> {
-  if (await fileContains(candidate, PI_MARKERS, 64 * 1024)) return true;
+async function isPiLaunchCandidate(candidate: string): Promise<IdentityMatch | null> {
+  if (await fileContains(candidate, PI_MARKERS, 64 * 1024)) return { witnesses: [] };
   if (process.platform === "win32" && /\.(cmd|bat)$/i.test(candidate)) {
     try {
       const launch = await providerLaunch(candidate, []);
       candidate = launch.args[0] ?? candidate;
     } catch {
-      return false;
+      return null;
     }
   }
   let real: string;
   try {
     real = await realpath(candidate);
   } catch {
-    return false;
+    return null;
   }
   let dir = dirname(real);
   // A scoped package's package.json sits two directories up from a nested
@@ -198,25 +221,42 @@ async function isPiLaunchCandidate(candidate: string): Promise<boolean> {
   for (let hop = 0; hop < 6; hop += 1) {
     const manifest = join(dir, "package.json");
     try {
+      const manifestStat = await stat(manifest, { bigint: true });
       const pkg = JSON.parse(await readFile(manifest, "utf8")) as {
         name?: string;
       };
       const name = pkg.name?.toLowerCase();
-      return name !== undefined && PI_PACKAGE_NAMES.has(name);
+      if (name === undefined || !PI_PACKAGE_NAMES.has(name)) return null;
+      const realStat = await stat(real, { bigint: true });
+      const witnesses: IdentityWitness[] = [
+        { path: real, signature: launcherSignature(realStat) },
+        { path: manifest, signature: launcherSignature(manifestStat) },
+      ];
+      return { witnesses };
     } catch {
       /* not a package root; keep walking */
     }
     const parent = dirname(dir);
-    if (parent === dir) return false;
+    if (parent === dir) return null;
     dir = parent;
   }
-  return false;
+  return null;
 }
 
-const RESOLVE_TTL_MS = 45_000;
+const RESOLVE_TTL_MS = 5 * 60_000;
 const MAX_RESOLVED = 32;
-const resolved = new Map<string, { at: number; path: string; signature: string }>();
+const MAX_REJECTED_IDENTITIES = 64;
+const SCAN_BATCH_SIZE = 6;
+type ResolvedEntry = {
+  at: number;
+  path: string;
+  signature: string;
+  witnesses: IdentityWitness[];
+  linkTarget?: string;
+};
+const resolved = new Map<string, ResolvedEntry>();
 const resolving = new Map<string, Promise<string>>();
+const rejectedIdentities = new Set<string>();
 let resolutionGeneration = 0;
 const launcherSignature = (info: BigIntStats) =>
   [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs, info.mode].join(":");
@@ -226,12 +266,35 @@ export function clearProviderResolution(): void {
   resolutionGeneration++;
   resolved.clear();
   resolving.clear();
+  rejectedIdentities.clear();
+}
+
+async function isResolvedEntryValid(known: ResolvedEntry): Promise<boolean> {
+  try {
+    const checks: Promise<boolean>[] = [
+      stat(known.path, { bigint: true }).then(
+        (info) => info.isFile() && launcherSignature(info) === known.signature,
+      ),
+      ...known.witnesses.map((witness) =>
+        stat(witness.path, { bigint: true }).then(
+          (info) => info.isFile() && launcherSignature(info) === witness.signature,
+        ),
+      ),
+    ];
+    if (known.linkTarget !== undefined) {
+      checks.push(readlink(known.path).then((target) => target === known.linkTarget));
+    }
+    return (await Promise.all(checks)).every(Boolean);
+  } catch {
+    return false;
+  }
 }
 
 /**
  * Resolve executable launcher for remote provider without running it. A
- * result is remembered briefly and revalidated by re-statting the launcher, so
- * listing models or starting a process does not rescan PATH each time.
+ * result is remembered briefly and revalidated by re-statting the launcher and
+ * any identity witness files, so listing models or starting a process does not
+ * rescan PATH each time.
  */
 export async function resolveProvider(provider: RemoteProvider): Promise<string> {
   const key = [
@@ -245,27 +308,17 @@ export async function resolveProvider(provider: RemoteProvider): Promise<string>
   ].join("\0");
   const known = resolved.get(key);
   if (known && performance.now() - known.at < RESOLVE_TTL_MS) {
-    try {
-      const info = await stat(known.path, { bigint: true });
-      if (info.isFile() && launcherSignature(info) === known.signature) return known.path;
-    } catch {
-      /* moved or removed: scan again */
-    }
+    if (await isResolvedEntryValid(known)) return known.path;
     resolved.delete(key);
   }
   const running = resolving.get(key);
   if (running) return running;
   const generation = resolutionGeneration;
-  const scan = scanProvider(provider).then(({ path, name, signature }) => {
-    // FX identity uses this launcher alone. Cursor/Pi may depend on a different
-    // package/target, so they still inspect that identity on every resolution.
-    if (
-      generation === resolutionGeneration &&
-      (provider === "fx" || !needsIdentityCheck(provider, name))
-    ) {
+  const scan = scanProvider(provider).then(({ path, signature, witnesses, linkTarget }) => {
+    if (generation === resolutionGeneration) {
       resolved.delete(key);
       while (resolved.size >= MAX_RESOLVED) resolved.delete(resolved.keys().next().value!);
-      resolved.set(key, { at: performance.now(), path, signature });
+      resolved.set(key, { at: performance.now(), path, signature, witnesses, linkTarget });
     }
     return path;
   });
@@ -277,29 +330,77 @@ export async function resolveProvider(provider: RemoteProvider): Promise<string>
   return scan;
 }
 
-async function scanProvider(
-  provider: RemoteProvider,
-): Promise<{ path: string; name: string; signature: string }> {
+async function probeCandidateFile(
+  candidate: string,
+  windows: boolean,
+): Promise<BigIntStats | undefined> {
+  try {
+    if (!windows) await access(candidate, constants.X_OK);
+    const info = await stat(candidate, { bigint: true });
+    return info.isFile() ? info : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function scanProvider(provider: RemoteProvider): Promise<{
+  path: string;
+  name: string;
+  signature: string;
+  witnesses: IdentityWitness[];
+  linkTarget?: string;
+}> {
   const windows = process.platform === "win32";
-  const directories = providerDirectories(provider).filter(Boolean);
+  const extensions = windows ? [".exe", ".cmd", ".bat", ".com"] : [""];
+  const directories = providerDirectories(provider);
   const names = binaryNames[provider];
   // Antigravity prefers its ACP server anywhere over the agy CLI, like the desktop.
   const pairs =
     provider === "antigravity"
       ? names.flatMap((name) => directories.map((directory) => [directory, name] as const))
       : directories.flatMap((directory) => names.map((name) => [directory, name] as const));
-  for (const [directory, name] of pairs) {
-    for (const extension of windows ? [".exe", ".cmd", ".bat", ".com"] : [""]) {
-      const candidate = join(directory.replace(/^"|"$/g, ""), name + extension);
+  const generation = resolutionGeneration;
+  for (let start = 0; start < pairs.length; start += SCAN_BATCH_SIZE) {
+    const batch = pairs.slice(start, start + SCAN_BATCH_SIZE);
+    const candidates = batch.flatMap(([directory, name]) =>
+      extensions.map((extension) => ({
+        name,
+        candidate: join(directory, name + extension),
+      })),
+    );
+    const stats = await Promise.all(
+      candidates.map(({ candidate }) => probeCandidateFile(candidate, windows)),
+    );
+    for (let index = 0; index < candidates.length; index += 1) {
+      const before = stats[index];
+      if (!before) continue;
+      const { candidate, name } = candidates[index]!;
+      const beforeSig = launcherSignature(before);
+      const rejectKey = needsIdentityCheck(provider, name)
+        ? `${provider}\0${name}\0${candidate}\0${beforeSig}`
+        : undefined;
+      if (rejectKey && rejectedIdentities.has(rejectKey)) continue;
       try {
-        await access(candidate, windows ? constants.F_OK : constants.X_OK);
-        const before = await stat(candidate, { bigint: true });
-        if (!before.isFile()) continue;
         await providerLaunch(candidate, []);
-        if (!(await matchesProvider(candidate, provider, name))) continue;
+        const match = await matchesProvider(candidate, provider, name);
+        if (!match) {
+          if (rejectKey && generation === resolutionGeneration) {
+            while (rejectedIdentities.size >= MAX_REJECTED_IDENTITIES)
+              rejectedIdentities.delete(rejectedIdentities.values().next().value!);
+            rejectedIdentities.add(rejectKey);
+          }
+          continue;
+        }
         const after = await stat(candidate, { bigint: true });
-        if (!after.isFile() || launcherSignature(before) !== launcherSignature(after)) continue;
-        return { path: candidate, name, signature: launcherSignature(after) };
+        const afterSig = launcherSignature(after);
+        if (!after.isFile() || beforeSig !== afterSig) continue;
+        return {
+          path: candidate,
+          name,
+          signature: afterSig,
+          witnesses: match.witnesses,
+          linkTarget: match.linkTarget,
+        };
       } catch {
         /* try the next installed launcher */
       }
@@ -445,4 +546,53 @@ export async function providerLaunch(
   if (/\.(cjs|mjs|js)$/i.test(command))
     return { command: process.execPath, args: [command, ...args] };
   return { command, args };
+}
+
+const CODEX_WIN_TARGET: Record<string, { pkg: string; triple: string }> = {
+  x64: { pkg: "codex-win32-x64", triple: "x86_64-pc-windows-msvc" },
+  arm64: { pkg: "codex-win32-arm64", triple: "aarch64-pc-windows-msvc" },
+};
+
+/**
+ * Resolves the native Windows `codex.exe` inside an npm `@openai/codex` package so read-only
+ * probes (`--version`, `login status`) do not spawn a redundant Node wrapper process first.
+ */
+export async function codexNativeBinary(
+  entryScript: string,
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+): Promise<string | undefined> {
+  if (platform !== "win32") return undefined;
+  const target = CODEX_WIN_TARGET[arch];
+  if (!target) return undefined;
+  if (basename(entryScript).toLowerCase() !== "codex.js") return undefined;
+  const codexRoot = dirname(dirname(entryScript));
+  if (basename(codexRoot).toLowerCase() !== "codex") return undefined;
+  const scopeDir = dirname(codexRoot);
+  if (basename(scopeDir).toLowerCase() !== "@openai") return undefined;
+  const candidates = [
+    [
+      join(codexRoot, "node_modules", "@openai", target.pkg),
+      join(
+        codexRoot,
+        "node_modules",
+        "@openai",
+        target.pkg,
+        "vendor",
+        target.triple,
+        "bin",
+        "codex.exe",
+      ),
+    ],
+    [
+      join(scopeDir, target.pkg),
+      join(scopeDir, target.pkg, "vendor", target.triple, "bin", "codex.exe"),
+    ],
+    [codexRoot, join(codexRoot, "vendor", target.triple, "bin", "codex.exe")],
+  ] as const;
+  for (const [pkgRoot, exe] of candidates) {
+    const verified = await containedFile(pkgRoot, exe);
+    if (verified) return verified;
+  }
+  return undefined;
 }

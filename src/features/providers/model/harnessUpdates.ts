@@ -1,4 +1,5 @@
 import { errorText } from "../../../shared/lib/errors";
+import { forEachConcurrent } from "../../../shared/lib/concurrent";
 import { withTimeout } from "../../../shared/lib/withTimeout";
 import { hostCommand } from "../../../platform/tauri/hostCommand";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -38,6 +39,8 @@ export type HarnessUpdateDeps = {
   harnesses: HarnessId[];
   installedVersion: (harness: HarnessId) => Promise<string | undefined>;
   latestVersion: (harness: HarnessId, installed: string) => Promise<string>;
+  /** At launch only one CLI runs at a time. Network lookups can still overlap. */
+  serialInspections?: boolean;
 };
 
 /** Every window keeps its own model catalog, so each has to hear about it. */
@@ -106,6 +109,9 @@ export function isHarnessVersionBehind(
 /** One installed-version or release-feed lookup may not outlive this, or its provider's row would check forever. */
 const VERSION_LOOKUP_TIMEOUT_MS = 30_000;
 
+/** Bound concurrent CLI `--version` and release-feed checks so bulk checks never flood Windows process creation. */
+const VERSION_CHECK_CONCURRENCY = 2;
+
 /**
  * Compares each harness with its newest release. A failed lookup, or one past its deadline,
  * becomes an "unknown" entry for that harness instead of failing the whole check.
@@ -116,51 +122,63 @@ export async function checkHarnessVersions({
   harnesses,
   installedVersion,
   latestVersion,
+  serialInspections,
 }: HarnessUpdateDeps): Promise<HarnessVersionCheck[]> {
-  return Promise.all(
-    harnesses
-      .filter((harness) => UPDATABLE_HARNESSES.has(harness))
-      .map(async (harness): Promise<HarnessVersionCheck> => {
-        try {
-          const installedOutput = await withTimeout(
-            installedVersion(harness),
-            VERSION_LOOKUP_TIMEOUT_MS,
-            `${harness} version check`,
-          );
-          const installed = parseHarnessVersion(harness, installedOutput ?? "");
-          if (!installed) {
-            return {
-              harness,
-              status: "unknown",
-              error: "The CLI reported no version.",
-            };
-          }
-          // Include the installed version for native updater planning. OpenCode
-          // V1 may be offered V2 through the supported major migration.
-          const latestOutput = await withTimeout(
-            latestVersion(harness, installed),
-            VERSION_LOOKUP_TIMEOUT_MS,
-            `${harness} release lookup`,
-          );
-          const latest = parseHarnessVersion(harness, latestOutput);
-          if (!latest) {
-            return {
-              harness,
-              status: "unknown",
-              error: "The release feed returned no version.",
-            };
-          }
-          const status = isHarnessVersionBehind(harness, installed, latest) ? "behind" : "current";
-          return { harness, status, installed, latest };
-        } catch (error) {
-          return {
-            harness,
-            status: "unknown",
-            error: errorText(error),
-          };
-        }
-      }),
-  );
+  const targets = harnesses.filter((harness) => UPDATABLE_HARNESSES.has(harness));
+  const results = Array.from<HarnessVersionCheck>({ length: targets.length });
+  let previousInspection = Promise.resolve();
+  await forEachConcurrent(targets, VERSION_CHECK_CONCURRENCY, async (harness, index) => {
+    try {
+      const inspect = () =>
+        withTimeout(
+          installedVersion(harness),
+          VERSION_LOOKUP_TIMEOUT_MS,
+          `${harness} version check`,
+        );
+      // Release the CLI slot before waiting for the registry, including on probe failure.
+      const inspection = serialInspections ? previousInspection.then(inspect) : inspect();
+      if (serialInspections)
+        previousInspection = inspection.then(
+          () => {},
+          () => {},
+        );
+      const installedOutput = await inspection;
+      const installed = parseHarnessVersion(harness, installedOutput ?? "");
+      if (!installed) {
+        results[index] = {
+          harness,
+          status: "unknown",
+          error: "The CLI reported no version.",
+        };
+        return;
+      }
+      // Include the installed version for native updater planning. OpenCode
+      // V1 may be offered V2 through the supported major migration.
+      const latestOutput = await withTimeout(
+        latestVersion(harness, installed),
+        VERSION_LOOKUP_TIMEOUT_MS,
+        `${harness} release lookup`,
+      );
+      const latest = parseHarnessVersion(harness, latestOutput);
+      if (!latest) {
+        results[index] = {
+          harness,
+          status: "unknown",
+          error: "The release feed returned no version.",
+        };
+        return;
+      }
+      const status = isHarnessVersionBehind(harness, installed, latest) ? "behind" : "current";
+      results[index] = { harness, status, installed, latest };
+    } catch (error) {
+      results[index] = {
+        harness,
+        status: "unknown",
+        error: errorText(error),
+      };
+    }
+  });
+  return results;
 }
 
 /** Only the harnesses behind their newest release. */

@@ -10,7 +10,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { clearProviderResolution, providerLaunch, resolveProvider } from "./process";
+import {
+  clearProviderResolution,
+  codexNativeBinary,
+  providerLaunch,
+  resolveProvider,
+} from "./process";
 
 it("resolves the Antigravity CLI without requiring the separate ACP server", async () => {
   const directory = mkdtempSync(join(tmpdir(), "bycoda-agy-resolve-"));
@@ -238,6 +243,35 @@ it("remembers a resolved provider but notices when its launcher is gone", async 
   } finally {
     clearProviderResolution();
     vi.unstubAllEnvs();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it("resolves the native Windows codex.exe inside @openai/codex without escaping the package", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "bycoda-codex-native-"));
+  const codexRoot = join(directory, "node_modules", "@openai", "codex");
+  const script = join(codexRoot, "bin", "codex.js");
+  const nativeExe = join(
+    codexRoot,
+    "node_modules",
+    "@openai",
+    "codex-win32-x64",
+    "vendor",
+    "x86_64-pc-windows-msvc",
+    "bin",
+    "codex.exe",
+  );
+  mkdirSync(join(script, ".."), { recursive: true });
+  mkdirSync(join(nativeExe, ".."), { recursive: true });
+  writeFileSync(script, "// wrapper");
+  writeFileSync(nativeExe, "exe");
+  try {
+    expect(await codexNativeBinary(script, "win32", "x64")).toBe(nativeExe);
+    expect(await codexNativeBinary(script, "linux", "x64")).toBeUndefined();
+    expect(
+      await codexNativeBinary(join(codexRoot, "bin", "other.js"), "win32", "x64"),
+    ).toBeUndefined();
+  } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 });

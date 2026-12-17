@@ -90,18 +90,21 @@ let inflightCheck: Promise<HarnessVersionCheck[]> | null = null;
  */
 export function checkInstalledHarnessVersions(options?: {
   force?: boolean;
+  serialInspections?: boolean;
 }): Promise<HarnessVersionCheck[]> {
   if (inflightCheck && options?.force) {
     return inflightCheck.catch(() => undefined).then(() => checkInstalledHarnessVersions(options));
   }
+  const probeOptions = options?.force ? { force: true } : undefined;
   inflightCheck ??= (async () => {
     setSnapshot({ checking: true, error: null });
     try {
-      await probeHarnessAvailability(options);
+      await probeHarnessAvailability(probeOptions);
       const checks = await checkHarnessVersions({
         harnesses: HARNESSES.filter((id) => UPDATABLE_HARNESSES.has(id) && isHarnessAvailable(id)),
         installedVersion,
         latestVersion: fetchLatestHarnessVersion,
+        serialInspections: options?.serialInspections === true,
       });
       setSnapshot({ checks });
       return checks;

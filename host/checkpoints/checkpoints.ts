@@ -22,12 +22,19 @@ import type {
   CheckpointFileDiff,
   CheckpointStatus,
 } from "../../src/features/sessions/model/checkpoint-types";
-import { safeGitPath } from "../workspaces/workspace";
+import { safeGitPath, workspacePath } from "../workspaces/workspace";
 import { hashManifest, manifestChunks } from "./checkpoint-manifest-io";
 import { CheckpointLeases } from "./checkpoint-leases";
-import { captureBeginDirtyBaseline, discoverBeginGitPaths } from "./checkpoint-begin-git";
+import {
+  captureBeginDirtyBaseline,
+  discoverBeginGitPaths,
+  verifyDirectory,
+  verifyExistingAncestor,
+  verifyGitPath,
+} from "./checkpoint-begin-git";
 import { readCheckpointBeforeBlobs, type CheckpointBlobTarget } from "./checkpoint-blobs";
 import { diffLineStats } from "./checkpoint-diff-stats";
+import { resolveGitToplevelFast } from "./checkpoint-git-root";
 import { copySeededIndex, probeSnapshotRepo, readSnapshotConfig } from "./checkpoint-snapshot-git";
 import {
   activeManifestDirectories,
@@ -80,7 +87,9 @@ const MAX_BASELINE_BYTES = 64 * 1024 * 1024;
 /** Avoid large synchronous JSON parses in the Host event loop during discovery. */
 const WORKER_MANIFEST_MIN_BYTES = 256 * 1024;
 const KNOWN_SESSIONS_LIMIT = 32_768;
-const INDEX_STAT_CONCURRENCY = 32;
+// Keep libuv thread-pool queuing bounded (2x default 4-thread pool) so startup scans
+// do not stall unrelated filesystem calls behind dozens of queued stats.
+const INDEX_STAT_CONCURRENCY = 8;
 const SMALL_MANIFEST_LOAD_CONCURRENCY = 8;
 const MAX_DIRTY_WATCH_SESSIONS = 256;
 const SESSION_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
@@ -231,6 +240,7 @@ async function git(
   index?: string,
   input?: string,
   magic = false,
+  signal?: AbortSignal,
 ): Promise<Buffer> {
   const { stdout } = await hostGitExec.exec("git", ["--no-pager", ...args], {
     cwd,
@@ -239,8 +249,8 @@ async function git(
     windowsHide: true,
     timeout: 60_000,
     maxBuffer: 20 * 1024 * 1024,
+    signal,
     env: {
-      ...process.env,
       GIT_LITERAL_PATHSPECS: magic ? "0" : "1",
       GIT_OPTIONAL_LOCKS: "0",
       GIT_TERMINAL_PROMPT: "0",
@@ -249,17 +259,24 @@ async function git(
   });
   return stdout;
 }
-const repositoryPrefix = (cwd: string) =>
-  git(cwd, ["rev-parse", "--show-prefix"]).then((value) => value.toString().trimEnd());
+const repositoryPrefix = (cwd: string, signal?: AbortSignal) =>
+  git(cwd, ["rev-parse", "--show-prefix"], undefined, undefined, false, signal).then((value) =>
+    value.toString().trimEnd(),
+  );
 /** Files whose stats are computed at once; each one runs several git processes. */
 const STATUS_CONCURRENCY = 4;
-const head = async (cwd: string) =>
-  (await hasGit(cwd))
-    ? git(cwd, ["rev-parse", "--verify", "HEAD"]).then(
-        (v) => v.toString().trim(),
-        () => null,
-      )
-    : null;
+const head = async (cwd: string, signal?: AbortSignal) => {
+  signal?.throwIfAborted();
+  if (!(await hasGit(cwd))) return null;
+  signal?.throwIfAborted();
+  return git(cwd, ["rev-parse", "--verify", "HEAD"], undefined, undefined, false, signal).then(
+    (v) => v.toString().trim(),
+    (error: unknown) => {
+      if (signal?.aborted) throw error;
+      return null;
+    },
+  );
+};
 /**
  * Paths (of `paths`) whose entry in `tree` differs from `base`: those were
  * already modified or untracked when the turn began. Literal pathspecs come
@@ -331,16 +348,22 @@ async function dropCheckpointRefs(cwd: string, deletes: string) {
  * (a file missing there maps to null). Literal pathspecs come from the environment;
  * batches keep the command line short on Windows.
  */
-async function committedEntries(cwd: string, commit: string, paths: string[]) {
+async function committedEntries(
+  cwd: string,
+  commit: string,
+  paths: string[],
+  signal?: AbortSignal,
+) {
   const entries = new Map<string, Blob>(paths.map((path) => [path, null]));
   for (let offset = 0; offset < paths.length; offset += 100) {
-    const out = await git(cwd, [
-      "ls-tree",
-      "-z",
-      commit,
-      "--",
-      ...paths.slice(offset, offset + 100),
-    ]);
+    const out = await git(
+      cwd,
+      ["ls-tree", "-z", commit, "--", ...paths.slice(offset, offset + 100)],
+      undefined,
+      undefined,
+      false,
+      signal,
+    );
     for (const line of out.toString().split("\0")) {
       const tab = line.indexOf("\t");
       if (tab < 0) continue;
@@ -710,13 +733,16 @@ export class HostCheckpoints {
     );
     return result;
   }
-  private resolveRoots(paths: string[]): Promise<string[]> {
+  private resolveRoots(paths: string[], canonicalized = false): Promise<string[]> {
     return Promise.all(
       paths.map(async (cwd) => {
-        const canonical = await realpath(cwd).catch(() => resolve(cwd));
+        const canonical = canonicalized ? cwd : await realpath(cwd).catch(() => resolve(cwd));
         const cached = this.canonicalRoots.get(canonical);
         if (cached) return cached;
         const lookup = (async () => {
+          const fast = await resolveGitToplevelFast(canonical);
+          if (fast.kind === "root") return { root: fast.root, cacheable: true };
+          if (fast.kind === "none") return { root: canonical, cacheable: false };
           const top = (
             (await hasGit(canonical))
               ? await git(canonical, ["rev-parse", "--show-toplevel"]).catch(() => undefined)
@@ -751,9 +777,10 @@ export class HostCheckpoints {
     op: (waited: boolean) => Promise<T>,
     timings?: StageTimings,
     signal?: AbortSignal,
+    canonicalized = false,
   ): Promise<T> {
     const resolveStartedAt = monotonicNow();
-    const roots = await this.resolveRoots(paths);
+    const roots = await this.resolveRoots(paths, canonicalized);
     if (timings) timings.rootResolveMs += elapsedSince(resolveStartedAt);
     let release!: () => void;
     const settled = new Promise<void>((resolve) => {
@@ -991,13 +1018,15 @@ export class HostCheckpoints {
     const afterMeta = await stat(manifestPath, { bigint: true }).catch(() => undefined);
     if (afterMeta && manifestSignature(afterMeta) === signature) {
       if (this.knownSessions.has(session) || this.knownSessions.size < KNOWN_SESSIONS_LIMIT) {
-        if (this.knownSessions.get(session) !== signature) this.persistedIndexDirty = true;
+        if (this.persistedIndexLoaded && this.knownSessions.get(session) !== signature)
+          this.persistedIndexDirty = true;
         this.knownSessions.set(session, signature);
       }
       if (record.active) {
-        if (this.legacyActive.get(session) !== record.cwd) this.persistedIndexDirty = true;
+        if (this.persistedIndexLoaded && this.legacyActive.get(session) !== record.cwd)
+          this.persistedIndexDirty = true;
         this.legacyActive.set(session, record.cwd);
-      } else if (this.legacyActive.delete(session)) {
+      } else if (this.legacyActive.delete(session) && this.persistedIndexLoaded) {
         this.persistedIndexDirty = true;
       }
       if (record.active || record.error) this.cacheSummary(session, signature, record);
@@ -1209,9 +1238,16 @@ export class HostCheckpoints {
     }
   }
   private async runFullActiveIndexScan(): Promise<void> {
-    if (!this.persistedIndexLoaded) {
+    const loadPersisted = !this.persistedIndexLoaded;
+    const [persisted, rootMeta] = await Promise.all([
+      loadPersisted ? readPersistedActiveIndex(this.root) : Promise.resolve(undefined),
+      stat(this.root, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return undefined;
+        throw error;
+      }),
+    ]);
+    if (loadPersisted) {
       this.persistedIndexLoaded = true;
-      const persisted = await readPersistedActiveIndex(this.root);
       if (persisted) {
         for (const [session, entry] of persisted) {
           if (!this.knownSessions.has(session)) {
@@ -1225,16 +1261,16 @@ export class HostCheckpoints {
             this.persistedIndexDirty = true;
           }
         }
+        for (const session of this.knownSessions.keys()) {
+          if (!persisted.has(session)) {
+            this.persistedIndexDirty = true;
+            break;
+          }
+        }
       } else {
         this.persistedIndexDirty = true;
       }
     }
-    const rootMeta = await stat(this.root, { bigint: true }).catch(
-      (error: NodeJS.ErrnoException) => {
-        if (error.code === "ENOENT") return undefined;
-        throw error;
-      },
-    );
     if (!rootMeta) {
       this.stopActiveWatcher();
       this.knownSessions.clear();
@@ -1463,17 +1499,27 @@ export class HostCheckpoints {
       .catch(() => {});
     return result;
   }
-  private async activeCandidates(session: string, cwd: string, verify = true): Promise<string[]> {
+  private async activeCandidates(
+    session: string,
+    cwd: string,
+    verify = true,
+    includeLeases = true,
+  ): Promise<string[]> {
     await this.refreshActiveIndex(verify);
     const candidates = new Set([
       ...[...this.legacyActive].filter(([, root]) => overlap(cwd, root)).map(([id]) => id),
-      ...(await this.leases.sessions("host", cwd)),
+      ...(includeLeases ? await this.leases.sessions("host", cwd) : []),
     ]);
     candidates.delete(session);
     return [...candidates];
   }
-  private async hasActiveOverlap(session: string, cwd: string, verify = true): Promise<boolean> {
-    for (const other of await this.activeCandidates(session, cwd, verify)) {
+  private async hasActiveOverlap(
+    session: string,
+    cwd: string,
+    verify = true,
+    includeLeases = true,
+  ): Promise<boolean> {
+    for (const other of await this.activeCandidates(session, cwd, verify, includeLeases)) {
       const record = await this.loadReadOnly(other);
       if (!record?.active) {
         this.legacyActive.delete(other);
@@ -1959,32 +2005,52 @@ export class HostCheckpoints {
   private async retireResolved(
     session: string,
     record: Record,
+    signal?: AbortSignal,
   ): Promise<string | null | undefined> {
     if (record.noGit || record.active || !Object.keys(record.files).length) return undefined;
-    const currentHead = await head(record.cwd);
+    const currentHead = await head(record.cwd, signal);
     if (!currentHead || currentHead === record.head) return currentHead;
     // Include staged and unstaged changes. Only checkpoint membership changes;
     // the real index and working files remain untouched.
     const recorded = Object.entries(record.files);
-    for (const [path] of recorded) await safeGitPath(record.cwd, path);
+    const dirVerified = new Map<string, Promise<void>>([[record.cwd, Promise.resolve()]]);
+    await forEachConcurrent(recorded, 16, async ([path]) => {
+      signal?.throwIfAborted();
+      await verifyGitPath(record.cwd, path, dirVerified);
+    });
     const [tracked, others, entries] = await Promise.all([
-      git(record.cwd, [
-        "diff",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--no-renames",
-        "--relative",
-        "--name-only",
-        "-z",
-        currentHead,
-        "--",
-        ".",
-      ]),
-      git(record.cwd, ["ls-files", "--others", "--exclude-standard", "-z", "--", "."]),
+      git(
+        record.cwd,
+        [
+          "diff",
+          "--no-ext-diff",
+          "--no-textconv",
+          "--no-renames",
+          "--relative",
+          "--name-only",
+          "-z",
+          currentHead,
+          "--",
+          ".",
+        ],
+        undefined,
+        undefined,
+        false,
+        signal,
+      ),
+      git(
+        record.cwd,
+        ["ls-files", "--others", "--exclude-standard", "-z", "--", "."],
+        undefined,
+        undefined,
+        false,
+        signal,
+      ),
       committedEntries(
         record.cwd,
         currentHead,
         recorded.map(([path]) => path),
+        signal,
       ),
     ]);
     const pending = new Set(tracked.toString().split("\0").filter(Boolean));
@@ -1995,36 +2061,56 @@ export class HostCheckpoints {
       if (same(pair.after, committed) || (!pending.has(path) && (pair.before || committed)))
         resolved.push(path);
     }
-    if (!resolved.length || (await head(record.cwd)) !== currentHead) return currentHead;
+    if (!resolved.length || (await head(record.cwd, signal)) !== currentHead) return currentHead;
+    signal?.throwIfAborted();
     this.tokenCache.delete(record);
     this.dropCachedRecord(session);
     for (const path of resolved) delete record.files[path];
     await this.save(session, record);
     return currentHead;
   }
-  private async restorable(record: Record, path: string, pair: Pair) {
+  private async restorable(
+    record: Record,
+    path: string,
+    pair: Pair,
+    dirVerified?: Map<string, Promise<void>>,
+    expectedAfter?: Buffer,
+  ) {
     if (
       !pair.exact ||
       [pair.before, pair.after].some((blob) => blob && !["100644", "100755"].includes(blob.mode))
     )
       return false;
     try {
-      const abs = await safeGitPath(record.cwd, path);
+      let abs: string;
+      if (dirVerified) {
+        if (typeof path !== "string" || path.split(/[\\/]/).includes("..")) return false;
+        abs = workspacePath(record.cwd, path);
+      } else {
+        abs = await safeGitPath(record.cwd, path);
+      }
       if (await this.fileHistory.isHostOwned(record.cwd, path)) return false;
       const meta = await lstat(abs).catch((e: NodeJS.ErrnoException) => {
         if (e.code === "ENOENT") return undefined;
         throw e;
       });
-      if (!meta) return pair.rawAfter === undefined && !pair.after;
+      if (!meta) {
+        if (dirVerified) await verifyExistingAncestor(record.cwd, dirname(abs), dirVerified);
+        return pair.rawAfter === undefined && !pair.after;
+      }
       if (!meta.isFile() || meta.isSymbolicLink() || meta.size > MAX_BYTES) return false;
       if (pair.rawAfter === undefined || !pair.after) return false;
       if (process.platform !== "win32") {
         const mode = meta.mode & 0o111 ? "100755" : "100644";
         if (mode !== pair.after.mode) return false;
       }
-      if (meta.size !== base64DecodedLength(pair.rawAfter)) return false;
+      const expectedSize = expectedAfter
+        ? expectedAfter.length
+        : base64DecodedLength(pair.rawAfter);
+      if (meta.size !== expectedSize) return false;
+      if (dirVerified) await verifyDirectory(record.cwd, dirname(abs), dirVerified);
       const current = await readFile(abs);
-      return Buffer.compare(current, Buffer.from(pair.rawAfter, "base64")) === 0;
+      return Buffer.compare(current, expectedAfter ?? Buffer.from(pair.rawAfter, "base64")) === 0;
     } catch {
       return false;
     }
@@ -2079,7 +2165,7 @@ export class HostCheckpoints {
           }
         }
         const result = await this.withOverlapGate(
-          [cwd],
+          [canonicalCwd],
           "shared",
           async (waited) => {
             signal?.throwIfAborted();
@@ -2099,42 +2185,75 @@ export class HostCheckpoints {
                 throw new Error(
                   "Workspace checkpoint is still recording this turn [CHECKPOINT_RECORDING]",
                 );
-              const currentHead = await this.retireResolved(session, record);
+              type Speculative<T> = { ok: true; value: T } | { ok: false; error: unknown };
+              const settle = <T>(work: Promise<T>): Promise<Speculative<T>> =>
+                work.then(
+                  (value) => ({ ok: true as const, value }),
+                  (error: unknown) => ({ ok: false as const, error }),
+                );
+              const hasEntries = Object.keys(record.files).length > 0;
+              // Run lease and legacy active-index checks alongside HEAD resolution when the
+              // checkpoint has files and is not already shared; errors only surface if undo
+              // safety is still needed after retirement.
+              const safetyCheck =
+                hasEntries && !record.shared
+                  ? Promise.all([
+                      settle(this.leases.active(record.cwd)),
+                      settle(this.hasActiveOverlap(session, record.cwd, false, false)),
+                    ])
+                  : undefined;
+              const currentHead = await this.retireResolved(session, record, signal);
               const entries = Object.entries(record.files);
               if (!entries.length)
                 return {
                   files: [],
                   expectedCheckpoint: await this.cachedCheckpointToken(record, generation),
                 };
-              const resolvedHead = currentHead !== undefined ? currentHead : await head(record.cwd);
-              const safe =
-                !record.shared &&
-                record.head === resolvedHead &&
-                !(await this.leases.active(record.cwd)) &&
-                !(await this.hasActiveOverlap(session, record.cwd, false));
+              const tokenPromise = this.cachedCheckpointToken(record, generation);
+              void tokenPromise.catch(() => undefined);
+              const resolvedHead =
+                currentHead !== undefined ? currentHead : await head(record.cwd, signal);
+              let safe = !record.shared && record.head === resolvedHead;
+              if (safe) {
+                const [leaseResult, overlapResult] = safetyCheck
+                  ? await safetyCheck
+                  : await Promise.all([
+                      settle(this.leases.active(record.cwd)),
+                      settle(this.hasActiveOverlap(session, record.cwd, false, false)),
+                    ]);
+                if (!leaseResult.ok) throw leaseResult.error;
+                if (leaseResult.value) {
+                  safe = false;
+                } else {
+                  if (!overlapResult.ok) throw overlapResult.error;
+                  safe = !overlapResult.value;
+                }
+              }
               // Bounded concurrency keeps blob reads and fallback diffs from spawning all at once,
               // and one prefix lookup serves every file that still needs `git cat-file --filters`.
               let prefixLookup: Promise<string> | undefined;
-              const prefix = () => (prefixLookup ??= repositoryPrefix(record.cwd));
+              const prefix = () => (prefixLookup ??= repositoryPrefix(record.cwd, signal));
+              const dirVerified = new Map<string, Promise<void>>([[record.cwd, Promise.resolve()]]);
               // Filled by index so the result keeps the record's file order under concurrency.
               const files: CheckpointStatus["files"] = [];
               await forEachConcurrent(entries, STATUS_CONCURRENCY, async ([path, pair], index) => {
                 signal?.throwIfAborted();
-                const stats = pair.exact
-                  ? await this.statsForPair(record.cwd, path, pair, prefix)
-                  : { additions: 0, deletions: 0 };
+                const { stats, decodedAfter } = pair.exact
+                  ? await this.statsForPairWithAfter(record.cwd, path, pair, prefix, signal)
+                  : { stats: { additions: 0, deletions: 0 }, decodedAfter: undefined };
                 files[index] = {
                   path: resolve(record.cwd, path),
                   relative: path,
                   status: !pair.before ? "untracked" : !pair.after ? "deleted" : "modified",
                   exact: pair.exact,
-                  undoable: safe && (await this.restorable(record, path, pair)),
+                  undoable:
+                    safe && (await this.restorable(record, path, pair, dirVerified, decodedAfter)),
                   ...stats,
                 };
               });
               return {
                 files,
-                expectedCheckpoint: await this.cachedCheckpointToken(record, generation),
+                expectedCheckpoint: await tokenPromise,
               };
             } finally {
               timings.computeMs += elapsedSince(computeAt);
@@ -2142,6 +2261,7 @@ export class HostCheckpoints {
           },
           timings,
           signal,
+          true,
         );
         this.finishTimings(timings, "ok");
         return result;
@@ -2179,21 +2299,39 @@ export class HostCheckpoints {
     blob: Blob,
     raw?: string,
     prefix?: () => Promise<string>,
+    signal?: AbortSignal,
   ) {
     if (raw !== undefined) return Buffer.from(raw, "base64");
     if (!blob) return Buffer.alloc(0);
     // Gitlinks (mode 160000) point to a commit in a nested repository, not an object in this repo.
     if (blob.mode === "160000") return Buffer.from(`Subproject commit ${blob.oid}\n`);
-    const size = Number((await git(cwd, ["cat-file", "-s", blob.oid])).toString());
+    const size = Number(
+      (
+        await git(cwd, ["cat-file", "-s", blob.oid], undefined, undefined, false, signal)
+      ).toString(),
+    );
     if (size > MAX_BYTES) throw new CheckpointTooLarge();
     // cat-file's filter path is repository-relative, unlike our checkpoint paths.
-    const repositoryPath = await (prefix?.() ?? repositoryPrefix(cwd));
-    return git(cwd, ["cat-file", "--filters", `--path=${repositoryPath}${path}`, blob.oid]);
+    const repositoryPath = await (prefix?.() ?? repositoryPrefix(cwd, signal));
+    return git(
+      cwd,
+      ["cat-file", "--filters", `--path=${repositoryPath}${path}`, blob.oid],
+      undefined,
+      undefined,
+      false,
+      signal,
+    );
   }
-  private async loadSides(cwd: string, path: string, pair: Pair, prefix?: () => Promise<string>) {
+  private async loadSides(
+    cwd: string,
+    path: string,
+    pair: Pair,
+    prefix?: () => Promise<string>,
+    signal?: AbortSignal,
+  ) {
     const sides = await Promise.all([
-      this.contents(cwd, path, pair.before, pair.rawBefore, prefix),
-      this.contents(cwd, path, pair.after, pair.rawAfter, prefix),
+      this.contents(cwd, path, pair.before, pair.rawBefore, prefix, signal),
+      this.contents(cwd, path, pair.after, pair.rawAfter, prefix, signal),
     ]).catch((e: unknown) => {
       if (e instanceof CheckpointTooLarge) return undefined;
       throw e;
@@ -2217,6 +2355,7 @@ export class HostCheckpoints {
   private async gitNumstat(
     original: Buffer,
     current: Buffer,
+    signal?: AbortSignal,
   ): Promise<{ additions: number; deletions: number }> {
     // Git computes the actual counts on two private files; no real index is used.
     const scratch = join(this.root, `diff-${randomUUID()}`);
@@ -2239,7 +2378,7 @@ export class HostCheckpoints {
             join(scratch, "before"),
             join(scratch, "after"),
           ],
-          { encoding: "utf8", windowsHide: true, timeout: 60_000, maxBuffer: 1024 * 1024 },
+          { encoding: "utf8", windowsHide: true, timeout: 60_000, maxBuffer: 1024 * 1024, signal },
         )
         .catch((e: { code?: number; stdout?: string }) => {
           if (e.code === 1) return { stdout: e.stdout ?? "" };
@@ -2254,26 +2393,30 @@ export class HostCheckpoints {
       await rm(scratch, { recursive: true, force: true });
     }
   }
-  private async statsForPair(
+  private async statsForPairWithAfter(
     cwd: string,
     path: string,
     pair: Pair,
     prefix?: () => Promise<string>,
-  ): Promise<{ additions: number; deletions: number }> {
+    signal?: AbortSignal,
+  ): Promise<{ stats: { additions: number; deletions: number }; decodedAfter?: Buffer }> {
     const cached = this.diffStatsCache.get(pair);
-    if (cached) return cached;
-    const loaded = await this.loadSides(cwd, path, pair, prefix);
+    if (cached) return { stats: cached };
+    const loaded = await this.loadSides(cwd, path, pair, prefix, signal);
     const stats =
       loaded.tooLarge || loaded.binary
         ? { additions: 0, deletions: 0 }
         : (diffLineStats(loaded.original, loaded.current) ??
-          (await this.gitNumstat(loaded.original, loaded.current)));
+          (await this.gitNumstat(loaded.original, loaded.current, signal)));
     if (
       (!pair.before || pair.rawBefore !== undefined) &&
       (!pair.after || pair.rawAfter !== undefined)
     )
       this.diffStatsCache.set(pair, stats);
-    return stats;
+    return {
+      stats,
+      decodedAfter: !loaded.tooLarge && pair.rawAfter !== undefined ? loaded.current : undefined,
+    };
   }
   fileDiff(
     session: string,
@@ -2291,7 +2434,8 @@ export class HostCheckpoints {
         const preReadAt = monotonicNow();
         const preRecord = await this.loadReadOnly(session);
         timings.readMs += elapsedSince(preReadAt);
-        if (!preRecord || preRecord.cwd !== (await realpath(cwd))) {
+        const canonicalCwd = preRecord ? await realpath(cwd) : undefined;
+        if (!preRecord || preRecord.cwd !== canonicalCwd) {
           timings.fastPath = true;
           throw new Error("File has no session checkpoint");
         }
@@ -2311,7 +2455,7 @@ export class HostCheckpoints {
           }
         }
         const result = await this.withOverlapGate(
-          [cwd],
+          [canonicalCwd],
           "shared",
           async (waited) => {
             if (waited && generation !== undefined)
@@ -2357,6 +2501,8 @@ export class HostCheckpoints {
             }
           },
           timings,
+          undefined,
+          true,
         );
         this.finishTimings(timings, "ok");
         return result;
@@ -2401,7 +2547,7 @@ export class HostCheckpoints {
           (record.shared ||
             record.head !== (await head(record.cwd)) ||
             (await this.leases.active(record.cwd)) ||
-            (await this.hasActiveOverlap(session, record.cwd)))
+            (await this.hasActiveOverlap(session, record.cwd, true, false)))
         )
           throw new Error("Cannot safely undo: HEAD changed or a turn overlaps this checkout");
         const writes: { path: string; abs: string; pair: Pair; bytes: Buffer }[] = [];

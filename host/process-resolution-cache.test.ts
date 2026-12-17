@@ -103,3 +103,87 @@ it("does not republish a remembered result when resolution is cleared during ori
     f.cleanup();
   }
 });
+
+it("remembers rejected ambiguous launchers by file signature until replaced", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "bycoda-cursor-reject-cache-"));
+  const candidate = join(directory, process.platform === "win32" ? "agent.exe" : "agent");
+  writeFileSync(candidate, Buffer.alloc(128 * 1024, "x"));
+  chmodSync(candidate, 0o755);
+  clearProviderResolution();
+  vi.stubEnv("PATH", directory);
+  vi.mocked(createReadStream).mockClear();
+  try {
+    await expect(resolveProvider("cursor")).rejects.toThrow("not installed");
+    const firstReads = vi
+      .mocked(createReadStream)
+      .mock.calls.filter(([path]) => String(path) === candidate).length;
+    expect(firstReads).toBe(1);
+
+    // Repeating the probe skips re-reading the unchanged non-Cursor binary.
+    await expect(resolveProvider("cursor")).rejects.toThrow("not installed");
+    const secondReads = vi
+      .mocked(createReadStream)
+      .mock.calls.filter(([path]) => String(path) === candidate).length;
+    expect(secondReads).toBe(1);
+
+    // Replacing the file with a real Cursor launcher invalidates the negative identity entry.
+    renameSync(candidate, join(directory, "unrelated-agent"));
+    writeFileSync(candidate, "#!/bin/sh\n# cursor-agent launcher\n");
+    chmodSync(candidate, 0o755);
+    expect(await resolveProvider("cursor")).toBe(candidate);
+  } finally {
+    clearProviderResolution();
+    vi.unstubAllEnvs();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it("deduplicates normalized PATH entries and caches verified Pi launchers without rescanning", async () => {
+  const root = mkdtempSync(join(tmpdir(), "bycoda-pi-cache-"));
+  const firstDir = join(root, "first");
+  const secondDir = join(root, "second");
+  const pkgRoot = join(firstDir, "node_modules", "@earendil-works", "pi-coding-agent");
+  const entry = join(pkgRoot, "dist", "cli.js");
+  const windows = process.platform === "win32";
+  const candidate = join(firstDir, windows ? "pi.cmd" : "pi");
+  const later = join(secondDir, windows ? "pi.cmd" : "pi");
+  const { mkdirSync } = await import("node:fs");
+  mkdirSync(join(entry, ".."), { recursive: true });
+  mkdirSync(secondDir, { recursive: true });
+  writeFileSync(
+    join(pkgRoot, "package.json"),
+    JSON.stringify({ name: "@earendil-works/pi-coding-agent", bin: { pi: "dist/cli.js" } }),
+  );
+  writeFileSync(entry, "// pi entry");
+  writeFileSync(
+    candidate,
+    windows
+      ? '@ECHO off\r\nSET "_prog=node"\r\n"%_prog%" "%dp0%\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\cli.js" %*\r\n'
+      : "#!/bin/sh\n# pi-coding-agent\n",
+  );
+  writeFileSync(later, windows ? "@ECHO off\r\n" : "#!/bin/sh\n# pi-coding-agent\n");
+  chmodSync(candidate, 0o755);
+  chmodSync(later, 0o755);
+  clearProviderResolution();
+  const sep = windows ? ";" : ":";
+  vi.stubEnv(
+    "PATH",
+    windows
+      ? [`"${firstDir}\\"`, `${firstDir.toUpperCase()}\\`, secondDir].join(sep)
+      : [firstDir, firstDir, secondDir].join(sep),
+  );
+  vi.mocked(createReadStream).mockClear();
+  try {
+    expect(await resolveProvider("pi")).toBe(candidate);
+    expect(await resolveProvider("pi")).toBe(candidate);
+    expect(await resolveProvider("pi")).toBe(candidate);
+    // Cached after the first resolution: createReadStream only ran once.
+    expect(
+      vi.mocked(createReadStream).mock.calls.filter(([path]) => String(path) === candidate),
+    ).toHaveLength(1);
+  } finally {
+    clearProviderResolution();
+    vi.unstubAllEnvs();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -1,7 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-const mock = vi.hoisted(() => ({ exec: vi.fn(), launch: vi.fn(), profile: vi.fn() }));
+const mock = vi.hoisted(() => ({
+  exec: vi.fn(),
+  launch: vi.fn(),
+  codexNative: vi.fn(),
+  profile: vi.fn(),
+}));
 vi.mock("../../src/shared/lib/processExecution.node", () => ({ execFileAsync: mock.exec }));
-vi.mock("../process", () => ({ providerLaunch: mock.launch }));
+vi.mock("../process", () => ({
+  providerLaunch: mock.launch,
+  codexNativeBinary: mock.codexNative,
+}));
 vi.mock("./provider-accounts", () => ({ providerAccountEnvironment: mock.profile }));
 import {
   parseProviderAuthStatus,
@@ -13,6 +21,7 @@ import {
 beforeEach(() => {
   vi.clearAllMocks();
   mock.launch.mockImplementation(async (command, args) => ({ command, args }));
+  mock.codexNative.mockResolvedValue(undefined);
   mock.profile.mockResolvedValue(null);
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -43,6 +52,23 @@ describe("provider authentication discovery", () => {
     expect(await providerAuthStatus("codex", "C:/fixture/codex.exe")).toBe("unknown");
     expect(await providerAuthStatus("pi", "C:/fixture/pi.exe")).toBe("unknown");
     expect(mock.exec).toHaveBeenCalledTimes(2);
+  });
+  it("runs the native Windows codex.exe directly for login status when available", async () => {
+    const script = "C:/npm/node_modules/@openai/codex/bin/codex.js";
+    const nativeExe =
+      "C:/npm/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe";
+    mock.launch.mockResolvedValueOnce({
+      command: process.execPath,
+      args: [script, "login", "status"],
+    });
+    mock.codexNative.mockResolvedValueOnce(nativeExe);
+    mock.exec.mockResolvedValueOnce({ stdout: "", stderr: "Logged in using ChatGPT\n" });
+    expect(await providerAuthStatus("codex", "C:/npm/codex.cmd")).toBe("signedIn");
+    expect(mock.exec).toHaveBeenCalledWith(
+      nativeExe,
+      ["login", "status"],
+      expect.objectContaining({ windowsHide: true, timeout: 10_000 }),
+    );
   });
   it("reads explicit Claude login status rather than assuming cached identity is signed in", () => {
     expect(parseProviderAuthStatus("claude", true, '{"loggedIn":true}', "")).toBe("signedIn");

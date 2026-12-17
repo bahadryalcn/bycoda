@@ -44,6 +44,13 @@ it("falls back to stream-json for an older or unreadable CLI", async () => {
         throw new Error("timed out");
       }),
     ).resolves.toMatchObject({ transport: "stream-json" });
+    // A transient timeout is not cached permanently; a healthy retry recovers ACP.
+    await expect(
+      antigravityLaunch(broken.path, "win32", async () => HELP_WITH_ACP),
+    ).resolves.toEqual({
+      transport: "acp",
+      args: ["acp"],
+    });
   } finally {
     old.cleanup();
     broken.cleanup();

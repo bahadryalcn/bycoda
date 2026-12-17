@@ -404,4 +404,45 @@ describe("HarnessUpdateNotice", () => {
       act(() => root.unmount());
     }
   });
+
+  it("serializes cold-launch binary inspections across six installed updatable providers", async () => {
+    vi.resetModules();
+    claimed = false;
+    const sixInstalled = ["claude", "codex", "grok", "opencode", "pi", "omp"] as const;
+    const availability = await import("../../../integrations/harness/core/availability");
+    vi.spyOn(availability, "isHarnessAvailable").mockImplementation((id) =>
+      (sixInstalled as readonly string[]).includes(id),
+    );
+    const child = await import("../../../integrations/harness/core/child");
+    let activeInspects = 0;
+    let peakInspects = 0;
+    const inspectedOrder: string[] = [];
+    vi.mocked(child.inspectHarnessBinary).mockImplementation(async (provider) => {
+      activeInspects += 1;
+      peakInspects = Math.max(peakInspects, activeInspects);
+      inspectedOrder.push(provider);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      activeInspects -= 1;
+      return { path: `/bin/${provider}`, version: "1.0.0" };
+    });
+
+    const { HarnessUpdateNotice: Notice } = await import("./HarnessUpdateNotice");
+    const { getHarnessUpdateSnapshot: snapshot } = await import("../model/harnessUpdateActions");
+    const root = createRoot(document.createElement("div"));
+    try {
+      await act(async () => {
+        root.render(createElement(Notice));
+      });
+      await act(async () => {
+        await vi.waitFor(() => {
+          expect(snapshot().checks).toHaveLength(6);
+        });
+      });
+      expect(peakInspects).toBe(1);
+      expect(inspectedOrder).toEqual([...sixInstalled]);
+    } finally {
+      act(() => root.unmount());
+      vi.restoreAllMocks();
+    }
+  });
 });

@@ -1299,15 +1299,19 @@ async function resolveHarnessBinary(
   provider: ConfigurableBinaryProvider,
   binaryPath?: string | null,
 ): Promise<ResolvedHarnessBinary> {
-  const configuredPath =
-    binaryPath === undefined ? runtimeProviderBinaryPath(provider) : binaryPath?.trim();
   if (provider === "acp")
     throw new Error("Select a configured ACP agent instead of resolving a provider binary");
-  if (!backend)
+  if (!backend) {
+    // The Host owns its active binary overrides; omit `binaryPath` unless explicitly supplied so
+    // cold startup neither races `binary.paths.read` nor misses the Host's shared per-provider key.
+    const explicitPath = binaryPath === undefined ? undefined : binaryPath?.trim();
     return hostCommand("binary.resolve", {
       provider,
-      ...(configuredPath ? { binaryPath: configuredPath } : {}),
+      ...(explicitPath ? { binaryPath: explicitPath } : {}),
     });
+  }
+  const configuredPath =
+    binaryPath === undefined ? runtimeProviderBinaryPath(provider) : binaryPath?.trim();
   if (configuredPath) {
     return invoke("harness_resolve_configured", {
       provider,

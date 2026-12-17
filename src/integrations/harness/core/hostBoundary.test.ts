@@ -76,8 +76,7 @@ function pollAnswer(id: string, after: number): ProviderOperationPoll {
     : { state: "done", result: script.result ?? null, progress, next };
 }
 
-beforeAll(() => {
-  registerBuiltinHarnesses();
+function installDefaultHostCommand(): void {
   configureHostCommand(async <T>(command: string, args?: Record<string, unknown>) => {
     host.commands.push(command);
     switch (command) {
@@ -104,6 +103,11 @@ beforeAll(() => {
         throw new Error(`Unexpected Host command ${command}`);
     }
   });
+}
+
+beforeAll(() => {
+  registerBuiltinHarnesses();
+  installDefaultHostCommand();
   configureHostRequest(async <T>(method: string) => {
     host.requests.push(method);
     return [{ id: "agent", name: "Agent" }] as T;
@@ -185,6 +189,107 @@ describe("provider work from the window", () => {
     expect(catalogModelsFor("codex").map((model) => model.id)).toContain("codex:host-model");
   });
 
+  it("coalesces concurrent routine catalog refreshes on the Host while keeping force refreshes fresh", async () => {
+    let releaseFirst!: () => void;
+    let starts = 0;
+    const gate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    host.script = () => {
+      starts += 1;
+      return {
+        result: {
+          live: true,
+          models: [
+            {
+              id: `grok:model-${starts}`,
+              harness: "grok",
+              name: `Grok ${starts}`,
+              nativeId: `model-${starts}`,
+            },
+          ],
+        },
+      };
+    };
+    const originalCommand = host.commands;
+    configureHostCommand(async <T>(command: string, args?: Record<string, unknown>) => {
+      originalCommand.push(command);
+      if (command === "provider.start") {
+        const operation = (args as { operation: ProviderOperation }).operation;
+        host.started.push(operation);
+        const id = `00000000-0000-4000-8000-${String(pending.size + 100).padStart(12, "0")}`;
+        pending.set(id, { operation, polls: 0 });
+        return { id } as T;
+      }
+      if (command === "provider.poll") {
+        const { id, after } = args as { id: string; after: number };
+        if (id.endsWith("100")) await gate;
+        return pollAnswer(id, after) as T;
+      }
+      if (command === "binary.resolve") {
+        return { path: "/bin/cli" } as T;
+      }
+      if (command === "provider.cancel") return true as T;
+      throw new Error(`Unexpected Host command ${command}`);
+    });
+    try {
+      const first = refreshHarnessCatalogsStrict(["grok"]);
+      const second = refreshHarnessCatalogsStrict(["grok"]);
+      await vi.waitFor(() => expect(host.commands).toContain("provider.poll"));
+      expect(host.started).toHaveLength(1);
+      await refreshHarnessCatalogsStrict(["grok"], { force: true });
+      expect(host.started).toHaveLength(2);
+      expect(catalogModelsFor("grok").map((model) => model.id)).toContain("grok:model-1");
+      releaseFirst();
+      const [firstProbed, secondProbed] = await Promise.all([first, second]);
+      expect([...firstProbed]).toEqual(["grok"]);
+      expect([...secondProbed]).toEqual(["grok"]);
+
+      expect(catalogModelsFor("grok").map((model) => model.id)).toContain("grok:model-1");
+    } finally {
+      releaseFirst();
+      installDefaultHostCommand();
+    }
+  });
+
+  it("lets the Host resolve its active binary without forwarding cached renderer overrides", async () => {
+    const resolveCalls: Array<Record<string, unknown> | undefined> = [];
+    const { initializeProviderBinaryPaths, runtimeProviderBinaryPath } =
+      await import("../../../features/providers/model/providerBinaryPaths");
+    const { resolveCodexBinary } = await import("./child");
+    configureHostCommand(async <T>(command: string, args?: Record<string, unknown>) => {
+      host.commands.push(command);
+      if (command === "binary.paths.read") {
+        return {
+          saved: { codex: "/saved/codex" },
+          active: { codex: "/active/codex" },
+        } as T;
+      }
+      if (command === "binary.resolve") {
+        resolveCalls.push(args);
+        return { path: "/active/codex" } as T;
+      }
+      throw new Error(`Unexpected Host command ${command}`);
+    });
+    try {
+      await initializeProviderBinaryPaths();
+      expect(runtimeProviderBinaryPath("codex")).toBe("/active/codex");
+      await resolveCodexBinary();
+      await resolveCodexBinary("/explicit/codex");
+      expect(resolveCalls).toEqual([
+        { provider: "codex" },
+        { provider: "codex", binaryPath: "/explicit/codex" },
+      ]);
+    } finally {
+      configureHostCommand(async <T>(command: string) => {
+        if (command === "binary.paths.read") return { saved: {}, active: {} } as T;
+        return undefined as T;
+      });
+      await initializeProviderBinaryPaths();
+      installDefaultHostCommand();
+    }
+  });
+
   it("names the owner's default account to the Host's catalog probe", async () => {
     // The Host cannot read the window's account list, so the probe must carry the account.
     const stored = new Map<string, string>();
@@ -207,6 +312,17 @@ describe("provider work from the window", () => {
       expect(host.started).toEqual([
         { name: "catalog.refresh", harness: "claude", accountId: "work" },
       ]);
+      host.script = () => {
+        setDefaultProviderAccount("claude", "default");
+        return {
+          result: {
+            live: true,
+            models: [{ id: "claude:late", harness: "claude", name: "Late", nativeId: "late" }],
+          },
+        };
+      };
+      await refreshHarnessCatalogsStrict(["claude"], { force: true });
+      expect(catalogModelsFor("claude").map((model) => model.id)).not.toContain("claude:late");
     } finally {
       vi.unstubAllGlobals();
     }

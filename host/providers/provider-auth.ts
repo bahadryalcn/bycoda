@@ -1,6 +1,6 @@
 import { execFileAsync as exec } from "../../src/shared/lib/processExecution.node";
 import { homedir } from "node:os";
-import { providerLaunch } from "../process";
+import { codexNativeBinary, providerLaunch } from "../process";
 import { providerAccountEnvironment } from "./provider-accounts";
 
 /** Return only a status, never the CLI output (Codex may include API-key details). */
@@ -69,7 +69,16 @@ export async function providerAuthStatus(provider: string, command: string, acco
   const profile = await providerAccountEnvironment({ provider, id: accountId });
   const env = { ...process.env, ...profile?.set };
   for (const name of profile?.remove ?? []) delete env[name];
-  const launch = await providerLaunch(command, args);
+  let launch = await providerLaunch(command, args);
+  if (
+    provider === "codex" &&
+    launch.command === process.execPath &&
+    launch.args[0] &&
+    typeof codexNativeBinary === "function"
+  ) {
+    const nativeCodex = await codexNativeBinary(launch.args[0]);
+    if (nativeCodex) launch = { command: nativeCodex, args };
+  }
   try {
     const { stdout, stderr } = await exec(launch.command, launch.args, {
       cwd: homedir(),

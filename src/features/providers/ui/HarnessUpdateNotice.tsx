@@ -87,7 +87,8 @@ async function checkBykitLaunchUpdate(): Promise<BykitUpdate | null> {
 async function runLaunchCheck(): Promise<LaunchUpdateCheck> {
   if (!(await claimLaunchHarnessUpdateCheck())) return { harnesses: [], bykit: null };
   const [harnesses, bykit] = await Promise.all([
-    checkInstalledHarnessVersions()
+    // Serialize unprompted launch version checks so cold boot never spawns every CLI's `--version` at once.
+    checkInstalledHarnessVersions({ serialInspections: true })
       .then((checks) =>
         pendingHarnessUpdates(checks).filter((update) => isPickerProviderVisible(update.harness)),
       )

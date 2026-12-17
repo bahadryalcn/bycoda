@@ -1,4 +1,5 @@
 import { stat } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 import { errorText } from "../../src/shared/lib/errors";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
@@ -11,7 +12,8 @@ import type {
   HarnessCommandParams,
   HarnessResolvedBinary,
 } from "../../src/shared/model/host-contracts/harness-command";
-import { providerLaunch } from "../process";
+import { codexNativeBinary, providerLaunch } from "../process";
+import { readStateFile, writeFileAtomic } from "../storage/atomic-write";
 import { removeProviderAccountCredentials } from "./account-credentials";
 import { ProviderBinaryPaths } from "./binary-paths";
 import { readProviderTextFile } from "./provider-files";
@@ -38,16 +40,124 @@ const BACKEND_DEADLINE_MS = 15_000;
 const VERSION_DEADLINE_MS = 10_000;
 const VERSION_MAX_BYTES = 256 * 1024;
 const ERROR_MAX_CHARS = 500;
-const INSPECT_CACHE_TTL_MS = 60_000;
+const INSPECT_CACHE_FILE = "binary-inspect-cache.json";
+const INSPECT_CACHE_VERSION = 1;
+const INSPECT_CACHE_TTL_MS = 24 * 60 * 60_000;
+const INSPECT_CACHE_FUTURE_SKEW_MS = 60_000;
 const MAX_INSPECT_CACHE = 32;
+/** Cap concurrent cold `--version` spawns so Windows Defender stays unsaturated and `hostGitExec`'s default lane keeps slots free for Git/checkpoints. */
+const INSPECT_EXEC_CONCURRENCY = 3;
+const SEMVER_PATTERN = /\d+\.\d+\.\d+/;
+
+type CachedInspectEntry = {
+  at: number;
+  savedAt: number;
+  signature: string;
+  result: HarnessBinaryInspection;
+};
+
+type PersistedInspectEntry = {
+  path: string;
+  signature: string;
+  version: string;
+  savedAt: number;
+};
+
+type PersistedInspectCache = {
+  version: number;
+  entries: Record<string, PersistedInspectEntry>;
+};
 
 async function binaryFileSignature(path: string): Promise<string | undefined> {
   try {
     const info = await stat(path, { bigint: true });
+    if (!info.isFile()) return undefined;
     return [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(":");
   } catch {
     return undefined;
   }
+}
+
+async function findEnclosingPackageManifest(filePath: string): Promise<string | undefined> {
+  if (!/[\\/]node_modules[\\/]/i.test(filePath)) return undefined;
+  let dir = dirname(filePath);
+  for (let hop = 0; hop < 4; hop += 1) {
+    if (basename(dir).toLowerCase() === "node_modules") return undefined;
+    const manifest = join(dir, "package.json");
+    if (await binaryFileSignature(manifest)) return manifest;
+    const parent = dirname(dir);
+    if (parent === dir) return undefined;
+    dir = parent;
+  }
+  return undefined;
+}
+
+/**
+ * Signatures every file in the launch chain (launcher, shim target/script, optional native binary,
+ * and enclosing npm `package.json`) so an in-place package upgrade invalidates cached versions even
+ * when the `.cmd` shim itself is untouched.
+ */
+async function inspectLaunchSignature(
+  resolvedPath: string,
+  launch: { command: string; args: string[] },
+  nativeTarget?: string,
+): Promise<string | undefined> {
+  const extras = new Set<string>();
+  const addExtra = (candidate?: string) => {
+    if (!candidate || candidate === resolvedPath || !isAbsolute(candidate)) return;
+    extras.add(candidate);
+  };
+  if (launch.command !== process.execPath) addExtra(launch.command);
+  const scriptArg = launch.args.length >= 2 ? launch.args[0] : undefined;
+  if (scriptArg && scriptArg !== "--version") addExtra(scriptArg);
+  addExtra(nativeTarget);
+  const manifestAnchor =
+    scriptArg ?? (launch.command !== process.execPath ? launch.command : undefined);
+  const manifest = manifestAnchor ? await findEnclosingPackageManifest(manifestAnchor) : undefined;
+  addExtra(manifest);
+  const paths = [resolvedPath, ...extras];
+  const signatures = await Promise.all(paths.map(binaryFileSignature));
+  if (signatures.some((sig) => !sig)) return undefined;
+  return signatures.join("|");
+}
+
+function parsePersistedInspectCache(text: string): PersistedInspectCache {
+  const parsed: unknown = JSON.parse(text);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+    throw new Error("Invalid binary inspect cache");
+  const record = parsed as { version?: unknown; entries?: unknown };
+  if (
+    record.version !== INSPECT_CACHE_VERSION ||
+    !record.entries ||
+    typeof record.entries !== "object" ||
+    Array.isArray(record.entries)
+  )
+    throw new Error("Unsupported binary inspect cache format");
+  const entries: Record<string, PersistedInspectEntry> = {};
+  for (const [key, value] of Object.entries(record.entries as Record<string, unknown>)) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) continue;
+    const entry = value as Record<string, unknown>;
+    if (
+      typeof entry.path === "string" &&
+      entry.path.length > 0 &&
+      typeof entry.signature === "string" &&
+      entry.signature.length > 0 &&
+      typeof entry.version === "string" &&
+      entry.version.length <= 200 &&
+      SEMVER_PATTERN.test(entry.version) &&
+      typeof entry.savedAt === "number" &&
+      Number.isFinite(entry.savedAt) &&
+      entry.savedAt > 0
+    ) {
+      entries[key] = {
+        path: entry.path,
+        signature: entry.signature,
+        version: entry.version,
+        savedAt: entry.savedAt,
+      };
+    }
+  }
+  return { version: INSPECT_CACHE_VERSION, entries };
 }
 
 /**
@@ -56,14 +166,20 @@ async function binaryFileSignature(path: string): Promise<string | undefined> {
  */
 export class HarnessCommandService {
   private launchCheckClaimed = false;
+  private closed = false;
+  private readonly closeController = new AbortController();
   private readonly paths: ProviderBinaryPaths;
   private readonly operations: ProviderOperations;
+  private readonly inspectCachePath: string;
   private readonly resolving = new Map<string, Promise<HarnessResolvedBinary>>();
   private readonly inspecting = new Map<string, Promise<HarnessBinaryInspection>>();
-  private readonly inspectCache = new Map<
-    string,
-    { at: number; signature: string; result: HarnessBinaryInspection }
-  >();
+  private readonly inspectCache = new Map<string, CachedInspectEntry>();
+  private readonly invalidatedBeforeLoad = new Set<HarnessBinaryProvider>();
+  private inspectCacheLoad?: Promise<void>;
+  private persistQueue: Promise<void> = Promise.resolve();
+  private persistPending?: Promise<void>;
+  private activeInspectExecs = 0;
+  private readonly inspectExecQueue: Array<() => void> = [];
   private inspectGeneration = 0;
 
   constructor(private readonly runtime: HarnessCommandRuntime) {
@@ -71,29 +187,122 @@ export class HarnessCommandService {
     this.operations = new ProviderOperations(
       runtime.operationRunner ?? hostProviderOperationRunner,
     );
+    this.inspectCachePath = join(runtime.directory, INSPECT_CACHE_FILE);
   }
 
   /** Host shutdown: stops the provider operations still running. */
   close(): void {
+    this.closed = true;
+    this.closeController.abort(new DOMException("Host stopping", "AbortError"));
     this.operations.close();
     this.inspectGeneration++;
     this.resolving.clear();
     this.inspecting.clear();
     this.inspectCache.clear();
+    while (this.inspectExecQueue.length > 0) this.inspectExecQueue.shift()!();
   }
 
-  private invalidateInspect(provider: HarnessBinaryProvider): void {
+  private async withInspectExecSlot<T>(work: () => Promise<T>): Promise<T> {
+    while (this.activeInspectExecs >= INSPECT_EXEC_CONCURRENCY && !this.closed) {
+      await new Promise<void>((resolve) => {
+        this.inspectExecQueue.push(resolve);
+      });
+    }
+    if (this.closed) throw new DOMException("Host stopping", "AbortError");
+    this.activeInspectExecs += 1;
+    try {
+      return await work();
+    } finally {
+      this.activeInspectExecs -= 1;
+      const next = this.inspectExecQueue.shift();
+      if (next) next();
+    }
+  }
+
+  private loadInspectCache(): Promise<void> {
+    if (this.inspectCacheLoad) return this.inspectCacheLoad;
+    this.inspectCacheLoad = (async () => {
+      try {
+        const state = await readStateFile(this.inspectCachePath, parsePersistedInspectCache, {
+          quarantine: false,
+        });
+        if (state.status !== "ok" || this.closed) return;
+        const nowWall = Date.now();
+        const nowMono = monotonicNow();
+        let droppedInvalidated = false;
+        for (const [key, entry] of Object.entries(state.value.entries)) {
+          const provider = key.split("\0")[0] as HarnessBinaryProvider;
+          if (this.invalidatedBeforeLoad.has(provider)) {
+            droppedInvalidated = true;
+            continue;
+          }
+          if (
+            entry.savedAt > nowWall + INSPECT_CACHE_FUTURE_SKEW_MS ||
+            nowWall - entry.savedAt >= INSPECT_CACHE_TTL_MS
+          )
+            continue;
+          if (this.inspectCache.has(key)) continue;
+          if (this.inspectCache.size >= MAX_INSPECT_CACHE) break;
+          this.inspectCache.set(key, {
+            at: nowMono,
+            savedAt: entry.savedAt,
+            signature: entry.signature,
+            result: { path: entry.path, version: entry.version },
+          });
+        }
+        if (droppedInvalidated) await this.persistInspectCache();
+      } catch {
+        /* A missing or unreadable cache simply rebuilds from live probes. */
+      }
+    })();
+    return this.inspectCacheLoad;
+  }
+
+  private persistInspectCache(): Promise<void> {
+    if (this.closed) return Promise.resolve();
+    if (this.persistPending) return this.persistPending;
+    const write = this.persistQueue
+      .then(async () => {
+        if (this.persistPending === write) this.persistPending = undefined;
+        if (this.closed) return;
+        const entries: Record<string, PersistedInspectEntry> = {};
+        for (const [key, cached] of this.inspectCache) {
+          if (!cached.result.version || cached.result.error) continue;
+          entries[key] = {
+            path: cached.result.path,
+            signature: cached.signature,
+            version: cached.result.version,
+            savedAt: cached.savedAt,
+          };
+        }
+        const payload: PersistedInspectCache = { version: INSPECT_CACHE_VERSION, entries };
+        await writeFileAtomic(this.inspectCachePath, `${JSON.stringify(payload, null, 2)}\n`);
+      })
+      .catch(() => undefined);
+    this.persistPending = write;
+    this.persistQueue = write;
+    return write;
+  }
+
+  private async invalidateInspect(provider: HarnessBinaryProvider): Promise<void> {
     this.inspectGeneration++;
+    this.invalidatedBeforeLoad.add(provider);
     const prefix = `${provider}\0`;
     for (const key of this.resolving.keys()) {
       if (key.startsWith(prefix)) this.resolving.delete(key);
     }
+    let removed = false;
     for (const key of this.inspectCache.keys()) {
-      if (key.startsWith(prefix)) this.inspectCache.delete(key);
+      if (key.startsWith(prefix)) {
+        this.inspectCache.delete(key);
+        removed = true;
+      }
     }
     for (const key of this.inspecting.keys()) {
       if (key.startsWith(prefix)) this.inspecting.delete(key);
     }
+    if (removed) await this.persistInspectCache();
+    else await this.loadInspectCache();
   }
 
   private backend<T>(command: string, args: Record<string, unknown>, label: string): Promise<T> {
@@ -129,19 +338,42 @@ export class HarnessCommandService {
     binaryPath?: string,
   ): Promise<HarnessBinaryInspection> {
     const generation = this.inspectGeneration;
+    await this.loadInspectCache();
     const resolved = await this.resolve(provider, binaryPath);
     if (provider === "antigravity")
       return {
         path: resolved.path,
         version: resolved.transport === "stream-json" ? "agy CLI (stream-json)" : "ACP server",
       };
+    let launch: { command: string; args: string[] };
+    let execLaunch: { command: string; args: string[] };
+    let nativeTarget: string | undefined;
+    try {
+      launch = await providerLaunch(resolved.path, ["--version"]);
+      execLaunch = launch;
+      if (
+        provider === "codex" &&
+        launch.command === process.execPath &&
+        launch.args[0] &&
+        typeof codexNativeBinary === "function"
+      ) {
+        nativeTarget = await codexNativeBinary(launch.args[0]);
+        if (nativeTarget) execLaunch = { command: nativeTarget, args: ["--version"] };
+      }
+    } catch (error) {
+      return {
+        path: resolved.path,
+        error: truncateGraphemes(errorText(error), ERROR_MAX_CHARS),
+      };
+    }
     const cacheKey = `${provider}\0${resolved.path}`;
-    const signature = await binaryFileSignature(resolved.path);
+    const signature = await inspectLaunchSignature(resolved.path, launch, nativeTarget);
     if (signature) {
       const cached = this.inspectCache.get(cacheKey);
       if (
         cached &&
         cached.signature === signature &&
+        cached.result.path === resolved.path &&
         elapsedSince(cached.at) < INSPECT_CACHE_TTL_MS
       )
         return cached.result;
@@ -151,22 +383,36 @@ export class HarnessCommandService {
     if (inFlight) return inFlight;
     const pending = (async (): Promise<HarnessBinaryInspection> => {
       try {
-        const launch = await providerLaunch(resolved.path, ["--version"]);
-        const { stdout } = await execFileAsync(launch.command, launch.args, {
-          timeout: VERSION_DEADLINE_MS,
-          maxBuffer: VERSION_MAX_BYTES,
-          windowsHide: true,
-          encoding: "utf8",
-        });
+        const { stdout } = await this.withInspectExecSlot(() =>
+          execFileAsync(execLaunch.command, execLaunch.args, {
+            timeout: VERSION_DEADLINE_MS,
+            maxBuffer: VERSION_MAX_BYTES,
+            windowsHide: true,
+            encoding: "utf8",
+            signal: this.closeController.signal,
+          }),
+        );
         const version = String(stdout).trim();
-        const result: HarnessBinaryInspection = /\d+\.\d+\.\d+/.test(version)
+        const result: HarnessBinaryInspection = SEMVER_PATTERN.test(version)
           ? { path: resolved.path, version: truncateGraphemes(version, 200) }
           : { path: resolved.path, error: "CLI returned no valid version." };
-        if (result.version && !result.error && signature && generation === this.inspectGeneration) {
+        if (
+          result.version &&
+          !result.error &&
+          signature &&
+          generation === this.inspectGeneration &&
+          !this.closed
+        ) {
           this.inspectCache.delete(cacheKey);
           while (this.inspectCache.size >= MAX_INSPECT_CACHE)
             this.inspectCache.delete(this.inspectCache.keys().next().value!);
-          this.inspectCache.set(cacheKey, { at: monotonicNow(), signature, result });
+          this.inspectCache.set(cacheKey, {
+            at: monotonicNow(),
+            savedAt: Date.now(),
+            signature,
+            result,
+          });
+          await this.persistInspectCache();
         }
         return result;
       } catch (error) {
@@ -195,7 +441,7 @@ export class HarnessCommandService {
         return this.paths.read();
       case "binary.paths.save": {
         const saved = await this.paths.save(params.args.provider, params.args.path);
-        this.invalidateInspect(params.args.provider);
+        await this.invalidateInspect(params.args.provider);
         return saved;
       }
       case "auth.status":
@@ -225,7 +471,7 @@ export class HarnessCommandService {
           command: resolved.path,
           targetVersion,
         });
-        this.invalidateInspect(provider);
+        await this.invalidateInspect(provider);
         return { detail };
       }
       case "update.cancel":

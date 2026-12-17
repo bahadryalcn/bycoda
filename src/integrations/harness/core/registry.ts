@@ -49,6 +49,7 @@ import {
 } from "./providerRetirement";
 import { beginHandoffPhase } from "./handoffPhase";
 import { formatDuration } from "../../../shared/i18n/format";
+import { forEachConcurrent } from "../../../shared/lib/concurrent";
 import { elapsedSince, monotonicNow } from "../../../shared/lib/time/timestamps";
 import { t } from "../../../shared/i18n/core";
 import { TurnNotReadyError } from "./types";
@@ -1367,7 +1368,9 @@ export function bindHarnessSession(
  * most hourly while the app stays open. Startup, a CLI update and an explicit refresh probe sooner.
  */
 const CATALOG_MAX_AGE_MS = 60 * 60_000;
+const CATALOG_REFRESH_CONCURRENCY = 2;
 const catalogProbedAt = new Map<HarnessId, number>();
+const inflightCatalogRefresh = new Map<HarnessId, { accountId?: string; run: Promise<void> }>();
 
 /** A list this window probed itself and longer ago than the max age. One it only received is never stale here. */
 function catalogStale(harness: HarnessId): boolean {
@@ -1386,24 +1389,28 @@ export async function refreshHarnessCatalogs(
   });
 }
 
-/** The window runs no provider: the Host probes, and its list is published here like a local probe. */
+function catalogAccount(harness: HarnessId) {
+  // The Host cannot read the window's account selection.
+  return harness === "claude" || harness === "codex" || harness === "antigravity"
+    ? defaultHarnessAccount(harness).id
+    : undefined;
+}
+
+/** The window publishes a Host probe only if it still owns the current refresh. */
 async function refreshAdapterCatalog(
   adapter: HarnessAdapter,
   localRefresh: () => Promise<void>,
-): Promise<void> {
+  accountId: string | undefined,
+) {
   if (!providersRunOnHost() || adapter.catalogWithoutProvider) return localRefresh();
   const harness = adapter.id;
   if (!(PROVIDER_CATALOG_HARNESSES as readonly string[]).includes(harness))
     throw new Error(`${harness} has no model catalog probe.`);
-  const published = await runProviderOperation<{ models: AgentModel[]; live: boolean }>({
+  return runProviderOperation<{ models: AgentModel[]; live: boolean }>({
     name: "catalog.refresh",
     harness: harness as (typeof PROVIDER_CATALOG_HARNESSES)[number],
-    // The account list lives in this window's storage, which the Host cannot read.
-    ...(harness === "claude" || harness === "codex" || harness === "antigravity"
-      ? { accountId: defaultHarnessAccount(harness).id }
-      : {}),
+    ...(accountId ? { accountId } : {}),
   });
-  publishProbedCatalog(harness, published.models, published.live);
 }
 
 /**
@@ -1419,24 +1426,43 @@ export async function refreshHarnessCatalogsStrict(
   const wanted = new Set(ids);
   const probed = new Set<HarnessId>();
   if (wanted.size === 0) return probed;
+  const targets = [...adapters.values()].filter((adapter) => wanted.has(adapter.id));
   const failures: unknown[] = [];
-  await Promise.all(
-    [...adapters.values()]
-      .filter((adapter) => wanted.has(adapter.id))
-      .map(async (adapter) => {
-        if (!adapter.refreshCatalog) return;
-        // `force` marks an explicit user action; routine refreshes (opening
-        // the picker among them) skip a live catalog until it goes stale.
-        if (!options?.force && hasLiveCatalog(adapter.id) && !catalogStale(adapter.id)) return;
-        try {
-          await refreshAdapterCatalog(adapter, adapter.refreshCatalog.bind(adapter));
-          catalogProbedAt.set(adapter.id, monotonicNow());
-          probed.add(adapter.id);
-        } catch (error: unknown) {
-          failures.push(error);
+  await forEachConcurrent(targets, CATALOG_REFRESH_CONCURRENCY, async (adapter) => {
+    if (!adapter.refreshCatalog) return;
+    // `force` marks an explicit user action; routine refreshes (opening
+    // the picker among them) skip a live catalog until it goes stale.
+    if (!options?.force && hasLiveCatalog(adapter.id) && !catalogStale(adapter.id)) return;
+    const fromHost = providersRunOnHost() && !adapter.catalogWithoutProvider;
+    const accountId = fromHost ? catalogAccount(adapter.id) : undefined;
+    let current = inflightCatalogRefresh.get(adapter.id);
+    if (!current || options?.force || current.accountId !== accountId) {
+      const run = refreshAdapterCatalog(
+        adapter,
+        adapter.refreshCatalog.bind(adapter),
+        accountId,
+      ).then((published) => {
+        if (inflightCatalogRefresh.get(adapter.id)?.run !== run) return;
+        if (published) {
+          if (catalogAccount(adapter.id) !== accountId) return;
+          publishProbedCatalog(adapter.id, published.models, published.live);
         }
-      }),
-  );
+        catalogProbedAt.set(adapter.id, monotonicNow());
+      });
+      current = { ...(accountId ? { accountId } : {}), run };
+      inflightCatalogRefresh.set(adapter.id, current);
+    }
+    try {
+      await current.run;
+      probed.add(adapter.id);
+    } catch (error: unknown) {
+      failures.push(error);
+    } finally {
+      if (inflightCatalogRefresh.get(adapter.id) === current) {
+        inflightCatalogRefresh.delete(adapter.id);
+      }
+    }
+  });
   if (failures.length === 1) throw failures[0];
   if (failures.length > 1) {
     throw new AggregateError(failures, "Several model catalogs could not be refreshed.");

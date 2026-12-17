@@ -101,6 +101,39 @@ it("does not report a held poll as slow for the wait its caller asked for", asyn
   expect(unheld.log).toContain("slow call method=machine.changes ms=2100");
 });
 
+it.each(["http", "ws"] as const)(
+  "identifies a slow %s provider probe without logging its arguments",
+  async (transport) => {
+    const trace = startRequestTrace(transport, 1_000);
+    const { log, failure } = await runWithRequestTrace(trace, () =>
+      changesCall(
+        (advance) => (advance(2_500), {}),
+        { method: "harness.command" },
+        { command: "binary.inspect", args: { provider: "codex", binaryPath: "/private/cli" } },
+      ),
+    );
+    expect(failure).toBeUndefined();
+    expect(log).toContain("slow call method=harness.command ms=2500");
+    expect(log).toContain("command=binary.inspect");
+    expect(log).toContain("provider=codex");
+    expect(JSON.stringify(trace) + log).not.toContain("/private/cli");
+  },
+);
+
+it("keeps rejected harness labels and account names out of slow-call traces", async () => {
+  const trace = startRequestTrace("http", -3_000);
+  const { log, failure } = await runWithRequestTrace(trace, () =>
+    changesCall(
+      () => ({}),
+      { method: "harness.command" },
+      { command: "private-label", args: { provider: "private-provider", accountId: "private-id" } },
+    ),
+  );
+  expect(failure).toBeDefined();
+  expect(log).toContain("handler failed");
+  expect(JSON.stringify(trace) + log).not.toContain("private-");
+});
+
 it("gives external provider quota and limits reads a higher slow-call threshold", () => {
   expect(slowRpcThresholdMs("usage.quota.read", {})).toBe(10_000);
   expect(slowRpcThresholdMs("usage.limits.read", {})).toBe(10_000);

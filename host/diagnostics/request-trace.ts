@@ -1,7 +1,11 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { performance } from "node:perf_hooks";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
-import { HARNESS_COMMAND_METHOD } from "../../src/shared/model/host-contracts/harness-command";
+import {
+  HARNESS_COMMAND_METHOD,
+  type HarnessBinaryProvider,
+  type HarnessCommandName,
+} from "../../src/shared/model/host-contracts/harness-command";
 import { DESKTOP_TAKE_WAIT_MS } from "../../src/shared/model/host-contracts/native-services";
 import { PROVIDER_OPERATION_POLL_MAX_MS } from "../../src/shared/model/host-contracts/provider-operation";
 import { perfMetrics } from "./perf-metrics";
@@ -70,7 +74,7 @@ export type RequestOutcome =
   | "failed";
 
 /**
- * Stage times of one request. Holds a process-local id and numbers only: never the method's
+ * Stage times, process-local id and fixed protocol labels only. Never retain the
  * params, the client's request id, a credential, SQL text or a path.
  */
 export type RequestTrace = {
@@ -82,6 +86,8 @@ export type RequestTrace = {
   /** When the transport accepted the final response frame; not when the client received it. */
   responseEndedAt?: number;
   outcome?: RequestOutcome;
+  command?: HarnessCommandName;
+  provider?: HarnessBinaryProvider;
   writer: DbWait;
   read: DbWait;
   hold: DbHold;
@@ -311,6 +317,8 @@ export function slowRequestFields(
   return {
     traceId: trace.id,
     transport: trace.transport,
+    ...(trace.command ? { command: trace.command } : {}),
+    ...(trace.provider ? { provider: trace.provider } : {}),
     ...(trace.outcome ? { outcome: trace.outcome } : {}),
     totalMs: Math.round(elapsedSince(trace.receivedAt, at)),
     admissionMs: Math.round(elapsedSince(trace.receivedAt, started ?? at)),

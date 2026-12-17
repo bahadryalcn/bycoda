@@ -1,4 +1,4 @@
-import { mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   execFileAsync: vi.fn(),
   providerLaunch: vi.fn(async (path: string, args: string[]) => ({ command: path, args })),
+  codexNativeBinary: vi.fn(async (_entry: string): Promise<string | undefined> => undefined),
   latestProviderVersion: vi.fn(),
   runProviderUpdate: vi.fn(async () => "updated"),
   cancelProviderUpdate: vi.fn(async () => true),
@@ -16,6 +17,7 @@ vi.mock("../../src/shared/lib/processExecution.node", () => ({
 }));
 vi.mock("../process", () => ({
   providerLaunch: mocks.providerLaunch,
+  codexNativeBinary: mocks.codexNativeBinary,
 }));
 vi.mock("./provider-updates", () => ({
   latestProviderVersion: mocks.latestProviderVersion,
@@ -137,5 +139,175 @@ describe("HarnessCommandService", () => {
     await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
     pending.resolve({ path: bin });
     await expect(calls).resolves.toEqual([{ path: bin }, { path: bin }]);
+  });
+
+  it("persists verified versions across restarts and invalidates when a shim target changes", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bycoda-harness-persist-"));
+    dirs.push(dir);
+    const shim = join(dir, "codex.cmd");
+    const pkgDir = join(dir, "node_modules", "@openai", "codex");
+    const script = join(pkgDir, "bin", "codex.js");
+    const nativeExe = join(
+      pkgDir,
+      "node_modules",
+      "@openai",
+      "codex-win32-x64",
+      "vendor",
+      "x86_64-pc-windows-msvc",
+      "bin",
+      "codex.exe",
+    );
+    await mkdir(join(script, ".."), { recursive: true });
+    await mkdir(join(nativeExe, ".."), { recursive: true });
+    await writeFile(shim, "@echo shim");
+    await writeFile(
+      join(pkgDir, "package.json"),
+      JSON.stringify({ name: "@openai/codex", version: "0.178.0" }),
+    );
+    await writeFile(script, "// codex wrapper");
+    await writeFile(nativeExe, "native-v1");
+
+    mocks.providerLaunch.mockImplementation(async (path, args) =>
+      path === shim
+        ? { command: process.execPath, args: [script, ...args] }
+        : { command: path, args },
+    );
+    mocks.codexNativeBinary.mockImplementation(async (entry) =>
+      entry === script ? nativeExe : undefined,
+    );
+    const makeService = () =>
+      new HarnessCommandService({
+        backend: {
+          invoke: async <T>(command: string) =>
+            (command === "harness_resolve_codex" ? { path: shim } : null) as T,
+        },
+        directory: dir,
+        activeBinaries: () => ({}),
+      });
+
+    mocks.execFileAsync.mockResolvedValueOnce({ stdout: "codex-cli 0.178.0\n", stderr: "" });
+    const first = makeService();
+    await expect(
+      first.execute({ command: "binary.inspect", args: { provider: "codex" } }),
+    ).resolves.toEqual({ path: shim, version: "codex-cli 0.178.0" });
+    // Direct native launch skips spawning node.exe for codex.js.
+    expect(mocks.execFileAsync).toHaveBeenCalledWith(
+      nativeExe,
+      ["--version"],
+      expect.objectContaining({ windowsHide: true }),
+    );
+    first.close();
+
+    // Restarted Host reuses persisted verified version without spawning again.
+    const second = makeService();
+    await expect(
+      second.execute({ command: "binary.inspect", args: { provider: "codex" } }),
+    ).resolves.toEqual({ path: shim, version: "codex-cli 0.178.0" });
+    expect(mocks.execFileAsync).toHaveBeenCalledTimes(1);
+
+    // Updating the native target (without touching codex.cmd) invalidates the cache.
+    await writeFile(nativeExe, "native-v2-longer");
+    const later = new Date(Date.now() + 5_000);
+    await utimes(nativeExe, later, later);
+    mocks.execFileAsync.mockResolvedValueOnce({ stdout: "codex-cli 0.179.0\n", stderr: "" });
+    await expect(
+      second.execute({ command: "binary.inspect", args: { provider: "codex" } }),
+    ).resolves.toEqual({ path: shim, version: "codex-cli 0.179.0" });
+    expect(mocks.execFileAsync).toHaveBeenCalledTimes(2);
+    second.close();
+
+    // update.run on a fresh Host clears persisted cache even before binary.inspect loads it.
+    const third = makeService();
+    await third.execute({ command: "update.run", args: { provider: "codex" } });
+    mocks.execFileAsync.mockResolvedValueOnce({ stdout: "codex-cli 0.180.0\n", stderr: "" });
+    await expect(
+      third.execute({ command: "binary.inspect", args: { provider: "codex" } }),
+    ).resolves.toEqual({ path: shim, version: "codex-cli 0.180.0" });
+    expect(mocks.execFileAsync).toHaveBeenCalledTimes(3);
+    third.close();
+  });
+
+  it("ignores corrupt persisted cache and never persists inspection errors", async () => {
+    const { dir, bin, service } = await fixture();
+    const cacheFile = join(dir, "binary-inspect-cache.json");
+    await writeFile(cacheFile, "{not-json");
+    mocks.execFileAsync.mockRejectedValueOnce(new Error("secret-token-should-not-persist"));
+    await expect(
+      service.execute({ command: "binary.inspect", args: { provider: "codex" } }),
+    ).resolves.toEqual({ path: bin, error: "secret-token-should-not-persist" });
+    // Corrupt file was ignored without writing error details.
+    expect(await readFile(cacheFile, "utf8")).toBe("{not-json");
+
+    mocks.execFileAsync.mockResolvedValueOnce({ stdout: "codex-cli 1.2.3\n", stderr: "" });
+    await expect(
+      service.execute({ command: "binary.inspect", args: { provider: "codex" } }),
+    ).resolves.toEqual({ path: bin, version: "codex-cli 1.2.3" });
+    const persisted = await readFile(cacheFile, "utf8");
+    expect(persisted).toContain("codex-cli 1.2.3");
+    expect(persisted).not.toContain("secret-token-should-not-persist");
+  });
+
+  it("bounds concurrent cold binary.inspect executions and aborts them on close", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bycoda-harness-cap-"));
+    dirs.push(dir);
+    const providers = ["claude", "codex", "grok", "opencode", "pi", "omp"] as const;
+    const bins: Record<string, string> = {};
+    for (const provider of providers) {
+      const p = join(dir, `${provider}.exe`);
+      await writeFile(p, provider);
+      bins[provider] = p;
+    }
+    const service = new HarnessCommandService({
+      backend: {
+        invoke: async <T>(command: string) =>
+          ({ path: bins[command.replace(/^harness_resolve_/, "")]! }) as T,
+      },
+      directory: dir,
+      activeBinaries: () => ({}),
+    });
+
+    let active = 0;
+    let peak = 0;
+    const gates: Array<{ signal?: AbortSignal; finish: () => void }> = [];
+    mocks.execFileAsync.mockImplementation(
+      (_cmd: string, _args: string[], options?: { signal?: AbortSignal }) => {
+        active += 1;
+        peak = Math.max(peak, active);
+        return new Promise((resolve, reject) => {
+          const finish = () => {
+            active -= 1;
+            resolve({ stdout: "tool 1.0.0\n", stderr: "" });
+          };
+          options?.signal?.addEventListener(
+            "abort",
+            () => {
+              active -= 1;
+              reject(new DOMException("Host stopping", "AbortError"));
+            },
+            { once: true },
+          );
+          gates.push({ signal: options?.signal, finish });
+        });
+      },
+    );
+
+    const pending = Promise.all(
+      providers.map((provider) =>
+        service.execute({ command: "binary.inspect", args: { provider } }),
+      ),
+    );
+    await vi.waitFor(() => expect(gates).toHaveLength(3));
+    expect(peak).toBe(3);
+
+    // Release one slot -> exactly one more probe starts, never exceeding 3.
+    gates[0]!.finish();
+    await vi.waitFor(() => expect(gates).toHaveLength(4));
+    expect(peak).toBe(3);
+
+    // Closing aborts active probes and drains queued ones without hanging.
+    service.close();
+    const results = (await pending) as Array<{ version?: string; error?: string }>;
+    expect(results.filter((r) => r.version === "tool 1.0.0")).toHaveLength(1);
+    expect(results.filter((r) => !!r.error)).toHaveLength(5);
   });
 });

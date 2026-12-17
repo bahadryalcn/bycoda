@@ -117,7 +117,7 @@ function assertInsideCanonicalRoot(canonicalRoot: string, actual: string): void 
   }
 }
 
-async function verifyExistingAncestor(
+export async function verifyExistingAncestor(
   canonicalRoot: string,
   startPath: string,
   dirVerified: Map<string, Promise<void>>,
@@ -143,7 +143,7 @@ async function verifyExistingAncestor(
   }
 }
 
-async function verifyDirectory(
+export async function verifyDirectory(
   canonicalRoot: string,
   dir: string,
   dirVerified: Map<string, Promise<void>>,
@@ -158,6 +158,42 @@ async function verifyDirectory(
     dirVerified.set(dir, pending);
   }
   await pending;
+}
+
+/**
+ * Validates that a relative Git path stays inside `canonicalRoot` (including symlink/junction
+ * ancestors and deleted paths), sharing per-directory `realpath` checks across one operation.
+ */
+export async function verifyGitPath(
+  canonicalRoot: string,
+  relPath: unknown,
+  dirVerified: Map<string, Promise<void>>,
+): Promise<string> {
+  if (typeof relPath !== "string") throw new Error("Invalid Git path");
+  if (relPath.split(/[\\/]/).includes("..")) throw new Error("Path is outside the workspace");
+  const abs = workspacePath(canonicalRoot, relPath);
+  let meta: Stats | undefined;
+  try {
+    meta = await lstat(abs);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  if (!meta) {
+    await verifyExistingAncestor(canonicalRoot, dirname(abs), dirVerified);
+    return abs;
+  }
+  if (!meta.isFile() || meta.isSymbolicLink()) {
+    try {
+      const actual = await realpath(abs);
+      assertInsideCanonicalRoot(canonicalRoot, actual);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      await verifyExistingAncestor(canonicalRoot, dirname(abs), dirVerified);
+    }
+    return abs;
+  }
+  await verifyDirectory(canonicalRoot, dirname(abs), dirVerified);
+  return abs;
 }
 
 type CandidateOutcome =
