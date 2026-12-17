@@ -7,6 +7,13 @@ entry here in the same change as the fix. When it repeats a known reason,
 sharpen the existing rule instead of adding another entry. Keep entries short: what
 failed, why, and what to do. No session logs, SHAs or run IDs.
 
+## Live preview test clocks
+
+Replaying a live scene on the virtual clock through save, remove and reapply
+made the software-rendered settings run exceed its deadline. Verify the loop
+first, keep reduced motion on for those checks and retain a real-clock run
+with motion enabled.
+
 ## Session status grouping
 
 The browser fixture expected the newest status group first after the list

@@ -260,7 +260,8 @@ for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
         studio.getByText("Your system asks for reduced motion, so this stays still."),
       ).toBeVisible();
       await expect.poll(() => game.getAttribute("data-state")).toBe("run");
-      await page.emulateMedia({ reducedMotion: "no-preference" });
+      // Keep this clock-driven scene still during the persistence checks. The
+      // other viewport exercises them with motion enabled on a real clock.
     }
     await expect(studio.getByText("Unsaved draft", { exact: true })).toBeVisible();
     expect(await page.evaluate(() => localStorage.getItem("bycoda.chatBackgroundPath"))).toBeNull();
@@ -322,6 +323,7 @@ for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
     await openSavedScene();
     await expect(studio.getByText("Current", { exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
+    if (verifyLoop) await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.goto(
       `/tests/browser/settings/settings.html?backgroundProbe&backgroundProject&theme=${theme}&lang=en`,
     );
