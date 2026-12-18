@@ -3,6 +3,7 @@ import { isLanKey, isPrivateRouteAddress } from "../../../integrations/mobile-la
 import {
   mobilePairingEndpoint,
   parseMobilePairingCode,
+  type MobilePairingRoute,
 } from "../../../integrations/mobile-pairing";
 import type { RemoteMachine } from "./protocol";
 import type {
@@ -138,6 +139,7 @@ export function phonePairingCode(
   machine: RemoteMachine,
   access: MobileAccessStatus,
   created: PhonePairingCreated,
+  extraRoutes?: MobilePairingRoute[],
 ) {
   try {
     return parseMobilePairingCode(
@@ -146,6 +148,7 @@ export function phonePairingCode(
         version: 1,
         endpoint: access.endpoint,
         lanKey: access.lanKey,
+        ...(extraRoutes?.length ? { routes: extraRoutes } : {}),
         environmentId: created.environmentId,
         name: access.machineName || machine.name,
         ticket: created.ticket,

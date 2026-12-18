@@ -1,3 +1,8 @@
+import type { MobileAccessStatus } from "../../../integrations/mobile-access";
+import {
+  mobilePairingEndpoint,
+  type MobilePairingRoute,
+} from "../../../integrations/mobile-pairing";
 import { phonePairingCode, phonePairingError } from "./phonePairingContract";
 import type { RemoteMachine } from "./protocol";
 import type { PhonePairingApi, PhonePairingMode, PhonePairingState } from "./phonePairingTypes";
@@ -135,6 +140,30 @@ export class PhonePairingCoordinator {
     }
   };
 
+  private async companionRoutes(
+    machine: RemoteMachine,
+    access: MobileAccessStatus,
+  ): Promise<MobilePairingRoute[] | undefined> {
+    if ((this.mode !== "lan" && this.mode !== "tailscale") || !access.lanKey) return undefined;
+    const companionMode: PhonePairingMode = this.mode === "lan" ? "tailscale" : "lan";
+    try {
+      const companion = await this.api.access(machine, companionMode);
+      if (
+        companion.state !== "ready" ||
+        !companion.endpoint ||
+        !companion.lanKey ||
+        (companion.mode && companion.mode !== companionMode)
+      ) {
+        return undefined;
+      }
+      const endpoint = mobilePairingEndpoint(companion.endpoint, companion.lanKey);
+      if (endpoint === access.endpoint) return undefined;
+      return [{ endpoint, lanKey: companion.lanKey }];
+    } catch {
+      return undefined;
+    }
+  }
+
   create = async (): Promise<void> => {
     const state = this.state;
     if ((state.stage !== "access" && state.stage !== "expired") || state.access.state !== "ready")
@@ -143,13 +172,16 @@ export class PhonePairingCoordinator {
     this.publish({ stage: "creating", machine: state.machine });
     let pairingId: string | undefined;
     try {
-      const created = await this.api.create(state.machine);
+      const [created, extraRoutes] = await Promise.all([
+        this.api.create(state.machine),
+        this.companionRoutes(state.machine, state.access),
+      ]);
       pairingId = created.pairingId;
       if (generation !== this.generation) {
         await this.api.cancel(state.machine, created.pairingId).catch(() => {});
         return;
       }
-      const code = phonePairingCode(state.machine, state.access, created);
+      const code = phonePairingCode(state.machine, state.access, created, extraRoutes);
       this.publish({
         stage: "qr",
         machine: state.machine,

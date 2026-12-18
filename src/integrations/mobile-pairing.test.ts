@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  MOBILE_PAIRING_MAX_BYTES,
+  MOBILE_PAIRING_MAX_ROUTES,
   formatMobilePairingCode,
   parseMobilePairingCode,
   MobilePairingCodeError,
@@ -102,5 +104,70 @@ describe("mobile pairing QR contract", () => {
     } catch (error) {
       expect(String(error)).toBe("MobilePairingCodeError: invalid");
     }
+  });
+  it("parses and deduplicates optional private alternate routes", () => {
+    const lanKey = "ab".repeat(32);
+    const tailnetKey = "cd".repeat(32);
+    const dual: MobilePairingCode = {
+      ...code,
+      endpoint: "http://192.168.1.20:3777/",
+      lanKey,
+      routes: [
+        { endpoint: "http://192.168.1.20:3777", lanKey },
+        { endpoint: "http://100.101.102.103:3778/", lanKey: tailnetKey },
+        { endpoint: "http://100.101.102.103:3778", lanKey: tailnetKey },
+      ],
+    };
+    const parsed = parseMobilePairingCode(JSON.stringify(dual), now);
+    expect(parsed).toEqual({
+      ...code,
+      endpoint: "http://192.168.1.20:3777",
+      lanKey,
+      routes: [{ endpoint: "http://100.101.102.103:3778", lanKey: tailnetKey }],
+    });
+    expect(parseMobilePairingCode(formatMobilePairingCode(parsed), now)).toEqual(parsed);
+
+    const primaryOnly = parseMobilePairingCode(
+      JSON.stringify({
+        ...code,
+        endpoint: "http://192.168.1.20:3777",
+        lanKey,
+        routes: [{ endpoint: "http://192.168.1.20:3777/", lanKey }],
+      }),
+      now,
+    );
+    expect(primaryOnly.routes).toBeUndefined();
+  });
+  it("rejects invalid, insecure, or excessive optional routes", () => {
+    const lanKey = "ab".repeat(32);
+    for (const routes of [
+      "not-an-array",
+      [null],
+      [[]],
+      [{ endpoint: 42 }],
+      [{ endpoint: "http://100.101.102.103:3778", lanKey: 123 }],
+      Array.from({ length: MOBILE_PAIRING_MAX_ROUTES + 1 }, (_, index) => ({
+        endpoint: `http://192.168.1.${20 + index}:3777`,
+        lanKey,
+      })),
+    ]) {
+      expect(() => parseMobilePairingCode(JSON.stringify({ ...code, routes }), now)).toThrow(
+        "invalid",
+      );
+    }
+    for (const routes of [
+      [{ endpoint: "http://100.101.102.103:3778" }],
+      [{ endpoint: "http://8.8.8.8:3778", lanKey }],
+      [{ endpoint: "http://192.168.1.20:3777", lanKey: "00".repeat(32) }],
+    ]) {
+      expect(() => parseMobilePairingCode(JSON.stringify({ ...code, routes }), now)).toThrow(
+        "insecure-endpoint",
+      );
+    }
+  });
+  it("trims surrounding whitespace before enforcing the byte limit", () => {
+    const padded = `${" ".repeat(MOBILE_PAIRING_MAX_BYTES)}\n${JSON.stringify(code)}\t\n`;
+    expect(padded.length).toBeGreaterThan(MOBILE_PAIRING_MAX_BYTES);
+    expect(parseMobilePairingCode(padded, now)).toEqual(code);
   });
 });

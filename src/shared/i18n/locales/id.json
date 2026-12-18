@@ -16947,5 +16947,11 @@
   "Thinking": "Berpikir",
   "Thought": "Selesai berpikir",
   "Using {p0}": "Menggunakan {p0}",
-  "Used {p0}": "{p0} digunakan"
+  "Used {p0}": "{p0} digunakan",
+  "Includes local network and Tailscale": "Mencakup jaringan lokal dan Tailscale",
+  "Includes backup connection route": "Mencakup rute koneksi cadangan",
+  "Save QR": "Simpan QR",
+  "The QR code could not be saved. Try again.": "Kode QR tidak dapat disimpan. Coba lagi.",
+  "Create a one-time link to connect another computer over LAN, Tailscale, or Remote access. To connect a phone, use the Phone tab.": "Buat tautan sekali pakai untuk menghubungkan komputer lain melalui LAN, Tailscale, atau akses jarak jauh. Untuk menghubungkan ponsel, gunakan tab Ponsel.",
+  "This is a phone pairing code. Use it in the Bycoda mobile app.": "Ini adalah kode pemasangan ponsel. Gunakan di aplikasi seluler Bycoda."
 }

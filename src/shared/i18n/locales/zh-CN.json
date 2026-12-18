@@ -16947,5 +16947,11 @@
   "Thinking": "思考中",
   "Thought": "已思考",
   "Using {p0}": "正在使用 {p0}",
-  "Used {p0}": "已使用 {p0}"
+  "Used {p0}": "已使用 {p0}",
+  "Includes local network and Tailscale": "包含局域网和 Tailscale",
+  "Includes backup connection route": "包含备用连接路线",
+  "Save QR": "保存二维码",
+  "The QR code could not be saved. Try again.": "无法保存二维码。请重试。",
+  "Create a one-time link to connect another computer over LAN, Tailscale, or Remote access. To connect a phone, use the Phone tab.": "创建一次性链接，通过局域网、Tailscale 或远程访问连接另一台电脑。如需连接手机，请使用“手机”标签页。",
+  "This is a phone pairing code. Use it in the Bycoda mobile app.": "这是手机配对码。请在 Bycoda 移动应用中使用。"
 }

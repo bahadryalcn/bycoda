@@ -16947,5 +16947,11 @@
   "Thinking": "جارٍ التفكير",
   "Thought": "تم التفكير",
   "Using {p0}": "جارٍ استخدام {p0}",
-  "Used {p0}": "تم استخدام {p0}"
+  "Used {p0}": "تم استخدام {p0}",
+  "Includes local network and Tailscale": "يتضمن الشبكة المحلية وTailscale",
+  "Includes backup connection route": "يتضمن مسار اتصال احتياطيًا",
+  "Save QR": "حفظ رمز QR",
+  "The QR code could not be saved. Try again.": "تعذر حفظ رمز QR. حاول مرة أخرى.",
+  "Create a one-time link to connect another computer over LAN, Tailscale, or Remote access. To connect a phone, use the Phone tab.": "أنشئ رابطًا لمرة واحدة لتوصيل حاسوب آخر عبر LAN أو Tailscale أو الوصول عن بُعد. لتوصيل هاتف، استخدم علامة تبويب «الهاتف».",
+  "This is a phone pairing code. Use it in the Bycoda mobile app.": "هذا رمز إقران للهاتف. استخدمه في تطبيق Bycoda للهاتف."
 }

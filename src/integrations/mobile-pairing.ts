@@ -5,12 +5,20 @@ import { isLanKey, isPrivateRouteAddress } from "./mobile-lan";
 export const MOBILE_PAIRING_VERSION = 1 as const;
 export const MOBILE_PAIRING_TTL_MS = 120_000;
 export const MOBILE_PAIRING_MAX_BYTES = 4_096;
+export const MOBILE_PAIRING_MAX_ROUTES = 4;
+
+export type MobilePairingRoute = {
+  endpoint: string;
+  lanKey?: string;
+};
 
 export type MobilePairingCode = {
   kind: "bycoda.mobile-pairing";
   version: typeof MOBILE_PAIRING_VERSION;
   endpoint: string;
   lanKey?: string;
+  /** Additional private routes (for example Tailscale alongside LAN) for the same Host. */
+  routes?: MobilePairingRoute[];
   environmentId: string;
   name: string;
   ticket: string;
@@ -84,11 +92,45 @@ export function mobilePairingEndpoint(value: string, lanKey?: string): string {
   return url.origin;
 }
 
+function parsePairingRoutes(
+  rawRoutes: unknown,
+  primaryEndpoint: string,
+): MobilePairingRoute[] | undefined {
+  if (rawRoutes === undefined) return undefined;
+  if (!Array.isArray(rawRoutes) || rawRoutes.length > MOBILE_PAIRING_MAX_ROUTES) {
+    throw new MobilePairingCodeError("invalid");
+  }
+  const seen = new Set<string>([primaryEndpoint]);
+  const parsed: MobilePairingRoute[] = [];
+  for (const item of rawRoutes) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      throw new MobilePairingCodeError("invalid");
+    }
+    const entry = item as Record<string, unknown>;
+    if (
+      typeof entry.endpoint !== "string" ||
+      entry.endpoint.length > 1_024 ||
+      (entry.lanKey !== undefined && typeof entry.lanKey !== "string")
+    ) {
+      throw new MobilePairingCodeError("invalid");
+    }
+    const normalized = mobilePairingEndpoint(entry.endpoint, entry.lanKey);
+    if (seen.has(normalized)) continue;
+    seen.add(normalized);
+    parsed.push({
+      endpoint: normalized,
+      ...(entry.lanKey !== undefined ? { lanKey: entry.lanKey } : {}),
+    });
+  }
+  return parsed.length ? parsed : undefined;
+}
+
 export function parseMobilePairingCode(value: string, now = Date.now()): MobilePairingCode {
-  if (value.length > MOBILE_PAIRING_MAX_BYTES) throw new MobilePairingCodeError("invalid");
+  const trimmed = value.trim();
+  if (trimmed.length > MOBILE_PAIRING_MAX_BYTES) throw new MobilePairingCodeError("invalid");
   let decoded: unknown;
   try {
-    decoded = JSON.parse(value.trim());
+    decoded = JSON.parse(trimmed);
   } catch {
     throw new MobilePairingCodeError("invalid");
   }
@@ -119,11 +161,14 @@ export function parseMobilePairingCode(value: string, now = Date.now()): MobileP
     throw new MobilePairingCodeError("invalid");
   }
   if (expiry <= now) throw new MobilePairingCodeError("expired");
+  const normalizedEndpoint = mobilePairingEndpoint(endpoint, input.lanKey as string | undefined);
+  const routes = parsePairingRoutes(input.routes, normalizedEndpoint);
   return {
     kind,
     version,
-    endpoint: mobilePairingEndpoint(endpoint, input.lanKey as string | undefined),
+    endpoint: normalizedEndpoint,
     ...(input.lanKey !== undefined ? { lanKey: input.lanKey as string } : {}),
+    ...(routes ? { routes } : {}),
     environmentId,
     name: name.trim(),
     ticket,

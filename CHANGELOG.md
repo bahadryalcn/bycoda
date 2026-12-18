@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.82]
+
+### Added
+
+- Pairing QR codes now automatically embed both local network and Tailscale private routes when both listeners are ready, and the QR pairing view adds a Save QR PNG export button alongside Copy code.
+
+### Changed
+
+- The Connect modal clarifies that computer connect links (`bycoda://connect/v1/...`) are for connecting another computer and detects pasted QR pairing codes with clear guidance.
+
+### Fixed
+
+- Disabling a private LAN or Tailscale listener clears any prior address-change notice so its status returns to setup-required instead of unavailable.
+
 ## [0.7.81]
 
 ### Changed

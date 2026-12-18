@@ -531,5 +531,11 @@
   "Usage is limited to its newest records. Select a shorter interval.": "O uso é limitado aos registros mais recentes. Selecione um intervalo menor.",
   "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "As sessões e seus subagentes vêm do registro de uso do Host. Os totais de uma sessão pai incluem seus subagentes; o tempo próprio do agente os exclui.",
   "Top {p0}": "Top {p0}",
-  "Back to all days": "Voltar para todos os dias"
+  "Back to all days": "Voltar para todos os dias",
+  "Includes local network and Tailscale": "Inclui rede local e Tailscale",
+  "Includes backup connection route": "Inclui rota de conexão reserva",
+  "Save QR": "Salvar QR",
+  "The QR code could not be saved. Try again.": "Não foi possível salvar o código QR. Tente novamente.",
+  "Create a one-time link to connect another computer over LAN, Tailscale, or Remote access. To connect a phone, use the Phone tab.": "Crie um link de uso único para conectar outro computador via LAN, Tailscale ou acesso remoto. Para conectar um celular, use a aba Telefone.",
+  "This is a phone pairing code. Use it in the Bycoda mobile app.": "Este é um código de pareamento para celular. Use-o no aplicativo móvel Bycoda."
 }

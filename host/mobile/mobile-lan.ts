@@ -786,6 +786,7 @@ export class MobileLanAccess {
     await this.operation?.catch(() => {});
     clearInterval(this.addressTimer);
     this.addressTimer = undefined;
+    this.notice = undefined;
     await this.load();
     if (this.saved) await this.persist({ ...this.saved, enabled: false });
     await this.closeGateway();

@@ -16947,5 +16947,11 @@
   "Thinking": "सोच रहा है",
   "Thought": "सोचा",
   "Using {p0}": "{p0} का उपयोग किया जा रहा है",
-  "Used {p0}": "{p0} का उपयोग किया गया"
+  "Used {p0}": "{p0} का उपयोग किया गया",
+  "Includes local network and Tailscale": "स्थानीय नेटवर्क और Tailscale शामिल हैं",
+  "Includes backup connection route": "बैकअप कनेक्शन मार्ग शामिल है",
+  "Save QR": "QR सहेजें",
+  "The QR code could not be saved. Try again.": "QR कोड सहेजा नहीं जा सका। पुनः प्रयास करें।",
+  "Create a one-time link to connect another computer over LAN, Tailscale, or Remote access. To connect a phone, use the Phone tab.": "LAN, Tailscale या रिमोट एक्सेस के ज़रिए दूसरे कंप्यूटर को कनेक्ट करने के लिए एक बार का लिंक बनाएँ। फ़ोन कनेक्ट करने के लिए, फ़ोन टैब का उपयोग करें।",
+  "This is a phone pairing code. Use it in the Bycoda mobile app.": "यह फ़ोन पेयरिंग कोड है। इसका उपयोग Bycoda मोबाइल ऐप में करें।"
 }

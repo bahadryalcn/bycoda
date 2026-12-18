@@ -16947,5 +16947,11 @@
   "Thinking": "Denken",
   "Thought": "Nagedacht",
   "Using {p0}": "{p0} gebruiken",
-  "Used {p0}": "{p0} gebruikt"
+  "Used {p0}": "{p0} gebruikt",
+  "Includes local network and Tailscale": "Bevat lokaal netwerk en Tailscale",
+  "Includes backup connection route": "Bevat een reserveverbindingsroute",
+  "Save QR": "QR opslaan",
+  "The QR code could not be saved. Try again.": "De QR-code kon niet worden opgeslagen. Probeer het opnieuw.",
+  "Create a one-time link to connect another computer over LAN, Tailscale, or Remote access. To connect a phone, use the Phone tab.": "Maak een eenmalige link om een andere computer te verbinden via LAN, Tailscale of externe toegang. Gebruik het tabblad Telefoon om een telefoon te verbinden.",
+  "This is a phone pairing code. Use it in the Bycoda mobile app.": "Dit is een koppelcode voor een telefoon. Gebruik deze in de mobiele Bycoda-app."
 }

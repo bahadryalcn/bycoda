@@ -113,4 +113,35 @@ describe("phone pairing wire validation", () => {
       "host-update",
     );
   });
+
+  it("attaches validated optional private routes and rejects invalid extra routes", () => {
+    const lanKey = "a".repeat(64);
+    const tailscaleKey = "b".repeat(64);
+    const access = readMobileAccessStatus({
+      mode: "lan",
+      state: "ready",
+      endpoint: "http://192.168.1.20:3777",
+      lanKey,
+    });
+    const ticket = readPhonePairingCreated(
+      {
+        pairingId: "pair-1",
+        environmentId: machine.environmentId,
+        ticket: "a".repeat(43),
+        expiresAt: new Date(Date.now() + 120_000).toISOString(),
+      },
+      machine,
+    );
+    const code = phonePairingCode(machine, access, ticket, [
+      { endpoint: "http://192.168.1.20:3777/", lanKey },
+      { endpoint: "http://100.101.102.103:42000/", lanKey: tailscaleKey },
+    ]);
+    expect(code.endpoint).toBe("http://192.168.1.20:3777");
+    expect(code.routes).toEqual([
+      { endpoint: "http://100.101.102.103:42000", lanKey: tailscaleKey },
+    ]);
+    expect(() =>
+      phonePairingCode(machine, access, ticket, [{ endpoint: "http://8.8.8.8:42000", lanKey }]),
+    ).toThrow(InvalidPhonePairingResponse);
+  });
 });

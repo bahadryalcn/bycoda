@@ -9,15 +9,18 @@ import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { Switch } from "../../../shared/ui/Switch";
 import { openExternal } from "../../../platform/tauri/openExternal";
 import { QRCodeSVG } from "qrcode.react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { watchPairingView } from "../../account";
 import { t, useLocale } from "../../../shared/i18n";
 import { InlineMessage } from "../../../shared/ui/InlineError";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { ModalActions, ModalFooter } from "../../../shared/ui/Modal";
-import { CheckCircle, Copy, ExternalLink, RefreshCw } from "../../../shared/ui/icons";
+import { CheckCircle, Copy, Download, ExternalLink, RefreshCw } from "../../../shared/ui/icons";
 import { useCopyFeedback } from "../../../shared/hooks/useCopyFeedback";
+import { themePalette } from "../../../shared/theme/palette";
 import { copyText } from "../../../platform/tauri/clipboard";
+import { isLanAddress, isTailnetAddress } from "../../../integrations/mobile-lan";
+import type { MobilePairingCode } from "../../../integrations/mobile-pairing";
 import { isLocalSyncMachine } from "../model/localSync";
 import { PhoneNetworkField } from "./PhoneNetworkField";
 import type {
@@ -48,6 +51,100 @@ function CopyPairingCode({ text }: { text: string }) {
       ) : null}
     </>
   );
+}
+
+const QR_EXPORT_SIZE = 768;
+const QR_EXPORT_QUIET_ZONE = 32;
+
+async function exportQrSvgToPng(svg: SVGSVGElement, filename = "bycoda-phone-qr.png") {
+  const clone = svg.cloneNode(true) as SVGSVGElement;
+  if (!clone.getAttribute("xmlns")) clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+  clone.setAttribute("width", String(QR_EXPORT_SIZE));
+  clone.setAttribute("height", String(QR_EXPORT_SIZE));
+  const serialized = new XMLSerializer().serializeToString(clone);
+  const svgUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(serialized)}`;
+  const image = new Image();
+  await new Promise<void>((resolve, reject) => {
+    image.onload = () => resolve();
+    image.onerror = () => reject(new Error("Could not render QR image."));
+    image.src = svgUrl;
+  });
+  const canvas = document.createElement("canvas");
+  canvas.width = QR_EXPORT_SIZE + QR_EXPORT_QUIET_ZONE * 2;
+  canvas.height = QR_EXPORT_SIZE + QR_EXPORT_QUIET_ZONE * 2;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Canvas 2D context is unavailable.");
+  context.fillStyle = themePalette.canvasPureLight;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.imageSmoothingEnabled = false;
+  context.drawImage(
+    image,
+    QR_EXPORT_QUIET_ZONE,
+    QR_EXPORT_QUIET_ZONE,
+    QR_EXPORT_SIZE,
+    QR_EXPORT_SIZE,
+  );
+  const dataUrl = canvas.toDataURL("image/png");
+  if (!dataUrl.startsWith("data:image/png")) throw new Error("Could not encode QR PNG.");
+  const link = document.createElement("a");
+  link.href = dataUrl;
+  link.download = filename;
+  link.click();
+}
+
+function SavePairingQr({ qrContainerRef }: { qrContainerRef: RefObject<HTMLDivElement | null> }) {
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const save = async () => {
+    if (saving) return;
+    setSaving(true);
+    setFailed(false);
+    try {
+      const svg = qrContainerRef.current?.querySelector("svg");
+      if (!svg) throw new Error("QR code is not ready.");
+      await exportQrSvgToPng(svg);
+    } catch {
+      setFailed(true);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <>
+      <Button
+        stableWidth
+        type="button"
+        className="shrink-0"
+        loading={saving}
+        startIcon={<Download className="icon-sm" aria-hidden />}
+        onClick={() => void save()}
+      >
+        {t("Save QR")}
+      </Button>
+      {failed ? (
+        <InlineMessage tone="danger">
+          {t("The QR code could not be saved. Try again.")}
+        </InlineMessage>
+      ) : null}
+    </>
+  );
+}
+
+function pairingRoutesCaption(code: MobilePairingCode): string | null {
+  if (!code.routes?.length) return null;
+  let hasLan = false;
+  let hasTailscale = false;
+  for (const endpoint of [code.endpoint, ...code.routes.map((route) => route.endpoint)]) {
+    try {
+      const hostname = new URL(endpoint).hostname;
+      if (isLanAddress(hostname)) hasLan = true;
+      if (isTailnetAddress(hostname)) hasTailscale = true;
+    } catch {
+      // Ignore synthetic fixture endpoints that are not full URLs.
+    }
+  }
+  if (hasLan && hasTailscale) return t("Includes local network and Tailscale");
+  return t("Includes backup connection route");
 }
 
 function PhonePairingLink({ url, label }: PhonePairingLinkProps) {
@@ -108,6 +205,7 @@ export function PhonePairingFlow({
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keeps account mailbox discovery responsive while pairing controls are mounted.
   useEffect(watchPairingView, []);
   const [address, setAddress] = useState("");
+  const qrWrapRef = useRef<HTMLDivElement>(null);
   const inline = variant === "inline";
   const mode = state.mode === "tailscale" || state.mode === "public" ? state.mode : "lan";
   // The LAN and Tailscale choices are this Host's encrypted phone listener (Tailscale bound to this
@@ -157,6 +255,7 @@ export function PhonePairingFlow({
   const busy = ["checking", "enabling", "creating"].includes(state.stage);
   // The QR and the copied code carry the same text; the phone reads either.
   const codeText = state.stage === "qr" ? JSON.stringify(state.session.code) : "";
+  const routesCaption = state.stage === "qr" ? pairingRoutesCaption(state.session.code) : null;
   const interfaces = (state.stage === "access" && state.access.addressInterfaces) || {};
   const networkHint = state.stage === "access" ? state.access.networkHint : undefined;
   const addresses = state.stage === "access" ? (state.access.addresses ?? []) : [];
@@ -312,6 +411,7 @@ export function PhonePairingFlow({
             )}
           </Text>
           <div
+            ref={qrWrapRef}
             {...surfaceAttributes({ frame: "card", radius: "card", variant: "on-solid" }, "p-2")}
           >
             <QRCodeSVG
@@ -336,6 +436,11 @@ export function PhonePairingFlow({
               </Badge>
               <InfoTooltip label={t("Connection help")}>{copy.help}</InfoTooltip>
             </div>
+            {routesCaption ? (
+              <Text as="p" size="caption" tone="muted">
+                {routesCaption}
+              </Text>
+            ) : null}
           </Text>
           {state.statusError ? (
             <Alert tone="danger">
@@ -345,7 +450,8 @@ export function PhonePairingFlow({
             </Alert>
           ) : null}
           <div className="phone-pairing-actions">
-            <CopyPairingCode key={codeText} text={codeText} />
+            <CopyPairingCode key={`copy:${codeText}`} text={codeText} />
+            <SavePairingQr key={`save:${codeText}`} qrContainerRef={qrWrapRef} />
             <Button stableWidth type="button" className="shrink-0" onClick={onRegenerate}>
               <RefreshCw className="icon-sm" aria-hidden />
               {t("Create a new code")}

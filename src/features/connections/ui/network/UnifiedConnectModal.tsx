@@ -116,6 +116,21 @@ function schemeParseErrorLabel(error: string): string {
   }
 }
 
+function looksLikeMobilePairingCode(value: string): boolean {
+  if (!value.startsWith("{")) return false;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return (
+      Boolean(parsed) &&
+      typeof parsed === "object" &&
+      !Array.isArray(parsed) &&
+      (parsed as Record<string, unknown>).kind === "bycoda.mobile-pairing"
+    );
+  } catch {
+    return value.includes('"bycoda.mobile-pairing"');
+  }
+}
+
 function machineDisplayName(machine: RemoteMachine): string {
   return isLocalSyncMachine(machine) ? t("This computer") : machine.name;
 }
@@ -308,7 +323,7 @@ function ShareConnectLink({
           <SectionLabel as="h3">{t("Share this computer's connect link")}</SectionLabel>
           <Text size="caption" tone="muted">
             {t(
-              "Create a one-time link using this computer's LAN, Tailscale, or Remote access shares.",
+              "Create a one-time link to connect another computer over LAN, Tailscale, or Remote access. To connect a phone, use the Phone tab.",
             )}
           </Text>
         </div>
@@ -411,7 +426,9 @@ export function UnifiedConnectModal({
   );
 
   const trimmedLink = pastedLink.trim();
-  const parsedLink = trimmedLink ? decodeConnectScheme(trimmedLink, linkCheckedAt) : null;
+  const pastedPhoneCode = trimmedLink ? looksLikeMobilePairingCode(trimmedLink) : false;
+  const parsedLink =
+    trimmedLink && !pastedPhoneCode ? decodeConnectScheme(trimmedLink, linkCheckedAt) : null;
   const remaining = useExpiryCountdown(localConnectScheme?.expiresAt);
   const localExpired = remaining !== null && remaining <= 0;
   const shareMachine = ordered.find((entry) => entry.id === shareMachineId) ?? ordered[0];
@@ -495,9 +512,11 @@ export function UnifiedConnectModal({
                       disabledReason={
                         busy
                           ? t("Working…")
-                          : parsedLink && !parsedLink.ok
-                            ? schemeParseErrorLabel(parsedLink.error)
-                            : t("Paste connect link")
+                          : pastedPhoneCode
+                            ? t("This is a phone pairing code. Use it in the Bycoda mobile app.")
+                            : parsedLink && !parsedLink.ok
+                              ? schemeParseErrorLabel(parsedLink.error)
+                              : t("Paste connect link")
                       }
                     >
                       {t("Connect")}
@@ -516,7 +535,11 @@ export function UnifiedConnectModal({
                   </InlineMessage>
                 ) : null}
 
-                {parsedLink && !parsedLink.ok ? (
+                {pastedPhoneCode ? (
+                  <InlineError>
+                    {t("This is a phone pairing code. Use it in the Bycoda mobile app.")}
+                  </InlineError>
+                ) : parsedLink && !parsedLink.ok ? (
                   <InlineError>{schemeParseErrorLabel(parsedLink.error)}</InlineError>
                 ) : null}
 

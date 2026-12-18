@@ -16947,5 +16947,11 @@
   "Thinking": "Міркування",
   "Thought": "Обмірковано",
   "Using {p0}": "Використання {p0}",
-  "Used {p0}": "Використано {p0}"
+  "Used {p0}": "Використано {p0}",
+  "Includes local network and Tailscale": "Містить локальну мережу та Tailscale",
+  "Includes backup connection route": "Містить резервний маршрут підключення",
+  "Save QR": "Зберегти QR",
+  "The QR code could not be saved. Try again.": "Не вдалося зберегти QR-код. Спробуйте ще раз.",
+  "Create a one-time link to connect another computer over LAN, Tailscale, or Remote access. To connect a phone, use the Phone tab.": "Створіть одноразове посилання для підключення іншого комп’ютера через LAN, Tailscale або віддалений доступ. Щоб підключити телефон, відкрийте вкладку «Телефон».",
+  "This is a phone pairing code. Use it in the Bycoda mobile app.": "Це код підключення для телефону. Використайте його в мобільному застосунку Bycoda."
 }

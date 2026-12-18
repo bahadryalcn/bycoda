@@ -16947,5 +16947,11 @@
   "Thinking": "思考中",
   "Thought": "思考完了",
   "Using {p0}": "{p0} を使用中",
-  "Used {p0}": "{p0} を使用"
+  "Used {p0}": "{p0} を使用",
+  "Includes local network and Tailscale": "ローカルネットワークと Tailscale を含む",
+  "Includes backup connection route": "予備の接続ルートを含む",
+  "Save QR": "QR を保存",
+  "The QR code could not be saved. Try again.": "QR コードを保存できませんでした。もう一度お試しください。",
+  "Create a one-time link to connect another computer over LAN, Tailscale, or Remote access. To connect a phone, use the Phone tab.": "LAN、Tailscale、またはリモートアクセス経由で別のコンピューターを接続するためのワンタイムリンクを作成します。スマートフォンを接続するには、「スマートフォン」タブを使用してください。",
+  "This is a phone pairing code. Use it in the Bycoda mobile app.": "これはスマートフォン用のペアリングコードです。Bycoda モバイルアプリで使用してください。"
 }

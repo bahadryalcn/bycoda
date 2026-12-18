@@ -187,3 +187,18 @@ it("keeps the listener through a brief interface blip and restores a closed one 
   // The poll starts the bind, but readiness is published only after real disk I/O.
   await expect.poll(() => f.access.status(), { timeout: 10_000 }).toMatchObject({ state: "ready" });
 });
+
+it("clears a stale address-change notice when disabling so status returns setup-required", async () => {
+  const f = await fixture("EACCES", undefined);
+  await f.access.start();
+  expect(await f.access.status()).toMatchObject({
+    state: "ready",
+    reason: "Mobile address changed. Reconnect paired devices using the new endpoint.",
+  });
+  const disabled = await f.access.disable();
+  expect(disabled.state).toBe("setup-required");
+  expect(disabled.reason).toBeUndefined();
+  expect(await f.access.status()).toMatchObject({
+    state: "setup-required",
+  });
+});

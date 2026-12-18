@@ -226,4 +226,69 @@ describe("desktop phone pairing ownership", () => {
       expect(api.create).not.toHaveBeenCalled();
     },
   );
+
+  it("embeds the companion private listener route for LAN and Tailscale codes without touching public tunnels", async () => {
+    const lanKey = "ab".repeat(32);
+    const tailscaleKey = "cd".repeat(32);
+    const lanAccess: MobileAccessStatus = {
+      state: "ready",
+      mode: "lan",
+      endpoint: "http://192.168.1.20:3777",
+      lanKey,
+    };
+    const tailscaleAccess: MobileAccessStatus = {
+      state: "ready",
+      mode: "tailscale",
+      endpoint: "http://100.101.102.103:3778",
+      lanKey: tailscaleKey,
+    };
+    const { flow, api } = fixture();
+    api.access.mockImplementation(async (_machine, mode) =>
+      mode === "tailscale" ? tailscaleAccess : lanAccess,
+    );
+
+    await flow.open(local, "lan");
+    await flow.create();
+    let state = flow.getSnapshot();
+    expect(state.stage).toBe("qr");
+    if (state.stage === "qr") {
+      expect(state.session.code.endpoint).toBe("http://192.168.1.20:3777");
+      expect(state.session.code.routes).toEqual([
+        { endpoint: "http://100.101.102.103:3778", lanKey: tailscaleKey },
+      ]);
+    }
+
+    await flow.selectMode("tailscale");
+    await flow.create();
+    state = flow.getSnapshot();
+    expect(state.stage).toBe("qr");
+    if (state.stage === "qr") {
+      expect(state.session.code.endpoint).toBe("http://100.101.102.103:3778");
+      expect(state.session.code.routes).toEqual([{ endpoint: "http://192.168.1.20:3777", lanKey }]);
+    }
+    expect(api.access).not.toHaveBeenCalledWith(local, "public");
+  });
+
+  it("falls back to the primary route when the companion listener is unavailable or fails", async () => {
+    const lanKey = "ab".repeat(32);
+    const lanAccess: MobileAccessStatus = {
+      state: "ready",
+      mode: "lan",
+      endpoint: "http://192.168.1.20:3777",
+      lanKey,
+    };
+    const { flow, api } = fixture();
+    api.access.mockImplementation(async (_machine, mode) => {
+      if (mode === "tailscale") throw new Error("Tailscale listener unsupported");
+      return lanAccess;
+    });
+    await flow.open(local, "lan");
+    await flow.create();
+    const state = flow.getSnapshot();
+    expect(state.stage).toBe("qr");
+    if (state.stage === "qr") {
+      expect(state.session.code.endpoint).toBe("http://192.168.1.20:3777");
+      expect(state.session.code.routes).toBeUndefined();
+    }
+  });
 });

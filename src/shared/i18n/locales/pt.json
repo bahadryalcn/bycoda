@@ -16947,5 +16947,11 @@
   "Thinking": "Pensando",
   "Thought": "Pensou",
   "Using {p0}": "Usando {p0}",
-  "Used {p0}": "Usou {p0}"
+  "Used {p0}": "Usou {p0}",
+  "Includes local network and Tailscale": "Inclui rede local e Tailscale",
+  "Includes backup connection route": "Inclui rota de ligação de reserva",
+  "Save QR": "Guardar QR",
+  "The QR code could not be saved. Try again.": "Não foi possível guardar o código QR. Tenta novamente.",
+  "Create a one-time link to connect another computer over LAN, Tailscale, or Remote access. To connect a phone, use the Phone tab.": "Cria uma ligação única para ligar outro computador através de LAN, Tailscale ou acesso remoto. Para ligar um telemóvel, usa o separador Telemóvel.",
+  "This is a phone pairing code. Use it in the Bycoda mobile app.": "Este é um código de emparelhamento de telemóvel. Usa-o na aplicação móvel Bycoda."
 }

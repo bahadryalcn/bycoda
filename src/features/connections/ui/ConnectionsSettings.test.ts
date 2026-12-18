@@ -301,6 +301,45 @@ it("explains why a link for this computer cannot pair it with itself", async () 
   ).toBe(false);
 });
 
+it("clarifies computer-only connect links and flags a pasted phone pairing code", async () => {
+  machines = [{ ...machine, ssh: undefined, endpoint: "http://127.0.0.1:3776", localHost: true }];
+  await render();
+  await act(async () => rootConnect().click());
+  const shareSection = document.querySelector(
+    'section[aria-label="Share this computer\'s connect link"]',
+  );
+  expect(shareSection?.textContent).toContain(
+    "Create a one-time link to connect another computer over LAN, Tailscale, or Remote access. To connect a phone, use the Phone tab.",
+  );
+  const paste = 'section[aria-label="Paste connect link"]';
+  await fill(
+    `${paste} input`,
+    JSON.stringify({
+      kind: "bycoda.mobile-pairing",
+      version: 1,
+      endpoint: "http://192.168.1.20:3777",
+      lanKey: "ab".repeat(32),
+      environmentId: "env",
+      name: "Home Mac",
+      ticket: "t".repeat(43),
+      expiresAt: new Date(Date.now() + 120_000).toISOString(),
+    }),
+  );
+  expect(document.querySelector(`${paste} [role="alert"]`)?.textContent).toContain(
+    "This is a phone pairing code. Use it in the Bycoda mobile app.",
+  );
+  const submit = document.querySelector<HTMLButtonElement>(`${paste} button`)!;
+  expect(submit.getAttribute("aria-disabled")).toBe("true");
+  await act(async () => submit.click());
+  expect(
+    vi
+      .mocked(invoke)
+      .mock.calls.some(
+        ([command]) => command === "remote_pair_connect" || command === "remote_pair_account",
+      ),
+  ).toBe(false);
+});
+
 it("focuses the connect link input with guidance when Use connect link is clicked on a discovered machine", async () => {
   const caPin = `sha256/${"A".repeat(43)}=`;
   const previous = vi.mocked(invoke).getMockImplementation()!;
