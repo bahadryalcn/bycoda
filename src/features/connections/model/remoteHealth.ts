@@ -307,6 +307,22 @@ export function isBackgroundPollingSuspended(environmentId: string | undefined):
   );
 }
 
+/**
+ * Reason text for a background read skipped while `isBackgroundPollingSuspended` is true, or
+ * undefined when background polling is active. Preserves disabled vs offline classification
+ * without crossing native IPC.
+ */
+export function backgroundPollingSuspendedReason(
+  environmentId: string | undefined,
+): string | undefined {
+  if (!isBackgroundPollingSuspended(environmentId)) return undefined;
+  if (environmentId && !isMachineEnabled(environmentId)) return "Machine connection is disabled.";
+  return (
+    (environmentId ? readRemoteConnection(environmentId).error : undefined) ??
+    "Machine is unreachable. No active SSH tunnel."
+  );
+}
+
 /** Subscribes to every state change that can pause or resume background polling. */
 export function subscribeBackgroundPollingState(listener: () => void): () => void {
   const stopChanges = subscribeChanges(listener);

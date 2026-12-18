@@ -137,15 +137,18 @@ it("paces a burst of tool calls so each enters after the one before it", () => {
   ];
   const burst = [tool("second"), tool("third"), tool("fourth")];
   render(head);
-  // A second call makes the group; it stays folded while it runs until the reader opens it.
+  // A second call makes the live group; it starts open so calls pace in as they arrive.
   render([...head, tool("opened")]);
-  expect(stages()).toEqual([]);
-  act(() =>
-    container.querySelector<HTMLElement>('summary[aria-label^="Show the steps for"]')!.click(),
-  );
+  expect(stages()).toEqual(["settled", "entering"]);
+  const openedChild = container.querySelectorAll<HTMLElement>(".zen-phase-step")[1]!
+    .firstElementChild as HTMLElement;
+  const openedEnd = new Event("animationend", { bubbles: true });
+  Object.defineProperty(openedEnd, "animationName", { value: "zen-step-in" });
+  act(() => openedChild.dispatchEvent(openedEnd));
+  act(() => vi.advanceTimersByTime(600));
   render([...head, tool("opened"), ...burst]);
 
-  // What was there when the reader opened the group is history; the burst queues.
+  // What was already settled stays settled; the new burst queues.
   expect(stages()).toEqual(["settled", "settled", "entering", "waiting", "waiting"]);
 
   // Later renders must not cut the queue short.
@@ -171,7 +174,6 @@ it("settles entering steps on zen-step-in, and collapsing then reopening does no
     container.querySelector<HTMLElement>(
       'summary[aria-label^="Show the steps for"], summary[aria-label^="Hide the steps for"]',
     )!;
-  act(() => summary().click());
   render([...head, tool("opened"), ...burst]);
   expect(stages()).toEqual(["settled", "settled", "entering", "waiting"]);
 

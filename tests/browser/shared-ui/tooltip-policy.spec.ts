@@ -230,7 +230,8 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
       (theme) => document.documentElement.classList.toggle("theme-light", theme),
       light,
     );
-    await page.locator('summary[aria-label^="Show the steps for"]').click();
+    const stepsToggle = page.locator('summary[aria-label^="Show the steps for"]');
+    if (await stepsToggle.count()) await stepsToggle.first().click();
     const row = page
       .locator('[data-variant="step"] > summary[aria-label^="Show output for"]')
       .first();

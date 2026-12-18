@@ -620,18 +620,12 @@ describe("bounded activity and work-fold scroll windows", () => {
     ];
     act(() => root.render(createElement(AgentTranscript, { blocks, busy: false })));
 
-    // Open the settled turn's outer work fold first.
+    // Open the settled turn's outer work fold: steps inside open directly without a second click.
     const foldToggle = container.querySelector<HTMLElement>('summary[aria-label="Show the work"]');
     expect(foldToggle).not.toBeNull();
     act(() => foldToggle!.click());
     expect(container.querySelector(".zen-fold-window")).not.toBeNull();
-
-    // Open the settled inner activity phase group.
-    const phaseSummary = container.querySelector<HTMLElement>(
-      'summary[aria-label^="Show the steps for"]',
-    );
-    expect(phaseSummary).not.toBeNull();
-    act(() => phaseSummary!.click());
+    expect(container.querySelector('summary[aria-label^="Show the steps for"]')).toBeNull();
 
     // Inside the bounded work fold the fold is the one scroll owner: the phase grows
     // with its steps and offers no Show more / Show less of its own.

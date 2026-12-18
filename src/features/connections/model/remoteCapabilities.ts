@@ -7,7 +7,11 @@ import {
 } from "./connections";
 import { isLocalSyncMachine } from "./localSync";
 import { providerSteerCapability } from "./protocol";
-import { subscribeRemoteRecovered } from "./remoteHealth";
+import {
+  isBackgroundPollingSuspended,
+  subscribeBackgroundPollingState,
+  subscribeRemoteRecovered,
+} from "./remoteHealth";
 import { parseRemotePath } from "./remoteProjects";
 
 /** Branches, tags, remotes, stashes, history rewriting, conflicts and blame
@@ -69,11 +73,22 @@ function useEnvironmentCapabilities(environmentId: string | undefined) {
   // Effect reason: refresh the serving Host's capability snapshot on attachment or recovery.
   useEffect(() => {
     if (!environmentId) return;
-    const ask = () => void loadRemoteCapabilities(environmentId).catch(() => {});
+    const ask = () => {
+      if (isBackgroundPollingSuspended(environmentId)) return;
+      void loadRemoteCapabilities(environmentId).catch(() => {});
+    };
     if (!cachedRemoteCapabilities(environmentId)) ask();
-    return subscribeRemoteRecovered(() => {
+    const stopRecovered = subscribeRemoteRecovered((recoveredEnvironmentId) => {
+      if (recoveredEnvironmentId && recoveredEnvironmentId !== environmentId) return;
       ask();
     });
+    const stopPollingState = subscribeBackgroundPollingState(() => {
+      if (!cachedRemoteCapabilities(environmentId)) ask();
+    });
+    return () => {
+      stopRecovered();
+      stopPollingState();
+    };
   }, [environmentId]);
   return capabilities;
 }

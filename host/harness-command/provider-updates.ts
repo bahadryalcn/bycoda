@@ -1,7 +1,7 @@
-import { execFile } from "node:child_process";
 import { realpath, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { HarnessUpdatableProvider } from "../../src/shared/model/host-contracts/harness-command";
+import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
 import { providerLaunch } from "../process";
 
@@ -239,40 +239,37 @@ export async function runProviderUpdate(input: {
       if (slot.cancelled) throw new Error(UPDATE_CANCELLED);
       const launch = await providerLaunch(program, [...programArgs]);
       const env = { ...process.env, ...(prefix ? { NPM_CONFIG_PREFIX: prefix } : {}) };
-      const output = await new Promise<{ code: number | null; stdout: string; stderr: string }>(
-        (resolve, reject) => {
-          const child = execFile(
-            launch.command,
-            launch.args,
-            {
-              env,
-              timeout: UPDATE_TIMEOUT_MS,
-              maxBuffer: OUTPUT_MAX_BYTES,
-              windowsHide: true,
-              encoding: "utf8",
-            },
-            (error, stdout, stderr) => {
-              const failure = error as
-                | (Omit<NodeJS.ErrnoException, "code"> & {
-                    code?: string | number;
-                    killed?: boolean;
-                  })
-                | null;
-              if (failure && (typeof failure.code !== "number" || failure.killed)) reject(failure);
-              else
-                resolve({
-                  code: typeof failure?.code === "number" ? failure.code : 0,
-                  stdout,
-                  stderr,
-                });
-            },
-          );
+      const controller = new AbortController();
+      slot.stop = () => controller.abort();
+      if (slot.cancelled) controller.abort();
+      let output: { code: number | null; stdout: string; stderr: string };
+      try {
+        const { stdout, stderr } = await execFileAsync(launch.command, launch.args, {
+          env,
+          timeout: UPDATE_TIMEOUT_MS,
+          maxBuffer: OUTPUT_MAX_BYTES,
+          windowsHide: true,
+          encoding: "utf8",
           // Updaters must never wait for input.
-          child.stdin?.end();
-          slot.stop = () => child.kill();
-          if (slot.cancelled) child.kill();
-        },
-      );
+          input: "",
+          signal: controller.signal,
+          lane: "background",
+        });
+        output = { code: 0, stdout: String(stdout), stderr: String(stderr) };
+      } catch (error) {
+        const failure = error as Omit<NodeJS.ErrnoException, "code"> & {
+          code?: string | number;
+          killed?: boolean;
+          stdout?: unknown;
+          stderr?: unknown;
+        };
+        if (typeof failure?.code !== "number" || failure.killed) throw failure;
+        output = {
+          code: failure.code,
+          stdout: String(failure.stdout ?? ""),
+          stderr: String(failure.stderr ?? ""),
+        };
+      }
       if (slot.cancelled) throw new Error(UPDATE_CANCELLED);
       if (output.code === 0 && programArgs.length === 1 && programArgs[0] === "--version")
         return output.stdout;

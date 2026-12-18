@@ -86,6 +86,9 @@ export function assistantCriticalApprovalRequired(
       "desktop.press",
       "desktop.launch",
       "desktop.clipboard",
+      "desktop.window",
+      "desktop.pointer",
+      "desktop.open",
     ].includes(action)
   )
     exclusion = "computerUse";

@@ -2,7 +2,7 @@ import { mkdir, open, readdir, readFile, realpath, rm } from "node:fs/promises";
 import { writeFileAtomic } from "../storage/atomic-write";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { existsSync } from "node:fs";
-import { execFile } from "node:child_process";
+import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import {
   ACP_PINNED_PACKAGE,
@@ -344,26 +344,19 @@ export class GenericAcpService {
         command = process.execPath;
         args = [npmCli, ...args];
       }
-      await new Promise<void>((done, fail) =>
-        execFile(
-          command,
-          args,
-          {
-            windowsHide: true,
-            signal: controller.signal,
-            timeout: 5 * 60_000,
-            maxBuffer: 1024 * 1024,
-          },
-          (error) =>
-            error
-              ? fail(
-                  new Error(
-                    "ACP installation failed; check npm availability and package compatibility",
-                  ),
-                )
-              : done(),
-        ),
-      );
+      try {
+        await execFileAsync(command, args, {
+          windowsHide: true,
+          signal: controller.signal,
+          timeout: 5 * 60_000,
+          maxBuffer: 1024 * 1024,
+          lane: "background",
+        });
+      } catch {
+        throw new Error(
+          "ACP installation failed; check npm availability and package compatibility",
+        );
+      }
       const packageName = entry.package.slice(0, entry.package.lastIndexOf("@"));
       const packageRoot = join(prefix, "node_modules", packageName);
       const manifest = JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8")) as {

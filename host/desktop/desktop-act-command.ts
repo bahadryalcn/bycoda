@@ -13,6 +13,10 @@ export const PHYSICAL_ONLY_DESKTOP_ACTIONS = [
   "hover",
   "drag",
   "focus-window",
+  "minimize-window",
+  "maximize-window",
+  "restore-window",
+  "close-window",
 ];
 const TEXT_ACTIONS = ["set-value", "type", "select", "press"];
 
@@ -70,6 +74,10 @@ export function desktopActArgs(
         input.text!,
       ];
     case "focus-window":
+    case "minimize-window":
+    case "maximize-window":
+    case "restore-window":
+    case "close-window":
       return [...head, "--app", snapshot.app, "--window-id", snapshot.windowId, ...exactProcess];
     case "drag":
       return [...head, "--timeout-ms", "5000", "--from", input.ref, "--to", input.toRef!];

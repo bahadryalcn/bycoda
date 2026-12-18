@@ -19,6 +19,7 @@ import {
 import { readStateFile, writeFileAtomic } from "../storage/atomic-write";
 import { removeProviderAccountCredentials } from "./account-credentials";
 import { ProviderBinaryPaths } from "./binary-paths";
+import { readWindowsPeProviderVersion } from "./pe-version";
 import { readProviderTextFile } from "./provider-files";
 import { hostProviderOperationRunner } from "./provider-operation-runner";
 import { ProviderOperations, type ProviderOperationRunner } from "./provider-operations";
@@ -292,8 +293,10 @@ export class HarnessCommandService {
     binaryPath?: string,
   ): Promise<HarnessBinaryInspection> {
     const generation = this.inspectGeneration;
-    await this.loadInspectCache();
-    const resolved = await this.resolve(provider, binaryPath);
+    const [, resolved] = await Promise.all([
+      this.loadInspectCache(),
+      this.resolve(provider, binaryPath),
+    ]);
     if (provider === "antigravity")
       return {
         path: resolved.path,
@@ -337,16 +340,24 @@ export class HarnessCommandService {
     if (inFlight) return inFlight;
     const pending = (async (): Promise<HarnessBinaryInspection> => {
       try {
-        const { stdout } = await this.withInspectExecSlot(() =>
-          execFileAsync(execLaunch.command, execLaunch.args, {
-            timeout: VERSION_DEADLINE_MS,
-            maxBuffer: VERSION_MAX_BYTES,
-            windowsHide: true,
-            encoding: "utf8",
-            signal: this.closeController.signal,
-          }),
-        );
-        const version = String(stdout).trim();
+        const peVersion =
+          !binaryPath?.trim() && execLaunch.command === resolved.path
+            ? await readWindowsPeProviderVersion(provider, execLaunch.command)
+            : undefined;
+        let version = peVersion?.trim() ?? "";
+        if (!version) {
+          const { stdout } = await this.withInspectExecSlot(() =>
+            execFileAsync(execLaunch.command, execLaunch.args, {
+              timeout: VERSION_DEADLINE_MS,
+              maxBuffer: VERSION_MAX_BYTES,
+              windowsHide: true,
+              encoding: "utf8",
+              lane: "background",
+              signal: this.closeController.signal,
+            }),
+          );
+          version = String(stdout).trim();
+        }
         const result: HarnessBinaryInspection = SEMVER_PATTERN.test(version)
           ? { path: resolved.path, version: truncateGraphemes(version, 200) }
           : { path: resolved.path, error: "CLI returned no valid version." };

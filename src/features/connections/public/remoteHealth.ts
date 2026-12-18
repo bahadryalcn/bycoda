@@ -1,5 +1,6 @@
 /** Public connections contract; exports stay explicit to preserve load isolation. */
 export {
+  backgroundPollingSuspendedReason,
   isBackgroundPollingSuspended,
   readRemoteConnection,
   reportRemoteConnection,

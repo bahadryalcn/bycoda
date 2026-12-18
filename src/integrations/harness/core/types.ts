@@ -108,6 +108,8 @@ export type HarnessEvent =
       title?: string;
       kind?: string;
       status?: string;
+      /** Work the agent left running when it yielded. */
+      background?: boolean;
       detail?: string;
       /**
        * The provider already dropped part of `detail` (for example the head of

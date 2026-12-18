@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -877,5 +877,79 @@ it("launches a bare name only when exactly one installed app matches it", async 
   expect(missing.envelope.error).toMatchObject({
     code: "app_not_found",
     disposition: { delivery: "not_delivered" },
+  });
+});
+
+it("delegates minimize-window, close-window and :window Unicode typing to ByPilot and normalizes media keys", async () => {
+  expect(cuaKeys("volup")).toEqual(["volume_up"]);
+  expect(cuaKeys("playpause")).toEqual(["media_play_pause"]);
+  const byPilot = {
+    windowAction: vi.fn(async () => ({
+      ok: true,
+      verified: true,
+      delivery: "delivered_verified" as const,
+      message: "Done.",
+    })),
+    pointerAction: vi.fn(async () => ({
+      ok: true,
+      verified: true,
+      delivery: "delivered_verified" as const,
+      message: "Typed.",
+    })),
+  };
+  const client = fakeClient();
+  const runner = createCuaDriverRunner(
+    client as unknown as CuaDriverClient,
+    "win32",
+    undefined,
+    undefined,
+    byPilot,
+  );
+  const exec = async (args: string[]) =>
+    JSON.parse(
+      (
+        await runner("C:/cua-driver.exe", ["--session", "s", ...args], {
+          signal: new AbortController().signal,
+          timeoutMs: 5000,
+          maxBuffer: 1024 * 1024,
+          env: {},
+        })
+      ).stdout,
+    );
+  const snap = await exec(["snapshot", "--app", "notepad"]);
+  expect(snap.ok).toBe(true);
+  const min = await exec([
+    "--headed",
+    "minimize-window",
+    "--app",
+    "notepad",
+    "--window-id",
+    "42",
+    "--expected-pid=7",
+    "--observed-ref=@c1-s0000000a:window",
+  ]);
+  expect(min.ok).toBe(true);
+  expect(byPilot.windowAction).toHaveBeenCalledWith({
+    windowId: "42",
+    pid: 7,
+    app: "notepad.exe",
+    action: "minimize",
+  });
+  const typed = await exec([
+    "--headed",
+    "type",
+    "--timeout-ms",
+    "5000",
+    "--",
+    "@c1-s0000000a:window",
+    "Merhaba ğüşiöç",
+  ]);
+  expect(typed.ok).toBe(true);
+  expect(byPilot.pointerAction).toHaveBeenCalledWith({
+    target: "window",
+    windowId: "42",
+    pid: 7,
+    action: "type",
+    text: "Merhaba ğüşiöç",
   });
 });

@@ -86,6 +86,7 @@ export async function providerAuthStatus(provider: string, command: string, acco
       timeout: 10_000,
       maxBuffer: 64 * 1024,
       windowsHide: true,
+      lane: "background",
     });
     return parseProviderAuthStatus(provider, true, String(stdout), String(stderr));
   } catch (error) {

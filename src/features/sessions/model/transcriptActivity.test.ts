@@ -1179,6 +1179,28 @@ describe("foldableWork", () => {
     expect(foldableWork(turn)).toEqual({ start: 0, end: 0 });
   });
 
+  it("keeps a still-running tool outside the fold when progress prose follows it live", () => {
+    const turn = items([
+      { id: "u", role: "user", text: "deploy" },
+      shell("done"),
+      shell("running", "pending"),
+      note("n1", "Images are uploading in the background."),
+    ]);
+    expect(foldableWork(turn)).toBeUndefined();
+    expect(foldableWork(turn, { settled: true })).toEqual({ start: 1, end: 1 });
+  });
+
+  it("does not swallow an earlier running tool when later completed work folds", () => {
+    const turn = items([
+      shell("running", "pending"),
+      note("n1", "Upload is still running in the background."),
+      shell("check"),
+      note("n2", "Status check passed."),
+    ]);
+    const fold = foldableWork(turn)!;
+    expect(foldedBlocks(turn, fold).map((block) => block.id)).toEqual(["n1", "check"]);
+  });
+
   it("gives the fold line a place to sit before there is a fold", () => {
     const turn = items([{ id: "u", role: "user", text: "go" }, shell("c1")]);
     expect(foldableWork(turn)).toBeUndefined();
@@ -1684,6 +1706,10 @@ it("splits an MCP tool id into readable tool and server words", () => {
   expect(mcpToolDisplay('bycoda-conversation:conversation_agents_list: {"limit":20}')).toEqual({
     tool: "conversation agents list",
     server: "bycoda conversation",
+  });
+  expect(mcpToolDisplay("mcp__bykit__bykit_batch")).toEqual({
+    tool: "batch",
+    server: "bykit",
   });
   expect(mcpToolDisplay("Read: notes.md")).toBeUndefined();
   expect(mcpToolDisplay("git status")).toBeUndefined();

@@ -173,6 +173,11 @@ fn popup() -> Result<HWND, String> {
     if window.is_null() {
         return Err(DRAW_FAILED.into());
     }
+    // Best-effort: exclude the floating marker overlay from screen/window captures
+    // so screenshots never capture ByPilot's own arrow/label overlay.
+    unsafe {
+        let _ = SetWindowDisplayAffinity(window, WDA_EXCLUDEFROMCAPTURE);
+    }
     Ok(window)
 }
 

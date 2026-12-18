@@ -433,3 +433,77 @@ describe("mergeToolPreview sources", () => {
     );
   });
 });
+
+describe("bykit MCP previews", () => {
+  it("turns bykit_read, bykit_find, bykit_symbol and bykit_batch into readable actions", () => {
+    expect(
+      extractToolPreview(
+        {
+          title: "mcp__bykit__bykit_read",
+          rawInput: { path: "src/features/sessions/ui/AgentTranscript.tsx", lines: "1:40" },
+        },
+        {},
+      ),
+    ).toMatchObject({
+      kind: "read",
+      path: "src/features/sessions/ui/AgentTranscript.tsx",
+      actionTitle: "Read src/features/sessions/ui/AgentTranscript.tsx",
+    });
+
+    expect(
+      extractToolPreview(
+        {
+          title: "mcp__bykit__bykit_find",
+          rawInput: { pattern: "foldableWork", paths: ["src"] },
+        },
+        {},
+      ),
+    ).toMatchObject({
+      kind: "search",
+      query: "foldableWork",
+      actionTitle: "Find foldableWork",
+    });
+
+    expect(
+      extractToolPreview(
+        {
+          title: "mcp__bykit__bykit_batch",
+          rawInput: {
+            requests: [
+              { cmd: "read", path: "src/a.ts" },
+              { cmd: "read", path: "src/b.ts" },
+              { cmd: "find", pattern: "foo", paths: ["src"] },
+            ],
+          },
+        },
+        {},
+      ),
+    ).toMatchObject({
+      kind: "read",
+      actionTitle: "Read 2 files · Find foo",
+    });
+
+    expect(
+      extractToolPreview(
+        {
+          title: "mcp__bykit__bykit_batch",
+          rawInput: {
+            requests: [{ cmd: "read", path: "src/only.ts" }],
+          },
+        },
+        {},
+      ),
+    ).toMatchObject({
+      kind: "read",
+      path: "src/only.ts",
+      actionTitle: "Read src/only.ts",
+    });
+
+    expect(
+      composeToolTitle({
+        kind: "other",
+        title: 'mcp__bykit__bykit_find: {"pattern":"useDockFigures","paths":["src"]}',
+      }),
+    ).toBe("Find useDockFigures");
+  });
+});

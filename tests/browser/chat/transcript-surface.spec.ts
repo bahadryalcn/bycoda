@@ -357,16 +357,12 @@ const inlineCodeContexts = [
           });
         }
       }
-      await expect(table.getByRole("button", { name: "Copy value", exact: true })).toHaveCount(2);
+      await expect(table.getByRole("button", { name: "Copy value", exact: true })).toHaveCount(0);
       for (const value of ["RESEND_API_KEY", "RESEND_WEBHOOK_SECRET"]) {
         const cell = table.getByRole("cell", { name: value, exact: false });
         const token = cell.getByRole("button", { name: value, exact: true });
-        const icon = cell.getByRole("button", { name: "Copy value", exact: true });
-        await expect(icon).toHaveAccessibleDescription(value);
-        const [textBox, iconBox] = await Promise.all([token.boundingBox(), icon.boundingBox()]);
-        expect(iconBox!.x).toBeGreaterThanOrEqual(textBox!.x + textBox!.width);
         await root.evaluate((element) => element.removeAttribute("data-fixture-clipboard"));
-        await icon.click();
+        await token.click();
         await expect(root).toHaveAttribute("data-fixture-clipboard", value);
         await expect(page.getByRole("tooltip")).toHaveText("Copied");
       }
@@ -1206,7 +1202,6 @@ test.describe("user message spacing and hidden action hit targets", () => {
     await open(page, { scene: "prompt-layout", queue: "0", jump: "0" });
     await page.getByLabel("Show the work", { exact: true }).click();
     const fold = page.locator(".zen-fold-window");
-    await fold.locator('summary[aria-label^="Show the steps for"]').first().click();
     const phase = fold.locator(".zen-phase-live").first();
     await expect(phase).toHaveCSS("overflow-y", "visible");
     await expect(phase).toHaveCSS("mask-image", "none");

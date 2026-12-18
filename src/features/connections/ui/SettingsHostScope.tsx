@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { t, useT } from "../../../shared/i18n";
 import { errorText } from "../../../shared/lib/errors";
@@ -33,6 +33,7 @@ const MACHINES_CHANGED = "bycoda:remote-machines";
  */
 export function useSettingsHostScope() {
   const [choice, setChoice] = useState<string>();
+  const forceProbe = useRef<string | null>(null);
   const hosts = useQuery({
     queryKey: ["settings", "hosts"],
     queryFn: loadSettingsHosts,
@@ -48,7 +49,11 @@ export function useSettingsHostScope() {
   const probes = useQueries({
     queries: machines.map((machine) => ({
       queryKey: ["settings", "host-probe", machine.id, machine.endpoint],
-      queryFn: () => probeSettingsHost(machine),
+      queryFn: () => {
+        const fresh = forceProbe.current === machine.id;
+        if (fresh) forceProbe.current = null;
+        return probeSettingsHost(machine, fresh);
+      },
       enabled: readRemoteConnection(machine.environmentId).status === "connecting",
       retry: false,
     })),
@@ -110,7 +115,10 @@ export function useSettingsHostScope() {
     retry: () => {
       void refetchHosts();
       const index = machines.findIndex((machine) => machine.id === entry?.id);
-      if (index >= 0) void probes[index]?.refetch();
+      if (index >= 0) {
+        forceProbe.current = machines[index]!.id;
+        void probes[index]?.refetch();
+      }
     },
   };
 }

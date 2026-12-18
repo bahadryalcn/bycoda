@@ -98,10 +98,7 @@ describe("tool error disclosure", () => {
       },
     ];
     act(() => root.render(createElement(AgentTranscript, { blocks, busy: true })));
-    const group = container.querySelector<HTMLElement>(
-      'summary[aria-label^="Show the steps for"]',
-    )!;
-    act(() => group.click());
+    // Live running groups start open so failed rows are visible immediately while keeping their error inspection collapsed.
     expect(container.querySelector("[data-tool-inspection]")).toBeNull();
 
     const rows = Array.from(
@@ -315,13 +312,7 @@ describe("tool output inspection", () => {
       },
     ];
     act(() => root.render(createElement(AgentTranscript, { blocks, busy: true })));
-    // Open the phase first since there are two commands in the group.
-    const phaseTrigger = container.querySelector<HTMLElement>(
-      'summary[aria-label^="Show the steps for"]',
-    );
-    expect(phaseTrigger).not.toBeNull();
-    act(() => phaseTrigger?.click());
-
+    // Live running groups start open so each command can be inspected in one click.
     const triggers = Array.from(
       container.querySelectorAll<HTMLElement>('summary[aria-label^="Show output for"]'),
     );
@@ -371,11 +362,6 @@ describe("tool output inspection", () => {
         }),
       ),
     );
-    const group = container.querySelector<HTMLElement>(
-      'summary[aria-label^="Show the steps for"]',
-    )!;
-    act(() => group.click());
-
     const failedSummary = container.querySelector<HTMLElement>(
       'summary[aria-label="Show error details for Read SPEC.md"]',
     );
@@ -384,7 +370,7 @@ describe("tool output inspection", () => {
 
     const errorLine = failedSummary?.closest(".transcript-tool-row")?.querySelector("p");
     expect(errorLine?.textContent).toBe("file does not exist");
-    expect(errorLine?.className).toContain("px-2");
+    expect(errorLine?.className).toContain("ps-6");
     expect(errorLine?.className).toContain("pb-1.5");
   });
 });

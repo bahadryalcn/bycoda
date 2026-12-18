@@ -233,4 +233,24 @@ describe("unwrapShellCommand", () => {
     expect(unwrapShellCommand("git status --short")).toBe("git status --short");
     expect(unwrapShellCommand(`pwsh -Command 'npm test`)).toBe(`pwsh -Command 'npm test`);
   });
+
+  it("classifies read-only bykit CLI lookups while keeping bykit run/page/shot as commands", () => {
+    expect(inferShellIntent("bykit read src/app.ts --lines 1:40")).toEqual({
+      verb: "Read",
+      path: "src/app.ts",
+    });
+    expect(inferShellIntent("bykit find foldableWork src/features")).toEqual({
+      verb: "Find",
+      query: "foldableWork",
+    });
+    expect(inferShellIntent("bykit symbol ActivityDock src")).toEqual({
+      verb: "Find",
+      query: "ActivityDock",
+    });
+    expect(inferShellIntent("bykit run -- pnpm exec vp build")).toBeUndefined();
+    expect(inferShellIntent("bykit page http://127.0.0.1:1479/fixture.html")).toBeUndefined();
+    expect(
+      inferShellIntent("bykit shot http://127.0.0.1:1479/fixture.html --out a.png"),
+    ).toBeUndefined();
+  });
 });

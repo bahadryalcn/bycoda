@@ -40,6 +40,56 @@ describe("diffLineStats", () => {
     });
   });
 
+  it("computes large pure additions, pure deletions, and localized edits in memory without fallback", () => {
+    const lineCount = 12_000; // > 256 KiB
+    const largeLines = Array.from(
+      { length: lineCount },
+      (_, i) => `line-${String(i).padStart(6, "0")}-payload-text\n`,
+    );
+    const largeBuf = Buffer.from(largeLines.join(""));
+    expect(largeBuf.length).toBeGreaterThan(256 * 1024);
+
+    // Pure creation and pure deletion past MAX_INPUT_BYTES.
+    expect(diffLineStats(Buffer.alloc(0), largeBuf)).toEqual({
+      additions: lineCount,
+      deletions: 0,
+    });
+    expect(diffLineStats(largeBuf, Buffer.alloc(0))).toEqual({
+      additions: 0,
+      deletions: lineCount,
+    });
+
+    // Localized edit inside a > 256 KiB file trims common prefix/suffix lines first.
+    const edited = [...largeLines];
+    edited.splice(6_000, 2, "replaced-a\n", "replaced-b\n", "added-c\n");
+    expect(diffLineStats(largeBuf, Buffer.from(edited.join("")))).toEqual({
+      additions: 3,
+      deletions: 2,
+    });
+
+    // Edge cases with partial-line shared prefixes/suffixes and missing trailing newlines.
+    expect(diffLineStats(Buffer.from("a\nb"), Buffer.from("a\nxb"))).toEqual({
+      additions: 1,
+      deletions: 1,
+    });
+    expect(diffLineStats(Buffer.from("foo\nbar\nbaz\n"), Buffer.from("xfoo\nbar\nbaz\n"))).toEqual({
+      additions: 1,
+      deletions: 1,
+    });
+    expect(diffLineStats(Buffer.from("a\nb"), Buffer.from("x\na\nb"))).toEqual({
+      additions: 1,
+      deletions: 0,
+    });
+    expect(diffLineStats(Buffer.from("a\nb\n"), Buffer.from("a\n\nb\n"))).toEqual({
+      additions: 1,
+      deletions: 0,
+    });
+    expect(diffLineStats(Buffer.from("a\nb"), Buffer.from("a\nb\nc"))).toEqual({
+      additions: 2,
+      deletions: 1,
+    });
+  });
+
   it("returns undefined past the Myers edit-distance cap so callers fall back safely", () => {
     const a = Buffer.from(Array.from({ length: 2500 }, (_, i) => `old-${i}\n`).join(""));
     const b = Buffer.from(Array.from({ length: 2500 }, (_, i) => `new-${i}\n`).join(""));

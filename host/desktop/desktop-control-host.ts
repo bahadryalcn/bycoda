@@ -6,6 +6,7 @@ import {
   type PreparedDriver,
 } from "./desktop-provider-order";
 import { createCuaDriverRunner, CUA_DRIVER_UNSUPPORTED_ACTIONS } from "./cua-driver-runner";
+import { createByPilotWindows, type ByPilotWindowsWorker } from "./bypilot-windows";
 import { readWindowsInventory } from "./desktop-presence";
 export type { DesktopRunner } from "./desktop-control-runner";
 import {
@@ -60,6 +61,11 @@ export interface DesktopControlPorts {
   run?: DesktopRunner;
   /** Test seam for the cua-driver backend; defaults to its MCP stdio adapter. */
   cuaRun?: DesktopRunner;
+  /** Test seam for ByPilot's native Windows engine. */
+  byPilot?: Pick<
+    ByPilotWindowsWorker,
+    "listWindows" | "windowAction" | "captureScreen" | "pointerAction" | "openTarget" | "close"
+  >;
   prepared?: (driver: DesktopDriver) => Promise<PreparedDriver | undefined>;
   chatState?: typeof chatGptState;
   presence?(): Promise<{ locked: boolean; supported: boolean }>;
@@ -143,6 +149,10 @@ export class HostDesktopControl {
   private readonly permissions: DesktopSystemPermissions;
   private readonly cuaClient = new CuaDriverClient();
   private readonly cuaRun: DesktopRunner;
+  private readonly byPilot: Pick<
+    ByPilotWindowsWorker,
+    "listWindows" | "windowAction" | "captureScreen" | "pointerAction" | "openTarget" | "close"
+  >;
   private readonly verifiedBinaries = new Map<
     DesktopDriver,
     { identity: string; digest: string }
@@ -152,9 +162,16 @@ export class HostDesktopControl {
     private readonly ports: DesktopControlPorts = {},
   ) {
     this.permissions = new DesktopSystemPermissions(ports.run ?? nativeRun, () => this.now());
+    this.byPilot = ports.byPilot ?? createByPilotWindows({ platform: ports.platform });
     this.cuaRun =
       ports.cuaRun ??
-      createCuaDriverRunner(this.cuaClient, ports.platform, undefined, readWindowsInventory);
+      createCuaDriverRunner(
+        this.cuaClient,
+        ports.platform,
+        undefined,
+        readWindowsInventory,
+        this.byPilot,
+      );
     this.ready = (async () => {
       await store.ready;
       await store.db.scope(() =>
@@ -184,6 +201,7 @@ export class HostDesktopControl {
     this.active?.abort();
     await this.tail;
     this.cuaClient.close();
+    this.byPilot.close();
     await this.auditDraining;
     this.snapshots.clear();
     await this.clearHelperState();
@@ -359,7 +377,10 @@ export class HostDesktopControl {
       const response = await this.dispatch(input, principal, generation);
       await this.authorize(principal);
       if (generation !== this.stopGeneration && input.op !== "stop" && input.op !== "status") {
-        if (["act", "launch", "clipboard"].includes(input.op) && response.operation)
+        if (
+          ["act", "launch", "clipboard", "window", "pointer", "open"].includes(input.op) &&
+          response.operation
+        )
           return { operation: response.operation };
         throw new Error("A newer Stop cancelled this desktop request.");
       }
@@ -897,6 +918,172 @@ export class HostDesktopControl {
       this.scheduleAuditDrain();
     }
   }
+  /** Journal one ByPilot window, coordinate pointer, or safe open effect with full gates & audit. */
+  private async journalByPilotCommand(
+    input: Extract<DesktopControlRequest, { op: "window" | "pointer" | "open" }>,
+    configuration: DesktopControlConfiguration,
+    principal: DesktopControlPrincipal,
+  ): Promise<DesktopControlResponse> {
+    if (this.platform !== "win32")
+      throw new Error("ByPilot direct desktop controls require Windows.");
+    const receiptId = `${principal.id}:${input.requestId}`;
+    const fingerprint = createHash("sha256").update(JSON.stringify(input)).digest("hex");
+    const previous = await this.readReceipt(receiptId, input);
+    if (previous) return { operation: previous };
+    const app =
+      input.op === "window"
+        ? input.app
+        : input.op === "pointer"
+          ? (input.app ?? "screen")
+          : "desktop";
+    if (input.op === "window" || (input.op === "pointer" && input.app)) {
+      if (!isPlainDesktopAppName(app) || !isDesktopAppAllowed(configuration, app, this.platform))
+        throw new Error("The owner has not approved this app for computer use.");
+    }
+    if (!configuration.allowPhysicalInput || !(await this.physicalAuthorities.getStore()?.())) {
+      return {
+        operation: {
+          requestId: input.requestId,
+          state: "settled",
+          ok: false,
+          errorCode: "physical_input_not_granted",
+          delivery: "not_delivered",
+          retry: "safe",
+        },
+      };
+    }
+    await this.available(configuration, principal);
+    const action: DesktopOperationAudit["action"] =
+      input.op === "window"
+        ? (`${input.action}-window` as DesktopOperationAudit["action"])
+        : input.op === "pointer"
+          ? input.action
+          : "open";
+    let operation: DesktopControlOperation = {
+      requestId: input.requestId,
+      state: "unknown",
+      ok: false,
+      delivery: "unknown",
+      retry: "unknown",
+    };
+    const audit = (value: DesktopControlOperation): DesktopOperationAudit => ({
+      id: desktopOperationAuditId(principal, input.requestId, value.state),
+      at: this.now(),
+      principal: { kind: principal.kind, id: principal.id },
+      app,
+      action,
+      headed: true,
+      permissionMode: configuration.permissionMode,
+      operation: {
+        requestId: value.requestId,
+        state: value.state,
+        ok: value.ok,
+        delivery: value.delivery,
+        retry: value.retry,
+      },
+    });
+    const receipt: Receipt = {
+      fingerprint,
+      operation,
+      audits: [{ event: audit(operation), delivered: false }],
+      auditPending: true,
+    };
+    await this.store.transaction(
+      () =>
+        this.store.db
+          .prepare("INSERT INTO desktop_control_receipts(id,value) VALUES(?,?)")
+          .run(receiptId, JSON.stringify(receipt)),
+      "critical",
+    );
+    this.currentAction = { app, action };
+    this.statusChanged();
+    try {
+      await this.available(configuration, principal);
+      if (!(await this.physicalAuthorities.getStore()?.()))
+        throw new Error("Physical input approval expired before dispatch.");
+      const result =
+        input.op === "window"
+          ? await this.byPilot.windowAction({
+              windowId: input.windowId,
+              app: input.app,
+              action: input.action,
+              position: input.position,
+              x: input.x,
+              y: input.y,
+              width: input.width,
+              height: input.height,
+            })
+          : input.op === "pointer"
+            ? await this.byPilot.pointerAction({
+                target: input.target,
+                app: input.app,
+                windowId: input.windowId,
+                monitor: input.monitor,
+                action: input.action,
+                x: input.x,
+                y: input.y,
+                toX: input.toX,
+                toY: input.toY,
+                direction: input.direction,
+                amount: input.amount,
+                text: input.text,
+                keys: input.keys,
+              })
+            : await this.byPilot.openTarget({ target: input.target });
+      const delivery =
+        result.delivery ??
+        (result.ok
+          ? result.verified
+            ? "delivered_verified"
+            : "delivered_unverified"
+          : "not_delivered");
+      operation = {
+        requestId: input.requestId,
+        state: "settled",
+        ok: result.ok,
+        delivery,
+        retry: delivery === "not_delivered" ? "safe" : "unsafe",
+        ...(result.code ? { errorCode: result.code } : {}),
+        ...(result.message && !result.ok ? { errorMessage: result.message } : {}),
+      };
+      await this.store.db.runRecoveryBookkeeping(() =>
+        this.store.transaction(async () => {
+          const row = await this.store.db
+            .prepare("SELECT value FROM desktop_control_receipts WHERE id=?")
+            .get(receiptId);
+          const latest = row ? (JSON.parse(row.value) as Receipt) : receipt;
+          latest.operation = operation;
+          latest.audits ??= [];
+          latest.audits.push({ event: audit(operation), delivered: false });
+          latest.auditPending = true;
+          await this.store.db
+            .prepare("UPDATE desktop_control_receipts SET value=? WHERE id=?")
+            .run(JSON.stringify(latest), receiptId);
+        }, "critical"),
+      );
+      return {
+        operation,
+        ...(result.message ? { dataJson: JSON.stringify({ message: result.message }) } : {}),
+      };
+    } catch (error) {
+      if (operation.state === "unknown") {
+        operation = {
+          ...operation,
+          errorMessage:
+            error instanceof Error ? error.message.slice(0, 300) : "ByPilot action failed.",
+        };
+      }
+      return { operation };
+    } finally {
+      this.currentAction = undefined;
+      this.statusChanged();
+      if (input.op === "window" || (input.op === "pointer" && input.app)) {
+        for (const [id, snapshot] of this.snapshots)
+          if (sameDesktopApp(snapshot.app, app, this.platform)) this.snapshots.delete(id);
+      }
+      this.scheduleAuditDrain();
+    }
+  }
   private liveSnapshot(
     input: { snapshotId: string; ref: string },
     configuration: DesktopControlConfiguration,
@@ -988,7 +1175,13 @@ export class HostDesktopControl {
       this.ports.prepared &&
       (inspect ||
         input.op === "status" ||
-        (saved.enabled && ("app" in input || input.op === "clipboard")))
+        (saved.enabled &&
+          ("app" in input ||
+            input.op === "clipboard" ||
+            input.op === "windows.list" ||
+            input.op === "screenshot" ||
+            input.op === "pointer" ||
+            input.op === "open")))
     ) {
       const result = await resolveDesktopProviders(
         saved,
@@ -1148,6 +1341,17 @@ export class HostDesktopControl {
         this.halted = generation !== this.stopGeneration;
         return { ok: true, configuration: await this.configuration() };
       case "windows.list": {
+        if (!input.app) {
+          if (this.platform !== "win32")
+            throw new Error("Listing all open windows without an app name requires Windows.");
+          await this.available(configuration, principal);
+          const all = await this.byPilot.listWindows();
+          return {
+            windows: all.filter((window) =>
+              isDesktopAppAllowed(configuration, window.app, this.platform),
+            ),
+          };
+        }
         if (configuration.driver === "cua-driver") {
           if (!isDesktopAppAllowed(configuration, input.app, this.platform))
             throw new Error("The owner has not approved this app for computer use.");
@@ -1162,7 +1366,32 @@ export class HostDesktopControl {
       case "launch":
       case "clipboard":
         return this.journalCommand(input, configuration, principal);
+      case "window":
+      case "pointer":
+      case "open":
+        return this.journalByPilotCommand(input, configuration, principal);
       case "screenshot": {
+        const scope = input.scope ?? "window";
+        if (scope === "screen") {
+          if (this.platform !== "win32") throw new Error("Full-screen capture requires Windows.");
+          await this.available(configuration, principal);
+          const capture = await this.byPilot.captureScreen({ monitor: input.monitor });
+          return {
+            screenshot: {
+              app: "screen",
+              windowId: `monitor:${capture.monitor}`,
+              mimeType: "image/png",
+              data: capture.data,
+              width: capture.width,
+              height: capture.height,
+              scope: "screen",
+              monitor: capture.monitor,
+              bounds: capture.bounds,
+            },
+          };
+        }
+        if (!input.app || !input.windowId)
+          throw new Error("Window screenshot requires app and windowId.");
         const pid = await this.appProcess(configuration, input.app, principal, input.windowId);
         await this.window(configuration, input.app, input.windowId, principal, pid);
         const data = this.requireData(
@@ -1426,11 +1655,13 @@ export class HostDesktopControl {
           const dataJson = JSON.stringify(
             envelope.ok ? envelope.data : { code: envelope.error?.code },
           );
-          // A verified focus needs no second accessibility tree. Further input needs a fresh ref.
+          // Window-state actions (verified focus, or minimize/maximize/restore/close) need no second accessibility tree.
           if (
-            input.action === "focus-window" &&
             operation.ok &&
-            operation.delivery === "delivered_verified"
+            ((input.action === "focus-window" && operation.delivery === "delivered_verified") ||
+              ["minimize-window", "maximize-window", "restore-window", "close-window"].includes(
+                input.action,
+              ))
           )
             return { operation, refsExpired: true, dataJson };
           // Read-only refresh through the snapshot path; never fails the act.

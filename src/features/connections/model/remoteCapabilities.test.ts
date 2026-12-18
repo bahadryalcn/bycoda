@@ -1,9 +1,18 @@
+// @vitest-environment happy-dom
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => false }));
 
-import { loadRemoteCapabilities, recordRemoteCapabilities, remoteMachineFor } from "./connections";
-import { remoteSupports, GIT_ACTIONS } from "./remoteCapabilities";
+import {
+  adoptRemoteMachineInventory,
+  loadRemoteCapabilities,
+  recordRemoteCapabilities,
+  remoteMachineFor,
+} from "./connections";
+import { remoteSupports, useRemoteSupports, GIT_ACTIONS } from "./remoteCapabilities";
+import { applyRemoteConnection, notifyRemoteRecovered, resetRemoteHealth } from "./remoteHealth";
 import { remotePath } from "./remoteProjects";
 
 it("is always supported on this computer", () => {
@@ -114,5 +123,62 @@ it("shares one describe between concurrent callers and reuses it within the TTL"
     expect(describes).toBe(3);
   } finally {
     vi.useRealTimers();
+  }
+});
+
+it("pauses passive capability probes in useRemoteSupports while tunnel is closed and resumes on its own recovery", async () => {
+  const { invoke } = await import("@tauri-apps/api/core");
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  resetRemoteHealth();
+  adoptRemoteMachineInventory([
+    { id: "m-susp", name: "Win", endpoint: "", environmentId: "env-susp" },
+  ]);
+  let describes = 0;
+  vi.mocked(invoke).mockImplementation(async (command: string) => {
+    if (command === "remote_machines")
+      return [{ id: "m-susp", name: "Win", endpoint: "", environmentId: "env-susp" }];
+    if (command === "remote_request") {
+      describes++;
+      return { environmentId: "env-susp", name: "Win", capabilities: [GIT_ACTIONS] };
+    }
+    throw new Error(command);
+  });
+  applyRemoteConnection("env-susp", {
+    type: "tunnel-exit",
+    exitCode: 255,
+    stderr: "probe failed",
+    at: Date.now(),
+  });
+  const root = createRoot(document.createElement("div"));
+  let supported: boolean | undefined;
+  function Probe() {
+    supported = useRemoteSupports(remotePath("env-susp", "/repo"), GIT_ACTIONS);
+    return null;
+  }
+  try {
+    await act(async () => {
+      root.render(createElement(Probe));
+    });
+    expect(describes).toBe(0);
+    expect(supported).toBeUndefined();
+
+    // Another machine recovering must not wake a suspended machine's capability probe.
+    await act(async () => {
+      notifyRemoteRecovered("env-other");
+    });
+    expect(describes).toBe(0);
+
+    // Recovering this machine resumes capability discovery automatically.
+    await act(async () => {
+      notifyRemoteRecovered("env-susp");
+    });
+    await vi.waitFor(() => {
+      expect(describes).toBe(1);
+      expect(supported).toBe(true);
+    });
+  } finally {
+    act(() => root.unmount());
+    resetRemoteHealth();
+    vi.unstubAllGlobals();
   }
 });

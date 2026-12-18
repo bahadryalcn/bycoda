@@ -56,9 +56,9 @@ export async function loadSettingsHosts(): Promise<SettingsHosts> {
  * connection store learns its state. Resolves true once the store knows the state; false when
  * the probe ended without teaching it anything (a lone timeout). Never rejects.
  */
-export async function probeSettingsHost(machine: RemoteMachine): Promise<boolean> {
+export async function probeSettingsHost(machine: RemoteMachine, fresh = false): Promise<boolean> {
   try {
-    await machineCapabilities(machine);
+    await machineCapabilities(machine, fresh);
     recordRemoteConnection(machine.environmentId);
   } catch (error) {
     recordRemoteConnection(machine.environmentId, error);

@@ -6,11 +6,11 @@ import { GenericAcpService } from "./generic-acp";
 
 // npm is never run: the fake writes what a successful install leaves behind, or fails on demand.
 const npm = vi.hoisted(() => ({
-  run: undefined as undefined | ((args: string[], callback: (error: Error | null) => void) => void),
+  run: undefined as undefined | ((args: string[]) => Promise<{ stdout: string; stderr: string }>),
 }));
-vi.mock("node:child_process", () => ({
-  execFile: vi.fn((_command: string, args: string[], _options: unknown, callback: never) =>
-    npm.run?.(args, callback as never),
+vi.mock("../../src/shared/lib/processExecution.node", () => ({
+  execFileAsync: vi.fn((_command: string, args: string[]) =>
+    npm.run ? npm.run(args) : Promise.resolve({ stdout: "", stderr: "" }),
   ),
 }));
 // The config write fails on demand; every other write goes to disk.
@@ -78,12 +78,13 @@ async function writeInstall(args: string[], name: string) {
   );
   await writeFile(join(packageRoot, "bin", "agent.js"), "");
 }
-const succeed = (name: string) => (args: string[], callback: (error: Error | null) => void) =>
-  void writeInstall(args, name).then(() => callback(null));
-const fail = (args: string[], callback: (error: Error | null) => void) => {
-  void mkdir(args[args.indexOf("--prefix") + 1]!, { recursive: true }).then(() =>
-    callback(new Error("npm exited 1")),
-  );
+const succeed = (name: string) => async (args: string[]) => {
+  await writeInstall(args, name);
+  return { stdout: "", stderr: "" };
+};
+const fail = async (args: string[]) => {
+  await mkdir(args[args.indexOf("--prefix") + 1]!, { recursive: true });
+  throw new Error("npm exited 1");
 };
 
 let directory: string;
@@ -161,12 +162,13 @@ describe("ACP install generations", () => {
   });
 
   it("does not prune an install that is still being written", async () => {
-    let finish!: (error: Error | null) => void;
+    let finish!: () => void;
     const started = new Promise<void>((resolve) => {
-      npm.run = (args, callback) => {
-        finish = callback;
-        void writeInstall(args, "agent-one").then(resolve);
-      };
+      npm.run = (args) =>
+        new Promise((done) => {
+          finish = () => done({ stdout: "", stderr: "" });
+          void writeInstall(args, "agent-one").then(resolve);
+        });
     });
     const installing = service.install("one", "1.0.0");
     await started;
@@ -174,7 +176,7 @@ describe("ACP install generations", () => {
     await service.remove("one");
     expect(await generations()).toHaveLength(1);
 
-    finish(null);
+    finish();
     await installing;
     await expect(access((await service.get("one")).args[0]!)).resolves.toBeUndefined();
   });

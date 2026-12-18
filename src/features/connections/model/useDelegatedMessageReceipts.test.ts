@@ -10,16 +10,27 @@ import { useDelegatedMessageReceipts } from "./useDelegatedMessageReceipts";
 
 const mocks = vi.hoisted(() => ({
   capabilities: vi.fn(),
+  loadCapabilities: vi.fn(() => Promise.resolve(undefined)),
+  suspended: vi.fn(() => false),
+  pollingListeners: new Set<() => void>(),
   retain: vi.fn(),
   release: vi.fn(),
   unsubscribe: vi.fn(),
 }));
 vi.mock("./connections", () => ({
   cachedRemoteCapabilities: mocks.capabilities,
+  loadRemoteCapabilities: mocks.loadCapabilities,
   savedMachineForEnvironment: () => ({ id: "machine" }),
   subscribeRemoteCapabilities: () => () => {},
   subscribeRemoteMachineList: () => () => {},
   useRemoteMachineOnline: () => true,
+}));
+vi.mock("./remoteHealth", () => ({
+  isBackgroundPollingSuspended: mocks.suspended,
+  subscribeBackgroundPollingState: (listener: () => void) => {
+    mocks.pollingListeners.add(listener);
+    return () => mocks.pollingListeners.delete(listener);
+  },
 }));
 vi.mock("./remoteMachineChannel", () => ({
   acquireRemoteHostRuntime: () => ({
@@ -28,7 +39,12 @@ vi.mock("./remoteMachineChannel", () => ({
   }),
 }));
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  mocks.loadCapabilities.mockClear();
+  mocks.suspended.mockReset().mockReturnValue(false);
+  mocks.pollingListeners.clear();
+  vi.unstubAllGlobals();
+});
 
 it("retains one supported child and ignores late updates after changing selection", () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -71,6 +87,29 @@ it("retains one supported child and ignores late updates after changing selectio
 
     act(() => root.render(createElement(Probe)));
     expect(mocks.retain).toHaveBeenCalledTimes(2);
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+it("skips passive capability reads while background polling is suspended and resumes on recovery", () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  mocks.capabilities.mockReturnValue(undefined);
+  mocks.suspended.mockReturnValue(true);
+  const root = createRoot(document.createElement("div"));
+  function Probe({ id }: { id?: string }) {
+    useDelegatedMessageReceipts("environment", id);
+    return null;
+  }
+  try {
+    act(() => root.render(createElement(Probe, { id: "child-1" })));
+    expect(mocks.loadCapabilities).not.toHaveBeenCalled();
+
+    mocks.suspended.mockReturnValue(false);
+    act(() => {
+      for (const listener of mocks.pollingListeners) listener();
+    });
+    expect(mocks.loadCapabilities).toHaveBeenCalledWith("environment");
   } finally {
     act(() => root.unmount());
   }

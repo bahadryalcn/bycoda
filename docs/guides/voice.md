@@ -1350,11 +1350,13 @@ external PR event feed. Sign-in, credential changes, pairing, publication and
 destructive recovery remain in their existing owner workflows.
 
 Optional native computer use exposes status, snapshot, find, screenshot, window list,
-wait, launch, clipboard and act (`desktop.status`, `desktop.snapshot`, `desktop.find`,
-`desktop.screenshot`, `desktop.windows.list`, `desktop.wait`, `desktop.launch`,
-`desktop.clipboard` and `desktop.act`). OpenAI Realtime receives screenshots, browser
-frames and supported PNG/JPEG results from external MCP tools as images.
-Grok and local replies cannot see images and
+window management, pointer input, safe open, wait, launch, clipboard and act
+(`desktop.status`, `desktop.snapshot`, `desktop.find`, `desktop.screenshot`,
+`desktop.windows.list`, `desktop.window`, `desktop.pointer`, `desktop.open`,
+`desktop.wait`, `desktop.launch`, `desktop.clipboard` and `desktop.act`).
+`desktop.windows.list` lists all open visible windows across permitted apps when `app`
+is omitted. OpenAI Realtime receives screenshots, browser frames and supported PNG/JPEG
+results from external MCP tools as images. Grok and local replies cannot see images and
 say so; they read app contents through snapshots and find instead. Large snapshots are
 paged using the returned cursor. Each action consumes its snapshot. After verified
 window focus, the assistant requests a fresh snapshot only if it needs to act again.
@@ -1362,9 +1364,8 @@ Other actions normally return a fresh snapshot. Beyond clicking and typing,
 `desktop.act` can press key chords (such as Ctrl+S), scroll an element by direction and
 amount, hover, drag one element onto another and bring the window to the front. Key
 chords, hover, drag and window focus need the physical-input grant; scroll runs
-headless. All of them pass the same permission mode, presence and Stop checks. Alt+F4
-and Win+L stay blocked. Free mouse coordinates, held keys, resizing or moving windows,
-and system surfaces are not available. Physical input depends on the local session,
+headless. All of them pass the same permission mode, presence and Stop checks. Alt+F4,
+Win+L and held keys stay blocked. Physical input depends on the local session,
 OS permissions and driver support described under [Controlling apps by voice](#controlling-apps-by-voice).
 On Windows an app is named by its executable (Chrome is `chrome`, Edge is
 `msedge`; case and `.exe` do not matter). Launch finds installed apps through their
@@ -1372,18 +1373,36 @@ Windows registration, and an app that is already running is used as is instead o
 started again. The owner configures the verified helper in **Computer use** settings;
 the permission follows the assistant's permission in **Access** settings.
 
-**ByPilot (Show me where to click).** On Windows, **ByPilot** is Bycoda's built-in
-screen guidance layer in **Computer use** settings. Bring the app to the front and ask
-“Show me where to change the microphone.” ByPilot uses your existing **Computer use**
-driver and permissions. With OpenAI Realtime, the assistant receives an image of that
-window and can point to a visible control with a temporary arrow, circle and label.
-The pointer leaves the mouse and keyboard free. It disappears after six seconds,
-when the window moves or loses focus, or when you ask to clear it.
+**ByPilot (Screen guidance and visual desktop control).** On Windows, **ByPilot** is
+Bycoda's built-in screen guidance and direct visual control layer in **Computer use**
+settings. It uses your existing **Computer use** driver, permission mode, presence
+checks, Stop control and operation receipts:
 
-The `screen_guide` tool checks the foreground window and process against the
-Host inventory. A mark requires a fresh image from the same spoken request.
-Local voice and Grok read the accessible controls as text instead. Actual clicks,
-typing and other input use the existing desktop tools and their permissions.
+- **Screen observation and pointing (`screen_guide` `observe` + `mark`):** Bring an app
+  to the front and ask “Show me where to change the microphone.” With OpenAI Realtime,
+  the assistant receives an image of that foreground window (`scope: "window"`) or a full
+  monitor (`scope: "screen"`, excluding ByPilot's own overlay) and can point to a visible
+  window control with a temporary arrow, circle and label. The pointer leaves the mouse
+  and keyboard free and disappears after six seconds, when the window moves or loses
+  focus, or when you ask to clear it. Local voice and Grok read accessible window
+  controls as text instead; full-screen observation requires a vision-capable provider.
+- **Direct OS window management (`desktop.window` / `screen_guide` `window`):** Focus,
+  minimize, maximize, restore, gracefully close (`WM_CLOSE` so unsaved prompts stay
+  safe), move, resize or snap a window to a screen half, quadrant or center—even when
+  the named app is minimized or in the background, without needing an accessibility
+  snapshot.
+- **Visual coordinate and keyboard input (`desktop.pointer` / `screen_guide` `act`):**
+  Execute DPI-aware `click`, `double-click`, `right-click`, `middle-click`, `move`,
+  `drag`, `scroll`, Unicode `type` at focus, or `press` (key chords and volume/media
+  keys) against a fresh verified window or full-screen frame when controls are outside
+  the accessibility tree (custom titlebars, canvases, games, icons). Each frame allows
+  one action and expires after 20 seconds; window actions re-verify the foreground
+  window and process identity against the Host inventory before acting.
+- **Safe URL and folder opening (`desktop.open`):** Open `https://` / `http://` links
+  or existing local folders and documents in the default OS application without running
+  executables or scripts.
+- **Automatic human takeover stop:** Moving the mouse physically or pressing **Escape**
+  stops active ByPilot input immediately.
 
 macOS and Linux use **agent-desktop**. Windows also offers a choice of drivers in
 **Computer use** settings. **Cua Driver** is downloaded once from its pinned release and

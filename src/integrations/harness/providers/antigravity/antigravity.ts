@@ -140,6 +140,7 @@ type OpenToolState = {
   kind?: string;
   title?: string;
   isDaemon?: boolean;
+  backgroundMarked?: boolean;
 };
 
 type Live = {
@@ -182,6 +183,7 @@ type Live = {
   promptInFlight: boolean;
   /** True while waiting on background commands/schedules or a detached follow-up reply after `session/prompt` returned. */
   continuing: boolean;
+  backgroundKey: string;
   reportedUsage?: Extract<HarnessEvent, { type: "turn.metrics" }>;
   usagePrompts?: number;
   /** Native-output origin of the latest prompt or steer response. */
@@ -641,6 +643,7 @@ function settleLive(live: Live): void {
   live.muteUpdates = true;
   live.promptInFlight = false;
   live.continuing = false;
+  live.backgroundKey = "";
   live.openTools.clear();
   clearInactivityWatchdog(live);
   cancelPendingApprovals(live.approvals);
@@ -1001,6 +1004,7 @@ async function startLive(
       openTools: new Map(),
       promptInFlight: false,
       continuing: false,
+      backgroundKey: "",
       responseScope: { work: null },
       steers: [],
       turnActive: false,
@@ -1161,11 +1165,49 @@ async function runBoundedOutcomeCheck(
 }
 
 /**
+ * Tells the UI what the turn is waiting on once Antigravity has yielded with
+ * commands, schedules or subagents still running, and clears it when they end.
+ */
+function syncBackgroundWait(live: Live, emit: (event: HarnessEvent) => void = live.onEvent): void {
+  const tasks: string[] = [];
+  let agents = 0;
+  if (live.continuing && !live.cancelled && !live.muteUpdates) {
+    for (const [callId, tool] of live.openTools) {
+      if (antigravityToolIsTerminal(tool.status)) continue;
+      if (tool.kind === "agent") {
+        agents++;
+        tasks.push(tool.title?.trim() || "Subagent");
+        continue;
+      }
+      if (!antigravityToolOutlivesPrompt(tool)) continue;
+      if (!tool.backgroundMarked) {
+        tool.backgroundMarked = true;
+        emit({ type: "tool.updated", callId, background: true });
+      }
+      tasks.push(tool.title?.trim() || "Background command");
+    }
+    if (agents === 0 && live.subagents.hasActive()) {
+      agents = 1;
+      tasks.push("Subagent");
+    }
+  }
+  const key = tasks.length ? `${agents}\n${tasks.join("\n")}` : "";
+  if (key === live.backgroundKey) return;
+  live.backgroundKey = key;
+  if (live.muteUpdates) return;
+  emit({ type: "background.updated", tasks, agents });
+}
+
+/**
  * Waits for background commands/schedules/subagents that outlive `session/prompt`,
  * plus any detached follow-up reply Antigravity streams when they finish.
  */
-async function waitForPostSettleContinuation(live: Live): Promise<void> {
+async function waitForPostSettleContinuation(
+  live: Live,
+  emit: (event: HarnessEvent) => void,
+): Promise<void> {
   live.continuing = true;
+  syncBackgroundWait(live, emit);
   let sawPostSettleReply = false;
   let replyEndedByUsage = false;
   let lastSignalAt = Date.now();
@@ -1221,6 +1263,7 @@ async function waitForPostSettleContinuation(live: Live): Promise<void> {
   } finally {
     live.postSettleNotify = undefined;
     live.continuing = false;
+    syncBackgroundWait(live, emit);
   }
 }
 
@@ -1243,6 +1286,7 @@ async function prompt(live: Live, input: SendTurnInput, acp: AcpWriterView): Pro
   live.responseScope = responseScope;
   live.steers = [];
   live.openTools.clear();
+  live.backgroundKey = "";
   const emitNative = (event: HarnessEvent) =>
     nativeOutputSink(responseScope.work, () => live.onEvent(event))();
   const checkOutcome = outcomeWatcher
@@ -1311,7 +1355,7 @@ async function prompt(live: Live, input: SendTurnInput, acp: AcpWriterView): Pro
         return;
       }
       if (hasOutlivingBackgroundWork(live)) {
-        await waitForPostSettleContinuation(live);
+        await waitForPostSettleContinuation(live, emitNative);
         if (live.cancelled) return;
       }
       const nativeOutcome = await runBoundedOutcomeCheck(checkOutcome, false);
@@ -1379,6 +1423,7 @@ async function prompt(live: Live, input: SendTurnInput, acp: AcpWriterView): Pro
     } finally {
       live.promptInFlight = false;
       live.continuing = false;
+      live.backgroundKey = "";
       live.steers = [];
       live.openTools.clear();
       clearInactivityWatchdog(live);
@@ -1421,6 +1466,7 @@ function handleNotification(live: Live, method: string, params: unknown) {
           kind: event.kind ?? previous?.kind,
           title: event.title ?? previous?.title,
           isDaemon: previous?.isDaemon || isDaemon,
+          backgroundMarked: previous?.backgroundMarked,
         });
       }
     }
@@ -1428,6 +1474,7 @@ function handleNotification(live: Live, method: string, params: unknown) {
     live.onEvent(event);
   }
   if (live.continuing) {
+    syncBackgroundWait(live);
     if (isAntigravityUsageUpdate(params)) live.postSettleNotify?.("usage");
     else if (sawReply) live.postSettleNotify?.("reply");
     else live.postSettleNotify?.("activity");

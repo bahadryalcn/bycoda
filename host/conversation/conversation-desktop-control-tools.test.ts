@@ -819,5 +819,74 @@ describe("desktop conversation tool authority", () => {
         thread,
       );
     });
+    it("gates ByPilot window, pointer, open and full-screen screenshot with canonical approval digests", async () => {
+      const ask = fixture();
+      await ask.call(
+        "desktop.window",
+        { requestId: "win-1", app: "Chrome", windowId: "w1", action: "snap", position: "left" },
+        thread,
+      );
+      expect(ask.approved.mock.calls[0][0].operation).toEqual({
+        kind: "app",
+        app: "Chrome",
+      });
+      expect(ask.approved.mock.calls[1][0].operation).toEqual({
+        kind: "window",
+        requestId: "win-1",
+        app: "Chrome",
+        windowId: "w1",
+        action: "snap",
+        position: "left",
+      });
+      await ask.call(
+        "desktop.pointer",
+        {
+          requestId: "ptr-1",
+          target: "screen",
+          monitor: 0,
+          action: "click",
+          x: 0.5,
+          y: 0.25,
+        },
+        thread,
+      );
+      expect(ask.approved.mock.calls[2][0].operation).toEqual({
+        kind: "pointer",
+        requestId: "ptr-1",
+        target: "screen",
+        monitor: 0,
+        action: "click",
+        x: "0.5000",
+        y: "0.2500",
+      });
+      await ask.call(
+        "desktop.open",
+        { requestId: "open-1", target: "https://example.com" },
+        thread,
+      );
+      expect(ask.approved.mock.calls[3][0].operation).toEqual({
+        kind: "open",
+        requestId: "open-1",
+        target: "https://example.com",
+      });
+      await expect(
+        ask.call(
+          "desktop.pointer",
+          { requestId: "ptr-bad", target: "screen", action: "press", keys: "Win+L" },
+          thread,
+        ),
+      ).rejects.toThrow("unavailable");
+      await ask.call("desktop.windows.list", {}, thread);
+      await ask.call("desktop.screenshot", { scope: "screen", monitor: 0 }, thread);
+      const full = fixture();
+      full.setMode("full");
+      full.presence.mockResolvedValue({ supported: true, locked: false, ownerPresent: false });
+      await full.call(
+        "desktop.window",
+        { requestId: "win-close", app: "Chrome", windowId: "w1", action: "close" },
+        thread,
+      );
+      expect(full.approved).not.toHaveBeenCalled();
+    });
   });
 });

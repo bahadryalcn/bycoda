@@ -42,23 +42,62 @@ export function diffLineStats(
 ): { additions: number; deletions: number } | undefined {
   if (original.includes(0) || current.includes(0)) return { additions: 0, deletions: 0 };
   if (original.equals(current)) return { additions: 0, deletions: 0 };
-  if (original.length + current.length > MAX_INPUT_BYTES) return undefined;
   if (original.length === 0) return { additions: countLines(current), deletions: 0 };
   if (current.length === 0) return { additions: 0, deletions: countLines(original) };
 
-  const a = splitLines(original);
-  const b = splitLines(current);
-  let start = 0;
-  let endA = a.length;
-  let endB = b.length;
-  while (start < endA && start < endB && a[start] === b[start]) start++;
-  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
-    endA--;
-    endB--;
+  // Trim identical leading and trailing complete lines directly on the buffers before
+  // enforcing MAX_INPUT_BYTES, so small edits in large files avoid spawning `git diff`.
+  const lenA = original.length;
+  const lenB = current.length;
+  const minLen = Math.min(lenA, lenB);
+  let prefix = 0;
+  let lineStart = 0;
+  while (prefix < minLen && original[prefix] === current[prefix]) {
+    if (original[prefix] === 0x0a) lineStart = prefix + 1;
+    prefix++;
+  }
+  const maxSuffix = Math.min(lenA - lineStart, lenB - lineStart);
+  let suffix = 0;
+  while (suffix < maxSuffix && original[lenA - 1 - suffix] === current[lenB - 1 - suffix]) {
+    suffix++;
+  }
+  let endA = lenA - suffix;
+  let endB = lenB - suffix;
+  if (suffix > 0) {
+    const startsLineA = endA === lineStart || original[endA - 1] === 0x0a;
+    const startsLineB = endB === lineStart || current[endB - 1] === 0x0a;
+    if (!startsLineA || !startsLineB) {
+      const nl = original.indexOf(0x0a, endA);
+      if (nl < 0) {
+        endA = lenA;
+        endB = lenB;
+      } else {
+        const shift = nl + 1 - endA;
+        endA += shift;
+        endB += shift;
+      }
+    }
   }
 
-  const n = endA - start;
-  const m = endB - start;
+  const sliceA = original.subarray(lineStart, endA);
+  const sliceB = current.subarray(lineStart, endB);
+  if (sliceA.length === 0) return { additions: countLines(sliceB), deletions: 0 };
+  if (sliceB.length === 0) return { additions: 0, deletions: countLines(sliceA) };
+  if (sliceA.length + sliceB.length > MAX_INPUT_BYTES) return undefined;
+
+  const a = splitLines(sliceA);
+  const b = splitLines(sliceB);
+  let start = 0;
+  let endLineA = a.length;
+  let endLineB = b.length;
+  while (start < endLineA && start < endLineB && a[start] === b[start]) start++;
+  while (endLineA > start && endLineB > start && a[endLineA - 1] === b[endLineB - 1]) {
+    endLineA--;
+    endLineB--;
+  }
+
+  const n = endLineA - start;
+  const m = endLineB - start;
   if (n === 0) return { additions: m, deletions: 0 };
   if (m === 0) return { additions: 0, deletions: n };
 

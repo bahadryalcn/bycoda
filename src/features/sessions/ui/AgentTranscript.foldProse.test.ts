@@ -174,4 +174,37 @@ describe("assistant messages remain visible around folded work", () => {
       );
     }
   });
+
+  it("keeps a running command visible outside the fold when progress prose arrives after it", () => {
+    const running: Block = {
+      id: "bg",
+      role: "tool",
+      text: "Ship demo images",
+      streaming: true,
+      tool: { kind: "execute", title: "Ship demo images", status: "in_progress" },
+    };
+    const blocks: Block[] = [
+      { id: "u", role: "user", text: "Deploy" },
+      tool("t1"),
+      { id: "n1", role: "assistant", text: "Build passed." },
+      running,
+      { id: "n2", role: "assistant", text: "Images are uploading now." },
+    ];
+    act(() => root.render(createElement(AgentTranscript, { blocks, busy: true })));
+
+    expect(container.textContent).toContain("Ship demo images");
+    expect(container.textContent).toContain("Images are uploading now.");
+
+    const completed: Block[] = [
+      blocks[0],
+      blocks[1],
+      blocks[2],
+      { ...running, streaming: false, tool: { ...running.tool!, status: "completed" } },
+      blocks[4],
+    ];
+    act(() => root.render(createElement(AgentTranscript, { blocks: completed, busy: false })));
+
+    expect(container.textContent).not.toContain("Ship demo images");
+    expect(container.querySelector('summary[aria-label="Show the work"]')).not.toBeNull();
+  });
 });

@@ -529,6 +529,18 @@ export class HostAssistant {
   private presenceRefresh?: Promise<void>;
   private presenceCheckGeneration = 0;
   private presenceSkipUntil?: number;
+  /**
+   * Latest automatic presence sample confirmed in this Host process while the persisted row's
+   * semantic state and absence tracking are unchanged. Avoids opening a SQLite write transaction
+   * on unchanged minute ticks while keeping freshness (`updatedAt`) accurate for live reads.
+   */
+  private liveAutomaticPresence?: {
+    persistedVersion: number;
+    persistedUpdatedAt: number;
+    persistedState: AssistantAutomaticPresence["state"];
+    persistedSupported: boolean;
+    value: AssistantAutomaticPresence;
+  };
   private telegramTargetKnown?: boolean;
   private nextCleanupAt?: number;
   private chiefTurn = false;
@@ -562,6 +574,8 @@ export class HostAssistant {
           return;
         }
         if (table === "profile") this.telegramTargetKnown = undefined;
+        if (table === "runtime" && id === "automaticPresence")
+          this.liveAutomaticPresence = undefined;
         this.presenceCheckGeneration++;
         this.presenceSkipUntil = undefined;
       };
@@ -1200,10 +1214,24 @@ export class HostAssistant {
         since: this.now(),
         updatedAt: this.now(),
       };
-      const automatic =
-        (runtime.get("automaticPresence")?.value as AssistantAutomaticPresence | null) ?? null;
+      const automatic = this.resolveAutomaticPresence(runtime.get("automaticPresence"));
       return this.computeEffectivePresence(manual, automatic);
     });
+  }
+  private resolveAutomaticPresence(record: Runtime | undefined): AssistantAutomaticPresence | null {
+    const persisted = (record?.value as AssistantAutomaticPresence | null) ?? null;
+    const live = this.liveAutomaticPresence;
+    if (!live) return persisted;
+    if (
+      !record ||
+      !persisted ||
+      record.version !== live.persistedVersion ||
+      persisted.updatedAt !== live.persistedUpdatedAt ||
+      persisted.state !== live.persistedState ||
+      persisted.supported !== live.persistedSupported
+    )
+      return persisted;
+    return live.value;
   }
   private automaticEffectivePresence(
     automatic: AssistantAutomaticPresence | null,
@@ -1236,8 +1264,7 @@ export class HostAssistant {
         return {
           profile,
           manual: runtime.get("presence")?.value as AssistantPresence | undefined,
-          automatic:
-            (runtime.get("automaticPresence")?.value as AssistantAutomaticPresence | null) ?? null,
+          automatic: this.resolveAutomaticPresence(runtime.get("automaticPresence")),
         };
       });
       const setSkipUntil = (until: number) => {
@@ -1284,49 +1311,123 @@ export class HostAssistant {
     if (generation === this.presenceCheckGeneration) this.telegramTargetKnown = configured;
     return configured;
   }
-  private async syncPresence(observed?: AssistantPresenceObservation) {
-    const old = await this.runtime<AssistantAutomaticPresence | null>("automaticPresence", null);
-    if (old && this.now() - old.updatedAt < 15000 && this.now() >= old.updatedAt) return;
+  private async syncPresence(
+    observed?: AssistantPresenceObservation,
+    knownProfile?: AssistantProfile,
+  ) {
+    const initial = await this.store.db.readScope(async () => {
+      const profile = knownProfile ?? (await this.profile());
+      const runtime = await this.repository.getMany<Runtime>("runtime", [
+        "automaticPresence",
+        "presence",
+        "presenceAbsenceSince",
+      ]);
+      return { profile, runtime };
+    });
+    const persistedRecord = initial.runtime.get("automaticPresence");
+    const persisted = (persistedRecord?.value as AssistantAutomaticPresence | null) ?? null;
+    const old = this.resolveAutomaticPresence(persistedRecord);
+    const beforeReadNow = this.now();
+    if (old && beforeReadNow - old.updatedAt < 15000 && beforeReadNow >= old.updatedAt) return;
     const observation = observed ?? (await readAssistantPresence(this.ports.readPresence));
+    const now = this.now();
     // One slow or failed probe keeps the last good reading until it goes stale.
     if (
       !observation.supported &&
       old?.supported &&
-      this.now() >= old.updatedAt &&
-      this.now() - old.updatedAt <= ASSISTANT_PRESENCE_FRESH_MS
+      now >= old.updatedAt &&
+      now - old.updatedAt <= ASSISTANT_PRESENCE_FRESH_MS
     )
       return;
-    const read = assistantPresenceState(observation, assistantPolicy(await this.profile()));
+    const read = assistantPresenceState(observation, assistantPolicy(initial.profile));
     const automatic: AssistantAutomaticPresence = {
       ...read,
-      since: old?.state === read.state ? old.since : this.now(),
-      updatedAt: this.now(),
+      since: old?.state === read.state ? old.since : now,
+      updatedAt: now,
       supported: observation.supported,
     };
+    const manual = initial.runtime.get("presence")?.value as AssistantPresence | undefined;
+    const effective =
+      manual && manual.state !== "present"
+        ? manual.state
+        : this.automaticEffectivePresence(automatic);
+    const absence = (initial.runtime.get("presenceAbsenceSince")?.value as number | null) ?? null;
+    const needsAbsenceWrite = effective !== "present" ? absence === null : absence !== null;
+    const wasStale = Boolean(
+      persisted?.supported && old && now - old.updatedAt > ASSISTANT_PRESENCE_FRESH_MS,
+    );
+    const presenceChanged =
+      !persistedRecord ||
+      !persisted ||
+      persisted.supported !== automatic.supported ||
+      persisted.state !== automatic.state ||
+      persisted.since !== automatic.since ||
+      now < persisted.updatedAt ||
+      wasStale;
+    if (!presenceChanged && !needsAbsenceWrite) {
+      this.liveAutomaticPresence = {
+        persistedVersion: persistedRecord.version,
+        persistedUpdatedAt: persisted.updatedAt,
+        persistedState: persisted.state,
+        persistedSupported: persisted.supported,
+        value: automatic,
+      };
+      this.presenceCheckGeneration++;
+      this.presenceSkipUntil = undefined;
+      return;
+    }
     const returnedSince = await this.store.transaction(async () => {
       const runtime = await this.repository.getMany<Runtime>("runtime", [
         "automaticPresence",
         "presence",
         "presenceAbsenceSince",
       ]);
-      await this.putRuntime("automaticPresence", automatic, runtime.get("automaticPresence"));
-      const manual = runtime.get("presence")?.value as AssistantPresence | undefined;
-      const effective =
-        manual && manual.state !== "present"
-          ? manual.state
-          : this.automaticEffectivePresence(automatic);
+      const currentOld = this.resolveAutomaticPresence(runtime.get("automaticPresence"));
+      const nextAutomatic: AssistantAutomaticPresence = {
+        ...read,
+        since: currentOld?.state === read.state ? currentOld.since : now,
+        updatedAt: now,
+        supported: observation.supported,
+      };
+      await this.putRuntime("automaticPresence", nextAutomatic, runtime.get("automaticPresence"));
+      const currentManual = runtime.get("presence")?.value as AssistantPresence | undefined;
+      const currentEffective =
+        currentManual && currentManual.state !== "present"
+          ? currentManual.state
+          : this.automaticEffectivePresence(nextAutomatic);
       const absenceRecord = runtime.get("presenceAbsenceSince");
-      const absence = (absenceRecord?.value as number | null) ?? null;
-      if (effective !== "present") {
-        if (absence === null)
-          await this.putRuntime("presenceAbsenceSince", this.now(), absenceRecord);
-      } else if (absence !== null) {
+      const currentAbsence = (absenceRecord?.value as number | null) ?? null;
+      if (currentEffective !== "present") {
+        if (currentAbsence === null)
+          await this.putRuntime("presenceAbsenceSince", now, absenceRecord);
+      } else if (currentAbsence !== null) {
         await this.putRuntime("presenceAbsenceSince", null, absenceRecord);
-        if (this.now() - absence >= 1800000) return absence;
+        if (now - currentAbsence >= 1800000) return currentAbsence;
       }
-    });
-    if (returnedSince !== undefined)
-      await this.prepareBriefing(returnedSince, undefined, this.now());
+    }, "checkpoint");
+    if (returnedSince !== undefined) await this.prepareBriefing(returnedSince, undefined, now);
+  }
+  private async flushLiveAutomaticPresence(): Promise<void> {
+    const live = this.liveAutomaticPresence;
+    if (!live?.value.supported) return;
+    try {
+      await this.store.transaction(async () => {
+        const record = await this.repository.get<Runtime>("runtime", "automaticPresence");
+        const persisted = (record?.value as AssistantAutomaticPresence | null) ?? null;
+        if (
+          !record ||
+          !persisted ||
+          record.version !== live.persistedVersion ||
+          persisted.updatedAt !== live.persistedUpdatedAt ||
+          persisted.state !== live.persistedState ||
+          persisted.supported !== live.persistedSupported
+        )
+          return;
+        await this.putRuntime("automaticPresence", live.value, record);
+      }, "checkpoint");
+    } catch {
+      // Best-effort flush on close: startup always re-probes native presence.
+    }
   }
   private async queueNotification(value: Omit<PendingNotification, "acknowledgedAt">) {
     if (await this.runtime<PendingNotification | null>(`notification:${value.id}`, null)) return;
@@ -3007,6 +3108,7 @@ export class HostAssistant {
     this.threadSummaries.abort();
     this.disposal = this.queue.idle().then(async () => {
       await this.ready;
+      await this.flushLiveAutomaticPresence();
       await this.threadSummaries.close();
       await this.ports.keepAwake?.(false);
     });
@@ -7054,7 +7156,7 @@ export class HostAssistant {
     if ((await this.ownerQuestions.dueSnoozed()).length > 0)
       await this.store.transaction(() => this.queueOwnerQuestionReminders(), "critical");
     const profile = await this.profile();
-    if (profile.enabled && profile.setupComplete) await this.syncPresence(presence);
+    if (profile.enabled && profile.setupComplete) await this.syncPresence(presence, profile);
     if (profile.enabled && profile.setupComplete) {
       const schedule = await this.runtime("briefingSchedule", { enabled: true, time: "09:00" }),
         date = new Date(this.now()),
@@ -7455,7 +7557,7 @@ export class HostAssistant {
         since: now,
         updatedAt: now,
       });
-      const automatic = getRuntime<AssistantAutomaticPresence | null>("automaticPresence", null);
+      const automatic = this.resolveAutomaticPresence(runtime.get("automaticPresence"));
       const jobs = await this.repository.list<AssistantJob>("jobs", limit);
       const memory = await this.repository.list<AssistantSnapshot["memory"][number]>(
         "memory",

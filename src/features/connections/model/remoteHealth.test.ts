@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   applyRemoteConnection,
+  backgroundPollingSuspendedReason,
   forgetRemoteConnection,
   isBackgroundPollingSuspended,
   notifyRemoteRecovered,
@@ -561,11 +562,13 @@ it("suspends background polling while automatic reconnect is off or native confi
     // suspends background `allowConnect: false` polling even while automatic reconnect is enabled.
     recordRemoteConnection("env", noTunnel);
     expect(isBackgroundPollingSuspended("env")).toBe(true);
+    expect(backgroundPollingSuspendedReason("env")).toBe(readRemoteConnection("env").error);
     expect(remotePollDue(project)).toBe(false);
 
     // Manual recovery clears both outage and dead-tunnel suspension.
     notifyRemoteRecovered("env");
     expect(isBackgroundPollingSuspended("env")).toBe(false);
+    expect(backgroundPollingSuspendedReason("env")).toBeUndefined();
     expect(remotePollDue(project)).toBe(true);
 
     // Legacy AUTO_RECONNECT_OFF wording also suspends until recovery.
@@ -591,6 +594,12 @@ it("suspends background polling while automatic reconnect is off or native confi
     expect(isBackgroundPollingSuspended("env")).toBe(true);
     resetRemoteConnection("env");
     expect(isBackgroundPollingSuspended("env")).toBe(false);
+
+    // A disabled machine reports the disabled refusal reason without crossing IPC.
+    setMachineEnabled("env", false);
+    expect(backgroundPollingSuspendedReason("env")).toBe("Machine connection is disabled.");
+    setMachineEnabled("env", true);
+    expect(backgroundPollingSuspendedReason("env")).toBeUndefined();
     expect(changes).toHaveBeenCalled();
   } finally {
     saveRemoteAutoReconnect(true);

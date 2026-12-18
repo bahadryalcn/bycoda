@@ -11,7 +11,7 @@ export type ShellIntent = {
 const MAX_COMMAND_CHARS = 2000;
 
 const READABLE_BIN =
-  /\b(?:cat|bat|batcat|nl|less|more|tac|head|tail|sed|grep|egrep|fgrep|rgrep|rg|ag|ack|find|ls|tree|tee|get-content)\b/i;
+  /\b(?:cat|bat|batcat|nl|less|more|tac|head|tail|sed|grep|egrep|fgrep|rgrep|rg|ag|ack|find|ls|tree|tee|get-content|bykit)\b/i;
 
 /**
  * Best-effort label for a shell command. Returns undefined when the command
@@ -153,6 +153,7 @@ type Classified = ShellIntent | "noise" | "opaque";
 function classifyArgv(argv: string[]): Classified {
   const bin = binName(argv[0]);
   if (NOISE_BINS.has(bin)) return "noise";
+  if (bin === "bykit") return bykitCliIntent(argv);
   if (bin === "get-content") return powershellReadIntent(argv);
   if (READ_BINS.has(bin)) return readIntent(argv);
   if (bin === "head" || bin === "tail") return headTailIntent(argv);
@@ -246,6 +247,63 @@ const FIND_VALUE_FLAGS = new Set([
   "-ok",
   "-printf",
 ]);
+
+/** Turn read-only `bykit read` / `find` / `symbol` CLI calls into readable intents; leave `bykit run/page/shot/edit` as commands. */
+function bykitCliIntent(argv: string[]): Classified {
+  const sub = argv[1]?.toLowerCase();
+  if (!sub) return "opaque";
+  const valueFlags = new Set([
+    "--lines",
+    "--symbol",
+    "--at",
+    "--page",
+    "--budget",
+    "--glob",
+    "--context",
+    "-C",
+    "--chars",
+  ]);
+  const positionals: string[] = [];
+  let glob: string | undefined;
+  let filesOnly = false;
+  for (let i = 2; i < argv.length; i += 1) {
+    const arg = argv[i]!;
+    if (arg === "--files") {
+      filesOnly = true;
+      continue;
+    }
+    if (arg === "--glob") {
+      glob = argv[++i];
+      continue;
+    }
+    if (valueFlags.has(arg)) {
+      i += 1;
+      continue;
+    }
+    if (arg.startsWith("-")) continue;
+    positionals.push(arg);
+  }
+  if (sub === "read") {
+    const path = positionals[0];
+    return path ? { verb: "Read", path } : "opaque";
+  }
+  if (sub === "find") {
+    const pattern = positionals[0];
+    const query = filesOnly
+      ? glob && glob !== "*"
+        ? glob
+        : (positionals[1] ?? "files")
+      : pattern && pattern !== "*"
+        ? pattern
+        : glob;
+    return query ? { verb: "Find", query } : "opaque";
+  }
+  if (sub === "symbol") {
+    const name = positionals[0];
+    return name ? { verb: "Find", query: name } : "opaque";
+  }
+  return "opaque";
+}
 
 function readIntent(argv: string[]): Classified {
   const files = positionalArgs(argv, new Set());

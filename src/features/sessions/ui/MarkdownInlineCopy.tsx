@@ -13,6 +13,7 @@ import { useT } from "../../../shared/i18n";
 import { usePointContextMenu } from "../../../shared/ui/ContextMenu";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { Popover } from "../../../shared/ui/Popover";
+import { Text } from "../../../shared/ui/Text";
 
 type CopyTarget = { element: HTMLElement; value: string };
 
@@ -94,15 +95,17 @@ export function MarkdownInlineCopy(props: ComponentProps<"div">) {
       {label && target ? (
         <Popover
           anchor={target.element}
-          variant="compact"
           side="top"
+          gap={4}
           role="tooltip"
           passive
           restoreFocus={false}
           motion="none"
           className="pointer-events-none"
         >
-          {label}
+          <Text size="caption" leading="tight" tone="primary" className="block px-2 py-0.5">
+            {label}
+          </Text>
         </Popover>
       ) : null}
       <LiveText text={label} className="sr-only" />

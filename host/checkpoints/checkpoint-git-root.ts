@@ -3,6 +3,7 @@ import { dirname, join, resolve } from "node:path";
 
 const MAX_GITFILE_BYTES = 4096;
 const MAX_CONFIG_BYTES = 1024 * 1024;
+const OID_HEX_RE = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/i;
 const DISCOVERY_ENV_VARS = [
   "GIT_DIR",
   "GIT_WORK_TREE",
@@ -10,9 +11,22 @@ const DISCOVERY_ENV_VARS = [
   "GIT_CEILING_DIRECTORIES",
   "GIT_DISCOVERY_ACROSS_FILESYSTEM",
 ] as const;
+const HEAD_FAST_FALLBACK_ENV_VARS = [
+  "GIT_TEST_ASSUME_DIFFERENT_OWNER",
+  "GIT_CONFIG_GLOBAL",
+  "GIT_CONFIG_SYSTEM",
+  "GIT_CONFIG_NOSYSTEM",
+  "GIT_CONFIG_COUNT",
+  "GIT_CONFIG_PARAMETERS",
+] as const;
 
 export type FastGitToplevelResult =
   | { kind: "root"; root: string }
+  | { kind: "none" }
+  | { kind: "fallback" };
+
+type StandardGitLayout =
+  | { kind: "root"; root: string; gitdir: string; commonDir: string }
   | { kind: "none" }
   | { kind: "fallback" };
 
@@ -75,23 +89,30 @@ async function verifyOptionalConfig(path: string): Promise<"ok" | "missing" | "u
   return isSafeStandardGitConfig(read.text) ? "ok" : "unsafe";
 }
 
-async function isStandardGitDirectory(dotGit: string): Promise<boolean> {
+async function resolveStandardGitDirectory(
+  dotGit: string,
+): Promise<{ gitdir: string; commonDir: string } | undefined> {
   const [hasHead, configStatus, hasCommonDir] = await Promise.all([
     isRegularFile(join(dotGit, "HEAD")),
     verifyOptionalConfig(join(dotGit, "config")),
     lstatOptional(join(dotGit, "commondir")),
   ]);
-  return hasHead && configStatus === "ok" && !hasCommonDir;
+  return hasHead && configStatus === "ok" && !hasCommonDir
+    ? { gitdir: dotGit, commonDir: dotGit }
+    : undefined;
 }
 
-async function isStandardGitFile(dir: string, dotGit: string): Promise<boolean> {
+async function resolveStandardGitFile(
+  dir: string,
+  dotGit: string,
+): Promise<{ gitdir: string; commonDir: string } | undefined> {
   const pointer = await readRegularFileText(dotGit, MAX_GITFILE_BYTES);
-  if (pointer.status !== "ok") return false;
+  if (pointer.status !== "ok") return undefined;
   const target = parseSingleLinePointer(pointer.text, "gitdir:");
-  if (!target) return false;
+  if (!target) return undefined;
   const gitdir = resolve(dir, target);
   const gitdirMeta = await lstatOptional(gitdir);
-  if (!gitdirMeta || !gitdirMeta.isDirectory() || gitdirMeta.isSymbolicLink()) return false;
+  if (!gitdirMeta || !gitdirMeta.isDirectory() || gitdirMeta.isSymbolicLink()) return undefined;
 
   const [hasHead, localConfig, worktreeConfig, commondirRead] = await Promise.all([
     isRegularFile(join(gitdir, "HEAD")),
@@ -99,19 +120,37 @@ async function isStandardGitFile(dir: string, dotGit: string): Promise<boolean> 
     verifyOptionalConfig(join(gitdir, "config.worktree")),
     readRegularFileText(join(gitdir, "commondir"), MAX_GITFILE_BYTES),
   ]);
-  if (!hasHead || localConfig === "unsafe" || worktreeConfig === "unsafe") return false;
+  if (!hasHead || localConfig === "unsafe" || worktreeConfig === "unsafe") return undefined;
 
-  if (commondirRead.status === "unsafe") return false;
+  if (commondirRead.status === "unsafe") return undefined;
   if (commondirRead.status === "missing") {
-    return localConfig === "ok";
+    return localConfig === "ok" ? { gitdir, commonDir: gitdir } : undefined;
   }
 
   const commonTarget = parseSingleLinePointer(commondirRead.text);
-  if (!commonTarget) return false;
+  if (!commonTarget) return undefined;
   const commonDir = resolve(gitdir, commonTarget);
   const commonMeta = await lstatOptional(commonDir);
-  if (!commonMeta || !commonMeta.isDirectory() || commonMeta.isSymbolicLink()) return false;
-  return (await verifyOptionalConfig(join(commonDir, "config"))) === "ok";
+  if (!commonMeta || !commonMeta.isDirectory() || commonMeta.isSymbolicLink()) return undefined;
+  return (await verifyOptionalConfig(join(commonDir, "config"))) === "ok"
+    ? { gitdir, commonDir }
+    : undefined;
+}
+
+function isSafeLooseRefName(refName: string): boolean {
+  if (!refName.startsWith("refs/") || refName.includes("\\") || refName.includes("\0"))
+    return false;
+  for (let i = 0; i < refName.length; i++) if (refName.charCodeAt(i) < 32) return false;
+  const segments = refName.split("/");
+  return segments.every((segment) => segment.length > 0 && segment !== "." && segment !== "..");
+}
+
+function isPerWorktreeRef(refName: string): boolean {
+  return (
+    refName.startsWith("refs/worktree/") ||
+    refName.startsWith("refs/bisect/") ||
+    refName.startsWith("refs/rewritten/")
+  );
 }
 
 function isInsideDotGitSegment(canonical: string): boolean {
@@ -122,13 +161,7 @@ function isInsideDotGitSegment(canonical: string): boolean {
   return false;
 }
 
-/**
- * Resolves a canonical checkout path's Git worktree root without spawning `git` when the
- * repository uses a standard `.git` directory or linked worktree gitfile. Any non-standard
- * layout (env overrides, symlinks/junctions, `core.worktree`, `core.bare`, `[include*]`,
- * cross-device boundaries, or paths inside `.git`) returns `fallback` so the caller uses Git.
- */
-export async function resolveGitToplevelFast(canonical: string): Promise<FastGitToplevelResult> {
+async function resolveStandardGitLayout(canonical: string): Promise<StandardGitLayout> {
   for (const key of DISCOVERY_ENV_VARS) {
     if (process.env[key]) return { kind: "fallback" };
   }
@@ -152,14 +185,12 @@ export async function resolveGitToplevelFast(canonical: string): Promise<FastGit
       if (meta) {
         if (meta.isSymbolicLink()) return { kind: "fallback" };
         if (meta.isDirectory()) {
-          return (await isStandardGitDirectory(dotGit))
-            ? { kind: "root", root: dir }
-            : { kind: "fallback" };
+          const layout = await resolveStandardGitDirectory(dotGit);
+          return layout ? { kind: "root", root: dir, ...layout } : { kind: "fallback" };
         }
         if (meta.isFile()) {
-          return (await isStandardGitFile(dir, dotGit))
-            ? { kind: "root", root: dir }
-            : { kind: "fallback" };
+          const layout = await resolveStandardGitFile(dir, dotGit);
+          return layout ? { kind: "root", root: dir, ...layout } : { kind: "fallback" };
         }
         return { kind: "fallback" };
       }
@@ -170,5 +201,54 @@ export async function resolveGitToplevelFast(canonical: string): Promise<FastGit
     }
   } catch {
     return { kind: "fallback" };
+  }
+}
+
+/**
+ * Resolves a canonical checkout path's Git worktree root without spawning `git` when the
+ * repository uses a standard `.git` directory or linked worktree gitfile. Any non-standard
+ * layout (env overrides, symlinks/junctions, `core.worktree`, `core.bare`, `[include*]`,
+ * cross-device boundaries, or paths inside `.git`) returns `fallback` so the caller uses Git.
+ */
+export async function resolveGitToplevelFast(canonical: string): Promise<FastGitToplevelResult> {
+  const layout = await resolveStandardGitLayout(canonical);
+  return layout.kind === "root" ? { kind: "root", root: layout.root } : layout;
+}
+
+/**
+ * Advisory loose-ref lookup of `HEAD` OID for speculative overlap with authoritative
+ * `git rev-parse --verify HEAD`. Never replaces Git ownership/trust checks; returns
+ * `undefined` for packed refs, reftables, unborn branches, env overrides, or non-standard layouts.
+ */
+export async function resolveGitHeadFast(canonical: string): Promise<string | undefined> {
+  for (const key of HEAD_FAST_FALLBACK_ENV_VARS) {
+    if (process.env[key]) return undefined;
+  }
+  const layout = await resolveStandardGitLayout(canonical);
+  if (layout.kind !== "root") return undefined;
+  try {
+    const headRead = await readRegularFileText(join(layout.gitdir, "HEAD"), MAX_GITFILE_BYTES);
+    if (headRead.status !== "ok") return undefined;
+    const rawHead = parseSingleLinePointer(headRead.text);
+    if (!rawHead) return undefined;
+    if (OID_HEX_RE.test(rawHead)) return rawHead.toLowerCase();
+    const refName = parseSingleLinePointer(headRead.text, "ref:");
+    if (!refName || !isSafeLooseRefName(refName)) return undefined;
+    const refParts = refName.split("/");
+    const primaryRead = await readRegularFileText(
+      join(layout.gitdir, ...refParts),
+      MAX_GITFILE_BYTES,
+    );
+    const refRead =
+      primaryRead.status === "missing" &&
+      layout.commonDir !== layout.gitdir &&
+      !isPerWorktreeRef(refName)
+        ? await readRegularFileText(join(layout.commonDir, ...refParts), MAX_GITFILE_BYTES)
+        : primaryRead;
+    if (refRead.status !== "ok") return undefined;
+    const oid = parseSingleLinePointer(refRead.text);
+    return oid && OID_HEX_RE.test(oid) ? oid.toLowerCase() : undefined;
+  } catch {
+    return undefined;
   }
 }

@@ -758,6 +758,81 @@ it("reports away when the desktop presence has never been read", async () => {
   expect(await f.service.nativePresenceStatus()).toMatchObject({ state: "away" });
 });
 
+it("avoids write transactions on unchanged presence ticks while persisting transitions and restart recovery", async () => {
+  const observation: { supported: boolean; locked: boolean; idleMs?: number } = {
+    supported: true,
+    locked: false,
+    idleMs: 0,
+  };
+  const f = await fixture({ readPresence: async () => ({ ...observation }) });
+  await f.configure();
+  // Pause supervision and daily briefing schedule so tick() exercises syncPresence alone.
+  await f.request({ op: "pauseAll" });
+  await f.request({ op: "briefing.schedule", enabled: false, time: "09:00" });
+  await f.service.tick();
+  expect((await f.snapshot()).effectivePresence).toBe("present");
+
+  // Unchanged present ticks past ASSISTANT_PRESENCE_FRESH_MS open zero write transactions
+  // and still keep effectivePresence fresh.
+  const txSpy = vi.spyOn(f.store, "transaction");
+  for (let i = 0; i < 6; i++) {
+    f.clock.now += 61_000;
+    await f.service.tick();
+  }
+  expect(txSpy).not.toHaveBeenCalled();
+  const livePresentAt = f.clock.now;
+  let snap = await f.snapshot();
+  expect(snap.effectivePresence).toBe("present");
+  expect(snap.automaticPresence).toMatchObject({ state: "present", updatedAt: livePresentAt });
+
+  // Clean restart flushes the live presence timestamp so restarted Host stays present and
+  // retains the 5-minute grace period on a single failed probe.
+  txSpy.mockRestore();
+  await f.restart();
+  snap = await f.snapshot();
+  expect(snap.effectivePresence).toBe("present");
+  expect(snap.automaticPresence).toMatchObject({ state: "present", updatedAt: livePresentAt });
+  observation.supported = false;
+  observation.locked = true;
+  f.clock.now += 61_000;
+  await f.service.tick();
+  expect((await f.snapshot()).effectivePresence).toBe("present");
+
+  // After > ASSISTANT_PRESENCE_FRESH_MS of failed probes, presence transitions to away/unsupported
+  // and subsequent unsupported ticks open zero write transactions.
+  for (let i = 0; i < 5; i++) {
+    f.clock.now += 61_000;
+    await f.service.tick();
+  }
+  expect((await f.snapshot()).effectivePresence).toBe("away");
+  expect((await f.snapshot()).automaticPresence).toBeUndefined();
+  const unsupportedTxSpy = vi.spyOn(f.store, "transaction");
+  for (let i = 0; i < 3; i++) {
+    f.clock.now += 61_000;
+    await f.service.tick();
+  }
+  expect(unsupportedTxSpy).not.toHaveBeenCalled();
+  unsupportedTxSpy.mockRestore();
+
+  // Real transition back to present after >= 30m away persists across restart and creates return briefing.
+  await f.request({
+    op: "memory.save",
+    kind: "fact",
+    text: "Noted while away",
+    scope: "all",
+    source: "typed",
+  });
+  await f.restart();
+  f.clock.now += 31 * 60_000;
+  observation.supported = true;
+  observation.locked = false;
+  observation.idleMs = 0;
+  await f.service.tick();
+  snap = await f.snapshot();
+  expect(snap.effectivePresence).toBe("present");
+  expect(snap.briefing).not.toBeNull();
+});
+
 it("persists one return briefing and deferred notifications through restart, quiet hours and owner acknowledgement", async () => {
   const observation = { supported: true, locked: false, idleMs: 0 };
   const f = await fixture({ readPresence: async () => observation });

@@ -30,6 +30,7 @@ vi.mock("./provider-updates", () => ({
 }));
 
 import { HarnessCommandService } from "./harness-command-service";
+import { buildSyntheticPe } from "./pe-version.test-support";
 
 const dirs: string[] = [];
 
@@ -194,11 +195,11 @@ describe("HarnessCommandService", () => {
     await expect(
       first.execute({ command: "binary.inspect", args: { provider: "codex" } }),
     ).resolves.toEqual({ path: shim, version: "codex-cli 0.178.0" });
-    // Direct native launch skips spawning node.exe for codex.js.
+    // Direct native launch skips spawning node.exe for codex.js and runs on the background lane.
     expect(mocks.execFileAsync).toHaveBeenCalledWith(
       nativeExe,
       ["--version"],
-      expect.objectContaining({ windowsHide: true }),
+      expect.objectContaining({ windowsHide: true, lane: "background" }),
     );
     first.close();
 
@@ -313,5 +314,70 @@ describe("HarnessCommandService", () => {
     const results = (await pending) as Array<{ version?: string; error?: string }>;
     expect(results.filter((r) => r.version === "tool 1.0.0")).toHaveLength(1);
     expect(results.filter((r) => !!r.error)).toHaveLength(5);
+  });
+
+  it("reads native Windows claude.exe PE version without spawning while still probing explicit binaryPath overrides", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bycoda-harness-pe-"));
+    dirs.push(dir);
+    const claudeExe = join(dir, "claude.exe");
+    await writeFile(
+      claudeExe,
+      buildSyntheticPe({
+        productName: "Claude Code",
+        productVersion: "2.1.352.0",
+        fixedVersion: [2, 1, 352, 0],
+      }),
+    );
+    const service = new HarnessCommandService({
+      backend: {
+        invoke: async <T>(command: string) =>
+          (command === "harness_resolve_claude" || command === "harness_resolve_configured"
+            ? { path: claudeExe }
+            : null) as T,
+      },
+      directory: dir,
+      activeBinaries: () => ({}),
+    });
+
+    await expect(
+      service.execute({ command: "binary.inspect", args: { provider: "claude" } }),
+    ).resolves.toEqual({ path: claudeExe, version: "2.1.352 (Claude Code)" });
+    expect(mocks.execFileAsync).not.toHaveBeenCalled();
+
+    // Updating claude.exe on disk picks up the new PE version without spawning.
+    await writeFile(
+      claudeExe,
+      buildSyntheticPe({
+        productName: "Claude Code",
+        productVersion: "2.1.353.0",
+        fixedVersion: [2, 1, 353, 0],
+      }),
+    );
+    const later = new Date(Date.now() + 5_000);
+    await utimes(claudeExe, later, later);
+    await expect(
+      service.execute({ command: "binary.inspect", args: { provider: "claude" } }),
+    ).resolves.toEqual({ path: claudeExe, version: "2.1.353 (Claude Code)" });
+    expect(mocks.execFileAsync).not.toHaveBeenCalled();
+
+    // Explicit binaryPath validation in Settings still runs `--version` to verify execution.
+    await service.execute({ command: "update.run", args: { provider: "claude" } });
+    mocks.execFileAsync.mockResolvedValueOnce({
+      stdout: "2.1.353 (Claude Code)\n",
+      stderr: "",
+    });
+    await expect(
+      service.execute({
+        command: "binary.inspect",
+        args: { provider: "claude", binaryPath: claudeExe },
+      }),
+    ).resolves.toEqual({ path: claudeExe, version: "2.1.353 (Claude Code)" });
+    expect(mocks.execFileAsync).toHaveBeenCalledTimes(1);
+    expect(mocks.execFileAsync).toHaveBeenCalledWith(
+      claudeExe,
+      ["--version"],
+      expect.objectContaining({ lane: "background", windowsHide: true }),
+    );
+    service.close();
   });
 });

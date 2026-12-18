@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { execFile } from "node:child_process";
-vi.mock("node:child_process", () => ({ execFile: vi.fn() }));
+import { execFileAsync } from "../../src/shared/lib/processExecution.node";
+vi.mock("../../src/shared/lib/processExecution.node", () => ({ execFileAsync: vi.fn() }));
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -47,7 +47,7 @@ describe("host-owned ACP configuration", () => {
       },
     ]);
     await expect(installing).rejects.toThrow(/abort/i);
-    expect(execFile).not.toHaveBeenCalled();
+    expect(execFileAsync).not.toHaveBeenCalled();
     registry.mockResolvedValueOnce([]);
     await expect(service.install("one", "1.0.0")).rejects.toThrow("Pinned npm distribution");
   });
@@ -102,27 +102,24 @@ describe("host-owned ACP configuration", () => {
           supported: true,
         },
       ]);
-      vi.mocked(execFile).mockImplementationOnce(((
-        _cmd: unknown,
-        args: unknown,
-        _opts: unknown,
-        cb: unknown,
-      ) => {
+      vi.mocked(execFileAsync).mockImplementationOnce((async (_cmd: unknown, args: unknown) => {
         const list = args as string[];
         const prefix = list[list.indexOf("--prefix") + 1];
         const pkgDir = join(prefix, "node_modules", "@acme", "auggie");
-        void mkdir(pkgDir, { recursive: true })
-          .then(() =>
-            Promise.all([
-              writeFile(join(pkgDir, "package.json"), JSON.stringify({ bin: "bin.js" })),
-              writeFile(join(pkgDir, "bin.js"), ""),
-            ]),
-          )
-          .then(() => (cb as (err: Error | null) => void)(null));
-        return {} as ReturnType<typeof execFile>;
-      }) as typeof execFile);
+        await mkdir(pkgDir, { recursive: true });
+        await Promise.all([
+          writeFile(join(pkgDir, "package.json"), JSON.stringify({ bin: "bin.js" })),
+          writeFile(join(pkgDir, "bin.js"), ""),
+        ]);
+        return { stdout: "", stderr: "" };
+      }) as typeof execFileAsync);
 
       await service.install("auggie", "2.0.0");
+      expect(execFileAsync).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.any(Array),
+        expect.objectContaining({ lane: "background", windowsHide: true }),
+      );
 
       const updated = await service.get("auggie");
       expect(updated.name).toBe("Team agent");

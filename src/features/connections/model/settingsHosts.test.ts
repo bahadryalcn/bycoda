@@ -16,7 +16,7 @@ import type { RemoteMachine } from "./protocol";
 import type { RemoteConnectionState } from "./remoteConnection";
 import { applyRemoteConnection, readRemoteConnection, resetRemoteHealth } from "./remoteHealth";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => false }));
 vi.mock("../../automations/public/hostMachines", () => ({ machineCapabilities: vi.fn() }));
 
 const machine = (id: string, extra: Partial<RemoteMachine> = {}): RemoteMachine => ({
@@ -143,6 +143,11 @@ it("learns a machine's state in the background without rejecting", async () => {
     new Error("Host rejected request [RPC_TIMEOUT] (environment.describe)"),
   );
   await expect(probeSettingsHost(machine("slow"))).resolves.toBe(false);
+
+  // Explicit retry forwards fresh=true so a suspended SSH tunnel can still be dialed.
+  vi.mocked(machineCapabilities).mockResolvedValueOnce([]);
+  await expect(probeSettingsHost(machine("retry"), true)).resolves.toBe(true);
+  expect(machineCapabilities).toHaveBeenLastCalledWith(machine("retry"), true);
 });
 
 it("selects connected and update-needed Hosts, and blocks checking, offline and pair-again", () => {

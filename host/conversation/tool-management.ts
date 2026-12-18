@@ -392,6 +392,9 @@ for (const action of [
   "desktop.act",
   "desktop.launch",
   "desktop.clipboard",
+  "desktop.window",
+  "desktop.pointer",
+  "desktop.open",
 ])
   CONVERSATION_ACTIONS.add(action);
 const SOCIAL_ACTIONS = new Set<string>(SOCIAL_TOOLS);
@@ -561,6 +564,9 @@ function effectFor(group: ManagedToolGroup, action: string, read: boolean): Tool
       "desktop.press",
       "desktop.launch",
       "desktop.clipboard",
+      "desktop.window",
+      "desktop.pointer",
+      "desktop.open",
     ].includes(action)
   )
     return ["presentation", "execution", "external-write"];
@@ -717,6 +723,9 @@ function buildManagedToolCatalog(
             "desktop.press",
             "desktop.launch",
             "desktop.clipboard",
+            "desktop.window",
+            "desktop.pointer",
+            "desktop.open",
           ].includes(action))
       )
         mode = "same-request";
@@ -1110,6 +1119,9 @@ const CORE_ACTIONS_BY_FAMILY: Readonly<Record<string, readonly string[]>> = {
     "desktop.press",
     "desktop.act",
     "desktop.launch",
+    "desktop.window",
+    "desktop.pointer",
+    "desktop.open",
   ],
   liveStream: [
     "liveStream.status",
@@ -1286,6 +1298,12 @@ const ACTION_ALIASES: Record<string, string> = {
   "conversation:desktop.launch": "computer use gui window launch app os automation",
   "conversation:desktop.clipboard": "computer use gui clipboard os automation",
   "conversation:desktop.wait": "computer use gui window os automation",
+  "conversation:desktop.window":
+    "computer use bypilot window focus minimize maximize restore close move resize snap os automation",
+  "conversation:desktop.pointer":
+    "computer use bypilot click double click right click drag scroll type keyboard hotkey volume media coordinate os automation",
+  "conversation:desktop.open":
+    "computer use bypilot open url website link folder file os automation",
   // terminals
   "conversation:terminals.list": "pty shell tab",
   "conversation:terminals.create": "pty shell tab open terminal new terminal",

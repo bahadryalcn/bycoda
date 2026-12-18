@@ -15,6 +15,7 @@ import {
   remoteRequest,
 } from "./connections";
 import {
+  isBackgroundPollingSuspended,
   listRemoteConnections,
   readRemoteConnection,
   subscribeChanges,
@@ -226,6 +227,7 @@ export function resetRemoteSessionCachesForTests() {
 export async function preloadRemoteSession(machineId: string, sessionId: string): Promise<void> {
   const key = snapshotKey(machineId, sessionId);
   if (cachedSessionSnapshots.has(key)) return;
+  if (isBackgroundPollingSuspended(environmentForMachine(machineId))) return;
   const host = await describeSessionHost(machineId);
   const lazyHistory = host.capabilities.includes("sessions.lazyHistory");
   const pages = lazyHistory || host.capabilities.includes("sessions.pages");

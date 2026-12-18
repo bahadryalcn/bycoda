@@ -3364,6 +3364,16 @@ header[data-tauri-drag-region] button {
   cursor: default !important;
 }
 
+header[data-tauri-drag-region] [data-title-brand],
+header[data-tauri-drag-region] [data-title-brand] * {
+  cursor: grab !important;
+}
+
+header[data-tauri-drag-region] [data-title-brand][data-dragging="true"],
+header[data-tauri-drag-region] [data-title-brand][data-dragging="true"] * {
+  cursor: grabbing !important;
+}
+
 header[data-tauri-drag-region] [data-tab-draggable="true"],
 header[data-tauri-drag-region] [data-tab-draggable="true"] * {
   cursor: grab !important;

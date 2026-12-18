@@ -1,6 +1,9 @@
 import { recordRemoteCapabilities, remoteRequest } from "../../connections/model/connections";
 import { withTimeout } from "../../../shared/lib/withTimeout";
-import { subscribeRemoteRecovered } from "../../connections/model/remoteHealth";
+import {
+  backgroundPollingSuspendedReason,
+  subscribeRemoteRecovered,
+} from "../../connections/model/remoteHealth";
 import type { HostProject, RemoteMachine } from "../../connections/model/protocol";
 
 /** How long one machine's answer is reused. A board refresh, a notification
@@ -21,6 +24,13 @@ function machineCache<T>(load: (machine: RemoteMachine, fresh: boolean) => Promi
     get(machine: RemoteMachine, force = false): Promise<T> {
       const key = keyOf(machine);
       const entry = entries.get(key);
+      if (!force) {
+        const suspended = backgroundPollingSuspendedReason(machine.environmentId);
+        if (suspended !== undefined) {
+          if (!entry?.pending) entries.delete(key);
+          return Promise.reject(new Error(suspended));
+        }
+      }
       if (entry?.pending) return entry.pending;
       const now = Date.now();
       if (!force && entry && entry.value !== undefined && now - entry.at < MACHINE_SNAPSHOT_TTL_MS)
@@ -92,6 +102,6 @@ export function invalidateMachineSnapshot(machineId?: string) {
 if (typeof window !== "undefined") {
   // Announced when a machine is saved, edited or removed.
   window.addEventListener("bycoda:remote-machines", () => invalidateMachineSnapshot());
-  // A reconnected host may have been updated or restarted.
-  subscribeRemoteRecovered(() => invalidateMachineSnapshot());
 }
+// A reconnected host may have been updated or restarted.
+subscribeRemoteRecovered(() => invalidateMachineSnapshot());

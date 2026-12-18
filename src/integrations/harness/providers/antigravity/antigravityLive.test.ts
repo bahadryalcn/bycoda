@@ -1054,8 +1054,18 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     );
     finishPrompt();
     await flush();
-    // Turn must stay open while the background command is still running.
+    // Turn must stay open while the background command is still running and expose it to the dock.
     expect(events.some((e) => e.type === "message.completed")).toBe(false);
+    expect(events).toContainEqual({
+      type: "tool.updated",
+      callId: "bg-cmd-1",
+      background: true,
+    });
+    expect(events).toContainEqual({
+      type: "background.updated",
+      tasks: ["Run tests"],
+      agents: 0,
+    });
 
     // Detached wake finishes command, streams follow-up reply, and sends usage_update.
     childListener()(
@@ -1093,6 +1103,11 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
       }),
     );
     await turn;
+    expect(events).toContainEqual({
+      type: "background.updated",
+      tasks: [],
+      agents: 0,
+    });
     expect(events).toContainEqual({ type: "message.delta", text: "Tests passed!" });
     expect(events).toContainEqual({ type: "message.completed" });
   });

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { hostGitExec } from "../git/git-exec-pool";
-import { resolveGitToplevelFast } from "./checkpoint-git-root";
+import { resolveGitHeadFast, resolveGitToplevelFast } from "./checkpoint-git-root";
 import { HostCheckpoints } from "./checkpoints";
 import * as manifestIndex from "./manifest-index";
 
@@ -56,6 +56,35 @@ describe("resolveGitToplevelFast", () => {
 
     expect(await resolveGitToplevelFast(worktree)).toEqual({ kind: "root", root: worktree });
     expect(await resolveGitToplevelFast(worktreeSub)).toEqual({ kind: "root", root: worktree });
+
+    // resolveGitHeadFast matches authoritative HEAD across root, subdirectory, worktree, and detached HEAD.
+    const repoHead = (await git("rev-parse", "HEAD")).trim();
+    const wtHead = (
+      await exec("git", ["rev-parse", "HEAD"], {
+        cwd: worktree,
+        encoding: "utf8",
+        windowsHide: true,
+      })
+    ).stdout.trim();
+    expect(await resolveGitHeadFast(nonGit)).toBeUndefined();
+    expect(await resolveGitHeadFast(repo)).toBe(repoHead);
+    expect(await resolveGitHeadFast(nested)).toBe(repoHead);
+    expect(await resolveGitHeadFast(worktree)).toBe(wtHead);
+    expect(await resolveGitHeadFast(worktreeSub)).toBe(wtHead);
+
+    await exec("git", ["checkout", "-q", "--detach", "HEAD"], { cwd: worktree, windowsHide: true });
+    expect(await resolveGitHeadFast(worktree)).toBe(wtHead);
+
+    // Packed-only refs, unborn repos, and ownership/config env overrides fall back to undefined.
+    await git("pack-refs", "--all", "--prune");
+    expect(await resolveGitHeadFast(repo)).toBeUndefined();
+    const unborn = join(dir, "unborn");
+    await mkdir(unborn);
+    await exec("git", ["init", "-q"], { cwd: unborn, windowsHide: true });
+    expect(await resolveGitHeadFast(unborn)).toBeUndefined();
+    vi.stubEnv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1");
+    expect(await resolveGitHeadFast(worktree)).toBeUndefined();
+    vi.unstubAllEnvs();
   });
 
   it("falls back to Git for non-standard layouts, env overrides, bare/worktree config, includes and symlink/junction .git", async () => {

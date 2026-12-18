@@ -1463,3 +1463,135 @@ it("a failed post-act refresh never fails the act", async () => {
   expect(result.refsExpired).toBe(true);
   expect(result.next).toMatchObject({ error: expect.stringContaining("helper gone") });
 });
+
+it("routes ByPilot windows.list (all), screen screenshot, window, pointer and open through Host gates and receipts", async () => {
+  const byPilot = {
+    listWindows: vi.fn(async () => [
+      {
+        id: "101",
+        title: "Chrome",
+        app: "chrome.exe",
+        pid: 410,
+        minimized: false,
+        maximized: false,
+        foreground: true,
+        bounds: { x: 0, y: 0, width: 1280, height: 720 },
+      },
+      {
+        id: "202",
+        title: "Secret",
+        app: "secret.exe",
+        pid: 510,
+        minimized: false,
+        maximized: false,
+        foreground: false,
+        bounds: { x: 10, y: 10, width: 400, height: 300 },
+      },
+    ]),
+    windowAction: vi.fn(async () => ({
+      ok: true,
+      verified: true,
+      delivery: "delivered_verified" as const,
+      message: "Window minimized.",
+    })),
+    captureScreen: vi.fn(async () => ({
+      data: "iVBORw0KGgo=",
+      width: 1280,
+      height: 720,
+      monitor: 0,
+      bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+    })),
+    pointerAction: vi.fn(async () => ({
+      ok: true,
+      verified: true,
+      delivery: "delivered_verified" as const,
+      message: "Clicked.",
+    })),
+    openTarget: vi.fn(async () => ({
+      ok: true,
+      verified: true,
+      delivery: "delivered_verified" as const,
+      message: "Opened.",
+    })),
+    close: vi.fn(),
+  };
+  const f = await setup({ platform: "win32", byPilot });
+  await f.configure();
+  await f.request({
+    op: "configure",
+    expectedVersion: 1,
+    configuration: {
+      enabled: true,
+      binaryPath: f.binary,
+      binarySha256: f.digest,
+      allowedApps: ["chrome"],
+      allowPhysicalInput: true,
+    },
+  });
+  // In ask mode (allowAllApps=false), listing all windows filters to approved apps only.
+  const listed = await f.control.request({ op: "windows.list" }, agent);
+  expect(listed.windows?.map((w) => w.app)).toEqual(["chrome.exe"]);
+  // Full-screen screenshot routes to ByPilot captureScreen.
+  const screen = await f.control.request({ op: "screenshot", scope: "screen", monitor: 0 }, agent);
+  expect(screen.screenshot).toMatchObject({
+    scope: "screen",
+    monitor: 0,
+    width: 1280,
+    height: 720,
+  });
+  // Without physical authority, window/pointer/open are rejected cleanly.
+  const denied = await f.control.request(
+    { op: "window", requestId: "w-denied", app: "chrome", windowId: "101", action: "minimize" },
+    agent,
+  );
+  expect(denied.operation?.errorCode).toBe("physical_input_not_granted");
+  expect(byPilot.windowAction).not.toHaveBeenCalled();
+  // With physical authority, window minimize executes once and replays its durable receipt.
+  const winReq = {
+    op: "window",
+    requestId: "w-min",
+    app: "chrome",
+    windowId: "101",
+    action: "minimize",
+  } as const;
+  const minimized = await f.control.request(
+    winReq,
+    agent,
+    () => true,
+    () => true,
+  );
+  expect(minimized.operation).toMatchObject({ ok: true, delivery: "delivered_verified" });
+  const replay = await f.control.request(
+    winReq,
+    agent,
+    () => true,
+    () => true,
+  );
+  expect(replay.operation).toMatchObject({ ok: true, delivery: "delivered_verified" });
+  expect(byPilot.windowAction).toHaveBeenCalledTimes(1);
+  // Pointer click and safe open route through ByPilot with receipts.
+  const clicked = await f.control.request(
+    {
+      op: "pointer",
+      requestId: "p-1",
+      target: "window",
+      app: "chrome",
+      windowId: "101",
+      action: "click",
+      x: 0.95,
+      y: 0.02,
+    },
+    agent,
+    () => true,
+    () => true,
+  );
+  expect(clicked.operation?.ok).toBe(true);
+  const opened = await f.control.request(
+    { op: "open", requestId: "o-1", target: "https://example.com" },
+    agent,
+    () => true,
+    () => true,
+  );
+  expect(opened.operation?.ok).toBe(true);
+  expect(byPilot.openTarget).toHaveBeenCalledWith({ target: "https://example.com" });
+});

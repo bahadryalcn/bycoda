@@ -12,7 +12,7 @@
   max-inline-size: 100%;
   padding: 0;
   border: 0;
-  border-radius: var(--ui-radius-control);
+  border-radius: var(--ui-radius-sm);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -22,8 +22,13 @@
   user-select: text;
 }
 
-.action:hover {
+.action:hover > .code[data-variant="plain"] {
   text-decoration: underline;
+}
+
+.action:hover > .code[data-variant="chip"] {
+  background: var(--ui-fill-muted);
+  box-shadow: inset 0 0 0 1px var(--ui-fill-strong);
 }
 
 .action:focus-visible {
@@ -33,9 +38,12 @@
 /* A quiet filled box that sits in a line of text without changing its height. */
 .code[data-variant="chip"] {
   padding-block: 0.0625rem;
-  padding-inline: var(--space-1);
-  border-radius: var(--ui-radius-control);
-  background: var(--ui-surface-muted);
+  padding-inline: 0.35em;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-fill-subtle);
+  box-shadow: inset 0 0 0 1px var(--ui-fill-faint);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
 }
 
 /* The value on its own line, selectable as a whole. */

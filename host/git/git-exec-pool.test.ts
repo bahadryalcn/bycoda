@@ -479,3 +479,32 @@ it("runs at least four control commands concurrently and labels taskkill safely"
     await active;
   }
 });
+
+it("keeps default and control lanes responsive while the background worker is blocked in a synchronous spawn", async () => {
+  const gate = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
+  let created = 0;
+  pool = new GitExecPool(1, 16, (source) => {
+    created += 1;
+    // The first worker created handles the background job and simulates a blocking CreateProcessW.
+    const prefix =
+      created === 1
+        ? 'Atomics.wait(require("node:worker_threads").workerData, 0, 0, 10_000);\n'
+        : "";
+    return new Worker(prefix + source, { eval: true, execArgv: [], workerData: gate });
+  });
+  const bg = node('process.stdout.write("bg")', { lane: "background", timeout: 10_000 });
+  try {
+    // Default and control jobs run on the separate foreground worker and must not wait for `gate`.
+    await expect(
+      node('process.stdout.write("fg")', { lane: "default", timeout: 5_000 }),
+    ).resolves.toMatchObject({ stdout: "fg" });
+    await expect(
+      node('process.stdout.write("ctl")', { lane: "control", timeout: 5_000 }),
+    ).resolves.toMatchObject({ stdout: "ctl" });
+    expect(created).toBe(2);
+  } finally {
+    Atomics.store(gate, 0, 1);
+    Atomics.notify(gate, 0);
+    await expect(bg).resolves.toMatchObject({ stdout: "bg" });
+  }
+});

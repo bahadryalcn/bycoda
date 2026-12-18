@@ -23,6 +23,10 @@ import {
   ChatRun,
   ChatTool,
   ChatFailed,
+  Eye,
+  Search,
+  Terminal,
+  Wrench,
 } from "../../../shared/ui/icons";
 import {
   createContext,
@@ -65,6 +69,8 @@ import type { ApprovalDecision } from "../../../integrations/harness";
 import {
   isEditTool,
   isExecuteTool,
+  isReadTool,
+  isSearchTool,
   stubFilePreview,
 } from "../../../integrations/harness/core/preview";
 import { useToolCallDisplay } from "../model/reactiveReads";
@@ -79,6 +85,7 @@ import { useElapsedFrom } from "./useElapsedFrom";
 import { AgentMarkdown } from "./AgentMarkdown";
 import {
   activityPhaseTitle,
+  activityStillRunning,
   buildActivityPhases,
   isIncompleteTool,
   isSubagentBlock,
@@ -160,26 +167,30 @@ export function ActivityPhases({
     <div className="flex min-w-0 flex-col">
       <TranscriptVirtualRows
         listId={`phases:${blocks[0]?.id}`}
-        rows={phases.map((phase, index) => ({
-          id: phase.id,
-          blockIds: [
-            ...(phase.headline ? [phase.headline.id] : []),
-            ...phase.steps.map((block) => block.id),
-          ],
-          pinned: (!done && index === phases.length - 1) || phase.steps.some(needsApproval),
-          render: () => (
-            <div className={index < phases.length - 1 ? "pb-1" : undefined}>
-              <ActivityPhaseGroup
-                phase={phase}
-                cwd={cwd}
-                active={!done && index === phases.length - 1}
-                onApproval={onApproval}
-                onOpenFile={onOpenFile}
-                onOpenDiff={onOpenDiff}
-              />
-            </div>
-          ),
-        }))}
+        rows={phases.map((phase, index) => {
+          const active =
+            !done && (index === phases.length - 1 || activityStillRunning(phase.steps));
+          return {
+            id: phase.id,
+            blockIds: [
+              ...(phase.headline ? [phase.headline.id] : []),
+              ...phase.steps.map((block) => block.id),
+            ],
+            pinned: active || phase.steps.some(needsApproval),
+            render: () => (
+              <div className={index < phases.length - 1 ? "pb-1" : undefined}>
+                <ActivityPhaseGroup
+                  phase={phase}
+                  cwd={cwd}
+                  active={active}
+                  onApproval={onApproval}
+                  onOpenFile={onOpenFile}
+                  onOpenDiff={onOpenDiff}
+                />
+              </div>
+            ),
+          };
+        })}
       />
     </div>
   );
@@ -210,6 +221,7 @@ type ActivityPhaseGroupProps = {
 };
 
 export const WorkFoldScrollerContext = createContext<HTMLElement | null>(null);
+export const InWorkFoldContext = createContext(false);
 
 function ActivityPhaseGroup({
   phase,
@@ -220,6 +232,7 @@ function ActivityPhaseGroup({
   onOpenDiff,
 }: ActivityPhaseGroupProps) {
   const t = useT();
+  const inWorkFold = useContext(InWorkFoldContext);
   const [override, setOverride] = useRetainedDisclosure<boolean | null>(`phase:${phase.id}`, null);
   const waiting = phase.steps.some(needsApproval);
   const needsAttention =
@@ -238,7 +251,7 @@ function ActivityPhaseGroup({
     setWasRevealed(revealed);
     if (!revealed && override !== true) setOverride(true);
   }
-  const open = waiting || revealed || override === true;
+  const open = waiting || revealed || (override ?? (active || inWorkFold));
   // An opened group stays a short scrolling window until the reader asks for all of it,
   // whether live or settled, so long tool trails never stretch the outer transcript.
   // Inside a turn fold that window is the fold's, so the group shows no Show more control.
@@ -284,17 +297,112 @@ function ActivityPhaseGroup({
   // the single row under it says nothing twice.
   if (!phase.headline && phase.steps.length === 1) {
     return (
-      <div className="flex min-w-0 items-start gap-1.5">
-        {bycodaPhase ? null : <ActivityPhaseIcon kind={phase.kind} className="mt-1.75" />}
-        <div className="min-w-0 flex-1">
+      <ActivityRow
+        block={phase.steps[0]}
+        cwd={cwd}
+        live={active}
+        onApproval={onApproval}
+        onOpenFile={onOpenFile}
+        onOpenDiff={onOpenDiff}
+      />
+    );
+  }
+
+  const stepRows = stepGroups.map((group, index, groups) => {
+    const block = group[0];
+    const turn = active ? nextArrivals.turns.get(block.id) : undefined;
+    const render = (virtual?: TranscriptVirtualElement) => (
+      <PhaseStep virtual={virtual} live={active} turn={turn}>
+        {group.length > 1 ? (
+          <SubagentStack
+            blocks={group}
+            cwd={cwd}
+            live={active}
+            embedded
+            onOpenFile={onOpenFile}
+            onOpenDiff={onOpenDiff}
+          />
+        ) : (
           <ActivityRow
-            block={phase.steps[0]}
+            block={block}
             cwd={cwd}
             live={active}
             onApproval={onApproval}
             onOpenFile={onOpenFile}
             onOpenDiff={onOpenDiff}
           />
+        )}
+      </PhaseStep>
+    );
+    return {
+      id: block.id,
+      blockIds: group.map((member) => member.id),
+      pinned:
+        group.some(needsApproval) ||
+        (active && index === groups.length - 1) ||
+        group.some((member) => !!member.streaming),
+      render: () => render(),
+      renderElement: render,
+    };
+  });
+
+  // Inside an already-opened turn work fold, flatten phases directly into one
+  // chronological timeline so the reader never clicks through a second fold.
+  if (inWorkFold) {
+    return (
+      <div className="zen-phase-body" data-open="true">
+        <div ref={setPhaseScroller} className={boundedWindow ? "zen-phase-live" : undefined}>
+          <div className="flex min-w-0 flex-col">
+            {phase.headline ? (
+              <ActivityRow
+                block={phase.headline}
+                cwd={cwd}
+                live={active}
+                onApproval={onApproval}
+                onOpenFile={onOpenFile}
+                onOpenDiff={onOpenDiff}
+              />
+            ) : null}
+            <TranscriptVirtualRows
+              listId={`steps:${phase.id}`}
+              rows={stepGroups.map((group, index, groups) => {
+                const block = group[0];
+                const render = (virtual?: TranscriptVirtualElement) => (
+                  <div {...virtual} className="min-w-0">
+                    {group.length > 1 ? (
+                      <SubagentStack
+                        blocks={group}
+                        cwd={cwd}
+                        live={active}
+                        embedded
+                        onOpenFile={onOpenFile}
+                        onOpenDiff={onOpenDiff}
+                      />
+                    ) : (
+                      <ActivityRow
+                        block={block}
+                        cwd={cwd}
+                        live={active}
+                        onApproval={onApproval}
+                        onOpenFile={onOpenFile}
+                        onOpenDiff={onOpenDiff}
+                      />
+                    )}
+                  </div>
+                );
+                return {
+                  id: block.id,
+                  blockIds: group.map((member) => member.id),
+                  pinned:
+                    group.some(needsApproval) ||
+                    (active && index === groups.length - 1) ||
+                    group.some((member) => !!member.streaming),
+                  render: () => render(),
+                  renderElement: render,
+                };
+              })}
+            />
+          </div>
         </div>
       </div>
     );
@@ -386,46 +494,7 @@ function ActivityPhaseGroup({
                       />
                     </div>
                   ) : null}
-                  <TranscriptVirtualRows
-                    listId={`steps:${phase.id}`}
-                    rows={stepGroups.map((group, index, groups) => {
-                      const block = group[0];
-                      const turn = active ? nextArrivals.turns.get(block.id) : undefined;
-                      const render = (virtual?: TranscriptVirtualElement) => (
-                        <PhaseStep virtual={virtual} live={active} turn={turn}>
-                          {group.length > 1 ? (
-                            <SubagentStack
-                              blocks={group}
-                              cwd={cwd}
-                              live={active}
-                              embedded
-                              onOpenFile={onOpenFile}
-                              onOpenDiff={onOpenDiff}
-                            />
-                          ) : (
-                            <ActivityRow
-                              block={block}
-                              cwd={cwd}
-                              live={active}
-                              onApproval={onApproval}
-                              onOpenFile={onOpenFile}
-                              onOpenDiff={onOpenDiff}
-                            />
-                          )}
-                        </PhaseStep>
-                      );
-                      return {
-                        id: block.id,
-                        blockIds: group.map((member) => member.id),
-                        pinned:
-                          group.some(needsApproval) ||
-                          (active && index === groups.length - 1) ||
-                          group.some((member) => !!member.streaming),
-                        render: () => render(),
-                        renderElement: render,
-                      };
-                    })}
-                  />
+                  <TranscriptVirtualRows listId={`steps:${phase.id}`} rows={stepRows} />
                 </div>
               </div>
             </>
@@ -644,7 +713,7 @@ export function ActivityRow({
 }) {
   useLocale();
   if (isThinkingBlock(block)) {
-    return <ActivityThinkingRow block={block} cwd={cwd} expandable bare onOpenFile={onOpenFile} />;
+    return <ActivityThinkingRow block={block} cwd={cwd} expandable onOpenFile={onOpenFile} />;
   }
   if (block.interjection) {
     return <ActivityInterjectionRow block={block} />;
@@ -653,7 +722,7 @@ export function ActivityRow({
     return <ActivityStatusRow block={block} />;
   }
   if (isProseBlock(block)) {
-    return <ActivityNoteRow block={block} cwd={cwd} bare expandable onOpenFile={onOpenFile} />;
+    return <ActivityNoteRow block={block} cwd={cwd} expandable onOpenFile={onOpenFile} />;
   }
   // Only a settled turn routes a delegated run here; live turns pin the row
   // outside the trail. Either way it is the same row, so it still opens onto
@@ -674,7 +743,6 @@ export function ActivityRow({
       block={block}
       cwd={cwd}
       live={live}
-      bare
       onApproval={onApproval}
       onOpenFile={onOpenFile}
       onOpenDiff={onOpenDiff}
@@ -1083,7 +1151,7 @@ function ActivityToolRow({
       {wait ? (
         <WaitProviders runIds={wait.runIds} bare={bare} />
       ) : bare ? null : (
-        <ActivityToolIcon state={state} />
+        <ActivityToolIcon block={block} label={label} state={state} />
       )}
       {summary}
       {pending ? null : <ToolCallStatusIcon state={state} stopped={isStoppedBlock(block)} />}
@@ -1338,14 +1406,41 @@ function WaitDetails({ block, seconds }: { block: Block; seconds?: number }) {
   );
 }
 
-function ActivityToolIcon({ state }: { state: ToolCallState }) {
+function ActivityToolIcon({
+  block,
+  label,
+  state,
+}: {
+  block: Block;
+  label: string;
+  state: ToolCallState;
+}) {
   useLocale();
-  // Still even while live: the running label's sweep is the row's only motion.
+  const preview = block.tool?.preview;
+  const kind = block.tool?.kind?.toLowerCase();
+  const toneClass =
+    state === "rejected" ? "text-(--ui-tone-danger-fg)" : "text-(--transcript-ink-chrome)";
+  const props = { className: `icon-sm shrink-0 ${toneClass}`, strokeWidth: 1.5 };
+  if (preview?.kind === "write" || isEditTool(kind, label, preview)) {
+    return <ChatEdit {...props} />;
+  }
+  if (preview?.kind === "read" || /^read\b/i.test(label) || isReadTool(kind, label, preview)) {
+    return <Eye {...props} />;
+  }
+  if (
+    preview?.kind === "search" ||
+    /^(?:find|search|grep|glob|list)\b/i.test(label) ||
+    isSearchTool(kind, label, preview)
+  ) {
+    return <Search {...props} />;
+  }
+  if (kind === "execute" || kind === "shell" || (preview?.kind === "shell" && kind !== "other")) {
+    return <Terminal {...props} />;
+  }
   if (state === "pending") {
     return <ChatPending className="icon-sm shrink-0" tone="secondary" strokeWidth={1.5} />;
   }
-
-  return <ChatNote className="icon-sm shrink-0 text-(--transcript-ink-chrome)" strokeWidth={1.5} />;
+  return <Wrench {...props} />;
 }
 
 /** Failure stays marked. Running and success do not get a trailing icon. */

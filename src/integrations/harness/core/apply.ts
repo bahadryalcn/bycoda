@@ -141,6 +141,7 @@ export function isSupersededToolUpdate(event: ToolUpdatedEvent, following: Harne
     following.title === event.title &&
     following.kind === event.kind &&
     following.status === event.status &&
+    Boolean(following.background) === Boolean(event.background) &&
     samePreviewExceptOutput(following.preview, event.preview) &&
     following.agentModel === event.agentModel &&
     following.agentPrompt === event.agentPrompt &&
@@ -209,6 +210,7 @@ export function isToolOutputOnlyUpdate(
       title: event.title ?? baseline.title,
       kind: event.kind ?? baseline.kind,
       status: event.status ?? baseline.status,
+      background: event.background ?? baseline.background,
       // The baseline holds no output, so the merge keeps exactly the update's own.
       preview: event.preview ? mergeToolPreview(event.preview, baseline.preview) : baseline.preview,
       agentModel: event.agentModel ?? baseline.agentModel,
@@ -241,6 +243,7 @@ export function nextToolBaseline(
     title: event.title ?? baseline?.title,
     kind: event.kind ?? baseline?.kind,
     status: event.status ?? baseline?.status,
+    ...(event.background || baseline?.background ? { background: true } : {}),
     preview: previewBaseline(event.preview, baseline?.preview),
     agentModel: event.agentModel ?? baseline?.agentModel,
     agentPrompt: event.agentPrompt ?? baseline?.agentPrompt,
@@ -343,6 +346,7 @@ export function applyHarnessEvent(
         agentModel: event.agentModel,
         agentPrompt: event.agentPrompt,
         workflow: event.workflow,
+        ...(event.background ? { background: true } : {}),
       });
     case "agent.step":
       return recordAgentStep(session, event);
@@ -1534,6 +1538,7 @@ function upsertTool(
   );
   const kind = patch.kind ?? prev.tool?.kind;
   const status = patch.status ?? prev.tool?.status;
+  const background = patch.background === true || prev.tool?.background === true;
   const fileChanges = patch.fileChanges ?? prev.tool?.fileChanges;
   const agentName = prev.agentRun?.steps.length ? prev.agentRun.name : label;
   if (
@@ -1542,6 +1547,7 @@ function upsertTool(
     prev.tool?.title === label &&
     prev.tool?.kind === kind &&
     prev.tool?.status === status &&
+    (prev.tool?.background === true) === background &&
     prev.tool?.detail === detail &&
     prev.tool?.fileChanges === fileChanges &&
     (!inlineVisual || JSON.stringify(prev.inlineVisual) === JSON.stringify(inlineVisual)) &&
@@ -1584,7 +1590,7 @@ function upsertTool(
       ...(detail && truncated ? { outputTruncated: true } : {}),
       ...(fileChanges ? { fileChanges } : {}),
       ...(preview ? { preview } : {}),
-      ...(prev.tool?.background ? { background: true } : {}),
+      ...(background ? { background: true } : {}),
       ...(prev.tool?.agentContext ? { agentContext: prev.tool.agentContext } : {}),
     },
   };

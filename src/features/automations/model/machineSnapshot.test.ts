@@ -25,7 +25,13 @@ import {
   MACHINE_SNAPSHOT_TTL_MS,
   invalidateMachineSnapshot,
   machineCapabilities,
+  machineProjects,
 } from "./machineSnapshot";
+import {
+  applyRemoteConnection,
+  notifyRemoteRecovered,
+  resetRemoteHealth,
+} from "../../connections/model/remoteHealth";
 import { deleteEpic, epicMachines, listBoardEpics } from "../../tasks/model/epicClient";
 import { listBoardTasks, probeTaskMachines } from "../../tasks/model/taskClient";
 
@@ -47,6 +53,7 @@ function calls(method: string, machineId?: string) {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-10-04T10:00:00Z"));
+  resetRemoteHealth();
   invalidateMachineSnapshot();
   request.mockReset();
   invokeMock.mockReset();
@@ -60,7 +67,10 @@ beforeEach(() => {
     return [];
   });
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  resetRemoteHealth();
+  vi.useRealTimers();
+});
 
 describe("machine snapshot", () => {
   it("evicts stalled discovery and ignores its late cache write", async () => {
@@ -199,4 +209,40 @@ it("retains the actual discovery failure for each unreachable host", async () =>
     [mac.id]: "Host identity changed",
     [mini.id]: "Host identity changed",
   });
+});
+
+it("pauses background environment.describe and projects.list polls while SSH tunnel is closed, allows fresh retries, and resumes on recovery", async () => {
+  applyRemoteConnection(mac.environmentId, {
+    type: "tunnel-exit",
+    exitCode: 255,
+    stderr: "probe failed",
+    at: Date.now(),
+  });
+
+  // Repeated background probes (e.g. 60s notification ticks) skip the suspended SSH remote
+  // without sending environment.describe, while still probing healthy machines.
+  const first = await probeMachines();
+  expect(calls("environment.describe", mac.id)).toBe(0);
+  expect(calls("environment.describe", mini.id)).toBe(1);
+  expect(first.capable).toEqual([mini]);
+  expect(first.unreachableMachines).toEqual([mac]);
+
+  vi.advanceTimersByTime(60_000);
+  await probeMachines();
+  await expect(machineProjects(mac)).rejects.toThrow(/unreachable|SSH/i);
+  expect(calls("environment.describe", mac.id)).toBe(0);
+  expect(calls("projects.list", mac.id)).toBe(0);
+
+  // Explicit user retry (fresh = true) still dials the machine.
+  const retried = await probeMachines("tasks", true);
+  expect(calls("environment.describe", mac.id)).toBe(1);
+  expect(request).toHaveBeenCalledWith(mac.id, "environment.describe", {}, true);
+  expect(retried.capable).toEqual([mac, mini]);
+
+  // After recovery, background polling resumes automatically.
+  request.mockClear();
+  notifyRemoteRecovered(mac.environmentId);
+  const resumed = await probeMachines();
+  expect(calls("environment.describe", mac.id)).toBe(1);
+  expect(resumed.capable).toEqual([mac, mini]);
 });

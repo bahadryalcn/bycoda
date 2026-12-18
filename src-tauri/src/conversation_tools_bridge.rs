@@ -543,9 +543,46 @@ struct DesktopRefApprovalOperation {
     headed: bool,
 }
 
+fn deserialize_kind<'de, D>(deserializer: D, expected: &str) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = String::deserialize(deserializer)?;
+    if value == expected {
+        Ok(value)
+    } else {
+        Err(serde::de::Error::custom("unexpected desktop approval kind"))
+    }
+}
+
+fn kind_launch<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    deserialize_kind(d, "launch")
+}
+
+fn kind_clipboard<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    deserialize_kind(d, "clipboard")
+}
+
+fn kind_app<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    deserialize_kind(d, "app")
+}
+
+fn kind_window<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    deserialize_kind(d, "window")
+}
+
+fn kind_pointer<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    deserialize_kind(d, "pointer")
+}
+
+fn kind_open<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    deserialize_kind(d, "open")
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct DesktopLaunchApprovalOperation {
+    #[serde(deserialize_with = "kind_launch")]
     kind: String,
     request_id: String,
     app: String,
@@ -554,6 +591,7 @@ struct DesktopLaunchApprovalOperation {
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct DesktopClipboardApprovalOperation {
+    #[serde(deserialize_with = "kind_clipboard")]
     kind: String,
     request_id: String,
     target: String,
@@ -566,8 +604,71 @@ struct DesktopClipboardApprovalOperation {
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct DesktopAppApprovalOperation {
+    #[serde(deserialize_with = "kind_app")]
     kind: String,
     app: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DesktopWindowApproval {
+    #[serde(deserialize_with = "kind_window")]
+    kind: String,
+    request_id: String,
+    app: String,
+    window_id: String,
+    action: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    position: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    x: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    y: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    width: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    height: Option<i32>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DesktopPointerApproval {
+    #[serde(deserialize_with = "kind_pointer")]
+    kind: String,
+    request_id: String,
+    target: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    app: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    window_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    monitor: Option<u32>,
+    action: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    x: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    y: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    to_x: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    to_y: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    direction: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    amount: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    keys: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DesktopOpenApproval {
+    #[serde(deserialize_with = "kind_open")]
+    kind: String,
+    request_id: String,
+    target: String,
 }
 
 /// Untagged retains the original ref-action byte order/hash without adding a
@@ -579,6 +680,9 @@ enum DesktopApprovalOperation {
     Launch(DesktopLaunchApprovalOperation),
     Clipboard(DesktopClipboardApprovalOperation),
     App(DesktopAppApprovalOperation),
+    Window(DesktopWindowApproval),
+    Pointer(Box<DesktopPointerApproval>),
+    Open(DesktopOpenApproval),
 }
 
 #[derive(Deserialize)]
@@ -1036,6 +1140,12 @@ fn desktop_action_approval(request: &Value, now: u64) -> Result<DesktopActionApp
     {
         return Err("Desktop action text must be a string when present".into());
     }
+    if request["input"]["operation"]
+        .as_object()
+        .is_some_and(|fields| fields.values().any(Value::is_null))
+    {
+        return Err("Desktop approval fields must omit absent values rather than null".into());
+    }
     let input: DesktopApprovalInput = serde_json::from_value(request["input"].clone())
         .map_err(|_| "Invalid exact desktop approval input")?;
     if input.operation_hash.len() != 64
@@ -1084,6 +1194,165 @@ fn desktop_action_approval(request: &Value, now: u64) -> Result<DesktopActionApp
                 return Err("Invalid exact global clipboard operation".into());
             }
         }
+        DesktopApprovalOperation::Window(operation) => {
+            if operation.kind != "window"
+                || !plain(&operation.request_id, 200)
+                || !plain(&operation.app, 200)
+                || !plain(&operation.window_id, 200)
+            {
+                return Err("Invalid exact desktop window target".into());
+            }
+            if !matches!(
+                operation.action.as_str(),
+                "focus"
+                    | "minimize"
+                    | "maximize"
+                    | "restore"
+                    | "close"
+                    | "move"
+                    | "resize"
+                    | "snap"
+            ) {
+                return Err("Unsupported desktop window action approval".into());
+            }
+            let position_ok = if operation.action == "snap" {
+                operation.position.as_deref().is_some_and(|position| {
+                    matches!(
+                        position,
+                        "left"
+                            | "right"
+                            | "top"
+                            | "bottom"
+                            | "top-left"
+                            | "top-right"
+                            | "bottom-left"
+                            | "bottom-right"
+                            | "center"
+                    )
+                })
+            } else {
+                operation.position.is_none()
+            };
+            let move_ok = if operation.action == "move" {
+                operation.x.is_some_and(|x| (-32768..=32768).contains(&x))
+                    && operation.y.is_some_and(|y| (-32768..=32768).contains(&y))
+            } else {
+                operation.x.is_none() && operation.y.is_none()
+            };
+            let resize_ok = if operation.action == "resize" {
+                operation
+                    .width
+                    .is_some_and(|width| (64..=16384).contains(&width))
+                    && operation
+                        .height
+                        .is_some_and(|height| (64..=16384).contains(&height))
+            } else {
+                operation.width.is_none() && operation.height.is_none()
+            };
+            if !position_ok || !move_ok || !resize_ok {
+                return Err("Desktop window settings do not match the reviewed action".into());
+            }
+        }
+        DesktopApprovalOperation::Pointer(operation) => {
+            if operation.kind != "pointer" || !plain(&operation.request_id, 200) {
+                return Err("Invalid exact desktop pointer operation".into());
+            }
+            let target_ok = match operation.target.as_str() {
+                "window" => {
+                    operation.app.as_deref().is_some_and(|app| plain(app, 200))
+                        && operation
+                            .window_id
+                            .as_deref()
+                            .is_some_and(|window_id| plain(window_id, 200))
+                        && operation.monitor.is_none()
+                }
+                "screen" => {
+                    operation.app.is_none()
+                        && operation.window_id.is_none()
+                        && operation.monitor.is_none_or(|monitor| monitor <= 16)
+                }
+                _ => false,
+            };
+            if !target_ok {
+                return Err("Invalid exact desktop pointer target".into());
+            }
+            let valid_coord = |value: &str| {
+                let bytes = value.as_bytes();
+                bytes.len() == 6
+                    && bytes[1] == b'.'
+                    && (bytes[0] == b'0' || bytes[0] == b'1')
+                    && bytes[2..].iter().all(u8::is_ascii_digit)
+                    && value
+                        .parse::<f64>()
+                        .is_ok_and(|parsed| (0.0..=1.0).contains(&parsed))
+            };
+            let has_xy = operation.x.as_deref().is_some_and(valid_coord)
+                && operation.y.as_deref().is_some_and(valid_coord);
+            let no_xy = operation.x.is_none() && operation.y.is_none();
+            let has_to_xy = operation.to_x.as_deref().is_some_and(valid_coord)
+                && operation.to_y.as_deref().is_some_and(valid_coord);
+            let no_to_xy = operation.to_x.is_none() && operation.to_y.is_none();
+            let no_scroll = operation.direction.is_none() && operation.amount.is_none();
+            let action_ok = match operation.action.as_str() {
+                "click" | "double-click" | "right-click" | "middle-click" | "move" => {
+                    has_xy
+                        && no_to_xy
+                        && no_scroll
+                        && operation.text.is_none()
+                        && operation.keys.is_none()
+                }
+                "drag" => {
+                    has_xy
+                        && has_to_xy
+                        && no_scroll
+                        && operation.text.is_none()
+                        && operation.keys.is_none()
+                }
+                "scroll" => {
+                    (has_xy || no_xy)
+                        && no_to_xy
+                        && operation.direction.as_deref().is_some_and(|direction| {
+                            matches!(direction, "up" | "down" | "left" | "right")
+                        })
+                        && operation
+                            .amount
+                            .is_none_or(|amount| (1..=50).contains(&amount))
+                        && operation.text.is_none()
+                        && operation.keys.is_none()
+                }
+                "type" => {
+                    no_xy
+                        && no_to_xy
+                        && no_scroll
+                        && operation.text.as_ref().is_some_and(|text| {
+                            text.chars().count() <= 10000 && !text.contains('\0')
+                        })
+                        && operation.keys.is_none()
+                }
+                "press" => {
+                    no_xy
+                        && no_to_xy
+                        && no_scroll
+                        && operation.text.is_none()
+                        && operation
+                            .keys
+                            .as_deref()
+                            .is_some_and(|keys| plain(keys, 100))
+                }
+                _ => return Err("Unsupported desktop pointer action approval".into()),
+            };
+            if !action_ok {
+                return Err("Desktop pointer settings do not match the reviewed action".into());
+            }
+        }
+        DesktopApprovalOperation::Open(operation) => {
+            if operation.kind != "open"
+                || !plain(&operation.request_id, 200)
+                || !plain(&operation.target, 2048)
+            {
+                return Err("Invalid exact desktop open target".into());
+            }
+        }
         DesktopApprovalOperation::Ref(operation) => {
             for (value, max) in [
                 (&operation.request_id, 200),
@@ -1126,6 +1395,10 @@ fn desktop_action_approval(request: &Value, now: u64) -> Result<DesktopActionApp
                     | "hover"
                     | "drag"
                     | "focus-window"
+                    | "minimize-window"
+                    | "maximize-window"
+                    | "restore-window"
+                    | "close-window"
             ) {
                 return Err("Unsupported desktop action approval".into());
             }
@@ -1167,7 +1440,15 @@ fn desktop_action_approval(request: &Value, now: u64) -> Result<DesktopActionApp
             }
             if matches!(
                 operation.action.as_str(),
-                "press" | "double-click" | "hover" | "drag" | "focus-window"
+                "press"
+                    | "double-click"
+                    | "hover"
+                    | "drag"
+                    | "focus-window"
+                    | "minimize-window"
+                    | "maximize-window"
+                    | "restore-window"
+                    | "close-window"
             ) && !operation.headed
             {
                 return Err("This desktop action requires explicit physical input review".into());
@@ -1234,6 +1515,79 @@ fn desktop_action_approval(request: &Value, now: u64) -> Result<DesktopActionApp
         literal(&environment_id), subject_context, project, literal(&operation.action),
         match operation.action.as_str() { "get" => "Read up to 10000 plain-text characters and disclose them to this agent conversation. The clipboard may contain sensitive information.", "set" => "Replace the global clipboard with exactly the reviewed plain text.", _ => "Clear the global clipboard, removing its current contents." },
         literal(&operation.request_id), operation.text.as_ref().map(|text| literal(text)).unwrap_or_else(|| "(none)".into()), input.operation_hash,
+      ),
+      DesktopApprovalOperation::Window(operation) => {
+        let details = if let Some(position) = &operation.position {
+            format!("\nSnap position: {}", literal(position))
+        } else if let (Some(x), Some(y)) = (operation.x, operation.y) {
+            format!("\nMove to: ({x}, {y})")
+        } else if let (Some(width), Some(height)) = (operation.width, operation.height) {
+            format!("\nResize to: {width}x{height}")
+        } else {
+            String::new()
+        };
+        format!(
+            "Review this exact desktop window action. Approval applies once to this operation only.\n\nHost: {}\n{}\nProject: {}\nApplication: {}\nWindow: {}\nAction: {}{}\nInput mode: PHYSICAL — may move, resize, focus or close the window\nRequest: {}\n\nOperation SHA-256: {}",
+            literal(&environment_id), subject_context, project, literal(&operation.app), literal(&operation.window_id), literal(&operation.action), details, literal(&operation.request_id), input.operation_hash,
+        )
+      }
+      DesktopApprovalOperation::Pointer(operation) => {
+        let target_details = if operation.target == "window" {
+            format!(
+                "Target: {}\nApplication: {}\nWindow: {}",
+                literal(&operation.target),
+                literal(operation.app.as_deref().unwrap_or("")),
+                literal(operation.window_id.as_deref().unwrap_or("")),
+            )
+        } else {
+            format!(
+                "Target: {} (monitor {})",
+                literal(&operation.target),
+                operation
+                    .monitor
+                    .map_or("primary".to_string(), |monitor| monitor.to_string()),
+            )
+        };
+        let mut details = String::new();
+        if let (Some(x), Some(y), Some(to_x), Some(to_y)) = (
+            operation.x.as_deref(),
+            operation.y.as_deref(),
+            operation.to_x.as_deref(),
+            operation.to_y.as_deref(),
+        ) {
+            details.push_str(&format!(
+                "\nDrag: ({}, {}) -> ({}, {})",
+                literal(x),
+                literal(y),
+                literal(to_x),
+                literal(to_y),
+            ));
+        } else if let (Some(x), Some(y)) = (operation.x.as_deref(), operation.y.as_deref()) {
+            details.push_str(&format!("\nCoordinates: ({}, {})", literal(x), literal(y)));
+        }
+        if let Some(direction) = operation.direction.as_deref() {
+            details.push_str(&format!(
+                "\nScroll: {}, amount {}",
+                literal(direction),
+                operation
+                    .amount
+                    .map_or("default".to_string(), |amount| amount.to_string()),
+            ));
+        }
+        if let Some(keys) = operation.keys.as_deref() {
+            details.push_str(&format!("\nKeys (JSON literal): {}", literal(keys)));
+        }
+        if let Some(text) = operation.text.as_deref() {
+            details.push_str(&format!("\nText (JSON literal): {}", literal(text)));
+        }
+        format!(
+            "Review this exact desktop pointer action. Approval applies once to this operation only.\n\nHost: {}\n{}\nProject: {}\n{}\nAction: {}{}\nInput mode: PHYSICAL — sends direct mouse or keyboard input\nRequest: {}\n\nOperation SHA-256: {}",
+            literal(&environment_id), subject_context, project, target_details, literal(&operation.action), details, literal(&operation.request_id), input.operation_hash,
+        )
+      }
+      DesktopApprovalOperation::Open(operation) => format!(
+        "Review this exact desktop open request. Approval applies once to this operation only.\n\nHost: {}\n{}\nProject: {}\nAction: OPEN — opens the reviewed file, folder or URL with the system default handler\nTarget (JSON literal): {}\nRequest: {}\n\nOperation SHA-256: {}",
+        literal(&environment_id), subject_context, project, literal(&operation.target), literal(&operation.request_id), input.operation_hash,
       ),
     };
     let confirm = match operation {
@@ -1872,6 +2226,261 @@ mod tests {
         let approval = desktop_action_approval(&request, 10).unwrap();
         assert!(approval.message.contains("review \\u202eexact\\u202c text"));
         assert!(!approval.message.contains('\u{202e}'));
+    }
+    #[test]
+    fn desktop_ref_window_actions_require_headed_and_match_canonical_hash() {
+        let canonical_hash =
+            |canonical: &str| format!("{:x}", Sha256::digest(canonical.as_bytes()));
+        for action in [
+            "minimize-window",
+            "maximize-window",
+            "restore-window",
+            "close-window",
+        ] {
+            let canonical = format!(
+                r#"{{"requestId":"op-1","snapshotId":"snap-1","app":"Editor","windowId":"win-1","ref":"@snap-1:window","action":"{action}","headed":true}}"#
+            );
+            let operation: Value = serde_json::from_str(&canonical).unwrap();
+            let mut request = desktop_approval_fixture();
+            request["input"] =
+                json!({"operation": operation, "operationHash": canonical_hash(&canonical)});
+            let approval = desktop_action_approval(&request, 10).unwrap();
+            assert!(approval.message.contains(action));
+            assert!(approval.message.contains("PHYSICAL"));
+
+            let headless_canonical = format!(
+                r#"{{"requestId":"op-1","snapshotId":"snap-1","app":"Editor","windowId":"win-1","ref":"@snap-1:window","action":"{action}","headed":false}}"#
+            );
+            let headless_op: Value = serde_json::from_str(&headless_canonical).unwrap();
+            request["input"] = json!({
+                "operation": headless_op,
+                "operationHash": canonical_hash(&headless_canonical)
+            });
+            assert!(desktop_action_approval(&request, 10)
+                .err()
+                .unwrap()
+                .contains("physical input"));
+        }
+    }
+    #[test]
+    fn desktop_window_approval_matches_canonical_order_and_rejects_mismatched_fields() {
+        let canonical_hash =
+            |canonical: &str| format!("{:x}", Sha256::digest(canonical.as_bytes()));
+        for (canonical, required) in [
+            (
+                r#"{"kind":"window","requestId":"w-1","app":"Editor","windowId":"win-1","action":"focus"}"#,
+                vec!["Editor", "win-1", "focus", "PHYSICAL"],
+            ),
+            (
+                r#"{"kind":"window","requestId":"w-2","app":"Editor","windowId":"win-1","action":"close"}"#,
+                vec!["Editor", "win-1", "close"],
+            ),
+            (
+                r#"{"kind":"window","requestId":"w-3","app":"Editor","windowId":"win-1","action":"snap","position":"top-left"}"#,
+                vec!["snap", "Snap position: \"top-left\""],
+            ),
+            (
+                r#"{"kind":"window","requestId":"w-4","app":"Editor","windowId":"win-1","action":"move","x":-120,"y":40}"#,
+                vec!["move", "Move to: (-120, 40)"],
+            ),
+            (
+                r#"{"kind":"window","requestId":"w-5","app":"Editor","windowId":"win-1","action":"resize","width":1280,"height":720}"#,
+                vec!["resize", "Resize to: 1280x720"],
+            ),
+        ] {
+            let operation: Value = serde_json::from_str(canonical).unwrap();
+            let mut request = desktop_approval_fixture();
+            request["input"] =
+                json!({"operation": operation, "operationHash": canonical_hash(canonical)});
+            let approval = desktop_action_approval(&request, 10).unwrap();
+            for text in required {
+                assert!(
+                    approval.message.contains(text),
+                    "Missing displayed field {text} in {}",
+                    approval.message
+                );
+            }
+            let mut tampered = request.clone();
+            tampered["input"]["operation"]["requestId"] = json!("tampered");
+            assert!(desktop_action_approval(&tampered, 10).is_err());
+        }
+        for invalid_op in [
+            json!({"kind":"window","requestId":"w","app":"Editor","windowId":"win-1","action":"hide"}),
+            json!({"kind":"window","requestId":"w","app":"Editor","windowId":"win-1","action":"snap"}),
+            json!({"kind":"window","requestId":"w","app":"Editor","windowId":"win-1","action":"snap","position":"diagonal"}),
+            json!({"kind":"window","requestId":"w","app":"Editor","windowId":"win-1","action":"focus","position":"left"}),
+            json!({"kind":"window","requestId":"w","app":"Editor","windowId":"win-1","action":"focus","position":Value::Null}),
+            json!({"kind":"window","requestId":"w","app":"Editor","windowId":"win-1","action":"move","x":10}),
+            json!({"kind":"window","requestId":"w","app":"Editor","windowId":"win-1","action":"move","x":32769,"y":0}),
+            json!({"kind":"window","requestId":"w","app":"Editor","windowId":"win-1","action":"move","x":0,"y":-32769}),
+            json!({"kind":"window","requestId":"w","app":"Editor","windowId":"win-1","action":"focus","x":0,"y":0}),
+            json!({"kind":"window","requestId":"w","app":"Editor","windowId":"win-1","action":"resize","width":800}),
+            json!({"kind":"window","requestId":"w","app":"Editor","windowId":"win-1","action":"resize","width":63,"height":200}),
+            json!({"kind":"window","requestId":"w","app":"Editor","windowId":"win-1","action":"resize","width":800,"height":16385}),
+            json!({"kind":"window","requestId":"w","app":"Editor","windowId":"win-1","action":"minimize","width":800,"height":600}),
+            json!({"kind":"window","requestId":"w","app":"Editor","windowId":"win-1","action":"focus","approved":true}),
+        ] {
+            let mut request = desktop_approval_fixture();
+            let hash = if let Ok(canonical) =
+                serde_json::from_value::<DesktopApprovalOperation>(invalid_op.clone())
+            {
+                canonical_hash(&serde_json::to_string(&canonical).unwrap())
+            } else {
+                "a".repeat(64)
+            };
+            request["input"] = json!({"operation": invalid_op, "operationHash": hash});
+            assert!(
+                desktop_action_approval(&request, 10).is_err(),
+                "Accepted invalid window op: {}",
+                request["input"]["operation"]
+            );
+        }
+    }
+    #[test]
+    fn desktop_pointer_approval_matches_canonical_order_and_rejects_mismatched_fields() {
+        let canonical_hash =
+            |canonical: &str| format!("{:x}", Sha256::digest(canonical.as_bytes()));
+        for (canonical, required) in [
+            (
+                r#"{"kind":"pointer","requestId":"p-1","target":"window","app":"Editor","windowId":"win-1","action":"click","x":"0.5000","y":"0.2500"}"#,
+                vec!["Editor", "win-1", "click", "Coordinates: (\"0.5000\", \"0.2500\")"],
+            ),
+            (
+                r#"{"kind":"pointer","requestId":"p-2","target":"window","app":"Editor","windowId":"win-1","action":"drag","x":"0.1000","y":"0.2000","toX":"0.8000","toY":"0.9000"}"#,
+                vec!["drag", "Drag: (\"0.1000\", \"0.2000\") -> (\"0.8000\", \"0.9000\")"],
+            ),
+            (
+                r#"{"kind":"pointer","requestId":"p-3","target":"screen","monitor":1,"action":"scroll","x":"0.5000","y":"0.5000","direction":"down","amount":5}"#,
+                vec!["monitor 1", "scroll", "Scroll: \"down\", amount 5"],
+            ),
+            (
+                r#"{"kind":"pointer","requestId":"p-4","target":"screen","action":"scroll","direction":"up"}"#,
+                vec!["monitor primary", "Scroll: \"up\", amount default"],
+            ),
+            (
+                "{\"kind\":\"pointer\",\"requestId\":\"p-5\",\"target\":\"screen\",\"action\":\"type\",\"text\":\"hello \\u202eworld\"}",
+                vec!["type", "hello \\u202eworld"],
+            ),
+            (
+                r#"{"kind":"pointer","requestId":"p-6","target":"window","app":"Editor","windowId":"win-1","action":"press","keys":"Ctrl+S"}"#,
+                vec!["press", "Keys (JSON literal): \"Ctrl+S\""],
+            ),
+        ] {
+            let operation: Value = serde_json::from_str(canonical).unwrap();
+            let serialized_canonical = serde_json::to_string(
+                &serde_json::from_value::<DesktopApprovalOperation>(operation.clone()).unwrap(),
+            )
+            .unwrap();
+            if !canonical.contains("\\u202e") {
+                assert_eq!(serialized_canonical, canonical);
+            }
+            let mut request = desktop_approval_fixture();
+            request["input"] = json!({
+                "operation": operation,
+                "operationHash": canonical_hash(&serialized_canonical)
+            });
+            let approval = desktop_action_approval(&request, 10).unwrap();
+            for text in required {
+                assert!(
+                    approval.message.contains(text),
+                    "Missing displayed field {text} in {}",
+                    approval.message
+                );
+            }
+            assert!(!approval.message.contains('\u{202e}'));
+        }
+        for invalid_op in [
+            json!({"kind":"pointer","requestId":"p","target":"window","action":"click","x":"0.5000","y":"0.5000"}),
+            json!({"kind":"pointer","requestId":"p","target":"window","app":"Editor","windowId":"win-1","monitor":0,"action":"click","x":"0.5000","y":"0.5000"}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","app":"Editor","action":"click","x":"0.5000","y":"0.5000"}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","monitor":17,"action":"click","x":"0.5000","y":"0.5000"}),
+            json!({"kind":"pointer","requestId":"p","target":"monitor","action":"click","x":"0.5000","y":"0.5000"}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"click","x":"0.5","y":"0.5000"}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"click","x":"1.0001","y":"0.5000"}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"click","x":"-0.0001","y":"0.5000"}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"click","x":"0.5000"}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"drag","x":"0.1000","y":"0.2000","toX":"0.8000"}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"scroll"}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"scroll","direction":"sideways"}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"scroll","direction":"down","amount":0}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"scroll","direction":"down","amount":51}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"scroll","direction":"down","x":"0.5000"}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"type"}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"type","text":"bad\0nul"}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"type","text":"hi","x":"0.5000","y":"0.5000"}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"press"}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"press","keys":"Ctrl\nS"}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"press","keys":"Enter","text":"extra"}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"click","x":"0.5000","y":"0.5000","keys":Value::Null}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"click","x":"0.5000","y":"0.5000","approved":true}),
+        ] {
+            let mut request = desktop_approval_fixture();
+            let hash = if let Ok(canonical) =
+                serde_json::from_value::<DesktopApprovalOperation>(invalid_op.clone())
+            {
+                canonical_hash(&serde_json::to_string(&canonical).unwrap())
+            } else {
+                "a".repeat(64)
+            };
+            request["input"] = json!({"operation": invalid_op, "operationHash": hash});
+            assert!(
+                desktop_action_approval(&request, 10).is_err(),
+                "Accepted invalid pointer op: {}",
+                request["input"]["operation"]
+            );
+        }
+    }
+    #[test]
+    fn desktop_open_approval_matches_canonical_order_and_rejects_malformed_targets() {
+        let canonical =
+            r#"{"kind":"open","requestId":"open-1","target":"https://example.test/docs"}"#;
+        let hash = format!("{:x}", Sha256::digest(canonical.as_bytes()));
+        let operation: Value = serde_json::from_str(canonical).unwrap();
+        let mut request = desktop_approval_fixture();
+        request["input"] = json!({"operation": operation, "operationHash": hash});
+        let approval = desktop_action_approval(&request, 10).unwrap();
+        assert!(approval.message.contains("OPEN"));
+        assert!(approval.message.contains("https://example.test/docs"));
+
+        let bidi_op =
+            json!({"kind":"open","requestId":"open-2","target":"C:\\docs\\file\u{202e}.txt"});
+        let bidi_canonical = serde_json::to_string(
+            &serde_json::from_value::<DesktopApprovalOperation>(bidi_op.clone()).unwrap(),
+        )
+        .unwrap();
+        request["input"] = json!({
+            "operation": bidi_op,
+            "operationHash": format!("{:x}", Sha256::digest(bidi_canonical.as_bytes()))
+        });
+        let bidi_approval = desktop_action_approval(&request, 10).unwrap();
+        assert!(bidi_approval.message.contains("\\u202e"));
+        assert!(!bidi_approval.message.contains('\u{202e}'));
+
+        for invalid_op in [
+            json!({"kind":"open","requestId":"open-1","target":""}),
+            json!({"kind":"open","requestId":"open-1","target":"   "}),
+            json!({"kind":"open","requestId":"open-1","target":"https://example.test/\ninjected"}),
+            json!({"kind":"open","requestId":"open-1","target":"a".repeat(2049)}),
+            json!({"kind":"open","requestId":"open-1","target":"https://example.test","extra":true}),
+        ] {
+            let mut invalid = desktop_approval_fixture();
+            let invalid_hash = if let Ok(parsed) =
+                serde_json::from_value::<DesktopApprovalOperation>(invalid_op.clone())
+            {
+                format!(
+                    "{:x}",
+                    Sha256::digest(serde_json::to_string(&parsed).unwrap().as_bytes())
+                )
+            } else {
+                "a".repeat(64)
+            };
+            invalid["input"] = json!({"operation": invalid_op, "operationHash": invalid_hash});
+            assert!(
+                desktop_action_approval(&invalid, 10).is_err(),
+                "Accepted invalid open op: {}",
+                invalid["input"]["operation"]
+            );
+        }
     }
     #[test]
     fn task_approval_is_exact_and_rejects_unimplemented_actions() {

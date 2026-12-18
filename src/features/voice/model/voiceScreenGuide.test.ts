@@ -13,12 +13,39 @@ const mark = { operation: "mark", x: 0.25, y: 0.67, label: "Ayarlar" };
 function setup() {
   const native = { target: vi.fn(async () => target), mark: vi.fn(async (_value: unknown) => {}) };
   const guide = createVoiceScreenGuide(native);
-  const call = vi.fn(async ({ action }: Record<string, unknown>): Promise<unknown> => {
+  const call = vi.fn(async ({ action, input }: Record<string, unknown>): Promise<unknown> => {
+    const payload = (input ?? {}) as Record<string, unknown>;
     if (action === "desktop.status") return status;
     if (action === "desktop.windows.list") return inventory;
-    if (action === "desktop.screenshot") return image;
+    if (action === "desktop.screenshot") {
+      if (payload.scope === "screen") {
+        const monitor = typeof payload.monitor === "number" ? payload.monitor : 0;
+        return {
+          imageDelivered: true,
+          screenshot: {
+            app: "",
+            windowId: "",
+            scope: "screen",
+            monitor,
+            width: 1920,
+            height: 1080,
+          },
+        };
+      }
+      return image;
+    }
     if (action === "desktop.snapshot")
       return { snapshot: { app: target.app, windowId: "42", treeJson: "Save" } };
+    if (action === "desktop.pointer" || action === "desktop.window")
+      return {
+        operation: {
+          requestId: payload.requestId,
+          state: "settled",
+          ok: true,
+          delivery: "delivered_verified",
+          retry: "safe",
+        },
+      };
     throw new Error("Unexpected action");
   });
   const active = vi.fn(() => true);
@@ -173,4 +200,205 @@ it.each([
   const { frame } = await run(observe);
   await expect(run({ ...mark, frame, ...override })).rejects.toThrow();
   expect(native.mark).not.toHaveBeenCalled();
+});
+
+it("observes a full monitor screen when vision is enabled and rejects screen observe without vision", async () => {
+  const { native, call, run } = setup();
+  const observed = await run({ operation: "observe", scope: "screen", monitor: 1 });
+  expect(observed).toEqual({
+    imageDelivered: true,
+    frame: expect.any(String),
+    scope: "screen",
+    monitor: 1,
+    width: 1920,
+    height: 1080,
+  });
+  expect(call.mock.calls.map(([args]) => args.action)).toEqual([
+    "desktop.status",
+    "desktop.screenshot",
+  ]);
+  expect(call.mock.calls[1][0].input).toEqual({ scope: "screen", monitor: 1 });
+  expect(native.target).not.toHaveBeenCalled();
+  // Window-anchored mark cannot target a full-screen frame.
+  await expect(run({ ...mark, frame: observed.frame })).rejects.toThrow(/latest frame/);
+
+  expect(await run({ operation: "observe", scope: "screen" }, false)).toEqual({
+    imageDelivered: false,
+    error: "Full screen observation requires vision.",
+  });
+  await expect(run({ operation: "observe", scope: "window", monitor: 0 })).rejects.toThrow(
+    /Invalid/,
+  );
+  await expect(run({ operation: "observe", scope: "screen", app: "chrome" })).rejects.toThrow(
+    /Invalid/,
+  );
+});
+
+it("acts on an observed window frame through desktop.pointer and consumes the frame", async () => {
+  const { native, call, run } = setup();
+  const { frame } = await run(observe);
+  const result = await run({ operation: "act", frame, action: "click", x: 0.4, y: 0.6 });
+  expect(result).toEqual({
+    operation: expect.objectContaining({ ok: true, delivery: "delivered_verified" }),
+  });
+  const pointerCall = call.mock.calls.find(([args]) => args.action === "desktop.pointer");
+  expect(pointerCall?.[0].input).toEqual({
+    requestId: expect.any(String),
+    target: "window",
+    app: target.app,
+    windowId: target.windowId,
+    action: "click",
+    x: 0.4,
+    y: 0.6,
+  });
+  expect(native.target).toHaveBeenCalledTimes(3);
+  await expect(run({ operation: "act", frame, action: "click", x: 0.4, y: 0.6 })).rejects.toThrow(
+    /latest observed frame/,
+  );
+});
+
+it.each([{ pid: "126" }, { windowId: "44" }, { app: "msedge.exe" }])(
+  "rejects window act when foreground identity changed %j",
+  async (changed) => {
+    const { native, call, run } = setup();
+    const { frame } = await run(observe);
+    native.target.mockResolvedValueOnce({ ...target, ...changed });
+    await expect(run({ operation: "act", frame, action: "click", x: 0.5, y: 0.5 })).rejects.toThrow(
+      /changed/,
+    );
+    expect(call.mock.calls.some(([args]) => args.action === "desktop.pointer")).toBe(false);
+  },
+);
+
+it("rejects act on an expired frame before calling desktop.pointer", async () => {
+  vi.useFakeTimers();
+  try {
+    const { call, run } = setup();
+    const { frame } = await run(observe);
+    vi.advanceTimersByTime(21_000);
+    await expect(run({ operation: "act", frame, action: "press", keys: "enter" })).rejects.toThrow(
+      /expired/,
+    );
+    expect(call.mock.calls.some(([args]) => args.action === "desktop.pointer")).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("acts on an observed full-screen frame through desktop.pointer with target screen", async () => {
+  const { native, call, run } = setup();
+  const { frame } = await run({ operation: "observe", scope: "screen", monitor: 2 });
+  const dragResult = await run({
+    operation: "act",
+    frame,
+    action: "drag",
+    x: 0.2,
+    y: 0.3,
+    toX: 0.7,
+    toY: 0.8,
+  });
+  expect(dragResult).toEqual({
+    operation: expect.objectContaining({ ok: true, delivery: "delivered_verified" }),
+  });
+  expect(call.mock.calls.at(-1)?.[0]).toMatchObject({
+    action: "desktop.pointer",
+    input: {
+      requestId: expect.any(String),
+      target: "screen",
+      monitor: 2,
+      action: "drag",
+      x: 0.2,
+      y: 0.3,
+      toX: 0.7,
+      toY: 0.8,
+    },
+  });
+  expect(native.target).not.toHaveBeenCalled();
+
+  const { frame: second } = await run({ operation: "observe", scope: "screen" });
+  await run({ operation: "act", frame: second, action: "press", keys: "volume_up" });
+  expect(call.mock.calls.at(-1)?.[0]).toMatchObject({
+    action: "desktop.pointer",
+    input: {
+      requestId: expect.any(String),
+      target: "screen",
+      monitor: 0,
+      action: "press",
+      keys: "volume_up",
+    },
+  });
+});
+
+it("runs window actions on the verified foreground window when app is omitted", async () => {
+  const { native, call, run } = setup();
+  const result = await run({ operation: "window", windowAction: "snap", position: "left" });
+  expect(result).toEqual({
+    operation: expect.objectContaining({ ok: true, delivery: "delivered_verified" }),
+  });
+  expect(call.mock.calls.map(([args]) => args.action)).toEqual([
+    "desktop.status",
+    "desktop.windows.list",
+    "desktop.window",
+  ]);
+  expect(call.mock.calls[2][0].input).toEqual({
+    requestId: expect.any(String),
+    app: target.app,
+    windowId: target.windowId,
+    action: "snap",
+    position: "left",
+  });
+  expect(native.target).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  { windowAction: "minimize" },
+  { windowAction: "close" },
+  { windowAction: "snap", position: "right" },
+])("runs direct window %j for a named background app without foreground lookup", async (req) => {
+  const { native, call, run } = setup();
+  call
+    .mockResolvedValueOnce(status)
+    .mockResolvedValueOnce({
+      windows: [{ app: "chrome.exe", id: "99", pid: 400, minimized: true }],
+    })
+    .mockResolvedValueOnce({
+      operation: {
+        requestId: "r1",
+        state: "settled",
+        ok: true,
+        delivery: "delivered_verified",
+        retry: "safe",
+      },
+    });
+  const result = await run({ operation: "window", app: "chrome", ...req });
+  expect(result).toEqual({
+    operation: expect.objectContaining({ ok: true, delivery: "delivered_verified" }),
+  });
+  expect(native.target).not.toHaveBeenCalled();
+  expect(call.mock.calls[1][0]).toMatchObject({
+    action: "desktop.windows.list",
+    input: { app: "chrome" },
+  });
+  expect(call.mock.calls[2][0]).toMatchObject({
+    action: "desktop.window",
+    input: {
+      requestId: expect.any(String),
+      app: "chrome.exe",
+      windowId: "99",
+      action: req.windowAction,
+      ...(req.position ? { position: req.position } : {}),
+    },
+  });
+});
+
+it("rejects invalid window arguments or missing named app windows", async () => {
+  const { call, run } = setup();
+  await expect(run({ operation: "window", windowAction: "snap" })).rejects.toThrow(/Invalid/);
+  await expect(
+    run({ operation: "window", windowAction: "minimize", position: "left" }),
+  ).rejects.toThrow(/Invalid/);
+  call.mockResolvedValueOnce(status).mockResolvedValueOnce({ windows: [] });
+  await expect(run({ operation: "window", windowAction: "close", app: "notepad" })).rejects.toThrow(
+    /No open window/,
+  );
 });

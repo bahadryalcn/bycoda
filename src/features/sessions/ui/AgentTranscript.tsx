@@ -214,6 +214,7 @@ import { useRetainedDisclosure } from "./useRetainedDisclosure";
 import {
   ActivityPhases,
   formatWorkingDuration,
+  InWorkFoldContext,
   ToolCall,
   HandoffDivider,
   InterjectionDivider,
@@ -1201,7 +1202,7 @@ const Turn = memo(function Turn({
   const turnId = turn[0].id;
   // Work the turn has already answered for folds away behind one line,
   // leaving the prompt and the answer to it.
-  const fold = foldableWork(items);
+  const fold = foldableWork(items, { settled });
   const folded = fold ? foldedBlocks(items, fold) : [];
   // Pages the folded web searches returned stay under the answer; the fold runs first, so their
   // order matches the reply's `[n]` citations.
@@ -1250,6 +1251,10 @@ const Turn = memo(function Turn({
     item.type === "block"
       ? item.block.id === searchCurrent
       : item.blocks.some((block) => block.id === searchCurrent);
+  const activityDone = (item: TurnItem, itemIndex: number) =>
+    !activeTurnVisible ||
+    (itemIndex < foldedAt && !(item.type === "activity" && activityStillRunning(item.blocks))) ||
+    (answering && !workStillRunning);
   const renderItem = (item: TurnItem, itemIndex: number) =>
     item.type === "images" ? (
       <div data-transcript-image-gallery={item.blocks.length > 1 ? "" : undefined}>
@@ -1281,7 +1286,7 @@ const Turn = memo(function Turn({
           key={item.blocks[0].id}
           blocks={item.blocks}
           cwd={cwd}
-          done={!activeTurnVisible || itemIndex < foldedAt || (answering && !workStillRunning)}
+          done={activityDone(item, itemIndex)}
           onApproval={onApproval}
           onOpenFile={onOpenFile}
           onOpenDiff={onOpenDiff}
@@ -1399,7 +1404,7 @@ const Turn = memo(function Turn({
         revealSearchText && isCurrentItem(item),
         cwd, live, activeTurnVisible, isLastTurn, settled,
         index === initialThinkingAt,
-        !activeTurnVisible || index < foldedAt || (answering && !workStillRunning),
+        activityDone(item, index),
         allowMountReveal && item.type === "block" && !seenOutput.has(item.block.id),
         transcriptLayout, items[index - 1]?.type, index === foldLineAt && showFoldLine, index >= promptCount,
         busy, planHarness, planModel, planModelSettings, editableUserBlockId, editingLastTurn,
@@ -3014,9 +3019,11 @@ function WorkFoldWindow({
   return (
     <div ref={setScroller} className={bounded ? "zen-fold-window" : undefined}>
       <div className={bounded ? "pe-2" : undefined}>
-        <WorkFoldScrollerContext.Provider value={bounded ? scroller : null}>
-          <TranscriptVirtualRows rows={rows} listId={listId} />
-        </WorkFoldScrollerContext.Provider>
+        <InWorkFoldContext.Provider value={true}>
+          <WorkFoldScrollerContext.Provider value={bounded ? scroller : null}>
+            <TranscriptVirtualRows rows={rows} listId={listId} />
+          </WorkFoldScrollerContext.Provider>
+        </InWorkFoldContext.Provider>
       </div>
     </div>
   );

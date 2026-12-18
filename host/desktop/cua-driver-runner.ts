@@ -8,6 +8,7 @@ import type { DesktopRunner } from "./desktop-control-runner";
 import { chatGptKeys, sendChatGptInput, type ChatGptInput } from "./chatgpt-input";
 import { sameDesktopApp } from "./desktop-control-permission";
 import { CuaDriverRestarted, type CuaDriverClient, type CuaToolResult } from "./cua-driver-client";
+import type { ByPilotWindowsWorker } from "./bypilot-windows";
 
 /**
  * Serves the agent-desktop command lines HostDesktopControl builds through cua-driver's MCP tools
@@ -76,6 +77,13 @@ const KEY_ALIASES: Record<string, string> = {
   pgup: "pageup",
   pgdn: "pagedown",
   spacebar: "space",
+  volup: "volume_up",
+  voldown: "volume_down",
+  volmute: "volume_mute",
+  mute: "volume_mute",
+  playpause: "media_play_pause",
+  nexttrack: "media_next",
+  prevtrack: "media_prev",
 };
 
 class CommandError extends Error {
@@ -207,6 +215,7 @@ export function createCuaDriverRunner(
   platform: NodeJS.Platform = process.platform,
   sendInput: typeof sendChatGptInput = sendChatGptInput,
   readWindows?: (app: string, includeChat: boolean) => Promise<Window[]>,
+  byPilot?: Pick<ByPilotWindowsWorker, "windowAction" | "pointerAction">,
 ): DesktopRunner {
   const publicId = (snapshotId: string) => `c${client.generation}-${snapshotId}`;
   /** `@c2-s0000000a:7` → `s0000000a:7`, only for refs minted by the running process. */
@@ -734,6 +743,48 @@ export function createCuaDriverRunner(
           if (ref) windowToken(ref, window);
           return bringToFront(window.pid, window.window_id);
         }
+        case "minimize-window":
+        case "maximize-window":
+        case "restore-window":
+        case "close-window": {
+          if (!byPilot || platform !== "win32")
+            throw new CommandError(
+              "unsupported_action",
+              `"${command}" requires ByPilot on Windows.`,
+            );
+          const window = await windowOf(
+            flag(rest, "app")!,
+            flag(rest, "window-id"),
+            flag(rest, "expected-pid"),
+          );
+          const ref = flag(rest, "observed-ref");
+          if (ref) windowToken(ref, window);
+          const action = command.replace("-window", "") as
+            | "minimize"
+            | "maximize"
+            | "restore"
+            | "close";
+          const result = await byPilot.windowAction({
+            windowId: String(window.window_id),
+            pid: window.pid,
+            app: window.app_name,
+            action,
+          });
+          if (!result.ok)
+            throw new CommandError(
+              result.code ?? "window_action_failed",
+              result.message ?? `Could not ${action} the selected window.`,
+            );
+          return envelope({
+            summary: result.message ?? `Window ${action} completed.`,
+            disposition: {
+              delivery:
+                result.delivery ??
+                (result.verified ? "delivered_verified" : "delivered_unverified"),
+              retry: "unsafe",
+            },
+          });
+        }
       }
       if (UNSUPPORTED[command]) throw new CommandError("unsupported_action", UNSUPPORTED[command]);
       const mode = headed ? { delivery_mode: "foreground" } : {};
@@ -761,8 +812,34 @@ export function createCuaDriverRunner(
       }
       const [ref, value] = positional(rest);
       if (command === "type" && (ref?.endsWith(":chatgpt-document") || ref?.endsWith(":window"))) {
-        const result = await throughChat(ref, ref.endsWith(":window") ? "type" : "append", value);
-        if (result) return result;
+        if (options.useChatGpt) {
+          const result = await throughChat(ref, ref.endsWith(":window") ? "type" : "append", value);
+          if (result) return result;
+        }
+        if (ref.endsWith(":window") && headed && byPilot && platform === "win32") {
+          const id = ref.slice(1).split(":")[0];
+          const snap = seen.get(id);
+          if (!snap) throw new CommandError("stale_element_token", "Observe the window again.");
+          const result = await byPilot.pointerAction({
+            target: "window",
+            windowId: String(snap.windowId),
+            pid: snap.pid,
+            action: "type",
+            text: value ?? "",
+          });
+          if (!result.ok)
+            throw new CommandError(
+              result.code ?? "type_failed",
+              result.message ?? "Could not type into the target window.",
+            );
+          return envelope({
+            summary: result.message ?? "Typed into window.",
+            disposition: {
+              delivery: result.delivery ?? "delivered_verified",
+              retry: "unsafe",
+            },
+          });
+        }
       }
       const element_token = actionToken(ref);
       switch (command) {

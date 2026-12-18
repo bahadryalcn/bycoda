@@ -111,8 +111,13 @@ export function mcpToolDisplay(raw: string): { tool: string; server: string } | 
     /^([\w.-]+):([\w.-]+):\s*[{[][\s\S]*$/.exec(text);
   if (!match) return undefined;
   const words = (value: string) => value.replace(/[_-]+/g, " ").trim();
-  const tool = words(match[2]);
+  const rawTool = words(match[2]);
   const server = words(match[1]);
+  const redundantPrefix = `${server.toLowerCase()} `;
+  const tool =
+    server && rawTool.toLowerCase().startsWith(redundantPrefix)
+      ? rawTool.slice(redundantPrefix.length).trim() || rawTool
+      : rawTool;
   return tool ? { tool, server } : undefined;
 }
 
@@ -1197,13 +1202,17 @@ export type WorkFold = { start: number; end: number };
  * was still running, is its answer to the prompt. Whatever a finished task
  * wakes it up to say afterwards comes below that answer, not in its place.
  */
-export function foldableWork(items: TurnItem[]): WorkFold | undefined {
+export function foldableWork(
+  items: TurnItem[],
+  options?: { settled?: boolean },
+): WorkFold | undefined {
+  const keepRunning = !options?.settled;
   let end = -1;
   let answered = false;
   for (let index = yieldedAt(items) - 1; index >= 0; index -= 1) {
     const item = items[index];
     if (item.type === "activity") {
-      if (answered && isFoldableItem(item)) {
+      if (answered && isFoldableItem(item, keepRunning)) {
         end = index;
         break;
       }
@@ -1213,9 +1222,9 @@ export function foldableWork(items: TurnItem[]): WorkFold | undefined {
   }
   if (end < 0) return undefined;
   // Only work and the agent's commentary on it fold. A plan, a task list or a
-  // call waiting on approval stays where the agent put it.
+  // call waiting on approval or still running stays where the agent put it.
   let start = end;
-  while (start > 0 && isFoldableItem(items[start - 1])) start -= 1;
+  while (start > 0 && isFoldableItem(items[start - 1], keepRunning)) start -= 1;
   return { start, end };
 }
 
@@ -1237,12 +1246,16 @@ function yieldedAt(items: TurnItem[]): number {
   return index < 0 ? items.length : index;
 }
 
-function isFoldableItem(item: TurnItem): boolean {
+function isFoldableItem(item: TurnItem, keepRunning = false): boolean {
   // A stack of delegated runs is work, so the fold reaches across it and the
   // turn's status line stays at the top. The rows themselves never collapse —
   // the transcript pins them outside the fold's body.
   if (item.type === "subagents") return true;
-  if (item.type === "activity") return !item.blocks.some(needsApproval);
+  if (item.type === "activity") {
+    if (item.blocks.some(needsApproval)) return false;
+    if (keepRunning && activityStillRunning(item.blocks)) return false;
+    return true;
+  }
   if (item.type === "images") return false;
   return isProseBlock(item.block) || isQuestionAnswer(item.block);
 }
@@ -1257,7 +1270,7 @@ function isQuestionTool(block: Block): boolean {
  * under the reader's eye and shoving the answer down.
  */
 export function firstFoldableIndex(items: TurnItem[]): number {
-  return items.findIndex(isFoldableItem);
+  return items.findIndex((item) => isFoldableItem(item));
 }
 
 /** Every block inside a fold, work and commentary alike. */

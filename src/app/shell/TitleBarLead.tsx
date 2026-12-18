@@ -1,3 +1,5 @@
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { useT } from "../../shared/i18n";
 import { PRODUCT_IDENTITY } from "../../shared/lib/productIdentity";
 import { BrandMark } from "../../shared/ui/BrandMark";
@@ -9,13 +11,74 @@ import { IS_MAC } from "../../platform/tauri/platform";
 import { useKeybindingShortcut } from "../../features/settings/model/useKeybindingShortcut";
 import { toggleAppMenuAt } from "./MenuBar";
 
+const WINDOW_DRAG_THRESHOLD_PX = 4;
+
 /**
  * The bycoda mark in the window title bar, with its wordmark while the project rail is
- * expanded. Where the window has no native menu bar (Windows, Linux) the lockup is the button
- * that opens the application menus; on macOS it is identity only.
+ * expanded. Where the window has no native menu bar (Windows, Linux) clicking the lockup opens
+ * the application menus and dragging it moves the window so full tab bars keep a grab handle;
+ * on macOS it sits inside the native drag region as identity only.
  */
 export function TitleBarBrand({ wordmark }: { wordmark: boolean }) {
   const t = useT();
+  const [dragging, setDragging] = useState(false);
+  const dragCleanup = useRef<(() => void) | undefined>(undefined);
+  const suppressClick = useRef(false);
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- removes active window-drag pointer listeners if the title bar unmounts mid-gesture
+  useEffect(() => () => dragCleanup.current?.(), []);
+
+  const beginDrag = (event: PointerEvent<HTMLButtonElement>) => {
+    if (event.button !== 0) return;
+    suppressClick.current = false;
+    dragCleanup.current?.();
+    const { clientX, clientY, pointerId } = event;
+    const cleanup = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      window.removeEventListener("blur", cleanup);
+      dragCleanup.current = undefined;
+    };
+    const end = (up: globalThis.PointerEvent) => {
+      if (up.pointerId !== pointerId) return;
+      cleanup();
+      setDragging(false);
+    };
+    const move = (next: globalThis.PointerEvent) => {
+      if (next.pointerId !== pointerId) return;
+      if (!(next.buttons & 1)) {
+        cleanup();
+        setDragging(false);
+        return;
+      }
+      if (Math.hypot(next.clientX - clientX, next.clientY - clientY) < WINDOW_DRAG_THRESHOLD_PX)
+        return;
+      cleanup();
+      suppressClick.current = true;
+      setDragging(true);
+      let draggingWindow: Promise<void>;
+      try {
+        draggingWindow = getCurrentWindow().startDragging();
+      } catch {
+        draggingWindow = Promise.resolve();
+      }
+      void draggingWindow
+        .catch(() => {})
+        .finally(() => {
+          setDragging(false);
+          window.setTimeout(() => {
+            suppressClick.current = false;
+          }, 0);
+        });
+    };
+    dragCleanup.current = cleanup;
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    window.addEventListener("blur", cleanup);
+  };
+
   const lockup = (
     <span className="bycoda-title-lockup">
       <BrandMark
@@ -44,6 +107,7 @@ export function TitleBarBrand({ wordmark }: { wordmark: boolean }) {
     <Button
       data-title-brand
       data-app-menu-entry
+      data-dragging={dragging ? "true" : undefined}
       tooltip={t("Application menu")}
       aria-label={t("Application menu")}
       shortcut="Alt"
@@ -52,7 +116,14 @@ export function TitleBarBrand({ wordmark }: { wordmark: boolean }) {
       type="button"
       aria-haspopup="menu"
       data-tauri-drag-region="false"
-      onClick={(event) => toggleAppMenuAt(event.currentTarget)}
+      onPointerDown={beginDrag}
+      onClick={(event) => {
+        if (suppressClick.current) {
+          suppressClick.current = false;
+          return;
+        }
+        toggleAppMenuAt(event.currentTarget);
+      }}
       className="shrink-0"
     >
       {lockup}

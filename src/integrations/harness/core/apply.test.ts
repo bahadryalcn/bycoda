@@ -352,6 +352,27 @@ describe("background work", () => {
     session = stopStreaming(session);
     expect(session.backgroundTasks).toBeUndefined();
   });
+
+  it("promotes an existing in-flight tool to background on tool.updated without dropping it", () => {
+    let session = appendUser(newSession("antigravity", "/tmp"), "deploy");
+    session = applyHarnessEvent(session, {
+      type: "tool.updated",
+      callId: "bg-1",
+      title: "Ship images",
+      kind: "execute",
+      status: "in_progress",
+    });
+    expect(session.blocks[1]?.tool?.background).toBeUndefined();
+
+    session = applyHarnessEvent(session, {
+      type: "tool.updated",
+      callId: "bg-1",
+      background: true,
+    });
+    expect(session.blocks[1]?.tool?.background).toBe(true);
+    expect(session.blocks[1]?.tool?.status).toBe("in_progress");
+    expect(session.blocks[1]?.tool?.title).toBe("Ship images");
+  });
 });
 
 describe("turn duration", () => {

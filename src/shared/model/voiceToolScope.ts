@@ -188,6 +188,9 @@ export function voiceDesktopInputAction(action: string) {
     "desktop.click",
     "desktop.setValue",
     "desktop.press",
+    "desktop.window",
+    "desktop.pointer",
+    "desktop.open",
   ].includes(action);
 }
 export function voiceThreadToolAllowed(family: string, action: string) {

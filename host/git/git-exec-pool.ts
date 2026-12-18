@@ -311,7 +311,13 @@ type Job = {
   reject: (error: Error) => void;
 };
 
+type WorkerGroup = "foreground" | "background";
 type Slot = { worker: Worker; active: Map<number, Job>; exited: Promise<void>; error?: Error };
+
+/** Foreground Git/control work stays on its own worker so slow background spawns (e.g. Defender-scanned provider CLIs) cannot block it. */
+function workerGroup(lane: Lane): WorkerGroup {
+  return lane === "background" || lane === "network" ? "background" : "foreground";
+}
 
 /**
  * FIFO admission per lane. Slots stay held until children close.
@@ -319,7 +325,7 @@ type Slot = { worker: Worker; active: Map<number, Job>; exited: Promise<void>; e
  */
 export class GitExecPool {
   private readonly queue = new Map<number, Job>();
-  private slot: Slot | undefined;
+  private readonly slots: Partial<Record<WorkerGroup, Slot>> = {};
   private closing: Promise<void> | undefined;
   private nextId = 0;
   private lastBusyWarning = -Infinity;
@@ -440,7 +446,8 @@ export class GitExecPool {
         this.fail(job, "ECANCELED", "Git command pool closed");
         return;
       }
-      const canDispatch = !this.slot?.error && this.hasCapacity(this.slot, lane);
+      const currentSlot = this.slots[workerGroup(lane)];
+      const canDispatch = !currentSlot?.error && this.hasCapacity(currentSlot, lane);
       if (this.queue.size >= this.maxQueued && !canDispatch) {
         this.fail(job, "EAGAIN", "Git command queue is full");
         return;
@@ -452,14 +459,16 @@ export class GitExecPool {
     });
   }
 
-  /** Stop queued work, kill active children and wait for the worker to exit. */
+  /** Stop queued work, kill active children and wait for the workers to exit. */
   close(): Promise<void> {
     if (this.closing) return this.closing;
-    const slot = this.slot;
-    this.closing = slot?.exited ?? Promise.resolve();
+    const liveSlots = Object.values(this.slots).filter((slot): slot is Slot => slot !== undefined);
+    this.closing = liveSlots.length
+      ? Promise.all(liveSlots.map((slot) => slot.exited)).then(() => undefined)
+      : Promise.resolve();
     for (const job of this.queue.values()) this.fail(job, "ECANCELED", "Git command pool closed");
     this.queue.clear();
-    if (slot) {
+    for (const slot of liveSlots) {
       for (const job of slot.active.values()) Atomics.store(job.command.cancelled, 0, 2);
       slot.worker.ref();
       slot.worker.postMessage({ type: "close" });
@@ -469,16 +478,23 @@ export class GitExecPool {
 
   private dispatch() {
     if (this.closing || !this.queue.size) return;
-    let slot: Slot;
-    try {
-      slot = this.slot ??= this.createSlot();
-    } catch (error) {
-      for (const job of this.queue.values()) this.fail(job, "EIO", String(error));
-      this.queue.clear();
-      return;
-    }
     for (const [id, job] of this.queue) {
-      if (slot.error) return;
+      if (!this.queue.has(id)) continue;
+      const group = workerGroup(job.command.lane);
+      let slot = this.slots[group];
+      if (!slot) {
+        try {
+          slot = this.slots[group] = this.createSlot(group);
+        } catch (error) {
+          for (const [queuedId, queuedJob] of this.queue) {
+            if (workerGroup(queuedJob.command.lane) !== group) continue;
+            this.queue.delete(queuedId);
+            this.fail(queuedJob, "EIO", String(error));
+          }
+          continue;
+        }
+      }
+      if (slot.error) continue;
       // A full lane must not hold back jobs of other lanes queued behind it.
       if (!this.hasCapacity(slot, job.command.lane)) continue;
       if (job.command.deadline <= process.hrtime.bigint()) {
@@ -500,12 +516,12 @@ export class GitExecPool {
     }
   }
 
-  private createSlot(): Slot {
+  private createSlot(group: WorkerGroup): Slot {
     const worker = this.startWorker(WORKER_SOURCE);
     const active = new Map<number, Job>();
     const exited = new Promise<void>((resolve) => {
       worker.once("exit", (code) => {
-        this.slot = undefined;
+        if (this.slots[group] === slot) delete this.slots[group];
         for (const job of active.values())
           this.fail(
             job,
@@ -573,10 +589,11 @@ export class GitExecPool {
 
   private abort(job: Job) {
     const id = job.command.id;
+    const slot = this.slots[workerGroup(job.command.lane)];
     if (this.queue.delete(id)) this.fail(job, "ABORT_ERR", "The operation was aborted");
-    else if (!this.closing && this.slot?.active.has(id)) {
+    else if (!this.closing && slot?.active.has(id)) {
       Atomics.store(job.command.cancelled, 0, 1);
-      this.slot.worker.postMessage({ type: "abort", id });
+      slot.worker.postMessage({ type: "abort", id });
     }
   }
 
@@ -597,7 +614,7 @@ export class GitExecPool {
     }
     const { lane } = job.command;
     const queued = [...this.queue.values()].filter((entry) => entry.command.lane === lane);
-    const active = [...(this.slot?.active.values() ?? [])].filter(
+    const active = [...(this.slots[workerGroup(lane)]?.active.values() ?? [])].filter(
       (entry) => entry.command.lane === lane,
     );
     const counts = new Map<string, number>();

@@ -39006,7 +39006,7 @@
               "app": { "type": "string" },
               "op": { "const": "windows.list", "type": "string" }
             },
-            "required": ["op", "app"],
+            "required": ["op"],
             "type": "object"
           },
           {
@@ -39017,6 +39017,93 @@
               "requestId": { "type": "string" }
             },
             "required": ["op", "requestId", "app"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "enum": [
+                  "focus",
+                  "minimize",
+                  "maximize",
+                  "restore",
+                  "close",
+                  "move",
+                  "resize",
+                  "snap"
+                ],
+                "type": "string"
+              },
+              "app": { "type": "string" },
+              "height": { "maximum": 16384, "minimum": 64, "type": "integer" },
+              "op": { "const": "window", "type": "string" },
+              "position": {
+                "enum": [
+                  "left",
+                  "right",
+                  "top",
+                  "bottom",
+                  "top-left",
+                  "top-right",
+                  "bottom-left",
+                  "bottom-right",
+                  "center"
+                ],
+                "type": "string"
+              },
+              "requestId": { "type": "string" },
+              "width": { "maximum": 16384, "minimum": 64, "type": "integer" },
+              "windowId": { "type": "string" },
+              "x": { "maximum": 32768, "minimum": -32768, "type": "integer" },
+              "y": { "maximum": 32768, "minimum": -32768, "type": "integer" }
+            },
+            "required": ["op", "requestId", "app", "windowId", "action"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "enum": [
+                  "click",
+                  "double-click",
+                  "right-click",
+                  "middle-click",
+                  "move",
+                  "drag",
+                  "scroll",
+                  "type",
+                  "press"
+                ],
+                "type": "string"
+              },
+              "amount": { "maximum": 50, "minimum": 1, "type": "integer" },
+              "app": { "type": "string" },
+              "direction": { "enum": ["up", "down", "left", "right"], "type": "string" },
+              "keys": { "type": "string" },
+              "monitor": { "maximum": 16, "minimum": 0, "type": "integer" },
+              "op": { "const": "pointer", "type": "string" },
+              "requestId": { "type": "string" },
+              "target": { "enum": ["window", "screen"], "type": "string" },
+              "text": { "type": "string" },
+              "toX": { "maximum": 1, "minimum": 0, "type": "number" },
+              "toY": { "maximum": 1, "minimum": 0, "type": "number" },
+              "windowId": { "type": "string" },
+              "x": { "maximum": 1, "minimum": 0, "type": "number" },
+              "y": { "maximum": 1, "minimum": 0, "type": "number" }
+            },
+            "required": ["op", "requestId", "target", "action"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "op": { "const": "open", "type": "string" },
+              "requestId": { "type": "string" },
+              "target": { "type": "string" }
+            },
+            "required": ["op", "requestId", "target"],
             "type": "object"
           },
           {
@@ -39054,10 +39141,12 @@
             "additionalProperties": false,
             "properties": {
               "app": { "type": "string" },
+              "monitor": { "maximum": 16, "minimum": 0, "type": "integer" },
               "op": { "const": "screenshot", "type": "string" },
+              "scope": { "enum": ["window", "screen"], "type": "string" },
               "windowId": { "type": "string" }
             },
-            "required": ["op", "app", "windowId"],
+            "required": ["op"],
             "type": "object"
           },
           {
@@ -39095,7 +39184,11 @@
                   "scroll",
                   "hover",
                   "drag",
-                  "focus-window"
+                  "focus-window",
+                  "minimize-window",
+                  "maximize-window",
+                  "restore-window",
+                  "close-window"
                 ],
                 "type": "string"
               },
@@ -39225,9 +39318,38 @@
             "additionalProperties": false,
             "properties": {
               "app": { "type": "string" },
+              "bounds": {
+                "additionalProperties": false,
+                "properties": {
+                  "height": {
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991,
+                    "type": "integer"
+                  },
+                  "width": {
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991,
+                    "type": "integer"
+                  },
+                  "x": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "y": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  }
+                },
+                "required": ["x", "y", "width", "height"],
+                "type": "object"
+              },
               "data": { "type": "string" },
               "height": { "exclusiveMinimum": 0, "maximum": 16384, "type": "integer" },
               "mimeType": { "const": "image/png", "type": "string" },
+              "monitor": { "maximum": 16, "minimum": 0, "type": "integer" },
+              "scope": { "enum": ["window", "screen"], "type": "string" },
               "width": { "exclusiveMinimum": 0, "maximum": 16384, "type": "integer" },
               "windowId": { "type": "string" }
             },
@@ -39345,7 +39467,29 @@
               "additionalProperties": false,
               "properties": {
                 "app": { "type": "string" },
+                "bounds": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "height": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+                    "width": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+                    "x": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "y": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": ["x", "y", "width", "height"],
+                  "type": "object"
+                },
+                "foreground": { "type": "boolean" },
                 "id": { "type": "string" },
+                "maximized": { "type": "boolean" },
+                "minimized": { "type": "boolean" },
                 "pid": { "exclusiveMinimum": 0, "maximum": 9007199254740991, "type": "integer" },
                 "title": { "type": "string" }
               },
@@ -103989,7 +104133,7 @@
                     "app": { "type": "string" },
                     "op": { "const": "windows.list", "type": "string" }
                   },
-                  "required": ["op", "app"],
+                  "required": ["op"],
                   "type": "object"
                 },
                 {
@@ -104000,6 +104144,93 @@
                     "requestId": { "type": "string" }
                   },
                   "required": ["op", "requestId", "app"],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "action": {
+                      "enum": [
+                        "focus",
+                        "minimize",
+                        "maximize",
+                        "restore",
+                        "close",
+                        "move",
+                        "resize",
+                        "snap"
+                      ],
+                      "type": "string"
+                    },
+                    "app": { "type": "string" },
+                    "height": { "maximum": 16384, "minimum": 64, "type": "integer" },
+                    "op": { "const": "window", "type": "string" },
+                    "position": {
+                      "enum": [
+                        "left",
+                        "right",
+                        "top",
+                        "bottom",
+                        "top-left",
+                        "top-right",
+                        "bottom-left",
+                        "bottom-right",
+                        "center"
+                      ],
+                      "type": "string"
+                    },
+                    "requestId": { "type": "string" },
+                    "width": { "maximum": 16384, "minimum": 64, "type": "integer" },
+                    "windowId": { "type": "string" },
+                    "x": { "maximum": 32768, "minimum": -32768, "type": "integer" },
+                    "y": { "maximum": 32768, "minimum": -32768, "type": "integer" }
+                  },
+                  "required": ["op", "requestId", "app", "windowId", "action"],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "action": {
+                      "enum": [
+                        "click",
+                        "double-click",
+                        "right-click",
+                        "middle-click",
+                        "move",
+                        "drag",
+                        "scroll",
+                        "type",
+                        "press"
+                      ],
+                      "type": "string"
+                    },
+                    "amount": { "maximum": 50, "minimum": 1, "type": "integer" },
+                    "app": { "type": "string" },
+                    "direction": { "enum": ["up", "down", "left", "right"], "type": "string" },
+                    "keys": { "type": "string" },
+                    "monitor": { "maximum": 16, "minimum": 0, "type": "integer" },
+                    "op": { "const": "pointer", "type": "string" },
+                    "requestId": { "type": "string" },
+                    "target": { "enum": ["window", "screen"], "type": "string" },
+                    "text": { "type": "string" },
+                    "toX": { "maximum": 1, "minimum": 0, "type": "number" },
+                    "toY": { "maximum": 1, "minimum": 0, "type": "number" },
+                    "windowId": { "type": "string" },
+                    "x": { "maximum": 1, "minimum": 0, "type": "number" },
+                    "y": { "maximum": 1, "minimum": 0, "type": "number" }
+                  },
+                  "required": ["op", "requestId", "target", "action"],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "op": { "const": "open", "type": "string" },
+                    "requestId": { "type": "string" },
+                    "target": { "type": "string" }
+                  },
+                  "required": ["op", "requestId", "target"],
                   "type": "object"
                 },
                 {
@@ -104037,10 +104268,12 @@
                   "additionalProperties": false,
                   "properties": {
                     "app": { "type": "string" },
+                    "monitor": { "maximum": 16, "minimum": 0, "type": "integer" },
                     "op": { "const": "screenshot", "type": "string" },
+                    "scope": { "enum": ["window", "screen"], "type": "string" },
                     "windowId": { "type": "string" }
                   },
-                  "required": ["op", "app", "windowId"],
+                  "required": ["op"],
                   "type": "object"
                 },
                 {
@@ -104078,7 +104311,11 @@
                         "scroll",
                         "hover",
                         "drag",
-                        "focus-window"
+                        "focus-window",
+                        "minimize-window",
+                        "maximize-window",
+                        "restore-window",
+                        "close-window"
                       ],
                       "type": "string"
                     },
@@ -134553,5 +134790,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "a6973bf5e718a05e04f416a4e0b593552a40f338e0a075377fca42a085404015"
+  "schemaHash": "47c6dd4e27437adc9801e0d5c510c8d1a3527e2bf799bfc6250a3cd5f786c1c1"
 }

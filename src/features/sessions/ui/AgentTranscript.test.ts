@@ -232,10 +232,11 @@ describe("AgentTranscript collapsed work", () => {
       ],
       true,
     );
-    // A running group stays folded behind its header until the reader opens it.
+    // A live running group starts open so each call stays visible as it runs, still showing short Bycoda actions.
     expect(markup).toContain("Using bycoda");
-    expect(markup).toContain('class="zen-phase-body" data-open="false"');
-    expect(markup).not.toContain("data-bycoda-tool-call");
+    expect(markup).toContain('class="zen-phase-body" data-open="true"');
+    expect(markup).toContain('data-bycoda-tool-call="--help"');
+    expect(markup).toContain('data-bycoda-tool-call="notes.list"');
     expect(markup).not.toContain("Contents/MacOS/bycoda");
 
     // A lone call is its own row, so its short form is visible without a click.

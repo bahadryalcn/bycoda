@@ -12,6 +12,7 @@ import {
   subscribeRemoteMachineList,
   useRemoteMachineOnline,
 } from "./connections";
+import { isBackgroundPollingSuspended, subscribeBackgroundPollingState } from "./remoteHealth";
 import { acquireRemoteHostRuntime } from "./remoteMachineChannel";
 
 const EMPTY: readonly DelegationMessage[] = [];
@@ -39,8 +40,17 @@ export function useDelegatedMessageReceipts(
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Populate the shared Host capability cache for the selected route before retaining its stream.
   useEffect(() => {
-    if (environmentId && sessionId && cachedRemoteCapabilities(environmentId) === undefined)
+    if (!environmentId || !sessionId) return;
+    const ask = () => {
+      if (
+        cachedRemoteCapabilities(environmentId) !== undefined ||
+        isBackgroundPollingSuspended(environmentId)
+      )
+        return;
       void loadRemoteCapabilities(environmentId).catch(() => {});
+    };
+    ask();
+    return subscribeBackgroundPollingState(ask);
   }, [environmentId, sessionId]);
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keep the selected child's Host subscription open only while the panel is visible.

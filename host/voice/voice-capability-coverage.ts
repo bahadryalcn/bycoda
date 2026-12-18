@@ -87,9 +87,9 @@ export const VOICE_CAPABILITY_COVERAGE: Record<
       "Owner-only Settings: model sources, credentials, local installs and routing stay outside voice.",
   },
   desktop: {
-    tools: ["desktop.status", "desktop.act"],
+    tools: ["desktop.status", "desktop.act", "desktop.window", "desktop.pointer", "desktop.open"],
     remaining:
-      "Exact native approval and the owner's per-app approval retained. Human input (key chords via press, scroll, hover, drag, window focus) uses the same gate; Alt+F4 and Win+L, free mouse coordinates, held keys, window resize/move/minimize, system surfaces and notifications are unavailable.",
+      "Exact native approval and the owner's per-app approval retained. ByPilot adds window management (focus, minimize, maximize, restore, close, move, resize, snap), full-screen capture, normalized coordinate input (click, drag, scroll, type, press, media keys) and safe URL/folder opening behind the same gates; Win+L, Alt+F4 and elevated/system lock bypasses remain blocked.",
   },
   devices: {
     tools: ["devices.list", ...PROJECT_VOICE_DEVICE_ACTIONS],

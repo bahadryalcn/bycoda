@@ -26,6 +26,7 @@ import {
   rewriteReadableTitle,
   unwrapShellCommand,
 } from "./shellIntent";
+import { summarizeBykitMcpTool } from "./bykitToolSummary";
 
 export const MAX_PREVIEW_LINES = 6;
 export const MAX_LINE_CHARS = 120;
@@ -135,6 +136,18 @@ export function extractToolPreview(
       }));
     const inspection = planInspection({ id: "conversation:mcp.execute" }, { sources });
     return { kind: "read", title: byfuse, ...(inspection ? { inspection } : {}) };
+  }
+  const bykitSummary = summarizeBykitMcpTool(identities, rawInput);
+  if (bykitSummary) {
+    return {
+      kind: bykitSummary.previewKind,
+      title: bykitSummary.title,
+      actionTitle: bykitSummary.title,
+      ...(bykitSummary.path
+        ? { path: bykitSummary.path, fileName: basename(bykitSummary.path) }
+        : {}),
+      ...(bykitSummary.query ? { query: bykitSummary.query } : {}),
+    };
   }
   const hub = identities
     .map((name) => ({ name, target: bycodaHubTarget(name, rawInput) }))
@@ -600,10 +613,17 @@ export function composeToolTitle(opts: {
     return "Shell";
   }
 
+  const bykitSummary = summarizeBykitMcpTool([title], undefined, opts.cwd);
+  if (bykitSummary) {
+    if (path && bykitSummary.previewKind === "read") return `Read ${path}`;
+    if (query && bykitSummary.previewKind === "search") return `Find ${query}`;
+    return bykitSummary.title;
+  }
+
   // A title that already names a different action is finished; re-prefixing it
   // with "Read" produces nonsense like "Read List ." when only a stale
   // read-shaped preview is pulling us into the branch below.
-  if (!path && /^(list|write|edit|run|delete|move|fetch)\s+\S/i.test(title)) {
+  if (!path && /^(list|write|edit|run|delete|move|fetch|diff|query)\s+\S/i.test(title)) {
     return title;
   }
 

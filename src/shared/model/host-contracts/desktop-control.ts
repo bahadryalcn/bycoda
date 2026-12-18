@@ -24,6 +24,41 @@ export function desktopProviderOrder(
   ];
 }
 export const CUA_DRIVER_RELEASE = "cua-driver-rs-v0.49.11";
+export const DESKTOP_WINDOW_ACTIONS = [
+  "focus",
+  "minimize",
+  "maximize",
+  "restore",
+  "close",
+  "move",
+  "resize",
+  "snap",
+] as const;
+export type DesktopWindowAction = (typeof DESKTOP_WINDOW_ACTIONS)[number];
+export const DESKTOP_SNAP_POSITIONS = [
+  "left",
+  "right",
+  "top",
+  "bottom",
+  "top-left",
+  "top-right",
+  "bottom-left",
+  "bottom-right",
+  "center",
+] as const;
+export type DesktopSnapPosition = (typeof DESKTOP_SNAP_POSITIONS)[number];
+export const DESKTOP_POINTER_ACTIONS = [
+  "click",
+  "double-click",
+  "right-click",
+  "middle-click",
+  "move",
+  "drag",
+  "scroll",
+  "type",
+  "press",
+] as const;
+export type DesktopPointerAction = (typeof DESKTOP_POINTER_ACTIONS)[number];
 /** These system shortcuts are unavailable even with a physical-input grant. */
 export function isForbiddenDesktopShortcut(value: string): boolean {
   const normalized = value.normalize("NFKC").toLowerCase();
@@ -70,8 +105,42 @@ function requestSchema(bounded: boolean) {
       maxChars: z.number().int().min(1000).max(40000).optional(),
       cursor: text(300).optional(),
     }),
-    z.strictObject({ op: z.literal("windows.list"), app: text(200) }),
+    z.strictObject({ op: z.literal("windows.list"), app: text(200).optional() }),
     z.strictObject({ op: z.literal("launch"), requestId: text(200), app: text(200) }),
+    z.strictObject({
+      op: z.literal("window"),
+      requestId: text(200),
+      app: text(200),
+      windowId: text(200),
+      action: z.enum(DESKTOP_WINDOW_ACTIONS),
+      position: z.enum(DESKTOP_SNAP_POSITIONS).optional(),
+      x: z.number().int().min(-32768).max(32768).optional(),
+      y: z.number().int().min(-32768).max(32768).optional(),
+      width: z.number().int().min(64).max(16384).optional(),
+      height: z.number().int().min(64).max(16384).optional(),
+    }),
+    z.strictObject({
+      op: z.literal("pointer"),
+      requestId: text(200),
+      target: z.enum(["window", "screen"]),
+      app: text(200).optional(),
+      windowId: text(200).optional(),
+      monitor: z.number().int().min(0).max(16).optional(),
+      action: z.enum(DESKTOP_POINTER_ACTIONS),
+      x: z.number().min(0).max(1).optional(),
+      y: z.number().min(0).max(1).optional(),
+      toX: z.number().min(0).max(1).optional(),
+      toY: z.number().min(0).max(1).optional(),
+      direction: z.enum(["up", "down", "left", "right"]).optional(),
+      amount: z.number().int().min(1).max(50).optional(),
+      text: plain(10000).optional(),
+      keys: text(100).optional(),
+    }),
+    z.strictObject({
+      op: z.literal("open"),
+      requestId: text(200),
+      target: text(2048),
+    }),
     z.strictObject({
       op: z.literal("clipboard"),
       requestId: text(200),
@@ -89,7 +158,13 @@ function requestSchema(bounded: boolean) {
           )
         : findQuery,
     }),
-    z.strictObject({ op: z.literal("screenshot"), app: text(200), windowId: text(200) }),
+    z.strictObject({
+      op: z.literal("screenshot"),
+      scope: z.enum(["window", "screen"]).optional(),
+      app: text(200).optional(),
+      windowId: text(200).optional(),
+      monitor: z.number().int().min(0).max(16).optional(),
+    }),
     z.strictObject({
       op: z.literal("wait"),
       snapshotId: text(100),
@@ -122,6 +197,10 @@ function requestSchema(bounded: boolean) {
         "hover",
         "drag",
         "focus-window",
+        "minimize-window",
+        "maximize-window",
+        "restore-window",
+        "close-window",
       ]),
       text: plain(10000).optional(),
       headed: z.boolean().optional(),
@@ -260,6 +339,17 @@ export const DesktopControlResponseSchema = z.strictObject({
         title: z.string(),
         app: z.string(),
         pid: z.number().int().positive(),
+        minimized: z.boolean().optional(),
+        maximized: z.boolean().optional(),
+        foreground: z.boolean().optional(),
+        bounds: z
+          .strictObject({
+            x: z.number().int(),
+            y: z.number().int(),
+            width: z.number().int().nonnegative(),
+            height: z.number().int().nonnegative(),
+          })
+          .optional(),
       }),
     )
     .max(200)
@@ -272,6 +362,16 @@ export const DesktopControlResponseSchema = z.strictObject({
       data: z.string(),
       width: z.number().int().positive().max(16384),
       height: z.number().int().positive().max(16384),
+      scope: z.enum(["window", "screen"]).optional(),
+      monitor: z.number().int().min(0).max(16).optional(),
+      bounds: z
+        .strictObject({
+          x: z.number().int(),
+          y: z.number().int(),
+          width: z.number().int().positive(),
+          height: z.number().int().positive(),
+        })
+        .optional(),
     })
     .optional(),
   operation: DesktopControlOperationSchema.optional(),

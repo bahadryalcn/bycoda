@@ -6,7 +6,7 @@ import { MarkdownSource as IncrementalMarkdownSource } from "./markdownSource";
 import { Button } from "../../../shared/ui/Button";
 import { Checkbox } from "../../../shared/ui/Checkbox";
 import { Code } from "../../../shared/ui/Code";
-import { Copy, FoldVertical, UnfoldVertical } from "../../../shared/ui/icons";
+import { FoldVertical, UnfoldVertical } from "../../../shared/ui/icons";
 import { Link } from "../../../shared/ui/Link";
 import { InlineMessage } from "../../../shared/ui/InlineError";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
@@ -294,7 +294,6 @@ const LocalMediaContext = createContext(false);
 const MediaGalleryContext = createContext(false);
 const InlineMediaShelfContext = createContext<HTMLDivElement | null | undefined>(undefined);
 const MarkdownLinkLabelContext = createContext(false);
-const MarkdownTableCopyContext = createContext(false);
 
 function ChatFileReference({ path, children }: { path: string; children: ReactNode }) {
   const { checkFileMissing } = useContext(FileOpenContext);
@@ -582,7 +581,6 @@ function MarkdownCode({ children, className, node, onContextMenu, ...props }: Ma
   const localMedia = useContext(LocalMediaContext);
   const mediaShelf = useContext(InlineMediaShelfContext);
   const inLinkLabel = useContext(MarkdownLinkLabelContext);
-  const showCopyIcon = useContext(MarkdownTableCopyContext);
   const copyInlineCode = useContext(MarkdownInlineCopyContext);
   const resolveFile = useWorkspaceFileResolver();
   const text = block ? "" : textContent(children);
@@ -672,7 +670,7 @@ function MarkdownCode({ children, className, node, onContextMenu, ...props }: Ma
     const fileChip = file ? fileReferenceChip(leafName(file.path), fileIsDir) : undefined;
     const open = file && onOpenFile ? () => onOpenFile(file.path, file.navigation) : undefined;
     if (!file && !href && !inLinkLabel && text) {
-      const value = (
+      return (
         <Code
           as="button"
           variant="chip"
@@ -684,25 +682,6 @@ function MarkdownCode({ children, className, node, onContextMenu, ...props }: Ma
         >
           {children}
         </Code>
-      );
-      if (!showCopyIcon) return value;
-      return (
-        <span className="inline-flex max-w-full items-center gap-1 align-middle" dir="ltr">
-          {value}
-          <Button
-            variant="ghost"
-            size="xs"
-            motion="none"
-            iconOnly
-            label={t("Copy value")}
-            aria-description={text}
-            data-inline-code-value={text}
-            onClick={copyInlineCode}
-            className="shrink-0"
-          >
-            <Copy className="icon-xs" aria-hidden />
-          </Button>
-        </span>
       );
     }
     const code = (
@@ -1222,7 +1201,6 @@ function MarkdownMediaTag({ src, title, node }: { src?: string; title?: string; 
 
 function MarkdownTable(props: ComponentProps<typeof defaultComponents.table>) {
   const t = useT();
-  const showCopyIcons = useContext(TranscriptSessionId) !== undefined;
   const shell = useRef<HTMLDivElement>(null);
   // Read the rendered table on click so a table still streaming in is copied
   // as it is shown, and links and inline code come out as their text.
@@ -1234,9 +1212,7 @@ function MarkdownTable(props: ComponentProps<typeof defaultComponents.table>) {
   return (
     <div ref={shell} className="markdown-table-shell">
       <CodeCopyButton code="" getText={getMarkdown} label={t("Copy table as Markdown")} />
-      <MarkdownTableCopyContext.Provider value={showCopyIcons}>
-        <defaultComponents.table {...props} />
-      </MarkdownTableCopyContext.Provider>
+      <defaultComponents.table {...props} />
     </div>
   );
 }

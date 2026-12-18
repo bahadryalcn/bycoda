@@ -134,25 +134,21 @@ describe("markdown navigation and copy", () => {
     expect(openExternal).toHaveBeenCalledExactlyOnceWith("https://example.com/target");
   });
 
-  it("copies an inline table value from its text or icon without affecting table export", async () => {
+  it("copies an inline table value directly from its code chip without extra copy icons or export noise", async () => {
     const text = "Outside `same.value`.\n\n| Event |\n| --- |\n| `email.bounced` |";
     await render([text]);
     expect(container.querySelector('button[aria-label="Copy value"]')).toBeNull();
     await render([text], "copy-test");
-    expect(container.querySelectorAll('button[aria-label="Copy value"]')).toHaveLength(1);
+    expect(container.querySelector('button[aria-label="Copy value"]')).toBeNull();
     const cell = container.querySelector("td")!;
     const copyCode = cell.querySelector<HTMLButtonElement>("button[data-inline-code-value]")!;
-    const copyIcon = cell.querySelector<HTMLButtonElement>('button[aria-label="Copy value"]')!;
     expect(copyCode.textContent).toBe("email.bounced");
-    expect(copyIcon.getAttribute("aria-description")).toBe("email.bounced");
-    for (const target of [copyCode, copyIcon]) {
-      copyText.mockClear();
-      await act(async () => target.click());
-      expect(copyText).toHaveBeenCalledExactlyOnceWith("email.bounced");
-      const tips = document.querySelectorAll('[role="tooltip"]');
-      expect(tips).toHaveLength(1);
-      expect(tips[0].textContent).toBe("Copied");
-    }
+    copyText.mockClear();
+    await act(async () => copyCode.click());
+    expect(copyText).toHaveBeenCalledExactlyOnceWith("email.bounced");
+    const tips = document.querySelectorAll('[role="tooltip"]');
+    expect(tips).toHaveLength(1);
+    expect(tips[0].textContent).toBe("Copied");
     const copyTable = container.querySelector<HTMLButtonElement>(
       'button[aria-label="Copy table as Markdown"]',
     );

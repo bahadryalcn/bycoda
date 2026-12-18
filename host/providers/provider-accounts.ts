@@ -432,6 +432,7 @@ async function agyIdentity(dir?: string) {
     encoding: "utf8",
     timeout: 10000,
     maxBuffer: 65536,
+    lane: "background",
   });
   const email = /Signed in as\s+([^\s@]+@[^\s@]+)/i.exec(stdout + "\n" + stderr)?.[1];
   return email ? { email } : null;

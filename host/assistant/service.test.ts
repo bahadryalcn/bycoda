@@ -1327,7 +1327,7 @@ describe("durable assistant ownership and supervision", () => {
       important: false,
     });
   });
-  it("records automatic presence and absence within a bounded database transaction", async () => {
+  it("skips SQLite write transactions on unchanged presence ticks and bounds transitions", async () => {
     let now = Date.parse("2026-11-02T01:00:00Z");
     const f = await setup({ now: () => now });
     const service = f.service as unknown as {
@@ -1341,19 +1341,24 @@ describe("durable assistant ownership and supervision", () => {
     const request = vi.spyOn(db, "request");
     const transaction = f.store.transaction.bind(f.store);
     const samples: number[] = [];
-    vi.spyOn(f.store, "transaction").mockImplementation((work, options) =>
-      transaction(async () => {
+    const durabilities: Array<string | undefined> = [];
+    vi.spyOn(f.store, "transaction").mockImplementation((work, durability) => {
+      durabilities.push(durability);
+      return transaction(async () => {
         const before = request.mock.calls.length;
         const result = await work();
         samples.push(request.mock.calls.length - before);
         return result;
-      }, options),
-    );
+      }, durability);
+    });
 
     await service.syncPresence({ supported: true, locked: true, idleMs: 0 });
     const absenceStarted = now;
+    expect(samples).toEqual([5]);
+    // Unchanged locked ticks update live freshness in memory without opening a write transaction.
     now += 20_000;
     await service.syncPresence({ supported: true, locked: true, idleMs: 0 });
+    expect(samples).toEqual([5]);
     expect(
       await f.store.db
         .prepare(
@@ -1361,7 +1366,15 @@ describe("durable assistant ownership and supervision", () => {
         )
         .get(),
     ).toEqual({ since: absenceStarted });
+    expect((await f.request({ op: "snapshot" })).snapshot!.automaticPresence).toMatchObject({
+      state: "locked",
+      since: absenceStarted,
+      updatedAt: now,
+    });
+
+    // Real transition locked -> present persists both automaticPresence and presenceAbsenceSince.
     now += 20_000;
+    const presentSince = now;
     await service.syncPresence({ supported: true, locked: false, idleMs: 0 });
     expect(
       await f.store.db
@@ -1370,7 +1383,24 @@ describe("durable assistant ownership and supervision", () => {
         )
         .get(),
     ).toEqual({ since: null });
-    expect(samples).toEqual([5, 3, 5]);
+    expect(samples).toEqual([5, 5]);
+
+    // Unchanged present ticks spanning longer than ASSISTANT_PRESENCE_FRESH_MS (5m) still open 0 write transactions
+    // while keeping live freshness current in snapshot reads.
+    for (let i = 0; i < 6; i++) {
+      now += 61_000;
+      await service.syncPresence({ supported: true, locked: false, idleMs: 500 });
+    }
+    expect(samples).toEqual([5, 5]);
+    expect(durabilities).toEqual(["checkpoint", "checkpoint"]);
+    const liveSnapshot = (await f.request({ op: "snapshot" })).snapshot!;
+    expect(liveSnapshot.effectivePresence).toBe("present");
+    expect(liveSnapshot.automaticPresence).toMatchObject({
+      state: "present",
+      since: presentSince,
+      updatedAt: now,
+      idleMs: 500,
+    });
   });
   it("uses the budget at 80% to prevent new dispatch and counts worker deltas once", async () => {
     let launches = 0;
