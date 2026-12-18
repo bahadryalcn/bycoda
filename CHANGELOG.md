@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.83]
+
+### Added
+
+- Universal MCP and ByFuse support: automatic negotiation for legacy HTTP+SSE (2024-11-05) MCP endpoints alongside Streamable HTTP, loopback server discovery, first-class MCP resources and prompts in ByFuse with schema-less tabular inspection, and read-only `.mcp.json` project import review before launching external servers.
+- Google AI Ultra Studio surface in Social Media with Gemini media generation, FFmpeg composition, studio budget controls, and browser download handling.
+- Expanded Social Media analytics, automations, and Snapchat Public Profile publishing workflows.
+
+### Changed
+
+- Remote Host method allowlists now expose usage limits and Studio status, settings, and job controls while stripping newer desktop result fields for older remote clients.
+- Model limit notices keep one-click fallback model chips available alongside clear inline setting guidance.
+
+### Fixed
+
+- Scrolling inside an overflowing Explorer context menu no longer dismisses the menu before an action can be clicked.
+- The Social Content Published view and New post action remain accessible when no draft campaigns exist yet.
+- Restored the missing `tauri::Manager` import in the macOS voice screen marker module.
+
 ## [0.7.82]
 
 ### Added
