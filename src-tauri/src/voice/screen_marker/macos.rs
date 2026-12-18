@@ -253,7 +253,7 @@ mod appkit {
         Arc,
     };
     use std::time::{Duration, Instant};
-    use tauri::WebviewWindow;
+    use tauri::{Manager, WebviewWindow};
 
     #[repr(C)]
     #[derive(Default)]

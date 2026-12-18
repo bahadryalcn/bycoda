@@ -286,11 +286,18 @@ it("prioritizes input and failures ahead of working remote sessions", async () =
     name: "project",
   });
   props.cwd = project.key;
+  const now = Date.now();
   hostSessions = [
-    { id: "history", status: "idle", updatedAt: 100 },
-    { id: "working", status: "running", updatedAt: 90 },
-    { id: "failed", status: "idle", updatedAt: 80, issue: "failed" },
-    { id: "input", status: "running", updatedAt: 70, needsInput: true, inputKind: "question" },
+    { id: "history", status: "idle", updatedAt: now - 1_000 },
+    { id: "working", status: "running", updatedAt: now - 2_000 },
+    { id: "failed", status: "idle", updatedAt: now - 3_000, issue: "failed" },
+    {
+      id: "input",
+      status: "running",
+      updatedAt: now - 4_000,
+      needsInput: true,
+      inputKind: "question",
+    },
   ].map((session) => ({
     projectId: "p1",
     revision: 1,

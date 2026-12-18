@@ -255,6 +255,8 @@ export function ContentScreen({
     (account) =>
       account.platform === "youtube" && account.connected && account.connection !== "browser",
   );
+  const hasSnapchatAccount = accounts.some((account) => account.platform === "snapchat");
+  const showViewSwitcher = !isEmpty || hasSnapchatAccount || view === "published";
   const youtubeAccount =
     youtubeAccounts.find((account) => account.id === accountFilter) ?? youtubeAccounts[0];
   const days = view === "week" ? weekDays(anchor) : monthCells(anchor);
@@ -293,9 +295,9 @@ export function ContentScreen({
 
   return (
     <section className="content-screen">
-      {!showingInspector && (!isEmpty || youtubeAccount) ? (
+      {!showingInspector && (showViewSwitcher || youtubeAccount) ? (
         <div className="content-toolbar">
-          {!isEmpty && !data.error ? (
+          {showViewSwitcher && !data.error ? (
             <SegmentedControl
               label={t("View")}
               selectionRole="radio"
@@ -348,7 +350,7 @@ export function ContentScreen({
                 {t("Videos and playlists")}
               </Button>
             ) : null}
-            {!isEmpty ? (
+            {!isEmpty || view === "published" ? (
               <DisabledReason
                 variant="primary"
                 size="sm"
@@ -455,6 +457,17 @@ export function ContentScreen({
             />
           </div>
         )
+      ) : view === "published" && snapshot ? (
+        <PublishedPostsView
+          client={client}
+          snapshot={snapshot}
+          projectId={projectId}
+          projects={!projectId ? projectNameMap : undefined}
+          shellState={shellState}
+          active={active}
+          onInspect={openInspector}
+          onNavigate={onNavigate}
+        />
       ) : isEmpty ? (
         <EmptyHint
           illustration="inbox-empty"
@@ -487,17 +500,6 @@ export function ContentScreen({
                 if (campaign) openCampaign(campaign);
               }}
               onInspect={openInspector}
-            />
-          ) : view === "published" && snapshot ? (
-            <PublishedPostsView
-              client={client}
-              snapshot={snapshot}
-              projectId={projectId}
-              projects={!projectId ? projectNameMap : undefined}
-              shellState={shellState}
-              active={active}
-              onInspect={openInspector}
-              onNavigate={onNavigate}
             />
           ) : data.scheduledLoading ? (
             <Skeleton delay={false} label={t("Loading…")} placeholder={calendarPlaceholder} />

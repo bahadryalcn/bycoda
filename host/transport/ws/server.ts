@@ -706,7 +706,16 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
           if (peer.mobileClient && request.method === "desktop.request") {
             const result = DesktopControlResponseSchema.parse(readNormalizedJsonWire(capture).wire);
             if (result.configuration) delete result.configuration.providerOrder;
-            if (result.status?.capabilities) delete result.status.capabilities.providers;
+            if (result.status?.capabilities) {
+              delete result.status.capabilities.providers;
+              delete result.status.capabilities.byPilot;
+            }
+            delete result.ocr;
+            delete result.apps;
+            delete result.files;
+            delete result.monitors;
+            delete result.system;
+            delete result.waitResult;
             if (result.windows) {
               for (const win of result.windows) {
                 delete win.minimized;

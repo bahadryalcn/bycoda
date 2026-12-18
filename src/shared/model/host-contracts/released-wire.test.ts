@@ -46,12 +46,19 @@ function matchesLegacyWorkResult(method: string, result: unknown, hash: string) 
 const MOBILE_STRIPPED_DESKTOP_FIELDS = new Set([
   "providerOrder",
   "providers",
+  "byPilot",
   "minimized",
   "maximized",
   "foreground",
   "bounds",
   "scope",
   "monitor",
+  "ocr",
+  "apps",
+  "files",
+  "monitors",
+  "system",
+  "waitResult",
 ]);
 function matchesMobileDesktopResult(method: string, result: unknown, hash: string) {
   if (method !== "desktop.request") return false;

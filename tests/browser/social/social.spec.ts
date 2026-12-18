@@ -94,7 +94,9 @@ test("social YouTube management confirms video edits and shows provider failures
   page,
 }) => {
   await page.goto("/tests/browser/social/social.html?youtube-management");
-  await sections(page).getByRole("tab", { name: "Hesaplar ve Ayarlar", exact: true }).click();
+  await sections(page)
+    .getByRole("tab", { name: /^Hesaplar ve Ayarlar/ })
+    .click();
   await page.getByRole("button", { name: /YouTube fixture/ }).click();
   await page.locator("summary").filter({ hasText: "YouTube yönetimi" }).click();
   await page.getByRole("tab", { name: "Videolar ve oynatma listeleri", exact: true }).click();
@@ -150,7 +152,9 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
       await page.getByRole("option", { name, exact: true }).click();
     };
     const studio = "youtube-browser";
-    await sections(page).getByRole("tab", { name: "Hesaplar ve Ayarlar", exact: true }).click();
+    await sections(page)
+      .getByRole("tab", { name: /^Hesaplar ve Ayarlar/ })
+      .click();
     await page.getByRole("button", { name: /Studio fixture/ }).click();
     await page.locator("summary").filter({ hasText: "YouTube yönetimi" }).click();
     await page.getByRole("tab", { name: "Topluluk gönderileri", exact: true }).click();
@@ -225,7 +229,8 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
         path: `temp/verification/social-youtube/${surface}-${theme}-${width}.png`,
         animations: "disabled",
       });
-    const chooseSection = (name: string) => page.getByRole("tab", { name, exact: true }).click();
+    const chooseSection = (name: string) =>
+      page.getByRole("dialog").getByRole("tab", { name, exact: true }).click();
     await sections(page).getByRole("tab", { name: "İçerik", exact: true }).click();
     await page.getByRole("button", { name: "Yeni gönderi", exact: true }).click();
     const editor = page.getByRole("dialog", { name: "Yeni gönderi" });
@@ -234,7 +239,9 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     await page.getByRole("option", { name: "Kısa", exact: true }).click();
     await capture("shorts");
     await editor.getByRole("button", { name: "Kapat" }).click();
-    await sections(page).getByRole("tab", { name: "Hesaplar ve Ayarlar", exact: true }).click();
+    await sections(page)
+      .getByRole("tab", { name: /^Hesaplar ve Ayarlar/ })
+      .click();
     await page.getByRole("button", { name: /YouTube fixture/ }).click();
     await page.locator("summary").filter({ hasText: "YouTube yönetimi" }).click();
     await chooseSection("Videolar ve oynatma listeleri");
@@ -500,7 +507,7 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     await shot("account-reviews");
 
     await page.keyboard.press("Escape");
-    await page.getByRole("tab", { name: "Inbox", exact: true }).click();
+    await page.getByRole("tab", { name: /^Inbox/ }).click();
     await page.getByText("New Snapchat chat", { exact: true }).click();
     await page.getByRole("button", { name: "Read Snapchat friends" }).click();
     await page.getByRole("button", { name: /^Snapchat friends:/ }).click();
@@ -917,7 +924,9 @@ for (const { theme, width } of themeByWidth([800, 1280], "dark")) {
     await expect(editor.getByLabel("Facebook yayın zamanı")).toHaveCount(0);
     await capture("composer-story");
     await page.keyboard.press("Escape");
-    await sections(page).getByRole("tab", { name: "Gelen kutusu", exact: true }).click();
+    await sections(page)
+      .getByRole("tab", { name: /^Gelen kutusu/ })
+      .click();
     await page.getByRole("button", { name: /Fixture viewer/ }).click();
     await page
       .locator("summary")
@@ -1113,7 +1122,9 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
       (light) => document.documentElement.classList.toggle("theme-light", light),
       theme === "light",
     );
-    await sections(page).getByRole("tab", { name: "Gelen kutusu", exact: true }).click();
+    await sections(page)
+      .getByRole("tab", { name: /^Gelen kutusu/ })
+      .click();
     const badge = page.locator(".social-avatar-platform").first();
     await expect(badge).toBeVisible();
     // Chromium rounds the 1.5px cutout to a physical CSS pixel at device scale 1.
@@ -1190,7 +1201,7 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
       );
       const calendar = page.locator(".content-calendar");
       await expect(page.locator(".content-chip-host")).toHaveCount(1);
-      await expect(page.getByText("Demo takvim gönderisi", { exact: true })).toBeVisible();
+      await expect(calendar.getByText("Demo takvim gönderisi", { exact: true })).toBeVisible();
       expect(await calendar.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
       await page.screenshot({
         path: `temp/verification/social-frames/${phase}-calendar-${view}-${theme}-${width}.png`,
@@ -1209,7 +1220,7 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     await page.getByRole("button", { name: "Rapor oluştur" }).click();
     await expect(page.getByText("Demo görev tamamlandı")).toBeVisible();
     const commandBodies = page.locator(".command-frame-body");
-    await expect(commandBodies).toHaveCount(2);
+    await expect(commandBodies).toHaveCount(5);
     for (const body of await commandBodies.all()) {
       await expect(body).toHaveCSS("border-top-width", "1px");
     }
@@ -1479,16 +1490,16 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     const account = page.getByRole("dialog", { name: "Demo account" });
     const actions = account.locator("summary").filter({ hasText: /X işlemleri/i });
     await actions.click();
-    await expect(
-      account
-        .getByRole("button", { name: "Analiz", exact: true })
-        .or(account.getByRole("button", { name: "Analitik", exact: true })),
-    ).toBeVisible();
+    const xTools = account.getByRole("region", { name: "Araçlar" });
+    const analyticsButton = xTools
+      .getByRole("button", { name: "Analiz", exact: true })
+      .or(xTools.getByRole("button", { name: "Analitik", exact: true }));
+    await expect(analyticsButton).toBeVisible();
     await page.screenshot({
       path: `temp/verification/social-x/account-${theme}-${width}.png`,
       animations: "disabled",
     });
-    await account.getByRole("button", { name: "Analiz", exact: true }).scrollIntoViewIfNeeded();
+    await analyticsButton.scrollIntoViewIfNeeded();
     await page.screenshot({
       path: `temp/verification/social-x/actions-${theme}-${width}.png`,
       animations: "disabled",
@@ -1556,7 +1567,9 @@ for (const { theme, width } of themeByWidth([800, 1280]))
       (light) => document.documentElement.classList.toggle("theme-light", light),
       theme === "light",
     );
-    await sections(page).getByRole("tab", { name: "Hesaplar ve Ayarlar", exact: true }).click();
+    await sections(page)
+      .getByRole("tab", { name: /^Hesaplar ve Ayarlar/ })
+      .click();
     const accounts = page.getByRole("region", { name: "E-posta hesapları" });
     await accounts.getByRole("button", { name: "E-posta hesabını düzenle" }).click();
     const editor = page.getByRole("dialog", { name: "E-posta hesabını düzenle" });
@@ -1615,7 +1628,7 @@ for (const width of [800, 1280]) {
           (light) => document.documentElement.classList.toggle("theme-light", light),
           theme === "light",
         );
-        await page.getByRole("tab", { name: "Hesaplar ve Ayarlar", exact: true }).click();
+        await page.getByRole("tab", { name: /^Hesaplar ve Ayarlar/ }).click();
         await page.getByRole("button", { name: "Hesap bağla", exact: true }).click();
         await page.getByRole("button", { name: /^Platform: / }).click();
         await page.getByRole("option", { name: platform, exact: true }).click();
@@ -1650,7 +1663,7 @@ for (const width of [800, 1280]) {
           (light) => document.documentElement.classList.toggle("theme-light", light),
           theme === "light",
         );
-        await page.getByRole("tab", { name: "Hesaplar ve Ayarlar", exact: true }).click();
+        await page.getByRole("tab", { name: /^Hesaplar ve Ayarlar/ }).click();
         await page.getByRole("button", { name: "Hesap bağla", exact: true }).click();
         await page.getByRole("button", { name: /^Platform: / }).click();
         await page.getByRole("option", { name, exact: true }).click();
@@ -1697,7 +1710,7 @@ for (const [width, variant] of [
         (light) => document.documentElement.classList.toggle("theme-light", light),
         theme === "light",
       );
-      await page.getByRole("tab", { name: "Hesaplar ve Ayarlar", exact: true }).click();
+      await page.getByRole("tab", { name: /^Hesaplar ve Ayarlar/ }).click();
       await page.getByRole("button", { name: "Hesap bağla", exact: true }).click();
       await page.getByRole("button", { name: /^Platform: / }).click();
       await page.getByRole("option", { name: "Reddit" }).click();
@@ -1753,7 +1766,7 @@ for (const [width, variant] of [
             (light) => document.documentElement.classList.toggle("theme-light", light),
             theme === "light",
           );
-          await page.getByRole("tab", { name: "Hesaplar ve Ayarlar", exact: true }).click();
+          await page.getByRole("tab", { name: /^Hesaplar ve Ayarlar/ }).click();
           await page.getByRole("button", { name: /Fixture Reddit/ }).click();
           const connection = page.getByRole("region", { name: "Bağlantı", exact: true });
           await connection.getByRole("button", { name: "Bağlantıyı kontrol et" }).click();
@@ -1862,7 +1875,7 @@ test("empty reply rules explain themselves once without a review button", async 
         (light) => document.documentElement.classList.toggle("theme-light", light),
         theme === "light",
       );
-      await page.getByRole("tab", { name: "Hesaplar ve Ayarlar", exact: true }).click();
+      await page.getByRole("tab", { name: /^Hesaplar ve Ayarlar/ }).click();
       await page.locator(".social-account-row").first().click();
       const dialog = page.getByRole("dialog");
       await dialog
@@ -1945,16 +1958,18 @@ test("live streaming explains the destination limit at both pane widths", async 
   }
 });
 
-test("the six sections render and switch by click and keyboard", async ({ page }) => {
+test("the eight sections render and switch by click and keyboard", async ({ page }) => {
   await openSocial(page);
   const nav = sections(page);
   await expect(nav.getByRole("tab")).toHaveText([
     "Komut",
     "İçerik",
-    "Canlı yayın",
+    /^Gelen kutusu(\d+)?$/,
+    "Analiz",
     "Hedef kitle",
-    "Gelen kutusu",
-    "Hesaplar ve Ayarlar",
+    "Google AI Ultra",
+    "Canlı yayın",
+    /^Hesaplar ve Ayarlar(\d+)?$/,
   ]);
   // Command loads its AI activity and pending work from the Host without a read error.
   await expect(page.getByRole("textbox", { name: "Yapay zekâya sor" })).toBeVisible();
@@ -1962,25 +1977,23 @@ test("the six sections render and switch by click and keyboard", async ({ page }
   await expect(page.getByText("AI etkinliği yüklenemedi.")).toHaveCount(0);
   await expect(page.getByText("Bekleyen işler yüklenemedi.")).toHaveCount(0);
 
-  const screens: [string, () => ReturnType<Page["getByRole"]>][] = [
-    ["İçerik", () => page.getByRole("button", { name: "Yeni gönderi" })],
-    ["Hedef kitle", () => page.getByRole("tabpanel", { name: "Kişiler" })],
-    ["Gelen kutusu", () => page.getByRole("searchbox", { name: "Konuşmalarda ara" })],
-    ["Hesaplar ve Ayarlar", () => page.getByRole("region", { name: "Hesaplar" })],
+  const screens: [RegExp, () => ReturnType<Page["getByRole"]>][] = [
+    [/^İçerik$/, () => page.getByRole("button", { name: "Yeni gönderi" })],
+    [/^Gelen kutusu/, () => page.getByRole("searchbox", { name: "Konuşmalarda ara" })],
+    [/^Analiz$/, () => page.getByRole("radio", { name: /30 gün|30 days|Son 30 gün/ })],
+    [/^Hedef kitle$/, () => page.getByRole("tabpanel", { name: "Kişiler" })],
+    [/^Hesaplar ve Ayarlar/, () => page.getByRole("region", { name: "Hesaplar" })],
   ];
   for (const [name, landmark] of screens) {
-    await nav.getByRole("tab", { name, exact: true }).click();
-    await expect(nav.getByRole("tab", { name, exact: true })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    await nav.getByRole("tab", { name }).click();
+    await expect(nav.getByRole("tab", { name })).toHaveAttribute("aria-selected", "true");
     await expect(landmark()).toBeVisible();
     // Only the selected section is visible; the command input stays mounted but hidden.
     await expect(page.getByRole("textbox", { name: "Yapay zekâya sor" })).toBeHidden();
   }
 
   // Keyboard: Home, ArrowRight and End move focus and selection along the strip.
-  await nav.getByRole("tab", { name: "Hesaplar ve Ayarlar" }).focus();
+  await nav.getByRole("tab", { name: /^Hesaplar ve Ayarlar/ }).focus();
   await page.keyboard.press("Home");
   await expect(nav.getByRole("tab", { name: "Komut" })).toBeFocused();
   await expect(nav.getByRole("tab", { name: "Komut" })).toHaveAttribute("aria-selected", "true");
@@ -1989,7 +2002,7 @@ test("the six sections render and switch by click and keyboard", async ({ page }
   await expect(nav.getByRole("tab", { name: "İçerik" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("button", { name: "Yeni gönderi" })).toBeVisible();
   await page.keyboard.press("End");
-  await expect(nav.getByRole("tab", { name: "Hesaplar ve Ayarlar" })).toBeFocused();
+  await expect(nav.getByRole("tab", { name: /^Hesaplar ve Ayarlar/ })).toBeFocused();
   await expect(page.getByRole("region", { name: "Hesaplar" })).toBeVisible();
 });
 
@@ -2243,7 +2256,7 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
       (light) => document.documentElement.classList.toggle("theme-light", light),
       theme === "light",
     );
-    await page.getByRole("tab", { name: "Hesaplar ve Ayarlar", exact: true }).click();
+    await page.getByRole("tab", { name: /^Hesaplar ve Ayarlar/ }).click();
     const folder = "temp/verification/social-account-callers";
     mkdirSync(folder, { recursive: true });
     const capture = async (name: string) => {
@@ -2392,17 +2405,19 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
       .getByRole("dialog")
       .getByRole("button", { name: "Kaydı durdur", exact: true })
       .click();
-    await expect(
-      page.getByRole("tab", { name: "Hesaplar ve Ayarlar", exact: true }),
-    ).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: /^Hesaplar ve Ayarlar/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     await shot("account-opened");
     await page.keyboard.press("Escape");
     await sections(page).getByRole("tab", { name: "Komut", exact: true }).click();
     await expect(rows).toHaveCount(1);
     await rows.first().getByRole("button", { name: "Zaten bir hesabım var", exact: true }).click();
-    await expect(
-      page.getByRole("tab", { name: "Hesaplar ve Ayarlar", exact: true }),
-    ).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: /^Hesaplar ve Ayarlar/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     expect(await requests(page, "accounts.requests.approve")).toEqual([
       { id: "request-linkedin", mode: "create" },
       { id: "request-x", mode: "signin" },

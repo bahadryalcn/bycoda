@@ -118,7 +118,9 @@ export function ModelSettingHelp({
       ) : (
         <>
           {leading}
-          <span className="min-w-0 flex-1" />
+          <ClampText as="p" lines={1} expandable={false} className="min-w-0 flex-1">
+            {null}
+          </ClampText>
         </>
       )}
       {descriptions.length ? (

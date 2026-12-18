@@ -458,9 +458,16 @@ test("Fable credit refusals warn and suggest a model from the chat catalog", asy
       const notice = page.locator("[data-transcript-reply] [data-usage-limit]");
       await expect(notice).toHaveAttribute("data-notice-kind", "warning");
       await expect(notice.getByText("Usage credits required", { exact: true })).toBeVisible();
-      await expect(
-        notice.getByText("Try Claude Opus 5.5 or choose another model.", { exact: true }),
-      ).toBeVisible();
+      if (state === "saved") {
+        await expect(notice.getByText(/Switch to another model to continue\./)).toBeVisible();
+        await expect(
+          notice.getByRole("button", { name: "Claude Opus 5.5", exact: true }),
+        ).toBeVisible();
+      } else {
+        await expect(
+          notice.getByText("Try Claude Opus 5.5 or choose another model.", { exact: true }),
+        ).toBeVisible();
+      }
       await expect(notice.getByRole("button", { name: "Try again", exact: true })).toHaveCount(0);
       await expect(notice.getByText("Reset time unknown", { exact: true })).toHaveCount(0);
       await capture(page, `credit-warning-${width}-${light ? "light" : "dark"}`);

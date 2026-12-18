@@ -329,6 +329,11 @@ export const VOICE_CAPABILITY_COVERAGE: Record<
     remaining:
       "Project threads read stewards and run one with native review of its stored settings, version and durable receipt; auto-start/auto-merge stewards and any steward change stay with the owner or a focused session.",
   },
+  studio: {
+    tools: [],
+    remaining:
+      "Google AI Ultra Studio settings, persistent browser sign-in, credit guardrails and media jobs stay owner-managed or coding-session scoped; voice does not trigger paid media generation or alter Studio budgets.",
+  },
   sync: {
     tools: ["sync.status"],
     remaining:

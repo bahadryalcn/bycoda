@@ -257,7 +257,7 @@ describe("native WebSocket upgrade and negotiation", () => {
       },
       status: {
         ...status,
-        capabilities: { ...capabilities, providers: { "agent-desktop": false } },
+        capabilities: { ...capabilities, byPilot: true, providers: { "agent-desktop": false } },
       },
       windows: [
         {
@@ -274,6 +274,26 @@ describe("native WebSocket upgrade and negotiation", () => {
         monitor: 0,
         bounds: { x: 0, y: 0, width: 800, height: 600 },
       },
+      ocr: {
+        engine: "native" as const,
+        scope: "window" as const,
+        width: 800,
+        height: 600,
+        fullText: "hello",
+        matches: [],
+      },
+      apps: [{ name: "Notes" }],
+      files: [{ name: "a.txt", path: "/a.txt", kind: "file" as const }],
+      monitors: [
+        {
+          index: 0,
+          primary: true,
+          bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+          workArea: { x: 0, y: 0, width: 1920, height: 1040 },
+        },
+      ],
+      system: { volumePercent: 50 },
+      waitResult: { found: true, elapsedMs: 10 },
     };
     const host = await fixture({ methods: ["desktop.request"], dispatch: async () => result });
     for (const clientKind of ["mobile", "desktop"]) {
