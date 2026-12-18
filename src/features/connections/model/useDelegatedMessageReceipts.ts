@@ -50,7 +50,13 @@ export function useDelegatedMessageReceipts(
       void loadRemoteCapabilities(environmentId).catch(() => {});
     };
     ask();
-    return subscribeBackgroundPollingState(ask);
+    let suspended = isBackgroundPollingSuspended(environmentId);
+    return subscribeBackgroundPollingState(() => {
+      const next = isBackgroundPollingSuspended(environmentId);
+      const resumed = suspended && !next;
+      suspended = next;
+      if (resumed) ask();
+    });
   }, [environmentId, sessionId]);
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keep the selected child's Host subscription open only while the panel is visible.

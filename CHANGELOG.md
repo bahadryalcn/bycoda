@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Windows native provider binary inspection reads PE version metadata directly for default `claude` and `omp` binaries instead of launching them cold, and background CLI probes run on a dedicated worker separate from foreground Git and checkpoint operations.
+- Windows native provider binary inspection reads PE version metadata directly for default `claude` and `omp` binaries instead of launching them cold, and background CLI probes run on the background execution lane off the Host main thread.
 - Checkpoint status checks scope Git probes to recorded session paths, overlap `HEAD` verification, defer cold overlap scans when not needed, and reuse cached diff stats and tokens across record cache refreshes.
 - Assistant presence checks skip SQLite write transactions when presence has not changed, preventing unnecessary database queue stalls during steady-state ticks.
 - ByPilot Windows screen guidance adds Host-side window and control inspection alongside refined transcript activity summaries, inline copy controls, and title bar navigation.

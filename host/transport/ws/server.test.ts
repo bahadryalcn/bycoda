@@ -241,6 +241,15 @@ describe("native WebSocket upgrade and negotiation", () => {
       protocol: "test",
       capabilities,
     };
+    const windowBase = { id: "win-1", title: "Notes", app: "notes", pid: 42 };
+    const screenshotBase = {
+      app: "notes",
+      windowId: "win-1",
+      mimeType: "image/png" as const,
+      data: "AA==",
+      width: 800,
+      height: 600,
+    };
     const result = {
       configuration: {
         ...configuration,
@@ -249,6 +258,21 @@ describe("native WebSocket upgrade and negotiation", () => {
       status: {
         ...status,
         capabilities: { ...capabilities, providers: { "agent-desktop": false } },
+      },
+      windows: [
+        {
+          ...windowBase,
+          minimized: false,
+          maximized: true,
+          foreground: true,
+          bounds: { x: 0, y: 0, width: 800, height: 600 },
+        },
+      ],
+      screenshot: {
+        ...screenshotBase,
+        scope: "window" as const,
+        monitor: 0,
+        bounds: { x: 0, y: 0, width: 800, height: 600 },
       },
     };
     const host = await fixture({ methods: ["desktop.request"], dispatch: async () => result });
@@ -264,7 +288,11 @@ describe("native WebSocket upgrade and negotiation", () => {
         workAttachments: true,
       });
       const reply = await client.request("read", "desktop.request", { op: "status" });
-      expect(reply.result).toEqual(clientKind === "mobile" ? { configuration, status } : result);
+      expect(reply.result).toEqual(
+        clientKind === "mobile"
+          ? { configuration, status, windows: [windowBase], screenshot: screenshotBase }
+          : result,
+      );
     }
   });
 

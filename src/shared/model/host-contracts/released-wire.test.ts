@@ -41,11 +41,22 @@ function matchesLegacyWorkResult(method: string, result: unknown, hash: string) 
   return createHash("sha256").update(legacy).digest("hex") === hash;
 }
 
-// The WebSocket adapter strips desktop-only provider fields for mobile before bulk encoding.
+// The WebSocket adapter strips desktop-only provider, window-geometry and screenshot-scope fields
+// for mobile before bulk encoding.
+const MOBILE_STRIPPED_DESKTOP_FIELDS = new Set([
+  "providerOrder",
+  "providers",
+  "minimized",
+  "maximized",
+  "foreground",
+  "bounds",
+  "scope",
+  "monitor",
+]);
 function matchesMobileDesktopResult(method: string, result: unknown, hash: string) {
   if (method !== "desktop.request") return false;
   const legacy = JSON.stringify(result, (key, value: unknown) =>
-    key === "providerOrder" || key === "providers" ? undefined : value,
+    MOBILE_STRIPPED_DESKTOP_FIELDS.has(key) ? undefined : value,
   );
   return createHash("sha256").update(legacy).digest("hex") === hash;
 }

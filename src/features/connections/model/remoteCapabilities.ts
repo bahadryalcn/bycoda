@@ -82,8 +82,12 @@ function useEnvironmentCapabilities(environmentId: string | undefined) {
       if (recoveredEnvironmentId && recoveredEnvironmentId !== environmentId) return;
       ask();
     });
+    let suspended = isBackgroundPollingSuspended(environmentId);
     const stopPollingState = subscribeBackgroundPollingState(() => {
-      if (!cachedRemoteCapabilities(environmentId)) ask();
+      const next = isBackgroundPollingSuspended(environmentId);
+      const resumed = suspended && !next;
+      suspended = next;
+      if (resumed && !cachedRemoteCapabilities(environmentId)) ask();
     });
     return () => {
       stopRecovered();

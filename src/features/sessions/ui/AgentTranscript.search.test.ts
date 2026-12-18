@@ -113,7 +113,6 @@ it("hands a revealed phase group back to its header once navigation settles", as
       text: "Read src/lib/session.ts",
       tool: { kind: "read", status: "completed" },
     },
-    { id: "answer", role: "assistant", text: "Done." },
   ];
   act(() =>
     root.render(

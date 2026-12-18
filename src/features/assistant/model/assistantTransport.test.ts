@@ -7,7 +7,8 @@ const native = vi.hoisted(() => ({
   invoke: vi.fn(),
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: native.invoke }));
-vi.mock("../../connections/model/remoteHealth", () => ({
+vi.mock("../../connections/model/remoteHealth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../connections/model/remoteHealth")>()),
   subscribeRemoteRecovered: () => () => undefined,
 }));
 import { assistantRequest } from "./assistantClient";

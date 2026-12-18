@@ -707,6 +707,19 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
             const result = DesktopControlResponseSchema.parse(readNormalizedJsonWire(capture).wire);
             if (result.configuration) delete result.configuration.providerOrder;
             if (result.status?.capabilities) delete result.status.capabilities.providers;
+            if (result.windows) {
+              for (const win of result.windows) {
+                delete win.minimized;
+                delete win.maximized;
+                delete win.foreground;
+                delete win.bounds;
+              }
+            }
+            if (result.screenshot) {
+              delete result.screenshot.scope;
+              delete result.screenshot.monitor;
+              delete result.screenshot.bounds;
+            }
             capture = normalizeJsonField(result, "result");
           }
           if (!lease) return capture;
