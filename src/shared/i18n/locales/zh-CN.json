@@ -16,6 +16,8 @@
   "Line spacing": "行间距",
   "ChatGPT uses Cua Driver for clicks, shortcuts and typing in permitted apps.": "ChatGPT 通过 Cua Driver 在获准的应用中点击、使用快捷键和输入文本。",
   "The voice assistant and sessions use the same priority order.": "语音助手和会话使用相同的优先顺序。",
+  "Screen guidance": "屏幕引导",
+  "Reads the foreground window through the active driver and points to visible controls without clicking or taking focus.": "通过当前驱动程序读取前台窗口，在不点击或不抢占焦点的情况下指向可见控件。",
   "YouTube titles cannot contain < or > characters.": "YouTube 标题不能包含 < 或 > 字符。",
   "YouTube descriptions cannot contain < or > characters.": "YouTube 说明不能包含 < 或 > 字符。",
   "YouTube descriptions can be at most {p0} bytes.": "YouTube 说明最多 {p0} 字节。",

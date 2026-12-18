@@ -72,6 +72,7 @@ it("shows the single native helper without reordering on a Mac or Linux Host", a
   expect(container.textContent).toContain("Off");
   expect(container.textContent).not.toContain("ChatGPT Computer Use");
   expect(container.textContent).not.toContain("Cua Driver");
+  expect(container.textContent).not.toContain("ByPilot");
   expect(container.querySelector('[aria-label="Driver"][aria-haspopup="listbox"]')).toBeNull();
   expect(container.querySelector("[aria-keyshortcuts]")).toBeNull();
 });
@@ -135,6 +136,29 @@ it("reorders the shared tools list by keyboard and saves only on confirmation", 
     root.render(createElement(DesktopControlSettings, { refreshRef: { current: null } })),
   );
   expect(container.querySelector('[aria-label="Move ChatGPT Computer Use"]')).toBeNull();
+  expect(container.querySelector('[data-setting-id="computer-use-bypilot"]')).toBeNull();
+});
+
+it("shows ByPilot screen guidance readiness on Windows Hosts", async () => {
+  const providers = { chatgpt: "running" as const, "cua-driver": true, "agent-desktop": true };
+  for (const [override, expected] of [
+    [{ enabled: true, stopped: false, capabilities: { ready: true, providers } }, "Ready"],
+    [{ enabled: true, stopped: false, capabilities: { ready: false, providers } }, "Unavailable"],
+    [{ enabled: false, stopped: false, capabilities: { ready: false, providers } }, "Off"],
+    [{ enabled: false, stopped: true, capabilities: { ready: false, providers } }, "Stopped"],
+  ] as const) {
+    await act(() => root.unmount());
+    root = createRoot(container);
+    mock.request.mockResolvedValue({
+      ...state,
+      configuration: { ...config, enabled: override.enabled },
+      status: { ...state.status, ...override },
+    });
+    await render();
+    const row = container.querySelector('[data-setting-id="computer-use-bypilot"]');
+    expect(row?.textContent).toContain("ByPilot");
+    expect(row?.textContent).toContain(expected);
+  }
 });
 
 it("keeps the known computer status visible during a re-entry read", async () => {

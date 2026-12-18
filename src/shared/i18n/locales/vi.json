@@ -16,6 +16,8 @@
   "Line spacing": "Khoảng cách dòng",
   "ChatGPT uses Cua Driver for clicks, shortcuts and typing in permitted apps.": "ChatGPT dùng Cua Driver để nhấp, dùng phím tắt và nhập văn bản trong các ứng dụng được phép.",
   "The voice assistant and sessions use the same priority order.": "Trợ lý giọng nói và các phiên dùng chung thứ tự ưu tiên.",
+  "Screen guidance": "Hướng dẫn trên màn hình",
+  "Reads the foreground window through the active driver and points to visible controls without clicking or taking focus.": "Đọc cửa sổ phía trước qua trình điều khiển đang hoạt động và chỉ vào các nút hiển thị mà không nhấp hay lấy tiêu điểm.",
   "Data sharing history": "Lịch sử chia sẻ dữ liệu",
   "No data has been sent yet.": "Chưa gửi dữ liệu nào.",
   "ASCII silhouette": "Bóng ASCII",

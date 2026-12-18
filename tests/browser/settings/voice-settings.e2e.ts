@@ -302,6 +302,9 @@ for (const theme of ["light", "dark"]) {
       await expect(
         tools.locator(".settings-row").filter({ hasText: "Helper" }).first(),
       ).toContainText("Ready");
+      const byPilot = tools.locator('[data-setting-id="computer-use-bypilot"]');
+      await expect(byPilot).toContainText("ByPilot");
+      await expect(byPilot).toContainText("Ready");
       await expect(tools.getByText("Screen recording", { exact: true })).toHaveCount(0);
       await expect(tools.getByText("Accessibility", { exact: true })).toHaveCount(0);
       await expect(list.getByRole("combobox")).toHaveCount(0);

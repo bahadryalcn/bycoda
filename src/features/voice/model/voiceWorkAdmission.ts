@@ -1,6 +1,7 @@
 import { truncateGraphemes } from "../../../shared/lib/text/truncate";
 import { normalizeVoiceSearch } from "../../../shared/model/voice-realtime/voiceFeatureLexicon";
 import { voiceDesktopInputAction } from "../../../shared/model/voiceToolScope";
+import { isVoiceWorkText } from "./voiceWork";
 import {
   voiceDelegationPreference,
   voiceDelegationRequested,
@@ -431,6 +432,49 @@ export function voiceWorkRefusal(
       ? ambiguousJobDetails
       : refusalDetails[intent];
   return refused(reason, { intent, ...details });
+}
+
+/** Before dispatch, try the actual utterance when only the model's rewrite was refused.
+ * Preserve the target and request identity. Never turn a draft, button press or job into a send. */
+export function prepareVoiceWorkCall(
+  utterance: string,
+  previous: string,
+  tool: string,
+  args: Record<string, unknown>,
+  ownerPressedView = false,
+) {
+  const bound = tool === "submit_work";
+  const input = bound ? args.text : args.input;
+  const check = (value: unknown) =>
+    voiceWorkRefusal(utterance, tool, args.action, previous, value, args.family, ownerPressedView);
+  const refusal = check(input);
+  const original = { args, refusal };
+  if (
+    !refusal ||
+    (refusal.reason !== "ambiguous" && refusal.reason !== "no-carried-request") ||
+    ownerPressedView ||
+    !isVoiceWorkText(utterance)
+  )
+    return original;
+  const field = bound
+    ? "text"
+    : typeof args.action === "string" && handoffTextFields.get(args.action);
+  if (!field || (!bound && tool !== "app_tool_call")) return original;
+  const fields = bound ? args : (input as Record<string, unknown> | undefined);
+  const speech = spokenText(utterance);
+  if (
+    !isVoiceWorkText(fields?.[field]) ||
+    (field === "prompt" && fields?.submit !== true) ||
+    keepDraft.test(speech) ||
+    declinedInput.test(speech) ||
+    /^(?:evet|tamam|olur|peki|yes|ok|okay|sure|izin ver|onayliyorum|i approve)[.!?,\s]*$/.test(
+      speech,
+    )
+  )
+    return original;
+  const exact = { ...fields, [field]: utterance };
+  if (check(bound ? utterance : exact)) return original;
+  return { args: bound ? exact : { ...args, input: exact }, refusal: undefined };
 }
 
 /**

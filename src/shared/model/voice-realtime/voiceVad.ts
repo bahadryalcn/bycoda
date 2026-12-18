@@ -29,6 +29,8 @@ export const VAD_TUNING = {
   strictVoiced: 0.26,
   strictWindow: 0.39,
   strictFactor: 1.25,
+  /** Two adjacent desktop capture frames at 24 kHz, including a clear pitch peak. */
+  shortWordVoiced: 0.08,
 };
 
 /**
@@ -81,10 +83,10 @@ export function frameFeatures(
 /**
  * PCM speech segmentation. Owns utterance boundaries, not application actions.
  *
- * A turn starts only after sustained voiced speech (about 0.13 s within 0.26 s;
- * 0.26 s within 0.39 s and 25% louder while the assistant is speaking), so breaths, clicks and room noise
- * neither start a turn nor interrupt a reply. Loudness is judged against an
- * adaptive background floor. Audio from before the onset is kept (pre-roll).
+ * Normal onset takes about 0.13 s of voiced speech within 0.26 s. Strict mode
+ * needs 0.26 s within 0.39 s and a 25% louder signal. Responsive desktop playback
+ * also accepts short, clearly pitched words across adjacent frames. Loudness is
+ * relative to the room noise floor. Audio before onset is kept (pre-roll).
  */
 export class VoiceVad {
   private readonly scratch: FrameScratch = {
@@ -105,6 +107,9 @@ export class VoiceVad {
   private floor = 0.003;
   /** While the assistant speaks, barge-in needs longer and louder speech. */
   private strict = false;
+  private pitchedSamples = 0;
+  private strongPitch = false;
+  private shortWord = false;
   /** Changes whenever speech starts or resumes, so a stale pause cannot end the turn. */
   private pauseId = 0;
   private paused = false;
@@ -122,6 +127,8 @@ export class VoiceVad {
       pause?: (audio: Int16Array, pauseId: number) => void;
       endSilence?: number;
       manualTurnEnd?: boolean;
+      /** Desktop calls can pause reversibly while recognition checks a short interruption. */
+      responsiveBargeIn?: boolean;
       limit?: () => void;
       /** Length at which a still-running turn is handed over as a `continued` chunk (default 20). */
       maxTurnSeconds?: number;
@@ -132,7 +139,12 @@ export class VoiceVad {
   ) {}
   /** Stricter onset while the assistant is speaking (echo residue, breaths). */
   setStrict(strict: boolean) {
+    if (strict !== this.strict) this.resetPitch();
     this.strict = strict;
+  }
+  private resetPitch() {
+    this.pitchedSamples = 0;
+    this.strongPitch = false;
   }
   setEndSilence(seconds?: number, pause?: (audio: Int16Array, pauseId: number) => void) {
     this.options.endSilence = seconds;
@@ -151,10 +163,22 @@ export class VoiceVad {
   push(samples: Int16Array) {
     if (this.full) return;
     const threshold = this.threshold();
-    const { rms, periodicity } = frameFeatures(samples, this.rate, this.scratch, threshold);
+    const responsive = !this.talking && this.strict && this.options.responsiveBargeIn;
+    const { rms, periodicity } = frameFeatures(
+      samples,
+      this.rate,
+      this.scratch,
+      responsive ? threshold / 2 : threshold,
+    );
     const loud = rms > threshold;
     if (!this.talking) {
       const speech = loud && periodicity >= VAD_TUNING.minPeriodicity;
+      // A short vowel can straddle two capture frames. Count softer pitched edges only
+      // next to a strong voiced peak. Weak or intermittent audio still needs strict onset.
+      if (responsive && periodicity >= VAD_TUNING.minPeriodicity) {
+        this.pitchedSamples += samples.length;
+        if (rms > threshold * 2 && periodicity >= 0.65) this.strongPitch = true;
+      } else this.resetPitch();
       // Background adapts quickly downwards and slowly upwards, never from speech.
       if (!speech) this.floor += (rms - this.floor) * (rms < this.floor ? 0.3 : 0.03);
       this.preRoll.push(samples);
@@ -172,13 +196,20 @@ export class VoiceVad {
       if (this.recent.length > window) this.recent.shift();
       if (this.preRoll.length > keep) this.preRoll.shift();
       const voicedFrames = this.recent.filter(Boolean).length;
-      if (voicedFrames < needed) return;
+      this.shortWord =
+        this.strongPitch &&
+        this.pitchedSamples >= Math.max(samples.length * 2, this.rate * VAD_TUNING.shortWordVoiced);
+      if (voicedFrames < needed && !this.shortWord) return;
       this.talking = true;
       this.chunks = this.preRoll;
       this.preRoll = [];
       this.recent = [];
       this.count = this.chunks.reduce((sum, chunk) => sum + chunk.length, 0);
-      this.voiced = voicedFrames * samples.length;
+      this.voiced = Math.max(
+        voicedFrames * samples.length,
+        this.shortWord ? this.pitchedSamples : 0,
+      );
+      this.resetPitch();
       this.quiet = 0;
       this.sinceVoiced = 0;
       this.start();
@@ -210,15 +241,13 @@ export class VoiceVad {
     }
     if (this.quiet >= this.rate * end) return this.flush();
     if (this.count >= this.rate * (this.options.maxTurnSeconds ?? 20)) return this.splitTurn();
-    if (
-      this.options.pause &&
-      !this.paused &&
-      this.quiet >= this.rate * 0.2 &&
-      this.voiced >= this.rate * VAD_TUNING.minUtteranceVoiced
-    ) {
+    if (this.options.pause && !this.paused && this.quiet >= this.rate * 0.2 && this.hasSpeech()) {
       this.paused = true;
       this.options.pause(this.audio(), this.pauseId);
     }
+  }
+  private hasSpeech() {
+    return this.shortWord || this.voiced >= this.rate * VAD_TUNING.minUtteranceVoiced;
   }
   /** Ends the turn at the pause `pauseId` if the speaker has not continued since. */
   commit(pauseId: number): boolean {
@@ -241,15 +270,14 @@ export class VoiceVad {
    * `minSamples` skips the buffer copy until the utterance is at least that long.
    */
   current(minSamples = 0): Int16Array | undefined {
-    if (!this.talking || this.voiced < this.rate * VAD_TUNING.minUtteranceVoiced) return undefined;
+    if (!this.talking || !this.hasSpeech()) return undefined;
     if (this.count < minSamples) return undefined;
     return this.audio();
   }
   /** Ends the current utterance now, e.g. when dictation stops mid-sentence. */
   flush() {
     if (!this.talking) return this.reset();
-    const result =
-      this.voiced >= this.rate * VAD_TUNING.minUtteranceVoiced ? this.audio() : undefined;
+    const result = this.hasSpeech() ? this.audio() : undefined;
     const closes = !result && this.split && this.options.closeSplitTurns;
     this.reset();
     if (result) this.end(result);
@@ -260,7 +288,8 @@ export class VoiceVad {
    * monologue stays one turn and its owner joins the chunks until the speaker stops. */
   private splitTurn() {
     const audio = this.audio();
-    const voiced = this.voiced >= this.rate * VAD_TUNING.minUtteranceVoiced;
+    const voiced = this.hasSpeech();
+    this.shortWord = false;
     this.chunks = [];
     this.count = 0;
     this.voiced = 0;
@@ -273,6 +302,8 @@ export class VoiceVad {
   }
   /** Ends the current turn; the background floor and strictness are kept. */
   reset() {
+    this.resetPitch();
+    this.shortWord = false;
     this.chunks = [];
     this.preRoll = [];
     this.recent = [];

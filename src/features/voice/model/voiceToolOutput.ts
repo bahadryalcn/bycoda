@@ -7,6 +7,13 @@ const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 export const IMAGE_DELIVERED = "[image delivered to you as a separate image message]";
 export const IMAGE_OMITTED = "[image omitted]";
 export const IMAGE_UNSUPPORTED = "This voice provider cannot inspect images.";
+const IMAGE_TOO_LARGE =
+  "The image was too large to return. Repeat with a smaller image size, such as max_size when the tool offers it.";
+const IMAGE_UNREADABLE = "Only valid PNG or JPEG images can be inspected.";
+const PARTS_NOT_RECEIVED =
+  "Some content was not received because it was unsupported, malformed or too large. No image was seen.";
+/** Binary that a server put in its text or structured content; ordinary words and IDs are shorter. */
+const LONG_BASE64 = /(?:data:[\w.+/-]+;base64,)?[A-Za-z0-9+/]{1024,}={0,2}/g;
 
 type Port = ((dataUrl: string) => { accepted: boolean; error?: string }) | undefined;
 type Rec = Record<string, unknown>;
@@ -26,11 +33,46 @@ function isImage(value: unknown): value is Rec & { mimeType: string; data: strin
 }
 
 /**
+ * An external MCP result as the Host returns it: `data.media` holds validated parts with their
+ * metadata. One image goes to the port; the model reads metadata only, as `data.attachments`.
+ */
+function deliverExternalImages(result: Rec, data: Rec, image: Port): Rec {
+  const { media, ...rest } = data;
+  const items = Array.isArray(media) ? media.filter(record) : [];
+  const chosen = items.find((item) => isImage(item.part));
+  const part = chosen?.part as { mimeType: string; data: string } | undefined;
+  const sent = part && image?.(`data:${part.mimeType};base64,${part.data}`);
+  const delivered = sent?.accepted === true;
+  const isImageItem = (item: Rec) =>
+    [item.part, item.info].some((v) => record(v) && v.type === "image");
+  let error: string | undefined;
+  if (part) error = sent?.error ?? IMAGE_UNSUPPORTED;
+  else if (items.some((item) => isImageItem(item) && !item.part)) error = IMAGE_TOO_LARGE;
+  else if (items.some(isImageItem)) error = IMAGE_UNREADABLE;
+  else if (Number(rest.omittedParts) > 0) error = PARTS_NOT_RECEIVED;
+  const attachments = items.map((item) => ({
+    ...(record(item.info) ? item.info : {}),
+    delivered: delivered && item === chosen,
+  }));
+  const out: Rec = {
+    ...result,
+    ...(delivered || error ? { imageDelivered: delivered } : {}),
+    ...(!delivered && error ? { imageError: error } : {}),
+    data: { ...rest, ...(items.length ? { attachments } : {}) },
+  };
+  return JSON.parse(JSON.stringify(out), (_key, value: unknown) =>
+    typeof value === "string" ? value.replace(LONG_BASE64, "[binary omitted]") : value,
+  ) as Rec;
+}
+
+/**
  * Hands the first screenshot or browser frame in a tool result to the image port and
  * removes every raw base64 payload from the result the model reads as text.
  */
 export function deliverToolImages(result: unknown, image: Port): unknown {
   if (!record(result)) return result;
+  if (result.untrusted === true && result.source === "mcp-server" && record(result.data))
+    return deliverExternalImages(result, result.data, image);
   const top = isImage(result);
   const nested = isImage(result.screenshot);
   if (!top && !nested) return result;

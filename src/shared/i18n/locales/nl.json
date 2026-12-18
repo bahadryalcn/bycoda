@@ -16,6 +16,8 @@
   "Line spacing": "Regelafstand",
   "ChatGPT uses Cua Driver for clicks, shortcuts and typing in permitted apps.": "ChatGPT gebruikt Cua Driver om te klikken, sneltoetsen te gebruiken en te typen in toegestane apps.",
   "The voice assistant and sessions use the same priority order.": "De spraakassistent en sessies gebruiken dezelfde prioriteitsvolgorde.",
+  "Screen guidance": "Schermbegeleiding",
+  "Reads the foreground window through the active driver and points to visible controls without clicking or taking focus.": "Leest het voorgrondvenster via het actieve stuurprogramma en wijst zichtbare bedieningselementen aan zonder te klikken of de focus over te nemen.",
   "YouTube titles cannot contain < or > characters.": "YouTube-titels mogen de tekens < en > niet bevatten.",
   "YouTube descriptions cannot contain < or > characters.": "YouTube-beschrijvingen mogen de tekens < en > niet bevatten.",
   "YouTube descriptions can be at most {p0} bytes.": "YouTube-beschrijvingen mogen maximaal {p0} bytes zijn.",

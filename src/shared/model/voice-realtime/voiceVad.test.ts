@@ -174,6 +174,42 @@ it("adapts to background noise: speech must clear the room's level", () => {
   expect(start).toHaveBeenCalledTimes(2);
 });
 
+it.each([16000, 24000])("yields to a short clear interruption at %i Hz", (rate) => {
+  const start = vi.fn(),
+    end = vi.fn();
+  const vad = new VoiceVad(rate, start, end, undefined, { responsiveBargeIn: true });
+  vad.setStrict(true);
+  const pitch = (volume: number) =>
+    Int16Array.from({ length: 1024 }, (_, i) =>
+      Math.round(volume * Math.sin((2 * Math.PI * 150 * i) / rate)),
+    );
+  const quiet = new Int16Array(1024);
+  // A pitched syllable straddles capture frames, leaving a softer edge.
+  vad.push(pitch(440));
+  expect(start).not.toHaveBeenCalled();
+  vad.push(pitch(3200));
+  expect(start).toHaveBeenCalledOnce();
+  for (let i = 0; i < 16; i++) vad.push(quiet);
+  expect(end).toHaveBeenCalledOnce();
+});
+
+it("ignores single peaks, quiet echo, clicks and breath during responsive playback", () => {
+  const start = vi.fn();
+  const vad = new VoiceVad(16000, start, vi.fn(), undefined, { responsiveBargeIn: true });
+  vad.setStrict(true);
+  const quiet = new Int16Array(1024);
+  vad.push(voicedFrame());
+  vad.push(quiet);
+  for (let i = 0; i < 3; i++) vad.push(voicedFrame().map((value) => value / 6));
+  for (let i = 0; i < 40; i++) {
+    const click = quiet.slice();
+    click[34] = 31000;
+    vad.push(click);
+    vad.push(breathFrame(i + 7));
+  }
+  expect(start).not.toHaveBeenCalled();
+});
+
 it("needs longer speech to interrupt while the assistant is speaking", () => {
   const start = vi.fn();
   const vad = new VoiceVad(16000, start, vi.fn());

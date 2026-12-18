@@ -68,7 +68,16 @@ function setup() {
         return source;
       });
       audioWorklet = { addModule: vi.fn(async () => {}) };
-      resume = vi.fn(async () => {});
+      decodeAudioData = vi.fn(async () => ({
+        duration: 0.1,
+        getChannelData: () => new Float32Array(1600),
+      }));
+      suspend = vi.fn(async () => {
+        if (this.state !== "closed") this.state = "suspended";
+      });
+      resume = vi.fn(async () => {
+        if (this.state !== "closed") this.state = "running";
+      });
       close = vi.fn(async () => {
         this.state = "closed";
       });
@@ -93,7 +102,14 @@ function setup() {
   vi.stubGlobal("speechSynthesis", {
     speaking: false,
     pending: false,
+    paused: false,
     cancel: vi.fn(),
+    pause: vi.fn(function (this: { paused: boolean }) {
+      this.paused = true;
+    }),
+    resume: vi.fn(function (this: { paused: boolean }) {
+      this.paused = false;
+    }),
     speak: vi.fn(),
     getVoices: () => [{ localService: false, lang: "tr-TR" }],
   });
@@ -1573,4 +1589,516 @@ it("discards an unsubmitted speech fragment when playback begins with barge-in d
   expect(backend.transcribe).not.toHaveBeenCalled();
   expect(events.transcript).not.toHaveBeenCalled();
   voice.close();
+});
+
+it.each([
+  { label: "noise", text: "[cough]", intercept: false },
+  { label: "echo", text: "bugün hava çok güzel dışarı çıkmak için", intercept: false },
+  { label: "backchannel", text: "hı hı", intercept: true },
+])(
+  "pauses natural playback at local onset, holds through pending ASR, and resumes on $label",
+  async ({ text, intercept }) => {
+    setup();
+    const chunk = { audio: btoa("\0\0".repeat(1600)), sampleRate: 16000 };
+    const secondChunk = Promise.withResolvers<any>();
+    backend.speechNext.mockResolvedValueOnce(chunk).mockReturnValueOnce(secondChunk.promise);
+    const pendingAsr = Promise.withResolvers<{
+      text: string;
+      language: string;
+      inferenceMs: number;
+    }>();
+    backend.transcribe.mockReturnValueOnce(pendingAsr.promise);
+    const events = {
+      ...callbacks(),
+      accept: vi.fn((binding) => binding),
+      interceptTranscript: vi.fn(() => intercept),
+    };
+    const voice = new LocalVoice(events, "tr", { natural: true });
+    await voice.connect();
+    const delivered = vi.fn();
+    voice.speak("Bugün hava çok güzel, dışarı çıkmak için harika bir gün.", false, delivered);
+    await vi.waitFor(() => expect(playback).toHaveLength(1));
+    Reflect.apply(Reflect.get(voice, "setPlayback"), voice, [true]);
+    const [input, output] = contexts;
+    output.resume.mockClear();
+    output.suspend.mockClear();
+
+    pushFrames(voicedFrame, 10);
+    expect(output.suspend).toHaveBeenCalledOnce();
+    expect(input.suspend).not.toHaveBeenCalled();
+    expect(playback[0].stop).not.toHaveBeenCalled();
+    expect(backend.speechCancel).not.toHaveBeenCalled();
+
+    // Capture stays live and finishes the turn into pending ASR without resuming output.
+    pushFrames(silence, 20);
+    expect(backend.transcribe).toHaveBeenCalledOnce();
+    expect(output.resume).not.toHaveBeenCalled();
+    expect(backend.speechCancel).not.toHaveBeenCalled();
+
+    // Finishing the first stream and appending another natural sentence while yielded
+    // must not resume the paused output clock.
+    secondChunk.resolve({ done: true });
+    backend.speak.mockResolvedValueOnce({ id: "speech-2" });
+    backend.speechNext.mockResolvedValueOnce(chunk).mockResolvedValueOnce({ done: true });
+    voice.speak("İkinci cümle.", true);
+    await vi.waitFor(() => expect(playback).toHaveLength(2));
+    expect(output.resume).not.toHaveBeenCalled();
+
+    pendingAsr.resolve({ text, language: "tr", inferenceMs: 1 });
+    await settleSpeech();
+    expect(output.resume).toHaveBeenCalledOnce();
+    expect(playback[0].stop).not.toHaveBeenCalled();
+    expect(playback[1].stop).not.toHaveBeenCalled();
+    expect(events.accept).not.toHaveBeenCalled();
+    expect(events.transcript).not.toHaveBeenCalled();
+    expect(delivered).not.toHaveBeenCalled();
+
+    playback[0].onended();
+    await settleSpeech();
+    expect(delivered).toHaveBeenCalledOnce();
+    voice.close();
+  },
+);
+
+it("yields natural playback at onset and cancels only after accepted words", async () => {
+  setup();
+  const chunk = { audio: btoa("\0\0".repeat(1600)), sampleRate: 16000 };
+  backend.speechNext.mockResolvedValueOnce(chunk).mockResolvedValueOnce({ done: true });
+  const pendingAsr = Promise.withResolvers<{
+    text: string;
+    language: string;
+    inferenceMs: number;
+  }>();
+  backend.transcribe.mockReturnValueOnce(pendingAsr.promise);
+  const events = {
+    ...callbacks(),
+    accept: vi.fn((binding) => ({ ...binding, sequence: 2 })),
+  };
+  const voice = new LocalVoice(events, "tr", { natural: true });
+  await voice.connect();
+  const delivered = vi.fn();
+  voice.speak("Devam eden uzun yanıt.", false, delivered);
+  await vi.waitFor(() => expect(playback).toHaveLength(1));
+  Reflect.apply(Reflect.get(voice, "setPlayback"), voice, [true]);
+  const [, output] = contexts;
+  output.resume.mockClear();
+  output.suspend.mockClear();
+
+  pushFrames(voicedFrame, 10);
+  expect(output.suspend).toHaveBeenCalledOnce();
+  expect(playback[0].stop).not.toHaveBeenCalled();
+  expect(events.accept).not.toHaveBeenCalled();
+
+  pushFrames(silence, 20);
+  expect(backend.transcribe).toHaveBeenCalledOnce();
+  expect(output.resume).not.toHaveBeenCalled();
+  expect(playback[0].stop).not.toHaveBeenCalled();
+
+  pendingAsr.resolve({ text: "Dur ve testleri çalıştır", language: "tr", inferenceMs: 1 });
+  await vi.waitFor(() => expect(events.transcript).toHaveBeenCalledOnce());
+  expect(events.accept).toHaveBeenCalledWith({ sessionId: "a", sequence: 1 });
+  expect(events.transcript).toHaveBeenCalledWith(
+    expect.objectContaining({ text: "Dur ve testleri çalıştır" }),
+    { sessionId: "a", sequence: 2 },
+  );
+  expect(playback[0].stop).toHaveBeenCalledOnce();
+  expect(output.resume).toHaveBeenCalledOnce();
+
+  // Stale playback completion after cancellation must not deliver a receipt.
+  playback[0].onended();
+  await settleSpeech();
+  expect(delivered).not.toHaveBeenCalled();
+  voice.close();
+});
+
+it.each([
+  { label: "noise", text: "[cough]", intercept: false },
+  { label: "echo", text: "bugün hava çok güzel dışarı çıkmak için", intercept: false },
+  { label: "backchannel", text: "tamam", intercept: true },
+])(
+  "pauses browser speech at local onset, holds through pending ASR, and resumes on $label",
+  async ({ text, intercept }) => {
+    setup();
+    vi.stubGlobal(
+      "SpeechSynthesisUtterance",
+      class {
+        constructor(public text: string) {}
+      },
+    );
+    speechSynthesis.getVoices = () =>
+      [{ localService: true, lang: "tr-TR" }] as SpeechSynthesisVoice[];
+    const pendingAsr = Promise.withResolvers<{
+      text: string;
+      language: string;
+      inferenceMs: number;
+    }>();
+    backend.transcribe.mockReturnValueOnce(pendingAsr.promise);
+    const events = {
+      ...callbacks(),
+      accept: vi.fn((binding) => binding),
+      interceptTranscript: vi.fn(() => intercept),
+    };
+    const voice = new LocalVoice(events, "tr");
+    await voice.connect();
+    const delivered = vi.fn();
+    expect(
+      voice.speak("Bugün hava çok güzel, dışarı çıkmak için harika bir gün.", false, delivered),
+    ).toBe(true);
+    const first = vi.mocked(speechSynthesis.speak).mock.calls[0][0];
+    first.onstart!({} as SpeechSynthesisEvent);
+    vi.mocked(speechSynthesis.cancel).mockClear();
+    vi.mocked(speechSynthesis.pause).mockClear();
+    vi.mocked(speechSynthesis.resume).mockClear();
+
+    pushFrames(voicedFrame, 10);
+    expect(speechSynthesis.pause).toHaveBeenCalledOnce();
+    expect(speechSynthesis.cancel).not.toHaveBeenCalled();
+
+    // Appending another utterance while yielded must not resume the paused synthesizer.
+    expect(voice.speak("Devamı burada.", true)).toBe(true);
+    expect(speechSynthesis.resume).not.toHaveBeenCalled();
+
+    pushFrames(silence, 20);
+    expect(backend.transcribe).toHaveBeenCalledOnce();
+    expect(speechSynthesis.resume).not.toHaveBeenCalled();
+
+    pendingAsr.resolve({ text, language: "tr", inferenceMs: 1 });
+    await settleSpeech();
+    expect(speechSynthesis.resume).toHaveBeenCalledOnce();
+    expect(speechSynthesis.cancel).not.toHaveBeenCalled();
+    expect(events.accept).not.toHaveBeenCalled();
+    expect(events.transcript).not.toHaveBeenCalled();
+    expect(delivered).not.toHaveBeenCalled();
+
+    first.onend!({} as SpeechSynthesisEvent);
+    expect(delivered).toHaveBeenCalledOnce();
+    voice.close();
+  },
+);
+
+it("cancels paused browser speech only after accepted words and suppresses stale receipts", async () => {
+  setup();
+  vi.stubGlobal(
+    "SpeechSynthesisUtterance",
+    class {
+      constructor(public text: string) {}
+    },
+  );
+  speechSynthesis.getVoices = () =>
+    [{ localService: true, lang: "tr-TR" }] as SpeechSynthesisVoice[];
+  const pendingAsr = Promise.withResolvers<{
+    text: string;
+    language: string;
+    inferenceMs: number;
+  }>();
+  backend.transcribe.mockReturnValueOnce(pendingAsr.promise);
+  const events = { ...callbacks(), accept: vi.fn((binding) => ({ ...binding, sequence: 2 })) };
+  const voice = new LocalVoice(events, "tr");
+  await voice.connect();
+  const delivered = vi.fn();
+  expect(voice.speak("Uzun bir açıklama.", false, delivered)).toBe(true);
+  const utterance = vi.mocked(speechSynthesis.speak).mock.calls[0][0];
+  utterance.onstart!({} as SpeechSynthesisEvent);
+  vi.mocked(speechSynthesis.cancel).mockClear();
+  vi.mocked(speechSynthesis.pause).mockClear();
+  vi.mocked(speechSynthesis.resume).mockClear();
+
+  pushFrames(voicedFrame, 10);
+  expect(speechSynthesis.pause).toHaveBeenCalledOnce();
+  expect(speechSynthesis.cancel).not.toHaveBeenCalled();
+  pushFrames(silence, 20);
+  expect(speechSynthesis.cancel).not.toHaveBeenCalled();
+
+  pendingAsr.resolve({ text: "Dur artık", language: "tr", inferenceMs: 1 });
+  await vi.waitFor(() => expect(events.transcript).toHaveBeenCalledOnce());
+  expect(speechSynthesis.cancel).toHaveBeenCalledOnce();
+  expect(speechSynthesis.paused).toBe(false);
+  utterance.onend!({} as SpeechSynthesisEvent);
+  expect(delivered).not.toHaveBeenCalled();
+  voice.close();
+});
+
+it("yields rendered system speech through routed VoiceOutput and resumes on noise", async () => {
+  setup();
+  speechSynthesis.getVoices = () =>
+    [{ localService: true, lang: "en-US" }] as SpeechSynthesisVoice[];
+  const supported = vi.spyOn(systemSpeech, "shouldRenderSystemSpeech").mockReturnValue(true);
+  const render = vi
+    .spyOn(systemSpeech, "renderSystemSpeech")
+    .mockResolvedValue(new ArrayBuffer(32));
+  const pendingAsr = Promise.withResolvers<{
+    text: string;
+    language: string;
+    inferenceMs: number;
+  }>();
+  backend.transcribe.mockReturnValueOnce(pendingAsr.promise);
+  try {
+    const events = callbacks();
+    const voice = new LocalVoice(events, "en");
+    await voice.connect();
+    expect(voice.speak("Rendered reply")).toBe(true);
+    await vi.waitFor(() => expect(playback).toHaveLength(1));
+    Reflect.apply(Reflect.get(voice, "setPlayback"), voice, [true]);
+    const [, output] = contexts;
+    output.suspend.mockClear();
+    output.resume.mockClear();
+
+    pushFrames(voicedFrame, 10);
+    expect(output.suspend).toHaveBeenCalledOnce();
+    pushFrames(silence, 20);
+    expect(output.resume).not.toHaveBeenCalled();
+
+    pendingAsr.resolve({ text: "[cough]", language: "en", inferenceMs: 1 });
+    await settleSpeech();
+    expect(output.resume).toHaveBeenCalledOnce();
+    expect(playback[0].stop).not.toHaveBeenCalled();
+    voice.close();
+  } finally {
+    supported.mockRestore();
+    render.mockRestore();
+  }
+});
+
+it("keeps playback paused while an older valid ASR is still pending and resumes once superseded", async () => {
+  setup();
+  const chunk = { audio: btoa("\0\0".repeat(1600)), sampleRate: 16000 };
+  backend.speechNext.mockResolvedValueOnce(chunk).mockResolvedValueOnce({ done: true });
+  const pending: Array<
+    ReturnType<
+      typeof Promise.withResolvers<{ text: string; language: string; inferenceMs: number }>
+    >
+  > = [];
+  for (let i = 0; i < 4; i++) {
+    const deferred = Promise.withResolvers<{
+      text: string;
+      language: string;
+      inferenceMs: number;
+    }>();
+    pending.push(deferred);
+    backend.transcribe.mockReturnValueOnce(deferred.promise);
+  }
+  const events = {
+    ...callbacks(),
+    accept: vi.fn((binding) => binding),
+    interceptTranscript: vi.fn((result) => result.text === "tamam"),
+  };
+  const voice = new LocalVoice(events, "tr", { natural: true });
+  await voice.connect();
+  voice.speak("Devam eden yanıt.");
+  await vi.waitFor(() => expect(playback).toHaveLength(1));
+  Reflect.apply(Reflect.get(voice, "setPlayback"), voice, [true]);
+  const [, output] = contexts;
+  output.suspend.mockClear();
+  output.resume.mockClear();
+
+  // Two overlapping turns: rejecting the newer noise keeps playback paused for the older turn.
+  for (let turn = 0; turn < 2; turn++) {
+    pushFrames(voicedFrame, 10);
+    pushFrames(silence, 20);
+  }
+  expect(output.suspend).toHaveBeenCalledOnce();
+  pending[1].resolve({ text: "[cough]", language: "tr", inferenceMs: 1 });
+  await settleSpeech();
+  expect(output.resume).not.toHaveBeenCalled();
+  pending[0].resolve({ text: "", language: "tr", inferenceMs: 1 });
+  await settleSpeech();
+  expect(output.resume).toHaveBeenCalledOnce();
+
+  // A newer backchannel supersedes the older pending turn and resumes immediately.
+  output.suspend.mockClear();
+  output.resume.mockClear();
+  for (let turn = 0; turn < 2; turn++) {
+    pushFrames(voicedFrame, 10);
+    pushFrames(silence, 20);
+  }
+  expect(output.suspend).toHaveBeenCalledOnce();
+  pending[3].resolve({ text: "tamam", language: "tr", inferenceMs: 1 });
+  await settleSpeech();
+  expect(output.resume).toHaveBeenCalledOnce();
+  pending[2].resolve({ text: "eski komut", language: "tr", inferenceMs: 1 });
+  await settleSpeech();
+  expect(events.accept).not.toHaveBeenCalled();
+  expect(playback[0].stop).not.toHaveBeenCalled();
+  voice.close();
+});
+
+it("resumes yielded playback on mute and disabling barge-in, and closes without resuming", async () => {
+  setup();
+  const chunk = { audio: btoa("\0\0".repeat(1600)), sampleRate: 16000 };
+  backend.speechNext.mockResolvedValueOnce(chunk).mockResolvedValueOnce({ done: true });
+  const pendingAsr = Promise.withResolvers<{
+    text: string;
+    language: string;
+    inferenceMs: number;
+  }>();
+  backend.transcribe.mockReturnValueOnce(pendingAsr.promise);
+  const events = { ...callbacks(), accept: vi.fn((binding) => binding) };
+  const voice = new LocalVoice(events, "tr", { natural: true });
+  await voice.connect();
+  voice.speak("Devam eden yanıt.");
+  await vi.waitFor(() => expect(playback).toHaveLength(1));
+  Reflect.apply(Reflect.get(voice, "setPlayback"), voice, [true]);
+  const [, output] = contexts;
+  output.suspend.mockClear();
+  output.resume.mockClear();
+
+  // Mute during pending ASR resumes playback immediately and invalidates the pending turn.
+  pushFrames(voicedFrame, 10);
+  pushFrames(silence, 20);
+  expect(output.suspend).toHaveBeenCalledOnce();
+  voice.mute(true);
+  expect(output.resume).toHaveBeenCalledOnce();
+  voice.mute(false);
+  expect(output.suspend).toHaveBeenCalledOnce();
+  pendingAsr.resolve({ text: "dur", language: "tr", inferenceMs: 1 });
+  await settleSpeech();
+  expect(events.accept).not.toHaveBeenCalled();
+  expect(playback[0].stop).not.toHaveBeenCalled();
+
+  // Disabling barge-in while yielded resumes playback immediately.
+  output.suspend.mockClear();
+  output.resume.mockClear();
+  pushFrames(voicedFrame, 10);
+  expect(output.suspend).toHaveBeenCalledOnce();
+  voice.configureConversation({ allowBargeIn: false });
+  expect(output.resume).toHaveBeenCalledOnce();
+
+  // Closing while yielded must not resume the paused output before closing it.
+  voice.configureConversation({ allowBargeIn: true });
+  output.suspend.mockClear();
+  output.resume.mockClear();
+  pushFrames(voicedFrame, 10);
+  expect(output.suspend).toHaveBeenCalledOnce();
+  voice.close();
+  expect(output.resume).not.toHaveBeenCalled();
+  expect(output.close).toHaveBeenCalledOnce();
+});
+
+it("does not fail queued natural playback as suspended during a long deliberate barge-in yield", async () => {
+  setup();
+  vi.useFakeTimers();
+  const chunk = { audio: btoa("\0\0".repeat(1600)), sampleRate: 16000 };
+  backend.speechNext.mockResolvedValueOnce(chunk).mockResolvedValueOnce({ done: true });
+  const events = callbacks();
+  const voice = new LocalVoice(events, "tr", { natural: true, engine: "voxcpm2" });
+  await voice.connect();
+  voice.speak("Bekleyen yanıt.");
+  await settleSpeech();
+  expect(playback).toHaveLength(1);
+  const [, output] = contexts;
+  output.suspend.mockClear();
+  output.resume.mockClear();
+
+  pushFrames(voicedFrame, 10);
+  expect(output.suspend).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(6_000);
+  expect(events.error).not.toHaveBeenCalled();
+  expect(playback[0].stop).not.toHaveBeenCalled();
+
+  backend.transcribe.mockResolvedValueOnce({ text: "[cough]", language: "tr", inferenceMs: 1 });
+  pushFrames(silence, 20);
+  await settleSpeech();
+  expect(output.resume).toHaveBeenCalledOnce();
+  output.currentTime = 0.35;
+  await vi.advanceTimersByTimeAsync(150);
+  expect(events.playback).toHaveBeenLastCalledWith(true);
+  voice.close();
+});
+
+it("keeps playback paused across incomplete Smart Turn pauses and resumes on empty endpoint", async () => {
+  setup();
+  backend.start.mockResolvedValueOnce({
+    lease: "local",
+    model: "small",
+    device: "cuda",
+    turn: true,
+  } as any);
+  const chunk = { audio: btoa("\0\0".repeat(1600)), sampleRate: 16000 };
+  backend.speechNext.mockResolvedValueOnce(chunk).mockResolvedValueOnce({ done: true });
+  backend.endpoint
+    .mockResolvedValueOnce({ complete: false })
+    .mockResolvedValueOnce({ text: "", language: "tr", inferenceMs: 1, complete: true });
+  const events = callbacks();
+  const voice = new LocalVoice(events, "tr", { natural: true });
+  await voice.connect();
+  voice.speak("Devam eden yanıt.");
+  await vi.waitFor(() => expect(playback).toHaveLength(1));
+  Reflect.apply(Reflect.get(voice, "setPlayback"), voice, [true]);
+  const [, output] = contexts;
+  output.suspend.mockClear();
+  output.resume.mockClear();
+
+  pushFrames(voicedFrame, 10);
+  expect(output.suspend).toHaveBeenCalledOnce();
+  pushFrames(silence, 4);
+  await vi.waitFor(() => expect(backend.endpoint).toHaveBeenCalledTimes(1));
+  await settleSpeech();
+  expect(output.resume).not.toHaveBeenCalled();
+
+  pushFrames(voicedFrame, 4);
+  pushFrames(silence, 4);
+  await vi.waitFor(() => expect(backend.endpoint).toHaveBeenCalledTimes(2));
+  await settleSpeech();
+  expect(output.resume).toHaveBeenCalledOnce();
+  expect(playback[0].stop).not.toHaveBeenCalled();
+  voice.close();
+});
+
+it("closes paused browser speech without resuming it first", async () => {
+  setup();
+  vi.stubGlobal(
+    "SpeechSynthesisUtterance",
+    class {
+      constructor(public text: string) {}
+    },
+  );
+  speechSynthesis.getVoices = () =>
+    [{ localService: true, lang: "tr-TR" }] as SpeechSynthesisVoice[];
+  const voice = new LocalVoice(callbacks(), "tr");
+  await voice.connect();
+  voice.speak("Kapanırken duraklatılmış yanıt.");
+  const utterance = vi.mocked(speechSynthesis.speak).mock.calls[0][0];
+  utterance.onstart!({} as SpeechSynthesisEvent);
+  vi.mocked(speechSynthesis.cancel).mockClear();
+  vi.mocked(speechSynthesis.pause).mockClear();
+  vi.mocked(speechSynthesis.resume).mockClear();
+
+  pushFrames(voicedFrame, 10);
+  expect(speechSynthesis.pause).toHaveBeenCalledOnce();
+  voice.close();
+  expect(speechSynthesis.cancel).toHaveBeenCalledOnce();
+  expect(speechSynthesis.resume).not.toHaveBeenCalled();
+});
+
+it("keeps a replaced output paused while local speech is still pending and resumes on noise", async () => {
+  const { voice, delivered } = await playOnStuckOutput();
+  const pendingAsr = Promise.withResolvers<{
+    text: string;
+    language: string;
+    inferenceMs: number;
+  }>();
+  backend.transcribe.mockReturnValueOnce(pendingAsr.promise);
+  try {
+    Reflect.apply(Reflect.get(voice, "setPlayback"), voice, [true]);
+    pushFrames(voicedFrame, 10);
+    expect(contexts[1].suspend).toHaveBeenCalledOnce();
+    pushFrames(silence, 20);
+    expect(backend.transcribe).toHaveBeenCalledOnce();
+
+    // Stuck speaker switch replaces the output while ASR is still pending.
+    await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_SWITCH_MS + 10);
+    expect(contexts).toHaveLength(3);
+    expect(contexts[2].suspend).toHaveBeenCalledOnce();
+
+    contexts[2].resume.mockClear();
+    pendingAsr.resolve({ text: "[cough]", language: "en", inferenceMs: 1 });
+    await settleSpeech();
+    expect(contexts[2].resume).toHaveBeenCalledOnce();
+    for (const source of playback.slice(2)) source.onended();
+    await settleSpeech();
+    expect(delivered).toHaveBeenCalledOnce();
+  } finally {
+    voice.close();
+    localStorage.removeItem("bycoda.voice");
+  }
 });

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { voiceCarriedWorkSpeech, voiceWorkRefusal } from "./voiceWorkAdmission";
+import {
+  prepareVoiceWorkCall,
+  voiceCarriedWorkSpeech,
+  voiceWorkRefusal,
+} from "./voiceWorkAdmission";
 
 const pacMan = "Ufak bi Pac-Man oyunu yaptır Emir.";
 const createSession = (speech: string, prompt: string, previous?: string) =>
@@ -11,6 +15,72 @@ const createSession = (speech: string, prompt: string, previous?: string) =>
     { prompt, submit: true },
     "workspace",
   );
+
+describe("voice session handoff before dispatch", () => {
+  const speech = "Sepetteki rakamları sağa hizala.";
+  it.each([
+    ["workspace", "workspace.sessions.create", "prompt", { submit: true }],
+    ["workspace", "workspace.sessions.submit", "text", { sessionId: "a" }],
+    ["conversation", "sessions.message", "text", { sessionId: "a", mode: "steer", runId: "r" }],
+  ] as const)(
+    "keeps the owner's words, target and IDs for %s %s",
+    (family, action, field, target) => {
+      const input = {
+        ...target,
+        projectPath: "/p",
+        requestId: "id",
+        [field]: "Change all prices.",
+      };
+      const args = { family, action, requestId: "id", input };
+      expect(prepareVoiceWorkCall(speech, "", "app_tool_call", args)).toEqual({
+        args: { ...args, input: { ...input, [field]: speech } },
+        refusal: undefined,
+      });
+      expect(input).toMatchObject({ [field]: "Change all prices." });
+    },
+  );
+
+  it.each([
+    "Sunucuyu başlat",
+    "Resserre les colonnes du tableau.",
+    "Move the footer below the chart",
+  ])("passes an unfamiliar request through without model additions: %s", (text) => {
+    expect(prepareVoiceWorkCall(text, "", "submit_work", { text: "Also publish it" })).toEqual({
+      args: { text },
+      refusal: undefined,
+    });
+  });
+
+  it.each([
+    "Evet.",
+    "İzin ver.",
+    "Başla",
+    "Tamam!",
+    "Hayır.",
+    "Gönderme.",
+    "Taslak kalsın.",
+    "Sadece göster.",
+    "Arka planda ne yaptın?",
+    "Should we change it?",
+    "Do it",
+  ])("does not dispatch a new brief for %s", (text) => {
+    expect(
+      prepareVoiceWorkCall(text, "", "submit_work", { text: "Start a new task" }).refusal,
+    ).toMatchObject({ accepted: false });
+  });
+
+  it("does not repair a malformed call, rewrite a draft or grant a job", () => {
+    const draft = {
+      family: "workspace",
+      action: "workspace.sessions.create",
+      input: { prompt: "Draft", submit: false },
+    };
+    expect(prepareVoiceWorkCall(speech, "", "app_tool_call", draft, true).args).toBe(draft);
+    expect(prepareVoiceWorkCall(speech, "", "app_tool_call", draft).args).toBe(draft);
+    expect(prepareVoiceWorkCall(speech, "", "submit_work", { text: " " }).refusal).toBeDefined();
+    expect(prepareVoiceWorkCall(speech, "", "give_jobs", { jobs: [] }).refusal).toBeDefined();
+  });
+});
 
 describe("voice work admission", () => {
   it.each([

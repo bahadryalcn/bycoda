@@ -141,6 +141,8 @@ mod tray;
 mod turn_probe;
 mod turn_steps;
 mod voice_overlay;
+#[path = "voice/screen_marker.rs"]
+mod voice_screen;
 mod webview_args;
 mod webview_recovery;
 mod window;
@@ -1085,6 +1087,8 @@ pub fn run() {
             voice_overlay::voice_overlay_close,
             voice_system_speech::voice_system_speech,
             voice_overlay::voice_overlay_show_owner,
+            voice_screen::voice_screen_target,
+            voice_screen::voice_screen_mark,
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             quick_composer::quick_composer_set_enabled,
             #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -1203,6 +1207,7 @@ pub fn run() {
                 .state::<window_transfer::WindowTransferState>()
                 .forget_focus(&label);
             voice_overlay::window_destroyed(handle, &label);
+            voice_screen::owner_gone(&label);
             dictation_island::owner_gone(handle, &label);
             dictation_key::window_gone(&label);
             local_browser_preview::detach_window(&label);

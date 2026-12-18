@@ -1,5 +1,6 @@
 import { VOICE_ASSISTANT_CONTROL_TOOLS } from "./voiceAssistantControls";
 import { VOICE_TOOL_MAX_LIMIT } from "./voiceToolCatalog";
+import { screenGuideTool } from "./voiceScreenGuide";
 
 export const voiceTools = [
   ...VOICE_ASSISTANT_CONTROL_TOOLS,
@@ -98,6 +99,7 @@ export const voiceTools = [
     },
     required: ["question", "options"],
   },
+  screenGuideTool,
   {
     name: "focus_window",
     description:

@@ -16,6 +16,8 @@
   "Line spacing": "Interlinea",
   "ChatGPT uses Cua Driver for clicks, shortcuts and typing in permitted apps.": "ChatGPT usa Cua Driver per i clic, le scorciatoie e la digitazione nelle app autorizzate.",
   "The voice assistant and sessions use the same priority order.": "L’assistente vocale e le sessioni usano lo stesso ordine di priorità.",
+  "Screen guidance": "Guida su schermo",
+  "Reads the foreground window through the active driver and points to visible controls without clicking or taking focus.": "Legge la finestra in primo piano tramite il driver attivo e indica i controlli visibili senza fare clic né prendere il focus.",
   "Beacon": "Faro",
   "Pulse": "Pulsazione",
   "Steady": "Fisso",

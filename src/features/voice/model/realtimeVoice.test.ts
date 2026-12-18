@@ -1937,6 +1937,7 @@ it("authenticates per provider and disables automatic provider responses/interru
     "assistant_reminder",
     "give_jobs",
     "present_choices",
+    "screen_guide",
     "focus_window",
     "app_context",
     "app_tools_list",

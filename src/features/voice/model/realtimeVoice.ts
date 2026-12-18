@@ -825,6 +825,7 @@ export class RealtimeVoice {
           },
           {
             maxTurnSeconds: MAX_TURN_SECONDS,
+            responsiveBargeIn: true,
             endSilence: this.conversation.turnEndSilence ?? REALTIME_END_SILENCE,
             manualTurnEnd: this.conversation.manualTurnEnd,
             limit: () =>

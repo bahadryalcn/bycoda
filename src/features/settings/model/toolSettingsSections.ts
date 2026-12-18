@@ -24,7 +24,7 @@ export const TOOL_SETTINGS_SECTIONS: SettingsSection[] = [
       return t("The voice assistant and sessions use the same priority order.");
     },
     keywords:
-      "desktop control chatgpt cua driver agent-desktop priority reorder physical input voice assistant bilgisayar kullanımı öncelik",
+      "desktop control chatgpt cua driver agent-desktop bypilot screen guidance pointer priority reorder physical input voice assistant bilgisayar kullanımı öncelik ekran rehberi",
   },
 ];
 
@@ -185,6 +185,13 @@ export const TOOL_SETTINGS_INDEX: SettingsEntry[] = [
       return t("Automatic refresh");
     },
     keywords: "development servers polling",
+  },
+  {
+    id: "computer-use-bypilot",
+    section: "computerUse",
+    label: "ByPilot",
+    keywords:
+      "bypilot computer use screen guidance pointer overlay voice assistant ekran rehberi işaretçi bilgisayar kullanımı",
   },
   {
     id: "bykit-instructions",

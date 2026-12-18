@@ -7,6 +7,7 @@ import { pickPillSpeakerFromMenu } from "./VoiceCompanion.testSupport";
 import type { Session } from "../../sessions/model/session";
 import { registerToolsUiControl } from "../../host-tools/toolsUiControl";
 import type { VoiceAssistantInput } from "../model/voiceAssistant";
+import { nativeScreen } from "../model/voiceScreenGuide";
 import * as historyTransport from "../model/voiceHistoryTransport";
 import * as localLine from "../model/voiceLocalLine";
 import * as groupLock from "../../group-lock/model/groupLock";
@@ -970,6 +971,26 @@ it("delivers the prepared local brief to the onset target while retaining origin
   expect(onSubmit).toHaveBeenCalledTimes(1);
 });
 
+it("hands unfamiliar local wording to the captured session without asking for a repeat", async () => {
+  const { onSubmit } = await setup();
+  mock.converse.mockResolvedValueOnce({
+    action: "submit",
+    text: "Change every page",
+    reply: "",
+  } as any);
+  await speech("Sepetteki rakamları sağa hizala.");
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith("a", "Sepetteki rakamları sağa hizala.");
+});
+
+it("uses the same spoken request for realtime dispatch and duplicate detection", async () => {
+  const { onSubmit } = await setupGlobal("a", "openai");
+  const text = "Sepetteki rakamları sağa hizala.";
+  await acceptCloudSpeech(text);
+  for (const brief of ["Change every page", "Change every price"])
+    expect(await mock.realtime.tool("submit_work", { text: brief })).toEqual(taken);
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith("a", text);
+});
+
 it("does not deliver malformed local work or an obsolete prepared brief", async () => {
   const { onSubmit } = await setup();
   mock.converse.mockResolvedValueOnce({ action: "submit", text: " ", reply: "" } as any);
@@ -1170,6 +1191,42 @@ it("sends a correction once to the running turn and never retries via a new subm
   expect(mock.toolCall).toHaveBeenCalledTimes(1);
   expect(workspace.execute).not.toHaveBeenCalled();
   expect(onSubmit).not.toHaveBeenCalled();
+});
+
+it("uses native Computer use for the foreground window and expires a frame on new speech", async () => {
+  await setupGlobal("a", "openai");
+  await acceptCloudSpeech("Ayarların nerede olduğunu ekranda işaretle.");
+  const target = { app: "chrome.exe", windowId: "41", pid: "144" };
+  const native = vi.spyOn(nativeScreen, "target").mockResolvedValue(target);
+  mock.toolCall
+    .mockResolvedValueOnce({ status: { enabled: true, capabilities: { ready: true } } } as never)
+    .mockResolvedValueOnce({ windows: [{ id: "41", app: "chrome.exe", pid: 144 }] } as never)
+    .mockResolvedValueOnce({
+      screenshot: {
+        app: "chrome.exe",
+        windowId: "41",
+        mimeType: "image/png",
+        data: "QUJD",
+        width: 960,
+        height: 720,
+      },
+    } as never);
+  const result = await mock.realtime.tool("screen_guide", { operation: "observe" });
+  native.mockRestore();
+  expect(result).toMatchObject({ imageDelivered: true, frame: expect.any(String) });
+  expect(mock.image).toHaveBeenCalledWith("data:image/png;base64,QUJD");
+  expect(mock.toolCall).toHaveBeenLastCalledWith(
+    expect.objectContaining({ threadId: "global" }),
+    expect.objectContaining({
+      action: "desktop.screenshot",
+      input: { app: "chrome.exe", windowId: "41" },
+    }),
+  );
+  await acceptCloudSpeech("Başka bir pencereye geçtim.");
+  await expect(
+    mock.realtime.tool("screen_guide", { operation: "mark", frame: result.frame, x: 0.2, y: 0.5 }),
+  ).rejects.toThrow();
+  expect(mock.toolCall).toHaveBeenCalledTimes(3);
 });
 
 function mockWindowFocus() {
@@ -4359,16 +4416,11 @@ it.each(["local", "openai"] as const)(
   },
 );
 
-it("refuses background jobs for an unclassified request and routes the model to a session", async () => {
+it("refuses invented jobs and hands only the original Spanish request to the session", async () => {
   assistantHost.snapshot.profile.confirmJobs = false;
   const { onSubmit } = await setupGlobal();
-  await acceptCloudSpeech("¿Podrías encargarte de este cambio?");
-  await expect(mock.realtime.tool("submit_work", { text: "Build a chart" })).resolves.toMatchObject(
-    {
-      status: "refused",
-      intent: "ambiguous",
-    },
-  );
+  const speech = "¿Podrías encargarte de este cambio?";
+  await acceptCloudSpeech(speech);
   let pending!: Promise<unknown>;
   await act(async () => {
     pending = mock.realtime.tool("give_jobs", {
@@ -4386,6 +4438,10 @@ it("refuses background jobs for an unclassified request and routes the model to 
   expect(assistantHost.request.mock.calls.some(([input]) => input.op === "jobs.create")).toBe(
     false,
   );
+  await expect(mock.realtime.tool("submit_work", { text: "Build a chart" })).resolves.toEqual(
+    taken,
+  );
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith("a", speech);
 });
 
 it("starts proposed jobs directly and tells the model which wait and why", async () => {

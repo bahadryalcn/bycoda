@@ -19,8 +19,10 @@ it. Rotation retains uncertain/in-flight IDs. Effect timeout is uncertain, never
 
 Onset captures target/activation closure, including absent sessions. Local ASR retains
 session/project snapshots; realtime queues retain onset closure through item matching.
-Only accepted speech activates/replaces tool targets. Rejected/empty later candidates
-cannot discard genuine pending speech or interrupt playback. Acoustic candidate IDs
+Only accepted speech activates/replaces tool targets. Desktop calls opt into
+`responsiveBargeIn` for short, clearly voiced words. Playback can pause at onset
+through pending recognition. Rejected or empty candidates release their pause
+without discarding genuine pending speech or cancelling the reply. Acoustic candidate IDs
 are separate from accepted-speech watermarks. Recognized backchannels advance ordering
 without new commands; late older ASR cannot execute. Mute/resume invalidate pending
 recognition; close clears bindings.

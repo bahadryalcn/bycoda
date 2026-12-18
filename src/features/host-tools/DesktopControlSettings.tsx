@@ -400,6 +400,13 @@ export function DesktopControlSettings({
   const providers = status?.capabilities?.providers;
   const nativeOnly =
     providers && providers["cua-driver"] === undefined && providers.chatgpt === undefined;
+  const byPilotStatus = status?.stopped
+    ? t("Stopped")
+    : !status?.enabled
+      ? t("Off")
+      : status.capabilities?.ready
+        ? t("Ready")
+        : t("Unavailable");
   const driverField = draft && !nativeOnly && (
     <Row
       label={t("Driver")}
@@ -662,6 +669,23 @@ export function DesktopControlSettings({
           }
         >
           {priorityRows}
+        </Group>
+      )}
+      {draft && providers && !nativeOnly && (
+        <Group title={t("Screen guidance")} layout="full">
+          <Row
+            id="computer-use-bypilot"
+            label="ByPilot"
+            info={
+              <InfoTooltip>
+                {t(
+                  "Reads the foreground window through the active driver and points to visible controls without clicking or taking focus.",
+                )}
+              </InfoTooltip>
+            }
+          >
+            <Text tone="secondary">{byPilotStatus}</Text>
+          </Row>
         </Group>
       )}
       {draft && (

@@ -426,7 +426,13 @@ export function createVoiceController(read: () => VoiceControllerPorts) {
         },
       );
       if (selected.cwd) project(selected.cwd);
-      return deliverToolImages(result, read().image);
+      // The effect may have happened, so its result still returns; pixels never reach a later turn.
+      return deliverToolImages(
+        result,
+        authorized()
+          ? read().image
+          : () => ({ accepted: false, error: "The spoken request is no longer active." }),
+      );
     })();
     const request = { signature, result, settled: false };
     requests.set(requestId, request);

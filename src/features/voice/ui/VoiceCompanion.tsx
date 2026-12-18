@@ -88,6 +88,7 @@ import {
   speakVoiceTurn,
 } from "../model/voiceReplyPolicy";
 import { directWindowFocus, focusVoiceWindow } from "../model/voiceWindowFocus";
+import { createVoiceScreenGuide } from "../model/voiceScreenGuide";
 import { chooseVoiceApp } from "../model/voiceAppDecision";
 import { localHostRequest } from "../../connections/public/localHost";
 import { saveVoiceSettingsPatch } from "../model/voiceSettingsSave";
@@ -180,7 +181,7 @@ import {
   voiceCarriedWorkSpeech,
   voiceSessionNeedsProject,
   voiceSessionOpenSurface,
-  voiceWorkRefusal,
+  prepareVoiceWorkCall,
   logVoiceRefusal,
 } from "../model/voiceWorkAdmission";
 import { resolveVoiceProjects, voiceProjectNames } from "../model/voiceProjectNames";
@@ -452,6 +453,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   const turnAllowedProjectPaths = useRef<readonly string[]>([]);
   const turnGlobalScope = useRef(globalScope);
   const turnCaptured = useRef(false);
+  const screenGuide = useRef<ReturnType<typeof createVoiceScreenGuide> | undefined>(undefined);
   const turnRevision = useRef(0);
   const pinnedRef = useRef(pinned);
   useLayoutEffect(() => {
@@ -1295,6 +1297,8 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   const narrationClosure = useRef<Promise<void>>(Promise.resolve());
   const retirementKeys = useRef(new Map<RealtimeVoice | LocalVoice, Set<string>>());
   function closeVoiceRuntime() {
+    screenGuide.current?.dispose();
+    screenGuide.current = undefined;
     stopLocalLine();
     const runtime = client.current;
     narrationAbort.current?.abort();
@@ -2315,6 +2319,8 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     );
   }
   function captureTurn(snapshot: SpeechTarget) {
+    screenGuide.current?.dispose();
+    screenGuide.current = undefined;
     turnRevision.current++;
     ownerSpeech.current = "";
     const revision = turnRevision.current;
@@ -3201,13 +3207,9 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         return;
       }
       if (decision.action === "submit") {
-        const refusal = voiceWorkRefusal(
-          text,
-          "submit_work",
-          undefined,
-          carriedWorkSpeech(),
-          decision.text ?? text,
-        );
+        const { args, refusal } = prepareVoiceWorkCall(text, carriedWorkSpeech(), "submit_work", {
+          text: decision.text ?? text,
+        });
         if (refusal) {
           logVoiceRefusal(refusal, "submit_work", undefined, Boolean(carriedWorkSpeech()));
           const spoken =
@@ -3220,7 +3222,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         const fresh = findSession(session.id);
         if (!fresh || fresh.historyLoading || fresh.historyLoadError || fresh.worktreeRemoved)
           throw new Error(t("The session is not ready for work."));
-        const brief = voiceWorkText(decision.text ?? text);
+        const brief = voiceWorkText(args.text);
         const receipt = {
           role: "assistant",
           text: JSON.stringify({ handoff: brief, status: "submitting" }),
@@ -3401,16 +3403,36 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     };
   }
   /** Tools of the cloud companion, with the same readiness checks as local voice. */
-  // Model-generated questions are optional. Native approvals and project selection use
-  // their own handlers and never receive a synthetic answer from this policy.
   async function modelTool(
     name: string,
     args: Record<string, unknown>,
     epoch: number,
     active?: () => boolean,
     wait?: { waitForOwner(): void },
+    vision = false,
   ) {
+    if (name === "screen_guide") {
+      const revision = turnRevision.current;
+      const current = () =>
+        epoch === generation.current &&
+        revision === turnRevision.current &&
+        !!ownerSpeech.current &&
+        (active?.() ?? true) &&
+        voiceDisclosureCurrent();
+      if (!current()) throw new Error("The spoken request is no longer active.");
+      if (!scopeRef.current && turnProjectPath.current.startsWith("remote://"))
+        throw new Error("Screen guidance requires the local desktop. Use Global voice scope.");
+      screenGuide.current ??= createVoiceScreenGuide();
+      return screenGuide.current.run(
+        args,
+        (call) => realtimeTool("app_tool_call", call, epoch, current, wait),
+        current,
+        vision,
+      );
+    }
     if (name === "focus_window") return focusWindow(args, epoch, active);
+    // Model-generated questions are optional. Native approvals and project selection use
+    // their own handlers and never receive a synthetic answer from this policy.
     if (name !== "present_choices") return realtimeTool(name, args, epoch, active, wait);
     const { requestedByOwner, ...choice } = args;
     if (requestedByOwner !== true)
@@ -3422,7 +3444,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   }
   async function realtimeTool(
     name: string,
-    args: Record<string, unknown>,
+    proposed: Record<string, unknown>,
     epoch: number,
     active: () => boolean = () => true,
     wait?: { waitForOwner(): void },
@@ -3435,13 +3457,11 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     // The carried work utterance survives turn onset and reconnects, so a resumed session that
     // continues the owner's request is not refused for lack of fresh speech.
     const carried = carriedWorkSpeech();
-    const refusal = voiceWorkRefusal(
+    const { args, refusal } = prepareVoiceWorkCall(
       acceptedSpeech,
-      name,
-      args.action,
       carried,
-      name === "submit_work" ? args.text : args.input,
-      args.family,
+      name,
+      proposed,
       ownerPressedView,
     );
     if (refusal) {
@@ -4184,7 +4204,8 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           if (generation.current === epoch && active) stopLocalLine();
           if (generation.current === epoch && voiceDisclosureCurrent()) setPlayback(active);
         },
-        tool: (name, args, wait) => modelTool(name, args, epoch, undefined, wait),
+        tool: (name, args, wait) =>
+          modelTool(name, args, epoch, undefined, wait, provider === "openai"),
         rotate: () => {
           if (generation.current === epoch) recoverRealtime(provider, "rotation", "rotation");
         },

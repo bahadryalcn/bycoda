@@ -291,6 +291,7 @@ const features: Record<string, string[]> = {
   ],
   notebook: ["notebook", "personal note", "not defteri", "kişisel not"],
   desktop: [
+    "bypilot",
     "desktop",
     "screen",
     "screenshot",

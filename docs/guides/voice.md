@@ -748,9 +748,12 @@ A cloud-key status read failure means the key status is unknown. Use **Retry sta
 before replacing or removing it; an unreadable status never means no key is saved.
 Typed keys remain only in the open editor and are cleared after a successful credential action.
 
-Local listening ignores breaths, clicks and steady background noise: a turn
-starts only after about 0.13 s of voiced speech, and while a reply is playing
-about 0.26 s of clear speech is needed to interrupt it.
+Local listening filters breaths, clicks and steady background noise. During
+playback, a short, clearly voiced word like “Dur” can pause the reply after
+two consecutive audio frames. Weaker signals need about 0.26 s of speech.
+With interruptions enabled, the microphone stays live while the assistant
+waits for recognition. Rejected noise, echo and brief acknowledgements let
+playback continue. A new request cancels the old reply.
 
 Replies are spoken sentence by sentence: the first sentence plays while the
 provider is still writing the rest. Natural voices play at their own sample rate
@@ -1171,7 +1174,10 @@ constraints and appropriate validation without inventing facts, new epics or
 permissions. You can add a correction while a local reply is still being prepared:
 the next reply keeps your earlier request in context and supersedes its pending
 response. Side conversations with different sessions keep separate histories.
-A materially unclear target or request needs a short clarification. If you ask
+When a session request uses unfamiliar wording and only the assistant's rewritten
+brief is rejected, the companion can send your exact words to the same target
+after checking them against the same rules. A materially unclear target or
+request needs a short clarification. If you ask
 to continue work whose earlier request is unavailable, the companion asks you
 to restate it before trying another action.
 
@@ -1346,8 +1352,9 @@ destructive recovery remain in their existing owner workflows.
 Optional native computer use exposes status, snapshot, find, screenshot, window list,
 wait, launch, clipboard and act (`desktop.status`, `desktop.snapshot`, `desktop.find`,
 `desktop.screenshot`, `desktop.windows.list`, `desktop.wait`, `desktop.launch`,
-`desktop.clipboard` and `desktop.act`). With OpenAI Realtime, screenshots and browser
-frames reach the assistant as real images. Grok and local replies cannot see images and
+`desktop.clipboard` and `desktop.act`). OpenAI Realtime receives screenshots, browser
+frames and supported PNG/JPEG results from external MCP tools as images.
+Grok and local replies cannot see images and
 say so; they read app contents through snapshots and find instead. Large snapshots are
 paged using the returned cursor. Each action consumes its snapshot. After verified
 window focus, the assistant requests a fresh snapshot only if it needs to act again.
@@ -1364,6 +1371,19 @@ On Windows an app is named by its executable (Chrome is `chrome`, Edge is
 Windows registration, and an app that is already running is used as is instead of being
 started again. The owner configures the verified helper in **Computer use** settings;
 the permission follows the assistant's permission in **Access** settings.
+
+**ByPilot (Show me where to click).** On Windows, **ByPilot** is Bycoda's built-in
+screen guidance layer in **Computer use** settings. Bring the app to the front and ask
+“Show me where to change the microphone.” ByPilot uses your existing **Computer use**
+driver and permissions. With OpenAI Realtime, the assistant receives an image of that
+window and can point to a visible control with a temporary arrow, circle and label.
+The pointer leaves the mouse and keyboard free. It disappears after six seconds,
+when the window moves or loses focus, or when you ask to clear it.
+
+The `screen_guide` tool checks the foreground window and process against the
+Host inventory. A mark requires a fresh image from the same spoken request.
+Local voice and Grok read the accessible controls as text instead. Actual clicks,
+typing and other input use the existing desktop tools and their permissions.
 
 macOS and Linux use **agent-desktop**. Windows also offers a choice of drivers in
 **Computer use** settings. **Cua Driver** is downloaded once from its pinned release and

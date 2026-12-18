@@ -927,6 +927,11 @@ describe("settings navigation", () => {
     expect(searchSettings("Cua Driver").some((entry) => entry.section === "computerUse")).toBe(
       true,
     );
+    expect(
+      searchSettings("ByPilot").some(
+        (entry) => entry.section === "computerUse" && entry.settingId === "computer-use-bypilot",
+      ),
+    ).toBe(true);
     expect(byGroup.workspace).toEqual(["workspace", "terminal", "worktrees"]);
     expect(byGroup.connections).toEqual(["connections", "integrations"]);
     expect(byGroup.privacy).toEqual(["groupLock", "permissions", "secrets"]);

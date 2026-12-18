@@ -94,6 +94,7 @@ export class LocalVoice {
   private outputMuted = false;
   private readonly lifetime = new AbortController();
   private utterances = new Set<SpeechSynthesisUtterance>();
+  private synthesisPaused = false;
   private source?: MediaStreamAudioSourceNode;
   /** Device switches run one after another; each awaits the previous capture's release. */
   private microphoneSwap: Promise<void> = Promise.resolve();
@@ -123,6 +124,9 @@ export class LocalVoice {
   private speechEpoch = 0;
   /** Only accepted words (or explicit mic reset) supersede pending ASR. */
   private acceptedSpeechEpoch = 0;
+  private speaking = false;
+  /** Epochs whose finished speech is still awaiting ASR resolution. */
+  private pendingRecognitions = new Set<number>();
   private bindings = new Set<SpeechBinding>();
   private binding?: SpeechBinding;
   /** Chunks of the open turn the VAD handed over at its length cap, recognized in order. A failed
@@ -211,22 +215,33 @@ export class LocalVoice {
           this.carried = [];
           this.binding = { ...this.callbacks.start() };
           this.bindings.add(this.binding);
+          this.speaking = true;
           if (
             this.playbackActive ||
             (this.playbackEndedAt !== undefined &&
               elapsedSince(this.playbackEndedAt) < ECHO_TAIL_MS)
           )
             this.overlapped.add(this.binding);
+          // Yield the speaker now. Only accepted words may cancel the reply.
+          this.syncPlaybackPause();
           this.callbacks.state("speaking");
         },
         (audio, continued) => {
           if (!this.binding) return;
           if (continued) this.carry(audio);
-          else void this.transcribe(audio, this.binding, this.speechEpoch);
+          else {
+            const binding = this.binding;
+            this.binding = undefined;
+            this.speaking = false;
+            void this.transcribe(audio, binding, this.speechEpoch);
+          }
         },
         () => {
+          this.speaking = false;
           if (this.binding) this.bindings.delete(this.binding);
+          this.binding = undefined;
           this.clearPartial();
+          this.syncPlaybackPause();
           this.callbacks.state("listening");
         },
         this.vadOptions(),
@@ -284,6 +299,7 @@ export class LocalVoice {
       endSilence: smart ? 1.3 : (this.conversation.turnEndSilence ?? 1.2),
       manualTurnEnd: this.conversation.manualTurnEnd,
       closeSplitTurns: true,
+      responsiveBargeIn: true,
       pause: smart
         ? (audio: Int16Array, pauseId: number) => {
             if (this.binding) void this.endpoint(audio, pauseId, this.binding, this.speechEpoch);
@@ -306,6 +322,7 @@ export class LocalVoice {
     this.vad?.setEndSilence(vadOptions.endSilence, vadOptions.pause);
     this.vad?.setManualTurnEnd(this.pushToTalkActive || this.conversation.manualTurnEnd === true);
     if (this.playbackActive && this.conversation.allowBargeIn === false) this.discardActiveSpeech();
+    this.syncPlaybackPause();
   }
   finishTurn() {
     if (!this.closed && !this.muted && !this.capturePaused) this.vad?.flush();
@@ -413,12 +430,61 @@ export class LocalVoice {
   }
 
   private discardActiveSpeech() {
+    this.speaking = false;
     if (this.binding) this.bindings.delete(this.binding);
     this.binding = undefined;
     this.vad?.reset();
     this.carried = [];
     this.clearPartial();
+    this.syncPlaybackPause();
     if (!this.closed && !this.requests) this.callbacks.state("listening");
+  }
+
+  private hasPendingRecognition(): boolean {
+    for (const epoch of this.pendingRecognitions) if (epoch > this.acceptedSpeechEpoch) return true;
+    return false;
+  }
+
+  private shouldYieldPlayback(): boolean {
+    return (
+      !this.closed &&
+      !this.muted &&
+      this.conversation.allowBargeIn !== false &&
+      (this.speaking || this.hasPendingRecognition())
+    );
+  }
+
+  private hasRoutedPlayback(): boolean {
+    return this.playback.size > 0 || (this.held?.length ?? 0) > 0;
+  }
+
+  private syncPlaybackPause() {
+    if (this.closed) return;
+    const yieldPlayback = this.shouldYieldPlayback();
+    if (this.output) this.output.setPaused(yieldPlayback && this.hasRoutedPlayback());
+    const synthesis = globalThis.speechSynthesis;
+    const pauseSynthesis = yieldPlayback && this.utterances.size > 0;
+    if (pauseSynthesis) {
+      if (!this.synthesisPaused && typeof synthesis?.pause === "function") {
+        this.synthesisPaused = true;
+        synthesis.pause();
+      }
+    } else if (this.synthesisPaused) {
+      this.synthesisPaused = false;
+      synthesis?.resume?.();
+    }
+  }
+
+  private async startOutput(output: VoiceOutput): Promise<void> {
+    // Already paused to yield to local speech: do not resume the frozen output clock.
+    if (output.paused) return;
+    await output.start(this.lifetime.signal);
+    if (this.closed || this.output !== output) return;
+    // Local speech may have started while waiting for output routing or resume.
+    if (this.shouldYieldPlayback() && this.hasRoutedPlayback()) {
+      if (output.paused && output.context.state === "running") output.setPaused(false);
+      output.setPaused(true);
+    }
   }
 
   /** Recognizes the audio in pieces the Host accepts and joins their words. */
@@ -478,13 +544,19 @@ export class LocalVoice {
   private async transcribe(audio: Int16Array, binding: SpeechBinding, epoch: number) {
     const earlier = this.carried;
     this.carried = [];
-    if (!this.info || this.closed) return;
+    if (!this.info || this.closed) {
+      this.syncPlaybackPause();
+      return;
+    }
     if (this.requests >= 2) {
       this.bindings.delete(binding);
+      this.syncPlaybackPause();
       this.callbacks.error("Speech recognition is busy. Please speak again.");
       return;
     }
+    this.pendingRecognitions.add(epoch);
     this.requests++;
+    this.syncPlaybackPause();
     this.callbacks.state("transcribing");
     try {
       // The Host accepts two recognitions at a time, so a third waits for the preview.
@@ -498,9 +570,11 @@ export class LocalVoice {
     } catch {
       if (!this.closed) this.callbacks.error(RECOGNITION_FAILED);
     } finally {
+      this.pendingRecognitions.delete(epoch);
       this.bindings.delete(binding);
       this.requests--;
       if (this.speechEpoch === epoch) this.clearPartial();
+      this.syncPlaybackPause();
       if (!this.closed && !this.requests) this.callbacks.state("listening");
     }
   }
@@ -527,6 +601,9 @@ export class LocalVoice {
       // The speaker may have continued while the check ran; then the turn goes on.
       if (!this.vad?.commit(pauseId)) return;
       ended = true;
+      if (this.binding === binding) this.binding = undefined;
+      this.speaking = false;
+      this.pendingRecognitions.add(epoch);
       const earlier = this.carried;
       this.carried = [];
       try {
@@ -542,8 +619,12 @@ export class LocalVoice {
     } catch {
       // The fallback silence still transcribes the turn.
     } finally {
+      if (ended) this.pendingRecognitions.delete(epoch);
       this.requests--;
-      if (ended) this.clearPartial();
+      if (ended) {
+        this.clearPartial();
+        this.syncPlaybackPause();
+      }
       if (ended && !this.closed && !this.requests) this.callbacks.state("listening");
     }
   }
@@ -622,7 +703,7 @@ export class LocalVoice {
 
   private speakUtterance(text: string, voice: SpeechSynthesisVoice, delivered?: () => void) {
     const utterance = new SpeechSynthesisUtterance(text);
-    if (speechSynthesis.paused) speechSynthesis.resume();
+    if (!this.synthesisPaused && speechSynthesis.paused) speechSynthesis.resume?.();
     utterance.volume = this.outputMuted ? 0 : 1;
     this.utterances.add(utterance);
     utterance.voice = voice;
@@ -635,6 +716,7 @@ export class LocalVoice {
       this.utterances.delete(utterance);
       if (!this.closed && epoch === this.playbackEpoch) {
         this.setPlayback(false);
+        this.syncPlaybackPause();
         delivered?.();
       }
     };
@@ -642,10 +724,12 @@ export class LocalVoice {
       this.utterances.delete(utterance);
       if (this.closed || epoch !== this.playbackEpoch) return;
       this.setPlayback(false);
+      this.syncPlaybackPause();
       if (error !== "canceled" && error !== "interrupted")
         this.callbacks.error("Local voice playback failed.");
     };
     speechSynthesis.speak(utterance);
+    this.syncPlaybackPause();
   }
 
   private async speakNatural(text: string, epoch: number, delivered?: () => void) {
@@ -665,7 +749,7 @@ export class LocalVoice {
       }
       this.speechId = id;
       const output = this.openOutput();
-      await output.start(this.lifetime.signal);
+      await this.startOutput(output);
       while (!this.closed && epoch === this.playbackEpoch) {
         const chunk = await localVoiceBackend.speechNext(lease, id);
         if (this.closed || epoch !== this.playbackEpoch) break;
@@ -742,10 +826,16 @@ export class LocalVoice {
     void output
       .start(this.lifetime.signal)
       .then(() => {
+        if (this.closed || this.output !== output) return;
         // `silence` empties it, so speech that was stopped during the wait never starts again.
-        for (const part of this.held ?? []) this.startPart(output, part);
+        const parts = this.held ?? [];
         this.held = undefined;
+        for (const part of parts) this.startPart(output, part);
         if (!this.playback.size) this.setPlayback(false);
+        else if (this.shouldYieldPlayback()) {
+          if (output.paused && output.context.state === "running") output.setPaused(false);
+          output.setPaused(true);
+        }
       })
       .catch(() => {
         // The output reports why it cannot play.
@@ -785,7 +875,10 @@ export class LocalVoice {
       this.playbackStarts.delete(source);
       source.disconnect();
       this.playback.delete(source);
-      if (epoch === this.playbackEpoch && !this.playback.size) this.setPlayback(false);
+      if (epoch === this.playbackEpoch && !this.playback.size) {
+        this.setPlayback(false);
+        this.syncPlaybackPause();
+      }
     };
     // Continue right after queued audio; after a gap, buffer again against underruns.
     const start =
@@ -793,6 +886,7 @@ export class LocalVoice {
         ? this.nextTime
         : context.currentTime + lead;
     part.start = start;
+    this.syncPlaybackPause();
     source.start(start, part.offset);
     this.watchPlaybackStart(source, context, start, epoch);
     this.nextTime = start + buffer.duration - part.offset;
@@ -823,7 +917,7 @@ export class LocalVoice {
     try {
       const output = this.openOutput();
       const buffer = await output.context.decodeAudioData(wav);
-      await output.start(this.lifetime.signal);
+      await this.startOutput(output);
       if (this.closed || epoch !== this.playbackEpoch) return;
       void this.schedule(output, buffer, epoch, 0.05).then(() => {
         if (!this.closed && epoch === this.playbackEpoch) delivered?.();
@@ -846,6 +940,7 @@ export class LocalVoice {
     }
     // While the reply plays, echo residue and breaths must not interrupt it.
     this.vad?.setStrict(active);
+    this.syncPlaybackPause();
     this.callbacks.playback?.(active);
   }
 
@@ -860,10 +955,20 @@ export class LocalVoice {
     let suspendedAt: number | undefined;
     const check = () => {
       if (this.closed || epoch !== this.playbackEpoch || !this.playback.has(source)) return;
+      if (context.state === "closed") {
+        this.silence();
+        this.callbacks.error("Voice playback is suspended. Start voice again.");
+        return;
+      }
+      if (this.output?.paused) {
+        suspendedAt = undefined;
+        this.playbackStarts.set(source, setTimeout(check, 100));
+        return;
+      }
       const remaining = startTime - context.currentTime;
       if (context.state !== "running") {
         suspendedAt ??= monotonicNow();
-        if (elapsedSince(suspendedAt) >= 5_000 || context.state === "closed") {
+        if (elapsedSince(suspendedAt) >= 5_000) {
           this.silence();
           this.callbacks.error("Voice playback is suspended. Start voice again.");
           return;
@@ -887,13 +992,17 @@ export class LocalVoice {
     this.pushToTalkActive = false;
     this.vad?.setManualTurnEnd(this.conversation.manualTurnEnd === true);
     this.muted = value;
+    this.speaking = false;
     this.level.current = 0;
     this.vad?.reset();
     this.carried = [];
     this.clearPartial();
     this.speechEpoch++;
     this.acceptedSpeechEpoch = this.speechEpoch;
+    this.binding = undefined;
     this.bindings.clear();
+    this.pendingRecognitions.clear();
+    this.syncPlaybackPause();
     this.stream?.getAudioTracks().forEach((track) => {
       track.enabled = !value;
     });
@@ -939,9 +1048,13 @@ export class LocalVoice {
       if (choice === this.triedMicrophone) return;
       this.triedMicrophone = choice;
       if (previous === wanted) return;
+      this.speaking = false;
+      if (this.binding) this.bindings.delete(this.binding);
+      this.binding = undefined;
       this.vad?.reset();
       this.carried = [];
       this.clearPartial();
+      this.syncPlaybackPause();
       this.level.current = 0;
       this.swappingMicrophone = true;
       try {
@@ -986,7 +1099,6 @@ export class LocalVoice {
     this.nextTime = undefined;
     for (const timer of this.playbackStarts.values()) clearTimeout(timer);
     this.playbackStarts.clear();
-    this.setPlayback(false);
     if (this.held) this.held = [];
     for (const source of this.playback.keys()) {
       source.stop();
@@ -997,7 +1109,12 @@ export class LocalVoice {
       void localVoiceBackend.speechCancel(this.info.lease, this.speechId).catch(() => {});
     this.speechId = undefined;
     this.utterances.clear();
+    const wasSynthesisPaused = this.synthesisPaused;
+    this.synthesisPaused = false;
     globalThis.speechSynthesis?.cancel();
+    if (wasSynthesisPaused && !this.closed) globalThis.speechSynthesis?.resume?.();
+    if (!this.closed) this.output?.setPaused(false);
+    this.setPlayback(false);
   }
   async retire(): Promise<void> {
     this.close();
@@ -1036,7 +1153,10 @@ export class LocalVoice {
     if (this.closed) return;
     this.closed = true;
     this.lifetime.abort();
+    this.speaking = false;
+    this.binding = undefined;
     this.bindings.clear();
+    this.pendingRecognitions.clear();
     this.level.current = 0;
     this.silence();
     this.vad?.reset();

@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.80]
+
+### Added
+
+- ByPilot screen guidance on Windows lets the voice assistant observe the foreground window through the active Computer use driver and point to visible controls with a temporary, click-through arrow and label without moving the cursor or taking focus.
+
+### Changed
+
+- OpenAI Realtime voice now receives supported PNG and JPEG images returned by external MCP tools.
+- Local voice interruptions respond faster to clear short spoken words while keeping the microphone live during recognition, and resume playback when noise or echo is rejected.
+- When a rewritten voice session brief is rejected for unfamiliar wording, the companion can fall back to the owner's checked verbatim request for the same target.
+
 ## [0.7.79]
 
 ### Changed

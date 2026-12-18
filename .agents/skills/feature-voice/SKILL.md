@@ -25,7 +25,7 @@ Own capture, recognition, playback and companion UI across `src/features/voice/`
 ## Preserve
 
 - Capture needs explicit owner action; the opt-in wake phrase counts as one only after the owner's own phrase is heard by the local listener, which never sends audio off the machine, runs only while no conversation is live, and shows an indicator. Authorized live recovery preserves mute; idle/lock sleep releases capture and returns Ready with microphone closed unless the opt-in return call is on. Disconnect cancels retries.
-- Onset/accepted binding captures target, including absence. Candidates and accepted speech have separate ownership; rejected sounds cannot replace accepted work or interrupt playback.
+- Onset captures the target, including absence. With interruptions enabled, desktop playback pauses during recognition. Rejected sounds resume playback. Only accepted words may cancel a reply or replace accepted work.
 - Preserve realtime microphone epochs, serialized item/commit matching, authorized response IDs and external cancellation. Unknown cleanup closes transport before authorized recovery.
 - Manual turn end needs acknowledged owner opt-in; only Finish commits, and conscious changes win over pending acknowledgements. Silence, mute, disconnect and Stop work stay distinct.
 - Effects retain immutable request identity across bounded waits/recovery. Timeout is uncertain; reconnect seeds text only, never tools. Quiet observation is not provider completion.
