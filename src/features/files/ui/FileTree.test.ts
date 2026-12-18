@@ -449,6 +449,24 @@ describe("FileTree render isolation", () => {
     expect(invoke).toHaveBeenCalledWith("reveal_path", { path: cwd });
   });
 
+  it("keeps the context menu open when scrolling inside the menu itself, and closes it when the tree scrolls", async () => {
+    await act(async () => render());
+    await act(async () => row("first.ts").click());
+    await press(row("first.ts"), { key: "ContextMenu" });
+    const menu = document.querySelector<HTMLElement>('[role="menu"]');
+    expect(menu).not.toBeNull();
+    await act(async () => {
+      menu!.dispatchEvent(new Event("scroll"));
+    });
+    expect(document.querySelector('[role="menu"]')).not.toBeNull();
+    const treeScroller = container.querySelector<HTMLElement>(".overflow-y-auto");
+    expect(treeScroller).not.toBeNull();
+    await act(async () => {
+      treeScroller!.dispatchEvent(new Event("scroll"));
+    });
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+  });
+
   it("shows tree-local progress while an operation is pending and ignores repeated requests", async () => {
     await act(async () => render());
     await act(async () =>

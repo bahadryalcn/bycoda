@@ -865,9 +865,16 @@ function FileTreeInner({
     setClip,
   });
 
+  // Dismisses the open context menu on tree or page scroll, never when the menu itself scrolls.
   useEffect(() => {
     if (!menu) return;
-    const onScroll = () => setMenu(null);
+    const onScroll = (event: Event) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest("[data-explorer-menu], [role='menu']")) {
+        return;
+      }
+      setMenu(null);
+    };
     const scrollParent = rootRef.current?.closest(".overflow-y-auto") ?? window;
     scrollParent.addEventListener("scroll", onScroll, true);
     return () => scrollParent.removeEventListener("scroll", onScroll, true);
