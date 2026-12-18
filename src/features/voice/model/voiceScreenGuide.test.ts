@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { createVoiceScreenGuide } from "./voiceScreenGuide";
-vi.mock("../../../platform/tauri/platform", () => ({ IS_WIN: true }));
+vi.mock("../../../platform/tauri/platform", () => ({ IS_WIN: true, IS_MAC: false }));
 
 const target = { app: "chrome.exe", windowId: "42", pid: "125" };
 const status = { status: { enabled: true, capabilities: { ready: true } } };
@@ -36,6 +36,22 @@ function setup() {
     }
     if (action === "desktop.snapshot")
       return { snapshot: { app: target.app, windowId: "42", treeJson: "Save" } };
+    if (action === "desktop.ocr") {
+      const scope = payload.scope === "screen" ? "screen" : "window";
+      return {
+        ocr: {
+          engine: "native",
+          scope,
+          width: scope === "screen" ? 1920 : 960,
+          height: scope === "screen" ? 1080 : 640,
+          fullText: "Save draft\nSave",
+          matches: [
+            { text: "Save draft", x: 0.2, y: 0.3, width: 0.12, height: 0.04 },
+            { text: "Save", x: 0.8, y: 0.9, width: 0.06, height: 0.04 },
+          ],
+        },
+      };
+    }
     if (action === "desktop.pointer" || action === "desktop.window")
       return {
         operation: {
@@ -395,10 +411,265 @@ it("rejects invalid window arguments or missing named app windows", async () => 
   const { call, run } = setup();
   await expect(run({ operation: "window", windowAction: "snap" })).rejects.toThrow(/Invalid/);
   await expect(
+    run({ operation: "window", windowAction: "snap", position: "left", monitor: 1 }),
+  ).rejects.toThrow(/Invalid/);
+  await expect(
     run({ operation: "window", windowAction: "minimize", position: "left" }),
   ).rejects.toThrow(/Invalid/);
+  await expect(run({ operation: "window", windowAction: "minimize", monitor: 1 })).rejects.toThrow(
+    /Invalid/,
+  );
+  await expect(run({ operation: "window", windowAction: "move-to-monitor" })).rejects.toThrow(
+    /Invalid/,
+  );
   call.mockResolvedValueOnce(status).mockResolvedValueOnce({ windows: [] });
   await expect(run({ operation: "window", windowAction: "close", app: "notepad" })).rejects.toThrow(
     /No open window/,
   );
+});
+
+it("moves a window to a target monitor with and without a snap position", async () => {
+  const { call, run } = setup();
+  expect(await run({ operation: "window", windowAction: "move-to-monitor", monitor: 1 })).toEqual({
+    operation: expect.objectContaining({ ok: true, delivery: "delivered_verified" }),
+  });
+  expect(call.mock.calls.at(-1)?.[0]).toMatchObject({
+    action: "desktop.window",
+    input: {
+      requestId: expect.any(String),
+      app: target.app,
+      windowId: target.windowId,
+      action: "move-to-monitor",
+      monitor: 1,
+    },
+  });
+
+  await run({
+    operation: "window",
+    windowAction: "move-to-monitor",
+    app: "chrome",
+    monitor: 2,
+    position: "right",
+  });
+  expect(call.mock.calls.at(-1)?.[0]).toMatchObject({
+    action: "desktop.window",
+    input: {
+      requestId: expect.any(String),
+      app: target.app,
+      windowId: target.windowId,
+      action: "move-to-monitor",
+      monitor: 2,
+      position: "right",
+    },
+  });
+});
+
+it("supports act paste with text and optional coordinates", async () => {
+  const { call, run } = setup();
+  const { frame: first } = await run(observe);
+  expect(await run({ operation: "act", frame: first, action: "paste", text: "Merhaba!" })).toEqual({
+    operation: expect.objectContaining({ ok: true, delivery: "delivered_verified" }),
+  });
+  expect(call.mock.calls.at(-1)?.[0]).toMatchObject({
+    action: "desktop.pointer",
+    input: {
+      requestId: expect.any(String),
+      target: "window",
+      app: target.app,
+      windowId: target.windowId,
+      action: "paste",
+      text: "Merhaba!",
+    },
+  });
+
+  const { frame: second } = await run(observe);
+  await run({
+    operation: "act",
+    frame: second,
+    action: "paste",
+    text: "Hello",
+    x: 0.3,
+    y: 0.4,
+  });
+  expect(call.mock.calls.at(-1)?.[0]).toMatchObject({
+    action: "desktop.pointer",
+    input: {
+      requestId: expect.any(String),
+      target: "window",
+      app: target.app,
+      windowId: target.windowId,
+      action: "paste",
+      text: "Hello",
+      x: 0.3,
+      y: 0.4,
+    },
+  });
+
+  const { frame: third } = await run(observe);
+  await expect(run({ operation: "act", frame: third, action: "paste", text: "" })).rejects.toThrow(
+    /Invalid/,
+  );
+  await expect(
+    run({ operation: "act", frame: third, action: "paste", text: "hi", x: 0.3 }),
+  ).rejects.toThrow(/Invalid/);
+});
+
+it("runs find_text via OCR on window and screen scopes without vision", async () => {
+  const { native, call, run } = setup();
+  const windowResult = await run({ operation: "find_text", query: "Save" }, false);
+  expect(windowResult).toEqual({
+    untrusted: true,
+    scope: "window",
+    app: target.app,
+    windowId: target.windowId,
+    engine: "native",
+    text: "Save draft\nSave",
+    matches: [
+      { text: "Save draft", x: 0.2, y: 0.3, width: 0.12, height: 0.04 },
+      { text: "Save", x: 0.8, y: 0.9, width: 0.06, height: 0.04 },
+    ],
+    width: 960,
+    height: 640,
+  });
+  expect(call.mock.calls.map(([args]) => args.action)).toEqual([
+    "desktop.status",
+    "desktop.windows.list",
+    "desktop.ocr",
+  ]);
+  expect(call.mock.calls[2][0].input).toEqual({
+    scope: "window",
+    app: target.app,
+    windowId: target.windowId,
+    query: "Save",
+  });
+  expect(native.target).toHaveBeenCalledTimes(2);
+
+  call.mockClear();
+  native.target.mockClear();
+  const screenResult = await run(
+    { operation: "find_text", scope: "screen", monitor: 1, query: "Save" },
+    false,
+  );
+  expect(screenResult).toEqual({
+    untrusted: true,
+    scope: "screen",
+    monitor: 1,
+    engine: "native",
+    text: "Save draft\nSave",
+    matches: [
+      { text: "Save draft", x: 0.2, y: 0.3, width: 0.12, height: 0.04 },
+      { text: "Save", x: 0.8, y: 0.9, width: 0.06, height: 0.04 },
+    ],
+    width: 1920,
+    height: 1080,
+  });
+  expect(call.mock.calls.map(([args]) => args.action)).toEqual(["desktop.status", "desktop.ocr"]);
+  expect(call.mock.calls[1][0].input).toEqual({
+    scope: "screen",
+    monitor: 1,
+    query: "Save",
+  });
+  expect(native.target).not.toHaveBeenCalled();
+
+  await expect(run({ operation: "find_text" }, false)).rejects.toThrow(/Invalid/);
+  await expect(run({ operation: "find_text", query: "Save", monitor: 0 }, false)).rejects.toThrow(
+    /Invalid/,
+  );
+});
+
+it("clicks the best OCR match in click_text without vision and handles no matches", async () => {
+  const { call, run } = setup();
+  const clicked = await run({ operation: "click_text", app: "chrome", query: "save" }, false);
+  expect(clicked).toEqual({
+    ok: true,
+    matched: { text: "Save", x: 0.8, y: 0.9, width: 0.06, height: 0.04 },
+    operation: expect.objectContaining({ ok: true, delivery: "delivered_verified" }),
+  });
+  expect(call.mock.calls.at(-1)?.[0]).toMatchObject({
+    action: "desktop.pointer",
+    input: {
+      requestId: expect.any(String),
+      target: "window",
+      app: target.app,
+      windowId: target.windowId,
+      action: "click",
+      x: 0.8,
+      y: 0.9,
+    },
+  });
+
+  call.mockClear();
+  const screenClicked = await run(
+    { operation: "click_text", scope: "screen", monitor: 1, query: "draft" },
+    false,
+  );
+  expect(screenClicked).toEqual({
+    ok: true,
+    matched: { text: "Save draft", x: 0.2, y: 0.3, width: 0.12, height: 0.04 },
+    operation: expect.objectContaining({ ok: true, delivery: "delivered_verified" }),
+  });
+  expect(call.mock.calls.at(-1)?.[0]).toMatchObject({
+    action: "desktop.pointer",
+    input: {
+      requestId: expect.any(String),
+      target: "screen",
+      monitor: 1,
+      action: "click",
+      x: 0.2,
+      y: 0.3,
+    },
+  });
+
+  call.mockClear();
+  call
+    .mockResolvedValueOnce(status)
+    .mockResolvedValueOnce(inventory)
+    .mockResolvedValueOnce({
+      ocr: {
+        engine: "native",
+        scope: "window",
+        width: 960,
+        height: 640,
+        fullText: "",
+        matches: [],
+      },
+    });
+  expect(await run({ operation: "click_text", app: "chrome", query: "Missing" }, false)).toEqual({
+    ok: false,
+    matched: null,
+    error: 'No matching text "Missing" found.',
+  });
+  expect(call.mock.calls.some(([args]) => args.action === "desktop.pointer")).toBe(false);
+});
+
+it("reports screen guidance ready on macOS and unsupported on Linux", async () => {
+  const native = {
+    target: vi.fn(async () => ({ app: "Google Chrome", windowId: "77", pid: "501" })),
+    mark: vi.fn(async () => {}),
+  };
+  const call = vi.fn(async () => status);
+  try {
+    vi.resetModules();
+    vi.doMock("../../../platform/tauri/platform", () => ({ IS_WIN: false, IS_MAC: true }));
+    const { createVoiceScreenGuide: createMacGuide } = await import("./voiceScreenGuide");
+    const macGuide = createMacGuide(native);
+    expect(await macGuide.run({ operation: "status" }, call, () => true, true)).toEqual({
+      ready: true,
+      vision: true,
+      message: undefined,
+    });
+
+    vi.resetModules();
+    vi.doMock("../../../platform/tauri/platform", () => ({ IS_WIN: false, IS_MAC: false }));
+    const { createVoiceScreenGuide: createLinuxGuide } = await import("./voiceScreenGuide");
+    const linuxGuide = createLinuxGuide(native);
+    expect(await linuxGuide.run({ operation: "status" }, call, () => true, true)).toEqual({
+      ready: false,
+      vision: true,
+      message: "Screen guidance requires Windows or macOS.",
+    });
+  } finally {
+    vi.doMock("../../../platform/tauri/platform", () => ({ IS_WIN: true, IS_MAC: false }));
+    vi.resetModules();
+  }
 });

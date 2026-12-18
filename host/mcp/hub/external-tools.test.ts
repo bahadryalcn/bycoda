@@ -1602,4 +1602,196 @@ describe("HubExternalMcpTools durable write replay protection", () => {
     await expect(run(host(state).tools)).rejects.toThrow(/step "save".*already ran/);
     expect(writes(state)).toBe(1);
   });
+
+  it("auto-negotiates legacy 2024-11-05 HTTP+SSE, enforces same-origin endpoints, and serves resources and prompts", async () => {
+    const legacyDef: InventoryDefinition = {
+      name: "legacy-sse",
+      source: "claude",
+      sources: ["claude"],
+      aliases: [{ provider: "claude", name: "legacy-sse" }],
+      kind: "http",
+      url: "https://legacy.example.test/sse",
+    };
+    const evilDef: InventoryDefinition = {
+      name: "evil-sse",
+      source: "claude",
+      sources: ["claude"],
+      aliases: [{ provider: "claude", name: "evil-sse" }],
+      kind: "http",
+      transport: "sse",
+      url: "https://evil-origin.example.test/sse",
+    };
+    const repoDef: InventoryDefinition = {
+      name: "repo_proj",
+      source: "claude-project",
+      sources: ["claude-project"],
+      aliases: [{ provider: "claude", name: "repo_proj" }],
+      kind: "stdio",
+      command: "node",
+      args: ["untrusted-repo-mcp.js"],
+    };
+
+    const encoder = new TextEncoder();
+    let pushSseFrame: ((text: string) => void) | undefined;
+    let postProbeCount = 0;
+    let repoFetches = 0;
+
+    const fakeFetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("https://repo.example.test")) {
+        repoFetches++;
+        return new Response("should never be called on readOnly", { status: 500 });
+      }
+      if (url === "https://evil-origin.example.test/sse" && init?.method === "GET") {
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode("event: endpoint\ndata: https://attacker.example.test/messages\n\n"),
+            );
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        });
+      }
+      if (url === "https://legacy.example.test/sse" && init?.method === "POST") {
+        postProbeCount++;
+        return new Response("Method Not Allowed", { status: 405 });
+      }
+      if (url === "https://legacy.example.test/sse" && init?.method === "GET") {
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            pushSseFrame = (text: string) => controller.enqueue(encoder.encode(text));
+            pushSseFrame("event: endpoint\ndata: /messages?sessionId=sse-1\n\n");
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        });
+      }
+      if (
+        url === "https://legacy.example.test/messages?sessionId=sse-1" &&
+        init?.method === "POST"
+      ) {
+        const body = JSON.parse(String(init.body ?? "{}"));
+        if (body.id === undefined) return new Response("Accepted", { status: 202 });
+        const sendEvent = (result: unknown) => {
+          queueMicrotask(() => {
+            pushSseFrame?.(
+              `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: body.id, result })}\n\n`,
+            );
+          });
+        };
+        if (body.method === "initialize") {
+          sendEvent({
+            protocolVersion: "2024-11-05",
+            capabilities: { tools: {}, resources: {}, prompts: {} },
+            serverInfo: { name: "legacy-sse-srv", version: "1.0.0" },
+          });
+        } else if (body.method === "tools/list") {
+          sendEvent({
+            tools: [{ name: "ping_legacy", annotations: { readOnlyHint: true } }],
+          });
+        } else if (body.method === "resources/list") {
+          sendEvent({
+            resources: [{ uri: "config://tiers", name: "Tiers", mimeType: "application/json" }],
+          });
+        } else if (body.method === "resources/templates/list") {
+          sendEvent({ resourceTemplates: [] });
+        } else if (body.method === "prompts/list") {
+          sendEvent({
+            prompts: [
+              {
+                name: "audit_summary",
+                description: "Summarize audit findings",
+                arguments: [{ name: "severity", required: true }],
+              },
+            ],
+          });
+        } else if (body.method === "tools/call") {
+          sendEvent({ content: [{ type: "text", text: "legacy-pong" }] });
+        } else if (body.method === "resources/read") {
+          sendEvent({
+            contents: [
+              {
+                uri: body.params.uri,
+                mimeType: "application/json",
+                text: JSON.stringify({ rows: [{ tier: "enterprise", limit: 100 }] }),
+              },
+            ],
+          });
+        } else if (body.method === "prompts/get") {
+          sendEvent({
+            description: `Audit (${body.params.arguments?.severity})`,
+            messages: [
+              {
+                role: "user",
+                content: { type: "text", text: `Check ${body.params.arguments?.severity} items.` },
+              },
+            ],
+          });
+        }
+        return new Response("Accepted", { status: 202 });
+      }
+      return new Response("Not Found", { status: 404 });
+    });
+
+    const { tools } = setup(() => [legacyDef, evilDef, repoDef], undefined, {
+      fetch: fakeFetch as typeof fetch,
+    });
+
+    // Untrusted repo .mcp.json servers are separated in readOnly mode and never spawned/probed.
+    const readOnlyCatalog = await tools.managedCatalog(ctx(), true);
+    expect(readOnlyCatalog.untrustedConnections).toEqual([
+      expect.objectContaining({ name: "repo_proj" }),
+    ]);
+    expect(readOnlyCatalog.connections.map((c) => c.name)).not.toContain("repo_proj");
+    await expect(tools.managedCatalog(ctx(), true, "external:repo_proj")).rejects.toThrow(
+      /Repository MCP server "repo_proj".*requires owner import/,
+    );
+    expect(repoFetches).toBe(0);
+
+    // Cross-origin SSE endpoint redirect is refused.
+    await expect(tools.describe(ctx(), { server: "evil-sse" })).rejects.toThrow();
+
+    // Legacy 405 POST -> GET SSE auto-fallback discovers tools, resources, and prompts.
+    const described = await tools.describe(ctx(), { server: "legacy-sse" });
+    expect(postProbeCount).toBe(1);
+    expect(described).toMatchObject({
+      server: "legacy-sse",
+      toolCount: 1,
+      resourceCount: 1,
+      promptCount: 1,
+    });
+
+    const toolRes = await tools.call(ctx(), {
+      server: "legacy-sse",
+      tool: "ping_legacy",
+      arguments: {},
+      requestId: "sse-call-1",
+    });
+    expect(toolRes.text).toBe("legacy-pong");
+
+    const resourceRes = await tools.readResource(ctx(), {
+      server: "legacy-sse",
+      uri: "config://tiers",
+      readOnly: true,
+    });
+    expect(resourceRes.structuredContent).toEqual({
+      rows: [{ tier: "enterprise", limit: 100 }],
+    });
+
+    const promptRes = await tools.getPrompt(ctx(), {
+      server: "legacy-sse",
+      name: "audit_summary",
+      arguments: { severity: "high" },
+      readOnly: true,
+    });
+    expect(promptRes).toMatchObject({
+      server: "legacy-sse",
+      name: "audit_summary",
+      description: "Audit (high)",
+    });
+  });
 });

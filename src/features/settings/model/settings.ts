@@ -478,6 +478,14 @@ const WINDOWS_DICTATION_SETTING_IDS = new Set(
 
 export const SETTINGS_INDEX: SettingsEntry[] = [
   ...TOOL_SETTINGS_INDEX,
+  {
+    id: "browser-downloads",
+    section: "tools",
+    get label() {
+      return t("Allow browser downloads");
+    },
+    keywords: "browser downloads media files save block allow tarayıcı indirme",
+  },
   ...GENERAL_SETTINGS_INDEX,
   {
     id: "privacy-policy",

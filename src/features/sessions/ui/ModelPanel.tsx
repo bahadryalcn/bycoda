@@ -3,7 +3,10 @@ import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode
 import { useT } from "../../../shared/i18n";
 import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
-import { RefreshCw, Settings } from "../../../shared/ui/icons";
+import { Spinner } from "../../../shared/ui/Spinner";
+import { Check, RefreshCw, Settings } from "../../../shared/ui/icons";
+import { Text } from "../../../shared/ui/Text";
+import { LimitAlertIcon } from "./ModelAccountIdentity";
 import { Popover } from "../../../shared/ui/Popover";
 import {
   DEFAULT_PROVIDER_ACCOUNT_ID,
@@ -80,6 +83,9 @@ export function ModelPanel({
   settings,
   showProviderSettings = true,
   modelAssist,
+  agentsAlert,
+  initialSettingsTab,
+  sendGuard,
   onDismiss,
 }: {
   anchor: { current: HTMLButtonElement | null };
@@ -109,6 +115,16 @@ export function ModelPanel({
     contextUsage?: AssistContextUsage;
     sessionUsage?: AssistSessionUsage;
   };
+  /** Exclamation badge on the Agents tab when Advisor or Subagents hit limit. */
+  agentsAlert?: boolean;
+  /** Tab to open on initially (e.g. "agents" when only Advisor needs change on send). */
+  initialSettingsTab?: "settings" | "agents";
+  /** Guided send-block status shown quietly in the existing footer strip. */
+  sendGuard?: {
+    mainBlocked: boolean;
+    advisorBlocked: boolean;
+    onSendReady?: () => void;
+  };
   onDismiss: (reason: "outside" | "escape") => void;
 }) {
   const t = useT();
@@ -116,6 +132,14 @@ export function ModelPanel({
   const isRemoteSource = Boolean(source.id);
   const [explained, setExplained] = useState<ModelSetting | null>(null);
   const [editingSubagents, setEditingSubagents] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<"settings" | "agents">(
+    initialSettingsTab ?? "settings",
+  );
+  const [seenInitialTab, setSeenInitialTab] = useState(initialSettingsTab);
+  if (initialSettingsTab !== seenInitialTab) {
+    setSeenInitialTab(initialSettingsTab);
+    if (initialSettingsTab) setSettingsTab(initialSettingsTab);
+  }
   const content = useRef<HTMLDivElement>(null);
   const restoreSubagents = useRef(false);
   const subagents = editingSubagents ? settings?.settings.find(isSubagentSetting) : undefined;
@@ -252,6 +276,9 @@ export function ModelPanel({
             <ModelSettingsColumn
               {...settings}
               limitReason={accountUsage.limitReason}
+              activeTab={settingsTab}
+              onTabChange={setSettingsTab}
+              agentsAlert={agentsAlert}
               conversationSettings={conversationSettings}
               onExplain={setExplained}
               onEditSubagents={() => setEditingSubagents(true)}
@@ -260,7 +287,11 @@ export function ModelPanel({
           ) : null}
         </div>
       </div>
-      {settings || isRemoteSource || (modelAssist && browser.models.length >= 2) ? (
+      {settings ||
+      isRemoteSource ||
+      accountUsage.hasUsageSource ||
+      sendGuard ||
+      (modelAssist && browser.models.length >= 2) ? (
         <ModelSettingHelp
           setting={explained}
           settings={settings?.settings ?? []}
@@ -278,8 +309,81 @@ export function ModelPanel({
               </Badge>
             ) : undefined
           }
+          statusNotice={
+            sendGuard ? (
+              sendGuard.mainBlocked && sendGuard.advisorBlocked ? (
+                <>
+                  <LimitAlertIcon size="sm" />
+                  <Text size="caption" tone="secondary" truncate className="min-w-0">
+                    {t("Change main model and Advisor to send")}
+                  </Text>
+                  {settingsTab !== "agents" ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      shape="pill"
+                      type="button"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => setSettingsTab("agents")}
+                    >
+                      {t("Agents")}
+                    </Button>
+                  ) : null}
+                </>
+              ) : sendGuard.mainBlocked ? (
+                <>
+                  <LimitAlertIcon size="sm" />
+                  <Text size="caption" tone="secondary" truncate className="min-w-0">
+                    {t("Choose another model to send")}
+                  </Text>
+                </>
+              ) : sendGuard.advisorBlocked ? (
+                <>
+                  <LimitAlertIcon size="sm" />
+                  <Text size="caption" tone="secondary" truncate className="min-w-0">
+                    {t("Change or turn off Advisor to send")}
+                  </Text>
+                  {settingsTab !== "agents" ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      shape="pill"
+                      type="button"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => setSettingsTab("agents")}
+                    >
+                      {t("Agents")}
+                    </Button>
+                  ) : null}
+                </>
+              ) : (
+                <>
+                  <Check className="icon-xs shrink-0" tone="success" aria-hidden />
+                  <Text size="caption" tone="neutral" weight="medium" truncate className="min-w-0">
+                    {t("Ready to send")}
+                  </Text>
+                  {sendGuard.onSendReady ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      shape="pill"
+                      type="button"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => {
+                        onDismiss("outside");
+                        sendGuard.onSendReady?.();
+                      }}
+                    >
+                      {t("Send")}
+                    </Button>
+                  ) : null}
+                </>
+              )
+            ) : undefined
+          }
           trailing={
             isRemoteSource ||
+            accountUsage.hasUsageSource ||
             showProviderSettings ||
             (modelAssist && browser.models.length >= 2) ? (
               <span className="flex shrink-0 items-center gap-0.5">
@@ -295,7 +399,9 @@ export function ModelPanel({
                       buildModelAssistDraft({
                         currentHarness: modelAssist.harness,
                         currentModelId: modelAssist.model,
-                        models: browser.models,
+                        models: browser.models.filter(
+                          (item) => !browser.modelLimitReason?.(item as AccountModelChoice),
+                        ),
                         draftText: modelAssist.getDraftText?.() ?? modelAssist.draftText,
                         contextUsage: modelAssist.contextUsage,
                         sessionUsage: modelAssist.sessionUsage,
@@ -308,7 +414,8 @@ export function ModelPanel({
                         (item) =>
                           item.harness === chosen.harness &&
                           item.id === chosen.id &&
-                          ("accountId" in item ? item.accountId : undefined) === chosen.accountId,
+                          ("accountId" in item ? item.accountId : undefined) === chosen.accountId &&
+                          !browser.modelLimitReason?.(item as AccountModelChoice),
                       );
                     }}
                     onApply={(choiceId, snapshot) => {
@@ -324,18 +431,26 @@ export function ModelPanel({
                     }}
                   />
                 ) : null}
-                {isRemoteSource ? (
+                {isRemoteSource || accountUsage.hasUsageSource ? (
                   <Button
                     iconOnly
                     variant="ghost"
                     size="sm"
                     type="button"
-                    label={t("Refresh")}
+                    aria-busy={accountUsage.refreshing || undefined}
+                    label={t("Refresh models and limits")}
                     data-model-refresh
                     onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => source.refresh(browser.harnesses)}
+                    onClick={() => {
+                      accountUsage.refresh();
+                      source.refresh(browser.harnesses);
+                    }}
                   >
-                    <RefreshCw className="icon-sm" strokeWidth={1.5} />
+                    {accountUsage.refreshing ? (
+                      <Spinner size="sm" />
+                    ) : (
+                      <RefreshCw className="icon-sm" strokeWidth={1.5} />
+                    )}
                   </Button>
                 ) : null}
                 {showProviderSettings ? (

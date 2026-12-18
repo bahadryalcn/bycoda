@@ -10,6 +10,7 @@ import { InlineError } from "../../../../shared/ui/InlineError";
 import { Skeleton } from "../../../../shared/ui/Skeleton";
 import { SkeletonList } from "../../../../shared/ui/SkeletonList";
 import { StatusDot } from "../../../../shared/ui/StatusDot";
+import { Surface } from "../../../../shared/ui/Surface";
 import { TextField } from "../../../../shared/ui/TextField";
 import type { SocialClient } from "../../model/socialClient";
 import { FailureState } from "../../../../shared/ui/FailureState";
@@ -248,6 +249,29 @@ export function ConversationView({
           ) : null}
         </div>
       </header>
+      {item && conversation.kind === "comment" ? (
+        <Surface variant="inset" padding="sm">
+          <div className="inbox-post-context">
+            <div className="inbox-post-context-label">
+              <PlatformIcon platform={item.platform} className="icon-xs" />
+              <Text as="span" size="caption" tone="muted" weight="medium" leading="inherit">
+                {t("Comment on post")}
+              </Text>
+              <Text as="span" size="caption" tone="muted" leading="inherit" aria-hidden="true">
+                ·
+              </Text>
+              <Text as="span" size="caption" tone="muted" leading="inherit" truncate>
+                {accountName || channelName(item.platform)}
+              </Text>
+            </div>
+            {item.title ? (
+              <Text as="p" size="secondary" tone="primary" leading="snug" truncate>
+                {item.title}
+              </Text>
+            ) : null}
+          </div>
+        </Surface>
+      ) : null}
       {item?.platform === "linkedin" &&
       conversation.kind === "comment" &&
       conversation.platformThreadId.startsWith("urn:li:comment:") ? (

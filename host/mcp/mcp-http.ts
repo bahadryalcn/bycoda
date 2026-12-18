@@ -1,6 +1,7 @@
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { HostSessionSummary } from "../../src/features/connections/model/protocol";
 import type { LocalSessionLocator } from "../../src/features/sessions/model/localSessionReference";
+import type { AgentQuotaCapabilities } from "../delegation/service";
 import type { AgentRole } from "../delegation/tools";
 import type { RuntimeLogAccess } from "../execution/runtime-log-tools";
 import type { RuntimeLogsService } from "../execution/runtime-logs";
@@ -46,6 +47,10 @@ export type McpHttpOptions = {
   conversationAccess: RuntimeLogAccess;
   conversationDesktop: Parameters<typeof conversationExternalMcp>[2];
   delegateModelCount?: (caller: { sessionId: string; projectId: string }) => Promise<number>;
+  agentCapabilities?: (caller: {
+    sessionId: string;
+    projectId: string;
+  }) => Promise<AgentQuotaCapabilities>;
   agentRole: (sessionId: string) => Promise<AgentRole>;
   /** The Host's one delegation reading (`ConversationDelegation.mcpDelegation`). */
   mcpDelegation: (

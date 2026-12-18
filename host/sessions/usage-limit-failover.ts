@@ -294,10 +294,7 @@ export function createUsageLimitFailover(ports: UsageLimitFailoverPorts) {
     const commandId = `usage-limit-failover:${id}:${randomUUID()}`;
     await ports.withWriters(id, () =>
       whileLimited(id, limit, async (current) => {
-        await note(
-          current,
-          `Usage limit reached. Continuing on ${targetLabel(target, accounts, catalog)}.`,
-        );
+        await note(current, `Continuing on ${targetLabel(target, accounts, catalog)}.`);
         await engine.command({
           type: "configure",
           commandId: `${commandId}:configure`,

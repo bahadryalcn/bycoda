@@ -55,6 +55,7 @@ vi.mock("../accounts/AccountsScreen", async () => {
   };
 });
 vi.mock("../content/ContentScreen", () => ({ ContentScreen: () => null }));
+vi.mock("../analytics/AnalyticsScreen", () => ({ AnalyticsScreen: () => null }));
 vi.mock("../audience/AudienceScreen", () => ({ AudienceScreen: () => null }));
 vi.mock("../inbox/InboxScreen", () => ({ InboxScreen: () => null }));
 // Exercise real shell + settings composition; observe the source at the picker's public boundary.

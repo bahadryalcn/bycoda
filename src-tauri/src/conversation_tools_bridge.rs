@@ -579,6 +579,10 @@ fn kind_open<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error>
     deserialize_kind(d, "open")
 }
 
+fn kind_system<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    deserialize_kind(d, "system")
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct DesktopLaunchApprovalOperation {
@@ -620,6 +624,8 @@ struct DesktopWindowApproval {
     action: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     position: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    monitor: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     x: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -671,6 +677,19 @@ struct DesktopOpenApproval {
     target: String,
 }
 
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DesktopSystemApproval {
+    #[serde(deserialize_with = "kind_system")]
+    kind: String,
+    request_id: String,
+    action: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    level: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    muted: Option<bool>,
+}
+
 /// Untagged retains the original ref-action byte order/hash without adding a
 /// discriminator. New targets have explicit kinds and no fabricated refs.
 #[derive(Deserialize, Serialize)]
@@ -683,6 +702,7 @@ enum DesktopApprovalOperation {
     Window(DesktopWindowApproval),
     Pointer(Box<DesktopPointerApproval>),
     Open(DesktopOpenApproval),
+    System(DesktopSystemApproval),
 }
 
 #[derive(Deserialize)]
@@ -1212,26 +1232,33 @@ fn desktop_action_approval(request: &Value, now: u64) -> Result<DesktopActionApp
                     | "move"
                     | "resize"
                     | "snap"
+                    | "move-to-monitor"
             ) {
                 return Err("Unsupported desktop window action approval".into());
             }
-            let position_ok = if operation.action == "snap" {
-                operation.position.as_deref().is_some_and(|position| {
-                    matches!(
-                        position,
-                        "left"
-                            | "right"
-                            | "top"
-                            | "bottom"
-                            | "top-left"
-                            | "top-right"
-                            | "bottom-left"
-                            | "bottom-right"
-                            | "center"
-                    )
-                })
+            let valid_position = |position: &str| {
+                matches!(
+                    position,
+                    "left"
+                        | "right"
+                        | "top"
+                        | "bottom"
+                        | "top-left"
+                        | "top-right"
+                        | "bottom-left"
+                        | "bottom-right"
+                        | "center"
+                )
+            };
+            let position_ok = match operation.action.as_str() {
+                "snap" => operation.position.as_deref().is_some_and(valid_position),
+                "move-to-monitor" => operation.position.as_deref().is_none_or(valid_position),
+                _ => operation.position.is_none(),
+            };
+            let monitor_ok = if operation.action == "move-to-monitor" {
+                operation.monitor.is_some_and(|monitor| monitor <= 16)
             } else {
-                operation.position.is_none()
+                operation.monitor.is_none()
             };
             let move_ok = if operation.action == "move" {
                 operation.x.is_some_and(|x| (-32768..=32768).contains(&x))
@@ -1249,7 +1276,7 @@ fn desktop_action_approval(request: &Value, now: u64) -> Result<DesktopActionApp
             } else {
                 operation.width.is_none() && operation.height.is_none()
             };
-            if !position_ok || !move_ok || !resize_ok {
+            if !position_ok || !monitor_ok || !move_ok || !resize_ok {
                 return Err("Desktop window settings do not match the reviewed action".into());
             }
         }
@@ -1329,6 +1356,15 @@ fn desktop_action_approval(request: &Value, now: u64) -> Result<DesktopActionApp
                         })
                         && operation.keys.is_none()
                 }
+                "paste" => {
+                    (has_xy || no_xy)
+                        && no_to_xy
+                        && no_scroll
+                        && operation.text.as_ref().is_some_and(|text| {
+                            text.chars().count() <= 10000 && !text.contains('\0')
+                        })
+                        && operation.keys.is_none()
+                }
                 "press" => {
                     no_xy
                         && no_to_xy
@@ -1351,6 +1387,21 @@ fn desktop_action_approval(request: &Value, now: u64) -> Result<DesktopActionApp
                 || !plain(&operation.target, 2048)
             {
                 return Err("Invalid exact desktop open target".into());
+            }
+        }
+        DesktopApprovalOperation::System(operation) => {
+            if operation.kind != "system" || !plain(&operation.request_id, 200) {
+                return Err("Invalid exact desktop system operation".into());
+            }
+            let action_ok = match operation.action.as_str() {
+                "set-volume" | "set-brightness" => {
+                    operation.level.is_some_and(|level| level <= 100) && operation.muted.is_none()
+                }
+                "set-mute" => operation.muted.is_some() && operation.level.is_none(),
+                _ => return Err("Unsupported desktop system action approval".into()),
+            };
+            if !action_ok {
+                return Err("Desktop system settings do not match the reviewed action".into());
             }
         }
         DesktopApprovalOperation::Ref(operation) => {
@@ -1517,15 +1568,19 @@ fn desktop_action_approval(request: &Value, now: u64) -> Result<DesktopActionApp
         literal(&operation.request_id), operation.text.as_ref().map(|text| literal(text)).unwrap_or_else(|| "(none)".into()), input.operation_hash,
       ),
       DesktopApprovalOperation::Window(operation) => {
-        let details = if let Some(position) = &operation.position {
-            format!("\nSnap position: {}", literal(position))
-        } else if let (Some(x), Some(y)) = (operation.x, operation.y) {
-            format!("\nMove to: ({x}, {y})")
-        } else if let (Some(width), Some(height)) = (operation.width, operation.height) {
-            format!("\nResize to: {width}x{height}")
-        } else {
-            String::new()
-        };
+        let mut details = String::new();
+        if let Some(monitor) = operation.monitor {
+            details.push_str(&format!("\nMonitor: {monitor}"));
+        }
+        if let Some(position) = &operation.position {
+            details.push_str(&format!("\nSnap position: {}", literal(position)));
+        }
+        if let (Some(x), Some(y)) = (operation.x, operation.y) {
+            details.push_str(&format!("\nMove to: ({x}, {y})"));
+        }
+        if let (Some(width), Some(height)) = (operation.width, operation.height) {
+            details.push_str(&format!("\nResize to: {width}x{height}"));
+        }
         format!(
             "Review this exact desktop window action. Approval applies once to this operation only.\n\nHost: {}\n{}\nProject: {}\nApplication: {}\nWindow: {}\nAction: {}{}\nInput mode: PHYSICAL — may move, resize, focus or close the window\nRequest: {}\n\nOperation SHA-256: {}",
             literal(&environment_id), subject_context, project, literal(&operation.app), literal(&operation.window_id), literal(&operation.action), details, literal(&operation.request_id), input.operation_hash,
@@ -1589,6 +1644,31 @@ fn desktop_action_approval(request: &Value, now: u64) -> Result<DesktopActionApp
         "Review this exact desktop open request. Approval applies once to this operation only.\n\nHost: {}\n{}\nProject: {}\nAction: OPEN — opens the reviewed file, folder or URL with the system default handler\nTarget (JSON literal): {}\nRequest: {}\n\nOperation SHA-256: {}",
         literal(&environment_id), subject_context, project, literal(&operation.target), literal(&operation.request_id), input.operation_hash,
       ),
+      DesktopApprovalOperation::System(operation) => {
+        let details = match operation.action.as_str() {
+            "set-volume" => format!(
+                "\nLevel: {}%\nConsequence: Change the system audio volume to the reviewed percentage.",
+                operation.level.unwrap_or_default(),
+            ),
+            "set-brightness" => format!(
+                "\nLevel: {}%\nConsequence: Change the display brightness to the reviewed percentage.",
+                operation.level.unwrap_or_default(),
+            ),
+            "set-mute" => {
+                let muted = operation.muted.unwrap_or(false);
+                format!(
+                    "\nMuted: {}\nConsequence: {} system audio.",
+                    muted,
+                    if muted { "Mute" } else { "Unmute" },
+                )
+            }
+            _ => String::new(),
+        };
+        format!(
+            "Review this exact desktop system setting change. Approval applies once to this operation only.\n\nHost: {}\n{}\nProject: {}\nAction: {}{}\nRequest: {}\n\nOperation SHA-256: {}",
+            literal(&environment_id), subject_context, project, literal(&operation.action), details, literal(&operation.request_id), input.operation_hash,
+        )
+      }
     };
     let confirm = match operation {
         DesktopApprovalOperation::App(_) => "Allow this application",
@@ -2287,8 +2367,21 @@ mod tests {
                 r#"{"kind":"window","requestId":"w-5","app":"Editor","windowId":"win-1","action":"resize","width":1280,"height":720}"#,
                 vec!["resize", "Resize to: 1280x720"],
             ),
+            (
+                r#"{"kind":"window","requestId":"w-6","app":"Editor","windowId":"win-1","action":"move-to-monitor","monitor":1}"#,
+                vec!["move-to-monitor", "Monitor: 1"],
+            ),
+            (
+                r#"{"kind":"window","requestId":"w-7","app":"Editor","windowId":"win-1","action":"move-to-monitor","position":"right","monitor":2}"#,
+                vec!["move-to-monitor", "Monitor: 2", "Snap position: \"right\""],
+            ),
         ] {
             let operation: Value = serde_json::from_str(canonical).unwrap();
+            let serialized_canonical = serde_json::to_string(
+                &serde_json::from_value::<DesktopApprovalOperation>(operation.clone()).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(serialized_canonical, canonical);
             let mut request = desktop_approval_fixture();
             request["input"] =
                 json!({"operation": operation, "operationHash": canonical_hash(canonical)});
@@ -2308,6 +2401,14 @@ mod tests {
             json!({"kind":"window","requestId":"w","app":"Editor","windowId":"win-1","action":"hide"}),
             json!({"kind":"window","requestId":"w","app":"Editor","windowId":"win-1","action":"snap"}),
             json!({"kind":"window","requestId":"w","app":"Editor","windowId":"win-1","action":"snap","position":"diagonal"}),
+            json!({"kind":"window","requestId":"w","app":"Editor","windowId":"win-1","action":"snap","position":"left","monitor":0}),
+            json!({"kind":"window","requestId":"w","app":"Editor","windowId":"win-1","action":"move-to-monitor"}),
+            json!({"kind":"window","requestId":"w","app":"Editor","windowId":"win-1","action":"move-to-monitor","monitor":17}),
+            json!({"kind":"window","requestId":"w","app":"Editor","windowId":"win-1","action":"move-to-monitor","monitor":-1}),
+            json!({"kind":"window","requestId":"w","app":"Editor","windowId":"win-1","action":"move-to-monitor","monitor":0,"position":"diagonal"}),
+            json!({"kind":"window","requestId":"w","app":"Editor","windowId":"win-1","action":"move-to-monitor","monitor":0,"x":10,"y":20}),
+            json!({"kind":"window","requestId":"w","app":"Editor","windowId":"win-1","action":"move-to-monitor","monitor":0,"width":800,"height":600}),
+            json!({"kind":"window","requestId":"w","app":"Editor","windowId":"win-1","action":"focus","monitor":0}),
             json!({"kind":"window","requestId":"w","app":"Editor","windowId":"win-1","action":"focus","position":"left"}),
             json!({"kind":"window","requestId":"w","app":"Editor","windowId":"win-1","action":"focus","position":Value::Null}),
             json!({"kind":"window","requestId":"w","app":"Editor","windowId":"win-1","action":"move","x":10}),
@@ -2365,6 +2466,19 @@ mod tests {
                 r#"{"kind":"pointer","requestId":"p-6","target":"window","app":"Editor","windowId":"win-1","action":"press","keys":"Ctrl+S"}"#,
                 vec!["press", "Keys (JSON literal): \"Ctrl+S\""],
             ),
+            (
+                r#"{"kind":"pointer","requestId":"p-7","target":"window","app":"Editor","windowId":"win-1","action":"paste","text":"hello paste"}"#,
+                vec!["paste", "Text (JSON literal): \"hello paste\""],
+            ),
+            (
+                r#"{"kind":"pointer","requestId":"p-8","target":"screen","monitor":0,"action":"paste","x":"0.5000","y":"0.2500","text":"placed text"}"#,
+                vec![
+                    "monitor 0",
+                    "paste",
+                    "Coordinates: (\"0.5000\", \"0.2500\")",
+                    "Text (JSON literal): \"placed text\"",
+                ],
+            ),
         ] {
             let operation: Value = serde_json::from_str(canonical).unwrap();
             let serialized_canonical = serde_json::to_string(
@@ -2408,6 +2522,15 @@ mod tests {
             json!({"kind":"pointer","requestId":"p","target":"screen","action":"type"}),
             json!({"kind":"pointer","requestId":"p","target":"screen","action":"type","text":"bad\0nul"}),
             json!({"kind":"pointer","requestId":"p","target":"screen","action":"type","text":"hi","x":"0.5000","y":"0.5000"}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"paste"}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"paste","text":"bad\0nul"}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"paste","text":"a".repeat(10001)}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"paste","x":"0.5000","text":"hi"}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"paste","x":"0.5","y":"0.2500","text":"hi"}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"paste","toX":"0.8000","toY":"0.9000","text":"hi"}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"paste","direction":"down","text":"hi"}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"paste","amount":3,"text":"hi"}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"paste","keys":"Ctrl+V","text":"hi"}),
             json!({"kind":"pointer","requestId":"p","target":"screen","action":"press"}),
             json!({"kind":"pointer","requestId":"p","target":"screen","action":"press","keys":"Ctrl\nS"}),
             json!({"kind":"pointer","requestId":"p","target":"screen","action":"press","keys":"Enter","text":"extra"}),
@@ -2479,6 +2602,103 @@ mod tests {
                 desktop_action_approval(&invalid, 10).is_err(),
                 "Accepted invalid open op: {}",
                 invalid["input"]["operation"]
+            );
+        }
+    }
+    #[test]
+    fn desktop_system_approval_matches_canonical_order_and_rejects_mismatched_fields() {
+        let canonical_hash =
+            |canonical: &str| format!("{:x}", Sha256::digest(canonical.as_bytes()));
+        for (canonical, required) in [
+            (
+                r#"{"kind":"system","requestId":"sys-1","action":"set-volume","level":65}"#,
+                vec!["set-volume", "Level: 65%", "audio volume"],
+            ),
+            (
+                r#"{"kind":"system","requestId":"sys-2","action":"set-volume","level":0}"#,
+                vec!["set-volume", "Level: 0%"],
+            ),
+            (
+                r#"{"kind":"system","requestId":"sys-3","action":"set-brightness","level":100}"#,
+                vec!["set-brightness", "Level: 100%", "display brightness"],
+            ),
+            (
+                r#"{"kind":"system","requestId":"sys-4","action":"set-mute","muted":true}"#,
+                vec!["set-mute", "Muted: true", "Mute system audio."],
+            ),
+            (
+                r#"{"kind":"system","requestId":"sys-5","action":"set-mute","muted":false}"#,
+                vec!["set-mute", "Muted: false", "Unmute system audio."],
+            ),
+        ] {
+            let operation: Value = serde_json::from_str(canonical).unwrap();
+            let serialized_canonical = serde_json::to_string(
+                &serde_json::from_value::<DesktopApprovalOperation>(operation.clone()).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(serialized_canonical, canonical);
+            let mut request = desktop_approval_fixture();
+            request["input"] = json!({
+                "operation": operation,
+                "operationHash": canonical_hash(canonical),
+            });
+            let approval = desktop_action_approval(&request, 10).unwrap();
+            for text in required {
+                assert!(
+                    approval.message.contains(text),
+                    "Missing displayed field {text} in {}",
+                    approval.message
+                );
+            }
+            let mut tampered = request.clone();
+            tampered["input"]["operation"]["requestId"] = json!("tampered");
+            assert!(desktop_action_approval(&tampered, 10).is_err());
+        }
+        let bidi_op =
+            json!({"kind":"system","requestId":"sys-\u{202e}1","action":"set-mute","muted":true});
+        let bidi_canonical = serde_json::to_string(
+            &serde_json::from_value::<DesktopApprovalOperation>(bidi_op.clone()).unwrap(),
+        )
+        .unwrap();
+        let mut bidi_request = desktop_approval_fixture();
+        bidi_request["input"] = json!({
+            "operation": bidi_op,
+            "operationHash": canonical_hash(&bidi_canonical),
+        });
+        let bidi_approval = desktop_action_approval(&bidi_request, 10).unwrap();
+        assert!(bidi_approval.message.contains("sys-\\u202e1"));
+        assert!(!bidi_approval.message.contains('\u{202e}'));
+
+        for invalid_op in [
+            json!({"kind":"system","requestId":"s","action":"set-volume"}),
+            json!({"kind":"system","requestId":"s","action":"set-volume","level":101}),
+            json!({"kind":"system","requestId":"s","action":"set-volume","level":-1}),
+            json!({"kind":"system","requestId":"s","action":"set-volume","level":50,"muted":false}),
+            json!({"kind":"system","requestId":"s","action":"set-volume","muted":true}),
+            json!({"kind":"system","requestId":"s","action":"set-brightness"}),
+            json!({"kind":"system","requestId":"s","action":"set-brightness","level":101}),
+            json!({"kind":"system","requestId":"s","action":"set-brightness","level":80,"muted":false}),
+            json!({"kind":"system","requestId":"s","action":"set-mute"}),
+            json!({"kind":"system","requestId":"s","action":"set-mute","muted":true,"level":50}),
+            json!({"kind":"system","requestId":"s","action":"set-mute","level":0}),
+            json!({"kind":"system","requestId":"s","action":"set-mute","muted":Value::Null}),
+            json!({"kind":"system","requestId":"s","action":"sleep"}),
+            json!({"kind":"system","requestId":"","action":"set-mute","muted":true}),
+            json!({"kind":"system","requestId":"s","action":"set-mute","muted":true,"approved":true}),
+        ] {
+            let mut request = desktop_approval_fixture();
+            let hash = if let Ok(canonical) =
+                serde_json::from_value::<DesktopApprovalOperation>(invalid_op.clone())
+            {
+                canonical_hash(&serde_json::to_string(&canonical).unwrap())
+            } else {
+                "a".repeat(64)
+            };
+            request["input"] = json!({"operation": invalid_op, "operationHash": hash});
+            assert!(
+                desktop_action_approval(&request, 10).is_err(),
+                "Accepted invalid system op: {}",
+                request["input"]["operation"]
             );
         }
     }

@@ -1,0 +1,534 @@
+import { useEffect, useState } from "react";
+import { formatNumber, t } from "../../../../shared/i18n";
+import { Badge } from "../../../../shared/ui/Badge";
+import { Button } from "../../../../shared/ui/Button";
+import { useConfirm } from "../../../../shared/ui/ConfirmDialog";
+import { EmptyState } from "../../../../shared/ui/EmptyState";
+import { Heading } from "../../../../shared/ui/Heading";
+import { ArrowLeft } from "../../../../shared/ui/icons";
+import { InlineError, InlineMessage } from "../../../../shared/ui/InlineError";
+import { Select } from "../../../../shared/ui/Select";
+import { Skeleton } from "../../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../../shared/ui/SkeletonList";
+import { DataTable, DataTableRow } from "../../../../shared/ui/SortableDataTable";
+import { StatusDot } from "../../../../shared/ui/StatusDot";
+import { Switch } from "../../../../shared/ui/Switch";
+import { Text } from "../../../../shared/ui/Text";
+import { presentRemoteError } from "../../../connections/public/remoteFailure";
+import type { CaptureRule } from "../../model/audience";
+import type { Capability, SocialAccount, SocialRule } from "../../model/social";
+import type { SocialClient } from "../../model/socialClient";
+import { accountHealth } from "../accounts/accountsModel";
+import { captureSourceLabel } from "../audience/findPeopleSource";
+import { PlatformMark } from "../common/PlatformIcon";
+import type { SocialScreenProps } from "../shell/screens";
+import "./inbox.css";
+
+const MAX_CAPTURE_PAGES = 200;
+const MAX_CHIPS = 3;
+
+export type AutomationsViewProps = {
+  client: SocialClient;
+  accounts: readonly SocialAccount[];
+  capabilities?: Record<string, Capability[]>;
+  onBack: () => void;
+  onNavigate: SocialScreenProps["onNavigate"];
+};
+
+type CaptureListPage = { items: CaptureRule[]; next?: string };
+
+type AutomationRow =
+  | {
+      kind: "reply";
+      key: string;
+      id: string;
+      name: string;
+      accountId: string;
+      enabled: boolean;
+      rule: SocialRule;
+    }
+  | {
+      kind: "capture";
+      key: string;
+      id: string;
+      name: string;
+      accountId: string;
+      enabled: boolean;
+      rule: CaptureRule;
+    };
+
+type AccountIssue = {
+  tone: "danger" | "warning";
+  accountId: string;
+  message: string;
+};
+
+async function readAllCaptureRules(client: SocialClient): Promise<CaptureRule[]> {
+  const items: CaptureRule[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < MAX_CAPTURE_PAGES; page += 1) {
+    const result = cursor
+      ? await client.request<CaptureListPage>("captureRules.list", { cursor })
+      : await client.request<CaptureListPage>("captureRules.list");
+    items.push(...(result?.items ?? []));
+    if (!result?.next || result.next === cursor) break;
+    cursor = result.next;
+  }
+  return items;
+}
+
+function replyModeText(mode: SocialRule["mode"]): string {
+  switch (mode) {
+    case "draft":
+      return t("Draft for review");
+    case "approval":
+      return t("Ask me first");
+    case "automatic":
+      return t("Automatic");
+  }
+}
+
+function replyTriggerText(trigger: SocialRule["trigger"]): string {
+  return trigger === "comment" ? t("Comments") : t("Messages");
+}
+
+function captureActionText(rule: CaptureRule): string {
+  if (rule.action?.kind === "tag") return t("Adds tag {p0}", { p0: rule.action.tag });
+  if (rule.action?.kind === "enroll") return t("Starts outreach sequence");
+  return t("Adds to list");
+}
+
+function ruleChips(row: AutomationRow): string[] {
+  const raw =
+    row.kind === "reply"
+      ? [...row.rule.topics, ...row.rule.answers.map((answer) => answer.keyword)]
+      : [
+          ...(row.rule.filter.keywords ?? []),
+          ...("query" in row.rule.source && row.rule.source.query ? [row.rule.source.query] : []),
+          ...("handle" in row.rule.source && row.rule.source.handle
+            ? [`@${row.rule.source.handle}`]
+            : []),
+        ];
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const entry of raw) {
+    const trimmed = entry.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLocaleLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(trimmed);
+  }
+  return unique;
+}
+
+function automationAccountIssue(
+  account: SocialAccount | undefined,
+  capabilities: readonly Pick<Capability, "status">[],
+  now: number,
+): AccountIssue | undefined {
+  if (!account) return undefined;
+  const health = accountHealth({ account, capabilities, needsHuman: false, now });
+  if (health.status === "error") {
+    return {
+      tone: "danger",
+      accountId: account.id,
+      message: t("{p0} needs reconnection before this automation can run.", { p0: account.name }),
+    };
+  }
+  if (!account.connected) {
+    return {
+      tone: "danger",
+      accountId: account.id,
+      message: t("{p0} is disconnected, so this automation cannot run right now.", {
+        p0: account.name,
+      }),
+    };
+  }
+  if (account.paused) {
+    return {
+      tone: "warning",
+      accountId: account.id,
+      message: t("{p0} is paused, so this automation cannot run right now.", { p0: account.name }),
+    };
+  }
+  return undefined;
+}
+
+/**
+ * Unified control room for reply rules and capture rules across every connected account.
+ * Fetches rules only while mounted and surfaces account health blockers directly beneath affected rows.
+ */
+export function AutomationsView({
+  client,
+  accounts,
+  capabilities,
+  onBack,
+  onNavigate,
+}: AutomationsViewProps) {
+  const [replyRules, setReplyRules] = useState<SocialRule[]>([]);
+  const [captureRules, setCaptureRules] = useState<CaptureRule[]>([]);
+  const [snapshotAccounts, setSnapshotAccounts] = useState<SocialAccount[]>([]);
+  const [snapshotCapabilities, setSnapshotCapabilities] = useState<Record<string, Capability[]>>(
+    {},
+  );
+  const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
+  const [loadProblem, setLoadProblem] = useState<{ title: string; details?: string }>();
+  const [actionProblem, setActionProblem] = useState<{ title: string; details?: string }>();
+  const [busyKey, setBusyKey] = useState<string>();
+  const [accountFilter, setAccountFilter] = useState("");
+  const [openedAt] = useState(() => Date.now());
+  const confirmation = useConfirm();
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Reads reply rules and capture rules from the Host only while AutomationsView is mounted; `alive` ignores results that settle after unmount.
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    setLoadProblem(undefined);
+    void Promise.allSettled([
+      client.sectionSnapshot({ section: "rules" }),
+      readAllCaptureRules(client),
+    ]).then(([rulesResult, captureResult]) => {
+      if (!alive) return;
+      let firstError: unknown;
+      if (rulesResult.status === "fulfilled") {
+        const snap = rulesResult.value.snapshot;
+        setReplyRules(snap?.rules ?? []);
+        if (snap?.accounts) setSnapshotAccounts(snap.accounts);
+        if (snap?.capabilities) setSnapshotCapabilities(snap.capabilities);
+      } else {
+        firstError ??= rulesResult.reason;
+      }
+      if (captureResult.status === "fulfilled") {
+        setCaptureRules(captureResult.value);
+      } else {
+        firstError ??= captureResult.reason;
+      }
+      if (firstError !== undefined) {
+        setLoadProblem({
+          title: t("Some automations could not be loaded. Try again."),
+          details: presentRemoteError(firstError, { explicit: true }),
+        });
+      }
+      setLoading(false);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [attempt, client]);
+
+  const reload = () => setAttempt((value) => value + 1);
+  const resolvedAccounts = accounts.length > 0 ? accounts : snapshotAccounts;
+  const resolvedCapabilities = capabilities ?? snapshotCapabilities;
+  const accountById = new Map(resolvedAccounts.map((account) => [account.id, account]));
+
+  const allRows: AutomationRow[] = [
+    ...replyRules.map((rule): AutomationRow => ({
+      kind: "reply",
+      key: `reply:${rule.id}`,
+      id: rule.id,
+      name: rule.name,
+      accountId: rule.accountId,
+      enabled: rule.enabled,
+      rule,
+    })),
+    ...captureRules.map((rule): AutomationRow => ({
+      kind: "capture",
+      key: `capture:${rule.id}`,
+      id: rule.id,
+      name: rule.name,
+      accountId: rule.source.accountId,
+      enabled: rule.enabled,
+      rule,
+    })),
+  ];
+
+  const visibleRows = accountFilter
+    ? allRows.filter((row) => row.accountId === accountFilter)
+    : allRows;
+
+  const activateReplyRule = async (rule: SocialRule) => {
+    const rowKey = `reply:${rule.id}`;
+    setBusyKey(rowKey);
+    setActionProblem(undefined);
+    try {
+      await client.request("automations.activate", {
+        id: rule.id,
+        ...(rule.mode === "automatic" ? { confirm: "ENABLE_AUTOMATIC_REPLIES" } : {}),
+      });
+      setReplyRules((current) =>
+        current.map((item) =>
+          item.id === rule.id ? { ...item, enabled: true, pausedReason: undefined } : item,
+        ),
+      );
+    } catch (reason) {
+      setActionProblem({
+        title: t("The rule could not be changed. Try again."),
+        details: presentRemoteError(reason, { explicit: true }),
+      });
+    } finally {
+      setBusyKey(undefined);
+    }
+  };
+
+  const pauseReplyRule = async (rule: SocialRule) => {
+    const rowKey = `reply:${rule.id}`;
+    setBusyKey(rowKey);
+    setActionProblem(undefined);
+    try {
+      await client.request("automations.pause", { id: rule.id });
+      setReplyRules((current) =>
+        current.map((item) => (item.id === rule.id ? { ...item, enabled: false } : item)),
+      );
+    } catch (reason) {
+      setActionProblem({
+        title: t("The rule could not be changed. Try again."),
+        details: presentRemoteError(reason, { explicit: true }),
+      });
+    } finally {
+      setBusyKey(undefined);
+    }
+  };
+
+  const toggleCaptureRule = async (rule: CaptureRule, enabled: boolean) => {
+    const rowKey = `capture:${rule.id}`;
+    setBusyKey(rowKey);
+    setActionProblem(undefined);
+    try {
+      const updated = await client.request<CaptureRule>("captureRules.setEnabled", {
+        id: rule.id,
+        enabled,
+      });
+      setCaptureRules((current) =>
+        current.map((item) => (item.id === rule.id ? { ...item, ...updated, enabled } : item)),
+      );
+    } catch (reason) {
+      setActionProblem({
+        title: t("The rule could not be changed. Try again."),
+        details: presentRemoteError(reason, { explicit: true }),
+      });
+    } finally {
+      setBusyKey(undefined);
+    }
+  };
+
+  const toggleRow = (row: AutomationRow, enabled: boolean) => {
+    if (row.kind === "capture") {
+      void toggleCaptureRule(row.rule, enabled).catch(() => undefined);
+      return;
+    }
+    if (enabled && row.rule.mode === "automatic") {
+      void confirmation
+        .confirm({
+          title: t("Turn on {p1}?", { p1: row.rule.name }),
+          message: t("This rule sends replies without asking you first."),
+          confirmLabel: t("Turn on rule"),
+          danger: false,
+        })
+        .then((ok) => {
+          if (ok) void activateReplyRule(row.rule).catch(() => undefined);
+        })
+        .catch(() => undefined);
+      return;
+    }
+    if (enabled) void activateReplyRule(row.rule).catch(() => undefined);
+    else void pauseReplyRule(row.rule).catch(() => undefined);
+  };
+
+  const accountOptions = [
+    { value: "", label: t("All accounts") },
+    ...resolvedAccounts.map((account) => ({ value: account.id, label: account.name })),
+  ];
+
+  return (
+    <div className="inbox-automations">
+      <header className="inbox-automations-header">
+        <div className="inbox-automations-title">
+          <Button
+            variant="ghost"
+            size="sm"
+            startIcon={<ArrowLeft className="icon-sm" aria-hidden />}
+            onClick={onBack}
+          >
+            {t("Back to inbox")}
+          </Button>
+          <Heading size="section" level={2}>
+            {t("Automations")}
+          </Heading>
+        </div>
+        <Select
+          label={t("Account")}
+          hideLabel
+          fieldSize="sm"
+          value={accountFilter}
+          options={accountOptions}
+          onValueChange={setAccountFilter}
+        />
+      </header>
+
+      {loadProblem ? (
+        <InlineError
+          details={loadProblem.details}
+          retry={{ label: t("Try again"), pending: loading, onRetry: reload }}
+        >
+          {loadProblem.title}
+        </InlineError>
+      ) : null}
+
+      {actionProblem ? (
+        <InlineError details={actionProblem.details}>{actionProblem.title}</InlineError>
+      ) : null}
+
+      {loading && allRows.length === 0 ? (
+        <Skeleton
+          label={t("Loading automations…")}
+          placeholder={
+            <SkeletonList leading="icon" lines={2} rows={4} trailing="switch" framed seed={12} />
+          }
+        />
+      ) : allRows.length === 0 && !loadProblem ? (
+        <EmptyState
+          kind="empty"
+          context="panel"
+          title={t("No automations yet")}
+          description={t(
+            "Create capture rules in Audience or ask AI in Command to set up reply rules.",
+          )}
+          action={{ label: t("Open Audience"), onClick: () => onNavigate("audience") }}
+          secondaryAction={{ label: t("Open Command"), onClick: () => onNavigate("command") }}
+        />
+      ) : visibleRows.length === 0 ? (
+        <EmptyState
+          kind="filtered"
+          context="panel"
+          description={t("No automations for this account.")}
+          onReset={() => setAccountFilter("")}
+          resetLabel={t("Show all accounts")}
+        />
+      ) : (
+        <DataTable
+          caption={t("Automations")}
+          headers={[
+            { label: t("Automation") },
+            { label: t("Account") },
+            { label: t("Trigger & mode") },
+            { label: t("Status") },
+            { label: t("Active") },
+          ]}
+        >
+          {visibleRows.map((row) => {
+            const account = accountById.get(row.accountId);
+            const accountCapabilities = resolvedCapabilities[row.accountId] ?? [];
+            const issue = automationAccountIssue(account, accountCapabilities, openedAt);
+            const chips = ruleChips(row);
+            const shownChips = chips.slice(0, MAX_CHIPS);
+            const extraChips = chips.length - shownChips.length;
+            const statusTone = issue
+              ? issue.tone === "danger"
+                ? "danger"
+                : "warning"
+              : row.enabled
+                ? "success"
+                : "muted";
+            const statusLabel = issue ? t("Attention") : row.enabled ? t("Active") : t("Paused");
+            const triggerPrimary =
+              row.kind === "reply"
+                ? replyTriggerText(row.rule.trigger)
+                : captureSourceLabel(row.rule.source.kind);
+            const triggerSecondary =
+              row.kind === "reply" ? replyModeText(row.rule.mode) : captureActionText(row.rule);
+            const detail = issue ? (
+              issue.tone === "danger" ? (
+                <InlineError
+                  live="off"
+                  action={{
+                    label: t("Manage account"),
+                    onClick: () => onNavigate("accounts", { accountId: issue.accountId }),
+                  }}
+                >
+                  {issue.message}
+                </InlineError>
+              ) : (
+                <InlineMessage
+                  tone="warning"
+                  live="off"
+                  action={{
+                    label: t("Manage account"),
+                    onClick: () => onNavigate("accounts", { accountId: issue.accountId }),
+                  }}
+                >
+                  {issue.message}
+                </InlineMessage>
+              )
+            ) : undefined;
+
+            return (
+              <DataTableRow
+                key={row.key}
+                detail={detail}
+                cells={[
+                  <div key="name" className="inbox-automation-name">
+                    <Text as="span" size="secondary" weight="medium" tone="primary" truncate>
+                      {row.name}
+                    </Text>
+                    <div className="inbox-automation-chips">
+                      <Badge size="xs" tone={row.kind === "reply" ? "accent" : "info"}>
+                        {row.kind === "reply" ? t("Reply rule") : t("Capture rule")}
+                      </Badge>
+                      {shownChips.map((chip) => (
+                        <Badge key={chip} size="xs" tone="neutral" truncate>
+                          {chip}
+                        </Badge>
+                      ))}
+                      {extraChips > 0 ? (
+                        <Badge size="xs" tone="neutral">
+                          {t("+{p0}", { p0: formatNumber(extraChips) })}
+                        </Badge>
+                      ) : null}
+                    </div>
+                  </div>,
+                  account ? (
+                    <div key="account" className="inbox-automation-account">
+                      <PlatformMark platform={account.platform} size="sm" tooltip />
+                      <Text as="span" size="secondary" tone="primary" truncate>
+                        {account.name}
+                      </Text>
+                    </div>
+                  ) : (
+                    <Text key="account" as="span" size="secondary" tone="muted">
+                      {t("Unknown account")}
+                    </Text>
+                  ),
+                  <div key="trigger" className="inbox-automation-trigger">
+                    <Text as="span" size="secondary" tone="primary">
+                      {triggerPrimary}
+                    </Text>
+                    <Text as="span" size="caption" tone="muted">
+                      {triggerSecondary}
+                    </Text>
+                  </div>,
+                  <span key="status" className="inbox-automation-status">
+                    <StatusDot tone={statusTone} />
+                    <Text as="span" size="caption" tone="secondary">
+                      {statusLabel}
+                    </Text>
+                  </span>,
+                  <Switch
+                    key="active"
+                    aria-label={row.name}
+                    compact
+                    checked={row.enabled}
+                    disabled={busyKey === row.key}
+                    onCheckedChange={(next) => toggleRow(row, next)}
+                  />,
+                ]}
+              />
+            );
+          })}
+        </DataTable>
+      )}
+      {confirmation.dialog}
+    </div>
+  );
+}

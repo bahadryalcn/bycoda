@@ -62,10 +62,22 @@ export function useSessionModelActions({
   const pickRequests = useRef(new Map<string, object>());
   // A pick that waited for a handoff runs the newest handler, not the one that deferred it.
   const latestModelChange = useRef<
-    (sessionId: string, harness: HarnessId, model: string, accountId?: string) => Promise<void>
+    (
+      sessionId: string,
+      harness: HarnessId,
+      model: string,
+      accountId?: string,
+      options?: { skipSwitchRow?: boolean },
+    ) => Promise<void>
   >(async () => undefined);
   const onModelChange = useCallback(
-    async (sessionId: string, harness: HarnessId, model: string, accountId?: string) => {
+    async (
+      sessionId: string,
+      harness: HarnessId,
+      model: string,
+      accountId?: string,
+      options?: { skipSwitchRow?: boolean },
+    ) => {
       const say = (text: string) => {
         enqueueHarnessEvent(sessionId, { type: "status", text });
         flushHarnessEvents();
@@ -82,7 +94,7 @@ export function useSessionModelActions({
         // The handoff owns the provider and account until it ends: keep the pick
         // and apply it afterwards, with a notice that stays in the transcript.
         deferPickUntilHandoffEnds(sessionId, "model", () => {
-          void latestModelChange.current(sessionId, harness, model, accountId);
+          void latestModelChange.current(sessionId, harness, model, accountId, options);
         });
         showSubmitNotice(
           sessionId,
@@ -219,11 +231,13 @@ export function useSessionModelActions({
         }),
       );
       const deferred = deferAccount && !!accountId && supportsProviderAccounts(harness);
-      recordModelSwitch(
-        sessionId,
-        before,
-        deferred ? { note: "deferred", accountId } : { note: switchNote },
-      );
+      if (!options?.skipSwitchRow) {
+        recordModelSwitch(
+          sessionId,
+          before,
+          deferred ? { note: "deferred", accountId } : { note: switchNote },
+        );
+      }
       if (nowAccount && supportsProviderAccounts(harness)) {
         promptProviderAccountSignIn(sessionId, harness, nowAccount);
       } else if (deferAccount && accountId && supportsProviderAccounts(harness)) {

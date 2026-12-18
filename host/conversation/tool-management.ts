@@ -27,6 +27,7 @@ import { REMOTE_INBOX_PROVIDERS } from "../../src/features/inbox/model/remoteInb
 import { managedPrefix } from "../../src/shared/model/managedIntegrations";
 import { HEADLESS_TOOLS } from "../headless/headless-tools";
 import { DEVICE_RECORDING_TOOLS } from "../devices/device-recording-tools";
+import { CONVERSATION_STUDIO_TOOLS } from "./conversation-studio-tools";
 import {
   BYCODA_HUB_SEARCH as HUB_SEARCH,
   BYCODA_HUB_DESCRIBE as HUB_DESCRIBE,
@@ -69,6 +70,7 @@ export type ManagedTool = {
   name: string;
   summary: string;
   inputSchema: Record<string, unknown>;
+  outputSchema?: Record<string, unknown>;
   description: string;
   annotations: ToolCatalogEntry["annotations"];
   authorizationScope: "read" | "write";
@@ -148,7 +150,7 @@ const HUB_CORE = [
         type: "string",
         minLength: 1,
         maxLength: 8192,
-        description: "External reads: TS rows => summary. Joins/paging: mcp.execute.",
+        description: "External reads: TS rows => summary. Joins/paging: byfuse.",
       },
       offset: {
         type: "integer",
@@ -283,6 +285,8 @@ export function hubCallArguments(value: unknown) {
 }
 
 export const externalConnectionId = (server: string) => `external:${encodeURIComponent(server)}`;
+export const externalToolId = (server: string, tool: string) =>
+  `${externalConnectionId(server)}:${/^[A-Za-z0-9._-]+$/.test(tool) ? tool : `~${Buffer.from(tool, "utf8").toString("base64url")}`}`;
 
 export function managedExternalTool(
   server: string,
@@ -290,12 +294,19 @@ export function managedExternalTool(
     name: string;
     description?: string;
     inputSchema?: unknown;
+    outputSchema?: unknown;
     annotations?: Record<string, unknown>;
   },
   scope: "read" | "write",
   requiresOwnerApproval: boolean,
 ): ManagedTool {
   const description = tool.description ?? "";
+  const rawOutput =
+    tool.outputSchema && typeof tool.outputSchema === "object" && !Array.isArray(tool.outputSchema)
+      ? (tool.outputSchema as Record<string, unknown>)
+      : undefined;
+  const outputSchema =
+    rawOutput && JSON.stringify(rawOutput).length <= 16_384 ? rawOutput : undefined;
   const entry: Omit<ManagedTool, "fingerprint"> = {
     id: `${externalConnectionId(server)}:${/^[A-Za-z0-9._-]+$/.test(tool.name) ? tool.name : `~${Buffer.from(tool.name, "utf8").toString("base64url")}`}`,
     group: "external",
@@ -305,6 +316,7 @@ export function managedExternalTool(
     summary: boundedText(description, 180) || tool.name,
     description,
     inputSchema: (tool.inputSchema ?? {}) as Record<string, unknown>,
+    ...(outputSchema ? { outputSchema } : {}),
     annotations: undefined,
     authorizationScope: scope,
     authorization: {
@@ -377,6 +389,7 @@ for (const action of Object.keys(HEADLESS_TOOLS)) CONVERSATION_ACTIONS.add(actio
 for (const action of Object.keys(DEVICE_RECORDING_TOOLS)) CONVERSATION_ACTIONS.add(action);
 for (const action of Object.keys(AGENT_TOOL_SCHEMAS)) CONVERSATION_ACTIONS.add(action);
 for (const action of Object.keys(LIVE_STREAM_CONVERSATION_TOOLS)) CONVERSATION_ACTIONS.add(action);
+for (const action of Object.keys(CONVERSATION_STUDIO_TOOLS)) CONVERSATION_ACTIONS.add(action);
 for (const action of ["servers.ssh.execute", "servers.ssh.status", "servers.ssh.cancel"])
   CONVERSATION_ACTIONS.add(action);
 for (const action of [
@@ -395,6 +408,12 @@ for (const action of [
   "desktop.window",
   "desktop.pointer",
   "desktop.open",
+  "desktop.ocr",
+  "desktop.apps.list",
+  "desktop.files.find",
+  "desktop.monitors.list",
+  "desktop.system",
+  "desktop.waitFor",
 ])
   CONVERSATION_ACTIONS.add(action);
 const SOCIAL_ACTIONS = new Set<string>(SOCIAL_TOOLS);
@@ -567,6 +586,7 @@ function effectFor(group: ManagedToolGroup, action: string, read: boolean): Tool
       "desktop.window",
       "desktop.pointer",
       "desktop.open",
+      "desktop.system",
     ].includes(action)
   )
     return ["presentation", "execution", "external-write"];
@@ -726,6 +746,7 @@ function buildManagedToolCatalog(
             "desktop.window",
             "desktop.pointer",
             "desktop.open",
+            "desktop.system",
           ].includes(action))
       )
         mode = "same-request";
@@ -1122,6 +1143,12 @@ const CORE_ACTIONS_BY_FAMILY: Readonly<Record<string, readonly string[]>> = {
     "desktop.window",
     "desktop.pointer",
     "desktop.open",
+    "desktop.ocr",
+    "desktop.apps.list",
+    "desktop.files.find",
+    "desktop.monitors.list",
+    "desktop.system",
+    "desktop.waitFor",
   ],
   liveStream: [
     "liveStream.status",
@@ -1299,11 +1326,23 @@ const ACTION_ALIASES: Record<string, string> = {
   "conversation:desktop.clipboard": "computer use gui clipboard os automation",
   "conversation:desktop.wait": "computer use gui window os automation",
   "conversation:desktop.window":
-    "computer use bypilot window focus minimize maximize restore close move resize snap os automation",
+    "computer use bypilot window focus minimize maximize restore close move resize snap monitor os automation",
   "conversation:desktop.pointer":
-    "computer use bypilot click double click right click drag scroll type keyboard hotkey volume media coordinate os automation",
+    "computer use bypilot click double click right click drag scroll type paste keyboard hotkey volume media coordinate os automation",
   "conversation:desktop.open":
     "computer use bypilot open url website link folder file os automation",
+  "conversation:desktop.ocr":
+    "computer use bypilot ocr text read screen find text click text winrt vision os automation",
+  "conversation:desktop.apps.list":
+    "computer use bypilot installed apps programs applications list search pc os automation",
+  "conversation:desktop.files.find":
+    "computer use bypilot find files search pc documents folders spotlight windows search os automation",
+  "conversation:desktop.monitors.list":
+    "computer use bypilot monitors screens displays multi monitor bounds dpi os automation",
+  "conversation:desktop.system":
+    "computer use bypilot system volume mute brightness battery cpu memory status os automation",
+  "conversation:desktop.waitFor":
+    "computer use bypilot wait window text appear poll ocr os automation",
   // terminals
   "conversation:terminals.list": "pty shell tab",
   "conversation:terminals.create": "pty shell tab open terminal new terminal",
@@ -1359,6 +1398,28 @@ const ACTION_ALIASES: Record<string, string> = {
   "conversation:visuals.preview": "chart diagram plot preview",
   "conversation:images.generate": "generate image picture illustration",
   "conversation:images.status": "generate image status",
+  // studio (Google AI Ultra & Media Studio)
+  "conversation:studio.capabilities":
+    "studio google ai ultra flow omni flash veo nano banana lyria musicfx notebook tts ffmpeg capabilities catalog",
+  "conversation:studio.status":
+    "studio google ai ultra status profile credits ffmpeg budget active jobs",
+  "conversation:studio.gemini.run":
+    "studio gemini web deep think deep research canvas chat usage quota google ai ultra",
+  "conversation:studio.flow.video":
+    "studio video generate flow omni flash veo 3.1 lite ingredients frames extend 4k mp4 clip",
+  "conversation:studio.flow.image":
+    "studio image generate flow nano banana whisk remix ingredient 8k upscale transparent png",
+  "conversation:studio.music.generate":
+    "studio music song track flow lyria 4 musicfx dj wav mp3 stem swap inpaint instrumental",
+  "conversation:studio.notebook.audio":
+    "studio notebooklm gemini notebook audio overview podcast immersive deep dive brief",
+  "conversation:studio.voice.tts":
+    "studio voice tts text to speech narration voiceover gemini flash tts multi speaker",
+  "conversation:studio.compose":
+    "studio ffmpeg ffprobe compose concat mix audio ducking burn subtitles format social reels shorts tiktok extract frame",
+  "conversation:studio.jobs.list": "studio jobs list history active media tasks",
+  "conversation:studio.jobs.status": "studio job status progress needs human output",
+  "conversation:studio.jobs.cancel": "studio job cancel abort stop",
   // mcp
   "conversation:mcp.execute": `byfuse mcp plan batch join aggregate count query read-only bycoda integrations ${MANAGED_WORK_PROVIDERS}`,
   "conversation:mcp.list": `mcp connections integrations servers bycoda ${MANAGED_WORK_PROVIDERS} slack discord email teams`,
@@ -1846,7 +1907,15 @@ export function isPassiveManagedTool(tool: ManagedTool): boolean {
 
 export function pageHubConnections<
   T extends { id: string; name: string; indexed: boolean; error?: string },
->(connections: readonly T[], cursor: string | undefined, query?: string) {
+>(
+  connections: readonly T[],
+  cursor: string | undefined,
+  query?: string,
+  indexHint: { indexWith: string; indexInput: string } = {
+    indexWith: HUB_DESCRIBE,
+    indexInput: "Pass one connection ID in ids.",
+  },
+) {
   const search = textInput(query, 200, "query");
   const entries = connections
     .filter((entry) => !entry.indexed && !entry.error)
@@ -1858,9 +1927,7 @@ export function pageHubConnections<
   return {
     unindexedConnections: entries.slice(offset, end),
     nextConnectionsCursor: nextCursor(key, end, entries.length),
-    ...(entries.length
-      ? { indexWith: HUB_DESCRIBE, indexInput: "Pass one connection ID in ids." }
-      : {}),
+    ...(entries.length ? indexHint : {}),
     connectionErrors: connections
       .filter((entry) => entry.error)
       .map(({ id, name, error }) => ({ id, name, error })),
@@ -1933,7 +2000,15 @@ function formatManagedToolAsTypeScript(
     maxChars: 10_000,
     ...(isPlan ? { maxDepth: 10 } : {}),
   });
-  lines.push(`declare function ${signature}: Promise<unknown>;`);
+  const returnType =
+    "outputSchema" in tool && tool.outputSchema && Object.keys(tool.outputSchema).length > 0
+      ? formatSchemaAsTypeScript(tool.outputSchema, {
+          includeDescriptions: false,
+          maxChars: 4_000,
+          maxDepth: 5,
+        })
+      : "unknown";
+  lines.push(`declare function ${signature}: Promise<${returnType}>;`);
   if (emitManagedListTypes) {
     const hints = managedListTypeHints();
     lines.push(

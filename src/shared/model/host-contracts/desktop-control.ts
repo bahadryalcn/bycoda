@@ -24,6 +24,8 @@ export function desktopProviderOrder(
   ];
 }
 export const CUA_DRIVER_RELEASE = "cua-driver-rs-v0.49.11";
+export const DESKTOP_OCR_ENGINES = ["native"] as const;
+export type DesktopOcrEngine = (typeof DESKTOP_OCR_ENGINES)[number];
 export const DESKTOP_WINDOW_ACTIONS = [
   "focus",
   "minimize",
@@ -33,6 +35,7 @@ export const DESKTOP_WINDOW_ACTIONS = [
   "move",
   "resize",
   "snap",
+  "move-to-monitor",
 ] as const;
 export type DesktopWindowAction = (typeof DESKTOP_WINDOW_ACTIONS)[number];
 export const DESKTOP_SNAP_POSITIONS = [
@@ -56,9 +59,17 @@ export const DESKTOP_POINTER_ACTIONS = [
   "drag",
   "scroll",
   "type",
+  "paste",
   "press",
 ] as const;
 export type DesktopPointerAction = (typeof DESKTOP_POINTER_ACTIONS)[number];
+export const DESKTOP_SYSTEM_ACTIONS = [
+  "status",
+  "set-volume",
+  "set-mute",
+  "set-brightness",
+] as const;
+export type DesktopSystemAction = (typeof DESKTOP_SYSTEM_ACTIONS)[number];
 /** These system shortcuts are unavailable even with a physical-input grant. */
 export function isForbiddenDesktopShortcut(value: string): boolean {
   const normalized = value.normalize("NFKC").toLowerCase();
@@ -114,6 +125,7 @@ function requestSchema(bounded: boolean) {
       windowId: text(200),
       action: z.enum(DESKTOP_WINDOW_ACTIONS),
       position: z.enum(DESKTOP_SNAP_POSITIONS).optional(),
+      monitor: z.number().int().min(0).max(16).optional(),
       x: z.number().int().min(-32768).max(32768).optional(),
       y: z.number().int().min(-32768).max(32768).optional(),
       width: z.number().int().min(64).max(16384).optional(),
@@ -140,6 +152,44 @@ function requestSchema(bounded: boolean) {
       op: z.literal("open"),
       requestId: text(200),
       target: text(2048),
+    }),
+    z.strictObject({
+      op: z.literal("ocr"),
+      scope: z.enum(["window", "screen"]).optional(),
+      app: text(200).optional(),
+      windowId: text(200).optional(),
+      monitor: z.number().int().min(0).max(16).optional(),
+      query: text(200).optional(),
+    }),
+    z.strictObject({
+      op: z.literal("apps.list"),
+      query: text(200).optional(),
+      limit: z.number().int().min(1).max(200).optional(),
+    }),
+    z.strictObject({
+      op: z.literal("files.find"),
+      query: text(200),
+      folder: text(2048).optional(),
+      limit: z.number().int().min(1).max(100).optional(),
+    }),
+    z.strictObject({ op: z.literal("monitors.list") }),
+    z.strictObject({
+      op: z.literal("system"),
+      requestId: text(200).optional(),
+      action: z.enum(DESKTOP_SYSTEM_ACTIONS),
+      level: z.number().int().min(0).max(100).optional(),
+      muted: z.boolean().optional(),
+    }),
+    z.strictObject({
+      op: z.literal("waitFor"),
+      kind: z.enum(["window", "text"]),
+      app: text(200).optional(),
+      title: text(200).optional(),
+      query: text(200).optional(),
+      scope: z.enum(["window", "screen"]).optional(),
+      windowId: text(200).optional(),
+      monitor: z.number().int().min(0).max(16).optional(),
+      timeoutMs: z.number().int().min(100).max(15000),
     }),
     z.strictObject({
       op: z.literal("clipboard"),
@@ -310,6 +360,7 @@ export const DesktopControlResponseSchema = z.strictObject({
           driver: z.enum(DESKTOP_DRIVERS),
           ready: z.boolean(),
           physicalInputEnabled: z.boolean(),
+          byPilot: z.boolean().optional(),
           providers: z
             .strictObject({
               // Absent providers are not supported by this Host. False means not prepared.
@@ -376,6 +427,108 @@ export const DesktopControlResponseSchema = z.strictObject({
     .optional(),
   operation: DesktopControlOperationSchema.optional(),
   clipboard: z.strictObject({ found: z.boolean(), text: z.string().optional() }).optional(),
+  ocr: z
+    .strictObject({
+      engine: z.enum(DESKTOP_OCR_ENGINES),
+      scope: z.enum(["window", "screen"]),
+      width: z.number().int().nonnegative(),
+      height: z.number().int().nonnegative(),
+      fullText: z.string(),
+      matches: z
+        .array(
+          z.strictObject({
+            text: z.string(),
+            x: z.number().min(0).max(1),
+            y: z.number().min(0).max(1),
+            width: z.number().min(0).max(1),
+            height: z.number().min(0).max(1),
+          }),
+        )
+        .max(500),
+    })
+    .optional(),
+  apps: z
+    .array(
+      z.strictObject({
+        name: z.string(),
+        executable: z.string().optional(),
+        path: z.string().optional(),
+      }),
+    )
+    .max(200)
+    .optional(),
+  files: z
+    .array(
+      z.strictObject({
+        name: z.string(),
+        path: z.string(),
+        kind: z.enum(["file", "directory"]),
+        sizeBytes: z.number().int().nonnegative().optional(),
+        modifiedAt: z.string().optional(),
+      }),
+    )
+    .max(100)
+    .optional(),
+  monitors: z
+    .array(
+      z.strictObject({
+        index: z.number().int().nonnegative(),
+        name: z.string().optional(),
+        primary: z.boolean(),
+        scaleFactor: z.number().positive().optional(),
+        bounds: z.strictObject({
+          x: z.number().int(),
+          y: z.number().int(),
+          width: z.number().int().positive(),
+          height: z.number().int().positive(),
+        }),
+        workArea: z.strictObject({
+          x: z.number().int(),
+          y: z.number().int(),
+          width: z.number().int().positive(),
+          height: z.number().int().positive(),
+        }),
+      }),
+    )
+    .max(16)
+    .optional(),
+  system: z
+    .strictObject({
+      volumePercent: z.number().int().min(0).max(100).optional(),
+      muted: z.boolean().optional(),
+      brightnessPercent: z.number().int().min(0).max(100).optional(),
+      batteryPercent: z.number().int().min(0).max(100).optional(),
+      charging: z.boolean().optional(),
+      cpuLoadPercent: z.number().min(0).max(100).optional(),
+      memoryUsedPercent: z.number().min(0).max(100).optional(),
+      memoryTotalBytes: z.number().int().nonnegative().optional(),
+      memoryAvailableBytes: z.number().int().nonnegative().optional(),
+      monitorsCount: z.number().int().nonnegative().optional(),
+    })
+    .optional(),
+  waitResult: z
+    .strictObject({
+      found: z.boolean(),
+      elapsedMs: z.number().int().nonnegative(),
+      window: z
+        .strictObject({
+          id: z.string(),
+          title: z.string(),
+          app: z.string(),
+          pid: z.number().int().positive(),
+        })
+        .optional(),
+      match: z
+        .strictObject({
+          text: z.string(),
+          x: z.number().min(0).max(1),
+          y: z.number().min(0).max(1),
+          width: z.number().min(0).max(1),
+          height: z.number().min(0).max(1),
+        })
+        .optional(),
+    })
+    .optional(),
   dataJson: z.string().optional(),
   ok: z.boolean().optional(),
 });

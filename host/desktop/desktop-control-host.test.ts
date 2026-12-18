@@ -1595,3 +1595,275 @@ it("routes ByPilot windows.list (all), screen screenshot, window, pointer and op
   expect(opened.operation?.ok).toBe(true);
   expect(byPilot.openTarget).toHaveBeenCalledWith({ target: "https://example.com" });
 });
+
+it("advertises and routes ByPilot capabilities on macOS Hosts while keeping Linux unsupported", async () => {
+  const byPilot = {
+    listWindows: vi.fn(async () => [
+      {
+        id: "77",
+        title: "Safari",
+        app: "Safari",
+        pid: 88,
+        minimized: false,
+        maximized: false,
+        foreground: true,
+        bounds: { x: 0, y: 25, width: 1440, height: 875 },
+      },
+    ]),
+    windowAction: vi.fn(async () => ({
+      ok: true,
+      verified: true,
+      delivery: "delivered_verified" as const,
+      message: "Window minimized.",
+    })),
+    captureScreen: vi.fn(async () => ({
+      data: "iVBORw0KGgo=",
+      width: 1280,
+      height: 800,
+      monitor: 0,
+      bounds: { x: 0, y: 0, width: 1440, height: 900 },
+    })),
+    pointerAction: vi.fn(async () => ({
+      ok: true,
+      verified: true,
+      delivery: "delivered_verified" as const,
+      message: "Clicked.",
+    })),
+    openTarget: vi.fn(async () => ({
+      ok: true,
+      verified: true,
+      delivery: "delivered_verified" as const,
+      message: "Opened.",
+    })),
+    close: vi.fn(),
+  };
+  const mac = await setup({ platform: "darwin", byPilot });
+  await mac.configure();
+  await mac.request({
+    op: "configure",
+    expectedVersion: 1,
+    configuration: {
+      enabled: true,
+      binaryPath: mac.binary,
+      binarySha256: mac.digest,
+      allowedApps: ["Safari"],
+      allowPhysicalInput: true,
+    },
+  });
+  const macStatus = await mac.request({ op: "status" });
+  expect(macStatus.status?.capabilities?.byPilot).toBe(true);
+  expect((await mac.control.request({ op: "windows.list" }, agent)).windows?.[0]?.app).toBe(
+    "Safari",
+  );
+  expect(
+    (await mac.control.request({ op: "screenshot", scope: "screen", monitor: 0 }, agent)).screenshot
+      ?.scope,
+  ).toBe("screen");
+  expect(
+    (
+      await mac.control.request(
+        { op: "window", requestId: "mac-min", app: "Safari", windowId: "77", action: "minimize" },
+        agent,
+        () => true,
+        () => true,
+      )
+    ).operation?.ok,
+  ).toBe(true);
+  const linux = await setup({ platform: "linux", byPilot });
+  await linux.configure();
+  expect((await linux.request({ op: "status" })).status?.capabilities?.byPilot).toBe(false);
+  await expect(linux.control.request({ op: "windows.list" }, agent)).rejects.toThrow(
+    /Windows or macOS/,
+  );
+});
+
+it("routes ByPilot power pack ops (ocr, apps, files, monitors, system, waitFor, move-to-monitor, paste)", async () => {
+  const byPilot = {
+    listWindows: vi.fn(async () => [
+      {
+        id: "101",
+        title: "Build Complete - Chrome",
+        app: "chrome.exe",
+        pid: 410,
+        minimized: false,
+        maximized: false,
+        foreground: true,
+        bounds: { x: 0, y: 0, width: 1280, height: 720 },
+      },
+    ]),
+    windowAction: vi.fn(async () => ({
+      ok: true,
+      verified: true,
+      delivery: "delivered_verified" as const,
+      message: "Moved to monitor 1.",
+    })),
+    captureScreen: vi.fn(async () => ({
+      data: "iVBORw0KGgo=",
+      width: 1920,
+      height: 1080,
+      monitor: 0,
+      bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+    })),
+    pointerAction: vi.fn(async () => ({
+      ok: true,
+      verified: true,
+      delivery: "delivered_verified" as const,
+      message: "Pasted.",
+    })),
+    openTarget: vi.fn(async () => ({
+      ok: true,
+      verified: true,
+      delivery: "delivered_verified" as const,
+      message: "Opened.",
+    })),
+    ocrScreen: vi.fn(async () => ({
+      engine: "native" as const,
+      scope: "screen" as const,
+      width: 1920,
+      height: 1080,
+      fullText: "Save\nCancel",
+      matches: [{ text: "Save", x: 0.5, y: 0.5, width: 0.08, height: 0.04 }],
+    })),
+    listApps: vi.fn(async () => [
+      {
+        name: "Visual Studio Code",
+        executable: "Code.exe",
+        path: "C:\\Program Files\\VSCode\\Code.exe",
+      },
+    ]),
+    findFiles: vi.fn(async () => [
+      {
+        name: "report.pdf",
+        path: "C:\\Users\\demo\\Documents\\report.pdf",
+        kind: "file" as const,
+        sizeBytes: 1024,
+      },
+    ]),
+    listMonitors: vi.fn(async () => [
+      {
+        index: 0,
+        name: "\\\\.\\DISPLAY1",
+        primary: true,
+        scaleFactor: 1.25,
+        bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+        workArea: { x: 0, y: 0, width: 1920, height: 1040 },
+      },
+    ]),
+    systemAction: vi.fn(async (input: { action: string }) =>
+      input.action === "status"
+        ? {
+            ok: true,
+            verified: true,
+            system: { volumePercent: 42, muted: false, monitorsCount: 1 },
+          }
+        : {
+            ok: true,
+            verified: true,
+            delivery: "delivered_verified" as const,
+            message: "Volume updated.",
+          },
+    ),
+    close: vi.fn(),
+  };
+
+  const f = await setup({ platform: "win32", byPilot });
+  await f.configure();
+  await f.request({
+    op: "configure",
+    expectedVersion: 1,
+    configuration: {
+      enabled: true,
+      binaryPath: f.binary,
+      binarySha256: f.digest,
+      allowedApps: ["chrome"],
+      allowPhysicalInput: true,
+    },
+  });
+
+  const nativeOcr = await f.control.request({ op: "ocr", scope: "screen", query: "Save" }, agent);
+  expect(nativeOcr.ocr?.engine).toBe("native");
+  expect(nativeOcr.ocr?.matches[0]?.text).toBe("Save");
+
+  const apps = await f.control.request({ op: "apps.list", query: "code" }, agent);
+  expect(apps.apps?.[0]?.name).toBe("Visual Studio Code");
+
+  const files = await f.control.request({ op: "files.find", query: "report" }, agent);
+  expect(files.files?.[0]?.name).toBe("report.pdf");
+
+  const monitors = await f.control.request({ op: "monitors.list" }, agent);
+  expect(monitors.monitors?.[0]?.primary).toBe(true);
+
+  const sysStatus = await f.control.request({ op: "system", action: "status" }, agent);
+  expect(sysStatus.system?.volumePercent).toBe(42);
+
+  const sysDenied = await f.control.request(
+    { op: "system", requestId: "sys-denied", action: "set-volume", level: 60 },
+    agent,
+  );
+  expect(sysDenied.operation?.errorCode).toBe("physical_input_not_granted");
+
+  const sysReq = { op: "system", requestId: "sys-1", action: "set-volume", level: 60 } as const;
+  const sysOk = await f.control.request(
+    sysReq,
+    agent,
+    () => true,
+    () => true,
+  );
+  expect(sysOk.operation).toMatchObject({ ok: true, delivery: "delivered_verified" });
+  const sysReplay = await f.control.request(
+    sysReq,
+    agent,
+    () => true,
+    () => true,
+  );
+  expect(sysReplay.operation).toMatchObject({ ok: true, delivery: "delivered_verified" });
+  expect(byPilot.systemAction).toHaveBeenCalledTimes(2); // 1 status + 1 set-volume (replayed)
+
+  await f.control.request(
+    {
+      op: "window",
+      requestId: "win-mon-1",
+      app: "chrome",
+      windowId: "101",
+      action: "move-to-monitor",
+      monitor: 1,
+      position: "left",
+    },
+    agent,
+    () => true,
+    () => true,
+  );
+  expect(byPilot.windowAction).toHaveBeenCalledWith(
+    expect.objectContaining({ action: "move-to-monitor", monitor: 1, position: "left" }),
+  );
+
+  await f.control.request(
+    {
+      op: "pointer",
+      requestId: "ptr-paste-1",
+      target: "screen",
+      action: "paste",
+      text: "Hello ByPilot",
+    },
+    agent,
+    () => true,
+    () => true,
+  );
+  expect(byPilot.pointerAction).toHaveBeenCalledWith(
+    expect.objectContaining({ action: "paste", text: "Hello ByPilot" }),
+  );
+
+  const waitWin = await f.control.request(
+    { op: "waitFor", kind: "window", app: "chrome", title: "Complete", timeoutMs: 500 },
+    agent,
+  );
+  expect(waitWin.waitResult?.found).toBe(true);
+  expect(waitWin.waitResult?.window?.id).toBe("101");
+
+  const waitText = await f.control.request(
+    { op: "waitFor", kind: "text", query: "Save", timeoutMs: 500 },
+    agent,
+  );
+  expect(waitText.waitResult?.found).toBe(true);
+  expect(waitText.waitResult?.match?.text).toBe("Save");
+});

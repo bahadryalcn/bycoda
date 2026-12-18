@@ -46,3 +46,40 @@ it("an empty order never invents catalog or profile entries", async () => {
   });
   expect(pool.rows).toEqual([]);
 });
+
+it("omits entries whose quota is exhausted from models.pool.get", async () => {
+  const state: ModelRoutingState = {
+    ...EMPTY_MODEL_ROUTING,
+    version: 3,
+    updatedAt: 200,
+    entries: [
+      {
+        id: "spent",
+        harness: "codex",
+        model: "codex:gpt-6.2-astra",
+        providerAccountId: "default",
+        modelSettings: {},
+        unknownLimit: "use",
+      },
+      {
+        id: "ready",
+        harness: "claude",
+        model: "claude:opus-5.5",
+        providerAccountId: "default",
+        modelSettings: {},
+        unknownLimit: "use",
+      },
+    ],
+  };
+  const pool = await getAssistantModelPool({
+    routing: {
+      get: async () => state,
+      status: async () => [
+        { entryId: "spent", skip: "belowLimit", leftPercent: 0, resetsAt: Date.now() + 60_000 },
+        { entryId: "ready", leftPercent: 80 },
+      ],
+    },
+    profile: async () => ({ execution: { runtimeMode: "supervised", maxRunMinutes: 30 } }) as never,
+  });
+  expect(pool.rows.map((row) => row.id)).toEqual(["ready"]);
+});

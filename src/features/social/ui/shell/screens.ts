@@ -5,12 +5,36 @@ import type { SocialClient } from "../../model/socialClient";
 export const SOCIAL_SCREEN_IDS = [
   "command",
   "content",
-  "live",
-  "audience",
   "inbox",
+  "analytics",
+  "audience",
+  "studio",
+  "live",
   "accounts",
 ] as const;
 export type SocialScreenId = (typeof SOCIAL_SCREEN_IDS)[number];
+
+/** Optional structured navigation targets accepted by Social screens. */
+export type SocialCommandTarget = { prompt?: string };
+export type SocialContentTarget = {
+  campaignId?: string;
+  view?: "week" | "month" | "list" | "published";
+  openNew?: boolean;
+};
+export type SocialInboxTarget = {
+  threadId?: string;
+  view?: "inbox" | "automations";
+  kind?: "all" | "comment" | "message" | "mention";
+};
+export type SocialAnalyticsTarget = {
+  accountId?: string;
+  range?: "7d" | "30d" | "90d";
+};
+export type SocialAccountsTarget = {
+  accountId?: string;
+  youtubeSection?: "videos";
+  filter?: "all" | "attention" | "connected" | "paused";
+};
 
 /** Host-level facts the shell reads once and shares with every screen. Screens never write them. */
 export type SocialShellState = {

@@ -74,6 +74,46 @@ describe("mcpExecuteCall", () => {
         true,
       ),
     ).toBeUndefined();
+
+    const fusedCallInput = {
+      call: "ops/events#items",
+      groupBy: "kind",
+      code: "private-code",
+    };
+    const fusedPreview = extractToolPreview(
+      { name: "mcp__byfuse__byfuse", title: "mcp__byfuse__byfuse", rawInput: fusedCallInput },
+      { name: "mcp__byfuse__byfuse", title: "mcp__byfuse__byfuse", rawInput: fusedCallInput },
+    );
+    expect(fusedPreview?.inspection?.text).not.toContain("private-code");
+    const fusedBlock = {
+      ...block,
+      text: "mcp__byfuse__byfuse",
+      tool: { ...tool, title: "mcp__byfuse__byfuse", preview: fusedPreview, detail: undefined },
+    };
+    expect(mcpExecuteCall(fusedBlock, true)).toMatchObject({
+      sources: [{ server: "ops", tool: "events" }],
+    });
+
+    for (const nonPlanInput of [
+      { search: "stripe" },
+      { describe: "stripe/stripe_api_read" },
+      { call: "stripe/stripe_api_write", arguments: { amount: 10 }, requestId: "w1" },
+    ]) {
+      const nonPlanPreview = extractToolPreview(
+        { name: title, title, rawInput: nonPlanInput },
+        { name: title, title, rawInput: nonPlanInput },
+      );
+      expect(
+        mcpExecuteCall(
+          {
+            ...block,
+            text: title,
+            tool: { ...tool, title, preview: nonPlanPreview, detail: undefined },
+          },
+          true,
+        ),
+      ).toBeUndefined();
+    }
   });
   it("localizes Host progress stages and preserves provider-specific labels", () => {
     expect(mcpProgressStage("reading", t)).toBe(t("Reading…"));

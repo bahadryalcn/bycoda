@@ -79,3 +79,13 @@ it("hides an assistant or system warning block that echoes the immediately follo
   expect(collapseTranscriptErrors(blocks)).toEqual([user, notice]);
   expect(blocks).toHaveLength(3);
 });
+
+it("hides a trailing system or prefixed warning block that echoes the preceding error notice", () => {
+  const message = "Usage limit reached. Try again later.";
+  const notice = error("err", message);
+  const trailingSystem: Block = { id: "sys", role: "system", notice: "info", text: message };
+  expect(collapseTranscriptErrors([user, notice, trailingSystem])).toEqual([user, notice]);
+
+  const trailingWarning: Block = { id: "warn", role: "assistant", text: `⚠️ ${message}` };
+  expect(collapseTranscriptErrors([user, notice, trailingWarning])).toEqual([user, notice]);
+});

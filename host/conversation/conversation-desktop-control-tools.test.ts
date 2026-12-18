@@ -888,5 +888,116 @@ describe("desktop conversation tool authority", () => {
       );
       expect(full.approved).not.toHaveBeenCalled();
     });
+
+    it("gates ByPilot power-pack operations: OCR, apps, files, monitors, system, waitFor, paste and move-to-monitor", async () => {
+      const ask = fixture();
+      await ask.call("desktop.ocr", { scope: "screen", monitor: 0, query: "Save" }, thread);
+      await ask.call("desktop.apps.list", { query: "code", limit: 20 }, thread);
+      await ask.call("desktop.files.find", { query: "report", limit: 10 }, thread);
+      await ask.call("desktop.monitors.list", {}, thread);
+      await ask.call("desktop.system", { action: "status" }, thread);
+      await ask.call("desktop.waitFor", { kind: "text", query: "Done", timeoutMs: 2000 }, thread);
+      expect(ask.approved).not.toHaveBeenCalled();
+
+      await ask.call(
+        "desktop.window",
+        {
+          requestId: "win-mon",
+          app: "Chrome",
+          windowId: "w1",
+          action: "move-to-monitor",
+          monitor: 1,
+          position: "right",
+        },
+        thread,
+      );
+      expect(ask.approved.mock.calls[0][0].operation).toEqual({ kind: "app", app: "Chrome" });
+      expect(ask.approved.mock.calls[1][0].operation).toEqual({
+        kind: "window",
+        requestId: "win-mon",
+        app: "Chrome",
+        windowId: "w1",
+        action: "move-to-monitor",
+        position: "right",
+        monitor: 1,
+      });
+
+      await ask.call(
+        "desktop.pointer",
+        {
+          requestId: "ptr-paste",
+          target: "screen",
+          action: "paste",
+          text: "Merhaba dünya",
+          x: 0.4,
+          y: 0.6,
+        },
+        thread,
+      );
+      expect(ask.approved.mock.calls[2][0].operation).toEqual({
+        kind: "pointer",
+        requestId: "ptr-paste",
+        target: "screen",
+        action: "paste",
+        x: "0.4000",
+        y: "0.6000",
+        text: "Merhaba dünya",
+      });
+
+      await ask.call(
+        "desktop.system",
+        { requestId: "sys-vol", action: "set-volume", level: 45 },
+        thread,
+      );
+      expect(ask.approved.mock.calls[3][0].operation).toEqual({
+        kind: "system",
+        requestId: "sys-vol",
+        action: "set-volume",
+        level: 45,
+      });
+
+      await ask.call(
+        "desktop.system",
+        { requestId: "sys-mute", action: "set-mute", muted: true },
+        thread,
+      );
+      expect(ask.approved.mock.calls[4][0].operation).toEqual({
+        kind: "system",
+        requestId: "sys-mute",
+        action: "set-mute",
+        muted: true,
+      });
+
+      await expect(
+        ask.call("desktop.system", { action: "set-volume", level: 50 }, thread),
+      ).rejects.toThrow("requestId");
+      await expect(
+        ask.call(
+          "desktop.system",
+          { requestId: "bad-sys", action: "set-volume", muted: true },
+          thread,
+        ),
+      ).rejects.toThrow("level");
+      await expect(
+        ask.call(
+          "desktop.pointer",
+          { requestId: "bad-paste", target: "screen", action: "paste", text: "" },
+          thread,
+        ),
+      ).rejects.toThrow("plain text");
+      await expect(
+        ask.call(
+          "desktop.window",
+          { requestId: "bad-mon", app: "Chrome", windowId: "w1", action: "move-to-monitor" },
+          thread,
+        ),
+      ).rejects.toThrow("monitor");
+      await expect(
+        ask.call("desktop.ocr", { scope: "window", app: "Chrome" }, thread),
+      ).rejects.toThrow("windowId");
+      await expect(
+        ask.call("desktop.waitFor", { kind: "window", timeoutMs: 1000 }, thread),
+      ).rejects.toThrow("app or title");
+    });
   });
 });

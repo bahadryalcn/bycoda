@@ -485,3 +485,33 @@ it("keeps the loaded messages and offers a retry when an older page fails", asyn
   expect(lineTexts()).toEqual(["Older email", "Recent reply"]);
   expect(element.textContent).not.toContain("Could not load older messages.");
 });
+
+it("shows a post-context strip for comment conversations with the post title and replying account", async () => {
+  const fake = fakeClient({
+    "thread.read": () => ({
+      ...thread([event("e1", 1000, "Love this release!")]),
+      kind: "comment",
+    }),
+  });
+  await act(async () =>
+    root.render(
+      createElement(Component, {
+        client: fake.client,
+        threadId: "t1",
+        item: item({
+          kind: "comment",
+          platform: "instagram",
+          title: "Spring product launch",
+          person: { id: "pe1", name: "Ana" },
+        }),
+        accountName: "Bycoda Official",
+      }),
+    ),
+  );
+  await flush();
+  const context = element.querySelector(".inbox-post-context");
+  expect(context).not.toBeNull();
+  expect(context?.textContent).toContain("Comment on post");
+  expect(context?.textContent).toContain("Spring product launch");
+  expect(context?.textContent).toContain("Bycoda Official");
+});

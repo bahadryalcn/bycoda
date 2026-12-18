@@ -10,7 +10,7 @@ import {
 import { splitStdoutLines } from "./stdout-lines";
 import type { InventoryDefinition } from "./inventory";
 import type { HubCache } from "./cache";
-import { collectMcpTools } from "./tool-pages";
+import { collectMcpList, collectMcpTools, type McpListKey } from "./tool-pages";
 import { redactSecretValues } from "../../secrets/secret-redact";
 
 type Rpc = Record<string, any>;
@@ -414,10 +414,11 @@ export class McpChild {
 
   private async refreshCache(init: Rpc): Promise<void> {
     const caps = (init?.capabilities ?? {}) as Rpc;
-    const listing = async (method: string, enabled: unknown) => {
+    const listing = async (method: string, key: McpListKey, label: string, enabled: unknown) => {
       if (!enabled) return undefined;
       try {
-        return await this.request(method, {});
+        const items = await collectMcpList(key, label, (params) => this.request(method, params));
+        return { [key]: items };
       } catch {
         return undefined;
       }
@@ -427,12 +428,12 @@ export class McpChild {
       : [];
     if (!tools) return;
     const lists: Record<string, unknown> = {};
-    for (const [method, enabled] of [
-      ["resources/list", caps.resources],
-      ["resources/templates/list", caps.resources],
-      ["prompts/list", caps.prompts],
+    for (const [method, key, label, enabled] of [
+      ["resources/list", "resources", "resource list", caps.resources],
+      ["resources/templates/list", "resourceTemplates", "resource template list", caps.resources],
+      ["prompts/list", "prompts", "prompt list", caps.prompts],
     ] as const) {
-      const value = await listing(method, enabled);
+      const value = await listing(method, key, label, enabled);
       if (value !== undefined) lists[method] = value;
     }
     await this.options.saveCache({

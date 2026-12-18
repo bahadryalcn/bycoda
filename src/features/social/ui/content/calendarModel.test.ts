@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { SocialAccount, SocialJob } from "../../model/social";
+import type { SocialAccount, SocialCampaign, SocialJob } from "../../model/social";
 import {
   calendarEntries,
   dayKey,
@@ -91,6 +91,55 @@ describe("calendar entries", () => {
     );
     const byDay = entriesByDay(entries);
     expect(byDay.get("2026-11-08")?.map((entry) => entry.id)).toEqual(["a", "b"]);
+  });
+
+  it("groups multi-channel jobs for the same campaign and minute with worst status and thumbnail", () => {
+    const multiAccounts = [
+      { id: "x1", platform: "x" },
+      { id: "ig1", platform: "instagram" },
+      { id: "li1", platform: "linkedin" },
+    ] as SocialAccount[];
+    const at = local(2026, 11, 8, 10);
+    const campaigns: SocialCampaign[] = [
+      {
+        id: "c1",
+        name: "Launch",
+        projectIds: ["p1"],
+        revision: 1,
+        paused: false,
+        createdAt: 1,
+        variants: [
+          {
+            accountId: "ig1",
+            text: "Launch day!",
+            media: [{ kind: "image", url: "https://cdn.example.test/hero.png" }],
+            scheduledAt: at,
+            factIds: [],
+          },
+        ],
+      },
+    ];
+    const entries = calendarEntries(
+      [
+        job({ id: "j-x", accountId: "x1", scheduledAt: at, status: "succeeded" }),
+        job({ id: "j-ig", accountId: "ig1", scheduledAt: at + 15_000, status: "failed" }),
+        job({ id: "j-li", accountId: "li1", scheduledAt: at + 30_000, status: "queued" }),
+        // Different minute stays a separate calendar entry.
+        job({ id: "j-later", accountId: "x1", scheduledAt: at + 120_000, status: "queued" }),
+      ],
+      multiAccounts,
+      campaigns,
+    );
+    expect(entries).toHaveLength(2);
+    expect(entries[0]).toMatchObject({
+      campaignId: "c1",
+      platform: "x",
+      platforms: ["x", "instagram", "linkedin"],
+      status: "failed",
+      targetCount: 3,
+      thumbnailUrl: "https://cdn.example.test/hero.png",
+    });
+    expect(entries[1]!.id).toBe("j-later");
   });
 });
 

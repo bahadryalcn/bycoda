@@ -251,7 +251,7 @@ export type LastModelChoice = {
   model: string;
 };
 
-const HARNESS_ORDER: HarnessId[] = [
+export const HARNESS_ORDER: HarnessId[] = [
   "claude",
   "codex",
   "cursor",

@@ -41,7 +41,7 @@ import {
   type DelegationParent,
 } from "../../src/shared/model/host-contracts/delegation";
 import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
-import { elapsedSince, isoTimestamp, monotonicNow } from "../../src/shared/lib/time/timestamps";
+import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 import {
   cancelSessionRun,
   errorMessage,
@@ -109,6 +109,27 @@ export type DelegationDependencies = {
     author?: SessionMessageAuthor,
   ) => Promise<void>;
 };
+
+export type AgentQuotaCapabilities = {
+  subagents: boolean;
+  advisor: boolean;
+  subagentsExhausted: boolean;
+  advisorExhausted: boolean;
+};
+
+/** Returns false for agent tools whose configured targets are all at their usage limit. */
+export function quotaAllowsAgentAction(
+  action: string,
+  caps: AgentQuotaCapabilities | undefined,
+): boolean {
+  if (!caps) return true;
+  const anyExhausted = caps.subagentsExhausted || caps.advisorExhausted;
+  if (action === "agents.delegate")
+    return !caps.subagentsExhausted && (!anyExhausted || caps.subagents);
+  if (action === "agents.consult") return !caps.advisorExhausted && (!anyExhausted || caps.advisor);
+  if (action === "agents.options") return !anyExhausted || caps.subagents || caps.advisor;
+  return true;
+}
 
 export type AgentsCaller = { sessionId: string; projectId: string };
 type Locate = (sessionId: string) => Promise<LocalSessionLocator | undefined>;
@@ -509,13 +530,53 @@ export class ConversationDelegation {
     return (await this.selected(own.session, catalog)).subagents.length;
   }
 
+  /** Whether any selected subagent or advisor currently has usable quota, and whether any configured targets are exhausted. */
+  async availableCapabilities(caller: AgentsCaller): Promise<AgentQuotaCapabilities> {
+    const own = await this.caller(caller);
+    return await this.availableCapabilitiesForSession(own.session, caller.projectId);
+  }
+
+  /** Same capability check when the caller already holds the session snapshot. */
+  async availableCapabilitiesForSession(
+    session: Session,
+    projectId: string,
+  ): Promise<AgentQuotaCapabilities> {
+    const catalog = await this.deps.models(projectId);
+    const { subagents, limitedSubagents, advisor, limitedAdvisor } = await this.selected(
+      session,
+      catalog,
+    );
+    const native = nativeAdvisor(session.harness, session.modelSettings, session.providerAccountId);
+    let hasAdvisor = Boolean(advisor);
+    let nativeAdvisorExhausted = false;
+    if (!hasAdvisor && native) {
+      const nativeRef: DelegateModelRef = {
+        harness: "claude",
+        model: native.model,
+        ...(session.providerAccountId ? { providerAccountId: session.providerAccountId } : {}),
+      };
+      const [limitedNative] = await limitedDelegates(this.deps.quota, [nativeRef]);
+      hasAdvisor = !limitedNative;
+      nativeAdvisorExhausted = Boolean(limitedNative);
+    }
+    return {
+      subagents: subagents.length > 0,
+      advisor: hasAdvisor,
+      subagentsExhausted: subagents.length === 0 && limitedSubagents.length > 0,
+      advisorExhausted: !hasAdvisor && (Boolean(limitedAdvisor) || nativeAdvisorExhausted),
+    };
+  }
+
+  /** Returns the refusal message if `ref`'s account has reached its usage limit. */
+  async checkAccountQuota(ref: DelegateModelRef): Promise<string | undefined> {
+    const [limited] = await limitedDelegates(this.deps.quota, [ref]);
+    return limited ? usageLimitMessage(limited) : undefined;
+  }
+
   private async options(caller: AgentsCaller) {
     const own = await this.caller(caller);
     const catalog = await this.deps.models(caller.projectId);
-    const { subagents, advisor, automatic, limitedSubagents, limitedAdvisor } = await this.selected(
-      own.session,
-      catalog,
-    );
+    const { subagents, advisor, automatic } = await this.selected(own.session, catalog);
     const running = await this.runningCounts(caller.sessionId);
     const describe = (ref: DelegateModelRef) => {
       const model = this.resolve(ref, catalog);
@@ -537,17 +598,6 @@ export class ConversationDelegation {
     return {
       subagents: subagents.map((ref) => ({ ...describe(ref), tier: subagentTier(ref.model) })),
       ...(automatic ? { automatic } : {}),
-      // Selected models left out until their account's usage window resets.
-      ...(limitedSubagents.length || limitedAdvisor
-        ? {
-            atUsageLimit: [...limitedSubagents, ...(limitedAdvisor ? [limitedAdvisor] : [])].map(
-              (entry) => ({
-                ref: delegateRefKey(entry.ref),
-                ...(entry.resetsAt === undefined ? {} : { resetsAt: isoTimestamp(entry.resetsAt) }),
-              }),
-            ),
-          }
-        : {}),
       ...(own.session.modelSettings[CROSS_SUBAGENT_MAX_EFFORT_KEY]
         ? { maxEffort: own.session.modelSettings[CROSS_SUBAGENT_MAX_EFFORT_KEY] }
         : {}),

@@ -122,3 +122,23 @@ it("shows a sustained transport error after the grace period, then recovers", as
   await act(async () => vi.advanceTimersByTimeAsync(8_000));
   expect(host.querySelector('[data-remote-data-state="ready"]')).not.toBeNull();
 });
+
+it("hides the Explorer stale warning icon when the central connection notice owns the outage", async () => {
+  const { setConnectionErrorGate } = await import("../../../shared/ui/connectionErrorGate");
+  const { ExplorerSyncStatus } = await import("./ExplorerSyncStatus");
+  try {
+    act(() =>
+      root.render(
+        createElement(ExplorerSyncStatus, {
+          state: { phase: "stale", updatedAt: 1000 },
+          onRefresh: vi.fn(),
+        }),
+      ),
+    );
+    expect(host.querySelector(".lucide-circle-alert")).not.toBeNull();
+    act(() => setConnectionErrorGate((error) => String(error).includes("Machine is unreachable")));
+    expect(host.querySelector(".lucide-circle-alert")).toBeNull();
+  } finally {
+    act(() => setConnectionErrorGate(null));
+  }
+});

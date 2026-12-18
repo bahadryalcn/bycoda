@@ -22,7 +22,13 @@ import {
   type UpdateMyAppearanceRequest,
 } from "../appearances.ts";
 import type { ErrorCode } from "../errors.ts";
-import { DELETION_GRACE_DAYS, type AccountStatus, type Device } from "../models.ts";
+import {
+  DELETION_GRACE_DAYS,
+  type AccountStatus,
+  type Device,
+  type UserUsageProviderDay,
+  type UserUsageProviderHour,
+} from "../models.ts";
 import { CONTRACT_HEADER, CONTRACT_VERSION } from "../version.ts";
 import {
   createMockState,
@@ -506,6 +512,24 @@ const handlers: Record<RouteName, Handler> = {
   },
   getActivitySummary: ({ state, query }) =>
     summarize(allDays(state), { today: query.date, timeZone: query.timeZone, perDevice: true }),
+  uploadUsageDays: ({ state, body }) => {
+    const days = body.days as UserUsageProviderDay[];
+    const hours = (body.hours ?? []) as UserUsageProviderHour[];
+    for (const entry of [...days, ...hours]) {
+      if (!state.devices.has(entry.deviceId) || state.devices.get(entry.deviceId)?.revokedAt) {
+        throw new MockHttpError(404, "not_found", `Unknown device: ${entry.deviceId}`);
+      }
+    }
+    for (const day of days) {
+      const key = `${day.deviceId}|${day.date}|${day.provider}|${day.model ?? ""}`;
+      state.usageDays.set(key, day);
+    }
+    for (const hour of hours) {
+      const key = `${hour.deviceId}|${hour.date}|${hour.hour}|${hour.provider}`;
+      state.usageHours.set(key, hour);
+    }
+    return { acceptedDays: days.length, acceptedHours: hours.length };
+  },
   getNotificationSettings: ({ state }) => state.settings,
   putNotificationSettings: ({ state, body }) => {
     state.settings = body;
@@ -626,6 +650,9 @@ const handlers: Record<RouteName, Handler> = {
   getDataSummary: ({ state }) => {
     const days = [...state.activity.values()];
     const dates = [...new Set(days.map((entry) => entry.date))].sort();
+    const usageEntries = [...state.usageDays.values()];
+    const usageDates = [...new Set(usageEntries.map((entry) => entry.date))].sort();
+    const usageProviders = new Set(usageEntries.map((entry) => entry.provider));
     const devices = [...state.devices.values()];
     return {
       profile: {
@@ -644,6 +671,11 @@ const handlers: Record<RouteName, Handler> = {
         firstDate: dates[0] ?? null,
         lastDate: dates[dates.length - 1] ?? null,
         totalMinutes: days.reduce((sum, entry) => sum + countMinutes(entry.minutes), 0),
+      },
+      usage: {
+        days: usageDates.length,
+        providers: usageProviders.size,
+        lastDate: usageDates[usageDates.length - 1] ?? null,
       },
       notifications: { feedItems: state.notifications.length, preferencesCustomized: false },
       support: { tickets: state.tickets.length },

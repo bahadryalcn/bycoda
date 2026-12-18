@@ -5,6 +5,10 @@ export interface SharedReadPolicy {
   intervalMs: number;
   /** Also re-reads when the window regains focus while the document is visible. */
   refreshOnFocus: boolean;
+  /** Optional external trigger (e.g. remote machine availability recovery) that refreshes now. */
+  subscribeRefresh?: (onRefresh: () => void) => () => void;
+  /** Bounded retry delays after a failed read before falling back to `intervalMs`. */
+  retryDelaysMs?: readonly number[];
 }
 
 type Share = {
@@ -21,10 +25,34 @@ function startShare(
   policy: SharedReadPolicy,
 ): Share {
   let pending: Promise<void> | undefined;
+  let retryTimer: number | undefined;
+  let retryAttempt = 0;
   const isCurrent = () => shares.get(key) === share;
+  const clearRetry = () => {
+    if (retryTimer === undefined) return;
+    window.clearTimeout(retryTimer);
+    retryTimer = undefined;
+  };
+  const scheduleRetry = () => {
+    const delay = policy.retryDelaysMs?.[retryAttempt];
+    if (delay === undefined || retryTimer !== undefined || !isCurrent()) return;
+    retryAttempt += 1;
+    retryTimer = window.setTimeout(() => {
+      retryTimer = undefined;
+      if (!document.hidden && isCurrent()) void refresh();
+    }, delay);
+  };
   const refresh = () => {
+    clearRetry();
     pending ??= read(isCurrent)
-      .catch(() => undefined)
+      .then(
+        () => {
+          retryAttempt = 0;
+        },
+        () => {
+          scheduleRetry();
+        },
+      )
       .then(() => {
         pending = undefined;
       });
@@ -33,16 +61,23 @@ function startShare(
   const onFocus = () => {
     if (!document.hidden) void refresh();
   };
+  const onExternalRefresh = () => {
+    retryAttempt = 0;
+    if (!document.hidden) void refresh();
+  };
   const timer = window.setInterval(() => {
     if (!document.hidden) void refresh();
   }, policy.intervalMs);
   const stopAppForeground = policy.refreshOnFocus ? subscribeAppForeground(onFocus) : undefined;
+  const stopExternal = policy.subscribeRefresh?.(onExternalRefresh);
   const share: Share = {
     subscribers: 0,
     refresh,
     stop: () => {
+      clearRetry();
       window.clearInterval(timer);
       stopAppForeground?.();
+      stopExternal?.();
     },
   };
   return share;

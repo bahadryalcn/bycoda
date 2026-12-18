@@ -16,6 +16,7 @@ import {
   updatedLabel,
   useProviderAccountUsage,
 } from "../../providers/public/accountUsage";
+import type { ProviderRateLimits } from "../../../shared/model/provider-quota";
 import {
   DEFAULT_PROVIDER_ACCOUNT_ID,
   providerAccounts,
@@ -50,16 +51,46 @@ type PanelAccount = ModelAccountIdentity & {
 
 export type AccountLimitReason = (harness: HarnessId, accountId?: string) => string | undefined;
 
-/** The Accounts rows and all model choices share one snapshot of local account usage. */
-export function usePickerAccountUsage(accountsVersion: string, enabled: boolean) {
+const EMPTY_USAGE: Record<string, ProviderRateLimits> = {};
+const NOOP_SUBSCRIBE = () => () => undefined;
+const EMPTY_SNAPSHOT = () => EMPTY_USAGE;
+
+/**
+ * The Accounts rows, trigger badges, send guard, and all model choices share one snapshot of
+ * account usage — from local storage/local sync Host on this computer, or `usage.limits.read`
+ * on a remote Host. `fetchOnOpen` controls whether to trigger an initial read when none is cached;
+ * already-cached usage is always evaluated so trigger warnings stay live even while closed.
+ */
+export function usePickerAccountUsage(accountsVersion: string, fetchOnOpen: boolean) {
   const t = useT();
+  const source = useModelSource();
   const { formatResetDuration } = useFormat();
-  const { usage, now: minuteNow } = useProviderAccountUsage(accountsVersion, { enabled });
+  const isLocal = source.accounts === undefined || source.local === true;
+  const remoteUsageHandle = !isLocal ? source.usage : undefined;
+  const localUsage = useProviderAccountUsage(accountsVersion, {
+    enabled: isLocal && fetchOnOpen,
+    extraAccounts: isLocal ? source.accounts : undefined,
+  });
+  const remoteUsage = useSyncExternalStore(
+    remoteUsageHandle?.subscribe ?? NOOP_SUBSCRIBE,
+    remoteUsageHandle?.snapshot ?? EMPTY_SNAPSHOT,
+    EMPTY_SNAPSHOT,
+  );
+  const [remoteRefreshing, setRemoteRefreshing] = useState(false);
   const [resetTick, setResetTick] = useState(0);
-  const now = Math.max(minuteNow, resetTick);
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- primes the external remote Host quota store while mounted
+  useEffect(() => {
+    if (!remoteUsageHandle) return;
+    void remoteUsageHandle.load(false).catch(() => undefined);
+  }, [remoteUsageHandle, fetchOnOpen]);
+
+  const usage = isLocal ? localUsage.usage : remoteUsageHandle ? remoteUsage : EMPTY_USAGE;
+  const hasUsageSource = isLocal || remoteUsageHandle !== undefined;
+  const now = Math.max(localUsage.now, resetTick);
   const summaries = new Map<string, AccountUsageSummary>();
   let nextReset = Infinity;
-  if (enabled) {
+  if (hasUsageSource) {
     for (const [key, limits] of Object.entries(usage)) {
       const summary = accountUsageSummary(limits, now);
       summaries.set(key, summary);
@@ -74,54 +105,104 @@ export function usePickerAccountUsage(accountsVersion: string, enabled: boolean)
     const timer = setTimeout(() => setResetTick(Date.now()), Math.max(0, nextReset - Date.now()));
     return () => clearTimeout(timer);
   }, [nextReset, now]);
+
+  const summaryFor = (
+    harness: HarnessId,
+    id: string = DEFAULT_PROVIDER_ACCOUNT_ID,
+  ): AccountUsageSummary | undefined => {
+    const direct = summaries.get(`${harness}:${id}`);
+    if (direct) return direct;
+    const profiles = supportsProviderAccounts(harness) ? source.accounts?.[harness] : undefined;
+    const match = profiles?.find((account) => account.id === id);
+    if (match?.duplicateOf) {
+      const dup = summaries.get(`${harness}:${match.duplicateOf}`);
+      if (dup) return dup;
+    }
+    if (id === DEFAULT_PROVIDER_ACCOUNT_ID && profiles?.length === 1) {
+      return summaries.get(`${harness}:${profiles[0]!.id}`);
+    }
+    return undefined;
+  };
+
   const limitReason: AccountLimitReason = (harness, id = DEFAULT_PROVIDER_ACCOUNT_ID) => {
-    const summary = summaries.get(`${harness}:${id}`);
+    const summary = summaryFor(harness, id);
     if (!summary?.exhausted) return undefined;
     return summary.resetsAt == null
       ? t("Limit reached")
       : t("Limit reached · resets in {p0}", { p0: formatResetDuration(summary.resetsAt - now) });
   };
-  return { usage, summaries, now, limitReason };
+
+  const refresh = () => {
+    if (isLocal) {
+      localUsage.refresh();
+      return;
+    }
+    if (remoteUsageHandle) {
+      setRemoteRefreshing(true);
+      void remoteUsageHandle
+        .load(true)
+        .catch(() => undefined)
+        .finally(() => setRemoteRefreshing(false));
+    }
+  };
+
+  return {
+    usage,
+    summaries,
+    now,
+    limitReason,
+    summaryFor,
+    refresh,
+    refreshing: isLocal ? localUsage.refreshing : remoteRefreshing,
+    hasUsageSource,
+  };
 }
 
 /**
  * One provider's accounts with their cached usage. Any provider with account profiles gets
- * the same control; Host catalogs list only the Host's accounts and carry no local usage.
+ * the same control; local, local sync, and capable remote Hosts all show live quota.
  */
 export function usePanelAccounts(
   harness: HarnessId | undefined,
-  { usage, summaries, now, limitReason }: ReturnType<typeof usePickerAccountUsage>,
+  { usage, summaries, now, limitReason, hasUsageSource }: ReturnType<typeof usePickerAccountUsage>,
   accountId?: string,
 ) {
   const t = useT();
   const source = useModelSource();
   const provider = harness && supportsProviderAccounts(harness) ? harness : undefined;
-  const local = source.accounts === undefined;
+  const localStore = source.accounts === undefined;
+  const hasUsage = hasUsageSource;
   // Local profiles live in browser storage, so React reads them through their store.
   const localAccounts: ProviderAccount[] = JSON.parse(
     useSyncExternalStore(
       subscribeProviderAccounts,
-      () => (provider && local ? JSON.stringify(providerAccounts(provider)) : "[]"),
-      () => (provider && local ? JSON.stringify(providerAccounts(provider)) : "[]"),
+      () => (provider && localStore ? JSON.stringify(providerAccounts(provider)) : "[]"),
+      () => (provider && localStore ? JSON.stringify(providerAccounts(provider)) : "[]"),
     ),
   );
   const raw = distinctProviderAccounts(
-    !provider ? [] : local ? localAccounts : (source.accounts?.[provider] ?? []),
+    !provider ? [] : localStore ? localAccounts : (source.accounts?.[provider] ?? []),
     accountId,
   );
   const identities = harness ? modelAccountIdentities(harness, raw) : [];
   const accounts: PanelAccount[] = raw.map((account, index) => {
-    const profile = local ? (account as ProviderAccount) : undefined;
-    const key = profile ? accountUsageKey(profile) : undefined;
+    const key =
+      hasUsage && provider
+        ? localStore
+          ? accountUsageKey(account as ProviderAccount)
+          : `${provider}:${account.id}`
+        : undefined;
     const limits = key ? usage[key] : undefined;
     const summary = key ? summaries.get(key) : undefined;
     // Fixed wording only: a provider's raw error text never reaches the list.
-    const status = !profile
+    const status = !key
       ? undefined
       : !limits ||
           limits.status === "idle" ||
           (limits.status === "fetching" && summary?.usedPercent == null)
-        ? t("Checking…")
+        ? localStore
+          ? t("Checking…")
+          : undefined
         : providerAccountSignedOut(limits)
           ? t("Not signed in")
           : limits.status === "error" && summary?.usedPercent != null

@@ -1066,7 +1066,7 @@ pub struct ModelPrices {
     pub fetched_at: u64,
 }
 
-/// Anthropic and OpenAI list prices from OpenRouter's public model list.
+/// Provider list prices from OpenRouter's public model list.
 ///
 /// Only the public list is downloaded; nothing about local usage is sent.
 /// The list is cached on disk for a day, and a stale copy is returned when
@@ -1242,7 +1242,20 @@ fn download_prices() -> Result<Vec<ModelPrice>, String> {
     Ok(models)
 }
 
-/// Keeps Anthropic and OpenAI models with a usable price. OpenRouter sends
+const OPENROUTER_PRICE_PREFIXES: &[&str] = &[
+    "anthropic/",
+    "openai/",
+    "google/",
+    "x-ai/",
+    "deepseek/",
+    "qwen/",
+    "moonshotai/",
+    "mistralai/",
+    "minimax/",
+    "z-ai/",
+];
+
+/// Keeps supported provider models with a usable price. OpenRouter sends
 /// prices as decimal strings; "-1" and missing values mean unknown.
 fn parse_openrouter_prices(body: &Value) -> Vec<ModelPrice> {
     let price = |pricing: &Value, key: &str| -> Option<f64> {
@@ -1260,8 +1273,10 @@ fn parse_openrouter_prices(body: &Value) -> Vec<ModelPrice> {
         .filter_map(|model| {
             let id = model.get("id")?.as_str()?;
             // Variants such as `:free` or `:thinking` are not what the CLIs bill.
-            let wanted =
-                (id.starts_with("anthropic/") || id.starts_with("openai/")) && !id.contains(':');
+            let wanted = !id.contains(':')
+                && OPENROUTER_PRICE_PREFIXES
+                    .iter()
+                    .any(|prefix| id.starts_with(prefix));
             if !wanted {
                 return None;
             }
@@ -1573,22 +1588,46 @@ mod tests {
     }
 
     #[test]
-    fn keeps_priced_anthropic_and_openai_models() {
+    fn keeps_priced_supported_provider_models() {
         let body = serde_json::json!({"data": [
-            {"id": "anthropic/claude-opus-5.5", "pricing": {"prompt": "0.000004", "completion": "0.00002", "input_cache_read": "0.0000002", "input_cache_write": "0.000005"}},
+            {"id": "anthropic/claude-opus-5.5", "pricing": {"prompt": "0.000004", "completion": "0.00002", "input_cache_read": "0.0000002", "input_cache_write": "0.000005", "input_cache_write_1h": "0.000008"}},
             {"id": "openai/gpt-5.5", "pricing": {"prompt": "0.000005", "completion": "0.00003"}},
             {"id": "anthropic/claude-opus-5.5:thinking", "pricing": {"prompt": "1", "completion": "1"}},
-            {"id": "google/gemini-3-pro", "pricing": {"prompt": "0.000002", "completion": "0.00001"}},
+            {"id": "google/gemini-3-pro", "pricing": {"prompt": "0.000002", "completion": "0.000012", "input_cache_read": "0.0000002", "input_cache_write": "0.0000025"}},
+            {"id": "x-ai/grok-4", "pricing": {"prompt": "0.000003", "completion": "0.000015", "input_cache_read": "0.00000075"}},
+            {"id": "deepseek/deepseek-r1", "pricing": {"prompt": "0.00000055", "completion": "0.00000219", "input_cache_read": "0.00000014"}},
+            {"id": "qwen/qwen3-coder", "pricing": {"prompt": "0.0000002", "completion": "0.0000008"}},
+            {"id": "moonshotai/kimi-k2", "pricing": {"prompt": "0.0000006", "completion": "0.0000025"}},
+            {"id": "mistralai/mistral-large", "pricing": {"prompt": "0.000002", "completion": "0.000006"}},
+            {"id": "minimax/minimax-m1", "pricing": {"prompt": "0.0000004", "completion": "0.0000022"}},
+            {"id": "z-ai/glm-4.5", "pricing": {"prompt": "0.0000006", "completion": "0.0000022"}},
+            {"id": "meta-llama/llama-4-maverick", "pricing": {"prompt": "0.0000002", "completion": "0.0000006"}},
             {"id": "openai/auto", "pricing": {"prompt": "-1", "completion": "-1"}}
         ]});
         let models = parse_openrouter_prices(&body);
         assert_eq!(
             models.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
-            ["anthropic/claude-opus-5.5", "openai/gpt-5.5"]
+            [
+                "anthropic/claude-opus-5.5",
+                "openai/gpt-5.5",
+                "google/gemini-3-pro",
+                "x-ai/grok-4",
+                "deepseek/deepseek-r1",
+                "qwen/qwen3-coder",
+                "moonshotai/kimi-k2",
+                "mistralai/mistral-large",
+                "minimax/minimax-m1",
+                "z-ai/glm-4.5",
+            ]
         );
+        assert_eq!(models[0].cache_read, Some(0.0000002));
         assert_eq!(models[0].cache_write, Some(0.000005));
-        assert_eq!(models[0].cache_write_1h, None);
+        assert_eq!(models[0].cache_write_1h, Some(0.000008));
         assert_eq!(models[1].cache_read, None);
+        assert_eq!(models[2].cache_read, Some(0.0000002));
+        assert_eq!(models[2].cache_write, Some(0.0000025));
+        assert_eq!(models[3].cache_read, Some(0.00000075));
+        assert_eq!(models[4].cache_read, Some(0.00000014));
     }
 
     #[test]

@@ -12,6 +12,7 @@ import type { ModelSetting } from "../model/models";
 import type { HarnessId } from "../model/session";
 import { HarnessIcon } from "./HarnessIcon";
 import { ModelAccountLabel, ModelAccountNumber } from "./ModelAccountIdentity";
+import type { AccountLimitReason } from "./ModelAccountSwitcher";
 import { DEFAULT_PROVIDER_ACCOUNT_ID } from "../../providers/public/providerAccounts";
 import { HARNESS_TITLE } from "../../../shared/model/harnessIdentity";
 import { CROSS_ADVISOR_KEY, decodeAdvisor } from "../../../shared/model/host-contracts/delegation";
@@ -53,6 +54,17 @@ export function DelegationOptionIcon({
   );
 }
 
+export function delegationOptionLimitReason(
+  option: DelegationOption,
+  limitReason?: AccountLimitReason,
+): string | undefined {
+  if (!limitReason) return undefined;
+  const ref = decodeAdvisor(option.value);
+  if (!ref) return undefined;
+  const account = option.followsChat ? option.chatAccountId : ref.providerAccountId;
+  return account || !option.followsChat ? limitReason(ref.harness, account) : undefined;
+}
+
 /**
  * One delegation choice rendered like the composer's model picker: provider icon, model name,
  * the account as a numbered tag with its name, grouped by provider. Searchable by provider and
@@ -62,12 +74,14 @@ export function delegationPickerOption(
   setting: ModelSetting,
   option: DelegationOption,
   t: (text: string) => string,
+  limitReason?: AccountLimitReason,
 ): SearchableSelectOption {
   const harness = isImageModelsSetting(setting)
     ? IMAGE_MODEL_INFO[option.value as ImageModelId]?.harness
     : delegationOptionHarness(setting, option.value);
   const provider = harness ? HARNESS_TITLE[harness] : undefined;
   const name = option.modelLabel ?? delegationShortLabel(setting, option.value, t(option.label));
+  const limit = delegationOptionLimitReason(option, limitReason);
   if (setting.id === CROSS_ADVISOR_KEY && option.modelLabel && option.accountNumber && provider) {
     const accountId = option.followsChat
       ? option.chatAccountId
@@ -83,8 +97,8 @@ export function delegationPickerOption(
       group: `${provider} · ${identity}`,
       icon: providerIcon(harness),
       meta: <ModelAccountNumber account={option} />,
-      description: option.disabled ? t("Loading accounts…") : option.detail,
-      disabled: option.disabled === true,
+      description: limit ?? (option.disabled ? t("Loading accounts…") : option.detail),
+      disabled: option.disabled === true || Boolean(limit),
     };
   }
   // An advisor model several accounts offer names its account, so the closed field tells them
@@ -106,9 +120,9 @@ export function delegationPickerOption(
         <ModelAccountNumber account={option} />
       )
     ) : undefined,
-    description: option.disabled ? t("Loading accounts…") : option.detail,
+    description: limit ?? (option.disabled ? t("Loading accounts…") : option.detail),
     group: provider,
-    disabled: "disabled" in option && option.disabled === true,
+    disabled: ("disabled" in option && option.disabled === true) || Boolean(limit),
   };
 }
 
@@ -116,6 +130,7 @@ export function delegationPickerOption(
 export function delegationPickerOptions(
   setting: ModelSetting,
   t: (text: string) => string,
+  limitReason?: AccountLimitReason,
 ): SearchableSelectOption[] {
   const seen = new Set<string>();
   const options = setting.options.flatMap((option: DelegationOption) => {
@@ -126,7 +141,7 @@ export function delegationPickerOptions(
       : !!decodeAdvisor(option.value);
     if (!choice || seen.has(option.value)) return [];
     seen.add(option.value);
-    return [delegationPickerOption(setting, option, t)];
+    return [delegationPickerOption(setting, option, t, limitReason)];
   });
   // Consecutive options share a heading, so keep each provider's rows together in first-seen order.
   const order = [...new Set(options.map((option) => option.group))];

@@ -9,6 +9,7 @@ export const BYCODA_HUB_SEARCH = "conversation_tools_search";
 export const BYCODA_HUB_DESCRIBE = "conversation_tools_describe";
 export const BYCODA_HUB_CALL = "conversation_tools_call";
 export const BYFUSE = "byfuse";
+export const BYFUSE_RESOURCE_TOOL_PREFIX = "@resource:";
 
 // Compact read references are also used by the transcript before Host dispatch.
 export const BYFUSE_READ = /^([^/#\s]+)\/([^#\s]+)(?:#([\w-]+(?:\.[\w-]+){0,7}))?$/;
@@ -52,6 +53,119 @@ export function hubIndexesConnection(value: unknown): boolean {
     /^external:[^:]+$/.test(value.ids[0])
   );
 }
+
+/** Qualified MCP tool names for `byfuse`, both inside Bycoda and on standalone `/mcp/byfuse`. */
+export function isByfuseToolName(name: string | undefined): boolean {
+  return (
+    name === "mcp__bycoda-conversation__byfuse" ||
+    name === "bycoda-conversation:byfuse" ||
+    name === "mcp__byfuse__byfuse" ||
+    name === "byfuse:byfuse"
+  );
+}
+
+/** Parses an MCP connection target (`"stripe"` or `"external:stripe"`) when not a `server/tool` ref. */
+export function byfuseServerTarget(value: string): string | undefined {
+  if (byfuseReference(value)) return undefined;
+  if (value.startsWith("external:")) {
+    const match = /^external:([^:#/\s]+)$/.exec(value);
+    if (!match) return undefined;
+    try {
+      const server = decodeURIComponent(match[1]);
+      return server &&
+        server.length <= 100 &&
+        !/[/#\s\p{Cc}\p{Cf}]/u.test(server) &&
+        !/^(?:conversation|social|runtime-logs):/.test(server)
+        ? server
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  return value.length >= 1 && value.length <= 100 && !/[/:#\s\p{Cc}\p{Cf}]/u.test(value)
+    ? value
+    : undefined;
+}
+
+/** Parses an MCP resource target (`"docs"`, `"docs/file:///a.md"`, or `"docs@postgres://db/t#rows"`). */
+export function byfuseResourceTarget(
+  value: string,
+  options: { splitPath?: boolean; requireAt?: boolean } = {},
+): { server: string; uri?: string; path?: string } | undefined {
+  if (!value || /[\s\p{Cc}\p{Cf}]/u.test(value)) return undefined;
+  if (!options.requireAt) {
+    const serverOnly = byfuseServerTarget(value);
+    if (serverOnly) return { server: serverOnly };
+  }
+  const atIdx = value.indexOf("@");
+  const slashIdx = value.indexOf("/");
+  const splitIdx = options.requireAt
+    ? atIdx > 0 && (slashIdx === -1 || atIdx < slashIdx)
+      ? atIdx
+      : -1
+    : atIdx > 0 && (slashIdx === -1 || atIdx < slashIdx)
+      ? atIdx
+      : slashIdx;
+  if (splitIdx <= 0) return undefined;
+  const server = byfuseServerTarget(value.slice(0, splitIdx));
+  if (!server) return undefined;
+  const rest = value.slice(splitIdx + 1);
+  if (!rest || rest.length > 2048) return undefined;
+  if (options.splitPath) {
+    const pathMatch = /^(.+)#([\w-]+(?:\.[\w-]+){0,7})$/.exec(rest);
+    if (pathMatch && pathMatch[1].length >= 1) {
+      return { server, uri: pathMatch[1], path: pathMatch[2] };
+    }
+  }
+  return { server, uri: rest };
+}
+
+/** Parses an MCP prompt target (`"prompts_srv"` to list, or `"prompts_srv/review_pr"` to expand). */
+export function byfusePromptTarget(value: string): { server: string; prompt?: string } | undefined {
+  const serverOnly = byfuseServerTarget(value);
+  if (serverOnly) return { server: serverOnly };
+  const ref = byfuseReference(value);
+  if (ref && !ref.path && !ref.tool.includes("@")) {
+    return { server: ref.server, prompt: ref.tool };
+  }
+  return undefined;
+}
+
+/** True when a `byfuse({ describe })` call indexes a connection rather than reading indexed tool schemas. */
+export function byfuseIndexesConnection(value: unknown): boolean {
+  if (!value || typeof value !== "object" || !("describe" in value)) return false;
+  const { describe } = value as { describe?: unknown };
+  if (typeof describe === "string") return byfuseServerTarget(describe) !== undefined;
+  if (Array.isArray(describe))
+    return describe.some(
+      (item) => typeof item === "string" && byfuseServerTarget(item) !== undefined,
+    );
+  return false;
+}
+
+const BYFUSE_PLAN_KEYS = [
+  "max",
+  "min",
+  "groupBy",
+  "select",
+  "sortBy",
+  "descending",
+  "limit",
+  "code",
+  "offset",
+  "cachedOnly",
+] as const;
+
+/** True when a `byfuse` input carries local query/fusion operators (or a `#path` row selector on `call`). */
+export function byfuseHasPlanOperators(value: unknown): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  if (BYFUSE_PLAN_KEYS.some((key) => record[key] !== undefined)) return true;
+  return typeof record.call === "string" && byfuseReference(record.call)?.path !== undefined;
+}
+
+export const BYFUSE_STANDALONE_INSTRUCTIONS =
+  "Use byfuse for MCP discovery, schemas, tool calls, resources, prompts, and cross-server queries. Query in English. Call byfuse({}) or byfuse({search:'...'}) to list MCP servers and tools; byfuse({describe:'server'}) to index a cold server (including resources and prompts) or byfuse({describe:'server/tool'}) for TypeScript types; byfuse({call:'server/tool',arguments:{...}}) for single calls (add select/groupBy/max/min/limit/code to filter or aggregate locally); byfuse({resource:'server'|'server/uri'}) to list or read MCP resources; byfuse({prompt:'server'|'server/name',arguments:{...}}) to list or get MCP prompts; byfuse({reads:{a:'server/tool#items',b:'docs@uri#rows'},code:'m=>...'}) to join across servers and JSON resources in one call.";
 
 // Every role gets the search contract: tool names and keywords are English, so a query in the
 // user's language finds nothing, and the three query shapes replace a fixed index whose scope varies.

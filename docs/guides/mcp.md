@@ -161,7 +161,8 @@ The session hint previews only connections available on demand, without starting
 them. The gateway distinguishes on-demand, wired and provider connections.
 Wired and on-demand tool calls follow the same [tool approvals](#tool-approvals). Gateway
 results can include bounded structured data and PNG or JPEG images.
-The Host reuses an upstream HTTP session for requests on the same effective connection.
+The Host reuses an upstream HTTP session for requests on the same effective connection
+(supporting both Streamable HTTP and legacy HTTP+SSE endpoints).
 It retires idle, expired or failed sessions and requests deletion when supported.
 **Test connection** uses a fresh session.
 
@@ -290,8 +291,8 @@ other outgoing MCP service. Clients that support MCP OAuth need only the address
 
 Incoming tokens retain their project, tool groups, access modes and expiry.
 Select **MCP servers** to grant read access to the project's Hub. Register the
-same local `/mcp` endpoint with any compatible Streamable HTTP client. The grant
-lets the client list, describe and call read-only Hub tools. Hub writes use a
+local `/mcp` endpoint (or `/mcp/byfuse` — and `host.mjs byfuse-mcp` over stdio — when connecting a client solely to the standalone **ByFuse** MCP Hub gateway without Bycoda workspace tools) with any compatible Streamable HTTP client. The grant
+lets the client discover, describe, call and fuse read-only Hub tools, resources and prompts. Servers declared only in a repository configuration file (such as `.mcp.json`) require importing into bycoda Hub in Settings > MCP before external read-only tokens can run them. Hub writes use a
 bycoda session and its owner approval rules. Existing tokens retain their scopes.
 The older local `bycoda-control` adapter is a gateway client. Its provider entry
 remains visible for the external Codex installation. The Host omits it from

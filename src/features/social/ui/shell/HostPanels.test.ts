@@ -34,6 +34,12 @@ vi.mock("../command/CommandScreen", async () => ({
 vi.mock("../content/ContentScreen", async () => ({
   ContentScreen: makeStub(await import("react"), "content"),
 }));
+vi.mock("../analytics/AnalyticsScreen", async () => ({
+  AnalyticsScreen: makeStub(await import("react"), "analytics"),
+}));
+vi.mock("../studio/StudioScreen", async () => ({
+  StudioScreen: makeStub(await import("react"), "studio"),
+}));
 vi.mock("../audience/AudienceScreen", async () => ({
   AudienceScreen: makeStub(await import("react"), "audience"),
 }));

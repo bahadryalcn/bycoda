@@ -400,6 +400,10 @@ export function DesktopControlSettings({
   const providers = status?.capabilities?.providers;
   const nativeOnly =
     providers && providers["cua-driver"] === undefined && providers.chatgpt === undefined;
+  const showByPilot =
+    !!draft &&
+    (status?.capabilities?.byPilot === true ||
+      (status?.capabilities?.byPilot === undefined && !!providers && !nativeOnly));
   const byPilotStatus = status?.stopped
     ? t("Stopped")
     : !status?.enabled
@@ -671,7 +675,7 @@ export function DesktopControlSettings({
           {priorityRows}
         </Group>
       )}
-      {draft && providers && !nativeOnly && (
+      {showByPilot && draft && (
         <Group title={t("Screen guidance")} layout="full">
           <Row
             id="computer-use-bypilot"

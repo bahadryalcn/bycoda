@@ -14,6 +14,8 @@ import {
   classifyRemoteError,
   isConnectionFailure,
   isConnectionOrConnectingError,
+  isMachineConnectingRefusal,
+  isPresentedConnectionOutage,
   remoteErrorText,
   type RemoteFailure,
 } from "../model/remoteFailure";
@@ -98,7 +100,10 @@ export function useRemoteConnectionFeedback(
     });
     return () => register(key);
   }, [register, key, environmentId, kind, message]);
-  return hasOwner(feedback, environmentId) && (!failure || isConnectionFailure(failure));
+  return (
+    hasOwner(feedback, environmentId) &&
+    (!failure || isConnectionFailure(failure) || isMachineConnectingRefusal(failure.message))
+  );
 }
 
 /**
@@ -143,6 +148,7 @@ export function RemoteConnectionNotice({
 const REMOTE_LINK =
   /RPC_|Host|Machine|machine|SSH|OpenSSH|Connect this project|Connection changed|os error 10(053|054|060)/;
 const isCentralConnectionError = (error: unknown) => {
+  if (isPresentedConnectionOutage(error)) return true;
   if (!isConnectionOrConnectingError(error)) return false;
   const failure = classifyRemoteError(error);
   return failure.kind !== "unreachable" || REMOTE_LINK.test(remoteErrorText(error));

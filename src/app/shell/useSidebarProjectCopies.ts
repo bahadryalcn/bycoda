@@ -10,7 +10,6 @@ import {
   subscribeRemoteMachineList,
 } from "../../features/connections/model/connections";
 import { parseRemotePath } from "../../features/connections/model/remoteProjects";
-import { freshRemoteProjects } from "./sidebarSessionCollections";
 import { isCopyLocked, otherProjectCopies } from "./linkedCopySessions";
 
 const emptyProjectList = () => "[]";
@@ -42,8 +41,18 @@ export function useSidebarLifecycleProjects(
   cwd: string,
   global: boolean,
   rows: readonly RemoteRailSession[],
+  extraProjects: readonly string[] = [],
 ): string[] {
-  const projects = global ? [...freshRemoteProjects(rows)] : [cwd];
+  // Include cached (`fresh: false`) remote projects too so stored settled marks seed immediately
+  // on startup or while a remote machine is offline instead of pouring settled rows into All sessions.
+  const projects = global
+    ? [
+        ...new Set([
+          ...rows.map((row) => row.project),
+          ...extraProjects.filter((path) => parseRemotePath(path) !== null),
+        ]),
+      ]
+    : [cwd];
   const snapshot = useSyncExternalStore(
     subscribeGroupLock,
     () => JSON.stringify(projects.filter((path) => !isProjectPasswordLocked(path))),

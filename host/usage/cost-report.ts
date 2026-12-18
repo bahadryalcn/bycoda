@@ -1,5 +1,6 @@
 import {
   createUsagePricing,
+  isSupportedOpenRouterPriceId,
   rowCost,
   rowTokens,
   type ModelPrice,
@@ -166,35 +167,43 @@ const PRICES_URL = "https://openrouter.ai/api/v1/models";
 const PRICES_TTL_MS = 86_400_000;
 let prices: { at: number; models: ModelPrice[] } | null = null;
 
+export function parseOpenRouterPrices(body: unknown): ModelPrice[] {
+  const data =
+    body && typeof body === "object" && "data" in body
+      ? (body as { data?: unknown }).data
+      : undefined;
+  const price = (value: unknown): number | null => {
+    const parsed =
+      typeof value === "string" ? Number(value) : typeof value === "number" ? value : NaN;
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+  };
+  const models: ModelPrice[] = [];
+  for (const item of Array.isArray(data) ? data : []) {
+    const id = item?.id;
+    const pricing = item?.pricing;
+    if (typeof id !== "string" || !isSupportedOpenRouterPriceId(id) || !pricing) continue;
+    const input = price(pricing.prompt);
+    const output = price(pricing.completion);
+    if (input === null || output === null) continue;
+    models.push({
+      id,
+      input,
+      output,
+      cacheRead: price(pricing.input_cache_read),
+      cacheWrite: price(pricing.input_cache_write),
+      cacheWrite1h: price(pricing.input_cache_write_1h),
+    });
+  }
+  return models;
+}
+
 async function listPrices(now: number): Promise<ModelPrice[] | null> {
   if (prices && now - prices.at < PRICES_TTL_MS) return prices.models;
   try {
     const response = await fetch(PRICES_URL, { signal: AbortSignal.timeout(8_000) });
     if (!response.ok) throw new Error("price list unavailable");
     const body = (await response.json()) as { data?: unknown };
-    const price = (value: unknown): number | null => {
-      const parsed =
-        typeof value === "string" ? Number(value) : typeof value === "number" ? value : NaN;
-      return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
-    };
-    const models: ModelPrice[] = [];
-    for (const item of Array.isArray(body.data) ? body.data : []) {
-      const id = item?.id;
-      const pricing = item?.pricing;
-      if (typeof id !== "string" || id.includes(":") || !pricing) continue;
-      if (!id.startsWith("anthropic/") && !id.startsWith("openai/")) continue;
-      const input = price(pricing.prompt);
-      const output = price(pricing.completion);
-      if (input === null || output === null) continue;
-      models.push({
-        id,
-        input,
-        output,
-        cacheRead: price(pricing.input_cache_read),
-        cacheWrite: price(pricing.input_cache_write),
-        cacheWrite1h: price(pricing.input_cache_write_1h),
-      });
-    }
+    const models = parseOpenRouterPrices(body);
     if (!models.length) throw new Error("empty price list");
     prices = { at: now, models };
     return models;

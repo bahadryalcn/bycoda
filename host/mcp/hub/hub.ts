@@ -92,6 +92,9 @@ export type HubPeek = {
   serverInfo?: { name?: string; version?: string };
   instructions?: string;
   tools: unknown[];
+  resources?: unknown[];
+  resourceTemplates?: unknown[];
+  prompts?: unknown[];
 };
 
 const memoryValues = (): SecretValueStore => {
@@ -270,6 +273,7 @@ export class McpHub {
           ...("url" in item.config
             ? {
                 url: item.config.url,
+                ...(item.config.type === "sse" ? { transport: "sse" as const } : {}),
                 ...(item.config.oauth ? { oauthClient: item.config.oauth } : {}),
               }
             : {
@@ -385,7 +389,7 @@ export class McpHub {
     for (let n = 2; used.has(candidate); n++) candidate = `${base}-${n}`;
     const config =
       def.kind === "http"
-        ? { type: "http" as const, url: def.url! }
+        ? { type: (def.transport ?? "http") as "http" | "sse", url: def.url! }
         : {
             type: "stdio" as const,
             command: def.command!,
@@ -587,10 +591,23 @@ export class McpHub {
       serverInfo?: HubPeek["serverInfo"];
       instructions?: unknown;
     };
+    const lists = (cache.lists ?? {}) as Record<string, Record<string, unknown> | undefined>;
+    const resources = Array.isArray(lists["resources/list"]?.resources)
+      ? (lists["resources/list"]!.resources as unknown[])
+      : undefined;
+    const resourceTemplates = Array.isArray(lists["resources/templates/list"]?.resourceTemplates)
+      ? (lists["resources/templates/list"]!.resourceTemplates as unknown[])
+      : undefined;
+    const prompts = Array.isArray(lists["prompts/list"]?.prompts)
+      ? (lists["prompts/list"]!.prompts as unknown[])
+      : undefined;
     return {
       serverInfo: init.serverInfo,
       ...(typeof init.instructions === "string" ? { instructions: init.instructions } : {}),
       tools: cache.tools,
+      ...(resources ? { resources } : {}),
+      ...(resourceTemplates ? { resourceTemplates } : {}),
+      ...(prompts ? { prompts } : {}),
     };
   }
 
@@ -787,6 +804,15 @@ export class McpHub {
     // Headers the Host environment cannot fill would reach the server empty.
     const headers = Object.values(def.headers ?? {});
     if (headers.length && headers.every((value) => placeholdersResolve(value, process.env)))
+      return true;
+    const parsedUrl = def.url ? URL.parse(def.url) : null;
+    if (
+      headers.length === 0 &&
+      parsedUrl &&
+      (parsedUrl.hostname === "127.0.0.1" ||
+        parsedUrl.hostname === "localhost" ||
+        parsedUrl.hostname === "[::1]")
+    )
       return true;
     if (await this.projectCredentialsFor(cwd, def)) return true;
     // A project's own sign-in or sign-out keeps the connection here: it must never fall back to

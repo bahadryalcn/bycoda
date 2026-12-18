@@ -1,56 +1,87 @@
-/* Unified inbox. Layout and semantic tokens only; no literal colors. */
-.inbox-screen {
+.inbox-screen,
+.inbox-notices,
+.inbox-notice-list,
+.inbox-column,
+.inbox-detail,
+.inbox-list,
+.inbox-row-item,
+.inbox-row-body,
+.inbox-conversation,
+.inbox-conversation-who,
+.inbox-reply,
+.inbox-new-chat,
+.inbox-post-context,
+.inbox-automations,
+.inbox-automation-name,
+.inbox-automation-trigger {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
   min-width: 0;
+}
+.inbox-screen {
+  gap: 0.75rem;
   container-type: inline-size;
   height: 100%;
 }
-
-/* One toolbar row: search, filter trigger, auto-refresh at the end. */
-.inbox-toolbar {
+.inbox-toolbar,
+.inbox-row-top,
+.inbox-row-meta,
+.inbox-conversation-heading,
+.inbox-status-actions,
+.inbox-tag-editor,
+.inbox-conversation-head,
+.inbox-view-bar,
+.inbox-post-context-label,
+.inbox-automations-header,
+.inbox-automations-title,
+.inbox-automation-chips {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.375rem;
   min-width: 0;
 }
-
+.inbox-toolbar {
+  gap: 0.5rem;
+}
 .inbox-search {
   flex: 1 1 14rem;
   min-width: 0;
   max-width: 28rem;
 }
-
-.inbox-toolbar-end {
+.inbox-toolbar-end,
+.inbox-automation-account,
+.inbox-automation-status {
   display: inline-flex;
-  flex-wrap: wrap;
   align-items: center;
-  margin-inline-start: auto;
   gap: var(--space-2);
+  min-width: 0;
 }
-
-.inbox-refresh {
+.inbox-refresh,
+.inbox-conversation-account {
   display: inline-flex;
   align-items: center;
+  min-width: 0;
+}
+.inbox-toolbar-end {
+  flex-wrap: wrap;
+  margin-inline-start: auto;
+}
+.inbox-refresh {
   gap: 0.5rem;
 }
-
 .inbox-notices {
-  display: flex;
-  flex-direction: column;
   gap: 0.25rem;
 }
-
-.inbox-notice-list {
-  display: flex;
-  flex-direction: column;
+.inbox-notice-list,
+.inbox-row-body,
+.inbox-automation-trigger {
   gap: 0.125rem;
+}
+.inbox-notice-list {
   margin: 0;
   padding-inline-start: 1.25rem;
 }
-
 .inbox-body {
   display: grid;
   grid-template-columns: minmax(14rem, 20rem) minmax(0, 1fr);
@@ -58,41 +89,41 @@
   min-height: 0;
   flex: 1 1 auto;
 }
-
 .inbox-column,
-.inbox-detail {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  min-width: 0;
+.inbox-detail,
+.inbox-list,
+.inbox-conversation,
+.inbox-timeline,
+.inbox-timeline-empty,
+.inbox-automations {
   min-height: 0;
 }
-
+.inbox-column,
+.inbox-detail {
+  gap: 0.5rem;
+}
 .inbox-detail {
   padding-inline-start: var(--space-3);
 }
-
-/* Conversation list */
-.inbox-list {
-  display: flex;
+.inbox-list,
+.inbox-row-body,
+.inbox-row-title,
+.inbox-conversation-heading,
+.inbox-timeline,
+.inbox-timeline-empty,
+.inbox-automations {
   flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
+}
+.inbox-list,
+.inbox-view-bar,
+.inbox-automations-header,
+.inbox-automations-title {
   gap: var(--space-2);
 }
-
-/* Conversation and tag details are separate controls. */
-.inbox-row-item {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
 .inbox-row-tags {
   padding-inline: var(--space-2);
   padding-block-end: var(--space-1);
 }
-
 .inbox-row {
   display: flex;
   align-items: flex-start;
@@ -101,122 +132,63 @@
   min-width: 0;
   text-align: start;
 }
-
-.inbox-row-body {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 0.125rem;
-  min-width: 0;
-}
-
 .inbox-row-top,
-.inbox-row-meta,
-.inbox-conversation-heading,
-.inbox-status-actions,
-.inbox-tag-editor {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.375rem;
-  min-width: 0;
-}
-
-.inbox-row-top {
+.inbox-post-context-label,
+.inbox-automations-title {
   flex-wrap: nowrap;
 }
-
 .inbox-row-title {
-  flex: 1 1 auto;
   min-width: 0;
 }
-
+.inbox-row-time,
+.inbox-note,
+.inbox-conversation-title,
+.inbox-line-text {
+  margin: 0;
+}
 .inbox-row-time {
   flex: none;
-  margin: 0;
   font-variant-numeric: tabular-nums;
 }
-
 .inbox-row-meta {
   margin-block-start: 0.125rem;
 }
-
-/* Conversation */
-.inbox-conversation {
-  display: flex;
-  flex-direction: column;
+.inbox-conversation,
+.inbox-conversation-head,
+.inbox-new-chat {
   gap: 0.75rem;
-  min-height: 0;
+}
+.inbox-conversation {
   height: 100%;
 }
-
-.inbox-conversation-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+.inbox-conversation-head,
+.inbox-view-bar,
+.inbox-automations-header {
   justify-content: space-between;
-  gap: 0.75rem;
 }
-
 .inbox-conversation-heading {
-  flex: 1 1 auto;
   gap: 0.625rem;
 }
-
-.inbox-conversation-who {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.inbox-conversation-title {
-  margin: 0;
-}
-
 .inbox-conversation-account {
-  display: inline-flex;
-  align-items: center;
   gap: 0.25rem;
-  min-width: 0;
 }
-
 .inbox-tag-field {
   inline-size: 8rem;
 }
-
-.inbox-note {
-  margin: 0;
-}
-
-/* Messages */
 .inbox-timeline {
   overflow-y: auto;
-  min-height: 0;
-  flex: 1 1 auto;
 }
-
 .inbox-timeline-empty {
   display: flex;
-  flex: 1 1 auto;
   align-items: center;
   justify-content: center;
-  min-height: 0;
 }
-
 .inbox-line-text {
-  margin: 0;
   white-space: pre-wrap;
 }
-
-/* Reply composer */
 .inbox-reply {
-  display: flex;
-  flex-direction: column;
   gap: 0.375rem;
 }
-
-/* Narrow: the list and the conversation are two separate sections in one scroll area.
- * Both keep their natural height so neither is squeezed over the other. */
 @container (max-width: 48rem) {
   .inbox-body {
     display: flex;
@@ -224,30 +196,40 @@
     gap: 0.75rem;
     overflow-y: auto;
   }
-
   .inbox-column {
     flex: none;
     max-height: 45dvh;
     overflow-y: auto;
   }
-
   .inbox-detail {
     flex: none;
     --surface-frame-stacked: 1;
     padding-block-start: var(--space-3);
     padding-inline-start: 0;
   }
-
   .inbox-timeline-empty {
     flex: none;
     justify-content: flex-start;
   }
 }
-
 .inbox-new-chat {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
   max-width: 28rem;
   padding-block: 0.5rem;
+}
+.inbox-group-header {
+  padding-block-start: var(--space-2);
+  padding-inline: var(--space-1);
+}
+.inbox-post-context,
+.inbox-post-context-label,
+.inbox-automation-name,
+.inbox-automation-chips,
+.inbox-automation-status {
+  gap: var(--space-1);
+}
+.inbox-automations {
+  gap: var(--space-3);
+}
+.inbox-automation-status {
+  white-space: nowrap;
 }

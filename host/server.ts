@@ -182,6 +182,7 @@ export async function createHostServer(
       assistantPorts: () => assistantRuntime.current.assistantPorts,
       approveManagementOperation: () => managementRuntime.approveManagementOperation,
       sharedBrowser: () => devicesRuntime.sharedBrowser,
+      studio: () => devicesRuntime.studio,
       conversationPreviews: () => devicesRuntime.conversationPreviews,
       bykitUpdater: () => devicesRuntime.bykitUpdater,
       headlessPages: () => devicesRuntime.headlessPages,
@@ -364,14 +365,25 @@ export async function createHostServer(
   engine.runtimeToolCapabilities = async (session, role) => {
     const profile = crewToolProfileOf(session.modelSettings);
     const allows = (action: string) => crewToolAllowed(profile, action);
+    const canSubagent = allows("agents.options") && allows("agents.delegate");
+    const canAdvisor = allows("agents.consult");
+    let quotaCaps: { subagents: boolean; advisor: boolean } | undefined;
+    if ((canSubagent || canAdvisor) && dependencies.conversationDelegation) {
+      const meta = await dependencies.featureMeta(session.id).catch(() => undefined);
+      if (meta?.projectId) {
+        quotaCaps = await dependencies.conversationDelegation
+          .availableCapabilitiesForSession(session, meta.projectId)
+          .catch(() => undefined);
+      }
+    }
     return {
       ...(role === "owner" && {
         desktop:
           allows("desktop.status") &&
           (await dependencies.desktopControl.enabledForSession().catch(() => false)),
       }),
-      subagents: allows("agents.options") && allows("agents.delegate"),
-      advisor: allows("agents.consult"),
+      subagents: canSubagent && (quotaCaps ? quotaCaps.subagents : true),
+      advisor: canAdvisor && (quotaCaps ? quotaCaps.advisor : true),
     };
   };
   setHostQuotaHistory(

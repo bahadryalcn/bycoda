@@ -18,6 +18,8 @@ import type {
   Device,
   EntitlementsSummary,
   User,
+  UserUsageProviderDay,
+  UserUsageProviderHour,
 } from "../models.ts";
 import type { NotificationItem, NotificationSettings } from "../notifications.ts";
 
@@ -58,6 +60,10 @@ export interface MockState {
   hostDeviceAccess: HostDeviceAccessReport[];
   /** `${deviceId}|${date}` to `{ timeZone, minutes }`. */
   activity: Map<string, { deviceId: string; date: string; timeZone: string; minutes: Uint8Array }>;
+  /** `${deviceId}|${date}|${provider}|${model ?? ""}` to uploaded daily provider usage. */
+  usageDays: Map<string, UserUsageProviderDay>;
+  /** `${deviceId}|${date}|${hour}|${provider}` to uploaded hourly provider usage. */
+  usageHours: Map<string, UserUsageProviderHour>;
   settings: NotificationSettings;
   notifications: NotificationItem[];
   announcements: Announcement[];
@@ -347,6 +353,8 @@ export function createMockState(seed: MockSeed = {}): MockState {
         { deviceId: sampleDevice.id, date, timeZone: "Europe/Istanbul", minutes: day },
       ],
     ]),
+    usageDays: new Map(),
+    usageHours: new Map(),
     settings: defaultNotificationSettings(),
     notifications: [
       {

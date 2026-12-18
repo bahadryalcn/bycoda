@@ -1,5 +1,6 @@
 import {
   isQuotaProvider,
+  quotaRefreshVersion,
   type QuotaTarget,
   type UsageLimitsReport,
 } from "../../usage/limits-report";
@@ -23,7 +24,7 @@ export type AssistantQuotaReading =
   | { unknown: true; reason: AssistantQuotaUnknownReason };
 
 type Provider = QuotaTarget["provider"];
-type Sample = { sampledAt: number; report: UsageLimitsReport };
+type Sample = { sampledAt: number; refreshVersion: number; report: UsageLimitsReport };
 const accountKey = (provider: Provider, account: string) => `${provider}:${account}`;
 const supportsRoutingQuota = (provider: unknown): provider is Provider =>
   isQuotaProvider(provider) && provider !== "grok";
@@ -68,27 +69,54 @@ export class AssistantQuotaReader {
   reading(harness: string, accountId: string | undefined, model: string): AssistantQuotaReading {
     if (!supportsRoutingQuota(harness)) return { unknown: true, reason: "noQuota" };
     const account = accountId ?? "default";
-    this.refreshIfStale(harness, account);
-    const sample = this.samples.get(accountKey(harness, account));
+    const key = accountKey(harness, account);
+    const now = this.now();
+    const existing = this.samples.get(key);
+    const invalidated =
+      existing !== undefined && quotaRefreshVersion(harness, account) !== existing.refreshVersion;
+    if (invalidated) {
+      this.samples.delete(key);
+      this.attempted.delete(key);
+    }
+    const sample = invalidated ? undefined : existing;
+    const tightest = sample ? this.tightestWindow(sample.report, harness, account, model) : null;
+    const exhaustedUntilReset =
+      tightest !== null &&
+      tightest.leftPercent <= 0 &&
+      tightest.resetsAt !== null &&
+      tightest.resetsAt > now;
+    if (!exhaustedUntilReset) this.refreshIfStale(harness, account);
     if (!sample) return { unknown: true, reason: "noSample" };
-    if (this.now() - sample.sampledAt > QUOTA_STALE_MS) return { unknown: true, reason: "stale" };
+    if (!exhaustedUntilReset && now - sample.sampledAt > QUOTA_STALE_MS)
+      return { unknown: true, reason: "stale" };
     const provider = sample.report.providers.find((entry) => entry.provider === harness);
     if (!provider) return { unknown: true, reason: "noProvider" };
     const status = provider.accounts.find((entry) => entry.id === account);
     if (!status || status.status !== "ok") return { unknown: true, reason: "accountUnavailable" };
-    const readings = provider.cards
-      .filter((card) => card.model === null || quotaModelMatches(card.model, model))
-      .flatMap((card) => card.accounts.filter((entry) => entry.id === account))
-      .map((entry) => entry.reading);
-    if (!readings.length) return { unknown: true, reason: "noWindow" };
-    const tightest = readings.reduce((min, next) =>
-      next.leftPercent < min.leftPercent ? next : min,
-    );
+    if (!tightest) return { unknown: true, reason: "noWindow" };
     return {
       leftPercent: tightest.leftPercent,
       ...(tightest.resetsAt === null ? {} : { resetsAt: tightest.resetsAt }),
       sampledAt: sample.sampledAt,
     };
+  }
+
+  private tightestWindow(
+    report: UsageLimitsReport,
+    harness: Provider,
+    account: string,
+    model: string,
+  ) {
+    const provider = report.providers.find((entry) => entry.provider === harness);
+    if (!provider) return null;
+    const status = provider.accounts.find((entry) => entry.id === account);
+    if (!status || status.status !== "ok") return null;
+    const readings = provider.cards
+      .filter((card) => card.model === null || quotaModelMatches(card.model, model))
+      .flatMap((card) => card.accounts.filter((entry) => entry.id === account))
+      .map((entry) => entry.reading);
+    if (!readings.length) return null;
+    return readings.reduce((min, next) => (next.leftPercent < min.leftPercent ? next : min));
   }
 
   /** Bounded warm-up for the settings status read: waits for one refresh when there is no fresh
@@ -100,8 +128,22 @@ export class AssistantQuotaReader {
   ): Promise<void> {
     if (!supportsRoutingQuota(harness)) return;
     const key = accountKey(harness, accountId);
+    const now = this.now();
+    const existing = this.samples.get(key);
+    if (existing && quotaRefreshVersion(harness, accountId) !== existing.refreshVersion) {
+      this.samples.delete(key);
+      this.attempted.delete(key);
+    }
     const sample = this.samples.get(key);
-    if (sample && this.now() - sample.sampledAt <= QUOTA_STALE_MS) return;
+    if (sample) {
+      const tightest = this.tightestWindow(sample.report, harness, accountId, "");
+      const exhaustedUntilReset =
+        tightest !== null &&
+        tightest.leftPercent <= 0 &&
+        tightest.resetsAt !== null &&
+        tightest.resetsAt > now;
+      if (exhaustedUntilReset || now - sample.sampledAt <= QUOTA_STALE_MS) return;
+    }
     this.refreshIfStale(harness, accountId);
     const running = this.refreshing.get(key);
     if (!running) return;
@@ -122,15 +164,24 @@ export class AssistantQuotaReader {
     const running = this.refreshing.get(key);
     if (running) return running;
     this.attempted.set(key, this.now());
+    const startedVersion = quotaRefreshVersion(provider, accountId);
     const task = this.deps
       .readLimits({ provider, accountId })
       .then((report) => {
-        this.samples.set(key, { sampledAt: report.sampledAt, report });
+        this.samples.set(key, {
+          sampledAt: report.sampledAt,
+          refreshVersion: startedVersion,
+          report,
+        });
         for (const entry of report.providers) {
           for (const account of entry.accounts) {
             const returnedKey = accountKey(entry.provider, account.id);
             this.samples.set(returnedKey, {
               sampledAt: account.observedAt ?? report.sampledAt,
+              refreshVersion:
+                returnedKey === key
+                  ? startedVersion
+                  : quotaRefreshVersion(entry.provider, account.id),
               report,
             });
             if (returnedKey !== key) this.attempted.set(returnedKey, this.now());

@@ -90,7 +90,7 @@ async function click(button: HTMLButtonElement | undefined) {
   await settle();
 }
 
-function render(client: SocialClient) {
+function render(client: SocialClient, onNavigate = vi.fn()) {
   act(() =>
     root.render(
       createElement(CommandScreen, {
@@ -98,10 +98,11 @@ function render(client: SocialClient) {
         machineId: "m1",
         shellState: { hostOnline: true, unreachable: false, aiStopped: false },
         active: true,
-        onNavigate: vi.fn(),
+        onNavigate,
       }),
     ),
   );
+  return onNavigate;
 }
 
 beforeEach(() => {
@@ -155,14 +156,18 @@ it("undoes an activity row through ai.actions.undo", async () => {
   expect(client.ai.undo).toHaveBeenCalledWith("act-1");
 });
 
-it("shows the four summary cards from ai.summary", async () => {
+it("shows the four clickable summary cards from ai.summary and navigates on click", async () => {
   const client = fakeClient();
-  render(client);
+  const onNavigate = render(client);
   await settle();
-  const values = [...element.querySelectorAll("[role=group] > div > :nth-child(2)")].map(
-    (node) => node.textContent,
-  );
-  expect(values).toEqual(["3", "1", "2", "50%"]);
+  const tiles = [...element.querySelectorAll<HTMLButtonElement>("[role=group] > button")];
+  const values = tiles.map((tile) => tile.children[1]?.textContent);
+  expect(values).toEqual(["1", "3", "2", "50%"]);
+  await click(tiles[0]);
+  await click(tiles[1]);
+  await click(tiles[2]);
+  await click(tiles[3]);
+  expect(onNavigate.mock.calls).toEqual([["content"], ["analytics"], ["audience"], ["inbox"]]);
 });
 
 it("shows a Host failure on the screen instead of hiding it", async () => {
@@ -197,4 +202,166 @@ it("keeps a failed Snapchat account refresh recoverable in Command", async () =>
   await click(buttonWithText("Try again"));
   expect(sectionSnapshot).toHaveBeenCalledTimes(2);
   expect(element.textContent).not.toContain("Could not read the accounts. Try again.");
+});
+
+it("renders the Control Room cards for accounts, upcoming posts, and unread inbox", async () => {
+  const client = fakeClient();
+  const scheduledAt = Date.now() + 3_600_000;
+  client.sectionSnapshot = vi.fn(async (input: { section?: string }) => {
+    if (input.section === "accounts") {
+      return {
+        cursor: "c1",
+        unchanged: false,
+        snapshot: {
+          executorId: "exec-1",
+          hostOnline: true,
+          sendingEnabled: true,
+          stopped: false,
+          pollingEnabled: true,
+          accounts: [
+            {
+              id: "acc-ok",
+              platform: "x",
+              platformId: "x1",
+              name: "Bycoda X",
+              accountType: "member",
+              scopes: [],
+              accessApproved: true,
+              connected: true,
+              paused: false,
+              executorId: "exec-1",
+              grants: {},
+              createdAt: 1,
+            },
+            {
+              id: "acc-bad",
+              platform: "instagram",
+              platformId: "ig1",
+              name: "Bycoda IG",
+              accountType: "professional",
+              scopes: [],
+              accessApproved: true,
+              connected: false,
+              paused: false,
+              executorId: "exec-1",
+              grants: {},
+              createdAt: 2,
+            },
+          ],
+          campaigns: [],
+          threads: [],
+          contacts: [],
+          segments: [],
+          rules: [],
+          jobs: [],
+          drafts: [],
+          profiles: [],
+          capabilities: {},
+        },
+      };
+    }
+    return {
+      cursor: "c2",
+      unchanged: false,
+      snapshot: {
+        executorId: "exec-1",
+        hostOnline: true,
+        sendingEnabled: true,
+        stopped: false,
+        pollingEnabled: true,
+        accounts: [],
+        campaigns: [
+          {
+            id: "camp-1",
+            name: "Product launch",
+            projectIds: [],
+            variants: [
+              {
+                accountId: "acc-ok",
+                text: "Shipping Control Room today!",
+                media: [{ kind: "image", url: "https://cdn.example.com/launch.png" }],
+                scheduledAt,
+                factIds: [],
+              },
+            ],
+            revision: 1,
+            paused: false,
+            createdAt: 1,
+          },
+        ],
+        threads: [],
+        contacts: [],
+        segments: [],
+        rules: [],
+        jobs: [
+          {
+            id: "job-1",
+            operationId: "op-1",
+            dedupeKey: "dk-1",
+            accountId: "acc-ok",
+            projectIds: [],
+            provider: "x",
+            campaignId: "camp-1",
+            kind: "publish",
+            payload: { text: "Shipping Control Room today!", media: [] },
+            status: "queued",
+            scheduledAt,
+            attempts: 0,
+            createdAt: 1,
+            actorId: "owner",
+          },
+          {
+            id: "job-2",
+            operationId: "op-2",
+            dedupeKey: "dk-2",
+            accountId: "acc-bad",
+            projectIds: [],
+            provider: "instagram",
+            campaignId: "camp-1",
+            kind: "publish",
+            payload: { text: "Shipping Control Room today!", media: [] },
+            status: "queued",
+            scheduledAt,
+            attempts: 0,
+            createdAt: 1,
+            actorId: "owner",
+          },
+        ],
+        drafts: [],
+        profiles: [],
+        capabilities: {},
+      },
+    };
+  }) as unknown as SocialClient["sectionSnapshot"];
+  (client as unknown as { inbox: { unified: ReturnType<typeof vi.fn> } }).inbox = {
+    unified: vi.fn(async () => ({
+      items: [{ threadId: "t1" }, { threadId: "t2" }, { threadId: "t3" }],
+      unreadable: [],
+    })),
+  };
+
+  const onNavigate = render(client);
+  await settle();
+  await settle();
+
+  const tiles = [...element.querySelectorAll<HTMLButtonElement>("[role=group] > button")];
+  expect(
+    tiles.map((tile) => [tile.children[0]?.textContent, tile.children[1]?.textContent]),
+  ).toEqual([
+    ["Scheduled", "1"],
+    ["Sent today", "3"],
+    ["Unread", "3"],
+    ["Needs attention", "1"],
+  ]);
+  expect(element.textContent).toContain("Next posts");
+  expect(element.textContent).toContain("Shipping Control Room today!");
+  expect(element.textContent).toContain("Bycoda IG");
+
+  const nextPostsSection = element.querySelector('section[aria-label="Next posts"]');
+  expect(nextPostsSection?.querySelectorAll("li")).toHaveLength(1);
+  await click(nextPostsSection?.querySelector("li button") as HTMLButtonElement);
+  expect(onNavigate).toHaveBeenCalledWith("content", { campaignId: "camp-1" });
+
+  await click(buttonWithText("Reconnect"));
+  expect(onNavigate).toHaveBeenCalledWith("accounts", { accountId: "acc-bad" });
 });

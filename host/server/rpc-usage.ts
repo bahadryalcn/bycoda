@@ -279,19 +279,25 @@ export async function handleUsageRpc(
       request.result = await readDesktopQuota(limits, { provider, accountId }, intent, maxAgeMs);
       break;
     }
-    case "usage.limits.read":
+    case "usage.limits.read": {
       const limits = hostUsageLimitsDeps(environmentId);
-      request.result = await readUsageLimits({
-        ...limits,
-        accounts: async () => {
-          const [accounts, styles] = await Promise.all([
-            limits.accounts(),
-            readProviderAccountStyles(dependencies.engine.store),
-          ]);
-          return applyProviderAccountStyles(accounts, styles);
+      const refresh = request.params?.refresh === true;
+      request.result = await readUsageLimits(
+        {
+          ...limits,
+          accounts: async () => {
+            const [accounts, styles] = await Promise.all([
+              limits.accounts(),
+              readProviderAccountStyles(dependencies.engine.store),
+            ]);
+            return applyProviderAccountStyles(accounts, styles);
+          },
         },
-      });
+        undefined,
+        refresh ? "refresh" : "read",
+      );
       break;
+    }
     case HOST_USAGE_QUOTA_HISTORY_METHOD: {
       const params = QuotaHistoryReadParamsSchema.parse(request.params ?? {});
       const history = hostQuotaHistory();

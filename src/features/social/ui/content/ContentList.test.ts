@@ -275,3 +275,46 @@ it("filters a multi-account post by each matching job and displays mixed outcome
   expect(element.querySelector('.content-row-meta [aria-label="Failed"]')).not.toBeNull();
   expect(element.querySelector('.content-row-meta [aria-label="Sent"]')).not.toBeNull();
 });
+
+it("shows image thumbnails, project badges, and routes drafts to edit and scheduled posts to inspect", () => {
+  const withMedia = campaign("c-media", "Hero launch", "x1", {
+    projectIds: ["p1"],
+    variants: [
+      {
+        accountId: "x1",
+        text: "Hero launch text",
+        media: [{ kind: "image", url: "https://cdn.example.test/thumb.png" }],
+        scheduledAt: 1_800_000_000_000,
+        factIds: [],
+      },
+    ],
+  });
+  const onOpen = vi.fn();
+  const onInspect = vi.fn();
+  render({
+    campaigns: [withMedia, queuedPost],
+    jobs: [job("c2", "queued", 10)],
+    projects: new Map([["p1", "Acme Web"]]),
+    onOpen,
+    onInspect,
+  });
+  expect(
+    element.querySelector<HTMLImageElement>("img.content-row-thumb")?.getAttribute("src"),
+  ).toBe("https://cdn.example.test/thumb.png");
+  expect(element.textContent).toContain("Acme Web");
+  const rows = element.querySelectorAll<HTMLButtonElement>("button.content-row");
+  // Draft opens editor directly.
+  act(() => rows[0]!.click());
+  expect(onOpen).toHaveBeenCalledWith("c-media");
+  expect(onInspect).not.toHaveBeenCalled();
+  // Scheduled post opens PostInspector directly.
+  act(() => rows[1]!.click());
+  expect(onInspect).toHaveBeenCalledWith("c2");
+  // Explicit Inspect button inspects even a draft.
+  const inspectDraft = element.querySelector<HTMLButtonElement>(
+    'button[aria-label="Inspect Hero launch"]',
+  );
+  expect(inspectDraft).not.toBeNull();
+  act(() => inspectDraft!.click());
+  expect(onInspect).toHaveBeenCalledWith("c-media");
+});

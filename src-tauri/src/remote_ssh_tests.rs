@@ -951,6 +951,89 @@ fn reconnect_skips_silent_routes_but_keeps_unknown_routes_and_one_last_resort() 
     );
     assert_eq!(rank_dials(dials, vec![Some(false); 3], true), vec![primary]);
 }
+
+#[test]
+fn reconnect_keeps_saved_target_first_when_promoted_learned_lan_route_is_silent() {
+    let learned_lan = SshTarget {
+        target: "user@172.17.213.183".into(),
+        port: None,
+        remote_port: 3776,
+        alternate: None,
+        host_key_alias: Some("100.97.82.0".into()),
+        identity_file: None,
+    };
+    let saved_tailscale = SshTarget {
+        target: "user@macbook".into(),
+        port: None,
+        remote_port: 3776,
+        alternate: None,
+        host_key_alias: None,
+        identity_file: None,
+    };
+    let ordered = rank_dials_with_reachability_for(
+        Some(&saved_tailscale.target),
+        vec![learned_lan.clone(), saved_tailscale.clone()],
+        vec![Some(false), Some(false)],
+        true,
+    );
+    let targets: Vec<SshTarget> = ordered.into_iter().map(|(dial, _)| dial).collect();
+    assert_eq!(targets, vec![saved_tailscale, learned_lan]);
+}
+
+#[test]
+fn concurrent_invalidate_unless_healthy_runs_only_one_probe_per_generation() {
+    let tunnels = Arc::new(Tunnels::default());
+    let tunnel = Tunnel::adopt(long_lived_child(), 1);
+    drop(tunnels.insert("m1".into(), "env", tunnel));
+    let lease = tunnels
+        .endpoint(
+            "m1",
+            "env",
+            &SshTarget {
+                target: "user@host".into(),
+                port: None,
+                remote_port: 3776,
+                alternate: None,
+                host_key_alias: None,
+                identity_file: None,
+            },
+            false,
+        )
+        .unwrap();
+    let probes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let started = Arc::new(std::sync::Barrier::new(2));
+    let release = Arc::new(std::sync::Barrier::new(2));
+
+    let t1 = tunnels.clone();
+    let l1 = TunnelLease {
+        endpoint: lease.endpoint.clone(),
+        slot: lease.slot.clone(),
+        generation: lease.generation,
+    };
+    let p1 = probes.clone();
+    let s1 = started.clone();
+    let r1 = release.clone();
+    let first = std::thread::spawn(move || {
+        t1.invalidate_unless_healthy_with("m1", &l1, |_, _| {
+            p1.fetch_add(1, Ordering::SeqCst);
+            s1.wait();
+            r1.wait();
+            tunnel_probe::Probe::Failed
+        })
+    });
+
+    started.wait();
+    let second_closed = tunnels.invalidate_unless_healthy_with("m1", &lease, |_, _| {
+        probes.fetch_add(1, Ordering::SeqCst);
+        tunnel_probe::Probe::Failed
+    });
+    release.wait();
+    let first_closed = first.join().unwrap();
+
+    assert!(first_closed);
+    assert!(!second_closed);
+    assert_eq!(probes.load(Ordering::SeqCst), 1);
+}
 #[test]
 fn a_tunnel_dropped_after_its_ssh_died_still_reports_the_exit() {
     let (tunnels, events) = exit_events();

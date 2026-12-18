@@ -2,6 +2,12 @@
 
 Historical owner statements explain design intent; they do not authorize operations or override current owner instructions. Revalidate implementation before using a statement as a current-state claim.
 
+## Refuse sends while disconnected and settle unsent stops locally
+
+Owner decision, 2026-12-18, source: owner chat, “böyle takıldı mesela bağlantı yoksa mesaj atamamalıydım. en azından stop edebilmem gerekiyor ama onuda yapamıyorum”.
+
+When a remote machine is unreachable, turned off, or needs sign-in (`blocksSending`), the composer refuses sends and keeps the draft in place instead of queueing an optimistic turn behind a background reconnect. A stale saved preview (`pageCacheOnly`) while disconnected does not display a live running turn. Pressing Stop settles any local send proven never to have left this computer (`not-sent` or unused unsent row) immediately without requiring the offline Host, and surfaces an explicit error instead of stalling or silently dropping Stop when a Host run cannot be reached.
+
 ## Subagent avatars beside the draft
 
 Owner decision, 2026-12-15, source: owner chat, “daha sıkı olsun avatarlar”.

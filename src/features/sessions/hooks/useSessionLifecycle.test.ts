@@ -2,10 +2,27 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useRemoteSessionLifecycleLists } from "./useSessionLifecycle";
+import {
+  resetRemoteSessionLifecycleLists,
+  useRemoteSessionLifecycleLists,
+} from "./useSessionLifecycle";
 
 const remoteRequest = vi.hoisted(() => vi.fn());
+const availabilityState = vi.hoisted(() => ({
+  available: new Map<string, boolean>(),
+  listeners: new Set<() => void>(),
+}));
 vi.mock("../../connections/public/connections", () => ({ remoteRequest }));
+vi.mock("../../connections/public/machineAvailability", () => ({
+  readMachineIdAvailability: (machineId: string | undefined) =>
+    machineId && availabilityState.available.get(machineId) === false
+      ? { available: false, reason: "offline" }
+      : { available: true, connecting: false },
+  subscribeAvailability: (listener: () => void) => {
+    availabilityState.listeners.add(listener);
+    return () => availabilityState.listeners.delete(listener);
+  },
+}));
 
 const owner = [{ userId: null, role: "owner" as const }];
 const autoSettle = { afterDays: 7, archiveAfterDays: 30 };
@@ -23,6 +40,10 @@ function Probe() {
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers();
+  localStorage.clear();
+  resetRemoteSessionLifecycleLists();
+  availabilityState.available.clear();
+  availabilityState.listeners.clear();
   remoteRequest.mockReset();
   remoteRequest.mockImplementation(async (machineId: string) => ({
     records: [
@@ -110,4 +131,65 @@ it("moves a remote row before the reply and rolls it back only on its owning Hos
     await expect(save).rejects.toThrow("Host refused");
   });
   expect(current.lists.get("left")?.get("same")?.state).toBe("active");
+});
+
+it("reads settled marks immediately when an unavailable remote machine recovers", async () => {
+  availabilityState.available.set("win", false);
+  let current!: ReturnType<typeof useRemoteSessionLifecycleLists>;
+  function Watcher() {
+    current = useRemoteSessionLifecycleLists(JSON.stringify(["win"]));
+    return null;
+  }
+  remoteRequest.mockResolvedValue({
+    records: [{ sessionId: "old-failed", state: "settled", settledAt: 10, participants: owner }],
+    autoSettle,
+  });
+  await act(async () => root.render(createElement(Watcher)));
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+  expect(callsFor("win")).toBe(0);
+  expect(current.lists.get("win")).toBeUndefined();
+
+  availabilityState.available.set("win", true);
+  await act(async () => {
+    for (const listener of availabilityState.listeners) listener();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(callsFor("win")).toBe(1);
+  expect(current.lists.get("win")?.get("old-failed")?.state).toBe("settled");
+});
+
+it("retries promptly after a transient initial lifecycle read failure instead of waiting 60 s", async () => {
+  let current!: ReturnType<typeof useRemoteSessionLifecycleLists>;
+  function Watcher() {
+    current = useRemoteSessionLifecycleLists(JSON.stringify(["win"]));
+    return null;
+  }
+  remoteRequest.mockRejectedValueOnce(new Error("Host read capacity is busy")).mockResolvedValue({
+    records: [{ sessionId: "old-failed", state: "settled", settledAt: 10, participants: owner }],
+    autoSettle,
+  });
+  await act(async () => root.render(createElement(Watcher)));
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+  expect(callsFor("win")).toBe(1);
+  expect(current.lists.get("win")).toBeUndefined();
+
+  await act(async () => vi.advanceTimersByTimeAsync(3_000));
+  expect(callsFor("win")).toBe(2);
+  expect(current.lists.get("win")?.get("old-failed")?.state).toBe("settled");
+});
+
+it("marks an older Host without sessions.lifecycle.list as empty without retrying early", async () => {
+  let current!: ReturnType<typeof useRemoteSessionLifecycleLists>;
+  function Watcher() {
+    current = useRemoteSessionLifecycleLists(JSON.stringify(["legacy"]));
+    return null;
+  }
+  remoteRequest.mockRejectedValue(new Error("Unsupported host method: sessions.lifecycle.list"));
+  await act(async () => root.render(createElement(Watcher)));
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+  expect(callsFor("legacy")).toBe(1);
+  expect(current.lists.get("legacy")?.size).toBe(0);
+
+  await act(async () => vi.advanceTimersByTimeAsync(15_000));
+  expect(callsFor("legacy")).toBe(1);
 });

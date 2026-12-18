@@ -778,7 +778,7 @@ test("an unreachable host still takes a send that can wait for it", async ({ pag
   await page.goto(url({ "send-blocked": "", draft: "short", turns: "2" }));
   const composer = page.locator("[data-composer]");
   const send = composer.getByRole("button", { name: "Send", exact: true });
-  const reason = composer.getByRole("status").filter({ hasText: "Send reconnects first" });
+  const reason = composer.getByRole("status").filter({ hasText: "Reconnect before sending" });
   await expect(reason).toBeVisible();
   await expect(field(page)).toHaveValue("Summarise the failing tests");
   await expect(send).not.toHaveAttribute("aria-disabled", "true");

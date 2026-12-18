@@ -38,9 +38,10 @@ import { HARNESSES, HARNESS_TITLE, type HarnessId } from "../model/session";
 import { useModelSource, type ModelSource } from "./modelSource";
 import { AdvisorControl } from "./AdvisorControl";
 import { DelegationSelectionControl } from "./DelegationSelectionControl";
+import { usePickerAccountUsage } from "./ModelAccountSwitcher";
 import { subscribeProviderAccounts } from "../../providers/public/providerAccounts";
 import { getAllRateLimits, subscribeRateLimits } from "../../providers/public/rateLimitsCache";
-import { signedOutAccountKeys } from "../model/accountModelChoices";
+import { accountChoicesSnapshot, signedOutAccountKeys } from "../model/accountModelChoices";
 
 /** Rows indented under the setting they depend on. */
 const DEPENDENT = new Set(["autoCompactWindow"]);
@@ -72,7 +73,10 @@ function extraSettingsJson(
       source,
       accountChoices: true,
       currentAccountId: accountId,
-      signedOutAccounts: source.accounts === undefined ? signedOutAccountKeys(usage) : undefined,
+      signedOutAccounts:
+        source.accounts === undefined || source.local === true
+          ? signedOutAccountKeys(usage)
+          : undefined,
       signedOutLabel: t("Not signed in"),
       savedAccountLabel: t("Saved account"),
       values: merged,
@@ -164,6 +168,12 @@ export function ModelExtrasPanel({
   compact?: boolean;
 }) {
   const t = useT();
+  const accountsSnapshot = useSyncExternalStore(
+    subscribeProviderAccounts,
+    accountChoicesSnapshot,
+    accountChoicesSnapshot,
+  );
+  const accountUsage = usePickerAccountUsage(accountsSnapshot, true);
   const { current, effective, isInactive, changed, groups } = useModelExtras(
     harness,
     model,
@@ -271,6 +281,7 @@ export function ModelExtrasPanel({
               label={label}
               value={value === "null" ? "" : value}
               disabled={disabled || inactive}
+              limitReason={accountUsage.limitReason}
               onChange={update}
             />
           ) : (
@@ -299,6 +310,7 @@ export function ModelExtrasPanel({
             value={value}
             disabled={disabled || inactive}
             disabledReason={disabledReason}
+            limitReason={accountUsage.limitReason}
             onChange={update}
           />
         ) : null}

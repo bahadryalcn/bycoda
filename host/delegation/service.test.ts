@@ -16,7 +16,7 @@ import {
 } from "../../src/shared/model/host-contracts/delegation";
 import { STOPPED_BY_USER } from "../sessions/sessionRuns";
 import { ChangeSignal } from "../changeSignal";
-import { ConversationDelegation, type AgentsCaller } from "./service";
+import { ConversationDelegation, quotaAllowsAgentAction, type AgentsCaller } from "./service";
 import { ModelCatalogCache } from "../providers/model-catalog-cache";
 import {
   providerDefaultAccounts,
@@ -2248,16 +2248,43 @@ describe("usage limits", () => {
     delegation = new ConversationDelegation(deps);
   };
 
-  it("leaves a spent account out of agents.options and names its reset", async () => {
+  it("leaves a spent account completely out of agents.options", async () => {
     setup({ subagents: [codexSix, codexFive] });
     withQuota({ "codex:default:codex:gpt-6.1": { leftPercent: 0, resetsAt: RESET + 9e12 } });
     const options = await call("agents.options");
     expect((options.subagents as { ref: string }[]).map((entry) => entry.ref)).toEqual([
       "codex:gpt-5",
     ]);
-    expect(options.atUsageLimit).toEqual([
-      { ref: "codex:gpt-6.1", resetsAt: new Date(RESET + 9e12).toISOString() },
-    ]);
+    expect("atUsageLimit" in options).toBe(false);
+  });
+
+  it("reports availableCapabilities as exhausted when all subagents and advisor are spent", async () => {
+    setup({ subagents: [codexFive], advisor: codexSix });
+    withQuota({
+      ...limited("codex:gpt-5"),
+      ...limited("codex:gpt-6.1"),
+    });
+    const caps = await delegation.availableCapabilities({ sessionId: "parent", projectId: "p" });
+    expect(caps).toEqual({
+      subagents: false,
+      advisor: false,
+      subagentsExhausted: true,
+      advisorExhausted: true,
+    });
+    expect(quotaAllowsAgentAction("agents.delegate", caps)).toBe(false);
+    expect(quotaAllowsAgentAction("agents.consult", caps)).toBe(false);
+    expect(quotaAllowsAgentAction("agents.options", caps)).toBe(false);
+    expect(quotaAllowsAgentAction("agents.list", caps)).toBe(true);
+    // Partial exhaustion keeps the usable half and hides only the exhausted one.
+    const partial = {
+      subagents: false,
+      advisor: true,
+      subagentsExhausted: true,
+      advisorExhausted: false,
+    };
+    expect(quotaAllowsAgentAction("agents.delegate", partial)).toBe(false);
+    expect(quotaAllowsAgentAction("agents.consult", partial)).toBe(true);
+    expect(quotaAllowsAgentAction("agents.options", partial)).toBe(true);
   });
 
   it("refuses a requested spent model with its reset time and starts no run", async () => {

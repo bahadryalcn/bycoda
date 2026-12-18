@@ -184,3 +184,20 @@ it.each(["revoked", "project", "blank", "owned"])("starts nothing when %s", asyn
   ).rejects.toThrow();
   expect(f.ports.create).not.toHaveBeenCalled();
 });
+
+it("refuses to start a conversation when the target account is at its usage limit", async () => {
+  const f = setup();
+  const checkQuota = vi.fn(async () => {
+    throw new Error("codex:default is at its usage limit and resets at 2026-11-26T09:00:00.000Z.");
+  });
+  await expect(
+    startSession(
+      { requestId: "r-limit", prompt: "Fix the cart totals" },
+      { projectId: "project", sessionId: "sender" },
+      async () => true,
+      { ...f.ports, checkQuota },
+    ),
+  ).rejects.toThrow(/usage limit/);
+  expect(checkQuota).toHaveBeenCalledWith("codex", "codex:default", "work");
+  expect(f.ports.create).not.toHaveBeenCalled();
+});

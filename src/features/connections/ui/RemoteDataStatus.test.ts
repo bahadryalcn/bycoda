@@ -435,3 +435,41 @@ it("records a sustained stale read's verification time and sanitized reason in h
     vi.useRealTimers();
   }
 });
+
+it("suppresses stale and connecting floating notices while a shared machine notice owns the outage", async () => {
+  const { RemoteConnectionFeedbackProvider, RemoteConnectionNotice } =
+    await import("./RemoteConnectionFeedback");
+  vi.useFakeTimers();
+  try {
+    act(() =>
+      root.render(
+        createElement(
+          RemoteConnectionFeedbackProvider,
+          null,
+          createElement(RemoteConnectionNotice, { cwdOrEnvironmentId: "env-shared" }),
+          createElement(RemoteDataStatus, {
+            cwd: "remote://env-shared/repo",
+            state: { phase: "stale", updatedAt: 1000 },
+            machineName: "Office Mac",
+            presentation: "notice",
+            label: "conversation",
+          }),
+          createElement(RemoteDataStatus, {
+            cwd: "remote://env-shared/repo",
+            state: {
+              phase: "error",
+              updatedAt: 1000,
+              error: "Machine is unreachable right now: a connection attempt is in progress.",
+            },
+            presentation: "notice",
+            label: "sessions",
+          }),
+        ),
+      ),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(5_000));
+    expect(document.body.querySelector("[data-toast-region]")).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});

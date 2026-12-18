@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -8,9 +8,11 @@ import {
   ByPilotWindowsWorker,
   computeSnapBounds,
   createByPilotWindows,
+  filterOcrMatches,
   parseByPilotKeys,
   validateOpenTarget,
   type ByPilotChild,
+  type ByPilotOcrBox,
   type ByPilotWorkerRequest,
 } from "./bypilot-windows";
 
@@ -230,6 +232,54 @@ describe("computeSnapBounds", () => {
   });
 });
 
+describe("filterOcrMatches", () => {
+  const box = (text: string, x = 0.5): ByPilotOcrBox => ({
+    text,
+    x,
+    y: 0.5,
+    width: 0.1,
+    height: 0.05,
+  });
+
+  it("prioritizes exact matches, then word-boundary matches, then substring matches", () => {
+    const boxes = [
+      box("Autosave enabled", 0.1),
+      box("Click Save now", 0.2),
+      box("Cancel", 0.3),
+      box("save", 0.4),
+      box("Save!", 0.5),
+      box("SAVE", 0.6),
+      box("Unsaved draft", 0.7),
+    ];
+    const filtered = filterOcrMatches(boxes, "Save");
+    expect(filtered.map((b) => b.text)).toEqual([
+      "save",
+      "SAVE",
+      "Click Save now",
+      "Save!",
+      "Autosave enabled",
+      "Unsaved draft",
+    ]);
+  });
+
+  it("returns all boxes capped at 500 when query is omitted or blank", () => {
+    const boxes = Array.from({ length: 620 }, (_, i) => box(`item-${i}`));
+    expect(filterOcrMatches(boxes)).toHaveLength(500);
+    expect(filterOcrMatches(boxes, "   ")).toHaveLength(500);
+    expect(filterOcrMatches(boxes, "item")).toHaveLength(500);
+  });
+
+  it("handles regex special characters and Unicode word boundaries safely", () => {
+    const boxes = [box("C++ guide"), box("C++"), box("myC++lib"), box("Şifre"), box("Şifre gir")];
+    expect(filterOcrMatches(boxes, "C++").map((b) => b.text)).toEqual([
+      "C++",
+      "C++ guide",
+      "myC++lib",
+    ]);
+    expect(filterOcrMatches(boxes, "şifre").map((b) => b.text)).toEqual(["Şifre", "Şifre gir"]);
+  });
+});
+
 describe("ByPilotWindowsWorker RPC and validation", () => {
   it("validates windowAction and pointerAction arguments before dispatching", async () => {
     const executor = vi.fn(async () => ({ ok: true, verified: true }));
@@ -270,6 +320,92 @@ describe("ByPilotWindowsWorker RPC and validation", () => {
       pilot.pointerAction({ target: "screen", action: "scroll", amount: 99 }),
     ).rejects.toThrow(/amount/i);
 
+    await expect(
+      pilot.windowAction({ windowId: "123", action: "move-to-monitor" }),
+    ).rejects.toThrow(/monitor/i);
+    await expect(
+      pilot.windowAction({ windowId: "123", action: "move-to-monitor", monitor: 17 }),
+    ).rejects.toThrow(/monitor/i);
+    await expect(
+      pilot.windowAction({ windowId: "123", action: "move-to-monitor", monitor: 0.5 }),
+    ).rejects.toThrow(/monitor/i);
+    await expect(
+      pilot.windowAction({
+        windowId: "123",
+        action: "move-to-monitor",
+        monitor: 0,
+        position: "diagonal" as never,
+      }),
+    ).rejects.toThrow(/position/i);
+    await expect(
+      pilot.windowAction({ windowId: "123", action: "focus", monitor: 0 }),
+    ).rejects.toThrow(/move-to-monitor/i);
+
+    await expect(
+      pilot.pointerAction({ target: "screen", action: "paste", text: "" }),
+    ).rejects.toThrow(/non-empty/i);
+    await expect(
+      pilot.pointerAction({ target: "screen", action: "paste", text: "a".repeat(10_001) }),
+    ).rejects.toThrow(/10000/);
+    await expect(
+      pilot.pointerAction({ target: "screen", action: "paste", text: "bad\0paste" }),
+    ).rejects.toThrow(/NUL/i);
+    await expect(
+      pilot.pointerAction({ target: "screen", action: "paste", text: "ok", x: 0.5 }),
+    ).rejects.toThrow(/y must be/i);
+    await expect(
+      pilot.pointerAction({ target: "screen", action: "paste", text: "ok", x: 1.5, y: 0.5 }),
+    ).rejects.toThrow(/between 0 and 1/i);
+
+    await expect(pilot.systemAction({ action: "status", level: 50 })).rejects.toThrow(/status/i);
+    await expect(pilot.systemAction({ action: "set-volume" })).rejects.toThrow(/level/i);
+    await expect(pilot.systemAction({ action: "set-volume", level: 101 })).rejects.toThrow(
+      /level/i,
+    );
+    await expect(
+      pilot.systemAction({ action: "set-volume", level: 50, muted: true }),
+    ).rejects.toThrow(/muted/i);
+    await expect(pilot.systemAction({ action: "set-mute" })).rejects.toThrow(/boolean/i);
+    await expect(
+      pilot.systemAction({ action: "set-mute", muted: true, level: 10 }),
+    ).rejects.toThrow(/level/i);
+    await expect(pilot.systemAction({ action: "set-brightness", level: -1 })).rejects.toThrow(
+      /level/i,
+    );
+    await expect(pilot.systemAction({ action: "reboot" as never })).rejects.toThrow(/unsupported/i);
+
+    await expect(pilot.findFiles({ query: "   " })).rejects.toThrow(/query/i);
+    await expect(pilot.findFiles({ query: "bad\nquery" })).rejects.toThrow(/query/i);
+    await expect(pilot.findFiles({ query: "doc", folder: "relative/dir" })).rejects.toThrow(
+      /absolute/i,
+    );
+    await expect(pilot.findFiles({ query: "doc", limit: 101 })).rejects.toThrow(/limit/i);
+    await expect(pilot.listApps({ limit: 201 })).rejects.toThrow(/limit/i);
+    await expect(pilot.ocrScreen({ scope: "bogus" as never })).rejects.toThrow(/scope/i);
+    await expect(pilot.ocrScreen({ windowId: "bad" })).rejects.toThrow(/windowId/i);
+
+    expect(executor).not.toHaveBeenCalled();
+  });
+
+  it("rejects findFiles when folder does not exist or is a file instead of a directory", async () => {
+    const executor = vi.fn(async () => ({ ok: true, files: [] }));
+    const pilotFile = createByPilotWindows({
+      executor,
+      statPath: async () => ({ isFile: () => true, isDirectory: () => false }),
+    });
+    await expect(
+      pilotFile.findFiles({ query: "report", folder: "C:\\Users\\owner\\notes.txt" }),
+    ).rejects.toThrow(/directory/i);
+
+    const pilotMissing = createByPilotWindows({
+      executor,
+      statPath: async () => {
+        throw new Error("ENOENT");
+      },
+    });
+    await expect(
+      pilotMissing.findFiles({ query: "report", folder: "C:\\Users\\owner\\missing" }),
+    ).rejects.toThrow(/does not exist/i);
     expect(executor).not.toHaveBeenCalled();
   });
 
@@ -393,6 +529,268 @@ describe("ByPilotWindowsWorker RPC and validation", () => {
     expect(opened.ok).toBe(true);
   });
 
+  it("round-trips ocrScreen, listApps, findFiles, listMonitors, systemAction, move-to-monitor, and paste", async () => {
+    const seen: ByPilotWorkerRequest[] = [];
+    const pilot = createByPilotWindows({
+      statPath: async () => ({ isFile: () => false, isDirectory: () => true }),
+      executor: async (req) => {
+        seen.push(req);
+        switch (req.op) {
+          case "ocrScreen":
+            return {
+              ok: true,
+              engine: "native",
+              scope: req.input.scope,
+              width: 1920,
+              height: 1080,
+              fullText: "File Edit\nSave Changes",
+              matches: [
+                { text: "Autosave", x: 0.1, y: 0.1, width: 0.1, height: 0.04 },
+                { text: "Save Changes", x: 0.5, y: 0.2, width: 0.2, height: 0.04 },
+                { text: "Save", x: 1.2, y: -0.1, width: 0.08, height: 0.04 },
+              ],
+            };
+          case "listApps":
+            return {
+              ok: true,
+              apps: [
+                {
+                  name: "Notepad",
+                  executable: "notepad.exe",
+                  path: "C:\\Windows\\System32\\notepad.exe",
+                },
+                { name: "Calculator", executable: null, path: null },
+              ],
+            };
+          case "findFiles":
+            return {
+              ok: true,
+              files: [
+                {
+                  name: "quarterly-report.pdf",
+                  path: "C:\\Users\\owner\\Documents\\quarterly-report.pdf",
+                  kind: "file",
+                  sizeBytes: 4096,
+                  modifiedAt: "2026-04-01T12:00:00.000Z",
+                },
+                {
+                  name: "reports",
+                  path: "C:\\Users\\owner\\Documents\\reports",
+                  kind: "directory",
+                  sizeBytes: null,
+                  modifiedAt: "2026-03-31T10:00:00.000Z",
+                },
+              ],
+            };
+          case "listMonitors":
+            return {
+              ok: true,
+              monitors: [
+                {
+                  index: 0,
+                  name: "\\\\.\\DISPLAY1",
+                  primary: true,
+                  scaleFactor: 1.5,
+                  bounds: { x: 0, y: 0, width: 2560, height: 1440 },
+                  workArea: { x: 0, y: 0, width: 2560, height: 1392 },
+                },
+                {
+                  index: 1,
+                  name: null,
+                  primary: false,
+                  scaleFactor: 1,
+                  bounds: { x: 2560, y: 0, width: 1920, height: 1080 },
+                  workArea: { x: 2560, y: 0, width: 1920, height: 1040 },
+                },
+              ],
+            };
+          case "systemAction":
+            if (req.input.action === "set-brightness") {
+              return {
+                ok: false,
+                verified: false,
+                delivery: "not_delivered",
+                code: "brightness_unsupported",
+                message: "Display brightness control is not supported on this monitor.",
+              };
+            }
+            if (req.input.action === "set-volume") {
+              return {
+                ok: true,
+                verified: true,
+                delivery: "delivered_verified",
+                system: { volumePercent: req.input.level, muted: false },
+              };
+            }
+            if (req.input.action === "set-mute") {
+              return {
+                ok: true,
+                verified: true,
+                delivery: "delivered_verified",
+                system: { volumePercent: 40, muted: req.input.muted },
+              };
+            }
+            return {
+              ok: true,
+              verified: true,
+              delivery: "delivered_verified",
+              system: {
+                volumePercent: 40,
+                muted: false,
+                brightnessPercent: null,
+                batteryPercent: null,
+                charging: null,
+                cpuLoadPercent: 12.5,
+                memoryUsedPercent: 55.2,
+                memoryTotalBytes: 34_359_738_368,
+                memoryAvailableBytes: 15_393_162_788,
+                monitorsCount: 2,
+              },
+            };
+          case "windowAction":
+            return { ok: true, verified: true, delivery: "delivered_verified" };
+          case "pointerAction":
+            return { ok: true, verified: true, delivery: "delivered_verified" };
+          default:
+            return { ok: true };
+        }
+      },
+    });
+
+    const ocr = await pilot.ocrScreen({ scope: "screen", monitor: 0, query: "save" });
+    expect(ocr.engine).toBe("native");
+    expect(ocr.scope).toBe("screen");
+    expect(ocr.width).toBe(1920);
+    expect(ocr.height).toBe(1080);
+    expect(ocr.matches).toEqual([
+      { text: "Save", x: 1, y: 0, width: 0.08, height: 0.04 },
+      { text: "Save Changes", x: 0.5, y: 0.2, width: 0.2, height: 0.04 },
+      { text: "Autosave", x: 0.1, y: 0.1, width: 0.1, height: 0.04 },
+    ]);
+
+    const apps = await pilot.listApps({ query: "note", limit: 10 });
+    expect(apps).toEqual([
+      {
+        name: "Notepad",
+        executable: "notepad.exe",
+        path: "C:\\Windows\\System32\\notepad.exe",
+      },
+      { name: "Calculator" },
+    ]);
+
+    const files = await pilot.findFiles({
+      query: "report",
+      folder: "C:\\Users\\owner\\Documents",
+      limit: 10,
+    });
+    expect(files).toEqual([
+      {
+        name: "quarterly-report.pdf",
+        path: "C:\\Users\\owner\\Documents\\quarterly-report.pdf",
+        kind: "file",
+        sizeBytes: 4096,
+        modifiedAt: "2026-04-01T12:00:00.000Z",
+      },
+      {
+        name: "reports",
+        path: "C:\\Users\\owner\\Documents\\reports",
+        kind: "directory",
+        modifiedAt: "2026-03-31T10:00:00.000Z",
+      },
+    ]);
+
+    const monitors = await pilot.listMonitors();
+    expect(monitors).toHaveLength(2);
+    expect(monitors[0]).toMatchObject({
+      index: 0,
+      name: "\\\\.\\DISPLAY1",
+      primary: true,
+      scaleFactor: 1.5,
+    });
+    expect(monitors[1]).toEqual({
+      index: 1,
+      primary: false,
+      scaleFactor: 1,
+      bounds: { x: 2560, y: 0, width: 1920, height: 1080 },
+      workArea: { x: 2560, y: 0, width: 1920, height: 1040 },
+    });
+
+    const status = await pilot.systemAction({ action: "status" });
+    expect(status.ok).toBe(true);
+    expect(status.system).toEqual({
+      volumePercent: 40,
+      muted: false,
+      cpuLoadPercent: 12.5,
+      memoryUsedPercent: 55.2,
+      memoryTotalBytes: 34_359_738_368,
+      memoryAvailableBytes: 15_393_162_788,
+      monitorsCount: 2,
+    });
+
+    const vol = await pilot.systemAction({ action: "set-volume", level: 65 });
+    expect(vol).toMatchObject({
+      ok: true,
+      verified: true,
+      system: { volumePercent: 65, muted: false },
+    });
+
+    const mute = await pilot.systemAction({ action: "set-mute", muted: true });
+    expect(mute).toMatchObject({ ok: true, verified: true, system: { muted: true } });
+
+    const bright = await pilot.systemAction({ action: "set-brightness", level: 70 });
+    expect(bright).toEqual({
+      ok: false,
+      verified: false,
+      delivery: "not_delivered",
+      code: "brightness_unsupported",
+      message: "Display brightness control is not supported on this monitor.",
+    });
+
+    const moved = await pilot.windowAction({
+      windowId: "65536",
+      action: "move-to-monitor",
+      monitor: 1,
+      position: "left",
+    });
+    expect(moved.ok).toBe(true);
+
+    const pasted = await pilot.pointerAction({
+      target: "window",
+      windowId: "65536",
+      action: "paste",
+      x: 0.5,
+      y: 0.4,
+      text: "Hello pasted unicode: ğüşıöç",
+    });
+    expect(pasted.ok).toBe(true);
+
+    expect(seen.map((r) => r.op)).toEqual([
+      "ocrScreen",
+      "listApps",
+      "findFiles",
+      "listMonitors",
+      "systemAction",
+      "systemAction",
+      "systemAction",
+      "systemAction",
+      "windowAction",
+      "pointerAction",
+    ]);
+  });
+
+  it("throws a clear error when Windows OCR is unavailable", async () => {
+    const pilot = createByPilotWindows({
+      executor: async () => ({
+        ok: false,
+        code: "ocr_unavailable",
+        message: "Windows OCR is unavailable on this machine.",
+      }),
+    });
+    await expect(pilot.ocrScreen({ scope: "screen" })).rejects.toThrow(
+      "Windows OCR is unavailable on this machine.",
+    );
+  });
+
   it("reuses one hidden PowerShell worker, restarts after timeout, and closes cleanly", async () => {
     let hangFirst = true;
     const spawner = fakeWorkerSpawner((req) => {
@@ -469,9 +867,96 @@ it.runIf(process.platform === "win32")(
       expect(screen.height).toBeLessThanOrEqual(1280);
       expect(screen.bounds.width).toBeGreaterThan(0);
       expect(screen.bounds.height).toBeGreaterThan(0);
+
+      // Verify live monitor enumeration returns at least one primary display with valid bounds & scale.
+      const monitors = await worker.listMonitors();
+      expect(monitors.length).toBeGreaterThanOrEqual(1);
+      expect(monitors.some((m) => m.primary)).toBe(true);
+      for (const mon of monitors) {
+        expect(mon.index).toBeGreaterThanOrEqual(0);
+        expect(mon.bounds.width).toBeGreaterThan(0);
+        expect(mon.bounds.height).toBeGreaterThan(0);
+        expect(mon.workArea.width).toBeGreaterThan(0);
+        expect(mon.workArea.height).toBeGreaterThan(0);
+        if (mon.scaleFactor !== undefined) {
+          expect(mon.scaleFactor).toBeGreaterThan(0);
+        }
+      }
+
+      // Verify installed application enumeration honors limit and returns non-empty names.
+      const apps = await worker.listApps({ limit: 5 });
+      expect(apps.length).toBeGreaterThan(0);
+      expect(apps.length).toBeLessThanOrEqual(5);
+      for (const app of apps) {
+        expect(app.name.length).toBeGreaterThan(0);
+      }
+
+      // Verify read-only system status returns live memory, CPU, and monitor metrics.
+      const sys = await worker.systemAction({ action: "status" });
+      expect(sys.ok).toBe(true);
+      expect(sys.verified).toBe(true);
+      expect(sys.system).toBeDefined();
+      expect(sys.system?.monitorsCount).toBe(monitors.length);
+      expect(sys.system?.memoryTotalBytes).toBeGreaterThan(0);
+      expect(sys.system?.memoryAvailableBytes).toBeGreaterThanOrEqual(0);
+      expect(sys.system?.memoryUsedPercent).toBeGreaterThanOrEqual(0);
+      expect(sys.system?.memoryUsedPercent).toBeLessThanOrEqual(100);
+      if (sys.system?.cpuLoadPercent !== undefined) {
+        expect(sys.system.cpuLoadPercent).toBeGreaterThanOrEqual(0);
+        expect(sys.system.cpuLoadPercent).toBeLessThanOrEqual(100);
+      }
+      if (sys.system?.volumePercent !== undefined) {
+        expect(sys.system.volumePercent).toBeGreaterThanOrEqual(0);
+        expect(sys.system.volumePercent).toBeLessThanOrEqual(100);
+      }
+
+      // Verify bounded file search finds matching files while skipping node_modules/.git noise.
+      const tempDir = await mkdtemp(join(tmpdir(), "bypilot-find-"));
+      try {
+        await mkdir(join(tempDir, "nested"), { recursive: true });
+        await mkdir(join(tempDir, "node_modules", "pkg"), { recursive: true });
+        await writeFile(join(tempDir, "nested", "bypilot-smoke-note.txt"), "hello", "utf8");
+        await writeFile(
+          join(tempDir, "node_modules", "pkg", "bypilot-smoke-ignored.txt"),
+          "skip",
+          "utf8",
+        );
+        const found = await worker.findFiles({
+          query: "bypilot-smoke",
+          folder: tempDir,
+          limit: 10,
+        });
+        expect(found).toHaveLength(1);
+        expect(found[0]).toMatchObject({
+          name: "bypilot-smoke-note.txt",
+          kind: "file",
+          sizeBytes: 5,
+        });
+      } finally {
+        await rm(tempDir, { recursive: true, force: true });
+      }
+
+      // Verify native Windows WinRT OCR runs on monitor 0 and returns normalized boxes in [0, 1].
+      const ocr = await worker.ocrScreen({ scope: "screen", monitor: 0 });
+      expect(ocr.engine).toBe("native");
+      expect(ocr.scope).toBe("screen");
+      expect(ocr.width).toBeGreaterThan(0);
+      expect(ocr.height).toBeGreaterThan(0);
+      expect(typeof ocr.fullText).toBe("string");
+      expect(Array.isArray(ocr.matches)).toBe(true);
+      for (const box of ocr.matches) {
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x).toBeLessThanOrEqual(1);
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.y).toBeLessThanOrEqual(1);
+        expect(box.width).toBeGreaterThanOrEqual(0);
+        expect(box.width).toBeLessThanOrEqual(1);
+        expect(box.height).toBeGreaterThanOrEqual(0);
+        expect(box.height).toBeLessThanOrEqual(1);
+      }
     } finally {
       worker.close();
     }
   },
-  30_000,
+  45_000,
 );

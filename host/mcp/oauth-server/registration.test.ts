@@ -109,9 +109,11 @@ describe("scopes and resources", () => {
 
   it("binds group resources to their own scopes and metadata", () => {
     expect(resourcePath("/mcp")).toBe("/mcp");
+    expect(resourcePath("/mcp/byfuse")).toBe("/mcp/byfuse");
     expect(resourcePath("/mcp/social")).toBe("/mcp/social");
     expect(resourcePath("/mcp/ext/github")).toBeUndefined();
     expect(resourcePath("/mcp/")).toBeUndefined();
+    expect(scopesForResource("/mcp/byfuse")).toEqual(["hub:read"]);
     expect(scopesForResource("/mcp/conversation")).toEqual([
       "conversation:read",
       "conversation:write",

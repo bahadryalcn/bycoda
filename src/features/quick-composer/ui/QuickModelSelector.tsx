@@ -31,12 +31,18 @@ import {
   projectProvidersRevision,
   subscribeProjectProviders,
 } from "../../sessions/model/projectProviders";
-import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
+import { HarnessIcon } from "../../sessions/public/HarnessIcon";
 import { modelRowKey, resolveActiveModelKey } from "../../sessions/model/modelListReconcile";
 import { filterQuickModels, requestQuickCatalog } from "../model/quickComposer";
 import { quickSessionModelSettings } from "../model/quickSessionDefaults";
 import { newSessionAccountId } from "../../sessions/public/accountSessionDefaults";
 import { subscribeProviderAccounts } from "../../providers/public/providerAccounts";
+import {
+  accountChoicesSnapshot,
+  LimitAlertIcon,
+  usePickerAccountUsage,
+} from "../../sessions/public/pickerAccountUsage";
+import { surfaceAttributes } from "../../../shared/ui/Surface";
 
 type Props = {
   cwd?: string;
@@ -64,6 +70,12 @@ export function QuickModelSelector({
   const getAccount = () =>
     newSessionAccountId(model.harness, projectDefaultAccountId(cwd, model.harness));
   const accountId = useSyncExternalStore(subscribeProviderAccounts, getAccount, getAccount);
+  const accountsSnapshot = useSyncExternalStore(
+    subscribeProviderAccounts,
+    accountChoicesSnapshot,
+    accountChoicesSnapshot,
+  );
+  const accountUsage = usePickerAccountUsage(accountsSnapshot, true);
   useSyncExternalStore(
     subscribeProjectProviders,
     projectProvidersRevision,
@@ -104,7 +116,16 @@ export function QuickModelSelector({
   const models = filterQuickModels(pool, query);
   // An empty provider tab without a query means its catalog has not arrived yet.
   const catalogLoading = !query && visibleTab !== "favorites" && pool.length === 0;
-  const enabled = (item: AgentModel) => availableHarnesses?.includes(item.harness) ?? false;
+  const accountForHarness = (harness: HarnessId) =>
+    newSessionAccountId(harness, projectDefaultAccountId(cwd, harness));
+  const itemLimitReason = (item: AgentModel) =>
+    accountUsage.limitReason(item.harness, accountForHarness(item.harness));
+  const tabLimitReason =
+    visibleTab !== "favorites"
+      ? accountUsage.limitReason(visibleTab, accountForHarness(visibleTab))
+      : undefined;
+  const enabled = (item: AgentModel) =>
+    (availableHarnesses?.includes(item.harness) ?? false) && !itemLimitReason(item);
   const activeScope = `${visibleTab}\u0000${query}`;
   const activeKey = resolveActiveModelKey({
     models,
@@ -136,13 +157,18 @@ export function QuickModelSelector({
 
   const list = usePickerList({
     id: listId,
-    options: models.map((item) => ({
-      value: modelRowKey(item),
-      title: item.name,
-      icon: <HarnessIcon harness={item.harness} className="icon-sm" />,
-      meta: item.provider?.name,
-      disabled: !enabled(item),
-    })),
+    options: models.map((item) => {
+      const reason = itemLimitReason(item);
+      return {
+        value: modelRowKey(item),
+        title: item.name,
+        icon: <HarnessIcon harness={item.harness} className="icon-sm" />,
+        meta: item.provider?.name,
+        description:
+          reason && (visibleTab === "favorites" || reason !== tabLimitReason) ? reason : undefined,
+        disabled: !enabled(item),
+      };
+    }),
     value: modelRowKey(model),
     activeValue: activeKey,
     onActiveValueChange: (key) => {
@@ -214,6 +240,20 @@ export function QuickModelSelector({
                   setActiveChoice(null);
                 }}
               />
+              {tabLimitReason ? (
+                <div
+                  data-model-provider-limit
+                  {...surfaceAttributes(
+                    { frame: "pane", edge: "bottom" },
+                    "flex shrink-0 items-center gap-1.5 px-3 py-1.5",
+                  )}
+                >
+                  <LimitAlertIcon size="sm" />
+                  <Text size="caption" tone="secondary" truncate className="min-w-0">
+                    {tabLimitReason}
+                  </Text>
+                </div>
+              ) : null}
               {catalogLoading ? (
                 // The provider's catalog is still arriving: model-shaped rows hold the list's size.
                 <div className="h-60 min-h-0 overflow-hidden px-2 py-1">

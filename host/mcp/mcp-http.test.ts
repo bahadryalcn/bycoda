@@ -554,6 +554,71 @@ it("scopes the gateway and runs a Hub-managed read tool without asking in every 
     "/mcp/conversation",
   );
   expect(deniedShortcut.body.result.isError).toBe(true);
+
+  // Standalone `/mcp/byfuse` route: serves only `byfuse` (`serverInfo.name === "byfuse"`),
+  // rejects non-hub grants, and handles discovery, describe, direct calls, and read-only plans.
+  const deniedByfuseRoute = await s.send(legacy.token, "tools/list", {}, "/mcp/byfuse");
+  expect(deniedByfuseRoute.status).toBe(401);
+  const byfuseInit = await s.send(
+    gateway.token,
+    "initialize",
+    { protocolVersion: "2025-11-25" },
+    "/mcp/byfuse",
+  );
+  expect(byfuseInit.body.result.serverInfo).toEqual({ name: "byfuse", version: "1.0.0" });
+  expect(byfuseInit.body.result.instructions).toContain("byfuse");
+  expect(byfuseInit.body.result.instructions).not.toContain("conversation_tools_search");
+  const byfuseOnlyList = await s.send(gateway.token, "tools/list", {}, "/mcp/byfuse");
+  expect(byfuseOnlyList.body.result.tools).toEqual([byfuseTool]);
+  const rejectedHubTool = await s.hub(gateway.token, HUB_SEARCH, {}, "/mcp/byfuse");
+  expect(rejectedHubTool.body.result.isError).toBe(true);
+  expect(rejectedHubTool.body.result.content[0].text).toContain("Only byfuse is offered");
+
+  const standaloneSearch = await s.hub(gateway.token, "byfuse", { search: "look" }, "/mcp/byfuse");
+  expect(
+    standaloneSearch.body.result.structuredContent.data.tools.map((t: { id: string }) => t.id),
+  ).toEqual([readId]);
+  const standaloneDescribe = await s.hub(
+    gateway.token,
+    "byfuse",
+    { describe: `${name}/look` },
+    "/mcp/byfuse",
+  );
+  expect(standaloneDescribe.body.result.structuredContent.data.content).toContain("look");
+  const standaloneCall = await s.hub(
+    gateway.token,
+    "byfuse",
+    { call: `${name}/look`, arguments: {}, requestId: "standalone-c1" },
+    "/mcp/byfuse",
+  );
+  expect(standaloneCall.body.result.isError).not.toBe(true);
+  expect(standaloneCall.body.result.content[0].text).toContain("ok:");
+  const standaloneFusedCall = await s.hub(
+    gateway.token,
+    "byfuse",
+    { call: `${name}/look`, max: "ok", select: ["ok"] },
+    "/mcp/byfuse",
+  );
+  expect(JSON.parse(standaloneFusedCall.body.result.content[0].text)).toMatchObject({
+    untrusted: true,
+    source: "mcp-server",
+    data: { max: "ok", uniqueTop: true, rows: [{ ok: true }] },
+  });
+  const standaloneDeniedWrite = await s.hub(
+    gateway.token,
+    "byfuse",
+    { call: `${name}/risky`, arguments: {}, requestId: "standalone-w1" },
+    "/mcp/byfuse",
+  );
+  expect(standaloneDeniedWrite.body.result.isError).toBe(true);
+  const standaloneDeniedManaged = await s.hub(
+    gateway.token,
+    "byfuse",
+    { reads: { a: "bycoda:github/list" } },
+    "/mcp/byfuse",
+  );
+  expect(standaloneDeniedManaged.body.result.isError).toBe(true);
+  expect(standaloneDeniedManaged.body.result.content[0].text).toContain("Managed integrations");
   const reused = await s.hub(supervisedGrant.token, HUB_CALL, {
     id: planId,
     input: { sources: [source], cachedOnly: true, limit: 0 },

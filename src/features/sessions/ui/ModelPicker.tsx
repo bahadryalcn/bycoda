@@ -91,7 +91,8 @@ import {
 } from "../../providers/public/providerAccounts";
 import { ModelTriggerBadges, type ModelTriggerBadgeData } from "./ModelTriggerBadges";
 import { speedTierIcon } from "./RunSettingControls";
-import { ModelAccountNumber } from "./ModelAccountIdentity";
+import { LimitAlertIcon, ModelAccountNumber } from "./ModelAccountIdentity";
+import { selectionLimitIssues } from "../model/modelPanelData";
 import {
   effortSetting,
   fastSetting,
@@ -128,6 +129,10 @@ type Props = {
   hotkeys?: boolean;
   /** Bump to open the picker from outside, e.g. a usage-limit notice. */
   openRequest?: number;
+  /** Bump when a send was blocked by an exhausted main model or advisor. */
+  sendBlockedRequest?: number;
+  /** Triggered from the send-guard footer once blocking limit issues are resolved. */
+  onSendWhenReady?: () => void;
   /** Close the panel after a model pick so the caller's next action is visible. */
   closeOnPick?: boolean;
   /** An existing button owns opening and anchors the model panel. */
@@ -228,6 +233,8 @@ export function ModelPicker({
   allowedHarnesses,
   hotkeys = false,
   openRequest = 0,
+  sendBlockedRequest = 0,
+  onSendWhenReady,
   closeOnPick = false,
   externalTrigger,
   presentation = "inline",
@@ -282,13 +289,15 @@ export function ModelPicker({
   // The highlighted row is kept by identity, so a catalog refresh cannot move it to another model.
   const [activeModelKey, setActiveModelKey] = useState<string | null>(null);
   const [seenOpenRequest, setSeenOpenRequest] = useState(0);
-  const [recentMenu, setRecentMenu] = useState<RecentMenu | null>(null);
-  const accountUsage = usePickerAccountUsage(
-    accountsSnapshot,
-    source.accounts === undefined && (open || recentMenu != null),
+  const [seenSendBlocked, setSeenSendBlocked] = useState(0);
+  const [sendGuardActive, setSendGuardActive] = useState(false);
+  const [initialSettingsTab, setInitialSettingsTab] = useState<"settings" | "agents" | undefined>(
+    undefined,
   );
+  const [recentMenu, setRecentMenu] = useState<RecentMenu | null>(null);
+  const accountUsage = usePickerAccountUsage(accountsSnapshot, open || recentMenu != null);
   const { limitReason } = accountUsage;
-  const usage = open && !hideSettings && source.accounts === undefined ? accountUsage.usage : null;
+  const usage = open && !hideSettings && accountUsage.hasUsageSource ? accountUsage.usage : null;
   // Account picked per provider tab while browsing; the current provider starts on its account.
   const [tabAccounts, setTabAccounts] = useState<Partial<Record<HarnessId, string>>>({});
   const [accountListOpen, setAccountListOpen] = useState(false);
@@ -583,6 +592,33 @@ export function ModelPicker({
           ]),
         )
       : undefined;
+  const railLimitReasons: Partial<Record<HarnessId, string>> | undefined = open
+    ? Object.fromEntries(
+        pickerHarnesses.flatMap((id) => {
+          const reason = limitReason(id, accountFor(id));
+          return reason ? [[id, reason] as const] : [];
+        }),
+      )
+    : undefined;
+  const limitIssues =
+    !inheritSelected && !settingsScope
+      ? selectionLimitIssues({
+          harness: current.harness,
+          accountId: currentAccountId,
+          values,
+          limitReason,
+        })
+      : { limitedSubagentCount: 0, blocking: false };
+  const agentsAlert = Boolean(limitIssues.advisorReason || limitIssues.limitedSubagentCount > 0);
+  const triggerLimitTooltip = limitIssues.mainReason
+    ? limitIssues.advisorReason
+      ? t("Main model and Advisor reached their limit")
+      : limitIssues.mainReason
+    : limitIssues.advisorReason
+      ? t("Advisor: {p0}", { p0: limitIssues.advisorReason })
+      : limitIssues.limitedSubagentCount > 0
+        ? t("{p0} subagent model at usage limit", { p0: limitIssues.limitedSubagentCount })
+        : undefined;
   const activeAccount = triggerAccountLabel
     ? modelAccountIdentityIn(harness, currentAccountId, accountCatalog)
     : undefined;
@@ -666,6 +702,8 @@ export function ModelPicker({
     setOpen(false);
     setRecentMenu(null);
     setAccountListOpen(false);
+    setSendGuardActive(false);
+    setInitialSettingsTab(undefined);
     if (restore) {
       button.current?.focus({ preventScroll: true });
       onCloseRef.current?.();
@@ -674,7 +712,7 @@ export function ModelPicker({
   };
 
   // Every open starts from the current provider with a fresh list, search and favorites.
-  const beginOpen = () => {
+  const beginOpen = (options?: { sendGuard?: boolean; settingsTab?: "settings" | "agents" }) => {
     setRecentMenu(null);
     setOpen(true);
     setTab(coerceModelPickerTab(current.harness, (id) => pickerHarnesses.includes(id)));
@@ -683,6 +721,8 @@ export function ModelPicker({
     setQuery("");
     setActiveModelKey(null);
     setFavorites(loadFavoriteModels());
+    setSendGuardActive(Boolean(options?.sendGuard));
+    setInitialSettingsTab(options?.settingsTab);
   };
 
   const togglePicker = () => {
@@ -718,6 +758,20 @@ export function ModelPicker({
     if (openRequest !== 0) {
       if (open) setRecentMenu(null);
       else beginOpen();
+    }
+  }
+  if (sendBlockedRequest !== seenSendBlocked) {
+    setSeenSendBlocked(sendBlockedRequest);
+    if (sendBlockedRequest !== 0) {
+      const targetTab =
+        !limitIssues.mainReason && limitIssues.advisorReason ? ("agents" as const) : "settings";
+      if (open) {
+        setRecentMenu(null);
+        setSendGuardActive(true);
+        setInitialSettingsTab(targetTab);
+      } else {
+        beginOpen({ sendGuard: true, settingsTab: targetTab });
+      }
     }
   }
 
@@ -930,6 +984,7 @@ export function ModelPicker({
 
           label={triggerTitle}
           details={[
+            ...(triggerLimitTooltip ? [triggerLimitTooltip] : []),
             ...(triggerAccountName ? [t("Account: {p0}", { p0: triggerAccountName })] : []),
             t("Recent models: right-click or {p0}", { p0: recentShortcut.text }),
           ]}
@@ -992,8 +1047,9 @@ export function ModelPicker({
                     <HarnessIcon harness={current.harness} className="size-4 shrink-0" />
                     {!field ? (
                       <ModelAccountNumber
+                        compact
                         account={activeAccount}
-                        className="absolute -end-2.5 -top-1.5"
+                        className="absolute -end-2 -inset-bs-1.5"
                       />
                     ) : null}
                   </span>
@@ -1067,6 +1123,10 @@ export function ModelPicker({
                       aria-hidden
                     />
                   ) : null}
+
+                  {limitIssues.blocking || limitIssues.limitedSubagentCount > 0 ? (
+                    <LimitAlertIcon size="sm" data-model-trigger-limit-alert="warning" />
+                  ) : null}
                 </>
               )}
             </span>
@@ -1131,6 +1191,17 @@ export function ModelPicker({
               : undefined
           }
           onDismiss={(reason) => dismiss(reason === "escape")}
+          agentsAlert={agentsAlert}
+          initialSettingsTab={initialSettingsTab}
+          sendGuard={
+            sendGuardActive
+              ? {
+                  mainBlocked: Boolean(limitIssues.mainReason),
+                  advisorBlocked: Boolean(limitIssues.advisorReason),
+                  onSendReady: onSendWhenReady,
+                }
+              : undefined
+          }
           browser={{
             harnesses: pickerHarnesses,
             tab: visibleTab,
@@ -1146,6 +1217,7 @@ export function ModelPicker({
             onActive: setActiveModel,
             onPick: pickModel,
             modelLimitReason,
+            railLimitReasons,
             onToggleFavorite: toggleFavorite,
             railAccounts,
           }}

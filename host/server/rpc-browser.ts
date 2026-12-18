@@ -52,9 +52,15 @@ export async function handleBrowserRpc(
       if (request.input.method === "browser.profiles.update") {
         const { action, value } = request.params;
         if (
-          ["startSignIn", "finishSignIn", "cancelSignIn", "openProfileSettings"].includes(
-            String(action),
-          ) &&
+          [
+            "startSignIn",
+            "finishSignIn",
+            "cancelSignIn",
+            "startPersistentSignIn",
+            "finishPersistentSignIn",
+            "cancelPersistentSignIn",
+            "openProfileSettings",
+          ].includes(String(action)) &&
           !request.thisComputer
         )
           throw new HostDomainRefusalError(
@@ -81,6 +87,19 @@ export async function handleBrowserRpc(
           request.result = null;
           break;
         }
+        if (action === "startPersistentSignIn") {
+          request.result = await profiles.startPersistentSignIn(value);
+          break;
+        }
+        if (action === "finishPersistentSignIn") {
+          request.result = await profiles.finishPersistentSignIn(value);
+          break;
+        }
+        if (action === "cancelPersistentSignIn") {
+          await profiles.cancelPersistentSignIn(value);
+          request.result = null;
+          break;
+        }
       }
       request.result =
         request.input.method === "browser.profiles.list"
@@ -89,10 +108,12 @@ export async function handleBrowserRpc(
             ? await profiles.sources()
             : await profiles.update(
                 request.params.action,
-                // The page-scripts switch is sent as `enabled`; every other action uses `value`.
+                // The page-scripts switch is sent as `enabled`; `setBrowserDownloads` accepts `value` or `enabled`.
                 request.params.action === "setAgentScripts"
                   ? request.params.enabled
-                  : request.params.value,
+                  : request.params.action === "setBrowserDownloads"
+                    ? (request.params.value ?? request.params.enabled)
+                    : request.params.value,
               );
       break;
     }

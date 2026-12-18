@@ -655,3 +655,116 @@ it("keeps a navigation target the first page has not listed yet", async () => {
   expect(current()).toBe(-1);
   expect(readIds(fake)).toEqual(new Set(["t9"]));
 });
+
+it("filters loaded conversations by Comments and Messages tabs without changing the Host request", async () => {
+  const fake = fakeClient({
+    handlers: {
+      "inbox.unified": () => ({
+        items: [
+          item("t1", "Launch post", { kind: "comment", person: { id: "p1", name: "Ana" } }),
+          item("t2", "Direct note", { kind: "message", person: { id: "p2", name: "Bo" } }),
+          item("t3", "Launch post", { kind: "comment", person: { id: "p3", name: "Cy" } }),
+        ],
+        unreadable: [],
+      }),
+    },
+  });
+  await mount(fake.client);
+  expect(fake.of("inbox.unified")[0].input).toEqual({ filter: {}, limit: 50 });
+  expect(rows()).toHaveLength(3);
+
+  const tab = (value: string) =>
+    element.querySelector<HTMLButtonElement>(`[role="tab"][data-tab-value="${value}"]`)!;
+  expect(tab("comment").textContent).toContain("2");
+  expect(tab("message").textContent).toContain("1");
+
+  await act(async () => tab("comment").click());
+  await flush();
+  expect(rows().map((row) => row.textContent)).toEqual([
+    expect.stringContaining("Ana"),
+    expect.stringContaining("Cy"),
+  ]);
+  expect(fake.of("inbox.unified")).toHaveLength(1);
+
+  await act(async () => tab("message").click());
+  await flush();
+  expect(rows().map((row) => row.textContent)).toEqual([expect.stringContaining("Bo")]);
+});
+
+it("groups conversations by post title in By post mode", async () => {
+  const fake = fakeClient({
+    handlers: {
+      "inbox.unified": () => ({
+        items: [
+          item("t1", "Spring launch", { kind: "comment", person: { id: "p1", name: "Ana" } }),
+          item("t2", "Pricing Q&A", { kind: "comment", person: { id: "p2", name: "Bo" } }),
+          item("t3", "Spring launch", { kind: "comment", person: { id: "p3", name: "Cy" } }),
+        ],
+        unreadable: [],
+      }),
+    },
+  });
+  await mount(fake.client);
+  const byPost = element.querySelector<HTMLButtonElement>('[role="radio"][data-value="by_post"]')!;
+  await act(async () => byPost.click());
+  await flush();
+
+  const headers = Array.from(element.querySelectorAll("[data-section-label]")).map((node) =>
+    node.textContent?.trim(),
+  );
+  expect(headers).toEqual([
+    expect.stringContaining("Spring launch"),
+    expect.stringContaining("Pricing Q&A"),
+  ]);
+  expect(rows().map((row) => row.textContent)).toEqual([
+    expect.stringContaining("Ana"),
+    expect.stringContaining("Cy"),
+    expect.stringContaining("Bo"),
+  ]);
+});
+
+it("opens Automations only on click or target and does not fetch rules on default inbox mount", async () => {
+  const fake = fakeClient({
+    handlers: {
+      "captureRules.list": () => ({ items: [] }),
+    },
+  });
+  await mount(fake.client);
+  expect(fake.of("captureRules.list")).toEqual([]);
+  expect(
+    vi.mocked(fake.client.sectionSnapshot).mock.calls.some((call) => call[0]?.section === "rules"),
+  ).toBe(false);
+
+  await act(async () => button("Automations")!.click());
+  await flush();
+  expect(fake.of("captureRules.list")).toHaveLength(1);
+  expect(
+    vi.mocked(fake.client.sectionSnapshot).mock.calls.some((call) => call[0]?.section === "rules"),
+  ).toBe(true);
+  expect(element.textContent).toContain("Back to inbox");
+
+  await act(async () => button("Back to inbox")!.click());
+  await flush();
+  expect(rows()).toHaveLength(2);
+});
+
+it("honors view and kind navigation targets", async () => {
+  const fake = fakeClient({
+    handlers: {
+      "inbox.unified": () => ({
+        items: [
+          item("t1", "Direct note", { kind: "message", person: { id: "p1", name: "Ana" } }),
+          item("t2", "Launch post", { kind: "comment", person: { id: "p2", name: "Bo" } }),
+        ],
+        unreadable: [],
+      }),
+      "captureRules.list": () => ({ items: [] }),
+    },
+  });
+  await mount(fake.client, { target: { view: "automations" } });
+  expect(element.textContent).toContain("Back to inbox");
+  expect(fake.of("captureRules.list")).toHaveLength(1);
+
+  await mount(fake.client, { target: { view: "inbox", kind: "comment" } });
+  expect(rows().map((row) => row.textContent)).toEqual([expect.stringContaining("Bo")]);
+});

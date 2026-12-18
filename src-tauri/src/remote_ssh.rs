@@ -155,7 +155,12 @@ fn dial_order_with_reachability(
             None => probe.recv().ok().flatten(),
         })
         .collect();
-    rank_dials_with_reachability(candidates, answers, reconnect_deadline.is_some())
+    rank_dials_with_reachability_for(
+        Some(&target.target),
+        candidates,
+        answers,
+        reconnect_deadline.is_some(),
+    )
 }
 
 #[cfg(test)]
@@ -164,13 +169,14 @@ fn rank_dials(
     answers: Vec<Option<bool>>,
     skip_silent: bool,
 ) -> Vec<SshTarget> {
-    rank_dials_with_reachability(candidates, answers, skip_silent)
+    rank_dials_with_reachability_for(None, candidates, answers, skip_silent)
         .into_iter()
         .map(|(dial, _)| dial)
         .collect()
 }
 
-fn rank_dials_with_reachability(
+fn rank_dials_with_reachability_for(
+    saved_target: Option<&str>,
     candidates: Vec<SshTarget>,
     answers: Vec<Option<bool>>,
     skip_silent: bool,
@@ -186,12 +192,30 @@ fn rank_dials_with_reachability(
     order.sort_by_key(|(index, _)| rank(*index, answers[*index]));
     if skip_silent {
         // Keep the preferred route when all probes failed so SSH can still
-        // succeed after a transient outage or return its own diagnosis.
+        // succeed after a transient outage or return its own diagnosis. When a
+        // learned address (such as a stale LAN route) was promoted ahead of the
+        // owner's saved address, try the saved address first and still keep the
+        // preferred one so an unreachable learned IP never starves Tailscale.
         let usable = order
             .iter()
             .take_while(|(index, _)| answers[*index] != Some(false))
             .count();
-        order.truncate(usable.max(1));
+        if usable > 0 {
+            order.truncate(usable);
+        } else if let Some(saved_pos) = saved_target.and_then(|saved| {
+            order
+                .iter()
+                .enumerate()
+                .skip(1)
+                .find(|(_, (_, dial))| dial.target == saved)
+                .map(|(pos, _)| pos)
+        }) {
+            let saved_entry = order.remove(saved_pos);
+            let preferred_entry = order.remove(0);
+            order = vec![saved_entry, preferred_entry];
+        } else {
+            order.truncate(1);
+        }
     }
     order
         .into_iter()
@@ -1445,7 +1469,19 @@ impl Tunnel {
     fn reconnect(target: &SshTarget, deadline: Instant) -> Result<Self, String> {
         let probe_deadline = deadline.min(Instant::now() + RECONNECT_PROBE_BUDGET);
         let dials = dial_order_with_reachability(target, Some(probe_deadline));
+        let total = dials.len();
+        let mut index = 0usize;
         Self::start_dials_with_reachability(target, None, dials, Some(deadline), |dial, known| {
+            let left = total.saturating_sub(index).max(1) as u32;
+            index += 1;
+            let now = Instant::now();
+            let remaining_budget = deadline.saturating_duration_since(now);
+            let slice_deadline = if left > 1 {
+                let share = (remaining_budget / left).max(Duration::from_secs(4));
+                (now + share).min(deadline)
+            } else {
+                deadline
+            };
             Self::start_with_command_probed(
                 dial,
                 None,
@@ -1454,9 +1490,9 @@ impl Tunnel {
                     dial,
                     false,
                     TUNNEL_KEEPALIVE_SECS,
-                    connect_timeout_secs(Some(deadline)),
+                    connect_timeout_secs(Some(slice_deadline)),
                 ),
-                Some(deadline),
+                Some(slice_deadline),
                 known,
             )
         })
@@ -1645,6 +1681,7 @@ struct Slot {
     /// edited host or identity file, is a new machine route and starts over.
     failed_target: Option<SshTarget>,
     generation: u64,
+    probing_generation: Option<u64>,
     environment_id: String,
 }
 impl Slot {
@@ -1825,6 +1862,7 @@ impl Tunnels {
             cooldown: Duration::ZERO,
             failed_target: None,
             generation: 1,
+            probing_generation: None,
             environment_id: environment_id.into(),
         };
         let old = self.slots().insert(id, Arc::new(Mutex::new(slot)));
@@ -1996,23 +2034,54 @@ impl Tunnels {
     /// forwarded port must fail. Returns whether it was closed. Blocks for the
     /// probe, so call it off any lock.
     pub fn invalidate_unless_healthy(&self, id: &str, lease: &TunnelLease) -> bool {
+        self.invalidate_unless_healthy_with(id, lease, tunnel_probe::probe)
+    }
+
+    fn invalidate_unless_healthy_with(
+        &self,
+        id: &str,
+        lease: &TunnelLease,
+        probe_fn: impl FnOnce(u16, bool) -> tunnel_probe::Probe,
+    ) -> bool {
         let Some(slot) = self.slots().get(id).cloned() else {
             return false;
         };
         if !Arc::ptr_eq(&slot, &lease.slot) {
             return false;
         }
-        // Only probe a tunnel still owned by this lease.
+        // Only one caller probes a given tunnel generation at a time, so a burst of
+        // requests failing together does not duplicate probes and teardown logs.
         let (alive, port, recent_wake) = match slot.try_lock() {
-            Ok(current) if current.generation == lease.generation => {
-                match current.tunnel.as_ref() {
+            Ok(mut current)
+                if current.generation == lease.generation
+                    && current.probing_generation != Some(lease.generation) =>
+            {
+                let state = match current.tunnel.as_ref() {
                     Some(tunnel) => (tunnel.alive(), tunnel.port, tunnel.recently_woke()),
                     None => return false,
-                }
+                };
+                current.probing_generation = Some(lease.generation);
+                state
             }
             _ => return false,
         };
-        let probe = alive.then(|| tunnel_probe::probe(port, recent_wake));
+        struct ProbeGuard {
+            slot: Arc<Mutex<Slot>>,
+            generation: u64,
+        }
+        impl Drop for ProbeGuard {
+            fn drop(&mut self) {
+                let mut current = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+                if current.probing_generation == Some(self.generation) {
+                    current.probing_generation = None;
+                }
+            }
+        }
+        let _guard = ProbeGuard {
+            slot: slot.clone(),
+            generation: lease.generation,
+        };
+        let probe = alive.then(|| probe_fn(port, recent_wake));
         match tunnel_probe::verdict(alive, probe) {
             tunnel_probe::Verdict::Keep => {
                 log::info!("ssh tunnel: probe ok, keeping the tunnel");

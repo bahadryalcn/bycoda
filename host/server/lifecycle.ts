@@ -195,7 +195,8 @@ export async function createLifecycleRuntime(
     | "observationCoverage"
     | "observationJournal"
     | "sideThreads"
-  >,
+  > &
+    Partial<Pick<ServerBindings, "studio">>,
   publish: (runtime: Awaited<ReturnType<typeof createLifecycleRuntime>>) => void,
 ) {
   publish({
@@ -387,6 +388,7 @@ export async function createLifecycleRuntime(
       drain("deviceHost", async () => await dependencies.deviceHost.dispose());
       drain("sharedBrowser", async () => await dependencies.sharedBrowser.close());
       drain("browserProfileSignIn", async () => await dependencies.sharedBrowser.profiles?.close());
+      drain("studio", async () => await dependencies.studio?.close());
       drain("conversationPreviews", () => dependencies.conversationPreviews.close());
       drain("bykitUpdater", () => dependencies.bykitUpdater.close());
       // bykit's idle watcher runs from the bundled binary; closing frees it (and the runtime folder).

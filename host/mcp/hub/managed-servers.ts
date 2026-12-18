@@ -41,7 +41,7 @@ const config = z.union([
           !!url && ["http:", "https:"].includes(url.protocol) && !url.username && !url.password
         );
       }),
-    type: z.literal("http").optional(),
+    type: z.enum(["http", "sse"]).optional(),
     oauth: oauthConfig.optional(),
   }),
   z.strictObject({

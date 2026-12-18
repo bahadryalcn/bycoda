@@ -7,6 +7,14 @@ use tauri::WebviewWindow;
 #[path = "screen_marker/windows.rs"]
 mod native;
 
+#[cfg(target_os = "macos")]
+#[path = "screen_marker/macos.rs"]
+mod native;
+
+#[cfg(all(test, not(target_os = "macos")))]
+#[path = "screen_marker/macos.rs"]
+mod macos_tests;
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Target {
@@ -50,8 +58,8 @@ fn workspace(label: &str) -> Result<(), String> {
     if !crate::window::is_workspace_window(label) {
         return Err("Screen guidance requires a workspace window.".into());
     }
-    if !cfg!(windows) {
-        return Err("Screen guidance requires Windows.".into());
+    if !cfg!(any(windows, target_os = "macos")) {
+        return Err("Screen guidance requires Windows or macOS.".into());
     }
     Ok(())
 }
@@ -60,12 +68,12 @@ fn workspace(label: &str) -> Result<(), String> {
 #[tauri::command]
 pub fn voice_screen_target(window: WebviewWindow) -> Result<Target, String> {
     workspace(window.label())?;
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         native::foreground()
     }
-    #[cfg(not(windows))]
-    Err("Screen guidance requires Windows.".into())
+    #[cfg(not(any(windows, target_os = "macos")))]
+    Err("Screen guidance requires Windows or macOS.".into())
 }
 
 #[tauri::command]
@@ -74,15 +82,22 @@ pub async fn voice_screen_mark(window: WebviewWindow, mark: Option<Mark>) -> Res
     if let Some(mark) = &mark {
         mark.validate()?;
     }
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
-        // Serialize Win32 window creation and destruction on the existing UI message pump.
+        // Serialize native overlay creation and destruction on the existing UI event loop.
         let (send, receive) = tokio::sync::oneshot::channel();
         let owner = window.clone();
         window
             .run_on_main_thread(move || {
+                #[cfg(windows)]
                 let result = if owner.hwnd().is_ok() {
                     native::show(owner.label(), mark)
+                } else {
+                    Err("The voice workspace is closed.".into())
+                };
+                #[cfg(target_os = "macos")]
+                let result = if owner.ns_window().is_ok() {
+                    native::show(&owner, mark)
                 } else {
                     Err("The voice workspace is closed.".into())
                 };
@@ -93,14 +108,14 @@ pub async fn voice_screen_mark(window: WebviewWindow, mark: Option<Mark>) -> Res
             .await
             .map_err(|_| "The voice workspace is closed.")?
     }
-    #[cfg(not(windows))]
-    Err("Screen guidance requires Windows.".into())
+    #[cfg(not(any(windows, target_os = "macos")))]
+    Err("Screen guidance requires Windows or macOS.".into())
 }
 
 pub fn owner_gone(label: &str) {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     native::clear(label);
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     let _ = label;
 }
 
@@ -113,7 +128,10 @@ mod tests {
     fn only_a_workspace_can_request_screen_guidance() {
         assert!(workspace("voice-overlay-main").is_err());
         assert!(workspace("permission-helper-1").is_err());
-        assert_eq!(workspace("main").is_ok(), cfg!(windows));
+        assert_eq!(
+            workspace("main").is_ok(),
+            cfg!(any(windows, target_os = "macos"))
+        );
     }
 
     #[test]

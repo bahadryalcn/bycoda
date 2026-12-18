@@ -24,6 +24,7 @@ import { wiresHostedMcp } from "../../src/integrations/harness/core/externalMcpL
 import { sessionHubLaunch } from "../sessions/session-caller";
 import { randomUUID } from "node:crypto";
 import { storeInlineVisual } from "./inline-visual-store";
+import { BYFUSE_RESOURCE_TOOL_PREFIX } from "../../src/shared/model/bycoda-tool-guidance";
 import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
 import { appResourceResult, appToolResult, appUiUri, visibleToApp } from "../mcp/hub/app-resource";
 import {
@@ -696,6 +697,19 @@ export class ConversationExternalMcp {
             async ({ server, tool }, needsTypes) => {
               context.signal?.throwIfAborted();
               if (!(await context.authorized())) throw new Error(REVOKED);
+              if (tool.startsWith(BYFUSE_RESOURCE_TOOL_PREFIX)) {
+                if (managedProvider(server))
+                  throw new Error("Bycoda integrations do not expose raw MCP resources.");
+                if (!tools.serverAccess || (await tools.serverAccess(ctx, server)) !== "read")
+                  throw new Error("MCP plans require trusted read-only tools.");
+                return {
+                  server,
+                  name: tool,
+                  description: "",
+                  access: "read" as const,
+                  signature: "",
+                };
+              }
               const id = resolveManaged(server);
               if (id) return managedDescription(id, tool);
               if (needsTypes) {
@@ -714,6 +728,18 @@ export class ConversationExternalMcp {
             ) => {
               if (!(await context.authorized())) throw new Error(REVOKED);
               signal.throwIfAborted();
+              if (tool.startsWith(BYFUSE_RESOURCE_TOOL_PREFIX)) {
+                if (!tools.readResource) throw new Error("MCP resources are unavailable.");
+                return tools.readResource(ctx, {
+                  server,
+                  uri: tool.slice(BYFUSE_RESOURCE_TOOL_PREFIX.length),
+                  readOnly: true,
+                  forPlan: true,
+                  ...(analysis ? { analysis } : {}),
+                  timeoutSeconds,
+                  signal,
+                });
+              }
               const id = resolveManaged(server);
               if (id && managed)
                 return managedRead(
@@ -893,6 +919,135 @@ export class ConversationExternalMcp {
       if (!tools.readAppResource) throw new Error("MCP app resources are unavailable.");
       const result = await tools.readAppResource(ctx, caller.server, uri);
       return await this.checked(caller, result, (value) => untrusted(appResourceResult(value)));
+    } catch (error) {
+      throw safe(error);
+    }
+  }
+
+  /** Session-gated MCP resource or prompt read for ByFuse (`resources/*` and `prompts/*`). */
+  async primitive(
+    request:
+      | { kind: "resource"; server: string; uri?: string; timeoutSeconds?: number }
+      | {
+          kind: "prompt";
+          server: string;
+          prompt?: string;
+          arguments: Record<string, unknown>;
+          timeoutSeconds?: number;
+        },
+    context: ExternalMcpCallContext,
+  ): Promise<unknown> {
+    const principal = context.principal;
+    const launch = sessionHubLaunch(principal);
+    const ctx: Ctx = {
+      sessionId:
+        principal.kind === "session"
+          ? principal.sessionId
+          : `assistant-thread-${principal.projectId ?? "global"}-${principal.threadId}`,
+      projectId: principal.projectId ?? "",
+      provider: "provider" in principal ? principal.provider : undefined,
+      cwd: context.cwd,
+      modelSettings: context.modelSettings,
+      runtimeMode: context.runtimeMode,
+      ...(launch?.launchMode ? { launchMode: launch.launchMode } : {}),
+      wiredServerNames: launch?.wiredServers,
+    };
+    if (!(await context.authorized())) throw new Error(REVOKED);
+    try {
+      if (managedProvider(request.server))
+        throw new Error("Bycoda integrations do not expose raw MCP resources or prompts.");
+      const delegation = principal.kind === "session" ? await context.delegation() : undefined;
+      let requester: string | undefined;
+      if (delegation) {
+        const parent = await this.parentOf(delegation, context);
+        ctx.runtimeMode = narrowerMode(context.runtimeMode, parent?.runtimeMode);
+        requester = requesterLabel(delegation, parent?.title);
+      }
+      const tools = this.tools();
+      const access = tools.serverAccess ? await tools.serverAccess(ctx, request.server) : "write";
+      if (delegation?.readOnly && access !== "read")
+        throw new Error("This conversation can call read-only MCP tools only.");
+      const decision = mcpCallApproval({
+        mode: ctx.runtimeMode,
+        route: context.route ?? "gateway",
+        access,
+        provider: ctx.provider,
+        launchMode: ctx.launchMode,
+      });
+      if (decision === "ask") {
+        const label =
+          request.kind === "resource"
+            ? request.uri
+              ? `resources/read`
+              : `resources/list`
+            : request.prompt
+              ? `prompts/get`
+              : `prompts/list`;
+        const approvalArgs =
+          request.kind === "resource"
+            ? request.uri
+              ? { uri: request.uri }
+              : {}
+            : request.prompt
+              ? { name: request.prompt, arguments: request.arguments }
+              : {};
+        await this.requireApproval(
+          ctx,
+          request.server,
+          label,
+          { arguments: approvalArgs },
+          context,
+          requester,
+        );
+      }
+      if (!(await context.authorized())) throw new Error(REVOKED);
+      context.signal?.throwIfAborted();
+      if (request.kind === "resource") {
+        if (!request.uri) {
+          if (!tools.listPrimitives) throw new Error("MCP resources are unavailable.");
+          const listed = await tools.listPrimitives(ctx, request.server, false);
+          return await this.checked(context, listed, (v) => ({
+            untrusted: true,
+            source: "bycoda-hub",
+            data: {
+              server: v.server,
+              resources: v.resources ?? [],
+              resourceTemplates: v.resourceTemplates ?? [],
+            },
+          }));
+        }
+        if (!tools.readResource) throw new Error("MCP resources are unavailable.");
+        const res = await tools.readResource(ctx, {
+          server: request.server,
+          uri: request.uri,
+          timeoutSeconds: request.timeoutSeconds,
+          signal: context.signal,
+        });
+        return await this.checked(context, res, (value) =>
+          untrusted({ server: request.server, uri: request.uri, ...value }),
+        );
+      }
+      if (!request.prompt) {
+        if (!tools.listPrimitives) throw new Error("MCP prompts are unavailable.");
+        const listed = await tools.listPrimitives(ctx, request.server, false);
+        return await this.checked(context, listed, (v) => ({
+          untrusted: true,
+          source: "bycoda-hub",
+          data: {
+            server: v.server,
+            prompts: v.prompts ?? [],
+          },
+        }));
+      }
+      if (!tools.getPrompt) throw new Error("MCP prompts are unavailable.");
+      const promptResult = await tools.getPrompt(ctx, {
+        server: request.server,
+        name: request.prompt,
+        arguments: request.arguments,
+        timeoutSeconds: request.timeoutSeconds,
+        signal: context.signal,
+      });
+      return await this.checked(context, promptResult, untrusted);
     } catch (error) {
       throw safe(error);
     }

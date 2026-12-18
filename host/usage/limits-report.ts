@@ -99,8 +99,33 @@ type CacheEntry = {
   approvedAt?: number;
 };
 const cache = new Map<string, CacheEntry>();
+const refreshVersion = new Map<string, number>();
 const quotaKey = (environmentId: string, provider: QuotaSource, accountId: string) =>
   JSON.stringify([environmentId, provider, accountId]);
+const refreshKey = (provider: QuotaSource, accountId: string) => `${provider}:${accountId}`;
+
+/** Monotonic version incremented on every explicit refresh or live Codex observation for an account. */
+export function quotaRefreshVersion(provider: QuotaSource, accountId: string): number {
+  return refreshVersion.get(refreshKey(provider, accountId)) ?? 0;
+}
+
+function bumpQuotaRefreshVersion(provider: QuotaSource, accountId: string) {
+  const key = refreshKey(provider, accountId);
+  refreshVersion.set(key, (refreshVersion.get(key) ?? 0) + 1);
+}
+
+/** Latest future reset timestamp when an account-wide window is already exhausted. */
+function exhaustedUntil(good: Good | null, now: number): number | undefined {
+  if (!good) return undefined;
+  let latest: number | undefined;
+  for (const named of good.result.limits.windows) {
+    if (named.model !== null) continue;
+    const { usedPercent, resetsAt } = named.window;
+    if (!(usedPercent >= 100) || resetsAt == null || resetsAt <= now) continue;
+    latest = Math.max(latest ?? now, resetsAt);
+  }
+  return latest;
+}
 
 /** The active Codex child can update known overall windows without another probe. */
 export function observeCodexQuota(
@@ -120,12 +145,10 @@ export function observeCodexQuota(
   const merged = { ...result, desktop, limits: { ...result.limits, windows } };
   observation.latest = merged;
   observation.good.result = merged;
-  recordHostQuotaReading(
-    "codex",
-    accountId,
-    desktop,
-    Number.isFinite(update.updatedAt) && update.updatedAt > 0 ? update.updatedAt : Date.now(),
-  );
+  const observedAt =
+    Number.isFinite(update.updatedAt) && update.updatedAt > 0 ? update.updatedAt : Date.now();
+  bumpQuotaRefreshVersion("codex", accountId);
+  recordHostQuotaReading("codex", accountId, desktop, observedAt);
 }
 
 /** The account-wide windows of a good reading, as the desktop shows and records them. */
@@ -158,8 +181,11 @@ export function readAccountQuota(
   const now = clock();
   const entry = cache.get(key) ?? { nextReadAt: 0, failures: 0 };
   const last = entry.observation;
-  const fresh = last && last.latest.status === "ok" && now - last.attemptedAt < maxAgeMs;
-  // An ordinary read can use its fresh observation while an explicit refresh fetches the next one.
+  const fresh =
+    last &&
+    last.latest.status === "ok" &&
+    (now - last.attemptedAt < maxAgeMs || exhaustedUntil(last.good, now) !== undefined);
+  // An ordinary read reuses fresh or still-exhausted observations until reset; explicit refresh fetches anew.
   if (intent === "read" && fresh) return Promise.resolve(last);
   if (entry.pending) return entry.pending;
   if (intent === "approved" && entry.approvedAt !== undefined && now - entry.approvedAt < 300_000) {
@@ -207,6 +233,7 @@ export function readAccountQuota(
       entry.failures = latest.status === "ok" ? 0 : entry.failures + 1;
       entry.nextReadAt = attemptedAt + delay;
       entry.observation = { latest, good, attemptedAt, nextReadAt: entry.nextReadAt };
+      if (intent !== "read") bumpQuotaRefreshVersion(provider, accountId);
       if (latest.status === "ok" && good)
         recordHostQuotaReading(provider, accountId, overallLimits(provider, good), attemptedAt);
       return entry.observation;
@@ -216,7 +243,10 @@ export function readAccountQuota(
     });
   return entry.pending;
 }
-export const clearLimitsCache = () => cache.clear();
+export const clearLimitsCache = () => {
+  cache.clear();
+  refreshVersion.clear();
+};
 
 export async function readDesktopQuota(
   deps: LimitsDeps,
@@ -285,6 +315,7 @@ export function buildCards(
 export async function readUsageLimits(
   deps: LimitsDeps,
   target?: QuotaTarget,
+  intent: "read" | "refresh" = "read",
 ): Promise<UsageLimitsReport> {
   const now = (deps.now ?? Date.now)();
   const catalog = await deps.accounts();
@@ -296,7 +327,7 @@ export async function readUsageLimits(
       const results = await Promise.all(
         accounts.map(async (account) => ({
           account,
-          observation: await readAccountQuota(deps, { provider, accountId: account.id }),
+          observation: await readAccountQuota(deps, { provider, accountId: account.id }, intent),
         })),
       );
       // OpenCode Go is optional: without a key or plan it is left out rather than shown as an error.

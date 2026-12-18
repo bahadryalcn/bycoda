@@ -6,8 +6,15 @@ import {
   BROWSER_VIEWPORT_MAX_HEIGHT,
 } from "../../src/shared/lib/browserViewport";
 import { createHash, randomUUID } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { elapsedSince, isoTimestamp, monotonicNow } from "../../src/shared/lib/time/timestamps";
 import { inspectBrowserElement, type ElementInspection } from "./browser-annotation";
+import {
+  BrowserDownloads,
+  type BrowserDownloadRecord,
+  type PlaywrightDownload,
+} from "./browser-downloads";
 import type { BrowserAnnotationCapture } from "../../src/shared/lib/browserAnnotation";
 import type { LeaseHolder } from "../../src/shared/model/host-contracts/native-devices";
 import { applyBrowserInput } from "./browser-input";
@@ -78,6 +85,7 @@ const WAIT_POLL_MS = 100;
 const refuse = (code: string, message: string) => new Error(`${code}: ${message}`);
 type PageEvents = {
   dialog: PageDialog;
+  download: PlaywrightDownload;
   framenavigated: { parentFrame(): unknown };
   console: ConsoleMessage;
   pageerror: Error;
@@ -189,6 +197,8 @@ export type SharedBrowserOptions = {
   keepAlive?: boolean;
   onIdleClosed?: () => void;
   profiles?: BrowserProfiles;
+  downloadsDir?: string;
+  downloads?: BrowserDownloads;
 };
 const fingerprint = (credential: string) => createHash("sha256").update(credential).digest("hex");
 const DEFAULT_VIEWPORT = { width: 1280, height: 720 };
@@ -304,6 +314,7 @@ export class SharedBrowser {
   private colorScheme: "light" | "dark" | "system" = "system";
   private lastFrame?: { documentId: string; data: string; width: number; height: number };
   private readonly refs = new BrowserRefs();
+  private readonly downloads: BrowserDownloads;
   private readonly inputReceipts = new Map<
     string,
     { payload: string; result: ReturnType<SharedBrowser["status"]> }
@@ -370,7 +381,19 @@ export class SharedBrowser {
     },
     private readonly now = Date.now,
     private readonly options: SharedBrowserOptions = {},
-  ) {}
+  ) {
+    this.downloads = options.downloads ?? new BrowserDownloads(now);
+  }
+
+  /** Recent captured, blocked, or failed browser downloads (newest first). */
+  recentDownloads(limit?: number): BrowserDownloadRecord[] {
+    return this.downloads.recent(limit);
+  }
+
+  /** Alias for recentDownloads() for callers inspecting browser download history. */
+  listDownloads(limit?: number): BrowserDownloadRecord[] {
+    return this.downloads.recent(limit);
+  }
 
   async dispatchForSession(
     method: string,
@@ -462,6 +485,7 @@ export class SharedBrowser {
             documentId: undefined,
             annotationId: undefined,
             dialog: null,
+            downloads: undefined,
           };
     }
     return value;
@@ -1179,6 +1203,7 @@ export class SharedBrowser {
   }
   private pageKey = () => `${this.documentId}|${this.page?.url()}`;
   private status(owner: string) {
+    const downloads = this.downloads.recent(10);
     return {
       open: !!this.page,
       logSourceId: this.logSource?.id,
@@ -1196,6 +1221,7 @@ export class SharedBrowser {
       annotationId: this.annotation?.owner === owner ? this.annotation.id : undefined,
       dialog: this.dialogInfo(),
       colorScheme: this.colorScheme,
+      ...(downloads.length ? { downloads } : {}),
     };
   }
   /** Public holder of a live lease; no owner fingerprint or lease id of another client. */
@@ -1679,16 +1705,49 @@ export class SharedBrowser {
     });
     return { ...this.status(owner), selection: annotation.selection };
   }
+  private resolveDownloadsDir(): string {
+    if (this.options.downloadsDir) return this.options.downloadsDir;
+    const fromProfiles = this.options.profiles?.downloadsDir;
+    if (typeof fromProfiles === "function") return fromProfiles.call(this.options.profiles);
+    return join(tmpdir(), "bycoda-browser-downloads");
+  }
+
+  private async browserDownloadsEnabled(): Promise<boolean> {
+    const check = this.options.profiles?.browserDownloadsEnabled;
+    if (typeof check !== "function") return true;
+    return check.call(this.options.profiles).catch(() => true);
+  }
+
+  private async handlePageDownload(handle: PlaywrightDownload): Promise<void> {
+    const enabled = await this.browserDownloadsEnabled();
+    if (!enabled) {
+      if (typeof handle.cancel === "function") {
+        await withTimeout(handle.cancel(), 5_000, "Cancel disabled browser download").catch(
+          () => undefined,
+        );
+      }
+      this.downloads.recordBlocked({
+        filename: handle.suggestedFilename(),
+        url: handle.url(),
+        error: "Browser downloads are disabled in Settings.",
+      });
+      return;
+    }
+    await this.downloads.capturePlaywrightDownload(handle, this.resolveDownloadsDir());
+  }
+
   private async ensurePage(storageState?: BrowserProfileStorage) {
     if (this.page) return;
     const generation = this.pageGeneration;
+    const acceptDownloads = await this.browserDownloadsEnabled();
+    if (generation !== this.pageGeneration) throw new Error("Browser was closed during startup");
     const { chromium } = await this.loader();
     if (generation !== this.pageGeneration) throw new Error("Browser was closed during startup");
     const browser = await chromium.launch({ headless: true });
     try {
       const context = await browser.newContext({
         viewport: { ...this.viewport },
-        acceptDownloads: false,
+        acceptDownloads,
         ...(storageState ? { storageState } : {}),
       });
       const page = await context.newPage();
@@ -1736,9 +1795,17 @@ export class SharedBrowser {
         for (const wake of this.dialogWaiters) wake();
       };
       page.on?.("dialog", dialog);
+      const download = (handle: PlaywrightDownload) => {
+        if (this.page !== page || generation !== this.pageGeneration) return;
+        void this.handlePageDownload(handle).catch((error: unknown) => {
+          console.error("Could not handle browser download:", error);
+        });
+      };
+      page.on?.("download", download);
       this.detachPageListeners = () => {
         page.off?.("framenavigated", navigated);
         page.off?.("dialog", dialog);
+        page.off?.("download", download);
       };
       this.browser = browser;
       this.idleTimer = setInterval(() => {
@@ -2003,16 +2070,24 @@ type BrowserPool = {
 export class SessionBrowserRegistry {
   private readonly browsers = new Map<string, SharedBrowser>();
   private readonly shared: SharedBrowser;
+  private readonly downloads: BrowserDownloads;
   private pool?: BrowserPool;
   private readonly pooledLoader: BrowserLoader;
   get profiles() {
     return this.options.profiles;
+  }
+  recentDownloads(limit?: number): BrowserDownloadRecord[] {
+    return this.downloads.recent(limit);
+  }
+  listDownloads(limit?: number): BrowserDownloadRecord[] {
+    return this.downloads.recent(limit);
   }
   constructor(
     private readonly loader: BrowserLoader,
     private readonly now = Date.now,
     private readonly options: SharedBrowserOptions = {},
   ) {
+    this.downloads = options.downloads ?? new BrowserDownloads(now);
     this.pooledLoader = async () => ({
       chromium: {
         launch: async () => {
@@ -2049,7 +2124,10 @@ export class SessionBrowserRegistry {
         },
       },
     });
-    this.shared = new SharedBrowser(this.pooledLoader, now, options);
+    this.shared = new SharedBrowser(this.pooledLoader, now, {
+      ...options,
+      downloads: this.downloads,
+    });
   }
   /** Returns the live shared Chromium, launching it when absent, and takes a lease on it. */
   private acquirePool() {
@@ -2159,6 +2237,7 @@ export class SessionBrowserRegistry {
         );
       browser = new SharedBrowser(this.pooledLoader, this.now, {
         ...this.options,
+        downloads: this.downloads,
         onIdleClosed: () => {
           if (this.browsers.get(key) === browser) this.browsers.delete(key);
         },

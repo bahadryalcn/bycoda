@@ -6,11 +6,12 @@ import { InfoPopover } from "../../../../shared/ui/InfoPopover";
 import { ListBullet } from "../../../../shared/ui/icons";
 import { Button } from "../../../../shared/ui/Button";
 import { ContinuousList } from "../../../../shared/ui/ContinuousList";
+import { SectionLabel } from "../../../../shared/ui/SectionLabel";
 import { Skeleton } from "../../../../shared/ui/Skeleton";
 import { SkeletonList } from "../../../../shared/ui/SkeletonList";
 import { SocialAvatar } from "../common/SocialAvatar";
-import { statusText, statusTone } from "./inboxModel";
-import type { InboxItem } from "./inboxTypes";
+import { groupInboxItemsByPost, statusText, statusTone } from "./inboxModel";
+import type { InboxGroupMode, InboxItem } from "./inboxTypes";
 import "./inbox.css";
 
 /** Typical row height with a two-line preview and a tag line; the virtualizer measures the real rows. */
@@ -96,11 +97,16 @@ function InboxRow({
   );
 }
 
-/** Compact conversation list. One row per thread, comments and messages from every account mixed. */
+type GroupedInboxEntry =
+  | { entryKind: "header"; key: string; title: string; count: number }
+  | { entryKind: "item"; key: string; item: InboxItem };
+
+/** Compact conversation list. One row per thread, flat or grouped by post context. */
 export function InboxList({
   items,
   selectedId,
   stateKey,
+  groupMode = "all",
   loading,
   hasMore,
   loadingMore,
@@ -111,6 +117,8 @@ export function InboxList({
   selectedId?: string;
   /** Scopes the window and retained scroll: account and status filters, not the search text. */
   stateKey: string;
+  /** Flat list ("all") or grouped under post headers ("by_post"). */
+  groupMode?: InboxGroupMode;
   loading: boolean;
   hasMore: boolean;
   loadingMore: boolean;
@@ -124,6 +132,49 @@ export function InboxList({
         placeholder={<SkeletonList leading="avatar" lines={2} rows={6} trailing="text" seed={11} />}
       />
     );
+  if (groupMode === "by_post") {
+    const entries: GroupedInboxEntry[] = [];
+    for (const group of groupInboxItemsByPost(items)) {
+      entries.push({
+        entryKind: "header",
+        key: group.key,
+        title: group.title,
+        count: group.items.length,
+      });
+      for (const item of group.items) {
+        entries.push({ entryKind: "item", key: item.threadId, item });
+      }
+    }
+    return (
+      <div className="inbox-list">
+        <ContinuousList
+          fill
+          label={t("Conversations")}
+          items={entries}
+          itemKey={(entry) => entry.key}
+          stateKey={stateKey}
+          requiredKey={selectedId ?? null}
+          estimateSize={ROW_ESTIMATE}
+          hasMore={hasMore}
+          loading={loadingMore}
+          onLoadMore={onMore}
+          renderItem={(entry) =>
+            entry.entryKind === "header" ? (
+              <div className="inbox-group-header">
+                <SectionLabel count={entry.count}>{entry.title}</SectionLabel>
+              </div>
+            ) : (
+              <InboxRow
+                item={entry.item}
+                selected={entry.item.threadId === selectedId}
+                onSelect={onSelect}
+              />
+            )
+          }
+        />
+      </div>
+    );
+  }
   return (
     <div className="inbox-list">
       <ContinuousList

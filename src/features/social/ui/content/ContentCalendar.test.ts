@@ -169,3 +169,44 @@ it("expands all month posts and opens a previously hidden post", () => {
     vi.unstubAllGlobals();
   }
 });
+
+it("renders thumbnail and all platform icons for a grouped multi-channel entry", () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+  const anchor = new Date(2026, 10, 13, 10).getTime();
+  const entry: CalendarEntry = {
+    id: "j1",
+    campaignId: "c1",
+    at: anchor,
+    status: "queued",
+    accountId: "x1",
+    platform: "x",
+    platforms: ["x", "instagram", "linkedin"],
+    thumbnailUrl: "https://cdn.example.test/card.png",
+    targetCount: 3,
+    text: "Cross-channel announcement",
+  };
+  try {
+    act(() =>
+      root.render(
+        createElement(ContentCalendar, {
+          view: "week",
+          anchor,
+          entries: [entry],
+          onOpen: vi.fn(),
+          onPickDay: vi.fn(),
+        }),
+      ),
+    );
+    const thumb = element.querySelector<HTMLImageElement>("img.content-entry-thumb");
+    expect(thumb?.getAttribute("src")).toBe("https://cdn.example.test/card.png");
+    expect(element.querySelectorAll(".content-chip-platforms svg")).toHaveLength(3);
+    expect(element.textContent).toContain("Cross-channel announcement");
+  } finally {
+    act(() => root.unmount());
+    element.remove();
+    vi.unstubAllGlobals();
+  }
+});

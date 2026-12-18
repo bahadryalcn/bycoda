@@ -1,7 +1,7 @@
 import { t } from "../../../../shared/i18n";
 import { SOCIAL_PLATFORM_NAMES } from "../../model/social";
 import { capabilityReasonText } from "../common/capabilityText";
-import type { InboxReplyOptions, InboxStatus, UnreadableAccount } from "./inboxTypes";
+import type { InboxItem, InboxReplyOptions, InboxStatus, UnreadableAccount } from "./inboxTypes";
 
 export function statusText(status: InboxStatus): string {
   switch (status) {
@@ -72,4 +72,29 @@ export type MessageLine = {
 /** Loaded timeline pages (newest first, as fetched) as one oldest-first list. */
 export function timelineLines(pages: readonly { events: readonly MessageLine[] }[]): MessageLine[] {
   return [...pages].reverse().flatMap((page) => page.events);
+}
+
+/** Conversations grouped under one post context. */
+export type InboxPostGroup = {
+  key: string;
+  title: string;
+  items: InboxItem[];
+};
+
+/** Groups inbox conversations by post title while preserving first-seen order. */
+export function groupInboxItemsByPost(items: readonly InboxItem[]): InboxPostGroup[] {
+  const groups: InboxPostGroup[] = [];
+  const byKey = new Map<string, InboxPostGroup>();
+  for (const item of items) {
+    const title = item.title.trim() || t("Untitled");
+    const normalized = title.toLocaleLowerCase();
+    let group = byKey.get(normalized);
+    if (!group) {
+      group = { key: `post:${groups.length}:${normalized}`, title, items: [] };
+      byKey.set(normalized, group);
+      groups.push(group);
+    }
+    group.items.push(item);
+  }
+  return groups;
 }

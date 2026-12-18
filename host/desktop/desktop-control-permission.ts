@@ -73,7 +73,7 @@ export type DesktopGate = {
  * for once by the conversation gate, and every effect then asks again. */
 export function desktopGate(input: {
   mode: DesktopPermissionMode;
-  kind: "act" | "launch" | "clipboard" | "window" | "pointer" | "open";
+  kind: "act" | "launch" | "clipboard" | "window" | "pointer" | "open" | "system";
   headed: boolean;
 }): DesktopGate {
   if (input.mode === "full") return { ask: false, requirePresence: false };
@@ -84,7 +84,8 @@ export function desktopGate(input: {
       input.kind === "clipboard" ||
       input.kind === "window" ||
       input.kind === "pointer" ||
-      input.kind === "open",
+      input.kind === "open" ||
+      input.kind === "system",
   };
 }
 

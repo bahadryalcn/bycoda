@@ -11,6 +11,8 @@ import type { PlaywrightLauncher } from "../browser/browser-profile-import";
 import { BrowserRuntime } from "../browser/browser-runtime";
 import { BrowserRecordingService } from "../browser/browser-recording";
 import { findFfmpegOnPath } from "../browser/browser-recording-encode";
+import { StudioService, findFfprobeOnPath } from "../studio/service";
+import type { StudioPlaywrightRuntime } from "../studio/browser/studio-browser";
 import { SessionBrowserRegistry } from "../browser/shared-browser";
 import { ConversationPreviewWorkflow } from "../conversation/conversation-preview";
 import { DevServersService, type DevServerSessionAttribution } from "../dev-servers/dev-servers";
@@ -153,6 +155,16 @@ export function createDevicesRuntime(
   });
   // Best-effort startup prune of recordings older than 24 hours; a failure never blocks the Host.
   void sharedBrowser.recordings.pruneStale().catch(() => undefined);
+  const findStudioFfmpeg = async () => (await browserRuntime.ffmpegPath()) ?? findFfmpegOnPath();
+  const studio = new StudioService({
+    dataDir: featureDirectory,
+    profiles,
+    loadPlaywright: browserRuntime.load as unknown as () => Promise<StudioPlaywrightRuntime>,
+    findFfmpeg: findStudioFfmpeg,
+    findFfprobe: async () => findFfprobeOnPath(await findStudioFfmpeg()),
+  });
+  // Best-effort startup reconciliation for stale Studio jobs from a previous Host crash.
+  void studio.initialize().catch(() => undefined);
   const conversationPreviews = new ConversationPreviewWorkflow();
   setManagedBykitDataDir(featureDirectory);
   configureClaudeBykitHook(async (accountId, cwd) => {
@@ -218,6 +230,7 @@ export function createDevicesRuntime(
     touchTerminalWorkspace,
     logMonitors,
     sharedBrowser,
+    studio,
     conversationPreviews,
     bykitUpdater,
     headlessPages,

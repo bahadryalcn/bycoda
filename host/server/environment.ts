@@ -64,6 +64,10 @@ import {
   WORK_ATTACHMENTS_CAPABILITY,
   WORK_COMPOSE_CAPABILITY,
 } from "../../src/shared/model/host-contracts/work-draft";
+import {
+  BROWSER_DOWNLOADS_CAPABILITY,
+  STUDIO_CAPABILITY,
+} from "../../src/shared/model/host-contracts/studio";
 export function createEnvironmentRuntime(
   dependencies: Pick<
     ServerBindings,
@@ -465,6 +469,8 @@ export function createEnvironmentRuntime(
         "browser.frames.binary.v1",
         "browser.shared.viewport.v1",
         "browser.profiles.v1",
+        BROWSER_DOWNLOADS_CAPABILITY,
+        STUDIO_CAPABILITY,
         "conversation.tools.management.v1",
         "runtime.logs",
         "conversation.tools",

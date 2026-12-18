@@ -425,3 +425,25 @@ export function isMachineConnectingRefusal(error: unknown): boolean {
 export function isConnectionOrConnectingError(error: unknown): boolean {
   return isConnectionFailure(classifyRemoteError(error)) || isMachineConnectingRefusal(error);
 }
+
+/** Whether a presented (possibly translated) string is one of `presentRemoteError`'s own
+ * machine-outage sentences rather than an independent operation failure. */
+export function isPresentedConnectionOutage(error: unknown): boolean {
+  const text = remoteErrorText(error).trim();
+  if (!text) return false;
+  return (
+    text === t("Waiting for the connection to this computer. Try again once it is back.") ||
+    text === t("The machine did not answer. It may be off, asleep or offline.") ||
+    text === t("This machine is not connected on this computer.") ||
+    text ===
+      t(
+        "The machine is reachable, but bycoda Host is not running there. Start it, then reconnect.",
+      ) ||
+    text === t("The machine address could not be resolved. Check the saved connection address.") ||
+    text === t("The network proxy could not connect. Check the proxy and machine connection.") ||
+    text ===
+      t("SSH could not sign in to this machine. Sign in or check the SSH key, then reconnect.") ||
+    text ===
+      t("SSH does not trust this machine’s host key. Review it in Connections, then reconnect.")
+  );
+}

@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react";
+import type { ProviderRateLimits } from "../../../shared/model/provider-quota";
 import { findModel, modelsFor, resolveModel, type AgentModel } from "../model/models";
 import type { HarnessId } from "../model/session";
 import type { ModelAccountCatalog } from "../model/accountModelChoices";
@@ -37,6 +38,12 @@ export type ModelSource = {
   probed(): boolean;
   /** Refresh availability and catalogs, when the source supports it. */
   refresh(harnesses: HarnessId[]): void;
+  /** Remote Host quota store when this source runs on another computer. */
+  usage?: {
+    subscribe: (listener: () => void) => () => void;
+    snapshot: () => Record<string, ProviderRateLimits>;
+    load: (force?: boolean) => Promise<void>;
+  };
 };
 
 export const LOCAL_MODEL_SOURCE: ModelSource = {

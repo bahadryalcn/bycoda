@@ -16,7 +16,7 @@ pub fn get_user_presence() -> Result<UserPresence, String> {
 }
 
 /// Locked or disconnected. An unknown state counts as locked.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub(crate) fn session_locked() -> bool {
     platform_presence().map_or(true, |presence| presence.locked)
 }

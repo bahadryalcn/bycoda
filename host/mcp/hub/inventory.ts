@@ -34,6 +34,7 @@ export type InventoryDefinition = {
   /** Harness-visible names per provider, used to switch inherited servers off. */
   aliases: { provider: InventoryProvider; name: string; scope?: "user" | "project" }[];
   kind: "stdio" | "http";
+  transport?: "http" | "sse";
   command?: string;
   args?: string[];
   env?: Record<string, string>;
@@ -210,7 +211,11 @@ export function mergeDefinitions(
             env: def.env ?? {},
             ...(def.cwd ? { cwd: def.cwd } : {}),
           }
-        : { url: def.url, ...(def.headers ? { headers: def.headers } : {}) }),
+        : {
+            url: def.url,
+            ...(def.transport === "sse" ? { transport: "sse" as const } : {}),
+            ...(def.headers ? { headers: def.headers } : {}),
+          }),
     };
     byIdentity.set(identity, entry);
     definitions.push(entry);

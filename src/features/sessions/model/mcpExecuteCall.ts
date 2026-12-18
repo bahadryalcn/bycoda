@@ -1,5 +1,10 @@
 import { asRecord } from "../../../shared/lib/records";
-import { byfuseReference } from "../../../shared/model/bycoda-tool-guidance";
+import {
+  BYFUSE_RESOURCE_TOOL_PREFIX,
+  byfuseHasPlanOperators,
+  byfuseReference,
+  byfuseResourceTarget,
+} from "../../../shared/model/bycoda-tool-guidance";
 import { stripAnsi } from "../../../shared/lib/ansi";
 import { bycodaHubTarget, isBycodaHubCall } from "../../../shared/model/bycodaConversationLabels";
 import type { BoundFormat, t as translate } from "../../../shared/i18n";
@@ -77,7 +82,7 @@ export type McpExecuteMetricItem = {
 };
 
 const DIRECT_EXECUTE_TOOL =
-  /^(?:(?:mcp__)?bycoda[-_]conversation(?:__|:)(?:byfuse|conversation_mcp_(?:execute|workflow))|(?:conversation:)?mcp\.(?:execute|workflow))(?::[\s\S]*)?$/i;
+  /^(?:(?:mcp__)?bycoda[-_]conversation(?:__|:)(?:byfuse|conversation_mcp_(?:execute|workflow))|(?:mcp__)?byfuse(?:__|:)byfuse|(?:conversation:)?mcp\.(?:execute|workflow))(?::[\s\S]*)?$/i;
 
 const TOOL_ARGS_PREFIX = /^[\w.:@/-]+:\s*([{[][\s\S]*)$/;
 
@@ -179,10 +184,22 @@ function parseSources(planInput: Record<string, unknown> | undefined): {
   const sources: McpExecuteSource[] = [];
   let streaming = false;
   for (const item of rawSources) {
-    const entry = asRecord(typeof item === "string" && reads ? byfuseReference(item) : item);
+    let parsedItem: unknown = item;
+    if (typeof item === "string" && reads) {
+      const resRef = byfuseResourceTarget(item, { splitPath: true, requireAt: true });
+      parsedItem = resRef?.uri
+        ? { server: resRef.server, tool: `${BYFUSE_RESOURCE_TOOL_PREFIX}${resRef.uri}` }
+        : byfuseReference(item);
+    }
+    const entry = asRecord(parsedItem);
     const server = typeof entry?.server === "string" ? entry.server.trim() : "";
-    const tool = typeof entry?.tool === "string" ? entry.tool.trim() : "";
-    if (server && tool) sources.push({ server, tool });
+    const rawTool =
+      typeof entry?.tool === "string"
+        ? entry.tool.trim()
+        : typeof entry?.resource === "string"
+          ? `${BYFUSE_RESOURCE_TOOL_PREFIX}${entry.resource.trim()}`
+          : "";
+    if (server && rawTool) sources.push({ server, tool: rawTool });
     if (entry?.stream === true) streaming = true;
   }
   return { sources, ...(streaming ? { streaming: true } : {}) };
@@ -201,6 +218,32 @@ function extractPlanInput(block: Block): {
     if (!args) continue;
     if (asRecord(args.reads) && isDirectExecuteIdentity(block))
       return { matchedByInput: true, ...parseSources({ program: args }) };
+    if (
+      typeof args.call === "string" &&
+      byfuseHasPlanOperators(args) &&
+      isDirectExecuteIdentity(block)
+    ) {
+      const ref = byfuseReference(args.call);
+      return {
+        matchedByInput: true,
+        sources: ref ? [{ server: ref.server, tool: ref.tool }] : [],
+        ...(args.groupBy !== undefined ? { streaming: true } : {}),
+      };
+    }
+    if (
+      typeof args.resource === "string" &&
+      byfuseHasPlanOperators(args) &&
+      isDirectExecuteIdentity(block)
+    ) {
+      const resRef = byfuseResourceTarget(args.resource, { splitPath: true });
+      return {
+        matchedByInput: true,
+        sources: resRef?.uri
+          ? [{ server: resRef.server, tool: `${BYFUSE_RESOURCE_TOOL_PREFIX}${resRef.uri}` }]
+          : [],
+        ...(args.groupBy !== undefined ? { streaming: true } : {}),
+      };
+    }
     if (args.id === "conversation:mcp.templates") {
       const input = asRecord(args.input);
       if (input?.operation === "run" && typeof input.name === "string")
@@ -276,6 +319,14 @@ function isHubOrMcpBlock(block: Block): boolean {
 function isDirectExecuteIdentity(block: Block): boolean {
   const previewTitle = block.tool?.preview?.title?.trim();
   const actionTitle = block.tool?.preview?.actionTitle?.trim().toLowerCase();
+  if (actionTitle === "byfuse search" || actionTitle === "byfuse describe") return false;
+  if (
+    actionTitle &&
+    actionTitle !== "mcp execute" &&
+    previewTitle &&
+    !DIRECT_EXECUTE_TOOL.test(previewTitle)
+  )
+    return false;
   if (
     actionTitle === "mcp execute" &&
     previewTitle &&

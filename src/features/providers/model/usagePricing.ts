@@ -32,11 +32,30 @@ const anthropic = (input: number, output: number, cacheRead: number): Rate => ({
   cacheWrite1h: input * 2,
 });
 
-const openai = (input: number, output: number, cacheRead: number): Rate => ({
+const standard = (input: number, output: number, cacheRead: number): Rate => ({
   input,
   output,
   cacheRead,
 });
+
+/** Provider namespaces accepted from OpenRouter's public model price list. */
+export const OPENROUTER_PRICE_PREFIXES = [
+  "anthropic/",
+  "openai/",
+  "google/",
+  "x-ai/",
+  "deepseek/",
+  "qwen/",
+  "moonshotai/",
+  "mistralai/",
+  "minimax/",
+  "z-ai/",
+] as const;
+
+/** True when an OpenRouter model id belongs to a supported provider and is not a billing variant. */
+export function isSupportedOpenRouterPriceId(id: string): boolean {
+  return !id.includes(":") && OPENROUTER_PRICE_PREFIXES.some((prefix) => id.startsWith(prefix));
+}
 
 /**
  * Standard pay-as-you-go API rates, matched by model id prefix. Update this
@@ -64,30 +83,59 @@ const RATES: Record<string, Rate> = {
   "claude-3-7-sonnet": anthropic(3, 15, 0.3),
   "claude-haiku-4-5": anthropic(1, 5, 0.1),
   "claude-3-5-haiku": anthropic(0.8, 4, 0.08),
-  "gpt-5.6-sol": openai(5, 30, 0.5),
-  "gpt-5.6-terra": openai(2, 12, 0.2),
-  "gpt-5.6-luna": openai(0.2, 1.2, 0.02),
-  "gpt-5.5-pro": openai(30, 180, 30),
-  "gpt-5.5": openai(5, 30, 0.5),
-  "gpt-5.4-pro": openai(30, 180, 30),
-  "gpt-5.4-mini": openai(0.75, 4.5, 0.075),
-  "gpt-5.4-nano": openai(0.2, 1.25, 0.02),
-  "gpt-5.4": openai(2.5, 15, 0.25),
-  "gpt-5.3": openai(1.75, 14, 0.175),
-  "gpt-5.2": openai(1.75, 14, 0.175),
-  "gpt-5.1-codex-mini": openai(0.25, 2, 0.025),
-  "gpt-5.1": openai(1.25, 10, 0.125),
-  "gpt-5-codex-mini": openai(0.25, 2, 0.025),
-  "gpt-5-mini": openai(0.25, 2, 0.025),
-  "gpt-5-nano": openai(0.05, 0.4, 0.005),
-  "gpt-5": openai(1.25, 10, 0.125),
+  "gpt-5.6-sol": standard(5, 30, 0.5),
+  "gpt-5.6-terra": standard(2, 12, 0.2),
+  "gpt-5.6-luna": standard(0.2, 1.2, 0.02),
+  "gpt-5.5-pro": standard(30, 180, 30),
+  "gpt-5.5": standard(5, 30, 0.5),
+  "gpt-5.4-pro": standard(30, 180, 30),
+  "gpt-5.4-mini": standard(0.75, 4.5, 0.075),
+  "gpt-5.4-nano": standard(0.2, 1.25, 0.02),
+  "gpt-5.4": standard(2.5, 15, 0.25),
+  "gpt-5.3": standard(1.75, 14, 0.175),
+  "gpt-5.2": standard(1.75, 14, 0.175),
+  "gpt-5.1-codex-mini": standard(0.25, 2, 0.025),
+  "gpt-5.1": standard(1.25, 10, 0.125),
+  "gpt-5-codex-mini": standard(0.25, 2, 0.025),
+  "gpt-5-mini": standard(0.25, 2, 0.025),
+  "gpt-5-nano": standard(0.05, 0.4, 0.005),
+  "gpt-5": standard(1.25, 10, 0.125),
+  "gpt-4.1": standard(2, 8, 0.5),
+  "gpt-4.1-mini": standard(0.4, 1.6, 0.1),
+  "gpt-4.1-nano": standard(0.1, 0.4, 0.025),
+  "gpt-4o": standard(2.5, 10, 1.25),
+  "gpt-4o-mini": standard(0.15, 0.6, 0.075),
+  "o3-pro": standard(20, 80, 20),
+  o3: standard(2, 8, 0.5),
+  "o3-mini": standard(1.1, 4.4, 0.55),
+  "o4-mini": standard(1.1, 4.4, 0.275),
+  "gemini-3.1-pro": standard(2, 12, 0.2),
+  "gemini-3-pro": standard(2, 12, 0.2),
+  "gemini-3-flash": standard(0.5, 3, 0.05),
+  "gemini-2.5-pro": standard(1.25, 10, 0.125),
+  "gemini-2.5-flash-lite": standard(0.1, 0.4, 0.01),
+  "gemini-2.5-flash": standard(0.3, 2.5, 0.03),
+  "gemini-2.0-flash": standard(0.1, 0.4, 0.025),
+  "grok-4-fast": standard(0.2, 0.5, 0.05),
+  "grok-4": standard(3, 15, 0.75),
+  "grok-3-mini": standard(0.3, 0.5, 0.075),
+  "grok-3": standard(3, 15, 0.75),
+  "grok-code-fast": standard(0.2, 1.5, 0.02),
+  "deepseek-reasoner": standard(0.55, 2.19, 0.14),
+  "deepseek-r1": standard(0.55, 2.19, 0.14),
+  "deepseek-chat": standard(0.27, 1.1, 0.07),
+  "deepseek-v3": standard(0.27, 1.1, 0.07),
 };
 
-function normalizeModelId(model: string): string {
-  return model
-    .trim()
-    .toLowerCase()
-    .replace(/^(anthropic|openai)[/.]/, "");
+const MODEL_PREFIX_RE =
+  /^(?:anthropic|openai|google|x-ai|xai|deepseek|qwen|moonshotai|mistralai|minimax|z-ai|openrouter|antigravity|models)[/.:]/;
+
+export function normalizeModelId(model: string): string {
+  let id = model.trim().toLowerCase();
+  while (MODEL_PREFIX_RE.test(id)) {
+    id = id.replace(MODEL_PREFIX_RE, "");
+  }
+  return id;
 }
 
 /** Length of `key` when it names `id` or a dated/suffixed variant of it. */
@@ -160,6 +208,7 @@ export type ModelPrice = {
 export function createUsagePricing(models: ModelPrice[] = []): UsagePricing {
   const remote: Record<string, Rate> = {};
   for (const model of models) {
+    if (!OPENROUTER_PRICE_PREFIXES.some((prefix) => model.id.startsWith(prefix))) continue;
     const perMillion = (value: number) => value * 1_000_000;
     const input = perMillion(model.input);
     if (model.id.startsWith("anthropic/")) {
@@ -171,7 +220,7 @@ export function createUsagePricing(models: ModelPrice[] = []): UsagePricing {
         cacheWrite5m: model.cacheWrite != null ? perMillion(model.cacheWrite) : input * 1.25,
         cacheWrite1h: model.cacheWrite1h != null ? perMillion(model.cacheWrite1h) : input * 2,
       };
-    } else if (model.id.startsWith("openai/")) {
+    } else {
       const id = normalizeModelId(model.id);
       remote[id] = {
         input,
@@ -182,6 +231,8 @@ export function createUsagePricing(models: ModelPrice[] = []): UsagePricing {
           model.cacheRead != null
             ? perMillion(model.cacheRead)
             : (usageRate(id)?.cacheRead ?? input),
+        ...(model.cacheWrite != null ? { cacheWrite5m: perMillion(model.cacheWrite) } : {}),
+        ...(model.cacheWrite1h != null ? { cacheWrite1h: perMillion(model.cacheWrite1h) } : {}),
       };
     }
   }

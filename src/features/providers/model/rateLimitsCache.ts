@@ -9,6 +9,7 @@ import { handOverLegacyQuotaHistory } from "./rateLimitHistory";
 import { subscribeCodexQuotaObservations } from "../../../integrations/harness/providers/codex/codexQuotaObservations";
 import {
   errorRateLimits,
+  exhaustedResetAt,
   fetchingRateLimits,
   idleRateLimits,
   mergeCodexQuotaWindows,
@@ -217,12 +218,16 @@ function loadAutomaticRateLimits(
   const running = pending.get(key);
   if (running) return running;
   const cached = snapshots.get(key);
+  const now = Date.now();
   if (
     cached &&
     (retryTimers.has(key) ||
       pausedRetries.has(key) ||
-      (cached.retryAt ?? 0) > Date.now() ||
-      Date.now() - cached.updatedAt < maxAgeMs)
+      (cached.retryAt ?? 0) > now ||
+      // Skip automatic re-polling while an exhausted window has a known future reset time;
+      // manual Refresh and in-app limit resets bypass this via `loadRateLimits(..., true)`.
+      (cached.status === "ok" && exhaustedResetAt(cached, now) !== undefined) ||
+      now - cached.updatedAt < maxAgeMs)
   ) {
     return Promise.resolve(cached);
   }

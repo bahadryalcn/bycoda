@@ -3,10 +3,12 @@ import {
   accountSwitcherKind,
   accountUsageSummary,
   ascendingEffortOptions,
+  selectionLimitIssues,
   settingControlKind,
   settingGridColumns,
   splitPanelSettings,
 } from "./modelPanelData";
+import { encodeAdvisor, encodeSubagents } from "../../../shared/model/host-contracts/delegation";
 import type { ModelSetting } from "./models";
 import type { ProviderRateLimits } from "../../providers/public/accountUsage";
 
@@ -121,6 +123,7 @@ describe("accountUsageSummary", () => {
   it.each([
     [99.8, now + 1, "ok", false],
     [100, now + 1, "ok", true],
+    [100, now + 1, "fetching", true],
     [100, null, "ok", true],
     [100, now, "ok", false],
     [100, now + 1, "unavailable", false],
@@ -193,5 +196,42 @@ describe("accountUsageSummary", () => {
         now,
       ),
     ).toEqual({ usedPercent: 53, resetsAt: now + 120_000, exhausted: false });
+  });
+});
+
+describe("selectionLimitIssues", () => {
+  const limitReason = (harness: string, accountId?: string) =>
+    harness === "codex" && (!accountId || accountId === "default")
+      ? "Limit reached · resets in 3h"
+      : undefined;
+
+  it("blocks sending when main model or advisor is exhausted, and warns only for subagents", () => {
+    const both = selectionLimitIssues({
+      harness: "codex",
+      accountId: "default",
+      values: {
+        crossAdvisor: encodeAdvisor({ harness: "codex", model: "codex:gpt-6.2-astra" })!,
+        crossSubagents: encodeSubagents([
+          { harness: "codex", model: "codex:gpt-6.1-terra" },
+          { harness: "claude", model: "claude:sonnet-5.5" },
+        ])!,
+      },
+      limitReason,
+    });
+    expect(both.blocking).toBe(true);
+    expect(both.mainReason).toContain("Limit reached");
+    expect(both.advisorReason).toContain("Limit reached");
+    expect(both.limitedSubagentCount).toBe(1);
+
+    const subagentOnly = selectionLimitIssues({
+      harness: "claude",
+      accountId: "default",
+      values: {
+        crossSubagents: encodeSubagents([{ harness: "codex", model: "codex:gpt-6.1-terra" }])!,
+      },
+      limitReason,
+    });
+    expect(subagentOnly.blocking).toBe(false);
+    expect(subagentOnly.limitedSubagentCount).toBe(1);
   });
 });

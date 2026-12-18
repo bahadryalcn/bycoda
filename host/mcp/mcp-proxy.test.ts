@@ -348,4 +348,52 @@ describe("stdio HTTP MCP proxy", () => {
     expect(replies).toHaveLength(4);
     expect(out.read()).not.toContain("session-secret");
   });
+
+  it("forwards standalone byfuse-mcp over /mcp/byfuse with concurrent discovery reads", async () => {
+    const seenUrls: string[] = [];
+    const seenAuth: string[] = [];
+    let active = 0;
+    let peak = 0;
+    let written = "";
+    const out = new Writable({
+      write(chunk, _encoding, done) {
+        written += chunk.toString();
+        done();
+      },
+    });
+    const messages = [
+      { jsonrpc: "2.0", id: "s1", method: "tools/call", params: { name: "byfuse", arguments: {} } },
+      {
+        jsonrpc: "2.0",
+        id: "s2",
+        method: "tools/call",
+        params: { name: "byfuse", arguments: { describe: "stripe/read" } },
+      },
+    ].map((m) => JSON.stringify(m) + "\n");
+    await runMcpProxy(
+      "byfuse",
+      Readable.from(messages),
+      out,
+      {
+        BYFUSE_MCP_TOKEN: "byfuse-secret",
+        BYFUSE_MCP_ENDPOINT: "http://127.0.0.1:4555",
+      },
+      async (url, init) => {
+        seenUrls.push(String(url));
+        seenAuth.push((init?.headers as Record<string, string> | undefined)?.Authorization ?? "");
+        const body = JSON.parse(String(init?.body)) as { id: string };
+        peak = Math.max(peak, ++active);
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        active--;
+        return Response.json({ jsonrpc: "2.0", id: body.id, result: { ok: true } });
+      },
+    );
+    expect(seenUrls).toEqual([
+      "http://127.0.0.1:4555/mcp/byfuse",
+      "http://127.0.0.1:4555/mcp/byfuse",
+    ]);
+    expect(seenAuth).toEqual(["Bearer byfuse-secret", "Bearer byfuse-secret"]);
+    expect(peak).toBe(2);
+    expect(written.trim().split("\n")).toHaveLength(2);
+  });
 });

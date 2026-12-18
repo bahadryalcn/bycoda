@@ -404,7 +404,7 @@ describe("managed discovery across real tool catalogs", () => {
     const page = pageHubConnections(entries, undefined, "fixture-11");
     expect(page.unindexedConnections[0].id).toBe("external:fixture-11");
   });
-  it("covers every declared operation and all 55 conversation families without inventing readiness", () => {
+  it("covers every declared operation and all 56 conversation families without inventing readiness", () => {
     const catalog = managedMcpCatalog();
     const rawCount = MCP_GROUPS.reduce((sum, group) => sum + mcpCatalog(group).length, 0);
     expect(catalog).toHaveLength(rawCount);
@@ -412,8 +412,8 @@ describe("managed discovery across real tool catalogs", () => {
     expect(catalog.filter((entry) => !entry.supported).map((entry) => entry.id)).toEqual([]);
     const conversation = catalog.filter((entry) => entry.group === "conversation");
     const families = new Set(conversation.map((entry) => entry.family));
-    expect(families.size).toBe(55);
-    for (const family of ["notebook", "workspace", "remote", "social", "images"])
+    expect(families.size).toBe(56);
+    for (const family of ["notebook", "workspace", "remote", "social", "images", "studio"])
       expect(families.has(family)).toBe(true);
     expect(families.has("desktop")).toBe(true);
     expect(

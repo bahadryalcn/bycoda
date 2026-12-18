@@ -1,3 +1,4 @@
+import { Badge } from "../../../../shared/ui/Badge";
 import { EmptyState } from "../../../../shared/ui/EmptyState";
 import { surfaceAttributes } from "../../../../shared/ui/Surface";
 import { ClampText } from "../../../../shared/ui/ClampText";
@@ -5,6 +6,7 @@ import { Text } from "../../../../shared/ui/Text";
 import { formatDate, t } from "../../../../shared/i18n";
 import { SocialStatusDot } from "../common/SocialStatusDot";
 import { Button } from "../../../../shared/ui/Button";
+import { Eye } from "../../../../shared/ui/icons";
 import { SectionLabel } from "../../../../shared/ui/SectionLabel";
 import { Select } from "../../../../shared/ui/Select";
 import type { SocialAccount, SocialCampaign, SocialJob, SocialSnapshot } from "../../model/social";
@@ -28,11 +30,15 @@ export type ContentListProps = {
   campaignStates?: SocialSnapshot["campaignStates"];
   accounts: SocialAccount[];
   programs: SocialProgram[];
+  /** Map of project ID -> project name, passed in All-projects mode to badge each row. */
+  projects?: ReadonlyMap<string, string>;
   accountFilter: string;
   statusFilter: ContentListStatus;
   onAccountFilter: (accountId: string) => void;
   onStatusFilter: (status: ContentListStatus) => void;
   onOpen: (campaignId: string) => void;
+  /** Opens the PostInspector for a campaign; non-draft rows use this on click when provided. */
+  onInspect?: (campaignId: string) => void;
   onReviewProgram: (program: SocialProgram) => void;
 };
 
@@ -89,11 +95,13 @@ export function ContentList({
   campaignStates,
   accounts,
   programs,
+  projects,
   accountFilter,
   statusFilter,
   onAccountFilter,
   onStatusFilter,
   onOpen,
+  onInspect,
   onReviewProgram,
 }: ContentListProps) {
   const latestByAccount = new Map<string, SocialJob[]>();
@@ -201,6 +209,23 @@ export function ContentList({
             const first = targets[0];
             const at = first?.scheduledAt;
             const preview = first?.text.trim();
+            const isDraft = states.every((state) => state === "draft" || state === "paused");
+            const thumbnailUrl =
+              targets
+                .flatMap((variant) => variant.media)
+                .find((item) => item.kind === "image" && item.url)?.url ??
+              campaign.variants
+                .flatMap((variant) => variant.media)
+                .find((item) => item.kind === "image" && item.url)?.url;
+            const projectBadges = projects
+              ? [
+                  ...new Set(
+                    campaign.projectIds
+                      .map((id) => projects.get(id))
+                      .filter((name): name is string => Boolean(name)),
+                  ),
+                ]
+              : [];
             return (
               <li
                 key={campaign.id}
@@ -217,24 +242,48 @@ export function ContentList({
                   size="sm"
                   className="content-row"
                   data-action-primary=""
-                  onClick={() => onOpen(campaign.id)}
+                  onClick={() =>
+                    !isDraft && onInspect ? onInspect(campaign.id) : onOpen(campaign.id)
+                  }
                 >
                   <span className="content-row-body">
                     <span className="content-row-marks">
+                      {thumbnailUrl ? (
+                        <span
+                          {...surfaceAttributes(
+                            { radius: "sm", variant: "inset" },
+                            "content-row-thumb-wrap",
+                          )}
+                        >
+                          <img
+                            src={thumbnailUrl}
+                            alt=""
+                            className="content-row-thumb"
+                            loading="lazy"
+                          />
+                        </span>
+                      ) : null}
                       {platforms.map((platform) => (
                         <PlatformMark key={platform} platform={platform} size="sm" />
                       ))}
                     </span>
                     <span className="content-row-main">
-                      <Text
-                        size="inherit"
-                        tone="inherit"
-                        weight="medium"
-                        truncate
-                        className="content-row-name"
-                      >
-                        {campaign.name}
-                      </Text>
+                      <span className="content-row-title-line">
+                        <Text
+                          size="inherit"
+                          tone="inherit"
+                          weight="medium"
+                          truncate
+                          className="content-row-name"
+                        >
+                          {campaign.name}
+                        </Text>
+                        {projectBadges.map((projectName) => (
+                          <Badge key={projectName} size="xs" tone="neutral" truncate>
+                            {projectName}
+                          </Badge>
+                        ))}
+                      </span>
                       {preview ? (
                         <ClampText
                           as="span"
@@ -266,6 +315,18 @@ export function ContentList({
                     </span>
                   </span>
                 </Button>
+                {onInspect ? (
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    iconOnly
+                    className="content-row-inspect"
+                    label={t("Inspect {p0}", { p0: campaign.name })}
+                    onClick={() => onInspect(campaign.id)}
+                  >
+                    <Eye className="icon-xs" aria-hidden />
+                  </Button>
+                ) : null}
               </li>
             );
           })}

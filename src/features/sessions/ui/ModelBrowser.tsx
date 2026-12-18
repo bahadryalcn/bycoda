@@ -12,7 +12,12 @@ import { harnessUnavailableHint } from "../../../integrations/harness/core/avail
 import { useModelSource } from "./modelSource";
 import { HARNESS_TITLE, type HarnessId } from "../model/session";
 import { HarnessIcon } from "./HarnessIcon";
-import { ModelAccountNumber, type ModelAccountIdentity } from "./ModelAccountIdentity";
+import {
+  LimitAlertIcon,
+  ModelAccountNumber,
+  type ModelAccountIdentity,
+} from "./ModelAccountIdentity";
+import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { modelGroups } from "../model/modelPickerData";
 import {
   modelChoiceBaseName,
@@ -50,6 +55,8 @@ export type ModelBrowserProps = {
   onActive: (index: number) => void;
   onPick: (model: AgentModel) => void;
   modelLimitReason?: (model: AccountModelChoice) => string | undefined;
+  /** Exhausted-account reason per provider tab, for the rail icon and single-line list header. */
+  railLimitReasons?: Partial<Record<HarnessId, string>>;
   onToggleFavorite: (id: string) => void;
   defaultMark?: ModelDefaultMark;
   railAccounts?: Partial<Record<HarnessId, ModelAccountIdentity | undefined>>;
@@ -82,6 +89,7 @@ export function ModelBrowser({
   onActive,
   onPick,
   modelLimitReason,
+  railLimitReasons,
   onToggleFavorite,
   defaultMark,
   header,
@@ -111,14 +119,17 @@ export function ModelBrowser({
   const keys = models.map(modelChoiceKey);
   const indexByKey = new Map(keys.map((key, index) => [key, index]));
   const favoriteIds = new Set(favorites);
+  // On a single provider tab, show the limit status once in a quiet header instead of repeating it on every row.
+  const tabLimitReason = tab !== "favorites" ? railLimitReasons?.[tab] : undefined;
   const options = groups.flatMap((group) =>
     group.models.map(({ item, index }) => {
       const account = item as AccountModelChoice;
       const reason = modelLimitReason?.(account);
       const available = source.available(item.harness);
+      const inlineReason = tabLimitReason && reason === tabLimitReason ? undefined : reason;
       const description = [
         account.accountNumber !== undefined ? account.accountLabel : undefined,
-        reason,
+        inlineReason,
       ]
         .filter(Boolean)
         .join(" · ");
@@ -126,13 +137,14 @@ export function ModelBrowser({
         value: keys[index]!,
         title: modelChoiceBaseName(item as AccountModelChoice),
         accessibleLabel:
-          tab === "favorites" || (item as AccountModelChoice).accountNumber !== undefined
+          tab === "favorites" || (item as AccountModelChoice).accountNumber !== undefined || reason
             ? [
                 modelChoiceBaseName(item as AccountModelChoice),
                 item.provider?.name ?? HARNESS_TITLE[item.harness],
                 (item as AccountModelChoice).accountNumber !== undefined
                   ? (item as AccountModelChoice).accountLabel
                   : undefined,
+                reason,
               ]
                 .filter(Boolean)
                 .join(", ")
@@ -196,30 +208,46 @@ export function ModelBrowser({
           </ProviderTabButton>
           {harnesses.map((harness) => {
             const account = railAccounts?.[harness];
+            const limit = railLimitReasons?.[harness];
             const name =
               account?.accountNumber === undefined
                 ? HARNESS_TITLE[harness]
                 : `${HARNESS_TITLE[harness]} · ${account.accountLabel}`;
+            const tooltip = [
+              name,
+              limit,
+              defaultMark?.harness === harness
+                ? t("Default: {p0}", { p0: defaultMark.path })
+                : undefined,
+            ]
+              .filter(Boolean)
+              .join(" · ");
             return (
               <ProviderTabButton
                 key={harness}
                 value={harness}
-                title={
-                  defaultMark?.harness === harness
-                    ? `${name} · ${t("Default: {p0}", { p0: defaultMark.path })}`
-                    : name
-                }
+                title={tooltip}
                 selected={tab === harness}
                 onSelect={() => onSelectTab(harness)}
                 previewOnHover={previewOnHover}
               >
                 <span className="relative block">
                   <HarnessIcon harness={harness} className="icon-md" />
-                  <ModelAccountNumber account={account} className="absolute -end-1.5 -inset-bs-1" />
-                  {defaultMark?.harness === harness && account?.accountNumber === undefined ? (
+                  {limit ? (
+                    <LimitAlertIcon size="xs" className="absolute -end-2 -inset-bs-1.5" />
+                  ) : (
+                    <ModelAccountNumber
+                      compact
+                      account={account}
+                      className="absolute -end-2 -inset-bs-1.5"
+                    />
+                  )}
+                  {defaultMark?.harness === harness &&
+                  !limit &&
+                  account?.accountNumber === undefined ? (
                     <StatusDot
                       data-model-default-provider
-                      className="absolute -inset-bs-0.5 -end-1"
+                      className="absolute -inset-bs-0.5 -end-1.5"
                     />
                   ) : null}
                 </span>
@@ -241,6 +269,20 @@ export function ModelBrowser({
               onValueChange={onQuery}
             />
             {header}
+            {tabLimitReason && !body ? (
+              <div
+                data-model-provider-limit
+                {...surfaceAttributes(
+                  { frame: "pane", edge: "bottom" },
+                  "flex shrink-0 items-center gap-1.5 px-3 py-1.5",
+                )}
+              >
+                <LimitAlertIcon size="sm" />
+                <Text size="caption" tone="secondary" truncate className="min-w-0">
+                  {tabLimitReason}
+                </Text>
+              </div>
+            ) : null}
             <PickerList
               scrollHeader={
                 <>

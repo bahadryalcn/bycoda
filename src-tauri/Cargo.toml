@@ -149,18 +149,23 @@ objc2-app-kit = { version = "0.3", features = [
   "NSDraggingItem",
   "NSDraggingSession",
   "NSEvent",
+  "NSFont",
   "NSFontManager",
   "NSGraphics",
   "NSImage",
+  "NSImageView",
   "NSLayoutAnchor",
   "NSLayoutConstraint",
   "NSMenu",
   "NSMenuItem",
   "NSPanel",
+  "NSParagraphStyle",
   "NSPasteboard",
   "NSPasteboardItem",
   "NSResponder",
   "NSScreen",
+  "NSText",
+  "NSTextField",
   "NSUserInterfaceItemIdentification",
   "NSView",
   "NSVisualEffectView",
@@ -168,7 +173,7 @@ objc2-app-kit = { version = "0.3", features = [
   "NSWorkspace",
   "objc2-core-foundation",
 ] }
-objc2-foundation = { version = "0.3", features = ["NSGeometry", "NSError", "NSString"] }
+objc2-foundation = { version = "0.3", features = ["NSData", "NSGeometry", "NSError", "NSString"] }
 objc2-user-notifications = { version = "0.3.2", features = [
   "UNUserNotificationCenter",
   "UNNotification",

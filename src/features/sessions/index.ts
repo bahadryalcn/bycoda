@@ -20,6 +20,7 @@ export type * as appCommandsApi from "./public/appCommands";
 export type * as handoffCardApi from "./public/handoffCard";
 export type * as projectlessApi from "./public/projectless";
 export type * as catalogTextApi from "./public/catalogText";
+export type * as pickerAccountUsageApi from "./public/pickerAccountUsage";
 export type {
   Attachment,
   Block,

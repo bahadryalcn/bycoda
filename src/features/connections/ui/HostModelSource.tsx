@@ -16,6 +16,7 @@ import type {
 } from "../model/protocol";
 import { requireHostDescriptor } from "../model/protocol";
 import { remoteModelControls } from "../model/remoteModels";
+import { remoteHostAccountUsage } from "../model/remoteAccountQuota";
 import type { HarnessId, AgentModel } from "../../sessions";
 import {
   LOCAL_MODEL_SOURCE,
@@ -31,10 +32,12 @@ export function hostModelSource(
   savedSettings: Record<string, string>,
   refresh: () => void,
   label?: string,
+  machine?: Pick<RemoteMachine, "id" | "environmentId" | "localHost">,
 ): ModelSource {
   const modelsFor = (harness: HarnessId) => catalog?.models[harness as RemoteProvider] ?? [];
   return {
     id,
+    ...(machine?.localHost ? { local: true } : {}),
     label,
     // Missing account metadata on older Hosts must not select desktop credentials.
     accounts: Object.fromEntries(
@@ -75,6 +78,12 @@ export function hostModelSource(
     available: (harness) => descriptor?.providers.includes(harness as RemoteProvider) ?? false,
     probed: () => !!descriptor,
     refresh,
+    ...(!machine?.localHost &&
+    machine?.id &&
+    machine.environmentId &&
+    descriptor?.capabilities.includes("usage.limits.read")
+      ? { usage: remoteHostAccountUsage(machine.id, machine.environmentId) }
+      : {}),
   };
 }
 
@@ -144,6 +153,7 @@ export function HostModelSource({
               if (machine) void query.refetch();
             },
             machine?.name,
+            machine,
           ),
     [local, machine, cwd, query.data, query.refetch, model, values],
   );

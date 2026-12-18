@@ -1,109 +1,174 @@
-/* Content screen layout. Colors, borders and radii come from semantic tokens only. */
-.content-screen {
+.content-screen,
+.content-day,
+.content-day-title,
+.content-chip,
+.content-list,
+.content-rows,
+.content-row-main,
+.content-row-meta,
+.content-fields,
+.content-text,
+.content-media,
+.content-platform-section,
+.content-platform-more,
+.content-media-list,
+.content-ai,
+.content-ai-body,
+.content-ai-suggestion,
+.content-preview,
+.content-advanced-body,
+.content-editor-body,
+.content-published,
+.content-published-managers,
+.content-inspector,
+.content-inspector-title-group,
+.content-inspector-main,
+.content-inspector-sidebar,
+.content-inspector-section,
+.content-inspector-media {
   display: flex;
-  flex: 1 0 auto;
   flex-direction: column;
-  gap: 0.75rem;
   min-width: 0;
 }
-
-.content-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 1rem;
+.content-screen,
+.content-list,
+.content-platform-more,
+.content-published,
+.content-inspector-main,
+.content-inspector-sidebar {
+  gap: 0.75rem;
 }
-
-.content-toolbar-primary {
-  display: inline-flex;
-  flex-wrap: wrap;
+.content-screen {
+  flex: 1 0 auto;
+}
+.content-toolbar,
+.content-day-head,
+.content-chip-head,
+.content-list-filters,
+.content-row-host,
+.content-row-marks,
+.content-row-title-line,
+.content-platform-heading,
+.content-check,
+.content-media-list li,
+.content-previews,
+.content-preview-head,
+.content-footer,
+.content-published-manager-links,
+.content-inspector-header,
+.content-inspector-header-lead,
+.content-inspector-subtitle,
+.content-inspector-actions,
+.content-inspector-link-card,
+.content-inspector-thumbs {
+  display: flex;
   align-items: center;
   gap: 0.5rem;
-  margin-inline-start: auto;
-}
-
-.content-range {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem;
-}
-
-.content-range-label {
-  font-variant-numeric: tabular-nums;
-  margin-inline-start: 0.5rem;
-}
-
-/* One outer frame; day columns and month cells are separated by hairlines, not boxes. */
-.content-calendar {
-  container: content-calendar / inline-size;
-  overflow: hidden;
   min-width: 0;
 }
-
-/* minmax(0, 1fr): seven columns share the container; a fixed minimum overflowed narrow widths. */
+.content-toolbar,
+.content-list-filters,
+.content-row-marks,
+.content-row-title-line,
+.content-check,
+.content-previews,
+.content-footer,
+.content-published-manager-links,
+.content-inspector-header,
+.content-inspector-subtitle,
+.content-inspector-actions,
+.content-inspector-thumbs {
+  flex-wrap: wrap;
+}
+.content-toolbar {
+  gap: 0.5rem 1rem;
+}
+.content-toolbar-primary,
+.content-range,
+.content-chip-platforms,
+.content-published-receipt,
+.content-inspector-tab-icons,
+.content-inspector-target-term,
+.content-inspector-target-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+}
+.content-toolbar-primary,
+.content-range,
+.content-chip-platforms,
+.content-inspector-target-term,
+.content-inspector-target-value {
+  flex-wrap: wrap;
+}
+.content-toolbar-primary,
+.content-inspector-actions {
+  margin-inline-start: auto;
+}
+.content-toolbar-primary {
+  gap: 0.5rem;
+}
+.content-range-label,
+.content-entry-time,
+.content-row-time,
+.content-day-number {
+  font-variant-numeric: tabular-nums;
+}
+.content-range-label {
+  margin-inline-start: 0.5rem;
+}
+.content-calendar,
+.content-entry-thumb-wrap,
+.content-inspector-thumb-wrap,
+.content-rows {
+  overflow: hidden;
+}
+.content-calendar {
+  container: content-calendar / inline-size;
+  min-width: 0;
+}
 .content-calendar-weekdays,
 .content-calendar-grid {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
 }
-
 .content-calendar-weekdays > span {
   padding: 0.375rem 0.5rem;
 }
-
 .content-day {
   container-type: inline-size;
-  display: flex;
-  flex-direction: column;
   gap: 0.25rem;
   min-height: 9rem;
   padding: 0.375rem;
-  min-width: 0;
   overflow: hidden;
 }
-
 .content-calendar[data-view="month"] .content-day {
   min-height: 6.5rem;
 }
-
 .content-day-head {
-  display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 0.25rem;
-  min-width: 0;
 }
-
 .content-day-title {
-  display: flex;
-  flex-direction: column;
   align-items: flex-start;
   gap: 0.125rem;
   padding: 0.125rem;
-  min-width: 0;
 }
-
 .content-day-number {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-inline-size: 1.75rem;
   block-size: 1.75rem;
-
-  font-variant-numeric: tabular-nums;
 }
-
 .content-calendar[data-view="month"] .content-day-number {
   min-inline-size: 1.5rem;
   block-size: 1.5rem;
 }
-
 .content-calendar[data-view="month"] .content-day-weekday {
   display: none;
 }
-
-/* Each day needs room for its post chips. Stack both views before seven columns become too narrow. */
 @container content-calendar (max-width: 56rem) {
   .content-calendar .content-calendar-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -128,76 +193,77 @@
     padding-inline: var(--space-1);
   }
 }
-
-/* Post chip: the surface is the ActionHost wrapper; the item Button inside only supplies the click
-   target. Button adds wrapper spans around its children; they must fill the chip and may shrink, or
-   long text pushes into the next day. The chip body and everything inside it keep their own layout. */
-.content-chip-host {
+.content-chip-host,
+.content-entry,
+.content-row {
   min-width: 0;
   max-width: 100%;
 }
-
-.content-entry {
-  min-width: 0;
-  max-width: 100%;
-}
-
 .content-chip {
-  display: flex;
   inline-size: 100%;
-  flex-direction: column;
   gap: 0.125rem;
-  min-width: 0;
 }
-
-.content-chip-head {
-  display: flex;
-  align-items: center;
+.content-chip-head,
+.content-day-head,
+.content-row-host,
+.content-row-marks,
+.content-media-list {
   gap: 0.25rem;
-  min-width: 0;
 }
-
-.content-entry-time {
-  font-variant-numeric: tabular-nums;
+.content-entry-thumb-wrap,
+.content-inspector-thumb-wrap {
+  display: block;
 }
-
-.content-entry-text {
+.content-entry-thumb-wrap {
+  inline-size: 100%;
+  aspect-ratio: 16 / 9;
+  max-block-size: 4.5rem;
+}
+.content-calendar[data-view="month"] .content-entry-thumb-wrap {
+  max-block-size: 2.5rem;
+}
+.content-entry-thumb,
+.content-row-thumb,
+.content-inspector-thumb {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+.content-entry-text,
+.content-row-text,
+.content-preview-text {
   overflow-wrap: anywhere;
 }
-
-.content-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  min-width: 0;
+.content-list,
+.content-published {
+  container-type: inline-size;
 }
-
 .content-list-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: var(--space-2);
 }
 .content-list-filter {
   flex: 0 1 14rem;
   min-width: 0;
 }
-
-.content-rows {
-  display: flex;
-  flex-direction: column;
+.content-rows,
+.content-text,
+.content-media,
+.content-media-list {
   margin: 0;
   padding: 0;
+}
+.content-rows,
+.content-media-list {
   list-style: none;
-
-  overflow: hidden;
 }
-
 .content-row {
-  min-width: 0;
-  max-width: 100%;
+  flex: 1 1 auto;
 }
-
+.content-row-inspect {
+  flex: 0 0 auto;
+  margin-inline-end: 0.375rem;
+}
 .content-row-body {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -206,188 +272,107 @@
   align-items: center;
   gap: 0.75rem;
 }
-
-.content-row-marks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
+.content-row-thumb-wrap {
+  display: inline-flex;
+  overflow: hidden;
+  inline-size: 2.25rem;
+  block-size: 2.25rem;
+  flex: 0 0 auto;
 }
-
-.content-row-main {
-  display: flex;
-  flex-direction: column;
+.content-row-main,
+.content-inspector-title-group {
   gap: 0.125rem;
+}
+.content-row-title-line,
+.content-platform-heading,
+.content-account,
+.content-preview,
+.content-preview-head,
+.content-published-managers,
+.content-published-receipt,
+.content-inspector-subtitle,
+.content-inspector-target-term,
+.content-inspector-target-value {
+  gap: 0.375rem;
+}
+.content-row-name,
+.content-account {
   min-width: 0;
 }
-
-.content-row-name {
-  min-width: 0;
-}
-
-.content-row-text {
-  overflow-wrap: anywhere;
-}
-
 .content-row-meta {
-  display: flex;
-  flex-direction: column;
   align-items: flex-end;
-  gap: 0.5rem;
 }
-
 .content-row-time {
-  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-
 .content-programs-title {
   margin-block: 0.75rem 0.5rem;
 }
-
-.content-fields {
-  display: flex;
-  flex-direction: column;
+.content-fields,
+.content-advanced-body,
+.content-editor-body,
+.content-inspector {
   gap: 1rem;
-  min-width: 0;
 }
-
+.content-inspector {
+  container: content-inspector / inline-size;
+}
+.content-row-meta,
 .content-text,
-.content-media {
-  display: flex;
-  flex-direction: column;
+.content-media,
+.content-platform-section,
+.content-ai,
+.content-ai-body,
+.content-ai-suggestion,
+.content-inspector-section,
+.content-inspector-media {
   gap: 0.5rem;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
 }
-
-.content-platform {
+.content-platform,
+.content-platform-more {
   padding-block-start: 0.5rem;
 }
-
-/* One consistent block per chosen account: icon and name, then that platform's fields. */
 .content-platform-section {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  min-width: 0;
   padding-block-start: 0.75rem;
 }
-
-.content-platform-heading {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-}
-
-.content-platform-more {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  padding-block-start: 0.5rem;
-  min-width: 0;
-}
-
-.content-check {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-/* Account toggle chip: the checkbox stays the control; glyph and name sit in one rounded chip. */
-.content-account {
-  gap: 0.375rem;
-
-  min-width: 0;
-}
-
-.content-media-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.content-media-list li {
-  display: flex;
-  align-items: center;
+.content-media-list li,
+.content-inspector-header,
+.content-inspector-link-card {
   justify-content: space-between;
-  gap: 0.5rem;
-  min-width: 0;
 }
-
-.content-ai {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.5rem;
-}
-
+.content-ai,
 .content-ai-body,
 .content-ai-suggestion {
-  display: flex;
-  flex-direction: column;
   align-items: flex-start;
-  gap: 0.5rem;
+}
+.content-ai-body,
+.content-ai-suggestion,
+.content-advanced-body {
   width: 100%;
 }
-
-.content-previews {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
+.content-previews,
+.content-inspector-thumbs {
+  align-items: initial;
 }
-
 .content-preview {
-  display: flex;
-  flex-direction: column;
-  gap: 0.375rem;
   flex: 1 1 14rem;
-  min-width: 0;
   max-width: 100%;
 }
-
-.content-preview-head {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-  min-width: 0;
-}
-
-.content-preview-text {
-  margin: 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.content-preview-count {
-  margin: 0;
-}
-
+.content-preview-text,
+.content-preview-count,
 .content-preview-problems {
   margin: 0;
+}
+.content-preview-text {
+  white-space: pre-wrap;
+}
+.content-preview-problems {
   padding-inline-start: 1rem;
 }
-
-.content-advanced-body {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-  width: 100%;
-  min-width: 0;
-}
-
 .content-footer {
-  display: flex;
-  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: flex-end;
-  gap: 0.5rem;
 }
-
 @container (max-width: 32rem) {
   .content-row-body {
     grid-template-columns: auto minmax(0, 1fr);
@@ -399,13 +384,25 @@
     align-items: center;
   }
 }
-.content-list {
-  container-type: inline-size;
+.content-inspector-header {
+  gap: 0.75rem 1rem;
 }
-
-.content-editor-body {
-  display: flex;
-  flex-direction: column;
+.content-inspector-header-lead {
+  flex: 1 1 16rem;
+}
+.content-inspector-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(18rem, 1fr);
+  align-items: start;
   gap: 1rem;
   min-width: 0;
+}
+@container content-inspector (max-width: 52rem) {
+  .content-inspector-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.content-inspector-thumb-wrap {
+  inline-size: 5rem;
+  block-size: 5rem;
 }

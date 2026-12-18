@@ -52,6 +52,11 @@ import {
   CONVERSATION_IMAGE_TOOLS,
   describeImageConversationTool,
 } from "./conversation-image-tools";
+import {
+  CONVERSATION_STUDIO_TOOLS,
+  STUDIO_READ_ACTIONS,
+  describeStudioConversationTool,
+} from "./conversation-studio-tools";
 import { HEADLESS_TOOLS, describeHeadlessConversationTool } from "../headless/headless-tools";
 import {
   DEVICE_RECORDING_TOOLS,
@@ -262,6 +267,7 @@ export const CONVERSATION_TOOLS = {
   ...DESKTOP_CONTROL_CONVERSATION_TOOLS,
   ...CONVERSATION_VISUAL_TOOLS,
   ...CONVERSATION_IMAGE_TOOLS,
+  ...CONVERSATION_STUDIO_TOOLS,
   ...HEADLESS_TOOLS,
   ...DEVICE_RECORDING_TOOLS,
   ...CONVERSATION_CREW_READ_TOOLS,
@@ -1559,6 +1565,7 @@ function conversationToolDescription(action: string) {
     describeDesktopControlConversationTool(action) ??
     describeVisualConversationTool(action) ??
     describeImageConversationTool(action) ??
+    describeStudioConversationTool(action) ??
     describeHeadlessConversationTool(action) ??
     describeDeviceRecordingTool(action) ??
     describeRuntimeReadConversationTool(action) ??
@@ -1689,10 +1696,14 @@ function conversationToolDescription(action: string) {
 }
 export const CONVERSATION_MCP_INSTRUCTIONS = bycodaToolGuidance({ conversation: true });
 
+const STUDIO_READ_ACTION_SET: ReadonlySet<string> = new Set(STUDIO_READ_ACTIONS);
+
 /** Scope policy is independent of descriptive MCP effect/idempotency hints. */
 export function conversationAuthorizationScope(action: string): "read" | "write" {
   if (!Object.hasOwn(CONVERSATION_TOOLS, action)) throw new Error("Unknown Conversation Tool.");
-  return CONVERSATION_READ_ACTIONS.has(action) ? "read" : "write";
+  return CONVERSATION_READ_ACTIONS.has(action) || STUDIO_READ_ACTION_SET.has(action)
+    ? "read"
+    : "write";
 }
 
 function omitProperties(schema: Record<string, unknown>, keys: readonly string[]) {

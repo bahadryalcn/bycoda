@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { mkdir, rm } from "node:fs/promises";
 import { HostDomainRefusalError } from "../domains/context";
 import { join } from "node:path";
 import { z } from "zod";
@@ -54,6 +55,23 @@ type ProfileSignIn = {
   context?: Awaited<ReturnType<ProfileSignInBrowser["newContext"]>>;
   saving?: boolean;
 };
+type PersistentSignInPage = {
+  goto?(url: string, options?: { timeout?: number; waitUntil?: string }): Promise<unknown>;
+};
+type PersistentSignInContext = {
+  pages?(): PersistentSignInPage[];
+  newPage?(): Promise<PersistentSignInPage>;
+  storageState(): Promise<unknown>;
+  close(): Promise<void>;
+};
+type PersistentProfileSignIn = {
+  id: string;
+  name: string;
+  dir: string;
+  timer: ReturnType<typeof setTimeout>;
+  context?: PersistentSignInContext;
+  saving?: boolean;
+};
 const stateSchema = z.object({
   cookies: z
     .array(
@@ -83,6 +101,9 @@ const stateSchema = z.object({
     .max(100),
 });
 export type BrowserProfileStorage = z.infer<typeof stateSchema>;
+const profileKindSchema = z.enum(["snapshot", "persistent"]);
+export type BrowserProfileKind = z.infer<typeof profileKindSchema>;
+const EMPTY_STORAGE: BrowserProfileStorage = { cookies: [], origins: [] };
 const nameSchema = z
   .string()
   .trim()
@@ -92,14 +113,17 @@ const nameSchema = z
 const profileSchema = z.object({
   id: z.string().uuid(),
   name: nameSchema,
+  kind: profileKindSchema.default("snapshot"),
   agents: z.boolean(),
-  storage: stateSchema,
+  storage: stateSchema.optional().default(() => ({ cookies: [], origins: [] })),
 });
 const settingsSchema = z.object({
   agentAccess: z.boolean(),
   claudeChrome: z.boolean(),
   // Owner switch for browser.evaluate; off until the owner turns it on.
   agentScripts: z.boolean().default(false),
+  // Owner switch for browser downloads; on by default unless disabled.
+  browserDownloads: z.boolean().default(true),
   autoShow: z.boolean().default(true),
   // A stored rate outside the offered set reads as the default.
   recordingFps: z.number().refine(isRecordingFps).default(10).catch(10),
@@ -113,6 +137,7 @@ const initial: Settings = {
   agentAccess: true,
   claudeChrome: false,
   agentScripts: false,
+  browserDownloads: true,
   autoShow: true,
   recordingFps: 10,
   liveFps: 60,
@@ -136,13 +161,26 @@ export function importedName({
     60,
   ).trim();
 }
-const summary = ({ id, name, agents }: StoredProfile) => ({ id, name, agents });
+const summary = ({ id, name, kind, agents }: StoredProfile) => ({ id, name, kind, agents });
+
+function parseOptionalHttpsUrl(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const parsed = URL.parse(trimmed);
+  if (!parsed || parsed.protocol !== "https:" || parsed.username || parsed.password) {
+    throw new Error("Persistent sign-in URL must be a valid https: address without credentials.");
+  }
+  return parsed.href;
+}
 
 export class BrowserProfiles {
+  private readonly directory: string;
   private readonly file: string;
   private pending: Promise<unknown> = Promise.resolve();
   private current?: Promise<Settings>;
   private signIn?: ProfileSignIn;
+  private persistentSignIn?: PersistentProfileSignIn;
 
   constructor(
     directory: string,
@@ -153,7 +191,21 @@ export class BrowserProfiles {
       loadSignIn?: PlaywrightLauncher;
     } = {},
   ) {
+    this.directory = directory;
     this.file = join(directory, "browser-profiles.json");
+  }
+
+  /** Directory storing on-disk Chromium user data for a persistent profile. */
+  persistentDir(id: string): string {
+    if (typeof id !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(id)) {
+      throw new Error("Invalid browser profile identifier.");
+    }
+    return join(this.directory, "persistent-profiles", id);
+  }
+
+  /** Default Host directory for controlled browser downloads. */
+  downloadsDir(): string {
+    return join(this.directory, "browser-downloads");
   }
 
   private read() {
@@ -189,6 +241,7 @@ export class BrowserProfiles {
       agentAccess: settings.agentAccess,
       claudeChrome: settings.claudeChrome,
       agentScripts: settings.agentScripts,
+      browserDownloads: settings.browserDownloads,
       autoShow: settings.autoShow,
       recordingFps: settings.recordingFps,
       liveFps: settings.liveFps,
@@ -210,6 +263,37 @@ export class BrowserProfiles {
   /** Whether the owner allows agents to run page scripts (browser.evaluate). */
   async agentScriptsEnabled() {
     return (await this.read()).agentScripts;
+  }
+
+  /** Whether browser downloads are enabled (on by default unless disabled by the owner). */
+  async browserDownloadsEnabled(): Promise<boolean> {
+    return (await this.read()).browserDownloads;
+  }
+
+  /** Look up a stored profile by id, including its persistent user-data directory when applicable. */
+  async getProfileById(id: string): Promise<
+    | {
+        id: string;
+        name: string;
+        kind: BrowserProfileKind;
+        agents: boolean;
+        storage: BrowserProfileStorage;
+        persistentDir?: string;
+      }
+    | undefined
+  > {
+    if (typeof id !== "string" || !id) return undefined;
+    const settings = await this.read();
+    const profile = settings.profiles.find((entry) => entry.id === id);
+    if (!profile) return undefined;
+    return {
+      id: profile.id,
+      name: profile.name,
+      kind: profile.kind,
+      agents: profile.agents,
+      storage: profile.storage,
+      ...(profile.kind === "persistent" ? { persistentDir: this.persistentDir(profile.id) } : {}),
+    };
   }
 
   /** Installed browsers whose profiles can be imported, the OS default browser first. */
@@ -256,7 +340,7 @@ export class BrowserProfiles {
   /** An owner can sign in inside a fresh, visible browser without exposing it to a conversation. */
   async startSignIn(value: unknown) {
     const { name } = z.object({ name: nameSchema }).parse(value);
-    if (this.signIn) throw new Error("A browser sign-in is already open.");
+    if (this.signIn || this.persistentSignIn) throw new Error("A browser sign-in is already open.");
     const id = randomUUID();
     const timer = setTimeout(() => {
       void this.cancelSignIn(id).catch(() => undefined);
@@ -329,11 +413,124 @@ export class BrowserProfiles {
       );
   }
 
-  async close() {
-    await this.cancelSignIn(this.signIn?.id);
+  /** Opens a visible persistent Chromium context so the owner can sign into a reusable on-disk profile. */
+  async startPersistentSignIn(value: unknown) {
+    const parsed = z
+      .object({
+        name: nameSchema,
+        url: z.string().trim().max(2048).optional(),
+      })
+      .parse(value);
+    const targetUrl = parseOptionalHttpsUrl(parsed.url);
+    if (this.signIn || this.persistentSignIn) throw new Error("A browser sign-in is already open.");
+    const id = randomUUID();
+    const dir = this.persistentDir(id);
+    const timer = setTimeout(() => {
+      void this.cancelPersistentSignIn(id).catch(() => undefined);
+    }, SIGN_IN_LIFETIME_MS).unref();
+    const attempt: PersistentProfileSignIn = { id, name: parsed.name, dir, timer };
+    this.persistentSignIn = attempt;
+    try {
+      if ((await this.read()).profiles.length >= MAX_PROFILES)
+        throw new HostDomainRefusalError(
+          "BROWSER_PROFILE_LIMIT",
+          "conflict",
+          false,
+          "Browser profile limit reached.",
+        );
+      const runtime = await (this.browserImport.loadSignIn ?? this.browserImport.load)?.();
+      if (!runtime?.chromium.launchPersistentContext)
+        throw new Error("The browser runtime is unavailable.");
+      await mkdir(dir, { recursive: true });
+      const context = (await runtime.chromium.launchPersistentContext(dir, {
+        headless: false,
+        timeout: 25_000,
+        args: [],
+        ignoreDefaultArgs: [],
+      })) as PersistentSignInContext;
+      if (this.persistentSignIn !== attempt) {
+        await withTimeout(context.close(), 5000, "Close persistent sign-in browser").catch(
+          () => undefined,
+        );
+        throw new Error("Browser sign-in was cancelled.");
+      }
+      attempt.context = context;
+      const existingPages = context.pages?.() ?? [];
+      const page =
+        existingPages[0] ??
+        (context.newPage
+          ? await withTimeout(context.newPage(), 5000, "Open persistent sign-in page")
+          : undefined);
+      if (targetUrl && page?.goto) {
+        await withTimeout(
+          page.goto(targetUrl, { timeout: 15_000, waitUntil: "domcontentloaded" }),
+          16_000,
+          "Navigate persistent sign-in page",
+        );
+      }
+      if (this.persistentSignIn !== attempt) throw new Error("Browser sign-in was cancelled.");
+      return { signInId: id };
+    } catch (error) {
+      await this.cancelPersistentSignIn(id);
+      throw error;
+    }
   }
 
-  private addProfile(name: string, storage: BrowserProfileStorage, unique = false) {
+  async finishPersistentSignIn(id: unknown) {
+    const attempt = this.persistentSignIn;
+    if (!attempt?.context || attempt.id !== id)
+      throw new Error("Browser sign-in is no longer open.");
+    if (attempt.saving) throw new Error("Browser sign-in is already being saved.");
+    attempt.saving = true;
+    try {
+      const context = attempt.context;
+      attempt.context = undefined;
+      await withTimeout(context.close(), 8000, "Close persistent sign-in browser").catch(
+        () => undefined,
+      );
+      if (this.persistentSignIn !== attempt) throw new Error("Browser sign-in is no longer open.");
+      const result = await this.addProfile(attempt.name, EMPTY_STORAGE, true, {
+        id: attempt.id,
+        kind: "persistent",
+        agents: true,
+      });
+      this.persistentSignIn = undefined;
+      clearTimeout(attempt.timer);
+      return result;
+    } catch (error) {
+      await this.cancelPersistentSignIn(id);
+      throw error;
+    } finally {
+      attempt.saving = false;
+    }
+  }
+
+  async cancelPersistentSignIn(id: unknown) {
+    const attempt = this.persistentSignIn;
+    if (!attempt || attempt.id !== id) return;
+    this.persistentSignIn = undefined;
+    clearTimeout(attempt.timer);
+    if (attempt.context) {
+      await withTimeout(attempt.context.close(), 5000, "Close persistent sign-in browser").catch(
+        () => undefined,
+      );
+    }
+    await rm(attempt.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(
+      () => undefined,
+    );
+  }
+
+  async close() {
+    await this.cancelSignIn(this.signIn?.id);
+    await this.cancelPersistentSignIn(this.persistentSignIn?.id);
+  }
+
+  private addProfile(
+    name: string,
+    storage: BrowserProfileStorage,
+    unique = false,
+    options: { id?: string; kind?: BrowserProfileKind; agents?: boolean } = {},
+  ) {
     return this.change((settings) => {
       if (settings.profiles.length >= MAX_PROFILES)
         throw new HostDomainRefusalError(
@@ -357,7 +554,13 @@ export class BrowserProfiles {
         ...settings,
         profiles: [
           ...settings.profiles,
-          { id: randomUUID(), name: unused, storage, agents: false },
+          {
+            id: options.id ?? randomUUID(),
+            name: unused,
+            kind: options.kind ?? "snapshot",
+            storage,
+            agents: options.agents ?? false,
+          },
         ],
       };
     });
@@ -431,6 +634,11 @@ export class BrowserProfiles {
       const agentScripts = value;
       return this.change((settings) => ({ ...settings, agentScripts }));
     }
+    if (action === "setBrowserDownloads") {
+      if (typeof value !== "boolean") throw new Error("Invalid browser downloads setting.");
+      const browserDownloads = value;
+      return this.change((settings) => ({ ...settings, browserDownloads }));
+    }
     if (action === "agentAccess" || action === "claudeChrome" || action === "autoShow") {
       if (typeof value !== "boolean") throw new Error("Invalid browser access setting.");
       return this.change((settings) => ({ ...settings, [action]: value }));
@@ -453,7 +661,8 @@ export class BrowserProfiles {
         };
       });
     }
-    return this.change((settings) => {
+    let removedPersistentDir: string | undefined;
+    const updated = this.change((settings) => {
       if (action === "default" || action === "development") {
         if (value !== null && !settings.profiles.some(({ id }) => id === value))
           throw new HostDomainRefusalError(
@@ -465,14 +674,18 @@ export class BrowserProfiles {
         const field = action === "default" ? "defaultProfileId" : "developmentProfileId";
         return { ...settings, [field]: value as string | null };
       }
-      if (!settings.profiles.some(({ id }) => id === value))
+      const target = settings.profiles.find(({ id }) => id === value);
+      if (!target)
         throw new HostDomainRefusalError(
           "BROWSER_PROFILE_UNAVAILABLE",
           "conflict",
           false,
           "Browser profile is unavailable.",
         );
-      if (action === "remove")
+      if (action === "remove") {
+        if (target.kind === "persistent") {
+          removedPersistentDir = this.persistentDir(target.id);
+        }
         return {
           ...settings,
           defaultProfileId: settings.defaultProfileId === value ? null : settings.defaultProfileId,
@@ -480,7 +693,19 @@ export class BrowserProfiles {
             settings.developmentProfileId === value ? null : settings.developmentProfileId,
           profiles: settings.profiles.filter(({ id }) => id !== value),
         };
+      }
       throw new Error("Invalid browser profile action.");
+    });
+    return updated.then(async (result) => {
+      if (removedPersistentDir) {
+        await rm(removedPersistentDir, {
+          recursive: true,
+          force: true,
+          maxRetries: 5,
+          retryDelay: 200,
+        }).catch(() => undefined);
+      }
+      return result;
     });
   }
 }

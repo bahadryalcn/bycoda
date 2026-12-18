@@ -2,7 +2,8 @@ import { formatDate, t } from "../../../shared/i18n/core";
 import type { BoundFormat } from "../../../shared/i18n/boundFormat";
 import { formatResetDuration } from "../../providers/model/rateLimits";
 import { DEFAULT_PROVIDER_ACCOUNT_ID } from "../../providers/public/providerAccounts";
-import type { Session } from "./session";
+import { HARNESS_ORDER, type AgentModel, type LastModelChoice } from "./models";
+import type { HarnessId, Session } from "./session";
 
 type LimitTarget = Pick<Session, "harness" | "model" | "providerAccountId" | "providerSessionId">;
 
@@ -74,4 +75,106 @@ export function usageLimitResumeDue(session: Session, now: number): boolean {
     return false;
   }
   return now >= limit.resetsAt + USAGE_LIMIT_RESUME_GRACE_MS;
+}
+
+export type UsageLimitModelCatalog = {
+  available(harness: HarnessId): boolean;
+  modelsFor(harness: HarnessId): AgentModel[];
+  resolve(harness: HarnessId, id?: string): AgentModel;
+};
+
+/**
+ * Picks up to `limit` alternative models the user can continue with after hitting a usage limit:
+ * recently used models first, then favorites, then available provider defaults. A regular usage
+ * limit skips the current provider (its account is rate-limited), while a model-credit refusal
+ * keeps other models on the same provider eligible.
+ */
+export function suggestUsageLimitModels({
+  currentHarness,
+  currentModelId,
+  modelCredits,
+  recent,
+  favorites = [],
+  source,
+  harnesses = HARNESS_ORDER,
+  limit = 3,
+}: {
+  currentHarness?: HarnessId;
+  currentModelId?: string;
+  modelCredits?: boolean;
+  recent: readonly LastModelChoice[];
+  favorites?: readonly string[];
+  source: UsageLimitModelCatalog;
+  harnesses?: readonly HarnessId[];
+  limit?: number;
+}): AgentModel[] {
+  if (limit <= 0) return [];
+  const suggestions: AgentModel[] = [];
+  const seen = new Set<string>();
+  const modelsByHarness = new Map<HarnessId, AgentModel[]>();
+  const modelsOf = (harness: HarnessId): AgentModel[] => {
+    let list = modelsByHarness.get(harness);
+    if (!list) {
+      list = source.available(harness) ? source.modelsFor(harness) : [];
+      modelsByHarness.set(harness, list);
+    }
+    return list;
+  };
+  const tryAdd = (model: AgentModel | undefined): boolean => {
+    if (!model || suggestions.length >= limit) return false;
+    if (!source.available(model.harness)) return false;
+    if (currentHarness && model.harness === currentHarness) {
+      if (!modelCredits || model.id === currentModelId) return false;
+    }
+    const key = `${model.harness}\0${model.id}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    suggestions.push(model);
+    return true;
+  };
+
+  for (const choice of recent) {
+    if (suggestions.length >= limit) break;
+    const match = modelsOf(choice.harness).find((model) => model.id === choice.model);
+    tryAdd(match);
+  }
+
+  for (const favoriteId of favorites) {
+    if (suggestions.length >= limit) break;
+    for (const harness of harnesses) {
+      const match = modelsOf(harness).find((model) => model.id === favoriteId);
+      if (match) {
+        tryAdd(match);
+        break;
+      }
+    }
+  }
+
+  if (suggestions.length < limit && modelCredits && currentHarness === "claude") {
+    const claudeModels = modelsOf("claude");
+    const current = currentModelId ? source.resolve("claude", currentModelId) : undefined;
+    const currentFamily = current?.name
+      .match(/\b(?:opus|sonnet|haiku|fable)\b/i)?.[0]
+      .toLowerCase();
+    for (const family of ["opus", "sonnet", "haiku"]) {
+      if (suggestions.length >= limit) break;
+      if (family === currentFamily) continue;
+      const match = claudeModels.find((model) =>
+        model.name.toLowerCase().split(/\W+/).includes(family),
+      );
+      tryAdd(match);
+    }
+  }
+
+  for (const harness of harnesses) {
+    if (suggestions.length >= limit) break;
+    if (!modelCredits && suggestions.some((model) => model.harness === harness)) continue;
+    const list = modelsOf(harness);
+    if (list.length === 0) continue;
+    const preferred = source.resolve(harness);
+    const candidate = list.find((model) => model.id === preferred.id) ?? list[0];
+    tryAdd(candidate);
+  }
+
+  return suggestions;
 }

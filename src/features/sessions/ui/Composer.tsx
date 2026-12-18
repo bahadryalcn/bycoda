@@ -242,6 +242,10 @@ import { InboxMiniCard } from "../../inbox/ui/InboxMiniCard";
 import { NoteMiniCard } from "../../notes/ui/NoteMiniCard";
 import { HandoffMiniCard } from "./HandoffMiniCard";
 import { ModelControlPills, ModelPicker } from "./ModelPicker";
+import { usePickerAccountUsage } from "./ModelAccountSwitcher";
+import { selectionLimitIssues } from "../model/modelPanelData";
+import { accountChoicesSnapshot } from "../model/accountModelChoices";
+import { subscribeProviderAccounts } from "../../providers/public/providerAccounts";
 import {
   buildContextAssistDraft,
   DecisionAssistTrigger,
@@ -577,6 +581,7 @@ type Props = {
   onUsageLimitResume?: () => void;
   onUsageLimitResumeAtReset?: (enabled: boolean) => void;
   onUsageLimitDismiss?: () => void;
+  onUsageLimitContinueWithModel?: (harness: HarnessId, modelId: string) => void;
   /** The session's resolved claude/codex account, for the account controls. */
   providerAccountId?: string;
   onSelectProviderAccount?: (provider: ProviderAccountProvider, accountId: string) => void;
@@ -790,6 +795,7 @@ export const Composer = memo(function Composer({
   onUsageLimitResume,
   onUsageLimitResumeAtReset,
   onUsageLimitDismiss,
+  onUsageLimitContinueWithModel,
   providerAccountId,
   onSelectProviderAccount,
   onOpenFile,
@@ -876,7 +882,14 @@ export const Composer = memo(function Composer({
       : null;
   const [inputResize] = useState(createComposerResizeFrame);
   const [modelPickerRequest, setModelPickerRequest] = useState(0);
+  const [sendBlockedRequest, setSendBlockedRequest] = useState(0);
   const accountProvider = supportsProviderAccounts(harness) ? harness : undefined;
+  const composerAccountsSnapshot = useSyncExternalStore(
+    subscribeProviderAccounts,
+    accountChoicesSnapshot,
+    accountChoicesSnapshot,
+  );
+  const composerAccountUsage = usePickerAccountUsage(composerAccountsSnapshot, false);
   useEffect(() => () => inputResize.cancel(), [inputResize]);
   const boxRef = useRef<HTMLDivElement>(null);
   const composerRoot = useRef<HTMLDivElement>(null);
@@ -3183,6 +3196,22 @@ export const Composer = memo(function Composer({
       );
       return;
     }
+    // Block sending when the selected main model or Advisor is on an exhausted account;
+    // keep the draft intact and open the Model Picker to guide the swap.
+    if (
+      !hideIdentityControls &&
+      !bareCommand &&
+      !shellLine &&
+      selectionLimitIssues({
+        harness,
+        accountId: providerAccountId,
+        values: modelSettings,
+        limitReason: composerAccountUsage.limitReason,
+      }).blocking
+    ) {
+      setSendBlockedRequest((count) => count + 1);
+      return;
+    }
     // Clear the parent draft before onSubmit. The app can synchronously remount
     // the composer when the first message leaves an empty session (EmptySession →
     // docked layout). If draftRef still holds the sent text, the new instance
@@ -3372,6 +3401,7 @@ export const Composer = memo(function Composer({
     setPasteError(null);
     syncHasText("");
   };
+  const onSendWhenReady = useStableCallback(() => submit(ref.current?.value ?? ""));
   const submitPrintedReply = (reply: UserQuestionReply): boolean => {
     if (!printed) return false;
     if (reply.kind === "skipped") {
@@ -4623,6 +4653,7 @@ export const Composer = memo(function Composer({
       <ComposerNotices
         leading={notices}
         usageLimit={usageLimitInTranscript ? undefined : usageLimit}
+        harness={harness}
         accountProvider={accountProvider}
         providerAccountId={providerAccountId}
         modelId={model}
@@ -4635,6 +4666,7 @@ export const Composer = memo(function Composer({
         onSwitchModel={
           hideIdentityControls ? undefined : () => setModelPickerRequest((count) => count + 1)
         }
+        onContinueWithModel={hideIdentityControls ? undefined : onUsageLimitContinueWithModel}
         pasteError={
           typeof pasteError === "string" && isVoiceSetupError(pasteError)
             ? t("Dictation setup is needed")
@@ -5296,6 +5328,8 @@ export const Composer = memo(function Composer({
                     showEffortSummary
                     hotkeys={hotkeys && enabled}
                     openRequest={(modelPickerOpenRequest ?? 0) + modelPickerRequest}
+                    sendBlockedRequest={sendBlockedRequest}
+                    onSendWhenReady={onSendWhenReady}
                     closeOnPick={Boolean(usageLimit)}
                     accountId={providerAccountId}
                     accountChoices={Boolean(onSelectProviderAccount)}

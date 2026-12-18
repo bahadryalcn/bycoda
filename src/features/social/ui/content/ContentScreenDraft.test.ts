@@ -212,7 +212,12 @@ describe("posts that were already scheduled", () => {
     state.data = { snapshot: snapshot([job]), programs: [], loading: false, refetch };
     render();
     openSavedPost();
-    expect(editor.props!.locked).toBe(
+    // Clicking a scheduled post opens PostInspector with Edit post disabled and explaining why.
+    expect(editorOpen()).toBe(false);
+    const edit = buttonWith("Edit post");
+    expect(edit).toBeDefined();
+    expect(edit!.getAttribute("aria-disabled")).toBe("true");
+    expect(edit!.getAttribute("aria-description")).toBe(
       "This post was already scheduled or sent, so it can't be edited here.",
     );
   });

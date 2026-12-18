@@ -161,10 +161,32 @@ export function bestAlternativeAccount(
   return best?.account ?? null;
 }
 
-function accountsFor(provider?: ProviderAccountProvider): ProviderAccount[] {
-  return provider
+export type AccountUsageExtraAccounts = Partial<
+  Record<ProviderAccountProvider, ReadonlyArray<{ id: string }>>
+>;
+
+type UsageTarget = { provider: ProviderAccountProvider; id: string };
+
+function accountsFor(
+  provider?: ProviderAccountProvider,
+  extraAccounts?: AccountUsageExtraAccounts,
+): UsageTarget[] {
+  const base: UsageTarget[] = provider
     ? providerAccounts(provider)
     : PROVIDER_ACCOUNT_PROVIDERS.flatMap((entry) => providerAccounts(entry));
+  if (!extraAccounts) return base;
+  const seen = new Set(base.map((account) => `${account.provider}:${account.id}`));
+  const combined = [...base];
+  const providers = provider ? [provider] : PROVIDER_ACCOUNT_PROVIDERS;
+  for (const entry of providers) {
+    for (const extra of extraAccounts[entry] ?? []) {
+      const key = `${entry}:${extra.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      combined.push({ provider: entry, id: extra.id });
+    }
+  }
+  return combined;
 }
 
 export type AccountUsage = {
@@ -183,7 +205,15 @@ export type AccountUsage = {
  */
 export function useProviderAccountUsage(
   accountsVersion: unknown,
-  { provider, enabled = true }: { provider?: ProviderAccountProvider; enabled?: boolean } = {},
+  {
+    provider,
+    enabled = true,
+    extraAccounts,
+  }: {
+    provider?: ProviderAccountProvider;
+    enabled?: boolean;
+    extraAccounts?: AccountUsageExtraAccounts;
+  } = {},
 ): AccountUsage {
   const usage = useSyncExternalStore(subscribeRateLimits, getAllRateLimits, getAllRateLimits);
   const [inflight, setInflight] = useState(0);
@@ -191,7 +221,7 @@ export function useProviderAccountUsage(
   const tick = useMinuteNow(enabled);
   const now = tick || Date.now();
 
-  const load = useCallback(async (targets: ProviderAccount[], force = false) => {
+  const load = useCallback(async (targets: UsageTarget[], force = false) => {
     if (targets.length === 0) return;
     setInflight((count) => count + 1);
     try {
@@ -207,10 +237,17 @@ export function useProviderAccountUsage(
   useEffect(() => {
     if (!enabled) return;
     const cached = getAllRateLimits();
-    void load(accountsFor(provider).filter((account) => !cached[accountUsageKey(account)]));
-  }, [accountsVersion, enabled, load, provider]);
+    void load(
+      accountsFor(provider, extraAccounts).filter(
+        (account) => !cached[`${account.provider}:${account.id}`],
+      ),
+    );
+  }, [accountsVersion, enabled, extraAccounts, load, provider]);
 
-  const refresh = useCallback(() => void load(accountsFor(provider), true), [load, provider]);
+  const refresh = useCallback(
+    () => void load(accountsFor(provider, extraAccounts), true),
+    [extraAccounts, load, provider],
+  );
 
   return { usage, now, refreshing: inflight > 0, refresh };
 }

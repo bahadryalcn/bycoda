@@ -5,8 +5,9 @@
 import { t } from "../../../../shared/i18n";
 import { dateTimeFormat } from "../../../../shared/lib/intl";
 import type { AutonomyAction, AutonomyLevel, AutonomyPolicy } from "../../model/autonomy";
-import type { Capability, SocialAccount } from "../../model/social";
+import { SOCIAL_PLATFORM_NAMES, type Capability, type SocialAccount } from "../../model/social";
 import type { HealthStatus } from "../common/HealthDot";
+import type { SocialAccountsTarget } from "../shell/screens";
 
 export const AUTONOMY_ACTIONS: readonly AutonomyAction[] = [
   "publish",
@@ -46,9 +47,47 @@ export function accountHealth(input: {
   return { status: "ok", text: t("Connected") };
 }
 
-/** API or Browser. An account without a connection value uses the official API (OAuth). */
+/** API, Browser or Token. An account without a connection value uses the official API (OAuth). */
 export function accountModeText(account: SocialAccount): string {
-  return account.connection === "browser" ? t("Browser") : t("API");
+  if (account.connection === "browser") return t("Browser");
+  if (account.connection === "token") return t("Token");
+  return t("API");
+}
+
+/** Count of projects that hold at least one permission grant for this account. */
+export function accountProjectCount(account: SocialAccount): number {
+  return Object.values(account.grants).filter((permissions) => permissions.length > 0).length;
+}
+
+export type AccountsHealthFilter = NonNullable<SocialAccountsTarget["filter"]>;
+
+export function matchesAccountFilter(
+  account: SocialAccount,
+  health: AccountHealth,
+  filter: AccountsHealthFilter,
+): boolean {
+  switch (filter) {
+    case "all":
+      return true;
+    case "attention":
+      return health.status !== "ok";
+    case "connected":
+      return health.status === "ok" && !account.paused;
+    case "paused":
+      return account.paused;
+  }
+}
+
+export function matchesAccountQuery(account: SocialAccount, query: string): boolean {
+  const needle = query.trim().toLocaleLowerCase();
+  if (!needle) return true;
+  return (
+    account.name.toLocaleLowerCase().includes(needle) ||
+    SOCIAL_PLATFORM_NAMES[account.platform].toLocaleLowerCase().includes(needle) ||
+    account.platform.toLocaleLowerCase().includes(needle) ||
+    accountModeText(account).toLocaleLowerCase().includes(needle) ||
+    account.id.toLocaleLowerCase().includes(needle)
+  );
 }
 
 /** "Post · Reply · DM" from the operations that are available now; empty when none of them is. */

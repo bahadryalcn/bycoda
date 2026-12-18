@@ -34,7 +34,17 @@ vi.mock("../command/CommandScreen", () => ({
   CommandScreen: () => createElement("div", { "data-screen": "command" }),
 }));
 vi.mock("../content/ContentScreen", () => ({
-  ContentScreen: () => createElement("div", { "data-screen": "content" }),
+  ContentScreen: ({ target }: { target?: unknown }) =>
+    createElement("div", {
+      "data-screen": "content",
+      "data-target": target ? JSON.stringify(target) : "",
+    }),
+}));
+vi.mock("../analytics/AnalyticsScreen", () => ({
+  AnalyticsScreen: () => createElement("div", { "data-screen": "analytics" }),
+}));
+vi.mock("../studio/StudioScreen", () => ({
+  StudioScreen: () => createElement("div", { "data-screen": "studio" }),
 }));
 vi.mock("../audience/AudienceScreen", () => ({
   AudienceScreen: () => createElement("div", { "data-screen": "audience" }),
@@ -161,9 +171,11 @@ it("shows the sections in order", () => {
   expect(navButtons().map((button) => button.textContent?.trim())).toEqual([
     "Command",
     "Content",
-    "Live streaming",
-    "Audience",
     "Inbox",
+    "Analytics",
+    "Audience",
+    "Google AI Ultra",
+    "Live streaming",
     "Accounts & Settings",
   ]);
 });
@@ -231,11 +243,15 @@ it("marks the open section and keeps an opened section mounted but hidden", () =
 
 it("restores each computer's own section when the workspace changes back", () => {
   render();
-  act(() => navButtons()[3]?.click());
+  const audienceIndex = navButtons().findIndex(
+    (button) => button.textContent?.trim() === "Audience",
+  );
+  expect(audienceIndex).toBeGreaterThan(0);
+  act(() => navButtons()[audienceIndex]?.click());
   render({ machineId: "m2" });
   expect(navButtons()[0]?.getAttribute("aria-selected")).toBe("true");
   render({ machineId: "m1" });
-  expect(navButtons()[3]?.getAttribute("aria-selected")).toBe("true");
+  expect(navButtons()[audienceIndex]?.getAttribute("aria-selected")).toBe("true");
 });
 
 it("stops all AI only after the owner confirms, then records the new state", async () => {
@@ -298,4 +314,105 @@ it("hands the app header the rail state and the close action", () => {
   expect(props?.compactRail).toBe(true);
   expect(props?.onClose).toBe(onClose);
   expect(element.querySelector("[data-header]")?.textContent).toContain("Social Media");
+});
+
+it("opens the quick-jump dialog from Search and Cmd/Ctrl+K, filters items, and navigates to screens and actions", async () => {
+  const sectionSnapshot = vi.fn(async ({ section }: { section: string }) => {
+    if (section === "accounts") {
+      return {
+        cursor: "c1",
+        unchanged: false,
+        snapshot: {
+          accounts: [
+            {
+              id: "acc-1",
+              platform: "x",
+              platformId: "x-1",
+              name: "Brand X",
+              accountType: "member",
+              scopes: [],
+              accessApproved: true,
+              connected: false,
+              paused: false,
+              executorId: "m1",
+              grants: {},
+              createdAt: 1,
+            },
+          ],
+          capabilities: {},
+        },
+      };
+    }
+    return {
+      cursor: "c2",
+      unchanged: false,
+      snapshot: {
+        campaigns: [
+          {
+            id: "camp-1",
+            name: "Spring Launch",
+            projectIds: [],
+            variants: [],
+            revision: 1,
+            paused: false,
+            createdAt: 1,
+          },
+        ],
+      },
+    };
+  });
+  const request = vi.fn(async (action: string) => {
+    if (action === "inbox.unified")
+      return { items: [{ threadId: "t1" }, { threadId: "t2" }], unreadable: [] };
+    return { items: [] };
+  });
+  render({
+    client: { ai: { stop, resume }, sectionSnapshot, request } as unknown as Workspace["client"],
+  });
+  await flush();
+
+  // Shell badges render unread inbox count and accounts needing attention.
+  const inboxTab = navButtons().find((button) => button.dataset.tabValue === "inbox");
+  const accountsTab = navButtons().find((button) => button.dataset.tabValue === "accounts");
+  expect(inboxTab?.textContent).toContain("2");
+  expect(accountsTab?.textContent).toContain("1");
+
+  // Open via the Search trigger in the shell bar and navigate to New post.
+  const trigger = element.querySelector<HTMLButtonElement>("[data-social-search-trigger]");
+  expect(trigger).toBeTruthy();
+  act(() => trigger?.click());
+  await flush();
+
+  const dialog = document.querySelector("[data-social-command-dialog]");
+  expect(dialog).toBeTruthy();
+  expect(dialog?.textContent).toContain("Brand X");
+  expect(dialog?.textContent).toContain("Spring Launch");
+
+  const newPostRow = [...dialog!.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("New post"),
+  );
+  expect(newPostRow).toBeTruthy();
+  act(() => newPostRow?.click());
+  await flush();
+
+  expect(document.querySelector("[data-social-command-dialog]")).toBeNull();
+  expect(panel("content")?.hidden).toBe(false);
+  expect(element.querySelector('[data-screen="content"]')?.getAttribute("data-target")).toBe(
+    JSON.stringify({ openNew: true }),
+  );
+
+  // Open via Cmd/Ctrl+K and jump to Analytics.
+  act(() => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true }));
+  });
+  await flush();
+  const reopened = document.querySelector("[data-social-command-dialog]");
+  expect(reopened).toBeTruthy();
+  const analyticsRow = [...reopened!.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("View Analytics"),
+  );
+  expect(analyticsRow).toBeTruthy();
+  act(() => analyticsRow?.click());
+  await flush();
+  expect(panel("analytics")?.hidden).toBe(false);
 });

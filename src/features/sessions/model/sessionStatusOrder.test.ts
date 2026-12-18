@@ -201,3 +201,12 @@ it("keeps stopped rows in recency order with ordinary idle even if doneIds or in
     "older-idle",
   ]);
 });
+
+it("does not lift stale failures when now=0 from an inactive minute clock", () => {
+  const recentNow = Date.now();
+  const stale = recentNow - 10 * 24 * 60 * 60 * 1000;
+  const compare = sessionStatusOrder(new Set(), new Set(), { now: 0 });
+  const freshIdle = { ...row("fresh-idle"), updatedAt: recentNow - 60_000 };
+  const staleFailed = { ...row("stale-failed", "failed"), updatedAt: stale };
+  expect(compare(staleFailed, freshIdle)).toBe(0);
+});

@@ -5,6 +5,7 @@ import {
   invalidateProjectFiles,
   loadProjectFiles,
   peekProjectFiles,
+  prefetchProjectFiles,
   rankProjectFiles,
   rememberOpenedFile,
   resolveFileOpenRequest,
@@ -499,6 +500,32 @@ describe("rankProjectFiles", () => {
           oldRank(synthetic, query, recents, limit),
         );
       }
+    }
+  });
+
+  it("absorbs prefetch failures and skips remote prefetch while background polling is suspended", async () => {
+    const { recordRemoteConnection, resetRemoteHealth } =
+      await import("../../connections/model/remoteHealth");
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      const remoteCwd = "remote://env-offline/Users/me/repo";
+      list.mockRejectedValueOnce(new Error("Machine is unreachable. No active SSH tunnel."));
+      prefetchProjectFiles(remoteCwd);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(list).toHaveBeenCalledTimes(1);
+      expect(unhandled).not.toHaveBeenCalled();
+
+      recordRemoteConnection(
+        "env-offline",
+        new Error("Machine is unreachable. No active SSH tunnel."),
+      );
+      prefetchProjectFiles(remoteCwd);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(list).toHaveBeenCalledTimes(1);
+    } finally {
+      process.off("unhandledRejection", unhandled);
+      resetRemoteHealth();
     }
   });
 });

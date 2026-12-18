@@ -1,5 +1,9 @@
 import { asRecord } from "../../../shared/lib/records";
-import { byfuseReference } from "../../../shared/model/bycoda-tool-guidance";
+import {
+  byfuseHasPlanOperators,
+  byfuseReference,
+  isByfuseToolName,
+} from "../../../shared/model/bycoda-tool-guidance";
 import { truncateGraphemes } from "../../../shared/lib/text/truncate";
 import {
   retainToolInspection,
@@ -122,20 +126,39 @@ export function extractToolPreview(
     tool.input ??
     tool.arguments;
   const identities = [title, coerceString(update.name), coerceString(tool.name), rawKind];
-  const byfuse = identities.find(
-    (name) => name === "mcp__bycoda-conversation__byfuse" || name === "bycoda-conversation:byfuse",
-  );
+  const byfuse = identities.find((name) => isByfuseToolName(name));
   if (byfuse) {
     const args = asRecord(rawInput);
-    const reads = asRecord(args?.reads);
-    const sources = Object.values(reads ?? {})
-      .slice(0, 8)
-      .map((read) => ({
+    if (!args) return { kind: "read", title: byfuse };
+    const reads = asRecord(args.reads);
+    if (reads || (typeof args.call === "string" && byfuseHasPlanOperators(args))) {
+      const rawReads = reads ? Object.values(reads).slice(0, 8) : [args.call as string];
+      const sources = rawReads.map((read) => ({
         ...(typeof read === "string" ? byfuseReference(read) : asRecord(read)),
-        requestId: args?.requestId,
+        requestId: args.requestId,
       }));
-    const inspection = planInspection({ id: "conversation:mcp.execute" }, { sources });
-    return { kind: "read", title: byfuse, ...(inspection ? { inspection } : {}) };
+      const inspection = planInspection({ id: "conversation:mcp.execute" }, { sources });
+      return { kind: "read", title: byfuse, ...(inspection ? { inspection } : {}) };
+    }
+    if (typeof args.call === "string") {
+      const ref = byfuseReference(args.call);
+      if (ref) {
+        return {
+          kind: "other",
+          title: `${ref.server}:${ref.tool}`,
+          actionTitle: `${ref.server}: ${ref.tool}`,
+        };
+      }
+    }
+    if (args.describe !== undefined)
+      return { kind: "read", title: "ByFuse describe", actionTitle: "ByFuse describe" };
+    const query = coerceString(args.search)?.trim();
+    return {
+      kind: "search",
+      title: "ByFuse search",
+      actionTitle: "ByFuse search",
+      ...(query ? { query } : {}),
+    };
   }
   const bykitSummary = summarizeBykitMcpTool(identities, rawInput);
   if (bykitSummary) {

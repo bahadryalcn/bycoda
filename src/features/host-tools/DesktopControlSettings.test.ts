@@ -64,7 +64,11 @@ it("shows the single native helper without reordering on a Mac or Linux Host", a
     configuration: { ...config, driver: "agent-desktop" },
     status: {
       ...state.status,
-      capabilities: { driver: "agent-desktop", providers: { "agent-desktop": true } },
+      capabilities: {
+        driver: "agent-desktop",
+        byPilot: false,
+        providers: { "agent-desktop": true },
+      },
     },
   });
   await render();
@@ -75,6 +79,51 @@ it("shows the single native helper without reordering on a Mac or Linux Host", a
   expect(container.textContent).not.toContain("ByPilot");
   expect(container.querySelector('[aria-label="Driver"][aria-haspopup="listbox"]')).toBeNull();
   expect(container.querySelector("[aria-keyshortcuts]")).toBeNull();
+});
+
+it("shows ByPilot screen guidance on macOS Hosts while keeping agent-desktop without priority reordering", async () => {
+  mock.request.mockResolvedValue({
+    ...state,
+    configuration: { ...config, enabled: true, driver: "agent-desktop" },
+    status: {
+      ...state.status,
+      enabled: true,
+      capabilities: {
+        driver: "agent-desktop",
+        ready: true,
+        byPilot: true,
+        providers: { "agent-desktop": true },
+      },
+    },
+  });
+  await render();
+  expect(container.textContent).toContain("agent-desktop");
+  expect(container.textContent).not.toContain("ChatGPT Computer Use");
+  expect(container.textContent).not.toContain("Cua Driver");
+  expect(container.querySelector("[aria-keyshortcuts]")).toBeNull();
+  const row = container.querySelector('[data-setting-id="computer-use-bypilot"]');
+  expect(row?.textContent).toContain("ByPilot");
+  expect(row?.textContent).toContain("Ready");
+
+  await act(() => root.unmount());
+  root = createRoot(container);
+  mock.request.mockResolvedValue({
+    ...state,
+    configuration: { ...config, enabled: true, driver: "agent-desktop" },
+    status: {
+      ...state.status,
+      enabled: true,
+      capabilities: {
+        driver: "agent-desktop",
+        ready: true,
+        byPilot: false,
+        providers: { "agent-desktop": true },
+      },
+    },
+  });
+  await render();
+  expect(container.querySelector('[data-setting-id="computer-use-bypilot"]')).toBeNull();
+  expect(container.textContent).not.toContain("ByPilot");
 });
 
 it("reorders the shared tools list by keyboard and saves only on confirmation", async () => {

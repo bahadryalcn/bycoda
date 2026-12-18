@@ -99,6 +99,23 @@ export function mergeCodexQuotaWindows(
   };
 }
 
+/**
+ * Latest future reset timestamp (epoch ms) when a fresh reading shows an exhausted window.
+ * Used to pause automatic polling until the window resets; manual refreshes always bypass it.
+ */
+export function exhaustedResetAt(
+  limits: ProviderRateLimits | undefined,
+  now: number,
+): number | undefined {
+  if (!limits || (limits.status !== "ok" && limits.status !== "fetching")) return undefined;
+  let latest: number | undefined;
+  for (const window of [limits.session, limits.weekly, limits.monthly]) {
+    if (!window || !(window.usedPercent >= 100) || window.resetsAt == null) continue;
+    if (window.resetsAt > now) latest = Math.max(latest ?? now, window.resetsAt);
+  }
+  return latest;
+}
+
 export const SESSION_WINDOW_MINUTES = 300;
 export const WEEKLY_WINDOW_MINUTES = 10_080;
 export const MONTHLY_WINDOW_MINUTES = 43_200;

@@ -3441,7 +3441,7 @@ it("stops loading an uncached remote session while its machine is already offlin
   expect(document.body.textContent).toContain("Earlier message");
 });
 
-it("keeps a message sent while disconnected in the outbox and sends it once the machine answers", async () => {
+it("refuses sending while disconnected, keeps the draft, and sends once the machine answers", async () => {
   dispatch({
     type: "create",
     commandId: "existing-session",
@@ -3462,18 +3462,23 @@ it("keeps a message sent while disconnected in the outbox and sends it once the 
   machineDown = unreachable;
   await render();
   await type("Fix the tests");
-  expect(await tooltipText(byLabel("Send")!)).toContain("Can’t reach Home server");
-  // An unreachable host only delays the message: Send stays usable.
-  expect(byLabel("Send")!.getAttribute("aria-disabled")).not.toBe("true");
+  expect(await tooltipText(byLabel("Send")!)).toContain(
+    "Can’t reach Home server. Reconnect before sending.",
+  );
+  // Sending while disconnected is refused so the chat never sticks waiting on a dead link.
+  expect(byLabel("Send")!.getAttribute("aria-disabled")).toBe("true");
   await act(async () => byLabel("Send")!.click());
   await settle();
   await settle();
-  // The composer lets go of the message; the view has not loaded its snapshot, so the
-  // send waits for the machine instead of failing, and nothing is sent while down.
-  expect(container.querySelector("textarea")!.value).toBe("");
+  expect(container.querySelector("textarea")!.value).toBe("Fix the tests");
   expect(commands).toHaveLength(0);
+  expect(
+    (await readDurableRemoteCommand(projectKey, "env", "host-session", "shell")).command,
+  ).toBeUndefined();
   machineDown = undefined;
   await act(async () => notifyRemoteRecovered("env"));
+  await vi.waitFor(() => expect(byLabel("Send")!.getAttribute("aria-disabled")).not.toBe("true"));
+  await act(async () => byLabel("Send")!.click());
   await settle();
   await settle();
   expect(commands.map((command) => command.type)).toEqual(["send"]);
@@ -3483,7 +3488,7 @@ it("keeps a message sent while disconnected in the outbox and sends it once the 
   ).toBeUndefined();
 });
 
-it("transport: keeps a first message visible while disconnected, and sends it once the machine answers", async () => {
+it("transport: refuses a first message while disconnected without marking the chat busy", async () => {
   machineDown = unreachable;
   await render();
   await type("Fix the tests");
@@ -3491,18 +3496,12 @@ it("transport: keeps a first message visible while disconnected, and sends it on
   await settle();
   await settle();
   expect(commands).toHaveLength(0);
-  expect(container.querySelector("ol[aria-label='Transcript']")?.textContent).toContain(
-    "Fix the tests",
-  );
-  // Waiting for the machine is not a failure: no failed bubble and no Try again.
-  expect(document.body.textContent).not.toContain("Couldn’t send the message on Home server");
-  expect(
-    [...document.body.querySelectorAll("button")].some(
-      (button) => button.textContent === "Try again",
-    ),
-  ).toBe(false);
+  expect(container.querySelector("textarea")!.value).toBe("Fix the tests");
+  expect(byLabel("Stop")).toBeNull();
   machineDown = undefined;
   await act(async () => notifyRemoteRecovered("env"));
+  await vi.waitFor(() => expect(byLabel("Send")!.getAttribute("aria-disabled")).not.toBe("true"));
+  await sendTransport("Fix the tests");
   for (let i = 0; i < 4; i++) await settle();
   expect(commands.map((command) => command.type)).toEqual(["create", "send"]);
   expect(transcriptItems("Fix the tests")).toHaveLength(1);
@@ -3523,15 +3522,99 @@ it("reports a failed conversation command to its machine's shared connection sta
   expect(commands).toEqual([]);
 });
 
-it("transport: reconnects first and then sends when Send is pressed while disconnected", async () => {
+it("cancels a proven not-sent send locally on Stop while offline", async () => {
+  openExistingChat();
+  await renderRemoteProbe();
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, input) => {
+    const request = input as { method?: string; params?: HostCommand } | undefined;
+    if (request?.method === "commands.dispatch" && request.params?.type === "send") {
+      machineDown = unreachable;
+      throw new Error("Machine is unreachable. No active SSH tunnel.");
+    }
+    return original(command, input);
+  });
+  await act(async () => {
+    remoteOverrides.onSubmit!("shell", "bağlanılabilir durumda", []);
+  });
+  await vi.waitFor(() => expect(remoteOverrides.session?.busy).toBe(true));
+  expect(
+    (await readDurableRemoteCommand(projectKey, "env", "host-session", "shell")).command,
+  ).toMatchObject({ type: "send", text: "bağlanılabilir durumda" });
+  await act(async () => {
+    remoteOverrides.onStop!("shell");
+  });
+  await vi.waitFor(() => expect(remoteOverrides.session?.busy).toBe(false));
+  expect(
+    (await readDurableRemoteCommand(projectKey, "env", "host-session", "shell")).command,
+  ).toBeUndefined();
+});
+
+it("settles an in-flight send that fails with not-sent after Stop was requested", async () => {
+  openExistingChat();
+  await renderRemoteProbe();
+  let rejectDispatch!: (reason: Error) => void;
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, input) => {
+    const request = input as { method?: string; params?: HostCommand } | undefined;
+    if (request?.method === "commands.dispatch" && request.params?.type === "send") {
+      return await new Promise((_, reject) => {
+        rejectDispatch = reject;
+      });
+    }
+    return original(command, input);
+  });
+  await act(async () => {
+    remoteOverrides.onSubmit!("shell", "cancel mid-flight", []);
+  });
+  await vi.waitFor(() => expect(rejectDispatch).toBeTypeOf("function"));
+  await act(async () => {
+    remoteOverrides.onStop!("shell");
+  });
   machineDown = unreachable;
-  await render();
-  machineDown = undefined;
-  await sendTransport("Fix the tests");
-  for (let i = 0; i < 4; i++) await settle();
-  expect(commands.map((command) => command.type)).toEqual(["create", "send"]);
-  expect(commands[1]).toMatchObject({ text: "Fix the tests" });
-  expect(container.querySelector("textarea")!.value).toBe("");
+  await act(async () => {
+    rejectDispatch(new Error("Machine is unreachable. No active SSH tunnel."));
+  });
+  await vi.waitFor(() => expect(remoteOverrides.session?.busy).toBe(false));
+  expect(
+    (await readDurableRemoteCommand(projectKey, "env", "host-session", "shell")).command,
+  ).toBeUndefined();
+});
+
+it("does not show a stale saved transcript preview as busy while offline", async () => {
+  lazyHistorySupported = true;
+  openExistingChat({ status: "running", runId: "stale-run" });
+  machineDown = unreachable;
+  const cached = {
+    ...host!,
+    status: "running" as const,
+    runId: "stale-run",
+    history: { revision: host!.revision, totalBlocks: 4, before: 3 },
+    session: { ...host!.session, blocks: [host!.session.blocks.at(-1)!] },
+  };
+  vi.mocked(readRemotePageCache).mockResolvedValue(cached as unknown as RemotePageSnapshot);
+  await renderRemoteProbe();
+  await vi.waitFor(() =>
+    expect(remoteOverrides.sendRefusedReason).toContain("saved transcript preview"),
+  );
+  expect(remoteOverrides.session?.busy).toBe(false);
+});
+
+it("reports an explicit error instead of silently ignoring Stop on a running turn while offline", async () => {
+  openExistingChat({ status: "running", runId: "live-run" });
+  await renderRemoteProbe();
+  expect(remoteOverrides.session?.busy).toBe(true);
+  machineDown = unreachable;
+  await act(async () => notifyRemoteRecovered("env"));
+  await vi.waitFor(() =>
+    expect(remoteOverrides.sendRefusedReason).toContain(
+      "Can’t reach Home server. Reconnect before sending.",
+    ),
+  );
+  await act(async () => {
+    remoteOverrides.onStop!("shell");
+  });
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Could not stop the turn:"));
 });
 
 it("asks to connect the machine when it is not set up on this computer", async () => {
@@ -5286,6 +5369,36 @@ it("uses one connection recovery for blocked conversation and queue reads withou
     "Retain the saved queue",
   ]);
   expect(commands).toEqual([]);
+});
+
+it("suppresses duplicate queue and offline-refusal toasts during a plain unreachable outage", async () => {
+  sharedQueueSupported = true;
+  hostQueue = {
+    messages: [{ id: "saved", text: "Retain the saved queue", attachments: [] }],
+    revision: 1,
+    status: "paused",
+  };
+  openExistingChat();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await renderRemoteProbe();
+    machineDown = "Machine is unreachable";
+    await act(async () => notifyRemoteRecovered("env"));
+    await act(async () => vi.advanceTimersByTimeAsync(20_000));
+    expect(remoteOverrides.sendBlockedReason).toContain("Could not load queued messages");
+    // Plain unreachable failures translate through presentRemoteError; the shared machine notice
+    // must still suppress the duplicate queue toast and offline send-refusal toast.
+    await act(async () => {
+      expect(remoteOverrides.onSubmit!("shell", "Offline message", [])).toBe(false);
+    });
+    expectNoReadNotice();
+    expect(document.body.textContent).not.toContain(
+      "Could not load queued messages. Sending is held",
+    );
+    expect(document.body.querySelector("[data-toast-region]")).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("keeps a timed-out shared queue read quiet through its full grace window before showing the timeout notice", async () => {
@@ -8533,13 +8646,11 @@ slow(
 slow(
   "transport: Stop invalidates reconnect preparation before any conversation or turn is launched",
   async () => {
-    machineDown = unreachable;
-    await render();
     let release!: () => void;
     describeDelay = new Promise<void>((resolve) => {
       release = resolve;
     });
-    machineDown = undefined;
+    await render();
     await type("Stopped while reconnecting");
     await sendTransport("Stopped while reconnecting");
     await whenStopShown();
@@ -10179,24 +10290,35 @@ describe("what the app sends by itself", () => {
 });
 
 describe("a message that was saved before its request", () => {
-  it("goes back to the message list when the owner takes it back while offline", async () => {
-    machineDown = unreachable;
-    await render();
-    await type("Fix the tests");
-    await sendTransport("Fix the tests");
-    const takeBack = () =>
-      [...document.body.querySelectorAll("button")].find(
-        (button) => button.textContent === "Take back",
+  it("goes back to the message list when the owner takes it back while waiting", async () => {
+    openExistingChat();
+    let release!: (value: unknown) => void;
+    budgetGate.rules = [{ label: "App" }];
+    budgetGate.check = () => new Promise((resolve) => (release = resolve));
+    try {
+      await render();
+      await send("Fix the tests");
+      expect(container.querySelector("textarea")?.value).toBe("");
+      machineDown = unreachable;
+      await act(async () => notifyRemoteRecovered("env"));
+      const takeBack = () =>
+        [...document.body.querySelectorAll("button")].find(
+          (button) => button.textContent === "Take back",
+        );
+      await vi.waitFor(() => expect(takeBack()).toBeDefined(), { timeout: 6_000 });
+      await act(async () => takeBack()!.click());
+      await vi.waitFor(() =>
+        expect(container.querySelector("textarea")?.value).toContain("Fix the tests"),
       );
-    await vi.waitFor(() => expect(takeBack()).toBeDefined());
-    await act(async () => takeBack()!.click());
-    await vi.waitFor(() =>
-      expect(container.querySelector("textarea")?.value).toContain("Fix the tests"),
-    );
-    machineDown = undefined;
-    await act(async () => notifyRemoteRecovered("env"));
-    for (let i = 0; i < 4; i++) await settle();
-    expect(commands).toHaveLength(0);
+      await act(async () => release({}));
+      machineDown = undefined;
+      await act(async () => notifyRemoteRecovered("env"));
+      for (let i = 0; i < 4; i++) await settle();
+      expect(commands).toHaveLength(0);
+    } finally {
+      budgetGate.rules = undefined;
+      budgetGate.check = undefined;
+    }
   }, 15_000);
 
   it.each(["the check", "the owner"])(

@@ -177,6 +177,11 @@ function voiceDesktopObservation(action: string) {
     "desktop.find",
     "desktop.screenshot",
     "desktop.wait",
+    "desktop.ocr",
+    "desktop.apps.list",
+    "desktop.files.find",
+    "desktop.monitors.list",
+    "desktop.waitFor",
   ].includes(action);
 }
 
@@ -191,6 +196,7 @@ export function voiceDesktopInputAction(action: string) {
     "desktop.window",
     "desktop.pointer",
     "desktop.open",
+    "desktop.system",
   ].includes(action);
 }
 export function voiceThreadToolAllowed(family: string, action: string) {

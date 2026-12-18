@@ -144,6 +144,7 @@ export function createHttpRuntime(
     | "conversationPreviews"
     | "headlessPages"
     | "sharedBrowser"
+    | "studio"
     | "devServers"
     | "diagnostics"
     | "bykitUpdater"

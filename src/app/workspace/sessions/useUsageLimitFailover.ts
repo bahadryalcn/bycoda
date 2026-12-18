@@ -40,6 +40,7 @@ export interface UsageLimitFailoverDeps {
     harness: HarnessId,
     model: string,
     accountId?: string,
+    options?: { skipSwitchRow?: boolean },
   ) => Promise<void>;
   onSubmit: (...args: Parameters<Submit>) => unknown;
 }
@@ -179,8 +180,10 @@ async function runFailover(
     );
     return;
   }
-  say(t("Usage limit reached. Continuing on {p0}.", { p0: targetLabel(target) }));
-  await onModelChange(session.id, target.harness, target.model, target.providerAccountId);
+  say(t("Continuing on {p0}.", { p0: targetLabel(target) }));
+  await onModelChange(session.id, target.harness, target.model, target.providerAccountId, {
+    skipSwitchRow: true,
+  });
   const switched = sessionsRef.current.find((entry) => entry.id === session.id);
   // A refused switch already said why in the transcript; never resend on the limited account.
   // The model id is normalized by the pick, so provider and account identify the switch.

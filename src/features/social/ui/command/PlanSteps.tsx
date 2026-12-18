@@ -33,7 +33,14 @@ export function PlanSteps({
   const approvalDisabled = busy || disabled;
   const waitReason = approvalDisabled ? t("Wait for the current action to finish.") : undefined;
   return (
-    <Surface as="section" variant="card" className="command-plan" aria-label={t("Plan")}>
+    <Surface
+      as="section"
+      variant="card"
+      frame="card"
+      radius="card"
+      className="command-plan"
+      aria-label={t("Plan")}
+    >
       <ol className="command-steps">
         {plan.steps.map((step) => {
           const result = results[step.id];

@@ -1,10 +1,12 @@
 import { Activity, useMemo, type ComponentType } from "react";
 import { socialClient } from "../../model/socialClient";
 import { AccountsScreen } from "../accounts/AccountsScreen";
+import { AnalyticsScreen } from "../analytics/AnalyticsScreen";
 import { AudienceScreen } from "../audience/AudienceScreen";
 import { CommandScreen } from "../command/CommandScreen";
 import { ContentScreen } from "../content/ContentScreen";
 import { InboxScreen } from "../inbox/InboxScreen";
+import { StudioScreen } from "../studio/StudioScreen";
 import {
   SOCIAL_SCREEN_IDS,
   type SocialScreenId,
@@ -15,8 +17,10 @@ import {
 const SCREENS: Record<Exclude<SocialScreenId, "live">, ComponentType<SocialScreenProps>> = {
   command: CommandScreen,
   content: ContentScreen,
-  audience: AudienceScreen,
   inbox: InboxScreen,
+  analytics: AnalyticsScreen,
+  audience: AudienceScreen,
+  studio: StudioScreen,
   accounts: AccountsScreen,
 };
 

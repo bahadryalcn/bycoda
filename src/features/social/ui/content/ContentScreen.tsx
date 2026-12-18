@@ -1,42 +1,42 @@
 import { redactDiagnosticText } from "@bycoda/account-contracts";
-import { InlineError } from "../../../../shared/ui/InlineError";
+import { useState } from "react";
+import { formatDate, t } from "../../../../shared/i18n";
+import { Button } from "../../../../shared/ui/Button";
+import { useConfirm } from "../../../../shared/ui/ConfirmDialog";
+import { CollectionFooter } from "../../../../shared/ui/ContinuousList";
+import { ArrowLeft, ChevronLeft, ChevronRight, Plus } from "../../../../shared/ui/icons";
+import { InlineError, InlineMessage } from "../../../../shared/ui/InlineError";
+import { SegmentedControl } from "../../../../shared/ui/SegmentedControl";
 import { Skeleton } from "../../../../shared/ui/Skeleton";
 import { SkeletonList } from "../../../../shared/ui/SkeletonList";
 import { Text } from "../../../../shared/ui/Text";
-import { useMemo, useState } from "react";
-import { formatDate, t } from "../../../../shared/i18n";
-import { useConfirm } from "../../../../shared/ui/ConfirmDialog";
-import { Button } from "../../../../shared/ui/Button";
-import { CollectionFooter } from "../../../../shared/ui/ContinuousList";
-import { ChevronLeft, ChevronRight, Plus } from "../../../../shared/ui/icons";
-import { InlineMessage } from "../../../../shared/ui/InlineError";
-import { SegmentedControl } from "../../../../shared/ui/SegmentedControl";
 import { useSocialMediaEditor } from "../../hooks/useSocialMediaEditor";
-import type { SocialCampaign } from "../../model/social";
-import { EmptyHint } from "../common/EmptyHint";
-import { DisabledReason, gateProps, type ActionGate } from "../common/DisabledReason";
-import { postHasLockingJob } from "./contentGate";
-import type { SocialScreenProps } from "../shell/screens";
-import { ContentCalendar } from "./ContentCalendar";
-import { ContentEditor, type EditorOutcome } from "./ContentEditor";
-import { ContentList, type ContentListStatus } from "./ContentList";
-import { ContentProgramReview } from "./ContentProgramReview";
+import type { SocialCampaign, SocialJob } from "../../model/social";
 import { localDateTimeInput } from "../../model/socialProgramForm";
 import { socialQueryScope } from "../../model/socialQuery";
+import { DisabledReason, gateProps, type ActionGate } from "../common/DisabledReason";
+import { EmptyHint } from "../common/EmptyHint";
+import type { SocialContentTarget, SocialScreenProps } from "../shell/screens";
 import {
   calendarEntries,
   dayKey,
   monthCells,
   shiftMonth,
   shiftWeek,
-  weekDays,
   visibleRange,
+  weekDays,
   type CalendarView,
 } from "./calendarModel";
+import { ContentCalendar } from "./ContentCalendar";
 import { draftFromCampaign, emptyDraft } from "./contentDraft";
+import { ContentEditor, type EditorOutcome } from "./ContentEditor";
+import { postHasLockingJob } from "./contentGate";
+import { ContentList, type ContentListStatus } from "./ContentList";
+import { ContentProgramReview } from "./ContentProgramReview";
+import { PostInspector } from "./PostInspector";
+import { PublishedPostsView } from "./PublishedPostsView";
 import { useContentData } from "./useContentData";
 import { useContentDraft } from "./useContentDraft";
-import { SnapchatContentList } from "./SnapchatContentList";
 import "./content.css";
 
 const OUTCOME_TEXT: Record<EditorOutcome, () => string> = {
@@ -53,18 +53,48 @@ type ContentView = {
   statusFilter: ContentListStatus;
 };
 
-/** Content: calendar or list of posts, and one editor for new and saved posts. */
+function parseContentTarget(target: unknown): SocialContentTarget | undefined {
+  if (!target || typeof target !== "object") return undefined;
+  const candidate = target as Record<string, unknown>;
+  const campaignId = typeof candidate.campaignId === "string" ? candidate.campaignId : undefined;
+  const openNew = candidate.openNew === true ? true : undefined;
+  const view =
+    candidate.view === "week" ||
+    candidate.view === "month" ||
+    candidate.view === "list" ||
+    candidate.view === "published"
+      ? candidate.view
+      : undefined;
+  if (!campaignId && !openNew && !view) return undefined;
+  return { campaignId, openNew, view };
+}
+
+function mergeJobs(primary: SocialJob[], secondary: SocialJob[]): SocialJob[] {
+  if (!secondary.length) return primary;
+  if (!primary.length) return secondary;
+  const seen = new Map<string, SocialJob>();
+  for (const job of primary) seen.set(job.id, job);
+  for (const job of secondary) if (!seen.has(job.id)) seen.set(job.id, job);
+  return [...seen.values()];
+}
+
+/** Content: calendar, list, published receipts, post inspector and one editor for new and saved posts. */
 export function ContentScreen({
   client,
   projectId,
+  projects,
   shellState,
   active,
+  target,
   onNavigate,
 }: SocialScreenProps) {
   const confirmation = useConfirm();
-  const reviewScope = JSON.stringify([...socialQueryScope(client), projectId]);
+  const reviewScope = JSON.stringify([...socialQueryScope(client), projectId ?? ""]);
   const [programReview, setProgramReview] = useState<{ scope: string; id: string }>();
   const reviewId = programReview?.scope === reviewScope ? programReview.id : undefined;
+  const [inspected, setInspected] = useState<{ scope: string; id: string }>();
+  const inspectedId = inspected?.scope === reviewScope ? inspected.id : undefined;
+  const [seenTarget, setSeenTarget] = useState<unknown>();
   const editor = useSocialMediaEditor(client);
   const [initialView] = useState<ContentView>(() => ({
     view: "week",
@@ -84,27 +114,54 @@ export function ContentScreen({
       ...current,
       [reviewScope]: { ...(current[reviewScope] ?? initialView), ...patch },
     }));
+  const workspace = useContentDraft(client, projectId);
+  const { draft, setDraft, open, setOpen, notice, setNotice, dirty } = workspace;
+
+  const parsedTarget = parseContentTarget(target);
+  if (target !== seenTarget) {
+    setSeenTarget(target);
+    if (parsedTarget?.view) {
+      updateView({ view: parsedTarget.view });
+    }
+    if (parsedTarget?.campaignId) {
+      setInspected({ scope: reviewScope, id: parsedTarget.campaignId });
+    } else if (parsedTarget?.view) {
+      setInspected(undefined);
+    }
+    if (parsedTarget?.openNew) {
+      if (projectId) {
+        setNotice(undefined);
+        if (!dirty) workspace.loadDraft(emptyDraft());
+        setOpen(true);
+      } else {
+        setNotice({ tone: "warning", text: t("Choose a project first.") });
+      }
+    }
+  }
+
+  const isCalendarView = view === "week" || view === "month";
   // The calendar asks the Host for the posts scheduled in the days it shows, not for the newest pages.
   const data = useContentData(
     client,
     projectId,
-    active && !!projectId,
-    projectId && view !== "list" ? visibleRange(view, anchor) : undefined,
+    active,
+    isCalendarView ? visibleRange(view, anchor) : undefined,
   );
-  const workspace = useContentDraft(client, projectId);
-  const { draft, setDraft, open, setOpen, notice, setNotice, dirty } = workspace;
   const snapshot = data.snapshot;
   const accounts = snapshot?.accounts ?? [];
   const accountFilter = accounts.some((account) => account.id === selectedAccount)
     ? selectedAccount
     : "";
-  const entries = useMemo(
-    () => calendarEntries(data.scheduledJobs, snapshot?.accounts ?? []),
-    [data.scheduledJobs, snapshot?.accounts],
-  );
+  const allCampaigns = [...(snapshot?.campaigns ?? []), ...data.scheduledCampaigns];
+  const allJobs = mergeJobs(snapshot?.jobs ?? [], data.scheduledJobs);
+  const entries = calendarEntries(data.scheduledJobs, accounts, allCampaigns);
   const findCampaign = (campaignId: string) =>
     snapshot?.campaigns.find((item) => item.id === campaignId) ??
     data.scheduledCampaigns.find((item) => item.id === campaignId);
+  const projectNameMap = projects?.length
+    ? new Map(projects.map((project) => [project.id, project.name]))
+    : undefined;
+
   const newGate: ActionGate = !projectId
     ? { disabled: true, disabledReason: t("Choose a project first.") }
     : !snapshot
@@ -114,7 +171,7 @@ export function ContentScreen({
     draft.campaignId &&
     postHasLockingJob(
       draft.campaignId,
-      [...(snapshot?.jobs ?? []), ...data.scheduledJobs],
+      allJobs,
       snapshot?.campaignStates?.[draft.campaignId],
       snapshot?.campaignLocks?.[draft.campaignId],
     )
@@ -122,6 +179,10 @@ export function ContentScreen({
       : undefined;
 
   const openNew = (day?: number) => {
+    if (!projectId) {
+      setNotice({ tone: "warning", text: t("Choose a project first.") });
+      return;
+    }
     let scheduledAt = "";
     if (day !== undefined) {
       const now = Date.now();
@@ -150,6 +211,12 @@ export function ContentScreen({
     setNotice(undefined);
     workspace.loadDraft(draftFromCampaign(campaign, accounts));
     setOpen(true);
+  };
+  const openInspector = (campaignId: string) => {
+    setInspected({ scope: reviewScope, id: campaignId });
+  };
+  const closeInspector = () => {
+    setInspected(undefined);
   };
   const discard = async () => {
     const confirmed = await confirmation.confirm({
@@ -191,8 +258,9 @@ export function ContentScreen({
   const youtubeAccount =
     youtubeAccounts.find((account) => account.id === accountFilter) ?? youtubeAccounts[0];
   const days = view === "week" ? weekDays(anchor) : monthCells(anchor);
-  const calendarPlaceholder =
-    view === "list" ? null : <ContentCalendar view={view} anchor={anchor} loading />;
+  const calendarPlaceholder = isCalendarView ? (
+    <ContentCalendar view={view} anchor={anchor} loading />
+  ) : null;
   const shift = (step: number) =>
     updateView({ anchor: view === "week" ? shiftWeek(anchor, step) : shiftMonth(anchor, step) });
   const rangeLabel =
@@ -200,30 +268,34 @@ export function ContentScreen({
       ? `${formatDate(days[0]!, { day: "numeric", month: "short" })} – ${formatDate(days[6]!, { day: "numeric", month: "short" })}`
       : formatDate(anchor, { month: "long", year: "numeric" });
 
-  const collectionErrors = projectId
-    ? [
-        {
-          cause: data.refreshError,
-          title: t("Could not refresh posts."),
-          retry: data.retrySnapshot,
-        },
-        {
-          cause: data.programsError,
-          title: t("Could not load repeating programs."),
-          retry: data.retryPrograms,
-        },
-        {
-          cause: view !== "list" ? data.scheduledError : undefined,
-          title: t("Could not load scheduled posts."),
-          retry: data.retryScheduled,
-        },
-      ]
-    : [];
+  const collectionErrors = [
+    {
+      cause: data.refreshError,
+      title: t("Could not refresh posts."),
+      retry: data.retrySnapshot,
+    },
+    {
+      cause: data.programsError,
+      title: t("Could not load repeating programs."),
+      retry: data.retryPrograms,
+    },
+    {
+      cause: isCalendarView ? data.scheduledError : undefined,
+      title: t("Could not load scheduled posts."),
+      retry: data.retryScheduled,
+    },
+  ];
+
+  const inspectedCampaign = inspectedId ? findCampaign(inspectedId) : undefined;
+  const showingInspector = Boolean(inspectedId) && !data.error && !loading;
+  const editorProjectId =
+    projectId ?? (draft.campaignId ? findCampaign(draft.campaignId)?.projectIds[0] : undefined);
+
   return (
     <section className="content-screen">
-      {!isEmpty || youtubeAccount ? (
+      {!showingInspector && (!isEmpty || youtubeAccount) ? (
         <div className="content-toolbar">
-          {!isEmpty && projectId && !data.error ? (
+          {!isEmpty && !data.error ? (
             <SegmentedControl
               label={t("View")}
               selectionRole="radio"
@@ -232,11 +304,12 @@ export function ContentScreen({
                 { value: "week", label: t("Week") },
                 { value: "month", label: t("Month") },
                 { value: "list", label: t("List") },
+                { value: "published", label: t("Published") },
               ]}
               onValueChange={(value) => updateView({ view: value as CalendarView })}
             />
           ) : null}
-          {!isEmpty && projectId && !data.error && view !== "list" ? (
+          {!isEmpty && !data.error && isCalendarView ? (
             <div className="content-range">
               <Button
                 variant="ghost"
@@ -264,7 +337,7 @@ export function ContentScreen({
             </div>
           ) : null}
           <span className="content-toolbar-primary">
-            {youtubeAccount ? (
+            {youtubeAccount && view !== "published" ? (
               <Button
                 variant="secondary"
                 size="sm"
@@ -275,7 +348,7 @@ export function ContentScreen({
                 {t("Videos and playlists")}
               </Button>
             ) : null}
-            {!isEmpty && projectId ? (
+            {!isEmpty ? (
               <DisabledReason
                 variant="primary"
                 size="sm"
@@ -325,13 +398,7 @@ export function ContentScreen({
           </InlineError>
         ) : null,
       )}
-      {!projectId ? (
-        <EmptyHint
-          illustration="no-projects"
-          title={t("No project selected")}
-          message={t("Choose a project at the top to see its posts.")}
-        />
-      ) : data.error ? (
+      {data.error ? (
         <InlineError
           details={redactDiagnosticText(data.error.message)}
           retry={{ onRetry: data.retrySnapshot ?? data.refetch, label: t("Try again") }}
@@ -344,13 +411,50 @@ export function ContentScreen({
           label={t("Loading posts…")}
           className="flex-1"
           placeholder={
-            view === "list" ? (
-              <SkeletonList leading="icon" lines={2} rows={5} trailing="text" framed seed={9} />
-            ) : (
+            isCalendarView ? (
               calendarPlaceholder
+            ) : (
+              <SkeletonList leading="icon" lines={2} rows={5} trailing="text" framed seed={9} />
             )
           }
         />
+      ) : showingInspector ? (
+        inspectedCampaign ? (
+          <PostInspector
+            key={inspectedCampaign.id}
+            client={client}
+            campaign={inspectedCampaign}
+            jobs={allJobs}
+            accounts={accounts}
+            policies={snapshot?.policies}
+            hostState={snapshot?.campaignStates?.[inspectedCampaign.id]}
+            hostLock={snapshot?.campaignLocks?.[inspectedCampaign.id]}
+            projects={projectNameMap}
+            shellState={shellState}
+            canEditProject={Boolean(projectId ?? inspectedCampaign.projectIds[0])}
+            onBack={closeInspector}
+            onEdit={openCampaign}
+            onChanged={data.refetch}
+          />
+        ) : (
+          <div className="content-inspector">
+            <div className="content-inspector-header">
+              <Button
+                variant="ghost"
+                size="sm"
+                startIcon={<ArrowLeft className="icon-sm" aria-hidden />}
+                onClick={closeInspector}
+              >
+                {t("Back")}
+              </Button>
+            </div>
+            <EmptyHint
+              illustration="inbox-empty"
+              title={t("Post not found")}
+              message={t("This post is not in the loaded posts for this view.")}
+            />
+          </div>
+        )
       ) : isEmpty ? (
         <EmptyHint
           illustration="inbox-empty"
@@ -370,6 +474,7 @@ export function ContentScreen({
               campaignStates={snapshot?.campaignStates}
               accounts={accounts}
               programs={data.programs}
+              projects={!projectId ? projectNameMap : undefined}
               accountFilter={accountFilter}
               statusFilter={statusFilter}
               onAccountFilter={(accountFilter) => updateView({ accountFilter })}
@@ -381,25 +486,34 @@ export function ContentScreen({
                 const campaign = findCampaign(campaignId);
                 if (campaign) openCampaign(campaign);
               }}
+              onInspect={openInspector}
+            />
+          ) : view === "published" && snapshot ? (
+            <PublishedPostsView
+              client={client}
+              snapshot={snapshot}
+              projectId={projectId}
+              projects={!projectId ? projectNameMap : undefined}
+              shellState={shellState}
+              active={active}
+              onInspect={openInspector}
+              onNavigate={onNavigate}
             />
           ) : data.scheduledLoading ? (
             <Skeleton delay={false} label={t("Loading…")} placeholder={calendarPlaceholder} />
           ) : data.scheduledUnavailable ? null : (
             <ContentCalendar
-              view={view}
+              view={view === "month" ? "month" : "week"}
               anchor={anchor}
               entries={entries}
               onPickDay={(day) => openNew(day)}
-              onOpen={(campaignId) => {
-                const campaign = findCampaign(campaignId);
-                if (campaign) openCampaign(campaign);
-              }}
+              onOpen={openInspector}
             />
           )}
         </>
       )}
-      {/* Older pages only matter to the list; the calendar already holds everything scheduled in its days. */}
-      {view === "list" && data.moreError ? (
+      {/* Older pages only matter to the list and published views; the calendar already holds everything scheduled in its days. */}
+      {!showingInspector && (view === "list" || view === "published") && data.moreError ? (
         <InlineError
           details={redactDiagnosticText(data.moreError)}
           retry={{ onRetry: data.loadMore, label: t("Try again") }}
@@ -408,34 +522,18 @@ export function ContentScreen({
         </InlineError>
       ) : (
         <CollectionFooter
-          hasMore={view === "list" && data.hasMore}
+          hasMore={!showingInspector && (view === "list" || view === "published") && data.hasMore}
           loading={data.loadingMore}
           onLoadMore={data.loadMore}
         />
       )}
-      {projectId && snapshot ? (
-        <SnapchatContentList
-          key={reviewScope}
-          client={client}
-          accounts={accounts.filter(
-            (account) =>
-              account.platform === "snapchat" &&
-              account.accountType === "public_profile" &&
-              account.grants[projectId]?.includes("read"),
-          )}
-          capabilities={snapshot.capabilities}
-          executorId={snapshot.executorId}
-          projectId={projectId}
-          disabled={!active || !shellState.hostOnline || shellState.unreachable}
-        />
-      ) : null}
-      {open && projectId ? (
+      {open && editorProjectId ? (
         <ContentEditor
           key={workspace.key}
           client={client}
           editor={editor}
           snapshot={snapshot}
-          projectId={projectId}
+          projectId={editorProjectId}
           shell={shellState}
           draft={draft}
           onDraft={setDraft}
@@ -452,7 +550,7 @@ export function ContentScreen({
           onNavigate={onNavigate}
         />
       ) : null}
-      {reviewId && active && projectId ? (
+      {reviewId && active ? (
         <ContentProgramReview
           key={`${reviewScope}:${reviewId}`}
           id={reviewId}

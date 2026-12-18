@@ -392,7 +392,7 @@ function Fixture() {
     inSplit: params.has("split"),
     remoteSessionStarted: workspaceStatus || (params.has("workspaceChips") && turns > 0),
     sendBlockedReason: params.has("send-blocked")
-      ? t("Can’t reach {p0}. Send reconnects first.", { p0: "Host" })
+      ? t("Can’t reach {p0}. Reconnect before sending.", { p0: "Host" })
       : undefined,
     sendRefusedReason: params.has("send-refused")
       ? "The latest messages have not loaded from the machine yet."

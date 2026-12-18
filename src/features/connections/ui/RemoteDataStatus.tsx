@@ -17,7 +17,7 @@ import { sanitizeConnectionError } from "../model/connectionReason";
 import {
   classifyRemoteError,
   describeRemoteError,
-  isConnectionFailure,
+  isConnectionOrConnectingError,
   isTransientTransportError,
 } from "../model/remoteFailure";
 import { useGracedFailure } from "../model/transientFailure";
@@ -92,13 +92,9 @@ export function RemoteDataStatus({
   if (phase === "loading" && !loadingShown && !machineName) return null;
   if (presentation === "indicator" && needsAttention && !machineName) return null;
   // A machine-level notice cannot explain a failed data/service operation.
-  if (
-    !machineName &&
-    ((connectionIssueHandled && !failure) ||
-      (failure &&
-        isConnectionFailure(failure) &&
-        (connectionIssueHandled || sharedConnectionIssue)))
-  )
+  const handled = connectionIssueHandled || sharedConnectionIssue;
+  const connectionError = !!state.error && isConnectionOrConnectingError(state.error);
+  if ((presentation === "notice" || !machineName) && handled && (!failure || connectionError))
     return null;
   const dataLabel = label ?? t("conversation");
   // The classified, localized reason; the raw transport text stays behind Details.

@@ -63,6 +63,12 @@ export type SessionStartPorts = {
     harness: HostSession["session"]["harness"],
     providerAccountId: string,
   ): Promise<string | undefined>;
+  /** Refusal message when the target account has reached its usage limit. */
+  checkQuota?(
+    harness: HostSession["session"]["harness"],
+    model: string,
+    providerAccountId?: string,
+  ): Promise<string | undefined>;
   /** Creates the conversation and sends its first message as one accepted command. */
   create(command: CreateCommand, author: SessionMessageAuthor): Promise<{ sessionId: string }>;
   link(sessionId: string): Promise<string | undefined>;
@@ -123,6 +129,8 @@ export async function startSession(
     // The starter's account belongs to its provider; another provider uses its default one.
     providerAccountId = session.providerAccountId;
   }
+  const quotaRefusal = await ports.checkQuota?.(harness, model, providerAccountId);
+  if (quotaRefusal) throw new Error(quotaRefusal);
   const commandId = `session_start_${createHash("sha256")
     .update(JSON.stringify([principal.projectId, principal.sessionId, input.requestId]))
     .digest("hex")}`;

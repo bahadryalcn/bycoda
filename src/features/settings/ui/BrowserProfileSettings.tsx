@@ -5,6 +5,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { hostToolRequest, hostToolSupports } from "../../connections/public/hostFeatureClient";
 import { toolPreferences } from "../../host-tools/public/toolPreferences";
 import { t, useLocale } from "../../../shared/i18n";
+import { StatusBadge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
 import { LoadingText } from "../../../shared/ui/LoadingText";
@@ -21,6 +22,8 @@ type State = {
   agentAccess: boolean;
   /** Absent on Hosts without `browser.settings.v1`. */
   agentScripts?: boolean;
+  /** Absent on older Hosts; defaults to enabled when omitted. */
+  browserDownloads?: boolean;
   claudeChrome: boolean;
   autoShow: boolean;
   recordingFps: number;
@@ -28,7 +31,7 @@ type State = {
   localSignIn?: boolean;
   defaultProfileId: string | null;
   developmentProfileId?: string | null;
-  profiles: { id: string; name: string; agents: boolean }[];
+  profiles: { id: string; name: string; kind?: "snapshot" | "persistent"; agents: boolean }[];
 };
 
 /** Mirrors the Host's initial browser settings (`host/browser/browser-profiles.ts`). */
@@ -118,7 +121,22 @@ export function BrowserProfileSettings() {
     };
   }, [retry]);
 
-  if (!isTauri()) return null;
+  if (!isTauri()) {
+    return (
+      <Group title={t("Browser behavior")} layout="full">
+        <Row
+          id="browser-downloads"
+          label={t("Allow browser downloads")}
+          descriptionVisible
+          description={t(
+            "Allow the integrated browser to download generated media and files safely. Turn off to block all browser downloads.",
+          )}
+        >
+          <Toggle label={t("Allow browser downloads")} on={true} disabled onChange={() => {}} />
+        </Row>
+      </Group>
+    );
+  }
 
   const update = async (action: string, value: unknown) => {
     const updated = await requestProfiles("update", { action, value });
@@ -321,7 +339,18 @@ export function BrowserProfileSettings() {
             {state.profiles.map((profile) => (
               <Row
                 key={profile.id}
-                label={profile.name}
+                label={
+                  profile.kind === "persistent" ? (
+                    <span className="inline-flex items-center gap-2">
+                      <span>{profile.name}</span>
+                      <StatusBadge status="done" size="xs">
+                        {t("Persistent")}
+                      </StatusBadge>
+                    </span>
+                  ) : (
+                    profile.name
+                  )
+                }
                 descriptionVisible
                 description={t("Control whether agents can use this profile.")}
               >
@@ -443,6 +472,22 @@ export function BrowserProfileSettings() {
               on={scriptsSupported && state.agentScripts === true}
               disabled={busy || !scriptsSupported}
               onChange={saveAgentScripts}
+            />
+          </Row>
+          <Row
+            id="browser-downloads"
+            label={t("Allow browser downloads")}
+            descriptionVisible
+            description={t(
+              "Allow the integrated browser to download generated media and files safely. Turn off to block all browser downloads.",
+            )}
+          >
+            {savingIndicator("setBrowserDownloads")}
+            <Toggle
+              label={t("Allow browser downloads")}
+              on={state.browserDownloads ?? true}
+              disabled={busy}
+              onChange={(next) => save("setBrowserDownloads", next)}
             />
           </Row>
           <Row

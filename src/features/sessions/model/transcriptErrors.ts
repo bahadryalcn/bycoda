@@ -58,6 +58,34 @@ function precedingEchoIndex(
   return undefined;
 }
 
+/** Find an immediately following plain system or warning-prefixed echo of the error notice. */
+function followingEchoIndex(
+  blocks: readonly Block[],
+  errorIndex: number,
+  hidden: ReadonlySet<number>,
+  summaryText: string,
+  rawText: string,
+): number | undefined {
+  for (let i = errorIndex + 1; i < blocks.length; i += 1) {
+    if (hidden.has(i)) continue;
+    const next = blocks[i];
+    if (
+      next.role === "reasoning" ||
+      (next.role === "assistant" && !next.text.trim() && !next.tool && !next.agentRun)
+    ) {
+      continue;
+    }
+    if (!isPlainErrorEchoCandidate(next)) return undefined;
+    // Only collapse a trailing assistant block when it carries an explicit warning/error prefix,
+    // so genuine assistant prose quoting the error text stays visible.
+    if (next.role === "assistant" && !ERROR_ECHO_PREFIX.test(next.text.trim())) return undefined;
+    const normalized = normalizeErrorEcho(next.text);
+    if (normalized && (normalized === summaryText || normalized === rawText)) return i;
+    return undefined;
+  }
+  return undefined;
+}
+
 /** Keep each submitted attempt and show the latest notice for a repeated weekly reset. */
 export function collapseTranscriptErrors(blocks: Block[]): Block[] {
   const seen = new Set<string>();
@@ -87,6 +115,14 @@ export function collapseTranscriptErrors(blocks: Block[]): Block[] {
       normalizeErrorEcho(block.text),
     );
     if (echo !== undefined) hidden.add(echo);
+    const trailingEcho = followingEchoIndex(
+      blocks,
+      index,
+      hidden,
+      normalizeErrorEcho(message.summary ?? block.text),
+      normalizeErrorEcho(block.text),
+    );
+    if (trailingEcho !== undefined) hidden.add(trailingEcho);
     const reset = message.weekly && message.summary?.match(/^resets\s+(.+)/i)?.[1];
     if (reset) {
       if (weekly?.reset === reset) hidden.add(weekly.index);

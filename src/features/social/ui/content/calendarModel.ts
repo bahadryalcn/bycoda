@@ -1,6 +1,12 @@
-import type { SocialAccount, SocialJob, SocialPlatform } from "../../model/social";
+import type {
+  SocialAccount,
+  SocialCampaign,
+  SocialJob,
+  SocialMedia,
+  SocialPlatform,
+} from "../../model/social";
 
-export type CalendarView = "week" | "month" | "list";
+export type CalendarView = "week" | "month" | "list" | "published";
 
 export type CalendarEntry = {
   id: string;
@@ -9,8 +15,24 @@ export type CalendarEntry = {
   status: SocialJob["status"];
   accountId: string;
   platform: SocialPlatform | undefined;
+  platforms?: SocialPlatform[];
+  thumbnailUrl?: string;
+  targetCount?: number;
   text: string;
 };
+
+const STATUS_PRIORITY: Record<SocialJob["status"], number> = {
+  failed: 5,
+  review: 4,
+  running: 3,
+  queued: 2,
+  succeeded: 1,
+  cancelled: 0,
+};
+
+function firstImageUrl(media: SocialMedia[] | undefined): string | undefined {
+  return media?.find((item) => item.kind === "image" && item.url)?.url;
+}
 
 /** Local midnight of the day that contains `ms`. */
 export function startOfDay(ms: number): number {
@@ -51,7 +73,7 @@ export function monthCells(anchor: number, weekStart: 0 | 1 = 1): number[] {
  * local midnight after the last visible day. Built from local dates, not 24 h steps, so DST days stay whole.
  */
 export function visibleRange(
-  view: Exclude<CalendarView, "list">,
+  view: "week" | "month",
   anchor: number,
   weekStart: 0 | 1 = 1,
 ): { from: number; to: number } {
@@ -73,20 +95,65 @@ export function shiftMonth(anchor: number, months: number): number {
   return target.getTime();
 }
 
-/** Publish jobs that belong to a campaign, one entry per variant job. */
-export function calendarEntries(jobs: SocialJob[], accounts: SocialAccount[]): CalendarEntry[] {
-  return jobs
+/**
+ * Publish jobs that belong to a campaign, grouped by campaign + local day + minute into one card
+ * carrying all target platforms, worst status and first image thumbnail.
+ */
+export function calendarEntries(
+  jobs: SocialJob[],
+  accounts: SocialAccount[],
+  campaigns?: SocialCampaign[],
+): CalendarEntry[] {
+  const accountsById = new Map(accounts.map((account) => [account.id, account]));
+  const campaignsById = new Map((campaigns ?? []).map((campaign) => [campaign.id, campaign]));
+  const sorted = jobs
     .filter((job) => job.kind === "publish" && job.campaignId)
-    .map((job) => ({
-      id: job.id,
-      campaignId: job.campaignId!,
-      at: job.scheduledAt,
-      status: job.status,
-      accountId: job.accountId,
-      platform: accounts.find((account) => account.id === job.accountId)?.platform,
-      text: job.payload.text,
-    }))
-    .sort((a, b) => a.at - b.at);
+    .sort((a, b) => a.scheduledAt - b.scheduledAt);
+  const groups = new Map<string, SocialJob[]>();
+  for (const job of sorted) {
+    const key = `${job.campaignId}::${dayKey(job.scheduledAt)}::${Math.floor(job.scheduledAt / 60_000)}`;
+    const bucket = groups.get(key);
+    if (bucket) bucket.push(job);
+    else groups.set(key, [job]);
+  }
+  const entries: CalendarEntry[] = [];
+  for (const group of groups.values()) {
+    const first = group[0]!;
+    const campaignId = first.campaignId!;
+    const platforms = [
+      ...new Set(
+        group
+          .map((job) => accountsById.get(job.accountId)?.platform)
+          .filter((platform): platform is SocialPlatform => platform !== undefined),
+      ),
+    ];
+    let status = first.status;
+    for (const job of group) {
+      if ((STATUS_PRIORITY[job.status] ?? 0) > (STATUS_PRIORITY[status] ?? 0)) status = job.status;
+    }
+    const textJob = group.find((job) => job.payload.text.trim().length > 0) ?? first;
+    const campaign = campaignsById.get(campaignId);
+    const thumbnailUrl =
+      campaign?.variants
+        .map((variant) => firstImageUrl(variant.media))
+        .find((url): url is string => url !== undefined) ??
+      group
+        .map((job) => firstImageUrl(job.payload.media))
+        .find((url): url is string => url !== undefined);
+    entries.push({
+      id: first.id,
+      campaignId,
+      at: first.scheduledAt,
+      status,
+      accountId: first.accountId,
+      platform: platforms[0],
+      platforms,
+      ...(thumbnailUrl ? { thumbnailUrl } : {}),
+      targetCount: group.length,
+      text: textJob.payload.text,
+    });
+  }
+  return entries.sort((a, b) => a.at - b.at);
 }
 
 /** Entries grouped by local day, each day in time order. */

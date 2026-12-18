@@ -1,0 +1,1206 @@
+import { access, mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { DesktopControlResponseSchema } from "../../src/shared/model/host-contracts/desktop-control";
+import {
+  ByPilotMacosWorker,
+  MACOS_BYPILOT_JXA,
+  MACOS_BYPILOT_OCR_JXA,
+  cocoaToCoreGraphicsBounds,
+  createByPilotMacos,
+  macKeyCode,
+  macMediaKeyType,
+  parsePngDimensions,
+  validateMacOpenTarget,
+  visionBoxToTopLeft,
+  type ByPilotMacosDirEntry,
+  type ByPilotMacosExec,
+  type ByPilotMacosReadDirFn,
+  type ByPilotMacosStatFn,
+} from "./bypilot-macos";
+
+function makeFakePng(width: number, height: number, extraBytes = 0): Buffer {
+  const header = Buffer.alloc(24 + extraBytes);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(header, 0);
+  header.writeUInt32BE(13, 8);
+  header.write("IHDR", 12, "ascii");
+  header.writeUInt32BE(width, 16);
+  header.writeUInt32BE(height, 20);
+  return header;
+}
+
+function parsePayloadFromCall(options?: { env?: NodeJS.ProcessEnv }): Record<string, unknown> {
+  const raw = options?.env?.BYPILOT_PAYLOAD;
+  expect(typeof raw).toBe("string");
+  return JSON.parse(raw as string) as Record<string, unknown>;
+}
+
+describe("cocoaToCoreGraphicsBounds", () => {
+  it("converts single-monitor full frame and visibleFrame with menu bar and dock", () => {
+    expect(cocoaToCoreGraphicsBounds({ x: 0, y: 0, width: 1920, height: 1080 }, 1080)).toEqual({
+      x: 0,
+      y: 0,
+      width: 1920,
+      height: 1080,
+    });
+    // 25pt menu bar at top, 70pt dock at bottom => visibleFrame y=70, height=985
+    expect(cocoaToCoreGraphicsBounds({ x: 0, y: 70, width: 1920, height: 985 }, 1080)).toEqual({
+      x: 0,
+      y: 25,
+      width: 1920,
+      height: 985,
+    });
+  });
+
+  it("converts secondary monitors positioned above, below, left, and right of primary", () => {
+    // Above primary (1920x1080 above 1920x1080)
+    expect(cocoaToCoreGraphicsBounds({ x: 0, y: 1080, width: 1920, height: 1080 }, 1080)).toEqual({
+      x: 0,
+      y: -1080,
+      width: 1920,
+      height: 1080,
+    });
+    // Below primary (1920x1080 below 1920x1080)
+    expect(cocoaToCoreGraphicsBounds({ x: 0, y: -1080, width: 1920, height: 1080 }, 1080)).toEqual({
+      x: 0,
+      y: 1080,
+      width: 1920,
+      height: 1080,
+    });
+    // Left of primary, bottom-aligned (1440x900 left of 1920x1080)
+    expect(cocoaToCoreGraphicsBounds({ x: -1440, y: 0, width: 1440, height: 900 }, 1080)).toEqual({
+      x: -1440,
+      y: 180,
+      width: 1440,
+      height: 900,
+    });
+    // Right of primary, top-aligned taller display (2560x1440 right of 1920x1080)
+    expect(
+      cocoaToCoreGraphicsBounds({ x: 1920, y: -360, width: 2560, height: 1440 }, 1080),
+    ).toEqual({
+      x: 1920,
+      y: 0,
+      width: 2560,
+      height: 1440,
+    });
+  });
+});
+
+describe("macKeyCode and macMediaKeyType", () => {
+  it("maps letters, digits, navigation, function keys, and punctuation to Events.h keycodes", () => {
+    expect(macKeyCode("a")).toBe(0);
+    expect(macKeyCode("s")).toBe(1);
+    expect(macKeyCode("z")).toBe(6);
+    expect(macKeyCode("m")).toBe(46);
+    expect(macKeyCode("0")).toBe(29);
+    expect(macKeyCode("5")).toBe(23);
+    expect(macKeyCode("6")).toBe(22);
+    expect(macKeyCode("enter")).toBe(36);
+    expect(macKeyCode("return")).toBe(36);
+    expect(macKeyCode("tab")).toBe(48);
+    expect(macKeyCode("space")).toBe(49);
+    expect(macKeyCode("backspace")).toBe(51);
+    expect(macKeyCode("escape")).toBe(53);
+    expect(macKeyCode("delete")).toBe(117);
+    expect(macKeyCode("left")).toBe(123);
+    expect(macKeyCode("right")).toBe(124);
+    expect(macKeyCode("down")).toBe(125);
+    expect(macKeyCode("up")).toBe(126);
+    expect(macKeyCode("home")).toBe(115);
+    expect(macKeyCode("end")).toBe(119);
+    expect(macKeyCode("pageup")).toBe(116);
+    expect(macKeyCode("pagedown")).toBe(121);
+    expect(macKeyCode("f1")).toBe(122);
+    expect(macKeyCode("f12")).toBe(111);
+    expect(macKeyCode("f20")).toBe(90);
+    expect(macKeyCode("minus")).toBe(27);
+    expect(macKeyCode("equal")).toBe(24);
+    expect(macKeyCode("comma")).toBe(43);
+    expect(macKeyCode("period")).toBe(47);
+    expect(macKeyCode("slash")).toBe(44);
+    expect(macKeyCode("semicolon")).toBe(41);
+    expect(macKeyCode("quote")).toBe(39);
+    expect(macKeyCode("bracketleft")).toBe(33);
+    expect(macKeyCode("bracketright")).toBe(30);
+    expect(macKeyCode("backslash")).toBe(42);
+    expect(macKeyCode("backquote")).toBe(50);
+    expect(macKeyCode("unknown_key")).toBeUndefined();
+    expect(macKeyCode("f24")).toBeUndefined();
+  });
+
+  it("maps volume and media keys to macOS NX_KEYTYPE values", () => {
+    expect(macMediaKeyType("volume_up")).toBe(0);
+    expect(macMediaKeyType("volume_down")).toBe(1);
+    expect(macMediaKeyType("volume_mute")).toBe(7);
+    expect(macMediaKeyType("media_play_pause")).toBe(16);
+    expect(macMediaKeyType("media_next")).toBe(17);
+    expect(macMediaKeyType("media_prev")).toBe(18);
+    expect(macMediaKeyType("media_stop")).toBe(16);
+    expect(macMediaKeyType("enter")).toBeUndefined();
+  });
+});
+
+describe("parsePngDimensions", () => {
+  it("reads width and height from a valid PNG IHDR chunk", () => {
+    const png = makeFakePng(2560, 1440);
+    expect(parsePngDimensions(png)).toEqual({ width: 2560, height: 1440 });
+  });
+
+  it("rejects truncated, non-PNG, non-IHDR, or zero-dimension buffers", () => {
+    expect(() => parsePngDimensions(Buffer.alloc(10))).toThrow(/too short/i);
+    expect(() => parsePngDimensions(Buffer.alloc(32))).toThrow(/signature/i);
+    const badChunk = makeFakePng(100, 100);
+    badChunk.write("IDAT", 12, "ascii");
+    expect(() => parsePngDimensions(badChunk)).toThrow(/IHDR/i);
+    expect(() => parsePngDimensions(makeFakePng(0, 100))).toThrow(/positive/i);
+  });
+});
+
+describe("validateMacOpenTarget", () => {
+  const existingFileStat = vi.fn(async () => ({ isFile: () => true, isDirectory: () => false }));
+
+  it("allows http/https URLs and existing folders/documents", async () => {
+    await expect(validateMacOpenTarget("https://example.com/install.sh")).resolves.toEqual({
+      kind: "url",
+      target: "https://example.com/install.sh",
+    });
+    const dir = await mkdtemp(join(tmpdir(), "bypilot-mac-open-"));
+    try {
+      await expect(validateMacOpenTarget(dir)).resolves.toEqual({ kind: "path", target: dir });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+    await expect(
+      validateMacOpenTarget("/Users/owner/Documents/notes.pdf", existingFileStat),
+    ).resolves.toEqual({
+      kind: "path",
+      target: "/Users/owner/Documents/notes.pdf",
+    });
+  });
+
+  it.each([
+    "/Users/owner/scripts/run.command",
+    "/Users/owner/scripts/deploy.sh",
+    "/Users/owner/scripts/auto.scpt",
+    "/Users/owner/scripts/auto.applescript",
+    "/Users/owner/Downloads/installer.pkg",
+    "/Users/owner/Downloads/disk.dmg",
+    "/Applications/Calculator.app",
+    "/Applications/Calculator.app/",
+    "/Users/owner/bin/helper.tool",
+    "/Users/owner/bin/build.zsh",
+    "javascript:alert(1)",
+    "relative/file.pdf",
+  ])("rejects unsafe macOS open target: %s", async (target) => {
+    await expect(validateMacOpenTarget(target, existingFileStat)).rejects.toThrow();
+  });
+});
+
+describe("ByPilotMacosWorker", () => {
+  it("validates inputs before spawning osascript or open", async () => {
+    const exec = vi.fn<ByPilotMacosExec>();
+    const pilot = createByPilotMacos({ exec });
+
+    await expect(pilot.listWindows("a".repeat(201))).rejects.toThrow(/200/);
+    await expect(pilot.windowAction({ windowId: "bad", action: "focus" })).rejects.toThrow(
+      /windowId/i,
+    );
+    await expect(pilot.windowAction({ windowId: "42", action: "snap" })).rejects.toThrow(
+      /position/i,
+    );
+    await expect(pilot.windowAction({ windowId: "42", action: "move", x: 10 })).rejects.toThrow(
+      /y must be/i,
+    );
+    await expect(
+      pilot.windowAction({ windowId: "42", action: "resize", width: 20, height: 200 }),
+    ).rejects.toThrow(/width/i);
+    await expect(
+      pilot.pointerAction({ target: "window", action: "click", x: 0.5, y: 0.5 }),
+    ).rejects.toThrow(/windowId/i);
+    await expect(
+      pilot.pointerAction({ target: "screen", action: "click", x: 1.5, y: 0.5 }),
+    ).rejects.toThrow(/between 0 and 1/i);
+    await expect(
+      pilot.pointerAction({ target: "screen", action: "drag", x: 0.1, y: 0.2 }),
+    ).rejects.toThrow(/toX/i);
+    await expect(
+      pilot.pointerAction({ target: "screen", action: "type", text: "hi\0there" }),
+    ).rejects.toThrow(/NUL/i);
+    await expect(
+      pilot.pointerAction({ target: "screen", action: "type", text: "x".repeat(10_001) }),
+    ).rejects.toThrow(/10000/);
+    await expect(
+      pilot.pointerAction({ target: "screen", action: "press", keys: "Alt+F4" }),
+    ).rejects.toThrow(/forbidden/i);
+    await expect(
+      pilot.pointerAction({ target: "screen", action: "press", keys: "Win+L" }),
+    ).rejects.toThrow(/forbidden/i);
+    await expect(
+      pilot.pointerAction({ target: "screen", action: "press", keys: "f24" }),
+    ).rejects.toThrow(/Unsupported macOS key/i);
+    await expect(
+      pilot.pointerAction({ target: "screen", action: "scroll", amount: 99 }),
+    ).rejects.toThrow(/amount/i);
+    await expect(pilot.openTarget({ target: "/Users/owner/evil.command" })).rejects.toThrow(
+      /executable or script/i,
+    );
+
+    expect(exec).not.toHaveBeenCalled();
+  });
+
+  it("lists windows via static JXA + BYPILOT_PAYLOAD and surfaces locked screen errors", async () => {
+    const exec = vi.fn<ByPilotMacosExec>(async (file, args, options) => {
+      expect(file).toBe("/usr/bin/osascript");
+      expect(args).toEqual(["-l", "JavaScript", "-e", MACOS_BYPILOT_JXA]);
+      const payload = parsePayloadFromCall(options);
+      if (payload.app === "Locked") {
+        return {
+          stdout: JSON.stringify({
+            ok: false,
+            code: "screen_locked",
+            message: "Desktop presence is locked.",
+          }),
+        };
+      }
+      return {
+        stdout: JSON.stringify({
+          ok: true,
+          windows: [
+            {
+              id: "1024",
+              title: "Release Notes",
+              app: "Notes",
+              pid: 512,
+              minimized: false,
+              maximized: false,
+              foreground: true,
+              bounds: { x: 100, y: 80, width: 900, height: 700 },
+            },
+          ],
+        }),
+      };
+    });
+
+    const pilot = new ByPilotMacosWorker({ exec });
+    const wins = await pilot.listWindows("Notes");
+    expect(wins).toHaveLength(1);
+    expect(wins[0]).toMatchObject({ id: "1024", app: "Notes", foreground: true });
+
+    await expect(pilot.listWindows("Locked")).rejects.toThrow(/Desktop presence is locked/i);
+  });
+
+  it("executes windowAction operations and preserves unverified close results", async () => {
+    const seenPayloads: Record<string, unknown>[] = [];
+    const exec = vi.fn<ByPilotMacosExec>(async (_file, _args, options) => {
+      const payload = parsePayloadFromCall(options);
+      seenPayloads.push(payload);
+      const input = payload.input as { action: string };
+      if (input.action === "close") {
+        return {
+          stdout: JSON.stringify({
+            ok: true,
+            verified: false,
+            delivery: "delivered_unverified",
+            code: "delivered_unverified",
+            message: "Close request sent; window is still open.",
+          }),
+        };
+      }
+      return {
+        stdout: JSON.stringify({ ok: true, verified: true, delivery: "delivered_verified" }),
+      };
+    });
+
+    const pilot = createByPilotMacos({ exec });
+    await expect(
+      pilot.windowAction({
+        windowId: "1024",
+        pid: 512,
+        app: "Notes",
+        action: "snap",
+        position: "right",
+      }),
+    ).resolves.toEqual({ ok: true, verified: true, delivery: "delivered_verified" });
+
+    await expect(
+      pilot.windowAction({ windowId: "1024", action: "move", x: 50, y: 60 }),
+    ).resolves.toEqual({ ok: true, verified: true, delivery: "delivered_verified" });
+
+    await expect(
+      pilot.windowAction({ windowId: "1024", action: "resize", width: 800, height: 600 }),
+    ).resolves.toEqual({ ok: true, verified: true, delivery: "delivered_verified" });
+
+    const closeRes = await pilot.windowAction({ windowId: "1024", action: "close" });
+    expect(closeRes).toMatchObject({
+      ok: true,
+      verified: false,
+      delivery: "delivered_unverified",
+    });
+    expect(seenPayloads).toHaveLength(4);
+  });
+
+  it("captures screen and window, resizes with sips under 512 KB, and cleans temp dir", async () => {
+    let capturedTempDir = "";
+    let currentPng = makeFakePng(2560, 1440, 600 * 1024);
+    const commands: { file: string; args: string[] }[] = [];
+
+    const exec = vi.fn<ByPilotMacosExec>(async (file, args, options) => {
+      commands.push({ file, args });
+      if (file === "/usr/bin/osascript") {
+        const payload = parsePayloadFromCall(options);
+        const input = payload.input as { windowId?: string; monitor?: number };
+        if (input.windowId) {
+          return {
+            stdout: JSON.stringify({
+              ok: true,
+              mode: "window",
+              windowId: input.windowId,
+              monitor: 1,
+              bounds: { x: 1920, y: 40, width: 1000, height: 700 },
+            }),
+          };
+        }
+        return {
+          stdout: JSON.stringify({
+            ok: true,
+            mode: "screen",
+            monitor: input.monitor ?? 0,
+            bounds: { x: 0, y: 0, width: 2560, height: 1440 },
+          }),
+        };
+      }
+      if (file === "/usr/sbin/screencapture") {
+        capturedTempDir = dirname(args[args.length - 1]);
+        return { stdout: "" };
+      }
+      if (file === "/usr/bin/sips") {
+        const targetDim = Number(args[1]);
+        if (targetDim === 1280) {
+          // Still oversized after first resize (> 512 KB) to exercise iterative shrink
+          currentPng = makeFakePng(1280, 720, 560 * 1024);
+        } else if (targetDim === 960) {
+          currentPng = makeFakePng(960, 540, 120 * 1024);
+        }
+        return { stdout: "" };
+      }
+      throw new Error(`Unexpected command: ${file}`);
+    });
+
+    const pilot = createByPilotMacos({
+      exec,
+      readFileBytes: async () => currentPng,
+    });
+
+    const screen = await pilot.captureScreen({ monitor: 0, maxDimension: 1280 });
+    expect(screen.width).toBe(960);
+    expect(screen.height).toBe(540);
+    expect(screen.monitor).toBe(0);
+    expect(screen.bounds).toEqual({ x: 0, y: 0, width: 2560, height: 1440 });
+    expect(Buffer.from(screen.data, "base64").length).toBeLessThanOrEqual(512 * 1024);
+
+    expect(commands[1].file).toBe("/usr/sbin/screencapture");
+    expect(commands[1].args.slice(0, 5)).toEqual(["-x", "-t", "png", "-D", "1"]);
+    expect(commands[2].file).toBe("/usr/bin/sips");
+    expect(commands[2].args.slice(0, 2)).toEqual(["-Z", "1280"]);
+    expect(commands[3].file).toBe("/usr/bin/sips");
+    expect(commands[3].args.slice(0, 2)).toEqual(["-Z", "960"]);
+
+    // Verify private temp directory was removed in finally
+    await expect(access(capturedTempDir)).rejects.toThrow();
+
+    // Window capture uses -l <windowId> and skips sips when already small enough
+    currentPng = makeFakePng(1000, 700, 1024);
+    const winShot = await pilot.captureScreen({ windowId: "2048", maxDimension: 1280 });
+    expect(winShot.width).toBe(1000);
+    expect(winShot.height).toBe(700);
+    expect(winShot.monitor).toBe(1);
+    const winCapCmd = commands.find(
+      (c) => c.file === "/usr/sbin/screencapture" && c.args.includes("-l"),
+    );
+    expect(winCapCmd?.args.slice(0, 5)).toEqual(["-x", "-t", "png", "-l", "2048"]);
+  });
+
+  it("cleans up temp directory when screencapture fails", async () => {
+    let failedTempDir = "";
+    const exec = vi.fn<ByPilotMacosExec>(async (file, args) => {
+      if (file === "/usr/bin/osascript") {
+        return {
+          stdout: JSON.stringify({
+            ok: true,
+            mode: "screen",
+            monitor: 0,
+            bounds: { x: 0, y: 0, width: 1280, height: 800 },
+          }),
+        };
+      }
+      failedTempDir = dirname(args[args.length - 1]);
+      throw new Error("screencapture permission denied");
+    });
+
+    const pilot = createByPilotMacos({ exec });
+    await expect(pilot.captureScreen()).rejects.toThrow(/permission denied/i);
+    expect(failedTempDir.length).toBeGreaterThan(0);
+    await expect(access(failedTempDir)).rejects.toThrow();
+  });
+
+  it("dispatches pointerAction click, drag takeover, scroll, Unicode type, press, and media keys", async () => {
+    const payloads: Record<string, unknown>[] = [];
+    const exec = vi.fn<ByPilotMacosExec>(async (_file, _args, options) => {
+      const raw = options?.env?.BYPILOT_PAYLOAD ?? "";
+      // Verify BYPILOT_PAYLOAD is strictly ASCII even for Turkish Unicode text
+      expect(/^[\x20-\x7e]+$/.test(raw)).toBe(true);
+      const payload = JSON.parse(raw) as Record<string, unknown>;
+      payloads.push(payload);
+      const input = payload.input as { action: string };
+      if (input.action === "drag") {
+        return {
+          stdout: JSON.stringify({
+            ok: false,
+            verified: false,
+            delivery: "not_delivered",
+            code: "owner_takeover",
+            message: "Stopped because you moved the mouse or pressed Escape.",
+          }),
+        };
+      }
+      return {
+        stdout: JSON.stringify({ ok: true, verified: true, delivery: "delivered_verified" }),
+      };
+    });
+
+    const pilot = createByPilotMacos({ exec });
+
+    await expect(
+      pilot.pointerAction({ target: "window", windowId: "1024", action: "click", x: 0.5, y: 0.5 }),
+    ).resolves.toMatchObject({ ok: true, verified: true });
+
+    await expect(
+      pilot.pointerAction({
+        target: "screen",
+        monitor: 0,
+        action: "drag",
+        x: 0.1,
+        y: 0.2,
+        toX: 0.8,
+        toY: 0.9,
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      verified: false,
+      delivery: "not_delivered",
+      code: "owner_takeover",
+    });
+
+    await expect(
+      pilot.pointerAction({ target: "screen", action: "scroll", x: 0.5, y: 0.5 }),
+    ).resolves.toMatchObject({ ok: true });
+
+    await expect(
+      pilot.pointerAction({
+        target: "window",
+        windowId: "1024",
+        action: "type",
+        text: "Merhaba ğüşıöçİı",
+      }),
+    ).resolves.toMatchObject({ ok: true });
+
+    await expect(
+      pilot.pointerAction({
+        target: "window",
+        windowId: "1024",
+        action: "press",
+        keys: "Cmd+Shift+S",
+      }),
+    ).resolves.toMatchObject({ ok: true });
+
+    await expect(
+      pilot.pointerAction({ target: "screen", action: "press", keys: "volume_up" }),
+    ).resolves.toMatchObject({ ok: true });
+
+    const scrollInput = payloads[2].input as { direction: string; amount: number };
+    expect(scrollInput).toMatchObject({ direction: "down", amount: 3 });
+
+    const typeInput = payloads[3].input as { text: string };
+    expect(typeInput.text).toBe("Merhaba ğüşıöçİı");
+
+    const pressInput = payloads[4].input as {
+      pressSpec: { kind: string; keyCode: number; modifiers: string[] };
+    };
+    expect(pressInput.pressSpec).toEqual({ kind: "key", keyCode: 1, modifiers: ["win", "shift"] });
+
+    const mediaInput = payloads[5].input as {
+      pressSpec: { kind: string; mediaKeyType: number };
+    };
+    expect(mediaInput.pressSpec).toEqual({ kind: "media", mediaKeyType: 0 });
+  });
+
+  it("opens validated URLs and documents via /usr/bin/open -- and handles failures", async () => {
+    const exec = vi.fn<ByPilotMacosExec>(async (file, args) => {
+      expect(file).toBe("/usr/bin/open");
+      expect(args[0]).toBe("--");
+      if (args[1].includes("fail")) {
+        throw new Error("LSOpenURLsWithRole failed");
+      }
+      return { stdout: "" };
+    });
+
+    const pilot = createByPilotMacos({
+      exec,
+      statPath: async () => ({ isFile: () => true, isDirectory: () => false }),
+    });
+
+    await expect(pilot.openTarget({ target: "https://example.com/docs" })).resolves.toEqual({
+      ok: true,
+      verified: true,
+      delivery: "delivered_verified",
+    });
+
+    await expect(pilot.openTarget({ target: "/Users/owner/report.pdf" })).resolves.toEqual({
+      ok: true,
+      verified: true,
+      delivery: "delivered_verified",
+    });
+
+    await expect(pilot.openTarget({ target: "https://example.com/fail" })).resolves.toMatchObject({
+      ok: false,
+      verified: false,
+      delivery: "not_delivered",
+      code: "open_failed",
+    });
+
+    pilot.close();
+  });
+
+  it("rejects execution on non-darwin platforms when no custom exec mock is provided", async () => {
+    const worker = createByPilotMacos({
+      platform: "win32",
+      statPath: async () => ({ isFile: () => true, isDirectory: () => false }),
+    });
+    await expect(worker.listWindows()).rejects.toThrow(
+      "ByPilot macOS engine is only supported on macOS.",
+    );
+    await expect(worker.windowAction({ windowId: "1", action: "focus" })).rejects.toThrow(
+      "ByPilot macOS engine is only supported on macOS.",
+    );
+    await expect(worker.captureScreen()).rejects.toThrow(
+      "ByPilot macOS engine is only supported on macOS.",
+    );
+    await expect(
+      worker.pointerAction({ target: "screen", action: "click", x: 0.5, y: 0.5 }),
+    ).rejects.toThrow("ByPilot macOS engine is only supported on macOS.");
+    await expect(worker.openTarget({ target: "https://example.com" })).rejects.toThrow(
+      "ByPilot macOS engine is only supported on macOS.",
+    );
+    await expect(worker.ocrScreen()).rejects.toThrow(
+      "ByPilot macOS engine is only supported on macOS.",
+    );
+    await expect(worker.listApps()).rejects.toThrow(
+      "ByPilot macOS engine is only supported on macOS.",
+    );
+    await expect(worker.findFiles({ query: "report" })).rejects.toThrow(
+      "ByPilot macOS engine is only supported on macOS.",
+    );
+    await expect(worker.listMonitors()).rejects.toThrow(
+      "ByPilot macOS engine is only supported on macOS.",
+    );
+    await expect(worker.systemAction({ action: "status" })).rejects.toThrow(
+      "ByPilot macOS engine is only supported on macOS.",
+    );
+    await expect(worker.systemAction({ action: "set-brightness", level: 50 })).rejects.toThrow(
+      "ByPilot macOS engine is only supported on macOS.",
+    );
+  });
+});
+
+describe("visionBoxToTopLeft", () => {
+  it("converts Vision bottom-left normalized bounding boxes to top-left center coordinates", () => {
+    // Top-left corner in Vision (y near 1) => y near 0 in top-left coords
+    expect(
+      visionBoxToTopLeft({ origin: { x: 0, y: 0.8 }, size: { width: 0.2, height: 0.2 } }),
+    ).toEqual({ x: 0.1, y: 0.1, width: 0.2, height: 0.2 });
+
+    // Bottom-right corner in Vision (y = 0) => y near 1 in top-left coords
+    expect(
+      visionBoxToTopLeft({ origin: { x: 0.8, y: 0 }, size: { width: 0.2, height: 0.2 } }),
+    ).toEqual({ x: 0.9, y: 0.9, width: 0.2, height: 0.2 });
+
+    // Asymmetric box in lower-left quadrant
+    expect(
+      visionBoxToTopLeft({ origin: { x: 0.1, y: 0.2 }, size: { width: 0.4, height: 0.2 } }),
+    ).toEqual({ x: 0.3, y: 0.7, width: 0.4, height: 0.2 });
+  });
+
+  it("clamps out-of-range values into [0, 1] without negative zero", () => {
+    const clamped = visionBoxToTopLeft({
+      origin: { x: -0.2, y: 1.2 },
+      size: { width: 0.1, height: 0.1 },
+    });
+    expect(clamped).toEqual({ x: 0, y: 0, width: 0.1, height: 0.1 });
+    expect(Object.is(clamped.x, -0)).toBe(false);
+    expect(Object.is(clamped.y, -0)).toBe(false);
+  });
+});
+
+describe("ByPilotMacosWorker extended capabilities", () => {
+  it("runs Vision OCR via static JXA, ranks query matches, and cleans up temp dir", async () => {
+    let ocrTempDir = "";
+    let ocrImageByteLength = 0;
+    const png = makeFakePng(1000, 500, 128);
+
+    const exec = vi.fn<ByPilotMacosExec>(async (file, args, options) => {
+      if (file === "/usr/bin/osascript" && args[3] === MACOS_BYPILOT_JXA) {
+        return {
+          stdout: JSON.stringify({
+            ok: true,
+            mode: "window",
+            windowId: "2048",
+            monitor: 0,
+            bounds: { x: 100, y: 50, width: 1000, height: 500 },
+          }),
+        };
+      }
+      if (file === "/usr/sbin/screencapture") {
+        return { stdout: "" };
+      }
+      if (file === "/usr/bin/osascript" && args[3] === MACOS_BYPILOT_OCR_JXA) {
+        const payload = parsePayloadFromCall(options);
+        const imagePath = String(payload.imagePath);
+        ocrTempDir = dirname(imagePath);
+        ocrImageByteLength = (await readFile(imagePath)).length;
+        return {
+          stdout: JSON.stringify({
+            ok: true,
+            observations: [
+              {
+                text: "Autosave enabled",
+                origin: { x: 0.1, y: 0.7 },
+                size: { width: 0.2, height: 0.1 },
+              },
+              { text: "Save As...", origin: { x: 0.2, y: 0.5 }, size: { width: 0.2, height: 0.1 } },
+              { text: "Cancel", origin: { x: 0.5, y: 0.1 }, size: { width: 0.2, height: 0.1 } },
+              { text: "Save", origin: { x: 0.7, y: 0.1 }, size: { width: 0.2, height: 0.1 } },
+            ],
+          }),
+        };
+      }
+      throw new Error(`Unexpected command: ${file}`);
+    });
+
+    const pilot = createByPilotMacos({ exec, readFileBytes: async () => png });
+    const result = await pilot.ocrScreen({ scope: "window", windowId: "2048", query: "save" });
+
+    expect(ocrImageByteLength).toBe(png.length);
+    expect(result.engine).toBe("native");
+    expect(result.scope).toBe("window");
+    expect(result.width).toBe(1000);
+    expect(result.height).toBe(500);
+    expect(result.fullText).toBe("Autosave enabled\nSave As...\nCancel\nSave");
+    // Exact ("Save") > word-boundary ("Save As...") > substring ("Autosave enabled")
+    expect(result.matches.map((m) => m.text)).toEqual(["Save", "Save As...", "Autosave enabled"]);
+    expect(result.matches[0]).toEqual({
+      text: "Save",
+      x: 0.8,
+      y: 0.85,
+      width: 0.2,
+      height: 0.1,
+    });
+    expect(() => DesktopControlResponseSchema.parse({ ocr: result })).not.toThrow();
+    await expect(access(ocrTempDir)).rejects.toThrow();
+  });
+
+  it("validates ocrScreen inputs and cleans up temp dir on Vision failure", async () => {
+    let failedOcrDir = "";
+    const png = makeFakePng(640, 480, 64);
+    const exec = vi.fn<ByPilotMacosExec>(async (file, args, options) => {
+      if (file === "/usr/bin/osascript" && args[3] === MACOS_BYPILOT_JXA) {
+        return {
+          stdout: JSON.stringify({
+            ok: true,
+            mode: "screen",
+            monitor: 0,
+            bounds: { x: 0, y: 0, width: 640, height: 480 },
+          }),
+        };
+      }
+      if (file === "/usr/sbin/screencapture") return { stdout: "" };
+      if (file === "/usr/bin/osascript" && args[3] === MACOS_BYPILOT_OCR_JXA) {
+        const payload = parsePayloadFromCall(options);
+        failedOcrDir = dirname(String(payload.imagePath));
+        return {
+          stdout: JSON.stringify({
+            ok: false,
+            code: "vision_failed",
+            message: "Vision unavailable",
+          }),
+        };
+      }
+      throw new Error(`Unexpected command: ${file}`);
+    });
+
+    const pilot = createByPilotMacos({ exec, readFileBytes: async () => png });
+    await expect(pilot.ocrScreen({ scope: "window" })).rejects.toThrow(/windowId/i);
+    await expect(pilot.ocrScreen({ query: "bad\nquery" })).rejects.toThrow(/query/i);
+    expect(exec).not.toHaveBeenCalled();
+
+    await expect(pilot.ocrScreen({ scope: "screen" })).rejects.toThrow(/Vision unavailable/i);
+    expect(failedOcrDir.length).toBeGreaterThan(0);
+    await expect(access(failedOcrDir)).rejects.toThrow();
+  });
+
+  it("lists macOS app bundles across standard folders at depth 2 with dedupe, query ranking, and limit", async () => {
+    const dir = (name: string): ByPilotMacosDirEntry => ({ name, isDirectory: () => true });
+    const file = (name: string): ByPilotMacosDirEntry => ({ name, isDirectory: () => false });
+    const fsTree: Record<string, ByPilotMacosDirEntry[]> = {
+      "/Applications": [
+        dir("Safari.app"),
+        dir("Visual Studio Code.app"),
+        dir("Term.app"),
+        dir("Termius.app"),
+        dir("iTerm.app"),
+        file("README.txt"),
+        dir(".Hidden"),
+      ],
+      "/Applications/Safari.app": [dir("Contents")],
+      "/System/Applications": [dir("Safari.app"), dir("Notes.app"), dir("Utilities")],
+      "/System/Applications/Utilities": [dir("Terminal.app"), dir("Activity Monitor.app")],
+      "/Users/alice/Applications": [dir("notes.app"), dir("My Custom Tool.app")],
+    };
+    const readDir = vi.fn<ByPilotMacosReadDirFn>(async (dirPath) => {
+      const entries = fsTree[dirPath];
+      if (!entries) throw new Error(`ENOENT: ${dirPath}`);
+      return entries;
+    });
+
+    const pilot = createByPilotMacos({ readDir, homeDir: "/Users/alice" });
+
+    // Full scan deduplicates Safari (from /Applications) & Notes (from /System/Applications)
+    // and never recurses into Safari.app/Contents
+    const allApps = await pilot.listApps();
+    expect(allApps).toContainEqual({
+      name: "Terminal",
+      path: "/System/Applications/Utilities/Terminal.app",
+    });
+    expect(allApps).toContainEqual({ name: "Safari", path: "/Applications/Safari.app" });
+    expect(allApps.filter((a) => a.name.toLowerCase() === "safari")).toHaveLength(1);
+    expect(allApps.filter((a) => a.name.toLowerCase() === "notes")).toHaveLength(1);
+    expect(readDir).not.toHaveBeenCalledWith("/Applications/Safari.app");
+    expect(readDir).not.toHaveBeenCalledWith("/Applications/.Hidden");
+    expect(() => DesktopControlResponseSchema.parse({ apps: allApps })).not.toThrow();
+
+    // Query ranking: exact ("Term") > prefix ("Terminal", "Termius") > substring ("iTerm")
+    const termApps = await pilot.listApps({ query: "term" });
+    expect(termApps.map((a) => a.name)).toEqual(["Term", "Terminal", "Termius", "iTerm"]);
+
+    // Limit cap
+    const capped = await pilot.listApps({ query: "term", limit: 2 });
+    expect(capped.map((a) => a.name)).toEqual(["Term", "Terminal"]);
+
+    // Validation
+    await expect(pilot.listApps({ limit: 0 })).rejects.toThrow(/limit/i);
+    await expect(pilot.listApps({ limit: 201 })).rejects.toThrow(/limit/i);
+    await expect(pilot.listApps({ query: "bad\0app" })).rejects.toThrow(/query/i);
+  });
+
+  it("finds files via mdfind, validates inputs, stats entries, and sorts by mtime descending", async () => {
+    const calls: { file: string; args: string[]; timeoutMs?: number }[] = [];
+    const exec = vi.fn<ByPilotMacosExec>(async (file, args, options) => {
+      calls.push({ file, args, timeoutMs: options?.timeoutMs });
+      if (args[0] === "-name") {
+        return {
+          stdout: [
+            "/Users/alice/Desktop/report-old.pdf",
+            "/Users/alice/Documents/report-new.pdf",
+            "/Users/alice/Documents/report-folder",
+            "/Users/alice/Desktop/report-old.pdf", // duplicate
+            "/Users/alice/Documents/disappeared.pdf",
+          ].join("\n"),
+        };
+      }
+      return { stdout: "/Users/alice/Projects/report-custom.md\n" };
+    });
+
+    const statsByPath: Record<
+      string,
+      { isFile: () => boolean; isDirectory: () => boolean; size?: number; mtime: Date }
+    > = {
+      "/Users/alice/Projects": {
+        isFile: () => false,
+        isDirectory: () => true,
+        mtime: new Date("2026-01-01T00:00:00.000Z"),
+      },
+      "/Users/alice/Desktop/report-old.pdf": {
+        isFile: () => true,
+        isDirectory: () => false,
+        size: 1024,
+        mtime: new Date("2026-01-10T10:00:00.000Z"),
+      },
+      "/Users/alice/Documents/report-new.pdf": {
+        isFile: () => true,
+        isDirectory: () => false,
+        size: 4096,
+        mtime: new Date("2026-03-15T12:00:00.000Z"),
+      },
+      "/Users/alice/Documents/report-folder": {
+        isFile: () => false,
+        isDirectory: () => true,
+        mtime: new Date("2026-02-20T08:30:00.000Z"),
+      },
+      "/Users/alice/Projects/report-custom.md": {
+        isFile: () => true,
+        isDirectory: () => false,
+        size: 256,
+        mtime: new Date("2026-04-01T09:00:00.000Z"),
+      },
+    };
+    const statPath = vi.fn<ByPilotMacosStatFn>(async (targetPath) => {
+      const found = statsByPath[targetPath];
+      if (!found) throw new Error(`ENOENT: ${targetPath}`);
+      return found;
+    });
+
+    const pilot = createByPilotMacos({ exec, statPath, homeDir: "/Users/alice" });
+
+    // Validation before spawning mdfind
+    await expect(pilot.findFiles({ query: "   " })).rejects.toThrow(/query/i);
+    await expect(pilot.findFiles({ query: "a".repeat(201) })).rejects.toThrow(/query/i);
+    await expect(pilot.findFiles({ query: "bad\nquery" })).rejects.toThrow(/query/i);
+    await expect(pilot.findFiles({ query: "report", folder: "relative/dir" })).rejects.toThrow(
+      /folder/i,
+    );
+    await expect(
+      pilot.findFiles({ query: "report", folder: "/Users/alice/Desktop/report-old.pdf" }),
+    ).rejects.toThrow(/folder/i);
+    await expect(pilot.findFiles({ query: "report", limit: 101 })).rejects.toThrow(/limit/i);
+    expect(exec).not.toHaveBeenCalled();
+
+    // Whole-computer Spotlight search when folder is omitted
+    const results = await pilot.findFiles({ query: "report", limit: 10 });
+    expect(calls.map((c) => c.args)).toEqual([["-name", "report"]]);
+    expect(calls.every((c) => c.file === "/usr/bin/mdfind" && c.timeoutMs === 10_000)).toBe(true);
+    expect(results).toEqual([
+      {
+        name: "report-new.pdf",
+        path: "/Users/alice/Documents/report-new.pdf",
+        kind: "file",
+        sizeBytes: 4096,
+        modifiedAt: "2026-03-15T12:00:00.000Z",
+      },
+      {
+        name: "report-folder",
+        path: "/Users/alice/Documents/report-folder",
+        kind: "directory",
+        modifiedAt: "2026-02-20T08:30:00.000Z",
+      },
+      {
+        name: "report-old.pdf",
+        path: "/Users/alice/Desktop/report-old.pdf",
+        kind: "file",
+        sizeBytes: 1024,
+        modifiedAt: "2026-01-10T10:00:00.000Z",
+      },
+    ]);
+    expect(() => DesktopControlResponseSchema.parse({ files: results })).not.toThrow();
+
+    // Explicit folder search + limit
+    const scoped = await pilot.findFiles({
+      query: "report",
+      folder: "/Users/alice/Projects",
+      limit: 1,
+    });
+    expect(scoped).toHaveLength(1);
+    expect(scoped[0].name).toBe("report-custom.md");
+  });
+
+  it("lists monitors from NSScreen.screens with Cocoa-to-CG conversion and primary flag", async () => {
+    const exec = vi.fn<ByPilotMacosExec>(async (file, args, options) => {
+      expect(file).toBe("/usr/bin/osascript");
+      expect(args).toEqual(["-l", "JavaScript", "-e", MACOS_BYPILOT_JXA]);
+      expect(parsePayloadFromCall(options)).toEqual({ op: "listMonitors" });
+      return {
+        stdout: JSON.stringify({
+          ok: true,
+          primaryHeight: 1080,
+          monitors: [
+            {
+              index: 0,
+              name: "Built-in Retina Display",
+              scaleFactor: 2,
+              cocoaFrame: { x: 0, y: 0, width: 1920, height: 1080 },
+              cocoaVisibleFrame: { x: 0, y: 70, width: 1920, height: 985 },
+            },
+            {
+              index: 1,
+              name: "Studio Display",
+              scaleFactor: 2,
+              cocoaFrame: { x: 1920, y: -360, width: 2560, height: 1440 },
+              cocoaVisibleFrame: { x: 1920, y: -360, width: 2560, height: 1415 },
+            },
+          ],
+        }),
+      };
+    });
+
+    const pilot = createByPilotMacos({ exec });
+    const monitors = await pilot.listMonitors();
+    expect(monitors).toEqual([
+      {
+        index: 0,
+        name: "Built-in Retina Display",
+        primary: true,
+        scaleFactor: 2,
+        bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+        workArea: { x: 0, y: 25, width: 1920, height: 985 },
+      },
+      {
+        index: 1,
+        name: "Studio Display",
+        primary: false,
+        scaleFactor: 2,
+        bounds: { x: 1920, y: 0, width: 2560, height: 1440 },
+        workArea: { x: 1920, y: 25, width: 2560, height: 1415 },
+      },
+    ]);
+    expect(() => DesktopControlResponseSchema.parse({ monitors })).not.toThrow();
+  });
+
+  it("supports windowAction move-to-monitor validation and dispatch", async () => {
+    const seen: Record<string, unknown>[] = [];
+    const exec = vi.fn<ByPilotMacosExec>(async (_file, _args, options) => {
+      const payload = parsePayloadFromCall(options);
+      seen.push(payload);
+      const input = payload.input as { monitor?: number };
+      if (input.monitor === 5) {
+        return {
+          stdout: JSON.stringify({
+            ok: false,
+            verified: false,
+            delivery: "not_delivered",
+            code: "monitor_not_found",
+            message: "Requested monitor index does not exist.",
+          }),
+        };
+      }
+      return {
+        stdout: JSON.stringify({ ok: true, verified: true, delivery: "delivered_verified" }),
+      };
+    });
+
+    const pilot = createByPilotMacos({ exec });
+
+    // Validation errors before spawning
+    await expect(
+      pilot.windowAction({ windowId: "1024", action: "move-to-monitor" }),
+    ).rejects.toThrow(/monitor/i);
+    await expect(
+      pilot.windowAction({ windowId: "1024", action: "move-to-monitor", monitor: 17 }),
+    ).rejects.toThrow(/monitor/i);
+    await expect(
+      pilot.windowAction({ windowId: "1024", action: "focus", monitor: 1 }),
+    ).rejects.toThrow(/only valid for the move-to-monitor/i);
+    expect(exec).not.toHaveBeenCalled();
+
+    await expect(
+      pilot.windowAction({ windowId: "1024", action: "move-to-monitor", monitor: 1 }),
+    ).resolves.toEqual({ ok: true, verified: true, delivery: "delivered_verified" });
+
+    await expect(
+      pilot.windowAction({
+        windowId: "1024",
+        action: "move-to-monitor",
+        monitor: 1,
+        position: "left",
+      }),
+    ).resolves.toEqual({ ok: true, verified: true, delivery: "delivered_verified" });
+
+    await expect(
+      pilot.windowAction({ windowId: "1024", action: "move-to-monitor", monitor: 5 }),
+    ).resolves.toMatchObject({
+      ok: false,
+      verified: false,
+      delivery: "not_delivered",
+      code: "monitor_not_found",
+    });
+
+    expect(seen[0].input).toMatchObject({ action: "move-to-monitor", monitor: 1 });
+    expect(seen[1].input).toMatchObject({
+      action: "move-to-monitor",
+      monitor: 1,
+      position: "left",
+    });
+  });
+
+  it("supports pointerAction paste with validation, optional click coords, and clipboard restore JXA", async () => {
+    const payloads: Record<string, unknown>[] = [];
+    const exec = vi.fn<ByPilotMacosExec>(async (_file, _args, options) => {
+      const raw = options?.env?.BYPILOT_PAYLOAD ?? "";
+      expect(/^[\x20-\x7e]+$/.test(raw)).toBe(true);
+      payloads.push(JSON.parse(raw) as Record<string, unknown>);
+      return {
+        stdout: JSON.stringify({ ok: true, verified: true, delivery: "delivered_verified" }),
+      };
+    });
+
+    const pilot = createByPilotMacos({ exec });
+
+    // Validation
+    await expect(
+      pilot.pointerAction({ target: "screen", action: "paste", text: "" }),
+    ).rejects.toThrow(/non-empty/i);
+    await expect(
+      pilot.pointerAction({ target: "screen", action: "paste", text: "a\0b" }),
+    ).rejects.toThrow(/NUL/i);
+    await expect(
+      pilot.pointerAction({ target: "screen", action: "paste", text: "a".repeat(10_001) }),
+    ).rejects.toThrow(/10000/);
+    await expect(
+      pilot.pointerAction({ target: "screen", action: "paste", text: "hello", x: 0.5 }),
+    ).rejects.toThrow(/y must be/i);
+    expect(exec).not.toHaveBeenCalled();
+
+    // Without click coords
+    await expect(
+      pilot.pointerAction({
+        target: "window",
+        windowId: "1024",
+        action: "paste",
+        text: "Merhaba dünya 🚀",
+      }),
+    ).resolves.toEqual({ ok: true, verified: true, delivery: "delivered_verified" });
+
+    // With click coords
+    await expect(
+      pilot.pointerAction({
+        target: "window",
+        windowId: "1024",
+        action: "paste",
+        text: "Hello",
+        x: 0.25,
+        y: 0.75,
+      }),
+    ).resolves.toEqual({ ok: true, verified: true, delivery: "delivered_verified" });
+
+    expect(payloads[0].input).toMatchObject({ action: "paste", text: "Merhaba dünya 🚀" });
+    expect(payloads[1].input).toMatchObject({ action: "paste", text: "Hello", x: 0.25, y: 0.75 });
+    expect(MACOS_BYPILOT_JXA).toContain("NSPasteboard.generalPasteboard");
+    expect(MACOS_BYPILOT_JXA).toContain("postKeyCode(9");
+  });
+
+  it("handles systemAction status, set-volume, set-mute, and set-brightness cleanly", async () => {
+    const commands: { file: string; args: string[] }[] = [];
+    const exec = vi.fn<ByPilotMacosExec>(async (file, args, options) => {
+      commands.push({ file, args });
+      if (file === "/usr/bin/osascript" && args[1] === "get volume settings") {
+        return {
+          stdout: "output volume:65, input volume:50, alert volume:100, output muted:false\n",
+        };
+      }
+      if (file === "/usr/bin/pmset" && args[0] === "-g" && args[1] === "batt") {
+        return {
+          stdout:
+            "Now drawing from 'AC Power'\n -InternalBattery-0 (id=12345)\t87%; charging; 0:42 remaining present: true\n",
+        };
+      }
+      if (file === "/usr/bin/osascript" && args[0] === "-l") {
+        const payload = parsePayloadFromCall(options);
+        expect(payload).toEqual({ op: "listMonitors" });
+        return {
+          stdout: JSON.stringify({
+            ok: true,
+            primaryHeight: 1080,
+            monitors: [
+              {
+                index: 0,
+                name: "Primary",
+                scaleFactor: 2,
+                cocoaFrame: { x: 0, y: 0, width: 1920, height: 1080 },
+                cocoaVisibleFrame: { x: 0, y: 70, width: 1920, height: 985 },
+              },
+            ],
+          }),
+        };
+      }
+      return { stdout: "" };
+    });
+
+    const pilot = createByPilotMacos({ exec });
+
+    // Validation before spawning
+    await expect(pilot.systemAction({ action: "set-volume", level: 101 })).rejects.toThrow(
+      /level/i,
+    );
+    await expect(pilot.systemAction({ action: "set-volume", level: -1 })).rejects.toThrow(/level/i);
+    await expect(pilot.systemAction({ action: "set-mute" })).rejects.toThrow(/muted/i);
+    await expect(pilot.systemAction({ action: "set-brightness", level: 150 })).rejects.toThrow(
+      /level/i,
+    );
+    expect(exec).not.toHaveBeenCalled();
+
+    // set-brightness returns clean unsupported response without shelling out
+    const brightnessRes = await pilot.systemAction({ action: "set-brightness", level: 70 });
+    expect(brightnessRes).toEqual({
+      ok: false,
+      verified: false,
+      delivery: "not_delivered",
+      code: "brightness_unsupported",
+      message:
+        "Programmatic display brightness requires a supported built-in display utility on macOS.",
+    });
+    expect(exec).not.toHaveBeenCalled();
+
+    // status
+    const statusRes = await pilot.systemAction({ action: "status" });
+    expect(statusRes.ok).toBe(true);
+    expect(statusRes.verified).toBe(true);
+    expect(statusRes.delivery).toBe("delivered_verified");
+    expect(statusRes.system).toMatchObject({
+      volumePercent: 65,
+      muted: false,
+      batteryPercent: 87,
+      charging: true,
+      monitorsCount: 1,
+    });
+    expect(statusRes.system?.memoryTotalBytes).toBeGreaterThan(0);
+    expect(statusRes.system?.memoryUsedPercent).toBeGreaterThanOrEqual(0);
+    expect(statusRes.system?.cpuLoadPercent).toBeGreaterThanOrEqual(0);
+    expect(() => DesktopControlResponseSchema.parse({ system: statusRes.system })).not.toThrow();
+
+    // set-volume
+    const volRes = await pilot.systemAction({ action: "set-volume", level: 42 });
+    expect(volRes).toEqual({
+      ok: true,
+      verified: true,
+      delivery: "delivered_verified",
+      system: { volumePercent: 42 },
+    });
+    expect(commands).toContainEqual({
+      file: "/usr/bin/osascript",
+      args: ["-e", "set volume output volume 42"],
+    });
+
+    // set-mute true & false
+    const muteOn = await pilot.systemAction({ action: "set-mute", muted: true });
+    expect(muteOn).toEqual({
+      ok: true,
+      verified: true,
+      delivery: "delivered_verified",
+      system: { muted: true },
+    });
+    expect(commands).toContainEqual({
+      file: "/usr/bin/osascript",
+      args: ["-e", "set volume with output muted"],
+    });
+
+    const muteOff = await pilot.systemAction({ action: "set-mute", muted: false });
+    expect(muteOff).toEqual({
+      ok: true,
+      verified: true,
+      delivery: "delivered_verified",
+      system: { muted: false },
+    });
+    expect(commands).toContainEqual({
+      file: "/usr/bin/osascript",
+      args: ["-e", "set volume without output muted"],
+    });
+  });
+});

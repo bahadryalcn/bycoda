@@ -1599,6 +1599,21 @@ const LocalSessionPane = memo(function LocalSessionPane({
     continueInterruptedTurn();
   });
   const resumeLegacyCreditTurn = useStableCallback(() => onSubmit(session.id, RESUME_PROMPT, []));
+  const [pendingModelContinue, setPendingModelContinue] = useState<{
+    sessionId: string;
+    harness: HarnessId;
+    model: string;
+    legacyCredit: boolean;
+  } | null>(null);
+  const composerContinueWithModel = useStableCallback((harness: HarnessId, model: string) => {
+    setPendingModelContinue({
+      sessionId: session.id,
+      harness,
+      model,
+      legacyCredit: !session.usageLimit,
+    });
+    onModelChange(session.id, harness, model);
+  });
   const sessionBusy = !!session.busy;
   const turnOpen = dockTurnOpen(session);
   // Pull requests the transcript and composer line name open in this session's linked panel.
@@ -1896,6 +1911,9 @@ const LocalSessionPane = memo(function LocalSessionPane({
       )}
     </>
   );
+  const providerRetryNoticeVisible =
+    (showOwnerComposer || !crewManaged) &&
+    Boolean(session.retryMessage && (session.busy || session.continuingElsewhere));
   const interruptedNoticeVisible =
     !ownerStopped && isInterruptedNoticeVisible(stableSession, interruptedTurn);
   // When the Interrupted warning card above the composer is already visible, omit the trailing
@@ -1935,12 +1953,53 @@ const LocalSessionPane = memo(function LocalSessionPane({
             : {}),
         }
       : undefined);
+  const canContinueWithModel =
+    showOwnerComposer &&
+    !composerDisabled &&
+    !composerBusy &&
+    !sendBlockedReason &&
+    Boolean(onUsageLimitResumeProp || legacyCreditFailure);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- waits for the chosen model to apply before sending the continue turn on local and remote sessions
+  useEffect(() => {
+    if (!pendingModelContinue) return;
+    if (
+      pendingModelContinue.sessionId !== session.id ||
+      composerBusy ||
+      (!session.usageLimit && !pendingModelContinue.legacyCredit)
+    ) {
+      setPendingModelContinue(null);
+      return;
+    }
+    const targetApplied =
+      session.harness === pendingModelContinue.harness &&
+      (session.model === pendingModelContinue.model ||
+        session.usageLimit?.recoveryFrom !== undefined);
+    if (!targetApplied) return;
+    const legacy = pendingModelContinue.legacyCredit;
+    setPendingModelContinue(null);
+    if (composerDisabled || sendBlockedReason) return;
+    if (legacy) resumeLegacyCreditTurn();
+    else if (onUsageLimitResumeProp) composerUsageLimitResume();
+  }, [
+    pendingModelContinue,
+    session.id,
+    session.harness,
+    session.model,
+    session.usageLimit,
+    composerBusy,
+    composerDisabled,
+    sendBlockedReason,
+    onUsageLimitResumeProp,
+    composerUsageLimitResume,
+    resumeLegacyCreditTurn,
+  ]);
   const usageLimitRecovery: UsageLimitRecovery | undefined =
     quotaLimit && quotaFailureId
       ? {
           errorId: quotaFailureId,
           notice: {
             limit: quotaLimit,
+            harness: session.harness,
             provider: accountProvider,
             accountId: providerAccountId,
             modelId: session.model,
@@ -1960,6 +2019,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
               showOwnerComposer && !composerDisabled && !composerBusy
                 ? () => setModelPickerOpenRequest((count) => count + 1)
                 : undefined,
+            onContinueWithModel: canContinueWithModel ? composerContinueWithModel : undefined,
             onDismiss:
               showOwnerComposer && session.usageLimit ? composerUsageLimitDismiss : undefined,
           },
@@ -2155,6 +2215,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       onUsageLimitResume={onUsageLimitResumeProp ? composerUsageLimitResume : undefined}
       onUsageLimitResumeAtReset={composerUsageLimitResumeAtReset}
       onUsageLimitDismiss={composerUsageLimitDismiss}
+      onUsageLimitContinueWithModel={canContinueWithModel ? composerContinueWithModel : undefined}
       providerAccountId={providerAccountId}
       onSelectProviderAccount={
         onSelectProviderAccountProp ? composerSelectProviderAccount : undefined
@@ -2616,7 +2677,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
                       liveStatusInDock
                       backgroundTasks={session.backgroundTasks}
                       backgroundAgents={session.backgroundAgents}
-                      retryMessage={session.retryMessage}
+                      retryMessage={providerRetryNoticeVisible ? undefined : session.retryMessage}
                       preparingTurn={!!session.worktreePreparing}
                       onApproval={session.worktreeRemoved ? undefined : approve}
                       onAddToChat={addSelectionToChat}

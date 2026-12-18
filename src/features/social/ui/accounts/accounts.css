@@ -1,42 +1,70 @@
-.social-accounts-screen {
+.social-accounts-screen,
+.social-stack,
+.social-accounts-section,
+.social-account-row,
+.social-account-row-text,
+.social-card {
   display: flex;
   flex-direction: column;
-  gap: 1.25rem;
   min-width: 0;
+}
+.social-accounts-screen {
+  gap: 1.25rem;
   max-inline-size: 56rem;
 }
-
-/* A control with its explanation below it, at the start edge. */
 .social-stack {
-  display: flex;
-  flex-direction: column;
   align-items: flex-start;
   gap: 0.5rem;
-  min-width: 0;
 }
-
 .social-stack > .social-limit-form {
   align-self: stretch;
 }
-
-.social-dialog-links {
+.social-accounts-section {
+  gap: 0.5rem;
+}
+.social-accounts-toolbar,
+.social-account-row-name,
+.social-field-row > *,
+.social-accounts-search,
+.social-account-item,
+.social-limit-form,
+.social-autonomy-row,
+.social-live-view {
+  min-width: 0;
+}
+.social-dialog-links,
+.social-accounts-filter-bar,
+.social-account-row-status,
+.social-account-row-head,
+.social-account-row-title,
+.social-account-row-meta,
+.social-detail-status,
+.social-detail-quick-links,
+.social-card-head,
+.social-field-row,
+.social-tag-line {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.social-dialog-links {
   gap: 0.25rem 1rem;
   flex-basis: 100%;
+  align-items: initial;
 }
-
-.social-accounts-section {
-  display: flex;
-  flex-direction: column;
+.social-accounts-filter-bar,
+.social-card-head {
+  justify-content: space-between;
+}
+.social-card-head {
   gap: 0.5rem;
-  min-width: 0;
 }
-
-.social-accounts-toolbar {
-  min-width: 0;
+.social-accounts-search {
+  flex: 1 1 12rem;
+  max-inline-size: 18rem;
 }
-
 .social-account-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
@@ -45,78 +73,60 @@
   padding: 0;
   list-style: none;
 }
-
 .social-account-item {
   display: flex;
-  min-width: 0;
 }
-
 .social-account-row {
-  display: flex;
-  flex-direction: column;
   align-items: stretch;
   justify-content: flex-start;
   gap: var(--space-3);
   width: 100%;
-  min-width: 0;
-
   text-align: start;
 }
-
-.social-account-row-status {
-  display: flex;
-  align-items: center;
+.social-account-row-status,
+.social-detail-quick-links {
   gap: var(--space-1);
+}
+.social-account-row-status {
   padding-block-start: var(--space-1);
 }
-
 .social-account-row-status > * {
   flex: none;
   max-width: none;
   overflow: visible;
 }
-
 .social-account-row-head {
-  display: flex;
+  flex-wrap: nowrap;
   align-items: flex-start;
   gap: var(--space-3);
-  min-width: 0;
 }
-
 .social-account-row-text {
-  display: flex;
   flex: 1;
-  flex-direction: column;
-  min-width: 0;
+  gap: var(--space-1);
 }
-
-.social-account-row-name {
-  min-width: 0;
+.social-account-row-title {
+  flex-wrap: nowrap;
 }
-
 .social-detail {
   max-inline-size: none;
 }
-
 .social-detail-status {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: 0.5rem;
-  min-width: 0;
 }
-
 .social-detail-menu {
   margin-inline-start: auto;
 }
-
-.social-detail-topic {
+.social-detail-topic,
+.social-check,
+.social-autonomy-head-cell {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
   min-inline-size: 0;
 }
-
+.social-autonomy-head-cell {
+  gap: var(--space-1);
+}
 .social-settings-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -124,110 +134,53 @@
   gap: var(--space-4);
   min-inline-size: 0;
 }
-
-/* Section inside an account detail: a title above content, separated by spacing and a hairline. */
 .social-card {
-  display: flex;
-  flex-direction: column;
   gap: 0.75rem;
-  min-width: 0;
   padding-block-start: 1rem;
   align-items: stretch;
 }
-
 .social-card .social-card {
   padding-block-start: 0.75rem;
 }
-
 .social-limit-form {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
   align-items: end;
   gap: 0.75rem;
-  min-width: 0;
 }
-
 .social-limit-form > button {
   justify-self: start;
 }
-
 .social-limit-form > [role="alert"],
-.social-limit-form > [role="status"] {
+.social-limit-form > [role="status"],
+.social-working-hours > :first-child,
+.social-working-hours > :last-child {
   grid-column: 1 / -1;
 }
-
-.social-card-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.social-muted {
+.social-muted,
+.social-autonomy-row > span {
   overflow-wrap: anywhere;
 }
-
 .social-field-row {
-  display: flex;
-  flex-wrap: wrap;
   align-items: flex-end;
   gap: 0.75rem;
-  min-width: 0;
 }
-
-.social-field-row > * {
-  min-width: 0;
-}
-
 .social-working-hours {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-3);
   max-inline-size: 32rem;
 }
-
-.social-working-hours > :first-child,
-.social-working-hours > :last-child {
-  grid-column: 1 / -1;
-}
-
-.social-check {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
 .social-autonomy-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 11rem) minmax(0, 8rem);
   align-items: center;
   gap: 0.5rem;
-  min-width: 0;
   max-inline-size: 32rem;
 }
-
-.social-autonomy-row > span {
-  overflow-wrap: anywhere;
-}
-
-.social-autonomy-head-cell {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-
 .social-live-view {
-  min-width: 0;
   overflow: hidden;
 }
-
-.social-tag-line {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
 @media (max-width: 600px) {
   .social-autonomy-row {
     grid-template-columns: minmax(0, 1fr) minmax(0, 8rem);

@@ -151,9 +151,7 @@ it("moves to another account with quota and resumes there once", async () => {
   const { session } = await store.session(id);
   expect(session.providerAccountId).toBeUndefined();
   expect(session.usageLimit).toBeUndefined();
-  expect(notes(session.blocks)).toContain(
-    "Usage limit reached. Continuing on Host default · Test.",
-  );
+  expect(notes(session.blocks)).toContain("Continuing on Host default · Test.");
   turns[1]!.finish();
 });
 

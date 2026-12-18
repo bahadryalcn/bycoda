@@ -1,6 +1,13 @@
 import { isEffortSettingId, type ModelSetting } from "./models";
 import { settingGroupId } from "./modelPickerData";
-import { CROSS_SUBAGENTS_KEY } from "../../../shared/model/host-contracts/delegation";
+import {
+  advisorFollowsChat,
+  CROSS_ADVISOR_KEY,
+  CROSS_SUBAGENTS_KEY,
+  decodeAdvisor,
+  decodeSubagents,
+} from "../../../shared/model/host-contracts/delegation";
+import type { HarnessId } from "./session";
 import { IMAGE_MODELS_KEY } from "../../../shared/model/host-contracts/image-models";
 import {
   accountUsageSummary as providerAccountUsageSummary,
@@ -135,13 +142,13 @@ export type AccountUsageSummary = ReturnType<typeof providerAccountUsageSummary>
   exhausted: boolean;
 };
 
-/** Keep observed usage for display, but disable choices only on fresh, exhausted quota. */
+/** Keep observed usage for display, and keep exhausted choices blocked across in-flight refreshes until reset. */
 export function accountUsageSummary(
   limits: ProviderRateLimits | undefined,
   now: number,
 ): AccountUsageSummary {
   const summary = providerAccountUsageSummary(limits, now);
-  if (limits?.status !== "ok" || summary.usedPercent !== 100) {
+  if ((limits?.status !== "ok" && limits?.status !== "fetching") || summary.usedPercent !== 100) {
     return { ...summary, exhausted: false };
   }
 
@@ -154,4 +161,52 @@ export function accountUsageSummary(
   return latestReset === undefined
     ? { ...summary, exhausted: false }
     : { ...summary, resetsAt: latestReset, exhausted: true };
+}
+
+export type SelectionLimitIssues = {
+  mainReason?: string;
+  advisorReason?: string;
+  limitedSubagentCount: number;
+  /** Main model or advisor is on an exhausted account and must change before sending. */
+  blocking: boolean;
+};
+
+/** Summarize which parts of the current model + Agents selection are on exhausted accounts. */
+export function selectionLimitIssues({
+  harness,
+  accountId,
+  values,
+  limitReason,
+}: {
+  harness: HarnessId;
+  accountId?: string;
+  values: Record<string, string>;
+  limitReason: (harness: HarnessId, accountId?: string) => string | undefined;
+}): SelectionLimitIssues {
+  const mainReason = limitReason(harness, accountId);
+  const advisor = decodeAdvisor(values[CROSS_ADVISOR_KEY]);
+  let advisorReason: string | undefined;
+  if (advisor) {
+    const advisorAccount = advisorFollowsChat(harness, advisor)
+      ? accountId
+      : advisor.providerAccountId;
+    advisorReason = limitReason(advisor.harness, advisorAccount);
+  } else if (
+    harness === "claude" &&
+    values[CROSS_ADVISOR_KEY] === undefined &&
+    values.advisor &&
+    values.advisor !== "off" &&
+    values.advisor !== "default"
+  ) {
+    advisorReason = limitReason("claude", accountId);
+  }
+  const limitedSubagentCount = decodeSubagents(values[CROSS_SUBAGENTS_KEY]).filter((ref) =>
+    Boolean(limitReason(ref.harness, ref.providerAccountId)),
+  ).length;
+  return {
+    mainReason,
+    advisorReason,
+    limitedSubagentCount,
+    blocking: Boolean(mainReason || advisorReason),
+  };
 }

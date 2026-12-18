@@ -324,6 +324,7 @@ import {
   classifyRemoteError,
   describeRemoteError,
   isConnectionOrConnectingError,
+  isPresentedConnectionOutage,
   isTransientTransportError,
   presentRemoteError,
   remoteErrorText,
@@ -676,6 +677,18 @@ function ConnectedRemoteSession({
   // A resolved machine is readable until its connection is known down or disabled.
   const machineReadable =
     machineAvailability.available || machineAvailability.reason === "not-added";
+  const connectionRefusal =
+    !machineReadable || blocksSending(connection.status)
+      ? !machineReadable && machineAvailability.reason === "turned-off"
+        ? t("The machine is turned off on this computer. Turn it on in Connections.")
+        : needsSignIn(connection.status)
+          ? t("{p0} needs you to sign in first.", { p0: hostLabel })
+          : t("Can’t reach {p0}. Reconnect before sending.", { p0: hostLabel })
+      : undefined;
+  const connectionStatusRef = useRef(connection.status);
+  connectionStatusRef.current = connection.status;
+  const machineReadableRef = useRef(machineReadable);
+  machineReadableRef.current = machineReadable;
   const connectionIssueHandled =
     !machineReadable ||
     (connection.status !== "connected" &&
@@ -1062,7 +1075,7 @@ function ConnectedRemoteSession({
     pending.sessionId === activeSessionId &&
     !hasHostBlock(pending.commandId);
   const busy =
-    (!!hostSession && snapshot?.status === "running") ||
+    (!!hostSession && snapshot?.status === "running" && !(pageCacheOnly && connectionRefusal)) ||
     rewinding ||
     unseenActive ||
     (startingActive && !starting?.draft) ||
@@ -1770,6 +1783,7 @@ function ConnectedRemoteSession({
     void localAccountsVersion;
     return buildRemoteModelSource({
       catalog,
+      machineId: machine.id,
       environmentId: machine.environmentId,
       hostLabel,
       local: Boolean(machine.localHost),
@@ -1784,6 +1798,7 @@ function ConnectedRemoteSession({
     refreshCatalog,
     descriptor,
     providers,
+    machine.id,
     machine.environmentId,
     machine.localHost,
     hostLabel,
@@ -2501,11 +2516,26 @@ function ConnectedRemoteSession({
         reason !== null &&
         "code" in reason &&
         reason.code === "RPC_WS_UNSUPPORTED";
+      const stoppedByOwner =
+        !priorPending &&
+        (command.type === "send" || command.type === "compact" || command.type === "create") &&
+        ((generation !== undefined && generation !== submissionGeneration.current) ||
+          (persisted
+            ? !!(
+                await readDurableRemoteEntry(
+                  project.key,
+                  machine.environmentId,
+                  command.commandId,
+                ).catch(() => undefined)
+              )?.entry?.stopRequested
+            : false));
+      const cancelledBeforeSend = stoppedByOwner && failureClass === "not-sent";
       const refusedForGood =
-        !notDispatched &&
-        failureClass === "definitive" &&
-        message.includes("Host rejected request:") &&
-        !blockedRetry;
+        cancelledBeforeSend ||
+        (!notDispatched &&
+          failureClass === "definitive" &&
+          message.includes("Host rejected request:") &&
+          !blockedRetry);
       const here = alive.current && version === bindingGen.version;
       let onTurnEnded: OptimisticTurn["onTurnEnded"];
       /** Saves a refused message and only then settles its request. Can be repeated. */
@@ -2531,7 +2561,9 @@ function ConnectedRemoteSession({
           turn && !isAppRequestId(turn.commandId)
             ? { ...turn, refused: true, onTurnEnded }
             : undefined;
-        const why = describeRemoteError(reason).message;
+        const why = cancelledBeforeSend
+          ? t("The turn was stopped before this message was sent.")
+          : describeRemoteError(reason).message;
         // This rejects when the message isn't saved. Its request then stays in the outbox.
         if (refused) await unsent.saveRefused(chat, refused, why);
         if (refused && own) {
@@ -2614,8 +2646,8 @@ function ConnectedRemoteSession({
       // Another computer runs a turn of this conversation: a wait, not an error.
       // The message goes to the queue and is sent when that turn is over.
       if (
-        stopUnfinished ||
-        (!isLeaseHeld(message) && !(persisted && failureClass !== "definitive"))
+        !cancelledBeforeSend &&
+        (stopUnfinished || (!isLeaseHeld(message) && !(persisted && failureClass !== "definitive")))
       )
         setError(describeRemoteError(reason).message);
       return undefined;
@@ -3675,7 +3707,7 @@ function ConnectedRemoteSession({
       reconnect: () => connection.reconnect(),
       wake: () => wake.current(),
       ready: () =>
-        (recheckDraft ? canCheckDraftRef.current : viewReady || onlineRef.current)
+        (recheckDraft ? canCheckDraftRef.current : viewReady && canCheckDraftRef.current)
           ? true
           : new Promise<boolean>((resolve) => {
               onlineWaiters.current.add(() => resolve(true));
@@ -3684,6 +3716,8 @@ function ConnectedRemoteSession({
         alive.current &&
         version === bindingGen.version &&
         generation === submissionGeneration.current &&
+        machineReadableRef.current &&
+        !blocksSending(connectionStatusRef.current) &&
         // Here a lost connection must not start another wait for it.
         launchRef.current(turn, generation, undefined, false),
     });
@@ -3778,6 +3812,10 @@ function ConnectedRemoteSession({
   /** Runs a `!command` on the host. It is not a turn: nothing is queued or
    * retried, and a refused one stays in the composer. */
   const runShell = (command: string, options?: ComposerTurnOptions): boolean => {
+    if (connectionRefusal) {
+      setError(connectionRefusal);
+      return false;
+    }
     if (!descriptor) {
       setError(t("This project’s machine isn’t connected yet."));
       return false;
@@ -4111,6 +4149,7 @@ function ConnectedRemoteSession({
       return refuse(
         t("The latest messages have not loaded from the machine yet. Your message is kept."),
       );
+    if (connectionRefusal) return refuse(connectionRefusal);
     if (sessionStream.current?.historyLoading)
       return refuse(t("This conversation is still loading. Send again in a moment."));
     if (queue.error)
@@ -4517,7 +4556,12 @@ function ConnectedRemoteSession({
     if (verdict.kind === "stale") return keepStale(turn, onAcceptance);
     if (verdict.kind === "blocked") return rejectSend(turn, verdict.reason, onAcceptance);
     if (verdict.warning) setRefusal(verdict.warning);
-    if (!onlineRef.current) return void sendWhenConnectedRef.current(turn, options, generation);
+    if (
+      !onlineRef.current ||
+      blocksSending(connectionStatusRef.current) ||
+      !machineReadableRef.current
+    )
+      return void sendWhenConnectedRef.current(turn, options, generation);
     // `launch` clears its own preparing state when it cannot start; the text goes back too.
     if (!launchRef.current(turn, generation, onAcceptance)) {
       if (savedSends.current.has(turn.commandId))
@@ -5245,97 +5289,100 @@ function ConnectedRemoteSession({
     isTransientTransportError(remoteDataState.error);
   const queueCoveredByConversationNotice =
     conversationTransientFailure && !!queue.error && isTransientTransportError(queue.error);
-  const notice =
-    queueProblem && !pendingNeedsConfirmation && !queueCoveredByConversationNotice
-      ? remoteQueueReadNotice(queueProblem, queue.retry, queue.failure, machine.name)
-      : pending && !sending && !(waitingForReconnect && outageShownCentrally)
-        ? remotePendingRequestNotice(
-            retryStopped,
-            online,
-            pendingNeedsConfirmation,
-            error,
-            () =>
-              void retryPending().catch((reason) => setError(describeRemoteError(reason).message)),
-          )
-        : refusal && !unsent.list.some(({ reason }) => reason === refusal)
-          ? {
-              text: refusal,
-              action: {
-                kind: "dismiss",
-                get label() {
-                  return t("Dismiss");
-                },
-                run: () => setRefusal(""),
+  const queueNoticeActive =
+    !!queueProblem && !pendingNeedsConfirmation && !queueCoveredByConversationNotice;
+  const notice = queueNoticeActive
+    ? remoteQueueReadNotice(queueProblem, queue.retry, queue.failure, machine.name)
+    : pending &&
+        !sending &&
+        !(waitingForReconnect && (outageShownCentrally || connectionIssueHandled))
+      ? remotePendingRequestNotice(
+          retryStopped,
+          online,
+          pendingNeedsConfirmation,
+          error,
+          () =>
+            void retryPending().catch((reason) => setError(describeRemoteError(reason).message)),
+        )
+      : refusal && !unsent.list.some(({ reason }) => reason === refusal)
+        ? {
+            text: refusal,
+            action: {
+              kind: "dismiss",
+              get label() {
+                return t("Dismiss");
               },
-            }
-          : taskNotice
-            ? {
-                text: taskNotice.text,
-                detail: taskNotice.detail,
-                id: taskNotice.id,
-                tone: taskNotice.tone,
-                choices: taskNotice.createNew
-                  ? [{ label: t("Create new task"), onClick: taskNotice.createNew }]
-                  : [],
-                action: taskNotice.retry
+              run: () => setRefusal(""),
+            },
+          }
+        : taskNotice
+          ? {
+              text: taskNotice.text,
+              detail: taskNotice.detail,
+              id: taskNotice.id,
+              tone: taskNotice.tone,
+              choices: taskNotice.createNew
+                ? [{ label: t("Create new task"), onClick: taskNotice.createNew }]
+                : [],
+              action: taskNotice.retry
+                ? {
+                    kind: "retry",
+                    get label() {
+                      return t("Try again");
+                    },
+                    run: taskNotice.retry,
+                  }
+                : taskNotice.open
                   ? {
-                      kind: "retry",
+                      kind: "open",
                       get label() {
-                        return t("Try again");
+                        return t("Open");
                       },
-                      run: taskNotice.retry,
+                      run: taskNotice.open,
                     }
-                  : taskNotice.open
-                    ? {
-                        kind: "open",
-                        get label() {
-                          return t("Open");
-                        },
-                        run: taskNotice.open,
-                      }
-                    : {
-                        kind: "dismiss",
-                        get label() {
-                          return t("Dismiss");
-                        },
-                        run: dismissTaskNotice,
+                  : {
+                      kind: "dismiss",
+                      get label() {
+                        return t("Dismiss");
                       },
+                      run: dismissTaskNotice,
+                    },
+            }
+          : error && !unsent.list.some(({ reason }) => reason === error)
+            ? {
+                text: error,
+                action: {
+                  kind: "dismiss",
+                  get label() {
+                    return t("Dismiss");
+                  },
+                  run: () => setError(""),
+                },
               }
-            : error && !unsent.list.some(({ reason }) => reason === error)
+            : !hostSession && !sessionId && resolvedDraft.kind === "refused"
               ? {
-                  text: error,
+                  text: resolvedDraft.reason,
                   action: {
                     kind: "dismiss",
                     get label() {
                       return t("Dismiss");
                     },
-                    run: () => setError(""),
+                    run: () => setClosedNotice(noticeKey),
                   },
                 }
-              : !hostSession && !sessionId && resolvedDraft.kind === "refused"
+              : catalogProblem
                 ? {
-                    text: resolvedDraft.reason,
+                    text: t("Couldn’t load models from {p0}.", { p0: hostLabel }),
+                    detail: catalogProblem,
                     action: {
-                      kind: "dismiss",
+                      kind: "retry",
                       get label() {
-                        return t("Dismiss");
+                        return t("Retry");
                       },
-                      run: () => setClosedNotice(noticeKey),
+                      run: retryCatalog,
                     },
                   }
-                : catalogProblem
-                  ? {
-                      text: t("Couldn’t load models from {p0}.", { p0: hostLabel }),
-                      detail: catalogProblem,
-                      action: {
-                        kind: "retry",
-                        get label() {
-                          return t("Retry");
-                        },
-                        run: retryCatalog,
-                      },
-                    }
-                  : undefined;
+                : undefined;
 
   // The notice the owner closed; different text or detail, or another task, shows again.
   const [closedNotice, setClosedNotice] = useState("");
@@ -5348,16 +5395,20 @@ function ConnectedRemoteSession({
   // independent queue/storage and command failures actionable in their own notice.
   const noticeRawError = !notice
     ? undefined
-    : catalogProblem && notice.detail === catalogProblem
-      ? catalogFailure
-      : notice.detail || notice.text;
+    : queueNoticeActive
+      ? queue.error || queue.failure?.message || notice.detail || notice.text
+      : catalogProblem && notice.detail === catalogProblem
+        ? catalogFailure
+        : notice.detail || notice.text;
   const noticeHandledByConnection =
     connectionIssueHandled &&
     !pendingNeedsConfirmation &&
     !!notice &&
     // A task's result or question holds the owner's words, which can look like such a failure.
     !("choices" in notice && (!!notice.choices?.length || notice.tone !== "warning")) &&
-    isConnectionOrConnectingError(noticeRawError);
+    (isConnectionOrConnectingError(noticeRawError) ||
+      isPresentedConnectionOutage(noticeRawError) ||
+      (!!connectionRefusal && notice.text === connectionRefusal));
 
   const selectWorktree = async (tree: Worktree) => {
     const parsed = owner
@@ -5427,12 +5478,17 @@ function ConnectedRemoteSession({
         current?.commandId === stoppedTurn.commandId ? { ...current, failed: true } : current,
       );
     queue.pause();
-    if (stoppedTurn && savedSends.current.has(stoppedTurn.commandId)) {
-      // Once its preparation started, the attempt ends by itself. Until then its lock stays, so
-      // Try again never runs beside its upload.
-      cancelWaiting(stoppedTurn, unsentReason(stoppedTurn, true), false);
-    } else if (
+    onlineWaiters.current.forEach((wake) => wake());
+    onlineWaiters.current.clear();
+    const cancelledSaved =
+      stoppedTurn && savedSends.current.has(stoppedTurn.commandId)
+        ? // Once its preparation started, the attempt ends by itself. Until then its lock stays, so
+          // Try again never runs beside its upload.
+          cancelWaiting(stoppedTurn, unsentReason(stoppedTurn, true), false)
+        : false;
+    if (
       stoppedTurn &&
+      !cancelledSaved &&
       !stoppedTurn.saved &&
       !stoppedTurn.admitting &&
       !stoppedTurn.queued &&
@@ -5450,6 +5506,7 @@ function ConnectedRemoteSession({
       stoppedTurn.stopped = true;
       setStarting((current) => (current?.commandId === commandId ? undefined : current));
     }
+    const version = bindingGen.version;
     const inFlight = (
       await readDurableRemoteCommand(
         project.key,
@@ -5458,35 +5515,99 @@ function ConnectedRemoteSession({
         shell.id,
       )
     ).command;
+    let settledInFlight = false;
+    let reportedStopBlocked = false;
     if (inFlight?.type === "send" || inFlight?.type === "compact" || inFlight?.type === "create") {
-      // Its run is not known yet: the button already loads, and the send that sees this Stop
-      // cancels exactly the run the Host accepted for it.
-      if (!stopHolds.current.has(inFlight.commandId))
-        stopHolds.current.set(inFlight.commandId, holdRemoteStopping(shell.id));
-      await markDurableRemoteCommandStopped(project.key, machine.environmentId, inFlight.commandId);
-      if (
-        inFlight.type === "send" &&
-        pending?.commandId === inFlight.commandId &&
+      const stored = await readDurableRemoteEntry(
+        project.key,
+        machine.environmentId,
+        inFlight.commandId,
+      );
+      const messageId = commandMessageId(inFlight, stored.entry?.followup);
+      const unsentState =
+        !sendingRef.current && sendsMessage(inFlight)
+          ? await savedUnsentState(machine.environmentId, messageId).catch(() => undefined)
+          : undefined;
+      const knownNotSent =
         !sendingRef.current &&
-        !pageCacheOnly &&
-        snapshot?.status === "idle"
-      ) {
-        try {
-          await retryPending();
-        } finally {
-          stopHolds.current.get(inFlight.commandId)?.();
-          stopHolds.current.delete(inFlight.commandId);
+        (commandFailureKind(inFlight.commandId) === "not-sent" || unsentState === "unused");
+      if (knownNotSent) {
+        const stopReason = t("The turn was stopped before this message was sent.");
+        const chat = inFlight.type === "create" ? shell.id : inFlight.sessionId;
+        const turn = refusedCommandTurn(
+          inFlight,
+          stored.entry?.followup,
+          machine.environmentId,
+          selectedTurnModel(),
+        );
+        const refused =
+          turn && !isAppRequestId(turn.commandId) ? { ...turn, refused: true } : undefined;
+        if (refused) await unsent.saveRefused(chat, refused, stopReason);
+        await settleDurableRemoteCommand(project.key, machine.environmentId, inFlight);
+        if (inFlight.type === "create") localStorage.setItem(createRequestKey, newRequestId());
+        const next = await readDurableRemoteCommand(
+          project.key,
+          machine.environmentId,
+          bindingGen.session ?? null,
+          shell.id,
+        );
+        if (alive.current && version === bindingGen.version) {
+          setStarting((current) => (current?.commandId === messageId ? undefined : current));
+          setUnseenSend((current) =>
+            current?.commandId === inFlight.commandId ? undefined : current,
+          );
+          setPending(next.command);
+          if (refused && (await unsent.toComposer(shell.id, chat, refused))) setRefusal(stopReason);
+        }
+        settledInFlight = true;
+      } else {
+        await markDurableRemoteCommandStopped(
+          project.key,
+          machine.environmentId,
+          inFlight.commandId,
+        );
+        if (sendingRef.current) {
+          // Its run is not known yet: the button already loads, and the send that sees this Stop
+          // cancels exactly the run the Host accepted for it.
+          if (!stopHolds.current.has(inFlight.commandId))
+            stopHolds.current.set(inFlight.commandId, holdRemoteStopping(shell.id));
+        } else if (
+          inFlight.type === "send" &&
+          pending?.commandId === inFlight.commandId &&
+          !pageCacheOnly &&
+          !connectionRefusal &&
+          snapshot?.status === "idle"
+        ) {
+          if (!stopHolds.current.has(inFlight.commandId))
+            stopHolds.current.set(inFlight.commandId, holdRemoteStopping(shell.id));
+          try {
+            await retryPending();
+          } finally {
+            stopHolds.current.get(inFlight.commandId)?.();
+            stopHolds.current.delete(inFlight.commandId);
+          }
+        } else if (pageCacheOnly || connectionRefusal) {
+          setError(
+            t("Could not stop the turn: {p0}", {
+              p0:
+                connectionRefusal ??
+                t(
+                  "The latest messages have not loaded from the machine yet. Your message is kept.",
+                ),
+            }),
+          );
+          reportedStopBlocked = true;
         }
       }
     }
     const target =
-      unseenActive && unseenSend?.runId
+      !settledInFlight && unseenActive && unseenSend?.runId
         ? {
             sessionId: unseenSend.sessionId,
             runId: unseenSend.runId,
             ...remoteIntentAuthority(unseenSend),
           }
-        : startingActive && starting?.acceptedRun
+        : !settledInFlight && startingActive && starting?.acceptedRun
           ? starting.acceptedRun
           : snapshot?.status === "running" && hostSession && snapshot.runId
             ? {
@@ -5495,7 +5616,20 @@ function ConnectedRemoteSession({
                 ...remoteIntentAuthority(snapshot),
               }
             : undefined;
-    if (!pageCacheOnly && target) {
+    if (target) {
+      if (pageCacheOnly || connectionRefusal) {
+        if (!reportedStopBlocked)
+          setError(
+            t("Could not stop the turn: {p0}", {
+              p0:
+                connectionRefusal ??
+                t(
+                  "The latest messages have not loaded from the machine yet. Your message is kept.",
+                ),
+            }),
+          );
+        return;
+      }
       // What is queued waits for the user instead of sending as the turn ends.
       // Stop must reach the host even while a follow-up is being acknowledged.
       const { sessionId: stoppedSessionId, runId, ...authority } = target;
@@ -6223,9 +6357,11 @@ function ConnectedRemoteSession({
                   "Waiting for the bycoda Host to coordinate the queued messages. They send as soon as it answers.",
                 )
               : t("Could not load queued messages.")
-            : snapshot?.historyLoading
-              ? t("Loading earlier messages…")
-              : undefined;
+            : connectionRefusal
+              ? connectionRefusal
+              : snapshot?.historyLoading
+                ? t("Loading earlier messages…")
+                : undefined;
   // Only a new turn needs the replay: other actions that reach the host stay available.
   const sendRefusedReason =
     hostRefusal ??
@@ -6284,14 +6420,7 @@ function ConnectedRemoteSession({
     fileEnvironmentId: machine.environmentId,
     sendRefusedReason,
     sendBlockedReason:
-      hostRefusal ??
-      (outboxIssues.length
-        ? t("An unfinished request needs recovery.")
-        : blocksSending(connection.status)
-          ? needsSignIn(connection.status)
-            ? t("{p0} needs you to sign in first.", { p0: hostLabel })
-            : t("Can’t reach {p0}. Send reconnects first.", { p0: hostLabel })
-          : undefined),
+      hostRefusal ?? (outboxIssues.length ? t("An unfinished request needs recovery.") : undefined),
     allowedModelHarnesses:
       hostSession && !descriptor?.capabilities.includes("sessions.harnessSwitch")
         ? [hostSession.harness]
@@ -6568,7 +6697,7 @@ function ConnectedRemoteSession({
             onDismiss={() => setClosedNotice(deletedNotice)}
           />
         ) : null}
-        {visible && waitingSend && !online ? (
+        {visible && waitingSend && (!online || !!connectionRefusal) ? (
           <WaitingSend hostLabel={hostLabel} name={waitingSend.name} onTakeBack={takeBack} />
         ) : null}
         {visible ? (
@@ -6581,7 +6710,7 @@ function ConnectedRemoteSession({
                 !ownSends.includes(commandId),
             )}
             hostLabel={hostLabel}
-            disabled={!online}
+            disabled={!online || !!connectionRefusal}
             checking={unsent.checking}
             blockedReason={
               remoteDeleted

@@ -438,3 +438,83 @@ it("shows unknown health and retry when intervention read fails", async () => {
   ).not.toBeNull();
   expect(element.textContent).toContain("Try again");
 });
+
+it("displays connection mode badges, project counts and filters accounts needing attention", async () => {
+  const accounts = [
+    account("a1", {
+      name: "API Account",
+      connection: "oauth",
+      connected: true,
+      grants: { p1: ["read"], p2: ["publish"] },
+    }),
+    account("a2", {
+      name: "Browser Account",
+      connection: "browser",
+      connected: false,
+    }),
+    account("a3", {
+      name: "Token Bot",
+      connection: "token",
+      connected: true,
+      paused: true,
+    }),
+  ];
+  act(() =>
+    root.render(
+      createElement(
+        AccountsScreen,
+        props(async () => ({ snapshot: snapshot(accounts) })),
+      ),
+    ),
+  );
+  await flush();
+
+  const rows = element.querySelectorAll(".social-account-row");
+  expect(rows).toHaveLength(3);
+  expect(rows[0]?.textContent).toContain("API");
+  expect(rows[0]?.textContent).toContain("2 projects");
+  expect(rows[1]?.textContent).toContain("Browser");
+  expect(rows[1]?.textContent).toContain("Connection needed");
+  expect(rows[2]?.textContent).toContain("Token");
+  expect(rows[2]?.textContent).toContain("Paused");
+
+  // Filter to "Needs attention" -> isolates only the unhealthy account
+  const attentionButton = [...element.querySelectorAll("button")].find(
+    (button) => button.textContent === "Needs attention",
+  );
+  expect(attentionButton).toBeTruthy();
+  await act(async () => attentionButton?.click());
+
+  const filtered = element.querySelectorAll(".social-account-row");
+  expect(filtered).toHaveLength(1);
+  expect(filtered[0]?.textContent).toContain("Browser Account");
+
+  // Filter to "Paused" -> isolates paused account
+  const pausedButton = [...element.querySelectorAll("button")].find(
+    (button) => button.textContent === "Paused",
+  );
+  await act(async () => pausedButton?.click());
+  const pausedRows = element.querySelectorAll(".social-account-row");
+  expect(pausedRows).toHaveLength(1);
+  expect(pausedRows[0]?.textContent).toContain("Token Bot");
+});
+
+it("applies an initial filter from navigation target", async () => {
+  const accounts = [
+    account("a1", { name: "Healthy One", connected: true }),
+    account("a2", { name: "Broken One", connected: false }),
+  ];
+  act(() =>
+    root.render(
+      createElement(AccountsScreen, {
+        ...props(async () => ({ snapshot: snapshot(accounts) })),
+        target: { filter: "attention" },
+      }),
+    ),
+  );
+  await flush();
+
+  const rows = element.querySelectorAll(".social-account-row");
+  expect(rows).toHaveLength(1);
+  expect(rows[0]?.textContent).toContain("Broken One");
+});

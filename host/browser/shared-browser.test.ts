@@ -1621,3 +1621,98 @@ it("dismisses a held dialog when the holder's access is revoked", async () => {
     await browser.close();
   }
 });
+
+it("enables browser downloads by default, captures page downloads, and respects the owner toggle", async () => {
+  const { EventEmitter } = await import("node:events");
+  const { mkdtemp, readFile, rm, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { BrowserProfiles } = await import("./browser-profiles");
+
+  const dir = await mkdtemp(join(tmpdir(), "bycoda-shared-browser-downloads-"));
+  const downloadsDir = join(dir, "downloads");
+  const profiles = new BrowserProfiles(dir);
+  const emitter = new EventEmitter();
+  const newContext = vi.fn(async () => ({
+    newPage: async () => ({
+      goto: async () => {},
+      url: () => "https://flow.google.com/",
+      screenshot: async () => Buffer.from("frame"),
+      mouse: { click: vi.fn(), wheel: vi.fn() },
+      keyboard: { type: vi.fn(), press: vi.fn() },
+      on: (event: string, listener: (value: any) => void) => {
+        emitter.on(event, listener);
+      },
+      off: (event: string, listener: (value: any) => void) => {
+        emitter.off(event, listener);
+      },
+    }),
+  }));
+  const loader: BrowserLoader = async () => ({
+    chromium: { launch: async () => ({ newContext, close: vi.fn(async () => {}) }) },
+  });
+  const browser = new SharedBrowser(loader, Date.now, { profiles, downloadsDir });
+  try {
+    const claim = await browser.dispatch("browser.claim", {}, "owner");
+    await browser.dispatch(
+      "browser.open",
+      { leaseId: claim.leaseId, url: "https://flow.google.com/" },
+      "owner",
+    );
+    expect(newContext).toHaveBeenLastCalledWith(expect.objectContaining({ acceptDownloads: true }));
+
+    const downloadHandle = {
+      suggestedFilename: () => "veo-clip.mp4",
+      url: () => "https://flow.google.com/downloads/veo-clip.mp4",
+      saveAs: vi.fn(async (targetPath: string) => {
+        await writeFile(targetPath, "mp4-bytes", "utf8");
+      }),
+      cancel: vi.fn(async () => {}),
+    };
+    emitter.emit("download", downloadHandle);
+    await vi.waitFor(() => expect(browser.recentDownloads()).toHaveLength(1));
+    const [captured] = browser.listDownloads();
+    expect(captured).toMatchObject({
+      filename: "veo-clip.mp4",
+      status: "completed",
+      sizeBytes: 9,
+    });
+    expect(await readFile(captured!.path, "utf8")).toBe("mp4-bytes");
+    expect(await browser.dispatch("browser.status", {}, "owner")).toMatchObject({
+      downloads: [expect.objectContaining({ filename: "veo-clip.mp4", status: "completed" })],
+    });
+
+    // Disabling browser downloads blocks subsequent downloads on the open page and new contexts.
+    await profiles.update("setBrowserDownloads", false);
+    const blockedHandle = {
+      suggestedFilename: () => "blocked-clip.mp4",
+      url: () => "https://flow.google.com/downloads/blocked-clip.mp4",
+      saveAs: vi.fn(async () => {}),
+      cancel: vi.fn(async () => {}),
+    };
+    emitter.emit("download", blockedHandle);
+    await vi.waitFor(() => expect(browser.recentDownloads()).toHaveLength(2));
+    expect(blockedHandle.cancel).toHaveBeenCalledOnce();
+    expect(blockedHandle.saveAs).not.toHaveBeenCalled();
+    expect(browser.recentDownloads(1)[0]).toMatchObject({
+      filename: "blocked-clip.mp4",
+      status: "blocked",
+    });
+
+    await browser.close();
+    expect(emitter.eventNames()).toEqual([]);
+
+    const reopenedClaim = await browser.dispatch("browser.claim", {}, "owner");
+    await browser.dispatch(
+      "browser.open",
+      { leaseId: reopenedClaim.leaseId, url: "https://flow.google.com/" },
+      "owner",
+    );
+    expect(newContext).toHaveBeenLastCalledWith(
+      expect.objectContaining({ acceptDownloads: false }),
+    );
+  } finally {
+    await browser.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

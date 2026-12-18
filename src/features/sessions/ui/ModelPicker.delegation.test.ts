@@ -68,6 +68,7 @@ vi.mock("../../../shared/ui/Popover", () => ({
 }));
 
 import { ModelPicker, preloadModelPicker } from "./ModelPicker";
+import { LOCAL_MODEL_SOURCE, ModelSourceContext, type ModelSource } from "./modelSource";
 import { resetDisabledModels, resetHarnessModelOverlays, setHarnessModels } from "../model/models";
 import { renameProviderAccount, saveProviderAccount } from "../../providers/model/providerAccounts";
 import { idleRateLimits } from "../../providers/model/rateLimits";
@@ -239,7 +240,8 @@ describe("cross-provider delegation rows", () => {
       expect(account.textContent).toContain("Limit reached");
       expect(account.disabled).toBe(true);
       expect(model.getAttribute("aria-disabled")).toBe("true");
-      expect(model.textContent).toContain("Limit reached · resets in 4h 9m");
+      expect(model.getAttribute("aria-label")).toContain("Limit reached · resets in 4h 9m");
+      expect(container.querySelector("[data-model-trigger-limit-alert='warning']")).not.toBeNull();
       await act(async () => model.click());
       expect(onChange).not.toHaveBeenCalled();
       await act(async () => writeUsage(99, Date.now() + 60_000));
@@ -250,6 +252,73 @@ describe("cross-provider delegation rows", () => {
       await act(async () => vi.advanceTimersByTimeAsync(1_000));
       expect(account.disabled).toBe(false);
       expect(model.getAttribute("aria-disabled")).toBeNull();
+    });
+
+    it("blocks exhausted models on a local sync Host source and pins exhausted subagents to top", async () => {
+      seedCatalogs();
+      setHarnessModels("claude", [opus]);
+      setCachedRateLimits("codex", "default", {
+        ...idleRateLimits("codex"),
+        status: "ok",
+        updatedAt: Date.now(),
+        session: { usedPercent: 100, windowMinutes: 300, resetsAt: Date.now() + 3_600_000 },
+      });
+      const localSyncSource: ModelSource = {
+        ...LOCAL_MODEL_SOURCE,
+        id: "remote:local-sync",
+        local: true,
+        label: "This computer (local sync)",
+        accounts: {
+          codex: [{ id: "default", label: "Default", isDefault: true }],
+          claude: [{ id: "default", label: "Default", isDefault: true }],
+        },
+      };
+      const onChange = vi.fn();
+      const onSettingsChange = vi.fn();
+      await act(async () =>
+        root.render(
+          createElement(
+            ModelSourceContext.Provider,
+            { value: localSyncSource },
+            createElement(ModelPicker, {
+              harness: "codex",
+              model: codexModel.id,
+              accountId: "default",
+              accountChoices: true,
+              sendBlockedRequest: 1,
+              values: {
+                crossAdvisor: encodeAdvisor({ harness: "codex", model: codexModel.id })!,
+                crossSubagents: encodeSubagents([
+                  { harness: "claude", model: opus.id },
+                  { harness: "codex", model: codexModel.id },
+                ])!,
+              },
+              onChange,
+              onSettingsChange,
+            }),
+          ),
+        ),
+      );
+      const header = document.querySelector("[data-model-provider-limit]");
+      expect(header?.textContent).toContain("Limit reached");
+      expect(document.querySelector("[data-agents-limit-alert='warning']")).not.toBeNull();
+      expect(document.querySelector("[data-model-send-guidance]")?.textContent).toContain(
+        "Change main model and Advisor to send",
+      );
+      const option = document.querySelector<HTMLButtonElement>(
+        '[role="option"][aria-selected="true"]',
+      )!;
+      expect(option.getAttribute("aria-disabled")).toBe("true");
+      await act(async () => option.click());
+      expect(onChange).not.toHaveBeenCalled();
+
+      // Switching to Agents tab shows the exhausted Codex subagent pinned first (above Claude).
+      await showAgents();
+      const subagentRows = Array.from(
+        document.querySelectorAll('[data-setting-id="crossSubagents"] [role="group"] > span'),
+      );
+      expect(subagentRows[0]?.getAttribute("data-delegation-limited")).toBe("true");
+      expect(subagentRows[1]?.getAttribute("data-delegation-limited")).toBeNull();
     });
 
     it("blocks an exhausted Custom subagent while retaining the marked saved choice", async () => {

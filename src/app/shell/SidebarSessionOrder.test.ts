@@ -203,12 +203,13 @@ it("only watches scrolling during a pending or open row detail", () => {
 });
 
 it("moves rows as their status changes and reports the same keyboard order", () => {
+  const now = Date.now();
   props.sessions = [
-    session("history", 100),
-    session("done", 110),
-    session("working", 80),
-    { ...session("failed", 70), issue: "failed" },
-    session("input", 60),
+    session("history", now - 40_000),
+    session("done", now - 30_000),
+    session("working", now - 50_000),
+    { ...session("failed", now - 60_000), issue: "failed" },
+    session("input", now - 70_000),
   ];
   props.busySessionIds = new Set(["working"]);
   props.approvalSessionIds = new Set(["input"]);
@@ -246,7 +247,12 @@ it("keeps a completed row in place while it is open, then returns it to recency"
 });
 
 it("keeps an unsent draft lifted when opened", async () => {
-  props.sessions = [session("newest", 300), session("middle", 200), session("typed", 100)];
+  const now = Date.now();
+  props.sessions = [
+    session("newest", now - 10_000),
+    session("middle", now - 20_000),
+    session("typed", now - 30_000),
+  ];
   render();
   await act(async () => setComposerDraft("typed", "half a thought"));
   expect(order()).toEqual(["typed", "newest", "middle"]);
@@ -550,4 +556,31 @@ it("keeps stopped rows in recency order and avoids selection-induced reorder or 
   expect(order()).toEqual(initialStateOrder);
 
   await act(async () => clearComposerDraft("local-draft"));
+});
+
+it("does not lift stale failed sessions above recent idle sessions in All sessions when no time filter is active", () => {
+  const now = Date.now();
+  const DAY = 24 * 60 * 60 * 1000;
+  const recentIdle = session("recent-idle", now - 60_000);
+  const recentFailed = {
+    ...session("recent-failed", now - 2 * 60_000),
+    issue: "failed" as const,
+  };
+  const staleFailed = {
+    ...session("stale-failed", now - 10 * DAY),
+    issue: "failed" as const,
+  };
+  props = {
+    ...props,
+    lastSessionsOpen: true,
+    activeSessionId: undefined,
+    lastSessionsData: {
+      rows: [recentIdle, recentFailed, staleFailed],
+      loading: false,
+      error: null,
+      refresh: vi.fn(),
+    },
+  };
+  render();
+  expect(order()).toEqual(["recent-failed", "recent-idle", "stale-failed"]);
 });

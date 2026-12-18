@@ -174,31 +174,117 @@ export const AnonymousPing = z.strictObject({
 });
 export type AnonymousPing = z.infer<typeof AnonymousPing>;
 
+export const UsageProviderId = z
+  .string()
+  .trim()
+  .min(1)
+  .max(48)
+  .regex(/^[a-z0-9][a-z0-9._-]*$/);
+export type UsageProviderId = z.infer<typeof UsageProviderId>;
+
+export const UsageModelId = z.string().trim().min(1).max(96);
+export type UsageModelId = z.infer<typeof UsageModelId>;
+
+function hasValidUsageTurns(entry: {
+  pricedTurns: number;
+  unpricedTurns: number;
+  estimatedUsdMicros: number;
+}): boolean {
+  const turns = entry.pricedTurns + entry.unpricedTurns;
+  return turns >= 1 && turns <= 50_000 && (entry.pricedTurns > 0 || entry.estimatedUsdMicros === 0);
+}
+
+/** Per-provider daily rollup attached optionally to `AnonymousUsageDay` (added in 0.13.0). */
+export const AnonymousUsageProvider = z
+  .strictObject({
+    provider: UsageProviderId,
+    tokens: z.number().int().min(1).max(10_000_000_000),
+    estimatedUsdMicros: z.number().int().min(0).max(10_000_000_000),
+    pricedTurns: z.number().int().min(0).max(50_000),
+    unpricedTurns: z.number().int().min(0).max(50_000),
+  })
+  .refine(hasValidUsageTurns);
+export type AnonymousUsageProvider = z.infer<typeof AnonymousUsageProvider>;
+
+export const AnonymousUsageDay = z
+  .strictObject({
+    date: LocalDate,
+    tokens: z.number().int().min(1).max(10_000_000_000),
+    estimatedUsdMicros: z.number().int().min(0).max(10_000_000_000),
+    pricedTurns: z.number().int().min(0).max(50_000),
+    unpricedTurns: z.number().int().min(0).max(50_000),
+    providers: z
+      .array(AnonymousUsageProvider)
+      .max(32)
+      .refine(
+        (providers) => new Set(providers.map((entry) => entry.provider)).size === providers.length,
+      )
+      .optional(),
+  })
+  .refine(hasValidUsageTurns);
+export type AnonymousUsageDay = z.infer<typeof AnonymousUsageDay>;
+
 /** Completed UTC days of opt-in Bycoda desktop usage. Costs use millionths of a USD. */
 export const AnonymousUsage = z.strictObject({
   installId: z.uuid(),
   days: z
-    .array(
-      z
-        .strictObject({
-          date: LocalDate,
-          tokens: z.number().int().min(1).max(10_000_000_000),
-          estimatedUsdMicros: z.number().int().min(0).max(10_000_000_000),
-          pricedTurns: z.number().int().min(0).max(50_000),
-          unpricedTurns: z.number().int().min(0).max(50_000),
-        })
-        .refine(
-          (day) =>
-            day.pricedTurns + day.unpricedTurns > 0 &&
-            day.pricedTurns + day.unpricedTurns <= 50_000 &&
-            (day.pricedTurns > 0 || day.estimatedUsdMicros === 0),
-        ),
-    )
+    .array(AnonymousUsageDay)
     .min(1)
     .max(7)
     .refine((days) => new Set(days.map((day) => day.date)).size === days.length),
 });
 export type AnonymousUsage = z.infer<typeof AnonymousUsage>;
+
+/** Added in 0.13.0. Per-user daily provider/model token & cost rollup. */
+export const UserUsageProviderDay = z
+  .strictObject({
+    date: LocalDate,
+    deviceId: EntityId,
+    provider: UsageProviderId,
+    model: UsageModelId.optional(),
+    tokens: z.number().int().min(1).max(10_000_000_000),
+    inputTokens: z.number().int().min(0).max(10_000_000_000),
+    outputTokens: z.number().int().min(0).max(10_000_000_000),
+    cacheReadTokens: z.number().int().min(0).max(10_000_000_000),
+    cacheWriteTokens: z.number().int().min(0).max(10_000_000_000),
+    estimatedUsdMicros: z.number().int().min(0).max(10_000_000_000),
+    pricedTurns: z.number().int().min(0).max(50_000),
+    unpricedTurns: z.number().int().min(0).max(50_000),
+    durationMs: z
+      .number()
+      .int()
+      .min(0)
+      .max(86_400_000 * 32)
+      .optional(),
+  })
+  .refine(hasValidUsageTurns);
+export type UserUsageProviderDay = z.infer<typeof UserUsageProviderDay>;
+
+/** Added in 0.13.0. Per-user UTC hourly provider token & cost rollup. */
+export const UserUsageProviderHour = z.strictObject({
+  date: LocalDate,
+  deviceId: EntityId,
+  hour: z.number().int().min(0).max(23),
+  provider: UsageProviderId,
+  tokens: z.number().int().min(1).max(10_000_000_000),
+  estimatedUsdMicros: z.number().int().min(0).max(10_000_000_000),
+  turns: z.number().int().min(1).max(50_000),
+});
+export type UserUsageProviderHour = z.infer<typeof UserUsageProviderHour>;
+
+/** Added in 0.13.0. Request body for `PUT /v1/usage/days`. */
+export const UserUsageDaysUpload = z.strictObject({
+  days: z.array(UserUsageProviderDay).min(1).max(500),
+  hours: z.array(UserUsageProviderHour).max(1_000).optional(),
+});
+export type UserUsageDaysUpload = z.infer<typeof UserUsageDaysUpload>;
+
+/** Added in 0.13.0. Response body for `PUT /v1/usage/days`. */
+export const UserUsageDaysResult = z.strictObject({
+  acceptedDays: z.number().int().min(0),
+  acceptedHours: z.number().int().min(0),
+});
+export type UserUsageDaysResult = z.infer<typeof UserUsageDaysResult>;
 
 export const DataExportRequest = z.strictObject({ format: z.literal("json").default("json") });
 export type DataExportRequest = z.input<typeof DataExportRequest>;
@@ -282,6 +368,14 @@ export const DataSummary = z.object({
     lastDate: LocalDate.nullable(),
     totalMinutes: z.number().int(),
   }),
+  /** Added in 0.13.0; older servers omit this field. */
+  usage: z
+    .object({
+      days: z.number().int().min(0),
+      providers: z.number().int().min(0),
+      lastDate: LocalDate.nullable(),
+    })
+    .optional(),
   notifications: z.object({
     feedItems: z.number().int(),
     preferencesCustomized: z.boolean(),

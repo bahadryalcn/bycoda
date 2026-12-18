@@ -11,7 +11,7 @@ import {
 } from "../../conversation/tool-management";
 import { DELEGATION_PARENT_KEY } from "../../../src/shared/model/host-contracts/delegation";
 import { executionPlanSchema } from "../hub/execution-plan";
-import { byfuseTool, byfuseToolFor } from "./byfuse";
+import { byfuseTool } from "./byfuse";
 import { McpJsonRpc } from "./json-rpc";
 import type { McpAdmission, McpReject } from "./request-gate";
 
@@ -242,7 +242,7 @@ describe("McpJsonRpc transform offset continuation and session cancellation", ()
     });
   });
 
-  it("advertises cached read-only external targets on ByFuse tools/list and connection describe only when permitted", async () => {
+  it("keeps live tools/list clean of dynamic Reads bloat and marks byfuseRead on connection describe only when permitted", async () => {
     const parent = makeHarness();
     parent.hubCatalog.mockResolvedValue({
       tools: makeTools(),
@@ -251,8 +251,8 @@ describe("McpJsonRpc transform offset continuation and session cancellation", ()
       byfuseAllowed: true,
     });
     const listed = await parent.call({ jsonrpc: "2.0", id: 1, method: "tools/list" });
-    expect(parent.hubCatalog).toHaveBeenCalledWith(expect.any(Map), undefined, true);
-    expect(listed.body.result.tools).toEqual([...hubCoreTools(), byfuseToolFor(["demo/look"])]);
+    expect(parent.hubCatalog).toHaveBeenCalledWith(expect.any(Map), undefined, false);
+    expect(listed.body.result.tools).toEqual([...hubCoreTools(), byfuseTool]);
 
     const indexed = await parent.call({
       jsonrpc: "2.0",

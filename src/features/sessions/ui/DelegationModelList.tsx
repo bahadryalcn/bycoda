@@ -6,10 +6,15 @@ import { Plus, X } from "../../../shared/ui/icons";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { Surface } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
-import { ModelAccountLabel } from "./ModelAccountIdentity";
+import { LimitAlertIcon, ModelAccountLabel } from "./ModelAccountIdentity";
 import type { DelegationOption } from "../model/crossDelegation";
 import type { ModelSetting } from "../model/models";
-import { delegationPickerOption, delegationPickerOptions } from "./DelegationSettings";
+import {
+  delegationOptionLimitReason,
+  delegationPickerOption,
+  delegationPickerOptions,
+} from "./DelegationSettings";
+import type { AccountLimitReason } from "./ModelAccountSwitcher";
 
 /**
  * The models of a custom delegation list, all visible: a header with the count and an Add model
@@ -24,6 +29,7 @@ export function DelegationModelList({
   limit,
   disabled = false,
   disabledReason,
+  limitReason,
   openOnMount = false,
   onChange,
 }: {
@@ -36,6 +42,7 @@ export function DelegationModelList({
   disabled?: boolean;
   /** Translated reason the list is locked. */
   disabledReason?: string;
+  limitReason?: AccountLimitReason;
   /** Open the picker as soon as the list appears: choosing Custom is followed by picking models. */
   openOnMount?: boolean;
   onChange: (selected: string[]) => void;
@@ -45,7 +52,16 @@ export function DelegationModelList({
   const full = limit !== undefined && selected.length >= limit;
   // Entries without a clear account have their own row (HelperAccountFix) and are not pickable.
   const unclear = new Set(options.flatMap((item) => (item.accountFix ? [item.value] : [])));
-  const shown = selected.filter((value) => !unclear.has(value));
+  const shown = selected
+    .filter((value) => !unclear.has(value))
+    .sort((a, b) => {
+      const optA = options.find((item) => item.value === a);
+      const optB = options.find((item) => item.value === b);
+      return (
+        Number(Boolean(optB && delegationOptionLimitReason(optB, limitReason))) -
+        Number(Boolean(optA && delegationOptionLimitReason(optA, limitReason)))
+      );
+    });
   const trigger = useRef<HTMLButtonElement | null>(null);
   const openNow = useRef(openOnMount && !disabled);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- imperatively opens the mounted SearchableSelect trigger once when openOnMount is set
@@ -79,7 +95,7 @@ export function DelegationModelList({
           align="end"
           menuMinWidth={380}
           menuMaxHeight={360}
-          options={delegationPickerOptions(setting, t).map((option) => ({
+          options={delegationPickerOptions(setting, t, limitReason).map((option) => ({
             ...option,
             disabled: option.disabled || (full && !selected.includes(option.value)),
           }))}
@@ -114,18 +130,29 @@ export function DelegationModelList({
         >
           {shown.map((value) => {
             const option = options.find((item) => item.value === value);
-            const row = option ? delegationPickerOption(setting, option, t) : undefined;
+            const row = option
+              ? delegationPickerOption(setting, option, t, limitReason)
+              : undefined;
+            const limitText = option ? delegationOptionLimitReason(option, limitReason) : undefined;
             const name = row?.label ?? t("Unavailable model");
             return (
               <li
                 key={value}
                 data-delegation-model
+                data-delegation-limited={limitText ? "true" : undefined}
                 className="flex min-h-9 min-w-0 items-center gap-2 ps-3 pe-1"
               >
-                <span className="grid size-4 shrink-0 place-items-center" aria-hidden>
+                <span
+                  className={`grid size-4 shrink-0 place-items-center${limitText ? " opacity-55" : ""}`}
+                  aria-hidden
+                >
                   {row?.icon}
                 </span>
-                <Text size="secondary" truncate className="min-w-0 shrink">
+                <Text
+                  size="secondary"
+                  truncate
+                  className={`min-w-0 shrink${limitText ? " opacity-55" : ""}`}
+                >
                   {name}
                 </Text>
                 <Text
@@ -133,16 +160,29 @@ export function DelegationModelList({
                   tone="muted"
                   className="flex min-w-0 flex-1 items-center gap-1"
                 >
-                  {/* The provider names the copy: Claude Code's Sonnet and OpenCode's are different runs. */}
-                  {row?.group && (option?.unavailable || row.group !== option?.accountLabel) ? (
-                    <span className="shrink-0">{row.group}</span>
-                  ) : null}
-                  {option?.unavailable ? (
-                    t("Unavailable")
-                  ) : option?.accountLabel ? (
-                    <ModelAccountLabel account={{ ...option, accountLabel: option.accountLabel }} />
+                  {limitText ? (
+                    <>
+                      <LimitAlertIcon size="xs" />
+                      <Text as="span" size="inherit" tone="inherit" truncate>
+                        {limitText}
+                      </Text>
+                    </>
                   ) : (
-                    option?.detail
+                    <>
+                      {/* The provider names the copy: Claude Code's Sonnet and OpenCode's are different runs. */}
+                      {row?.group && (option?.unavailable || row.group !== option?.accountLabel) ? (
+                        <span className="shrink-0">{row.group}</span>
+                      ) : null}
+                      {option?.unavailable ? (
+                        t("Unavailable")
+                      ) : option?.accountLabel ? (
+                        <ModelAccountLabel
+                          account={{ ...option, accountLabel: option.accountLabel }}
+                        />
+                      ) : (
+                        option?.detail
+                      )}
+                    </>
                   )}
                 </Text>
                 <Button

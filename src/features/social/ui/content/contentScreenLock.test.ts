@@ -114,6 +114,12 @@ function editor() {
   return node ? { locked: node.dataset.locked, campaign: node.dataset.campaign } : undefined;
 }
 
+function inspectorEditButton() {
+  return [...element.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent?.trim() === "Edit post",
+  );
+}
+
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   element = document.createElement("div");
@@ -134,7 +140,12 @@ describe("ContentScreen edit lock", () => {
       load([job("j1", "c1", status)]);
       render();
       openFromList("Launch week");
-      expect(editor()).toEqual({ locked: LOCK_TEXT, campaign: "c1" });
+      const edit = inspectorEditButton();
+      expect(edit).toBeDefined();
+      expect(edit!.getAttribute("aria-disabled")).toBe("true");
+      expect(edit!.getAttribute("aria-description")).toBe(LOCK_TEXT);
+      act(() => edit!.click());
+      expect(editor()).toBeUndefined();
     },
   );
 
@@ -144,6 +155,10 @@ describe("ContentScreen edit lock", () => {
       load([job("j1", "c1", status)]);
       render();
       openFromList("Launch week");
+      const edit = inspectorEditButton();
+      expect(edit).toBeDefined();
+      expect(edit!.getAttribute("aria-disabled")).toBeNull();
+      act(() => edit!.click());
       expect(editor()).toEqual({ locked: "", campaign: "c1" });
     },
   );
@@ -152,7 +167,10 @@ describe("ContentScreen edit lock", () => {
     load([job("j1", "c1", "failed"), job("j2", "c1", "queued")]);
     render();
     openFromList("Launch week");
-    expect(editor()).toEqual({ locked: LOCK_TEXT, campaign: "c1" });
+    const edit = inspectorEditButton();
+    expect(edit).toBeDefined();
+    expect(edit!.getAttribute("aria-disabled")).toBe("true");
+    expect(edit!.getAttribute("aria-description")).toBe(LOCK_TEXT);
   });
 
   it("opens a saved post without jobs for editing", () => {
@@ -183,6 +201,10 @@ describe("ContentScreen edit lock", () => {
     } as unknown as DataState;
     render();
     act(() => element.querySelector<HTMLButtonElement>(".content-entry")!.click());
-    expect(editor()).toEqual({ locked: LOCK_TEXT, campaign: "far" });
+    expect(element.querySelector(".content-inspector")).not.toBeNull();
+    const edit = inspectorEditButton();
+    expect(edit).toBeDefined();
+    expect(edit!.getAttribute("aria-disabled")).toBe("true");
+    expect(edit!.getAttribute("aria-description")).toBe(LOCK_TEXT);
   });
 });

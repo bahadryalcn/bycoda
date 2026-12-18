@@ -19,7 +19,13 @@ import {
   workingAgentIdsByProject,
 } from "./sidebarSessionCollections";
 import { copySessions, isCopyLocked, localProjectCopy } from "./linkedCopySessions";
-import { navigationItemsOf, ownedHere, ownNavigationIds, unionIds } from "./linkedProjectList";
+import {
+  holdBackUnknownSettled,
+  navigationItemsOf,
+  ownedHere,
+  ownNavigationIds,
+  unionIds,
+} from "./linkedProjectList";
 import {
   planShelfBatches,
   runShelfBatches,
@@ -1245,6 +1251,7 @@ function SidebarComponent({
     cwd,
     lastSessionsOpen,
     lastSessionsRemoteRows ?? EMPTY_RAIL_ROWS,
+    lastSessionsOpen ? (lastSessionsData?.rows ?? []).map((session) => session.cwd) : undefined,
   );
   const lifecycleOwners = useSidebarLifecycleOwners(
     lastSessionsOpen
@@ -1685,11 +1692,9 @@ function SidebarComponent({
     return () => clearTimeout(id);
   }, []);
   const deferredSearchQuery = useDeferredValue(searchQuery);
-  const now = useMinuteNow(
-    tab === "sessions" &&
-      ((lastSessionsOpen ? globalSessionFilters.time : sessionFilters.time) !== "all" ||
-        (lastSessionsOpen && reminders.length > 0)),
-  );
+  // Keep the minute clock active while Sessions is open so time filters, reminders and the
+  // 3-day status lift window always receive a real wall-clock timestamp instead of `0`.
+  const now = useMinuteNow(tab === "sessions");
   const [showSessionFolders, setShowSessionFolders] = useState(true);
   const { listedSessions, visibleSessions, reminderIds, sessionRows, onCrewManagedChange } =
     useSidebarSessionList({
@@ -1905,9 +1910,30 @@ function SidebarComponent({
         deferredSearchQuery,
       )
     : EMPTY_SESSIONS;
-  const globalVisibleSessions = lastSessionsOpen
+  const globalScopedSessions = lastSessionsOpen
     ? filterSessionsByProjectScope(globalUnscopedSessions, expandedGlobalScopeKeys)
     : EMPTY_SESSIONS;
+  // Remote owners whose settled marks are unread wait before pouring history into All sessions.
+  const globalVisibleSessions =
+    lastSessionsOpen &&
+    !globalSessionFilters.showSettled &&
+    !globalSessionFilters.showArchived &&
+    !deferredSearchQuery.trim()
+      ? holdBackUnknownSettled(
+          globalScopedSessions,
+          settledState,
+          (session) =>
+            !isRemoteProjectPath(session.cwd) ||
+            !!session.pinned ||
+            !!session.draft ||
+            isGlobalSessionActive(session) ||
+            busySessionIds.has(session.id) ||
+            approvalSessionIds.has(session.id) ||
+            globalRank.doneIds.has(session.id) ||
+            globalRank.draftIds.has(session.id) ||
+            Boolean(sessionWaits?.has(session.id)),
+        )
+      : globalScopedSessions;
   const globalHasProjectless =
     lastSessionsOpen && (lastSessionsData?.rows ?? []).some((row) => isProjectlessCwd(row.cwd));
   const hiddenActiveProject = (() => {

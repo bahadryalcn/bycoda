@@ -2771,6 +2771,9 @@ it.each([
     endpoint: "ssh://fixture",
     name: "Fixture",
   });
+  const lifecycle = lifecycleClient.sessionLifecycleClient("remote-machine");
+  vi.spyOn(lifecycle, "list").mockResolvedValue({ records: [], autoSettle: { afterDays: 3 } });
+  vi.spyOn(lifecycleClient, "sessionLifecycleClient").mockReturnValue(lifecycle);
   const client = connections.sessionAccessForMachine("remote-machine", false, true);
   const access = vi.spyOn(connections, "sessionAccessForMachine").mockReturnValue({
     ...client,

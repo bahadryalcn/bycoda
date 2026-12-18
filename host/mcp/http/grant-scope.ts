@@ -304,6 +304,9 @@ export class McpGrantScope {
     return {
       tools: [...catalog, ...external.tools],
       connections: external.connections,
+      ...("untrustedConnections" in external && external.untrustedConnections
+        ? { untrustedConnections: external.untrustedConnections }
+        : {}),
       projectId,
       byfuseAllowed,
     };

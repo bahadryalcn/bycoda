@@ -120,13 +120,13 @@ export function assertCompleteSinglePage(root: Row, size: number, envelope: bool
   const implicitFlag = detectImplicitMore(root);
   if (implicitFlag === true || hasImplicitContinuation(root))
     throw new Error(
-      "Partial MCP page. Use conversation:mcp.execute with stream:true, countBy or reduce and the tool's pagination fields.",
+      "Partial MCP page. Use byfuse (groupBy/code) or stream:true with countBy or reduce and the tool's pagination fields.",
     );
   if (!envelope) return;
   const declared = detectImplicitTotal(root);
   if (declared && declared.value > size)
     throw new Error(
-      "Partial MCP page. Use conversation:mcp.execute with stream:true, countBy or reduce and pagination.mode page or offset with totalPath.",
+      "Partial MCP page. Use byfuse (groupBy/code) or stream:true with countBy or reduce and pagination.mode page or offset with totalPath.",
     );
 }
 
@@ -257,7 +257,7 @@ export function paginator(
           );
         if (expectedTotal !== undefined && startedAtBeginning && collected < expectedTotal)
           throw new Error(
-            "Partial MCP page. Use conversation:mcp.execute with stream:true, countBy or reduce and pagination.mode page or offset with totalPath.",
+            "Partial MCP page. Use byfuse (groupBy/code) or stream:true with countBy or reduce and pagination.mode page or offset with totalPath.",
           );
         return;
       }
@@ -322,7 +322,7 @@ export function paginator(
           throw new Error("Partial MCP page. Configure pagination.morePath or lastPath.");
         if (objRoot && hasImplicitContinuation(root, undefined, !flag))
           throw new Error(
-            "Partial MCP page. Use conversation:mcp.execute with stream:true, countBy or reduce and the tool's pagination fields.",
+            "Partial MCP page. Use byfuse (groupBy/code) or stream:true with countBy or reduce and the tool's pagination fields.",
           );
         return;
       }

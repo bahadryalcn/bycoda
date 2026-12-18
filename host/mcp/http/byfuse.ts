@@ -1,26 +1,67 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 
-import { BYFUSE, byfuseReference } from "../../../src/shared/model/bycoda-tool-guidance";
+import {
+  BYFUSE,
+  BYFUSE_RESOURCE_TOOL_PREFIX,
+  byfuseHasPlanOperators,
+  byfusePromptTarget,
+  byfuseReference,
+  byfuseResourceTarget,
+  byfuseServerTarget,
+} from "../../../src/shared/model/bycoda-tool-guidance";
 import { assertDepth, canonicalJson } from "../hub/plan-arguments";
 
 const PATH = "[\\w-]+(?:\\.[\\w-]+){0,7}";
 const field = z.string().regex(new RegExp(`^${PATH}$`));
 
+const readValueSchema = z.union([
+  z
+    .string()
+    .refine(
+      (value) =>
+        byfuseResourceTarget(value, { splitPath: true, requireAt: true })?.uri !== undefined ||
+        byfuseReference(value) !== undefined,
+    ),
+  z.strictObject({
+    server: z.string(),
+    tool: z.string(),
+    path: z.string().optional(),
+    arguments: z.record(z.string(), z.unknown()).optional(),
+  }),
+  z.strictObject({
+    server: z.string(),
+    resource: z.string().min(1).max(2048),
+    path: z.string().optional(),
+  }),
+]);
+
 // The full plan validator still enforces path, size, argument and execution limits.
 export const byfuseInput = z.strictObject({
-  reads: z.record(
-    z.string().regex(/^[a-z][a-zA-Z0-9]{0,31}$/),
-    z.union([
-      z.string().refine((value) => byfuseReference(value) !== undefined),
-      z.strictObject({
-        server: z.string(),
-        tool: z.string(),
-        path: z.string().optional(),
-        arguments: z.record(z.string(), z.unknown()).optional(),
-      }),
-    ]),
-  ),
+  search: z.string().max(200).optional(),
+  describe: z
+    .union([z.string().min(1).max(1024), z.array(z.string().min(1).max(1024)).min(1).max(4)])
+    .optional(),
+  call: z
+    .string()
+    .min(1)
+    .max(1024)
+    .refine((value) => byfuseReference(value) !== undefined)
+    .optional(),
+  resource: z
+    .string()
+    .min(1)
+    .max(2200)
+    .refine((value) => byfuseResourceTarget(value) !== undefined)
+    .optional(),
+  prompt: z
+    .string()
+    .min(1)
+    .max(400)
+    .refine((value) => byfusePromptTarget(value) !== undefined)
+    .optional(),
+  input: z.record(z.string(), z.unknown()).optional(),
+  reads: z.record(z.string().regex(/^[a-z][a-zA-Z0-9]{0,31}$/), readValueSchema).optional(),
   arguments: z.record(z.string(), z.unknown()).optional(),
   max: field.optional(),
   min: field.optional(),
@@ -31,6 +72,8 @@ export const byfuseInput = z.strictObject({
   limit: z.number().int().min(0).max(100).optional(),
   code: z.string().optional(),
   requestId: z.string().optional(),
+  timeoutSeconds: z.number().int().min(1).max(110).optional(),
+  cursor: z.string().max(200).optional(),
   offset: z.number().int().optional(),
   cachedOnly: z.boolean().optional(),
 });
@@ -42,10 +85,16 @@ const flag = { type: "boolean" };
 export const byfuseTool = {
   name: BYFUSE,
   description:
-    "One call: {reads:{a:'server/tool#items'}} or {reads:{a:{server,tool,path?}}}. Sync code: m=>m.a().filter(r=>r.ok). Code/groupBy follow nextCursor. Don't recheck solely because a count is zero.",
+    "MCP: {search?}; {describe:'srv'|'srv/tool'}; {call:'srv/tool',arguments?} (+select/groupBy/max/min/limit/code); {reads:{a:'server/tool#items'}}|{reads:{a:{server,tool,path?}}}; {resource:'srv/uri'}; {prompt:'srv/name'}. Sync code: m=>m.a().filter(r=>r.ok). Queries follow nextCursor.",
   inputSchema: {
     type: "object",
     properties: {
+      search: text,
+      describe: {},
+      call: text,
+      resource: text,
+      prompt: text,
+      input: { type: "object" },
       reads: { type: "object" },
       arguments: { type: "object" },
       max: text,
@@ -57,13 +106,13 @@ export const byfuseTool = {
       limit: { type: "integer", minimum: 0, maximum: 100 },
       code: text,
       requestId: text,
+      timeoutSeconds: { type: "integer" },
+      cursor: text,
       offset: { type: "integer" },
       cachedOnly: flag,
     },
-    required: ["reads"],
     additionalProperties: false,
   },
-  annotations: { readOnlyHint: true },
 };
 
 function listReads(reads?: readonly string[]) {
@@ -89,13 +138,32 @@ export function byfuseToolFor(reads?: readonly string[]) {
     : byfuseTool;
 }
 
-function readSpec(read: z.infer<typeof byfuseInput>["reads"][string]): {
+type ReadInput = z.infer<typeof readValueSchema>;
+
+function readSpec(read: ReadInput): {
   server: string;
   tool: string;
   path?: string;
   fixedArguments?: Record<string, unknown>;
 } {
-  if (typeof read === "string") return byfuseReference(read)!;
+  if (typeof read === "string") {
+    const resRef = byfuseResourceTarget(read, { splitPath: true, requireAt: true });
+    if (resRef?.uri) {
+      return {
+        server: resRef.server,
+        tool: `${BYFUSE_RESOURCE_TOOL_PREFIX}${resRef.uri}`,
+        ...(resRef.path ? { path: resRef.path } : {}),
+      };
+    }
+    return byfuseReference(read)!;
+  }
+  if ("resource" in read) {
+    return {
+      server: read.server,
+      tool: `${BYFUSE_RESOURCE_TOOL_PREFIX}${read.resource}`,
+      ...(read.path ? { path: read.path } : {}),
+    };
+  }
   const { arguments: readArgs, ...spec } = read;
   return readArgs && Object.keys(readArgs).length ? { ...spec, fixedArguments: readArgs } : spec;
 }
@@ -104,19 +172,25 @@ function mergeReadArguments(
   fixedArguments: Record<string, unknown> | undefined,
   topArguments: Record<string, unknown> | undefined,
 ) {
+  const hasFixed = !!fixedArguments && Object.keys(fixedArguments).length > 0;
   const hasTop = !!topArguments && Object.keys(topArguments).length > 0;
-  if (fixedArguments && hasTop) {
-    assertDepth(fixedArguments);
-    assertDepth(topArguments);
-    if (canonicalJson(fixedArguments) !== canonicalJson(topArguments))
+  if (hasFixed && hasTop) {
+    assertDepth(fixedArguments!);
+    assertDepth(topArguments!);
+    if (canonicalJson(fixedArguments!) !== canonicalJson(topArguments!))
       throw new Error("Conflicting read arguments. Pass filters in one place only.");
     return fixedArguments;
   }
-  return fixedArguments ?? (hasTop ? topArguments : undefined);
+  return hasFixed ? fixedArguments : hasTop ? topArguments : undefined;
 }
 
 const READ_FORM =
   'Use "<server>/<tool>" or "<server>/<tool>#<rows.path>" with the exact MCP server name.';
+
+function withAvailableReads(message: string, availableReads?: readonly string[]) {
+  const listed = listReads(availableReads);
+  return listed ? `${message} Available: ${listed}.` : message;
+}
 
 // Name the field and the fix instead of echoing validator internals or the caller's value.
 function inputError(raw: unknown, issue: z.core.$ZodIssue, availableReads?: readonly string[]) {
@@ -125,10 +199,24 @@ function inputError(raw: unknown, issue: z.core.$ZodIssue, availableReads?: read
     const label = /^[a-zA-Z][a-zA-Z0-9_]{0,31}$/.test(key) ? " " + key : "";
     return `Unknown field${label}. Allowed: ${Object.keys(byfuseInput.shape).join(", ")}.`;
   }
-  const [field, alias] = issue.path;
-  if (field !== "reads" || alias === undefined)
-    return field && Object.hasOwn(byfuseInput.shape, field)
-      ? `Invalid ${String(field)}.`
+  const [first, alias] = issue.path;
+  if (first === "call") {
+    const rawCall = (raw as { call?: unknown } | null)?.call;
+    const message =
+      typeof rawCall === "string" && !rawCall.includes("/") && !rawCall.startsWith("external:")
+        ? `call has no server. ${READ_FORM}`
+        : `Invalid call. ${READ_FORM}`;
+    return withAvailableReads(message, availableReads);
+  }
+  if (first === "describe")
+    return 'Invalid describe. Pass one MCP server name ("stripe") or 1 to 4 "<server>/<tool>" references.';
+  if (first === "resource")
+    return 'Invalid resource. Pass "<server>" to list resources or "<server>/<uri>" (or "<server>@<uri>") to read one.';
+  if (first === "prompt")
+    return 'Invalid prompt. Pass "<server>" to list prompts or "<server>/<name>" to get one.';
+  if (first !== "reads" || alias === undefined)
+    return first && Object.hasOwn(byfuseInput.shape, first)
+      ? `Invalid ${String(first)}.`
       : "Expected a ByFuse query object.";
   if (alias === "server" || alias === "tool")
     return 'Name the read: {"reads":{"a":"server/tool#items"}}. In code use m=>m.a().';
@@ -139,15 +227,80 @@ function inputError(raw: unknown, issue: z.core.$ZodIssue, availableReads?: read
     typeof read === "string" && !read.includes("/") && !read.startsWith("external:")
       ? `reads.${String(alias)} has no server. ${READ_FORM}`
       : `Invalid reads.${String(alias)}. ${READ_FORM} Or {server,tool,path?,arguments?}.`;
-  const listed = listReads(availableReads);
-  return listed ? `${message} Available: ${listed}.` : message;
+  return withAvailableReads(message, availableReads);
 }
 
-/** Translate only to the existing read-only plan. Never accept a caller-supplied action. */
-export function byfuseCall(raw: unknown, availableReads?: readonly string[]) {
-  const parsed = byfuseInput.safeParse(raw);
-  if (!parsed.success) throw new Error(inputError(raw, parsed.error.issues[0], availableReads));
-  const { reads: given, arguments: args, requestId, code, max, min, ...options } = parsed.data;
+export type ByfusePlanCall = {
+  id: "conversation:mcp.execute";
+  input: Record<string, unknown>;
+};
+
+export type ByfuseParsedRequest =
+  | {
+      kind: "search";
+      query?: string;
+      limit?: number;
+      cursor?: string;
+    }
+  | {
+      kind: "describe";
+      connection?: string;
+      tools?: { server: string; tool: string }[];
+      cursor?: string;
+    }
+  | {
+      kind: "call";
+      server: string;
+      tool: string;
+      arguments: Record<string, unknown>;
+      requestId?: string;
+      timeoutSeconds?: number;
+    }
+  | {
+      kind: "resource";
+      server: string;
+      uri?: string;
+      timeoutSeconds?: number;
+    }
+  | {
+      kind: "prompt";
+      server: string;
+      prompt?: string;
+      arguments: Record<string, unknown>;
+      timeoutSeconds?: number;
+    }
+  | {
+      kind: "plan";
+      plan: ByfusePlanCall;
+    };
+
+function buildPlanFromReads(
+  given: Record<string, ReadInput>,
+  data: z.infer<typeof byfuseInput>,
+  singleCallTransform = false,
+): ByfusePlanCall {
+  const {
+    reads: _reads,
+    call: _call,
+    resource: _resource,
+    prompt: _prompt,
+    search: _search,
+    describe: _describe,
+    input: givenInput,
+    arguments: givenArgs,
+    cursor,
+    timeoutSeconds,
+    requestId,
+    code,
+    max,
+    min,
+    ...options
+  } = data;
+  if (cursor !== undefined)
+    throw new Error(
+      "cursor is only used with search or describe. Use offset and requestId to continue a paged query.",
+    );
+  const args = mergeReadArguments(givenInput, givenArgs);
   if ((options.cachedOnly || options.offset) && !requestId)
     throw new Error(
       "offset and cachedOnly continue an earlier result: pass its requestId and nextOffset. For a full answer, query again without limit or offset.",
@@ -180,6 +333,34 @@ export function byfuseCall(raw: unknown, availableReads?: readonly string[]) {
     throw new Error(
       "Several reads need code: sync JS that calls each alias once and returns only the answer, e.g. m=>{const a=m.a({}),b=m.b({});return {n:a.filter(r=>b.some(s=>s.id==r.id)).length}}. Use #path for nested rows.",
     );
+  // Leave arbitrary JS (including comments and string literals) to the compiler.
+  if (code !== undefined && /^\s*async\s*(?:\(|[\w$]+\s*=>|function\b)/.test(code))
+    throw new Error("Read methods are synchronous. Remove async and await.");
+  if (code !== undefined && /^\s*(?:const|let|var|return)\b/.test(code))
+    throw new Error(
+      "Wrap the code in a sync arrow: m=>{const rows=m.a({});return rows.length}. Use your read alias in place of a.",
+    );
+  if (singleCallTransform && code !== undefined) {
+    const { fixedArguments, ...source } = sources[0];
+    const sourceArguments = mergeReadArguments(fixedArguments, args) ?? {};
+    return {
+      id: "conversation:mcp.execute",
+      input: {
+        ...options,
+        ...rank,
+        transform: code,
+        sources: [
+          {
+            ...source,
+            arguments: sourceArguments,
+            requestId: id,
+            ...(timeoutSeconds !== undefined ? { timeoutSeconds } : {}),
+            ...(source.path ? { collectCursor: true } : {}),
+          },
+        ],
+      },
+    };
+  }
   if (code !== undefined && args && Object.keys(args).length) {
     if (sources.length !== 1)
       throw new Error(
@@ -190,13 +371,6 @@ export function byfuseCall(raw: unknown, availableReads?: readonly string[]) {
       fixedArguments: mergeReadArguments(sources[0].fixedArguments, args),
     });
   }
-  // Leave arbitrary JS (including comments and string literals) to the compiler.
-  if (code !== undefined && /^\s*async\s*(?:\(|[\w$]+\s*=>|function\b)/.test(code))
-    throw new Error("Read methods are synchronous. Remove async and await.");
-  if (code !== undefined && /^\s*(?:const|let|var|return)\b/.test(code))
-    throw new Error(
-      "Wrap the code in a sync arrow: m=>{const rows=m.a({});return rows.length}. Use your read alias in place of a.",
-    );
   if (code === undefined) {
     const { fixedArguments, ...source } = sources[0];
     const sourceArguments = mergeReadArguments(fixedArguments, args) ?? {};
@@ -212,6 +386,7 @@ export function byfuseCall(raw: unknown, availableReads?: readonly string[]) {
               ...source,
               arguments: sourceArguments,
               requestId: id,
+              ...(timeoutSeconds !== undefined ? { timeoutSeconds } : {}),
               stream: true,
               countBy: groupBy,
             },
@@ -229,7 +404,8 @@ export function byfuseCall(raw: unknown, availableReads?: readonly string[]) {
             ...source,
             arguments: sourceArguments,
             requestId: id,
-            ...(options.sortBy === undefined ? { collectCursor: true } : {}),
+            ...(timeoutSeconds !== undefined ? { timeoutSeconds } : {}),
+            collectCursor: true,
           },
         ],
       },
@@ -249,4 +425,172 @@ export function byfuseCall(raw: unknown, availableReads?: readonly string[]) {
       },
     },
   };
+}
+
+const NON_SEARCH_FIELDS = [
+  "input",
+  "arguments",
+  "max",
+  "min",
+  "groupBy",
+  "select",
+  "sortBy",
+  "descending",
+  "code",
+  "requestId",
+  "timeoutSeconds",
+  "offset",
+  "cachedOnly",
+] as const;
+
+const NON_DESCRIBE_FIELDS = [...NON_SEARCH_FIELDS, "limit"] as const;
+
+/** Parses any standalone or session `byfuse` request into search, describe, direct call, or plan. */
+export function parseByfuseRequest(
+  raw: unknown,
+  availableReads?: readonly string[],
+): ByfuseParsedRequest {
+  const parsed = byfuseInput.safeParse(raw);
+  if (!parsed.success) throw new Error(inputError(raw, parsed.error.issues[0], availableReads));
+  const data = parsed.data;
+  const modes = (["search", "describe", "call", "reads", "resource", "prompt"] as const).filter(
+    (key) => data[key] !== undefined,
+  );
+  if (modes.length > 1)
+    throw new Error(
+      "Choose one ByFuse operation per call: search, describe, call, reads, resource, or prompt.",
+    );
+  const mode = modes[0];
+  if (mode === "reads") {
+    return { kind: "plan", plan: buildPlanFromReads(data.reads!, data) };
+  }
+  if (mode === "resource") {
+    if (data.cursor !== undefined) throw new Error("cursor is only used with search or describe.");
+    if (data.input !== undefined || data.arguments !== undefined)
+      throw new Error("resource does not take arguments; encode parameters in the resource URI.");
+    const split = byfuseHasPlanOperators(raw);
+    const target = byfuseResourceTarget(data.resource!, { splitPath: split })!;
+    if (split) {
+      if (!target.uri)
+        throw new Error('Query operators on resource require a URI: "<server>/<uri>".');
+      const usesAliasMethod = data.code !== undefined && /\.resource\s*\(/.test(data.code);
+      return {
+        kind: "plan",
+        plan: buildPlanFromReads(
+          {
+            resource: {
+              server: target.server,
+              resource: target.uri,
+              ...(target.path ? { path: target.path } : {}),
+            },
+          },
+          data,
+          data.code !== undefined && !usesAliasMethod,
+        ),
+      };
+    }
+    return {
+      kind: "resource",
+      server: target.server,
+      ...(target.uri !== undefined ? { uri: target.uri } : {}),
+      ...(data.timeoutSeconds !== undefined ? { timeoutSeconds: data.timeoutSeconds } : {}),
+    };
+  }
+  if (mode === "prompt") {
+    if (data.cursor !== undefined) throw new Error("cursor is only used with search or describe.");
+    if (byfuseHasPlanOperators(raw)) throw new Error("Query operators do not apply to prompt.");
+    const target = byfusePromptTarget(data.prompt!)!;
+    const mergedArgs = mergeReadArguments(data.input, data.arguments) ?? {};
+    if (!target.prompt && Object.keys(mergedArgs).length > 0)
+      throw new Error('Prompt arguments require a prompt name: "<server>/<prompt>".');
+    return {
+      kind: "prompt",
+      server: target.server,
+      ...(target.prompt !== undefined ? { prompt: target.prompt } : {}),
+      arguments: mergedArgs,
+      ...(data.timeoutSeconds !== undefined ? { timeoutSeconds: data.timeoutSeconds } : {}),
+    };
+  }
+  if (mode === "call") {
+    const ref = byfuseReference(data.call!)!;
+    if (byfuseHasPlanOperators(raw)) {
+      const alias = /^[a-z][a-zA-Z0-9]{0,31}$/.test(ref.tool) ? ref.tool : "read";
+      const usesAliasMethod =
+        data.code !== undefined && new RegExp(`\\.${alias}\\s*\\(`).test(data.code);
+      return {
+        kind: "plan",
+        plan: buildPlanFromReads(
+          { [alias]: data.call! },
+          data,
+          data.code !== undefined && !usesAliasMethod,
+        ),
+      };
+    }
+    if (data.cursor !== undefined) throw new Error("cursor is only used with search or describe.");
+    const mergedArgs = mergeReadArguments(data.input, data.arguments) ?? {};
+    return {
+      kind: "call",
+      server: ref.server,
+      tool: ref.tool,
+      arguments: mergedArgs,
+      ...(data.requestId !== undefined ? { requestId: data.requestId } : {}),
+      ...(data.timeoutSeconds !== undefined ? { timeoutSeconds: data.timeoutSeconds } : {}),
+    };
+  }
+  if (mode === "describe") {
+    if (NON_DESCRIBE_FIELDS.some((key) => data[key] !== undefined))
+      throw new Error("describe accepts only describe and cursor.");
+    const items = Array.isArray(data.describe) ? data.describe : [data.describe!];
+    const connections: string[] = [];
+    const tools: { server: string; tool: string }[] = [];
+    for (const item of items) {
+      const ref = byfuseReference(item);
+      if (ref) {
+        tools.push({ server: ref.server, tool: ref.tool });
+        continue;
+      }
+      const server = byfuseServerTarget(item);
+      if (server) {
+        connections.push(server);
+        continue;
+      }
+      throw new Error(
+        'Invalid describe target. Pass one MCP server name ("stripe") or 1 to 4 "<server>/<tool>" references.',
+      );
+    }
+    if (connections.length > 0 && items.length > 1)
+      throw new Error(
+        "Describe one MCP connection per call. Only tool references (server/tool) can be combined.",
+      );
+    return {
+      kind: "describe",
+      ...(connections[0] ? { connection: connections[0] } : { tools }),
+      ...(data.cursor !== undefined ? { cursor: data.cursor } : {}),
+    };
+  }
+  if (NON_SEARCH_FIELDS.some((key) => data[key] !== undefined)) {
+    throw new Error(
+      data.search !== undefined
+        ? "search accepts only search, limit, and cursor."
+        : 'Missing reads or call. Use {"reads":{"a":"<server>/<tool>"}} or {"call":"<server>/<tool>"}.',
+    );
+  }
+  if (data.limit !== undefined && data.limit < 1)
+    throw new Error("search limit must be at least 1.");
+  return {
+    kind: "search",
+    ...(data.search !== undefined ? { query: data.search } : {}),
+    ...(data.limit !== undefined ? { limit: data.limit } : {}),
+    ...(data.cursor !== undefined ? { cursor: data.cursor } : {}),
+  };
+}
+
+/** Translate a reads or fused-call request to the existing read-only execution plan. */
+export function byfuseCall(raw: unknown, availableReads?: readonly string[]): ByfusePlanCall {
+  const request = parseByfuseRequest(raw, availableReads);
+  if (request.kind !== "plan")
+    throw new Error(
+      'Expected a ByFuse read plan. Pass {"reads":{"a":"<server>/<tool>"}} or {"call":"<server>/<tool>"} with query operators.',
+    );
+  return request.plan;
 }

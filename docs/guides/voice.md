@@ -1349,11 +1349,13 @@ is a bounded long poll of committed project changes, without durable replay or a
 external PR event feed. Sign-in, credential changes, pairing, publication and
 destructive recovery remain in their existing owner workflows.
 
-Optional native computer use exposes status, snapshot, find, screenshot, window list,
-window management, pointer input, safe open, wait, launch, clipboard and act
-(`desktop.status`, `desktop.snapshot`, `desktop.find`, `desktop.screenshot`,
-`desktop.windows.list`, `desktop.window`, `desktop.pointer`, `desktop.open`,
-`desktop.wait`, `desktop.launch`, `desktop.clipboard` and `desktop.act`).
+Optional native computer use exposes status, snapshot, find, screenshot, OCR, window list,
+installed apps, local file search, monitor list, window management, pointer input, safe open,
+system controls, wait, launch, clipboard and act (`desktop.status`, `desktop.snapshot`,
+`desktop.find`, `desktop.screenshot`, `desktop.ocr`, `desktop.windows.list`,
+`desktop.apps.list`, `desktop.files.find`, `desktop.monitors.list`, `desktop.window`,
+`desktop.pointer`, `desktop.open`, `desktop.system`, `desktop.wait`, `desktop.waitFor`,
+`desktop.launch`, `desktop.clipboard` and `desktop.act`).
 `desktop.windows.list` lists all open visible windows across permitted apps when `app`
 is omitted. OpenAI Realtime receives screenshots, browser frames and supported PNG/JPEG
 results from external MCP tools as images. Grok and local replies cannot see images and
@@ -1373,7 +1375,7 @@ Windows registration, and an app that is already running is used as is instead o
 started again. The owner configures the verified helper in **Computer use** settings;
 the permission follows the assistant's permission in **Access** settings.
 
-**ByPilot (Screen guidance and visual desktop control).** On Windows, **ByPilot** is
+**ByPilot (Screen guidance and visual desktop control).** On Windows and macOS, **ByPilot** is
 Bycoda's built-in screen guidance and direct visual control layer in **Computer use**
 settings. It uses your existing **Computer use** driver, permission mode, presence
 checks, Stop control and operation receipts:
@@ -1386,21 +1388,30 @@ checks, Stop control and operation receipts:
   and keyboard free and disappears after six seconds, when the window moves or loses
   focus, or when you ask to clear it. Local voice and Grok read accessible window
   controls as text instead; full-screen observation requires a vision-capable provider.
+- **On-screen OCR and text clicking (`desktop.ocr` / `screen_guide` `find_text` + `click_text`):**
+  Read visible text and normalized bounding boxes on a window or full monitor screen using
+  native OS OCR (Windows WinRT OCR or macOS Vision) with no extra setup, and click a matched
+  text target directly—even with voice providers that do not support vision.
 - **Direct OS window management (`desktop.window` / `screen_guide` `window`):** Focus,
-  minimize, maximize, restore, gracefully close (`WM_CLOSE` so unsaved prompts stay
-  safe), move, resize or snap a window to a screen half, quadrant or center—even when
-  the named app is minimized or in the background, without needing an accessibility
-  snapshot.
+  minimize, maximize, restore, gracefully close (sending a standard close request so
+  unsaved prompts stay safe), move, resize, snap a window to a screen half, quadrant
+  or center, or move it to another display (`move-to-monitor`, optionally snapped)—even when
+  the named app is minimized or in the background, without needing an accessibility snapshot.
 - **Visual coordinate and keyboard input (`desktop.pointer` / `screen_guide` `act`):**
   Execute DPI-aware `click`, `double-click`, `right-click`, `middle-click`, `move`,
-  `drag`, `scroll`, Unicode `type` at focus, or `press` (key chords and volume/media
-  keys) against a fresh verified window or full-screen frame when controls are outside
-  the accessibility tree (custom titlebars, canvases, games, icons). Each frame allows
-  one action and expires after 20 seconds; window actions re-verify the foreground
-  window and process identity against the Host inventory before acting.
-- **Safe URL and folder opening (`desktop.open`):** Open `https://` / `http://` links
-  or existing local folders and documents in the default OS application without running
-  executables or scripts.
+  `drag`, `scroll`, Unicode `type`, clipboard-backed `paste` (optionally clicking a target
+  point first), or `press` (key chords and volume/media keys) against a fresh verified
+  window or full-screen frame when controls are outside the accessibility tree (custom
+  titlebars, canvases, games, icons). Each frame allows one action and expires after 20
+  seconds; window actions re-verify the foreground window and process identity against the
+  Host inventory before acting.
+- **Desktop discovery, system controls and waiting (`desktop.apps.list`, `desktop.files.find`,
+  `desktop.monitors.list`, `desktop.system`, `desktop.waitFor`, `desktop.open`):** List
+  installed apps, search local files, inspect connected monitors, check or adjust system
+  volume, mute and display brightness (`status`, `set-volume`, `set-mute`, `set-brightness`),
+  wait for a window or on-screen text to appear (`desktop.waitFor`), and open `https://` /
+  `http://` links or existing local folders and documents in the default OS application
+  without running executables or scripts.
 - **Automatic human takeover stop:** Moving the mouse physically or pressing **Escape**
   stops active ByPilot input immediately.
 

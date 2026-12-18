@@ -462,6 +462,7 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     await shot("command");
 
     await page.getByRole("tab", { name: "Content", exact: true }).click();
+    await page.getByRole("radio", { name: "Published", exact: true }).check();
     await page.getByText("Snapchat publications", { exact: true }).click();
     await page.getByRole("button", { name: "Read publications" }).click();
     await expect(page.getByText("Fixture launch clip")).toBeVisible();
@@ -564,6 +565,7 @@ test("Snapchat routed loading, project permission, empty, denied and exact delet
   await expect(page.getByText("No Snapchat earnings found.")).toHaveCount(0);
 
   await page.getByRole("tab", { name: "Content", exact: true }).click();
+  await page.getByRole("radio", { name: "Published", exact: true }).check();
   await page.getByText("Snapchat publications", { exact: true }).click();
   await page.evaluate(() =>
     (window as unknown as { socialFixtureHold(action: string): void }).socialFixtureHold(
@@ -2406,5 +2408,66 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
       { id: "request-x", mode: "signin" },
     ]);
     await shot("approve-signin");
+  });
+}
+
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`social control room surfaces ${theme} ${width}`, async ({ page }) => {
+    mkdirSync("temp/verification/social-control-room", { recursive: true });
+    const shot = (name: string) =>
+      page.screenshot({
+        path: `temp/verification/social-control-room/${name}-${theme}-${width}.png`,
+        animations: "disabled",
+      });
+    await page.setViewportSize({ width, height: 920 });
+    await page.goto("/tests/browser/social/social.html");
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    await expect(sections(page).getByRole("tab", { name: "Komut", exact: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(page.getByText(/Hesaplar|Accounts/).first()).toBeVisible();
+    await shot("overview");
+
+    // Quick jump (Cmd/Ctrl+K)
+    await page.keyboard.press("Control+k");
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await shot("quick-jump");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    // Posts (Empty / Toolbar)
+    await sections(page).getByRole("tab", { name: "İçerik", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Yeni gönderi", exact: true })).toBeVisible();
+    await shot("posts");
+
+    // Inbox + Automations
+    await sections(page)
+      .getByRole("tab", { name: /^Gelen kutusu/i })
+      .click();
+    await expect(page.getByRole("button", { name: /Otomasyonlar|Automations/ })).toBeVisible();
+    await shot("inbox");
+    await page.getByRole("button", { name: /Otomasyonlar|Automations/ }).click();
+    await expect(
+      page.getByRole("button", { name: /Gelen kutusuna dön|Back to inbox/ }),
+    ).toBeVisible();
+    await shot("automations");
+
+    // Analytics
+    await sections(page)
+      .getByRole("tab", { name: /Analiz|Analitik|Analytics/ })
+      .click();
+    await expect(page.getByRole("radio", { name: /30 gün|30 days|Son 30 gün/ })).toBeVisible();
+    await shot("analytics");
+
+    // Accounts & Settings
+    await sections(page)
+      .getByRole("tab", { name: /^Hesaplar ve Ayarlar/ })
+      .click();
+    await expect(page.getByRole("button", { name: /Hesap bağla|Connect account/ })).toBeVisible();
+    await shot("accounts");
   });
 }

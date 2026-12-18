@@ -91,6 +91,7 @@ import { HostSubscriptionHub } from "../transport/ws/subscriptions";
 import { ExternalTunnels } from "../tunnels/tunnels";
 import { VoiceCloudCredentials } from "../voice/voice-cloud-credentials";
 import type { LiveStreamService } from "../live-stream/service";
+import type { StudioService } from "../studio/service";
 import { LocalVoiceService } from "../voice/voice-local";
 import { VoiceSetupService } from "../voice/voice-setup";
 import type { VoiceCallSettingsStore } from "../voice/voice-call-settings";
@@ -227,6 +228,7 @@ export interface ServerBindings {
     typeof createManagementRuntime
   >["approveManagementOperation"];
   sharedBrowser: SessionBrowserRegistry & { recordings: BrowserRecordingService };
+  studio: StudioService;
   conversationPreviews: ConversationPreviewWorkflow;
   bykitUpdater: BykitUpdater;
   headlessPages: HeadlessPages;

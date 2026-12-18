@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -87,7 +88,7 @@ it("imports a profile, gates named browser access and isolates it from other ses
       profiles.update("import", { name: "work", json: JSON.stringify(storage) }),
     ).rejects.toThrow("unique");
     expect((await new BrowserProfiles(directory).list()).profiles).toEqual([
-      { id, name: "Work", agents: false },
+      { id, name: "Work", kind: "snapshot", agents: false },
     ]);
     await profiles.update("default", id);
     const scope = { projectId: "project", sessionId: "agent-session" };
@@ -365,7 +366,107 @@ it("reads settings stored before the page scripts switch existed as off", async 
       }),
     );
     expect(await new BrowserProfiles(directory).agentScriptsEnabled()).toBe(false);
+    expect(await new BrowserProfiles(directory).browserDownloadsEnabled()).toBe(true);
   } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it("defaults browser downloads to enabled and persists owner changes", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "bycoda-browser-downloads-setting-"));
+  try {
+    const profiles = new BrowserProfiles(directory);
+    expect(await profiles.browserDownloadsEnabled()).toBe(true);
+    expect(await profiles.list()).toMatchObject({ browserDownloads: true });
+    expect(await profiles.update("setBrowserDownloads", false)).toMatchObject({
+      browserDownloads: false,
+    });
+    expect(await profiles.browserDownloadsEnabled()).toBe(false);
+    const reopened = new BrowserProfiles(directory);
+    expect(await reopened.browserDownloadsEnabled()).toBe(false);
+    for (const value of ["false", 0, undefined, null])
+      expect(() => reopened.update("setBrowserDownloads", value)).toThrow(
+        "Invalid browser downloads",
+      );
+    expect(await reopened.update("setBrowserDownloads", true)).toMatchObject({
+      browserDownloads: true,
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it("manages persistent browser profiles: sign-in, lookup, cancel cleanup, and remove cleanup", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "bycoda-browser-persistent-"));
+  const goto = vi.fn(async () => {});
+  const close = vi.fn(async () => {});
+  const context = {
+    pages: () => [{ goto }],
+    newPage: vi.fn(async () => ({ goto })),
+    storageState: vi.fn(async () => ({ cookies: [], origins: [] })),
+    close,
+  };
+  const launchPersistentContext = vi.fn(async () => context);
+  const profiles = new BrowserProfiles(directory, {
+    loadSignIn: async () => ({
+      chromium: { launch: vi.fn(), launchPersistentContext },
+    }),
+  });
+  try {
+    await expect(
+      profiles.startPersistentSignIn({ name: "Bad URL", url: "http://example.com" }),
+    ).rejects.toThrow("https:");
+
+    const { signInId } = await profiles.startPersistentSignIn({
+      name: "Google Flow",
+      url: "https://flow.google.com",
+    });
+    const dir = profiles.persistentDir(signInId);
+    expect(existsSync(dir)).toBe(true);
+    expect(launchPersistentContext).toHaveBeenCalledWith(dir, {
+      headless: false,
+      timeout: 25_000,
+      args: [],
+      ignoreDefaultArgs: [],
+    });
+    expect(goto).toHaveBeenCalledWith("https://flow.google.com/", {
+      timeout: 15_000,
+      waitUntil: "domcontentloaded",
+    });
+    await expect(profiles.startPersistentSignIn({ name: "Another" })).rejects.toThrow(
+      "already open",
+    );
+
+    const saved = await profiles.finishPersistentSignIn(signInId);
+    expect(close).toHaveBeenCalledOnce();
+    expect(saved.profiles).toEqual([
+      { id: signInId, name: "Google Flow", kind: "persistent", agents: true },
+    ]);
+    expect(existsSync(dir)).toBe(true);
+
+    const reopened = new BrowserProfiles(directory);
+    const lookedUp = await reopened.getProfileById(signInId);
+    expect(lookedUp).toEqual({
+      id: signInId,
+      name: "Google Flow",
+      kind: "persistent",
+      agents: true,
+      storage: { cookies: [], origins: [] },
+      persistentDir: dir,
+    });
+    expect(await reopened.getProfileById("missing-id")).toBeUndefined();
+
+    const cancelled = await profiles.startPersistentSignIn({ name: "Cancelled Persistent" });
+    const cancelledDir = profiles.persistentDir(cancelled.signInId);
+    expect(existsSync(cancelledDir)).toBe(true);
+    await profiles.cancelPersistentSignIn(cancelled.signInId);
+    expect(existsSync(cancelledDir)).toBe(false);
+
+    await profiles.update("remove", signInId);
+    expect(existsSync(dir)).toBe(false);
+    expect((await profiles.list()).profiles).toEqual([]);
+  } finally {
+    await profiles.close();
     await rm(directory, { recursive: true, force: true });
   }
 });

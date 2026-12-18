@@ -5,6 +5,8 @@ import { MAX_RECENTS } from "./rankProjectFiles";
 import { resolveWorkspacePath, slash } from "../../../shared/lib/paths";
 import { looksLikeProject } from "../../projects/public/recents";
 import { REMOTE_PATH_PREFIX } from "../../../shared/lib/remotePaths";
+import { isBackgroundPollingSuspended } from "../../connections/public/remoteHealth";
+import { parseRemotePath } from "../../connections/public/remoteProjects";
 import { normalizeEditorPath, type FileOpenOptions } from "../../search/model/search";
 import { resolveFileEntrySpelling } from "../../../platform/tauri/fileEntry";
 
@@ -128,7 +130,9 @@ export function recentOpenedFiles(cwd: string): string[] {
 
 export function prefetchProjectFiles(cwd: string) {
   if (!looksLikeProject(cwd)) return;
-  void loadProjectFiles(cwd);
+  const remote = parseRemotePath(cwd);
+  if (remote && isBackgroundPollingSuspended(remote.environmentId)) return;
+  void loadProjectFiles(cwd).catch(() => undefined);
 }
 
 export function loadProjectFiles(cwd: string, refresh = false): Promise<ProjectFile[]> {

@@ -17,13 +17,43 @@ const bridge = {
   command: "C:\\Program Files\\nodejs\\node.exe",
   args: ["G:\\bycoda Host\\host.mjs"],
 };
-it("checks the scoped ByFuse shortcut against the plan permission", async () => {
+it("checks the scoped ByFuse shortcut against plan, indexing, and direct-call permissions", async () => {
   invoke.mockResolvedValueOnce("read");
   expect(await hubPermissionScope("owner", "mcp__bycoda-conversation__byfuse", {})).toBe("read");
   expect(invoke).toHaveBeenLastCalledWith("harness_hub_tool_scope", {
     sessionId: "owner",
     group: "conversation",
     toolId: "conversation:mcp.execute",
+  });
+  invoke.mockResolvedValueOnce("read");
+  expect(
+    await hubPermissionScope("owner", "mcp__byfuse__byfuse", {
+      call: "stripe/list",
+      max: "amount",
+    }),
+  ).toBe("read");
+  expect(invoke).toHaveBeenLastCalledWith("harness_hub_tool_scope", {
+    sessionId: "owner",
+    group: "conversation",
+    toolId: "conversation:mcp.execute",
+  });
+  expect(
+    await hubPermissionScope("owner", "mcp__bycoda-conversation__byfuse", {
+      describe: "stripe",
+    }),
+  ).toBeUndefined();
+  invoke.mockResolvedValueOnce("host");
+  expect(
+    await hubPermissionScope("owner", "mcp__bycoda-conversation__byfuse", {
+      call: "stripe/stripe_api_write",
+      arguments: { amount: 100 },
+      requestId: "w1",
+    }),
+  ).toBe("host");
+  expect(invoke).toHaveBeenLastCalledWith("harness_hub_tool_scope", {
+    sessionId: "owner",
+    group: "conversation",
+    toolId: "conversation:mcp.tools.call",
   });
   expect(await hubPermissionScope("owner", "byfuse", {})).toBeUndefined();
 });

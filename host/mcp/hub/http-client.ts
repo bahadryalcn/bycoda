@@ -5,6 +5,7 @@ import type { InventoryDefinition } from "./inventory";
 import { expandPlaceholders } from "./inventory-sources";
 import type { OAuthServerRef } from "./oauth/manager";
 import { McpHttpSessions, type McpHttpConnection } from "./http-sessions";
+import { openLegacySseSession, type LegacySseSession } from "./http-sse";
 import { permitsPrivateHeaders } from "./project-credentials";
 import type { ExternalMcpToolsOptions } from "./external-tools";
 
@@ -103,9 +104,16 @@ export type ProjectCredential = Awaited<ReturnType<McpHub["projectCredentialsFor
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
 
-/** Streamable HTTP client for the http connections the Hub reaches with its own credentials. */
+class LegacySseFallbackNeeded extends Error {
+  constructor(readonly status: number) {
+    super(`HTTP ${status}`);
+  }
+}
+
+/** Streamable HTTP + legacy 2024-11-05 HTTP+SSE client for Hub-hosted HTTP connections. */
 export class McpHttpClient {
   private readonly authRequired = new Set<string>();
+  private readonly legacySseEndpoints = new Set<string>();
   private readonly sessions = new McpHttpSessions();
 
   constructor(
@@ -114,6 +122,7 @@ export class McpHttpClient {
     options.hub.onConnectionReset?.(() => {
       this.sessions.clear();
       this.authRequired.clear();
+      this.legacySseEndpoints.clear();
     });
   }
 
@@ -240,6 +249,7 @@ export class McpHttpClient {
     const doFetch = this.options.fetch ?? fetch;
     let session: string | undefined;
     let protocol: string | undefined;
+    let sseSession: LegacySseSession | undefined;
     let id = 0;
     let initialization: Promise<Record<string, any>> | undefined;
     let currentAuth = auth?.Authorization;
@@ -252,20 +262,28 @@ export class McpHttpClient {
     const endpoint = URL.parse(def.url!);
     if (endpoint)
       for (const value of endpoint.searchParams.values()) secrets.push({ name: "mcp", value });
-    const post = async (
-      body: Record<string, unknown>,
+    const sendHttp = async (
+      targetUrl: string,
+      method: "GET" | "POST",
+      body: Record<string, unknown> | undefined,
       signal: AbortSignal,
       allowRefreshRetry = true,
+      allowSseFallback = false,
     ): Promise<Response> => {
       const headers = new Headers(base);
-      if (session) headers.set("Mcp-Session-Id", session);
-      if (protocol) headers.set("MCP-Protocol-Version", protocol);
-      const response = await doFetch(def.url!, {
-        method: "POST",
+      if (method === "GET") {
+        headers.delete("Content-Type");
+        headers.set("Accept", "text/event-stream");
+      } else {
+        if (session) headers.set("Mcp-Session-Id", session);
+        if (protocol) headers.set("MCP-Protocol-Version", protocol);
+      }
+      const response = await doFetch(targetUrl, {
+        method,
         redirect: "error",
         signal,
         headers,
-        body: JSON.stringify(body),
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       });
       if (response.status === 401 || response.status === 403) {
         await response.body?.cancel().catch(() => undefined);
@@ -292,7 +310,7 @@ export class McpHttpClient {
               secrets.push({ name: "mcp", value: currentAuth });
               if (bearer) secrets.push({ name: "mcp", value: bearer });
               signal.throwIfAborted();
-              return await post(body, signal, false);
+              return await sendHttp(targetUrl, method, body, signal, false, allowSseFallback);
             }
           }
         }
@@ -312,28 +330,102 @@ export class McpHttpClient {
           retryAfterMs,
         );
       }
+      if (
+        allowSseFallback &&
+        !session &&
+        (response.status === 400 || response.status === 404 || response.status === 405) &&
+        !response.headers.get("mcp-session-id")
+      ) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new LegacySseFallbackNeeded(response.status);
+      }
       if (!response.ok) {
         await response.body?.cancel().catch(() => undefined);
         throw new Error(`${def.name} MCP returned HTTP ${response.status}.`);
       }
-      session = response.headers.get("mcp-session-id") ?? session;
+      if (method === "POST" && !sseSession) {
+        session = response.headers.get("mcp-session-id") ?? session;
+      }
       return response;
     };
-    const send = async (method: string, params: Record<string, unknown>, signal: AbortSignal) => {
+    const post = (body: Record<string, unknown>, signal: AbortSignal, allowSseFallback = false) =>
+      sendHttp(def.url!, "POST", body, signal, true, allowSseFallback);
+    const send = async (
+      method: string,
+      params: Record<string, unknown>,
+      signal: AbortSignal,
+      allowSseFallback = false,
+    ) => {
+      if (sseSession) {
+        const message = await sseSession.send(method, params, signal);
+        if (message.error) throw new Error(`${def.name} MCP request failed.`);
+        return redactSecretValues((message.result ?? {}) as Record<string, any>, secrets);
+      }
       const requestId = ++id;
-      const response = await post({ jsonrpc: "2.0", id: requestId, method, params }, signal);
+      const response = await post(
+        { jsonrpc: "2.0", id: requestId, method, params },
+        signal,
+        allowSseFallback,
+      );
       const message = await readReply(response, requestId, signal);
       if (message.error) {
         throw new Error(`${def.name} MCP request failed.`);
       }
       return redactSecretValues((message.result ?? {}) as Record<string, any>, secrets);
     };
+    const connectLegacySse = async (signal: AbortSignal) => {
+      const opened = await openLegacySseSession(
+        {
+          sseUrl: def.url!,
+          openStream: (streamSignal) => sendHttp(def.url!, "GET", undefined, streamSignal, true),
+          postMessage: (postUrl, body, postSignal) =>
+            sendHttp(postUrl, "POST", body, postSignal, true),
+          onEndpointParams: (values) => {
+            for (const value of values) secrets.push({ name: "mcp", value });
+          },
+        },
+        signal,
+        () => ++id,
+      );
+      try {
+        const initMsg = await opened.send("initialize", INIT_PARAMS, signal);
+        if (initMsg.error) throw new Error(`${def.name} MCP request failed.`);
+        const init = redactSecretValues((initMsg.result ?? {}) as Record<string, any>, secrets);
+        protocol = typeof init.protocolVersion === "string" ? init.protocolVersion : undefined;
+        await opened.notify("notifications/initialized", {}, signal);
+        sseSession = opened;
+        this.legacySseEndpoints.add(def.url!);
+        if (this.legacySseEndpoints.size > MAX_HTTP_CACHE_ENTRIES)
+          this.legacySseEndpoints.delete(this.legacySseEndpoints.keys().next().value!);
+        return init;
+      } catch (error) {
+        await opened.close().catch(() => undefined);
+        throw error;
+      }
+    };
     const handshake = async (signal: AbortSignal) => {
-      const init = await send("initialize", INIT_PARAMS, signal);
-      protocol = typeof init.protocolVersion === "string" ? init.protocolVersion : undefined;
-      const notified = await post({ jsonrpc: "2.0", method: "notifications/initialized" }, signal);
-      await notified.body?.cancel().catch(() => undefined);
-      return init;
+      if (def.transport === "sse" || this.legacySseEndpoints.has(def.url!)) {
+        return await connectLegacySse(signal);
+      }
+      try {
+        const init = await send("initialize", INIT_PARAMS, signal, true);
+        protocol = typeof init.protocolVersion === "string" ? init.protocolVersion : undefined;
+        const notified = await post(
+          { jsonrpc: "2.0", method: "notifications/initialized" },
+          signal,
+        );
+        await notified.body?.cancel().catch(() => undefined);
+        return init;
+      } catch (error) {
+        if (!(error instanceof LegacySseFallbackNeeded)) throw error;
+        try {
+          return await connectLegacySse(signal);
+        } catch (sseError) {
+          if (sseError instanceof McpConnectionError || sseError instanceof McpTransientError)
+            throw sseError;
+          throw new Error(`${def.name} MCP returned HTTP ${error.status}.`);
+        }
+      }
     };
     const request: McpHttpConnection["send"] = async (method, params, signal, callerSignal) => {
       try {
@@ -367,6 +459,12 @@ export class McpHttpClient {
       }
     };
     const close = async () => {
+      if (sseSession) {
+        const closing = sseSession;
+        sseSession = undefined;
+        await closing.close().catch(() => undefined);
+        return;
+      }
       if (!session) return;
       const headers = new Headers(base);
       headers.set("Mcp-Session-Id", session);

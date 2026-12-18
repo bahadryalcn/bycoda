@@ -18,7 +18,7 @@ const MAX_TOTAL_BYTES = 2 * 1024 * 1024;
 const requestId = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/);
 const read = z.strictObject({
   server: z.string().min(1).max(100),
-  tool: z.string().min(1).max(200),
+  tool: z.string().min(1).max(2100),
   fixedArguments: z.record(z.string(), z.unknown()).optional(),
   path: z
     .string()
@@ -66,15 +66,22 @@ export function programTypes(
     Pick<PlanSource, "path" | "format"> & { fixedArguments?: Record<string, unknown> },
   ][],
   schemas: (void | PlanSchemas)[],
+  allowImplicitAny = false,
 ) {
-  const spaces = reads.map(
-    ([alias, { path, format }], i) =>
-      "export namespace " +
-      alias +
-      " {\n" +
-      planTypes([{ schemas: schemas[i], path, format }]).replace(/^type /gm, "export type ") +
-      "\n}",
-  );
+  const spaces = reads.map(([alias, { path, format }], i) => {
+    let decls = planTypes([{ schemas: schemas[i], path, format }]).replace(
+      /^type /gm,
+      "export type ",
+    );
+    if (
+      allowImplicitAny &&
+      (!format || format === "json") &&
+      /^export type Output = unknown;$/m.test(decls)
+    ) {
+      decls = decls.replace(/^export type Row = .+$/m, "export type Row = any;");
+    }
+    return "export namespace " + alias + " {\n" + decls + "\n}";
+  });
   // The worker maps omitted arguments to {}. Only permit that for compatible schemas.
   const members = reads.map(([alias, spec]) => {
     const input = `Reads.${alias}.Input`;
@@ -171,7 +178,7 @@ export async function runProgram(
     try {
       await checkProgram(
         program.code,
-        programTypes(reads, schemas),
+        programTypes(reads, schemas, program.allowImplicitAny),
         signal,
         program.allowImplicitAny,
       );
@@ -193,7 +200,7 @@ export async function runProgram(
         if (changed)
           return checkProgram(
             program.code,
-            programTypes(reads, schemas),
+            programTypes(reads, schemas, program.allowImplicitAny),
             signal,
             program.allowImplicitAny,
           );

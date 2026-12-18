@@ -7,10 +7,12 @@ import { z } from "zod";
 import {
   DESKTOP_POINTER_ACTIONS,
   DESKTOP_SNAP_POSITIONS,
+  DESKTOP_SYSTEM_ACTIONS,
   DESKTOP_WINDOW_ACTIONS,
   isForbiddenDesktopShortcut,
   type DesktopPointerAction,
   type DesktopSnapPosition,
+  type DesktopSystemAction,
   type DesktopWindowAction,
 } from "../../src/shared/model/host-contracts/desktop-control";
 
@@ -35,6 +37,7 @@ export type ByPilotWindow = {
 export type ByPilotWindowAction = DesktopWindowAction;
 export type ByPilotSnapPosition = DesktopSnapPosition;
 export type ByPilotPointerAction = DesktopPointerAction;
+export type ByPilotSystemAction = DesktopSystemAction;
 export type ByPilotScrollDirection = "up" | "down" | "left" | "right";
 
 export type ByPilotWindowActionInput = {
@@ -43,6 +46,7 @@ export type ByPilotWindowActionInput = {
   app?: string;
   action: ByPilotWindowAction;
   position?: ByPilotSnapPosition;
+  monitor?: number;
   x?: number;
   y?: number;
   width?: number;
@@ -94,12 +98,109 @@ export type ByPilotActionResult = {
   message?: string;
 };
 
+export type ByPilotOcrBox = {
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+export type ByPilotOcrInput = {
+  scope?: "window" | "screen";
+  windowId?: string;
+  pid?: number;
+  app?: string;
+  monitor?: number;
+  query?: string;
+};
+
+export type ByPilotOcrResult = {
+  engine: "native";
+  scope: "window" | "screen";
+  width: number;
+  height: number;
+  fullText: string;
+  matches: ByPilotOcrBox[];
+};
+
+export type ByPilotAppEntry = {
+  name: string;
+  executable?: string;
+  path?: string;
+};
+
+export type ByPilotListAppsInput = {
+  query?: string;
+  limit?: number;
+};
+
+export type ByPilotFileEntry = {
+  name: string;
+  path: string;
+  kind: "file" | "directory";
+  sizeBytes?: number;
+  modifiedAt?: string;
+};
+
+export type ByPilotFindFilesInput = {
+  query: string;
+  folder?: string;
+  limit?: number;
+};
+
+export type ByPilotMonitor = {
+  index: number;
+  name?: string;
+  primary: boolean;
+  scaleFactor?: number;
+  bounds: ByPilotBounds;
+  workArea: ByPilotBounds;
+};
+
+export type ByPilotSystemStatus = {
+  volumePercent?: number;
+  muted?: boolean;
+  brightnessPercent?: number;
+  batteryPercent?: number;
+  charging?: boolean;
+  cpuLoadPercent?: number;
+  memoryUsedPercent?: number;
+  memoryTotalBytes?: number;
+  memoryAvailableBytes?: number;
+  monitorsCount?: number;
+};
+
+export type ByPilotSystemInput = {
+  action: "status" | "set-volume" | "set-mute" | "set-brightness";
+  level?: number;
+  muted?: boolean;
+};
+
+export type ByPilotSystemResult = ByPilotActionResult & {
+  system?: ByPilotSystemStatus;
+};
+
 export type ByPilotWorkerRequest =
   | { op: "listWindows"; app?: string }
   | { op: "windowAction"; input: ByPilotWindowActionInput }
   | { op: "captureScreen"; input: ByPilotCaptureInput & { maxDimension: number } }
   | { op: "pointerAction"; input: ByPilotPointerInput & { parsedKeys?: string[] } }
-  | { op: "openTarget"; target: string };
+  | { op: "openTarget"; target: string }
+  | {
+      op: "ocrScreen";
+      input: {
+        scope: "window" | "screen";
+        windowId?: string;
+        pid?: number;
+        app?: string;
+        monitor?: number;
+      };
+    }
+  | { op: "listApps"; input: { query?: string; limit: number } }
+  | { op: "findFiles"; input: { query: string; folder?: string; limit: number } }
+  | { op: "listMonitors" }
+  | { op: "systemAction"; input: ByPilotSystemInput };
 
 export type ByPilotExecutor = (
   request: ByPilotWorkerRequest,
@@ -135,6 +236,7 @@ const SCROLL_DIRECTIONS = new Set<ByPilotScrollDirection>(["up", "down", "left",
 const WINDOW_ACTION_SET = new Set<string>(DESKTOP_WINDOW_ACTIONS);
 const SNAP_POSITION_SET = new Set<string>(DESKTOP_SNAP_POSITIONS);
 const POINTER_ACTION_SET = new Set<string>(DESKTOP_POINTER_ACTIONS);
+const SYSTEM_ACTION_SET = new Set<string>(DESKTOP_SYSTEM_ACTIONS);
 
 const KEY_ALIASES: Record<string, string> = {
   ctrl: "ctrl",
@@ -332,6 +434,42 @@ function assertIntRange(value: unknown, label: string, min: number, max: number)
   return value;
 }
 
+function clampUnit(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(1, value));
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Filters OCR text boxes case-insensitively, prioritizing exact matches,
+ * then word-boundary matches, then substring matches, capped at 500 entries.
+ */
+export function filterOcrMatches(boxes: readonly ByPilotOcrBox[], query?: string): ByPilotOcrBox[] {
+  const trimmed = query?.trim() ?? "";
+  if (trimmed.length === 0) {
+    return boxes.slice(0, 500);
+  }
+  const needle = trimmed.toLowerCase();
+  const boundaryPattern = new RegExp(
+    `(?:^|[^\\p{L}\\p{N}])${escapeRegExp(needle)}(?:$|[^\\p{L}\\p{N}])`,
+    "u",
+  );
+  const exact: ByPilotOcrBox[] = [];
+  const boundary: ByPilotOcrBox[] = [];
+  const substring: ByPilotOcrBox[] = [];
+  for (const box of boxes) {
+    const hay = box.text.trim().toLowerCase();
+    if (!hay.includes(needle)) continue;
+    if (hay === needle) exact.push(box);
+    else if (boundaryPattern.test(hay)) boundary.push(box);
+    else substring.push(box);
+  }
+  return [...exact, ...boundary, ...substring].slice(0, 500);
+}
+
 /**
  * Parses and canonicalizes a ByPilot keyboard shortcut combo.
  * Rejects unknown keys, invalid multi-key chords, and forbidden system chords (Alt+F4, Win+L).
@@ -493,6 +631,14 @@ function validateWindowActionInput(input: ByPilotWindowActionInput): ByPilotWind
       throw new Error("snap action requires a valid snap position.");
     }
   }
+  if (input.action === "move-to-monitor") {
+    assertIntRange(input.monitor, "monitor", 0, 16);
+    if (input.position !== undefined && !SNAP_POSITION_SET.has(input.position)) {
+      throw new Error("move-to-monitor position must be a valid snap position.");
+    }
+  } else if (input.monitor !== undefined) {
+    throw new Error("monitor is only valid for the move-to-monitor window action.");
+  }
   if (input.action === "move") {
     assertIntRange(input.x, "x", -32768, 32768);
     assertIntRange(input.y, "y", -32768, 32768);
@@ -580,6 +726,21 @@ function validatePointerInput(
         throw new Error("type text must not contain NUL bytes.");
       }
       return input;
+    case "paste":
+      if (input.x !== undefined || input.y !== undefined) {
+        assertNormalizedCoord(input.x, "x");
+        assertNormalizedCoord(input.y, "y");
+      }
+      if (typeof input.text !== "string" || input.text.length === 0) {
+        throw new Error("paste action requires non-empty text.");
+      }
+      if (input.text.length > 10_000) {
+        throw new Error("paste text exceeds maximum length of 10000 characters.");
+      }
+      if (input.text.includes("\0")) {
+        throw new Error("paste text must not contain NUL bytes.");
+      }
+      return input;
     case "press": {
       if (typeof input.keys !== "string" || input.keys.trim().length === 0) {
         throw new Error("press action requires a key combination.");
@@ -587,6 +748,132 @@ function validatePointerInput(
       const parsedKeys = parseByPilotKeys(input.keys);
       return { ...input, parsedKeys };
     }
+  }
+}
+
+function validateOcrInput(input: ByPilotOcrInput): {
+  scope: "window" | "screen";
+  windowId?: string;
+  pid?: number;
+  app?: string;
+  monitor?: number;
+  query?: string;
+} {
+  if (input.scope !== undefined && input.scope !== "window" && input.scope !== "screen") {
+    throw new Error("scope must be 'window' or 'screen'.");
+  }
+  if (input.windowId !== undefined && !isValidWindowId(input.windowId)) {
+    throw new Error("windowId must be a valid positive window handle.");
+  }
+  if (input.pid !== undefined) assertIntRange(input.pid, "pid", 1, 0x7fffffff);
+  if (input.monitor !== undefined) assertIntRange(input.monitor, "monitor", 0, 16);
+  if (input.app !== undefined && (typeof input.app !== "string" || input.app.length > 200)) {
+    throw new Error("app must be a string up to 200 characters.");
+  }
+  if (
+    input.query !== undefined &&
+    (typeof input.query !== "string" || input.query.length > 200 || hasControlChars(input.query))
+  ) {
+    throw new Error("query must be a string up to 200 characters without control characters.");
+  }
+  const scope: "window" | "screen" =
+    input.scope !== "screen" && input.windowId ? "window" : "screen";
+  return {
+    scope,
+    windowId: scope === "window" ? input.windowId : undefined,
+    pid: scope === "window" ? input.pid : undefined,
+    app: scope === "window" ? input.app : undefined,
+    monitor: scope === "screen" ? input.monitor : undefined,
+    query: input.query,
+  };
+}
+
+function validateListAppsInput(input: ByPilotListAppsInput): { query?: string; limit: number } {
+  if (
+    input.query !== undefined &&
+    (typeof input.query !== "string" || input.query.length > 200 || hasControlChars(input.query))
+  ) {
+    throw new Error("query must be a string up to 200 characters without control characters.");
+  }
+  const limit = input.limit === undefined ? 50 : assertIntRange(input.limit, "limit", 1, 200);
+  const query = input.query?.trim();
+  return query ? { query, limit } : { limit };
+}
+
+async function validateFindFilesInput(
+  input: ByPilotFindFilesInput,
+  statPath: ByPilotStatFn,
+): Promise<{ query: string; folder?: string; limit: number }> {
+  if (typeof input.query !== "string") {
+    throw new Error("query must be a string.");
+  }
+  const query = input.query.trim();
+  if (query.length === 0 || query.length > 200 || query.includes("\0") || hasControlChars(query)) {
+    throw new Error(
+      "query must be a non-empty string up to 200 characters without control characters.",
+    );
+  }
+  let folder: string | undefined;
+  if (input.folder !== undefined) {
+    if (typeof input.folder !== "string") {
+      throw new Error("folder must be a string.");
+    }
+    const trimmed = input.folder.trim();
+    if (
+      trimmed.length === 0 ||
+      trimmed.length > 2048 ||
+      trimmed.includes("\0") ||
+      hasControlChars(trimmed)
+    ) {
+      throw new Error("folder must be a valid path up to 2048 characters.");
+    }
+    const isWindowsDrive = /^[a-zA-Z]:[\\/]/.test(trimmed);
+    const isUncPath = trimmed.startsWith("\\\\");
+    if (!isWindowsDrive && !isUncPath && !isAbsolute(trimmed)) {
+      throw new Error("folder must be an absolute directory path.");
+    }
+    let info: { isFile(): boolean; isDirectory(): boolean };
+    try {
+      info = await statPath(trimmed);
+    } catch {
+      throw new Error("folder does not exist or cannot be accessed.");
+    }
+    if (!info.isDirectory()) {
+      throw new Error("folder must be an existing directory.");
+    }
+    folder = trimmed;
+  }
+  const limit = input.limit === undefined ? 30 : assertIntRange(input.limit, "limit", 1, 100);
+  return folder ? { query, folder, limit } : { query, limit };
+}
+
+function validateSystemInput(input: ByPilotSystemInput): ByPilotSystemInput {
+  if (!SYSTEM_ACTION_SET.has(input.action)) {
+    throw new Error(`Unsupported system action: ${String(input.action)}`);
+  }
+  switch (input.action) {
+    case "status":
+      if (input.level !== undefined || input.muted !== undefined) {
+        throw new Error("status action does not accept level or muted arguments.");
+      }
+      return { action: "status" };
+    case "set-volume":
+    case "set-brightness":
+      if (input.muted !== undefined) {
+        throw new Error(`${input.action} does not accept muted.`);
+      }
+      return {
+        action: input.action,
+        level: assertIntRange(input.level, "level", 0, 100),
+      };
+    case "set-mute":
+      if (input.level !== undefined) {
+        throw new Error("set-mute does not accept level.");
+      }
+      if (typeof input.muted !== "boolean") {
+        throw new Error("set-mute requires a boolean muted value.");
+      }
+      return { action: "set-mute", muted: input.muted };
   }
 }
 
@@ -615,11 +902,66 @@ public static class BycodaByPilot {
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
   [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
-  public struct MONITORINFO {
+  public struct MONITORINFOEX {
     public int cbSize;
     public RECT rcMonitor;
     public RECT rcWork;
     public uint dwFlags;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)]
+    public string szDevice;
+  }
+  [StructLayout(LayoutKind.Sequential)]
+  private struct MEMORYSTATUSEX {
+    public uint dwLength;
+    public uint dwMemoryLoad;
+    public ulong ullTotalPhys;
+    public ulong ullAvailPhys;
+    public ulong ullTotalPageFile;
+    public ulong ullAvailPageFile;
+    public ulong ullTotalVirtual;
+    public ulong ullAvailVirtual;
+    public ulong ullAvailExtendedVirtual;
+  }
+  [StructLayout(LayoutKind.Sequential)]
+  private struct SYSTEM_POWER_STATUS {
+    public byte ACLineStatus;
+    public byte BatteryFlag;
+    public byte BatteryLifePercent;
+    public byte SystemStatusFlag;
+    public int BatteryLifeTime;
+    public int BatteryFullLifeTime;
+  }
+  [StructLayout(LayoutKind.Sequential)]
+  private struct FILETIME {
+    public uint dwLowDateTime;
+    public uint dwHighDateTime;
+  }
+  [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
+  private class MMDeviceEnumeratorCom { }
+  [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  private interface IMMDeviceEnumerator {
+    int EnumAudioEndpoints(int dataFlow, int dwStateMask, out IntPtr ppDevices);
+    int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice ppEndpoint);
+  }
+  [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  private interface IMMDevice {
+    int Activate(ref Guid iid, int dwClsCtx, IntPtr pActivationParams, [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
+  }
+  [Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  private interface IAudioEndpointVolume {
+    int RegisterControlChangeNotify(IntPtr pNotify);
+    int UnregisterControlChangeNotify(IntPtr pNotify);
+    int GetChannelCount(out uint pnChannelCount);
+    int SetMasterVolumeLevel(float fLevelDB, ref Guid pguidEventContext);
+    int SetMasterVolumeLevelScalar(float fLevel, ref Guid pguidEventContext);
+    int GetMasterVolumeLevel(out float pfLevelDB);
+    int GetMasterVolumeLevelScalar(out float pfLevel);
+    int SetChannelVolumeLevel(uint nChannel, float fLevelDB, ref Guid pguidEventContext);
+    int SetChannelVolumeLevelScalar(uint nChannel, float fLevel, ref Guid pguidEventContext);
+    int GetChannelVolumeLevel(uint nChannel, out float pfLevelDB);
+    int GetChannelVolumeLevelScalar(uint nChannel, out float pfLevel);
+    int SetMute([MarshalAs(UnmanagedType.Bool)] bool bMute, ref Guid pguidEventContext);
+    int GetMute([MarshalAs(UnmanagedType.Bool)] out bool pbMute);
   }
   [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
   public struct WtsInfo1 {
@@ -678,7 +1020,21 @@ public static class BycodaByPilot {
   [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
   [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
   [DllImport("user32.dll")] private static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr lprcClip, MonitorEnumProc lpfnEnum, IntPtr dwData);
-  [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern bool GetMonitorInfoW(IntPtr hMonitor, ref MONITORINFO lpmi);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern bool GetMonitorInfoW(IntPtr hMonitor, ref MONITORINFOEX lpmi);
+  [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+  [DllImport("user32.dll", SetLastError=true)] private static extern bool OpenClipboard(IntPtr hWndNewOwner);
+  [DllImport("user32.dll", SetLastError=true)] private static extern bool CloseClipboard();
+  [DllImport("user32.dll", SetLastError=true)] private static extern bool EmptyClipboard();
+  [DllImport("user32.dll")] private static extern bool IsClipboardFormatAvailable(uint format);
+  [DllImport("user32.dll", SetLastError=true)] private static extern IntPtr GetClipboardData(uint uFormat);
+  [DllImport("user32.dll", SetLastError=true)] private static extern IntPtr SetClipboardData(uint uFormat, IntPtr hMem);
+  [DllImport("kernel32.dll", SetLastError=true)] private static extern IntPtr GlobalAlloc(uint uFlags, UIntPtr dwBytes);
+  [DllImport("kernel32.dll", SetLastError=true)] private static extern IntPtr GlobalLock(IntPtr hMem);
+  [DllImport("kernel32.dll", SetLastError=true)] private static extern bool GlobalUnlock(IntPtr hMem);
+  [DllImport("kernel32.dll", SetLastError=true)] private static extern IntPtr GlobalFree(IntPtr hMem);
+  [DllImport("kernel32.dll", SetLastError=true)] private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
+  [DllImport("kernel32.dll")] private static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS lpSystemPowerStatus);
+  [DllImport("kernel32.dll", SetLastError=true)] private static extern bool GetSystemTimes(out FILETIME idleTime, out FILETIME kernelTime, out FILETIME userTime);
   [DllImport("user32.dll")] private static extern int GetSystemMetrics(int nIndex);
   [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT lpPoint);
   [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
@@ -832,6 +1188,13 @@ public static class BycodaByPilot {
     SetForegroundWindow(hwnd);
     if (GetForegroundWindow() == hwnd) return true;
 
+    // Background processes are subject to Windows' foreground lock; a brief Alt key pulse
+    // grants foreground handoff cleanly without leaving any modifier held.
+    var altPulse = new INPUT[] { MakeKeyVk(0x12, false, false), MakeKeyVk(0x12, false, true) };
+    SendInput((uint)altPulse.Length, altPulse, Marshal.SizeOf(typeof(INPUT)));
+    SetForegroundWindow(hwnd);
+    if (GetForegroundWindow() == hwnd) return true;
+
     IntPtr fg = GetForegroundWindow();
     uint fgPid;
     uint fgThread = fg != IntPtr.Zero ? GetWindowThreadProcessId(fg, out fgPid) : 0;
@@ -864,13 +1227,13 @@ public static class BycodaByPilot {
     }
   }
 
-  private struct MonEntry { public IntPtr Handle; public MONITORINFO Info; }
+  private struct MonEntry { public IntPtr Handle; public MONITORINFOEX Info; }
 
   private static List<MonEntry> GetMonitors() {
     var list = new List<MonEntry>();
     EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, delegate(IntPtr hMon, IntPtr hdc, ref RECT r, IntPtr data) {
-      var mi = new MONITORINFO();
-      mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+      var mi = new MONITORINFOEX();
+      mi.cbSize = Marshal.SizeOf(typeof(MONITORINFOEX));
       if (GetMonitorInfoW(hMon, ref mi)) list.Add(new MonEntry { Handle = hMon, Info = mi });
       return true;
     }, IntPtr.Zero);
@@ -884,6 +1247,61 @@ public static class BycodaByPilot {
     return list;
   }
 
+  private static double GetMonitorScaleFactor(IntPtr hMon) {
+    try {
+      uint dpiX, dpiY;
+      if (GetDpiForMonitor(hMon, 0, out dpiX, out dpiY) == 0 && dpiX >= 48 && dpiX <= 960) {
+        return Math.Round((double)dpiX / 96.0, 4);
+      }
+    } catch { }
+    return 1.0;
+  }
+
+  public static object[] ListMonitors() {
+    var monitors = GetMonitors();
+    var rows = new List<object>(monitors.Count);
+    for (int i = 0; i < monitors.Count && i < 16; i++) {
+      var m = monitors[i];
+      string name = string.IsNullOrWhiteSpace(m.Info.szDevice) ? null : m.Info.szDevice.Trim();
+      rows.Add(new {
+        index = i,
+        name = name,
+        primary = (m.Info.dwFlags & 1) != 0,
+        scaleFactor = GetMonitorScaleFactor(m.Handle),
+        bounds = BoundsObj(m.Info.rcMonitor),
+        workArea = BoundsObj(m.Info.rcWork)
+      });
+    }
+    return rows.ToArray();
+  }
+
+  private static bool ComputeSnapRect(RECT work, string position, out int tx, out int ty, out int tw, out int th) {
+    int wx = work.Left; int wy = work.Top;
+    int ww = Math.Max(64, work.Right - work.Left);
+    int wh = Math.Max(64, work.Bottom - work.Top);
+    int halfW = ww / 2;
+    int halfH = wh / 2;
+    tx = wx; ty = wy; tw = ww; th = wh;
+    switch (position) {
+      case "left": tw = halfW; return true;
+      case "right": tx = wx + halfW; tw = ww - halfW; return true;
+      case "top": th = halfH; return true;
+      case "bottom": ty = wy + halfH; th = wh - halfH; return true;
+      case "top-left": tw = halfW; th = halfH; return true;
+      case "top-right": tx = wx + halfW; tw = ww - halfW; th = halfH; return true;
+      case "bottom-left": ty = wy + halfH; tw = halfW; th = wh - halfH; return true;
+      case "bottom-right": tx = wx + halfW; ty = wy + halfH; tw = ww - halfW; th = wh - halfH; return true;
+      case "center":
+        tw = Math.Max(64, Math.Min(ww, (int)Math.Round(ww * 0.75)));
+        th = Math.Max(64, Math.Min(wh, (int)Math.Round(wh * 0.75)));
+        tx = wx + (ww - tw) / 2;
+        ty = wy + (wh - th) / 2;
+        return true;
+      default:
+        return false;
+    }
+  }
+
   private static int FindMonitorIndex(List<MonEntry> monitors, IntPtr hMon) {
     for (int i = 0; i < monitors.Count; i++) {
       if (monitors[i].Handle == hMon) return i;
@@ -891,7 +1309,7 @@ public static class BycodaByPilot {
     return 0;
   }
 
-  public static object WindowAction(string windowId, long pid, string app, string action, string position, int x, int y, int width, int height) {
+  public static object WindowAction(string windowId, long pid, string app, string action, string position, int monitorIndex, int x, int y, int width, int height) {
     IntPtr hwnd; string code; string message;
     if (!VerifyWindow(windowId, pid, app, out hwnd, out code, out message)) {
       return new { ok = false, verified = false, delivery = "not_delivered", code = code, message = message };
@@ -969,36 +1387,15 @@ public static class BycodaByPilot {
     }
     if (action == "snap") {
       IntPtr hMon = MonitorFromWindow(hwnd, 2);
-      var mi = new MONITORINFO();
-      mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+      var mi = new MONITORINFOEX();
+      mi.cbSize = Marshal.SizeOf(typeof(MONITORINFOEX));
       if (!GetMonitorInfoW(hMon, ref mi)) {
         return new { ok = false, verified = false, delivery = "not_delivered", code = "monitor_info_failed", message = "Could not query monitor work area." };
       }
       RestoreIfIconicOrZoomed(hwnd);
-      RECT work = mi.rcWork;
-      int wx = work.Left; int wy = work.Top;
-      int ww = Math.Max(64, work.Right - work.Left);
-      int wh = Math.Max(64, work.Bottom - work.Top);
-      int halfW = ww / 2;
-      int halfH = wh / 2;
-      int tx = wx, ty = wy, tw = ww, th = wh;
-      switch (position) {
-        case "left": tw = halfW; break;
-        case "right": tx = wx + halfW; tw = ww - halfW; break;
-        case "top": th = halfH; break;
-        case "bottom": ty = wy + halfH; th = wh - halfH; break;
-        case "top-left": tw = halfW; th = halfH; break;
-        case "top-right": tx = wx + halfW; tw = ww - halfW; th = halfH; break;
-        case "bottom-left": ty = wy + halfH; tw = halfW; th = wh - halfH; break;
-        case "bottom-right": tx = wx + halfW; ty = wy + halfH; tw = ww - halfW; th = wh - halfH; break;
-        case "center":
-          tw = Math.Max(64, Math.Min(ww, (int)Math.Round(ww * 0.75)));
-          th = Math.Max(64, Math.Min(wh, (int)Math.Round(wh * 0.75)));
-          tx = wx + (ww - tw) / 2;
-          ty = wy + (wh - th) / 2;
-          break;
-        default:
-          return new { ok = false, verified = false, delivery = "not_delivered", code = "invalid_position", message = "Unsupported snap position." };
+      int tx, ty, tw, th;
+      if (!ComputeSnapRect(mi.rcWork, position, out tx, out ty, out tw, out th)) {
+        return new { ok = false, verified = false, delivery = "not_delivered", code = "invalid_position", message = "Unsupported snap position." };
       }
       RECT winRect; GetWindowRect(hwnd, out winRect);
       RECT frameRect = GetFrameRect(hwnd);
@@ -1013,6 +1410,45 @@ public static class BycodaByPilot {
         delivery = snapped ? "delivered_verified" : "not_delivered",
         code = snapped ? null : "snap_failed",
         message = snapped ? null : "SetWindowPos snap failed."
+      };
+    }
+    if (action == "move-to-monitor") {
+      var monitors = GetMonitors();
+      if (monitorIndex < 0 || monitorIndex >= monitors.Count) {
+        return new { ok = false, verified = false, delivery = "not_delivered", code = "monitor_not_found", message = "Requested monitor index does not exist." };
+      }
+      RestoreIfIconicOrZoomed(hwnd);
+      RECT work = monitors[monitorIndex].Info.rcWork;
+      int wx = work.Left; int wy = work.Top;
+      int ww = Math.Max(64, work.Right - work.Left);
+      int wh = Math.Max(64, work.Bottom - work.Top);
+      int tx, ty, tw, th;
+      if (!string.IsNullOrEmpty(position)) {
+        if (!ComputeSnapRect(work, position, out tx, out ty, out tw, out th)) {
+          return new { ok = false, verified = false, delivery = "not_delivered", code = "invalid_position", message = "Unsupported snap position." };
+        }
+      } else {
+        RECT curFrame = GetFrameRect(hwnd);
+        int curW = Math.Max(64, curFrame.Right - curFrame.Left);
+        int curH = Math.Max(64, curFrame.Bottom - curFrame.Top);
+        tw = Math.Min(ww, curW);
+        th = Math.Min(wh, curH);
+        tx = wx + (ww - tw) / 2;
+        ty = wy + (wh - th) / 2;
+      }
+      RECT winRect; GetWindowRect(hwnd, out winRect);
+      RECT frameRect = GetFrameRect(hwnd);
+      int padLeft = Math.Max(0, frameRect.Left - winRect.Left);
+      int padTop = Math.Max(0, frameRect.Top - winRect.Top);
+      int padRight = Math.Max(0, winRect.Right - frameRect.Right);
+      int padBottom = Math.Max(0, winRect.Bottom - frameRect.Bottom);
+      bool moved = SetWindowPos(hwnd, IntPtr.Zero, tx - padLeft, ty - padTop, tw + padLeft + padRight, th + padTop + padBottom, 0x0004 | 0x0010);
+      return new {
+        ok = moved,
+        verified = moved,
+        delivery = moved ? "delivered_verified" : "not_delivered",
+        code = moved ? null : "move_to_monitor_failed",
+        message = moved ? null : "SetWindowPos move-to-monitor failed."
       };
     }
     return new { ok = false, verified = false, delivery = "not_delivered", code = "unknown_action", message = "Unsupported window action." };
@@ -1296,7 +1732,8 @@ public static class BycodaByPilot {
         return new { ok = false, verified = false, delivery = "not_delivered", code = code, message = message };
       }
       bool needsFocus = action == "click" || action == "double-click" || action == "right-click"
-                     || action == "middle-click" || action == "drag" || action == "type" || action == "press";
+                     || action == "middle-click" || action == "drag" || action == "type"
+                     || action == "paste" || action == "press";
       if (needsFocus && GetForegroundWindow() != hwnd) {
         if (!BringToForeground(hwnd)) {
           return new { ok = false, verified = false, delivery = "not_delivered", code = "focus_failed", message = "Could not bring target window to foreground." };
@@ -1422,6 +1859,47 @@ public static class BycodaByPilot {
       }
       return new { ok = true, verified = true, delivery = "delivered_verified", code = (string)null, message = (string)null };
     }
+    if (action == "paste") {
+      if (hasCoords) {
+        int ax, ay;
+        PhysicalToAbsolute(px, py, out ax, out ay);
+        bool clicked = MoveMouseTo(px, py)
+                    && SendMouse(0x0002u | 0x8000u | 0x4000u, ax, ay, 0)
+                    && SendMouse(0x0004u | 0x8000u | 0x4000u, ax, ay, 0);
+        if (!clicked) {
+          return new { ok = false, verified = false, delivery = "not_delivered", code = "input_blocked", message = "Mouse click before paste was blocked by Windows." };
+        }
+        Thread.Sleep(40);
+      }
+      bool hadPrev;
+      string prevText;
+      TryGetClipboardText(out hadPrev, out prevText);
+      if (!TrySetClipboardText(text ?? "")) {
+        return new { ok = false, verified = false, delivery = "not_delivered", code = "clipboard_unavailable", message = "Could not update the Windows clipboard." };
+      }
+      bool ok = false;
+      try {
+        var chord = new INPUT[] {
+          MakeKeyVk(0x11, false, false),
+          MakeKeyVk(0x56, false, false),
+          MakeKeyVk(0x56, false, true),
+          MakeKeyVk(0x11, false, true)
+        };
+        uint sent = SendInput((uint)chord.Length, chord, Marshal.SizeOf(typeof(INPUT)));
+        ok = sent == (uint)chord.Length;
+        Thread.Sleep(80);
+      } finally {
+        if (hadPrev) TrySetClipboardText(prevText ?? "");
+        else TryClearClipboard();
+      }
+      return new {
+        ok = ok,
+        verified = ok,
+        delivery = ok ? "delivered_verified" : "not_delivered",
+        code = ok ? null : "input_blocked",
+        message = ok ? null : "Paste shortcut was blocked by Windows."
+      };
+    }
     if (action == "press") {
       if (keys == null || keys.Length == 0) {
         return new { ok = false, verified = false, delivery = "not_delivered", code = "invalid_keys", message = "No keys provided." };
@@ -1444,6 +1922,384 @@ public static class BycodaByPilot {
       return new { ok = ok, verified = ok, delivery = ok ? "delivered_verified" : "not_delivered", code = ok ? null : "input_blocked", message = ok ? null : "Key press was blocked by Windows." };
     }
     return new { ok = false, verified = false, delivery = "not_delivered", code = "unknown_action", message = "Unsupported pointer action." };
+  }
+
+  private static bool OpenClipboardWithRetry() {
+    for (int i = 0; i < 10; i++) {
+      if (OpenClipboard(IntPtr.Zero)) return true;
+      Thread.Sleep(15);
+    }
+    return false;
+  }
+
+  private static bool TryGetClipboardText(out bool hadText, out string text) {
+    hadText = false;
+    text = null;
+    if (!IsClipboardFormatAvailable(13u)) return true;
+    if (!OpenClipboardWithRetry()) return false;
+    try {
+      IntPtr handle = GetClipboardData(13u);
+      if (handle == IntPtr.Zero) return true;
+      IntPtr ptr = GlobalLock(handle);
+      if (ptr == IntPtr.Zero) return false;
+      try {
+        text = Marshal.PtrToStringUni(ptr);
+        hadText = text != null;
+        return true;
+      } finally {
+        GlobalUnlock(handle);
+      }
+    } finally {
+      CloseClipboard();
+    }
+  }
+
+  private static bool TrySetClipboardText(string value) {
+    if (!OpenClipboardWithRetry()) return false;
+    try {
+      if (!EmptyClipboard()) return false;
+      string s = value ?? "";
+      uint byteCount = (uint)((s.Length + 1) * 2);
+      IntPtr hGlobal = GlobalAlloc(0x0002u, new UIntPtr(byteCount));
+      if (hGlobal == IntPtr.Zero) return false;
+      IntPtr ptr = GlobalLock(hGlobal);
+      if (ptr == IntPtr.Zero) {
+        GlobalFree(hGlobal);
+        return false;
+      }
+      try {
+        char[] chars = s.ToCharArray();
+        if (chars.Length > 0) Marshal.Copy(chars, 0, ptr, chars.Length);
+        Marshal.WriteInt16(ptr, chars.Length * 2, 0);
+      } finally {
+        GlobalUnlock(hGlobal);
+      }
+      if (SetClipboardData(13u, hGlobal) == IntPtr.Zero) {
+        GlobalFree(hGlobal);
+        return false;
+      }
+      return true;
+    } finally {
+      CloseClipboard();
+    }
+  }
+
+  private static void TryClearClipboard() {
+    if (!OpenClipboardWithRetry()) return;
+    try { EmptyClipboard(); }
+    finally { CloseClipboard(); }
+  }
+
+  private struct DirWalkItem { public string Path; public int Depth; }
+  private struct FileMatchRow {
+    public string Name;
+    public string Path;
+    public string Kind;
+    public long? SizeBytes;
+    public DateTime ModifiedUtc;
+  }
+
+  private static readonly HashSet<string> SkippedDirNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+    "node_modules", ".git", "AppData", "$RECYCLE.BIN", "System Volume Information"
+  };
+
+  public static object[] FindFiles(string query, string folder, int limit) {
+    int maxResults = Math.Max(1, Math.Min(100, limit));
+    var roots = new List<string>();
+    var seenRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    Action<string> addRoot = delegate(string candidate) {
+      if (string.IsNullOrWhiteSpace(candidate)) return;
+      try {
+        string full = Path.GetFullPath(candidate);
+        if (Directory.Exists(full) && seenRoots.Add(full)) roots.Add(full);
+      } catch { }
+    };
+    if (!string.IsNullOrWhiteSpace(folder)) {
+      addRoot(folder);
+    } else {
+      addRoot(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
+      addRoot(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
+      string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+      if (!string.IsNullOrWhiteSpace(profile)) {
+        addRoot(Path.Combine(profile, "Downloads"));
+        addRoot(Path.Combine(profile, "Pictures"));
+        addRoot(Path.Combine(profile, "Videos"));
+        addRoot(Path.Combine(profile, "Music"));
+        addRoot(profile);
+      }
+      try {
+        foreach (DriveInfo drive in DriveInfo.GetDrives()) {
+          if (drive.IsReady && drive.DriveType == DriveType.Fixed) {
+            addRoot(drive.RootDirectory.FullName);
+          }
+        }
+      } catch { }
+    }
+
+    var queue = new Queue<DirWalkItem>();
+    for (int i = 0; i < roots.Count; i++) {
+      queue.Enqueue(new DirWalkItem { Path = roots[i], Depth = 0 });
+    }
+
+    const int maxDepth = 5;
+    const int maxVisited = 8000;
+    bool wholePcWalk = string.IsNullOrWhiteSpace(folder);
+    int visited = 0;
+    var matches = new List<FileMatchRow>();
+    var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    while (queue.Count > 0 && visited < maxVisited) {
+      var cur = queue.Dequeue();
+      IEnumerable<string> entries;
+      try { entries = Directory.EnumerateFileSystemEntries(cur.Path); }
+      catch { continue; }
+      foreach (string entry in entries) {
+        if (visited >= maxVisited) break;
+        visited++;
+        string name = Path.GetFileName(entry);
+        if (string.IsNullOrEmpty(name)) continue;
+        FileAttributes attrs;
+        try { attrs = File.GetAttributes(entry); }
+        catch { continue; }
+        bool isDir = (attrs & FileAttributes.Directory) != 0;
+        bool isReparse = (attrs & FileAttributes.ReparsePoint) != 0;
+        if (isDir && SkippedDirNames.Contains(name)) continue;
+        if (
+          wholePcWalk &&
+          isDir &&
+          cur.Depth == 0 &&
+          (name.Equals("Windows", StringComparison.OrdinalIgnoreCase) ||
+            name.Equals("ProgramData", StringComparison.OrdinalIgnoreCase))
+        ) continue;
+
+        if (name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 && seenPaths.Add(entry)) {
+          try {
+            if (isDir) {
+              var di = new DirectoryInfo(entry);
+              matches.Add(new FileMatchRow {
+                Name = name,
+                Path = entry,
+                Kind = "directory",
+                SizeBytes = null,
+                ModifiedUtc = di.LastWriteTimeUtc
+              });
+            } else {
+              var fi = new FileInfo(entry);
+              matches.Add(new FileMatchRow {
+                Name = name,
+                Path = entry,
+                Kind = "file",
+                SizeBytes = fi.Length,
+                ModifiedUtc = fi.LastWriteTimeUtc
+              });
+            }
+          } catch { }
+        }
+
+        if (isDir && !isReparse && cur.Depth < maxDepth) {
+          queue.Enqueue(new DirWalkItem { Path = entry, Depth = cur.Depth + 1 });
+        }
+      }
+    }
+
+    matches.Sort(delegate(FileMatchRow a, FileMatchRow b) {
+      return b.ModifiedUtc.CompareTo(a.ModifiedUtc);
+    });
+
+    int count = Math.Min(maxResults, matches.Count);
+    var output = new object[count];
+    for (int i = 0; i < count; i++) {
+      var m = matches[i];
+      var row = new Dictionary<string, object>();
+      row["name"] = m.Name;
+      row["path"] = m.Path;
+      row["kind"] = m.Kind;
+      row["sizeBytes"] = m.SizeBytes;
+      row["modifiedAt"] = m.ModifiedUtc.ToString("o", CultureInfo.InvariantCulture);
+      output[i] = row;
+    }
+    return output;
+  }
+
+  private static ulong FileTimeToUInt64(FILETIME ft) {
+    return ((ulong)ft.dwHighDateTime << 32) | ft.dwLowDateTime;
+  }
+
+  private static double? SampleCpuLoadPercent() {
+    FILETIME i1, k1, u1, i2, k2, u2;
+    if (!GetSystemTimes(out i1, out k1, out u1)) return null;
+    Thread.Sleep(60);
+    if (!GetSystemTimes(out i2, out k2, out u2)) return null;
+    ulong idle = FileTimeToUInt64(i2) - FileTimeToUInt64(i1);
+    ulong kernel = FileTimeToUInt64(k2) - FileTimeToUInt64(k1);
+    ulong user = FileTimeToUInt64(u2) - FileTimeToUInt64(u1);
+    ulong total = kernel + user;
+    if (total == 0) return 0.0;
+    double busy = total > idle ? (double)(total - idle) : 0.0;
+    return Math.Round(Math.Max(0.0, Math.Min(100.0, (busy * 100.0) / (double)total)), 1);
+  }
+
+  private static bool TryReadAudioState(out int volumePercent, out bool muted) {
+    volumePercent = 0;
+    muted = false;
+    IMMDeviceEnumerator en = null;
+    IMMDevice dev = null;
+    object volObj = null;
+    try {
+      en = (IMMDeviceEnumerator)(new MMDeviceEnumeratorCom());
+      if (en.GetDefaultAudioEndpoint(0, 1, out dev) != 0 || dev == null) return false;
+      Guid iid = typeof(IAudioEndpointVolume).GUID;
+      if (dev.Activate(ref iid, 23, IntPtr.Zero, out volObj) != 0 || volObj == null) return false;
+      var vol = (IAudioEndpointVolume)volObj;
+      float scalar;
+      if (vol.GetMasterVolumeLevelScalar(out scalar) != 0) return false;
+      if (vol.GetMute(out muted) != 0) return false;
+      volumePercent = (int)Math.Round(Math.Max(0.0f, Math.Min(1.0f, scalar)) * 100.0f);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      if (volObj != null) Marshal.ReleaseComObject(volObj);
+      if (dev != null) Marshal.ReleaseComObject(dev);
+      if (en != null) Marshal.ReleaseComObject(en);
+    }
+  }
+
+  public static object SetSystemVolume(int level) {
+    int target = Math.Max(0, Math.Min(100, level));
+    IMMDeviceEnumerator en = null;
+    IMMDevice dev = null;
+    object volObj = null;
+    try {
+      en = (IMMDeviceEnumerator)(new MMDeviceEnumeratorCom());
+      if (en.GetDefaultAudioEndpoint(0, 1, out dev) != 0 || dev == null) {
+        return new { ok = false, verified = false, delivery = "not_delivered", code = "audio_unavailable", message = "No default audio output device is available." };
+      }
+      Guid iid = typeof(IAudioEndpointVolume).GUID;
+      if (dev.Activate(ref iid, 23, IntPtr.Zero, out volObj) != 0 || volObj == null) {
+        return new { ok = false, verified = false, delivery = "not_delivered", code = "audio_unavailable", message = "Audio endpoint volume interface is unavailable." };
+      }
+      var vol = (IAudioEndpointVolume)volObj;
+      Guid ctx = Guid.Empty;
+      int hr = vol.SetMasterVolumeLevelScalar(target / 100.0f, ref ctx);
+      if (hr != 0) {
+        return new { ok = false, verified = false, delivery = "not_delivered", code = "set_volume_failed", message = "Could not change system volume." };
+      }
+      float actualScalar;
+      bool actualMuted = false;
+      bool readOk = vol.GetMasterVolumeLevelScalar(out actualScalar) == 0;
+      vol.GetMute(out actualMuted);
+      int actualPercent = readOk ? (int)Math.Round(Math.Max(0.0f, Math.Min(1.0f, actualScalar)) * 100.0f) : target;
+      bool verified = readOk && Math.Abs(actualPercent - target) <= 2;
+      return new {
+        ok = true,
+        verified = verified,
+        delivery = verified ? "delivered_verified" : "delivered_unverified",
+        code = (string)null,
+        message = (string)null,
+        system = new { volumePercent = actualPercent, muted = actualMuted }
+      };
+    } catch {
+      return new { ok = false, verified = false, delivery = "not_delivered", code = "audio_unavailable", message = "No default audio output device is available." };
+    } finally {
+      if (volObj != null) Marshal.ReleaseComObject(volObj);
+      if (dev != null) Marshal.ReleaseComObject(dev);
+      if (en != null) Marshal.ReleaseComObject(en);
+    }
+  }
+
+  public static object SetSystemMute(bool muted) {
+    IMMDeviceEnumerator en = null;
+    IMMDevice dev = null;
+    object volObj = null;
+    try {
+      en = (IMMDeviceEnumerator)(new MMDeviceEnumeratorCom());
+      if (en.GetDefaultAudioEndpoint(0, 1, out dev) != 0 || dev == null) {
+        return new { ok = false, verified = false, delivery = "not_delivered", code = "audio_unavailable", message = "No default audio output device is available." };
+      }
+      Guid iid = typeof(IAudioEndpointVolume).GUID;
+      if (dev.Activate(ref iid, 23, IntPtr.Zero, out volObj) != 0 || volObj == null) {
+        return new { ok = false, verified = false, delivery = "not_delivered", code = "audio_unavailable", message = "Audio endpoint volume interface is unavailable." };
+      }
+      var vol = (IAudioEndpointVolume)volObj;
+      Guid ctx = Guid.Empty;
+      int hr = vol.SetMute(muted, ref ctx);
+      if (hr != 0) {
+        return new { ok = false, verified = false, delivery = "not_delivered", code = "set_mute_failed", message = "Could not change system mute state." };
+      }
+      bool actualMuted;
+      bool readOk = vol.GetMute(out actualMuted) == 0;
+      float actualScalar;
+      int? actualPercent = null;
+      if (vol.GetMasterVolumeLevelScalar(out actualScalar) == 0) {
+        actualPercent = (int)Math.Round(Math.Max(0.0f, Math.Min(1.0f, actualScalar)) * 100.0f);
+      }
+      bool verified = readOk && actualMuted == muted;
+      return new {
+        ok = true,
+        verified = verified,
+        delivery = verified ? "delivered_verified" : "delivered_unverified",
+        code = (string)null,
+        message = (string)null,
+        system = new { volumePercent = actualPercent, muted = readOk ? actualMuted : muted }
+      };
+    } catch {
+      return new { ok = false, verified = false, delivery = "not_delivered", code = "audio_unavailable", message = "No default audio output device is available." };
+    } finally {
+      if (volObj != null) Marshal.ReleaseComObject(volObj);
+      if (dev != null) Marshal.ReleaseComObject(dev);
+      if (en != null) Marshal.ReleaseComObject(en);
+    }
+  }
+
+  public static object GetSystemStatus() {
+    int? volumePercent = null;
+    bool? muted = null;
+    int vol; bool m;
+    if (TryReadAudioState(out vol, out m)) {
+      volumePercent = vol;
+      muted = m;
+    }
+
+    int? batteryPercent = null;
+    bool? charging = null;
+    SYSTEM_POWER_STATUS ps;
+    if (GetSystemPowerStatus(out ps) && ps.BatteryFlag != 128 && ps.BatteryFlag != 255) {
+      if (ps.BatteryLifePercent <= 100) batteryPercent = (int)ps.BatteryLifePercent;
+      if (ps.ACLineStatus == 0 || ps.ACLineStatus == 1) {
+        charging = ps.ACLineStatus == 1 || (ps.BatteryFlag & 8) != 0;
+      }
+    }
+
+    double? cpuLoadPercent = SampleCpuLoadPercent();
+
+    double? memoryUsedPercent = null;
+    long? memoryTotalBytes = null;
+    long? memoryAvailableBytes = null;
+    var mem = new MEMORYSTATUSEX();
+    mem.dwLength = (uint)Marshal.SizeOf(typeof(MEMORYSTATUSEX));
+    if (GlobalMemoryStatusEx(ref mem) && mem.ullTotalPhys > 0) {
+      memoryTotalBytes = (long)mem.ullTotalPhys;
+      memoryAvailableBytes = (long)mem.ullAvailPhys;
+      double used = mem.ullTotalPhys >= mem.ullAvailPhys
+        ? ((double)(mem.ullTotalPhys - mem.ullAvailPhys) * 100.0) / (double)mem.ullTotalPhys
+        : (double)mem.dwMemoryLoad;
+      memoryUsedPercent = Math.Round(Math.Max(0.0, Math.Min(100.0, used)), 1);
+    }
+
+    int monitorsCount = GetMonitors().Count;
+
+    return new {
+      volumePercent = volumePercent,
+      muted = muted,
+      batteryPercent = batteryPercent,
+      charging = charging,
+      cpuLoadPercent = cpuLoadPercent,
+      memoryUsedPercent = memoryUsedPercent,
+      memoryTotalBytes = memoryTotalBytes,
+      memoryAvailableBytes = memoryAvailableBytes,
+      monitorsCount = monitorsCount
+    };
   }
 
   public static object OpenTarget(string target) {
@@ -1471,6 +2327,35 @@ if ([string]::IsNullOrWhiteSpace($srcB64)) { exit 1 }
 $src = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($srcB64))
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition $src
 [BycodaByPilot]::InitDpi()
+$script:winRtReady = $false
+$script:asTaskGeneric = $null
+function Ensure-WinRtOcr {
+  if ($script:winRtReady) { return }
+  Add-Type -AssemblyName System.Runtime.WindowsRuntime
+  $asyncOpName = 'IAsyncOperation' + [char]96 + '1'
+  $script:asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+    $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq $asyncOpName
+  })[0]
+  $null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType=WindowsRuntime]
+  $null = [Windows.Media.Ocr.OcrResult, Windows.Foundation, ContentType=WindowsRuntime]
+  $null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Foundation, ContentType=WindowsRuntime]
+  $null = [Windows.Graphics.Imaging.SoftwareBitmap, Windows.Foundation, ContentType=WindowsRuntime]
+  $null = [Windows.Storage.Streams.InMemoryRandomAccessStream, Windows.Foundation, ContentType=WindowsRuntime]
+  $null = [Windows.Storage.Streams.DataWriter, Windows.Foundation, ContentType=WindowsRuntime]
+  $script:winRtReady = $true
+}
+function Await-WinRt($WinRtTask, $ResultType) {
+  $asTask = $script:asTaskGeneric.MakeGenericMethod($ResultType)
+  $netTask = $asTask.Invoke($null, @($WinRtTask))
+  $netTask.Wait(-1) | Out-Null
+  return $netTask.Result
+}
+function Clamp-Unit([double]$v) {
+  if ([double]::IsNaN($v) -or [double]::IsInfinity($v)) { return 0.0 }
+  if ($v -lt 0.0) { return 0.0 }
+  if ($v -gt 1.0) { return 1.0 }
+  return [Math]::Round($v, 6)
+}
 while ($null -ne ($line = [Console]::In.ReadLine())) {
   if ([string]::IsNullOrWhiteSpace($line)) { continue }
   try {
@@ -1485,11 +2370,12 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       $pidVal = if ($null -ne $inp.pid) { [long]$inp.pid } else { [long]0 }
       $appVal = if ($null -ne $inp.app) { [string]$inp.app } else { '' }
       $posVal = if ($null -ne $inp.position) { [string]$inp.position } else { '' }
+      $monVal = if ($null -ne $inp.monitor) { [int]$inp.monitor } else { -1 }
       $xVal = if ($null -ne $inp.x) { [int]$inp.x } else { 0 }
       $yVal = if ($null -ne $inp.y) { [int]$inp.y } else { 0 }
       $wVal = if ($null -ne $inp.width) { [int]$inp.width } else { 0 }
       $hVal = if ($null -ne $inp.height) { [int]$inp.height } else { 0 }
-      $res = [BycodaByPilot]::WindowAction([string]$inp.windowId, $pidVal, $appVal, [string]$inp.action, $posVal, $xVal, $yVal, $wVal, $hVal)
+      $res = [BycodaByPilot]::WindowAction([string]$inp.windowId, $pidVal, $appVal, [string]$inp.action, $posVal, $monVal, $xVal, $yVal, $wVal, $hVal)
     } elseif ($op -eq 'captureScreen') {
       $inp = $req.input
       $monVal = if ($null -ne $inp.monitor) { [int]$inp.monitor } else { -1 }
@@ -1517,6 +2403,317 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       $res = [BycodaByPilot]::PointerAction([string]$inp.target, $widVal, $pidVal, $appVal, $monVal, [string]$inp.action, $hasCoords, $nx, $ny, $hasTo, $tx, $ty, $dirVal, $amtVal, $txtVal, $keysVal)
     } elseif ($op -eq 'openTarget') {
       $res = [BycodaByPilot]::OpenTarget([string]$req.target)
+    } elseif ($op -eq 'listMonitors') {
+      $mons = [BycodaByPilot]::ListMonitors()
+      $res = @{ ok = $true; monitors = @($mons) }
+    } elseif ($op -eq 'findFiles') {
+      $inp = $req.input
+      $qVal = [string]$inp.query
+      $fVal = if ($null -ne $inp.folder) { [string]$inp.folder } else { '' }
+      $limVal = if ($null -ne $inp.limit) { [int]$inp.limit } else { 30 }
+      $combined = New-Object 'System.Collections.Generic.List[object]'
+      $seenFilePaths = @{}
+      if ([string]::IsNullOrWhiteSpace($fVal)) {
+        $conn = $null
+        $rs = $null
+        try {
+          $escaped = $qVal.Replace("'", "''").Replace('[', '[[]').Replace('%', '[%]').Replace('_', '[_]')
+          $conn = New-Object -ComObject ADODB.Connection
+          $conn.Open("Provider=Search.CollatorDSO;Extended Properties='Application=Windows';")
+          $sql = "SELECT TOP $limVal System.ItemPathDisplay, System.FileName, System.Size, System.DateModified, System.ItemType FROM SystemIndex WHERE System.FileName LIKE '%$escaped%' ORDER BY System.DateModified DESC"
+          $rs = $conn.Execute($sql)
+          while (-not $rs.EOF -and $combined.Count -lt $limVal) {
+            try {
+              $itemPath = [string]$rs.Fields.Item('System.ItemPathDisplay').Value
+              if (-not [string]::IsNullOrWhiteSpace($itemPath) -and (-not $seenFilePaths.ContainsKey($itemPath))) {
+                $seenFilePaths[$itemPath] = $true
+                $isDir = [System.IO.Directory]::Exists($itemPath)
+                $isFile = (-not $isDir) -and [System.IO.File]::Exists($itemPath)
+                if ($isDir -or $isFile) {
+                  $itemName = [string]$rs.Fields.Item('System.FileName').Value
+                  if ([string]::IsNullOrWhiteSpace($itemName)) { $itemName = [System.IO.Path]::GetFileName($itemPath) }
+                  $entryObj = @{
+                    name = $itemName
+                    path = $itemPath
+                    kind = if ($isDir) { 'directory' } else { 'file' }
+                  }
+                  if ($isFile) {
+                    try {
+                      $fi = New-Object System.IO.FileInfo($itemPath)
+                      $entryObj.sizeBytes = [long]$fi.Length
+                      $entryObj.modifiedAt = $fi.LastWriteTimeUtc.ToString('o')
+                    } catch {}
+                  } else {
+                    try {
+                      $di = New-Object System.IO.DirectoryInfo($itemPath)
+                      $entryObj.modifiedAt = $di.LastWriteTimeUtc.ToString('o')
+                    } catch {}
+                  }
+                  [void]$combined.Add($entryObj)
+                }
+              }
+            } catch {}
+            $rs.MoveNext()
+          }
+        } catch {} finally {
+          if ($null -ne $rs) { try { $rs.Close() } catch {} }
+          if ($null -ne $conn) { try { $conn.Close() } catch {} }
+        }
+      }
+      if ($combined.Count -lt $limVal) {
+        $walked = [BycodaByPilot]::FindFiles($qVal, $fVal, $limVal)
+        foreach ($wItem in @($walked)) {
+          if ($combined.Count -ge $limVal) { break }
+          $wPath = if ($null -ne $wItem) { [string]$wItem['path'] } else { '' }
+          if (-not [string]::IsNullOrWhiteSpace($wPath) -and (-not $seenFilePaths.ContainsKey($wPath))) {
+            $seenFilePaths[$wPath] = $true
+            [void]$combined.Add(@{
+              name = [string]$wItem['name']
+              path = $wPath
+              kind = [string]$wItem['kind']
+              sizeBytes = $wItem['sizeBytes']
+              modifiedAt = [string]$wItem['modifiedAt']
+            })
+          }
+        }
+      }
+      $res = @{ ok = $true; files = @($combined.ToArray()) }
+    } elseif ($op -eq 'listApps') {
+      $inp = $req.input
+      $qVal = if ($null -ne $inp.query) { ([string]$inp.query).Trim().ToLowerInvariant() } else { '' }
+      $limVal = if ($null -ne $inp.limit) { [int]$inp.limit } else { 50 }
+      $byName = New-Object 'System.Collections.Generic.Dictionary[string, object]'
+      $addApp = {
+        param([string]$name, [string]$exe, [string]$path)
+        if ([string]::IsNullOrWhiteSpace($name)) { return }
+        $cleanName = $name.Trim()
+        $key = $cleanName.ToLowerInvariant()
+        $cleanExe = if ([string]::IsNullOrWhiteSpace($exe)) { $null } else { $exe.Trim() }
+        $cleanPath = if ([string]::IsNullOrWhiteSpace($path)) { $null } else { $path.Trim() }
+        if ($byName.ContainsKey($key)) {
+          $cur = $byName[$key]
+          $curHasExe = ($null -ne $cur.executable) -and $cur.executable.EndsWith('.exe', [StringComparison]::OrdinalIgnoreCase)
+          $newHasExe = ($null -ne $cleanExe) -and $cleanExe.EndsWith('.exe', [StringComparison]::OrdinalIgnoreCase)
+          if ((-not $curHasExe -and $newHasExe) -or (($null -eq $cur.path) -and ($null -ne $cleanPath))) {
+            $byName[$key] = @{ name = $cleanName; executable = if ($null -ne $cleanExe) { $cleanExe } else { $cur.executable }; path = if ($null -ne $cleanPath) { $cleanPath } else { $cur.path } }
+          }
+        } else {
+          $byName[$key] = @{ name = $cleanName; executable = $cleanExe; path = $cleanPath }
+        }
+      }
+      foreach ($regPath in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\*', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\*')) {
+        try {
+          foreach ($item in @(Get-ItemProperty -Path $regPath -ErrorAction SilentlyContinue)) {
+            $exeName = [string]$item.PSChildName
+            if ([string]::IsNullOrWhiteSpace($exeName)) { continue }
+            $rawPath = [string]$item.'(default)'
+            $p = if ([string]::IsNullOrWhiteSpace($rawPath)) { $null } else { [Environment]::ExpandEnvironmentVariables($rawPath.Trim().Trim('"')) }
+            $appName = [System.IO.Path]::GetFileNameWithoutExtension($exeName)
+            & $addApp $appName $exeName $p
+          }
+        } catch {}
+      }
+      try {
+        foreach ($sa in @(Get-StartApps -ErrorAction SilentlyContinue)) {
+          $appName = [string]$sa.Name
+          $appId = [string]$sa.AppID
+          $exeName = $null
+          $p = $null
+          if (-not [string]::IsNullOrWhiteSpace($appId) -and $appId.EndsWith('.exe', [StringComparison]::OrdinalIgnoreCase)) {
+            try { $exeName = [System.IO.Path]::GetFileName($appId) } catch {}
+            if ($appId -match '^[a-zA-Z]:[\\/]' -or $appId.StartsWith('\\')) { $p = $appId }
+          }
+          & $addApp $appName $exeName $p
+        }
+      } catch {}
+      foreach ($base in @([Environment]::GetFolderPath('CommonStartMenu'), [Environment]::GetFolderPath('StartMenu'))) {
+        try {
+          if ([string]::IsNullOrWhiteSpace($base)) { continue }
+          $prog = Join-Path $base 'Programs'
+          if (Test-Path -LiteralPath $prog) {
+            foreach ($lnk in @(Get-ChildItem -LiteralPath $prog -Filter '*.lnk' -Recurse -File -ErrorAction SilentlyContinue)) {
+              $appName = [System.IO.Path]::GetFileNameWithoutExtension($lnk.Name)
+              & $addApp $appName $null $lnk.FullName
+            }
+          }
+        } catch {}
+      }
+      $exact = New-Object 'System.Collections.Generic.List[object]'
+      $prefix = New-Object 'System.Collections.Generic.List[object]'
+      $other = New-Object 'System.Collections.Generic.List[object]'
+      foreach ($entry in $byName.Values) {
+        $nLow = ([string]$entry.name).ToLowerInvariant()
+        $eLow = if ($null -ne $entry.executable) { ([string]$entry.executable).ToLowerInvariant() } else { '' }
+        $pLow = if ($null -ne $entry.path) { ([string]$entry.path).ToLowerInvariant() } else { '' }
+        if ($qVal.Length -eq 0) {
+          $other.Add($entry)
+        } elseif ($nLow -eq $qVal) {
+          $exact.Add($entry)
+        } elseif ($nLow.StartsWith($qVal)) {
+          $prefix.Add($entry)
+        } elseif ($nLow.Contains($qVal) -or $eLow.Contains($qVal) -or $pLow.Contains($qVal)) {
+          $other.Add($entry)
+        }
+      }
+      $cmp = [Comparison[object]]{ param($a, $b) [string]::Compare([string]$a.name, [string]$b.name, [StringComparison]::OrdinalIgnoreCase) }
+      $exact.Sort($cmp); $prefix.Sort($cmp); $other.Sort($cmp)
+      $merged = New-Object 'System.Collections.Generic.List[object]'
+      foreach ($bucket in @($exact, $prefix, $other)) {
+        foreach ($item in $bucket) {
+          if ($merged.Count -ge $limVal) { break }
+          $merged.Add($item)
+        }
+        if ($merged.Count -ge $limVal) { break }
+      }
+      $res = @{ ok = $true; apps = @($merged.ToArray()) }
+    } elseif ($op -eq 'ocrScreen') {
+      $inp = $req.input
+      $scopeVal = if ($inp.scope -eq 'window') { 'window' } else { 'screen' }
+      $monVal = if ($null -ne $inp.monitor) { [int]$inp.monitor } else { -1 }
+      $widVal = if ($scopeVal -eq 'window' -and $null -ne $inp.windowId) { [string]$inp.windowId } else { '' }
+      $pidVal = if ($null -ne $inp.pid) { [long]$inp.pid } else { [long]0 }
+      $appVal = if ($null -ne $inp.app) { [string]$inp.app } else { '' }
+      $cap = [BycodaByPilot]::CaptureScreen($monVal, $widVal, $pidVal, $appVal, 1920)
+      if (-not $cap.ok) {
+        $res = $cap
+      } else {
+        try {
+          Ensure-WinRtOcr
+          $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+          if ($null -eq $engine) {
+            $firstLang = [Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages | Select-Object -First 1
+            if ($null -ne $firstLang) { $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($firstLang) }
+          }
+          if ($null -eq $engine) {
+            $res = @{ ok = $false; code = 'ocr_unavailable'; message = 'Windows OCR is unavailable on this machine.' }
+          } else {
+            $pngBytes = [System.Convert]::FromBase64String([string]$cap.data)
+            $ras = $null; $writer = $null; $softBmp = $null
+            try {
+              $ras = New-Object Windows.Storage.Streams.InMemoryRandomAccessStream
+              $writer = New-Object Windows.Storage.Streams.DataWriter($ras)
+              $writer.WriteBytes($pngBytes)
+              $null = Await-WinRt ($writer.StoreAsync()) ([uint32])
+              $null = $writer.DetachStream()
+              $writer.Dispose(); $writer = $null
+              $ras.Seek(0)
+              $decoder = Await-WinRt ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($ras)) ([Windows.Graphics.Imaging.BitmapDecoder])
+              $softBmp = Await-WinRt ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+              $ocr = Await-WinRt ($engine.RecognizeAsync($softBmp)) ([Windows.Media.Ocr.OcrResult])
+            } finally {
+              if ($null -ne $writer) { $writer.Dispose() }
+              if ($null -ne $softBmp) { $softBmp.Dispose() }
+              if ($null -ne $ras) { $ras.Dispose() }
+            }
+            $iw = [double]([Math]::Max(1, [int]$cap.width))
+            $ih = [double]([Math]::Max(1, [int]$cap.height))
+            $boxes = New-Object 'System.Collections.Generic.List[object]'
+            foreach ($ln in @($ocr.Lines)) {
+              if ($boxes.Count -ge 2000) { break }
+              $words = @($ln.Words)
+              if ($words.Count -eq 0) { continue }
+              $minX = [double]::MaxValue; $minY = [double]::MaxValue
+              $maxX = 0.0; $maxY = 0.0
+              foreach ($wd in $words) {
+                $r = $wd.BoundingRect
+                if ($r.X -lt $minX) { $minX = [double]$r.X }
+                if ($r.Y -lt $minY) { $minY = [double]$r.Y }
+                $rx = [double]$r.X + [double]$r.Width
+                $ry = [double]$r.Y + [double]$r.Height
+                if ($rx -gt $maxX) { $maxX = $rx }
+                if ($ry -gt $maxY) { $maxY = $ry }
+              }
+              $lw = [Math]::Max(0.0, $maxX - $minX)
+              $lh = [Math]::Max(0.0, $maxY - $minY)
+              $boxes.Add(@{
+                text = [string]$ln.Text
+                x = Clamp-Unit (($minX + ($lw / 2.0)) / $iw)
+                y = Clamp-Unit (($minY + ($lh / 2.0)) / $ih)
+                width = Clamp-Unit ($lw / $iw)
+                height = Clamp-Unit ($lh / $ih)
+              })
+              if ($words.Count -gt 1) {
+                foreach ($wd in $words) {
+                  if ($boxes.Count -ge 2000) { break }
+                  $r = $wd.BoundingRect
+                  $boxes.Add(@{
+                    text = [string]$wd.Text
+                    x = Clamp-Unit (([double]$r.X + ([double]$r.Width / 2.0)) / $iw)
+                    y = Clamp-Unit (([double]$r.Y + ([double]$r.Height / 2.0)) / $ih)
+                    width = Clamp-Unit ([double]$r.Width / $iw)
+                    height = Clamp-Unit ([double]$r.Height / $ih)
+                  })
+                }
+              }
+            }
+            $res = @{
+              ok = $true
+              engine = 'native'
+              scope = $scopeVal
+              width = [int]$cap.width
+              height = [int]$cap.height
+              fullText = [string]$ocr.Text
+              matches = @($boxes.ToArray())
+            }
+          }
+        } catch {
+          $res = @{ ok = $false; code = 'ocr_unavailable'; message = 'Windows OCR is unavailable on this machine.' }
+        }
+      }
+    } elseif ($op -eq 'systemAction') {
+      $inp = $req.input
+      $act = [string]$inp.action
+      if ($act -eq 'status') {
+        $st = [BycodaByPilot]::GetSystemStatus()
+        $brightness = $null
+        try {
+          $b = Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness -ErrorAction Stop | Select-Object -First 1
+          if ($null -ne $b -and $null -ne $b.CurrentBrightness) { $brightness = [int]$b.CurrentBrightness }
+        } catch { $brightness = $null }
+        $sys = @{
+          volumePercent = $st.volumePercent
+          muted = $st.muted
+          brightnessPercent = $brightness
+          batteryPercent = $st.batteryPercent
+          charging = $st.charging
+          cpuLoadPercent = $st.cpuLoadPercent
+          memoryUsedPercent = $st.memoryUsedPercent
+          memoryTotalBytes = $st.memoryTotalBytes
+          memoryAvailableBytes = $st.memoryAvailableBytes
+          monitorsCount = $st.monitorsCount
+        }
+        $res = @{ ok = $true; verified = $true; delivery = 'delivered_verified'; system = $sys }
+      } elseif ($act -eq 'set-volume') {
+        $res = [BycodaByPilot]::SetSystemVolume([int]$inp.level)
+      } elseif ($act -eq 'set-mute') {
+        $res = [BycodaByPilot]::SetSystemMute([bool]$inp.muted)
+      } elseif ($act -eq 'set-brightness') {
+        try {
+          $bm = Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods -ErrorAction Stop | Select-Object -First 1
+          if ($null -eq $bm) {
+            $res = @{ ok = $false; verified = $false; delivery = 'not_delivered'; code = 'brightness_unsupported'; message = 'Display brightness control is not supported on this monitor.' }
+          } else {
+            $lvl = [byte]$inp.level
+            $null = Invoke-CimMethod -InputObject $bm -MethodName WmiSetBrightness -Arguments @{ Timeout = [uint32]1; Brightness = $lvl } -ErrorAction Stop
+            $actual = $null
+            try {
+              $b2 = Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness -ErrorAction Stop | Select-Object -First 1
+              if ($null -ne $b2 -and $null -ne $b2.CurrentBrightness) { $actual = [int]$b2.CurrentBrightness }
+            } catch {}
+            $verified = ($null -ne $actual) -and ([Math]::Abs($actual - [int]$lvl) -le 2)
+            $res = @{
+              ok = $true
+              verified = $verified
+              delivery = if ($verified) { 'delivered_verified' } else { 'delivered_unverified' }
+              system = @{ brightnessPercent = if ($null -ne $actual) { $actual } else { [int]$lvl } }
+            }
+          }
+        } catch {
+          $res = @{ ok = $false; verified = $false; delivery = 'not_delivered'; code = 'brightness_unsupported'; message = 'Display brightness control is not supported on this monitor.' }
+        }
+      } else {
+        $res = @{ ok = $false; verified = $false; delivery = 'not_delivered'; code = 'unknown_action'; message = "Unsupported system action: $act" }
+      }
     } else {
       $res = @{ ok = $false; verified = $false; code = 'unknown_op'; message = "Unknown operation: $op" }
     }
@@ -1699,6 +2896,93 @@ const CaptureResponseSchema = z.object({
   message: z.string().nullable().optional(),
 });
 
+const coerceArray = <T extends z.ZodTypeAny>(itemSchema: T, max: number) =>
+  z.preprocess(
+    (value) => (value == null ? [] : Array.isArray(value) ? value : [value]),
+    z.array(itemSchema).max(max),
+  );
+
+const OcrBoxSchema = z.object({
+  text: z.string(),
+  x: z.number(),
+  y: z.number(),
+  width: z.number(),
+  height: z.number(),
+});
+
+const OcrResponseSchema = z.object({
+  ok: z.boolean(),
+  engine: z.literal("native").optional(),
+  scope: z.enum(["window", "screen"]).optional(),
+  width: z.number().int().nonnegative().optional(),
+  height: z.number().int().nonnegative().optional(),
+  fullText: z.string().nullable().optional(),
+  matches: coerceArray(OcrBoxSchema, 2000).optional(),
+  code: z.string().nullable().optional(),
+  message: z.string().nullable().optional(),
+});
+
+const AppEntrySchema = z.object({
+  name: z.string().min(1),
+  executable: z.string().nullable().optional(),
+  path: z.string().nullable().optional(),
+});
+
+const ListAppsResponseSchema = z.object({
+  ok: z.boolean(),
+  apps: coerceArray(AppEntrySchema, 200).optional(),
+  code: z.string().nullable().optional(),
+  message: z.string().nullable().optional(),
+});
+
+const FileEntrySchema = z.object({
+  name: z.string().min(1),
+  path: z.string().min(1),
+  kind: z.enum(["file", "directory"]),
+  sizeBytes: z.number().int().nonnegative().nullable().optional(),
+  modifiedAt: z.string().nullable().optional(),
+});
+
+const FindFilesResponseSchema = z.object({
+  ok: z.boolean(),
+  files: coerceArray(FileEntrySchema, 100).optional(),
+  code: z.string().nullable().optional(),
+  message: z.string().nullable().optional(),
+});
+
+const MonitorSchema = z.object({
+  index: z.number().int().nonnegative(),
+  name: z.string().nullable().optional(),
+  primary: z.boolean(),
+  scaleFactor: z.number().positive().nullable().optional(),
+  bounds: BoundsSchema,
+  workArea: BoundsSchema,
+});
+
+const ListMonitorsResponseSchema = z.object({
+  ok: z.boolean(),
+  monitors: coerceArray(MonitorSchema, 16).optional(),
+  code: z.string().nullable().optional(),
+  message: z.string().nullable().optional(),
+});
+
+const SystemStatusSchema = z.object({
+  volumePercent: z.number().int().min(0).max(100).nullable().optional(),
+  muted: z.boolean().nullable().optional(),
+  brightnessPercent: z.number().int().min(0).max(100).nullable().optional(),
+  batteryPercent: z.number().int().min(0).max(100).nullable().optional(),
+  charging: z.boolean().nullable().optional(),
+  cpuLoadPercent: z.number().min(0).max(100).nullable().optional(),
+  memoryUsedPercent: z.number().min(0).max(100).nullable().optional(),
+  memoryTotalBytes: z.number().int().nonnegative().nullable().optional(),
+  memoryAvailableBytes: z.number().int().nonnegative().nullable().optional(),
+  monitorsCount: z.number().int().nonnegative().nullable().optional(),
+});
+
+const SystemActionResponseSchema = ActionResultSchema.extend({
+  system: SystemStatusSchema.nullable().optional(),
+});
+
 const MAX_LINE_BYTES = 16 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 15_000;
 const BOOTSTRAP_CSHARP_B64 = Buffer.from(WINDOWS_BYPILOT_CSHARP, "utf8").toString("base64");
@@ -1713,6 +2997,23 @@ function normalizeActionResult(raw: unknown): ByPilotActionResult {
   if (parsed.code) result.code = parsed.code;
   if (parsed.message) result.message = parsed.message;
   return result;
+}
+
+function normalizeSystemStatus(raw: z.infer<typeof SystemStatusSchema>): ByPilotSystemStatus {
+  const status: ByPilotSystemStatus = {};
+  if (typeof raw.volumePercent === "number") status.volumePercent = raw.volumePercent;
+  if (typeof raw.muted === "boolean") status.muted = raw.muted;
+  if (typeof raw.brightnessPercent === "number") status.brightnessPercent = raw.brightnessPercent;
+  if (typeof raw.batteryPercent === "number") status.batteryPercent = raw.batteryPercent;
+  if (typeof raw.charging === "boolean") status.charging = raw.charging;
+  if (typeof raw.cpuLoadPercent === "number") status.cpuLoadPercent = raw.cpuLoadPercent;
+  if (typeof raw.memoryUsedPercent === "number") status.memoryUsedPercent = raw.memoryUsedPercent;
+  if (typeof raw.memoryTotalBytes === "number") status.memoryTotalBytes = raw.memoryTotalBytes;
+  if (typeof raw.memoryAvailableBytes === "number") {
+    status.memoryAvailableBytes = raw.memoryAvailableBytes;
+  }
+  if (typeof raw.monitorsCount === "number") status.monitorsCount = raw.monitorsCount;
+  return status;
 }
 
 /**
@@ -1792,6 +3093,109 @@ export class ByPilotWindowsWorker {
     const validated = await validateOpenTarget(input.target, this.statPath);
     const raw = await this.dispatch({ op: "openTarget", target: validated.target });
     return normalizeActionResult(raw);
+  }
+
+  async ocrScreen(input: ByPilotOcrInput = {}): Promise<ByPilotOcrResult> {
+    const validated = validateOcrInput(input);
+    const raw = await this.dispatch({
+      op: "ocrScreen",
+      input: {
+        scope: validated.scope,
+        ...(validated.windowId !== undefined ? { windowId: validated.windowId } : {}),
+        ...(validated.pid !== undefined ? { pid: validated.pid } : {}),
+        ...(validated.app !== undefined ? { app: validated.app } : {}),
+        ...(validated.monitor !== undefined ? { monitor: validated.monitor } : {}),
+      },
+    });
+    const parsed = OcrResponseSchema.parse(raw);
+    if (!parsed.ok || parsed.width === undefined || parsed.height === undefined) {
+      throw new Error(parsed.message ?? "Windows OCR is unavailable on this machine.");
+    }
+    const normalizedBoxes: ByPilotOcrBox[] = (parsed.matches ?? []).map((box) => ({
+      text: box.text,
+      x: clampUnit(box.x),
+      y: clampUnit(box.y),
+      width: clampUnit(box.width),
+      height: clampUnit(box.height),
+    }));
+    return {
+      engine: "native",
+      scope: parsed.scope ?? validated.scope,
+      width: parsed.width,
+      height: parsed.height,
+      fullText: parsed.fullText ?? "",
+      matches: filterOcrMatches(normalizedBoxes, validated.query),
+    };
+  }
+
+  async listApps(input: ByPilotListAppsInput = {}): Promise<ByPilotAppEntry[]> {
+    const validated = validateListAppsInput(input);
+    const raw = await this.dispatch({ op: "listApps", input: validated });
+    const parsed = ListAppsResponseSchema.parse(raw);
+    if (!parsed.ok) {
+      throw new Error(
+        parsed.message ?? parsed.code ?? "Could not enumerate installed applications.",
+      );
+    }
+    return (parsed.apps ?? []).slice(0, validated.limit).map((app) => {
+      const entry: ByPilotAppEntry = { name: app.name };
+      if (app.executable) entry.executable = app.executable;
+      if (app.path) entry.path = app.path;
+      return entry;
+    });
+  }
+
+  async findFiles(input: ByPilotFindFilesInput): Promise<ByPilotFileEntry[]> {
+    const validated = await validateFindFilesInput(input, this.statPath);
+    const raw = await this.dispatch({ op: "findFiles", input: validated });
+    const parsed = FindFilesResponseSchema.parse(raw);
+    if (!parsed.ok) {
+      throw new Error(parsed.message ?? parsed.code ?? "File search failed.");
+    }
+    return (parsed.files ?? []).slice(0, validated.limit).map((file) => {
+      const entry: ByPilotFileEntry = {
+        name: file.name,
+        path: file.path,
+        kind: file.kind,
+      };
+      if (typeof file.sizeBytes === "number") entry.sizeBytes = file.sizeBytes;
+      if (file.modifiedAt) entry.modifiedAt = file.modifiedAt;
+      return entry;
+    });
+  }
+
+  async listMonitors(): Promise<ByPilotMonitor[]> {
+    const raw = await this.dispatch({ op: "listMonitors" });
+    const parsed = ListMonitorsResponseSchema.parse(raw);
+    if (!parsed.ok) {
+      throw new Error(parsed.message ?? parsed.code ?? "Could not enumerate display monitors.");
+    }
+    return (parsed.monitors ?? []).map((mon) => {
+      const entry: ByPilotMonitor = {
+        index: mon.index,
+        primary: mon.primary,
+        bounds: mon.bounds,
+        workArea: mon.workArea,
+      };
+      if (mon.name) entry.name = mon.name;
+      if (typeof mon.scaleFactor === "number") entry.scaleFactor = mon.scaleFactor;
+      return entry;
+    });
+  }
+
+  async systemAction(input: ByPilotSystemInput): Promise<ByPilotSystemResult> {
+    const validated = validateSystemInput(input);
+    const raw = await this.dispatch({ op: "systemAction", input: validated });
+    const parsed = SystemActionResponseSchema.parse(raw);
+    const result: ByPilotSystemResult = {
+      ok: parsed.ok,
+      verified: parsed.verified ?? parsed.ok,
+    };
+    if (parsed.delivery) result.delivery = parsed.delivery;
+    if (parsed.code) result.code = parsed.code;
+    if (parsed.message) result.message = parsed.message;
+    if (parsed.system) result.system = normalizeSystemStatus(parsed.system);
+    return result;
   }
 
   close(): void {
@@ -1924,6 +3328,14 @@ export const captureScreen = (input?: ByPilotCaptureInput) =>
 export const pointerAction = (input: ByPilotPointerInput) =>
   getDefaultByPilotWindows().pointerAction(input);
 export const openTarget = (input: ByPilotOpenInput) => getDefaultByPilotWindows().openTarget(input);
+export const ocrScreen = (input?: ByPilotOcrInput) => getDefaultByPilotWindows().ocrScreen(input);
+export const listApps = (input?: ByPilotListAppsInput) =>
+  getDefaultByPilotWindows().listApps(input);
+export const findFiles = (input: ByPilotFindFilesInput) =>
+  getDefaultByPilotWindows().findFiles(input);
+export const listMonitors = () => getDefaultByPilotWindows().listMonitors();
+export const systemAction = (input: ByPilotSystemInput) =>
+  getDefaultByPilotWindows().systemAction(input);
 export const closeByPilotWindows = (): void => {
   defaultWorker?.close();
   defaultWorker = undefined;

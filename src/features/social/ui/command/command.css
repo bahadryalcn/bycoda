@@ -1,169 +1,182 @@
-/* Command screen. Colors, type and radii come from semantic tokens only. */
-.command-screen {
-  container: command-screen / inline-size;
+.command-screen,
+.command-top,
+.command-input,
+.command-main,
+.command-side,
+.command-plan,
+.command-steps,
+.command-step,
+.command-activity,
+.command-activity-group,
+.command-frame,
+.command-activity-body,
+.command-overview-body,
+.command-overview-list,
+.command-overview-text,
+.command-post-main,
+.command-report-lines,
+.command-report-body,
+.command-report-group,
+.command-setup-text {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
   min-width: 0;
+}
+.command-screen {
+  container: command-screen / inline-size;
+  gap: 1rem;
   inline-size: min(100%, 80rem);
   margin-inline: auto;
 }
-
-.command-top {
-  display: flex;
-  flex-direction: column;
+.command-top,
+.command-plan,
+.command-steps,
+.command-overview-body {
   gap: 0.5rem;
-  min-width: 0;
 }
-
-.command-input {
-  display: flex;
+.command-activity,
+.command-activity-body,
+.command-report-body {
+  gap: 0.75rem;
+}
+.command-step,
+.command-post-main,
+.command-report-group {
+  gap: 0.25rem;
+}
+.command-activity-group,
+.command-setup-text {
+  gap: 0.125rem;
+}
+.command-input,
+.command-overview-text,
+.command-post-main {
   flex: 1 1 auto;
-  flex-direction: column;
-  min-width: 0;
 }
-
 .command-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem);
   gap: var(--ui-space-4);
   align-items: start;
 }
-
-.command-main,
-.command-side {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.command-muted {
+.command-muted,
+.command-steps,
+.command-overview-list,
+.command-report-lines {
   margin: 0;
 }
-
-.command-plan {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.command-steps {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  margin: 0;
+.command-steps,
+.command-overview-list,
+.command-report-lines {
   padding: 0;
   list-style: none;
 }
-
 .command-step {
-  display: flex;
-  flex-direction: column;
   align-items: flex-start;
-  gap: 0.25rem;
 }
-
-.command-step-head {
+.command-step-head,
+.command-frame-header,
+.command-overview-account-row,
+.command-overview-account-lead,
+.command-post-row,
+.command-post-meta,
+.command-report-controls,
+.command-setup,
+.command-setup-picker {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: 0.5rem;
+  min-width: 0;
 }
-
+.command-step-head,
+.command-frame-header,
+.command-post-meta,
+.command-report-controls,
+.command-setup,
+.command-setup-picker {
+  flex-wrap: wrap;
+}
+.command-step-head {
+  align-items: baseline;
+}
 .command-plan-actions {
   display: flex;
   justify-content: flex-end;
   gap: 0.5rem;
 }
-
-.command-activity {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  min-width: 0;
-}
-
-.command-activity-group {
-  display: flex;
-  flex-direction: column;
-  gap: 0.125rem;
-  min-width: 0;
-}
-
-/* A framed side panel: header row (title and trailing controls), hairline, body. */
-.command-frame {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
 .command-frame-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
   padding-block-end: var(--ui-space-2);
+}
+.command-frame-body,
+.command-overview-item,
+.command-overview-row-btn,
+.command-overview-row-main {
   min-width: 0;
 }
-
-.command-frame-body {
-  min-width: 0;
+.command-overview-row-btn,
+.command-overview-row-main {
+  max-width: 100%;
 }
-
-.command-report-lines {
-  display: flex;
-  flex-direction: column;
-  gap: 0.375rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.command-activity-body,
+.command-overview-body {
+  padding-block-start: var(--ui-space-2);
 }
-
-.command-report-controls {
-  display: flex;
-  flex-wrap: wrap;
+.command-overview-account-lead,
+.command-overview-account-line,
+.command-post-row {
+  inline-size: 100%;
+}
+.command-overview-account-line {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.5rem;
+  min-width: 0;
 }
-
-.command-report-body {
+.command-overview-account-end,
+.command-overview-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.375rem;
+}
+.command-overview-footer {
   display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
+  justify-content: flex-start;
+  padding-block-start: var(--ui-space-1);
+}
+.command-post-row {
+  gap: 0.625rem;
+}
+.command-post-thumb {
+  flex: none;
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+  overflow: hidden;
+}
+.command-post-thumb-img {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+.command-report-lines {
+  gap: 0.375rem;
+}
+.command-report-body {
   padding-block: 0.5rem 0.75rem;
 }
-
-.command-report-group {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
 .command-setup {
   flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
   gap: 0.75rem;
 }
-
 .command-setup-text {
-  display: flex;
   flex: 1 1 14rem;
-  flex-direction: column;
-  gap: 0.125rem;
-  min-width: 0;
 }
-
 .command-setup-picker {
-  display: flex;
   flex: 0 1 22rem;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  min-width: 0;
 }
-
 @container command-screen (max-width: 800px) {
   .command-layout {
     grid-template-columns: minmax(0, 1fr);

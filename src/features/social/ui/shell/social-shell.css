@@ -1,85 +1,84 @@
-/* Social shell layout. Colors come from semantic tokens only; sizes follow the control density. */
-.social-shell {
+.social-shell,
+.social-shell-body,
+.social-live-list,
+.social-shell-host,
+.social-shell-panel,
+.social-command-dialog,
+.social-command-list,
+.social-command-group {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
   min-width: 0;
   min-height: 0;
+}
+.social-shell {
+  gap: 0.75rem;
   height: 100%;
   padding: 0.75rem 1rem;
 }
-
-.social-shell-bar {
-  display: flex;
+.social-shell-body,
+.social-shell-host,
+.social-shell-panel,
+.social-shell-workarea,
+.social-shell-bar,
+.social-shell-nav,
+.social-command-row-body {
   flex: 1 1 auto;
+}
+.social-shell-body {
+  overflow: auto;
+}
+.social-shell-bar,
+.social-shell-navigation,
+.social-command-row-body {
+  display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 0.5rem;
+  gap: var(--space-2);
   min-inline-size: 0;
 }
-
+.social-shell-bar {
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+.social-shell-navigation {
+  justify-content: space-between;
+}
 .social-shell-workspace {
   min-width: 12rem;
   max-width: 28rem;
   flex: 1 1 14rem;
 }
-
 .social-shell-nav {
-  flex: 1 1 auto;
   min-width: 0;
 }
-
 .social-shell-ai {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
 }
-
-.social-shell-body {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  overflow: auto;
-}
-
-.social-shell-navigation {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-inline-size: 0;
-}
-
-.social-live-list {
-  display: flex;
-  flex-direction: column;
+.social-live-list,
+.social-command-dialog,
+.social-command-list {
   gap: var(--space-3);
 }
-
 .social-shell-workarea {
   display: flex;
-  flex: 1 1 auto;
   min-inline-size: 0;
   min-block-size: 0;
 }
-
-.social-shell-host,
-.social-shell-panel {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
-
 .social-shell-host[hidden],
 .social-shell-panel[hidden] {
   display: none;
 }
-
+.social-command-list {
+  max-height: min(26rem, 60dvh);
+  overflow-y: auto;
+}
+.social-command-group {
+  flex: none;
+  gap: var(--space-1);
+}
 @media (max-width: 40rem) {
   .social-shell {
     padding: 0.5rem 1rem;

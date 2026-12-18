@@ -18,6 +18,7 @@ import { advisorPick, isImageModelsSetting } from "../model/crossDelegation";
 import type { ModelSetting } from "../model/models";
 import { DelegationChecklist, DelegationModelList } from "./DelegationModelList";
 import { HelperAccountFix } from "./HelperAccountFix";
+import type { AccountLimitReason } from "./ModelAccountSwitcher";
 
 type Mode = "auto" | "custom" | "off";
 
@@ -67,6 +68,7 @@ export function DelegationSelectionControl({
   label,
   disabled = false,
   disabledReason,
+  limitReason,
   onChange,
 }: {
   setting: ModelSetting;
@@ -77,6 +79,7 @@ export function DelegationSelectionControl({
   disabled?: boolean;
   /** Translated reason the control is locked. */
   disabledReason?: string;
+  limitReason?: AccountLimitReason;
   onChange: (value: string) => void;
 }) {
   const t = useT();
@@ -137,6 +140,7 @@ export function DelegationSelectionControl({
               openOnMount={pickingCustom && picked.length === 0}
               disabled={disabled}
               disabledReason={disabledReason}
+              limitReason={limitReason}
               onChange={commit}
             />
           </>

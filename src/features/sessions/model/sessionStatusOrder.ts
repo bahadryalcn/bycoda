@@ -24,9 +24,11 @@ export function sessionStatusOrder(
     now?: number;
   } = {},
 ): (a: SessionSummary, b: SessionSummary) => number {
+  // An inactive `useMinuteNow(false)` returns `0`; never let `0 - ACTION_LIFT_WINDOW_MS`
+  // turn negative and lift weeks-old failures or drafts above recent idle rows.
   const recent = (session: SessionSummary) =>
     now === undefined ||
-    (session.lastActivityAt ?? session.updatedAt) >= now - ACTION_LIFT_WINDOW_MS;
+    (now > 0 && (session.lastActivityAt ?? session.updatedAt) >= now - ACTION_LIFT_WINDOW_MS);
   const rank = (session: SessionSummary): number => {
     const working = workingIds.has(session.id);
     if (inputIds.has(session.id)) return 0;

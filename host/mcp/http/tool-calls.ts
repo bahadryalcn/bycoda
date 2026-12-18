@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { compactByfuseResult } from "./byfuse-result";
+import type { ByfuseParsedRequest } from "./byfuse";
+import { BYFUSE_RESOURCE_TOOL_PREFIX } from "../../../src/shared/model/bycoda-tool-guidance";
 import { mcpOperationId } from "../../../src/shared/model/host-contracts/mcp-apps";
 import type { Server } from "node:http";
 import { Readable, Writable } from "node:stream";
@@ -19,9 +21,13 @@ import {
   formatExternalMcpResult,
   type ExternalMcpCallContext,
 } from "../../conversation/conversation-external-mcp-tools";
+import { managedProvider } from "../../conversation/managed-integrations";
 import type { ConversationWorkspaceTools } from "../../conversation/conversation-workspace-tools";
+import { RequestAuthorizationError } from "../../store-db";
 import { agentSessionRows } from "../../sessions/agent-session-rows";
+import { executePlan } from "../hub/execution-plan";
 import { hubGatewayTools } from "../hub/external-tools";
+import { untrustedRepoServerMessage } from "../hub/mcp-primitives";
 import type { McpGrant, McpGroup, McpTokens } from "../mcp-tokens";
 import type { McpHttpOptions } from "../mcp-http";
 import {
@@ -316,6 +322,232 @@ export class McpToolCalls {
     const body = (await response.json()) as { result?: unknown; error?: string };
     if (!response.ok || body.error) throw new Error(body.error ?? "Host tool failed.");
     return body.result;
+  }
+
+  /** Runs a read-only ByFuse execution plan for an external `hub:read` grant against external Hub tools only. */
+  async externalByfusePlan(
+    grant: McpGrant,
+    token: string,
+    planInput: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    if (signal?.aborted) throw abortError(signal);
+    if (!grant.scopes.hub?.includes("read"))
+      throw new Error(
+        "This tool requires a bycoda session, owner approval, or additional token scope.",
+      );
+    const o = this.options;
+    const authorized = async () => !!(await this.tokens.get(token));
+    if (!(await authorized())) throw new RequestAuthorizationError();
+    return await o.store.db.withAuthorization(authorized, async () => {
+      if (signal?.aborted) throw abortError(signal);
+      validateConversationTool("mcp.execute", planInput);
+      const project = await o.store.project(grant.projectId);
+      const tools = hubGatewayTools(o.hub);
+      const context = {
+        sessionId: `external_${grant.id}`,
+        projectId: project.id,
+        cwd: project.cwd,
+      };
+      const sources = planInput.sources;
+      const result = await executePlan(
+        planInput,
+        async ({ server, tool }, needsTypes) => {
+          signal?.throwIfAborted();
+          if (!(await authorized())) throw new RequestAuthorizationError();
+          if (managedProvider(server))
+            throw new Error("Managed integrations require a bycoda session.");
+          if (tool.startsWith(BYFUSE_RESOURCE_TOOL_PREFIX)) {
+            if ((await tools.serverAccess(context, server)) !== "read")
+              throw new Error(untrustedRepoServerMessage(server));
+            return { server, name: tool, description: "", access: "read" as const, signature: "" };
+          }
+          if (needsTypes) {
+            const description = await tools.describe(context, { server, tool });
+            if (!("access" in description) || description.access !== "read")
+              throw new Error("MCP plans require trusted read-only tools.");
+            return description;
+          }
+          if ((await tools.classify(context, server, tool)) !== "read")
+            throw new Error("MCP plans require trusted read-only tools.");
+        },
+        async (
+          { server, tool, arguments: args, requestId, timeoutSeconds, analysis },
+          cachedOnly,
+          stepSignal,
+        ) => {
+          stepSignal.throwIfAborted();
+          if (!(await authorized())) throw new RequestAuthorizationError();
+          if (managedProvider(server))
+            throw new Error("Managed integrations require a bycoda session.");
+          if (tool.startsWith(BYFUSE_RESOURCE_TOOL_PREFIX)) {
+            return await tools.readResource(context, {
+              server,
+              uri: tool.slice(BYFUSE_RESOURCE_TOOL_PREFIX.length),
+              readOnly: true,
+              forPlan: true,
+              ...(analysis ? { analysis } : {}),
+              timeoutSeconds,
+              signal: stepSignal,
+            });
+          }
+          return await tools.call(context, {
+            signal: stepSignal,
+            ...(analysis ? { analysis } : {}),
+            server,
+            tool,
+            arguments: args,
+            requestId,
+            cachedOnly,
+            forPlan: true,
+            continuation:
+              !!planInput.program ||
+              (Array.isArray(sources) &&
+                !sources.some(
+                  (source) => (source as { requestId?: string } | null)?.requestId === requestId,
+                )),
+            timeoutSeconds,
+          });
+        },
+        signal,
+      );
+      if (!(await authorized())) throw new RequestAuthorizationError();
+      const response = formatExternalMcpResult({
+        untrusted: true,
+        source: "mcp-server",
+        data: compactByfuseResult(result),
+      });
+      if (!response) throw new Error("Invalid MCP tool response.");
+      return response;
+    });
+  }
+
+  /** Runs a ByFuse MCP resource or prompt request for either an external `hub:read` grant or a Bycoda session. */
+  async byfusePrimitive(
+    grant: McpGrant | undefined,
+    token: string,
+    request: Extract<ByfuseParsedRequest, { kind: "resource" | "prompt" }>,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    if (signal?.aborted) throw abortError(signal);
+    const o = this.options;
+    if (grant) {
+      if (!grant.scopes.hub?.includes("read"))
+        throw new Error(
+          "This tool requires a bycoda session, owner approval, or additional token scope.",
+        );
+      const authorized = async () => !!(await this.tokens.get(token));
+      if (!(await authorized())) throw new RequestAuthorizationError();
+      return await o.store.db.withAuthorization(authorized, async () => {
+        if (signal?.aborted) throw abortError(signal);
+        if (managedProvider(request.server))
+          throw new Error("Managed integrations require a bycoda session.");
+        const project = await o.store.project(grant.projectId);
+        const tools = hubGatewayTools(o.hub);
+        const context = {
+          sessionId: `external_${grant.id}`,
+          projectId: project.id,
+          cwd: project.cwd,
+        };
+        let payload: unknown;
+        if (request.kind === "resource") {
+          if (!request.uri) {
+            const listed = await tools.listPrimitives(context, request.server, true);
+            payload = {
+              untrusted: true,
+              source: "bycoda-hub",
+              data: {
+                server: listed.server,
+                resources: listed.resources ?? [],
+                resourceTemplates: listed.resourceTemplates ?? [],
+              },
+            };
+          } else {
+            const res = await tools.readResource(context, {
+              server: request.server,
+              uri: request.uri,
+              readOnly: true,
+              timeoutSeconds: request.timeoutSeconds,
+              signal,
+            });
+            payload = {
+              untrusted: true,
+              source: "mcp-server",
+              data: { server: request.server, uri: request.uri, ...res },
+            };
+          }
+        } else if (!request.prompt) {
+          const listed = await tools.listPrimitives(context, request.server, true);
+          payload = {
+            untrusted: true,
+            source: "bycoda-hub",
+            data: { server: listed.server, prompts: listed.prompts ?? [] },
+          };
+        } else {
+          const promptResult = await tools.getPrompt(context, {
+            server: request.server,
+            name: request.prompt,
+            arguments: request.arguments,
+            readOnly: true,
+            timeoutSeconds: request.timeoutSeconds,
+            signal,
+          });
+          payload = { untrusted: true, source: "mcp-server", data: promptResult };
+        }
+        if (!(await authorized())) throw new RequestAuthorizationError();
+        const formatted = formatExternalMcpResult(payload);
+        if (!formatted) throw new Error("Invalid MCP tool response.");
+        return formatted;
+      });
+    }
+
+    const { conversationAccess, conversationDesktop, store, hub, mcpDelegation } = o;
+    const result = await store.db.withAuthorization(
+      conversationAccess.authorization(token),
+      async () => {
+        const principal = await conversationAccess.principalForToken(token);
+        if (principal?.kind !== "session") throw new Error("Session authority revoked.");
+        const { session, projectId } = await store.session(principal.sessionId);
+        if (projectId !== principal.projectId) throw new Error("Session authority revoked.");
+        const project = await store.project(projectId);
+        const authorized = async () => {
+          const current = await conversationAccess.principalForToken(token);
+          return (
+            current?.kind === "session" &&
+            current.sessionId === principal.sessionId &&
+            current.projectId === principal.projectId &&
+            current.provider === principal.provider
+          );
+        };
+        const callSignal = combineAbortSignals(
+          signal,
+          conversationAccess.revocationSignal?.(token),
+        );
+        const callContext: ExternalMcpCallContextWithSignal = {
+          principal,
+          cwd: project.cwd,
+          modelSettings: session.modelSettings,
+          runtimeMode: session.runtimeMode,
+          authorized,
+          route: "gateway",
+          parentSession: async (id) => {
+            const parent = await store.session(id);
+            if (parent.projectId !== projectId) return undefined;
+            return { runtimeMode: parent.session.runtimeMode, title: parent.session.title };
+          },
+          delegation: () => mcpDelegation(principal.sessionId, session.modelSettings),
+          ...(callSignal ? { signal: callSignal } : {}),
+        };
+        return await conversationExternalMcp(
+          hub,
+          () => hubGatewayTools(hub),
+          conversationDesktop,
+        ).primitive(request, callContext);
+      },
+    );
+    const formatted = formatExternalMcpResult(result);
+    if (!formatted) throw new Error("Invalid MCP tool response.");
+    return formatted;
   }
 
   /** External project grants reach project services and read-only Hub tools, never a session's. */

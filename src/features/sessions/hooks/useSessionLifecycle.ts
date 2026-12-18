@@ -20,11 +20,16 @@ import {
   resetLifecycleReported,
   saveLifecycleMarks,
 } from "../model/lifecycleMarksCache";
-import { readMachineIdAvailability } from "../../connections/public/machineAvailability";
+import {
+  readMachineIdAvailability,
+  subscribeAvailability,
+} from "../../connections/public/machineAvailability";
+import { isUnsupportedRemoteRoute } from "../../connections/public/remoteFailure";
 import type { AutoSettleSettings, SessionLifecycleView } from "../model/sessionLifecycle";
 
 const POLL_SETTLING_MS = 3000;
 const REFRESH_LIST_MS = 60_000;
+const RETRY_REMOTE_LIST_DELAYS_MS = [3_000, 10_000] as const;
 
 /**
  * Loads the lifecycle of one session of this computer's Host and keeps it fresh while a settle
@@ -217,18 +222,47 @@ export function useRemoteSessionLifecycleLists(machineKey: string) {
     for (const machineId of wanted) {
       if (active.has(machineId)) continue;
       const busy = pending.has(machineId);
+      let wasAvailable = readMachineIdAvailability(machineId).available;
       const stop = subscribeSharedRead(
         `remote-lifecycle-list:${machineId}:${busy}`,
         async (isCurrent) => {
           if (!readMachineIdAvailability(machineId).available) return;
           const revision = remoteRevisions.get(machineId);
-          const { records } = await sessionLifecycleClient(machineId, false).list();
-          if (isCurrent() && revision === remoteRevisions.get(machineId)) {
-            markLifecycleReported(machineId);
-            publishRemoteList(machineId, new Map(records.map((view) => [view.sessionId, view])));
+          try {
+            const { records } = await sessionLifecycleClient(machineId, false).list();
+            if (isCurrent() && revision === remoteRevisions.get(machineId)) {
+              markLifecycleReported(machineId);
+              publishRemoteList(machineId, new Map(records.map((view) => [view.sessionId, view])));
+            }
+          } catch (error) {
+            // An older Host without `sessions.lifecycle.list` has no settled shelf; mark its list
+            // known-empty in memory so its rows do not stay held back waiting for marks.
+            if (isUnsupportedRemoteRoute(error)) {
+              if (
+                isCurrent() &&
+                revision === remoteRevisions.get(machineId) &&
+                !remoteLists.has(machineId)
+              ) {
+                remoteLists = new Map(remoteLists).set(machineId, new Map());
+                showRemoteList(machineId);
+              }
+              return;
+            }
+            throw error;
           }
         },
-        { intervalMs: busy ? POLL_SETTLING_MS : REFRESH_LIST_MS, refreshOnFocus: true },
+        {
+          intervalMs: busy ? POLL_SETTLING_MS : REFRESH_LIST_MS,
+          refreshOnFocus: true,
+          retryDelaysMs: RETRY_REMOTE_LIST_DELAYS_MS,
+          subscribeRefresh: (onRefresh) =>
+            subscribeAvailability(() => {
+              const available = readMachineIdAvailability(machineId).available;
+              const recovered = available && !wasAvailable;
+              wasAvailable = available;
+              if (recovered) onRefresh();
+            }),
+        },
       );
       active.set(machineId, { pending: busy, stop });
     }

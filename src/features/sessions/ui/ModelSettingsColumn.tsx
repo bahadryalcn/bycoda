@@ -25,6 +25,7 @@ import {
   isDelegationSetting,
   isMultiSetting,
   isSubagentSetting,
+  type DelegationOption,
 } from "../model/crossDelegation";
 import {
   ascendingEffortOptions,
@@ -44,9 +45,11 @@ import { SubagentModeControl } from "./SubagentModeControl";
 import { subagentMode } from "../model/crossDelegation";
 import { ModelSettingPicker } from "./ModelSettingPicker";
 import type { AccountLimitReason } from "./ModelAccountSwitcher";
+import { LimitAlertIcon } from "./ModelAccountIdentity";
 import {
   CROSS_ADVISOR_KEY,
   CROSS_SUBAGENT_MAX_EFFORT_KEY,
+  decodeAdvisor,
   subagentEffortCeiling,
 } from "../../../shared/model/host-contracts/delegation";
 
@@ -72,6 +75,7 @@ export function ModelSettingHelp({
   setting,
   settings = [],
   leading,
+  statusNotice,
   trailing,
 }: {
   setting: ModelSetting | null;
@@ -79,6 +83,8 @@ export function ModelSettingHelp({
   settings?: ModelSetting[];
   /** Leading status, e.g. the remote host supplying the model list. */
   leading?: ReactNode;
+  /** Quiet one-line send-guard guidance shown when no setting help is hovered. */
+  statusNotice?: ReactNode;
   /** Trailing action, e.g. a link to the provider settings. */
   trailing?: ReactNode;
 }) {
@@ -95,17 +101,26 @@ export function ModelSettingHelp({
         "flex min-h-9 shrink-0 items-center gap-2 px-3 py-1 ui-caption-text",
       )}
     >
-      {leading}
-      <ClampText as="p" lines={1} expandable={false} className="min-w-0 flex-1">
-        {setting && help ? (
-          <>
+      {setting && help ? (
+        <>
+          {leading}
+          <ClampText as="p" lines={1} expandable={false} className="min-w-0 flex-1">
             <Text size="inherit" tone="neutral" weight="medium">
               {`${catalogText(t, settingLabel(setting))}:`}
             </Text>{" "}
             {catalogText(t, help)}
-          </>
-        ) : null}
-      </ClampText>
+          </ClampText>
+        </>
+      ) : statusNotice ? (
+        <div className="flex min-w-0 flex-1 items-center gap-1.5" data-model-send-guidance>
+          {statusNotice}
+        </div>
+      ) : (
+        <>
+          {leading}
+          <span className="min-w-0 flex-1" />
+        </>
+      )}
       {descriptions.length ? (
         <InfoPopover label={t("Model settings")}>
           {descriptions.map((item) => (
@@ -140,6 +155,9 @@ export function ModelSettingsColumn({
   onEditSubagents,
   editingSubagents = false,
   limitReason,
+  activeTab,
+  onTabChange,
+  agentsAlert,
 }: {
   conversationSettings?: ReactNode;
   /**
@@ -150,6 +168,10 @@ export function ModelSettingsColumn({
   onEditSubagents?: () => void;
   editingSubagents?: boolean;
   limitReason?: AccountLimitReason;
+  activeTab?: PanelTab;
+  onTabChange?: (tab: PanelTab) => void;
+  /** Exclamation indicator on the Agents tab when Advisor or Subagents hit limit. */
+  agentsAlert?: boolean;
   current: AgentModel;
   settings: ModelSetting[];
   values: Record<string, string>;
@@ -166,7 +188,12 @@ export function ModelSettingsColumn({
   const model = split.model;
   const hasSettings = model.length > 0 || !!conversationSettings;
   const agents = hideAgentSettings ? [] : split.agents;
-  const [tab, setTab] = useState<PanelTab>("settings");
+  const [uncontrolledTab, setUncontrolledTab] = useState<PanelTab>("settings");
+  const tab = activeTab ?? uncontrolledTab;
+  const setTab = (next: PanelTab) => {
+    setUncontrolledTab(next);
+    onTabChange?.(next);
+  };
   const [explainedId, setExplainedId] = useState<string | null>(null);
   const [pickingId, setPickingId] = useState<string | null>(null);
   const column = useRef<HTMLDivElement>(null);
@@ -208,6 +235,7 @@ export function ModelSettingsColumn({
           values={values}
           defaultWindow={defaultAutoCompactWindow(current, values)}
           disabled={disabled}
+          limitReason={limitReason}
           onChoose={(value) => onChoose(setting, value)}
           onPick={() => {
             if (onEditSubagents && isSubagentSetting(setting)) {
@@ -260,7 +288,14 @@ export function ModelSettingsColumn({
         >
           <TabList label={t("Model options")} className="shrink-0" inset="sm">
             <Tab value="settings">{t("Settings")}</Tab>
-            <Tab value="agents">{t("Agents")}</Tab>
+            <Tab value="agents">
+              <span className="inline-flex items-center gap-1.5">
+                {t("Agents")}
+                {agentsAlert ? (
+                  <LimitAlertIcon size="sm" data-agents-limit-alert="warning" />
+                ) : null}
+              </span>
+            </Tab>
           </TabList>
         </Tabs>
       ) : null}
@@ -316,6 +351,7 @@ function SettingRow({
   values,
   defaultWindow,
   disabled,
+  limitReason,
   onChoose,
   onPick,
 }: {
@@ -324,6 +360,7 @@ function SettingRow({
   /** Where the auto-compact slider sits while the window is left at Default. */
   defaultWindow?: number;
   disabled: boolean;
+  limitReason?: AccountLimitReason;
   onChoose: (value: string) => void;
   /** Opens the column-wide picker for a long choice. */
   onPick: () => void;
@@ -486,12 +523,25 @@ function SettingRow({
 
   if (kind === "choices") {
     const advisor = setting.id === CROSS_ADVISOR_KEY;
-    const picked = setting.options.filter(
+    const optionLimit = (option: DelegationOption) => {
+      const ref = decodeAdvisor(option.value);
+      const account = option.followsChat ? option.chatAccountId : ref?.providerAccountId;
+      return ref && (account || !option.followsChat)
+        ? limitReason?.(ref.harness, account)
+        : undefined;
+    };
+    const rawPicked = (setting.options as DelegationOption[]).filter(
       (option) =>
         option.value &&
         option.value !== "auto" &&
         delegationOptionSelected(setting, values, option.value),
     );
+    // Exhausted subagents float to the top of the list so they are visible without scrolling.
+    const picked = isSubagentSetting(setting)
+      ? [...rawPicked].sort(
+          (a, b) => Number(Boolean(optionLimit(b))) - Number(Boolean(optionLimit(a))),
+        )
+      : rawPicked;
     if (advisor || isMultiSetting(setting)) {
       // Subagents pick a mode first: Automatic, a custom list or Off. Custom opens the picker.
       const subagents = isSubagentSetting(setting);
@@ -565,52 +615,100 @@ function SettingRow({
             role="group"
             aria-label={label}
           >
-            {picked.map((option) => (
-              <Text
-                as="span"
-                key={option.value}
-                size="caption"
-                tone="neutral"
-                {...surfaceAttributes(
-                  { frame: "pane", edge: "bottom" },
-                  "flex min-w-0 items-center gap-2 py-0.5 ps-1 pe-0.5",
-                )}
-              >
-                <DelegationOptionIcon setting={setting} value={option.value} />
-                <ClampText as="span" lines={2} expandable={false} className="min-w-0 flex-1">
-                  {delegationShortLabel(setting, option.value, catalogText(t, option.label))}
-                </ClampText>
-                <Button
-                  iconOnly
-                  size="sm"
-                  variant="ghost"
-                  shape="pill"
-                  type="button"
-                  disabled={disabled}
-                  label={
-                    advisor
-                      ? t("Edit {p0}", { p0: label })
-                      : t("Remove {p0}", {
-                          p0: delegationShortLabel(
-                            setting,
-                            option.value,
-                            catalogText(t, option.label),
-                          ),
-                        })
-                  }
-                  aria-label={
-                    advisor ? undefined : t("Remove {p0}", { p0: catalogText(t, option.label) })
-                  }
-                  aria-describedby={advisor ? describedBy : undefined}
-                  aria-haspopup={advisor ? "dialog" : undefined}
-                  data-model-setting-field={advisor || undefined}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={advisor ? onPick : () => onChoose(option.value)}
+            {picked.map((option) => {
+              const limit = optionLimit(option);
+              return (
+                <Text
+                  as="span"
+                  key={option.value}
+                  size="caption"
+                  tone="neutral"
+                  data-delegation-limited={limit ? "true" : undefined}
+                  {...surfaceAttributes(
+                    { frame: "pane", edge: "bottom" },
+                    "flex min-w-0 items-center gap-2 py-1 ps-1 pe-0.5",
+                  )}
                 >
-                  {advisor ? <Pencil className="icon-xs" aria-hidden /> : <X className="icon-xs" />}
-                </Button>
-              </Text>
-            ))}
+                  <span className={limit ? "opacity-55" : undefined}>
+                    <DelegationOptionIcon setting={setting} value={option.value} />
+                  </span>
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <ClampText
+                      as="span"
+                      lines={2}
+                      expandable={false}
+                      className={limit ? "min-w-0 opacity-55" : "min-w-0"}
+                    >
+                      {delegationShortLabel(setting, option.value, catalogText(t, option.label))}
+                    </ClampText>
+                    {limit ? (
+                      <Text
+                        as="span"
+                        size="caption"
+                        tone="secondary"
+                        className="inline-flex min-w-0 items-center gap-1"
+                      >
+                        <LimitAlertIcon size="xs" />
+                        <Text as="span" size="inherit" tone="inherit" truncate>
+                          {limit}
+                        </Text>
+                      </Text>
+                    ) : null}
+                  </span>
+                  <span className="flex shrink-0 items-center gap-0.5">
+                    {advisor && limit ? (
+                      <Button
+                        iconOnly
+                        size="sm"
+                        variant="ghost"
+                        shape="pill"
+                        type="button"
+                        disabled={disabled}
+                        aria-describedby={describedBy}
+                        label={t("Turn off {p0}", { p0: label })}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => onChoose("")}
+                      >
+                        <X className="icon-xs" aria-hidden />
+                      </Button>
+                    ) : null}
+                    <Button
+                      iconOnly
+                      size="sm"
+                      variant="ghost"
+                      shape="pill"
+                      type="button"
+                      disabled={disabled}
+                      label={
+                        advisor
+                          ? t("Edit {p0}", { p0: label })
+                          : t("Remove {p0}", {
+                              p0: delegationShortLabel(
+                                setting,
+                                option.value,
+                                catalogText(t, option.label),
+                              ),
+                            })
+                      }
+                      aria-label={
+                        advisor ? undefined : t("Remove {p0}", { p0: catalogText(t, option.label) })
+                      }
+                      aria-describedby={advisor ? describedBy : undefined}
+                      aria-haspopup={advisor ? "dialog" : undefined}
+                      data-model-setting-field={advisor || undefined}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={advisor ? onPick : () => onChoose(option.value)}
+                    >
+                      {advisor ? (
+                        <Pencil className="icon-xs" aria-hidden />
+                      ) : (
+                        <X className="icon-xs" />
+                      )}
+                    </Button>
+                  </span>
+                </Text>
+              );
+            })}
             {advisor && picked.length === 0 ? addButton : null}
           </div>
           {hiddenHelp}

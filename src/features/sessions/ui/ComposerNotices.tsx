@@ -3,7 +3,7 @@ import { useT } from "../../../shared/i18n";
 import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { errorText } from "../../../shared/lib/errors";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
-import type { UsageLimit } from "../model/session";
+import type { HarnessId, UsageLimit } from "../model/session";
 import { ComposerNoticeStack } from "./ComposerNoticeStack";
 import { recheckSessionFolderState } from "./recheckSessionFolderState";
 import { NoticeActionButton, TranscriptNotice } from "./TranscriptNotice";
@@ -27,6 +27,7 @@ type Props = {
   /** Pane-level notices (interrupted turn, provider retry), rendered first. */
   leading?: ReactNode;
   usageLimit?: UsageLimit;
+  harness?: HarnessId;
   accountProvider?: ProviderAccountProvider;
   providerAccountId?: string;
   modelId?: string;
@@ -38,6 +39,7 @@ type Props = {
   onUsageLimitDismiss?: () => void;
   onSelectProviderAccount?: (provider: ProviderAccountProvider, accountId: string) => void;
   onSwitchModel?: () => void;
+  onContinueWithModel?: (harness: HarnessId, modelId: string) => void;
   pasteError?: ComposerFeedback;
   /** Recovery action for the paste error (microphone settings). */
   pasteErrorAction?: ReactNode;
@@ -50,6 +52,7 @@ type Props = {
 export function ComposerNotices({
   leading,
   usageLimit,
+  harness,
   accountProvider,
   providerAccountId,
   modelId,
@@ -60,6 +63,7 @@ export function ComposerNotices({
   onUsageLimitDismiss,
   onSelectProviderAccount,
   onSwitchModel,
+  onContinueWithModel,
   pasteError,
   pasteErrorAction,
   sessionFolderError,
@@ -100,6 +104,7 @@ export function ComposerNotices({
       {usageLimit ? (
         <UsageLimitNotice
           limit={usageLimit}
+          harness={harness}
           provider={accountProvider}
           accountId={providerAccountId}
           modelId={modelId}
@@ -116,6 +121,11 @@ export function ComposerNotices({
               : undefined
           }
           onSwitchModel={onSwitchModel}
+          onContinueWithModel={
+            onContinueWithModel
+              ? (nextHarness, nextModel) => guard(() => onContinueWithModel(nextHarness, nextModel))
+              : undefined
+          }
           onDismiss={onUsageLimitDismiss ? () => guard(onUsageLimitDismiss) : undefined}
         />
       ) : null}

@@ -156,4 +156,19 @@ describe("AssistantQuotaReader", () => {
     t.advance(QUOTA_STALE_MS);
     expect(t.reader.reading("claude", undefined, "m")).toEqual({ unknown: true, reason: "stale" });
   });
+  it("pauses background refreshes and never expires an exhausted reading until its reset time passes", async () => {
+    const resetAt = 1_000_000 + QUOTA_STALE_MS * 3;
+    const t = setup([card("session", null, { default: win(0, resetAt) })]);
+    await t.reader.refresh("claude");
+    expect(t.calls()).toBe(1);
+    t.advance(QUOTA_STALE_MS * 2);
+    expect(t.reader.reading("claude", undefined, "m")).toMatchObject({
+      leftPercent: 0,
+      resetsAt: resetAt,
+    });
+    expect(t.calls()).toBe(1);
+    t.advance(QUOTA_STALE_MS + 1);
+    expect(t.reader.reading("claude", undefined, "m")).toEqual({ unknown: true, reason: "stale" });
+    expect(t.calls()).toBe(2);
+  });
 });

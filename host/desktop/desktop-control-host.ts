@@ -7,6 +7,7 @@ import {
 } from "./desktop-provider-order";
 import { createCuaDriverRunner, CUA_DRIVER_UNSUPPORTED_ACTIONS } from "./cua-driver-runner";
 import { createByPilotWindows, type ByPilotWindowsWorker } from "./bypilot-windows";
+import { createByPilotMacos } from "./bypilot-macos";
 import { readWindowsInventory } from "./desktop-presence";
 export type { DesktopRunner } from "./desktop-control-runner";
 import {
@@ -57,15 +58,23 @@ import { hasControlCharacters } from "../../src/shared/lib/controlCharacters";
 import { isoTimestamp } from "../../src/shared/lib/time/timestamps";
 
 export type DesktopControlPrincipal = { kind: "owner" | "assistant" | "chief"; id: string };
+type ByPilotBackend = Pick<
+  ByPilotWindowsWorker,
+  "listWindows" | "windowAction" | "captureScreen" | "pointerAction" | "openTarget" | "close"
+> &
+  Partial<
+    Pick<
+      ByPilotWindowsWorker,
+      "ocrScreen" | "listApps" | "findFiles" | "listMonitors" | "systemAction"
+    >
+  >;
+
 export interface DesktopControlPorts {
   run?: DesktopRunner;
   /** Test seam for the cua-driver backend; defaults to its MCP stdio adapter. */
   cuaRun?: DesktopRunner;
-  /** Test seam for ByPilot's native Windows engine. */
-  byPilot?: Pick<
-    ByPilotWindowsWorker,
-    "listWindows" | "windowAction" | "captureScreen" | "pointerAction" | "openTarget" | "close"
-  >;
+  /** Test seam for ByPilot's native Windows/macOS engine. */
+  byPilot?: ByPilotBackend;
   prepared?: (driver: DesktopDriver) => Promise<PreparedDriver | undefined>;
   chatState?: typeof chatGptState;
   presence?(): Promise<{ locked: boolean; supported: boolean }>;
@@ -149,10 +158,7 @@ export class HostDesktopControl {
   private readonly permissions: DesktopSystemPermissions;
   private readonly cuaClient = new CuaDriverClient();
   private readonly cuaRun: DesktopRunner;
-  private readonly byPilot: Pick<
-    ByPilotWindowsWorker,
-    "listWindows" | "windowAction" | "captureScreen" | "pointerAction" | "openTarget" | "close"
-  >;
+  private readonly byPilot: ByPilotBackend;
   private readonly verifiedBinaries = new Map<
     DesktopDriver,
     { identity: string; digest: string }
@@ -162,7 +168,12 @@ export class HostDesktopControl {
     private readonly ports: DesktopControlPorts = {},
   ) {
     this.permissions = new DesktopSystemPermissions(ports.run ?? nativeRun, () => this.now());
-    this.byPilot = ports.byPilot ?? createByPilotWindows({ platform: ports.platform });
+    const targetPlatform = ports.platform ?? process.platform;
+    this.byPilot =
+      ports.byPilot ??
+      (targetPlatform === "darwin"
+        ? createByPilotMacos({ platform: targetPlatform })
+        : createByPilotWindows({ platform: targetPlatform }));
     this.cuaRun =
       ports.cuaRun ??
       createCuaDriverRunner(
@@ -378,7 +389,9 @@ export class HostDesktopControl {
       await this.authorize(principal);
       if (generation !== this.stopGeneration && input.op !== "stop" && input.op !== "status") {
         if (
-          ["act", "launch", "clipboard", "window", "pointer", "open"].includes(input.op) &&
+          ["act", "launch", "clipboard", "window", "pointer", "open", "system"].includes(
+            input.op,
+          ) &&
           response.operation
         )
           return { operation: response.operation };
@@ -918,15 +931,21 @@ export class HostDesktopControl {
       this.scheduleAuditDrain();
     }
   }
-  /** Journal one ByPilot window, coordinate pointer, or safe open effect with full gates & audit. */
+  private get supportsByPilot() {
+    return this.platform === "win32" || this.platform === "darwin";
+  }
+  /** Journal one ByPilot window, coordinate pointer, safe open, or system effect with full gates & audit. */
   private async journalByPilotCommand(
-    input: Extract<DesktopControlRequest, { op: "window" | "pointer" | "open" }>,
+    input: Extract<DesktopControlRequest, { op: "window" | "pointer" | "open" | "system" }>,
     configuration: DesktopControlConfiguration,
     principal: DesktopControlPrincipal,
   ): Promise<DesktopControlResponse> {
-    if (this.platform !== "win32")
-      throw new Error("ByPilot direct desktop controls require Windows.");
-    const receiptId = `${principal.id}:${input.requestId}`;
+    if (!this.supportsByPilot)
+      throw new Error("ByPilot direct desktop controls require Windows or macOS.");
+    if (input.op === "system" && (!input.requestId || input.action === "status"))
+      throw new Error("Mutating desktop.system actions require requestId.");
+    const requestId = input.requestId!;
+    const receiptId = `${principal.id}:${requestId}`;
     const fingerprint = createHash("sha256").update(JSON.stringify(input)).digest("hex");
     const previous = await this.readReceipt(receiptId, input);
     if (previous) return { operation: previous };
@@ -935,7 +954,9 @@ export class HostDesktopControl {
         ? input.app
         : input.op === "pointer"
           ? (input.app ?? "screen")
-          : "desktop";
+          : input.op === "system"
+            ? "system"
+            : "desktop";
     if (input.op === "window" || (input.op === "pointer" && input.app)) {
       if (!isPlainDesktopAppName(app) || !isDesktopAppAllowed(configuration, app, this.platform))
         throw new Error("The owner has not approved this app for computer use.");
@@ -943,7 +964,7 @@ export class HostDesktopControl {
     if (!configuration.allowPhysicalInput || !(await this.physicalAuthorities.getStore()?.())) {
       return {
         operation: {
-          requestId: input.requestId,
+          requestId,
           state: "settled",
           ok: false,
           errorCode: "physical_input_not_granted",
@@ -958,16 +979,18 @@ export class HostDesktopControl {
         ? (`${input.action}-window` as DesktopOperationAudit["action"])
         : input.op === "pointer"
           ? input.action
-          : "open";
+          : input.op === "system"
+            ? (input.action as DesktopOperationAudit["action"])
+            : "open";
     let operation: DesktopControlOperation = {
-      requestId: input.requestId,
+      requestId,
       state: "unknown",
       ok: false,
       delivery: "unknown",
       retry: "unknown",
     };
     const audit = (value: DesktopControlOperation): DesktopOperationAudit => ({
-      id: desktopOperationAuditId(principal, input.requestId, value.state),
+      id: desktopOperationAuditId(principal, requestId, value.state),
       at: this.now(),
       principal: { kind: principal.kind, id: principal.id },
       app,
@@ -1008,6 +1031,7 @@ export class HostDesktopControl {
               app: input.app,
               action: input.action,
               position: input.position,
+              monitor: input.monitor,
               x: input.x,
               y: input.y,
               width: input.width,
@@ -1029,7 +1053,17 @@ export class HostDesktopControl {
                 text: input.text,
                 keys: input.keys,
               })
-            : await this.byPilot.openTarget({ target: input.target });
+            : input.op === "system"
+              ? await (async () => {
+                  if (!this.byPilot.systemAction)
+                    throw new Error("ByPilot system controls are unavailable on this Host.");
+                  return this.byPilot.systemAction({
+                    action: input.action,
+                    level: input.level,
+                    muted: input.muted,
+                  });
+                })()
+              : await this.byPilot.openTarget({ target: input.target });
       const delivery =
         result.delivery ??
         (result.ok
@@ -1038,7 +1072,7 @@ export class HostDesktopControl {
             : "delivered_unverified"
           : "not_delivered");
       operation = {
-        requestId: input.requestId,
+        requestId,
         state: "settled",
         ok: result.ok,
         delivery,
@@ -1181,7 +1215,13 @@ export class HostDesktopControl {
             input.op === "windows.list" ||
             input.op === "screenshot" ||
             input.op === "pointer" ||
-            input.op === "open")))
+            input.op === "open" ||
+            input.op === "ocr" ||
+            input.op === "apps.list" ||
+            input.op === "files.find" ||
+            input.op === "monitors.list" ||
+            input.op === "system" ||
+            input.op === "waitFor")))
     ) {
       const result = await resolveDesktopProviders(
         saved,
@@ -1244,6 +1284,7 @@ export class HostDesktopControl {
               driver: configuration.driver ?? "agent-desktop",
               ready,
               physicalInputEnabled: configuration.allowPhysicalInput,
+              byPilot: this.supportsByPilot,
               ...(providers ? { providers } : {}),
               physicalOnlyActions: PHYSICAL_ONLY_DESKTOP_ACTIONS,
               unsupportedActions: cua ? CUA_DRIVER_UNSUPPORTED_ACTIONS : [],
@@ -1342,8 +1383,10 @@ export class HostDesktopControl {
         return { ok: true, configuration: await this.configuration() };
       case "windows.list": {
         if (!input.app) {
-          if (this.platform !== "win32")
-            throw new Error("Listing all open windows without an app name requires Windows.");
+          if (!this.supportsByPilot)
+            throw new Error(
+              "Listing all open windows without an app name requires Windows or macOS.",
+            );
           await this.available(configuration, principal);
           const all = await this.byPilot.listWindows();
           return {
@@ -1370,10 +1413,150 @@ export class HostDesktopControl {
       case "pointer":
       case "open":
         return this.journalByPilotCommand(input, configuration, principal);
+      case "ocr": {
+        if (!this.supportsByPilot || !this.byPilot.ocrScreen)
+          throw new Error("ByPilot OCR requires Windows or macOS.");
+        await this.available(configuration, principal);
+        const scope = input.scope ?? "screen";
+        if (scope === "window") {
+          if (!input.app || !input.windowId)
+            throw new Error("Window OCR requires app and windowId.");
+          if (
+            !isPlainDesktopAppName(input.app) ||
+            !isDesktopAppAllowed(configuration, input.app, this.platform)
+          )
+            throw new Error("The owner has not approved this app for computer use.");
+        }
+        const ocr = await this.byPilot.ocrScreen({
+          scope,
+          app: input.app,
+          windowId: input.windowId,
+          monitor: input.monitor,
+          query: input.query,
+        });
+        return { ocr };
+      }
+      case "apps.list": {
+        if (!this.supportsByPilot || !this.byPilot.listApps)
+          throw new Error("Installed app discovery requires Windows or macOS.");
+        await this.available(configuration, principal);
+        const apps = await this.byPilot.listApps({ query: input.query, limit: input.limit });
+        return { apps };
+      }
+      case "files.find": {
+        if (!this.supportsByPilot || !this.byPilot.findFiles)
+          throw new Error("Local file search requires Windows or macOS.");
+        await this.available(configuration, principal);
+        const files = await this.byPilot.findFiles({
+          query: input.query,
+          folder: input.folder,
+          limit: input.limit,
+        });
+        return { files };
+      }
+      case "monitors.list": {
+        if (!this.supportsByPilot || !this.byPilot.listMonitors)
+          throw new Error("Monitor inventory requires Windows or macOS.");
+        await this.available(configuration, principal);
+        const monitors = await this.byPilot.listMonitors();
+        return { monitors };
+      }
+      case "system": {
+        if (!this.supportsByPilot || !this.byPilot.systemAction)
+          throw new Error("ByPilot system controls require Windows or macOS.");
+        if (input.action === "status") {
+          await this.available(configuration, principal);
+          const result = await this.byPilot.systemAction({ action: "status" });
+          if (!result.ok) throw new Error(result.message || "System status failed.");
+          return { system: result.system ?? {} };
+        }
+        return this.journalByPilotCommand(input, configuration, principal);
+      }
+      case "waitFor": {
+        if (!this.supportsByPilot) throw new Error("ByPilot waitFor requires Windows or macOS.");
+        await this.available(configuration, principal);
+        if (input.kind === "text" && (!input.query || !this.byPilot.ocrScreen))
+          throw new Error("Text waitFor requires query and ByPilot OCR on Windows or macOS.");
+        if (input.kind === "window" && !input.app && !input.title)
+          throw new Error("Window waitFor requires app or title.");
+        if (input.kind === "text" && (input.scope ?? "screen") === "window") {
+          if (!input.app || !input.windowId)
+            throw new Error("Window text waitFor requires app and windowId.");
+          if (
+            !isPlainDesktopAppName(input.app) ||
+            !isDesktopAppAllowed(configuration, input.app, this.platform)
+          )
+            throw new Error("The owner has not approved this app for computer use.");
+        }
+        const startedAt = this.now();
+        const deadline = startedAt + input.timeoutMs;
+        const titleNeedle = input.title?.trim().toLowerCase();
+        for (;;) {
+          if (this.closing || this.halted || generation !== this.stopGeneration)
+            throw new Error("A newer Stop cancelled this desktop request.");
+          await this.available(configuration, principal);
+          if (input.kind === "window") {
+            const all = await this.byPilot.listWindows();
+            const found = all.find(
+              (window) =>
+                isDesktopAppAllowed(configuration, window.app, this.platform) &&
+                (!input.app || sameDesktopApp(window.app, input.app, this.platform)) &&
+                (!titleNeedle || window.title.toLowerCase().includes(titleNeedle)),
+            );
+            if (found) {
+              return {
+                waitResult: {
+                  found: true,
+                  elapsedMs: Math.max(0, Math.round(this.now() - startedAt)),
+                  window: {
+                    id: found.id,
+                    title: found.title,
+                    app: found.app,
+                    pid: found.pid,
+                  },
+                },
+              };
+            }
+          } else {
+            const scope = input.scope ?? "screen";
+            const ocr = await this.byPilot.ocrScreen!({
+              scope,
+              app: input.app,
+              windowId: input.windowId,
+              monitor: input.monitor,
+              query: input.query,
+            });
+            if (ocr.matches.length > 0) {
+              return {
+                waitResult: {
+                  found: true,
+                  elapsedMs: Math.max(0, Math.round(this.now() - startedAt)),
+                  match: ocr.matches[0],
+                },
+              };
+            }
+          }
+          const remaining = deadline - this.now();
+          if (remaining <= 0) {
+            return {
+              waitResult: {
+                found: false,
+                elapsedMs: Math.max(0, Math.round(this.now() - startedAt)),
+              },
+            };
+          }
+          await new Promise<void>((resolve) => {
+            const delay = Math.min(250, remaining);
+            const timer = setTimeout(resolve, delay);
+            timer.unref?.();
+          });
+        }
+      }
       case "screenshot": {
         const scope = input.scope ?? "window";
         if (scope === "screen") {
-          if (this.platform !== "win32") throw new Error("Full-screen capture requires Windows.");
+          if (!this.supportsByPilot)
+            throw new Error("Full-screen capture requires Windows or macOS.");
           await this.available(configuration, principal);
           const capture = await this.byPilot.captureScreen({ monitor: input.monitor });
           return {

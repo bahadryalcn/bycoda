@@ -1,7 +1,9 @@
 import { getLocale, t } from "../../../../shared/i18n";
+import { Button } from "../../../../shared/ui/Button";
 import { useConfirm } from "../../../../shared/ui/ConfirmDialog";
-import { Folder, Laptop } from "../../../../shared/ui/icons";
+import { Folder, Laptop, Search } from "../../../../shared/ui/icons";
 import { SearchableSelect } from "../../../../shared/ui/SearchableSelect";
+import { ShortcutKeys } from "../../../../shared/ui/ShortcutKbd";
 import { StatusDot } from "../../../../shared/ui/StatusDot";
 import { isLocalSyncMachine } from "../../../connections/public/localSync";
 import type { HostProject, RemoteMachine } from "../../../connections/public/protocol";
@@ -20,13 +22,14 @@ export type SocialShellBarProps = {
   loading?: boolean;
   onWorkspaceChange: (choice: WorkspaceChoice) => void;
   onAiStateChange: (stopped: boolean) => void;
+  onOpenSearch?: () => void;
 };
 
 function computerName(machine: RemoteMachine): string {
   return isLocalSyncMachine(machine) ? t("This computer") : machine.name;
 }
 
-/** The one workspace selector (computer and project) and the one AI status control, which opens the confirmed stop or resume. It lives in the header row. */
+/** The one workspace selector (computer and project), quick-jump search, and the one AI status control, which opens the confirmed stop or resume. It lives in the header row. */
 export function SocialShellBar({
   client,
   machines,
@@ -38,6 +41,7 @@ export function SocialShellBar({
   loading = false,
   onWorkspaceChange,
   onAiStateChange,
+  onOpenSearch,
 }: SocialShellBarProps) {
   const { confirm, dialog } = useConfirm();
   const selected = machines.find((machine) => machine.id === machineId);
@@ -100,6 +104,19 @@ export function SocialShellBar({
           onChange={(value) => onWorkspaceChange(parseWorkspaceValue(value))}
         />
       </div>
+      {onOpenSearch ? (
+        <Button
+          variant="chip"
+          size="sm"
+          startIcon={<Search className="icon-sm" aria-hidden />}
+          trailing={<ShortcutKeys shortcut="Mod+K" size="xs" />}
+          shortcut="Mod+K"
+          data-social-search-trigger=""
+          onClick={onOpenSearch}
+        >
+          {t("Search")}
+        </Button>
+      ) : null}
       <div className="social-shell-ai">
         <DisabledReason
           variant="ghost"

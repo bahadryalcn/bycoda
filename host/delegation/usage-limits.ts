@@ -6,7 +6,7 @@ import {
 } from "../../src/shared/model/host-contracts/delegation";
 
 /** Longest one agents call waits for a first quota sample; a slow read counts as unknown. */
-const QUOTA_WAIT_MS = 3_000;
+const QUOTA_WAIT_MS = 5_000;
 
 /** The Host's quota view (the same samples behind model-order skipping and the usage pages). */
 export type DelegationQuota = Pick<AssistantQuotaReader, "warm" | "reading">;
@@ -25,9 +25,14 @@ export async function limitedDelegates(
   now = Date.now(),
 ): Promise<LimitedDelegate[]> {
   if (!quota || !refs.length) return [];
+  const targets = new Map<string, { harness: string; accountId: string }>();
+  for (const ref of refs) {
+    const accountId = ref.providerAccountId ?? "default";
+    targets.set(`${ref.harness}:${accountId}`, { harness: ref.harness, accountId });
+  }
   await Promise.all(
-    [...new Set(refs.map((ref) => ref.harness))].map((harness) =>
-      quota.warm(harness, QUOTA_WAIT_MS).catch(() => undefined),
+    [...targets.values()].map(({ harness, accountId }) =>
+      quota.warm(harness, QUOTA_WAIT_MS, accountId).catch(() => undefined),
     ),
   );
   return refs.flatMap((ref) => {

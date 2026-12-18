@@ -9,6 +9,7 @@ import { helperAccountProblems } from "../model/helperAccountFix";
 import type { ModelSetting } from "../model/models";
 import { delegationPickerOptions } from "./DelegationSettings";
 import { HelperAccountFix } from "./HelperAccountFix";
+import type { AccountLimitReason } from "./ModelAccountSwitcher";
 
 /**
  * The advisor as a switch, with its model picker beside it while it is on. The switch keeps its
@@ -22,6 +23,7 @@ export function AdvisorControl({
   fallback,
   label,
   disabled = false,
+  limitReason,
   onChange,
 }: {
   setting: ModelSetting;
@@ -31,11 +33,12 @@ export function AdvisorControl({
   fallback?: string;
   label?: string;
   disabled?: boolean;
+  limitReason?: AccountLimitReason;
   onChange: (value: string) => void;
 }) {
   const t = useT();
   const name = label ?? catalogText(t, setting.label);
-  const options = delegationPickerOptions(setting, t);
+  const options = delegationPickerOptions(setting, t, limitReason);
   const selected = decodeAdvisor(value);
   const on = !!value && !!selected;
   const warnCredits = selected?.harness === "claude" && /\bfable\b/i.test(selected.model);

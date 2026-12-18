@@ -362,3 +362,30 @@ it("shares pending reads and does not bypass quota backoff for an automatic fres
   });
   expect(fetchClaude).toHaveBeenCalledTimes(1);
 });
+
+it("pauses automatic polling for an exhausted account until its reset time passes, while manual refresh still runs", async () => {
+  const resetAt = Date.now() + 2 * 60 * 60_000;
+  fetchClaude.mockResolvedValue({
+    ...idleRateLimits("claude"),
+    session: { usedPercent: 100, windowMinutes: 300, resetsAt: resetAt },
+    updatedAt: Date.now(),
+    status: "ok",
+  });
+  await loadRateLimits("claude", "default");
+  expect(fetchClaude).toHaveBeenCalledTimes(1);
+
+  // Advance well past normal poll TTL while still before reset: automatic polls are skipped.
+  vi.setSystemTime(Date.now() + QUOTA_POLL_MS.claude * 4);
+  await loadPolledRateLimits("claude", "default", () => true);
+  await loadFreshRateLimits("claude", "default", 60_000);
+  expect(fetchClaude).toHaveBeenCalledTimes(1);
+
+  // Explicit force refresh still queries the provider.
+  await loadRateLimits("claude", "default", true);
+  expect(fetchClaude).toHaveBeenCalledTimes(2);
+
+  // Once the reset time passes, automatic polling resumes.
+  vi.setSystemTime(resetAt + 1_000);
+  await loadPolledRateLimits("claude", "default", () => true);
+  expect(fetchClaude).toHaveBeenCalledTimes(3);
+});

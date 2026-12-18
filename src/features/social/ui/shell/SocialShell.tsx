@@ -14,7 +14,9 @@ import { isLocalSyncMachine } from "../../../connections/public/localSync";
 import { isRemoteProjectPath } from "../../../../shared/lib/paths";
 import { remotePath, rememberRemoteProject } from "../../../connections/public/remoteProjects";
 import { SOCIAL_SCREEN_EVENT, takeSocialScreenRequest } from "../../model/socialNavigation";
-import { SocialNav } from "./SocialNav";
+import type { InboxUnifiedResult, NeedsHumanItem } from "../../model/socialActions";
+import { SocialCommandDialog } from "./SocialCommandDialog";
+import { SocialNav, type SocialNavBadges } from "./SocialNav";
 import { SocialShellBar } from "./SocialShellBar";
 import { HostPanels } from "./HostPanels";
 import { SocialModelTargetContext } from "./SocialModelSource";
@@ -49,6 +51,24 @@ export type SocialShellProps = {
   onSessionMount?: (portal: PanelSessionPortal | null) => void;
 };
 
+type ShellBadgeCounts = {
+  unreadInbox: number;
+  attentionAccounts: number;
+};
+
+const EMPTY_BADGES: ShellBadgeCounts = { unreadInbox: 0, attentionAccounts: 0 };
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.closest("[data-social-command-dialog]")) return false;
+  return (
+    target.isContentEditable ||
+    target instanceof HTMLTextAreaElement ||
+    (target instanceof HTMLInputElement &&
+      !/^(button|checkbox|radio|submit|reset|range|color|file|image)$/.test(target.type))
+  );
+}
+
 /** Redesigned Social workspace: one workspace selector, global AI stop, its sections. */
 export function SocialShell({
   cwd,
@@ -66,6 +86,76 @@ export function SocialShell({
   const { machineId, machines, client, shell, loaded, selectHost, selectWorkspace } = workspace;
   const navigate = sections.navigate;
   const [missingNoticeHost, setMissingNoticeHost] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [badgeState, setBadgeState] = useState<{ machineId: string; counts: ShellBadgeCounts }>({
+    machineId: "",
+    counts: EMPTY_BADGES,
+  });
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Open or close the Social quick-jump dialog on Cmd/Ctrl+K when no text field owns the keystroke.
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.shiftKey) return;
+      if (!(event.metaKey || event.ctrlKey)) return;
+      if (event.key.toLowerCase() !== "k") return;
+      if (isEditableTarget(event.target)) return;
+      event.preventDefault();
+      setSearchOpen((open) => !open);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Fetch lightweight unread inbox and account-attention badge counts for the navigation strip.
+  useEffect(() => {
+    if (
+      !machineId ||
+      !client ||
+      !shell.hostOnline ||
+      typeof client.sectionSnapshot !== "function" ||
+      typeof client.request !== "function"
+    ) {
+      return;
+    }
+    let alive = true;
+    const loadBadges = async () => {
+      const [inboxResult, accountsResult, needsHumanResult] = await Promise.allSettled([
+        client.request<InboxUnifiedResult>("inbox.unified", {
+          filter: { status: "unread" },
+          limit: 100,
+        }),
+        client.sectionSnapshot({ section: "accounts" }),
+        client.request<{ items: NeedsHumanItem[] }>("browser.needsHuman.list"),
+      ]);
+      if (!alive) return;
+      const unreadInbox =
+        inboxResult.status === "fulfilled" ? (inboxResult.value?.items?.length ?? 0) : 0;
+      const snapshot =
+        accountsResult.status === "fulfilled" ? accountsResult.value?.snapshot : undefined;
+      const needsHumanIds = new Set(
+        needsHumanResult.status === "fulfilled"
+          ? (needsHumanResult.value?.items ?? []).map((item) => item.accountId)
+          : [],
+      );
+      const now = Date.now();
+      const attentionAccounts = (snapshot?.accounts ?? []).filter((account) => {
+        const capabilities = snapshot?.capabilities?.[account.id] ?? [];
+        const expired =
+          account.connected && account.expiresAt !== undefined && account.expiresAt < now;
+        return (
+          !account.connected ||
+          expired ||
+          capabilities.some((row) => row.status === "expired") ||
+          needsHumanIds.has(account.id)
+        );
+      }).length;
+      setBadgeState({ machineId, counts: { unreadInbox, attentionAccounts } });
+    };
+    void loadBadges().catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [client, machineId, shell.hostOnline, sections.screen]);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Show the screen a notification click asked for, now or once a computer is selected.
   useEffect(() => {
     const show = () => {
@@ -130,6 +220,28 @@ export function SocialShell({
   const chatNeedsProject = !!machine && !isLocalSyncMachine(machine) && !sessionCwd;
   const showChat = chatOpen && !!machine && !chatNeedsProject;
   const offline = loaded && !shell.hostOnline;
+  const activeCounts =
+    client && shell.hostOnline && badgeState.machineId === machineId
+      ? badgeState.counts
+      : EMPTY_BADGES;
+  const navBadges: SocialNavBadges = {
+    ...(activeCounts.unreadInbox > 0
+      ? {
+          inbox: {
+            count: activeCounts.unreadInbox,
+            countLabel: t("{p0} unread", { p0: activeCounts.unreadInbox }),
+          },
+        }
+      : {}),
+    ...(activeCounts.attentionAccounts > 0
+      ? {
+          accounts: {
+            count: activeCounts.attentionAccounts,
+            countLabel: t("{p0} needing attention", { p0: activeCounts.attentionAccounts }),
+          },
+        }
+      : {}),
+  };
   return (
     <section className="social-shell" aria-label={t("Social Media")} data-app-social>
       <Header
@@ -161,6 +273,7 @@ export function SocialShell({
             selectWorkspace(choice);
           }}
           onAiStateChange={workspace.setAiStopped}
+          onOpenSearch={() => setSearchOpen(true)}
         />
       </Header>
       {missingNoticeHost ? (
@@ -180,7 +293,7 @@ export function SocialShell({
       ) : null}
       <SocialFirstRun machineId={machineId} />
       <div {...surfaceAttributes({ frame: "pane", edge: "bottom" }, "social-shell-navigation")}>
-        <SocialNav active={sections.screen} onSelect={sections.navigate} />
+        <SocialNav active={sections.screen} onSelect={sections.navigate} badges={navBadges} />
         {onOpenSession && onSessionMount ? (
           <Button
             variant="secondary"
@@ -254,6 +367,15 @@ export function SocialShell({
           />
         ) : null}
       </div>
+      {searchOpen ? (
+        <SocialCommandDialog
+          key={`${machineId}:${workspace.projectId ?? ""}`}
+          client={client}
+          projectId={workspace.projectId}
+          onNavigate={sections.navigate}
+          onClose={() => setSearchOpen(false)}
+        />
+      ) : null}
     </section>
   );
 }

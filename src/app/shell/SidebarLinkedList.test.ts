@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatSessionTitle } from "../../features/sessions/model/session";
 import type { SessionSummary } from "../../features/sessions/data/sessionStore";
 import { Sidebar } from "./Sidebar";
+import { remoteSessionSummary } from "./sidebarSessionCollections";
+import { globalSessionListPrefs } from "../../features/sessions/model/globalSessionSections";
 import { useLocalLifecycleMachine } from "../../features/sessions/hooks/useLocalLifecycleMachine";
 import * as lifecycleClient from "../../features/sessions/model/sessionLifecycleClient";
 import { setSessionLifecycleList } from "../../features/sessions/model/sessionLifecycleClient";
@@ -704,5 +706,92 @@ describe("sorting a long project list", () => {
     expect(settledCalls).toBeLessThan(600 * 10 * 6);
     for (let round = 0; round < 5; round += 1) await render();
     expect(vi.mocked(compareSessionSummaries).mock.calls.length).toBe(settledCalls);
+  });
+});
+
+describe("All sessions remote settled marks", () => {
+  it("uses cached settled marks when remote rail rows are not fresh yet", async () => {
+    globalSessionListPrefs.save({
+      view: { groupBy: "none", sort: "newest" },
+      collapsed: [],
+      scopedProjects: [],
+    });
+    const active = hosted("R-active", 2);
+    const settledFailed = hosted("R-settled-failed", 60 * 24 * 10, { issue: "failed" });
+    saveLifecycleMarks(OFFICE, [settledRecord("R-settled-failed")]);
+    vi.mocked(lifecycleClient.sessionLifecycleClient).mockImplementation((id, ...rest) => ({
+      ...realLifecycleClient(id, ...rest),
+      list: () => new Promise(() => {}),
+    }));
+    props.lastSessionsOpen = true;
+    props.lastSessionsRemoteRows = railRows([active, settledFailed], false);
+    props.lastSessionsData = {
+      rows: [
+        remoteSessionSummary(active, remote.key),
+        remoteSessionSummary(settledFailed, remote.key),
+      ],
+      loading: false,
+      error: null,
+      refresh: vi.fn(),
+    };
+    await render();
+    const list = drawnList();
+    const shelfIndex = list.findIndex((entry) => entry.startsWith("settled:"));
+    expect(shelfIndex).toBeGreaterThan(-1);
+    expect(list.slice(0, shelfIndex)).toContain("R-active");
+    expect(list.slice(0, shelfIndex)).not.toContain("R-settled-failed");
+  });
+
+  it("holds back remote rows with unknown settled marks in All sessions until the remote Host answers", async () => {
+    globalSessionListPrefs.save({
+      view: { groupBy: "none", sort: "newest" },
+      collapsed: [],
+      scopedProjects: [],
+    });
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    const running = hosted("R-work", 1, { status: "running" });
+    const activeIdle = hosted("R-active", 5);
+    const settledFailed = hosted("R-settled-failed", 60 * 24 * 10, { issue: "failed" });
+    remoteLifecycleRecords = [settledRecord("R-settled-failed")];
+    vi.mocked(lifecycleClient.sessionLifecycleClient).mockImplementation((id, ...rest) => ({
+      ...realLifecycleClient(id, ...rest),
+      list: async () => {
+        if (id === OFFICE) await answered;
+        return {
+          records: id === OFFICE ? remoteLifecycleRecords : localLifecycleRecords,
+          autoSettle: { afterDays: 3 },
+        };
+      },
+    }));
+    props.lastSessionsOpen = true;
+    props.busySessionIds = new Set(["R-work"]);
+    props.lastSessionsRemoteRows = railRows([running, activeIdle, settledFailed], true);
+    props.lastSessionsData = {
+      rows: [
+        remoteSessionSummary(running, remote.key),
+        remoteSessionSummary(activeIdle, remote.key),
+        remoteSessionSummary(settledFailed, remote.key),
+      ],
+      loading: false,
+      error: null,
+      refresh: vi.fn(),
+    };
+    await render();
+    const before = drawnList();
+    expect(before).toContain("R-work");
+    expect(before).not.toContain("R-settled-failed");
+    expect(before).not.toContain("R-active");
+
+    await act(async () => {
+      answer();
+      await answered;
+    });
+    await render();
+    const after = drawnList();
+    const shelfIndex = after.findIndex((entry) => entry.startsWith("settled:"));
+    expect(shelfIndex).toBeGreaterThan(-1);
+    expect(after.slice(0, shelfIndex)).toContain("R-active");
+    expect(after.slice(0, shelfIndex)).not.toContain("R-settled-failed");
   });
 });

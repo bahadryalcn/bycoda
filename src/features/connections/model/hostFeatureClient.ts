@@ -362,6 +362,12 @@ const OWNER_HOST_METHOD_CAPABILITIES: Readonly<Record<string, string>> = {
   "devices.sources.save": SSH_DEVICE_SOURCES_CAPABILITY,
   "devices.sources.remove": SSH_DEVICE_SOURCES_CAPABILITY,
   "devices.sources.connect": SSH_DEVICE_SOURCES_CAPABILITY,
+  "studio.settings.get": "studio.v1",
+  "studio.settings.update": "studio.v1",
+  "studio.capabilities": "studio.v1",
+  "studio.status": "studio.v1",
+  "studio.jobs.list": "studio.v1",
+  "studio.jobs.cancel": "studio.v1",
 };
 /** Device-less device methods name their SSH source; device-scoped ones carry composite device IDs. */
 const SOURCE_SCOPED_DEVICE_METHODS = new Set([

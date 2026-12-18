@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { browserOrigin, chromeDocument } from "../browser/browser-document";
 import { createWork } from "../tasks/work-request";
+import { quotaAllowsAgentAction } from "../delegation/service";
 import { agentToolAllowed, withDelegateModelRequirement } from "../delegation/tools";
 import { isPassiveManagedTool } from "../conversation/tool-management";
 import { conversationLeaseOwner } from "../devices/lease-holder";
@@ -79,6 +80,10 @@ import {
   callImageConversationTool,
   isImageConversationTool,
 } from "../conversation/conversation-image-tools";
+import {
+  callStudioConversationTool,
+  isStudioConversationTool,
+} from "../conversation/conversation-studio-tools";
 import { isWorkspaceConversationTool } from "../conversation/conversation-workspace-tools";
 import { isHeadlessConversationTool } from "../headless/headless-tools";
 import { openDevServerBrowser } from "../dev-servers/dev-server-browser";
@@ -151,7 +156,8 @@ export async function dispatchConversationTools(
     | "tasks"
     | "devServers"
     | "diagnostics"
-  >,
+  > &
+    Partial<Pick<ServerBindings, "studio">>,
   request: Pick<
     HttpToolRequest,
     | "conversationPrincipal"
@@ -474,6 +480,12 @@ export async function dispatchConversationTools(
             },
             assertAccount: (harness, providerAccountId) =>
               assertHostProviderAccount(harness, providerAccountId),
+            checkQuota: (harness, model, providerAccountId) =>
+              dependencies.conversationDelegation.checkAccountQuota?.({
+                harness,
+                model,
+                ...(providerAccountId ? { providerAccountId } : {}),
+              }) ?? Promise.resolve(undefined),
             create: (command, author) =>
               dependencies.engine.withMessageAuthor(author, () =>
                 dependencies.engine.command(command),
@@ -589,7 +601,24 @@ export async function dispatchConversationTools(
           boundPrincipal,
           async () => !!(await dependencies.conversationAccess.principalForToken(request.token)),
         );
-      else if (isVisualConversationTool(action) || isImageConversationTool(action)) {
+      else if (isStudioConversationTool(action)) {
+        if (!dependencies.studio) throw new Error("Bycoda Studio is unavailable on this Host.");
+        const own = await dependencies.featureMeta(boundPrincipal.sessionId);
+        if (own.projectId !== projectId)
+          throw new Error("Conversation belongs to another project.");
+        const root = await resolveHostWorktreeAsync(project.cwd, sessionWorkCwd(own.session));
+        const callSignal = combineAbortSignals(
+          request.signal,
+          dependencies.conversationAccess.revocationSignal?.(request.token),
+        );
+        request.result = await callStudioConversationTool(root, action, args, {
+          studio: dependencies.studio,
+          sessionId: boundPrincipal.sessionId,
+          projectId,
+          authorized: scopedDeviceAuthorized,
+          ...(callSignal ? { signal: callSignal } : {}),
+        });
+      } else if (isVisualConversationTool(action) || isImageConversationTool(action)) {
         const own = await dependencies.featureMeta(boundPrincipal.sessionId);
         if (own.projectId !== projectId)
           throw new Error("Conversation belongs to another project.");
@@ -667,6 +696,9 @@ export async function dispatchConversationTools(
           async () => !!(await dependencies.conversationAccess.principalForToken(request.token)),
         );
       else if (action === "tools.list") {
+        const agentCaps = await dependencies.conversationDelegation
+          .availableCapabilities?.(boundPrincipal)
+          .catch(() => undefined);
         request.result = {
           environmentId: dependencies.engine.store.environmentId,
           projectId,
@@ -677,14 +709,19 @@ export async function dispatchConversationTools(
                 (tool) =>
                   !advisorCatalog || advisorCatalog.some((entry) => entry.action === tool.action),
               )
-              .filter((tool) => agentToolAllowed(tool.action, role)),
+              .filter((tool) => agentToolAllowed(tool.action, role))
+              .filter((tool) => quotaAllowsAgentAction(tool.action, agentCaps)),
             () => dependencies.conversationDelegation.delegateModelCount(boundPrincipal),
           ),
         };
       } else if (["tools.search", "tools.describe", "tools.status"].includes(action)) {
+        const agentCaps = await dependencies.conversationDelegation
+          .availableCapabilities?.(boundPrincipal)
+          .catch(() => undefined);
         const tools = (advisorCatalog ?? managedMcpCatalog(undefined, true))
           .filter(crewAllows)
-          .filter((tool) => agentToolAllowed(tool.action, role));
+          .filter((tool) => agentToolAllowed(tool.action, role))
+          .filter((tool) => quotaAllowsAgentAction(tool.action, agentCaps));
         const describeDelegate =
           action === "tools.describe" &&
           Array.isArray(args.ids) &&

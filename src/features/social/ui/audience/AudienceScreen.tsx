@@ -563,12 +563,23 @@ export function AudienceScreen({ client, onNavigate, projectId, projects }: Soci
         </TabPanel>
 
         <TabPanel value="rules">
-          <CaptureRules
-            client={client}
-            accounts={data.accounts}
-            lists={data.lists}
-            onChanged={data.reload}
-          />
+          <div className="audience-stack">
+            <div className="audience-row">
+              <Button
+                variant="link"
+                size="sm"
+                onClick={() => onNavigate("inbox", { view: "automations" })}
+              >
+                {t("View all automations in Inbox")}
+              </Button>
+            </div>
+            <CaptureRules
+              client={client}
+              accounts={data.accounts}
+              lists={data.lists}
+              onChanged={data.reload}
+            />
+          </div>
         </TabPanel>
 
         <TabPanel value="outreach">

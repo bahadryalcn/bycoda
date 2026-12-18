@@ -19,7 +19,9 @@ export function ExplorerSyncStatus({
 }) {
   useLocale();
   const busy = state.phase === "loading" || state.phase === "refreshing";
-  const shownCentrally = useConnectionErrorShownCentrally(state.error);
+  const shownCentrally = useConnectionErrorShownCentrally(
+    state.error ?? (state.phase === "stale" ? "Machine is unreachable" : undefined),
+  );
   const warn = (state.phase === "error" || state.phase === "stale") && !shownCentrally;
   // The failure is visible text in the row, so keyboard and screen-reader users reach it too;
   // a long or multi-line error keeps its full text behind Details.

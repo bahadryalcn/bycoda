@@ -88,7 +88,7 @@ const source = z.strictObject({
   collectCursor: z.boolean().optional(),
   countBy: path.optional().describe("Before joins, emit {key,count} per group."),
   server: z.string().min(1).max(100),
-  tool: z.string().min(1).max(200),
+  tool: z.string().min(1).max(2100),
   arguments: z.record(z.string(), z.unknown()),
   timeoutSeconds: z.number().int().min(1).max(110).optional(),
   requestId: z
@@ -505,10 +505,9 @@ async function runPlan(
     !single.stream &&
     !single.countBy &&
     !single.format &&
-    !parsed.data.transform &&
+    (!parsed.data.transform || !!single.path) &&
     !where &&
-    !groupBy &&
-    !sortBy;
+    !groupBy;
   if (!collect && sources.some((s) => s.collectCursor))
     throw new Error("collectCursor requires one plain JSON read.");
   const inferKey =

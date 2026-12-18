@@ -46,6 +46,7 @@ import { handleUsageRpc } from "./rpc-usage";
 import { handleActivityOwnerRpc, handleSessionLifecycleRpc } from "./rpc-account-platform";
 import { handleDecisionModelsRpc } from "./rpc-decision-models";
 import { handleLiveStreamRpc } from "./rpc-live-stream";
+import { handleStudioRpc, STUDIO_OWNER_RPC_METHODS } from "./rpc-studio";
 import { handleSecretsOwnerRpc, handleSecretInputRpc } from "./rpc-secrets";
 import { handleVoiceRpc } from "./rpc-voice";
 import { handlePushRpc } from "./rpc-push";
@@ -392,7 +393,8 @@ type Dependencies = Pick<
   | "liveStream"
   | "conversationSecrets"
   | "accountPlatform"
->;
+> &
+  Partial<Pick<ServerBindings, "studio">>;
 const handlers: Record<
   string,
   (dependencies: Dependencies, request: OwnerRpcRequest) => Promise<void>
@@ -727,6 +729,7 @@ const handlers: Record<
   "liveStream.live.status": handleLiveStreamRpc,
   "liveStream.live.start": handleLiveStreamRpc,
   "liveStream.live.stop": handleLiveStreamRpc,
+  ...Object.fromEntries(STUDIO_OWNER_RPC_METHODS.map((method) => [method, handleStudioRpc])),
   "decisionModels.sources.add": handleDecisionModelsRpc,
   "decisionModels.sources.update": handleDecisionModelsRpc,
   "decisionModels.sources.remove": handleDecisionModelsRpc,

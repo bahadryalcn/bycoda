@@ -50,7 +50,7 @@ export function toolSettingsAnchorForSection(section: unknown) {
 }
 
 export function toolSettingsTabForAnchor(anchor: string | null): ToolSettingsTab | null {
-  if (anchor?.startsWith("browser-")) return "browser";
+  if (anchor === "browser-downloads" || anchor?.startsWith("browser-")) return "browser";
   if (anchor?.startsWith("device-")) return "devices";
   if (anchor?.startsWith("logs-")) return "logs";
   if (anchor?.startsWith("servers-")) return "devServers";

@@ -178,51 +178,81 @@ export function ContentCalendar({
               {loading ? (
                 <SkeletonBar width="min(75%, 8rem)" height="0.625rem" />
               ) : (
-                shown.map((entry) => (
-                  <ActionHost
-                    key={entry.id}
-                    ground="var(--ui-fill-subtle)"
-                    {...surfaceAttributes({ radius: "control" }, "content-chip-host")}
-                  >
-                    <Button
-                      variant="item"
-                      layout="stacked"
-                      fullWidth
-                      align="start"
-                      size="sm"
-                      className="content-entry"
-                      onClick={() => onOpen(entry.campaignId)}
+                shown.map((entry) => {
+                  const platforms = entry.platforms?.length
+                    ? entry.platforms
+                    : entry.platform
+                      ? [entry.platform]
+                      : [];
+                  return (
+                    <ActionHost
+                      key={entry.id}
+                      ground="var(--ui-fill-subtle)"
+                      {...surfaceAttributes({ radius: "control" }, "content-chip-host")}
                     >
-                      <span className="content-chip">
-                        <Text size="inherit" tone="secondary" className="content-chip-head">
-                          {entry.platform ? (
-                            <PlatformIcon platform={entry.platform} className="icon-xs" />
+                      <Button
+                        variant="item"
+                        layout="stacked"
+                        fullWidth
+                        align="start"
+                        size="sm"
+                        className="content-entry"
+                        onClick={() => onOpen(entry.campaignId)}
+                      >
+                        <span className="content-chip">
+                          {entry.thumbnailUrl ? (
+                            <span
+                              {...surfaceAttributes(
+                                { radius: "sm", variant: "inset" },
+                                "content-entry-thumb-wrap",
+                              )}
+                            >
+                              <img
+                                src={entry.thumbnailUrl}
+                                alt=""
+                                className="content-entry-thumb"
+                                loading="lazy"
+                              />
+                            </span>
                           ) : null}
-                          <Text
-                            size="caption"
-                            tone="secondary"
-                            leading="inherit"
-                            className="content-entry-time"
-                          >
-                            {formatDate(entry.at, { hour: "2-digit", minute: "2-digit" })}
+                          <Text size="inherit" tone="secondary" className="content-chip-head">
+                            {platforms.length ? (
+                              <span className="content-chip-platforms">
+                                {platforms.map((platform) => (
+                                  <PlatformIcon
+                                    key={platform}
+                                    platform={platform}
+                                    className="icon-xs"
+                                  />
+                                ))}
+                              </span>
+                            ) : null}
+                            <Text
+                              size="caption"
+                              tone="secondary"
+                              leading="inherit"
+                              className="content-entry-time"
+                            >
+                              {formatDate(entry.at, { hour: "2-digit", minute: "2-digit" })}
+                            </Text>
+                            <ContentStateDot state={entry.status} />
                           </Text>
-                          <ContentStateDot state={entry.status} />
-                        </Text>
-                        <ClampText
-                          as="span"
-                          lines={view === "month" ? 1 : 2}
-                          expandable={false}
-                          size="caption"
-                          tone="primary"
-                          leading="inherit"
-                          className="content-entry-text"
-                        >
-                          {entry.text.trim() || t("Media post")}
-                        </ClampText>
-                      </span>
-                    </Button>
-                  </ActionHost>
-                ))
+                          <ClampText
+                            as="span"
+                            lines={view === "month" ? 1 : 2}
+                            expandable={false}
+                            size="caption"
+                            tone="primary"
+                            leading="inherit"
+                            className="content-entry-text"
+                          >
+                            {entry.text.trim() || t("Media post")}
+                          </ClampText>
+                        </span>
+                      </Button>
+                    </ActionHost>
+                  );
+                })
               )}
               {overflow ? (
                 <Button

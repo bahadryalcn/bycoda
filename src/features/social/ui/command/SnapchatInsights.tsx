@@ -324,49 +324,66 @@ function AccountInsights({
   );
 }
 
+export type SnapchatSharedAccounts = {
+  snapshot: SocialSnapshot | undefined;
+  failure: string | undefined;
+  loading: boolean;
+  onRetry: () => void;
+};
+
 export function SnapchatInsights({
   client,
   projectId,
   active,
   disabled,
+  shared,
 }: {
   client: SocialClient;
   projectId?: string;
   active: boolean;
   disabled: boolean;
+  /** When supplied by CommandScreen, reuses its accounts snapshot instead of polling a second time. */
+  shared?: SnapchatSharedAccounts;
 }) {
-  const [snapshot, setSnapshot] = useState<SocialSnapshot>();
-  const [failure, setFailure] = useState<string>();
+  const [ownSnapshot, setOwnSnapshot] = useState<SocialSnapshot>();
+  const [ownFailure, setOwnFailure] = useState<string>();
   const [retry, setRetry] = useState(0);
-  const [loading, setLoading] = useState(false);
+  const [ownLoading, setOwnLoading] = useState(false);
   const [selected, setSelected] = useState("");
+  const managed = shared !== undefined;
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Poll account grants only while this Host and project are visible in Command.
   useEffect(() => {
-    if (!active || disabled) return;
+    if (managed || !active || disabled) return;
     let current = true;
     const refresh = async () => {
       try {
         const { snapshot } = await client.sectionSnapshot({ section: "accounts", projectId });
         if (!snapshot) throw new Error("The Host did not return the account snapshot.");
         if (current) {
-          setSnapshot(snapshot);
-          setFailure(undefined);
+          setOwnSnapshot(snapshot);
+          setOwnFailure(undefined);
         }
       } catch (cause) {
-        if (current) setFailure(cause instanceof Error ? redactDiagnosticText(cause.message) : "");
+        if (current)
+          setOwnFailure(cause instanceof Error ? redactDiagnosticText(cause.message) : "");
       } finally {
-        if (current) setLoading(false);
+        if (current) setOwnLoading(false);
       }
     };
-    setLoading(true);
+    setOwnLoading(true);
     void refresh().catch(() => undefined);
     const timer = setInterval(() => void refresh().catch(() => undefined), 60_000);
     return () => {
       current = false;
       clearInterval(timer);
     };
-  }, [active, client, projectId, disabled, retry]);
+  }, [active, client, projectId, disabled, retry, managed]);
+
+  const snapshot = managed ? shared.snapshot : ownSnapshot;
+  const failure = managed ? shared.failure : ownFailure;
+  const loading = managed ? shared.loading : ownLoading;
+  const onRetry = managed ? shared.onRetry : () => setRetry((value) => value + 1);
 
   const accounts =
     snapshot?.accounts.filter(
@@ -386,7 +403,7 @@ export function SnapchatInsights({
         <InlineError
           details={failure}
           retry={{
-            onRetry: () => setRetry((value) => value + 1),
+            onRetry,
             pending: readPending,
             disabled,
           }}

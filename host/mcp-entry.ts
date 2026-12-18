@@ -6,7 +6,11 @@ const command = process.argv[2];
 
 async function entry() {
   process.umask(0o077);
-  if (["conversation-mcp", "runtime-logs-mcp", "social-mcp", "ext-mcp"].includes(command))
+  if (
+    ["conversation-mcp", "runtime-logs-mcp", "social-mcp", "byfuse-mcp", "ext-mcp"].includes(
+      command,
+    )
+  )
     process.env.PATH = [dirname(process.execPath), process.env.PATH ?? ""].join(delimiter);
   if (command === "conversation-mcp") {
     const { runMcpProxy } = await import("./mcp/mcp-proxy");
@@ -17,6 +21,9 @@ async function entry() {
   } else if (command === "social-mcp") {
     const { runMcpProxy } = await import("./mcp/mcp-proxy");
     await runMcpProxy("social");
+  } else if (command === "byfuse-mcp") {
+    const { runMcpProxy } = await import("./mcp/mcp-proxy");
+    await runMcpProxy("byfuse");
   } else if (command === "ext-mcp") {
     const name = process.argv[3];
     if (!name) throw new Error("External MCP server name required.");

@@ -4,7 +4,14 @@ import { truncateGraphemes } from "../../../src/shared/lib/text/truncate";
 import { elapsedSince, monotonicNow } from "../../../src/shared/lib/time/timestamps";
 import type { HubPeek, McpHub } from "./hub";
 import type { InventoryDefinition } from "./inventory";
-import { collectMcpTools } from "./tool-pages";
+import { collectMcpList, collectMcpTools } from "./tool-pages";
+import {
+  coercePromptArguments,
+  normalizeResourceReadResult,
+  summarizePeekPrimitives,
+  untrustedRepoServerMessage,
+  type McpServerPrimitivesSummary,
+} from "./mcp-primitives";
 import { isLegacyControlClient } from "./policy";
 import { loadsWithSession } from "./load-policy";
 import type { OAuthServerRef } from "./oauth/manager";
@@ -119,7 +126,7 @@ export type ToolSummary = {
   access: "read" | "write";
   signature: string;
 };
-export type ServerDescription = {
+export type ServerDescription = McpServerPrimitivesSummary & {
   server: string;
   summary: string;
   instructions?: string;
@@ -171,6 +178,35 @@ export interface ExternalMcpTools {
   ): Promise<Record<string, unknown> | undefined>;
   /** One `resources/read` over the server's own connection, for an MCP App view. */
   readAppResource?(ctx: ExternalMcpContext, server: string, uri: string): Promise<unknown>;
+  serverAccess?(ctx: ExternalMcpContext, server: string): Promise<"read" | "write">;
+  listPrimitives?(
+    ctx: ExternalMcpContext,
+    server: string,
+    readOnly?: boolean,
+  ): Promise<McpServerPrimitivesSummary & { server: string }>;
+  readResource?(
+    ctx: ExternalMcpContext,
+    input: {
+      server: string;
+      uri: string;
+      readOnly?: boolean;
+      forPlan?: boolean;
+      analysis?: MediaAnalysis;
+      timeoutSeconds?: number;
+      signal?: AbortSignal;
+    },
+  ): Promise<CallResult>;
+  getPrompt?(
+    ctx: ExternalMcpContext,
+    input: {
+      server: string;
+      name: string;
+      arguments?: Record<string, unknown>;
+      readOnly?: boolean;
+      timeoutSeconds?: number;
+      signal?: AbortSignal;
+    },
+  ): Promise<{ server: string; name: string; description?: string; messages: unknown[] }>;
   signIn(ctx: ExternalMcpContext, input: { server: string }): Promise<SignInResult>;
   connections(ctx: ExternalMcpContext): Promise<{ connections: McpConnectionEntry[] }>;
   changeConnection(
@@ -688,14 +724,21 @@ export class HubExternalMcpTools implements ExternalMcpTools {
         try {
           if (!((await this.options.hub.hubConnects?.(def, cwd)) ?? def.kind === "stdio"))
             return undefined;
+          if (readOnly && !trustsToolAnnotations(def.sources)) {
+            if (indexId === id) throw new Error(untrustedRepoServerMessage(def.name));
+            return { ...connection, untrustedRepoSource: true as const };
+          }
           const credential = await this.options.hub.projectCredentialsFor?.(cwd, def);
           const peek =
             indexId === id
               ? await this.snapshot(ctx, def, cwd)
               : await this.cached(def, cwd, credential);
           const discovered = asTools(peek?.tools ?? []);
-          const sanitized =
-            (await this.options.hub.redactDiscovery?.(cwd, discovered)) ?? discovered;
+          const sanitizedPeek =
+            peek && this.options.hub.redactDiscovery
+              ? await this.options.hub.redactDiscovery(cwd, peek)
+              : peek;
+          const sanitized = asTools(sanitizedPeek?.tools ?? discovered);
           const seen = new Set<string>();
           const tools = sanitized.flatMap((tool, index) => {
             // Read grant visibility uses the annotation from the unredacted definition.
@@ -711,18 +754,44 @@ export class HubExternalMcpTools implements ExternalMcpTools {
             seen.add(tool.name);
             return [managedExternalTool(def.name, tool, access, requiresOwnerApproval(access))];
           });
-          return { ...connection, indexed: !!peek, tools };
-        } catch {
+          return {
+            ...connection,
+            indexed: !!peek,
+            tools,
+            ...summarizePeekPrimitives(sanitizedPeek),
+          };
+        } catch (error) {
+          if (
+            indexId === id &&
+            error instanceof Error &&
+            error.message.startsWith("Repository MCP server ")
+          )
+            throw error;
           return { ...connection, indexed: false, tools: [], error: "MCP catalog unavailable." };
         }
       }),
     );
-    const available = catalog.filter((entry) => entry !== undefined);
+    const untrustedConnections = catalog
+      .filter(
+        (entry): entry is { id: string; name: string; untrustedRepoSource: true } =>
+          !!entry && "untrustedRepoSource" in entry,
+      )
+      .map(({ id, name }) => ({
+        id,
+        name,
+        reason:
+          "Repository MCP config requires owner import in Bycoda Settings > MCP before read-only access.",
+      }));
+    const available = catalog.filter(
+      (entry): entry is Exclude<typeof entry, undefined | { untrustedRepoSource: true }> =>
+        entry !== undefined && !("untrustedRepoSource" in entry),
+    );
     if (indexId && !available.some((entry) => entry.id === indexId))
       throw new Error("Unknown MCP connection. Use conversation_tools_search.");
     return {
       tools: available.flatMap((entry) => entry.tools),
       connections: available.map(({ tools, ...entry }) => ({ ...entry, toolCount: tools.length })),
+      ...(untrustedConnections.length ? { untrustedConnections } : {}),
     };
   }
 
@@ -806,7 +875,153 @@ export class HubExternalMcpTools implements ExternalMcpTools {
       })),
       toolCount: tools.length,
       truncated: matching.length > MAX_DESCRIBE_TOOLS,
+      ...summarizePeekPrimitives(peek),
     };
+  }
+
+  async serverAccess(ctx: ExternalMcpContext, server: string): Promise<"read" | "write"> {
+    const { def } = await this.find(ctx, server);
+    return trustsToolAnnotations(def.sources) ? "read" : "write";
+  }
+
+  async listPrimitives(
+    ctx: ExternalMcpContext,
+    server: string,
+    readOnly = false,
+  ): Promise<McpServerPrimitivesSummary & { server: string }> {
+    const { def, cwd } = await this.find(ctx, server);
+    if (readOnly && !trustsToolAnnotations(def.sources)) {
+      throw new Error(untrustedRepoServerMessage(def.name));
+    }
+    const rawPeek = await this.snapshot(ctx, def, cwd);
+    const peek = (await this.options.hub.redactDiscovery?.(cwd, rawPeek)) ?? rawPeek;
+    return { server: def.name, ...summarizePeekPrimitives(peek) };
+  }
+
+  async readResource(
+    ctx: ExternalMcpContext,
+    input: {
+      server: string;
+      uri: string;
+      readOnly?: boolean;
+      forPlan?: boolean;
+      analysis?: MediaAnalysis;
+      timeoutSeconds?: number;
+      signal?: AbortSignal;
+    },
+  ): Promise<CallResult> {
+    if (input.signal?.aborted) throw cancelledError(input.signal);
+    if (!input.uri || input.uri.length > 4096) throw new Error("Invalid MCP resource URI.");
+    const { def, cwd } = await this.find(ctx, input.server);
+    if ((input.readOnly || input.forPlan) && !trustsToolAnnotations(def.sources)) {
+      throw new Error(untrustedRepoServerMessage(def.name));
+    }
+    const seconds = Math.min(
+      MAX_TIMEOUT_SECONDS,
+      Math.max(1, Math.round(input.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS)),
+    );
+    const reply = await this.invokeReadMethod(
+      ctx,
+      def,
+      cwd,
+      "resources/read",
+      { uri: input.uri },
+      seconds * 1000,
+      input.signal,
+    );
+    if ("failure" in reply) return reply.failure;
+    return await normalizeResourceReadResult(
+      reply.result,
+      input.forPlan,
+      input.analysis,
+      input.signal,
+    );
+  }
+
+  async getPrompt(
+    ctx: ExternalMcpContext,
+    input: {
+      server: string;
+      name: string;
+      arguments?: Record<string, unknown>;
+      readOnly?: boolean;
+      timeoutSeconds?: number;
+      signal?: AbortSignal;
+    },
+  ): Promise<{ server: string; name: string; description?: string; messages: unknown[] }> {
+    if (input.signal?.aborted) throw cancelledError(input.signal);
+    if (!input.name || input.name.length > 200) throw new Error("Invalid MCP prompt name.");
+    const { def, cwd } = await this.find(ctx, input.server);
+    if (input.readOnly && !trustsToolAnnotations(def.sources)) {
+      throw new Error(untrustedRepoServerMessage(def.name));
+    }
+    const promptArgs = coercePromptArguments(input.arguments, MAX_ARGUMENT_BYTES);
+    const seconds = Math.min(
+      MAX_TIMEOUT_SECONDS,
+      Math.max(1, Math.round(input.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS)),
+    );
+    const reply = await this.invokeReadMethod(
+      ctx,
+      def,
+      cwd,
+      "prompts/get",
+      {
+        name: input.name,
+        ...(Object.keys(promptArgs).length ? { arguments: promptArgs } : {}),
+      },
+      seconds * 1000,
+      input.signal,
+    );
+    if ("failure" in reply) throw new Error(reply.failure.text || "MCP prompt request failed.");
+    return {
+      server: def.name,
+      name: input.name,
+      ...(typeof reply.result.description === "string"
+        ? { description: truncateGraphemes(reply.result.description, MAX_INSTRUCTIONS) }
+        : {}),
+      messages: Array.isArray(reply.result.messages) ? reply.result.messages : [],
+    };
+  }
+
+  private async invokeReadMethod(
+    ctx: ExternalMcpContext,
+    def: InventoryDefinition,
+    cwd: string | undefined,
+    method: "resources/read" | "prompts/get",
+    params: Record<string, unknown>,
+    deadlineMs: number,
+    signal?: AbortSignal,
+  ): Promise<{ result: Record<string, any> } | { failure: CallResult }> {
+    if (def.kind === "http") {
+      const credential = await this.options.hub.projectCredentialsFor?.(cwd, def);
+      if (signal?.aborted) throw cancelledError(signal);
+      const rpc = await this.http.rpc(def, cwd, deadlineMs, credential, false, {
+        callerSignal: signal,
+      });
+      try {
+        signal?.throwIfAborted();
+        return { result: await rpc(method, params) };
+      } finally {
+        await rpc.close?.();
+      }
+    }
+    const response = await this.options.hub.request(
+      def.name,
+      baseSession(ctx.sessionId),
+      { jsonrpc: "2.0", id: randomUUID(), method, params },
+      cwd,
+      deadlineMs,
+      false,
+      signal,
+    );
+    if (signal?.aborted) throw cancelledError(signal);
+    if (!response || response.error?.code === -32001 || response.error?.code === -32800)
+      throw new MissingStdioReply(
+        response?.error?.code === -32001 ? "MCP request timed out." : "Missing MCP reply.",
+      );
+    if (response.error)
+      return { failure: callFailure(String(response.error.message ?? "MCP request failed.")) };
+    return { result: response.result ?? {} };
   }
 
   async classify(ctx: ExternalMcpContext, server: string, tool: string): Promise<"read" | "write"> {
@@ -1321,14 +1536,33 @@ export class HubExternalMcpTools implements ExternalMcpTools {
         const populated = await this.cached(def, cwd);
         if (populated) return populated;
       }
+      const caps = isRecord(init.capabilities) ? init.capabilities : undefined;
       const listed =
-        isRecord(init.capabilities) && !init.capabilities.tools
-          ? []
-          : await collectMcpTools((params) => rpc("tools/list", params));
+        caps && !caps.tools ? [] : await collectMcpTools((params) => rpc("tools/list", params));
+      const [resources, resourceTemplates, prompts] = await Promise.all([
+        caps?.resources
+          ? collectMcpList("resources", "resource list", (params) =>
+              rpc("resources/list", params),
+            ).catch(() => undefined)
+          : Promise.resolve(undefined),
+        caps?.resources
+          ? collectMcpList("resourceTemplates", "resource template list", (params) =>
+              rpc("resources/templates/list", params),
+            ).catch(() => undefined)
+          : Promise.resolve(undefined),
+        caps?.prompts
+          ? collectMcpList("prompts", "prompt list", (params) => rpc("prompts/list", params)).catch(
+              () => undefined,
+            )
+          : Promise.resolve(undefined),
+      ]);
       const peek: HubPeek = {
         serverInfo: isRecord(init.serverInfo) ? init.serverInfo : undefined,
         ...(typeof init.instructions === "string" ? { instructions: init.instructions } : {}),
         tools: asTools(listed),
+        ...(resources ? { resources } : {}),
+        ...(resourceTemplates ? { resourceTemplates } : {}),
+        ...(prompts ? { prompts } : {}),
       };
       const redacted = (await this.options.hub.redactDiscovery?.(cwd, peek)) ?? peek;
       if (def.kind === "http") {

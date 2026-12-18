@@ -1,5 +1,8 @@
+import { EmptyState } from "../../../../shared/ui/EmptyState";
 import { InlineError } from "../../../../shared/ui/InlineError";
 import { Plus } from "../../../../shared/ui/icons";
+import { SearchInput } from "../../../../shared/ui/SearchInput";
+import { SegmentedControl } from "../../../../shared/ui/SegmentedControl";
 import { Skeleton } from "../../../../shared/ui/Skeleton";
 import { SkeletonList } from "../../../../shared/ui/SkeletonList";
 import { useState } from "react";
@@ -8,13 +11,18 @@ import { SectionLabel } from "../../../../shared/ui/SectionLabel";
 import { Sheet } from "../../../../shared/ui/Sheet";
 import { EmptyHint } from "../common/EmptyHint";
 import { DisabledReason, gateProps, type ActionGate } from "../common/DisabledReason";
-import type { SocialScreenProps } from "../shell/screens";
+import type { SocialAccountsTarget, SocialScreenProps } from "../shell/screens";
 import { AccountDetail } from "./AccountDetail";
 import { AccountRow } from "./AccountRow";
 import { ConnectAccountDialog } from "./ConnectAccountDialog";
 import { EmailAccountCard } from "./EmailAccountCard";
 import { GeneralSettings } from "./GeneralSettings";
-import { accountHealth } from "./accountsModel";
+import {
+  accountHealth,
+  matchesAccountFilter,
+  matchesAccountQuery,
+  type AccountsHealthFilter,
+} from "./accountsModel";
 import { useAccountsData } from "./useAccountsData";
 import "./accounts.css";
 
@@ -26,6 +34,14 @@ function accountTargetId(target: unknown): string | undefined {
     : undefined;
 }
 
+function accountTargetFilter(target: unknown): AccountsHealthFilter | undefined {
+  if (!target || typeof target !== "object" || !("filter" in target)) return undefined;
+  const value = (target as SocialAccountsTarget).filter;
+  return value === "all" || value === "attention" || value === "connected" || value === "paused"
+    ? value
+    : undefined;
+}
+
 /** Accounts & Settings: the account list, per-account detail and the general settings below it. */
 export function AccountsScreen({
   client,
@@ -34,8 +50,10 @@ export function AccountsScreen({
   shellState,
   active,
   target,
+  onNavigate,
 }: SocialScreenProps) {
   const targetAccountId = accountTargetId(target);
+  const targetFilter = accountTargetFilter(target);
   const data = useAccountsData({
     client,
     machineId,
@@ -44,15 +62,36 @@ export function AccountsScreen({
     target: targetAccountId ? target : undefined,
   });
   const [selectedId, setSelectedId] = useState<string>();
-  // A navigation target `{ accountId }` (an approved account request) opens that account once.
+  const [filter, setFilter] = useState<AccountsHealthFilter>(targetFilter ?? "all");
+  const [query, setQuery] = useState("");
+  // A navigation target `{ accountId, filter }` opens that account or applies that health filter once.
   const [seenTarget, setSeenTarget] = useState<unknown>();
   if (target !== seenTarget) {
     setSeenTarget(target);
     if (targetAccountId) setSelectedId(targetAccountId);
+    if (targetFilter) setFilter(targetFilter);
   }
   const [connectOpen, setConnectOpen] = useState(false);
   const { snapshot } = data;
   const accounts = snapshot?.accounts ?? [];
+  const accountRows = accounts.map((account) => ({
+    account,
+    health: accountHealth({
+      account,
+      capabilities: snapshot?.capabilities[account.id] ?? [],
+      needsHuman: data.needsHumanKnown ? data.needsHumanIds.has(account.id) : undefined,
+      now: data.now,
+    }),
+  }));
+  const showFilters = accounts.length > 1;
+  const showSearch = accounts.length > 5;
+  const activeFilter: AccountsHealthFilter = showFilters ? filter : "all";
+  const activeQuery = showSearch ? query : "";
+  const visibleRows = accountRows.filter(
+    ({ account, health }) =>
+      matchesAccountFilter(account, health, activeFilter) &&
+      matchesAccountQuery(account, activeQuery),
+  );
   const emailAccounts = data.emailAccounts ?? [];
   const selected = accounts.find((account) => account.id === selectedId);
   const targetMissing =
@@ -120,22 +159,57 @@ export function AccountsScreen({
           />
         ) : null}
         {accounts.length ? (
-          <ul className="social-account-list">
-            {accounts.map((account) => (
-              <AccountRow
-                key={account.id}
-                account={account}
-                selected={account.id === selectedId}
-                health={accountHealth({
-                  account,
-                  capabilities: snapshot?.capabilities[account.id] ?? [],
-                  needsHuman: data.needsHumanKnown ? data.needsHumanIds.has(account.id) : undefined,
-                  now: data.now,
-                })}
-                onOpen={() => setSelectedId(account.id)}
+          <>
+            {showFilters ? (
+              <div className="social-accounts-filter-bar">
+                <SegmentedControl
+                  label={t("Filter accounts")}
+                  value={activeFilter}
+                  onValueChange={(value) => setFilter(value as AccountsHealthFilter)}
+                  options={[
+                    { value: "all", label: t("All") },
+                    { value: "attention", label: t("Needs attention") },
+                    { value: "connected", label: t("Connected") },
+                    { value: "paused", label: t("Paused") },
+                  ]}
+                />
+                {showSearch ? (
+                  <SearchInput
+                    appearance="field"
+                    containerClassName="social-accounts-search"
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    placeholder={t("Search accounts…")}
+                    aria-label={t("Search accounts")}
+                  />
+                ) : null}
+              </div>
+            ) : null}
+            {visibleRows.length ? (
+              <ul className="social-account-list">
+                {visibleRows.map(({ account, health }) => (
+                  <AccountRow
+                    key={account.id}
+                    account={account}
+                    selected={account.id === selectedId}
+                    health={health}
+                    onOpen={() => setSelectedId(account.id)}
+                  />
+                ))}
+              </ul>
+            ) : (
+              <EmptyState
+                size="inline"
+                context="list"
+                kind="filtered"
+                title={t("No matching accounts")}
+                onReset={() => {
+                  setFilter("all");
+                  setQuery("");
+                }}
               />
-            ))}
-          </ul>
+            )}
+          </>
         ) : snapshot && data.emailAccounts?.length === 0 && !data.emailError ? (
           <EmptyHint message={t("No accounts yet. Connect one to start.")} />
         ) : null}
@@ -179,6 +253,10 @@ export function AccountsScreen({
             hostOnline={hostOnline}
             onChanged={data.reload}
             youtubeSection={youtubeSection}
+            onNavigate={(screen, nextTarget) => {
+              setSelectedId(undefined);
+              onNavigate(screen, nextTarget);
+            }}
           />
         </Sheet>
       ) : null}

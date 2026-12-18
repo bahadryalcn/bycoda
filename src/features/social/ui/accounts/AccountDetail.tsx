@@ -5,10 +5,12 @@ import { useRef, useState } from "react";
 import { t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
 import { useConfirm } from "../../../../shared/ui/ConfirmDialog";
+import { CopyButton } from "../../../../shared/ui/CopyButton";
 import { DropdownMenu, type DropdownMenuItem } from "../../../../shared/ui/DropdownMenu";
 import type { HostProject } from "../../../connections/public/protocol";
 import { Disclosure } from "../../../../shared/ui/Disclosure";
 import {
+  FileScript,
   Globe,
   MessageSquare,
   MoreHorizontal,
@@ -17,10 +19,13 @@ import {
   Shield,
   SlidersHorizontal,
   Trash2,
+  UsageIcon,
+  Zap,
 } from "../../../../shared/ui/icons";
 import { PlatformMark } from "../common/PlatformIcon";
 import type { SocialAccount, SocialSnapshot } from "../../model/social";
 import type { SocialClient } from "../../model/socialClient";
+import type { SocialScreenProps } from "../shell/screens";
 import { AccountConnection } from "./AccountConnection";
 import { LinkedInAnalytics } from "../linkedin/LinkedInAnalytics";
 import { LinkedInBrowserProfile } from "../linkedin/LinkedInBrowserProfile";
@@ -68,6 +73,7 @@ export type AccountDetailProps = {
   hostOnline: boolean;
   onChanged(): void;
   youtubeSection?: YouTubeSection;
+  onNavigate?: SocialScreenProps["onNavigate"];
 };
 
 /**
@@ -84,6 +90,7 @@ export function AccountDetail({
   hostOnline,
   onChanged,
   youtubeSection,
+  onNavigate,
 }: AccountDetailProps) {
   const [openedAt] = useState(Date.now);
   const [browserStatus, setBrowserStatus] = useState<string>();
@@ -233,6 +240,41 @@ export function AccountDetail({
           />
         ) : null}
       </div>
+      {onNavigate ? (
+        <div className="social-detail-quick-links">
+          <Button
+            variant="ghost"
+            size="sm"
+            startIcon={<FileScript className="icon-sm" aria-hidden />}
+            onClick={() => onNavigate("content")}
+          >
+            {t("Posts")}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            startIcon={<UsageIcon className="icon-sm" aria-hidden />}
+            onClick={() => onNavigate("analytics", { accountId: account.id })}
+          >
+            {t("Analytics")}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            startIcon={<Zap className="icon-sm" aria-hidden />}
+            onClick={() => onNavigate("inbox", { view: "automations" })}
+          >
+            {t("Automations")}
+          </Button>
+          <CopyButton
+            size="sm"
+            variant="ghost"
+            label={t("Copy account ID")}
+            text={account.id}
+            resetKeys={[account.id]}
+          />
+        </div>
+      ) : null}
       {failureTitle ? (
         <InlineError details={details}>
           {t("The account could not be changed. Try again.")}

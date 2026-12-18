@@ -64,6 +64,8 @@ import {
   SupportTicketCreate,
   SupportTicketReceipt,
   User,
+  UserUsageDaysResult,
+  UserUsageDaysUpload,
 } from "./models.ts";
 import {
   MarkRead,
@@ -176,6 +178,14 @@ export const ACCOUNT_API = {
     auth: "user",
     query: ActivitySummaryQuery,
     response: ActivitySummary,
+  }),
+  /** Added in 0.13.0. Opt-in per-user provider usage aggregates for completed days/hours. */
+  uploadUsageDays: route({
+    method: "PUT",
+    path: "/v1/usage/days",
+    auth: "user",
+    body: UserUsageDaysUpload,
+    response: UserUsageDaysResult,
   }),
   getNotificationSettings: route({
     method: "GET",

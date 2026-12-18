@@ -4,6 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { saveProviderAccount } from "../../providers/model/providerAccounts";
+import { saveRecentModelChoice } from "../model/models";
+import { ModelSourceContext, type ModelSource } from "./modelSource";
 import { UsageLimitNotice } from "./UsageLimitNotice";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -171,4 +173,55 @@ it("names the auto-resume toggle by the action it performs", async () => {
   expect(button("Resume at reset")).toBeUndefined();
   await act(async () => button("Cancel auto-resume")!.click());
   expect(onResumeAtReset).toHaveBeenLastCalledWith(false);
+});
+
+it("suggests recent models from other providers and continues directly on click", async () => {
+  saveRecentModelChoice("claude", "claude:sonnet-5");
+  saveRecentModelChoice("antigravity", "antigravity:gemini-4-neon");
+  const models: Record<
+    string,
+    { id: string; harness: "codex" | "claude" | "antigravity"; name: string }[]
+  > = {
+    codex: [{ id: "codex:gpt-6.3-astra", harness: "codex", name: "GPT-6.3-Astra" }],
+    claude: [{ id: "claude:sonnet-5", harness: "claude", name: "Claude Sonnet 5" }],
+    antigravity: [
+      { id: "antigravity:gemini-4-neon", harness: "antigravity", name: "Gemini 4 Neon" },
+    ],
+  };
+  const source: ModelSource = {
+    available: (harness) => harness in models,
+    modelsFor: (harness) => models[harness] ?? [],
+    resolve: (harness, id) =>
+      (models[harness] ?? []).find((m) => m.id === id) ?? models[harness]![0]!,
+    find: (id) =>
+      Object.values(models)
+        .flat()
+        .find((m) => m.id === id),
+    probed: () => true,
+    refresh: () => undefined,
+  };
+  const onContinueWithModel = vi.fn();
+  await act(async () =>
+    root.render(
+      createElement(
+        ModelSourceContext.Provider,
+        { value: source },
+        createElement(UsageLimitNotice, {
+          limit: { resetsAt: Date.now() + 3_600_000 },
+          harness: "codex",
+          provider: "codex",
+          modelId: "codex:gpt-6.3-astra",
+          onContinueWithModel,
+        }),
+      ),
+    ),
+  );
+
+  expect(container.textContent).toContain("Continue with");
+  expect(button("Gemini 4 Neon")).toBeDefined();
+  expect(button("Claude Sonnet 5")).toBeDefined();
+  expect(button("GPT-6.3-Astra")).toBeUndefined();
+
+  await act(async () => button("Gemini 4 Neon")!.click());
+  expect(onContinueWithModel).toHaveBeenCalledWith("antigravity", "antigravity:gemini-4-neon");
 });

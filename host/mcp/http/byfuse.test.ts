@@ -1,7 +1,8 @@
 import { expect, it } from "vitest";
+import { describeManagedTools, managedExternalTool } from "../../conversation/tool-management";
 import { executePlan, type PlanSource } from "../hub/execution-plan";
 import { byfuseReference } from "../../../src/shared/model/bycoda-tool-guidance";
-import { byfuseCall, byfuseInput, byfuseTool, byfuseToolFor } from "./byfuse";
+import { byfuseCall, byfuseInput, byfuseTool, byfuseToolFor, parseByfuseRequest } from "./byfuse";
 
 it("accepts scoped Hub IDs and rejects malformed references", () => {
   const cases = [
@@ -468,6 +469,59 @@ it("collects declared cursor reads without code and refuses missing or cyclic pa
   expect(all.rows[39]).toEqual({ kind: "ok", ms: 39 });
   const slice = await executePlan(byfuseCall({ ...args, limit: 5 }).input, schema, fetch);
   expect(slice).toMatchObject({ total: 40, hasMore: true, nextOffset: 5 });
+  const maxPlan = parseByfuseRequest({
+    call: "bench/samples#items",
+    max: "ms",
+    select: ["ms"],
+    requestId: "cursor-max",
+  });
+  expect(maxPlan.kind).toBe("plan");
+  if (maxPlan.kind === "plan") {
+    const top = await executePlan(maxPlan.plan.input, schema, fetch);
+    expect(top.rows).toEqual([{ ms: 39 }]);
+  }
+  const transformPlan = parseByfuseRequest({
+    call: "bench/samples#items",
+    code: "rows => rows.filter(r => r.ms >= 35).map(r => ({ ms: r.ms }))",
+    requestId: "cursor-transform",
+  });
+  expect(transformPlan.kind).toBe("plan");
+  if (transformPlan.kind === "plan") {
+    const filtered = await executePlan(transformPlan.plan.input, schema, fetch);
+    expect(filtered.rows).toEqual([{ ms: 35 }, { ms: 36 }, { ms: 37 }, { ms: 38 }, { ms: 39 }]);
+  }
+  const externalWithOutput = managedExternalTool(
+    "billing",
+    {
+      name: "list_charges",
+      description: "List paginated charges.",
+      inputSchema: { type: "object", properties: { cursor: { type: "string" } } },
+      outputSchema: {
+        type: "object",
+        properties: {
+          items: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: { id: { type: "string" }, amountCents: { type: "integer" } },
+              required: ["id", "amountCents"],
+            },
+          },
+          nextCursor: { type: "string" },
+        },
+        required: ["items"],
+      },
+    },
+    "read",
+    false,
+  );
+  const tsDescribed = describeManagedTools(
+    [externalWithOutput],
+    { ids: [externalWithOutput.id], format: "typescript" },
+    { includeManagedListTypes: false, byfuseAllowed: true },
+  );
+  expect(tsDescribed.content).toContain("amountCents: number");
+  expect(tsDescribed.content).toContain("nextCursor?: string");
   await expect(
     executePlan(input, schema, async (source) => {
       if (source.arguments.cursor === "3") throw new Error("missing final page");
@@ -480,11 +534,11 @@ it("collects declared cursor reads without code and refuses missing or cyclic pa
   await expect(executePlan(input, check, fetch)).rejects.toThrow(/Partial MCP page/);
 });
 
-it("advertises every validated field and both read forms in a compact schema", () => {
-  const { properties, required, additionalProperties } = byfuseTool.inputSchema;
+it("advertises every validated field and all standalone gateway modes in a compact schema", () => {
+  const { properties, additionalProperties } = byfuseTool.inputSchema;
   // A field the validator accepts but the schema omits is invisible to the model.
   expect(Object.keys(properties).sort()).toEqual(Object.keys(byfuseInput.shape).sort());
-  expect(required).toEqual(["reads"]);
+  expect(byfuseTool.inputSchema).not.toHaveProperty("required");
   expect(additionalProperties).toBe(false);
   expect(properties.reads).toEqual({ type: "object" });
   expect(byfuseTool.description).toContain("{reads:{a:{server,tool,path?}}}");
@@ -494,7 +548,7 @@ it("advertises every validated field and both read forms in a compact schema", (
   );
   expect(byfuseTool.description).toContain("{reads:{a:'server/tool#items'}}");
   expect(byfuseTool.description).toContain("Sync code:");
-  expect(byfuseTool.description).toContain("Code/groupBy follow nextCursor");
+  expect(byfuseTool.description).toContain("Queries follow nextCursor");
   expect(byfuseTool.description).not.toContain("partial pages rejected");
   expect(() => byfuseCall({ reads: { a: { server: "s" } } })).toThrow();
   expect(() => byfuseCall({ reads: { a: { server: "s", tool: "t", extra: true } } })).toThrow();
@@ -502,5 +556,181 @@ it("advertises every validated field and both read forms in a compact schema", (
   expect(() => byfuseCall({ reads: { a: ["s/t"] } })).toThrow();
   expect(properties.limit).toMatchObject({ minimum: 0, maximum: 100 });
   // Input tokens are paid on every turn that offers the tool.
-  expect(Buffer.byteLength(JSON.stringify([byfuseTool]))).toBeLessThan(780);
+  expect(Buffer.byteLength(JSON.stringify([byfuseTool]))).toBeLessThan(1024);
+});
+
+it("parses standalone search, describe, and auto-routed single call operations", async () => {
+  expect(parseByfuseRequest({})).toEqual({ kind: "search" });
+  expect(parseByfuseRequest({ search: "stripe", limit: 5, cursor: "c1" })).toEqual({
+    kind: "search",
+    query: "stripe",
+    limit: 5,
+    cursor: "c1",
+  });
+  expect(() => parseByfuseRequest({ limit: 0 })).toThrow(/at least 1/);
+  expect(() => parseByfuseRequest({ max: "ms" })).toThrow(/Missing reads or call/);
+  expect(() => parseByfuseRequest({ search: "stripe", call: "stripe/read" })).toThrow(
+    /Choose one ByFuse operation/,
+  );
+
+  expect(parseByfuseRequest({ describe: "stripe" })).toEqual({
+    kind: "describe",
+    connection: "stripe",
+  });
+  expect(parseByfuseRequest({ describe: "external:stripe", cursor: "c2" })).toEqual({
+    kind: "describe",
+    connection: "stripe",
+    cursor: "c2",
+  });
+  expect(parseByfuseRequest({ describe: ["stripe/read", "cloudflare/dns"] })).toEqual({
+    kind: "describe",
+    tools: [
+      { server: "stripe", tool: "read" },
+      { server: "cloudflare", tool: "dns" },
+    ],
+  });
+  expect(() => parseByfuseRequest({ describe: ["stripe", "stripe/read"] })).toThrow(
+    /one MCP connection per call/,
+  );
+
+  expect(
+    parseByfuseRequest({
+      call: "stripe/stripe_api_write",
+      input: { path: "/v1/customers" },
+      requestId: "w1",
+      timeoutSeconds: 30,
+    }),
+  ).toEqual({
+    kind: "call",
+    server: "stripe",
+    tool: "stripe_api_write",
+    arguments: { path: "/v1/customers" },
+    requestId: "w1",
+    timeoutSeconds: 30,
+  });
+  expect(() => parseByfuseRequest({ call: "stripe_api_read" }, ["stripe/stripe_api_read"])).toThrow(
+    /call has no server\..*Available: stripe\/stripe_api_read\./,
+  );
+
+  // Adding query operators or #path to `call` automatically upgrades it to a ByFuse execution plan.
+  const fusedMax = await run({ call: "bench/samples#items", max: "ms", select: ["ms"] });
+  expect(fusedMax.data.rows).toEqual([{ ms: 49 }]);
+  const fusedTransform = await run({
+    call: "bench/samples#items",
+    code: "rows => rows.filter(r => r.kind === 'ok').map(r => ({ ms: r.ms }))",
+  });
+  expect(fusedTransform.data.rows).toEqual([{ ms: 14 }, { ms: 11 }]);
+  const fusedAlias = await run({
+    call: "bench/samples",
+    code: "m => ({ total: m.samples().filter(r => r.ms > 0).length })",
+  });
+  expect(fusedAlias.data.rows).toEqual([{ total: 3 }]);
+
+  // MCP resources and prompts: list, direct read/get, fused JSON resource plans, and cross-resource joins.
+  expect(parseByfuseRequest({ resource: "docs" })).toEqual({
+    kind: "resource",
+    server: "docs",
+  });
+  expect(parseByfuseRequest({ resource: "docs/file:///api.md#intro", timeoutSeconds: 15 })).toEqual(
+    {
+      kind: "resource",
+      server: "docs",
+      uri: "file:///api.md#intro",
+      timeoutSeconds: 15,
+    },
+  );
+  const fusedResource = parseByfuseRequest({
+    resource: "docs/postgres://db/users#rows",
+    groupBy: "tier",
+    requestId: "res-plan-1",
+  });
+  expect(fusedResource.kind).toBe("plan");
+  if (fusedResource.kind === "plan") {
+    expect(fusedResource.plan.input).toMatchObject({
+      sources: [
+        {
+          server: "docs",
+          tool: "@resource:postgres://db/users",
+          path: "rows",
+          stream: true,
+          countBy: "tier",
+        },
+      ],
+    });
+  }
+  expect(
+    byfuseCall({
+      reads: {
+        charges: "billing/list_charges#items",
+        tiers: "docs@postgres://db/tiers#rows",
+      },
+      code: "m => m.charges().length + m.tiers().length",
+      requestId: "join-res-1",
+    }),
+  ).toEqual(
+    byfuseCall({
+      reads: {
+        charges: { server: "billing", tool: "list_charges", path: "items" },
+        tiers: { server: "docs", resource: "postgres://db/tiers", path: "rows" },
+      },
+      code: "m => m.charges().length + m.tiers().length",
+      requestId: "join-res-1",
+    }),
+  );
+
+  // Schema-less JSON resources and tools without outputSchema type-check and execute cleanly in ByFuse joins.
+  const joinResourcePlan = byfuseCall({
+    reads: {
+      samples: "bench/samples#items",
+      tiers: "docs@postgres://db/tiers#rows",
+    },
+    code: [
+      "m => {",
+      "  const maxByKind = new Map(m.tiers().map(t => [t.kind, t.maxMs]));",
+      "  return m.samples().filter(s => s.ms > (maxByKind.get(s.kind) ?? 999)).map(s => ({ ms: s.ms, kind: s.kind }));",
+      "}",
+    ].join("\n"),
+    requestId: "join-res-exec",
+  });
+  const joinExecuted = await executePlan(
+    joinResourcePlan.input,
+    async (source) => (source.tool.startsWith("@resource:") ? {} : check()),
+    async (source) => ({
+      structuredContent: source.tool.startsWith("@resource:")
+        ? {
+            rows: [
+              { kind: "ok", maxMs: 12 },
+              { kind: "bad", maxMs: 40 },
+            ],
+          }
+        : pages.all,
+      text: "",
+      isError: false,
+      truncated: false,
+      omittedParts: 0,
+    }),
+  );
+  expect(joinExecuted.rows).toEqual([
+    { ms: 14, kind: "ok" },
+    { ms: 49, kind: "bad" },
+  ]);
+
+  expect(parseByfuseRequest({ prompt: "prompts_srv" })).toEqual({
+    kind: "prompt",
+    server: "prompts_srv",
+    arguments: {},
+  });
+  expect(
+    parseByfuseRequest({
+      prompt: "prompts_srv/review_pr",
+      arguments: { pr: 42 },
+      timeoutSeconds: 20,
+    }),
+  ).toEqual({
+    kind: "prompt",
+    server: "prompts_srv",
+    prompt: "review_pr",
+    arguments: { pr: 42 },
+    timeoutSeconds: 20,
+  });
 });

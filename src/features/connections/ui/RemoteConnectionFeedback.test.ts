@@ -374,6 +374,11 @@ it("hides shared connection errors while a machine notice is visible or about to
       "Machine is unreachable right now: a connection attempt is in progress.",
     ),
   ).toBe(true);
+  expect(
+    isConnectionErrorShownCentrally(
+      "Waiting for the connection to this computer. Try again once it is back.",
+    ),
+  ).toBe(true);
   // A bare socket error of a local command is not this machine's outage.
   expect(isConnectionErrorShownCentrally("Connection reset by peer")).toBe(false);
   expect(isConnectionErrorShownCentrally("fatal: not a git repository")).toBe(false);
@@ -381,4 +386,19 @@ it("hides shared connection errors while a machine notice is visible or about to
   await render([]);
   expect(notices()).toHaveLength(0);
   expect(isConnectionErrorShownCentrally(remote)).toBe(false);
+});
+
+it("coordinates SSH-connecting refusals with the machine notice so panes do not flash duplicates", async () => {
+  state.machines.set("env", { status: "unreachable", error: outage.message });
+  await render([
+    {
+      id: "files",
+      cwd: "remote://env/repo",
+      failure: {
+        kind: "temporary",
+        message: "Machine is unreachable right now: a connection attempt is in progress.",
+      },
+    },
+  ]);
+  expect(container.querySelector('[data-pane="remote://env/repo"]')?.textContent).toBe("shared");
 });

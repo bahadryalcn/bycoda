@@ -8,6 +8,7 @@ import {
   readUsageLimits,
   type LimitsDeps,
 } from "./limits-report";
+import type { LimitsFetch } from "./limits-fetch";
 import { setHostQuotaHistory, type QuotaHistoryStore } from "./quota-history";
 
 const NOW = Date.parse("2026-11-09T12:00:00Z");
@@ -278,4 +279,52 @@ it("rejects malformed Codex reset counts instead of reporting zero", () => {
   for (const availableCount of [-1, 0.5, 1e12]) {
     expect(parseCodexLimits({ rateLimitResetCredits: { availableCount } }).resetCredits).toBeNull();
   }
+});
+
+it("pauses automatic quota polling while an account is exhausted until its reset time passes, while refresh bypasses the pause", async () => {
+  clearLimitsCache();
+  const HOUR = 3_600_000;
+  let now = NOW;
+  let calls = 0;
+  const resetAt = NOW + 2 * HOUR;
+  const deps = {
+    environmentId: "env-exhausted-pause",
+    now: () => now,
+    accounts: async () => ({
+      claude: [],
+      codex: [{ id: "default", label: "Host default", color: "#111" }],
+    }),
+    fetchAccount: async (): Promise<LimitsFetch> => {
+      calls++;
+      return {
+        status: "ok",
+        limits: {
+          resetCredits: null,
+          windows: [
+            {
+              key: "session",
+              kind: "session",
+              model: null,
+              window: { usedPercent: 100, windowMinutes: 300, resetsAt: resetAt },
+            },
+          ],
+        },
+      };
+    },
+  };
+  const target = { provider: "codex" as const, accountId: "default" };
+  await readUsageLimits(deps, target);
+  expect(calls).toBe(1);
+  // Well past normal poll TTL, still before reset: ordinary reads must not poll again.
+  now += HOUR;
+  await readUsageLimits(deps, target);
+  await readDesktopQuota(deps, target, "read");
+  expect(calls).toBe(1);
+  // Explicit refresh bypasses the pause (e.g. user clicked Refresh or redeemed a reset credit).
+  await readUsageLimits(deps, target, "refresh");
+  expect(calls).toBe(2);
+  // Once reset time passes, ordinary reads resume polling.
+  now = resetAt + 1_000;
+  await readUsageLimits(deps, target);
+  expect(calls).toBe(3);
 });

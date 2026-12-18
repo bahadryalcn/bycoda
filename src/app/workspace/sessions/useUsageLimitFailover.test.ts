@@ -118,9 +118,10 @@ describe("useUsageLimitFailover", () => {
       "claude",
       "claude:claude-opus-5-5",
       "bycoda",
+      { skipSwitchRow: true },
     );
     expect(deps.onSubmit).toHaveBeenCalledWith(chat.id, RESUME_PROMPT, [], { automatic: true });
-    expect(statusTexts()).toEqual(["Usage limit reached. Continuing on bycoda · Claude Opus 5.5."]);
+    expect(statusTexts()).toEqual(["Continuing on bycoda · Claude Opus 5.5."]);
   });
 
   it("leaves limits restored at launch, a running turn and the off setting alone", async () => {
@@ -172,7 +173,9 @@ describe("useUsageLimitFailover", () => {
     await render([chat]);
     await render([limited]);
     await settle();
-    expect(deps.onModelChange).toHaveBeenCalledWith(chat.id, "codex", "codex:gpt-5.5", undefined);
+    expect(deps.onModelChange).toHaveBeenCalledWith(chat.id, "codex", "codex:gpt-5.5", undefined, {
+      skipSwitchRow: true,
+    });
     expect(deps.onSubmit).toHaveBeenCalledWith(chat.id, RESUME_PROMPT, [], { automatic: true });
   });
 });

@@ -11,10 +11,12 @@ import {
 import type { HostDescriptor, RemoteProvider } from "./protocol";
 import { hostImplicitAccount } from "../../../shared/model/helperSettings";
 import { remoteModelControls } from "./remoteModels";
+import { remoteHostAccountUsage } from "./remoteAccountQuota";
 import type { useRemoteModelCatalog } from "./useRemoteModelCatalog";
 
 export type RemoteModelSourceInput = {
   catalog: ReturnType<typeof useRemoteModelCatalog>["catalog"];
+  machineId?: string;
   environmentId: string;
   hostLabel?: string;
   /** True when this session targets this computer's local sync Host. */
@@ -28,6 +30,7 @@ export type RemoteModelSourceInput = {
 /** The model picker's view of one remote conversation: the host catalog, with the saved model kept visible. */
 export function buildRemoteModelSource({
   catalog,
+  machineId,
   environmentId,
   hostLabel,
   local = false,
@@ -118,5 +121,8 @@ export function buildRemoteModelSource({
     // The host re-probes when a provider CLI changes or its catalog ages,
     // so each picker opening asks again.
     refresh: refreshCatalog,
+    ...(!local && machineId && descriptor?.capabilities.includes("usage.limits.read")
+      ? { usage: remoteHostAccountUsage(machineId, environmentId) }
+      : {}),
   };
 }

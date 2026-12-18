@@ -91,11 +91,92 @@ afterEach(() => {
 });
 
 describe("ContentScreen states", () => {
-  it("asks for a project once before showing posts or a New post action", () => {
-    render(props({ projectId: undefined }));
-    expect(element.textContent).toContain("Choose a project at the top to see its posts.");
-    expect(buttonWith("New post")).toBeUndefined();
-    expect(useContentData).toHaveBeenLastCalledWith(expect.anything(), undefined, false, undefined);
+  it("loads all projects when no project is selected while keeping New post disabled", () => {
+    render(
+      props({
+        projectId: undefined,
+        projects: [{ id: "p1", name: "Acme Web" } as never],
+      }),
+    );
+    expect(useContentData).toHaveBeenLastCalledWith(
+      expect.anything(),
+      undefined,
+      true,
+      expect.objectContaining({ from: expect.any(Number), to: expect.any(Number) }),
+    );
+    const newPost = buttonWith("New post");
+    expect(newPost).toBeDefined();
+    expect(newPost!.disabled).toBe(true);
+    expect(element.textContent).toContain("Choose a project first.");
+    act(() => buttonWith("List")?.click());
+    expect(element.textContent).toContain("Launch week");
+    expect(element.textContent).toContain("Acme Web");
+  });
+
+  it("shows published posts, delivery receipts and platform manager links in Published view", () => {
+    const onNavigate = vi.fn();
+    const publishedJob = {
+      id: "j-pub",
+      kind: "publish",
+      campaignId: "c1",
+      status: "succeeded",
+      accountId: "x1",
+      scheduledAt: Date.now() - 60_000,
+      dispatchedAt: Date.now() - 30_000,
+      url: "https://x.com/studio/status/123",
+      delivery: { status: "delivered", at: Date.now() - 20_000 },
+      payload: { text: "Hello", media: [] },
+    };
+    const ytAccount = {
+      id: "yt1",
+      platform: "youtube",
+      name: "Studio YT",
+      connected: true,
+      connection: "oauth",
+      grants: { p1: ["read", "publish"] },
+    };
+    const fbAccount = {
+      id: "fb1",
+      platform: "facebook",
+      name: "Studio FB",
+      connected: true,
+      connection: "oauth",
+      grants: { p1: ["read", "publish"] },
+    };
+    state.data = {
+      snapshot: { ...snapshot, accounts: [account, ytAccount, fbAccount], jobs: [publishedJob] },
+      programs: [],
+      loading: false,
+      refetch: vi.fn(),
+    };
+    render(props({ onNavigate }));
+    act(() => buttonWith("Published")?.click());
+    expect(element.textContent).toContain("Launch week");
+    expect(element.textContent).toContain("delivered");
+    act(() => buttonWith("YouTube videos")?.click());
+    expect(onNavigate).toHaveBeenCalledWith("accounts", {
+      accountId: "yt1",
+      youtubeSection: "videos",
+    });
+    act(() => buttonWith("Facebook posts")?.click());
+    expect(onNavigate).toHaveBeenCalledWith("accounts", { accountId: "fb1" });
+  });
+
+  it("opens PostInspector when target specifies a campaignId and closes back to posts", () => {
+    render(props({ target: { campaignId: "c1" } }));
+    expect(element.querySelector(".content-inspector")).not.toBeNull();
+    expect(element.textContent).toContain("Launch week");
+    expect(element.textContent).toContain("Targets & delivery");
+    act(() => buttonWith("Back")?.click());
+    expect(element.querySelector(".content-inspector")).toBeNull();
+    expect(element.querySelector(".content-calendar")).not.toBeNull();
+  });
+
+  it("switches views and opens the editor from structured navigation targets", () => {
+    render(props({ target: { view: "list" } }));
+    expect(element.querySelector(".content-rows")).not.toBeNull();
+    render(props({ target: { openNew: true } }));
+    expect(element.querySelector('[data-testid="editor"]')).not.toBeNull();
   });
 
   it("shows one sentence, one primary action and Fill with AI when there are no posts", () => {

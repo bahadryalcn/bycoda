@@ -39,6 +39,7 @@ export type RawDefinition = {
   provider: InventoryProvider;
   source: InventorySourceLabel;
   kind: "stdio" | "http";
+  transport?: "http" | "sse";
   command?: string;
   args?: string[];
   env?: Record<string, string>;
@@ -217,6 +218,7 @@ function normalize(
       provider,
       source,
       kind: "http",
+      ...(type === "sse" ? { transport: "sse" as const } : {}),
       url,
       ...(headers ? { headers } : {}),
     };
