@@ -90,6 +90,36 @@ vi.mock("../../workspaces/model/workspaceClient", async (original) => ({
     throw new Error(`Unexpected settings workspace method: ${method}`);
   },
 }));
+vi.mock("../../host-tools/desktopControlClient", () => ({
+  desktopControlRequest: async () => ({
+    configuration: {
+      enabled: true,
+      binaryPath: "",
+      binarySha256: "",
+      allowedApps: [],
+      allowPhysicalInput: false,
+      permissionMode: "ask",
+      allowAllApps: false,
+      driver: "cua-driver",
+      version: 1,
+    },
+    status: {
+      installed: true,
+      verified: true,
+      enabled: true,
+      stopped: false,
+      active: false,
+      upstreamRef: "pinned",
+      protocol: "2.5",
+      capabilities: {
+        driver: "cua-driver",
+        ready: true,
+        providers: { "agent-desktop": true, "cua-driver": true },
+      },
+    },
+  }),
+  desktopHelperRequest: async () => ({ phase: "missing" }),
+}));
 vi.mock("../../../platform/tauri/platform", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../platform/tauri/platform")>()),
   get IS_WIN() {
