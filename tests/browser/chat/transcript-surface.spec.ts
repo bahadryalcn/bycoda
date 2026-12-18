@@ -87,25 +87,16 @@ const open = async (page: Page, query: Record<string, string> = {}, expandWork =
   await page.goto(`${base}?${new URLSearchParams({ question: "0", ...query })}`);
   await expect(page.locator("[data-transcript-turn]").first()).toBeVisible();
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
-  // A settled turn folds its work behind one line and groups its steps; the row states under test
-  // live inside them, so open the fold and then each step group (groups never nest).
+  // A settled turn folds its work behind one line and flattens its steps directly inside;
+  // open that fold so the row states under test are visible.
   if (expandWork && query.scene === "interleaved" && query.streaming !== "1") {
     const fold = interleavedTurn(page).getByLabel("Show the work", { exact: true });
     await scrollToAsReader(page, fold);
     await fold.click();
-    const groups = interleavedTurn(page).locator("details:not([open]) > summary", {
-      hasText: /^(Ran|Read) /,
-    });
-    await expect(groups.first()).toBeVisible();
-    // Each click settles before the next, so a group is never toggled twice.
-    for (let left = await groups.count(); left > 0; left -= 1) {
-      // A click that lands while the wallpaper or fonts still shift the layout can miss, so click
-      // again only while the group is still closed; an opened group is never toggled twice.
-      await expect(async () => {
-        if ((await groups.count()) === left) await groups.first().click({ timeout: 1000 });
-        expect(await groups.count()).toBe(left - 1);
-      }).toPass({ timeout: 10_000 });
-    }
+    await expect(interleavedTurn(page).getByLabel("Hide the work", { exact: true })).toBeVisible();
+    await expect(
+      interleavedTurn(page).getByText("bun run check", { exact: true }).first(),
+    ).toBeVisible();
     // The last click leaves the pointer on a row; its hover fill is not part of the resting state.
     await page.mouse.move(0, 0);
   }
