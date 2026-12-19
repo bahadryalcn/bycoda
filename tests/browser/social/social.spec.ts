@@ -1967,7 +1967,7 @@ test("the eight sections render and switch by click and keyboard", async ({ page
     /^Gelen kutusu(\d+)?$/,
     "Analiz",
     "Hedef kitle",
-    "Google AI Ultra",
+    "Google AI",
     "Canlı yayın",
     /^Hesaplar ve Ayarlar(\d+)?$/,
   ]);

@@ -649,12 +649,13 @@ function namesAt(text: string, needle: string, at: number): boolean {
 export function transcriptNamesPath(blocks: readonly TranscriptBlock[], path: string): boolean {
   const normalized = path.replace(/\\+/g, "/");
   const msys = /^([a-z]):\/(.*)$/i.exec(normalized);
+  const msysPaths = msys
+    ? [`/${msys[1].toLowerCase()}/${msys[2]}`, `/${msys[1].toUpperCase()}/${msys[2]}`]
+    : [];
   const candidates = [
     foldPath(path),
     foldPath(encodeURI(normalized)),
-    ...(msys
-      ? [foldPath(`/${msys[1]}/${msys[2]}`), foldPath(encodeURI(`/${msys[1]}/${msys[2]}`))]
-      : []),
+    ...msysPaths.flatMap((entry) => [foldPath(entry), foldPath(encodeURI(entry))]),
   ];
   const needles = [...new Set(candidates)].filter((needle) => needle.length > 3);
   return blocks.some((block) =>

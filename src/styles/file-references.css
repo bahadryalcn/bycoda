@@ -41,6 +41,15 @@
   text-decoration: none;
   transition: color var(--ui-motion-fast, 120ms) ease;
 }
+/* Atomic inline-flex boxes count as a single line under -webkit-line-clamp, letting multi-line
+   file paths bypass a clamped bubble height. Inline flow lets the clamp count wrapped lines. */
+.line-clamp-6 :is(a, code, span).file-ref {
+  display: inline;
+}
+.line-clamp-6 .file-ref-icon {
+  margin-inline-end: var(--space-1);
+  vertical-align: top;
+}
 :is(html, [data-transcript-preview])[data-file-refs="colored"] :is(a, code, span).file-ref {
   --file-ref-ink: color-mix(
     in oklab,
