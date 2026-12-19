@@ -100,6 +100,25 @@ function cliFallback(
   return `If MCP is absent, use ${commands.join(" or ")} <group> --help. Groups: ${groups.join(", ")}.`;
 }
 
+/** Claude Code defers MCP tools behind ToolSearch; name the exact gateway tools so it loads them directly. */
+function claudeDeferredHint(
+  harness: HarnessId | undefined,
+  role: "owner" | "child" | "advisor",
+  groups: { conversation: boolean; social: boolean; runtimeLogs: boolean },
+): string {
+  if (harness !== "claude") return "";
+  const server = groups.conversation
+    ? "bycoda-conversation"
+    : groups.social
+      ? "bycoda-social"
+      : groups.runtimeLogs
+        ? "bycoda-runtime-logs"
+        : "";
+  if (!server) return "";
+  if (role !== "owner") return `ToolSearch: mcp__${server}__conversation_tools_search, _call.`;
+  return `Load via ToolSearch: mcp__${server}__conversation_tools_search, mcp__${server}__conversation_tools_call.`;
+}
+
 /** One capability-discovery contract for desktop and headless turns. */
 export async function harnessRuntimeHints(
   sessionId: string,
@@ -135,6 +154,11 @@ export async function harnessRuntimeHints(
       !advisor && selection && selection !== "[]" ? await capabilities?.("child") : undefined;
     return [
       bycodaToolGuidance({ conversation: true }, advisor ? "advisor" : "child"),
+      claudeDeferredHint(thread?.harness, advisor ? "advisor" : "child", {
+        conversation: true,
+        social: false,
+        runtimeLogs: false,
+      }),
       selection && selection !== "[]" && !advisor && available?.subagents !== false
         ? "Discover selected subagents with conversation:agents.options. Your children cannot delegate."
         : "",
@@ -159,9 +183,11 @@ export async function harnessRuntimeHints(
       : undefined;
   return [
     bycodaToolGuidance({ conversation: !!conversation, social: !!social, runtimeLogs: !!logs }),
-    thread?.harness === "claude"
-      ? "Load a deferred tool by exact name before treating it as absent."
-      : "",
+    claudeDeferredHint(thread?.harness, "owner", {
+      conversation: !!conversation,
+      social: !!social,
+      runtimeLogs: !!logs,
+    }),
     conversation ? delegationGuidance(modelSettings, thread, available) : "",
     cliFallback(
       thread?.harness,

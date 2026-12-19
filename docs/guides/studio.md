@@ -1,6 +1,6 @@
 # Google AI Ultra & Media Studio
 
-Bycoda Studio connects coding and creative sessions to your Google AI Ultra web surfaces, optional Gemini v1beta media APIs, and local FFmpeg composition while keeping your desktop undisturbed and your publishing approvals intact. Configure Studio under **Social > Google AI Ultra** (while the browser downloads switch lives under **Settings > Conversation tools > Browser**).
+Bycoda Studio connects coding and creative sessions to your Google AI Ultra web surfaces, optional Gemini v1beta media APIs, and local FFmpeg composition while keeping your desktop undisturbed and your publishing approvals intact. Configure Studio under **Social > Google AI** (while the browser downloads switch lives under **Settings > Conversation tools > Browser**).
 
 ## Supported capabilities
 

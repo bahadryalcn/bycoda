@@ -4,6 +4,7 @@ import { isManagedMessageAction, runManagedMessage } from "../model/managedMessa
 import { isMessagingProviderEnabled } from "../model/messagingProviders";
 import { messagingPurgeGeneration } from "../model/messagingCache";
 import type {
+  EmailContent,
   MessagingAccount,
   MessageThread,
   ThreadMessage,
@@ -12,8 +13,42 @@ import type {
 
 type Invoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
 
+const MAX_MOBILE_HTML_BYTES = 256 * 1024;
+const MAX_MOBILE_INLINE_IMAGES = 8;
+const MAX_MOBILE_INLINE_IMAGE_CHARS = 350_000;
+const SAFE_RASTER_DATA_URL = /^data:image\/(?:png|jpeg|webp|gif);base64,[a-z0-9+/]+=*$/i;
+
+function safeEmailContent(value: EmailContent | undefined): EmailContent | undefined {
+  if (
+    !value ||
+    typeof value.html !== "string" ||
+    !value.html.trim() ||
+    value.html.length > MAX_MOBILE_HTML_BYTES
+  ) {
+    return undefined;
+  }
+  const inlineImages = Array.isArray(value.inlineImages)
+    ? value.inlineImages
+        .slice(0, MAX_MOBILE_INLINE_IMAGES)
+        .filter(
+          (image) =>
+            image &&
+            typeof image.contentId === "string" &&
+            image.contentId.length > 0 &&
+            image.contentId.length <= 256 &&
+            typeof image.dataUrl === "string" &&
+            image.dataUrl.length <= MAX_MOBILE_INLINE_IMAGE_CHARS &&
+            SAFE_RASTER_DATA_URL.test(image.dataUrl),
+        )
+        .map(({ contentId, dataUrl }) => ({ contentId, dataUrl }))
+    : [];
+  return { html: value.html, inlineImages };
+}
+
 function plainMessage(message: ThreadMessage) {
-  const { id, threadId, author, authorAddress, at, body, outbound, attachments } = message;
+  const { id, threadId, author, authorAddress, at, body, emailContent, outbound, attachments } =
+    message;
+  const safeContent = safeEmailContent(emailContent);
   return {
     id,
     threadId,
@@ -21,6 +56,7 @@ function plainMessage(message: ThreadMessage) {
     authorAddress,
     at,
     body,
+    ...(safeContent ? { emailContent: safeContent } : {}),
     outbound,
     attachments: attachments.map(({ name, size }) => ({ name, size })),
   };
@@ -89,6 +125,22 @@ export async function runMobileMessage(
         })),
     };
   }
+  if (operation.action === "message-send") {
+    if (account.provider !== "email") throw new Error("Choose an email account for this message.");
+    const message = (await invoke("messaging_send_mail", {
+      accountId,
+      body: operation.body,
+      requestId,
+      mail: {
+        to: operation.to,
+        ...(operation.cc?.length ? { cc: operation.cc } : {}),
+        ...(operation.bcc?.length ? { bcc: operation.bcc } : {}),
+        subject: operation.subject,
+      },
+    })) as ThreadMessage;
+    check();
+    return { message: plainMessage(message) };
+  }
   const threadId = operation.threadId;
   if (operation.action === "message-page") {
     const page = (await invoke("messaging_thread_messages", {
@@ -103,11 +155,19 @@ export async function runMobileMessage(
     };
   }
   if (operation.action !== "message-reply") throw new Error("Unknown messaging operation.");
+  const mail =
+    account.provider === "email" && (operation.cc?.length || operation.bcc?.length)
+      ? {
+          ...(operation.cc?.length ? { cc: operation.cc } : {}),
+          ...(operation.bcc?.length ? { bcc: operation.bcc } : {}),
+        }
+      : undefined;
   const message = (await invoke("messaging_reply", {
     ...args,
     threadId,
     body: operation.body,
     requestId,
+    ...(mail ? { mail } : {}),
   })) as ThreadMessage;
   check();
   return { message: plainMessage(message) };

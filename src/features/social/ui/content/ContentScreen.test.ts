@@ -6,8 +6,21 @@ import type { SocialScreenProps } from "../shell/screens";
 import { ContentScreen } from "./ContentScreen";
 
 // The editor and the media-claim hook have their own tests; this file covers the screen states.
+const editorProps = vi.hoisted(
+  (): {
+    current?: {
+      projectId?: string;
+      projects?: { id: string; name: string }[];
+      onProjectChange?: (projectId: string) => void;
+      draft?: { campaignId?: string; when?: string; scheduledAt?: string };
+    };
+  } => ({}),
+);
 vi.mock("./ContentEditor", () => ({
-  ContentEditor: () => createElement("div", { "data-testid": "editor" }),
+  ContentEditor: (props: NonNullable<typeof editorProps.current>) => {
+    editorProps.current = props;
+    return createElement("div", { "data-testid": "editor" });
+  },
 }));
 vi.mock("../../hooks/useSocialMediaEditor", () => ({
   useSocialMediaEditor: () => ({}),
@@ -76,6 +89,7 @@ beforeEach(() => {
   element = document.createElement("div");
   document.body.append(element);
   root = createRoot(element);
+  editorProps.current = undefined;
   state.data = { snapshot, programs: [], loading: false, refetch: vi.fn() };
   useContentData.mockImplementation(() => ({
     scheduledJobs: [],
@@ -91,13 +105,8 @@ afterEach(() => {
 });
 
 describe("ContentScreen states", () => {
-  it("loads all projects when no project is selected while keeping New post disabled", () => {
-    render(
-      props({
-        projectId: undefined,
-        projects: [{ id: "p1", name: "Acme Web" } as never],
-      }),
-    );
+  it("keeps New post disabled when no project is selected and no projects exist", () => {
+    render(props({ projectId: undefined, projects: [] }));
     expect(useContentData).toHaveBeenLastCalledWith(
       expect.anything(),
       undefined,
@@ -108,6 +117,26 @@ describe("ContentScreen states", () => {
     expect(newPost).toBeDefined();
     expect(newPost!.disabled).toBe(true);
     expect(element.textContent).toContain("Choose a project first.");
+  });
+
+  it("loads all projects and allows creating a post with a project selector in All projects mode", () => {
+    const hostProjects = [
+      { id: "p1", name: "Acme Web" },
+      { id: "p2", name: "Beta App" },
+    ] as never;
+    render(props({ projectId: undefined, projects: hostProjects }));
+    const newPost = buttonWith("New post");
+    expect(newPost).toBeDefined();
+    expect(newPost!.disabled).toBe(false);
+    act(() => newPost!.click());
+    expect(element.querySelector('[data-testid="editor"]')).not.toBeNull();
+    expect(editorProps.current?.projectId).toBe("p1");
+    expect(editorProps.current?.projects).toEqual(hostProjects);
+    expect(editorProps.current?.onProjectChange).toBeTypeOf("function");
+
+    act(() => editorProps.current!.onProjectChange!("p2"));
+    expect(editorProps.current?.projectId).toBe("p2");
+
     act(() => buttonWith("List")?.click());
     expect(element.textContent).toContain("Launch week");
     expect(element.textContent).toContain("Acme Web");
@@ -341,5 +370,62 @@ describe("ContentScreen scheduled range", () => {
     expect(element.textContent).not.toContain("More posts are available");
     act(() => buttonWith("List")?.click());
     expect(buttonWith("Load more")).toBeDefined();
+  });
+
+  it("opens the editor preloaded with shifted scheduledAt when a calendar post is dropped on a future day", () => {
+    vi.useFakeTimers();
+    const now = new Date(2026, 10, 11, 10, 0).getTime(); // Wednesday Nov 11
+    vi.setSystemTime(now);
+    const originalAt = new Date(2026, 10, 11, 14, 30).getTime();
+    const scheduledCampaign = {
+      ...campaign,
+      variants: [
+        { accountId: "x1", text: "Hello", media: [], scheduledAt: originalAt, factIds: [] },
+      ],
+    };
+    const scheduledJob = {
+      ...farJob,
+      scheduledAt: originalAt,
+    };
+    state.data = {
+      snapshot: { ...snapshot, campaigns: [scheduledCampaign] },
+      programs: [],
+      loading: false,
+      refetch: vi.fn(),
+      scheduledJobs: [scheduledJob],
+      scheduledCampaigns: [scheduledCampaign],
+    } as DataState;
+    try {
+      render(props());
+      const entryHost = element.querySelector<HTMLElement>(".content-chip-host")!;
+      // Thursday Nov 12 is index 3 (week starts Monday Nov 9).
+      const thursdayCell = element.querySelectorAll<HTMLElement>(".content-day")[3]!;
+      const dragData = new Map<string, string>();
+      const makeDragEvent = (type: string) => {
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(event, "dataTransfer", {
+          value: {
+            effectAllowed: "",
+            dropEffect: "",
+            setData: (key: string, val: string) => dragData.set(key, val),
+            getData: (key: string) => dragData.get(key) ?? "",
+          },
+        });
+        return event;
+      };
+      act(() => {
+        entryHost.dispatchEvent(makeDragEvent("dragstart"));
+      });
+      act(() => {
+        thursdayCell.dispatchEvent(makeDragEvent("dragover"));
+        thursdayCell.dispatchEvent(makeDragEvent("drop"));
+      });
+      expect(element.querySelector('[data-testid="editor"]')).not.toBeNull();
+      expect(editorProps.current?.draft?.campaignId).toBe("c1");
+      expect(editorProps.current?.draft?.when).toBe("later");
+      expect(editorProps.current?.draft?.scheduledAt).toBe("2026-11-12T14:30");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

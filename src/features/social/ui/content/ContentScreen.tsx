@@ -94,6 +94,7 @@ export function ContentScreen({
   const reviewId = programReview?.scope === reviewScope ? programReview.id : undefined;
   const [inspected, setInspected] = useState<{ scope: string; id: string }>();
   const inspectedId = inspected?.scope === reviewScope ? inspected.id : undefined;
+  const [pickedProject, setPickedProject] = useState<{ scope: string; id: string }>();
   const [seenTarget, setSeenTarget] = useState<unknown>();
   const editor = useSocialMediaEditor(client);
   const [initialView] = useState<ContentView>(() => ({
@@ -116,6 +117,8 @@ export function ContentScreen({
     }));
   const workspace = useContentDraft(client, projectId);
   const { draft, setDraft, open, setOpen, notice, setNotice, dirty } = workspace;
+  const hasProjects = Boolean(projects && projects.length > 0);
+  const canCreatePost = Boolean(projectId) || hasProjects;
 
   const parsedTarget = parseContentTarget(target);
   if (target !== seenTarget) {
@@ -129,7 +132,7 @@ export function ContentScreen({
       setInspected(undefined);
     }
     if (parsedTarget?.openNew) {
-      if (projectId) {
+      if (canCreatePost) {
         setNotice(undefined);
         if (!dirty) workspace.loadDraft(emptyDraft());
         setOpen(true);
@@ -162,7 +165,7 @@ export function ContentScreen({
     ? new Map(projects.map((project) => [project.id, project.name]))
     : undefined;
 
-  const newGate: ActionGate = !projectId
+  const newGate: ActionGate = !canCreatePost
     ? { disabled: true, disabledReason: t("Choose a project first.") }
     : !snapshot
       ? { disabled: true, disabledReason: t("Loading accounts…") }
@@ -179,7 +182,7 @@ export function ContentScreen({
       : undefined;
 
   const openNew = (day?: number) => {
-    if (!projectId) {
+    if (!canCreatePost) {
       setNotice({ tone: "warning", text: t("Choose a project first.") });
       return;
     }
@@ -210,6 +213,36 @@ export function ContentScreen({
     }
     setNotice(undefined);
     workspace.loadDraft(draftFromCampaign(campaign, accounts));
+    setOpen(true);
+  };
+  const moveToDay = (campaignId: string, day: number) => {
+    if (dirty) {
+      setNotice({
+        tone: "warning",
+        text: t("Finish the post you are writing first, or discard it."),
+      });
+      return;
+    }
+    const campaign = findCampaign(campaignId);
+    if (!campaign) return;
+    const baseDraft = draftFromCampaign(campaign, accounts);
+    const originalAt =
+      campaign.variants[0]?.scheduledAt ??
+      allJobs.find((job) => job.kind === "publish" && job.campaignId === campaignId)?.scheduledAt;
+    const source = originalAt ? new Date(originalAt) : undefined;
+    const hours = source && Number.isFinite(source.getTime()) ? source.getHours() : 9;
+    const minutes = source && Number.isFinite(source.getTime()) ? source.getMinutes() : 0;
+    const targetDate = new Date(day);
+    targetDate.setHours(hours, minutes, 0, 0);
+    const now = Date.now();
+    const nextMinute = (Math.floor(now / 60_000) + 1) * 60_000;
+    const shifted = Math.max(targetDate.getTime(), nextMinute);
+    setNotice(undefined);
+    workspace.loadDraft({
+      ...baseDraft,
+      when: "later",
+      scheduledAt: localDateTimeInput(shifted),
+    });
     setOpen(true);
   };
   const openInspector = (campaignId: string) => {
@@ -290,8 +323,16 @@ export function ContentScreen({
 
   const inspectedCampaign = inspectedId ? findCampaign(inspectedId) : undefined;
   const showingInspector = Boolean(inspectedId) && !data.error && !loading;
+  const validPickedProject =
+    pickedProject?.scope === reviewScope &&
+    projects?.some((project) => project.id === pickedProject.id)
+      ? pickedProject.id
+      : undefined;
   const editorProjectId =
-    projectId ?? (draft.campaignId ? findCampaign(draft.campaignId)?.projectIds[0] : undefined);
+    projectId ??
+    (draft.campaignId ? findCampaign(draft.campaignId)?.projectIds[0] : undefined) ??
+    validPickedProject ??
+    projects?.[0]?.id;
 
   return (
     <section className="content-screen">
@@ -428,6 +469,7 @@ export function ContentScreen({
             campaign={inspectedCampaign}
             jobs={allJobs}
             accounts={accounts}
+            capabilities={snapshot?.capabilities}
             policies={snapshot?.policies}
             hostState={snapshot?.campaignStates?.[inspectedCampaign.id]}
             hostLock={snapshot?.campaignLocks?.[inspectedCampaign.id]}
@@ -440,7 +482,7 @@ export function ContentScreen({
           />
         ) : (
           <div className="content-inspector">
-            <div className="content-inspector-header">
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-3">
               <Button
                 variant="ghost"
                 size="sm"
@@ -510,6 +552,7 @@ export function ContentScreen({
               entries={entries}
               onPickDay={(day) => openNew(day)}
               onOpen={openInspector}
+              onMoveToDay={moveToDay}
             />
           )}
         </>
@@ -536,6 +579,12 @@ export function ContentScreen({
           editor={editor}
           snapshot={snapshot}
           projectId={editorProjectId}
+          projects={!projectId ? projects : undefined}
+          onProjectChange={
+            !projectId && !draft.campaignId
+              ? (nextId) => setPickedProject({ scope: reviewScope, id: nextId })
+              : undefined
+          }
           shell={shellState}
           draft={draft}
           onDraft={setDraft}

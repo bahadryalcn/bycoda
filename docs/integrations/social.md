@@ -14,17 +14,20 @@ creates a blank vault; repair storage or restore the correct key before retrying
 
 ## Screens
 
-The Social workspace has six screens. The shell keeps the AI stop control and the
-connection/project filters visible on each of them.
+The Social workspace has eight sections in navigation order. The shell bar keeps the AI stop
+control, connection/project filters (including `All projects`), and `Cmd/Ctrl+K` Quick Jump
+visible across them.
 
-| Screen         | Purpose                                                                                                                                                                  |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Command        | Attention queue, "Waiting for you" items that need the owner (browser checkpoints, approvals), activity feed, AI stop and resume.                                        |
-| Content        | Drafts and approved content for each account, with a Repeat control for recurring publication and AI programs.                                                           |
-| Live streaming | OBS setup, going live on Social accounts, and TikTok LIVE intake for this computer; see [Live streaming](../guides/live-stream.md).                                      |
-| Audience       | People, lists, segments, capture rules, sequences and enrollments, the person panel (handles, interactions, consent record, delete and export), and import.              |
-| Inbox          | Unified conversations and comments across accounts, with status, timeline, reply options and auto-refresh.                                                               |
-| Accounts       | Connections, account type and driver, per-account permissions, the autonomy policy, the browser section (visibility, live view, NEEDS_HUMAN), and the AI model settings. |
+| Screen              | Purpose                                                                                                                                                                        |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Command             | Control Room overview: AI command bar, clickable KPIs, Next posts, Accounts health, "Waiting for you" items needing the owner (browser checkpoints, approvals), activity feed. |
+| Content             | All-projects support, multi-channel calendar/list, full 2-column Post Inspector, Published view, and repeating programs.                                                       |
+| Inbox               | Unified conversations and comments (`All` / `Comments` / `Messages` / `Mentions`), flat or `By post` grouping with comment post context, and the unified `Automations` view.   |
+| Analytics           | 7-, 30-, and 90-day delivery and live platform metrics, daily trend, platform breakdown, and posts table.                                                                      |
+| Audience            | People, lists, segments, capture rules, sequences and enrollments, the person panel (handles, interactions, consent record, delete and export), and import.                    |
+| Google AI Ultra     | Studio creative generation workspace inside Social.                                                                                                                            |
+| Live streaming      | OBS setup, going live on Social accounts, and TikTok LIVE intake for this computer; see [Live streaming](../guides/live-stream.md).                                            |
+| Accounts & Settings | Connections, account type and driver, per-account permissions, the autonomy policy, the browser section (visibility, live view, NEEDS_HUMAN), and the AI model settings.       |
 
 When the browser queue cannot refresh, Command shows the failure with a retry if the last list was empty.
 

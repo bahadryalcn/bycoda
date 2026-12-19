@@ -10,14 +10,20 @@ import {
 import { loadRecents } from "../../projects/public/recents";
 import { statFilesSettled } from "../../../platform/tauri/fs";
 import { IS_LINUX, IS_MAC, IS_WIN } from "../../../platform/tauri/platform";
-import { isEqualOrInside } from "../../../shared/lib/paths";
+import { isEqualOrInside, isMsysWindowsPath } from "../../../shared/lib/paths";
 
 const WINDOWS_DRIVE = /^[A-Za-z]:[\\/]/;
 
 /** A plain path in the other operating system's form, so it cannot be on this computer. */
 export function isForeignOsLocalPath(path: string): boolean {
   if (path.startsWith("remote://")) return false;
-  if (IS_WIN) return path.startsWith("/") && !path.startsWith("//") && !/^\/[A-Za-z]:\//.test(path);
+  if (IS_WIN)
+    return (
+      path.startsWith("/") &&
+      !path.startsWith("//") &&
+      !/^\/[A-Za-z]:\//.test(path) &&
+      !isMsysWindowsPath(path)
+    );
   if (IS_MAC || IS_LINUX) return WINDOWS_DRIVE.test(path);
   return false;
 }

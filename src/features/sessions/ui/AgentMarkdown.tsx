@@ -69,8 +69,11 @@ import { useCodeHighlightPlugin } from "../../files/public/useCodeHighlightPlugi
 import { createLazyMermaidPlugin } from "../../files/public/mermaidPlugin";
 import {
   displayPath,
+  isBareWebUrl,
   isEmailAddress,
   isExtensionlessFileName,
+  isMsysWindowsPath,
+  isWindowsWorkspacePath,
   pathKey,
 } from "../../../shared/lib/paths";
 import { useWorkspaceFileResolver } from "../model/reactiveReads";
@@ -91,7 +94,7 @@ import { resolveFileOpenRequest } from "../../files/public/fileIndex";
 import { chatPathInfo } from "../../files/public/chatPathChecks";
 import { isForeignOsLocalPath, resolveCrossMachinePath } from "../../files/public/crossMachinePath";
 import { leafName } from "../../files/public/fileName";
-import { isKnownFileType } from "../../../shared/lib/fileReferenceKind";
+import { FILE_LOCATION_SUFFIX, isKnownFileType } from "../../../shared/lib/fileReferenceKind";
 import { detectMarkdownDirection } from "../../../shared/lib/text/markdownDirection";
 import {
   FileReferenceBody,
@@ -453,9 +456,11 @@ function MarkdownLink({
           ? undefined
           : /^https?:\/\//i.test(href)
             ? () => openWorkspaceUrl(cwd, href, sessionId)
-            : /^mailto:/i.test(href)
-              ? () => openExternal(href)
-              : undefined;
+            : isBareWebUrl(href)
+              ? () => openWorkspaceUrl(cwd, `https://${href.trim()}`, sessionId)
+              : /^mailto:/i.test(href)
+                ? () => openExternal(href)
+                : undefined;
         if (open) {
           setLinkError(undefined);
           void open().catch((error: unknown) => {
@@ -659,8 +664,9 @@ function MarkdownCode({ children, className, node, onContextMenu, ...props }: Ma
       candidate && verified && candidate.path === verified.path
         ? { ...candidate, path: verified.resolvedPath }
         : undefined;
+    const msysOnWindows = isMsysWindowsPath(trimmed) && isWindowsWorkspacePath(cwd);
     const file =
-      knownFile && !trimmed.startsWith("/") && !foreignPath
+      knownFile && (!trimmed.startsWith("/") || msysOnWindows) && !foreignPath
         ? resolveFile(text, cwd)
         : (verifiedFile ?? (knownFile && foreignPath ? candidate : undefined));
     const fileIsDir =
@@ -2221,7 +2227,7 @@ function inlineFileName(value: string): string | undefined {
   if (isEmailAddress(text)) return undefined;
   if (/^\/[\p{L}\p{N}_-]+$/u.test(text)) return undefined;
 
-  const withoutLocation = text.replace(/(?::\d+(?::\d+)?|#L\d+(?:-L\d+)?)$/, "");
+  const withoutLocation = text.replace(FILE_LOCATION_SUFFIX, "");
   const fileName = withoutLocation.split(/[/\\]/).filter(Boolean).pop();
   if (!fileName) return undefined;
 

@@ -12,7 +12,7 @@ export type CalendarEntry = {
   id: string;
   campaignId: string;
   at: number;
-  status: SocialJob["status"];
+  status: SocialJob["status"] | "draft";
   accountId: string;
   platform: SocialPlatform | undefined;
   platforms?: SocialPlatform[];
@@ -174,4 +174,41 @@ export function isToday(day: number, now: number): boolean {
 /** The first `max` entries of a month cell and how many more the cell holds. */
 export function splitMonthEntries<T>(entries: T[], max: number): { shown: T[]; more: number } {
   return { shown: entries.slice(0, max), more: Math.max(0, entries.length - max) };
+}
+
+const QUEUE_SLOT_HOURS = [9, 13, 18] as const;
+const QUEUE_LEAD_MS = 15 * 60_000;
+const QUEUE_CONFLICT_MS = 30 * 60_000;
+const QUEUE_SEARCH_DAYS = 365;
+
+/**
+ * Next open local posting slot (09:00, 13:00, or 18:00) at least 15 minutes after `now`,
+ * skipping any slot that already has a queued job within 30 minutes.
+ */
+export function nextQueueSlot(
+  scheduledJobs: readonly SocialJob[],
+  now: number = Date.now(),
+): number {
+  const earliest = now + QUEUE_LEAD_MS;
+  const queuedTimes = scheduledJobs
+    .filter(
+      (job) =>
+        job.status === "queued" &&
+        (job.kind === undefined || job.kind === "publish") &&
+        Number.isFinite(job.scheduledAt),
+    )
+    .map((job) => job.scheduledAt);
+  const base = new Date(earliest);
+  const year = base.getFullYear();
+  const month = base.getMonth();
+  const day = base.getDate();
+  for (let offset = 0; offset < QUEUE_SEARCH_DAYS; offset += 1) {
+    for (const hour of QUEUE_SLOT_HOURS) {
+      const slot = new Date(year, month, day + offset, hour, 0, 0, 0).getTime();
+      if (slot < earliest) continue;
+      if (queuedTimes.some((at) => Math.abs(at - slot) <= QUEUE_CONFLICT_MS)) continue;
+      return slot;
+    }
+  }
+  return new Date(year, month, day + QUEUE_SEARCH_DAYS, QUEUE_SLOT_HOURS[0], 0, 0, 0).getTime();
 }

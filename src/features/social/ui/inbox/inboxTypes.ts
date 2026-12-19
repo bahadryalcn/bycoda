@@ -79,6 +79,6 @@ export type InboxFilterState = {
   query: string;
 };
 
-export type InboxKindTab = "all" | "comment" | "message";
+export type InboxKindTab = "all" | "comment" | "message" | "mention";
 export type InboxGroupMode = "all" | "by_post";
 export type InboxView = "inbox" | "automations";

@@ -1,6 +1,8 @@
+import { Badge } from "../../../../shared/ui/Badge";
 import { InlineError } from "../../../../shared/ui/InlineError";
 import { surfaceAttributes } from "../../../../shared/ui/Surface";
 import { Heading } from "../../../../shared/ui/Heading";
+import { Text } from "../../../../shared/ui/Text";
 import { useRef, useState } from "react";
 import { t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
@@ -38,7 +40,7 @@ import { AutonomySettings } from "./AutonomySettings";
 import { BrowserSettings } from "./BrowserSettings";
 import { ReplyRules } from "./ReplyRules";
 import { AccountStatusMark } from "./AccountStatusMark";
-import { accountHealth } from "./accountsModel";
+import { accountHealth, accountModeText } from "./accountsModel";
 import { useAccountWrite } from "./useAccountWrite";
 import { XApiSettings } from "./platform/XApiSettings";
 import { XAccountActions } from "./platform/XAccountActions";
@@ -208,14 +210,33 @@ export function AccountDetail({
     <div className="social-accounts-screen social-detail">
       <div className="social-detail-status">
         <PlatformMark platform={account.platform} size="lg" />
+        <Badge size="sm" tone="neutral">
+          {accountModeText(account)}
+        </Badge>
         {/* The sheet title names the account; health shows only when it needs attention. */}
         {browserNeedsRetry || health.status !== "ok" ? (
-          <AccountStatusMark
-            status={browserNeedsRetry || health.status === "ok" ? "warn" : health.status}
-            label={browserNeedsRetry ? t("Connection needs a retry") : health.text}
-          />
+          <>
+            <AccountStatusMark
+              status={browserNeedsRetry || health.status === "ok" ? "warn" : health.status}
+              label={browserNeedsRetry ? t("Connection needs a retry") : health.text}
+            />
+            <Text
+              size="caption"
+              tone={health.status === "error" && !browserNeedsRetry ? "danger" : "warning"}
+              weight="medium"
+            >
+              {browserNeedsRetry ? t("Connection needs a retry") : health.text}
+            </Text>
+          </>
         ) : null}
-        {account.paused ? <AccountStatusMark status="paused" label={t("Paused")} /> : null}
+        {account.paused ? (
+          <>
+            <AccountStatusMark status="paused" label={t("Paused")} />
+            <Text size="caption" tone="warning">
+              {t("Paused")}
+            </Text>
+          </>
+        ) : null}
         <Button
           ref={menuTrigger}
           className="social-detail-menu"
@@ -293,6 +314,76 @@ export function AccountDetail({
         onChanged={onChanged}
         onBrowserStatusChange={setBrowserStatus}
       />
+      <section
+        {...surfaceAttributes({ frame: "pane", edge: "block-start" }, "social-card")}
+        aria-label={t("Account settings")}
+      >
+        <Heading size="item">{t("Account settings")}</Heading>
+        <Disclosure
+          summary={
+            <span className="social-detail-topic">
+              <Shield className="icon-sm" aria-hidden />
+              {t("Who can use this account")}
+            </span>
+          }
+          variant="row"
+        >
+          <AccountPermissions
+            client={client}
+            account={account}
+            projects={projects}
+            disabled={disabled}
+            onChanged={onChanged}
+          />
+        </Disclosure>
+        <Disclosure
+          summary={
+            <span className="social-detail-topic">
+              <SlidersHorizontal className="icon-sm" aria-hidden />
+              {t("Autonomy")}
+            </span>
+          }
+          variant="row"
+        >
+          <AutonomySettings
+            client={client}
+            account={account}
+            disabled={disabled}
+            onChanged={onChanged}
+          />
+        </Disclosure>
+        {account.connection === "browser" ? (
+          <Disclosure
+            summary={
+              <span className="social-detail-topic">
+                <Globe className="icon-sm" aria-hidden />
+                {t("Browser")}
+              </span>
+            }
+            variant="row"
+            defaultOpen={needsHuman === true}
+          >
+            <BrowserSettings
+              client={client}
+              accountId={account.id}
+              accountName={account.name}
+              needsHuman={needsHuman === true}
+              disabled={disabled}
+            />
+          </Disclosure>
+        ) : null}
+        <Disclosure
+          summary={
+            <span className="social-detail-topic">
+              <MessageSquare className="icon-sm" aria-hidden />
+              {t("Reply rules")}
+            </span>
+          }
+          variant="row"
+        >
+          <ReplyRules client={client} account={account} projects={projects} disabled={disabled} />
+        </Disclosure>
+      </section>
       {hasPlatformTools ? (
         <section
           {...surfaceAttributes({ frame: "pane", edge: "block-start" }, "social-card")}
@@ -506,76 +597,6 @@ export function AccountDetail({
           ) : null}
         </section>
       ) : null}
-      <section
-        {...surfaceAttributes({ frame: "pane", edge: "block-start" }, "social-card")}
-        aria-label={t("Account settings")}
-      >
-        <Heading size="item">{t("Account settings")}</Heading>
-        <Disclosure
-          summary={
-            <span className="social-detail-topic">
-              <Shield className="icon-sm" aria-hidden />
-              {t("Who can use this account")}
-            </span>
-          }
-          variant="row"
-        >
-          <AccountPermissions
-            client={client}
-            account={account}
-            projects={projects}
-            disabled={disabled}
-            onChanged={onChanged}
-          />
-        </Disclosure>
-        <Disclosure
-          summary={
-            <span className="social-detail-topic">
-              <SlidersHorizontal className="icon-sm" aria-hidden />
-              {t("Autonomy")}
-            </span>
-          }
-          variant="row"
-        >
-          <AutonomySettings
-            client={client}
-            account={account}
-            disabled={disabled}
-            onChanged={onChanged}
-          />
-        </Disclosure>
-        {account.connection === "browser" ? (
-          <Disclosure
-            summary={
-              <span className="social-detail-topic">
-                <Globe className="icon-sm" aria-hidden />
-                {t("Browser")}
-              </span>
-            }
-            variant="row"
-            defaultOpen={needsHuman === true}
-          >
-            <BrowserSettings
-              client={client}
-              accountId={account.id}
-              accountName={account.name}
-              needsHuman={needsHuman === true}
-              disabled={disabled}
-            />
-          </Disclosure>
-        ) : null}
-        <Disclosure
-          summary={
-            <span className="social-detail-topic">
-              <MessageSquare className="icon-sm" aria-hidden />
-              {t("Reply rules")}
-            </span>
-          }
-          variant="row"
-        >
-          <ReplyRules client={client} account={account} projects={projects} disabled={disabled} />
-        </Disclosure>
-      </section>
       {confirmation.dialog}
     </div>
   );

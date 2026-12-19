@@ -339,7 +339,7 @@ describe("buildClaudeSpawnArgs", () => {
           hooks: [{ type: "command", command: bykitCommand }],
         },
         {
-          matcher: "Bash",
+          matcher: "Bash|PowerShell",
           hooks: [{ type: "command", command: bycodaCommand }],
         },
       ],

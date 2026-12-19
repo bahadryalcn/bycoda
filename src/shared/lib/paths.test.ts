@@ -151,11 +151,23 @@ describe("workspace file references", () => {
   it.each([
     ["main.ts:12", "/repo", "/repo/main.ts", { line: 12 }],
     ["main.ts:12:3", "/repo", "/repo/main.ts", { line: 12, column: 3 }],
+    ["main.ts:12-25", "/repo", "/repo/main.ts", { line: 12 }],
+    ["src/main.ts:12:3-15:8", "/repo", "/repo/src/main.ts", { line: 12, column: 3 }],
     ["main.ts:12#heading", "/repo", "/repo/main.ts", { line: 12 }],
     [".gitignore:2", "/repo", "/repo/.gitignore", { line: 2 }],
     ["Dockerfile:4", "/repo", "/repo/Dockerfile", { line: 4 }],
     ["src/main.ts:12:3", "/repo", "/repo/src/main.ts", { line: 12, column: 3 }],
     ["./docs/My%20Guide.md#L7-L9", "/repo", "/repo/docs/My Guide.md", { line: 7 }],
+    ["./docs/My%20Guide.md#L7-9", "/repo", "/repo/docs/My Guide.md", { line: 7 }],
+    ["./docs/My%20Guide.md#L7:4", "/repo", "/repo/docs/My Guide.md", { line: 7, column: 4 }],
+    ["/g/Projects/app/main.ts:12-20", "G:/Projects/app", "G:/Projects/app/main.ts", { line: 12 }],
+    [
+      "/g/Projects/app/main.ts:12-20",
+      "remote://win/G:/Projects/app",
+      "remote://win/G:/Projects/app/main.ts",
+      { line: 12 },
+    ],
+    ["/g/Projects/app/main.ts:12", "/repo", "/g/Projects/app/main.ts", { line: 12 }],
     ["C:\\repo\\main.ts:4", "C:/repo", "C:/repo/main.ts", { line: 4 }],
     ["file:///C:/My%20Project/main.ts#L2", "C:/repo", "C:/My Project/main.ts", { line: 2 }],
     ["file://localhost/repo/main.ts:2", "/repo", "/repo/main.ts", { line: 2 }],
@@ -175,6 +187,8 @@ describe("workspace file references", () => {
 
   it.each([
     "https://example.com/src/main.ts",
+    "www.example.com",
+    "www.example.com/docs/guide.html",
     "//example.com/main.ts",
     "/%2Fhost/share/file.md",
     "/%5Chost/share/file.md",

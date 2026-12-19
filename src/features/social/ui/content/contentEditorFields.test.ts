@@ -303,3 +303,40 @@ it("keeps delayed media in its original workspace without replacing edits after 
   expect(workspace.draft.text).toBe("Project B");
   expect(workspace.draft.media).toEqual([]);
 });
+
+describe("ContentEditorFields Next open slot", () => {
+  it("fills scheduledAt with the next open queue slot when Later is selected", () => {
+    vi.useFakeTimers();
+    const now = new Date(2026, 10, 10, 8, 0, 0, 0).getTime();
+    vi.setSystemTime(now);
+    try {
+      const busyNine = {
+        id: "j-9",
+        kind: "publish",
+        status: "queued",
+        scheduledAt: new Date(2026, 10, 10, 9, 0, 0, 0).getTime(),
+      };
+      render(
+        { when: "later", scheduledAt: "" },
+        { snapshot: { ...snapshotOf([x]), jobs: [busyNine] } as never },
+      );
+      const slotButton = [...element.querySelectorAll<HTMLButtonElement>("button")].find(
+        (button) => button.textContent?.trim() === "Next open slot",
+      );
+      expect(slotButton).toBeDefined();
+      act(() => slotButton!.click());
+      expect(onDraft).toHaveBeenCalledWith(
+        expect.objectContaining({ scheduledAt: "2026-11-10T13:00" }),
+      );
+
+      // Hidden when locked.
+      render({ when: "later", scheduledAt: "" }, { locked: "Already scheduled." });
+      const lockedSlotButton = [...element.querySelectorAll<HTMLButtonElement>("button")].find(
+        (button) => button.textContent?.trim() === "Next open slot",
+      );
+      expect(lockedSlotButton).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

@@ -250,6 +250,638 @@ export function buildPlatformBars(input: {
     .sort((left, right) => right.value - left.value || left.label.localeCompare(right.label));
 }
 
+export type PostEngagementMetrics = {
+  views?: number;
+  reach?: number;
+  impressions?: number;
+  likes?: number;
+  comments?: number;
+  shares?: number;
+};
+
+export type AccountPlatformMetrics = {
+  accountId: string;
+  accountName: string;
+  platform: SocialPlatform;
+  views?: number;
+  reach?: number;
+  impressions?: number;
+  likes?: number;
+  comments?: number;
+  shares?: number;
+  followers?: number;
+  byPostId: Record<string, PostEngagementMetrics>;
+};
+
+export type PlatformMetricsFailure = {
+  accountId: string;
+  accountName: string;
+  platform: SocialPlatform;
+  error: string;
+};
+
+export type PlatformMetricsEntryInput = {
+  account: Pick<SocialAccount, "id" | "name" | "platform">;
+  payload?: unknown;
+  error?: string;
+};
+
+export type NormalizedPlatformMetrics = {
+  accounts: AccountPlatformMetrics[];
+  failures: PlatformMetricsFailure[];
+  totals: {
+    views?: number;
+    reach?: number;
+    impressions?: number;
+    viewsOrReach?: number;
+    likes?: number;
+    comments?: number;
+    shares?: number;
+    followers?: number;
+  };
+  byPostId: Record<string, PostEngagementMetrics>;
+  hasAnyMetric: boolean;
+};
+
+export type AnalyticsRpcRequest = {
+  action: "instagram.insights" | "facebook.insights.read" | "tiktok.analytics.read" | "x.insights";
+  input: Record<string, unknown>;
+};
+
+const RESERVED_PAYLOAD_KEYS = new Set([
+  "source",
+  "metrics",
+  "posts",
+  "daily",
+  "profile",
+  "coverage",
+  "unavailable",
+  "byPostId",
+  "postMetrics",
+  "next",
+  "period",
+]);
+
+const ACCOUNT_METRIC_KEYS = new Set([
+  "views",
+  "view_count",
+  "video_views",
+  "postViews",
+  "page_media_view",
+  "reach",
+  "page_total_media_view_unique",
+  "impressions",
+  "page_impressions",
+  "likes",
+  "like_count",
+  "page_post_engagements",
+  "comments",
+  "comment_count",
+  "replies",
+  "shares",
+  "share_count",
+  "retweets",
+  "quote_tweets",
+  "followers",
+  "follower_count",
+  "followers_count",
+  "totalFollowers",
+  "page_fans",
+  "page_follows",
+  "accounts_engaged",
+  "total_interactions",
+  "saves",
+  "profile_links_taps",
+  "follows_and_unfollows",
+]);
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+/** Parses finite non-negative numbers and compact formatted counts (e.g. "1.2K", "3,400"). */
+function parseMetricCount(value: unknown): number | undefined {
+  if (typeof value === "number") {
+    return Number.isFinite(value) && value >= 0 ? value : undefined;
+  }
+  if (typeof value !== "string") return undefined;
+  const cleaned = value.trim().replace(/[,\s]/g, "");
+  const match = /^(\d+(?:\.\d+)?)([KMB])?$/i.exec(cleaned);
+  if (!match) return undefined;
+  const base = Number(match[1]);
+  if (!Number.isFinite(base) || base < 0) return undefined;
+  const suffix = match[2]?.toUpperCase();
+  const multiplier =
+    suffix === "B" ? 1_000_000_000 : suffix === "M" ? 1_000_000 : suffix === "K" ? 1_000 : 1;
+  const result = Math.round(base * multiplier);
+  return Number.isFinite(result) ? result : undefined;
+}
+
+function addOptional(left: number | undefined, right: number | undefined): number | undefined {
+  if (left === undefined) return right;
+  if (right === undefined) return left;
+  return left + right;
+}
+
+function mergePostMetrics(
+  base: PostEngagementMetrics | undefined,
+  incoming: PostEngagementMetrics,
+  mode: "replace" | "sum" = "replace",
+): PostEngagementMetrics {
+  if (!base) return { ...incoming };
+  if (mode === "sum") {
+    return {
+      ...(addOptional(base.views, incoming.views) !== undefined
+        ? { views: addOptional(base.views, incoming.views) }
+        : {}),
+      ...(addOptional(base.reach, incoming.reach) !== undefined
+        ? { reach: addOptional(base.reach, incoming.reach) }
+        : {}),
+      ...(addOptional(base.impressions, incoming.impressions) !== undefined
+        ? { impressions: addOptional(base.impressions, incoming.impressions) }
+        : {}),
+      ...(addOptional(base.likes, incoming.likes) !== undefined
+        ? { likes: addOptional(base.likes, incoming.likes) }
+        : {}),
+      ...(addOptional(base.comments, incoming.comments) !== undefined
+        ? { comments: addOptional(base.comments, incoming.comments) }
+        : {}),
+      ...(addOptional(base.shares, incoming.shares) !== undefined
+        ? { shares: addOptional(base.shares, incoming.shares) }
+        : {}),
+    };
+  }
+  return {
+    views: incoming.views ?? base.views,
+    reach: incoming.reach ?? base.reach,
+    impressions: incoming.impressions ?? base.impressions,
+    likes: incoming.likes ?? base.likes,
+    comments: incoming.comments ?? base.comments,
+    shares: incoming.shares ?? base.shares,
+  };
+}
+
+function hasPostMetric(metrics: PostEngagementMetrics): boolean {
+  return (
+    metrics.views !== undefined ||
+    metrics.reach !== undefined ||
+    metrics.impressions !== undefined ||
+    metrics.likes !== undefined ||
+    metrics.comments !== undefined ||
+    metrics.shares !== undefined
+  );
+}
+
+function extractFlatPostMetrics(
+  record: Record<string, unknown>,
+): PostEngagementMetrics | undefined {
+  const views = parseMetricCount(
+    record.views ?? record.view_count ?? record.video_views ?? record.postViews,
+  );
+  const reach = parseMetricCount(record.reach);
+  const impressions = parseMetricCount(record.impressions);
+  const likes = parseMetricCount(record.likes ?? record.like_count);
+  const comments = parseMetricCount(record.comments ?? record.comment_count ?? record.replies);
+  const retweets = parseMetricCount(record.retweets);
+  const quoteTweets = parseMetricCount(record.quote_tweets);
+  const shares =
+    parseMetricCount(record.shares ?? record.share_count) ?? addOptional(retweets, quoteTweets);
+  const metrics: PostEngagementMetrics = {
+    ...(views !== undefined ? { views } : {}),
+    ...(reach !== undefined ? { reach } : {}),
+    ...(impressions !== undefined ? { impressions } : {}),
+    ...(likes !== undefined ? { likes } : {}),
+    ...(comments !== undefined ? { comments } : {}),
+    ...(shares !== undefined ? { shares } : {}),
+  };
+  return hasPostMetric(metrics) ? metrics : undefined;
+}
+
+function extractPostMetrics(value: unknown): PostEngagementMetrics | undefined {
+  const record = asRecord(value);
+  if (!record) return undefined;
+
+  let merged = extractFlatPostMetrics(record);
+
+  const nestedMetrics = asRecord(record.metrics);
+  if (nestedMetrics) {
+    const nested = extractFlatPostMetrics(nestedMetrics);
+    if (nested) merged = mergePostMetrics(merged, nested, "replace");
+  }
+
+  if (Array.isArray(record.buckets)) {
+    let bucketTotals: PostEngagementMetrics | undefined;
+    for (const entry of record.buckets) {
+      const bucket = asRecord(entry);
+      const bucketMetrics = asRecord(bucket?.metrics);
+      const parsed = bucketMetrics ? extractFlatPostMetrics(bucketMetrics) : undefined;
+      if (parsed) bucketTotals = mergePostMetrics(bucketTotals, parsed, "sum");
+    }
+    if (bucketTotals) merged = mergePostMetrics(merged, bucketTotals, "replace");
+  }
+
+  return merged && hasPostMetric(merged) ? merged : undefined;
+}
+
+function extractSeriesValue(entry: unknown, takeLatest: boolean): number | undefined {
+  const direct = parseMetricCount(entry);
+  if (direct !== undefined) return direct;
+  const record = asRecord(entry);
+  if (!record) return undefined;
+  const explicit = parseMetricCount(record.value ?? record.displayValue);
+  if (explicit !== undefined) return explicit;
+  const list = Array.isArray(record.points)
+    ? record.points
+    : Array.isArray(record.values)
+      ? record.values
+      : undefined;
+  if (!list || list.length === 0) return undefined;
+  const numbers: number[] = [];
+  for (const item of list) {
+    const point = asRecord(item);
+    const amount = parseMetricCount(point ? point.value : item);
+    if (amount !== undefined) numbers.push(amount);
+  }
+  if (numbers.length === 0) return undefined;
+  return takeLatest ? numbers[numbers.length - 1] : numbers.reduce((sum, item) => sum + item, 0);
+}
+
+function assignAccountMetric(
+  target: AccountPlatformMetrics,
+  key: string,
+  value: number | undefined,
+): void {
+  if (value === undefined) return;
+  switch (key) {
+    case "views":
+    case "view_count":
+    case "video_views":
+    case "postViews":
+    case "page_media_view":
+      target.views ??= value;
+      break;
+    case "reach":
+    case "page_total_media_view_unique":
+      target.reach ??= value;
+      break;
+    case "impressions":
+    case "page_impressions":
+      target.impressions ??= value;
+      break;
+    case "likes":
+    case "like_count":
+    case "page_post_engagements":
+      target.likes ??= value;
+      break;
+    case "comments":
+    case "comment_count":
+    case "replies":
+      target.comments ??= value;
+      break;
+    case "shares":
+    case "share_count":
+    case "retweets":
+      target.shares ??= value;
+      break;
+    case "followers":
+    case "follower_count":
+    case "followers_count":
+    case "totalFollowers":
+    case "page_fans":
+    case "page_follows":
+      target.followers ??= value;
+      break;
+  }
+}
+
+function ingestPostMap(
+  source: Record<string, unknown>,
+  target: Record<string, PostEngagementMetrics>,
+  skipReserved: boolean,
+): void {
+  for (const [postId, raw] of Object.entries(source)) {
+    if (!postId) continue;
+    if (skipReserved && (RESERVED_PAYLOAD_KEYS.has(postId) || ACCOUNT_METRIC_KEYS.has(postId))) {
+      continue;
+    }
+    const parsed = extractPostMetrics(raw);
+    if (parsed) {
+      target[postId] = mergePostMetrics(target[postId], parsed, "replace");
+    }
+  }
+}
+
+function normalizeSingleAccountPayload(
+  account: Pick<SocialAccount, "id" | "name" | "platform">,
+  payload: unknown,
+): AccountPlatformMetrics {
+  const result: AccountPlatformMetrics = {
+    accountId: account.id,
+    accountName: account.name,
+    platform: account.platform,
+    byPostId: {},
+  };
+  const record = asRecord(payload);
+  if (!record) return result;
+
+  // 1. Direct top-level scalar counts.
+  assignAccountMetric(
+    result,
+    "views",
+    parseMetricCount(record.views ?? record.video_views ?? record.postViews),
+  );
+  assignAccountMetric(result, "reach", parseMetricCount(record.reach));
+  assignAccountMetric(result, "impressions", parseMetricCount(record.impressions));
+  assignAccountMetric(result, "likes", parseMetricCount(record.likes ?? record.like_count));
+  assignAccountMetric(
+    result,
+    "comments",
+    parseMetricCount(record.comments ?? record.comment_count ?? record.replies),
+  );
+  assignAccountMetric(
+    result,
+    "shares",
+    parseMetricCount(record.shares ?? record.share_count ?? record.retweets),
+  );
+  assignAccountMetric(
+    result,
+    "followers",
+    parseMetricCount(
+      record.followers ?? record.follower_count ?? record.followers_count ?? record.totalFollowers,
+    ),
+  );
+
+  // 2. Profile sub-object (X insights / TikTok profile payloads).
+  const profile = asRecord(record.profile);
+  if (profile) {
+    assignAccountMetric(
+      result,
+      "followers",
+      parseMetricCount(profile.followers ?? profile.followers_count ?? profile.follower_count),
+    );
+    assignAccountMetric(result, "likes", parseMetricCount(profile.likes ?? profile.likes_count));
+  }
+
+  // 3. Daily bucket array (X insights daily rollups).
+  if (Array.isArray(record.daily)) {
+    let dailyTotals: PostEngagementMetrics | undefined;
+    for (const entry of record.daily) {
+      const bucket = asRecord(entry);
+      const metrics = asRecord(bucket?.metrics) ?? bucket;
+      const parsed = metrics ? extractFlatPostMetrics(metrics) : undefined;
+      if (parsed) dailyTotals = mergePostMetrics(dailyTotals, parsed, "sum");
+    }
+    if (dailyTotals) {
+      assignAccountMetric(result, "views", dailyTotals.views);
+      assignAccountMetric(result, "reach", dailyTotals.reach);
+      assignAccountMetric(result, "impressions", dailyTotals.impressions);
+      assignAccountMetric(result, "likes", dailyTotals.likes);
+      assignAccountMetric(result, "comments", dailyTotals.comments);
+      assignAccountMetric(result, "shares", dailyTotals.shares);
+    }
+  }
+
+  // 4. `metrics` field: Facebook/TikTok Studio array OR Instagram named-metrics map OR per-post map.
+  if (Array.isArray(record.metrics)) {
+    for (const entry of record.metrics) {
+      const row = asRecord(entry);
+      if (!row) continue;
+      const key =
+        typeof row.name === "string" ? row.name : typeof row.key === "string" ? row.key : undefined;
+      if (!key) continue;
+      const isFollowerMetric =
+        key === "followers" ||
+        key === "follower_count" ||
+        key === "followers_count" ||
+        key === "totalFollowers" ||
+        key === "page_fans" ||
+        key === "page_follows";
+      assignAccountMetric(result, key, extractSeriesValue(row, isFollowerMetric));
+    }
+  } else {
+    const metricsRecord = asRecord(record.metrics);
+    if (metricsRecord) {
+      for (const [key, val] of Object.entries(metricsRecord)) {
+        if (ACCOUNT_METRIC_KEYS.has(key)) {
+          const isFollowerMetric =
+            key === "followers" ||
+            key === "follower_count" ||
+            key === "followers_count" ||
+            key === "totalFollowers" ||
+            key === "page_fans" ||
+            key === "page_follows";
+          assignAccountMetric(result, key, extractSeriesValue(val, isFollowerMetric));
+        } else {
+          const postMetrics = extractPostMetrics(val);
+          if (postMetrics) {
+            result.byPostId[key] = mergePostMetrics(result.byPostId[key], postMetrics, "replace");
+          }
+        }
+      }
+    }
+  }
+
+  // 5. Per-post collections (`posts`, `byPostId`, `postMetrics`, or flat post-ID map).
+  if (Array.isArray(record.posts)) {
+    for (const item of record.posts) {
+      const row = asRecord(item);
+      if (!row) continue;
+      const postId =
+        typeof row.id === "string"
+          ? row.id
+          : typeof row.postId === "string"
+            ? row.postId
+            : typeof row.platformId === "string"
+              ? row.platformId
+              : typeof row.mediaId === "string"
+                ? row.mediaId
+                : typeof row.item_id === "string"
+                  ? row.item_id
+                  : undefined;
+      if (!postId) continue;
+      const parsed = extractPostMetrics(row);
+      if (parsed) {
+        result.byPostId[postId] = mergePostMetrics(result.byPostId[postId], parsed, "replace");
+      }
+    }
+  } else {
+    const postsMap = asRecord(record.posts);
+    if (postsMap) ingestPostMap(postsMap, result.byPostId, false);
+  }
+
+  const explicitByPostId = asRecord(record.byPostId) ?? asRecord(record.postMetrics);
+  if (explicitByPostId) ingestPostMap(explicitByPostId, result.byPostId, false);
+
+  ingestPostMap(record, result.byPostId, true);
+
+  // 6. Roll up missing account-level engagement totals from per-post metrics.
+  const postValues = Object.values(result.byPostId);
+  if (postValues.length > 0) {
+    let rollup: PostEngagementMetrics | undefined;
+    for (const post of postValues) {
+      rollup = mergePostMetrics(rollup, post, "sum");
+    }
+    if (rollup) {
+      assignAccountMetric(result, "views", rollup.views);
+      assignAccountMetric(result, "reach", rollup.reach);
+      assignAccountMetric(result, "impressions", rollup.impressions);
+      assignAccountMetric(result, "likes", rollup.likes);
+      assignAccountMetric(result, "comments", rollup.comments);
+      assignAccountMetric(result, "shares", rollup.shares);
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Normalizes and aggregates heterogeneous live platform analytics payloads across accounts.
+ * Gracefully preserves partial failures without throwing.
+ */
+export function normalizePlatformMetrics(
+  entries: readonly PlatformMetricsEntryInput[],
+): NormalizedPlatformMetrics {
+  const accounts: AccountPlatformMetrics[] = [];
+  const failures: PlatformMetricsFailure[] = [];
+  const byPostId: Record<string, PostEngagementMetrics> = {};
+  const totals: NormalizedPlatformMetrics["totals"] = {};
+
+  for (const entry of entries) {
+    if (entry.error) {
+      failures.push({
+        accountId: entry.account.id,
+        accountName: entry.account.name,
+        platform: entry.account.platform,
+        error: entry.error,
+      });
+      continue;
+    }
+
+    const normalized = normalizeSingleAccountPayload(entry.account, entry.payload);
+    accounts.push(normalized);
+
+    totals.views = addOptional(totals.views, normalized.views);
+    totals.reach = addOptional(totals.reach, normalized.reach);
+    totals.impressions = addOptional(totals.impressions, normalized.impressions);
+    const primaryExposure = normalized.views ?? normalized.reach ?? normalized.impressions;
+    totals.viewsOrReach = addOptional(totals.viewsOrReach, primaryExposure);
+    totals.likes = addOptional(totals.likes, normalized.likes);
+    totals.comments = addOptional(totals.comments, normalized.comments);
+    totals.shares = addOptional(totals.shares, normalized.shares);
+    totals.followers = addOptional(totals.followers, normalized.followers);
+
+    for (const [postId, metrics] of Object.entries(normalized.byPostId)) {
+      byPostId[postId] = mergePostMetrics(byPostId[postId], metrics, "replace");
+    }
+  }
+
+  const hasAnyMetric =
+    totals.viewsOrReach !== undefined ||
+    totals.likes !== undefined ||
+    totals.comments !== undefined ||
+    totals.shares !== undefined ||
+    totals.followers !== undefined ||
+    Object.keys(byPostId).length > 0;
+
+  return {
+    accounts,
+    failures,
+    totals,
+    byPostId,
+    hasAnyMetric,
+  };
+}
+
+/** Returns the live analytics RPC action + payload for an account, or undefined if unsupported. */
+export function analyticsRequestForAccount(
+  account: SocialAccount,
+  range: AnalyticsRange,
+  now: number,
+): AnalyticsRpcRequest | undefined {
+  if (!account.connected) return undefined;
+  if (account.platform === "instagram" && account.connection !== "browser") {
+    const until = Math.max(2, Math.floor(now / 1000));
+    const since = Math.max(1, until - ANALYTICS_RANGE_DAYS[range] * 24 * 60 * 60);
+    return {
+      action: "instagram.insights",
+      input: { accountId: account.id, since, until },
+    };
+  }
+  if (
+    account.platform === "facebook" &&
+    account.accountType === "page" &&
+    account.connection !== "browser"
+  ) {
+    return {
+      action: "facebook.insights.read",
+      input: { accountId: account.id },
+    };
+  }
+  if (account.platform === "tiktok") {
+    return {
+      action: "tiktok.analytics.read",
+      input: { accountId: account.id },
+    };
+  }
+  if (
+    account.platform === "x" &&
+    (account.connection === "oauth" || account.connection === undefined) &&
+    Boolean(account.xApiProduct)
+  ) {
+    return {
+      action: "x.insights",
+      input: { accountId: account.id },
+    };
+  }
+  return undefined;
+}
+
+/** Connected accounts in scope whose capabilities include an available `analytics` operation. */
+export function eligibleAnalyticsAccounts(
+  accounts: readonly SocialAccount[],
+  capabilities: SocialSnapshot["capabilities"] | undefined,
+  accountId: string,
+  range: AnalyticsRange,
+  now: number,
+): SocialAccount[] {
+  if (!capabilities) return [];
+  const scoped = accountId ? accounts.filter((account) => account.id === accountId) : accounts;
+  return scoped.filter((account) => {
+    const caps = capabilities[account.id];
+    const hasAnalyticsCap = caps?.some(
+      (capability) => capability.operation === "analytics" && capability.status === "available",
+    );
+    return Boolean(hasAnalyticsCap && analyticsRequestForAccount(account, range, now));
+  });
+}
+
+/** Formats compact per-post engagement metrics for the Posts table cell. */
+export function formatPostMetricsSummary(
+  metrics: PostEngagementMetrics,
+  formatCompact: (value: number) => string,
+): string {
+  const parts: string[] = [];
+  if (metrics.views !== undefined) {
+    parts.push(t("{p0} views", { p0: formatCompact(metrics.views) }));
+  } else if (metrics.reach !== undefined) {
+    parts.push(t("{p0} reach", { p0: formatCompact(metrics.reach) }));
+  } else if (metrics.impressions !== undefined) {
+    parts.push(t("{p0} impressions", { p0: formatCompact(metrics.impressions) }));
+  }
+  if (metrics.likes !== undefined) {
+    parts.push(t("{p0} likes", { p0: formatCompact(metrics.likes) }));
+  }
+  if (metrics.comments !== undefined && parts.length < 3) {
+    parts.push(t("{p0} comments", { p0: formatCompact(metrics.comments) }));
+  }
+  if (metrics.shares !== undefined && parts.length < 2) {
+    parts.push(t("{p0} shares", { p0: formatCompact(metrics.shares) }));
+  }
+  return parts.join(" · ");
+}
+
 export type AnalyticsPostRow = {
   id: string;
   name: string;
@@ -258,6 +890,8 @@ export type AnalyticsPostRow = {
   state: ContentState;
   stateLabel: string;
   targets: number;
+  metrics?: PostEngagementMetrics;
+  metricsScore: number | null;
   date: number;
 };
 
@@ -269,14 +903,25 @@ export function buildPostRows(input: {
   accountId: string;
   range: AnalyticsRange;
   now: number;
+  byPostId?: Readonly<Record<string, PostEngagementMetrics>>;
 }): AnalyticsPostRow[] {
-  const { campaigns, jobs, campaignStates, accounts, accountId, range, now } = input;
+  const { campaigns, jobs, campaignStates, accounts, accountId, range, now, byPostId } = input;
   const { currentStart } = rangeBounds(range, now);
   const accountsById = new Map(accounts.map((account) => [account.id, account]));
   const scopedJobs = accountId
     ? jobs.filter((job) => job.kind === "publish" && job.accountId === accountId)
     : jobs.filter((job) => job.kind === "publish");
   const latestJobs = latestPublishJobs(scopedJobs);
+  const platformIdsByCampaign = new Map<string, Set<string>>();
+  for (const job of scopedJobs) {
+    if (!job.campaignId || !job.platformId) continue;
+    let ids = platformIdsByCampaign.get(job.campaignId);
+    if (!ids) {
+      ids = new Set();
+      platformIdsByCampaign.set(job.campaignId, ids);
+    }
+    ids.add(job.platformId);
+  }
 
   const rows: AnalyticsPostRow[] = [];
   for (const campaign of campaigns) {
@@ -313,6 +958,26 @@ export function buildPostRows(input: {
       if (platform) platforms.push(platform);
     }
 
+    let metrics: PostEngagementMetrics | undefined;
+    if (byPostId) {
+      const ids = platformIdsByCampaign.get(campaign.id);
+      if (ids) {
+        for (const platformId of ids) {
+          const matched = byPostId[platformId];
+          if (matched) metrics = mergePostMetrics(metrics, matched, "sum");
+        }
+      }
+    }
+    const metricsScore = metrics
+      ? (metrics.views ??
+        metrics.reach ??
+        metrics.impressions ??
+        metrics.likes ??
+        metrics.comments ??
+        metrics.shares ??
+        0)
+      : null;
+
     const state = campaignState(campaign, latestJobs, campaignStates?.[campaign.id]);
     rows.push({
       id: campaign.id,
@@ -322,6 +987,8 @@ export function buildPostRows(input: {
       state,
       stateLabel: contentStateLabel(state),
       targets: matchingVariants.length || (latest ? 1 : 0),
+      metrics,
+      metricsScore,
       date,
     });
   }

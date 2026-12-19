@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { ContentCalendar } from "./ContentCalendar";
-import type { CalendarEntry } from "./calendarModel";
+import { startOfDay, type CalendarEntry } from "./calendarModel";
 
 function renderCalendar(view: "week" | "month", anchor: number) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -208,5 +208,102 @@ it("renders thumbnail and all platform icons for a grouped multi-channel entry",
     act(() => root.unmount());
     element.remove();
     vi.unstubAllGlobals();
+  }
+});
+
+it("drags queued and draft entries onto future day cells and ignores past days and sent posts", () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const now = new Date(2026, 10, 11, 10, 0).getTime(); // Wednesday 11 Nov 2026
+  vi.setSystemTime(now);
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+  const onMoveToDay = vi.fn();
+  const entries: CalendarEntry[] = [
+    {
+      id: "j-q",
+      campaignId: "camp-queued",
+      at: new Date(2026, 10, 11, 14, 0).getTime(),
+      status: "queued",
+      accountId: "x1",
+      platform: "x",
+      text: "Queued post",
+    },
+    {
+      id: "j-s",
+      campaignId: "camp-sent",
+      at: new Date(2026, 10, 11, 15, 0).getTime(),
+      status: "succeeded",
+      accountId: "x1",
+      platform: "x",
+      text: "Sent post",
+    },
+  ];
+  try {
+    act(() =>
+      root.render(
+        createElement(ContentCalendar, {
+          view: "week",
+          anchor: now,
+          entries,
+          onOpen: vi.fn(),
+          onPickDay: vi.fn(),
+          onMoveToDay,
+        }),
+      ),
+    );
+    const hosts = [...element.querySelectorAll<HTMLElement>(".content-chip-host")];
+    expect(hosts).toHaveLength(2);
+    expect(hosts[0]!.getAttribute("draggable")).toBe("true");
+    expect(hosts[1]!.getAttribute("draggable")).toBeNull();
+
+    const dayCells = [...element.querySelectorAll<HTMLElement>(".content-day")];
+    // Week starts Monday Nov 9 (index 0 = past), Thursday Nov 12 is index 3 (future).
+    const pastCell = dayCells[0]!;
+    const futureCell = dayCells[3]!;
+
+    const dragData = new Map<string, string>();
+    const makeDragEvent = (type: string) => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "dataTransfer", {
+        value: {
+          effectAllowed: "",
+          dropEffect: "",
+          setData: (key: string, val: string) => dragData.set(key, val),
+          getData: (key: string) => dragData.get(key) ?? "",
+        },
+      });
+      return event;
+    };
+
+    act(() => {
+      hosts[0]!.dispatchEvent(makeDragEvent("dragstart"));
+    });
+    // Past day cell ignores drop.
+    act(() => {
+      pastCell.dispatchEvent(makeDragEvent("dragover"));
+      pastCell.dispatchEvent(makeDragEvent("drop"));
+    });
+    expect(onMoveToDay).not.toHaveBeenCalled();
+
+    // Future day cell highlights data-drop-target on dragover and invokes onMoveToDay on drop.
+    act(() => {
+      futureCell.dispatchEvent(makeDragEvent("dragover"));
+    });
+    expect(futureCell.hasAttribute("data-drop-target")).toBe(true);
+    act(() => {
+      futureCell.dispatchEvent(makeDragEvent("drop"));
+    });
+    expect(futureCell.hasAttribute("data-drop-target")).toBe(false);
+    expect(onMoveToDay).toHaveBeenCalledWith(
+      "camp-queued",
+      startOfDay(new Date(2026, 10, 12, 10, 0).getTime()),
+    );
+  } finally {
+    act(() => root.unmount());
+    element.remove();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
   }
 });

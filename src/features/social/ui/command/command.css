@@ -13,7 +13,6 @@
 .command-overview-body,
 .command-overview-list,
 .command-overview-text,
-.command-post-main,
 .command-report-lines,
 .command-report-body,
 .command-report-group,
@@ -40,7 +39,6 @@
   gap: 0.75rem;
 }
 .command-step,
-.command-post-main,
 .command-report-group {
   gap: 0.25rem;
 }
@@ -49,8 +47,7 @@
   gap: 0.125rem;
 }
 .command-input,
-.command-overview-text,
-.command-post-main {
+.command-overview-text {
   flex: 1 1 auto;
 }
 .command-layout {
@@ -78,8 +75,6 @@
 .command-frame-header,
 .command-overview-account-row,
 .command-overview-account-lead,
-.command-post-row,
-.command-post-meta,
 .command-report-controls,
 .command-setup,
 .command-setup-picker {
@@ -90,7 +85,6 @@
 }
 .command-step-head,
 .command-frame-header,
-.command-post-meta,
 .command-report-controls,
 .command-setup,
 .command-setup-picker {
@@ -123,8 +117,7 @@
   padding-block-start: var(--ui-space-2);
 }
 .command-overview-account-lead,
-.command-overview-account-line,
-.command-post-row {
+.command-overview-account-line {
   inline-size: 100%;
 }
 .command-overview-account-line {
@@ -145,21 +138,6 @@
   display: flex;
   justify-content: flex-start;
   padding-block-start: var(--ui-space-1);
-}
-.command-post-row {
-  gap: 0.625rem;
-}
-.command-post-thumb {
-  flex: none;
-  inline-size: 2.5rem;
-  block-size: 2.5rem;
-  overflow: hidden;
-}
-.command-post-thumb-img {
-  display: block;
-  inline-size: 100%;
-  block-size: 100%;
-  object-fit: cover;
 }
 .command-report-lines {
   gap: 0.375rem;

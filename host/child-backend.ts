@@ -1547,7 +1547,7 @@ export class HostChildBackend implements ChildBackend {
       if (
         tool.authorizationScope === "read" &&
         Array.isArray(tool.effects) &&
-        tool.effects.includes("read") &&
+        tool.effects.length > 0 &&
         tool.effects.every((effect: unknown) => effect === "read" || effect === "presentation")
       )
         return "read";

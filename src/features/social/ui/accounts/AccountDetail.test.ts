@@ -168,3 +168,36 @@ it("keeps one row per LinkedIn tool when the account refreshes", () => {
   show({ ...linkedin });
   expect(rows()).toEqual(first);
 });
+
+it("places Account settings above platform Tools while keeping both sections reachable", () => {
+  const client = {
+    browserBegin: vi.fn(),
+    browserStatus: vi.fn(async () => ({ status: "connected" })),
+    request: vi.fn(async () => ({})),
+  } as unknown as SocialClient;
+  const linkedin = {
+    ...account,
+    platform: "linkedin",
+    connection: "oauth",
+    scopes: [],
+  } as SocialAccount;
+  act(() =>
+    root.render(
+      createElement(AccountDetail, {
+        client,
+        account: linkedin,
+        snapshot: snapshot("available"),
+        projects: [],
+        needsHuman: false,
+        hostOnline: true,
+        onChanged: vi.fn(),
+      }),
+    ),
+  );
+
+  const settings = element.querySelector('section[aria-label="Account settings"]');
+  const tools = element.querySelector('section[aria-label="Tools"]');
+  expect(settings).not.toBeNull();
+  expect(tools).not.toBeNull();
+  expect(settings!.compareDocumentPosition(tools!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});

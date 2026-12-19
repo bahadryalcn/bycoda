@@ -5,11 +5,15 @@ import { parseMessageOperation } from "../../inbox/model/remoteInbox";
 const privacy = vi.hoisted(() => ({
   storageAvailable: true,
   lock: { lockedGroupIds: new Set<string>() },
+  emailEnabled: false,
 }));
 vi.mock("../../group-lock/public/projectLock", () => ({ getGroupLockView: () => privacy }));
 vi.mock("../model/messagingProviders", () => ({
   ALL_MESSAGING_PROVIDERS: ["email", "slack", "discord", "teams"],
-  isMessagingProviderEnabled: (provider: string) => provider === "slack" || provider === "discord",
+  isMessagingProviderEnabled: (provider: string) =>
+    provider === "slack" ||
+    provider === "discord" ||
+    (provider === "email" && privacy.emailEnabled),
 }));
 vi.mock("../model/messagingCache", () => ({ messagingPurgeGeneration: () => 0 }));
 const account = { id: "a", provider: "slack", label: "Team", identity: "Sam", updatedAt: 2 };
@@ -23,6 +27,7 @@ const message = {
 };
 const invoke = vi.fn();
 beforeEach(() => {
+  privacy.emailEnabled = false;
   privacy.lock.lockedGroupIds.clear();
   invoke.mockReset().mockResolvedValueOnce([
     { ...account, connected: true, config: "secret" },
@@ -74,6 +79,62 @@ it("blocks expired jobs, stale revisions and locks during a read", async () => {
   });
   await expect(runMobileMessage(operation, "id", invoke)).rejects.toThrow(/Unlock/);
 });
+it("sends a new email via messaging_send_mail and preserves sanitized emailContent", async () => {
+  privacy.emailEnabled = true;
+  invoke
+    .mockReset()
+    .mockResolvedValueOnce([{ ...account, id: "mail-1", provider: "email", connected: true }]);
+  const emailMsg = {
+    id: "m2",
+    threadId: "t2",
+    author: "Owner",
+    body: "Hello",
+    emailContent: {
+      html: "<p>Hello</p>",
+      inlineImages: [
+        { contentId: "img1", dataUrl: "data:image/png;base64,AAAA" },
+        { contentId: "bad", dataUrl: "https://tracker.example/x.png" },
+      ],
+    },
+    at: 5,
+    outbound: true,
+    attachments: [{ name: "a.pdf", size: 12, data: "secret" }],
+  };
+  invoke.mockResolvedValueOnce(emailMsg);
+  const op = parseMessageOperation({
+    action: "message-send",
+    accountId: "mail-1",
+    accountRevision: 2,
+    to: ["dest@example.org"],
+    cc: ["cc@example.org"],
+    subject: "Hi",
+    body: "Hello",
+  });
+  const result = await runMobileMessage(op, "req-send", invoke);
+  expect(invoke).toHaveBeenLastCalledWith("messaging_send_mail", {
+    accountId: "mail-1",
+    body: "Hello",
+    requestId: "req-send",
+    mail: { to: ["dest@example.org"], cc: ["cc@example.org"], subject: "Hi" },
+  });
+  expect(result).toEqual({
+    message: {
+      id: "m2",
+      threadId: "t2",
+      author: "Owner",
+      authorAddress: undefined,
+      at: 5,
+      body: "Hello",
+      emailContent: {
+        html: "<p>Hello</p>",
+        inlineImages: [{ contentId: "img1", dataUrl: "data:image/png;base64,AAAA" }],
+      },
+      outbound: true,
+      attachments: [{ name: "a.pdf", size: 12 }],
+    },
+  });
+});
+
 it("routes read-only managed message operations for discord/teams without exposing them to mobile", async () => {
   invoke.mockReset().mockResolvedValueOnce([
     { ...account, connected: true },

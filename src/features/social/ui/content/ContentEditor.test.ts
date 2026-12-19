@@ -560,3 +560,31 @@ it("holds publishing while an attachment is in flight, then accepts its completi
   expect(button("Publish")?.disabled).toBe(false);
   expect(request).not.toHaveBeenCalled();
 });
+
+it("shows a Project selector in All-projects mode for new posts and hides it when editing", async () => {
+  const onProjectChange = vi.fn();
+  const hostProjects = [
+    { id: "p1", name: "Acme Web" },
+    { id: "p2", name: "Beta App" },
+  ] as never;
+  render({ projectId: "p1", projects: hostProjects, onProjectChange });
+  const trigger = document.body.querySelector<HTMLButtonElement>('button[aria-label^="Project:"]');
+  expect(trigger).not.toBeNull();
+  expect(trigger!.textContent).toContain("Acme Web");
+  await act(async () => trigger!.click());
+  const betaOption = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) =>
+    option.textContent?.includes("Beta App"),
+  );
+  expect(betaOption).toBeDefined();
+  await act(async () => betaOption!.click());
+  expect(onProjectChange).toHaveBeenCalledWith("p2");
+
+  // Editing an existing campaign does not expose the project switcher.
+  render({
+    projectId: "p1",
+    projects: hostProjects,
+    onProjectChange,
+    draft: draftOf({ campaignId: "c1", revision: 1 }),
+  });
+  expect(document.body.querySelector('button[aria-label^="Project:"]')).toBeNull();
+});

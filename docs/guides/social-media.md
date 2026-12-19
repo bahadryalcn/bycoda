@@ -15,6 +15,16 @@ Social Media keeps accounts on the selected computer. Choose the computer and pr
 The editor keeps draft saving available when a project lacks publishing permission.
 Open **Accounts & Settings** from the editor to grant the missing permission.
 
+## Control Room overview
+
+The Social workspace brings publishing, replies, analytics and account health together in one shell:
+
+- **Command**: Your Control Room overview with an AI command bar, clickable KPIs, **Next posts**, **Accounts health**, **Waiting for you** items (requests, approvals and browser checkpoints), and the live activity feed.
+- **Content**: Switch between a single project or **All projects** across your multi-channel calendar, list and **Published** views, manage repeating programs, and edit, preview and schedule in the two-column **Post Inspector**.
+- **Inbox**: Switch across **All**, **Comments**, **Messages** and **Mentions**, group threads flat or **By post** with comment post context, and manage reply and capture rules in the unified **Automations** view.
+- **Analytics**: Review 7-, 30-, and 90-day delivery totals alongside live platform metrics, daily trends, platform breakdowns and the posts performance table.
+- **Quick Jump (`Cmd/Ctrl+K`)**: Press `Cmd/Ctrl+K` (or open Quick Jump from the shell bar) to jump between all eight Social sections (**Command**, **Content**, **Inbox**, **Analytics**, **Audience**, **Google AI Ultra**, **Live streaming**, and **Accounts & Settings**), quick actions, connected accounts and recent campaigns.
+
 ## Create a new account
 
 When Reddit blocks the browser for network security, signup and connection checks show the

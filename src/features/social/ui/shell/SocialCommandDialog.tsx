@@ -215,7 +215,7 @@ export function SocialCommandDialog({
       initialFocus="[data-social-command-search]"
       onClose={onClose}
     >
-      <div className="social-command-dialog" data-social-command-dialog="">
+      <div className="flex min-h-0 min-w-0 flex-col gap-(--space-3)" data-social-command-dialog="">
         <SearchInput
           appearance="field"
           fieldSize="md"
@@ -229,10 +229,13 @@ export function SocialCommandDialog({
           }}
           onKeyDown={handleSearchKeyDown}
         />
-        <div className="social-command-list">
+        <div className="social-command-list flex min-h-0 min-w-0 flex-col gap-(--space-3) overflow-y-auto">
           {groups.length > 0 ? (
             groups.map((group) => (
-              <div key={group.id} className="social-command-group">
+              <div
+                key={group.id}
+                className="flex min-h-0 min-w-0 flex-none flex-col gap-(--space-1)"
+              >
                 <SectionLabel as="div" variant="inline">
                   {group.label}
                 </SectionLabel>
@@ -254,7 +257,7 @@ export function SocialCommandDialog({
                       onMouseEnter={() => setActiveIndex(index)}
                       onClick={() => runItem(item)}
                     >
-                      <span className="social-command-row-body">
+                      <span className="flex min-w-0 flex-auto items-center gap-(--space-2)">
                         <Text size="secondary" tone="inherit" truncate>
                           {item.label}
                         </Text>

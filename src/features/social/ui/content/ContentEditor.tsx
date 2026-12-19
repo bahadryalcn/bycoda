@@ -4,6 +4,7 @@ import { getLocale, t } from "../../../../shared/i18n";
 import { wallClockNow } from "../../../../shared/lib/time/wallClock";
 import { Button } from "../../../../shared/ui/Button";
 import { InlineError, InlineMessage } from "../../../../shared/ui/InlineError";
+import { Select } from "../../../../shared/ui/Select";
 import { Sheet } from "../../../../shared/ui/Sheet";
 import { useSocialPending } from "../../hooks/useSocialPending";
 import type { SocialClient } from "../../model/socialClient";
@@ -35,6 +36,7 @@ import {
 } from "./contentPublish";
 import { draftGate, publishGate } from "./contentGate";
 import { useTikTokCreators } from "./useTikTokCreators";
+import type { HostProject } from "../../../connections/public/protocol";
 import { presentRemoteError } from "../../../connections/public/remoteFailure";
 
 /** What happened to the draft; the screen closes the editor and clears the draft for each. */
@@ -45,6 +47,9 @@ export type ContentEditorProps = {
   editor: SocialMediaEditor;
   snapshot?: SocialSnapshot;
   projectId?: string;
+  /** Available projects when opened from All-projects mode; renders a project selector for new posts. */
+  projects?: HostProject[];
+  onProjectChange?: (projectId: string) => void;
   shell: SocialShellState;
   draft: ContentDraft;
   onDraft: (next: SetStateAction<ContentDraft>) => void;
@@ -88,6 +93,8 @@ export function ContentEditor(props: ContentEditorProps) {
     editor,
     snapshot,
     projectId,
+    projects,
+    onProjectChange,
     shell,
     draft,
     onDraft,
@@ -326,6 +333,15 @@ export function ContentEditor(props: ContentEditorProps) {
             {title}
           </InlineError>
         ))}
+        {projects && projects.length > 0 && onProjectChange && !draft.campaignId ? (
+          <Select
+            label={t("Project")}
+            value={projectId ?? projects[0]!.id}
+            disabled={!!locked || busy}
+            options={projects.map((project) => ({ value: project.id, label: project.name }))}
+            onValueChange={onProjectChange}
+          />
+        ) : null}
         <ContentEditorFields
           client={client}
           editor={editor}

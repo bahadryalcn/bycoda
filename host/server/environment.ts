@@ -454,6 +454,7 @@ export function createEnvironmentRuntime(
         "inbox.attention",
         "inbox.providers.desktop",
         "inbox.messaging.v1",
+        "inbox.messaging.compose.v1",
         "inbox.bundle.v1",
         "inbox.review.v1",
         "inbox.jiraBoard.v1",

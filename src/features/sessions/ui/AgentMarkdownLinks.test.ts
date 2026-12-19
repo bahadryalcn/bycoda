@@ -174,4 +174,12 @@ describe("markdown navigation and copy", () => {
     expect(scrolled[0].textContent).toContain("Second source");
     expect(openExternal).not.toHaveBeenCalled();
   });
+
+  it("opens protocol-less www Markdown links in the browser instead of treating them as files", async () => {
+    await render(["Read [the docs](www.example.com/docs) today."]);
+    const anchor = container.querySelector<HTMLAnchorElement>("a[href]");
+    expect(anchor?.getAttribute("href")).toBe("https://www.example.com/docs");
+    await act(async () => anchor?.click());
+    expect(openExternal).toHaveBeenCalledExactlyOnceWith("https://www.example.com/docs");
+  });
 });

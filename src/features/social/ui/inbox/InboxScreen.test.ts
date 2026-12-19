@@ -27,7 +27,12 @@ const item = (threadId: string, title: string, overrides: Partial<InboxItem> = {
   ...overrides,
 });
 
-const account = (id: string, name: string, connected = true) => ({ id, name, connected });
+const account = (
+  id: string,
+  name: string,
+  connected = true,
+  extra: Record<string, unknown> = {},
+) => ({ id, name, connected, ...extra });
 
 type Handler = (input?: Record<string, unknown>) => unknown;
 
@@ -36,6 +41,7 @@ function fakeClient(
     handlers?: Record<string, Handler>;
     pollingEnabled?: boolean;
     accounts?: ReturnType<typeof account>[];
+    capabilities?: Record<string, { operation: string; status: string }[]>;
   } = {},
 ) {
   const calls: { action: string; input?: Record<string, unknown> }[] = [];
@@ -75,6 +81,7 @@ function fakeClient(
     unchanged: false,
     snapshot: {
       accounts: options.accounts ?? [account("a1", "Main X")],
+      capabilities: options.capabilities ?? {},
       pollingEnabled: options.pollingEnabled ?? true,
       profiles: [],
     },
@@ -767,4 +774,131 @@ it("honors view and kind navigation targets", async () => {
 
   await mount(fake.client, { target: { view: "inbox", kind: "comment" } });
   expect(rows().map((row) => row.textContent)).toEqual([expect.stringContaining("Bo")]);
+});
+
+it("loads Instagram, Facebook, and TikTok mentions lazily only on the Mentions tab", async () => {
+  const fake = fakeClient({
+    accounts: [
+      account("ig1", "Brand IG", true, {
+        platform: "instagram",
+        accountType: "professional",
+        connection: "oauth",
+      }),
+      account("ig-browser", "Personal IG", true, {
+        platform: "instagram",
+        accountType: "member",
+        connection: "browser",
+      }),
+      account("fb1", "Brand Page", true, {
+        platform: "facebook",
+        accountType: "page",
+        connection: "oauth",
+      }),
+      account("tt1", "Brand TikTok", true, {
+        platform: "tiktok",
+        accountType: "member",
+        connection: "browser",
+      }),
+    ],
+    capabilities: {
+      ig1: [{ operation: "webhook", status: "available" }],
+      "ig-browser": [{ operation: "webhook", status: "available" }],
+      fb1: [{ operation: "mentions.read", status: "available" }],
+    },
+    handlers: {
+      "instagram.mentions": () => ({
+        mentions: [
+          { mediaId: "m1", commentId: "c1", at: 3_000, username: "alice", text: "Loved @brand!" },
+        ],
+        coverage: "webhook_only",
+      }),
+      "facebook.mentions.list": () => ({
+        posts: [
+          {
+            id: "fb-post-1",
+            text: "Shoutout to Brand Page",
+            at: 2_000,
+            url: "https://facebook.com/post/1",
+          },
+        ],
+      }),
+      "tiktok.mentions.list": () => ({
+        comments: [
+          {
+            id: "tt-c1",
+            postId: "v1",
+            username: "creator",
+            text: "Tagged you in my haul",
+            at: 1_000,
+          },
+        ],
+      }),
+    },
+  });
+
+  // Default mount must NEVER fire mention RPCs.
+  await mount(fake.client);
+  expect(fake.of("instagram.mentions")).toEqual([]);
+  expect(fake.of("facebook.mentions.list")).toEqual([]);
+  expect(fake.of("tiktok.mentions.list")).toEqual([]);
+
+  // Switching to Mentions tab fetches mentions for eligible accounts only.
+  const mentionTab = element.querySelector<HTMLButtonElement>(
+    '[role="tab"][data-tab-value="mention"]',
+  )!;
+  await act(async () => mentionTab.click());
+  await flush();
+
+  expect(fake.of("instagram.mentions").map((call) => call.input)).toEqual([{ accountId: "ig1" }]);
+  expect(fake.of("facebook.mentions.list").map((call) => call.input)).toEqual([
+    { accountId: "fb1" },
+  ]);
+  expect(fake.of("tiktok.mentions.list").map((call) => call.input)).toEqual([{ accountId: "tt1" }]);
+
+  expect(element.textContent).toContain("@alice");
+  expect(element.textContent).toContain("Loved @brand!");
+  expect(element.textContent).toContain("Shoutout to Brand Page");
+  expect(element.textContent).toContain("@creator");
+  expect(element.textContent).toContain("Tagged you in my haul");
+  expect(button("Open")).toBeDefined();
+});
+
+it("shows partial mention failures alongside loaded mentions and an empty state without mention-capable accounts", async () => {
+  const partialFake = fakeClient({
+    accounts: [
+      account("ig1", "Brand IG", true, {
+        platform: "instagram",
+        accountType: "professional",
+        connection: "oauth",
+      }),
+      account("fb1", "Brand Page", true, {
+        platform: "facebook",
+        accountType: "page",
+        connection: "oauth",
+      }),
+    ],
+    capabilities: {
+      ig1: [{ operation: "webhook", status: "available" }],
+      fb1: [{ operation: "mentions.read", status: "available" }],
+    },
+    handlers: {
+      "instagram.mentions": () => ({
+        mentions: [{ mediaId: "m1", at: 2_000 }],
+        coverage: "webhook_only",
+      }),
+      "facebook.mentions.list": () => {
+        throw new Error("Permission expired");
+      },
+    },
+  });
+  await mount(partialFake.client, { target: { kind: "mention" } });
+  expect(element.textContent).toContain("Mention in a post");
+  expect(element.querySelector('[role="alert"]')?.textContent).toContain("Brand Page");
+
+  const emptyFake = fakeClient({
+    accounts: [account("a1", "Main X", true, { platform: "x" })],
+  });
+  await mount(emptyFake.client, { target: { kind: "mention" } });
+  expect(element.textContent).toContain("No mention sources connected");
+  expect(emptyFake.of("instagram.mentions")).toEqual([]);
 });

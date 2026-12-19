@@ -217,7 +217,7 @@ describe("StudioSettingsSection", () => {
     });
   });
 
-  it("runs inline persistent Google AI Ultra sign-in and saves the profile", async () => {
+  it("runs inline persistent Google AI sign-in and saves the profile", async () => {
     const newProfileId = "22222222-2222-4222-8222-222222222222";
     mock.startPersistentGoogleSignIn.mockResolvedValue({ signInId: newProfileId });
     mock.finishPersistentGoogleSignIn.mockResolvedValue({
@@ -226,7 +226,7 @@ describe("StudioSettingsSection", () => {
       profiles: [
         {
           id: newProfileId,
-          name: "Google AI Ultra",
+          name: "Google AI",
           kind: "persistent",
           agents: true,
         },
@@ -240,12 +240,12 @@ describe("StudioSettingsSection", () => {
     await act(async () => root.render(createElement(StudioSettingsSection)));
 
     const startButton = [...container.querySelectorAll<HTMLButtonElement>("button")].find((node) =>
-      node.textContent?.includes("Sign in with Google AI Ultra"),
+      node.textContent?.includes("Sign in with Google AI"),
     )!;
     await act(async () => startButton.click());
 
     expect(mock.startPersistentGoogleSignIn).toHaveBeenCalledWith(
-      "Google AI Ultra",
+      "Google AI",
       "https://flow.google.com",
     );
     expect(container.textContent).toContain("Save sign-in");
@@ -288,7 +288,7 @@ describe("StudioSettingsSection", () => {
     await act(async () => root.render(createElement(StudioSettingsSection)));
     expect(container.querySelector('[data-setting-id="google-ai-ultra-studio"]')).not.toBeNull();
     expect(container.textContent).toContain(
-      "Update bycoda Host on this computer to use Google AI Ultra Studio.",
+      "Update bycoda Host on this computer to use Google AI.",
     );
 
     mock.isTauri.mockReturnValue(false);

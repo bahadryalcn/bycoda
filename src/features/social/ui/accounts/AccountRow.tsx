@@ -20,12 +20,14 @@ export type AccountRowProps = {
 
 /**
  * One account as a card: platform mark, name, connection mode, project access count and status.
- * Unhealthy accounts surface an explicit attention label; the whole card opens the account.
+ * Unhealthy accounts surface an explicit attention label and a sibling Reconnect action; the card
+ * opens the account.
  */
 export function AccountRow({ account, health, selected = false, onOpen }: AccountRowProps) {
   const t = useT();
   const { formatNumber } = useFormat();
   const projectCount = accountProjectCount(account);
+  const needsAttention = health.status !== "ok";
 
   return (
     <Surface
@@ -60,7 +62,7 @@ export function AccountRow({ account, health, selected = false, onOpen }: Accoun
                   {account.name}
                 </Text>
               </OverflowTooltip>
-              {health.status === "ok" && !account.paused ? (
+              {!needsAttention && !account.paused ? (
                 <HealthDot status="ok" label={t("Connected")} />
               ) : null}
             </span>
@@ -103,6 +105,13 @@ export function AccountRow({ account, health, selected = false, onOpen }: Accoun
           </span>
         </span>
       </Button>
+      {needsAttention ? (
+        <div className="flex flex-none items-center pe-(--space-3)">
+          <Button variant="secondary" size="xs" onClick={onOpen}>
+            {t("Reconnect")}
+          </Button>
+        </div>
+      ) : null}
     </Surface>
   );
 }

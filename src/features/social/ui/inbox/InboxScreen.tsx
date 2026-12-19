@@ -21,6 +21,7 @@ import { InboxFilters } from "./InboxFilters";
 import { InboxList } from "./InboxList";
 import { UnreadableNotice } from "./InboxNotices";
 import { ConversationView } from "./ConversationView";
+import { MentionsList } from "./MentionsList";
 import type { InboxFilterState, InboxGroupMode, InboxKindTab, InboxView } from "./inboxTypes";
 import { useInboxAccounts, useInboxInvalidate, useInboxList } from "./useInboxData";
 import { SnapchatNewChat } from "./SnapchatNewChat";
@@ -41,7 +42,10 @@ function targetView(target: unknown): InboxView | undefined {
 
 function targetKind(target: unknown): InboxKindTab | undefined {
   if (!target || typeof target !== "object" || !("kind" in target)) return undefined;
-  return target.kind === "all" || target.kind === "comment" || target.kind === "message"
+  return target.kind === "all" ||
+    target.kind === "comment" ||
+    target.kind === "message" ||
+    target.kind === "mention"
     ? target.kind
     : undefined;
 }
@@ -95,7 +99,10 @@ function HostInboxScreen({ client, projectId, active, target, onNavigate }: Soci
       : loadedItems;
   const commentCount = items.filter((item) => item.kind === "comment").length;
   const messageCount = items.filter((item) => item.kind === "message").length;
-  const visibleItems = kindTab === "all" ? items : items.filter((item) => item.kind === kindTab);
+  const visibleItems =
+    kindTab === "all" || kindTab === "mention"
+      ? items
+      : items.filter((item) => item.kind === kindTab);
   const unreadable = list.data?.pages[0]?.unreadable ?? [];
   const accounts = snapshot.data?.accounts ?? [];
   const snapchatMembers = projectId
@@ -175,6 +182,7 @@ function HostInboxScreen({ client, projectId, active, target, onNavigate }: Soci
           client={client}
           accounts={accounts}
           capabilities={snapshot.data?.capabilities}
+          projectId={projectId}
           onBack={() => setView("inbox")}
           onNavigate={onNavigate}
         />
@@ -196,7 +204,7 @@ function HostInboxScreen({ client, projectId, active, target, onNavigate }: Soci
           size="secondary"
           tone="secondary"
           leading="inherit"
-          className="inbox-refresh"
+          className="inline-flex min-w-0 items-center gap-2"
         >
           <span>{t("Auto-refresh")}</span>
           <Switch
@@ -270,7 +278,7 @@ function HostInboxScreen({ client, projectId, active, target, onNavigate }: Soci
         </InlineError>
       ) : null}
 
-      <div className="inbox-view-bar">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-(--space-2)">
         <SubTabs
           id="inbox-kind"
           label={t("Conversation type")}
@@ -288,102 +296,117 @@ function HostInboxScreen({ client, projectId, active, target, onNavigate }: Soci
               label: t("Messages"),
               count: list.isPending ? null : messageCount,
             },
+            { value: "mention", label: t("Mentions") },
           ]}
         />
-        <SegmentedControl
-          size="sm"
-          label={t("Group conversations")}
-          value={groupMode}
-          onValueChange={(next) => setGroupMode(next as InboxGroupMode)}
-          options={[
-            { value: "all", label: t("All") },
-            { value: "by_post", label: t("By post") },
-          ]}
-        />
+        {kindTab !== "mention" ? (
+          <SegmentedControl
+            size="sm"
+            label={t("Group conversations")}
+            value={groupMode}
+            onValueChange={(next) => setGroupMode(next as InboxGroupMode)}
+            options={[
+              { value: "all", label: t("All") },
+              { value: "by_post", label: t("By post") },
+            ]}
+          />
+        ) : null}
       </div>
 
-      <div className="inbox-body">
-        <div className="inbox-column">
-          {!list.isPending &&
-          !list.isPlaceholderData &&
-          visibleItems.length === 0 &&
-          !list.isError &&
-          !snapshot.isError ? (
-            snapshot.isPending ? (
-              <Skeleton
-                label={t("Loading accounts…")}
-                placeholder={
-                  <SkeletonList leading="avatar" lines={2} rows={5} trailing="text" seed={10} />
-                }
-              />
-            ) : accounts.length === 0 ? (
-              <EmptyState
-                kind="empty"
-                context="panel"
-                illustration="connect-computer"
-                title={t("No accounts yet")}
-                description={t("Add an account to read messages and comments.")}
-                action={{ label: t("Add account"), onClick: () => onNavigate("accounts") }}
-              />
-            ) : filtered ? (
-              <EmptyState
-                kind="filtered"
-                context="panel"
-                description={t("No conversations match these filters.")}
-                onReset={() => {
-                  setFilter(NO_FILTER);
-                  setKindTab("all");
-                }}
-                resetLabel={t("Clear filters")}
-              />
-            ) : unreadable.length === 0 && !accounts.some((account) => account.connected) ? (
-              <EmptyState
-                kind="empty"
-                context="panel"
-                illustration="connect-computer"
-                title={t("No account connected")}
-                description={t("Connect an account to check for new conversations.")}
-                action={{ label: t("Manage accounts"), onClick: () => onNavigate("accounts") }}
-              />
+      {kindTab === "mention" ? (
+        <MentionsList
+          client={client}
+          accounts={accounts}
+          capabilities={snapshot.data?.capabilities}
+          accountId={filter.accountId}
+          query={filter.query}
+          onNavigate={onNavigate}
+        />
+      ) : (
+        <div className="inbox-body">
+          <div className="inbox-column">
+            {!list.isPending &&
+            !list.isPlaceholderData &&
+            visibleItems.length === 0 &&
+            !list.isError &&
+            !snapshot.isError ? (
+              snapshot.isPending ? (
+                <Skeleton
+                  label={t("Loading accounts…")}
+                  placeholder={
+                    <SkeletonList leading="avatar" lines={2} rows={5} trailing="text" seed={10} />
+                  }
+                />
+              ) : accounts.length === 0 ? (
+                <EmptyState
+                  kind="empty"
+                  context="panel"
+                  illustration="connect-computer"
+                  title={t("No accounts yet")}
+                  description={t("Add an account to read messages and comments.")}
+                  action={{ label: t("Add account"), onClick: () => onNavigate("accounts") }}
+                />
+              ) : filtered ? (
+                <EmptyState
+                  kind="filtered"
+                  context="panel"
+                  description={t("No conversations match these filters.")}
+                  onReset={() => {
+                    setFilter(NO_FILTER);
+                    setKindTab("all");
+                  }}
+                  resetLabel={t("Clear filters")}
+                />
+              ) : unreadable.length === 0 && !accounts.some((account) => account.connected) ? (
+                <EmptyState
+                  kind="empty"
+                  context="panel"
+                  illustration="connect-computer"
+                  title={t("No account connected")}
+                  description={t("Connect an account to check for new conversations.")}
+                  action={{ label: t("Manage accounts"), onClick: () => onNavigate("accounts") }}
+                />
+              ) : (
+                <EmptyState
+                  kind="empty"
+                  context="panel"
+                  illustration="chat-empty"
+                  title={t("No conversations yet")}
+                  description={t("New messages and comments appear here.")}
+                />
+              )
             ) : (
-              <EmptyState
-                kind="empty"
-                context="panel"
-                illustration="chat-empty"
-                title={t("No conversations yet")}
-                description={t("New messages and comments appear here.")}
+              <InboxList
+                items={visibleItems}
+                selectedId={selectedId}
+                stateKey={[
+                  ...socialQueryScope(client),
+                  filter.accountId,
+                  filter.status,
+                  kindTab,
+                  groupMode,
+                ].join(":")}
+                groupMode={groupMode}
+                loading={list.isPending || (list.isPlaceholderData && !visibleItems.length)}
+                hasMore={!list.isPlaceholderData && list.hasNextPage}
+                loadingMore={list.isFetchingNextPage}
+                onSelect={setChosen}
+                onMore={() => void list.fetchNextPage().catch(() => undefined)}
               />
-            )
-          ) : (
-            <InboxList
-              items={visibleItems}
-              selectedId={selectedId}
-              stateKey={[
-                ...socialQueryScope(client),
-                filter.accountId,
-                filter.status,
-                kindTab,
-                groupMode,
-              ].join(":")}
-              groupMode={groupMode}
-              loading={list.isPending || (list.isPlaceholderData && !visibleItems.length)}
-              hasMore={!list.isPlaceholderData && list.hasNextPage}
-              loadingMore={list.isFetchingNextPage}
-              onSelect={setChosen}
-              onMore={() => void list.fetchNextPage().catch(() => undefined)}
+            )}
+          </div>
+          <div {...surfaceAttributes({ frame: "pane", edge: "responsive-start" }, "inbox-detail")}>
+            <ConversationView
+              key={selectedId}
+              client={client}
+              threadId={selectedId}
+              item={selectedItem}
+              accountName={selectedItem ? names[selectedItem.accountId] : undefined}
+              onNavigate={onNavigate}
             />
-          )}
+          </div>
         </div>
-        <div {...surfaceAttributes({ frame: "pane", edge: "responsive-start" }, "inbox-detail")}>
-          <ConversationView
-            key={selectedId}
-            client={client}
-            threadId={selectedId}
-            item={selectedItem}
-            accountName={selectedItem ? names[selectedItem.accountId] : undefined}
-          />
-        </div>
-      </div>
+      )}
     </section>
   );
 }

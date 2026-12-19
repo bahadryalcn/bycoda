@@ -29,12 +29,14 @@ import {
   buildPostRows,
   buildTrendData,
   computeAnalyticsKpis,
+  formatPostMetricsSummary,
   parseAnalyticsTarget,
   rangeLabel,
   type AnalyticsPostRow,
   type AnalyticsRange,
 } from "./analyticsModel";
-import "./analytics.css";
+import { LivePlatformMetricsSection } from "./LivePlatformMetricsSection";
+import { usePlatformMetrics } from "./usePlatformMetrics";
 
 /** Unified Social Analytics: delivery KPIs, daily trend, platform breakdown, insights and post table. */
 export function AnalyticsScreen({
@@ -46,7 +48,7 @@ export function AnalyticsScreen({
   onNavigate,
 }: SocialScreenProps) {
   const t = useT();
-  const { formatNumber } = useFormat();
+  const { formatCompactCount, formatNumber, locale } = useFormat();
   const trendHeadingId = useId();
   const platformHeadingId = useId();
   const insightsHeadingId = useId();
@@ -125,6 +127,17 @@ export function AnalyticsScreen({
   const effectiveAccountId = accounts.some((account) => account.id === accountId) ? accountId : "";
   const hostOnline = snapshot?.hostOnline ?? shellState.hostOnline;
 
+  const platformMetrics = usePlatformMetrics({
+    client,
+    accounts: snapshot?.accounts,
+    capabilities: snapshot?.capabilities,
+    accountId: effectiveAccountId,
+    range,
+    now,
+    active,
+    disabled: shellState.unreachable || !hostOnline,
+  });
+
   const kpis = computeAnalyticsKpis({
     accounts,
     jobs,
@@ -153,6 +166,7 @@ export function AnalyticsScreen({
     accountId: effectiveAccountId,
     range,
     now,
+    byPostId: platformMetrics.data.byPostId,
   });
 
   const scopedAccounts = effectiveAccountId
@@ -207,7 +221,7 @@ export function AnalyticsScreen({
       sizing: "flex",
       sortable: true,
       render: (_, row) => (
-        <div className="social-analytics-post-cell">
+        <div className="flex min-w-0 flex-col gap-(--space-1)">
           <Text size="secondary" tone="primary" weight="medium" truncate>
             {row.name}
           </Text>
@@ -233,7 +247,7 @@ export function AnalyticsScreen({
       sizing: "content",
       sortable: true,
       render: (_, row) => (
-        <span className="social-analytics-status-cell">
+        <span className="inline-flex min-w-0 items-center gap-(--space-2)">
           <ContentStateDot state={row.state} />
           <Text size="caption" tone="secondary">
             {row.stateLabel}
@@ -248,6 +262,26 @@ export function AnalyticsScreen({
       numeric: true,
       sortable: true,
       render: (_, row) => formatNumber(row.targets),
+    },
+    {
+      key: "metricsScore",
+      label: t("Metrics"),
+      sizing: "content",
+      sortable: true,
+      render: (_, row) => {
+        const summary = row.metrics
+          ? formatPostMetricsSummary(row.metrics, (value) => formatCompactCount(value, locale))
+          : "";
+        return summary ? (
+          <Text size="caption" tone="secondary">
+            {summary}
+          </Text>
+        ) : (
+          <Text size="caption" tone="muted">
+            {"—"}
+          </Text>
+        );
+      },
     },
     {
       key: "date",
@@ -281,8 +315,8 @@ export function AnalyticsScreen({
   const triggerRefresh = () => setRefreshTick((value) => value + 1);
 
   return (
-    <div className="social-analytics-screen">
-      <div className="social-analytics-toolbar">
+    <div className="flex min-w-0 flex-col gap-(--space-5)">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-(--space-3)">
         <SegmentedControl
           label={t("Date range")}
           value={range}
@@ -293,7 +327,7 @@ export function AnalyticsScreen({
             { value: "90d", label: t("90 days") },
           ]}
         />
-        <div className="social-analytics-controls">
+        <div className="flex min-w-0 flex-wrap items-center gap-(--space-2)">
           {accounts.length > 0 ? (
             <Select
               label={t("Account")}
@@ -398,6 +432,22 @@ export function AnalyticsScreen({
             </StatTile>
           </StatRow>
 
+          {platformMetrics.canSync ? (
+            <LivePlatformMetricsSection
+              data={platformMetrics.data}
+              syncing={platformMetrics.syncing}
+              disabled={shellState.unreachable || !hostOnline}
+              disabledReason={
+                shellState.unreachable
+                  ? t("Could not reach this computer.")
+                  : !hostOnline
+                    ? t("The host is offline.")
+                    : undefined
+              }
+              onSync={platformMetrics.sync}
+            />
+          ) : null}
+
           {!hasAnyPublishActivity ? (
             <EmptyState
               context="panel"
@@ -412,9 +462,9 @@ export function AnalyticsScreen({
             />
           ) : (
             <>
-              <div className="social-analytics-charts">
+              <div className="grid min-w-0 grid-cols-1 gap-(--space-4) min-[901px]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
                 <Surface as="section" variant="card" padding="lg" aria-labelledby={trendHeadingId}>
-                  <div className="social-analytics-panel">
+                  <div className="flex min-w-0 flex-col gap-(--space-3)">
                     <Heading id={trendHeadingId} size="section">
                       {t("Publishing trend")}
                     </Heading>
@@ -436,7 +486,7 @@ export function AnalyticsScreen({
                   padding="lg"
                   aria-labelledby={platformHeadingId}
                 >
-                  <div className="social-analytics-panel">
+                  <div className="flex min-w-0 flex-col gap-(--space-3)">
                     <Heading id={platformHeadingId} size="section">
                       {t("Platform breakdown")}
                     </Heading>
@@ -463,11 +513,14 @@ export function AnalyticsScreen({
               </div>
 
               {hasInsights ? (
-                <section className="social-analytics-section" aria-labelledby={insightsHeadingId}>
+                <section
+                  className="flex min-w-0 flex-col gap-(--space-3)"
+                  aria-labelledby={insightsHeadingId}
+                >
                   <SectionLabel labelId={insightsHeadingId} as="h3">
                     {t("Platform insights")}
                   </SectionLabel>
-                  <div className="social-analytics-insights">
+                  <div className="flex min-w-0 flex-col gap-(--space-3)">
                     {hasSnapchatPublicProfile ? (
                       <SnapchatInsights
                         client={client}
@@ -478,10 +531,10 @@ export function AnalyticsScreen({
                     ) : null}
                     {linkedInAccounts.length > 0 ? (
                       <Surface variant="card" padding="md">
-                        <div className="social-analytics-insight-card">
-                          <div className="social-analytics-insight-head">
+                        <div className="flex min-w-0 flex-wrap items-center justify-between gap-(--space-3)">
+                          <div className="flex min-w-0 flex-[1_1_16rem] flex-nowrap items-center gap-(--space-3)">
                             <PlatformMark platform="linkedin" size="md" />
-                            <div className="social-analytics-insight-text">
+                            <div className="flex min-w-0 flex-col gap-(--space-1)">
                               <Heading size="item">{t("LinkedIn analytics")}</Heading>
                               <Text size="caption" tone="muted">
                                 {t(
@@ -490,7 +543,7 @@ export function AnalyticsScreen({
                               </Text>
                             </div>
                           </div>
-                          <div className="social-analytics-insight-actions">
+                          <div className="flex min-w-0 flex-wrap items-center gap-(--space-2)">
                             {linkedInAccounts.map((account) => (
                               <Button
                                 key={account.id}
@@ -511,7 +564,10 @@ export function AnalyticsScreen({
                 </section>
               ) : null}
 
-              <section className="social-analytics-section" aria-labelledby={postsHeadingId}>
+              <section
+                className="flex min-w-0 flex-col gap-(--space-3)"
+                aria-labelledby={postsHeadingId}
+              >
                 <SectionLabel labelId={postsHeadingId} as="h3" count={postRows.length}>
                   {t("Posts")}
                 </SectionLabel>

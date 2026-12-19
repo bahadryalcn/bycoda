@@ -121,16 +121,23 @@ export function fileReferenceKind(name: string, isDir: boolean): FileRefKind {
   return NAMED_KINDS.get(leaf) ?? KIND_BY_EXTENSION.get(extensionOf(name)) ?? "other";
 }
 
-const LOCATION = /(?::(\d+)(?::(\d+))?|#L(\d+)(?::(\d+))?(?:-L?(\d+))?)$/;
+export const FILE_LOCATION_SUFFIX =
+  /(?::(\d+)(?::(\d+)(?:-(\d+)(?::\d+)?)?|-(\d+))?|#L(\d+)(?::(\d+))?(?:-L?(\d+)(?::\d+)?)?)$/;
 /**
- * Splits a trailing line location (`:711`, `:711:5`, `#L13`, `#L13-L20`) off a reference so it can
- * show quieter than the name. `location` reads `L711`, `L711:5` or `L13-20`.
+ * Splits a trailing line location (`:711`, `:711:5`, `:711-720`, `#L13`, `#L13-L20`, `#L13-20`)
+ * off a reference so it can show quieter than the name. `location` reads `L711`, `L711:5` or `L13-20`.
  */
 export function splitFileLocation(text: string): { name: string; location?: string } {
-  const match = LOCATION.exec(text);
+  const match = FILE_LOCATION_SUFFIX.exec(text);
   if (!match || match.index === 0) return { name: text };
   const name = text.slice(0, match.index);
-  if (match[1]) return { name, location: `L${match[1]}${match[2] ? `:${match[2]}` : ""}` };
-  const end = match[5] ?? match[4];
-  return { name, location: `L${match[3]}${match[5] ? `-${end}` : match[4] ? `:${match[4]}` : ""}` };
+  if (match[1]) {
+    const end = match[3] ?? match[4];
+    if (end) return { name, location: `L${match[1]}-${end}` };
+    return { name, location: `L${match[1]}${match[2] ? `:${match[2]}` : ""}` };
+  }
+  return {
+    name,
+    location: `L${match[5]}${match[7] ? `-${match[7]}` : match[6] ? `:${match[6]}` : ""}`,
+  };
 }

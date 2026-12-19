@@ -64,7 +64,7 @@ export function SocialChatLiveView({
               onClose={only ? closeSheet : () => setAccountId(undefined)}
             />
           ) : (
-            <div className="social-live-list">
+            <div className="flex min-h-0 min-w-0 flex-col gap-(--space-3)">
               {accounts.isPending ? <LoadingText delay={false} /> : null}
               {accounts.isError ? (
                 <InlineError

@@ -48,7 +48,7 @@ import {
 import "./studio.css";
 
 const GOOGLE_SIGN_IN_URL = "https://flow.google.com";
-const GOOGLE_SIGN_IN_PROFILE_NAME = "Google AI Ultra";
+const GOOGLE_SIGN_IN_PROFILE_NAME = "Google AI";
 const MAX_CREDITS_PER_JOB = 25_000;
 const MAX_CREDITS_PER_DAY = 50_000;
 
@@ -249,7 +249,7 @@ export function StudioSettingsSection() {
         if (active) {
           setLoadState({
             kind: "error",
-            message: t("Could not load Google AI Ultra Studio settings."),
+            message: t("Could not load Google AI settings."),
           });
         }
       });
@@ -275,11 +275,11 @@ export function StudioSettingsSection() {
       <div className="studio-workspace">
         <Group
           id="google-ai-ultra-studio"
-          title={t("Google AI Ultra Studio")}
+          title={t("Google AI")}
           layout="full"
           feedback={
             <SettingsFeedback state="empty">
-              {t("Google AI Ultra Studio requires the desktop app connected to your local Host.")}
+              {t("Google AI requires the desktop app connected to your local Host.")}
             </SettingsFeedback>
           }
         >
@@ -294,16 +294,14 @@ export function StudioSettingsSection() {
       <div className="studio-workspace">
         <Group
           id="google-ai-ultra-studio"
-          title={t("Google AI Ultra Studio")}
+          title={t("Google AI")}
           layout="full"
           feedback={
             loadState.kind === "loading" ? (
-              <SettingsFeedback state="loading">
-                {t("Loading Google AI Ultra Studio…")}
-              </SettingsFeedback>
+              <SettingsFeedback state="loading">{t("Loading Google AI…")}</SettingsFeedback>
             ) : loadState.kind === "unsupported" ? (
               <SettingsFeedback state="empty">
-                {t("Update bycoda Host on this computer to use Google AI Ultra Studio.")}
+                {t("Update bycoda Host on this computer to use Google AI.")}
               </SettingsFeedback>
             ) : (
               <SettingsFeedback
@@ -363,7 +361,7 @@ export function StudioSettingsSection() {
         perDayError: target === "maxCreditsPerDay" ? undefined : current.perDayError,
       }));
     } catch {
-      setSaveProblem(t("Could not save Google AI Ultra Studio settings."));
+      setSaveProblem(t("Could not save Google AI settings."));
     } finally {
       setSavingTarget(null);
     }
@@ -520,11 +518,11 @@ export function StudioSettingsSection() {
               </div>
               <div className="studio-col">
                 <Text as="div" size="heading" weight="semibold">
-                  {t("Google AI Ultra Studio")}
+                  {t("Google AI")}
                 </Text>
                 <Text size="secondary" tone="secondary">
                   {t(
-                    "Allow agents to use Google AI Ultra web surfaces, Gemini media APIs, and local FFmpeg composition.",
+                    "Allow agents to use Google AI web surfaces, Gemini media APIs, and local FFmpeg composition.",
                   )}
                 </Text>
               </div>
@@ -562,11 +560,11 @@ export function StudioSettingsSection() {
                   disabled={busy}
                   onClick={() => void handleStartSignIn()}
                 >
-                  {t("Sign in with Google AI Ultra")}
+                  {t("Sign in with Google AI")}
                 </Button>
               )}
               <Toggle
-                label={t("Enable Google AI Ultra Studio")}
+                label={t("Enable Google AI")}
                 on={settings.enabled}
                 disabled={busy}
                 onChange={(next) => void patchSettings({ enabled: next }, "enabled")}
@@ -665,9 +663,9 @@ export function StudioSettingsSection() {
         </Group>
       )}
 
-      <section className="studio-col" aria-label={t("Google AI Ultra Surfaces")}>
+      <section className="studio-col" aria-label={t("Google AI Surfaces")}>
         <SectionLabel as="h3" count={availableSurfaceCount}>
-          {t("Google AI Ultra Surfaces")}
+          {t("Google AI Surfaces")}
         </SectionLabel>
         <ul className="studio-grid">
           {STUDIO_SURFACE_IDS.map((surfaceId) => {

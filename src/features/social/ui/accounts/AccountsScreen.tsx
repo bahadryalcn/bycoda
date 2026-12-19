@@ -1,3 +1,4 @@
+import { Badge } from "../../../../shared/ui/Badge";
 import { EmptyState } from "../../../../shared/ui/EmptyState";
 import { InlineError } from "../../../../shared/ui/InlineError";
 import { Plus } from "../../../../shared/ui/icons";
@@ -6,7 +7,7 @@ import { SegmentedControl } from "../../../../shared/ui/SegmentedControl";
 import { Skeleton } from "../../../../shared/ui/Skeleton";
 import { SkeletonList } from "../../../../shared/ui/SkeletonList";
 import { useState } from "react";
-import { t } from "../../../../shared/i18n";
+import { formatNumber, t } from "../../../../shared/i18n";
 import { SectionLabel } from "../../../../shared/ui/SectionLabel";
 import { Sheet } from "../../../../shared/ui/Sheet";
 import { EmptyHint } from "../common/EmptyHint";
@@ -83,6 +84,7 @@ export function AccountsScreen({
       now: data.now,
     }),
   }));
+  const attentionCount = accountRows.filter(({ health }) => health.status !== "ok").length;
   const showFilters = accounts.length > 1;
   const showSearch = accounts.length > 5;
   const activeFilter: AccountsHealthFilter = showFilters ? filter : "all";
@@ -124,15 +126,24 @@ export function AccountsScreen({
         as="h3"
         count={snapshot ? accounts.length + emailAccounts.length : null}
         actions={
-          <DisabledReason
-            variant="primary"
-            size="sm"
-            startIcon={<Plus className="icon-sm" aria-hidden />}
-            onClick={() => setConnectOpen(true)}
-            {...gateProps(connectGate)}
-          >
-            {t("Connect account")}
-          </DisabledReason>
+          <div className="flex min-w-0 flex-wrap items-center gap-(--space-2)">
+            {attentionCount > 0 ? (
+              <Badge tone="warning" size="sm">
+                {attentionCount === 1
+                  ? t("{p0} needs attention", { p0: formatNumber(attentionCount) })
+                  : t("{p0} need attention", { p0: formatNumber(attentionCount) })}
+              </Badge>
+            ) : null}
+            <DisabledReason
+              variant="primary"
+              size="sm"
+              startIcon={<Plus className="icon-sm" aria-hidden />}
+              onClick={() => setConnectOpen(true)}
+              {...gateProps(connectGate)}
+            >
+              {t("Connect account")}
+            </DisabledReason>
+          </div>
         }
       >
         {t("Accounts")}
@@ -161,7 +172,7 @@ export function AccountsScreen({
         {accounts.length ? (
           <>
             {showFilters ? (
-              <div className="social-accounts-filter-bar">
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-(--space-2)">
                 <SegmentedControl
                   label={t("Filter accounts")}
                   value={activeFilter}

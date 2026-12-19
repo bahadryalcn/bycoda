@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.84]
+
+### Added
+
+- Social Media adds live platform metrics in Analytics, a Mentions view and New Automation dialog in Inbox, and refined Content, Accounts, Shell, and Studio settings layouts.
+- Remote inbox and messaging RPCs expose full email message details, HTML body support, and compose workflows.
+
+### Changed
+
+- Markdown file link parsing, cross-machine path resolution, and Host attachment lookups handle richer file reference formats consistently.
+- Read-scoped presentation Hub tools are classified cleanly in the Host pre-tool authorization hook and child backend runtime guidance.
+
+### Fixed
+
+- Hardened Windows child-backend MCP wiring test waits and trimmed redundant Social feature stylesheets below the UI vocabulary budget.
+
 ## [0.7.83]
 
 ### Added

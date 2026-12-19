@@ -13,6 +13,7 @@ import { StatusDot } from "../../../../shared/ui/StatusDot";
 import { Surface } from "../../../../shared/ui/Surface";
 import { TextField } from "../../../../shared/ui/TextField";
 import type { SocialClient } from "../../model/socialClient";
+import type { SocialScreenProps } from "../shell/screens";
 import { FailureState } from "../../../../shared/ui/FailureState";
 import { channelName, PlatformIcon } from "../common/PlatformIcon";
 import { SocialAvatar } from "../common/SocialAvatar";
@@ -48,12 +49,14 @@ export function ConversationView({
   threadId,
   item,
   accountName,
+  onNavigate,
 }: {
   client: SocialClient;
   threadId?: string;
   item?: InboxItem;
   /** Display name of the account the conversation belongs to, when known. */
   accountName?: string;
+  onNavigate?: SocialScreenProps["onNavigate"];
 }) {
   const api = inboxApi(client);
   const thread = useInboxThread(client, threadId);
@@ -251,18 +254,29 @@ export function ConversationView({
       </header>
       {item && conversation.kind === "comment" ? (
         <Surface variant="inset" padding="sm">
-          <div className="inbox-post-context">
-            <div className="inbox-post-context-label">
-              <PlatformIcon platform={item.platform} className="icon-xs" />
-              <Text as="span" size="caption" tone="muted" weight="medium" leading="inherit">
-                {t("Comment on post")}
-              </Text>
-              <Text as="span" size="caption" tone="muted" leading="inherit" aria-hidden="true">
-                ·
-              </Text>
-              <Text as="span" size="caption" tone="muted" leading="inherit" truncate>
-                {accountName || channelName(item.platform)}
-              </Text>
+          <div className="inbox-post-context flex min-w-0 flex-col gap-(--space-1)">
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-(--space-2)">
+              <div className="flex min-w-0 flex-nowrap items-center gap-(--space-1)">
+                <PlatformIcon platform={item.platform} className="icon-xs" />
+                <Text as="span" size="caption" tone="muted" weight="medium" leading="inherit">
+                  {t("Comment on post")}
+                </Text>
+                <Text as="span" size="caption" tone="muted" leading="inherit" aria-hidden="true">
+                  ·
+                </Text>
+                <Text as="span" size="caption" tone="muted" leading="inherit" truncate>
+                  {accountName || channelName(item.platform)}
+                </Text>
+              </div>
+              {onNavigate ? (
+                <Button
+                  variant="link"
+                  size="xs"
+                  onClick={() => onNavigate("content", { view: "list" })}
+                >
+                  {t("View posts")}
+                </Button>
+              ) : null}
             </div>
             {item.title ? (
               <Text as="p" size="secondary" tone="primary" leading="snug" truncate>

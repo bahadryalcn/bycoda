@@ -575,4 +575,37 @@ describe("markdown file navigation", () => {
     expect(status?.textContent).toBe("Missing");
     expect(status?.querySelector("svg")).not.toBeNull();
   });
+
+  it("opens colon line-range links, inline code, prose references and spaced file links", async () => {
+    await render(
+      "Updated [main.ts](src/main.ts:10-25), `src/other.ts:14-20`, [Guide](docs/My Guide.md#L7-9), and see host/engine.ts:42-50 or app.ts:8.",
+    );
+    const links = Array.from(container.querySelectorAll<HTMLElement>('a, code[role="link"]'));
+    expect(links).toHaveLength(5);
+    for (const link of links) await act(async () => link.click());
+    expect(onOpenFile).toHaveBeenNthCalledWith(1, "/repo/src/main.ts", { line: 10 });
+    expect(onOpenFile).toHaveBeenNthCalledWith(2, "/repo/src/other.ts", { line: 14 });
+    expect(onOpenFile).toHaveBeenNthCalledWith(3, "/repo/docs/My Guide.md", { line: 7 });
+    expect(onOpenFile).toHaveBeenNthCalledWith(4, "/repo/host/engine.ts", { line: 42 });
+    expect(onOpenFile).toHaveBeenNthCalledWith(5, "/repo/app.ts", { line: 8 });
+  });
+
+  it("opens Windows Git Bash MSYS2 paths on both local and remote Windows sessions", async () => {
+    for (const [cwd, expected] of [
+      ["G:/Projects/app", "G:/Projects/app/src/main.ts"],
+      ["remote://win/G:/Projects/app", "remote://win/G:/Projects/app/src/main.ts"],
+    ] as const) {
+      onOpenFile.mockClear();
+      await render(
+        "Check `/g/Projects/app/src/main.ts:12-18` and [main](/g/Projects/app/src/main.ts:24).",
+        cwd,
+      );
+      const links = Array.from(container.querySelectorAll<HTMLElement>('code[role="link"], a'));
+      expect(links).toHaveLength(2);
+      await act(async () => links[0].click());
+      await act(async () => links[1].click());
+      expect(onOpenFile).toHaveBeenNthCalledWith(1, expected, { line: 12 });
+      expect(onOpenFile).toHaveBeenNthCalledWith(2, expected, { line: 24 });
+    }
+  });
 });

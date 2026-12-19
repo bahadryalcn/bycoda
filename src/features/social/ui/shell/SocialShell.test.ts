@@ -156,6 +156,8 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   element.remove();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 it("routes a Host notification without replacing the current project selection", () => {
@@ -174,7 +176,7 @@ it("shows the sections in order", () => {
     "Inbox",
     "Analytics",
     "Audience",
-    "Google AI Ultra",
+    "Google AI",
     "Live streaming",
     "Accounts & Settings",
   ]);
@@ -415,4 +417,103 @@ it("opens the quick-jump dialog from Search and Cmd/Ctrl+K, filters items, and n
   act(() => analyticsRow?.click());
   await flush();
   expect(panel("analytics")?.hidden).toBe(false);
+});
+
+it("refreshes navigation badges periodically in the foreground and stops timers cleanly on unmount", async () => {
+  vi.useFakeTimers();
+  vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+
+  let unreadCount = 1;
+  let connected = true;
+  const sectionSnapshot = vi.fn(async ({ section }: { section: string }) => {
+    if (section !== "accounts") return { cursor: "c0", unchanged: false, snapshot: {} };
+    return {
+      cursor: "c1",
+      unchanged: false,
+      snapshot: {
+        accounts: [
+          {
+            id: "acc-1",
+            platform: "x",
+            platformId: "x-1",
+            name: "Brand X",
+            accountType: "member",
+            scopes: [],
+            accessApproved: true,
+            connected,
+            paused: false,
+            executorId: "m1",
+            grants: {},
+            createdAt: 1,
+          },
+        ],
+        capabilities: {},
+      },
+    };
+  });
+  const request = vi.fn(async (action: string) => {
+    if (action === "inbox.unified") {
+      return {
+        items: Array.from({ length: unreadCount }, (_, index) => ({ threadId: `t-${index}` })),
+        unreadable: [],
+      };
+    }
+    return { items: [] };
+  });
+  const pollingClient = {
+    ai: { stop, resume },
+    sectionSnapshot,
+    request,
+  } as unknown as Workspace["client"];
+
+  render({ client: pollingClient });
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  const inboxTab = () => navButtons().find((button) => button.dataset.tabValue === "inbox");
+  const accountsTab = () => navButtons().find((button) => button.dataset.tabValue === "accounts");
+  expect(inboxTab()?.textContent).toContain("1");
+  expect(accountsTab()?.textContent).not.toContain("1");
+  expect(sectionSnapshot).toHaveBeenCalledTimes(1);
+
+  // Foreground poll refreshes live badge counts every 30s.
+  unreadCount = 3;
+  connected = false;
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(30_000);
+  });
+  expect(sectionSnapshot).toHaveBeenCalledTimes(2);
+  expect(inboxTab()?.textContent).toContain("3");
+  expect(accountsTab()?.textContent).toContain("1");
+
+  // Going offline stops polling immediately.
+  render({
+    client: pollingClient,
+    shell: { hostOnline: false, unreachable: false, aiStopped: false },
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(60_000);
+  });
+  expect(sectionSnapshot).toHaveBeenCalledTimes(2);
+  expect(vi.getTimerCount()).toBe(0);
+
+  // Coming back online resumes polling, and unmounting leaves no leaked timers.
+  render({
+    client: pollingClient,
+    shell: { hostOnline: true, unreachable: false, aiStopped: false },
+  });
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(sectionSnapshot).toHaveBeenCalledTimes(3);
+
+  act(() => root.unmount());
+  expect(vi.getTimerCount()).toBe(0);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(60_000);
+  });
+  expect(sectionSnapshot).toHaveBeenCalledTimes(3);
 });

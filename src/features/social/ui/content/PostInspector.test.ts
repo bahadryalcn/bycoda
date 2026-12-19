@@ -212,4 +212,177 @@ describe("PostInspector", () => {
     act(() => buttonWith("Back")!.click());
     expect(unlocked.props.onBack).toHaveBeenCalledTimes(1);
   });
+
+  it("merges matching AI actions into History, surfaces by AI badge, and shows hashtag and pillar badges", async () => {
+    const aiActions = vi.fn(async () => ({
+      items: [
+        {
+          id: "ai-act-1",
+          at: now - 3_000_000,
+          actor: "assistant",
+          action: "campaigns.create",
+          summary: "campaigns.create · camp-42",
+          status: "done",
+        },
+        {
+          id: "ai-act-unrelated",
+          at: now - 2_000_000,
+          actor: "assistant",
+          action: "campaigns.create",
+          summary: "campaigns.create · camp-other",
+          status: "done",
+        },
+      ],
+    }));
+    const taggedCampaign = {
+      ...campaign,
+      pillar: "Product launch",
+      tags: ["Q4"],
+      variants: [
+        {
+          ...campaign.variants[0]!,
+          text: "Hello X followers #Bycoda #Launch",
+        },
+        campaign.variants[1]!,
+      ],
+    } as SocialCampaign;
+    renderInspector({
+      client: {
+        request: vi.fn(async () => ({})),
+        ai: { actions: aiActions },
+      } as unknown as SocialClient,
+      campaign: taggedCampaign,
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(aiActions).toHaveBeenCalledTimes(1);
+    expect(element.textContent).toContain("by AI");
+    expect(element.textContent).toContain("campaigns.create · camp-42");
+    expect(element.textContent).not.toContain("campaigns.create · camp-other");
+    expect(element.textContent).toContain("Product launch");
+    expect(element.textContent).toContain("Q4");
+    expect(element.textContent).toContain("#Bycoda");
+    expect(element.textContent).toContain("#Launch");
+  });
+
+  it("loads Instagram and Facebook post metrics on demand when published targets have analytics capability", async () => {
+    const fbAccount = {
+      id: "fb1",
+      platform: "facebook",
+      accountType: "page",
+      connection: "oauth",
+      name: "Acme Page",
+      connected: true,
+      grants: { p1: ["publish"] },
+    } as unknown as SocialAccount;
+    const igApiAccount = {
+      id: "ig1",
+      platform: "instagram",
+      accountType: "professional",
+      connection: "oauth",
+      name: "@studio_ig",
+      connected: true,
+      grants: { p1: ["publish"] },
+    } as unknown as SocialAccount;
+    const multiCampaign: SocialCampaign = {
+      ...campaign,
+      variants: [
+        {
+          accountId: "ig1",
+          text: "IG post",
+          media: [],
+          scheduledAt: now - 1_800_000,
+          factIds: [],
+        },
+        {
+          accountId: "fb1",
+          text: "FB post",
+          media: [],
+          scheduledAt: now - 1_800_000,
+          factIds: [],
+        },
+      ],
+    };
+    const request = vi.fn(async (action: string) => {
+      if (action === "instagram.insights") {
+        return {
+          metrics: {
+            views: { value: 1200 },
+            reach: { value: 950 },
+            likes: { value: 84 },
+            comments: { value: 12 },
+            shares: { value: 9 },
+            total_interactions: { value: 105 },
+          },
+          unavailable: [],
+        };
+      }
+      if (action === "facebook.insights.read") {
+        return {
+          "fb-post-7": { views: 430, likes: 31, comments: 5, shares: 4 },
+        };
+      }
+      return {};
+    });
+    const analyticsCap = {
+      operation: "analytics" as const,
+      status: "available" as const,
+      reason: "",
+      reasonCode: "api.ready",
+      scopes: [],
+      source: "test",
+    };
+    renderInspector({
+      client: { request } as unknown as SocialClient,
+      campaign: multiCampaign,
+      accounts: [igApiAccount, fbAccount],
+      capabilities: {
+        ig1: [analyticsCap],
+        fb1: [analyticsCap],
+      },
+      jobs: [
+        makeJob({
+          id: "j-ig-pub",
+          accountId: "ig1",
+          provider: "instagram",
+          status: "succeeded",
+          platformId: "ig-media-55",
+        }),
+        makeJob({
+          id: "j-fb-pub",
+          accountId: "fb1",
+          provider: "facebook",
+          status: "succeeded",
+          platformId: "fb-post-7",
+        }),
+      ],
+    });
+
+    // On-demand: never queries insights automatically on mount.
+    expect(request).not.toHaveBeenCalled();
+    expect(element.textContent).toContain("Results");
+    const loadButton = buttonWith("Load metrics");
+    expect(loadButton).toBeDefined();
+
+    await act(async () => loadButton!.click());
+    expect(request).toHaveBeenCalledWith("instagram.insights", {
+      accountId: "ig1",
+      mediaId: "ig-media-55",
+    });
+    expect(request).toHaveBeenCalledWith("facebook.insights.read", {
+      accountId: "fb1",
+      postIds: ["fb-post-7"],
+    });
+    expect(element.textContent).toContain("Views");
+    expect(element.textContent).toContain("Reach");
+    expect(element.textContent).toContain("Likes");
+    expect(element.textContent).toContain("Comments");
+    expect(element.textContent).toContain("Shares");
+    expect(element.textContent).toContain("Engagement");
+    expect(element.textContent).toContain("1,200");
+    expect(element.textContent).toContain("950");
+    expect(element.textContent).toContain("105");
+    expect(element.textContent).toContain("430");
+  });
 });

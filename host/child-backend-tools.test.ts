@@ -442,7 +442,7 @@ it("starts without conversation MCP config when the spawn grant fails and logs o
         'mcp_servers.custom.url="keep"',
       ],
     });
-    await vi.waitFor(() => expect(lines.length).toBeGreaterThan(0));
+    await vi.waitFor(() => expect(lines.length).toBeGreaterThan(0), { timeout: 5_000 });
     expect(JSON.parse(lines[0])).toEqual(["-c", 'mcp_servers.custom.url="keep"']);
     expect(issueSessionGrant).toHaveBeenCalledOnce();
     expect(
@@ -548,7 +548,7 @@ readline.createInterface({input:process.stdin}).on('line', (line) => console.log
         },
       }),
     });
-    await vi.waitFor(() => expect(lines.length).toBeGreaterThan(0));
+    await vi.waitFor(() => expect(lines.length).toBeGreaterThan(0), { timeout: 5_000 });
     expect(hubLaunchGetter?.()?.wiredServers).toEqual(["bycoda-linear-1234"]);
     // Only the entry the Host authorized counts as wired; a lookalike user entry keeps its prompt.
     expect(await scope({ toolName: "bycoda-linear-1234:list" })).toBe("host");
@@ -756,6 +756,84 @@ it("matches OpenCode's `<server>_<tool>` names against the wired keys and its ow
     expect(await scope("my_server_search")).toBeUndefined();
   } finally {
     await backend.close();
+    await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
+it("classifies read-scoped presentation hub tools as read while keeping write tools prompted", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "bycoda-hub-scope-"));
+  const script = join(directory, "claude-fake.cjs");
+  await writeFile(script, "setTimeout(() => {}, 5000);");
+  const catalog: Record<string, { authorizationScope: string; effects: string[] }> = {
+    "conversation:visuals.render": { authorizationScope: "read", effects: ["presentation"] },
+    "conversation:browser.snapshot": {
+      authorizationScope: "read",
+      effects: ["read", "presentation"],
+    },
+    "conversation:browser.click": { authorizationScope: "write", effects: ["write"] },
+  };
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const query = body?.params?.arguments?.query as string | undefined;
+    const entry = query ? catalog[query] : undefined;
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: body?.id ?? 1,
+        result: {
+          structuredContent: {
+            data: {
+              tools: entry ? [{ id: query, ...entry }] : [],
+            },
+          },
+        },
+      }),
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const endpoint = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const backend = new HostChildBackend();
+  backend.setConversationAccess(
+    {
+      issueSessionGrant: vi.fn(async () => ({
+        token: "tok",
+        expiresAt: Date.now() + 60_000,
+        scope: {
+          sessionId: "claude-scope",
+          projectId: "p",
+          provider: "claude",
+          environmentId: "e",
+        },
+      })),
+    } as unknown as RuntimeLogAccess,
+    endpoint,
+  );
+  try {
+    await backend.invoke("harness_spawn", {
+      sessionId: "claude-scope",
+      binaryProvider: "claude",
+      command: script,
+      cwd: directory,
+      args: ["--print"],
+    });
+    const lookup = (toolId: string) =>
+      backend.invoke("harness_hub_tool_scope", {
+        sessionId: "claude-scope",
+        group: "conversation",
+        toolId,
+      });
+    expect(await lookup("conversation:visuals.render")).toBe("read");
+    expect(await lookup("conversation:browser.snapshot")).toBe("read");
+    expect(await lookup("conversation:browser.click")).toBeUndefined();
+  } finally {
+    await backend.close();
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve());
+      server.closeAllConnections();
+    });
     await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

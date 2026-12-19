@@ -50,6 +50,19 @@ describe("evaluatePreToolUse", () => {
     }
   });
 
+  it("applies dev-server routing to Claude PowerShell tool calls on Windows", () => {
+    const decision = evaluatePreToolUse({
+      toolName: "PowerShell",
+      command: "pnpm dev",
+      runInBackground: true,
+    });
+    expect(decision.action).toBe("deny");
+    if (decision.action === "deny") {
+      expect(decision.rule).toBe("dev-server");
+      expect(decision.reason).toContain("conversation:devServers.start");
+    }
+  });
+
   it.each([
     "npx expo start",
     "pnpm dev",

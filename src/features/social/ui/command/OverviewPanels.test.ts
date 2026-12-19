@@ -235,7 +235,7 @@ it("renders grouped Next posts with thumbnail and platforms, and opens the post 
   expect(onNavigate.mock.calls).toEqual([["content", { campaignId: "c1" }], ["content"]]);
 });
 
-it("shows an empty Next posts state with New post action", () => {
+it("shows an empty Next posts state with a distinct New post button", () => {
   const onNavigate = vi.fn();
   act(() =>
     root.render(
@@ -246,8 +246,12 @@ it("shows an empty Next posts state with New post action", () => {
       }),
     ),
   );
-  expect(element.textContent).toContain("No posts scheduled in the next 14 days.");
-  act(() => buttonWithText("New post")?.click());
+  const emptyRow = element.querySelector(".command-overview-empty");
+  expect(emptyRow?.textContent).toContain("No posts scheduled in the next 14 days.");
+  const newPost = buttonWithText("New post");
+  expect(newPost?.closest(".command-overview-empty")).toBe(emptyRow);
+  expect(newPost?.querySelector("svg")).not.toBeNull();
+  act(() => newPost?.click());
   expect(onNavigate).toHaveBeenCalledWith("content", { openNew: true });
 });
 

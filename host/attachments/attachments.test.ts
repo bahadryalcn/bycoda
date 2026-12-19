@@ -389,6 +389,15 @@ it("matches a named Windows path whatever its separators", () => {
     { id: "s", role: "assistant", text: "[report](/C:/Users/me/Temp/benchmark.md)" },
   ] as never;
   expect(transcriptNamesPath(leadingSlash, "C:/Users/me/Temp/benchmark.md")).toBe(true);
+  const msys = [
+    { id: "m", role: "assistant", text: "Generated `/g/Users/me/Temp/benchmark.md` for review." },
+  ] as never;
+  expect(transcriptNamesPath(msys, "G:/Users/me/Temp/benchmark.md")).toBe(true);
+  expect(transcriptNamesPath(msys, "G:/Users/me/Temp/other.md")).toBe(false);
+  const msysPrefix = [
+    { id: "p", role: "assistant", text: "Saved under /backup/g/Users/me/Temp/benchmark.md." },
+  ] as never;
+  expect(transcriptNamesPath(msysPrefix, "G:/Users/me/Temp/benchmark.md")).toBe(false);
 });
 it("reads a Windows referenced file even when the client sends a leading-slash drive path", async () => {
   if (process.platform !== "win32") return;

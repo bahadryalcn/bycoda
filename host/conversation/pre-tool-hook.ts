@@ -20,7 +20,14 @@ export type PreToolUseDecision =
   | { action: "warn"; rule: PreToolHookRule; context: string };
 
 const MAX_STDIN_BYTES = 256 * 1024;
-const SHELL_TOOLS = new Set(["bash", "shell", "exec_command", "run_command", "terminal"]);
+const SHELL_TOOLS = new Set([
+  "bash",
+  "powershell",
+  "shell",
+  "exec_command",
+  "run_command",
+  "terminal",
+]);
 const IGNORED_BINARIES = new Set([
   "git",
   "rg",

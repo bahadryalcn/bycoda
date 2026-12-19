@@ -340,7 +340,7 @@ export function buildClaudeSpawnArgs(input: ClaudeSpawnInput): string[] {
       ? input.settings?.hooks
       : mergeClaudePreToolUseHooks(input.settings?.hooks, [
           [input.bykitHookCommand, ["Bash", "PowerShell", "Grep"]],
-          [input.bycodaPreToolHookCommand, ["Bash"]],
+          [input.bycodaPreToolHookCommand, ["Bash", "PowerShell"]],
         ]);
   const settings: ClaudeCliSettings = {
     ...input.settings,

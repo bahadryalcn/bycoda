@@ -33,7 +33,6 @@
   min-width: 0;
 }
 .social-dialog-links,
-.social-accounts-filter-bar,
 .social-account-row-status,
 .social-account-row-head,
 .social-account-row-title,
@@ -54,11 +53,8 @@
   flex-basis: 100%;
   align-items: initial;
 }
-.social-accounts-filter-bar,
 .social-card-head {
   justify-content: space-between;
-}
-.social-card-head {
   gap: 0.5rem;
 }
 .social-accounts-search {
@@ -75,12 +71,13 @@
 }
 .social-account-item {
   display: flex;
+  align-items: stretch;
 }
 .social-account-row {
+  flex: 1 1 auto;
   align-items: stretch;
   justify-content: flex-start;
   gap: var(--space-3);
-  width: 100%;
   text-align: start;
 }
 .social-account-row-status,

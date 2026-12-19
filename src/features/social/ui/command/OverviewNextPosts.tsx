@@ -2,9 +2,10 @@ import { t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
 import { ClampText } from "../../../../shared/ui/ClampText";
 import { Heading } from "../../../../shared/ui/Heading";
+import { Plus } from "../../../../shared/ui/icons";
 import { Surface, surfaceAttributes } from "../../../../shared/ui/Surface";
+import { Text } from "../../../../shared/ui/Text";
 import { Timestamp } from "../../../../shared/ui/Timestamp";
-import { EmptyHint } from "../common/EmptyHint";
 import { PlatformMarks } from "../common/PlatformIcon";
 import { ContentStateDot } from "../content/ContentStatus";
 import type { SocialScreenProps } from "../shell/screens";
@@ -47,13 +48,19 @@ export function OverviewNextPosts({ posts, loaded, onNavigate }: OverviewNextPos
         )}
       >
         {loaded && visible.length === 0 ? (
-          <EmptyHint
-            message={t("No posts scheduled in the next 14 days.")}
-            action={{
-              label: t("New post"),
-              onClick: () => onNavigate("content", { openNew: true }),
-            }}
-          />
+          <div className="command-overview-empty flex flex-wrap items-center justify-between gap-(--ui-space-2) py-(--ui-space-1)">
+            <Text size="secondary" tone="muted">
+              {t("No posts scheduled in the next 14 days.")}
+            </Text>
+            <Button
+              variant="secondary"
+              size="sm"
+              startIcon={<Plus className="icon-sm" aria-hidden />}
+              onClick={() => onNavigate("content", { openNew: true })}
+            >
+              {t("New post")}
+            </Button>
+          </div>
         ) : null}
         {visible.length > 0 ? (
           <ul className="command-overview-list">
@@ -74,18 +81,22 @@ export function OverviewNextPosts({ posts, loaded, onNavigate }: OverviewNextPos
                   className="command-overview-row-btn"
                   onClick={() => onNavigate("content", { campaignId: post.campaignId })}
                 >
-                  <span className="command-post-row">
+                  <span className="flex w-full min-w-0 items-center gap-2.5">
                     {post.thumbnailUrl ? (
                       <span
                         {...surfaceAttributes(
                           { variant: "inset", radius: "row" },
-                          "command-post-thumb",
+                          "size-10 flex-none overflow-hidden",
                         )}
                       >
-                        <img src={post.thumbnailUrl} alt="" className="command-post-thumb-img" />
+                        <img
+                          src={post.thumbnailUrl}
+                          alt=""
+                          className="block size-full object-cover"
+                        />
                       </span>
                     ) : null}
-                    <span className="command-post-main">
+                    <span className="flex min-w-0 flex-auto flex-col gap-1">
                       <ClampText
                         as="span"
                         lines={1}
@@ -97,7 +108,7 @@ export function OverviewNextPosts({ posts, loaded, onNavigate }: OverviewNextPos
                       >
                         {post.caption}
                       </ClampText>
-                      <span className="command-post-meta">
+                      <span className="flex min-w-0 flex-wrap items-center gap-2">
                         <ContentStateDot state={post.state} />
                         <Timestamp
                           value={post.scheduledAt}

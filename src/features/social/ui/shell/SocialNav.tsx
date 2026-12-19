@@ -37,7 +37,7 @@ export function screenLabel(screen: SocialScreenId): string {
     case "audience":
       return t("Audience");
     case "studio":
-      return t("Google AI Ultra");
+      return t("Google AI");
     case "live":
       return t("Live streaming");
     case "accounts":
@@ -67,6 +67,7 @@ export function SocialNav({
       <TabStrip
         label={t("Social sections")}
         scroll="auto"
+        className="min-w-0 flex-auto"
         value={active}
         onValueChange={onSelect}
         items={SOCIAL_SCREEN_IDS.map((screen) => {

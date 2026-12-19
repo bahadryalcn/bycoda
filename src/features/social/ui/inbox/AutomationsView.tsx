@@ -5,7 +5,7 @@ import { Button } from "../../../../shared/ui/Button";
 import { useConfirm } from "../../../../shared/ui/ConfirmDialog";
 import { EmptyState } from "../../../../shared/ui/EmptyState";
 import { Heading } from "../../../../shared/ui/Heading";
-import { ArrowLeft } from "../../../../shared/ui/icons";
+import { ArrowLeft, Plus } from "../../../../shared/ui/icons";
 import { InlineError, InlineMessage } from "../../../../shared/ui/InlineError";
 import { Select } from "../../../../shared/ui/Select";
 import { Skeleton } from "../../../../shared/ui/Skeleton";
@@ -16,13 +16,20 @@ import { Switch } from "../../../../shared/ui/Switch";
 import { Text } from "../../../../shared/ui/Text";
 import { presentRemoteError } from "../../../connections/public/remoteFailure";
 import type { CaptureRule } from "../../model/audience";
-import type { Capability, SocialAccount, SocialRule } from "../../model/social";
+import type {
+  Capability,
+  SocialAccount,
+  SocialDraft,
+  SocialJob,
+  SocialProjectProfile,
+  SocialRule,
+} from "../../model/social";
 import type { SocialClient } from "../../model/socialClient";
 import { accountHealth } from "../accounts/accountsModel";
 import { captureSourceLabel } from "../audience/findPeopleSource";
 import { PlatformMark } from "../common/PlatformIcon";
 import type { SocialScreenProps } from "../shell/screens";
-import "./inbox.css";
+import { NewAutomationDialog } from "./NewAutomationDialog";
 
 const MAX_CAPTURE_PAGES = 200;
 const MAX_CHIPS = 3;
@@ -31,6 +38,7 @@ export type AutomationsViewProps = {
   client: SocialClient;
   accounts: readonly SocialAccount[];
   capabilities?: Record<string, Capability[]>;
+  projectId?: string;
   onBack: () => void;
   onNavigate: SocialScreenProps["onNavigate"];
 };
@@ -155,6 +163,39 @@ function automationAccountIssue(
   return undefined;
 }
 
+function ruleActivityCount(
+  row: AutomationRow,
+  jobs: readonly SocialJob[],
+  drafts: readonly SocialDraft[],
+): number {
+  const matchedJobs = jobs.filter(
+    (job) =>
+      job.status !== "cancelled" &&
+      job.ruleId === row.id &&
+      (!job.accountId || job.accountId === row.accountId),
+  );
+  if (row.kind === "reply") {
+    const dispatchedDraftIds = new Set(
+      matchedJobs.map((job) => job.draftId).filter((id): id is string => Boolean(id)),
+    );
+    const pendingDrafts = drafts.filter(
+      (draft) =>
+        (draft.ruleId === row.id || draft.generation?.ruleId === row.id) &&
+        (!draft.accountId || draft.accountId === row.accountId) &&
+        !dispatchedDraftIds.has(draft.id),
+    );
+    return matchedJobs.length + pendingDrafts.length;
+  }
+  const metrics = row.rule as CaptureRule & { collectedCount?: unknown; runCount?: unknown };
+  const collected =
+    typeof metrics.collectedCount === "number" && Number.isFinite(metrics.collectedCount)
+      ? Math.max(0, metrics.collectedCount)
+      : typeof metrics.runCount === "number" && Number.isFinite(metrics.runCount)
+        ? Math.max(0, metrics.runCount)
+        : 0;
+  return collected + matchedJobs.length;
+}
+
 /**
  * Unified control room for reply rules and capture rules across every connected account.
  * Fetches rules only while mounted and surfaces account health blockers directly beneath affected rows.
@@ -163,11 +204,15 @@ export function AutomationsView({
   client,
   accounts,
   capabilities,
+  projectId,
   onBack,
   onNavigate,
 }: AutomationsViewProps) {
   const [replyRules, setReplyRules] = useState<SocialRule[]>([]);
   const [captureRules, setCaptureRules] = useState<CaptureRule[]>([]);
+  const [jobs, setJobs] = useState<SocialJob[]>([]);
+  const [drafts, setDrafts] = useState<SocialDraft[]>([]);
+  const [profiles, setProfiles] = useState<SocialProjectProfile[]>([]);
   const [snapshotAccounts, setSnapshotAccounts] = useState<SocialAccount[]>([]);
   const [snapshotCapabilities, setSnapshotCapabilities] = useState<Record<string, Capability[]>>(
     {},
@@ -178,6 +223,7 @@ export function AutomationsView({
   const [actionProblem, setActionProblem] = useState<{ title: string; details?: string }>();
   const [busyKey, setBusyKey] = useState<string>();
   const [accountFilter, setAccountFilter] = useState("");
+  const [createOpen, setCreateOpen] = useState(false);
   const [openedAt] = useState(() => Date.now());
   const confirmation = useConfirm();
 
@@ -195,6 +241,9 @@ export function AutomationsView({
       if (rulesResult.status === "fulfilled") {
         const snap = rulesResult.value.snapshot;
         setReplyRules(snap?.rules ?? []);
+        setJobs(snap?.jobs ?? []);
+        setDrafts(snap?.drafts ?? []);
+        setProfiles(snap?.profiles ?? []);
         if (snap?.accounts) setSnapshotAccounts(snap.accounts);
         if (snap?.capabilities) setSnapshotCapabilities(snap.capabilities);
       } else {
@@ -342,9 +391,9 @@ export function AutomationsView({
   ];
 
   return (
-    <div className="inbox-automations">
-      <header className="inbox-automations-header">
-        <div className="inbox-automations-title">
+    <div className="flex min-h-0 min-w-0 flex-auto flex-col gap-(--space-3)">
+      <header className="flex min-w-0 flex-wrap items-center justify-between gap-(--space-2)">
+        <div className="flex min-w-0 flex-nowrap items-center gap-(--space-2)">
           <Button
             variant="ghost"
             size="sm"
@@ -357,14 +406,24 @@ export function AutomationsView({
             {t("Automations")}
           </Heading>
         </div>
-        <Select
-          label={t("Account")}
-          hideLabel
-          fieldSize="sm"
-          value={accountFilter}
-          options={accountOptions}
-          onValueChange={setAccountFilter}
-        />
+        <div className="inline-flex min-w-0 flex-wrap items-center gap-(--space-2)">
+          <Select
+            label={t("Account")}
+            hideLabel
+            fieldSize="sm"
+            value={accountFilter}
+            options={accountOptions}
+            onValueChange={setAccountFilter}
+          />
+          <Button
+            variant="primary"
+            size="sm"
+            startIcon={<Plus className="icon-sm" aria-hidden />}
+            onClick={() => setCreateOpen(true)}
+          >
+            {t("New automation")}
+          </Button>
+        </div>
       </header>
 
       {loadProblem ? (
@@ -413,6 +472,7 @@ export function AutomationsView({
             { label: t("Automation") },
             { label: t("Account") },
             { label: t("Trigger & mode") },
+            { label: t("Activity") },
             { label: t("Status") },
             { label: t("Active") },
           ]}
@@ -421,6 +481,7 @@ export function AutomationsView({
             const account = accountById.get(row.accountId);
             const accountCapabilities = resolvedCapabilities[row.accountId] ?? [];
             const issue = automationAccountIssue(account, accountCapabilities, openedAt);
+            const activity = ruleActivityCount(row, jobs, drafts);
             const chips = ruleChips(row);
             const shownChips = chips.slice(0, MAX_CHIPS);
             const extraChips = chips.length - shownChips.length;
@@ -468,11 +529,11 @@ export function AutomationsView({
                 key={row.key}
                 detail={detail}
                 cells={[
-                  <div key="name" className="inbox-automation-name">
+                  <div key="name" className="flex min-w-0 flex-col gap-(--space-1)">
                     <Text as="span" size="secondary" weight="medium" tone="primary" truncate>
                       {row.name}
                     </Text>
-                    <div className="inbox-automation-chips">
+                    <div className="flex min-w-0 flex-wrap items-center gap-(--space-1)">
                       <Badge size="xs" tone={row.kind === "reply" ? "accent" : "info"}>
                         {row.kind === "reply" ? t("Reply rule") : t("Capture rule")}
                       </Badge>
@@ -489,7 +550,7 @@ export function AutomationsView({
                     </div>
                   </div>,
                   account ? (
-                    <div key="account" className="inbox-automation-account">
+                    <div key="account" className="inline-flex min-w-0 items-center gap-(--space-2)">
                       <PlatformMark platform={account.platform} size="sm" tooltip />
                       <Text as="span" size="secondary" tone="primary" truncate>
                         {account.name}
@@ -500,7 +561,7 @@ export function AutomationsView({
                       {t("Unknown account")}
                     </Text>
                   ),
-                  <div key="trigger" className="inbox-automation-trigger">
+                  <div key="trigger" className="flex min-w-0 flex-col gap-0.5">
                     <Text as="span" size="secondary" tone="primary">
                       {triggerPrimary}
                     </Text>
@@ -508,7 +569,18 @@ export function AutomationsView({
                       {triggerSecondary}
                     </Text>
                   </div>,
-                  <span key="status" className="inbox-automation-status">
+                  <span
+                    key="activity"
+                    className="inbox-automation-activity whitespace-nowrap tabular-nums"
+                  >
+                    <Text as="span" size="secondary" tone={activity > 0 ? "primary" : "muted"}>
+                      {activity > 0 ? formatNumber(activity) : "—"}
+                    </Text>
+                  </span>,
+                  <span
+                    key="status"
+                    className="inline-flex min-w-0 items-center gap-(--space-1) whitespace-nowrap"
+                  >
                     <StatusDot tone={statusTone} />
                     <Text as="span" size="caption" tone="secondary">
                       {statusLabel}
@@ -528,6 +600,29 @@ export function AutomationsView({
           })}
         </DataTable>
       )}
+      {createOpen ? (
+        <NewAutomationDialog
+          client={client}
+          accounts={resolvedAccounts}
+          profiles={profiles}
+          projectId={projectId}
+          onClose={() => setCreateOpen(false)}
+          onCreatedCapture={(saved) =>
+            setCaptureRules((current) =>
+              current.some((item) => item.id === saved.id)
+                ? current.map((item) => (item.id === saved.id ? saved : item))
+                : [saved, ...current],
+            )
+          }
+          onCreatedReply={(saved) =>
+            setReplyRules((current) =>
+              current.some((item) => item.id === saved.id)
+                ? current.map((item) => (item.id === saved.id ? saved : item))
+                : [saved, ...current],
+            )
+          }
+        />
+      ) : null}
       {confirmation.dialog}
     </div>
   );

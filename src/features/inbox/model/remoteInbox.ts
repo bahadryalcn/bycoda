@@ -215,7 +215,21 @@ export type MobileMessageOperation =
   | { action: "message-accounts" }
   | (MessageAccount & { action: "message-list" })
   | (MessageAccount & { action: "message-page"; threadId: string; before?: string })
-  | (MessageAccount & { action: "message-reply"; threadId: string; body: string });
+  | (MessageAccount & {
+      action: "message-reply";
+      threadId: string;
+      body: string;
+      cc?: string[];
+      bcc?: string[];
+    })
+  | (MessageAccount & {
+      action: "message-send";
+      to: string[];
+      cc?: string[];
+      bcc?: string[];
+      subject: string;
+      body: string;
+    });
 export type RemoteMessageOperation = MobileMessageOperation | ManagedMessageOperation;
 
 export const MANAGED_MESSAGE_MAX_LIMIT = 50;
@@ -228,9 +242,40 @@ function validMessageToken(value: unknown, max: number): value is string {
   );
 }
 
+const MAIL_ADDRESS_PATTERN = /^[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)+$/i;
+const MAX_MOBILE_MAIL_RECIPIENTS = 50;
+
+function parseMessageAddressList(value: unknown, required: boolean): string[] | undefined {
+  if (value === undefined) {
+    if (required) throw new Error("Enter at least one recipient.");
+    return undefined;
+  }
+  if (!Array.isArray(value)) {
+    if (required) throw new Error("Invalid email recipients.");
+    return undefined;
+  }
+  const seen = new Set<string>();
+  const list: string[] = [];
+  for (const entry of value) {
+    if (typeof entry !== "string") throw new Error("Invalid email recipients.");
+    const trimmed = entry.trim();
+    if (!trimmed || trimmed.length > 254 || !MAIL_ADDRESS_PATTERN.test(trimmed))
+      throw new Error("Invalid email recipients.");
+    const key = trimmed.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      list.push(trimmed);
+    }
+  }
+  if (required && list.length === 0) throw new Error("Enter at least one recipient.");
+  if (list.length > MAX_MOBILE_MAIL_RECIPIENTS) throw new Error("Too many email recipients.");
+  return list.length ? list : undefined;
+}
+
 // Keep this parser separate from work-item tools. Mail access belongs to the paired owner.
 export function parseMessageOperation(input: Record<string, unknown>): MobileMessageOperation {
-  const { action, accountId, accountRevision, threadId, before, body } = input;
+  const { action, accountId, accountRevision, threadId, before, body, to, cc, bcc, subject } =
+    input;
   if (action === "message-accounts") return { action };
   const valid = (value: unknown, max: number): value is string =>
     typeof value === "string" && value.length > 0 && value.length <= max && !/[\r\n\0]/.test(value);
@@ -242,6 +287,29 @@ export function parseMessageOperation(input: Record<string, unknown>): MobileMes
   )
     throw new Error("Invalid messaging account.");
   if (action === "message-list") return { action, accountId, accountRevision };
+  if (action === "message-send") {
+    const toList = parseMessageAddressList(to, false) ?? [];
+    const ccList = parseMessageAddressList(cc, false);
+    const bccList = parseMessageAddressList(bcc, false);
+    const total = toList.length + (ccList?.length ?? 0) + (bccList?.length ?? 0);
+    if (total === 0) throw new Error("Enter at least one recipient.");
+    if (total > MAX_MOBILE_MAIL_RECIPIENTS) throw new Error("Too many email recipients.");
+    const cleanSubject = typeof subject === "string" ? subject.trim() : "";
+    if (cleanSubject.length > 500 || /[\r\n\0]/.test(cleanSubject) || /\p{Cc}/u.test(cleanSubject))
+      throw new Error("Invalid email subject.");
+    if (typeof body !== "string" || !body.trim() || body.length > 32000 || body.includes("\0"))
+      throw new Error("Invalid messaging request.");
+    return {
+      action,
+      accountId,
+      accountRevision,
+      to: toList,
+      ...(ccList ? { cc: ccList } : {}),
+      ...(bccList ? { bcc: bccList } : {}),
+      subject: cleanSubject,
+      body,
+    };
+  }
   if (!valid(threadId, 2048)) throw new Error("Invalid conversation.");
   if (action === "message-page" && (before == null || valid(before, 2048)))
     return { action, accountId, accountRevision, threadId, ...(before ? { before } : {}) };
@@ -251,8 +319,21 @@ export function parseMessageOperation(input: Record<string, unknown>): MobileMes
     body.trim() &&
     body.length <= 32000 &&
     !body.includes("\0")
-  )
-    return { action, accountId, accountRevision, threadId, body };
+  ) {
+    const ccList = parseMessageAddressList(cc, false);
+    const bccList = parseMessageAddressList(bcc, false);
+    if ((ccList?.length ?? 0) + (bccList?.length ?? 0) >= MAX_MOBILE_MAIL_RECIPIENTS)
+      throw new Error("Too many email recipients.");
+    return {
+      action,
+      accountId,
+      accountRevision,
+      threadId,
+      body,
+      ...(ccList ? { cc: ccList } : {}),
+      ...(bccList ? { bcc: bccList } : {}),
+    };
+  }
   throw new Error("Invalid messaging request.");
 }
 
@@ -373,6 +454,7 @@ const text = (value: unknown, label: string, maximum = 500, empty = false): stri
 export function inboxOperationWrites(operation: DesktopInboxJob["operation"]): boolean {
   return (
     operation.action === "message-reply" ||
+    operation.action === "message-send" ||
     operation.action === "comment" ||
     operation.action === "jira-comment-images" ||
     operation.action === "pr-action" ||

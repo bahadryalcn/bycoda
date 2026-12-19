@@ -12,6 +12,7 @@ import {
 } from "../../../sessions/public/SessionDiscussionPanel";
 import { isLocalSyncMachine } from "../../../connections/public/localSync";
 import { isRemoteProjectPath } from "../../../../shared/lib/paths";
+import { startForegroundPolling } from "../../../../shared/lib/foregroundPolling";
 import { remotePath, rememberRemoteProject } from "../../../connections/public/remoteProjects";
 import { SOCIAL_SCREEN_EVENT, takeSocialScreenRequest } from "../../model/socialNavigation";
 import type { InboxUnifiedResult, NeedsHumanItem } from "../../model/socialActions";
@@ -57,6 +58,7 @@ type ShellBadgeCounts = {
 };
 
 const EMPTY_BADGES: ShellBadgeCounts = { unreadInbox: 0, attentionAccounts: 0 };
+const BADGE_POLL_MS = 30_000;
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -106,7 +108,7 @@ export function SocialShell({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Fetch lightweight unread inbox and account-attention badge counts for the navigation strip.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Fetch and foreground-poll lightweight unread inbox and account-attention badge counts for the navigation strip.
   useEffect(() => {
     if (
       !machineId ||
@@ -151,9 +153,10 @@ export function SocialShell({
       }).length;
       setBadgeState({ machineId, counts: { unreadInbox, attentionAccounts } });
     };
-    void loadBadges().catch(() => undefined);
+    const poll = startForegroundPolling(loadBadges, BADGE_POLL_MS);
     return () => {
       alive = false;
+      poll.stop();
     };
   }, [client, machineId, shell.hostOnline, sections.screen]);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Show the screen a notification click asked for, now or once a computer is selected.
@@ -295,23 +298,25 @@ export function SocialShell({
       <div {...surfaceAttributes({ frame: "pane", edge: "bottom" }, "social-shell-navigation")}>
         <SocialNav active={sections.screen} onSelect={sections.navigate} badges={navBadges} />
         {onOpenSession && onSessionMount ? (
-          <Button
-            variant="secondary"
-            size="sm"
-            startIcon={<Bot className="icon-sm" aria-hidden />}
-            aria-expanded={showChat}
-            disabled={!machine || chatNeedsProject}
-            disabledReason={
-              chatNeedsProject ? t("Choose a project on the selected machine.") : undefined
-            }
-            onClick={() => setChat(!chatOpen)}
-          >
-            {t("AI chat")}
-          </Button>
+          <div className="social-shell-nav-actions">
+            <Button
+              variant="secondary"
+              size="sm"
+              startIcon={<Bot className="icon-sm" aria-hidden />}
+              aria-expanded={showChat}
+              disabled={!machine || chatNeedsProject}
+              disabledReason={
+                chatNeedsProject ? t("Choose a project on the selected machine.") : undefined
+              }
+              onClick={() => setChat(!chatOpen)}
+            >
+              {t("AI chat")}
+            </Button>
+          </div>
         ) : null}
       </div>
-      <div className="social-shell-workarea">
-        <div className="social-shell-body">
+      <div className="flex min-h-0 min-w-0 flex-auto">
+        <div className="flex min-h-0 min-w-0 flex-auto flex-col overflow-auto">
           {visitedLive ? (
             <Activity mode={live ? "visible" : "hidden"}>
               <LiveScreen />

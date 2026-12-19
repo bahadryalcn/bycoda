@@ -647,9 +647,16 @@ function namesAt(text: string, needle: string, at: number): boolean {
 }
 /** The transcript names this absolute file path as a whole: in a message, a tool call or result, or a file record. */
 export function transcriptNamesPath(blocks: readonly TranscriptBlock[], path: string): boolean {
-  const needles = [
-    ...new Set([foldPath(path), foldPath(encodeURI(path.replace(/\\/g, "/")))]),
-  ].filter((needle) => needle.length > 3);
+  const normalized = path.replace(/\\+/g, "/");
+  const msys = /^([a-z]):\/(.*)$/i.exec(normalized);
+  const candidates = [
+    foldPath(path),
+    foldPath(encodeURI(normalized)),
+    ...(msys
+      ? [foldPath(`/${msys[1]}/${msys[2]}`), foldPath(encodeURI(`/${msys[1]}/${msys[2]}`))]
+      : []),
+  ];
+  const needles = [...new Set(candidates)].filter((needle) => needle.length > 3);
   return blocks.some((block) =>
     namedTexts(block).some((text) =>
       needles.some((needle) => {
@@ -682,12 +689,17 @@ async function readReferencedFile(
 ) {
   const sessionId = String(input.sessionId ?? "");
   const rawInput = input.path;
-  // Some agents emit Windows drive links with a leading slash (`/C:/Users/...`).
-  // On Windows, `path.resolve("/C:/...")` prepends the current drive and produces an ENOENT path.
-  const raw =
-    typeof rawInput === "string" && process.platform === "win32" && /^\/[a-z]:[\\/]/i.test(rawInput)
-      ? rawInput.slice(1)
-      : rawInput;
+  // Some agents emit Windows drive links with a leading slash (`/C:/Users/...`) or Git Bash
+  // MSYS2 form (`/c/Users/...`). On Windows, `path.resolve(...)` would prepend the current drive
+  // and produce an ENOENT path.
+  const normalizeWindowsInput = (value: unknown): unknown => {
+    if (typeof value !== "string" || process.platform !== "win32") return value;
+    if (/^\/[a-z]:[\\/]/i.test(value)) return value.slice(1);
+    const msys = /^\/([a-z])\/(.+)$/i.exec(value);
+    if (msys) return `${msys[1].toUpperCase()}:/${msys[2]}`;
+    return value;
+  };
+  const raw = normalizeWindowsInput(rawInput);
   const imagePreview = input.imagePreview === true;
   if (
     typeof raw !== "string" ||

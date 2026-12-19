@@ -6,6 +6,7 @@ import {
   entriesByDay,
   isToday,
   monthCells,
+  nextQueueSlot,
   shiftMonth,
   shiftWeek,
   splitMonthEntries,
@@ -201,5 +202,35 @@ describe("visible range", () => {
     const anchor = local(2026, 11, 11);
     expect(visibleRange("week", shiftWeek(anchor, 1)).from).toBe(visibleRange("week", anchor).to);
     expect(visibleRange("week", shiftWeek(anchor, -1)).to).toBe(visibleRange("week", anchor).from);
+  });
+});
+
+describe("nextQueueSlot", () => {
+  const at = (y: number, m: number, d: number, h: number, min = 0) =>
+    new Date(y, m - 1, d, h, min, 0, 0).getTime();
+  const queuedJob = (scheduledAt: number, status: SocialJob["status"] = "queued"): SocialJob =>
+    ({
+      id: `j-${scheduledAt}`,
+      kind: "publish",
+      status,
+      scheduledAt,
+    }) as SocialJob;
+
+  it("picks the next 09:00, 13:00, or 18:00 local slot at least 15 minutes away", () => {
+    expect(nextQueueSlot([], at(2026, 11, 10, 8, 30))).toBe(at(2026, 11, 10, 9, 0));
+    expect(nextQueueSlot([], at(2026, 11, 10, 8, 50))).toBe(at(2026, 11, 10, 13, 0));
+    expect(nextQueueSlot([], at(2026, 11, 10, 13, 0))).toBe(at(2026, 11, 10, 18, 0));
+    expect(nextQueueSlot([], at(2026, 11, 10, 17, 50))).toBe(at(2026, 11, 11, 9, 0));
+  });
+
+  it("skips slots with a queued publish job within 30 minutes and ignores non-queued jobs", () => {
+    const now = at(2026, 11, 10, 8, 0);
+    const jobs = [
+      queuedJob(at(2026, 11, 10, 9, 25), "queued"),
+      queuedJob(at(2026, 11, 10, 12, 30), "queued"),
+      queuedJob(at(2026, 11, 10, 18, 0), "failed"),
+      queuedJob(at(2026, 11, 10, 18, 35), "queued"),
+    ];
+    expect(nextQueueSlot(jobs, now)).toBe(at(2026, 11, 10, 18, 0));
   });
 });

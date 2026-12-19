@@ -324,3 +324,38 @@ it("omits selected capabilities when the session cannot call them", async () => 
   expect(hint).toContain("conversation_tools_search");
   expect(hint).not.toMatch(/conversation_images|conversation_agents/);
 });
+
+it("gives Claude exact ToolSearch MCP names for owner, child and advisor roles", async () => {
+  bridges.conversation.mockResolvedValue({ command: "node", args: ["host.mjs"] });
+  forgetRuntimeHint("claude-owner");
+  const owner = await harnessRuntimeHints("claude-owner", undefined, { harness: "claude" });
+  expect(owner).toContain("mcp__bycoda-conversation__conversation_tools_search");
+  expect(owner).toContain("mcp__bycoda-conversation__conversation_tools_call");
+  expect(owner).toContain("ToolSearch");
+
+  forgetRuntimeHint("claude-child");
+  const child = await harnessRuntimeHints(
+    "claude-child",
+    { delegationParent: "{}" },
+    { harness: "claude" },
+  );
+  expect(child).toContain("mcp__bycoda-conversation__conversation_tools_search");
+  expect(child).toContain("ToolSearch");
+
+  forgetRuntimeHint("claude-advisor");
+  const advisor = await harnessRuntimeHints(
+    "claude-advisor",
+    {
+      delegationParent: JSON.stringify({
+        parentSessionId: "p",
+        runId: "r",
+        kind: "advisor",
+        model: "claude:sonnet",
+        startedAt: 1,
+      }),
+    },
+    { harness: "claude" },
+  );
+  expect(advisor).toContain("mcp__bycoda-conversation__conversation_tools_search");
+  expect(advisor).toContain("ToolSearch");
+});

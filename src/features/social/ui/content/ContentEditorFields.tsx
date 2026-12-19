@@ -3,6 +3,7 @@ import { Text } from "../../../../shared/ui/Text";
 import { InfoPopover } from "../../../../shared/ui/InfoPopover";
 import { t } from "../../../../shared/i18n";
 import { wallClockNow } from "../../../../shared/lib/time/wallClock";
+import { Button } from "../../../../shared/ui/Button";
 import { Checkbox } from "../../../../shared/ui/Checkbox";
 import { DateTimePicker } from "../../../../shared/ui/DateTimePicker";
 import { Divider } from "../../../../shared/ui/Divider";
@@ -16,12 +17,13 @@ import { capabilityReasonText } from "../common/capabilityText";
 import type { SocialClient } from "../../model/socialClient";
 import type { SocialSnapshot, TikTokCreatorInfo } from "../../model/social";
 import type { SocialMediaEditor } from "../../model/socialMediaEditor";
+import { localDateTimeInput } from "../../model/socialProgramForm";
 import type { SocialScreenProps } from "../shell/screens";
 import { ContentEditorAi } from "./ContentEditorAi";
 import { ContentMediaField } from "./ContentMediaField";
 import { setPlatform, toggleAccount, type ContentDraft, type ContentMedia } from "./contentDraft";
 import { accountAvailability, selectedAccounts, usesInstagramApi } from "./contentRules";
-import { dayKey } from "./calendarModel";
+import { dayKey, nextQueueSlot } from "./calendarModel";
 import { localScheduleHint } from "./contentSchedule";
 import { PlatformFields, hasPlatformFields } from "./platform-fields/PlatformFields";
 
@@ -204,13 +206,31 @@ export function ContentEditorFields(props: ContentEditorFieldsProps) {
           }
         />
         {draft.when === "later" ? (
-          <DateTimePicker
-            label={t("Date and time")}
-            min={dayKey(wallClockNow())}
-            required
-            value={draft.scheduledAt}
-            onChange={(value) => onDraft({ ...draft, scheduledAt: value })}
-          />
+          <div className="flex min-w-0 flex-wrap items-end gap-2">
+            <DateTimePicker
+              label={t("Date and time")}
+              min={dayKey(wallClockNow())}
+              required
+              value={draft.scheduledAt}
+              onChange={(value) => onDraft({ ...draft, scheduledAt: value })}
+            />
+            {!locked ? (
+              <Button
+                variant="ghost"
+                size="xs"
+                onClick={() =>
+                  onDraft({
+                    ...draft,
+                    scheduledAt: localDateTimeInput(
+                      nextQueueSlot(snapshot?.jobs ?? [], wallClockNow()),
+                    ),
+                  })
+                }
+              >
+                {t("Next open slot")}
+              </Button>
+            ) : null}
+          </div>
         ) : null}
         {draft.when === "later"
           ? selected.map((account) => {

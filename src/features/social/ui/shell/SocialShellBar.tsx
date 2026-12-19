@@ -91,7 +91,7 @@ export function SocialShellBar({
   };
 
   return (
-    <div className="social-shell-bar" data-no-drag="">
+    <div className="flex min-w-0 flex-auto items-center justify-end gap-2" data-no-drag="">
       <div className="social-shell-workspace">
         <SearchableSelect
           hideLabel
@@ -117,7 +117,7 @@ export function SocialShellBar({
           {t("Search")}
         </Button>
       ) : null}
-      <div className="social-shell-ai">
+      <div className="inline-flex flex-wrap items-center gap-2">
         <DisabledReason
           variant="ghost"
           size="sm"

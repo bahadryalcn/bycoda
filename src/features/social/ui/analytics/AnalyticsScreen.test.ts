@@ -2,8 +2,15 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { SocialAccount, SocialCampaign, SocialJob, SocialSnapshot } from "../../model/social";
+import type {
+  Capability,
+  SocialAccount,
+  SocialCampaign,
+  SocialJob,
+  SocialSnapshot,
+} from "../../model/social";
 import type { SocialClient } from "../../model/socialClient";
+import { normalizePlatformMetrics } from "./analyticsModel";
 import { AnalyticsScreen } from "./AnalyticsScreen";
 
 // Mock charts with lightweight DOM markers so happy-dom tests verify series, buckets and ranges cleanly.
@@ -524,4 +531,295 @@ it("shows error notice with retry and ignores optional ai.summary failures", asy
   expect(read).toHaveBeenCalledTimes(2);
   expect(element.querySelector('[role="alert"]')).toBeNull();
   expect(element.textContent).toContain("No published posts yet");
+});
+
+const analyticsCapability = (): Capability => ({
+  operation: "analytics",
+  status: "available",
+  reason: "Ready",
+  reasonCode: "api.ready",
+  scopes: [],
+  source: "api",
+});
+
+it("normalizes Instagram, Facebook, TikTok, and X metric payloads and preserves partial failures", () => {
+  const result = normalizePlatformMetrics([
+    {
+      account: { id: "ig-1", name: "Brand IG", platform: "instagram" },
+      payload: {
+        metrics: {
+          views: { value: 1200 },
+          reach: { value: 950 },
+          likes: { value: 84 },
+          comments: { value: 11 },
+          shares: { value: 6 },
+          follower_count: {
+            points: [
+              { value: 4100, endTime: "2026-12-17" },
+              { value: 4250, endTime: "2026-12-18" },
+            ],
+          },
+        },
+        unavailable: [],
+      },
+    },
+    {
+      account: { id: "fb-1", name: "Brand Page", platform: "facebook" },
+      payload: {
+        metrics: [
+          {
+            name: "page_media_view",
+            values: [
+              { value: 300, endsAt: "2026-12-17" },
+              { value: 500, endsAt: "2026-12-18" },
+            ],
+            available: true,
+          },
+          {
+            name: "page_total_media_view_unique",
+            values: [{ value: 620, endsAt: "2026-12-18" }],
+            available: true,
+          },
+        ],
+      },
+    },
+    {
+      account: { id: "tt-1", name: "Brand TikTok", platform: "tiktok" },
+      payload: {
+        source: "display",
+        posts: [{ id: "tt-post-1" }, { id: "tt-post-2" }],
+        metrics: {
+          "tt-post-1": { views: 1500, likes: 48, comments: 5, shares: 9 },
+          "tt-post-2": { views: 500, likes: 12, comments: 2, shares: 1 },
+        },
+      },
+    },
+    {
+      account: { id: "x-1", name: "Brand X", platform: "x" },
+      payload: {
+        profile: { followers: 1800 },
+        posts: [
+          {
+            id: "190001",
+            buckets: [
+              {
+                timestamp: "2026-12-17T00:00:00Z",
+                metrics: { impressions: 600, likes: 10, replies: 2, retweets: 3, quote_tweets: 1 },
+              },
+              {
+                timestamp: "2026-12-18T00:00:00Z",
+                metrics: { impressions: 400, likes: 5, replies: 1, retweets: 1 },
+              },
+            ],
+          },
+        ],
+        daily: [
+          {
+            timestamp: "2026-12-17T00:00:00Z",
+            metrics: { impressions: 600, likes: 10, replies: 2, retweets: 3, quote_tweets: 1 },
+          },
+          {
+            timestamp: "2026-12-18T00:00:00Z",
+            metrics: { impressions: 400, likes: 5, replies: 1, retweets: 1 },
+          },
+        ],
+        coverage: { requestedPosts: 1, morePostsAvailable: false, partial: false },
+      },
+    },
+    {
+      account: { id: "fb-err", name: "Broken Page", platform: "facebook" },
+      error: "Token expired",
+    },
+  ]);
+
+  expect(result.accounts).toHaveLength(4);
+  expect(result.failures).toEqual([
+    {
+      accountId: "fb-err",
+      accountName: "Broken Page",
+      platform: "facebook",
+      error: "Token expired",
+    },
+  ]);
+  // Views/Reach rollup: IG 1200 + FB 800 + TikTok 2000 + X 1000 (impressions) = 5000
+  expect(result.totals.viewsOrReach).toBe(5000);
+  expect(result.totals.views).toBe(4000);
+  expect(result.totals.reach).toBe(1570);
+  expect(result.totals.impressions).toBe(1000);
+  // Likes: IG 84 + TikTok 60 + X 15 = 159
+  expect(result.totals.likes).toBe(159);
+  // Comments: IG 11 + TikTok 7 + X 3 = 21
+  expect(result.totals.comments).toBe(21);
+  // Shares: IG 6 + TikTok 10 + X 5 = 21
+  expect(result.totals.shares).toBe(21);
+  // Followers: IG 4250 + X 1800 = 6050
+  expect(result.totals.followers).toBe(6050);
+
+  expect(result.byPostId["tt-post-1"]).toEqual({
+    views: 1500,
+    likes: 48,
+    comments: 5,
+    shares: 9,
+  });
+  expect(result.byPostId["190001"]).toEqual({
+    impressions: 1000,
+    likes: 15,
+    comments: 3,
+    shares: 5,
+  });
+});
+
+it("renders live platform metrics, per-post table metrics, and degrades gracefully on partial failures", async () => {
+  const igAccount = account("a-ig", {
+    platform: "instagram",
+    accountType: "professional",
+    connection: "oauth",
+    name: "Studio IG",
+  });
+  const fbAccount = account("a-fb", {
+    platform: "facebook",
+    accountType: "page",
+    connection: "oauth",
+    name: "Studio FB",
+  });
+  const ttAccount = account("a-tt", {
+    platform: "tiktok",
+    accountType: "member",
+    connection: "oauth",
+    name: "Studio TikTok",
+  });
+  const snap = makeSnapshot({
+    accounts: [igAccount, fbAccount, ttAccount],
+    capabilities: {
+      "a-ig": [analyticsCapability()],
+      "a-fb": [analyticsCapability()],
+      "a-tt": [analyticsCapability()],
+    },
+    campaigns: [
+      campaign("c-tt", {
+        name: "TikTok Teaser",
+        variants: [
+          {
+            accountId: "a-tt",
+            text: "Watch the teaser",
+            media: [],
+            scheduledAt: FIXED_NOW - DAY_MS,
+            factIds: [],
+          },
+        ],
+      }),
+      campaign("c-unsynced", {
+        name: "IG Announcement",
+        variants: [
+          {
+            accountId: "a-ig",
+            text: "Coming soon",
+            media: [],
+            scheduledAt: FIXED_NOW - 2 * DAY_MS,
+            factIds: [],
+          },
+        ],
+      }),
+    ],
+    jobs: [
+      publishJob("j-tt", {
+        campaignId: "c-tt",
+        accountId: "a-tt",
+        provider: "tiktok",
+        platformId: "77001",
+        dispatchedAt: FIXED_NOW - DAY_MS,
+      }),
+      publishJob("j-ig", {
+        campaignId: "c-unsynced",
+        accountId: "a-ig",
+        provider: "instagram",
+        platformId: "ig-no-post-metrics",
+        dispatchedAt: FIXED_NOW - 2 * DAY_MS,
+      }),
+    ],
+  });
+
+  const request = vi.fn(async (action: string, input?: Record<string, unknown>) => {
+    if (action === "instagram.insights" && input?.accountId === "a-ig") {
+      return {
+        metrics: {
+          views: { value: 2400 },
+          reach: { value: 1900 },
+          likes: { value: 120 },
+          comments: { value: 14 },
+          follower_count: { points: [{ value: 5100, endTime: "2026-12-18" }] },
+        },
+        unavailable: [],
+      };
+    }
+    if (action === "facebook.insights.read" && input?.accountId === "a-fb") {
+      throw new Error("Facebook permissions expired");
+    }
+    if (action === "tiktok.analytics.read" && input?.accountId === "a-tt") {
+      return {
+        source: "display",
+        posts: [{ id: "77001" }],
+        metrics: {
+          "77001": { views: 1200, likes: 48, comments: 6, shares: 3 },
+        },
+      };
+    }
+    throw new Error(`Unexpected action: ${action}`);
+  });
+
+  const client = {
+    sectionSnapshot: async () => ({ snapshot: snap }),
+    request,
+    ai: {},
+  } as unknown as SocialClient;
+
+  renderScreen(async () => ({ snapshot: snap }), { client });
+  await flush();
+  await flush();
+
+  expect(request).toHaveBeenCalledWith(
+    "instagram.insights",
+    expect.objectContaining({ accountId: "a-ig" }),
+  );
+  expect(request).toHaveBeenCalledWith("facebook.insights.read", { accountId: "a-fb" });
+  expect(request).toHaveBeenCalledWith("tiktok.analytics.read", { accountId: "a-tt" });
+
+  // Live engagement KPI StatRow renders aggregated totals across IG + TikTok
+  const liveGroup = element.querySelector('[role="group"][aria-label="Live engagement"]');
+  expect(liveGroup?.textContent).toContain("Views / Reach");
+  expect(liveGroup?.textContent).toContain("3,600");
+  expect(liveGroup?.textContent).toContain("Likes");
+  expect(liveGroup?.textContent).toContain("168");
+  expect(liveGroup?.textContent).toContain("Comments");
+  expect(liveGroup?.textContent).toContain("20");
+  expect(liveGroup?.textContent).toContain("Followers");
+  expect(liveGroup?.textContent).toContain("5,100");
+
+  // Per-account metric cards render for succeeded accounts
+  expect(element.textContent).toContain("Studio IG");
+  expect(element.textContent).toContain("Studio TikTok");
+
+  // Partial failure InlineMessage names the failed Facebook account without breaking the screen
+  const statusNotice = element.querySelector('[role="status"]');
+  expect(statusNotice?.textContent).toContain("Studio FB");
+  expect(statusNotice?.textContent).toContain("Facebook permissions expired");
+
+  // Posts table renders matched per-post metrics and "—" for unsynced posts
+  const rows = [...element.querySelectorAll("tbody tr")];
+  const ttRow = rows.find((row) => row.textContent?.includes("TikTok Teaser"));
+  expect(ttRow?.textContent).toContain("1.2K views");
+  expect(ttRow?.textContent).toContain("48 likes");
+
+  const igRow = rows.find((row) => row.textContent?.includes("IG Announcement"));
+  expect(igRow?.textContent).toContain("—");
+
+  // Clicking "Sync metrics" triggers a fresh sync
+  const callsBeforeSync = request.mock.calls.length;
+  const syncButton = [...element.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("Sync metrics"),
+  );
+  expect(syncButton).toBeTruthy();
+  await act(async () => syncButton?.click());
+  await flush();
+  expect(request.mock.calls.length).toBeGreaterThan(callsBeforeSync);
 });

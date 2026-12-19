@@ -20,12 +20,7 @@
 .content-editor-body,
 .content-published,
 .content-published-managers,
-.content-inspector,
-.content-inspector-title-group,
-.content-inspector-main,
-.content-inspector-sidebar,
-.content-inspector-section,
-.content-inspector-media {
+.content-inspector {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -33,9 +28,7 @@
 .content-screen,
 .content-list,
 .content-platform-more,
-.content-published,
-.content-inspector-main,
-.content-inspector-sidebar {
+.content-published {
   gap: 0.75rem;
 }
 .content-screen {
@@ -54,13 +47,7 @@
 .content-previews,
 .content-preview-head,
 .content-footer,
-.content-published-manager-links,
-.content-inspector-header,
-.content-inspector-header-lead,
-.content-inspector-subtitle,
-.content-inspector-actions,
-.content-inspector-link-card,
-.content-inspector-thumbs {
+.content-published-manager-links {
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -73,11 +60,7 @@
 .content-check,
 .content-previews,
 .content-footer,
-.content-published-manager-links,
-.content-inspector-header,
-.content-inspector-subtitle,
-.content-inspector-actions,
-.content-inspector-thumbs {
+.content-published-manager-links {
   flex-wrap: wrap;
 }
 .content-toolbar {
@@ -86,10 +69,7 @@
 .content-toolbar-primary,
 .content-range,
 .content-chip-platforms,
-.content-published-receipt,
-.content-inspector-tab-icons,
-.content-inspector-target-term,
-.content-inspector-target-value {
+.content-published-receipt {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
@@ -97,16 +77,11 @@
 }
 .content-toolbar-primary,
 .content-range,
-.content-chip-platforms,
-.content-inspector-target-term,
-.content-inspector-target-value {
+.content-chip-platforms {
   flex-wrap: wrap;
 }
-.content-toolbar-primary,
-.content-inspector-actions {
-  margin-inline-start: auto;
-}
 .content-toolbar-primary {
+  margin-inline-start: auto;
   gap: 0.5rem;
 }
 .content-range-label,
@@ -120,7 +95,6 @@
 }
 .content-calendar,
 .content-entry-thumb-wrap,
-.content-inspector-thumb-wrap,
 .content-rows {
   overflow: hidden;
 }
@@ -210,11 +184,8 @@
 .content-media-list {
   gap: 0.25rem;
 }
-.content-entry-thumb-wrap,
-.content-inspector-thumb-wrap {
-  display: block;
-}
 .content-entry-thumb-wrap {
+  display: block;
   inline-size: 100%;
   aspect-ratio: 16 / 9;
   max-block-size: 4.5rem;
@@ -223,8 +194,7 @@
   max-block-size: 2.5rem;
 }
 .content-entry-thumb,
-.content-row-thumb,
-.content-inspector-thumb {
+.content-row-thumb {
   display: block;
   inline-size: 100%;
   block-size: 100%;
@@ -279,8 +249,7 @@
   block-size: 2.25rem;
   flex: 0 0 auto;
 }
-.content-row-main,
-.content-inspector-title-group {
+.content-row-main {
   gap: 0.125rem;
 }
 .content-row-title-line,
@@ -289,10 +258,7 @@
 .content-preview,
 .content-preview-head,
 .content-published-managers,
-.content-published-receipt,
-.content-inspector-subtitle,
-.content-inspector-target-term,
-.content-inspector-target-value {
+.content-published-receipt {
   gap: 0.375rem;
 }
 .content-row-name,
@@ -323,9 +289,7 @@
 .content-platform-section,
 .content-ai,
 .content-ai-body,
-.content-ai-suggestion,
-.content-inspector-section,
-.content-inspector-media {
+.content-ai-suggestion {
   gap: 0.5rem;
 }
 .content-platform,
@@ -335,9 +299,7 @@
 .content-platform-section {
   padding-block-start: 0.75rem;
 }
-.content-media-list li,
-.content-inspector-header,
-.content-inspector-link-card {
+.content-media-list li {
   justify-content: space-between;
 }
 .content-ai,
@@ -350,8 +312,7 @@
 .content-advanced-body {
   width: 100%;
 }
-.content-previews,
-.content-inspector-thumbs {
+.content-previews {
   align-items: initial;
 }
 .content-preview {
@@ -384,12 +345,6 @@
     align-items: center;
   }
 }
-.content-inspector-header {
-  gap: 0.75rem 1rem;
-}
-.content-inspector-header-lead {
-  flex: 1 1 16rem;
-}
 .content-inspector-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(18rem, 1fr);
@@ -401,8 +356,4 @@
   .content-inspector-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-}
-.content-inspector-thumb-wrap {
-  inline-size: 5rem;
-  block-size: 5rem;
 }

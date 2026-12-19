@@ -486,7 +486,8 @@ it("keeps the loaded messages and offers a retry when an older page fails", asyn
   expect(element.textContent).not.toContain("Could not load older messages.");
 });
 
-it("shows a post-context strip for comment conversations with the post title and replying account", async () => {
+it("shows a post-context strip for comment conversations with the post title, replying account, and View posts jump", async () => {
+  const onNavigate = vi.fn();
   const fake = fakeClient({
     "thread.read": () => ({
       ...thread([event("e1", 1000, "Love this release!")]),
@@ -505,6 +506,7 @@ it("shows a post-context strip for comment conversations with the post title and
           person: { id: "pe1", name: "Ana" },
         }),
         accountName: "Bycoda Official",
+        onNavigate,
       }),
     ),
   );
@@ -514,4 +516,9 @@ it("shows a post-context strip for comment conversations with the post title and
   expect(context?.textContent).toContain("Comment on post");
   expect(context?.textContent).toContain("Spring product launch");
   expect(context?.textContent).toContain("Bycoda Official");
+
+  const viewPosts = button("View posts");
+  expect(viewPosts).toBeDefined();
+  await act(async () => viewPosts!.click());
+  expect(onNavigate).toHaveBeenCalledWith("content", { view: "list" });
 });

@@ -9,11 +9,7 @@
 .inbox-conversation,
 .inbox-conversation-who,
 .inbox-reply,
-.inbox-new-chat,
-.inbox-post-context,
-.inbox-automations,
-.inbox-automation-name,
-.inbox-automation-trigger {
+.inbox-new-chat {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -29,12 +25,7 @@
 .inbox-conversation-heading,
 .inbox-status-actions,
 .inbox-tag-editor,
-.inbox-conversation-head,
-.inbox-view-bar,
-.inbox-post-context-label,
-.inbox-automations-header,
-.inbox-automations-title,
-.inbox-automation-chips {
+.inbox-conversation-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -49,33 +40,25 @@
   min-width: 0;
   max-width: 28rem;
 }
-.inbox-toolbar-end,
-.inbox-automation-account,
-.inbox-automation-status {
+.inbox-toolbar-end {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
+  margin-inline-start: auto;
 }
-.inbox-refresh,
 .inbox-conversation-account {
   display: inline-flex;
   align-items: center;
+  gap: 0.25rem;
   min-width: 0;
-}
-.inbox-toolbar-end {
-  flex-wrap: wrap;
-  margin-inline-start: auto;
-}
-.inbox-refresh {
-  gap: 0.5rem;
 }
 .inbox-notices {
   gap: 0.25rem;
 }
 .inbox-notice-list,
-.inbox-row-body,
-.inbox-automation-trigger {
+.inbox-row-body {
   gap: 0.125rem;
 }
 .inbox-notice-list {
@@ -94,8 +77,7 @@
 .inbox-list,
 .inbox-conversation,
 .inbox-timeline,
-.inbox-timeline-empty,
-.inbox-automations {
+.inbox-timeline-empty {
   min-height: 0;
 }
 .inbox-column,
@@ -110,14 +92,10 @@
 .inbox-row-title,
 .inbox-conversation-heading,
 .inbox-timeline,
-.inbox-timeline-empty,
-.inbox-automations {
+.inbox-timeline-empty {
   flex: 1 1 auto;
 }
-.inbox-list,
-.inbox-view-bar,
-.inbox-automations-header,
-.inbox-automations-title {
+.inbox-list {
   gap: var(--space-2);
 }
 .inbox-row-tags {
@@ -132,9 +110,7 @@
   min-width: 0;
   text-align: start;
 }
-.inbox-row-top,
-.inbox-post-context-label,
-.inbox-automations-title {
+.inbox-row-top {
   flex-wrap: nowrap;
 }
 .inbox-row-title {
@@ -161,16 +137,11 @@
 .inbox-conversation {
   height: 100%;
 }
-.inbox-conversation-head,
-.inbox-view-bar,
-.inbox-automations-header {
+.inbox-conversation-head {
   justify-content: space-between;
 }
 .inbox-conversation-heading {
   gap: 0.625rem;
-}
-.inbox-conversation-account {
-  gap: 0.25rem;
 }
 .inbox-tag-field {
   inline-size: 8rem;
@@ -219,17 +190,4 @@
 .inbox-group-header {
   padding-block-start: var(--space-2);
   padding-inline: var(--space-1);
-}
-.inbox-post-context,
-.inbox-post-context-label,
-.inbox-automation-name,
-.inbox-automation-chips,
-.inbox-automation-status {
-  gap: var(--space-1);
-}
-.inbox-automations {
-  gap: var(--space-3);
-}
-.inbox-automation-status {
-  white-space: nowrap;
 }

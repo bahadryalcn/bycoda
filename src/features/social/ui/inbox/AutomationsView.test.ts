@@ -2,8 +2,14 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { CaptureRule } from "../../model/audience";
-import type { Capability, SocialAccount, SocialRule } from "../../model/social";
+import type { CaptureRule, SocialList } from "../../model/audience";
+import type {
+  Capability,
+  SocialAccount,
+  SocialJob,
+  SocialProjectProfile,
+  SocialRule,
+} from "../../model/social";
 import type { SocialClient } from "../../model/socialClient";
 import { AutomationsView } from "./AutomationsView";
 
@@ -57,6 +63,9 @@ function fakeClient(
   options: {
     rules?: SocialRule[];
     captureRules?: CaptureRule[];
+    jobs?: Partial<SocialJob>[];
+    profiles?: SocialProjectProfile[];
+    lists?: SocialList[];
     handlers?: Record<string, (input?: Record<string, unknown>) => unknown>;
   } = {},
 ) {
@@ -70,6 +79,7 @@ function fakeClient(
         ...(options.captureRules?.find((item) => item.id === input?.id) ?? makeCaptureRule()),
         enabled: input?.enabled,
       };
+    if (action === "lists.list") return { items: options.lists ?? [] };
     if (action === "automations.activate" || action === "automations.pause") return {};
     throw new Error(`Unexpected ${action}`);
   });
@@ -80,6 +90,9 @@ function fakeClient(
       unchanged: false,
       snapshot: {
         rules: options.rules ?? [],
+        jobs: options.jobs ?? [],
+        drafts: [],
+        profiles: options.profiles ?? [],
         accounts: [],
         capabilities: {},
       },
@@ -119,6 +132,7 @@ async function mount(
   overrides: {
     accounts?: SocialAccount[];
     capabilities?: Record<string, Capability[]>;
+    projectId?: string;
     onBack?: () => void;
     onNavigate?: (screen: string, target?: unknown) => void;
   } = {},
@@ -132,6 +146,7 @@ async function mount(
           makeAccount({ id: "a2", name: "Studio X", platform: "x" }),
         ],
         capabilities: overrides.capabilities ?? {},
+        projectId: overrides.projectId,
         onBack: overrides.onBack ?? vi.fn(),
         onNavigate: (overrides.onNavigate ?? vi.fn()) as never,
       }),
@@ -266,4 +281,177 @@ it("shows an empty state with shortcuts to Audience and Command when there are n
   expect(onNavigate).toHaveBeenCalledWith("audience");
   await act(async () => button("Open Command")!.click());
   expect(onNavigate).toHaveBeenCalledWith("command");
+});
+
+const typeInto = async (input: HTMLInputElement, value: string) => {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  await act(async () => {
+    setter.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
+
+it("shows Activity counts from matched rule jobs and capture collectedCount, or an em dash when none", async () => {
+  const fake = fakeClient({
+    rules: [
+      makeReplyRule({ id: "r1", accountId: "a1", name: "Pricing replies" }),
+      makeReplyRule({ id: "r2", accountId: "a1", name: "Idle rule" }),
+    ],
+    captureRules: [
+      {
+        ...makeCaptureRule({ id: "c1", name: "Lead collector" }),
+        collectedCount: 14,
+      } as CaptureRule,
+    ],
+    jobs: [
+      { id: "j1", ruleId: "r1", accountId: "a1", status: "succeeded" },
+      { id: "j2", ruleId: "r1", accountId: "a1", status: "queued" },
+      { id: "j3", ruleId: "r1", accountId: "a1", status: "cancelled" },
+    ],
+  });
+  await mount(fake.client);
+
+  expect(element.textContent).toContain("Activity");
+  const cells = Array.from(element.querySelectorAll(".inbox-automation-activity")).map((node) =>
+    node.textContent?.trim(),
+  );
+  expect(cells).toEqual(["2", "—", "14"]);
+});
+
+it("creates a paused capture rule from the New automation dialog via captureRules.save", async () => {
+  const fake = fakeClient({
+    lists: [
+      {
+        id: "list1",
+        name: "Warm leads",
+        kind: "static",
+        projectIds: ["proj1"],
+        createdAt: 1,
+      },
+    ],
+    handlers: {
+      "captureRules.save": (input) => ({
+        id: "c-new",
+        name: input?.name,
+        enabled: false,
+        source: input?.source,
+        filter: input?.filter,
+        targetListId: input?.targetListId,
+        action: input?.action,
+        createdAt: 2,
+      }),
+    },
+  });
+  await mount(fake.client);
+
+  await act(async () => button("New automation")!.click());
+  await flush();
+  expect(fake.calls.filter((call) => call.action === "lists.list")).toHaveLength(1);
+
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  const nameInput = dialog.querySelector<HTMLInputElement>(
+    'input[type="text"], input:not([type])',
+  )!;
+  await typeInto(nameInput, "VIP Commenters");
+
+  const keywordInput = dialog.querySelector<HTMLInputElement>('input[placeholder="Add a word"]')!;
+  await typeInto(keywordInput, "pricing");
+  await act(async () => {
+    keywordInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  await flush();
+
+  await act(async () => button("Save rule")!.click());
+  await flush();
+
+  const savedCalls = fake.calls.filter((call) => call.action === "captureRules.save");
+  expect(savedCalls).toHaveLength(1);
+  expect(savedCalls[0].input).toEqual({
+    name: "VIP Commenters",
+    source: { kind: "own_post_comments", accountId: "a1", postRef: undefined },
+    filter: { keywords: ["pricing"] },
+    targetListId: "list1",
+    enabled: false,
+  });
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(element.textContent).toContain("VIP Commenters");
+});
+
+it("creates a paused reply rule from the New automation dialog via automations.create", async () => {
+  const fake = fakeClient({
+    profiles: [
+      {
+        projectId: "proj1",
+        productName: "Bycoda",
+        brandVoice: "Clear and helpful",
+        facts: [
+          {
+            id: "fact-pricing",
+            topic: "pricing",
+            text: "Plans start at $19/mo",
+            source: "docs",
+            verifiedAt: 1,
+          },
+        ],
+      },
+    ],
+    handlers: {
+      "automations.create": (input) => ({
+        id: "r-new",
+        name: input?.name,
+        accountId: input?.accountId,
+        projectId: input?.projectId,
+        trigger: input?.trigger,
+        mode: input?.mode,
+        topics: input?.topics,
+        dailyLimit: input?.dailyLimit,
+        stopWords: input?.stopWords,
+        answers: input?.answers,
+        enabled: false,
+      }),
+    },
+  });
+  await mount(fake.client, { projectId: "proj1" });
+
+  await act(async () => button("New automation")!.click());
+  await flush();
+
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  const replyRadio = dialog.querySelector<HTMLInputElement>('input[type="radio"][value="reply"]')!;
+  await act(async () => replyRadio.click());
+  await flush();
+
+  const nameInput = dialog.querySelector<HTMLInputElement>(
+    'input[type="text"], input:not([type])',
+  )!;
+  await typeInto(nameInput, "Pricing FAQ");
+
+  const keywordInput = dialog.querySelector<HTMLInputElement>(
+    'input[placeholder="Add a keyword"]',
+  )!;
+  await typeInto(keywordInput, "Cost");
+  await act(async () => {
+    keywordInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  await flush();
+
+  await act(async () => button("Save rule")!.click());
+  await flush();
+
+  const createdCalls = fake.calls.filter((call) => call.action === "automations.create");
+  expect(createdCalls).toHaveLength(1);
+  expect(createdCalls[0].input).toEqual({
+    name: "Pricing FAQ",
+    accountId: "a1",
+    projectId: "proj1",
+    trigger: "comment",
+    mode: "approval",
+    topics: ["pricing"],
+    dailyLimit: 10,
+    stopWords: [],
+    answers: [{ keyword: "cost", factId: "fact-pricing" }],
+  });
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(element.textContent).toContain("Pricing FAQ");
+  expect(switchOf("Pricing FAQ")?.getAttribute("aria-checked")).toBe("false");
 });

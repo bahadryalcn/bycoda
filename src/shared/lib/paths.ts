@@ -1,5 +1,25 @@
 import { IS_WIN } from "../../platform/tauri/platform";
+import { FILE_LOCATION_SUFFIX } from "./fileReferenceKind";
 import { REMOTE_PATH_PREFIX } from "./remotePaths";
+
+const MSYS_DRIVE_PATH = /^\/([A-Za-z])\/(.+)$/;
+const BARE_WEB_URL =
+  /^www\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+(?:[/?#]\S*)?$/i;
+
+/** True for Git Bash / MSYS2 drive paths such as `/c/Users/dev/app.ts` or `/g/Projects/app`. */
+export function isMsysWindowsPath(path: string): boolean {
+  return MSYS_DRIVE_PATH.test(path);
+}
+
+/** True for protocol-less `www.example.com[/...]` web addresses written in Markdown links. */
+export function isBareWebUrl(value: string): boolean {
+  return BARE_WEB_URL.test(value.trim());
+}
+
+/** True when a local or connected-machine cwd belongs to a Windows host. */
+export function isWindowsWorkspacePath(cwd?: string): boolean {
+  return cwd ? hostWindowsPath(cwd) : IS_WIN;
+}
 
 function windowsPath(path: string): boolean {
   return /^[A-Za-z]:[\\/]/.test(path) || path.startsWith("\\\\") || path.startsWith("//");
@@ -293,7 +313,7 @@ export function resolveWorkspaceFileReference(
   cwd?: string,
 ): { path: string; navigation?: { line: number; column?: number } } | undefined {
   // A lone separator in prose ("a.png / b.png") names no file; it must not become the root folder.
-  const named = href.trim().replace(/(?::\d+(?::\d+)?|#L\d+(?:-L\d+)?)$/, "");
+  const named = href.trim().replace(FILE_LOCATION_SUFFIX, "");
   if (/^[\\/]+$/.test(named)) return undefined;
   return parseWorkspaceFileReference(href, cwd, true);
 }
@@ -315,11 +335,13 @@ function parseWorkspaceFileReference(href: string, cwd: string | undefined, deco
   // Strip heading anchors before decoding, keeping encoded '#' in filenames.
   if (decodeUrl) {
     const hash = value.indexOf("#");
-    if (hash > 0 && !/^L\d+(?:-L\d+)?$/.test(value.slice(hash + 1))) value = value.slice(0, hash);
+    if (hash > 0 && !/^L\d+(?::\d+)?(?:-L?\d+(?::\d+)?)?$/.test(value.slice(hash + 1)))
+      value = value.slice(0, hash);
   }
-  const location = value.match(/(?::(\d+)(?::(\d+))?|#L(\d+)(?:-L\d+)?)$/);
-  const line = Number(location?.[1] ?? location?.[3]);
-  const column = location?.[2] ? Number(location[2]) : undefined;
+  const location = value.match(FILE_LOCATION_SUFFIX);
+  const line = Number(location?.[1] ?? location?.[5]);
+  const rawColumn = location?.[2] ?? location?.[6];
+  const column = rawColumn ? Number(rawColumn) : undefined;
   const navigation =
     Number.isSafeInteger(line) && line > 0
       ? { line, ...(column && Number.isSafeInteger(column) ? { column } : {}) }
@@ -379,6 +401,12 @@ function parseWorkspaceFileReference(href: string, cwd: string | undefined, deco
   }
   if (!looksLikeFilePath(value)) return undefined;
 
+  // Git Bash / MSYS2 on Windows emits `/c/Users/...` or `/g/Projects/...`. Normalize it to a
+  // Windows drive path only when the owning workspace (local or remote) is Windows.
+  if (isWindowsWorkspacePath(cwd)) {
+    const msys = MSYS_DRIVE_PATH.exec(value);
+    if (msys) value = `${msys[1].toUpperCase()}:/${msys[2]}`;
+  }
   // A path in the other operating system's form cannot live on the cwd's machine: leave it
   // unprefixed so cross-machine resolution can route it to a machine of that system.
   const remoteWindows = remoteRoot ? hostWindowsPath(cwd!) : undefined;
@@ -414,7 +442,7 @@ export function isExtensionlessFileName(value: string): boolean {
 }
 
 export function looksLikeFilePath(value: string): boolean {
-  if (isEmailAddress(value)) return false;
+  if (isEmailAddress(value) || isBareWebUrl(value)) return false;
   if (value.startsWith("/") || /^[A-Za-z]:\//.test(value)) return true;
   if (value.includes("/")) return true;
   return isExtensionlessFileName(value) || /\.[A-Za-z][A-Za-z0-9+]{0,11}$/.test(value);

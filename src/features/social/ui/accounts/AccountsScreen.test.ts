@@ -518,3 +518,70 @@ it("applies an initial filter from navigation target", async () => {
   expect(rows).toHaveLength(1);
   expect(rows[0]?.textContent).toContain("Broken One");
 });
+
+it("renders a sibling Reconnect action and attention badge only for unhealthy accounts and opens detail on click", async () => {
+  const accounts = [
+    account("healthy", { name: "Healthy Account", connected: true }),
+    account("disconnected", { name: "Disconnected Account", connected: false }),
+    account("expired", { name: "Expired Account", connected: true, expiresAt: 1 }),
+    account("waiting", { name: "Needs Human Account", connection: "browser", connected: true }),
+  ];
+  const input = props(async () => ({ snapshot: snapshot(accounts) }));
+  input.client.browser.needsHuman.list = vi.fn(async () => ({
+    items: [{ accountId: "waiting" }],
+  })) as never;
+
+  act(() => root.render(createElement(AccountsScreen, input)));
+  await flush();
+
+  const attentionBadge = element.querySelector('[data-tone="warning"]');
+  expect(attentionBadge?.textContent).toBe("3 need attention");
+
+  const items = [...element.querySelectorAll(".social-account-item")];
+  expect(items).toHaveLength(4);
+
+  const reconnectIn = (item: Element) =>
+    [...item.querySelectorAll("button")].find((button) => button.textContent === "Reconnect");
+
+  // Healthy account has no Reconnect button
+  expect(reconnectIn(items[0]!)).toBeUndefined();
+
+  // Disconnected, expired, and NEEDS_HUMAN accounts each have a sibling Reconnect button outside the row button
+  for (const unhealthyItem of [items[1]!, items[2]!, items[3]!]) {
+    const rowButton = unhealthyItem.querySelector(".social-account-row")!;
+    const reconnect = reconnectIn(unhealthyItem);
+    expect(reconnect).toBeTruthy();
+    expect(rowButton.contains(reconnect!)).toBe(false);
+  }
+
+  // Clicking Reconnect on the disconnected account opens its AccountDetail
+  await act(async () => reconnectIn(items[1]!)?.click());
+  expect(element.querySelector('[data-testid="detail"]')?.getAttribute("data-account")).toBe(
+    "disconnected",
+  );
+  await act(async () =>
+    element.querySelector<HTMLButtonElement>('[data-testid="close-sheet"]')?.click(),
+  );
+  expect(element.querySelector('[data-testid="detail"]')).toBeNull();
+
+  // Clicking Reconnect on the NEEDS_HUMAN account opens its AccountDetail
+  await act(async () => reconnectIn(items[3]!)?.click());
+  expect(element.querySelector('[data-testid="detail"]')?.getAttribute("data-account")).toBe(
+    "waiting",
+  );
+});
+
+it("hides the header attention badge when all accounts are healthy", async () => {
+  const accounts = [account("healthy", { name: "Healthy Account", connected: true })];
+  act(() =>
+    root.render(
+      createElement(
+        AccountsScreen,
+        props(async () => ({ snapshot: snapshot(accounts) })),
+      ),
+    ),
+  );
+  await flush();
+
+  expect(element.querySelector('[data-tone="warning"]')).toBeNull();
+});

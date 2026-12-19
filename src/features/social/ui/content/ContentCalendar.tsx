@@ -5,7 +5,7 @@ import { ClampText } from "../../../../shared/ui/ClampText";
 import { Text } from "../../../../shared/ui/Text";
 import { formatDate, t } from "../../../../shared/i18n";
 import { useMinuteNow } from "../../../../shared/hooks/useMinuteNow";
-import { ActionHost } from "../../../../shared/ui/ActionHost";
+import { ActionHost, actionDragAttributes } from "../../../../shared/ui/ActionHost";
 import { Button } from "../../../../shared/ui/Button";
 import { Plus } from "../../../../shared/ui/icons";
 import { PlatformIcon } from "../common/PlatformIcon";
@@ -25,12 +25,13 @@ export type ContentCalendarProps = {
   view: "week" | "month";
   anchor: number;
 } & (
-  | { loading: true; entries?: never; onPickDay?: never; onOpen?: never }
+  | { loading: true; entries?: never; onPickDay?: never; onOpen?: never; onMoveToDay?: never }
   | {
       loading?: false;
       entries: CalendarEntry[];
       onPickDay: (day: number) => void;
       onOpen: (campaignId: string) => void;
+      onMoveToDay?: (campaignId: string, day: number) => void;
     }
 );
 
@@ -51,8 +52,11 @@ export function ContentCalendar({
   entries,
   onPickDay,
   onOpen,
+  onMoveToDay,
 }: ContentCalendarProps) {
   const [expandedDays, setExpandedDays] = useState<Set<string>>(() => new Set());
+  const [draggingId, setDraggingId] = useState<string>();
+  const [dropDayKey, setDropDayKey] = useState<string>();
   const days = view === "week" ? weekDays(anchor) : monthCells(anchor);
   const byDay = entriesByDay(entries ?? []);
   // Minute-floored clock: "today" moves to the new day at local midnight while the calendar stays open.
@@ -93,21 +97,64 @@ export function ContentCalendar({
               : { shown: dayEntries, more: 0 };
           const outside = view === "month" && new Date(day).getMonth() !== month;
           const today = isToday(day, now);
+          const isPastDay =
+            startOfDay(day) < startOfDay(now) || (today && dayKey(now + 60_000) !== dayKey(day));
+          const canDrop = Boolean(onMoveToDay) && !loading && !isPastDay;
+          const isDropTarget = canDrop && dropDayKey === key;
+          const dayDrag = canDrop
+            ? actionDragAttributes({ target: isDropTarget }, "content-day")
+            : undefined;
+          const daySurface = surfaceAttributes(
+            {
+              frame: index ? "pane" : undefined,
+              edge: index >= 7 ? (index % 7 ? "start" : "block-start") : "responsive-start",
+              variant: today ? "inset" : undefined,
+            },
+            dayDrag?.className ?? "content-day",
+          );
           return (
+            // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Day listitem accepts HTML5 drag-and-drop rescheduling; keyboard users reschedule via the post editor.
             <div
               key={key}
               role="listitem"
-              {...surfaceAttributes(
-                {
-                  frame: index ? "pane" : undefined,
-                  edge: index >= 7 ? (index % 7 ? "start" : "block-start") : "responsive-start",
-                  variant: today ? "inset" : undefined,
-                },
-                "content-day",
-              )}
+              {...dayDrag}
+              {...daySurface}
               data-today={today || undefined}
               data-outside={outside || undefined}
+              data-drop-target={isDropTarget || undefined}
               aria-current={today ? "date" : undefined}
+              onDragOver={
+                canDrop
+                  ? (event) => {
+                      event.preventDefault();
+                      if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+                      if (dropDayKey !== key) setDropDayKey(key);
+                    }
+                  : undefined
+              }
+              onDragLeave={
+                canDrop
+                  ? (event) => {
+                      if (
+                        !event.currentTarget.contains(event.relatedTarget as Node | null) &&
+                        dropDayKey === key
+                      ) {
+                        setDropDayKey(undefined);
+                      }
+                    }
+                  : undefined
+              }
+              onDrop={
+                canDrop
+                  ? (event) => {
+                      event.preventDefault();
+                      const campaignId = event.dataTransfer?.getData("text/plain") || draggingId;
+                      setDraggingId(undefined);
+                      setDropDayKey(undefined);
+                      if (campaignId && onMoveToDay) onMoveToDay(campaignId, startOfDay(day));
+                    }
+                  : undefined
+              }
             >
               <div className="content-day-head">
                 {/* The full date is the day's accessible name; the visible number and weekday are decoration. */}
@@ -159,16 +206,8 @@ export function ContentCalendar({
                     label={t("New post on {p0}", {
                       p0: formatDate(day, { day: "numeric", month: "short" }),
                     })}
-                    disabled={
-                      startOfDay(day) < startOfDay(now) ||
-                      (today && dayKey(now + 60_000) !== dayKey(day))
-                    }
-                    disabledReason={
-                      startOfDay(day) < startOfDay(now) ||
-                      (today && dayKey(now + 60_000) !== dayKey(day))
-                        ? t("Pick a time in the future.")
-                        : undefined
-                    }
+                    disabled={isPastDay}
+                    disabledReason={isPastDay ? t("Pick a time in the future.") : undefined}
                     onClick={() => onPickDay(startOfDay(day))}
                   >
                     <Plus className="icon-xs" aria-hidden />
@@ -184,11 +223,42 @@ export function ContentCalendar({
                     : entry.platform
                       ? [entry.platform]
                       : [];
+                  const movable =
+                    Boolean(onMoveToDay) && (entry.status === "queued" || entry.status === "draft");
+                  const entryDrag = movable
+                    ? actionDragAttributes(
+                        { dragging: draggingId === entry.campaignId },
+                        "content-chip-host",
+                      )
+                    : undefined;
+                  const entrySurface = surfaceAttributes(
+                    { radius: "control" },
+                    entryDrag?.className ?? "content-chip-host",
+                  );
                   return (
                     <ActionHost
                       key={entry.id}
                       ground="var(--ui-fill-subtle)"
-                      {...surfaceAttributes({ radius: "control" }, "content-chip-host")}
+                      {...entryDrag}
+                      {...entrySurface}
+                      draggable={movable || undefined}
+                      onDragStart={
+                        movable
+                          ? (event) => {
+                              setDraggingId(entry.campaignId);
+                              event.dataTransfer?.setData("text/plain", entry.campaignId);
+                              if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+                            }
+                          : undefined
+                      }
+                      onDragEnd={
+                        movable
+                          ? () => {
+                              setDraggingId(undefined);
+                              setDropDayKey(undefined);
+                            }
+                          : undefined
+                      }
                     >
                       <Button
                         variant="item"

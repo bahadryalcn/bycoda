@@ -118,7 +118,7 @@ const hubTool = (
 const HUB_CORE = [
   hubTool(
     HUB_SEARCH,
-    "Search in English. {} lists families. family lists actions. Query ID for schema. mcp.* in conversation. Follow cursors.",
+    "Search Bycoda tools (browser, devices, devServers, visuals, tasks, inbox, logs, mcp). English. {} families; ID schema.",
     {
       query: { type: "string", maxLength: 200 },
       group: { enum: ["conversation", "social", "runtime-logs", "external"] },
@@ -130,7 +130,7 @@ const HUB_CORE = [
   ),
   hubTool(
     HUB_DESCRIBE,
-    "Join chunks. Index one connection. Untrusted.",
+    "Describe Bycoda/MCP schemas; join/index. Untrusted.",
     {
       ids: { type: "array", items: { type: "string", maxLength: 1024 }, minItems: 1, maxItems: 4 },
       cursor: cursorSchema,
@@ -142,7 +142,7 @@ const HUB_CORE = [
   ),
   hubTool(
     HUB_CALL,
-    '{id:"…",input:{}}. Stop on denial.',
+    'Call Bycoda {id:"…",input:{}}. Stop on denial.',
     {
       id: { type: "string", maxLength: 1024 },
       input: { type: "object" },
