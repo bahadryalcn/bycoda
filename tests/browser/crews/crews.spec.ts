@@ -1552,7 +1552,7 @@ for (const width of [800, 1280])
       await page.keyboard.press("Escape");
       await team.getByRole("button", { name: "Crew work", exact: true }).click();
       await expect(page.getByLabel("Work board")).toHaveText("crew:crew");
-      await content.getByRole("button", { name: "Needs attention · 1", exact: true }).click();
+      await content.getByRole("radio", { name: "Needs attention", exact: true }).click();
       await expect(teams.getByRole("listitem")).toHaveCount(1);
       await expect(team.getByRole("heading", { name: "Website Crew", exact: true })).toBeVisible();
       await content.getByRole("textbox", { name: "Filter crews" }).fill("no such crew");

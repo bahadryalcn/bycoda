@@ -200,7 +200,9 @@ it("corrects a failed crew review in place instead of blocking the assignment", 
   const task = await f.tasks.get(f.assignment.taskId);
   expect(task).toMatchObject({ status: "review", repairAttempts: 1 });
   expect(task?.attemptHistory?.map((attempt) => attempt.verdict)).toEqual(["fail", "pass"]);
-  expect(f.worker.send).toHaveBeenCalledTimes(2);
+  await vi.waitFor(() => expect(f.worker.send).toHaveBeenCalledTimes(2), {
+    timeout: 15000,
+  });
 }, 90000);
 
 it("runs a distinct selected reviewer and accepts scoped results despite unrelated edits", async () => {
@@ -269,7 +271,9 @@ it("starts one independent coordinator on a retried owner launch", async () => {
       timeout: 15000,
     },
   );
-  expect(f.worker.send).toHaveBeenCalledTimes(2);
+  await vi.waitFor(() => expect(f.worker.send).toHaveBeenCalledTimes(2), {
+    timeout: 15000,
+  });
 }, 90000);
 
 it("lets an agent launch a separate coordinator and reuses host-wide crews in another project", async () => {
