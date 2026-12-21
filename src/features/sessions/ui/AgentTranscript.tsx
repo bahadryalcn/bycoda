@@ -1352,9 +1352,10 @@ const Turn = memo(function Turn({
         />
       </div>
     );
-  // Delegated runs stay visible even when the work around them folds. Intermediate
-  // narration stays visible while the turn is live so progress reads in place, then
-  // folds into the completed "worked for" trail once the final answer settles.
+  // Delegated runs and the agent's own messages stay visible even when the work
+  // around them folds, live and settled alike: a message written mid-turn may
+  // answer the user or ask something of them, and nothing in the stream tells
+  // that apart from narration. Only the calls and reasoning fold away.
   const foldEntries = fold
     ? items.slice(fold.start, fold.end + 1).map((entry, offset) => ({
         entry,
@@ -1362,7 +1363,7 @@ const Turn = memo(function Turn({
       }))
     : [];
   const staysVisible = ({ entry }: (typeof foldEntries)[number]) =>
-    entry.type === "subagents" || (!settled && entry.type === "block" && isProseBlock(entry.block));
+    entry.type === "subagents" || (entry.type === "block" && isProseBlock(entry.block));
   const foldVisible = foldEntries.filter(staysVisible);
   const foldWork = foldEntries.filter((entry) => !staysVisible(entry));
   const foldLineRow = (
