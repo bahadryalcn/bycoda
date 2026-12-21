@@ -16,7 +16,10 @@ import {
 } from "./workComposeClient";
 import { newComposerDraft, withComposerChoice } from "./workComposerDraft";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", async (original) => ({
+  ...(await original<typeof import("@tauri-apps/api/core")>()),
+  invoke: vi.fn(),
+}));
 vi.mock("../../connections/model/connections", () => ({ remoteRequest: vi.fn() }));
 vi.mock("../../connections/model/remoteMachineChannel", () => ({
   subscribeRemoteMachineChannel: vi.fn(),

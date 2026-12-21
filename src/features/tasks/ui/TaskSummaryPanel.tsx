@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type Ref } from "react";
-import { useT } from "../../../shared/i18n";
+import { StatRow, StatTile } from "../../../shared/ui/StatTile";
+import { useFormat, useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { Popover } from "../../../shared/ui/Popover";
 import type { StatusDotProps } from "../../../shared/ui/StatusDot";
@@ -26,7 +27,7 @@ const countFilters = Object.keys(countTones) as TaskCountFilter[];
 
 /** Both live and pending notification requests reveal the counts. */
 export function useTaskCountsRequest(onOpen: () => void) {
-  // The notification can be clicked before Tasks is mounted.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Listen for daily summary notifications, including requests queued before mount.
   useEffect(() => {
     const openRequested = () => {
       if (takeSummaryPanelRequest()) onOpen();
@@ -69,16 +70,28 @@ export function TaskCountChips({
   focusRef: Ref<HTMLElement>;
 }) {
   const t = useT();
+  const { formatNumber } = useFormat();
   const chip = (filter: TaskCountFilter) => {
     const count = counts.get(filter) ?? 0;
-    // A zero count is noise: the chip stays only while it is the active filter.
-    if (!count && filter !== selected) return null;
+
     const label =
       filter === "doneToday"
         ? t("Done today")
         : filter === "suggestions"
           ? t("New suggestions")
           : taskGroupLabel(filter);
+    if (filter !== "suggestions" && filter !== "todo")
+      return (
+        <StatTile
+          key={filter}
+          label={label}
+          value={formatNumber(count)}
+          selected={filter === selected}
+          onOpen={() => onSelect(filter)}
+        />
+      );
+    // Secondary chips stay hidden at zero unless actively selected.
+    if (!count && filter !== selected) return null;
     return (
       <WorkFilter
         key={filter}
@@ -97,7 +110,18 @@ export function TaskCountChips({
       aria-label={t("Task counts")}
       {...surfaceAttributes({ frame: "pane", edge: "block-end" }, "task-count-chips")}
     >
-      <div className="task-count-statuses">{countFilters.map(chip)}</div>
+      <div className="min-w-0 flex-auto">
+        <StatRow label={t("Work items")}>
+          {chip("needsYou")}
+          {chip("blocked")}
+          {chip("running")}
+          {chip("doneToday")}
+        </StatRow>
+      </div>
+      <div className="task-count-statuses">
+        {chip("suggestions")}
+        {chip("todo")}
+      </div>
       <TaskAgentTime limits={limits} missingUsage={missingUsage} />
       {incomplete ? (
         <Text size="caption" tone="secondary">

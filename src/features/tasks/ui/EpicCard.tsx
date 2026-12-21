@@ -1,3 +1,4 @@
+import { Badge } from "../../../shared/ui/Badge";
 import { TaskModelChoiceLabel } from "./TaskModelChoiceLabel";
 import { ModelLabel } from "../../sessions/public/ModelLabel";
 import { OverflowTooltip, Tooltip } from "../../../shared/ui/Tooltip";
@@ -78,6 +79,35 @@ export function EpicCard({
   // The owner's own choice; until then the epic opens when it needs the owner.
   const [chosenOpen, setChosenOpen] = useState<boolean | null>(null);
   const progress = epicProgress(epic, tasks);
+  const finalStatus =
+    epic.finalReview && epic.status !== "cancelled" ? epic.finalAcceptance?.status : undefined;
+  const stage = (
+    <>
+      {epic.status === "awaiting-approval" ? (
+        <Badge tone="warning">{t("Awaiting plan approval")}</Badge>
+      ) : epic.status === "planning" && epic.feedback ? (
+        <Badge tone="info">{t("Replanning")}</Badge>
+      ) : epic.status === "blocked" ? (
+        <Badge tone="danger">{t("Blocked")}</Badge>
+      ) : epic.status === "planning" || epic.status === "cancelled" ? (
+        <EpicStatusBadge status={epic.status} />
+      ) : null}
+      {finalStatus ? (
+        <Badge
+          tone={finalStatus === "failed" ? "danger" : finalStatus === "passed" ? "success" : "info"}
+        >
+          {t("Final review")} ·{" "}
+          {finalStatus === "failed"
+            ? t("Failed")
+            : finalStatus === "passed"
+              ? t("Verified")
+              : finalStatus === "running"
+                ? t("Running")
+                : t("Queued")}
+        </Badge>
+      ) : null}
+    </>
+  );
   const planned = epicTasks(epic, tasks);
   // A blocked epic says what stopped its blocked task, as the task card does.
   const stop = epic.planError ? undefined : projectEpic(epic, planned).stop;
@@ -287,9 +317,7 @@ export function EpicCard({
                 <Text as="span" size="secondary" tone="primary" truncate>
                   {epic.title}
                 </Text>
-                {epic.status === "running" || epic.status === "done" ? null : (
-                  <EpicStatusBadge status={epic.status} />
-                )}
+                {stage}
               </span>
               <Text as="span" size="caption" tone="muted" truncate>
                 {/* One line like a task row; "Epic" names the kind (owner decision K1). */}
@@ -341,9 +369,7 @@ export function EpicCard({
                 {epic.title}
               </Heading>
             </Tooltip>
-            {epic.status === "running" || epic.status === "done" ? null : (
-              <EpicStatusBadge status={epic.status} />
-            )}
+            {stage}
           </div>
           <Text as="div" size="caption" tone="muted" leading="inherit" className="epic-card-meta">
             <MetaLine parts={meta} />

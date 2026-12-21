@@ -77,11 +77,35 @@ it("keeps selection callback identity across panel refresh renders and still mar
       ),
     );
     const previous = capture.select;
+    const summary = vi.fn();
+    let showUnread = () => {};
+    let showAll = () => {};
+    let jumpRecords = 0;
     await act(async () =>
-      root.render(createElement(MessagesPanel, { accounts, provider: "slack", sourceRow: "Next" })),
+      root.render(
+        createElement(MessagesPanel, {
+          accounts,
+          provider: "slack",
+          sourceRow: "Next",
+          renderOverview: (scope) => {
+            summary(scope.unread);
+            showUnread = scope.showUnread;
+            showAll = scope.showAll;
+            jumpRecords = scope.records.length;
+            return null;
+          },
+        }),
+      ),
     );
     expect(capture.select).toBe(previous);
+    expect(summary).toHaveBeenLastCalledWith(1);
+    await act(async () => showUnread());
+    expect(jumpRecords).toBe(1);
     await act(async () => capture.select(threads[0]));
+    expect(jumpRecords).toBe(0);
+    await act(async () => showAll());
+    expect(jumpRecords).toBe(1);
+    expect(summary).toHaveBeenLastCalledWith(0);
     expect(capture.selectedKey).toBe(JSON.stringify(["a", "a"]));
     expect(threadUnread(threads[0])).toBe(false);
   } finally {

@@ -6,7 +6,7 @@ import { t } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { Timestamp } from "../../../shared/ui/Timestamp";
+import { Timeline } from "../../../shared/ui/Timeline";
 import { Star } from "../../../shared/ui/icons";
 import { Switch } from "../../../shared/ui/Switch";
 import { bookmarkServerActivity, type ServerRecord } from "../model/serverInventory";
@@ -56,13 +56,14 @@ export function ServerActivity({
           onReset={bookmarkedOnly ? () => setBookmarkedOnly(false) : undefined}
         />
       ) : (
-        <ul className="mbs-2 max-h-80 overflow-y-auto">
-          {[...visibleActivity].reverse().map((event) => (
-            <li key={event.id} className="flex min-w-0 items-center gap-2 py-1">
-              <div className="min-w-0 flex-1">
-                <p>{t("Terminal opened")}</p>
-                <Timestamp value={event.at} tone="muted" />
-              </div>
+        <Timeline
+          label={t("Connection activity")}
+          maxHeight="20rem"
+          events={visibleActivity.map((event) => ({
+            id: event.id,
+            at: event.at,
+            title: t("Terminal opened"),
+            actions: (
               <Button
                 variant="ghost"
                 iconOnly
@@ -90,9 +91,9 @@ export function ServerActivity({
               >
                 <Star className="icon-sm" />
               </Button>
-            </li>
-          ))}
-        </ul>
+            ),
+          }))}
+        />
       )}
     </>
   );

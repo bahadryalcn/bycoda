@@ -8,7 +8,8 @@ import { Badge } from "../../../shared/ui/Badge";
 import { StatusText } from "../../../shared/ui/StatusText";
 import { BadgeList } from "../../../shared/ui/BadgeList";
 import { TextareaField } from "../../../shared/ui/TextareaField";
-import { OverlayParent, useOverlay } from "../../../shared/ui/overlay";
+import { Sheet } from "../../../shared/ui/Sheet";
+import { CopyButton } from "../../../shared/ui/CopyButton";
 import { Button } from "../../../shared/ui/Button";
 import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
 import { taskWorkspaceState } from "../../workspaces/public/taskWorkspaceState";
@@ -39,10 +40,10 @@ import { Tooltip } from "../../../shared/ui/Tooltip";
 import { InlineMessage } from "../../../shared/ui/InlineError";
 import { taskStateText } from "../model/taskTextLabels";
 import { runtimeModeLabel } from "../model/runtimeModeLabel";
-import { getLocale, t, useLocale } from "../../../shared/i18n";
-import { Fragment, type FormEvent, type ReactNode, useRef, useState } from "react";
+import { formatDate, t, useLocale } from "../../../shared/i18n";
+import { Fragment, type FormEvent, type ReactNode, useState } from "react";
 import { HarnessIcon } from "../../sessions/public/HarnessIcon";
-import { Bot, Clock, Pencil, Sparkles, X } from "../../../shared/ui/icons";
+import { Bot, Clock, Pencil, Sparkles } from "../../../shared/ui/icons";
 import { Spinner } from "../../../shared/ui/Spinner";
 import { TaskReviewNotes } from "./TaskReviewNotes";
 import { TaskAcceptanceEvidence } from "./TaskAcceptanceEvidence";
@@ -75,7 +76,7 @@ export const STATUS_LABELS: Record<TaskStatus, string> = {
 };
 
 function formatTime(at: number | undefined): string | undefined {
-  return at ? new Date(at).toLocaleString(getLocale()) : undefined;
+  return at ? formatDate(at, { dateStyle: "short", timeStyle: "medium" }) : undefined;
 }
 
 function DetailRow({ label, children }: { label: string; children: ReactNode }) {
@@ -137,12 +138,11 @@ export function TaskDetail({
   const isEditing = editing && editable;
   if (editing && !editable) setEditing(false);
 
-  const detailRoot = useRef<HTMLElement>(null);
-  const overlayId = useOverlay(detailRoot, false, () => {
+  const closeDetail = () => {
     if (saving) return;
     if (isEditing) setEditing(false);
     else onClose();
-  });
+  };
 
   const beginEdit = () => {
     setTitle(task.title);
@@ -194,380 +194,374 @@ export function TaskDetail({
   ].filter(Boolean);
 
   return (
-    <OverlayParent.Provider value={overlayId}>
-      <aside
-        ref={detailRoot}
-        aria-label={t("Task details")}
-        aria-busy={actions.pending || undefined}
+    <Sheet
+      modal={false}
+      role="complementary"
+      anchor="container"
+      side="end"
+      title={t("Task details")}
+      resizable={{ min: 380, max: 820, defaultSize: 520 }}
+      headerActions={<CopyButton iconOnly label={t("Copy task ID")} text={task.id} />}
+      closeLabel={t("Close details")}
+      scroll="none"
+      dismissOnOutside={false}
+      overlayClassName="pointer-events-none"
+      className="pointer-events-auto"
+      onClose={closeDetail}
+    >
+      <div
         {...surfaceAttributes(
-          { frame: "pane", edge: "responsive-start" },
-          "flex min-h-0 w-95 max-w-[45%] shrink-0 flex-col @max-[640px]/task-area:w-full @max-[640px]/task-area:max-w-none @max-[640px]/task-area:[--surface-frame-visible:0]",
+          { frame: "pane", edge: "bottom" },
+          "flex min-h-9 shrink-0 items-center gap-2 px-3 py-1",
         )}
       >
-        <div
-          {...surfaceAttributes(
-            { frame: "pane", edge: "bottom" },
-            "flex min-h-9 shrink-0 items-center gap-2 px-3 py-1",
-          )}
-        >
-          <StatusText tone={statusTextTone(status)} data-task-status={status.kind}>
-            {status.label}
-          </StatusText>
-          {task.source === "steward" ? (
-            <Badge data-task-suggested tone="info">
-              {t("Suggested")}
-            </Badge>
-          ) : null}
-          <span className="inline-grid size-3 shrink-0 place-items-center">
-            {actions.pending ? <Spinner size="xs" delay label={t("Loading…")} /> : null}
-          </span>
-          <TaskActions
-            task={task}
-            standalone
-            className="task-detail-actions ms-auto justify-end"
-            {...actions}
-          />
-          <Button
-            iconOnly
-            label={t("Close details")}
-            disabled={saving}
-            variant="ghost"
-            type="button"
-            onClick={onClose}
-          >
-            <X className="icon-sm" />
-          </Button>
-        </div>
-        <div className="task-detail-body">
-          {isEditing ? (
-            <form aria-label={t("Edit details")} onSubmit={save} className="space-y-2">
-              <TextField
-                label={t("Title")}
-                autoFocus
-                aria-label={t("Title")}
-                value={title}
+        <StatusText tone={statusTextTone(status)} data-task-status={status.kind}>
+          {status.label}
+        </StatusText>
+        {task.source === "steward" ? (
+          <Badge data-task-suggested tone="info">
+            {t("Suggested")}
+          </Badge>
+        ) : null}
+        <span className="inline-grid size-3 shrink-0 place-items-center">
+          {actions.pending ? <Spinner size="xs" delay label={t("Loading…")} /> : null}
+        </span>
+        <TaskActions
+          task={task}
+          standalone
+          className="task-detail-actions ms-auto justify-end"
+          {...actions}
+        />
+      </div>
+      <div className="task-detail-body" aria-busy={actions.pending || saving || undefined}>
+        {isEditing ? (
+          <form aria-label={t("Edit details")} onSubmit={save} className="space-y-2">
+            <TextField
+              label={t("Title")}
+              autoFocus
+              aria-label={t("Title")}
+              value={title}
+              disabled={saving}
+              onChange={(event) => {
+                if (!saving) setTitle(event.target.value);
+              }}
+              fieldClassName="w-full"
+            />
+            <TextareaField
+              label={t("Description")}
+              aria-label={t("Description")}
+              value={prompt}
+              disabled={saving}
+              onChange={(event) => {
+                if (!saving) setPrompt(event.target.value);
+              }}
+              placeholder={t("Details, acceptance criteria, links…")}
+              rows={8}
+              fieldClassName="block w-full"
+              className="resize-y"
+            />
+            <div className="flex items-center gap-2">
+              <Button
+                variant="primary"
+                type="submit"
+                loading={saving}
+                disabled={!canSave}
+                disabledReason={
+                  saving || canSave
+                    ? undefined
+                    : title.trim()
+                      ? t("Add a description first.")
+                      : t("Enter a title first.")
+                }
+              >
+                {t("Save")}
+              </Button>
+              <Button
+                variant="secondary"
+                type="button"
                 disabled={saving}
-                onChange={(event) => {
-                  if (!saving) setTitle(event.target.value);
-                }}
-                fieldClassName="w-full"
-              />
-              <TextareaField
-                label={t("Description")}
-                aria-label={t("Description")}
-                value={prompt}
-                disabled={saving}
-                onChange={(event) => {
-                  if (!saving) setPrompt(event.target.value);
-                }}
-                placeholder={t("Details, acceptance criteria, links…")}
-                rows={8}
-                fieldClassName="block w-full"
-                className="resize-y"
-              />
-              <div className="flex items-center gap-2">
+                onClick={() => setEditing(false)}
+              >
+                {t("Cancel")}
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <div className="task-detail-head">
+            <div className="flex items-start gap-2">
+              <Heading size="section" className="min-w-0 flex-1 break-words">
+                {task.title}
+              </Heading>
+              {editable ? (
                 <Button
-                  variant="primary"
-                  type="submit"
-                  loading={saving}
-                  disabled={!canSave}
-                  disabledReason={
-                    saving || canSave
-                      ? undefined
-                      : title.trim()
-                        ? t("Add a description first.")
-                        : t("Enter a title first.")
-                  }
-                >
-                  {t("Save")}
-                </Button>
-                <Button
-                  variant="secondary"
+                  iconOnly
+                  variant="ghost"
                   type="button"
-                  disabled={saving}
-                  onClick={() => setEditing(false)}
+                  onClick={beginEdit}
+                  label={t("Edit title and description")}
                 >
-                  {t("Cancel")}
+                  <Pencil className="icon-xs" />
                 </Button>
-              </div>
-            </form>
-          ) : (
-            <div className="task-detail-head">
-              <div className="flex items-start gap-2">
-                <Heading size="section" className="min-w-0 flex-1 break-words">
-                  {task.title}
-                </Heading>
-                {editable ? (
-                  <Button
-                    iconOnly
-                    variant="ghost"
-                    type="button"
-                    onClick={beginEdit}
-                    label={t("Edit title and description")}
-                  >
-                    <Pencil className="icon-xs" />
-                  </Button>
-                ) : null}
-              </div>
+              ) : null}
+            </div>
+            <Text
+              as="p"
+              size="caption"
+              tone="muted"
+              className="flex min-w-0 flex-wrap items-center gap-x-1"
+            >
+              <HarnessIcon harness={task.harness} className="icon-sm shrink-0" />
+              <MetaLine parts={meta} />
+            </Text>
+            {epic ? (
               <Text
                 as="p"
                 size="caption"
-                tone="muted"
-                className="flex min-w-0 flex-wrap items-center gap-x-1"
+                tone="secondary"
+                className="flex min-w-0 items-center gap-1"
               >
-                <HarnessIcon harness={task.harness} className="icon-sm shrink-0" />
-                <MetaLine parts={meta} />
-              </Text>
-              {epic ? (
-                <Text
-                  as="p"
-                  size="caption"
-                  tone="secondary"
-                  className="flex min-w-0 items-center gap-1"
-                >
-                  <Sparkles className="icon-xs shrink-0" />
-                  <Text truncate size="inherit" tone="inherit" className="min-w-0">
-                    {t("Part of the epic “")}
-                    {epic}”
-                  </Text>
+                <Sparkles className="icon-xs shrink-0" />
+                <Text truncate size="inherit" tone="inherit" className="min-w-0">
+                  {t("Part of the epic “")}
+                  {epic}”
                 </Text>
-              ) : null}
-            </div>
-          )}
-          <TaskStatusReason task={task} status={status} />
-          <TaskOwnerNotices task={task} />
-          {task.deliveryNote ? (
-            <InlineMessage tone="warning">{task.deliveryNote}</InlineMessage>
-          ) : null}
-          {isEditing ? null : <TaskDetailInstructions prompt={task.prompt} />}
-          {planning ? (
-            <section className="task-detail-section">
-              <SectionLabel as="h3">{t("Planning")}</SectionLabel>
-              {planning}
-            </section>
-          ) : null}
-          {/* Results: what the runs produced and how it was checked. */}
-          <TaskOutcomeSummary task={task} />
-          {task.verification ? <VerificationSummary verification={task.verification} /> : null}
-          <TaskAcceptanceEvidence
-            task={task}
+              </Text>
+            ) : null}
+          </div>
+        )}
+        <TaskStatusReason task={task} status={status} />
+        <TaskOwnerNotices task={task} />
+        {task.deliveryNote ? (
+          <InlineMessage tone="warning">{task.deliveryNote}</InlineMessage>
+        ) : null}
+        {isEditing ? null : <TaskDetailInstructions prompt={task.prompt} />}
+        {planning ? (
+          <section className="task-detail-section">
+            <SectionLabel as="h3">{t("Planning")}</SectionLabel>
+            {planning}
+          </section>
+        ) : null}
+        {/* Results: what the runs produced and how it was checked. */}
+        <TaskOutcomeSummary task={task} />
+        {task.verification ? <VerificationSummary verification={task.verification} /> : null}
+        <TaskAcceptanceEvidence
+          task={task}
+          onOpenReview={actions.onOpenReview}
+          isOpeningSession={actions.isOpeningSession}
+        />
+        {task.status === "review" ||
+        task.status === "verifying" ||
+        task.status === "blocked" ||
+        Boolean(task.verification) ||
+        Boolean(readTaskInstructions(task.prompt)?.acceptance?.length) ? (
+          <div className="flex justify-start">
+            <DecisionAssistTrigger
+              kind="completion"
+              size="xs"
+              variant="ghost"
+              label={t("Evaluate completion evidence")}
+              cwd={task.cwd}
+              machineId={task.machineId}
+              scopeKey={`${task.id}:${task.status}:${task.updatedAt}`}
+              disabled={actions.busy}
+              disabledReason={t("Wait for the current action to finish.")}
+              buildDraft={() => {
+                const expected = readTaskInstructions(task.prompt)?.acceptance ?? [];
+                const report = readTaskAcceptanceReport(task.verification?.acceptance);
+                const criteria =
+                  expected.length > 0
+                    ? expected.map((criterion, index) => {
+                        const row =
+                          report?.criteria.find((entry) => entry.criterionIndex === index) ??
+                          report?.criteria[index];
+                        return {
+                          criterion,
+                          verdict: row?.verdict ?? "unresolved",
+                          evidence: row?.evidence,
+                        };
+                      })
+                    : (report?.criteria ?? []).map((row) => ({
+                        criterion: row.criterion,
+                        verdict: row.verdict,
+                        evidence: row.evidence,
+                      }));
+                return buildCompletionAssistDraft({
+                  task,
+                  criteria,
+                  canFinishWithFindings,
+                  labels: {
+                    evidenceSufficient: t("Mark done"),
+                    needsRecheck: t("Recheck review"),
+                    needsWorkerFollowup: canMoveTodo
+                      ? t("Move back to to-do")
+                      : canMoveQueued
+                        ? t("Run again")
+                        : t("Move back to to-do"),
+                    finishWithFindings: t("Finish with findings"),
+                  },
+                });
+              }}
+              canApply={(choiceId) => {
+                if (actions.busy) return t("Wait for the current action to finish.");
+                if (choiceId === "evidence_sufficient") return canMoveDone;
+                if (choiceId === "needs_recheck") return canRecheckReview;
+                if (choiceId === "needs_worker_followup") return canMoveTodo || canMoveQueued;
+                if (choiceId === "finish_with_findings") return canFinishWithFindings;
+                return false;
+              }}
+              onApply={(choiceId) => {
+                if (actions.busy) return;
+                if (choiceId === "evidence_sufficient" && canMoveDone) {
+                  actions.onMove("done");
+                } else if (choiceId === "needs_recheck" && canRecheckReview) {
+                  actions.onRecheckReview();
+                } else if (choiceId === "needs_worker_followup") {
+                  if (canMoveTodo) actions.onMove("todo");
+                  else if (canMoveQueued) actions.onMove("queued");
+                } else if (choiceId === "finish_with_findings" && canFinishWithFindings) {
+                  actions.onFinishWithFindings?.();
+                }
+              }}
+            />
+          </div>
+        ) : null}
+        {task.reviewNotes ? (
+          <TaskReviewNotes
+            notes={task.reviewNotes}
+            busy={actions.busy}
+            stale={task.stale}
+            onRead={actions.onReadNotes}
+            onResolve={actions.onResolveNote}
             onOpenReview={actions.onOpenReview}
             isOpeningSession={actions.isOpeningSession}
           />
-          {task.status === "review" ||
-          task.status === "verifying" ||
-          task.status === "blocked" ||
-          Boolean(task.verification) ||
-          Boolean(readTaskInstructions(task.prompt)?.acceptance?.length) ? (
-            <div className="flex justify-start">
-              <DecisionAssistTrigger
-                kind="completion"
-                size="xs"
-                variant="ghost"
-                label={t("Evaluate completion evidence")}
-                cwd={task.cwd}
-                machineId={task.machineId}
-                scopeKey={`${task.id}:${task.status}:${task.updatedAt}`}
-                disabled={actions.busy}
-                disabledReason={t("Wait for the current action to finish.")}
-                buildDraft={() => {
-                  const expected = readTaskInstructions(task.prompt)?.acceptance ?? [];
-                  const report = readTaskAcceptanceReport(task.verification?.acceptance);
-                  const criteria =
-                    expected.length > 0
-                      ? expected.map((criterion, index) => {
-                          const row =
-                            report?.criteria.find((entry) => entry.criterionIndex === index) ??
-                            report?.criteria[index];
-                          return {
-                            criterion,
-                            verdict: row?.verdict ?? "unresolved",
-                            evidence: row?.evidence,
-                          };
-                        })
-                      : (report?.criteria ?? []).map((row) => ({
-                          criterion: row.criterion,
-                          verdict: row.verdict,
-                          evidence: row.evidence,
-                        }));
-                  return buildCompletionAssistDraft({
-                    task,
-                    criteria,
-                    canFinishWithFindings,
-                    labels: {
-                      evidenceSufficient: t("Mark done"),
-                      needsRecheck: t("Recheck review"),
-                      needsWorkerFollowup: canMoveTodo
-                        ? t("Move back to to-do")
-                        : canMoveQueued
-                          ? t("Run again")
-                          : t("Move back to to-do"),
-                      finishWithFindings: t("Finish with findings"),
-                    },
-                  });
-                }}
-                canApply={(choiceId) => {
-                  if (actions.busy) return t("Wait for the current action to finish.");
-                  if (choiceId === "evidence_sufficient") return canMoveDone;
-                  if (choiceId === "needs_recheck") return canRecheckReview;
-                  if (choiceId === "needs_worker_followup") return canMoveTodo || canMoveQueued;
-                  if (choiceId === "finish_with_findings") return canFinishWithFindings;
-                  return false;
-                }}
-                onApply={(choiceId) => {
-                  if (actions.busy) return;
-                  if (choiceId === "evidence_sufficient" && canMoveDone) {
-                    actions.onMove("done");
-                  } else if (choiceId === "needs_recheck" && canRecheckReview) {
-                    actions.onRecheckReview();
-                  } else if (choiceId === "needs_worker_followup") {
-                    if (canMoveTodo) actions.onMove("todo");
-                    else if (canMoveQueued) actions.onMove("queued");
-                  } else if (choiceId === "finish_with_findings" && canFinishWithFindings) {
-                    actions.onFinishWithFindings?.();
-                  }
-                }}
-              />
-            </div>
-          ) : null}
-          {task.reviewNotes ? (
-            <TaskReviewNotes
-              notes={task.reviewNotes}
-              busy={actions.busy}
-              stale={task.stale}
-              onRead={actions.onReadNotes}
-              onResolve={actions.onResolveNote}
-              onOpenReview={actions.onOpenReview}
-              isOpeningSession={actions.isOpeningSession}
-            />
-          ) : null}
-          {assignments.length > 0 && onOpenTask ? (
-            <section className="task-detail-section">
-              <SectionLabel as="h3">{t("Assignments")}</SectionLabel>
-              <RelatedTaskList label={t("Assignments")} tasks={assignments} onOpen={onOpenTask} />
-            </section>
-          ) : null}
-          {helpers.length > 0 ? (
-            <section className="task-detail-section">
-              <SectionLabel as="h3">{t("Helpers")}</SectionLabel>
-              <TaskHelperList helpers={helpers} />
-            </section>
-          ) : null}
-          {onOpenAutomation || onOpenCrewRun ? (
-            <div className="flex flex-wrap items-center gap-1">
-              {onOpenAutomation ? (
-                <Button variant="ghost" size="xs" type="button" onClick={onOpenAutomation}>
-                  <Clock className="icon-xs" />
-                  {t("Open automation")}
-                </Button>
-              ) : null}
-              {onOpenCrewRun ? (
-                <Button variant="ghost" size="xs" type="button" onClick={onOpenCrewRun}>
-                  <Bot className="icon-xs" />
-                  {t("Open crew run")}
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
-          <TaskBudgetUsage
-            usage={task.budgetUsage}
-            stop={task.stop?.code === "budget_exhausted" ? task.stop.message : undefined}
-            budget={task.budget}
-          />
-          {actions.onSaveEvaluation ? (
-            <TaskRunInsights task={task} onSaveEvaluation={actions.onSaveEvaluation} />
-          ) : null}
-          {/* History: every attempt and its review. */}
-          <TaskAttemptHistory
-            task={task}
-            onOpenSession={actions.onOpenReview}
-            isOpeningSession={actions.isOpeningSession}
-          />
-          <Disclosure summary={t("Details")}>
-            <DescriptionList size="sm">
-              <DetailRow label={t("Created")}>{formatTime(task.createdAt)}</DetailRow>
-              {task.startedAt ? (
-                <DetailRow label={t("Started")}>{formatTime(task.startedAt)}</DetailRow>
-              ) : null}
-              {task.completedAt ? (
-                <DetailRow label={t("Completed")}>{formatTime(task.completedAt)}</DetailRow>
-              ) : null}
-              <DetailRow label={t("Completion")}>{taskStateText(workspace.completion)}</DetailRow>
-              <DetailRow label={t("Delivery")}>{taskStateText(workspace.delivery)}</DetailRow>
-              {task.continueUntilDone ? (
-                <DetailRow label={t("Execution")}>{t("Keep fixing until done")}</DetailRow>
-              ) : null}
-              {resolvedLine ? (
-                <DetailRow label={t("Run with")}>
-                  <Tooltip label={resolvedLine.why}>
-                    <span>{resolvedLine.text}</span>
-                  </Tooltip>
-                </DetailRow>
-              ) : null}
-              <DetailRow label={t("Access")}>{runtimeModeLabel(task.runtimeMode)}</DetailRow>
-              <DetailRow label={t("Time limit")}>
-                {task.inheritMaxRunMinutes && task.runtimeLimitResolvedAt === undefined
-                  ? t("Default")
-                  : (RUN_TIME_LIMIT_OPTIONS.find(
-                      (option) => option.value === String(task.maxRunMinutes),
-                    )?.label ?? t("{p0} minutes", { p0: task.maxRunMinutes }))}
-              </DetailRow>
-              {task.branch ? (
-                <DetailRow label={t("Branch")}>
-                  {task.merged
-                    ? t("{p0} merged into {p1}", { p0: task.branch, p1: task.baseBranch })
-                    : task.branch}
-                </DetailRow>
-              ) : null}
-              {task.worktreeCwd ? (
-                <DetailRow label={t("Worktree")}>{task.worktreeCwd}</DetailRow>
-              ) : null}
-              {task.deliveryCwd ? (
-                <DetailRow label={t("Delivery worktree")}>{task.deliveryCwd}</DetailRow>
-              ) : null}
-              {task.baseBranch ? (
-                <DetailRow label={t("Base branch")}>{task.baseBranch}</DetailRow>
-              ) : null}
-              {task.autoMerged ? (
-                <DetailRow label={t("Merge")}>
-                  {t("Merged automatically")}
-                  {task.mergedAt ? ` · ${formatTime(task.mergedAt)}` : ""}
-                </DetailRow>
-              ) : null}
-              {waitingFor.length > 0 ? (
-                <DetailRow label={t("Waiting for")}>
-                  <BadgeList
-                    label={t("Waiting for")}
-                    max={5}
-                    items={waitingFor.map((title, index) => ({
-                      id: `${index}:${title}`,
-                      label: title,
-                    }))}
-                  />
-                </DetailRow>
-              ) : null}
-              {task.verifyCommand ? (
-                <DetailRow label={t("Check command")}>
-                  <Code size="caption">{task.verifyCommand}</Code>
-                </DetailRow>
-              ) : null}
-            </DescriptionList>
-            {task.diffStat ? (
-              <OutputBlock
-                aria-label={t("Diff stat")}
-                size="caption"
-                tone="secondary"
-                frame="none"
-                scroll
-                wrap={false}
-                {...surfaceAttributes({ radius: "sm", variant: "card" }, "max-h-48 px-2 py-1.5")}
-              >
-                {task.diffStat}
-              </OutputBlock>
+        ) : null}
+        {assignments.length > 0 && onOpenTask ? (
+          <section className="task-detail-section">
+            <SectionLabel as="h3">{t("Assignments")}</SectionLabel>
+            <RelatedTaskList label={t("Assignments")} tasks={assignments} onOpen={onOpenTask} />
+          </section>
+        ) : null}
+        {helpers.length > 0 ? (
+          <section className="task-detail-section">
+            <SectionLabel as="h3">{t("Helpers")}</SectionLabel>
+            <TaskHelperList helpers={helpers} />
+          </section>
+        ) : null}
+        {onOpenAutomation || onOpenCrewRun ? (
+          <div className="flex flex-wrap items-center gap-1">
+            {onOpenAutomation ? (
+              <Button variant="ghost" size="xs" type="button" onClick={onOpenAutomation}>
+                <Clock className="icon-xs" />
+                {t("Open automation")}
+              </Button>
             ) : null}
-          </Disclosure>
-        </div>
-      </aside>
-    </OverlayParent.Provider>
+            {onOpenCrewRun ? (
+              <Button variant="ghost" size="xs" type="button" onClick={onOpenCrewRun}>
+                <Bot className="icon-xs" />
+                {t("Open crew run")}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        <TaskBudgetUsage
+          usage={task.budgetUsage}
+          stop={task.stop?.code === "budget_exhausted" ? task.stop.message : undefined}
+          budget={task.budget}
+        />
+        {actions.onSaveEvaluation ? (
+          <TaskRunInsights task={task} onSaveEvaluation={actions.onSaveEvaluation} />
+        ) : null}
+        {/* History: every attempt and its review. */}
+        <TaskAttemptHistory
+          task={task}
+          onOpenSession={actions.onOpenReview}
+          isOpeningSession={actions.isOpeningSession}
+        />
+        <Disclosure summary={t("Details")}>
+          <DescriptionList size="sm">
+            <DetailRow label={t("Created")}>{formatTime(task.createdAt)}</DetailRow>
+            {task.startedAt ? (
+              <DetailRow label={t("Started")}>{formatTime(task.startedAt)}</DetailRow>
+            ) : null}
+            {task.completedAt ? (
+              <DetailRow label={t("Completed")}>{formatTime(task.completedAt)}</DetailRow>
+            ) : null}
+            <DetailRow label={t("Completion")}>{taskStateText(workspace.completion)}</DetailRow>
+            <DetailRow label={t("Delivery")}>{taskStateText(workspace.delivery)}</DetailRow>
+            {task.continueUntilDone ? (
+              <DetailRow label={t("Execution")}>{t("Keep fixing until done")}</DetailRow>
+            ) : null}
+            {resolvedLine ? (
+              <DetailRow label={t("Run with")}>
+                <Tooltip label={resolvedLine.why}>
+                  <span>{resolvedLine.text}</span>
+                </Tooltip>
+              </DetailRow>
+            ) : null}
+            <DetailRow label={t("Access")}>{runtimeModeLabel(task.runtimeMode)}</DetailRow>
+            <DetailRow label={t("Time limit")}>
+              {task.inheritMaxRunMinutes && task.runtimeLimitResolvedAt === undefined
+                ? t("Default")
+                : (RUN_TIME_LIMIT_OPTIONS.find(
+                    (option) => option.value === String(task.maxRunMinutes),
+                  )?.label ?? t("{p0} minutes", { p0: task.maxRunMinutes }))}
+            </DetailRow>
+            {task.branch ? (
+              <DetailRow label={t("Branch")}>
+                {task.merged
+                  ? t("{p0} merged into {p1}", { p0: task.branch, p1: task.baseBranch })
+                  : task.branch}
+              </DetailRow>
+            ) : null}
+            {task.worktreeCwd ? (
+              <DetailRow label={t("Worktree")}>{task.worktreeCwd}</DetailRow>
+            ) : null}
+            {task.deliveryCwd ? (
+              <DetailRow label={t("Delivery worktree")}>{task.deliveryCwd}</DetailRow>
+            ) : null}
+            {task.baseBranch ? (
+              <DetailRow label={t("Base branch")}>{task.baseBranch}</DetailRow>
+            ) : null}
+            {task.autoMerged ? (
+              <DetailRow label={t("Merge")}>
+                {t("Merged automatically")}
+                {task.mergedAt ? ` · ${formatTime(task.mergedAt)}` : ""}
+              </DetailRow>
+            ) : null}
+            {waitingFor.length > 0 ? (
+              <DetailRow label={t("Waiting for")}>
+                <BadgeList
+                  label={t("Waiting for")}
+                  max={5}
+                  items={waitingFor.map((title, index) => ({
+                    id: `${index}:${title}`,
+                    label: title,
+                  }))}
+                />
+              </DetailRow>
+            ) : null}
+            {task.verifyCommand ? (
+              <DetailRow label={t("Check command")}>
+                <Code size="caption">{task.verifyCommand}</Code>
+              </DetailRow>
+            ) : null}
+          </DescriptionList>
+          {task.diffStat ? (
+            <OutputBlock
+              aria-label={t("Diff stat")}
+              size="caption"
+              tone="secondary"
+              frame="none"
+              scroll
+              wrap={false}
+              {...surfaceAttributes({ radius: "sm", variant: "card" }, "max-h-48 px-2 py-1.5")}
+            >
+              {task.diffStat}
+            </OutputBlock>
+          ) : null}
+        </Disclosure>
+      </div>
+    </Sheet>
   );
 }

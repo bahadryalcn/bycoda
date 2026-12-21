@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { t } from "../../../shared/i18n";
 import type { MessageThread, MessagingAccount, MessagingProvider } from "./messagingTypes";
 
@@ -144,12 +145,33 @@ export function patchAccountThread(
 // Local read marks for this app run; the server's read state is never changed.
 const seenAt = new Map<string, number>();
 
+const listeners = new Set<() => void>();
+let revision = 0;
+function subscribeSeen(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+function seenRevision() {
+  return revision;
+}
+export function useThreadSeenRevision() {
+  return useSyncExternalStore(subscribeSeen, seenRevision, seenRevision);
+}
+export function supportsThreadUnread(provider: MessagingProvider) {
+  return provider === "email" || provider === "slack";
+}
 export function markThreadSeen(thread: MessageThread): void {
-  seenAt.set(threadKey(thread), thread.updatedAt);
+  const key = threadKey(thread);
+  if ((seenAt.get(key) ?? -Infinity) >= thread.updatedAt) return;
+  seenAt.set(key, thread.updatedAt);
+  revision++;
+  for (const notify of listeners) notify();
 }
 
 export function threadUnread(thread: MessageThread): boolean {
-  if (!thread.unread) return false;
+  if (!supportsThreadUnread(thread.provider) || !thread.unread) return false;
   const seen = seenAt.get(threadKey(thread));
   return seen == null || seen < thread.updatedAt;
 }

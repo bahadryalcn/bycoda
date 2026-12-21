@@ -108,7 +108,7 @@ export function filterSkillEntries(
   entries: SkillEntry[],
   query: string,
   filter: SkillListFilter,
-  isOff: (copy: SkillCopy) => boolean,
+  isOff: (copy: SkillCopy) => boolean | null,
   lists: MachineSkillList[],
 ): SkillEntry[] {
   const needle = query.trim().toLocaleLowerCase();
@@ -122,8 +122,8 @@ export function filterSkillEntries(
       )
     )
       return false;
-    if (filter === "enabled") return !isOff(entry.primary);
-    if (filter === "off") return isOff(entry.primary);
+    if (filter === "enabled") return isOff(entry.primary) === false;
+    if (filter === "off") return isOff(entry.primary) === true;
     if (filter === "missing") return skillPresence(entry.name, lists).includes("missing");
     return true;
   });

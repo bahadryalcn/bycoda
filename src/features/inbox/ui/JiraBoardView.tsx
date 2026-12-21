@@ -29,7 +29,7 @@ import {
   type DropPlacement,
 } from "../../../shared/lib/drag";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openUrlSafely } from "../../../shared/lib/openUrlSafely";
 import { formatDate, t, useLocale } from "../../../shared/i18n";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import {
@@ -62,6 +62,8 @@ export function JiraBoardView({
   selectedIssueId,
   filters = DEFAULT_INBOX_FILTERS,
   filterTrigger,
+  canSummarize,
+  renderWorkspace,
 }: {
   revision: number;
   onSelect: (issue: JiraBoardIssue) => void;
@@ -71,6 +73,12 @@ export function JiraBoardView({
   selectedIssueId?: string;
   filters?: InboxFilters;
   filterTrigger?: ReactNode;
+  canSummarize?: (issue: JiraBoardIssue) => boolean;
+  renderWorkspace?: (
+    view: ReactNode,
+    issues: JiraBoardIssue[],
+    metrics: { id: string; label: string; count: number; open: () => void }[],
+  ) => ReactNode;
 }) {
   useLocale();
   const [boards, setBoards] = useState<JiraBoard[]>([]);
@@ -137,6 +145,7 @@ export function JiraBoardView({
   const board = boards.find((b) => b.id === boardId);
   const issueFilters = jiraBoardIssueFilters(filters);
   const issueFilterKey = JSON.stringify(issueFilters ?? null);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- invalidate board reads on Jira permission changes
   useEffect(() => {
     const changed = () => {
       generation.current++;
@@ -157,6 +166,7 @@ export function JiraBoardView({
     window.addEventListener(JIRA_CHANGE_EVENT, changed);
     return () => window.removeEventListener(JIRA_CHANGE_EVENT, changed);
   }, []);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- release the drag cursor and scroll controller on unmount
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -168,6 +178,7 @@ export function JiraBoardView({
     };
   }, []);
   const dragging = dragKey !== null;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- bind window cancellation while a board drag is active
   useEffect(() => {
     if (!dragging) return;
     // Escape and losing the window end the drag the way a cancelled pointer does.
@@ -215,6 +226,7 @@ export function JiraBoardView({
     };
   }, [dragging, dragScroll]);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- refresh authorized Jira boards and cancel superseded reads
   useEffect(() => {
     let cancelled = false;
     setCatalogLoading(true);
@@ -237,6 +249,7 @@ export function JiraBoardView({
     };
   }, [reload, revision, permissionsRevision]);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- keep Jira groups synchronized with the authorized board and sprint scope
   useEffect(() => {
     const request = ++generation.current;
     const identity = `${boardId}:${mode}:${scope}:${permissionsRevision}`;
@@ -1043,7 +1056,7 @@ export function JiraBoardView({
   }
 
   const noBoards = !loading && !boards.length && !error;
-  return (
+  const view = (
     <Text
       as="section"
       tone="neutral"
@@ -1144,7 +1157,7 @@ export function JiraBoardView({
             variant="ghost"
             type="button"
             onClick={() =>
-              void openUrl(pick.issue.url).catch((reason) => setError(jiraErrorMessage(reason)))
+              openUrlSafely(pick.issue.url, (reason) => setError(jiraErrorMessage(reason)))
             }
           >
             {t("Open in Jira")}
@@ -1382,6 +1395,39 @@ export function JiraBoardView({
         <div className="shrink-0 px-3">{groupRecovery(groups[0])}</div>
       ) : null}
     </Text>
+  );
+  if (!renderWorkspace) return view;
+  const current =
+    board && !loading && !error && !locked
+      ? groups
+          .filter((group) => group.loaded && !group.error && !group.stale)
+          .map((group) =>
+            canSummarize ? { ...group, issues: group.issues.filter(canSummarize) } : group,
+          )
+      : [];
+  const issues = visible([
+    ...new Map(current.flatMap((group) => group.issues).map((issue) => [issue.id, issue])).values(),
+  ]);
+  return renderWorkspace(
+    view,
+    issues,
+    current.map((group) => ({
+      id: group.id,
+      label:
+        group.name ||
+        (group.id === "board"
+          ? t("Board")
+          : group.id === "backlog"
+            ? t("Backlog")
+            : configuration?.sprints.find((sprint) => "sprint:" + sprint.id === group.id)?.name ||
+              t("Sprint")),
+      count: visible(group.issues).length,
+      open: () => {
+        setScope(group.id);
+        setMode("kanban");
+        onScopeChanged?.();
+      },
+    })),
   );
 }
 

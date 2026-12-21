@@ -1,3 +1,5 @@
+import { useAutomationAttentionCount } from "../../automations";
+import { ShortcutKeys } from "../../../shared/ui/ShortcutKbd";
 import { useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { Heading } from "../../../shared/ui/Heading";
@@ -81,6 +83,8 @@ export function projectScopeOptions({
 }
 
 type TaskToolbarProps = {
+  jumpRef: React.Ref<HTMLButtonElement>;
+  onJump: () => void;
   section: TaskSection;
   onSection: (value: TaskSection) => void;
   search: { visible: boolean; value: string; onChange: (value: string) => void };
@@ -141,6 +145,8 @@ export function TaskCreationSplit({
 }
 
 export function TaskToolbar({
+  jumpRef,
+  onJump,
   section,
   onSection,
   search,
@@ -157,6 +163,7 @@ export function TaskToolbar({
   addSteward,
 }: TaskToolbarProps) {
   const t = useT();
+  const attention = useAutomationAttentionCount();
   return (
     <header
       {...surfaceAttributes({ frame: "pane", edge: "block-end" }, "task-board-toolbar")}
@@ -189,6 +196,8 @@ export function TaskToolbar({
             {
               value: "repeats",
               label: t("Automations"),
+              count: attention || undefined,
+              countLabel: attention ? t("{p0} need attention", { p0: attention }) : undefined,
               icon: <Clock aria-hidden className="icon-sm" />,
             },
             {
@@ -218,6 +227,16 @@ export function TaskToolbar({
         ) : null}
         {section !== "repeats" && section !== "crews" ? (
           <div className="task-board-commands">
+            <Button
+              ref={jumpRef}
+              variant="chip"
+              size="sm"
+              aria-haspopup="dialog"
+              onClick={onJump}
+              trailing={<ShortcutKeys shortcut="Mod+K" size="xs" />}
+            >
+              {t("Search")}
+            </Button>
             {select.visible ? (
               <Button
                 variant="ghost"

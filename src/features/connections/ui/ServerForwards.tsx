@@ -1,3 +1,4 @@
+import type { ForwardSnapshot } from "./useServerOverview";
 import { Text } from "../../../shared/ui/Text";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { FieldGroup } from "../../../shared/ui/FieldGroup";
@@ -32,10 +33,12 @@ const SEARCH_FROM = 8;
 /** Saved rules belong to canonical records. Mounting/restoring never starts SSH. */
 export function ServerForwards({
   server,
+  forwardSnapshot,
   expanded = false,
   active = true,
 }: {
   server: ServerRecord;
+  forwardSnapshot?: ForwardSnapshot;
   expanded?: boolean;
   active?: boolean;
 }) {
@@ -51,12 +54,14 @@ export function ServerForwards({
     targetPort: "",
   });
   // `statusMessage` is the status hook's own translated sentence, not raw error text.
+  const local = useForwardStatuses(server.id, active && !forwardSnapshot);
   const {
-    statuses,
+    statuses: allStatuses,
     statusError: statusMessage,
     verified,
     refresh,
-  } = useForwardStatuses(server.id, active);
+  } = forwardSnapshot ?? local;
+  const statuses = allStatuses.filter((item) => item.connectionId === server.id);
   const [busyState, setBusyState] = useState({ source: server.id, value: "" });
   const [errorState, setErrorState] = useState({ source: server.id, value: "" });
   const busy = busyState.source === server.id ? busyState.value : "";

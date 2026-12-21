@@ -1,6 +1,6 @@
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { ActionHost, InlineMoreAction } from "../../../shared/ui/ActionHost";
@@ -10,7 +10,12 @@ import type { SkillEntry, SkillMachine, SkillPresence } from "../model/skillLibr
 import styles from "./SkillsPage.module.css";
 
 /** One column per machine: this computer first, then each connected machine. */
-export type SkillMachineCell = { machine: SkillMachine | null; name: string; state: SkillPresence };
+export type SkillMachineCell = {
+  machine: SkillMachine | null;
+  name: string;
+  off?: boolean | null;
+  state: SkillPresence;
+};
 
 /** Column headings aligned with the machine cells of every row. */
 export function SkillMachineColumns({ names }: { names: string[] }): ReactNode {
@@ -64,7 +69,7 @@ export function SkillRow({
   entry: SkillEntry;
   selected: boolean;
   modified: boolean;
-  off: boolean;
+  off: boolean | null;
   busy: boolean;
   cells: SkillMachineCell[] | null;
   previewId: string;
@@ -90,6 +95,7 @@ export function SkillRow({
 }): ReactNode {
   useLocale();
   const { skill } = entry.primary;
+  const statusId = useId();
   // The draft and off marks are visual only; fold them into the name so assistive technology announces them.
   const accessibleName = [entry.name, modified ? t("Draft") : null, off ? t("Off") : null]
     .filter(Boolean)
@@ -160,7 +166,7 @@ export function SkillRow({
         </Tooltip>
       ) : null}
       {group}
-      {cells?.map((cell) => {
+      {cells?.map((cell, index) => {
         const key = cell.machine?.environmentId ?? "local";
         if (cell.state === "missing" && copy.transferable) {
           const label = t("Copy {p0} to {p1}", { p0: entry.name, p1: cell.name });
@@ -189,7 +195,11 @@ export function SkillRow({
               : t("Checking {p0}", { p0: cell.name });
         const stateLabel =
           cell.state === "present"
-            ? t("Installed")
+            ? cell.off === null
+              ? t("Policy unknown")
+              : cell.off
+                ? t("Off")
+                : t("Enabled")
             : cell.state === "missing"
               ? t("Missing")
               : t("Checking");
@@ -204,9 +214,19 @@ export function SkillRow({
               data-state={cell.state}
               role="img"
               aria-label={label}
+              aria-describedby={statusId + index}
             >
+              <Text hidden id={statusId + index}>
+                {stateLabel}
+              </Text>
               {cell.state === "present" ? (
-                <Check className="icon-sm" strokeWidth={1.5} aria-hidden="true" />
+                cell.off === null ? (
+                  "?"
+                ) : cell.off ? (
+                  <EyeOff className="icon-sm" aria-hidden="true" />
+                ) : (
+                  <Check className="icon-sm" strokeWidth={1.5} aria-hidden="true" />
+                )
               ) : (
                 "–"
               )}

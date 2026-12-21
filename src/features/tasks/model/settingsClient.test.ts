@@ -4,7 +4,10 @@ import { machineCapabilities } from "../../automations/public/hostMachines";
 import { HOST_SETTINGS } from "./hostSettings";
 import { settingsMachine } from "./settingsClient";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", async (original) => ({
+  ...(await original<typeof import("@tauri-apps/api/core")>()),
+  invoke: vi.fn(),
+}));
 vi.mock("../../automations/public/hostMachines", () => ({ machineCapabilities: vi.fn() }));
 
 const local = { id: "local", name: "This computer", endpoint: "http://127.0.0.1:7777" };

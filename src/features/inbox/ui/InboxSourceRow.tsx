@@ -1,3 +1,4 @@
+import { CountBadge } from "../../../shared/ui/CountBadge";
 import type { CSSProperties } from "react";
 import { Text } from "../../../shared/ui/Text";
 import type { RefObject } from "react";
@@ -16,10 +17,12 @@ import { InboxProviderMark } from "./InboxProviderMark";
 function InboxSourceTab({
   source,
   selected,
+  count,
   onSelect,
 }: {
   source: InboxSource;
   selected: boolean;
+  count?: number;
   onSelect: (source: InboxSource) => void;
 }) {
   useLocale();
@@ -27,6 +30,7 @@ function InboxSourceTab({
   return (
     <Tab
       value={source}
+      aria-label={label}
       // Choosing the current source again still returns to its list (clears the open item).
       onClick={() => {
         if (selected) onSelect(source);
@@ -37,6 +41,7 @@ function InboxSourceTab({
         <Text size="inherit" tone="inherit" leading="none">
           {label}
         </Text>
+        {count ? <CountBadge count={count} aria-hidden="true" /> : null}
       </span>
     </Tab>
   );
@@ -45,6 +50,7 @@ function InboxSourceTab({
 /** Source tabs (work items, then one per messaging service) and the connect button above every Inbox list. */
 export function InboxSourceRow({
   sources,
+  count,
   source,
   messagingSources,
   messagingSource,
@@ -55,6 +61,7 @@ export function InboxSourceRow({
   connectButtonRef,
   onToggleConnect,
 }: {
+  count?: number;
   sources: readonly InboxSource[];
   source: InboxSource;
   /** Messaging services with an account; each has its own tab. */
@@ -95,17 +102,21 @@ export function InboxSourceRow({
               <InboxSourceTab
                 key={option}
                 source={option}
+                count={!messagingSource && source === option ? count : undefined}
                 selected={messagingSource === null && source === option}
                 onSelect={onSelect}
               />
             ))}
             {messagingSources.map((provider) => (
-              <Tab key={provider} value={provider}>
+              <Tab key={provider} value={provider} aria-label={messagingSourceLabel(provider)}>
                 <span className="flex items-center gap-1.5">
                   <MessagingProviderMark provider={provider} className="block icon-sm shrink-0" />
                   <Text size="inherit" tone="inherit" leading="none">
                     {messagingSourceLabel(provider)}
                   </Text>
+                  {messagingSource === provider && count ? (
+                    <CountBadge count={count} aria-hidden="true" />
+                  ) : null}
                 </span>
               </Tab>
             ))}

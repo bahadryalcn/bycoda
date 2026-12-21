@@ -1,3 +1,6 @@
+import { SkillsOverview } from "./SkillsOverview";
+import { SkillQuickJump } from "./SkillQuickJump";
+import { copyOff, skillOverview } from "../model/skillOverview";
 import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import {
   describeRemoteError,
@@ -8,8 +11,6 @@ import { errorText } from "../../../shared/lib/errors";
 import { SkillAdvancedDialog } from "./SkillAdvancedDialog";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
-import { ClampText } from "../../../shared/ui/ClampText";
-import { Skeleton } from "../../../shared/ui/Skeleton";
 import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { SkillActionsMenu } from "./SkillActionsMenu";
 import { SkillsLibraryToolbar, type SkillGroupFilter } from "./SkillsLibraryToolbar";
@@ -31,35 +32,29 @@ import { useRetainedState } from "../../../shared/hooks/useRetainedState";
 import { pathKey } from "../../../shared/lib/paths";
 import { Button } from "../../../shared/ui/Button";
 import { CollectionFooter } from "../../../shared/ui/ContinuousList";
-import { Badge } from "../../../shared/ui/Badge";
 import { SkillRow } from "./SkillRow";
 import { SkillMachinesPanel, type MachineListState } from "./SkillMachinesPanel";
 import { CreateSkillDialog } from "./CreateSkillDialog";
-import { Tabs, TabList, Tab } from "../../../shared/ui/Tabs";
 import { NoteMarkdownEditor } from "../../notes/ui/NoteMarkdownEditor";
-import type { EditorView } from "@codemirror/view";
+import { MarkdownSource } from "../../sessions/ui/AgentMarkdown";
+import { SkillInspector } from "./SkillInspector";
 import styles from "./SkillsPage.module.css";
 import { t, useLocale } from "../../../shared/i18n";
-import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
+import { isImeComposition } from "../../../shared/lib/keyboard";
 import {
   useContext,
   useEffect,
   useEffectEvent,
   useId,
-  useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { X } from "../../../shared/ui/icons";
-import { Spinner } from "../../../shared/ui/Spinner";
 import { confirmInApp } from "../../../shared/model/appConfirm";
 import { canTransferSkill, SkillExistsError, transferSkill } from "../model/transferSkill";
 import { setMarkdownViewMode, useMarkdownMode } from "../../sessions/ui/MarkdownModeToggle";
-import { MarkdownSource } from "../../sessions/ui/AgentMarkdown";
 import { cachedLocalSkills, loadLocalSkills } from "../model/localSkillsCache";
-import { SkillDocumentPreview } from "./SkillDocumentPreview";
 import { RecommendedSkills } from "./RecommendedSkills";
 import { copyText } from "../../../platform/tauri/clipboard";
 import {
@@ -89,16 +84,13 @@ import {
   machineSkillsTruncated,
 } from "../model/machineSkills";
 import { canDeleteSkill } from "../model/deleteSkill";
-import { RevealedSetting, Segmented, Toggle } from "../../../shared/ui/settings";
+import { RevealedSetting, Toggle } from "../../../shared/ui/settings";
 import { cacheSkillPolicy, cachedSkillPolicy } from "../model/skillPreferences";
-import {
-  parseSkillPolicy,
-  skillDisabled,
-  type SkillPolicy,
-} from "../../../integrations/harness/core/skillPolicy";
+import { parseSkillPolicy, type SkillPolicy } from "../../../integrations/harness/core/skillPolicy";
 import { runMachineCommand } from "../../connections/model/remoteCommands";
 
 import {
+  copyOn,
   filterSkillEntries,
   installedNames,
   mergeSkillLibrary,
@@ -150,7 +142,7 @@ export function SkillsPage({
   const projectMachine = remoteProject?.environmentId;
   const { machines: connected } = useRemoteMachines();
   const otherMachineName = t("Other machine");
-  const machines = useMemo<Machine[]>(() => {
+  const machines: Machine[] = (() => {
     const list = remoteProjectMachines(connected).map((machine) => ({
       environmentId: machine.environmentId,
       name: machine.name,
@@ -163,7 +155,7 @@ export function SkillsPage({
         cwd,
       });
     return list;
-  }, [connected, projectMachine, cwd, otherMachineName]);
+  })();
   const [machineLists, setMachineLists] = useState<
     Record<
       string,
@@ -229,7 +221,7 @@ export function SkillsPage({
   const [previewError, setPreviewError] = useState<RemoteErrorView | null>(null);
   const [previewRead, setPreviewRead] = useState(0);
   const [previewMode, setPreviewMode] = useMarkdownMode(`skill:${previewSkill?.path ?? ""}`);
-  const previewOpen = previewSkill !== null;
+  const previewOpen = previewSkill !== null && groupView.view === "all";
   const [editing, setEditing] = useState(false);
   const [split, setSplit] = useState(false);
   const [drafts, setDrafts] = useRetainedState<Record<string, string>>(
@@ -246,7 +238,7 @@ export function SkillsPage({
     content: string;
   } | null>(null);
   const savePending = useRef(false);
-  const editorView = useRef<EditorView | null>(null);
+
   const editable = previewSkill !== null && !previewMachine && canDeleteSkill(previewSkill);
   const editingSource = editable && (editing || previewMode === "source");
   const draft = previewSkill ? (drafts[previewSkill.path] ?? previewText) : null;
@@ -323,9 +315,12 @@ export function SkillsPage({
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Manages preview Escape listener and DOM focus lifecycle while preview is open.
   useEffect(() => {
     if (!previewOpen) return;
-    closePreview.current?.focus();
+    const close = closePreview.current;
+    if (close && getComputedStyle(close).display === "none")
+      close.parentElement?.querySelector<HTMLElement>("[data-skill-back]")?.focus();
+    else close?.focus();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.key !== "Escape" || event.defaultPrevented || isImeComposition(event)) return;
       event.preventDefault();
       event.stopPropagation();
       if (savePending.current) return;
@@ -566,33 +561,40 @@ export function SkillsPage({
   }, [machinesKey, reload]);
 
   // This computer first, then each connected machine: the order of presence marks.
-  const lists = useMemo<MachineListState[]>(
-    () => [
-      {
-        machine: null,
-        skills,
-        error,
-        policyKnown: !!policies.local,
-      },
-      ...machines.map((machine) => {
-        const id = machine.environmentId;
-        return {
-          machine,
-          skills: machineLists[id]?.skills ?? null,
-          truncated: machineLists[id]?.truncated ?? false,
-          error: machineLists[id]?.error ?? null,
-          policyKnown: !!policies[id],
-        };
-      }),
-    ],
-    [skills, error, machines, machineLists, policies],
-  );
-  const isOff = ({ skill, machine }: SkillCopy): boolean => {
-    const policy = policies[machine?.environmentId ?? "local"];
-    if (policy) return skillDisabled(policy, skill);
-    return !machine && disabledPaths.includes(skill.path);
+  const lists: MachineListState[] = [
+    {
+      machine: null,
+      skills,
+      error,
+      policyKnown: !!policies.local,
+    },
+    ...machines.map((machine) => {
+      const id = machine.environmentId;
+      return {
+        machine,
+        skills: machineLists[id]?.skills ?? null,
+        truncated: machineLists[id]?.truncated ?? false,
+        error: machineLists[id]?.error ?? null,
+        policyKnown: !!policies[id] && !policyErrors[id],
+      };
+    }),
+  ];
+  const isOff = (copy: SkillCopy) => copyOff(copy, policies, disabledPaths, policyErrors);
+  const entries = mergeSkillLibrary(lists);
+  const overview = skillOverview(entries, isOff, skillGroups.length, machines.length);
+  const [selectedSource, setSource] = useState("");
+  const source = overview.sources.includes(selectedSource) ? selectedSource : "";
+  const [jump, setJump] = useState<"all" | "machines" | null>(null);
+  const [machineFilter, setMachineFilter] = useState("");
+  const filteredMachine = machines.find((machine) => machine.environmentId === machineFilter);
+  const showAll = (status: SkillListFilter = "all") => {
+    groupView.setView("all");
+    setListFilter(status);
+    setGroupFilter("all");
+    setQuery("");
+    setSource("");
+    setMachineFilter("");
   };
-  const entries = useMemo(() => mergeSkillLibrary(lists), [lists]);
   const groupedNames = new Set(skillGroups.flatMap((group) => group.skillNames));
   const groupMembers =
     groupFilter === "all" || groupFilter === "ungrouped"
@@ -600,8 +602,15 @@ export function SkillsPage({
       : new Set(skillGroups.find((group) => group.id === groupFilter)?.skillNames ?? []);
   const shownEntries = filterSkillEntries(entries, query, listFilter, isOff, lists).filter(
     (entry) =>
-      groupFilter === "all" ||
-      (groupFilter === "ungrouped" ? !groupedNames.has(entry.name) : groupMembers?.has(entry.name)),
+      (!source || entry.primary.skill.source === source) &&
+      (!filteredMachine ||
+        entry.copies.some(
+          (copy) => copy.machine?.environmentId === filteredMachine.environmentId,
+        )) &&
+      (groupFilter === "all" ||
+        (groupFilter === "ungrouped"
+          ? !groupedNames.has(entry.name)
+          : groupMembers?.has(entry.name))),
   );
   const groups = (["project", "user", "builtin"] as const)
     .map((scope) => ({
@@ -812,7 +821,7 @@ export function SkillsPage({
           />
         }
         toggle={
-          policies[machineId] ? (
+          policies[machineId] && off !== null ? (
             <Toggle
               label={t("Enable {p0}", { p0: entry.name })}
               on={!off}
@@ -827,6 +836,10 @@ export function SkillsPage({
                 machine: list.machine,
                 name: list.machine?.name ?? t("This computer"),
                 state: presence[index],
+                off:
+                  presence[index] === "present"
+                    ? isOff({ machine: list.machine, skill: copyOn(list, skill) ?? skill })
+                    : undefined,
               }))
             : null
         }
@@ -921,6 +934,7 @@ export function SkillsPage({
       as="div"
       size="inherit"
       tone="primary"
+      data-skills-workspace=""
       {...surfaceAttributes({ variant: "canvas" }, styles.page)}
     >
       {showRecommended ? (
@@ -958,7 +972,41 @@ export function SkillsPage({
             {header ? <div className={styles.filter}>{filterField}</div> : null}
           </div>
           {header ? null : filterField}
+          <SkillsOverview
+            overview={overview}
+            selected={
+              groupView.view === "groups" ? "groups" : filteredMachine ? "machines" : listFilter
+            }
+            onOpen={(key) => {
+              if (key === "groups") groupView.setView("groups");
+              else if (key === "machines") setJump("machines");
+              else showAll(key);
+            }}
+          />
           <SkillsLibraryToolbar
+            source={source}
+            sources={overview.sources}
+            onSource={setSource}
+            jump={
+              <SkillQuickJump
+                mode={jump}
+                setMode={setJump}
+                entries={entries}
+                groups={skillGroups}
+                machines={machines}
+                onGroup={groupView.selectGroup}
+                onMachine={(machine) => {
+                  showAll();
+                  setMachineFilter(machine.environmentId);
+                  if (!savePending.current) setPreviewSkill(null);
+                }}
+                onSkill={(entry) => {
+                  showAll();
+                  setDetailTab("document");
+                  onPreview(entry.primary.skill, entry.primary.machine);
+                }}
+              />
+            }
             view={groupView.view}
             onView={groupView.setView}
             filter={listFilter}
@@ -973,6 +1021,11 @@ export function SkillsPage({
             onNewGroup={() => setGroupEdit({ kind: "create", skillNames: [] })}
             onFolders={() => setAdvancedOpen(true)}
           />
+          {filteredMachine && groupView.view === "all" ? (
+            <Button variant="ghost" size="sm" onClick={() => setMachineFilter("")}>
+              {filteredMachine.name} · {t("Clear filter")}
+            </Button>
+          ) : null}
         </header>
         {groupError ? (
           <div className={styles.feedback}>
@@ -1080,264 +1133,97 @@ export function SkillsPage({
             illustration="chat-empty"
           />
         ) : previewSkill && shownCopy ? (
-          <aside id={previewId} aria-label={t("Skill preview")} className={styles.detail}>
-            <header className={styles.detailHeader}>
-              <div
-                className={styles.headingRow}
-                aria-busy={policyTarget === JSON.stringify([shownOn, previewSkill.path])}
-              >
-                <Heading size="page" level={2}>
-                  {previewSkill.name}
-                </Heading>
-                {policyTarget === JSON.stringify([shownOn, previewSkill.path]) ? (
-                  <Spinner size="xs" delay label={t("Saving…")} />
-                ) : null}
-                {lists.find((list) => (list.machine?.environmentId ?? "local") === shownOn)
-                  ?.policyKnown ? (
-                  <Toggle
-                    label={t("Enable {p0} in {p1}", {
-                      p0: previewSkill.name,
-                      p1: PRODUCT_IDENTITY.displayName,
-                    })}
-                    on={!isOff(shownCopy)}
-                    disabled={policySaving}
-                    onChange={(enabled) => void onToggle(previewSkill, enabled, previewMachine)}
-                  />
-                ) : null}
-                <Button
-                  ref={closePreview}
-                  variant="ghost"
-                  size="sm"
-                  iconOnly
-                  label={t("Close skill preview")}
-                  tooltip={t("Close preview (Escape)")}
-                  disabled={saving}
-                  onClick={() => setPreviewSkill(null)}
-                >
-                  <X className="icon-sm" strokeWidth={1.5} aria-hidden="true" />
-                </Button>
-              </div>
-              <div className={styles.meta}>
-                <Text size="caption" tone="secondary" leading="inherit" truncate>
-                  {[
-                    previewSkill.scope === "user"
-                      ? t("All projects")
-                      : previewSkill.scope === "builtin"
-                        ? PRODUCT_IDENTITY.displayName
-                        : t("Project"),
-                    previewSkill.source,
-                    previewMachine?.name ?? t("This computer"),
-                  ].join(" / ")}
-                </Text>
-                {previewSkill.modelInvocable === false || previewSkill.userInvocable === false ? (
-                  <Badge size="sm">
-                    {previewSkill.modelInvocable === false
-                      ? previewSkill.userInvocable === false
-                        ? t("Invocation disabled")
-                        : t("Manual only")
-                      : t("Automatic only")}
-                  </Badge>
-                ) : null}
-                {!canDeleteSkill(previewSkill) || previewMachine ? (
-                  <Badge size="sm">
-                    {!canDeleteSkill(previewSkill) ? t("Managed skill") : t("Read-only copy")}
-                  </Badge>
-                ) : null}
-              </div>
-              {previewSkill.description ? (
-                <ClampText
-                  as="p"
-                  lines={2}
-                  expandable={false}
-                  size="secondary"
-                  leading="relaxed"
-                  className={styles.description}
-                >
-                  {previewSkill.description}
-                </ClampText>
-              ) : null}
-              {machines.length ? (
-                <Tabs value={detailTab} onValueChange={setDetailTab} panels="none">
-                  <TabList label={t("Skill details")} inset="sm">
-                    <Tab value="document">SKILL.md</Tab>
-                    <Tab value="machines">{t("Machines")}</Tab>
-                  </TabList>
-                </Tabs>
-              ) : null}
-              {showMachines ? null : (
-                <div className={styles.toolbar}>
-                  <Segmented
-                    label={t("Markdown view")}
-                    value={split ? "split" : editingSource ? "edit" : previewMode}
-                    options={[
-                      { value: "preview", label: t("Preview") },
-                      {
-                        value: editable ? "edit" : "source",
-                        label: editable ? t("Edit") : t("Source"),
-                      },
-                      { value: "split", label: t("Split") },
-                    ]}
-                    onChange={(mode) => {
-                      setEditing(mode === "edit");
-                      setSplit(mode === "split");
-                      if (mode === "preview" || mode === "source" || mode === "edit")
-                        setPreviewMode(mode === "edit" ? "preview" : mode);
-                    }}
-                  />
-                  {editable &&
-                  (drafts[previewSkill.path] !== undefined ||
-                    dirty ||
-                    saving ||
-                    (savedDocument?.path === previewSkill.path &&
-                      savedDocument.content === draft)) ? (
-                    <div className="flex items-center gap-1.5">
-                      {drafts[previewSkill.path] !== undefined ? (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          disabled={saving}
-                          onClick={() => {
-                            setDraftBases((current) => {
-                              const next = { ...current };
-                              delete next[previewSkill.path];
-                              return next;
-                            });
-                            setDrafts((current) => {
-                              const next = { ...current };
-                              delete next[previewSkill.path];
-                              return next;
-                            });
-                          }}
-                        >
-                          {t("Discard changes")}
-                        </Button>
-                      ) : null}
-                      {dirty ||
-                      saving ||
-                      (savedDocument?.path === previewSkill.path &&
-                        savedDocument.content === draft) ? (
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          loading={saving}
-                          loadingLabel={t("Saving…")}
-                          success={
-                            !dirty &&
-                            savedDocument?.path === previewSkill.path &&
-                            savedDocument.content === draft
-                          }
-                          successLabel={t("Saved")}
-                          tooltip={t("Save (Ctrl/Cmd+S)")}
-                          disabled={!dirty || previewText === null}
-                          disabledReason={
-                            previewText === null
-                              ? t("The skill file is still loading.")
-                              : t("There are no changes to save.")
-                          }
-                          onClick={() => void onSave()}
-                        >
-                          {t("Save")}
-                        </Button>
-                      ) : null}
-                    </div>
-                  ) : null}
-                </div>
-              )}
-            </header>
-            {showMachines ? (
-              <div className={styles.machinesPane}>
-                <SkillMachinesPanel
-                  shown={shownCopy}
-                  lists={lists}
-                  isOff={isOff}
-                  policyTarget={policyTarget}
-                  busy={transferring !== null || deleting !== null || saving}
-                  transferBlocked={
-                    drafts[previewSkill.path] !== undefined
-                      ? t("Save or discard the draft before transferring.")
-                      : null
-                  }
-                  onToggle={(copy, enabled) => void onToggle(copy.skill, enabled, copy.machine)}
-                  onView={(copy) => onPreview(copy.skill, copy.machine)}
-                  onCopy={(to) => void onTransfer(previewSkill, previewMachine, to)}
-                />
-              </div>
-            ) : (
-              <>
-                <div key={previewSkill.path} className={styles.document}>
-                  {previewError ? (
-                    <InlineError
-                      action={{
-                        label: t("Retry"),
-                        onClick: () => setPreviewRead((value) => value + 1),
-                      }}
-                      details={previewError.details || undefined}
-                    >
-                      {t("Could not read SKILL.md.")}
-                    </InlineError>
-                  ) : draft === null ? (
-                    <div className={styles.rawPane}>
-                      <Skeleton lines={5} label={t("Loading skill…")} />
-                    </div>
-                  ) : editingSource || split ? (
-                    <div className={split ? styles.split : styles.editPane}>
-                      <section
-                        {...surfaceAttributes(
-                          split ? { frame: "pane", edge: "responsive-end" } : {},
-                          styles.rawPane,
-                        )}
-                        aria-label={editable ? t("Skill instructions") : t("Source")}
-                      >
-                        {editable ? (
-                          <NoteMarkdownEditor
-                            value={draft}
-                            viewRef={editorView}
-                            minHeight={320}
-                            label={t("Skill instructions")}
-                            onChange={(text) => {
-                              setDraftBases((current) => ({
-                                ...current,
-                                [previewSkill.path]:
-                                  drafts[previewSkill.path] === undefined
-                                    ? (previewText ?? "")
-                                    : (current[previewSkill.path] ?? previewText ?? ""),
-                              }));
-                              setDrafts((current) => ({
-                                ...current,
-                                [previewSkill.path]: text,
-                              }));
-                            }}
-                            onSave={() => void onSave()}
-                          />
-                        ) : (
-                          <MarkdownSource text={draft} />
-                        )}
-                      </section>
-                      {split ? (
-                        <section className={styles.previewPane} aria-label={t("Preview")}>
-                          <SkillDocumentPreview
-                            text={draft}
-                            className={styles.reading}
-                            cwd={previewMachine?.cwd ?? cwd}
-                            documentPath={previewSkill.path}
-                          />
-                        </section>
-                      ) : null}
-                    </div>
-                  ) : previewMode === "preview" ? (
-                    <SkillDocumentPreview
-                      text={draft}
-                      className={styles.reading}
-                      cwd={previewMachine?.cwd ?? cwd}
-                      documentPath={previewSkill.path}
-                    />
-                  ) : (
-                    <MarkdownSource text={draft} />
-                  )}
-                </div>
-              </>
+          <SkillInspector
+            previewId={previewId}
+            previewSkill={previewSkill}
+            previewMachine={previewMachine}
+            cwd={cwd}
+            closePreview={closePreview}
+            policyTarget={policyTarget}
+            policyKnown={
+              !!lists.find((list) => (list.machine?.environmentId ?? "local") === shownOn)
+                ?.policyKnown
+            }
+            off={isOff(shownCopy)}
+            policySaving={policySaving}
+            onToggle={(enabled) => void onToggle(previewSkill, enabled, previewMachine)}
+            saving={saving}
+            onClose={() => {
+              if (!savePending.current) setPreviewSkill(null);
+            }}
+            hasMachines={machines.length > 0}
+            detailTab={detailTab}
+            setDetailTab={setDetailTab}
+            showMachines={showMachines}
+            machinesPanel={
+              <SkillMachinesPanel
+                shown={shownCopy}
+                lists={lists}
+                isOff={isOff}
+                policyTarget={policyTarget}
+                busy={transferring !== null || deleting !== null || saving}
+                transferBlocked={
+                  drafts[previewSkill.path] !== undefined
+                    ? t("Save or discard the draft before transferring.")
+                    : null
+                }
+                onToggle={(copy, enabled) => void onToggle(copy.skill, enabled, copy.machine)}
+                onView={(copy) => onPreview(copy.skill, copy.machine)}
+                onCopy={(to) => void onTransfer(previewSkill, previewMachine, to)}
+              />
+            }
+            editingSource={editingSource}
+            editable={editable}
+            split={split}
+            setEditing={setEditing}
+            setSplit={setSplit}
+            previewMode={previewMode}
+            setPreviewMode={setPreviewMode}
+            draft={draft}
+            dirty={dirty}
+            hasDraft={drafts[previewSkill.path] !== undefined}
+            savedDocument={savedDocument}
+            previewText={previewText}
+            previewError={previewError}
+            renderEditor={({ value, viewRef, label, onChange, onSave }) => (
+              <NoteMarkdownEditor
+                value={value}
+                viewRef={viewRef}
+                minHeight={320}
+                label={label}
+                onChange={onChange}
+                onSave={onSave}
+              />
             )}
-          </aside>
+            renderSource={(text) => <MarkdownSource text={text} />}
+            onRetry={() => setPreviewRead((value) => value + 1)}
+            onSave={onSave}
+            onChange={(text) => {
+              setDraftBases((current) => ({
+                ...current,
+                [previewSkill.path]:
+                  drafts[previewSkill.path] === undefined
+                    ? (previewText ?? "")
+                    : (current[previewSkill.path] ?? previewText ?? ""),
+              }));
+              setDrafts((current) => ({
+                ...current,
+                [previewSkill.path]: text,
+              }));
+            }}
+            onDiscard={() => {
+              setDraftBases((current) => {
+                const next = { ...current };
+                delete next[previewSkill.path];
+                return next;
+              });
+              setDrafts((current) => {
+                const next = { ...current };
+                delete next[previewSkill.path];
+                return next;
+              });
+            }}
+          />
         ) : (
           <EmptyState
             title={t("Select a skill")}

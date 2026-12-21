@@ -58,7 +58,7 @@
 .jira-board-detail {
   display: flex;
   flex-direction: column;
-  flex: 0 1 calc(var(--ui-space-12) * 10);
+  flex: 0 1 auto;
   min-inline-size: calc(var(--ui-space-12) * 5.5);
   min-block-size: 0;
 }

@@ -998,3 +998,21 @@ it.each(["list", "cards"] as const)(
     expect(connect).not.toHaveBeenCalled();
   },
 );
+
+it("resizes the mounted inspector by keyboard and resets its width", async () => {
+  await render();
+  await click("Home Mac");
+  const sash = document.querySelector<HTMLElement>('[aria-label="Resize server details"]')!;
+  const pane = sash.nextElementSibling as HTMLElement;
+  const details = document.querySelector('[aria-label="Server details"]');
+  expect(details).toBeTruthy();
+  const key = async (key: string) =>
+    act(async () => {
+      sash.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    });
+  await key("ArrowLeft");
+  expect(pane.style.getPropertyValue("--server-detail-width")).toBeTruthy();
+  await key("Enter");
+  expect(pane.style.getPropertyValue("--server-detail-width")).toBe("");
+  expect(document.querySelector('[aria-label="Server details"]')).toBe(details);
+});

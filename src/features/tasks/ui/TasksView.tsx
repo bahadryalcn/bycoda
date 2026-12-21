@@ -1,3 +1,4 @@
+import { TaskQuickJump, useBoardJump } from "./TaskQuickJump";
 import { errorText } from "../../../shared/lib/errors";
 import { findRevealedTask } from "../model/taskReveal";
 import { useQueryClient } from "@tanstack/react-query";
@@ -543,6 +544,7 @@ function TasksContent({
             (!currentSprint ||
               currentSprint.projects.some((member) => sprintProjectKey(member) === project.key)),
         )?.cwd;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keep the retained sprint selection compatible with the active project.
   useEffect(() => {
     // A chosen project must not retain an incompatible sprint selection.
     if (
@@ -570,6 +572,7 @@ function TasksContent({
     openSession: setSessionPreview,
   });
   const epicList = epics.epics;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Apply external epic navigation to retained board filters.
   useEffect(() => {
     if (!epicReveal) return;
     setProjectFilter("all");
@@ -630,6 +633,7 @@ function TasksContent({
   });
   useTaskCountsRequest(revealCounts);
   // A notification changes panes first, then moves focus to the mounted counts.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Focus the counts region after daily summary navigation completes.
   useEffect(() => {
     if (!focusCounts || section !== "backlog" || loading || !countsRef.current) return;
     countsRef.current.focus();
@@ -1084,6 +1088,20 @@ function TasksContent({
     !narrowed &&
     !unreadable;
   const showTaskArea = section === "backlog" || Boolean(currentSprint);
+  const jump = useBoardJump((section === "backlog" || section === "sprints") && !bulkBusy);
+  const browseSuggestions = (steward: (typeof stewards.stewards)[number]) => {
+    resetTaskFilters();
+    const machine = machineOptions.find((entry) => entry.id === steward.machineId);
+    setProjectFilter(
+      machine?.environmentId
+        ? taskProjectIdentity(machine.environmentId, steward.projectId)
+        : initialTaskProjectScope(steward.cwd),
+    );
+    setMachineFilter(steward.machineId);
+    setSourceFilter("steward");
+    setSelectedKey(null);
+    setSection("backlog");
+  };
   const filterCounts =
     showTaskArea && !loading ? taskFilterCounts(scoped, matchingEpics, now) : undefined;
   // The empty pane already offers retry. Keep the toolbar only for additional recovery options.
@@ -1195,7 +1213,40 @@ function TasksContent({
             : t("This task is unavailable on its original machine and project.")}
         </Alert>
       ) : null}
+      {jump.open && (section === "backlog" || section === "sprints") ? (
+        <TaskQuickJump
+          tasks={visibleTasks}
+          epics={scopedEpics}
+          sprints={accessibleSprints}
+          stewards={stewards.stewards}
+          onClose={() => jump.setOpen(false)}
+          onTask={(key) => {
+            resetTaskFilters();
+            setSection("backlog");
+            openCard(key);
+          }}
+          onEpic={(key) => {
+            resetTaskFilters();
+            setSelectedKey(null);
+            setSelectMode(false);
+            setBulkSelection(new Set());
+            setSection("backlog");
+            setEpicFilter(key);
+          }}
+          onSprint={(id) => {
+            resetTaskFilters();
+            setSelectedKey(null);
+            setSprintFilter(id);
+            setSection("sprints");
+          }}
+          onSteward={browseSuggestions}
+        />
+      ) : null}
       <TaskToolbar
+        jumpRef={jump.trigger}
+        onJump={() => {
+          if (!bulkBusy) jump.setOpen(true);
+        }}
         section={section}
         addSteward={
           stewardCapable.length
@@ -1475,19 +1526,7 @@ function TasksContent({
           saving={saving}
           acting={acting}
           now={now}
-          onBrowseSuggestions={(steward) => {
-            resetTaskFilters();
-            const machine = machineOptions.find((entry) => entry.id === steward.machineId);
-            setProjectFilter(
-              machine?.environmentId
-                ? taskProjectIdentity(machine.environmentId, steward.projectId)
-                : initialTaskProjectScope(steward.cwd),
-            );
-            setMachineFilter(steward.machineId);
-            setSourceFilter("steward");
-            setSelectedKey(null);
-            setSection("backlog");
-          }}
+          onBrowseSuggestions={browseSuggestions}
         />
         {repeats}
       </ToolPanel>

@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { chooseSelect, selectTrigger } from "../../../shared/ui/Select.test-support";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -340,7 +339,11 @@ it.each([
       );
     await mount();
     if (provider === "github" && kind === "pr") {
-      await chooseSelect(selectTrigger(container, "GitHub"), "Pull requests");
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>('button[aria-label="GitHub: Pull requests"]')!
+          .click(),
+      );
     }
     let card = inboxRow(container, "Notification indicator regression")!;
     expect(card).not.toBeNull();

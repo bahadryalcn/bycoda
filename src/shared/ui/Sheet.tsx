@@ -65,8 +65,8 @@ export type SheetProps = {
    * `role="dialog"` without a trap.
    */
   modal?: boolean;
-  /** Non-modal only: a persistent complementary workspace may be a named region. */
-  role?: "dialog" | "region";
+  /** Non-modal only: a persistent complementary workspace may be a named region or complementary landmark. */
+  role?: "dialog" | "region" | "complementary";
   /**
    * Non-modal only. `viewport` (default): fixed to the window edge, on the overlay stack
    * (Escape closes the topmost surface; menus inside are its children). `container`: fills the

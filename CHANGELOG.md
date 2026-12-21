@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.86]
+
+### Added
+
+- Work Board Control Room upgrade: interactive 4-tile KPI strip (`Needs you`, `Blocked`, `Running`, `Done today`) inside `TaskSummaryPanel`, `Cmd/Ctrl+K` `TaskQuickJump` across tasks, epics, sprints, and stewards, resizable non-modal `Sheet` task detail inspector with `Copy task ID`, live `Automations` attention badge in `TaskToolbar`, smooth 7-day sprint trend chart in `SprintReports`, and steward overview cards.
+- Servers & Machines (SSH) Control Room upgrade: live Host health and port-forwarding KPI strip (`Hosts`, `Online Hosts`, `Unreachable Hosts`, `Running forwards`) synchronized with filter controls, `Saved SSH` row badges, `Cmd/Ctrl+K` `ServersQuickJump` separating Inspect, Connect, and Quick Connect actions, resizable server detail inspector, address copy buttons, and bookmarkable activity timeline.
+- Skills Library Control Room upgrade: 4-tile KPI strip (`Enabled`, `Off`, `Groups`, `Remote machines`) with source filtering and explicit unknown-policy handling, `Cmd/Ctrl+K` `SkillQuickJump` across skills, groups, and machines, resizable non-modal `SkillInspector` preserving drafts and disk baselines, and clearer installation target and per-machine status summaries.
+- Inbox & Messaging Control Room upgrade: unified `InboxOverview` strip, inline GitHub Issues / Pull requests and All / Unread triage controls, scoped All / Unread messaging triage with reactive seen counts, `Cmd/Ctrl+K` `InboxQuickJump`, and resizable `InboxBoardInspector` on Jira boards.
+
+### Changed
+
+- Extended shared `Sheet` `role` support with `"complementary"` alongside updated UI catalog documentation and 26 new localized strings across all 21 languages.
+
 ## [0.7.85]
 
 ### Added

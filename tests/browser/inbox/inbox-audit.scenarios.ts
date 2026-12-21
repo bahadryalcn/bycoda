@@ -178,11 +178,9 @@ test.describe("Inbox audit", () => {
       await expect(detail.getByRole("heading", { name: "Payment validation" })).toBeVisible();
       await page.screenshot({ path: `${output}-issues.png`, animations: "disabled" });
 
-      await issues.focus();
-      await page.keyboard.press("ArrowDown");
-      await page.keyboard.press("ArrowDown");
-      await page.keyboard.press("Enter");
       await expect(pulls).toBeVisible();
+      await pulls.click();
+      await expect(pulls).toHaveAttribute("aria-pressed", "true");
       await expect(prRow).toBeVisible();
       await expect(issueRow).toHaveCount(0);
       const layout = page.getByRole("button", { name: "List view", exact: true });

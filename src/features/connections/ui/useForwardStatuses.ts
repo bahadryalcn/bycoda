@@ -1,6 +1,6 @@
 import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { isTauri } from "@tauri-apps/api/core";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { listenWindow } from "../../../platform/tauri/listenWindow";
 import { t } from "../../../shared/i18n";
 import { listSshForwards, retrySshForwardsNow, type ForwardStatus } from "../model/sshForwards";
@@ -13,10 +13,10 @@ export type ForwardChanged = {
   revision: number;
 };
 
-/** Native owns forwards in this window. Events only invalidate their captured SSH profile. */
-export function useForwardStatuses(source: string, active: boolean) {
+/** Native owns forwards in this window. A null source reads the whole catalog. */
+export function useForwardStatuses(source: string | null, active: boolean) {
   const [result, setResult] = useState<{
-    source: string;
+    source: string | null;
     statuses: ForwardStatus[];
     error: string;
     verified: boolean;
@@ -27,24 +27,26 @@ export function useForwardStatuses(source: string, active: boolean) {
   const flight = useRef(false);
   const queued = useRef(false);
   const run = useRef<() => void>(() => {});
-  const refresh = useCallback((expectedSource: string) => {
-    if (owner.current.source !== expectedSource || !owner.current.active) return;
-    ++sequence.current;
-    if (document.hidden) return;
-    if (flight.current) {
-      queued.current = true;
-      return;
-    }
-    run.current();
-  }, []);
+  const invalidateCurrent = useRef<() => void>(() => {});
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Sync visible SSH status with native invalidations and foreground changes.
   useEffect(() => {
-    if (!active || !source) return;
+    if (!active || source === "") return;
+    const invalidate = () => {
+      ++sequence.current;
+      if (document.hidden) return;
+      if (flight.current) queued.current = true;
+      else run.current();
+    };
     let disposed = false;
     run.current = () => {
       if (disposed || document.hidden || flight.current) return;
       const request = ++sequence.current;
       flight.current = true;
       void listSshForwards()
+        .then((items) => {
+          if (!Array.isArray(items)) throw new Error();
+          return items;
+        })
         .then(
           (statuses) => {
             if (
@@ -55,7 +57,10 @@ export function useForwardStatuses(source: string, active: boolean) {
             )
               setResult({
                 source,
-                statuses: statuses.filter((item) => item.connectionId === source),
+                statuses:
+                  source === null
+                    ? statuses
+                    : statuses.filter((item) => item.connectionId === source),
                 error: "",
                 verified: true,
               });
@@ -83,13 +88,15 @@ export function useForwardStatuses(source: string, active: boolean) {
           }
         });
     };
-    refresh(source);
+    invalidateCurrent.current = invalidate;
+    invalidate();
     const release = isTauri()
       ? listenWindow<ForwardChanged>("ssh-forward-changed", ({ payload }) => {
-          if (payload?.machine === "local" && payload.connectionId === source) refresh(source);
+          if (payload?.machine === "local" && (source === null || payload.connectionId === source))
+            invalidate();
         })
       : () => {};
-    const timer = window.setInterval(() => refresh(source), 30_000);
+    const timer = window.setInterval(invalidate, 30_000);
     const onVisibility = () => {
       if (document.hidden) ++sequence.current;
     };
@@ -97,25 +104,27 @@ export function useForwardStatuses(source: string, active: boolean) {
     const onWake = () => {
       if (document.hidden) return;
       retrySshForwardsNow().catch(() => undefined);
-      refresh(source);
+      invalidate();
     };
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("online", onWake);
     const stopAppForeground = subscribeAppForeground(onWake);
     return () => {
       disposed = true;
-      ++sequence.current;
       release();
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("online", onWake);
       stopAppForeground();
     };
-  }, [source, active, refresh]);
+  }, [source, active]);
   return {
     statuses: result.source === source ? result.statuses : [],
     statusError: result.source === source ? result.error : "",
     verified: result.source === source && result.verified,
-    refresh,
+    refresh: (id: string) => {
+      if (owner.current.active && (owner.current.source === null || owner.current.source === id))
+        invalidateCurrent.current();
+    },
   };
 }

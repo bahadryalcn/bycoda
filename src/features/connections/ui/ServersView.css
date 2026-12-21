@@ -19,7 +19,11 @@
 /* 44rem is the pane breakpoint; ServersView.tsx uses the same value as `@min-[44rem]/servers`. */
 @container servers (min-width: 44rem) {
   .servers-detail-pane {
-    flex-basis: clamp(23rem, 48%, 35rem);
+    flex-basis: clamp(
+      20rem,
+      var(--server-detail-width, clamp(23rem, 48%, 35rem)),
+      calc(100% - 18rem)
+    );
   }
 }
 @container servers (max-width: 37.5rem) {

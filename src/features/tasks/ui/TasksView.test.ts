@@ -33,6 +33,11 @@ vi.mock("@tauri-apps/api/core", async (original) => ({
   ...(await original<typeof import("@tauri-apps/api/core")>()),
   invoke,
 }));
+// The independent Automations query also reads remote_machines. Isolate board read counts.
+const attention = vi.hoisted(() => vi.fn(() => 0));
+vi.mock("../../automations/public/automationOverview", () => ({
+  useAutomationAttentionCount: attention,
+}));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 // Passes through to the real board; records the props each board render received.
 const boardProps = vi.hoisted(() => [] as Record<string, unknown>[]);
@@ -385,7 +390,7 @@ function type(field: HTMLInputElement | HTMLTextAreaElement, value: string) {
 }
 const card = (title: string) =>
   container.querySelector<HTMLElement>(`article[aria-label="${title}"]`)!;
-const panel = () => container.querySelector<HTMLElement>('aside[aria-label="Task details"]');
+const panel = () => container.querySelector<HTMLElement>('[role="complementary"][aria-labelledby]');
 
 beforeEach(() => {
   resetRetainedState();
@@ -1741,7 +1746,7 @@ it("shows a plan waiting for approval and asks the epic's machine to approve it"
     ],
   );
   await render();
-  const needsYou = button(container, "Needs you · 1")!;
+  const needsYou = button(container, "Needs you1")!;
   await act(async () => needsYou.click());
   expect(needsYou.getAttribute("aria-pressed")).toBe("true");
   await act(async () => needsYou.click());
@@ -1749,7 +1754,7 @@ it("shows a plan waiting for approval and asks the epic's machine to approve it"
   const card = column("review").querySelector<HTMLElement>(
     'article[aria-label="Launch the beta"]',
   )!;
-  expect(card.textContent).toContain("Plan ready");
+  expect(card.textContent).toContain("Awaiting plan approval");
   expect(card.querySelector('[aria-label="Plan"]')!.textContent).toContain(
     "Call the endpointin projectAfterAdd the endpoint",
   );
@@ -1943,7 +1948,11 @@ it("asks to update an older Host before planning, and creates nothing there", as
 const edit = (scope: ParentNode) =>
   scope.querySelector<HTMLButtonElement>('button[aria-label="Edit title and description"]')!;
 const escape = () =>
-  act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+  act(async () =>
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    ),
+  );
 
 it("adds a to-do item with a title and description, or adds and starts it", async () => {
   const requests = host([]);
@@ -2122,6 +2131,31 @@ it("offers to update an older host instead of adding a to-do item", async () => 
   expect(requests.some((request) => request.method === "tasks.save")).toBe(false);
 });
 
+it("shows live automation attention and jumps to a matching board task", async () => {
+  host([task({ status: "todo" })]);
+  attention.mockReturnValue(2);
+  try {
+    await render();
+    const tabs = Array.from(container.querySelectorAll('[role="tab"]'));
+    expect(tabs.find((tab) => tab.textContent?.startsWith("Automations"))?.textContent).toContain(
+      "2",
+    );
+    const search = container.querySelector<HTMLButtonElement>(
+      'header.task-board-toolbar button[aria-haspopup="dialog"]',
+    )!;
+    await act(async () => search.click());
+    const input = document.querySelector<HTMLInputElement>("[data-board-jump]")!;
+    await act(async () => type(input, "Ship the report"));
+    await act(async () =>
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+    );
+    expect(panel()?.textContent).toContain("Ship the report");
+    expect(document.querySelector("[data-board-jump]")).toBeNull();
+  } finally {
+    attention.mockReturnValue(0);
+  }
+});
+
 it("opens a task's details from its card, and closes them with Escape", async () => {
   host([
     task({
@@ -2144,6 +2178,9 @@ it("opens a task's details from its card, and closes them with Escape", async ()
   await act(async () => {});
   const details = panel()!;
   expect(details).toBeTruthy();
+  expect(document.getElementById(details.getAttribute("aria-labelledby")!)?.textContent).toContain(
+    "Task details",
+  );
   expect(details.textContent).toContain("Ship the report");
   expect(details.textContent).toContain("Include the totals");
   expect(details.textContent).toContain("Review");
@@ -2482,6 +2519,9 @@ it("lists stewards in a panel with their schedule and last run", async () => {
   // Hidden until asked for.
   expect(stewardCard()).toBeNull();
   await pickAction(container, "Automations");
+  await act(async () => button(container, "Skipped")!.click());
+  expect(stewardCard()).toBeNull();
+  await act(async () => button(container, "Failed")!.click());
   const card = stewardCard();
   expect(card.textContent).toContain("on this computer");
   expect(card.textContent).toContain("Daily at");
@@ -3093,12 +3133,12 @@ it("surfaces decisions inside a running plan and a crew without duplicating thei
   const counts = container.querySelector<HTMLElement>('[aria-label="Task counts"]')!;
   expect(card("Review the endpoint")).toBeNull();
   expect(card("Choose a layout")).toBeNull();
-  expect(button(counts, "Needs you · 2")).toBeTruthy();
-  await act(async () => button(counts, "Needs you · 2")!.click());
+  expect(button(counts, "Needs you2")).toBeTruthy();
+  await act(async () => button(counts, "Needs you2")!.click());
   expect(card("Review the endpoint")).toBeTruthy();
   expect(card("Choose a layout")).toBeTruthy();
   expect(card("Build the site")).toBeNull();
-  await act(async () => button(counts, "Needs you · 2")!.click());
+  await act(async () => button(counts, "Needs you2")!.click());
   expect(card("Build the site")).toBeTruthy();
   expect(card("Choose a layout")).toBeNull();
 });
@@ -3140,23 +3180,23 @@ it("counts searched work by group before applying the selected chip", async () =
   );
   await render();
   const counts = container.querySelector<HTMLElement>('[aria-label="Task counts"]')!;
-  expect(button(counts, "Blocked · 1")).toBeTruthy();
+  expect(button(counts, "Blocked1")).toBeTruthy();
   await act(async () =>
     type(container.querySelector<HTMLInputElement>('input[type="search"]')!, "report"),
   );
-  expect(button(counts, "Blocked · 1")).toBeUndefined();
-  expect(button(counts, "Needs you · 2")).toBeTruthy();
+  expect(button(counts, "Blocked0")).toBeTruthy();
+  expect(button(counts, "Needs you2")).toBeTruthy();
   expect(button(counts, "To do · 2")).toBeTruthy();
   expect(button(counts, "New suggestions · 1")).toBeTruthy();
-  const running = button(counts, "Running · 1")!;
+  const running = button(counts, "Running1")!;
   await act(async () => running.click());
   expect(running.getAttribute("aria-pressed")).toBe("true");
   expect(card("Build report")).toBeTruthy();
   expect(card("Report question")).toBeNull();
-  expect(button(counts, "Needs you · 2")).toBeTruthy();
+  expect(button(counts, "Needs you2")).toBeTruthy();
   await act(async () => running.click());
   expect(card("Report question")).toBeTruthy();
-  await act(async () => button(counts, "Done today · 1")!.click());
+  await act(async () => button(counts, "Done today1")!.click());
   expect(card("Final report")).toBeTruthy();
   expect(card("Old report")).toBeNull();
   const time = [...counts.querySelectorAll("button")].find((entry) =>

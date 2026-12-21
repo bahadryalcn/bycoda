@@ -18,5 +18,5 @@ export {
 } from "./model/messageThreads";
 export { OPEN_MESSAGING_SETTINGS_EVENT, openMessagingSettings } from "./model/messagingSettings";
 export { useMessagingAccounts } from "./hooks/useMessagingAccounts";
-export { MessagesPanel } from "./ui/MessagesPanel";
+export { MessagesPanel, type MessageInboxScope } from "./ui/MessagesPanel";
 export { MessagingProviderMark } from "./ui/MessagingProviderMark";

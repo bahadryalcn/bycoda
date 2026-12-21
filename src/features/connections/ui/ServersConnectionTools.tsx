@@ -1,3 +1,4 @@
+import type { ForwardSnapshot } from "./useServerOverview";
 import { Text } from "../../../shared/ui/Text";
 import { SshSettings } from "./SshSettings";
 import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
@@ -27,11 +28,13 @@ import { sanitizeConnectionError } from "../model/remoteConnection";
 
 export function ServersConnectionTools({
   server,
+  forwardSnapshot,
   servers = [server],
   onUseServer,
   onEditServer,
 }: {
   server: ServerRecord;
+  forwardSnapshot?: ForwardSnapshot;
   servers?: ServerRecord[];
   onUseServer?: (id: string) => void;
   onEditServer?: (server: ServerRecord) => void;
@@ -226,6 +229,7 @@ export function ServersConnectionTools({
           {canAssignKey ? (
             <TabPanel value="forwards" keepMounted>
               <ServerForwards
+                forwardSnapshot={forwardSnapshot}
                 key={server.id}
                 server={server}
                 expanded

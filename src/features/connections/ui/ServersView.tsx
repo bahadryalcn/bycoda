@@ -1,9 +1,15 @@
+import { Sash } from "../../../shared/ui/Sash";
+import { CopyButton } from "../../../shared/ui/CopyButton";
+import { ServersQuickJump, serverAddress as address, matchesServer } from "./ServersQuickJump";
+import { ServersOverview } from "./ServersOverview";
+import { useServerOverview } from "./useServerOverview";
+import type { OverviewFilter } from "../model/serverOverview";
 import { Surface, surfaceAttributes } from "../../../shared/ui/Surface";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { Text } from "../../../shared/ui/Text";
 import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
 import { Disclosure } from "../../../shared/ui/Disclosure";
-import { Activity, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { Activity, type CSSProperties, useLayoutEffect, useRef, useState } from "react";
 import { registerSshWorkspaceCatalog } from "../model/sshMobileWorkspaceControl";
 import { ToolHeader } from "../../../app/shell/ToolNavigation";
 import { OverlayNav } from "../../../app/shell/TitleBar";
@@ -13,7 +19,7 @@ import { useRetainedScroll } from "../../../shared/hooks/useRetainedScroll";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
 import { useCopyFeedback } from "../../../shared/hooks/useCopyFeedback";
 import { errorText } from "../../../shared/lib/errors";
-import { copyWithFeedback, machineAddress } from "./serverActionFeedback";
+import { copyWithFeedback } from "./serverActionFeedback";
 import { t, useLocale } from "../../../shared/i18n";
 import { RemoteActionError } from "./RemoteActionError";
 import { describeRemoteError } from "../model/remoteFailure";
@@ -257,28 +263,30 @@ export function ServersView({
   );
   const list = useRef<HTMLDivElement>(null);
   const retainListScroll = useRetainedScroll<HTMLDivElement>("servers:catalog", { ready: loaded });
-  const setList = useCallback(
-    (node: HTMLDivElement | null) => {
-      list.current = node;
-      retainListScroll(node);
-    },
-    [retainListScroll],
-  );
-  const query = search.trim().toLocaleLowerCase();
-  const address = (server: ServerRecord) => {
-    const endpoint = server.effectiveSshEndpoint ?? server.sshEndpoint;
-    return server.machine
-      ? machineAddress(server.machine)
-      : `${endpoint?.user ? `${endpoint.user}@` : ""}${endpoint?.host ?? ""}`;
-  };
+  const overview = useServerOverview(servers, inventoryVisible && loaded && servers.length > 0);
+  const [filter, setFilter] = useRetainedState<OverviewFilter>("servers:overview", "all");
+  const pane = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState<number>();
+  const start = useRef({
+    size: 0,
+    previous: undefined as number | undefined,
+    direction: 1,
+    max: 0,
+  });
+  const resize = (delta: number) =>
+    setWidth(
+      Math.max(
+        320,
+        Math.min(start.current.max, start.current.size - delta * start.current.direction),
+      ),
+    );
   const groups = serverGroups(servers);
   const tags = serverTags(servers);
   const favoriteCount = servers.filter((server) => server.metadata.favorite).length;
   const filtered = servers.filter(
     (server) =>
-      `${server.name} ${address(server)} ${server.machine?.ssh?.alternate ?? ""} ${server.metadata.group ?? ""} ${server.metadata.tags.join(" ")}`
-        .toLocaleLowerCase()
-        .includes(query) &&
+      matchesServer(server, search) &&
+      overview.matches(server, filter) &&
       (!group || server.metadata.group === group) &&
       (!tag || server.metadata.tags.includes(tag)) &&
       (!favoritesOnly || server.metadata.favorite),
@@ -287,6 +295,7 @@ export function ServersView({
     filtered.sort((a, b) => (b.metadata.lastUsedAt ?? 0) - (a.metadata.lastUsedAt ?? 0));
   const mobileCatalog = useRef({ ready: false, servers: [] as ServerRecord[] });
   mobileCatalog.current = { ready: loaded && !loading && !error, servers: filtered };
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Register the mounted catalog for workspace commands.
   useLayoutEffect(() => registerSshWorkspaceCatalog(() => mobileCatalog.current), []);
   const selected = servers.find((server) => server.id === selectedId);
   const closeDetails = () => {
@@ -312,6 +321,7 @@ export function ServersView({
   const showCollectionTools =
     !loaded || servers.length > 0 || !!search.trim() || filterCount > 0 || recentFirst;
   const resetNarrowing = () => {
+    setFilter("all");
     setSearch("");
     setGroup("");
     setTag("");
@@ -581,6 +591,18 @@ export function ServersView({
           ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <ServersQuickJump
+            visible={inventoryVisible}
+            servers={servers}
+            canConnect={canConnect}
+            onInspect={(server) => {
+              clearTimeout(detailOpenTimer.current);
+              setDetailReady(true);
+              setSelectedId(server.id);
+            }}
+            onConnect={(server) => connect(server)}
+            onQuick={openQuick ? () => setQuickConnect(true) : undefined}
+          />
           <Button
             ref={actionsAnchor}
             variant="primary"
@@ -750,9 +772,15 @@ export function ServersView({
           ) : null}
         </div>
       ) : null}
-      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col @min-[44rem]/servers:flex-row">
+      {loaded && servers.length > 0 ? (
+        <ServersOverview counts={overview.counts} filter={filter} onChange={setFilter} />
+      ) : null}
+      <div
+        ref={list}
+        className="relative flex min-h-0 min-w-0 flex-1 flex-col @min-[44rem]/servers:flex-row"
+      >
         <div
-          ref={setList}
+          ref={retainListScroll}
           className={[
             "servers-catalog min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pt-2 pb-4",
             // An empty, failed or fully filtered catalog centers its state in the free space.
@@ -793,7 +821,13 @@ export function ServersView({
             <EmptyState
               context="panel"
               kind="filtered"
-              title={t("No matching servers")}
+              title={
+                filter === "running" && !overview.forwards.verified
+                  ? overview.forwards.statusError
+                    ? t("Couldn’t read forwarding status.")
+                    : t("Loading…")
+                  : t("No matching servers")
+              }
               description={t("Try a different search or reset the filters.")}
               onReset={resetNarrowing}
               resetLabel={t("Reset filters")}
@@ -936,12 +970,36 @@ export function ServersView({
         {selected && detailReady ? (
           <Activity mode={inventoryVisible ? "visible" : "hidden"}>
             <Divider decorative className="@min-[44rem]/servers:hidden" />
-            <Divider
-              decorative
+            <Sash
               orientation="vertical"
+              label={t("Resize server details")}
               className="hidden @min-[44rem]/servers:block"
+              onResizeStart={() => {
+                const node = pane.current;
+                if (node)
+                  start.current = {
+                    size: node.offsetWidth,
+                    previous: width,
+                    direction: getComputedStyle(node).direction === "rtl" ? -1 : 1,
+                    max: (node.parentElement?.clientWidth ?? 0) - 300,
+                  };
+              }}
+              onResize={resize}
+              onResizeEnd={(delta, { cancelled, moved }) => {
+                if (cancelled) setWidth(start.current.previous);
+                else if (moved) resize(delta);
+              }}
+              onReset={() => setWidth(undefined)}
             />
-            <div className="servers-detail-pane relative min-h-0 min-w-0">
+            <div
+              ref={pane}
+              style={
+                width === undefined
+                  ? undefined
+                  : ({ "--server-detail-width": `${width}px` } as CSSProperties)
+              }
+              className="servers-detail-pane relative min-h-0 min-w-0"
+            >
               <Sheet
                 modal={false}
                 role="region"
@@ -1045,7 +1103,16 @@ export function ServersView({
                   ) : null}
                   <DescriptionList>
                     <DescriptionItem term={t("Address")} monospace>
-                      {address(selected)}
+                      <div className="flex min-w-0 items-center gap-1">
+                        <Text wrap="anywhere">{address(selected)}</Text>
+                        <CopyButton
+                          iconOnly
+                          variant="ghost"
+                          label={t("Copy address")}
+                          text={address(selected)}
+                          resetKeys={[selected.id]}
+                        />
+                      </div>
                     </DescriptionItem>
                     {selected.machine?.ssh || selected.sshEndpoint ? (
                       <>
@@ -1065,6 +1132,7 @@ export function ServersView({
                   </DescriptionList>
                 </div>
                 <ServersConnectionTools
+                  forwardSnapshot={overview.forwards}
                   key={selected.id}
                   server={selected}
                   servers={servers}

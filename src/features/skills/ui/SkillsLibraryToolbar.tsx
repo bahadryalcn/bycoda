@@ -26,6 +26,10 @@ export type SkillGroupFilter = string;
  * narrowing the list never needs the search box.
  */
 export function SkillsLibraryToolbar({
+  sources,
+  source,
+  onSource,
+  jump,
   view,
   onView,
   filter,
@@ -40,6 +44,10 @@ export function SkillsLibraryToolbar({
   onNewGroup,
   onFolders,
 }: {
+  sources: string[];
+  source: string;
+  onSource: (value: string) => void;
+  jump: React.ReactNode;
   view: string;
   onView: (view: string) => void;
   filter: SkillListFilter;
@@ -54,7 +62,8 @@ export function SkillsLibraryToolbar({
   onNewGroup: () => void;
   onFolders: () => void;
 }) {
-  const [open, setOpen] = useState<"group" | "new" | null>(null);
+  const [open, setOpen] = useState<"source" | "group" | "new" | null>(null);
+  const sourceTrigger = useRef<HTMLButtonElement>(null);
   const groupTrigger = useRef<HTMLButtonElement>(null);
   const newTrigger = useRef<HTMLButtonElement>(null);
   const all = { value: "all", label: t("All") };
@@ -84,6 +93,7 @@ export function SkillsLibraryToolbar({
           ]}
         />
         <span className="ms-auto" />
+        {jump}
         <Button
           ref={newTrigger}
           size="sm"
@@ -104,6 +114,19 @@ export function SkillsLibraryToolbar({
             onValueChange={(value) => onFilter(value as SkillListFilter)}
             options={filters}
           />
+          {sources.length > 1 ? (
+            <Button
+              ref={sourceTrigger}
+              variant="ghost"
+              size="sm"
+              selected={!!source}
+              aria-haspopup="menu"
+              aria-expanded={open === "source"}
+              onClick={() => setOpen(open === "source" ? null : "source")}
+            >
+              {source || t("All sources")}
+            </Button>
+          ) : null}
           {groups.length ? (
             <Button
               ref={groupTrigger}
@@ -118,6 +141,22 @@ export function SkillsLibraryToolbar({
             </Button>
           ) : null}
         </div>
+      ) : null}
+      {open === "source" ? (
+        <DropdownMenu
+          anchor={sourceTrigger}
+          returnFocusRef={sourceTrigger}
+          label={t("Source")}
+          onClose={close}
+          onPick={onSource}
+          items={["", ...sources].map((id) => ({
+            kind: "item",
+            id,
+            label: id || t("All sources"),
+            checked: id === source,
+            selectionRole: "radio",
+          }))}
+        />
       ) : null}
       {open === "group" ? (
         <DropdownMenu

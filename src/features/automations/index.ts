@@ -6,3 +6,4 @@ export type * as refreshSchedulerApi from "./public/refreshScheduler";
 export type * as repeatRecipeDialogApi from "./public/RepeatRecipeDialog";
 export type * as repeatDraftApi from "./public/repeatDraft";
 export type * as repeatTriggerFieldApi from "./public/RepeatTriggerField";
+export { useAutomationAttentionCount } from "./public/automationOverview";

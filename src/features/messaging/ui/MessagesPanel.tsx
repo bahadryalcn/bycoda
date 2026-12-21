@@ -24,6 +24,9 @@ import { useWindowActive } from "../hooks/useWindowActive";
 import {
   DEFAULT_MESSAGE_FILTERS,
   filterThreads,
+  threadUnread,
+  supportsThreadUnread,
+  useThreadSeenRevision,
   markThreadSeen,
   messageFilterCount,
   messagingSourceLabel,
@@ -52,6 +55,13 @@ import {
   type SlackScopeFilter,
 } from "./slackPresentation";
 
+export type MessageInboxScope = {
+  count?: number;
+  unread?: number;
+  showAll: () => void;
+  showUnread: () => void;
+  records: { id: string; label: string; open: () => void }[];
+};
 const MIN_WIDTH = 240;
 const MAX_WIDTH = 420;
 const DEFAULT_WIDTH = 320;
@@ -67,12 +77,14 @@ export function MessagesPanel({
   accounts: allAccounts,
   provider,
   sourceRow,
+  renderOverview,
 }: {
   /** Every messaging account, also those of other services. */
   accounts: MessagingAccount[];
   provider: MessagingProvider;
   /** The Inbox source tabs, shown at the top of the list column like other sources. */
-  sourceRow: ReactNode;
+  sourceRow: ReactNode | ((count?: number) => ReactNode);
+  renderOverview?: (scope: MessageInboxScope) => ReactNode;
 }) {
   useLocale();
   const active = useWindowActive();
@@ -150,7 +162,7 @@ export function MessagesPanel({
     },
   });
 
-  const visible = useMemo(
+  const scoped = useMemo(
     () =>
       isSlack
         ? orderSlackThreads(
@@ -160,8 +172,18 @@ export function MessagesPanel({
         : filterThreads(threads, filters, listSearch),
     [isSlack, threads, filters, listSearch, slackScope, accounts],
   );
+  const [onlyUnread, setOnlyUnread] = useRetainedState(stateKey + ":unread", false);
+  const supportsUnread = supportsThreadUnread(provider);
+  const unreadActive = supportsUnread && onlyUnread;
+  useThreadSeenRevision();
+  const unread = scoped.filter(threadUnread);
+  const visible = unreadActive ? unread : scoped;
   const filterCount = messageFilterCount(filters);
-  const narrowed = filterCount > 0 || search.trim().length > 0 || (isSlack && slackScope !== "all");
+  const narrowed =
+    unreadActive ||
+    filterCount > 0 ||
+    search.trim().length > 0 ||
+    (isSlack && slackScope !== "all");
   const selected =
     threads.find((thread) => threadKey(thread) === selectedKey) ??
     (selectedKey && !loaded ? null : (visible[0] ?? null));
@@ -208,6 +230,7 @@ export function MessagesPanel({
     markThreadSeen({ ...thread, ...patch });
   };
   const resetNarrowing = () => {
+    setOnlyUnread(false);
     setFilters(DEFAULT_MESSAGE_FILTERS);
     setSearch("");
     if (isSlack) setSlackScope("all");
@@ -302,279 +325,330 @@ export function MessagesPanel({
       <MessageThreadList
         threads={visible}
         selectedKey={selected ? threadKey(selected) : null}
-        stateKey={`${stateKey}:${JSON.stringify(filters)}:${isSlack ? slackScope : ""}`}
+        stateKey={`${stateKey}:${unreadActive}:${JSON.stringify(filters)}:${isSlack ? slackScope : ""}`}
         accountLabels={accountLabels}
         slackScope={isSlack ? slackScope : "all"}
         onSelect={selectThread}
       />
     );
 
+  const ready = loaded && connectedCount > 0 && !allFailed;
+  const count = ready ? scoped.length : undefined;
   return (
-    <div className="inbox-list-detail flex min-h-0 min-w-0 flex-1" data-detail-open={detailOpen}>
-      <div
-        ref={setPaneRef}
-        {...surfaceAttributes(
-          { variant: "page", frame: "pane", edge: "right" },
-          "inbox-list-panel relative flex h-full min-h-0 shrink-0 flex-col",
-        )}
-      >
-        {sourceRow}
-        {provider === "email" && accounts.length > 0 ? (
-          <div className="flex shrink-0 items-center gap-1 px-2 py-1">
-            <div className="min-w-0 flex-1">
-              <Select
-                label={t("Account")}
-                hideLabel
-                fieldSize="sm"
-                controlWidth="fill"
-                value={mailbox?.id ?? ""}
-                options={[
-                  { value: "", label: t("All mail accounts") },
-                  ...accounts.map((account) => ({
-                    value: account.id,
-                    label:
-                      account.label && account.identity && account.label !== account.identity
-                        ? t("{p0} · {p1}", { p0: account.label, p1: account.identity })
-                        : account.label || account.identity,
-                  })),
-                ]}
-                onValueChange={(id) => setMailboxId(id || null)}
-              />
-            </div>
-            <Button
-              iconOnly
-              variant="ghost"
-              size="sm"
-              label={t("Manage messaging accounts")}
-              onClick={openSettings}
-              className="shrink-0"
-            >
-              <Settings className="icon-sm" strokeWidth={1.5} />
-            </Button>
-            <MailComposeAction accounts={accounts} preferredAccountId={mailbox?.id ?? null} />
-          </div>
-        ) : null}
-        {isSlack && accounts.length > 0 ? (
-          <div className="flex shrink-0 items-center gap-1 px-2 py-1">
-            {accounts.length > 1 ? (
+    <>
+      {renderOverview?.({
+        count,
+        unread: ready && supportsUnread ? unread.length : undefined,
+        showAll: () => {
+          setOnlyUnread(false);
+          setDetailScope(null);
+        },
+        showUnread: () => {
+          setOnlyUnread(true);
+          setDetailScope(null);
+        },
+        records: ready
+          ? visible
+              .filter(
+                (thread) =>
+                  thread.provider === provider &&
+                  shownAccounts.some(
+                    (account) => account.connected && account.id === thread.accountId,
+                  ),
+              )
+              .map((thread) => ({
+                id: threadKey(thread),
+                label: [thread.title || t("(No subject)"), ...thread.participants].join(" · "),
+                open: () => selectThread(thread),
+              }))
+          : [],
+      })}
+      <div className="inbox-list-detail flex min-h-0 min-w-0 flex-1" data-detail-open={detailOpen}>
+        <div
+          ref={setPaneRef}
+          {...surfaceAttributes(
+            { variant: "page", frame: "pane", edge: "right" },
+            "inbox-list-panel relative flex h-full min-h-0 shrink-0 flex-col",
+          )}
+        >
+          {typeof sourceRow === "function"
+            ? sourceRow(ready && supportsUnread ? unread.length : count)
+            : sourceRow}
+          {provider === "email" && accounts.length > 0 ? (
+            <div className="flex shrink-0 items-center gap-1 px-2 py-1">
               <div className="min-w-0 flex-1">
                 <Select
-                  label={t("Workspace")}
+                  label={t("Account")}
                   hideLabel
                   fieldSize="sm"
                   controlWidth="fill"
-                  value={slackWorkspace?.id ?? ""}
+                  value={mailbox?.id ?? ""}
                   options={[
-                    { value: "", label: t("All workspaces") },
+                    { value: "", label: t("All mail accounts") },
                     ...accounts.map((account) => ({
                       value: account.id,
-                      label: formatSlackWorkspaceLabel(account),
+                      label:
+                        account.label && account.identity && account.label !== account.identity
+                          ? t("{p0} · {p1}", { p0: account.label, p1: account.identity })
+                          : account.label || account.identity,
                     })),
                   ]}
-                  onValueChange={(id) => setSlackWorkspaceId(id || null)}
+                  onValueChange={(id) => setMailboxId(id || null)}
+                />
+              </div>
+              <Button
+                iconOnly
+                variant="ghost"
+                size="sm"
+                label={t("Manage messaging accounts")}
+                onClick={openSettings}
+                className="shrink-0"
+              >
+                <Settings className="icon-sm" strokeWidth={1.5} />
+              </Button>
+              <MailComposeAction accounts={accounts} preferredAccountId={mailbox?.id ?? null} />
+            </div>
+          ) : null}
+          {isSlack && accounts.length > 0 ? (
+            <div className="flex shrink-0 items-center gap-1 px-2 py-1">
+              {accounts.length > 1 ? (
+                <div className="min-w-0 flex-1">
+                  <Select
+                    label={t("Workspace")}
+                    hideLabel
+                    fieldSize="sm"
+                    controlWidth="fill"
+                    value={slackWorkspace?.id ?? ""}
+                    options={[
+                      { value: "", label: t("All workspaces") },
+                      ...accounts.map((account) => ({
+                        value: account.id,
+                        label: formatSlackWorkspaceLabel(account),
+                      })),
+                    ]}
+                    onValueChange={(id) => setSlackWorkspaceId(id || null)}
+                  />
+                </div>
+              ) : (
+                <div className="flex min-w-0 flex-1 items-center gap-1.5 px-1">
+                  <MessagingProviderMark
+                    provider="slack"
+                    tone="secondary"
+                    className="block icon-sm shrink-0"
+                  />
+                  <Tooltip label={formatSlackWorkspaceLabel(accounts[0])} when="overflow" asChild>
+                    <Text
+                      size="secondary"
+                      tone="primary"
+                      weight="medium"
+                      truncate
+                      className="min-w-0 flex-1"
+                    >
+                      {formatSlackWorkspaceLabel(accounts[0])}
+                    </Text>
+                  </Tooltip>
+                </div>
+              )}
+              <Button
+                iconOnly
+                variant="ghost"
+                size="sm"
+                label={t("Manage Slack workspaces")}
+                onClick={openSettings}
+                className="shrink-0"
+              >
+                <Settings className="icon-sm" strokeWidth={1.5} />
+              </Button>
+            </div>
+          ) : null}
+          <div className="flex h-9 shrink-0 items-center gap-1 px-2">
+            <SearchInputGroup appearance="field" className="min-w-0 flex-1">
+              <Search
+                className="pointer-events-none icon-sm shrink-0"
+                strokeWidth={1.5}
+                tone="secondary"
+              />
+              <SearchInput
+                focusOwner="group"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder={isSlack ? t("Search channels and DMs") : t("Filter conversations")}
+                aria-label={isSlack ? t("Search channels and DMs") : t("Filter conversations")}
+                spellCheck={false}
+                autoComplete="off"
+              />
+            </SearchInputGroup>
+            {showFilter ? (
+              <FilterTrigger
+                ref={filterRef}
+                label={
+                  filterCount > 0 ? t("Filter messages (filters active)") : t("Filter messages")
+                }
+                activeCount={filterCount}
+                onReset={() => setFilters(DEFAULT_MESSAGE_FILTERS)}
+                resetLabel={t("Clear filters")}
+                aria-haspopup="menu"
+                aria-expanded={filterOpen}
+                onClick={() => setFilterOpen((open) => !open)}
+              />
+            ) : null}
+            <Button
+              iconOnly
+              label={t("Refresh messages")}
+              variant="ghost"
+              size="sm"
+              type="button"
+              disabled={loading}
+              loading={
+                loading &&
+                !(threads.length === 0 && (allFailed || !loaded)) &&
+                failures.length === 0
+              }
+              onClick={refresh}
+              className="shrink-0"
+            >
+              <RefreshCw className="icon-sm" strokeWidth={1.5} />
+            </Button>
+          </div>
+          {isSlack && connectedCount > 0 && (threads.length > 0 || slackScope !== "all") ? (
+            <div className="flex shrink-0 items-center px-2 pb-1">
+              <SegmentedControl
+                size="sm"
+                label={t("Conversation type")}
+                value={slackScope}
+                onValueChange={(value) => setSlackScope(value as SlackScopeFilter)}
+                options={[
+                  { value: "all", label: t("All") },
+                  { value: "channels", label: t("Channels") },
+                  { value: "dms", label: t("DMs"), ariaLabel: t("Direct messages") },
+                ]}
+              />
+            </div>
+          ) : null}
+          {supportsUnread && ready ? (
+            <div className="flex shrink-0 px-2 pb-1">
+              <SegmentedControl
+                size="sm"
+                label={t("Read status")}
+                value={unreadActive ? "unread" : "all"}
+                onValueChange={(value) => setOnlyUnread(value === "unread")}
+                options={[
+                  { value: "all", label: t("All") },
+                  { value: "unread", label: t("Unread") },
+                ]}
+              />
+            </div>
+          ) : null}
+          {failures.length > 0 && !(threads.length === 0 && allFailed) ? (
+            <div className="flex shrink-0 flex-col gap-1 px-3 py-1">
+              <InlineMessage
+                tone="warning"
+                retry={{ onRetry: retryFailed, pending: loading }}
+                action={
+                  hasSlackSetupFailure
+                    ? { label: t("Open settings"), onClick: openSettings }
+                    : undefined
+                }
+                extra={
+                  <ErrorDetails
+                    title={failureHeadline}
+                    detail={failures
+                      .map(({ account, error }) => `${account.label || account.identity}: ${error}`)
+                      .join("\n")}
+                  />
+                }
+              >
+                {failureHeadline}
+              </InlineMessage>
+            </div>
+          ) : null}
+          {connectedCount > 0 && disconnected.length > 0 ? (
+            <div className="flex shrink-0 flex-col gap-1 px-3 py-1">
+              <InlineMessage
+                tone="neutral"
+                live="off"
+                action={{ label: t("Open settings"), onClick: openSettings }}
+              >
+                {disconnected.length === 1
+                  ? t("{p0} is not connected.", {
+                      p0: disconnected[0].label || disconnected[0].identity,
+                    })
+                  : t("{p0} accounts are not connected.", { p0: String(disconnected.length) })}
+              </InlineMessage>
+            </div>
+          ) : null}
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{listBody}</div>
+          <Sash
+            {...sashProps}
+            appearance="hidden"
+            label={t("Resize conversation list")}
+            className="absolute inset-y-0 end-0"
+          />
+        </div>
+        <div className="inbox-detail-pane flex min-h-0 min-w-0 flex-1 flex-col">
+          <div
+            {...surfaceAttributes(
+              { frame: "pane", edge: "bottom" },
+              "inbox-detail-back shrink-0 px-2 py-1",
+            )}
+          >
+            <Button
+              variant="ghost"
+              size="sm"
+              startIcon={<ChevronLeft className="icon-sm" strokeWidth={1.5} />}
+              onClick={() => setDetailScope(null)}
+            >
+              {t("Back")}
+            </Button>
+          </div>
+          <div className="min-h-0 min-w-0 flex-1">
+            {selected ? (
+              <MessageThreadView
+                key={threadKey(selected)}
+                thread={selected}
+                account={selectedAccount}
+                onSent={onSent}
+              />
+            ) : isSlack && connectedCount === 0 ? (
+              <div className="flex h-full min-h-0 flex-col">
+                <EmptyState
+                  context="page"
+                  illustration="connect-computer"
+                  title={t("Connect Slack to get started")}
+                  description={t(
+                    "Add or reconnect a Slack workspace in Settings to browse channels and direct messages.",
+                  )}
+                  action={{ label: t("Open settings"), onClick: openSettings }}
                 />
               </div>
             ) : (
-              <div className="flex min-w-0 flex-1 items-center gap-1.5 px-1">
-                <MessagingProviderMark
-                  provider="slack"
-                  tone="secondary"
-                  className="block icon-sm shrink-0"
+              <div className="flex h-full min-h-0 flex-col">
+                <EmptyState
+                  context="page"
+                  illustration="chat-empty"
+                  title={t("Select a conversation")}
+                  description={
+                    isSlack
+                      ? t("Pick a channel or direct message from the list to read and reply.")
+                      : t("Pick a conversation from the list to read and reply.")
+                  }
                 />
-                <Tooltip label={formatSlackWorkspaceLabel(accounts[0])} when="overflow" asChild>
-                  <Text
-                    size="secondary"
-                    tone="primary"
-                    weight="medium"
-                    truncate
-                    className="min-w-0 flex-1"
-                  >
-                    {formatSlackWorkspaceLabel(accounts[0])}
-                  </Text>
-                </Tooltip>
               </div>
             )}
-            <Button
-              iconOnly
-              variant="ghost"
-              size="sm"
-              label={t("Manage Slack workspaces")}
-              onClick={openSettings}
-              className="shrink-0"
-            >
-              <Settings className="icon-sm" strokeWidth={1.5} />
-            </Button>
           </div>
-        ) : null}
-        <div className="flex h-9 shrink-0 items-center gap-1 px-2">
-          <SearchInputGroup appearance="field" className="min-w-0 flex-1">
-            <Search
-              className="pointer-events-none icon-sm shrink-0"
-              strokeWidth={1.5}
-              tone="secondary"
-            />
-            <SearchInput
-              focusOwner="group"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder={isSlack ? t("Search channels and DMs") : t("Filter conversations")}
-              aria-label={isSlack ? t("Search channels and DMs") : t("Filter conversations")}
-              spellCheck={false}
-              autoComplete="off"
-            />
-          </SearchInputGroup>
-          {showFilter ? (
-            <FilterTrigger
-              ref={filterRef}
-              label={filterCount > 0 ? t("Filter messages (filters active)") : t("Filter messages")}
-              activeCount={filterCount}
-              onReset={() => setFilters(DEFAULT_MESSAGE_FILTERS)}
-              resetLabel={t("Clear filters")}
-              aria-haspopup="menu"
-              aria-expanded={filterOpen}
-              onClick={() => setFilterOpen((open) => !open)}
-            />
-          ) : null}
-          <Button
-            iconOnly
-            label={t("Refresh messages")}
-            variant="ghost"
-            size="sm"
-            type="button"
-            disabled={loading}
-            loading={
-              loading && !(threads.length === 0 && (allFailed || !loaded)) && failures.length === 0
-            }
-            onClick={refresh}
-            className="shrink-0"
-          >
-            <RefreshCw className="icon-sm" strokeWidth={1.5} />
-          </Button>
         </div>
-        {isSlack && connectedCount > 0 && (threads.length > 0 || slackScope !== "all") ? (
-          <div className="flex shrink-0 items-center px-2 pb-1">
-            <SegmentedControl
-              size="sm"
-              label={t("Conversation type")}
-              value={slackScope}
-              onValueChange={(value) => setSlackScope(value as SlackScopeFilter)}
-              options={[
-                { value: "all", label: t("All") },
-                { value: "channels", label: t("Channels") },
-                { value: "dms", label: t("DMs"), ariaLabel: t("Direct messages") },
-              ]}
-            />
-          </div>
+        {showFilter && filterOpen ? (
+          <MessagesFilterMenu
+            anchor={filterRef}
+            accounts={shownAccounts}
+            provider={provider}
+            filters={filters}
+            onChange={setFilters}
+            onManageAccounts={openSettings}
+            onClose={() => setFilterOpen(false)}
+          />
         ) : null}
-        {failures.length > 0 && !(threads.length === 0 && allFailed) ? (
-          <div className="flex shrink-0 flex-col gap-1 px-3 py-1">
-            <InlineMessage
-              tone="warning"
-              retry={{ onRetry: retryFailed, pending: loading }}
-              action={
-                hasSlackSetupFailure
-                  ? { label: t("Open settings"), onClick: openSettings }
-                  : undefined
-              }
-              extra={
-                <ErrorDetails
-                  title={failureHeadline}
-                  detail={failures
-                    .map(({ account, error }) => `${account.label || account.identity}: ${error}`)
-                    .join("\n")}
-                />
-              }
-            >
-              {failureHeadline}
-            </InlineMessage>
-          </div>
-        ) : null}
-        {connectedCount > 0 && disconnected.length > 0 ? (
-          <div className="flex shrink-0 flex-col gap-1 px-3 py-1">
-            <InlineMessage
-              tone="neutral"
-              live="off"
-              action={{ label: t("Open settings"), onClick: openSettings }}
-            >
-              {disconnected.length === 1
-                ? t("{p0} is not connected.", {
-                    p0: disconnected[0].label || disconnected[0].identity,
-                  })
-                : t("{p0} accounts are not connected.", { p0: String(disconnected.length) })}
-            </InlineMessage>
-          </div>
-        ) : null}
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{listBody}</div>
-        <Sash
-          {...sashProps}
-          appearance="hidden"
-          label={t("Resize conversation list")}
-          className="absolute inset-y-0 end-0"
-        />
       </div>
-      <div className="inbox-detail-pane flex min-h-0 min-w-0 flex-1 flex-col">
-        <div
-          {...surfaceAttributes(
-            { frame: "pane", edge: "bottom" },
-            "inbox-detail-back shrink-0 px-2 py-1",
-          )}
-        >
-          <Button
-            variant="ghost"
-            size="sm"
-            startIcon={<ChevronLeft className="icon-sm" strokeWidth={1.5} />}
-            onClick={() => setDetailScope(null)}
-          >
-            {t("Back")}
-          </Button>
-        </div>
-        <div className="min-h-0 min-w-0 flex-1">
-          {selected ? (
-            <MessageThreadView
-              key={threadKey(selected)}
-              thread={selected}
-              account={selectedAccount}
-              onSent={onSent}
-            />
-          ) : isSlack && connectedCount === 0 ? (
-            <div className="flex h-full min-h-0 flex-col">
-              <EmptyState
-                context="page"
-                illustration="connect-computer"
-                title={t("Connect Slack to get started")}
-                description={t(
-                  "Add or reconnect a Slack workspace in Settings to browse channels and direct messages.",
-                )}
-                action={{ label: t("Open settings"), onClick: openSettings }}
-              />
-            </div>
-          ) : (
-            <div className="flex h-full min-h-0 flex-col">
-              <EmptyState
-                context="page"
-                illustration="chat-empty"
-                title={t("Select a conversation")}
-                description={
-                  isSlack
-                    ? t("Pick a channel or direct message from the list to read and reply.")
-                    : t("Pick a conversation from the list to read and reply.")
-                }
-              />
-            </div>
-          )}
-        </div>
-      </div>
-      {showFilter && filterOpen ? (
-        <MessagesFilterMenu
-          anchor={filterRef}
-          accounts={shownAccounts}
-          provider={provider}
-          filters={filters}
-          onChange={setFilters}
-          onManageAccounts={openSettings}
-          onClose={() => setFilterOpen(false)}
-        />
-      ) : null}
-    </div>
+    </>
   );
 }

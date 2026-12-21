@@ -33,6 +33,8 @@ import { isConfigurationConflict } from "../model/configurationConflict";
 import type { TaskBoardOperations } from "./useTaskBoardOperations";
 import { machineName } from "./TaskFormFields";
 import { StewardForm } from "./TaskStewardForm";
+import { StewardSummary, matchesSteward, type StewardFilter } from "./StewardSummary";
+import { EmptyState } from "../../../shared/ui/EmptyState";
 import { StewardRow } from "./TaskStewardRow";
 import "./task-ops.css";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
@@ -80,10 +82,12 @@ function StewardsPanel({
 }) {
   useLocale();
   const listId = useId();
+  const [filter, setFilter] = useState<StewardFilter>("all");
+  const filtered = stewards.filter((row) => matchesSteward(row, filter));
   const [expanded, setExpanded] = useState(true);
   const [menu, setMenu] = useState<{ key: string; anchor: HTMLButtonElement } | null>(null);
   const menuSteward = menu
-    ? stewards.find((steward) => `${steward.machineId}:${steward.id}` === menu.key)
+    ? filtered.find((steward) => `${steward.machineId}:${steward.id}` === menu.key)
     : undefined;
   const menuBusy = !menuSteward || menuSteward.stale || acting != null;
   return (
@@ -132,11 +136,22 @@ function StewardsPanel({
             {t("Stewards")}
           </SectionLabel>
           <div id={listId} hidden={!expanded}>
+            <StewardSummary
+              stewards={stewards}
+              filter={filter}
+              onFilter={(value) => {
+                setFilter(value);
+                setMenu(null);
+              }}
+            />
+            {!filtered.length ? (
+              <EmptyState size="inline" description={t("No results match the filters.")} />
+            ) : null}
             <ul
               aria-label={t("Steward list")}
               {...surfaceAttributes({ dividers: "pane" }, "task-ops-frame")}
             >
-              {stewards.map((steward) => {
+              {filtered.map((steward) => {
                 const key = `${steward.machineId}:${steward.id}`;
                 return (
                   <li key={key}>

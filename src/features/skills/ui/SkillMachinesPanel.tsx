@@ -40,7 +40,7 @@ export function SkillMachinesPanel({
 }: {
   shown: SkillCopy;
   lists: MachineListState[];
-  isOff: (copy: SkillCopy) => boolean;
+  isOff: (copy: SkillCopy) => boolean | null;
   policyTarget: string | null;
   busy: boolean;
   /** Why the shown copy cannot be sent yet (an unsaved draft), if anything. */
@@ -62,8 +62,6 @@ export function SkillMachinesPanel({
         const here = id === shownOn;
         const saving = entry ? policyTarget === JSON.stringify([id, copy?.path]) : false;
         const loadError = list.skills === null ? list.error : undefined;
-        // An installed copy with a known preference is shown by its switch alone; text only
-        // explains what the switch cannot (not installed, still loading, a failure).
         const status: { tone: StatusTextTone; label: string } | null =
           list.skills === null
             ? loadError
@@ -75,8 +73,10 @@ export function SkillMachinesPanel({
                   label: list.truncated ? t("Not in the listed skills") : t("Not installed"),
                 }
               : !list.policyKnown
-                ? { tone: "done", label: t("Installed") }
-                : null;
+                ? { tone: "idle", label: t("Policy unknown") }
+                : isOff(entry)
+                  ? { tone: "idle", label: t("Off") }
+                  : { tone: "done", label: t("Enabled") };
         return (
           <li key={id} className={styles.machineRow} data-current={here || undefined}>
             <Text
@@ -115,7 +115,7 @@ export function SkillMachinesPanel({
                   aria-label={t("Replace {p0} on {p1}", { p0: shown.skill.name, p1: name })}
                   onClick={() => onCopy(list.machine)}
                 >
-                  {t("Replace…")}
+                  {t("Replace on {p0}…", { p0: name })}
                 </Button>
               ) : null}
               {entry && list.policyKnown ? (

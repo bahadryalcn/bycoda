@@ -155,6 +155,7 @@
 }
 /* The board keeps a floor so the optional panels above it shrink first; the board scrolls itself. */
 .task-board-area {
+  position: relative;
   min-block-size: min(10rem, 30dvh);
 }
 .task-board-status-details {

@@ -180,3 +180,7 @@ describe("thread updates", () => {
     expect(threadUnread(thread("a", "2", 1))).toBe(false);
   });
 });
+
+it.each(["discord", "teams"] as const)("never infers unread on %s", (provider) => {
+  expect(threadUnread(thread("a", "1", 1, { provider, unread: true }))).toBe(false);
+});

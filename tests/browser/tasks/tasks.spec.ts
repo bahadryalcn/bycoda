@@ -404,7 +404,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     ).toBeVisible();
     await capture("tasks-all-servers");
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("button", { name: "Running · 1", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Running\s+1$/ })).toBeVisible();
     await page.getByRole("tab", { name: "Sprints", exact: true }).click();
     await expect(page.getByRole("button", { name: /^Desktop sprint\b/ })).toBeVisible();
     await expect(page.getByRole("button", { name: /^Mac sprint\b/ })).toBeVisible();
@@ -444,7 +444,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       ),
     ).toBe(true);
     await capture("remote-sprint");
-    await expect(page.getByRole("button", { name: /^Running ·/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Running\s+0$/ })).toBeVisible();
     const sprints = page.getByRole("region", { name: "Sprints", exact: true });
     await sprints.getByRole("button", { name: "New sprint", exact: true }).click();
     const form = page.getByRole("dialog", { name: "New sprint", exact: true });
@@ -1973,7 +1973,8 @@ test("task details use the narrow panel and retain the desktop board", async ({
         path: resolve(screenshots, `tasks-${testInfo.project.name}-details-320.png`),
       });
     } else {
-      expect(panelWidth).toBe(380);
+      expect(panelWidth).toBeGreaterThanOrEqual(380);
+      expect(panelWidth).toBeLessThanOrEqual(560);
       await expect(board).toBeVisible();
     }
     await details.getByRole("button", { name: "Close details", exact: true }).click();

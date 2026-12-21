@@ -1,6 +1,6 @@
 import { Text } from "../../../shared/ui/Text";
 import { useEffect, useRef, useState } from "react";
-import { t as translate, useLocale, useT } from "../../../shared/i18n";
+import { t as translate, formatDate, useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { BarChart, LineChart, type LineChartDatum } from "../../../shared/ui/Charts";
 import { Disclosure } from "../../../shared/ui/Disclosure";
@@ -63,7 +63,7 @@ export function SprintReports({
   onOpenSprints?: () => void;
 }) {
   const t = useT();
-  const locale = useLocale();
+  const timestamp = (at: number) => formatDate(at, { dateStyle: "short", timeStyle: "medium" });
   const [refresh, setRefresh] = useState(0);
   const [burndownOpen, setBurndownOpen] = useState(false);
   const [velocityOpen, setVelocityOpen] = useState(false);
@@ -259,8 +259,7 @@ export function SprintReports({
     0,
     ...(report?.sources.map((source) => source.historyAvailableFrom ?? 0) ?? []),
   );
-  const axisDay = (at: number) =>
-    new Date(at).toLocaleDateString(locale, { month: "short", day: "numeric" });
+  const axisDay = (at: number) => formatDate(at, { month: "short", day: "numeric" });
   const chart: LineChartDatum[] =
     report?.sprint.startedAt === undefined
       ? []
@@ -268,7 +267,7 @@ export function SprintReports({
           .filter((entry) => entry.at >= Math.max(availableFrom, report.sprint.startedAt ?? 0))
           .map((entry, index, entries) => ({
             key: String(entry.sequence),
-            label: new Date(entry.at).toLocaleString(locale),
+            label: timestamp(entry.at),
             // Several changes on one day name that day once; the axis stays quiet after it.
             axisLabel:
               index > 0 && axisDay(entries[index - 1].at) === axisDay(entry.at)
@@ -472,7 +471,7 @@ export function SprintReports({
                 label={t("Sprint burndown")}
                 data={chart}
                 series={[
-                  { key: "remaining", label: t("Remaining points"), area: false },
+                  { key: "remaining", label: t("Remaining points"), area: true },
                   ...(start && end && !historyMissing
                     ? [
                         {
@@ -485,7 +484,7 @@ export function SprintReports({
                     : []),
                 ]}
                 height={220}
-                curve="linear"
+                curve="smooth"
               />
             ) : (
               <EmptyState size="inline" description={t("No recorded sprint history yet.")} />
@@ -502,7 +501,7 @@ export function SprintReports({
                   rowKey="key"
                   rows={scopedLedger.map((entry) => ({
                     key: String(entry.sequence),
-                    time: new Date(entry.at).toLocaleString(locale),
+                    time: timestamp(entry.at),
                     change: burndownChangeLabel(entry.kind),
                     remaining: entry.totals!.remainingPoints,
                     planned: entry.totals!.points,

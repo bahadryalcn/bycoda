@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { t } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
-import { Select } from "../../../shared/ui/Select";
+import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { CircleDot, GitPullRequest, ListBullet } from "../../../shared/ui/icons";
 
 export type InboxListLayout = "compact" | "comfortable";
@@ -28,20 +28,22 @@ export function InboxGithubListControls({
   return (
     <div className="flex shrink-0 items-center justify-between gap-2 px-2 py-1">
       {kind ? (
-        <Select
-          hideLabel
+        <SegmentedControl
+          selectionRole="pressed"
           className="min-w-0"
-          fieldSize="sm"
+          size="sm"
           label={t("GitHub")}
           value={kind}
           options={[
             {
               value: "issue",
+              ariaLabel: t("GitHub: Issues"),
               label: t("Issues"),
               icon: <CircleDot className="icon-sm" />,
             },
             {
               value: "pr",
+              ariaLabel: t("GitHub: Pull requests"),
               label: t("Pull requests"),
               icon: <GitPullRequest className="icon-sm" />,
             },

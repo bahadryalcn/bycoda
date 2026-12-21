@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { chooseSelect, selectTrigger } from "../../../shared/ui/Select.test-support";
+
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -37,27 +37,37 @@ vi.mock("./InboxDetail", () => ({
     ),
 }));
 vi.mock("./JiraBoardView", () => ({
-  JiraBoardView: ({ onSelect }: { onSelect: (issue: never) => void }) =>
-    createElement("button", {
-      "data-jira-board-fixture": "",
-      onClick: () =>
-        onSelect({
-          id: "jira-1",
-          kind: "jira",
-          provider: "jira",
-          identifier: "ENG-1",
-          number: 1,
-          title: "Board issue",
-          url: "https://acme.atlassian.net/browse/ENG-1",
-          state: "open",
-          updatedAt: "2026-10-22T08:00:00Z",
-          labels: [],
-          assignees: [],
-          draft: false,
-          repo: "ENG",
-          projectPath: "/work/project",
-        } as never),
-    }),
+  JiraBoardView: ({
+    onSelect,
+    renderWorkspace,
+  }: {
+    onSelect: (issue: never) => void;
+    renderWorkspace: (view: React.ReactNode, issues: never[], metrics: never[]) => React.ReactNode;
+  }) =>
+    renderWorkspace(
+      createElement("button", {
+        "data-jira-board-fixture": "",
+        onClick: () =>
+          onSelect({
+            id: "jira-1",
+            kind: "jira",
+            provider: "jira",
+            identifier: "ENG-1",
+            number: 1,
+            title: "Board issue",
+            url: "https://acme.atlassian.net/browse/ENG-1",
+            state: "open",
+            updatedAt: "2026-10-22T08:00:00Z",
+            labels: [],
+            assignees: [],
+            draft: false,
+            repo: "ENG",
+            projectPath: "/work/project",
+          } as never),
+      }),
+      [],
+      [],
+    ),
 }));
 vi.mock("../model/githubTasks", async (original) => ({
   ...(await original<typeof import("../model/githubTasks")>()),
@@ -500,12 +510,16 @@ it("switches GitHub lists by kind and retains the chosen row layout when Inbox r
     labels: [{ name: "design", color: "" }],
   };
   read.mockResolvedValue({ items: [...issues, pr], errors: {} });
-  const kind = () => selectTrigger(container, "GitHub");
+  const kind = () => container.querySelector('[aria-label="GitHub"] button[aria-pressed="true"]')!;
 
   await show();
   expect(kind().textContent).toBe("Issues");
   expect(inboxRow(container, pr.title)).toBeNull();
-  await chooseSelect(kind(), "Pull requests");
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>('button[aria-label="GitHub: Pull requests"]')!
+      .click(),
+  );
   expect(inboxRow(container, issues[0].title)).toBeNull();
   expect(inboxRow(container, pr.title)?.getAttribute("aria-current")).toBe("true");
   expect(inboxRow(container, pr.title)?.textContent).not.toContain("design");
@@ -548,7 +562,11 @@ it("reveals a linked GitHub pull request when Issues was the active list", async
 it("opens Pull requests for a saved legacy filter that hid issues", async () => {
   saveInboxFilters({ ...DEFAULT_INBOX_FILTERS, hiddenKinds: ["issue"] });
   await show();
-  expect(selectTrigger(container, "GitHub").textContent).toBe("Pull requests");
+  expect(
+    container
+      .querySelector('button[aria-label="GitHub: Pull requests"]')
+      ?.getAttribute("aria-pressed"),
+  ).toBe("true");
 });
 
 it("defaults GitHub Inbox to 1 local project and open/draft status only", async () => {
@@ -572,4 +590,21 @@ it("defaults GitHub Inbox to 1 local project and open/draft status only", async 
   const [fetchedProjects, fetchedQuery] = read.mock.calls.at(-1)!;
   expect(fetchedProjects.map((project: { path: string }) => project.path)).toEqual(["/work/alpha"]);
   expect(fetchedQuery.state).toBe("open");
+});
+
+it("keeps GitHub quick counts independent of the selected shortcut", async () => {
+  const rows = items("/work/project");
+  rows[0].assignees = [{ login: "someone" }];
+  read.mockResolvedValue({ items: rows, errors: {} });
+  await show();
+  const tab = (name: string) =>
+    [...container.querySelectorAll<HTMLElement>('[role="tab"]')].find((element) =>
+      element.textContent?.startsWith(name),
+    )!;
+  await act(async () => tab("Assigned").click());
+  expect(inboxRow(container, rows[0].title)).not.toBeNull();
+  expect(inboxRow(container, rows[1].title)).toBeNull();
+  expect(tab("All").textContent).toContain("2");
+  await act(async () => tab("All").click());
+  expect(inboxRow(container, rows[1].title)).not.toBeNull();
 });

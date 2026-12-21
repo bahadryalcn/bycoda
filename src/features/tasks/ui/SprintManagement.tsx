@@ -228,9 +228,13 @@ export function SprintManagement({
             )}
           </Text>
         ) : null}
-        {/* The sprint's tasks follow this section; the report stays one click away so they keep the room. */}
+
         {selected && board.supported ? (
-          <Disclosure summary={t("Report")}>
+          <Disclosure
+            key={selected.id}
+            defaultOpen={selected.state === "active"}
+            summary={t("Report")}
+          >
             <SprintReports
               embedded
               board={board}

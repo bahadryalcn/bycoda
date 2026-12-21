@@ -210,8 +210,12 @@ export function RecommendedSkills({
           </Button>
           <Text size="secondary" tone="secondary" leading="inherit" truncate className="min-w-0">
             {[
-              selectedMachine?.name ?? t("This computer"),
-              scope === "user" ? t("Global · all projects") : t("This project"),
+              missingMachine ? t("Unavailable") : (selectedMachine?.name ?? t("This computer")),
+              scope === "user"
+                ? t("Global · all projects")
+                : targetCwd
+                  ? `${t("This project")} (${targetCwd})`
+                  : t("This project"),
               provider === "all"
                 ? t("All providers")
                 : (PROVIDERS.find(([value]) => value === provider)?.[1] ?? provider),
@@ -361,10 +365,13 @@ export function RecommendedSkills({
                   </Text>
                   {skill.note ? (
                     <Text as="p" size="caption" tone="secondary" leading="normal">
-                      {catalogText(skill.note)}
+                      {t("Requirements and notes")} · {catalogText(skill.note)}
                     </Text>
                   ) : null}
                   <div className={styles.links}>
+                    <Text size="caption" tone="secondary">
+                      {t("Source")}
+                    </Text>
                     <Button
                       variant="link"
                       size="sm"

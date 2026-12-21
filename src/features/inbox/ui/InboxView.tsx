@@ -1,3 +1,11 @@
+import { useMinuteNow } from "../../../shared/hooks/useMinuteNow";
+import { useGroupLock } from "../../group-lock/public/useGroupLock";
+import { isProjectLockedIn } from "../../group-lock/public/lockState";
+import { InboxOverview, type InboxMetric } from "./InboxOverview";
+import { InboxBoardInspector } from "./InboxBoardInspector";
+import { InboxTriageTabs } from "./InboxTriageTabs";
+import { useInboxTriage, type InboxTriage } from "../model/inboxTriage";
+import type { JumpEntry } from "../model/inboxQuickJump";
 import { InlineMessage } from "../../../shared/ui/InlineError";
 import { InboxCollectionStatus } from "./InboxCollectionStatus";
 import { InboxListSkeleton } from "./InboxLoadingSkeletons";
@@ -126,6 +134,8 @@ import {
   isMessagingProviderEnabled,
   MessagesPanel,
   messagingSources,
+  messagingSourceLabel,
+  type MessageInboxScope,
   openMessagingSettings,
   useMessagingAccounts,
   type MessagingProvider,
@@ -434,11 +444,14 @@ export function InboxView({
     if (codeScopes.hidden.length > 0) codeScopes.save([]);
   };
   // Search, filters and mark-as-read only mean something once there is something to narrow or mark.
-  const narrowed = filtersActive || searchInput.trim().length > 0;
+  const [quick, setQuick] = useRetainedState<InboxTriage>(viewStateKey + ":github:quick", "all");
+  const narrowed =
+    (isGithubSource && quick !== "all") || filtersActive || searchInput.trim().length > 0;
   const needsLocalProject =
     source === "github" ||
     ((source === "gitlab" || source === "azuredevops") && !activeFilters.assignedToMe);
   const resetNarrowing = () => {
+    if (isGithubSource) setQuick("all");
     resetFilters();
     setSearchInput("");
   };
@@ -600,45 +613,53 @@ export function InboxView({
     scopes: codeScopesLoaded,
     hidden: codeScopesHidden,
   } = codeScopes;
-  const visibleItems = useMemo(
-    () =>
-      visibleInboxItems({
-        items,
-        pullRequestsOnly,
-        githubKind,
-        prSort,
-        filters: activeFilters,
-        search: deferredSearch,
-        source,
-        sourceAvailable,
-        codeScopes: {
-          provider: codeScopesProvider,
-          scopes: codeScopesLoaded,
-          hidden: codeScopesHidden,
-        },
-        target: linked.pinnedKey ? target : null,
-        targetItem,
-        now: Date.now(),
-      }),
-    [
-      pullRequestsOnly,
-      githubKind,
-      prSort,
-      activeFilters,
-      items,
-      deferredSearch,
-      source,
-      sourceAvailable,
-      target,
-      linked.pinnedKey,
-      targetItem,
-      codeScopesProvider,
-      codeScopesLoaded,
-      codeScopesHidden,
-    ],
-  );
+  const filterNow = useMinuteNow(activeFilters.time !== "all");
+  const listedItems = visibleInboxItems({
+    items,
+    pullRequestsOnly,
+    githubKind,
+    prSort,
+    filters: activeFilters,
+    search: deferredSearch,
+    source,
+    sourceAvailable,
+    codeScopes: {
+      provider: codeScopesProvider,
+      scopes: codeScopesLoaded,
+      hidden: codeScopesHidden,
+    },
+    target: linked.pinnedKey ? target : null,
+    targetItem,
+    now: filterNow,
+  });
 
   useInboxSeenTick();
+  const privacy = useGroupLock();
+  const authorized = (item: InboxItem) =>
+    privacy.storageAvailable !== false &&
+    (!item.projectPath || !isProjectLockedIn(privacy.lock, item.projectPath));
+  const scopedItems = visibleInboxItems({
+    items: messagingSource ? [] : items.filter(authorized),
+    pullRequestsOnly,
+    githubKind: null,
+    prSort,
+    filters: activeFilters,
+    search: searchInput,
+    source,
+    sourceAvailable,
+    codeScopes: {
+      provider: codeScopesProvider,
+      scopes: codeScopesLoaded,
+      hidden: codeScopesHidden,
+    },
+    target: null,
+    targetItem: null,
+    now: filterNow,
+  });
+  const { groups, unreadReady } = useInboxTriage(
+    isGithubSource && !messagingSource ? listedItems.filter(authorized) : [],
+  );
+  const visibleItems = isGithubSource && !linked.pinnedKey ? groups[quick] : listedItems;
   const seenStorageStatus = inboxSeenStatus();
   const sourceEntries = sourceAvailable
     ? items
@@ -742,8 +763,21 @@ export function InboxView({
       </Button>
     );
 
-  const sourceRow = (
+  const sources: JumpEntry[] = [
+    ...visibleSources.map((option) => ({
+      id: option,
+      label: INBOX_SOURCE_LABELS[option],
+      open: () => onSourceChange(option),
+    })),
+    ...messagingTabs.map((option) => ({
+      id: option,
+      label: messagingSourceLabel(option),
+      open: () => setMessagingChosen(option),
+    })),
+  ];
+  const sourceRow = (count?: number) => (
     <InboxSourceRow
+      count={count}
       sources={visibleSources}
       source={source}
       messagingSources={messagingTabs}
@@ -757,6 +791,114 @@ export function InboxView({
     />
   );
 
+  function changeKind(kind: "issue" | "pr") {
+    releaseTarget();
+    setGithubListKind(kind);
+    setDetailOpen(false);
+    setDiscussionOpen(false);
+    setQuick("all");
+  }
+  function changeQuick(value: InboxTriage) {
+    releaseTarget();
+    setQuick(value);
+    setDetailOpen(false);
+  }
+  const listReady =
+    sourceAvailable &&
+    !loading &&
+    !providerErrors[source] &&
+    !messagingSource &&
+    !(source === "jira" && jiraView === "board");
+  const metrics: InboxMetric[] = !listReady
+    ? []
+    : isGithubSource
+      ? [
+          ...(githubKind
+            ? [
+                {
+                  id: "issues",
+                  label: t("Issues"),
+                  count: scopedItems.filter((item) => item.kind === "issue").length,
+                  open: () => changeKind("issue"),
+                },
+              ]
+            : []),
+          {
+            id: "pulls",
+            label: t("Pull requests"),
+            count: scopedItems.filter((item) => item.kind === "pr").length,
+            open: () => (githubKind ? changeKind("pr") : changeQuick("all")),
+          },
+          ...(unreadReady
+            ? [
+                {
+                  id: "unread",
+                  label: t("Unread"),
+                  count: groups.unread.length,
+                  open: () => changeQuick("unread"),
+                },
+              ]
+            : []),
+        ]
+      : [
+          {
+            id: "items",
+            label: t("Loaded items"),
+            count: scopedItems.length,
+            open: () => setDetailOpen(false),
+          },
+        ];
+  const visibleSet = new Set(visibleItems);
+  const listRecords =
+    listReady && searchInput === deferredSearch
+      ? scopedItems
+          .filter((item) => (!githubKind || item.kind === githubKind) && visibleSet.has(item))
+          .map((item) => ({
+            id: inboxItemKey(item),
+            label: [item.repo, item.identifier || "#" + item.number, item.title].join(" · "),
+            open: () => selectItem(item),
+          }))
+      : [];
+  const listActions: JumpEntry[] = !sourceAvailable
+    ? []
+    : source === "jira"
+      ? [{ id: "board", label: t("Board"), open: () => setJiraView("board") }]
+      : [
+          {
+            id: "filter",
+            label: filterName,
+            open: () => {
+              setDetailOpen(false);
+              setFilterMenu(filterButtonRef.current);
+            },
+          },
+          ...(isGithubSource
+            ? [
+                { id: "assigned", label: t("Assigned"), open: () => changeQuick("assigned") },
+                { id: "open", label: t("Open"), open: () => changeQuick("open") },
+                { id: "all", label: t("All"), open: () => changeQuick("all") },
+              ]
+            : []),
+        ];
+  const renderMessages = ({ count, unread, showAll, showUnread, records }: MessageInboxScope) => (
+    <InboxOverview
+      sources={sources}
+      records={records}
+      metrics={[
+        ...(count === undefined
+          ? []
+          : [{ id: "conversations", label: t("Conversations"), count, open: showAll }]),
+        ...(unread === undefined
+          ? []
+          : [{ id: "unread", label: t("Unread"), count: unread, open: showUnread }]),
+      ]}
+    />
+  );
+  const openBoardIssue = (issue: JiraBoardIssue) => {
+    boardIssueOrigin.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setBoardIssue(issue);
+  };
   const toolbarActions = (
     <ButtonGroup
       aria-label={source === "jira" ? t("Jira view") : t("Inbox")}
@@ -859,7 +1001,7 @@ export function InboxView({
         "inbox-list-panel relative flex h-full min-h-0 shrink-0 flex-col py-2",
       )}
     >
-      {sourceRow}
+      {sourceRow(listReady ? scopedItems.length : undefined)}
       {sourceAvailable && source === "github" ? (
         <InboxGithubListControls
           kind={githubKind}
@@ -870,12 +1012,15 @@ export function InboxView({
             setSplitView(value);
             setDetailOpen(false);
           }}
-          onKindChange={(kind) => {
-            releaseTarget();
-            setGithubListKind(kind);
-            setDetailOpen(false);
-            setDiscussionOpen(false);
-          }}
+          onKindChange={changeKind}
+        />
+      ) : null}
+      {sourceAvailable && isGithubSource ? (
+        <InboxTriageTabs
+          unreadReady={unreadReady}
+          groups={groups}
+          value={quick}
+          onChange={changeQuick}
         />
       ) : null}
       {noSourcesConnected ? null : (
@@ -1148,6 +1293,7 @@ export function InboxView({
       source={source}
       filters={activeFilters}
       defaultGithubScope={defaultGithubScope}
+      onClearQuickFilter={isGithubSource && quick !== "all" ? () => setQuick("all") : undefined}
       onChange={onFiltersChange}
       onLinearTeamsChange={saveHiddenLinearTeamIds}
       onJiraProjectsChange={saveHiddenJiraProjectIds}
@@ -1191,85 +1337,101 @@ export function InboxView({
         {toolNavigation ? <ToolNavigation /> : null}
       </PaneHeader>
       <RemoteActivityNotices inbox />
+      {!messagingSource && !(source === "jira" && jiraView === "board") ? (
+        <InboxOverview
+          sources={sources}
+          metrics={metrics}
+          records={listRecords}
+          actions={listActions}
+          jumpEnabled={!pullRequestsOnly}
+        />
+      ) : null}
       {messagingSource ? (
         <MessagesPanel
           accounts={messaging.accounts}
           provider={messagingSource}
           sourceRow={sourceRow}
+          renderOverview={renderMessages}
         />
       ) : source === "jira" && jiraView === "board" ? (
-        <>
-          <div
-            {...surfaceAttributes(
-              { variant: "page" },
-              "inbox-board-band flex shrink-0 flex-wrap items-center",
-            )}
-          >
-            <div className="min-w-0 max-w-sm flex-1 basis-72">{sourceRow}</div>
-            {toolbarActions}
-          </div>
-          <div
-            className="inbox-jira-layout flex min-h-0 min-w-0 flex-1"
-            data-detail-open={!!boardIssue}
-          >
-            <JiraBoardView
-              revision={refresh}
-              filters={activeFilters}
-              filterTrigger={filterTrigger}
-              selectedIssueId={boardIssue?.id}
-              onSelect={(issue) => {
-                boardIssueOrigin.current =
-                  document.activeElement instanceof HTMLElement ? document.activeElement : null;
-                setBoardIssue(issue);
-              }}
-              onScopeChanged={() => setBoardIssue(null)}
-              onChanged={() => setRefresh((value) => value + 1)}
-              onIssuesLoaded={(issues) => {
-                setBoardFilterItems(issues);
-                setBoardIssue((old) =>
-                  old ? (issues.find((issue) => issue.id === old.id) ?? old) : null,
-                );
-              }}
-            />
-            {boardIssue ? (
-              <aside
+        <JiraBoardView
+          revision={refresh}
+          filters={activeFilters}
+          filterTrigger={filterTrigger}
+          canSummarize={authorized}
+          selectedIssueId={boardIssue?.id}
+          onSelect={openBoardIssue}
+          onScopeChanged={() => setBoardIssue(null)}
+          onChanged={() => setRefresh((value) => value + 1)}
+          onIssuesLoaded={(issues) => {
+            setBoardFilterItems(issues);
+            setBoardIssue((old) =>
+              old ? (issues.find((issue) => issue.id === old.id) ?? old) : null,
+            );
+          }}
+          renderWorkspace={(view, boardRecords, boardMetrics) => (
+            <>
+              <InboxOverview
+                sources={sources}
+                metrics={boardMetrics}
+                actions={[{ id: "list", label: t("List"), open: () => setJiraView("list") }]}
+                records={boardRecords.map((issue) => ({
+                  id: issue.id,
+                  label: issue.identifier + " · " + issue.title,
+                  open: () => openBoardIssue(issue),
+                }))}
+              />
+              <div
                 {...surfaceAttributes(
-                  { frame: "pane", edge: "responsive-start" },
-                  "jira-board-detail",
+                  { variant: "page" },
+                  "inbox-board-band flex shrink-0 flex-wrap items-center",
                 )}
-                aria-label={boardIssue.identifier}
               >
-                <Button
-                  variant="ghost"
-                  type="button"
-                  className="jira-board-detail-close"
-                  autoFocus
-                  onClick={closeBoardIssue}
-                >
-                  <ChevronLeft className="icon-sm" aria-hidden="true" />
-                  {t("Close issue details")}
-                </Button>
-                <InboxDetailBody
-                  item={boardIssue}
-                  cwd={cwd}
-                  projects={projectOptions}
-                  revision={refresh}
-                  relatedSessions={relatedSessionsForInboxItem(boardIssue, sessions)}
-                  onStart={onStart}
-                  repairSessions={repairSessions}
-                  onRepairChecks={onRepairChecks}
-                  onOpenSession={onOpenSession}
-                  onJiraStatusChange={(status) => {
-                    setBoardIssue((current) =>
-                      current?.id === boardIssue.id ? { ...current, ...status } : current,
-                    );
-                    setRefresh((value) => value + 1);
-                  }}
-                />
-              </aside>
-            ) : null}
-          </div>
-        </>
+                <div className="min-w-0 max-w-sm flex-1 basis-72">
+                  {sourceRow(boardRecords.length)}
+                </div>
+                {toolbarActions}
+              </div>
+              <div
+                className="inbox-jira-layout flex min-h-0 min-w-0 flex-1"
+                data-detail-open={!!boardIssue}
+              >
+                {view}
+                {boardIssue ? (
+                  <InboxBoardInspector label={boardIssue.identifier}>
+                    <Button
+                      variant="ghost"
+                      type="button"
+                      className="jira-board-detail-close"
+                      autoFocus
+                      onClick={closeBoardIssue}
+                    >
+                      <ChevronLeft className="icon-sm" aria-hidden="true" />
+                      {t("Close issue details")}
+                    </Button>
+                    <InboxDetailBody
+                      item={boardIssue}
+                      cwd={cwd}
+                      projects={projectOptions}
+                      revision={refresh}
+                      relatedSessions={relatedSessionsForInboxItem(boardIssue, sessions)}
+                      onStart={onStart}
+                      repairSessions={repairSessions}
+                      onRepairChecks={onRepairChecks}
+                      onOpenSession={onOpenSession}
+                      onJiraStatusChange={(status) => {
+                        setBoardIssue((current) =>
+                          current?.id === boardIssue.id ? { ...current, ...status } : current,
+                        );
+                        setRefresh((value) => value + 1);
+                      }}
+                    />
+                  </InboxBoardInspector>
+                ) : null}
+              </div>
+            </>
+          )}
+        />
       ) : (
         <div
           className="inbox-list-detail flex min-h-0 min-w-0 flex-1 p-2 @min-[56rem]/inbox:p-4"

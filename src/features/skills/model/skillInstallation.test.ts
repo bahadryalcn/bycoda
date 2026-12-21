@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
   runMachineCommand: vi.fn(),
   invalidateSkills: vi.fn(),
 }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
+vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => false, invoke: mocks.invoke }));
 vi.mock("../../connections/model/connections", () => ({ remoteRequest: mocks.remoteRequest }));
 vi.mock("../../connections/model/remoteCommands", () => ({
   runMachineCommand: mocks.runMachineCommand,

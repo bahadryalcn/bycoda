@@ -1,1 +1,1 @@
-export { useLockSnapshot } from "../hooks/useGroupLock";
+export { useGroupLock, useLockSnapshot } from "../hooks/useGroupLock";

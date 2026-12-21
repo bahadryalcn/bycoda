@@ -17,6 +17,7 @@ import {
   threadKey,
   threadPreview,
   threadUnread,
+  useThreadSeenRevision,
 } from "../model/messageThreads";
 import type { MessageThread } from "../model/messagingTypes";
 import { MessagingProviderMark } from "./MessagingProviderMark";
@@ -78,6 +79,7 @@ const MessageThreadRow = memo(function MessageThreadRow({
   onSelect: (thread: MessageThread) => void;
 }) {
   const locale = useLocale();
+  useThreadSeenRevision();
   const unread = threadUnread(thread);
   const mail = thread.provider === "email";
   const slack = thread.provider === "slack";

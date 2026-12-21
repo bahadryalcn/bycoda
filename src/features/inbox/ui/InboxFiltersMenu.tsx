@@ -58,6 +58,7 @@ type Props = {
   filters: InboxFilters;
   /** True while GitHub Inbox is using its automatic single-repository default selection. */
   defaultGithubScope?: boolean;
+  onClearQuickFilter?: () => void;
   onChange: (filters: InboxFilters) => void;
   /** Shared with Settings → Inbox → Linear; narrows the fetch, not just the list. */
   onLinearTeamsChange: (ids: string[]) => void;
@@ -133,6 +134,7 @@ export function InboxFiltersMenu({
   source,
   filters,
   defaultGithubScope = false,
+  onClearQuickFilter,
   onChange,
   onLinearTeamsChange,
   onJiraProjectsChange,
@@ -173,6 +175,7 @@ export function InboxFiltersMenu({
     );
   };
   const showClearFilters =
+    !!onClearQuickFilter ||
     hasActiveInboxFilters(
       defaultGithubScope ? { ...filters, hiddenProjects: [] } : filters,
       source,
@@ -208,6 +211,7 @@ export function InboxFiltersMenu({
             type="button"
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => {
+              onClearQuickFilter?.();
               onChange(DEFAULT_INBOX_FILTERS);
               if (teamsActive) onLinearTeamsChange([]);
               if (jiraProjectsActive) onJiraProjectsChange([]);

@@ -1,3 +1,4 @@
+import { Badge } from "../../../shared/ui/Badge";
 import { Text } from "../../../shared/ui/Text";
 import { useEffect, useRef, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { t } from "../../../shared/i18n";
@@ -75,6 +76,7 @@ export function ServerItem({
     clearTimeout(press.current);
     press.current = undefined;
   };
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Cancel the touch hold timer on busy changes and unmount.
   useEffect(() => {
     if (busy) cancelPress();
     return cancelPress;
@@ -82,9 +84,13 @@ export function ServerItem({
   const cards = layout === "cards";
   const group = server.metadata.group ?? "";
   const tags = server.metadata.tags;
-  // Kind (machine vs plain SSH endpoint) is identity: it rides on the glyph, never a text tag;
-  // the status slot only ever carries live connection state.
-  const status = server.machine ? <MachineStatus machine={server.machine} quiet /> : null;
+  const status = server.machine ? (
+    <MachineStatus machine={server.machine} quiet />
+  ) : server.kind === "ssh" ? (
+    <Badge tone="neutral" size="xs">
+      {t("Saved SSH")}
+    </Badge>
+  ) : null;
   const favorite = server.metadata.favorite;
   // The user-chosen color identifies the server; it never implies connection health.
   const identityIcon = <ServerIdentity accent={accent} kind={server.machine ? "host" : "ssh"} />;

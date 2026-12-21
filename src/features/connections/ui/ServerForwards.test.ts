@@ -38,6 +38,7 @@ vi.mock("../model/sshForwards", async (importOriginal) => ({
   stopSshForward: mocks.stop,
   retrySshForwardsNow: mocks.retry,
 }));
+import { useForwardStatuses } from "./useForwardStatuses";
 import { ServerForwards } from "./ServerForwards";
 let root: Root;
 let container: HTMLDivElement;
@@ -421,4 +422,36 @@ it("coalesces events while a read is pending and rejects its stale result", asyn
   await act(async () => resolve([{ id: "s1:r1", connectionId: "s1", state: "running" }]));
   expect(mocks.list).toHaveBeenCalledTimes(2);
   expect(container.textContent).not.toContain("Running");
+});
+
+it("shares a catalog read, coalesces invalidations across profiles and rejects stale results", async () => {
+  let resolve!: (items: unknown[]) => void;
+  mocks.list
+    .mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          resolve = done;
+        }),
+    )
+    .mockRejectedValueOnce(new Error("offline"));
+  function Catalog() {
+    const snapshot = useForwardStatuses(null, true);
+    return createElement(
+      "div",
+      null,
+      snapshot.verified ? String(snapshot.statuses.length) : snapshot.statusError,
+      createElement(ServerForwards, { server, expanded: true, forwardSnapshot: snapshot }),
+    );
+  }
+  await act(async () => root.render(createElement(Catalog)));
+  expect(mocks.list).toHaveBeenCalledOnce();
+  await act(async () => {
+    for (const connectionId of ["s1", "s2"])
+      events.callback?.({ payload: { machine: "local", connectionId } });
+    resolve([{ state: "running", connectionId: "s1" }]);
+  });
+  expect(mocks.list).toHaveBeenCalledTimes(2);
+  expect(container.textContent).toMatch(/^Couldn’t read forwarding status/);
+  await act(async () => root.render(null));
+  expect(events.callback).toBeNull();
 });
