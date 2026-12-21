@@ -1004,16 +1004,21 @@ describe("AgentTranscript collapsed work", () => {
     expect(live).toContain("ping from #general");
   });
 
-  it("folds intermediate narration behind worked-for once the turn settles, while keeping it visible live", () => {
+  it("keeps a mid-turn message visible after the turn settles, folding only the work", () => {
+    // A message written between calls can be the reply to the user's prompt or
+    // a request of them ("don't touch the Mac for 5 minutes"): it must not hide
+    // behind the worked-for trail once the final answer lands.
     const blocks: Block[] = [
       { id: "u1", role: "user", text: "Inspect LocalMedia.tsx" },
+      tool("t0"),
       { id: "n1", role: "assistant", text: "Checking LocalMedia.tsx and Host handlers first." },
       tool("t1"),
       { id: "a1", role: "assistant", text: "Final concise answer." },
     ];
     const settled = render(blocks, false);
     expect(settled).toContain("Final concise answer.");
-    expect(settled).not.toContain("Checking LocalMedia.tsx and Host handlers first.");
+    expect(settled).toContain("Checking LocalMedia.tsx and Host handlers first.");
+    expect(settled).not.toContain("Inspect t1");
 
     const live = render(blocks, true);
     expect(live).toContain("Checking LocalMedia.tsx and Host handlers first.");
