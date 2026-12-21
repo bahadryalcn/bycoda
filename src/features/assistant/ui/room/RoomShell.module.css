@@ -127,3 +127,36 @@
   display: flex;
   justify-content: flex-end;
 }
+
+/* Quick jump & search command modal. */
+.commandDialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-3);
+  min-inline-size: 0;
+  min-block-size: 0;
+}
+.commandList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-3);
+  max-block-size: min(26rem, 60dvh);
+  min-inline-size: 0;
+  min-block-size: 0;
+  overflow-y: auto;
+}
+.commandGroup {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: var(--ui-space-1);
+  min-inline-size: 0;
+  min-block-size: 0;
+}
+.commandRowLabel {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}

@@ -55,7 +55,8 @@ export function prSessionBadgeLabel(
 ): string {
   const status = badgeStatus(pullRequest, t, formatNumber);
   if (!status) return "";
-  return status.checks ? `${status.state.label}, ${status.checks.label}` : status.state.label;
+  const base = status.checks ? `${status.state.label}, ${status.checks.label}` : status.state.label;
+  return pullRequest?.stale ? `${base}, ${t("Out of date")}` : base;
 }
 
 const STATE_MARK = {

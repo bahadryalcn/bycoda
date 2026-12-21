@@ -291,3 +291,106 @@ it("stops repeating environment.describe after AUTO_RECONNECT_OFF when automatic
     vi.unstubAllGlobals();
   }
 });
+
+it("dedupes status checks with concurrent startup describes, ignores focus bounces on unfocused down machines, and reuses fresh reconnect descriptors", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  resetRemoteHealth();
+  const { describeRemoteHost, invalidateRemoteCapabilities, remoteRequest } =
+    await import("./connections");
+  const machine: RemoteMachine = {
+    id: "dedupe-status-host",
+    name: "Remote Mac",
+    endpoint: "ssh://owner@mac",
+    environmentId: "env-dedupe-status",
+    ssh: { target: "owner@mac", remotePort: 3774 },
+  };
+  adoptRemoteMachineInventory([machine]);
+  invalidateRemoteCapabilities(machine.environmentId);
+  let describeCalls = 0;
+  let nextResult: () => Promise<unknown> = async () => ({
+    environmentId: machine.environmentId,
+    name: machine.name,
+    capabilities: ["machine.changes"],
+    providers: ["codex"],
+  });
+  vi.mocked(invoke)
+    .mockReset()
+    .mockImplementation(async (command, args) => {
+      if (
+        command === "remote_request" &&
+        (args as { method?: string }).method === "environment.describe"
+      ) {
+        describeCalls++;
+        return nextResult();
+      }
+    });
+  const root = createRoot(document.createElement("div"));
+  let latestOnline: boolean | undefined;
+  function Probe() {
+    latestOnline = useRemoteMachineOnline(machine.id);
+    return null;
+  }
+  try {
+    // Startup status watcher and concurrent describeRemoteHost share one wire request.
+    const startup = Promise.withResolvers<unknown>();
+    nextResult = () => startup.promise;
+    await act(async () => root.render(createElement(Probe)));
+    const capabilityRead = describeRemoteHost(machine);
+    expect(describeCalls).toBe(1);
+    startup.resolve({
+      environmentId: machine.environmentId,
+      name: machine.name,
+      capabilities: ["machine.changes"],
+      providers: ["codex"],
+    });
+    await act(async () => {
+      await capabilityRead;
+    });
+    expect(describeCalls).toBe(1);
+    expect(latestOnline).toBe(true);
+
+    // Rapid focus bounces within 10s do not trigger duplicate status describes.
+    for (let i = 0; i < 4; i++) {
+      await act(async () => window.dispatchEvent(new Event("focus")));
+      await act(async () => vi.advanceTimersByTimeAsync(1_000));
+    }
+    expect(describeCalls).toBe(1);
+
+    // Machine goes down while unfocused: focus wakes must not re-probe it before its 5 min cadence.
+    nextResult = async () => {
+      throw new Error("SSH connection failed (exit 255, host unreachable)");
+    };
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    expect(describeCalls).toBe(2);
+    expect(latestOnline).toBe(false);
+
+    for (let i = 0; i < 5; i++) {
+      await act(async () => vi.advanceTimersByTimeAsync(20_000));
+      await act(async () => window.dispatchEvent(new Event("focus")));
+    }
+    expect(describeCalls).toBe(2);
+
+    // When a fresh reconnect describe succeeds right before notifyRemoteRecovered, the watcher
+    // reuses that brand-new descriptor instead of issuing a duplicate environment.describe.
+    nextResult = async () => ({
+      environmentId: machine.environmentId,
+      name: machine.name,
+      capabilities: ["machine.changes"],
+      providers: ["codex"],
+    });
+    await act(async () => {
+      await remoteRequest(machine.id, "environment.describe", {}, true);
+      notifyRemoteRecovered(machine.environmentId);
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(describeCalls).toBe(3);
+    expect(latestOnline).toBe(true);
+  } finally {
+    act(() => root.unmount());
+    adoptRemoteMachineInventory([]);
+    resetRemoteHealth();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});

@@ -16,6 +16,7 @@ const STARTUP_WORKSPACE_READS = new Set([
   "stat_files",
   "read_text_file",
   "list_project_files",
+  "find_ignored_file",
   "list_dir",
   "git_history",
   "git_worktrees",

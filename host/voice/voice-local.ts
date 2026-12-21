@@ -1,4 +1,4 @@
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawnOffMainThread, type OffloadedChild } from "../execution/spawn-worker";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import type { DiagnosticLogFields } from "@bycoda/account-contracts";
@@ -153,7 +153,7 @@ export class LocalVoiceService {
   private speech: VoiceSpeechService;
   private runtime: VoiceRuntimeConfig = {};
   private runtimeKey = "";
-  private child?: ChildProcessWithoutNullStreams;
+  private child?: OffloadedChild;
   private loading?: Promise<{ model: string; device: string; turn: boolean }>;
   private leases = new Map<string, number>();
   private requests = new Map<
@@ -494,6 +494,7 @@ export class LocalVoiceService {
         ? this.ensureWorker()
         : measure("voice.local.start.worker", () => this.ensureWorker()),
     );
+    const loading = this.loading;
     const loadSpeech = () =>
       timeStartPhase(phases, "speech", () =>
         this.speech.started
@@ -510,6 +511,8 @@ export class LocalVoiceService {
       if (needsSpeech) await loadSpeech();
       return info;
     } catch (error) {
+      // A cancelled launch can report its close after the next launch began.
+      if (this.loading && this.loading !== loading) throw error;
       this.forgetRuntime();
       // A reply voice that failed to start is not kept for the next call.
       if (!this.speech.started) this.adoptedSpeech = undefined;
@@ -609,7 +612,7 @@ export class LocalVoiceService {
       }, LOCAL_REQUEST_TIMEOUT_MS);
       this.requests.set(id, { resolve, reject, timer });
       this.watchWorker(child, false);
-      child.stdin.write(JSON.stringify({ id, ...data }) + "\n", (error) => {
+      child.stdin!.write(JSON.stringify({ id, ...data }) + "\n", (error) => {
         if (!error) return;
         // A dead pipe also raises the stdin 'error' event, which restarts the worker.
         const pending = this.requests.get(id);
@@ -630,7 +633,7 @@ export class LocalVoiceService {
    * Arms (or with `restart`, re-arms after proof of life) the hung-worker deadline while the
    * worker owes replies. A stale worker never closes its replacement.
    */
-  private watchWorker(child: ChildProcessWithoutNullStreams, restart: boolean) {
+  private watchWorker(child: OffloadedChild, restart: boolean) {
     if (restart && this.watchdog) {
       clearTimeout(this.watchdog);
       this.watchdog = undefined;
@@ -663,9 +666,9 @@ export class LocalVoiceService {
       : ["-u", "-c", localVoicePython];
     this.loading = new Promise<{ model: string; device: string; turn: boolean }>(
       (resolve, reject) => {
-        const child = (this.child = spawn(command, args, {
+        const child = (this.child = spawnOffMainThread(command, args, {
           windowsHide: true,
-          stdio: ["pipe", "pipe", "pipe"],
+          stderr: "drain",
           env: {
             ...process.env,
             PYTHONIOENCODING: "utf-8",
@@ -678,8 +681,7 @@ export class LocalVoiceService {
           // A replaced worker's timer must not tear down its successor and the new leases.
           if (this.child === child) this.close();
         }, 45_000);
-        child.stderr.on("data", () => {}); // Never forward Python paths or diagnostics into transcripts.
-        createInterface({ input: child.stdout }).on("line", (line) => {
+        createInterface({ input: child.stdout! }).on("line", (line) => {
           // Output of a closed or replaced worker is not this worker's protocol.
           if (this.child !== child || line.length > 32000) return;
           let message: Record<string, unknown>;
@@ -737,6 +739,10 @@ export class LocalVoiceService {
         });
         const failed = () => {
           clearTimeout(timer);
+          if (this.child !== child) {
+            reject(new Error("Local voice disconnected."));
+            return;
+          }
           reject(
             new Error(
               gguf
@@ -744,12 +750,14 @@ export class LocalVoiceService {
                 : "Local voice needs Python, faster-whisper and a cached Whisper model on this computer.",
             ),
           );
-          if (this.child === child) this.close();
+          this.close();
         };
         child.on("error", failed);
         child.on("exit", failed);
+        // A launch cancelled while queued closes without a process exit.
+        child.on("close", failed);
         // A dead worker pipe (EPIPE) must fail pending requests instead of crashing the Host.
-        child.stdin.on("error", failed);
+        child.stdin!.on("error", failed);
       },
     );
     return this.loading;

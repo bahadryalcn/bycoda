@@ -5,14 +5,13 @@ import { Popover } from "../../../shared/ui/Popover";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { TextField } from "../../../shared/ui/TextField";
 
-/** Search, project and status in one popover with a single reset. */
+/** Search and project filters share one reset with the overview status tiles. */
 export function AutomationFilter({
   query,
   status,
   project,
   projects,
   onQueryChange,
-  onStatusChange,
   onProjectChange,
   onReset,
 }: {
@@ -21,9 +20,8 @@ export function AutomationFilter({
   project: string;
   projects: ReadonlyMap<string, string>;
   onQueryChange: (query: string) => void;
-  onStatusChange: (status: string) => void;
   onProjectChange: (project: string) => void;
-  onReset: () => void;
+  onReset?: () => void;
 }) {
   useLocale();
   const [open, setOpen] = useState(false);
@@ -72,19 +70,6 @@ export function AutomationFilter({
               onChange={onProjectChange}
             />
           ) : null}
-          <SearchableSelect
-            hideLabel
-            label={t("Status")}
-            value={status}
-            searchable={false}
-            options={[
-              { value: "all", label: t("All") },
-              { value: "active", label: t("Active") },
-              { value: "paused", label: t("Paused") },
-              { value: "attention", label: t("Needs attention") },
-            ]}
-            onChange={onStatusChange}
-          />
         </Popover>
       ) : null}
     </>

@@ -8,6 +8,9 @@ import { ToolDiffPreview } from "../../../src/features/sessions/ui/ToolDiffPrevi
 import { UserTextPreview } from "../../../src/features/sessions/ui/UserTextPreview";
 import { UserLinkPreview } from "../../../src/features/sessions/ui/UserLinkPreview";
 import { mockIPC } from "@tauri-apps/api/mocks";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { pullRequestKeys } from "../../../src/features/pull-requests/public/panel";
+import { fixturePullRequestDetail } from "../support/pullRequestHost";
 import type { Attachment } from "../../../src/features/sessions/model/session";
 import { parseStandaloneHttpUrl } from "../../../src/features/sessions/model/userHttpLink";
 import "../../../src/styles/index.css";
@@ -442,6 +445,29 @@ function BrowserAnnotationFixture() {
   );
 }
 
+function StalePullRequestFixture() {
+  const [client] = useState(() => {
+    const queryClient = new QueryClient();
+    const snapshot = fixturePullRequestDetail({
+      repo: "acme/widgets",
+      number: 73,
+      title: "Fixture review",
+      headSha: "a".repeat(40),
+      checks: [{ name: "build", status: "success" }],
+    });
+    queryClient.setQueryData(pullRequestKeys.part("/fixture", "snapshot", snapshot.ref), {
+      ...snapshot,
+      stale: true,
+    });
+    return queryClient;
+  });
+  return (
+    <QueryClientProvider client={client}>
+      <WorkItemAvatarFixture />
+    </QueryClientProvider>
+  );
+}
+
 function WorkItemAvatarFixture() {
   const avatar =
     "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Crect width='24' height='24' fill='%23aa5577'/%3E%3C/svg%3E";
@@ -499,6 +525,8 @@ function WorkItemAvatarFixture() {
 createRoot(document.getElementById("root")!).render(
   new URLSearchParams(location.search).has("annotation-chip") ? (
     <BrowserAnnotationFixture />
+  ) : new URLSearchParams(location.search).has("stale-pull-request") ? (
+    <StalePullRequestFixture />
   ) : new URLSearchParams(location.search).has("work-item-avatar") ? (
     <WorkItemAvatarFixture />
   ) : new URLSearchParams(location.search).has("attachment-surfaces") ? (

@@ -8,7 +8,9 @@ import { assertDomainAuthority, type HostDomainContext } from "../context";
 
 export interface ModelsPorts {
   read(projectId: unknown, progressive: boolean, refresh: boolean): Promise<object>;
-  accounts(): Promise<
+  accounts(
+    onPending?: (provider: "codex" | "claude") => void,
+  ): Promise<
     Partial<
       Record<
         "codex" | "claude" | "grok" | "antigravity",
@@ -34,7 +36,10 @@ export function createModelsService(ports: ModelsPorts) {
     ) {
       await assertDomainAuthority(context);
       const params = options.legacy ? raw : ModelsListParamsSchema.parse(raw);
-      const accounts = await ports.accounts();
+      const checking = new Set<"codex" | "claude">();
+      const accounts = await ports.accounts(
+        params.progressive === true ? (provider) => checking.add(provider) : undefined,
+      );
       await assertDomainAuthority(context);
       // A failed settings read rejects the list: serving the catalog unfiltered would show
       // models the owner turned off as selectable. `undefined` still means "never published".
@@ -50,13 +55,19 @@ export function createModelsService(ports: ModelsPorts) {
       const filtered = withoutProviders(applyDisabledModels(catalog, disabled), off) as Partial<
         z.infer<typeof ModelsListResultSchema>
       >;
+      const waiting = [...checking].filter(
+        (provider) => !off.has(provider) && ports.providers.includes(provider),
+      );
       // Discovery uses the Host default profile. Other signed-in profiles do not
-      // authorize reusing a snapshot from a default account that signed out.
-      const defaultCodexSignedOut =
+      // authorize reusing a snapshot while its default account is unverified or signed out.
+      const defaultCodexUnavailable =
         accounts.codex && !accounts.codex.some((account) => account.id === "default");
       return {
         ...filtered,
-        ...(defaultCodexSignedOut && filtered.models?.codex
+        ...(waiting.length
+          ? { pending: [...new Set([...(filtered.pending ?? []), ...waiting])] }
+          : {}),
+        ...(defaultCodexUnavailable && filtered.models?.codex
           ? { models: { ...filtered.models, codex: [] } }
           : {}),
         accounts: Object.fromEntries(

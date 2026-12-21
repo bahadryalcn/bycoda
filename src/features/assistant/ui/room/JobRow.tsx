@@ -1,4 +1,4 @@
-import { textAttributes } from "../../../../shared/ui/Text";
+import { Text, textAttributes } from "../../../../shared/ui/Text";
 import { useState } from "react";
 import type { AssistantJob } from "../../../../shared/model/host-contracts/assistant";
 import { t } from "../../../../shared/i18n";
@@ -9,7 +9,7 @@ import {
   InlineMoreAction,
   InlineTextAction,
 } from "../../../../shared/ui/ActionHost";
-import { Tooltip } from "../../../../shared/ui/Tooltip";
+import { Badge } from "../../../../shared/ui/Badge";
 import { Button } from "../../../../shared/ui/Button";
 import { Checkbox } from "../../../../shared/ui/Checkbox";
 import { DropdownMenu } from "../../../../shared/ui/DropdownMenu";
@@ -117,6 +117,8 @@ export function JobRow({
   const canToggle = !isFinished && !job.awaitingOwnerRestart && !job.pendingTaskDeletion;
   const caption = [jobStatusLabel(job), total > 0 ? `${done}/${total}` : ""].filter(Boolean);
   const running = job.status === "running";
+  const highPriority = job.kind !== "quick" && job.priority === "high";
+  const sessionCount = job.sessionIds.length;
   return (
     <div {...actionHostAttributes({ selected }, styles.row)}>
       <Checkbox
@@ -150,18 +152,16 @@ export function JobRow({
           >
             {job.title}
           </Button>
-          {projectName && (
-            <Tooltip asChild label={projectName}>
-              <span role="img" aria-label={t("Project: {p0}", { p0: projectName })}>
-                <Folder className="icon-sm" />
-              </span>
-            </Tooltip>
+          {highPriority && (
+            <Badge size="xs" tone="warning" label={`${t("Priority")}: ${t("High")}`}>
+              {t("High")}
+            </Badge>
           )}
         </div>
         <div
           {...textAttributes(
             { size: "caption", tone: "secondary", leading: "inherit" },
-            styles.progressLine,
+            `${styles.progressLine} flex-wrap`,
           )}
         >
           {running && total > 0 && (
@@ -177,6 +177,21 @@ export function JobRow({
             </div>
           )}
           <span>{caption.join(" · ")}</span>
+          {projectName && (
+            <span className="inline-flex items-center gap-1 min-w-0">
+              <Folder className="icon-xs shrink-0" aria-hidden />
+              <Text as="span" size="caption" tone="secondary" leading="inherit" truncate>
+                {projectName}
+              </Text>
+            </span>
+          )}
+          {sessionCount > 0 && (
+            <Badge size="xs" tone="neutral">
+              {sessionCount === 1
+                ? t("{p0} session", { p0: 1 })
+                : t("{p0} sessions", { p0: sessionCount })}
+            </Badge>
+          )}
         </div>
         {job.dispatchState === "unknown" && (
           <InlineError>

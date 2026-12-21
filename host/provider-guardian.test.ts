@@ -1,3 +1,4 @@
+import { tracingChannel } from "node:diagnostics_channel";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -386,4 +387,29 @@ native("reports the failing step and OS error when the provider cannot be starte
   await expect(child.started).rejects.toThrow(
     /startup failed: spawn-failed \(CreateProcess: NotFound, os error 2\)/,
   );
+});
+
+it("spawns NativeGuardianChild off the main thread with zero main-thread spawn events", async () => {
+  const spawns = tracingChannel("child_process.spawn");
+  let mainThreadSpawns = 0;
+  const onStart = () => {
+    mainThreadSpawns++;
+  };
+  spawns.start.subscribe(onStart);
+  try {
+    const child = new NativeGuardianChild("bycoda-nonexistent-guardian-for-worker-test", {
+      command: process.execPath,
+      args: [],
+      cwd: tmpdir(),
+      env: {},
+    });
+    const closing = closed(child);
+    await child.processSpawned;
+    await expect(child.started).rejects.toThrow();
+    await expect(child.retirement).rejects.toThrow();
+    await closing;
+    expect(mainThreadSpawns).toBe(0);
+  } finally {
+    spawns.start.unsubscribe(onStart);
+  }
 });

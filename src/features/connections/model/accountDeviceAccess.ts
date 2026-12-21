@@ -5,6 +5,7 @@ import { truncateGraphemes } from "../../../shared/lib/text/truncate";
 import { describeRemoteHost, remoteRequest } from "./connections";
 import { readPairedDevices } from "./pairedDevices";
 import type { RemoteMachine } from "./protocol";
+import { remoteBackoffDelay } from "./remotePollingPolicy";
 
 export const accountDeviceAccess = createStoredSetting<string>({
   key: "bycoda.connections.accountDeviceAccess",
@@ -24,6 +25,7 @@ export function startAccountDeviceAccess(
   onError: (error: unknown) => void,
 ) {
   let stopped = false;
+  let failures = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const api = accountApi();
   const params = { id: deviceId };
@@ -81,16 +83,23 @@ export function startAccountDeviceAccess(
 
   function run() {
     syncLane = syncLane
-      .then(sync)
+      .then(async () => {
+        await sync();
+        failures = 0;
+      })
       .catch((error: unknown) => {
         if (error instanceof AccountApiError && error.status === 404) {
           stopped = true;
           return;
         }
+        failures = Math.min(4, failures + 1);
         onError(error);
       })
       .finally(() => {
-        if (!stopped && (enabled() || disabled())) timer = setTimeout(run, 15_000);
+        if (!stopped && (enabled() || disabled())) {
+          const delay = failures > 0 ? Math.max(15_000, remoteBackoffDelay(failures)) : 15_000;
+          timer = setTimeout(run, delay);
+        }
       });
   }
   run();

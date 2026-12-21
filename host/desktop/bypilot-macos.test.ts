@@ -776,7 +776,12 @@ describe("ByPilotMacosWorker extended capabilities", () => {
 
     // Full scan deduplicates Safari (from /Applications) & Notes (from /System/Applications)
     // and never recurses into Safari.app/Contents
-    const allApps = await pilot.listApps();
+    const [allApps, safari] = await Promise.all([
+      pilot.listApps(),
+      pilot.listApps({ query: "safari" }),
+    ]);
+    expect(safari.map((app) => app.name)).toEqual(["Safari"]);
+    expect(readDir.mock.calls.filter(([path]) => path === "/Applications")).toHaveLength(1);
     expect(allApps).toContainEqual({
       name: "Terminal",
       path: "/System/Applications/Utilities/Terminal.app",
@@ -789,12 +794,21 @@ describe("ByPilotMacosWorker extended capabilities", () => {
     expect(() => DesktopControlResponseSchema.parse({ apps: allApps })).not.toThrow();
 
     // Query ranking: exact ("Term") > prefix ("Terminal", "Termius") > substring ("iTerm")
+    const callsAfterFirstScan = readDir.mock.calls.length;
     const termApps = await pilot.listApps({ query: "term" });
     expect(termApps.map((a) => a.name)).toEqual(["Term", "Terminal", "Termius", "iTerm"]);
+    // Subsequent queries within 60s reuse the cached app list with zero extra filesystem scans
+    expect(readDir.mock.calls.length).toBe(callsAfterFirstScan);
 
     // Limit cap
     const capped = await pilot.listApps({ query: "term", limit: 2 });
     expect(capped.map((a) => a.name)).toEqual(["Term", "Terminal"]);
+    expect(readDir.mock.calls.length).toBe(callsAfterFirstScan);
+
+    // close() clears the cache so the next listApps rescans
+    pilot.close();
+    await pilot.listApps({ query: "safari" });
+    expect(readDir.mock.calls.length).toBeGreaterThan(callsAfterFirstScan);
 
     // Validation
     await expect(pilot.listApps({ limit: 0 })).rejects.toThrow(/limit/i);
@@ -806,7 +820,7 @@ describe("ByPilotMacosWorker extended capabilities", () => {
     const calls: { file: string; args: string[]; timeoutMs?: number }[] = [];
     const exec = vi.fn<ByPilotMacosExec>(async (file, args, options) => {
       calls.push({ file, args, timeoutMs: options?.timeoutMs });
-      if (args[0] === "-name") {
+      if (args[1] === "-name") {
         return {
           stdout: [
             "/Users/alice/Desktop/report-old.pdf",
@@ -814,10 +828,10 @@ describe("ByPilotMacosWorker extended capabilities", () => {
             "/Users/alice/Documents/report-folder",
             "/Users/alice/Desktop/report-old.pdf", // duplicate
             "/Users/alice/Documents/disappeared.pdf",
-          ].join("\n"),
+          ].join("\0"),
         };
       }
-      return { stdout: "/Users/alice/Projects/report-custom.md\n" };
+      return { stdout: "/Users/alice/Projects/report-custom.md\0" };
     });
 
     const statsByPath: Record<
@@ -859,7 +873,12 @@ describe("ByPilotMacosWorker extended capabilities", () => {
       return found;
     });
 
-    const pilot = createByPilotMacos({ exec, statPath, homeDir: "/Users/alice" });
+    const pilot = createByPilotMacos({
+      exec,
+      statPath,
+      readDir: async () => [],
+      homeDir: "/Users/alice",
+    });
 
     // Validation before spawning mdfind
     await expect(pilot.findFiles({ query: "   " })).rejects.toThrow(/query/i);
@@ -876,8 +895,8 @@ describe("ByPilotMacosWorker extended capabilities", () => {
 
     // Whole-computer Spotlight search when folder is omitted
     const results = await pilot.findFiles({ query: "report", limit: 10 });
-    expect(calls.map((c) => c.args)).toEqual([["-name", "report"]]);
-    expect(calls.every((c) => c.file === "/usr/bin/mdfind" && c.timeoutMs === 10_000)).toBe(true);
+    expect(calls.map((c) => c.args)).toEqual([["-0", "-name", "report"]]);
+    expect(calls.every((c) => c.file === "/usr/bin/mdfind" && c.timeoutMs === 2_500)).toBe(true);
     expect(results).toEqual([
       {
         name: "report-new.pdf",
@@ -910,6 +929,33 @@ describe("ByPilotMacosWorker extended capabilities", () => {
     });
     expect(scoped).toHaveLength(1);
     expect(scoped[0].name).toBe("report-custom.md");
+  });
+
+  it("finds a file beyond 8000 entries when Spotlight is unavailable without traversing symlinks", async () => {
+    const root = "/Users/alice/Projects";
+    const dir = (name: string) => ({ name, isDirectory: () => true });
+    const file = (name: string) => ({ name, isDirectory: () => false });
+    const entries = Array.from({ length: 8200 }, (_, i) => file("note-" + i));
+    const readDir = vi.fn<ByPilotMacosReadDirFn>(async (path) => {
+      if (path === root)
+        return [...entries, dir("nested"), { ...dir("link"), isSymbolicLink: () => true }];
+      if (path === root + "/nested") return [file("report.md")];
+      throw new Error("Unexpected read");
+    });
+    const worker = createByPilotMacos({
+      exec: async () => {
+        throw new Error("Spotlight unavailable");
+      },
+      readDir,
+      statPath: async (path) => ({
+        isDirectory: () => path === root,
+        isFile: () => path.endsWith(".md"),
+      }),
+    });
+    expect(await worker.findFiles({ query: "report", folder: root })).toEqual([
+      { name: "report.md", kind: "file", path: root + "/nested/report.md" },
+    ]);
+    expect(readDir.mock.calls.map(([path]) => path)).toEqual([root, root + "/nested"]);
   });
 
   it("lists monitors from NSScreen.screens with Cocoa-to-CG conversion and primary flag", async () => {

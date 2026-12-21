@@ -24,7 +24,7 @@ export async function quickWorkspaceLaunch(
     return { workspaceMode: "worktree", worktreeBase: choice.base || "HEAD" };
   }
   if (choice.tree && choice.cwd) {
-    const listed = await listWorktrees(choice.cwd);
+    const listed = await listWorktrees(choice.cwd, { light: true });
     const tree = listed.worktrees.find(
       (tree) => !tree.missing && pathKey(tree.path) === pathKey(choice.tree!.path),
     );

@@ -16,6 +16,7 @@ import {
   settingsMachine,
   type MachineLimits,
 } from "../../../tasks/public/hostSettings";
+import { setupCatalogQuery } from "../../model/smartSetupCatalog";
 import { useOrderDraft, useOrderSettings } from "./useOrderDraft";
 
 vi.mock("../../../connections/public/connections", () => ({ remoteRequest: vi.fn() }));
@@ -103,6 +104,20 @@ afterEach(async () => {
   client.clear();
 });
 
+it("keeps partial editor catalogs separate from the complete catalog for Smart Setup", async () => {
+  await mount();
+  expect(remoteRequest).toHaveBeenCalledWith(machine.id, "models.list", { progressive: true });
+  client.setQueryData(setupCatalogQuery(machine.id, "progressive").queryKey, {
+    models: {},
+    errors: {},
+    pending: ["codex"],
+  });
+  vi.mocked(remoteRequest).mockResolvedValueOnce({ models: {}, errors: {} });
+  const catalog = await client.fetchQuery(setupCatalogQuery(machine.id));
+  expect(remoteRequest).toHaveBeenCalledWith(machine.id, "models.list", {});
+  expect(catalog.pending).toBeUndefined();
+});
+
 it("lets routing save while the work limits read is unavailable", async () => {
   vi.mocked(listMachineLimits).mockRejectedValue(new Error("Limits unavailable"));
   await mount();
@@ -123,7 +138,7 @@ it("saves edits with a persisted unavailable model and rejects a newly selected 
     unknownLimit: "use" as const,
   };
   hostState.entries = [unavailable];
-  client.setQueryData(["model-routing-setup-catalog", machine.id], {
+  client.setQueryData(setupCatalogQuery(machine.id, "progressive").queryKey, {
     models: { antigravity: [{ id: "antigravity:gemini", name: "Gemini" }] },
   });
   await mount();

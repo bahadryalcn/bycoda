@@ -16,16 +16,21 @@ export const MINIMUM_BYKIT_MCP_VERSION = "0.4.9";
 
 /** First bykit release that ships `bykit mcp --cwd <PATH>` for explicit worktree binding. */
 export const MINIMUM_BYKIT_MCP_CWD_VERSION = "0.4.11";
+const MINIMUM_BYKIT_BATCH_ONLY_VERSION = "0.4.20";
+
+type McpPrefix = ["mcp"] | ["mcp", "--batch-only"];
 
 export type BykitMcpLaunch = {
   command: string;
-  args: ["mcp"] | ["mcp", "--cwd", string];
+  args: McpPrefix | [...McpPrefix, "--cwd", string];
 };
 
 export interface ResolveBykitMcpOptions extends ResolveBykitBinaryOptions {
   /** Session workspace directory to bind via `bykit mcp --cwd <PATH>` when supported. */
   cwd?: string;
   harness?: string;
+  /** Delegated sessions use the compact read-only schema when available. */
+  child?: boolean;
   providerAccountId?: string;
   home?: string;
 }
@@ -95,8 +100,8 @@ export async function resolveBykitMcpLaunch(
     compareBykitVersions(verified.version, MINIMUM_BYKIT_MCP_CWD_VERSION) >= 0
       ? await validDirectory(options?.cwd)
       : undefined;
-  return {
-    command: verified.path,
-    args: cwd ? ["mcp", "--cwd", cwd] : ["mcp"],
-  };
+  const compact =
+    options?.child && compareBykitVersions(verified.version, MINIMUM_BYKIT_BATCH_ONLY_VERSION) >= 0;
+  const prefix: McpPrefix = compact ? ["mcp", "--batch-only"] : ["mcp"];
+  return { command: verified.path, args: cwd ? [...prefix, "--cwd", cwd] : prefix };
 }

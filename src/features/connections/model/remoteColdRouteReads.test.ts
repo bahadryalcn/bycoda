@@ -18,6 +18,7 @@ const coldReads = [
   ["workspace.run", { command: "read_file_info", args: { path: "/srv/a" } }],
   ["workspace.run", { command: "read_text_file", args: { path: "/srv/a" } }],
   ["workspace.run", { command: "list_project_files", args: { cwd: "/srv" } }],
+  ["workspace.run", { command: "find_ignored_file", args: { cwd: "/srv", hint: "a.txt" } }],
   ["workspace.run", { command: "list_dir", args: { path: "/srv" } }],
   ["workspace.run", { command: "git_history", args: { cwd: "/srv" } }],
   ["workspace.run", { command: "git_worktrees", args: { cwd: "/srv" } }],

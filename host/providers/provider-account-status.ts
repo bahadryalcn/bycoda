@@ -3,7 +3,7 @@ import type { HostProviderAccountCatalog } from "./provider-accounts";
 
 type ProbeStatus = "signedIn" | "signedOut" | "unknown";
 type Probed = "claude" | "codex";
-export type CatalogAccountStatus = "ready" | "signed-out" | "unknown";
+export type CatalogAccountStatus = "ready" | "signed-out" | "unknown" | "pending";
 
 const PROBED: readonly Probed[] = ["claude", "codex"];
 const FRESH_MS = 5 * 60_000;
@@ -14,6 +14,7 @@ type Entry = {
   status?: Exclude<ProbeStatus, "unknown">;
   checkedAt?: number;
   pending?: Promise<void>;
+  previewed?: boolean;
 };
 
 /**
@@ -25,7 +26,7 @@ export function createProviderAccountStatusCache(deps: {
   probe(provider: Probed, accountId: string): Promise<ProbeStatus>;
   now?: () => number;
   firstReadWaitMs?: number;
-  /** Called when a probe changes a definitive sign-in status (including the first one). */
+  /** Called when a definitive status changes or a previewed first probe settles. */
   onChange?: () => void;
 }) {
   const now = deps.now ?? monotonicNow;
@@ -48,7 +49,8 @@ export function createProviderAccountStatusCache(deps: {
     entry.pending = new Promise<void>((resolve) => {
       queue.push(async () => {
         const status = await deps.probe(provider, id).catch((): ProbeStatus => "unknown");
-        const changed = status !== "unknown" && entry.status !== status;
+        const changed = entry.previewed || (status !== "unknown" && entry.status !== status);
+        entry.previewed = false;
         if (status !== "unknown") entry.status = status;
         entry.checkedAt = now();
         entry.pending = undefined;
@@ -67,7 +69,10 @@ export function createProviderAccountStatusCache(deps: {
   };
 
   return {
-    async read(catalog: HostProviderAccountCatalog): Promise<Map<string, CatalogAccountStatus>> {
+    async read(
+      catalog: HostProviderAccountCatalog,
+      onPending?: (provider: Probed) => void,
+    ): Promise<Map<string, CatalogAccountStatus>> {
       const firstReads: Promise<void>[] = [];
       for (const provider of PROBED)
         for (const account of catalog[provider] ?? []) {
@@ -78,7 +83,13 @@ export function createProviderAccountStatusCache(deps: {
             entry.checkedAt === undefined || elapsedSince(entry.checkedAt, now()) >= FRESH_MS;
           const pending =
             entry.pending ?? (stale ? refresh(provider, account.id, entry) : undefined);
-          if (pending && entry.status === undefined) firstReads.push(pending);
+          if (pending && entry.status === undefined) {
+            if (!onPending) firstReads.push(pending);
+            else if (entry.checkedAt === undefined) {
+              entry.previewed = true;
+              onPending(provider);
+            }
+          }
         }
       if (firstReads.length) {
         let timer: ReturnType<typeof setTimeout> | undefined;
@@ -94,11 +105,13 @@ export function createProviderAccountStatusCache(deps: {
       for (const [key, entry] of entries)
         result.set(
           key,
-          entry.status === "signedIn"
-            ? "ready"
-            : entry.status === "signedOut"
-              ? "signed-out"
-              : "unknown",
+          onPending && entry.previewed
+            ? "pending"
+            : entry.status === "signedIn"
+              ? "ready"
+              : entry.status === "signedOut"
+                ? "signed-out"
+                : "unknown",
         );
       return result;
     },
@@ -123,7 +136,9 @@ export function withProviderAccountStatus<T extends HostProviderAccountCatalog>(
         ...account,
         status: statuses.get(`${provider}\n${account.id}`) ?? "unknown",
       }))
-      .filter((account) => account.status !== "signed-out") as never;
+      .filter(
+        (account) => account.status !== "signed-out" && account.status !== "pending",
+      ) as never;
   }
   return result;
 }

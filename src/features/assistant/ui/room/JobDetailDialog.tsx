@@ -3,11 +3,13 @@ import { Text } from "../../../../shared/ui/Text";
 import { useState } from "react";
 import type {
   AssistantJob,
+  AssistantJobPriority,
   AssistantNote,
 } from "../../../../shared/model/host-contracts/assistant";
 import { formatNumber, t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
 import { ClampText } from "../../../../shared/ui/ClampText";
+import { CopyButton } from "../../../../shared/ui/CopyButton";
 import { DescriptionItem, DescriptionList } from "../../../../shared/ui/DescriptionList";
 import { SectionLabel } from "../../../../shared/ui/SectionLabel";
 import { Disclosure } from "../../../../shared/ui/Disclosure";
@@ -17,6 +19,7 @@ import { Timestamp } from "../../../../shared/ui/Timestamp";
 import { Sheet } from "../../../../shared/ui/Sheet";
 import { Tab, TabList, TabPanel, Tabs } from "../../../../shared/ui/Tabs";
 import { InlineError } from "../../../../shared/ui/InlineError";
+import { ExternalLink, Pause, Play, Square } from "../../../../shared/ui/icons";
 import { assistantJobProjectIds, assistantJobVisible } from "../../model/assistantJobs";
 import { AssistantQuickAutomationFields } from "../AssistantQuickAutomationFields";
 import { captureAssistantHostRead } from "../../model/assistantHostRead";
@@ -27,28 +30,44 @@ import { useAssistantRoom } from "./assistantRoomContext";
 import { JobDetailActivity } from "./JobDetailActivity";
 import { JobDetailNotes } from "./JobDetailNotes";
 
-const priorityLabel = (priority: "low" | "normal" | "high") =>
+const JOB_INSPECTOR_RESIZE = { min: 420, max: 820, defaultSize: 560 };
+
+const priorityLabel = (priority: AssistantJobPriority) =>
   priority === "low" ? t("Low") : priority === "high" ? t("High") : t("Normal");
 
-/** Job details as a compact end sheet: header, request, meta, then Activity and Notes. */
+const priorityTone = (priority: AssistantJobPriority) =>
+  priority === "high" ? ("warning" as const) : ("neutral" as const);
+
+const sessionCountLabel = (count: number) =>
+  count === 1 ? t("{p0} session", { p0: 1 }) : t("{p0} sessions", { p0: count });
+
+/** Job details as a resizable end inspector sheet: header actions, status strip, summary, Activity and Notes. */
 export function JobDetailDialog() {
   const room = useAssistantRoom();
-  const { snapshot, setDetail, openJob } = room;
+  const { snapshot, setDetail, openJob, jobEdit, confirm } = room;
   if (!openJob) return null;
   return (
     <Sheet
+      modal={false}
+      side="end"
+      size="md"
+      resizable={JOB_INSPECTOR_RESIZE}
+      dismissOnOutside={!jobEdit && !confirm}
       title={openJob.title}
       context={t("Job details")}
       onClose={() => setDetail(null)}
-      side="end"
-      size="sm"
-      headerBelow={
-        <div className={styles.sheetStatus}>
-          <Badge tone={jobStatusTone(openJob)} size="sm">
-            {jobStatusLabel(openJob)}
-          </Badge>
-        </div>
+      headerActions={
+        <CopyButton
+          iconOnly
+          size="sm"
+          variant="ghost"
+          text={openJob.id}
+          label={t("Copy job ID")}
+          tooltip={t("Copy job ID")}
+          resetKeys={[openJob.id]}
+        />
       }
+      headerBelow={<JobInspectorHeaderStrip job={openJob} />}
       footer={
         openJob.kind !== "quick" ? (
           <ModalActions>
@@ -59,6 +78,94 @@ export function JobDetailDialog() {
     >
       <JobDetailBody key={openJob.id} job={openJob} notes={snapshot?.notes ?? []} />
     </Sheet>
+  );
+}
+
+function canReviewJobTasks(job: AssistantJob, hasHandler: boolean) {
+  return Boolean(
+    hasHandler &&
+    job.kind !== "quick" &&
+    job.epicId &&
+    (job.awaitingOwnerRestart || job.taskIds.length > 0),
+  );
+}
+
+function JobInspectorHeaderStrip({ job }: { job: AssistantJob }) {
+  const room = useAssistantRoom();
+  const { environmentId, pending, props, control, reviewJobTasks } = room;
+  const isFinished = finished(job);
+  const canToggle = !isFinished && !job.awaitingOwnerRestart && !job.pendingTaskDeletion;
+  const canStop = !isFinished && !job.pendingTaskDeletion;
+  const canReview = canReviewJobTasks(job, Boolean(props.onReviewJobTasks));
+  const priority = job.kind === "quick" ? null : (job.priority ?? "normal");
+  const disconnectedReason = !environmentId
+    ? t("The assistant's computer is not connected.")
+    : undefined;
+  return (
+    <div className={`${styles.sheetStatus} justify-between`}>
+      <div className="flex flex-wrap items-center gap-2 min-w-0">
+        <Badge tone={jobStatusTone(job)} size="sm">
+          {jobStatusLabel(job)}
+        </Badge>
+        {priority && (
+          <Badge tone={priorityTone(priority)} size="sm">
+            {t("Priority")}: {priorityLabel(priority)}
+          </Badge>
+        )}
+      </div>
+      {(canToggle || canStop || canReview) && (
+        <div className="flex flex-wrap items-center gap-1 min-w-0">
+          {canToggle && (
+            <Button
+              variant="ghost"
+              size="xs"
+              startIcon={
+                job.status === "paused" ? (
+                  <Play className="icon-sm" aria-hidden />
+                ) : (
+                  <Pause className="icon-sm" aria-hidden />
+                )
+              }
+              loading={
+                pending?.key === job.id &&
+                pending.label === (job.status === "paused" ? t("Resuming…") : t("Pausing…"))
+              }
+              disabled={!!pending || !environmentId}
+              disabledReason={disconnectedReason}
+              onClick={() => control(job, job.status === "paused" ? "resume" : "pause")}
+            >
+              {job.status === "paused" ? t("Resume") : t("Pause")}
+            </Button>
+          )}
+          {canStop && (
+            <Button
+              variant="ghost"
+              tone="danger"
+              size="xs"
+              startIcon={<Square className="icon-sm" aria-hidden />}
+              loading={pending?.key === job.id && pending.label === t("Stopping…")}
+              disabled={!!pending || !environmentId}
+              disabledReason={disconnectedReason}
+              onClick={() => control(job, "stop")}
+            >
+              {t("Stop")}
+            </Button>
+          )}
+          {canReview && (
+            <Button
+              variant="ghost"
+              size="xs"
+              loading={pending?.key === `tasks:${job.id}`}
+              disabled={!!pending || !environmentId}
+              disabledReason={disconnectedReason}
+              onClick={() => reviewJobTasks(job)}
+            >
+              {t("Review tasks")}
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -135,6 +242,9 @@ function JobDetailBody({ job, notes }: { job: AssistantJob; notes: readonly Assi
     errorFor,
   } = room;
   const [tab, setTab] = useState("activity");
+  const sessionEnvironmentId = props.environmentId ?? environmentId;
+  const canReviewInHeader = canReviewJobTasks(job, Boolean(props.onReviewJobTasks));
+  const showRelated = Boolean(job.epicId || (!canReviewInHeader && job.taskIds.length > 0));
   return (
     <div className={styles.detailContent}>
       <div className={styles.request}>
@@ -160,6 +270,57 @@ function JobDetailBody({ job, notes }: { job: AssistantJob; notes: readonly Assi
         <DescriptionItem term={t("Created")}>
           <Timestamp value={job.createdAt} />
         </DescriptionItem>
+        <DescriptionItem term={t("Updated")}>
+          <Timestamp value={job.updatedAt} />
+        </DescriptionItem>
+        {job.sessionIds.length > 0 && (
+          <DescriptionItem term={t("Sessions")}>
+            <div className="flex flex-col gap-1.5 min-w-0">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <Badge size="xs" tone="neutral">
+                  {sessionCountLabel(job.sessionIds.length)}
+                </Badge>
+                {job.sessionIds.length === 1 && (
+                  <Button
+                    variant="secondary"
+                    size="xs"
+                    startIcon={<ExternalLink className="icon-sm" aria-hidden />}
+                    disabled={!onOpenSession || !!pending}
+                    disabledReason={
+                      !onOpenSession ? t("Open this job on its own computer") : undefined
+                    }
+                    onClick={() => onOpenSession?.(job.sessionIds[0], sessionEnvironmentId)}
+                  >
+                    {t("Open session")}
+                  </Button>
+                )}
+              </div>
+              {job.sessionIds.length > 1 && (
+                <div className="flex flex-col gap-1 min-w-0">
+                  {job.sessionIds.map((sessionId, index) => (
+                    <div key={sessionId} className="flex flex-wrap items-center gap-2 min-w-0">
+                      <Text as="span" size="caption" tone="secondary">
+                        {t("Worker session {p0}", { p0: index + 1 })}
+                      </Text>
+                      <Button
+                        variant="secondary"
+                        size="xs"
+                        startIcon={<ExternalLink className="icon-sm" aria-hidden />}
+                        disabled={!onOpenSession || !!pending}
+                        disabledReason={
+                          !onOpenSession ? t("Open this job on its own computer") : undefined
+                        }
+                        onClick={() => onOpenSession?.(sessionId, sessionEnvironmentId)}
+                      >
+                        {t("Open session")}
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </DescriptionItem>
+        )}
       </DescriptionList>
       {job.kind === "quick" && job.quickAction.kind === "note" && (
         <section className={styles.block}>
@@ -254,15 +415,6 @@ function JobDetailBody({ job, notes }: { job: AssistantJob; notes: readonly Assi
               "Restoring keeps the epic and tasks stopped. Review them in the task board before restarting.",
             )}
           </Text>
-          {props.onReviewJobTasks && (
-            <Button
-              disabled={!!pending}
-              loading={pending?.key === `tasks:${job.id}`}
-              onClick={() => reviewJobTasks(job)}
-            >
-              {t("Review tasks")}
-            </Button>
-          )}
         </section>
       )}
       {job.pendingTaskDeletion && (
@@ -278,60 +430,51 @@ function JobDetailBody({ job, notes }: { job: AssistantJob; notes: readonly Assi
       {error?.key.startsWith("navigation:") && (
         <InlineError className={rootStyles.error}>{error.text}</InlineError>
       )}
-      <Disclosure size="sm" summary={t("Related work")}>
-        <div className={styles.related}>
-          {(!props.onReviewJobTasks || !onOpenSession) &&
-            (job.epicId || job.sessionIds.length > 0) && (
+      {showRelated && (
+        <Disclosure size="sm" summary={t("Related work")}>
+          <div className={styles.related}>
+            {!props.onReviewJobTasks && (job.epicId || job.taskIds.length > 0) && (
               <Text as="p" leading="inherit" className={styles.muted}>
                 {t("Open this job on its own computer")}
               </Text>
             )}
-          {job.epicId && (
-            <div>
+            {job.epicId && (
+              <div>
+                <Button
+                  variant="link"
+                  disabled={!props.onReviewJobTasks || !!pending}
+                  disabledReason={
+                    !props.onReviewJobTasks
+                      ? t("Open this job on its own computer")
+                      : t("Wait for the current action to finish.")
+                  }
+                  onClick={() => reviewJobTasks(job)}
+                >
+                  {t("Epic: {p0}", { p0: job.title })}
+                </Button>
+              </div>
+            )}
+            {!canReviewInHeader && job.taskIds.length > 0 && (
               <Button
                 variant="link"
-                disabled={!props.onReviewJobTasks || !!pending}
+                disabled={
+                  !props.onReviewJobTasks || !!pending || job.kind === "quick" || !job.epicId
+                }
                 disabledReason={
                   !props.onReviewJobTasks
                     ? t("Open this job on its own computer")
-                    : t("Wait for the current action to finish.")
+                    : pending
+                      ? t("Wait for the current action to finish.")
+                      : t("Tasks are not available for this job.")
                 }
                 onClick={() => reviewJobTasks(job)}
               >
-                {t("Epic: {p0}", { p0: job.title })}
+                {t("Review tasks")}
               </Button>
-            </div>
-          )}
-          {job.sessionIds.map((id, index) => (
-            <div key={id}>
-              <Button
-                variant="link"
-                disabled={!onOpenSession}
-                disabledReason={t("Open this job on its own computer")}
-                onClick={() => onOpenSession?.(id)}
-              >
-                {t("Worker session {p0}", { p0: index + 1 })}
-              </Button>
-            </div>
-          ))}
-          {job.taskIds.length > 0 && (
-            <Button
-              variant="link"
-              disabled={!props.onReviewJobTasks || !!pending || job.kind === "quick" || !job.epicId}
-              disabledReason={
-                !props.onReviewJobTasks
-                  ? t("Open this job on its own computer")
-                  : pending
-                    ? t("Wait for the current action to finish.")
-                    : t("Tasks are not available for this job.")
-              }
-              onClick={() => reviewJobTasks(job)}
-            >
-              {t("Review tasks")}
-            </Button>
-          )}
-        </div>
-      </Disclosure>
+            )}
+          </div>
+        </Disclosure>
+      )}
       <Tabs value={tab} onValueChange={setTab} id="job-detail">
         <TabList label={t("Job details")}>
           <Tab value="activity">{t("Activity")}</Tab>
@@ -339,7 +482,15 @@ function JobDetailBody({ job, notes }: { job: AssistantJob; notes: readonly Assi
         </TabList>
         <TabPanel value="activity">
           {tab === "activity" && (
-            <JobDetailActivity jobId={job.id} request={assistantRequest as OwnerRequest} />
+            <JobDetailActivity
+              jobId={job.id}
+              request={assistantRequest as OwnerRequest}
+              onOpenSession={
+                onOpenSession
+                  ? (sessionId) => onOpenSession(sessionId, sessionEnvironmentId)
+                  : undefined
+              }
+            />
           )}
         </TabPanel>
         <TabPanel value="notes">

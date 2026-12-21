@@ -12,6 +12,7 @@ import { ClampText } from "../../shared/ui/ClampText";
 import { useHoverCard } from "../../shared/ui/HoverCard";
 import { useCrewManagedIndex } from "../../features/crews/public/managed";
 import {
+  globalSessionsForActionKeys,
   projectSessionCollection,
   remoteSessionSummary,
   sessionRowDetails,
@@ -2156,9 +2157,7 @@ function SidebarComponent({
   const selectionNavigationIds = lastSessionsOpen ? globalNavigationIds : sessionNavigationIds;
   const runGlobalDelete = useSingleFlight(onGlobalActionFailure);
   function deleteGlobalSelection(keys: readonly string[]) {
-    const selected = globalVisibleSessions.filter((session) =>
-      keys.includes(globalSessionKey(session)),
-    );
+    const selected = globalSessionsForActionKeys(globalVisibleSessions, keys);
     if (!selected.length || selected.some((session) => crewManagedIndex.has(session.id))) return;
     runGlobalDelete(async () => {
       if (selected.length === 1) {
@@ -2487,7 +2486,7 @@ function SidebarComponent({
     ? orderedSessionActionIds(sessionMenu.sessionId, selectedSessionIds, sessionNavigationIds)
     : [];
   const menuSessions = globalActionMenu
-    ? globalVisibleSessions.filter((session) => globalMenuKeys.includes(globalSessionKey(session)))
+    ? globalSessionsForActionKeys(globalVisibleSessions, globalMenuKeys)
     : sessionsForActionIds(listedSessions, menuSessionIds);
   const menuIdSet = new Set(
     globalActionMenu ? menuSessions.map((session) => session.id) : menuSessionIds,

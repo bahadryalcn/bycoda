@@ -345,6 +345,7 @@ function WorkspaceModePicker({
   const { data, error: loadError } = useProjectWorktrees(
     cwd,
     enabled && open && ((worktreeMenu && !!onSelectWorktree) || !!previousWorktree),
+    "light",
   );
   const worktrees = data?.worktrees.filter((tree) => !tree.isMain && !tree.missing) ?? [];
   const previous =

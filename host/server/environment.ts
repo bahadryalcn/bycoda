@@ -314,6 +314,7 @@ export function createEnvironmentRuntime(
         "git.switch",
         "git.createBranch",
         "git.worktrees",
+        "git.worktrees.light.v1",
         "git.worktreeCreate",
         "git.worktreeRemoval.v1",
         "files.read",

@@ -6,6 +6,14 @@ import { providerAccountEnvironment } from "../providers/provider-accounts";
 
 type Guidance = { owner: string; child: string };
 
+// Supplements must also appear verbatim in the active managed binary's hint.
+// In particular, older find versions reject repeated -e.
+const specializedCommands = [
+  'bykit sql DB --schema or "SQL"',
+  "bykit log FILE",
+  "bykit find -c -e P -e Q -g G",
+] as const;
+
 /** Only call a Host-managed binary. Never execute a PATH lookup for prompt content. */
 export async function readBykitGuidance(binary: string): Promise<Guidance | undefined> {
   try {
@@ -51,6 +59,9 @@ async function nativeBlock(dir: string, names: string[]) {
     const block = /<!-- bykit:start -->([\s\S]*?)<!-- bykit:end -->/.exec(text)?.[1];
     if (!block?.includes("bykit json") || !block.includes("bykit find")) return undefined;
     return {
+      missingCommands: specializedCommands.filter((command) => !block.includes(command)),
+      missingInspect: !block.includes("bykit inspect "),
+      missingMultiRead: !block.includes("bykit read A B"),
       missingLineLookup:
         block.includes("Symbol: bykit read FILE -s NAME") &&
         !block.includes("bykit find NAME FILE"),
@@ -102,9 +113,26 @@ export async function nativeBykitGuidance(harness?: string, id?: string, cwd?: s
         return undefined;
     }
     const profile = global && (await nativeBlock(global[0], global.slice(1)));
-    if (!cwd || profile?.missingLineLookup === false) return profile;
+    if (
+      !cwd ||
+      (profile &&
+        !profile.missingLineLookup &&
+        !profile.missingInspect &&
+        !profile.missingMultiRead &&
+        profile.missingCommands.length === 0)
+    )
+      return profile;
     // A failed project lookup cannot invalidate a known global block.
-    return (await nativeBlock(cwd, project).catch(() => undefined)) ?? profile;
+    const local = await nativeBlock(cwd, project).catch(() => undefined);
+    if (!local || !profile) return local ?? profile;
+    return {
+      missingCommands: profile.missingCommands.filter((command) =>
+        local.missingCommands.includes(command),
+      ),
+      missingLineLookup: local.missingLineLookup && profile.missingLineLookup,
+      missingInspect: local.missingInspect && profile.missingInspect,
+      missingMultiRead: local.missingMultiRead && profile.missingMultiRead,
+    };
   } catch {
     return undefined;
   }

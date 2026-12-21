@@ -74,6 +74,12 @@ describe("prSessionBadgeLabel", () => {
     expect(prSessionBadgeLabel(summary({ state: undefined }), t, formatNumber)).toBe("");
     expect(prSessionBadgeLabel(undefined, t, formatNumber)).toBe("");
   });
+
+  it("marks stale cached summaries as out of date", () => {
+    expect(prSessionBadgeLabel(summary({ stale: true }), t, formatNumber)).toBe(
+      "Open, 22 of 22 checks passed, Out of date",
+    );
+  });
 });
 
 describe("PrSessionBadge", () => {

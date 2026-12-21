@@ -49,6 +49,24 @@ it("delivers a screenshot through the image port before the result returns", asy
   expect(JSON.stringify(result)).not.toContain("QUJD");
 });
 
+it("withholds a pending screenshot when an explicit voice Stop keeps the same listening turn", async () => {
+  const image = vi.fn(() => ({ accepted: true }));
+  const controller = setup(image);
+  mock.call.mockImplementationOnce(async () => {
+    controller.interruptDesktop();
+    return { screenshot: { app: "x", mimeType: "image/png", data: "QUJD", width: 2, height: 2 } };
+  });
+  const result = await controller.execute("app_tool_call", {
+    family: "conversation",
+    action: "desktop.screenshot",
+    input: {},
+    requestId: "cancelled-screenshot",
+  });
+  expect(image).not.toHaveBeenCalled();
+  expect(result).toMatchObject({ imageDelivered: false });
+  expect(JSON.stringify(result)).not.toContain("QUJD");
+});
+
 const observe = {
   family: "conversation",
   action: "mcp.tools.call",

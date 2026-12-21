@@ -162,7 +162,8 @@ export function TaskWorkspacePicker({
     fetchedContext.current = currentContext;
     if (!machine || !cwd) return;
     (async () => {
-      if (!(await machineCapabilities(machine)).includes(HOST_TASK_WORKSPACES)) {
+      const capabilities = await machineCapabilities(machine);
+      if (!capabilities.includes(HOST_TASK_WORKSPACES)) {
         if (live) setSupported(false);
         return;
       }
@@ -170,6 +171,7 @@ export function TaskWorkspacePicker({
       const project = await hostProjectFor(machine, cwd);
       const [trees, branches] = await Promise.all([
         remoteRequest<{ worktrees: Tree[] }>(machine.id, "git.worktrees", {
+          ...(capabilities.includes("git.worktrees.light.v1") ? { light: true } : {}),
           projectId: project.id,
         }),
         remoteRequest<{ current: string | null; branches: string[] }>(machine.id, "git.branches", {

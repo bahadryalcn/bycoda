@@ -409,7 +409,9 @@ function startWake() {
       schedule(machineId, channel);
     }
   };
-  const onVisibility = () => wake();
+  const onVisibility = () => {
+    if (!document.hidden) wake();
+  };
   const unsubscribe = subscribeRemoteRecovered((environmentId) =>
     wake(environmentId, true, false, true),
   );

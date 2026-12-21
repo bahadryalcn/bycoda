@@ -1187,6 +1187,7 @@ fn rpc_operation(method: &str, params: &Value) -> String {
                     | "copy_path"
                     | "create_path"
                     | "delete_path"
+                    | "find_ignored_file"
                     | "format_text_file"
                     | "git_blame"
                     | "git_branches"
@@ -2721,6 +2722,7 @@ fn shareable_remote_read(method: &str, params: &Value) -> bool {
                     | "git_diff_files"
                     | "git_diff_stats"
                     | "stat_files"
+                    | "find_ignored_file"
                     | "list_dir"
                     | "list_project_files"
             )

@@ -64,6 +64,11 @@ function projectRooted(args: Record<string, unknown>, action: string) {
 }
 
 export function createVoiceController(read: () => VoiceControllerPorts) {
+  // This is the accepted turn, not the tentative microphone/VAD epoch.
+  let desktopTurn = new AbortController();
+  function interruptDesktop() {
+    desktopTurn.abort();
+  }
   let bound:
     | {
         sessionId?: string;
@@ -96,6 +101,8 @@ export function createVoiceController(read: () => VoiceControllerPorts) {
     return value;
   }
   function captureTurn(scope = read().getScope?.()) {
+    interruptDesktop();
+    desktopTurn = new AbortController();
     const id = read().getTargetId();
     const value = (() => {
       if (!id) return undefined;
@@ -328,6 +335,10 @@ export function createVoiceController(read: () => VoiceControllerPorts) {
     }
     if (name !== "app_tool_call") throw new Error("Unknown voice tool.");
     const action = text(args.action, "action")!;
+    const desktopSignal =
+      args.family === "conversation" && action.startsWith("desktop.")
+        ? desktopTurn.signal
+        : undefined;
     if (!args.input || typeof args.input !== "object" || Array.isArray(args.input))
       throw new Error("Tool input must be an object.");
     const input = args.input as Record<string, unknown>;
@@ -415,6 +426,7 @@ export function createVoiceController(read: () => VoiceControllerPorts) {
         throw new Error(
           "The assistant conversation context is not ready. Wait until connected before trying this tool. No operation was dispatched.",
         );
+      if (desktopSignal?.aborted) throw new Error("The spoken request is no longer active.");
       const result = await callVoiceTool(
         { ...selected, ...(causalContext ? { causalContext } : {}) },
         {
@@ -423,13 +435,14 @@ export function createVoiceController(read: () => VoiceControllerPorts) {
           ...(accountId ? { accountId } : {}),
           input,
           requestId,
+          ...(desktopSignal ? { desktopSignal } : {}),
         },
       );
       if (selected.cwd) project(selected.cwd);
       // The effect may have happened, so its result still returns; pixels never reach a later turn.
       return deliverToolImages(
         result,
-        authorized()
+        authorized() && !desktopSignal?.aborted
           ? read().image
           : () => ({ accepted: false, error: "The spoken request is no longer active." }),
       );
@@ -446,5 +459,5 @@ export function createVoiceController(read: () => VoiceControllerPorts) {
     );
     return result;
   }
-  return { captureTurn, context, execute };
+  return { captureTurn, interruptDesktop, context, execute };
 }

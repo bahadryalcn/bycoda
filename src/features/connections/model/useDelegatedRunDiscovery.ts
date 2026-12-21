@@ -1,5 +1,10 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
+import {
+  foregroundPollingDelay,
+  foregroundPollsVisible,
+  subscribeForegroundPolling,
+} from "../../../shared/lib/foregroundPolling";
 import { featureHost } from "./hostFeatureClient";
 import { DESKTOP_LIVE_CAPABILITY } from "./desktopLive";
 import { loadRemoteSession, remoteRequest } from "./connections";
@@ -11,6 +16,7 @@ import type { HostSession, HostSessionSummary } from "./protocol";
 import { isUserConversation } from "../../../shared/model/host-contracts/delegation";
 import { classifyRemoteError, isConnectionFailure } from "./remoteFailure";
 import { useEnvironmentReadable } from "./remoteHealth";
+import { remoteBackoffDelay } from "./remotePollingPolicy";
 import { parseRemotePath } from "./remoteProjects";
 import { captureRemoteSessionActions } from "./remoteSessionActions";
 import { useHostSessionBinding } from "./useHostSessionBinding";
@@ -81,16 +87,37 @@ export function useDelegatedRunDiscovery(parentId: string, visible: boolean) {
     )
       return;
     let current = true;
+    let running = false;
+    let failures = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const known = new Map<string, HostSession>();
     // A live sheet or a local edit may have replaced the row since our last poll.
     const published = new WeakMap<Session, Session>();
     const nestedListed = new Map<string, number>();
+    const online = () => typeof navigator === "undefined" || navigator.onLine !== false;
+    const active = () => current && online() && foregroundPollsVisible();
+    const clearScheduled = () => {
+      clearTimeout(timer);
+      timer = undefined;
+    };
+    const nextDelay = () =>
+      failures > 0 ? remoteBackoffDelay(failures) : foregroundPollingDelay(5_000);
+    const schedule = () => {
+      clearScheduled();
+      if (!active() || running) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        load().catch(report);
+      }, nextDelay());
+    };
     const report = (error: unknown) => {
       const message = delegatedDiscoveryFailure(error);
       if (current && message !== undefined) setFailure({ parentId, cwd, message });
     };
     const load = async () => {
+      if (!active() || running) return;
+      clearScheduled();
+      running = true;
       try {
         const before = new Map(getSessions().map((session) => [session.id, session]));
         const snapshot = before.get(parentId);
@@ -103,6 +130,7 @@ export function useDelegatedRunDiscovery(parentId: string, visible: boolean) {
           nestedListed,
         );
         if (!current) return;
+        failures = 0;
         const changed = children.filter(
           (child) => published.get(child) !== before.get(child.id) || !before.has(child.id),
         );
@@ -141,18 +169,39 @@ export function useDelegatedRunDiscovery(parentId: string, visible: boolean) {
         });
         setFailure(undefined);
       } catch (error) {
+        failures = Math.min(4, failures + 1);
         report(error);
       } finally {
-        if (current)
-          timer = setTimeout(() => {
-            load().catch(report);
-          }, 5_000);
+        running = false;
+        schedule();
       }
     };
-    load().catch(report);
+    let wasVisible = foregroundPollsVisible();
+    const stopPolling = subscribeForegroundPolling((resumed) => {
+      const nowVisible = foregroundPollsVisible();
+      if (!active()) clearScheduled();
+      else if (resumed && !wasVisible && failures === 0) void load().catch(report);
+      else if (!timer) schedule();
+      wasVisible = nowVisible;
+    });
+    const onOnline = () => {
+      failures = 0;
+      void load().catch(report);
+    };
+    const onOffline = () => clearScheduled();
+    if (typeof window !== "undefined") {
+      window.addEventListener("online", onOnline);
+      window.addEventListener("offline", onOffline);
+    }
+    if (active()) load().catch(report);
     return () => {
       current = false;
-      if (timer) clearTimeout(timer);
+      clearScheduled();
+      stopPolling();
+      if (typeof window !== "undefined") {
+        window.removeEventListener("online", onOnline);
+        window.removeEventListener("offline", onOffline);
+      }
     };
   }, [parentId, cwd, visible, eligible, environmentReadable, retry]);
   return {

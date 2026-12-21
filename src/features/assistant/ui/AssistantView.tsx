@@ -15,7 +15,7 @@ import {
 } from "../../group-lock/model/roomPrivacyProjection";
 import { isAppQuitting } from "../../../app/model/appLifecycle";
 import { MemoryEditor } from "./MemoryEditor";
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { AssistantSettings } from "./AssistantSettings";
 import { t } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
@@ -27,6 +27,7 @@ import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { ConfirmDialog } from "../../../shared/ui/ConfirmDialog";
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
+import { ShortcutKeys } from "../../../shared/ui/ShortcutKbd";
 import {
   MoreHorizontal,
   Settings,
@@ -34,18 +35,23 @@ import {
   Square,
   Trash2,
   RefreshCw,
+  Search,
   X,
 } from "../../../shared/ui/icons";
 import { assistantRequest as ownerRequest } from "../model/assistantClient";
+import { assistantPresenceRecheckDelay, assistantPresenceState } from "../model/assistantBriefing";
+import { ownerQuestionVisible } from "../model/assistantOwnerQuestions";
 import { useVisibleProjects } from "../../group-lock/hooks/useGroupLock";
 import { isProjectLocked } from "../../group-lock/model/groupLock";
 import { assistantJobVisible } from "../model/assistantJobs";
+import { AssistantPresenceIndicator } from "./AssistantPresenceIndicator";
 import { AssistantSetup } from "./AssistantSetup";
 import styles from "./AssistantView.module.css";
 import shell from "./room/RoomShell.module.css";
 import today from "./room/TodayTab.module.css";
 import { type AssistantViewProps, viewLabel } from "./room/assistantRoomHelpers";
-import { RoomNavigation } from "./room/RoomNavigation";
+import { RoomNavigation, type RoomNavBadges } from "./room/RoomNavigation";
+import { RoomCommandDialog } from "./room/RoomCommandDialog";
 import { AssistantRoomContext, type AssistantRoom } from "./room/assistantRoomContext";
 import { useAssistantRoomState } from "./room/useAssistantRoomState";
 import { useAssistantRoomJobs } from "./room/useAssistantRoomJobs";
@@ -66,6 +72,17 @@ import { TrashPanel } from "./room/TrashPanel";
 import { AssistantAvatarMark } from "./AssistantAvatar";
 
 export type { AssistantViewProps };
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.closest("[data-room-command-dialog]")) return false;
+  return (
+    target.isContentEditable ||
+    target instanceof HTMLTextAreaElement ||
+    (target instanceof HTMLInputElement &&
+      !/^(button|checkbox|radio|submit|reset|range|color|file|image)$/.test(target.type))
+  );
+}
 
 export function AssistantView(props: AssistantViewProps) {
   const roomPrivacy = useSyncExternalStore(
@@ -128,6 +145,7 @@ export function AssistantView(props: AssistantViewProps) {
     setDetail,
     memoryEdit,
     setMemoryEdit,
+    setNoteEdit,
     manual,
     defaultProjectId,
     mutate,
@@ -139,9 +157,12 @@ export function AssistantView(props: AssistantViewProps) {
     refresh,
     active,
     workingJobs,
+    projectName,
     errorFor,
   } = room;
   const { enabled: voiceEnabled } = useVoiceSettings();
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [presenceNow, setPresenceNow] = useState(() => Date.now());
 
   const mode = snapshot
     ? snapshot.paused
@@ -160,6 +181,75 @@ export function AssistantView(props: AssistantViewProps) {
   const privacyBlocksBody = Boolean(roomPrivacy.error) && !showsRoom;
   const canRebuildPrivacy = Boolean(roomPrivacy.error) && canRebuildRoomPrivacyProjection();
   const sameReadError = Boolean(readError && projectReadError) && projectReadError === readError;
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Open or close the Room quick-jump dialog on Cmd/Ctrl+K when no text field owns the keystroke.
+  useEffect(() => {
+    if (!showsRoom) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.shiftKey) return;
+      if (!(event.metaKey || event.ctrlKey)) return;
+      if (event.key.toLowerCase() !== "k") return;
+      if (isEditableTarget(event.target)) return;
+      event.preventDefault();
+      setSearchOpen((open) => !open);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [showsRoom]);
+
+  const automaticPresence = snapshot?.automaticPresence;
+  const presenceReferenceNow = Math.max(
+    presenceNow,
+    automaticPresence?.updatedAt ?? 0,
+    snapshot?.presence.updatedAt ?? 0,
+  );
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Recheck automatic presence freshness at the next stale boundary so the header indicator stays current.
+  useEffect(() => {
+    const delay = assistantPresenceRecheckDelay(automaticPresence, presenceReferenceNow);
+    if (delay === undefined) return;
+    const timer = setTimeout(() => setPresenceNow(Date.now()), delay);
+    return () => clearTimeout(timer);
+  }, [automaticPresence, presenceReferenceNow]);
+
+  const effectivePresence = snapshot
+    ? readError
+      ? ("offline" as const)
+      : assistantPresenceState(snapshot, presenceReferenceNow).effective
+    : ("offline" as const);
+
+  const waitingJobsCount = active.filter(
+    (job) => job.status === "waiting" && assistantJobVisible(job, canSeeProject),
+  ).length;
+  const visibleProjectIds = [...privacy.projectIds];
+  const pendingQuestionsCount = (canonicalSnapshot?.ownerQuestions ?? []).filter(
+    (question) =>
+      ownerQuestionVisible(question, visibleProjectIds) &&
+      (question.status === "open" || question.status === "snoozed"),
+  ).length;
+  const todayBadgeCount = waitingJobsCount + pendingQuestionsCount;
+  const activeSessionCount = new Set(
+    workingJobs
+      .filter((job) => assistantJobVisible(job, canSeeProject))
+      .flatMap((job) => job.sessionIds),
+  ).size;
+  const navBadges: RoomNavBadges = {
+    ...(todayBadgeCount > 0
+      ? {
+          Today: {
+            count: todayBadgeCount,
+            countLabel: t("{p0} waiting for you", { p0: todayBadgeCount }),
+          },
+        }
+      : {}),
+    ...(activeSessionCount > 0
+      ? {
+          Sessions: {
+            count: activeSessionCount,
+            countLabel: t("{p0} active", { p0: activeSessionCount }),
+          },
+        }
+      : {}),
+  };
 
   return (
     <AssistantRoomContext.Provider value={room}>
@@ -204,13 +294,28 @@ export function AssistantView(props: AssistantViewProps) {
                 onClick={(event) => setHealthAnchor(event.currentTarget)}
               >
                 <StatusDot tone={mode.tone} />
-                {mode.label}
+                <span>{mode.label}</span>
+                <Text as="span" size="inherit" tone="muted" aria-hidden="true">
+                  ·
+                </Text>
+                <AssistantPresenceIndicator state={effectivePresence} />
               </Button>
             )}
           </div>
           <div className={shell.actions}>
             {snapshot?.profile.setupComplete && (
               <>
+                <Button
+                  variant="chip"
+                  size="sm"
+                  startIcon={<Search className="icon-sm" aria-hidden />}
+                  trailing={<ShortcutKeys shortcut="Mod+K" size="xs" />}
+                  shortcut="Mod+K"
+                  data-room-search-trigger=""
+                  onClick={() => setSearchOpen(true)}
+                >
+                  {t("Search")}
+                </Button>
                 <Button
                   variant={snapshot.paused ? "secondary" : "ghost"}
                   tone={snapshot.paused ? "neutral" : "danger"}
@@ -472,6 +577,7 @@ export function AssistantView(props: AssistantViewProps) {
             <div {...surfaceAttributes({ frame: "pane", edge: "block-end" }, shell.tabRow)}>
               <RoomNavigation
                 view={view}
+                badges={navBadges}
                 onChange={(value) => {
                   setView(value);
                   setQuery("");
@@ -595,6 +701,50 @@ export function AssistantView(props: AssistantViewProps) {
         )}
         <JobDetailDialog />
         <JobReviewDialog />
+        {searchOpen && snapshot && showsRoom && (
+          <RoomCommandDialog
+            snapshot={snapshot}
+            canSeeProject={canSeeProject}
+            projectName={projectName}
+            loading={loading}
+            pending={Boolean(pending)}
+            onSelectView={(nextView, options) => {
+              setView(nextView);
+              setNoteEdit(null);
+              setQuery(options?.query ?? "");
+              setFilter("");
+            }}
+            onOpenJob={setDetail}
+            onOpenNote={(note) => {
+              setView("Notes");
+              setFilter("");
+              if (note.title.trim()) {
+                setNoteEdit(null);
+                setQuery(note.title);
+              } else {
+                setQuery("");
+                setNoteEdit(note);
+              }
+            }}
+            onNewNote={() => {
+              setView("Notes");
+              setQuery("");
+              setFilter("");
+              setNoteEdit("new");
+            }}
+            onAddMemory={() => setMemoryEdit("new")}
+            onEditMemory={setMemoryEdit}
+            onOpenSettings={setSettings}
+            onOpenTrash={() => setTrash(true)}
+            onRefresh={() => void refresh()}
+            onTogglePause={() =>
+              snapshot.paused
+                ? void mutate("pauseAll", t("Updating…"), { op: "resumeAll" })
+                : void stopEverything()
+            }
+            onClose={() => setSearchOpen(false)}
+          />
+        )}
       </main>
     </AssistantRoomContext.Provider>
   );

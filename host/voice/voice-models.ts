@@ -1,7 +1,7 @@
-import { execFile } from "node:child_process";
 import { access, lstat, mkdir, readdir, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 import { inspectVoiceRuntime } from "./voice-runtime";
@@ -63,23 +63,25 @@ const DEFAULT_LIMITS: VoiceModelLimits = {
   pollMs: 1000,
 };
 
-const run: Run = (python, args, signal, timeout) =>
-  new Promise((resolve, reject) => {
-    execFile(
-      python,
-      args,
-      {
-        signal,
-        timeout,
-        windowsHide: true,
-        maxBuffer: 1_000_000,
-        // Progress bars would flood stderr; the folder size already reports progress.
-        env: { ...process.env, HF_HUB_DISABLE_PROGRESS_BARS: "1" },
-      },
-      (error, _stdout, stderr) =>
-        error ? reject(Object.assign(error, { stderr: String(stderr).slice(-8_000) })) : resolve(),
-    );
-  });
+const run: Run = async (python, args, signal, timeout) => {
+  try {
+    await execFileAsync(python, args, {
+      signal,
+      timeout,
+      windowsHide: true,
+      maxBuffer: 1_000_000,
+      encoding: "utf8",
+      lane: "background",
+      // Progress bars would flood stderr; the folder size already reports progress.
+      env: { ...process.env, HF_HUB_DISABLE_PROGRESS_BARS: "1" },
+    });
+  } catch (error) {
+    const failure = error as RunFailure;
+    throw Object.assign(failure, {
+      stderr: typeof failure?.stderr === "string" ? failure.stderr.slice(-8_000) : "",
+    });
+  }
+};
 
 // eslint-disable-next-line no-control-regex -- matching terminal control characters in subprocess output
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]+/g;

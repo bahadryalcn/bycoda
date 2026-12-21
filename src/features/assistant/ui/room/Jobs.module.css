@@ -64,6 +64,18 @@
   gap: var(--space-3);
   min-inline-size: 0;
 }
+.filterBar {
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+}
+.listFooter {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
+}
 
 /* Row: [checkbox slot] [status mark] [main] [actions] */
 .row {

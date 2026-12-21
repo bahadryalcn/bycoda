@@ -14,6 +14,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { dirname, join, resolve, relative } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { forEachConcurrent } from "../../src/shared/lib/concurrent";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 import { createLogger } from "../diagnostics/logger";
@@ -468,6 +469,16 @@ async function hasGit(cwd: string) {
  * cover capture/undo races without holding independent repositories. */
 export class HostCheckpoints {
   private sessionTails = new Map<string, Promise<unknown>>();
+  private queuedStatuses = new Map<
+    string,
+    {
+      cwd: string;
+      generation?: number;
+      controller: AbortController;
+      readers: number;
+      pending: Promise<CheckpointStatus & { expectedCheckpoint?: string }>;
+    }
+  >();
   private operations = new Set<OperationEntry>();
   private canonicalRoots = new Map<string, Promise<string>>();
   private discovery?: Promise<void>;
@@ -815,6 +826,8 @@ export class HostCheckpoints {
       id(session);
       return await work(sessionQueueMs);
     };
+    // Any intervening operation (including a writer) ends the contiguous read group.
+    this.queuedStatuses.delete(session);
     const previous = this.sessionTails.get(session) ?? Promise.resolve();
     const result = previous.then(run, run);
     const settled = result.catch(() => undefined);
@@ -2557,11 +2570,47 @@ export class HostCheckpoints {
     signal?: AbortSignal,
   ): Promise<CheckpointStatus & { expectedCheckpoint?: string }> {
     const generation = fileRevertGeneration(authorityGeneration);
+    if (signal?.aborted) return Promise.reject(signal.reason);
+    let group = this.queuedStatuses.get(session);
+    if (
+      !group ||
+      group.cwd !== cwd ||
+      group.generation !== generation ||
+      group.controller.signal.aborted
+    ) {
+      const controller = new AbortController();
+      const pending = this.readStatus(session, cwd, generation, controller.signal);
+      group = { cwd, generation, controller, pending, readers: 0 };
+      this.queuedStatuses.set(session, group);
+      const clear = () => {
+        if (this.queuedStatuses.get(session) === group) this.queuedStatuses.delete(session);
+      };
+      void pending.then(clear, clear);
+    }
+    const shared = group;
+    shared.readers++;
+    return waitForCheckpoint(shared.pending, signal).finally(() => {
+      if (--shared.readers === 0 && signal?.aborted) shared.controller.abort(signal.reason);
+    });
+  }
+  private readStatus(
+    session: string,
+    cwd: string,
+    generation: number | undefined,
+    signal: AbortSignal,
+  ) {
     const timings = this.createTimings("status");
+    // Workspace RPCs finish their root checks in separate I/O callbacks. Batch for
+    // up to 2 ms before sampling, overlapping any wait for the session queue.
+    const ready = delay(2);
     const pending = this.serializeSession(session, async (sessionQueueMs) => {
       timings.sessionQueueMs = sessionQueueMs;
       try {
+        await ready;
         signal?.throwIfAborted();
+        // Close admission before sampling authority, manifest, leases or HEAD.
+        if (this.queuedStatuses.get(session)?.controller.signal === signal)
+          this.queuedStatuses.delete(session);
         if (generation !== undefined)
           await assertFileRevertAuthority(this.authority, session, generation);
         const preReadAt = monotonicNow();
@@ -2728,7 +2777,7 @@ export class HostCheckpoints {
       }
     });
     // Only the caller may leave early. Successors still wait for the real tail.
-    return signal ? waitForCheckpoint(pending, signal) : pending;
+    return pending;
   }
   /**
    * True only when the checkout still matches the state the session began from: a finished

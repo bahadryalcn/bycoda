@@ -181,15 +181,24 @@ async function gitWithInput(
   args: string[],
   input: string,
   timeout = 10_000,
+  signal?: AbortSignal,
 ): Promise<string> {
   try {
     const { stdout } = await hostGitExec.exec(
       "git",
-      ["--literal-pathspecs", "-c", "core.pager=cat", ...args],
+      // check-ignore reads NUL-delimited filenames and rejects literal pathspec magic.
+      [
+        ...(args[0] === "check-ignore" ? [] : ["--literal-pathspecs"]),
+        "-c",
+        "core.pager=cat",
+        ...args,
+      ],
       {
         cwd: root,
         env: gitEnv,
         timeout,
+        signal,
+        windowsHide: true,
         input,
         // check-ignore can echo every byte of its path list.
         maxBuffer: Math.max(
@@ -219,7 +228,28 @@ export type HostFileEntry = {
   ignored: boolean;
 };
 
-const fileNameCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+export const fileNameCollator = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: "base",
+});
+
+export async function ignoredHostPaths(root: string, paths: string[], signal?: AbortSignal) {
+  if (!paths.length) return new Set<string>();
+  try {
+    const output = await gitWithInput(
+      root,
+      ["check-ignore", "-z", "--stdin"],
+      paths.join("\0") + "\0",
+      10_000,
+      signal,
+    );
+    return new Set(output.split("\0").filter(Boolean));
+  } catch {
+    signal?.throwIfAborted();
+    // No ignored entries or a non-Git folder.
+    return new Set<string>();
+  }
+}
 
 export async function listHostFiles(root: string, input: unknown): Promise<HostFileEntry[]> {
   const dir = await existingPath(root, input, true);
@@ -230,20 +260,7 @@ export async function listHostFiles(root: string, input: unknown): Promise<HostF
   const paths = visible.map((entry) =>
     relative(root, resolve(dir, entry.name)).split(sep).join("/"),
   );
-  let ignored = new Set<string>();
-  if (paths.length) {
-    try {
-      // Paths go on stdin, NUL-terminated (-z): a large folder must not overflow the argv limit.
-      const output = await gitWithInput(
-        root,
-        ["check-ignore", "-z", "--stdin"],
-        paths.map((path) => `${path}\0`).join(""),
-      );
-      ignored = new Set(output.split("\0").filter(Boolean));
-    } catch {
-      /* no ignored entries or a non-Git folder */
-    }
-  }
+  const ignored = await ignoredHostPaths(root, paths);
   const out = Array.from<HostFileEntry>({ length: visible.length });
   let next = 0;
   await Promise.all(
@@ -1237,7 +1254,7 @@ async function readHostGitIndex(
   ] = await Promise.all([
     branchStatusRead.then((value) => value.branch),
     statusRead,
-    statusRead.then((status) => cachedHostNumstat(root, headText, status)),
+    statusRead.then((status) => cachedHostNumstat(root, headText, status, prefix)),
     full ? git(root, ["remote", "get-url", "origin"]).catch(() => "") : "",
     full ? branchStatusRead.then((value) => value.upstream) : "",
     full ? branchStatusRead.then((value) => `${value.behind} ${value.ahead}`) : "",
@@ -1398,29 +1415,65 @@ export function parseHostBranchStatus(output: string) {
   return { branch, upstream, ahead, behind, status: output.slice(end + 1) };
 }
 
-async function cachedHostNumstat(root: string, head: string, status: string): Promise<string> {
-  const read = () =>
-    git(root, [
-      "diff",
-      "--relative",
-      "--no-ext-diff",
-      "--no-textconv",
-      "--numstat",
-      "-z",
-      "HEAD",
-      "--",
-    ]).catch(() =>
-      git(root, [
-        "diff",
-        "--cached",
-        "--relative",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--numstat",
-        "-z",
-        "--",
-      ]),
+const NUMSTAT_CACHE_TTL_MS = 30_000;
+const NUMSTAT_PATHSPEC_LIMIT = 200;
+const NUMSTAT_PATHSPEC_CHARS = 8_000;
+
+async function cachedHostNumstat(
+  root: string,
+  head: string,
+  status: string,
+  prefix = "",
+): Promise<string> {
+  const parts = status.split("\0");
+  const paths: string[] = [];
+  const pathspecs: string[] = [];
+  let pathspecChars = 0;
+  let pathspecsComplete = true;
+  let hasInPrefix = false;
+  for (let i = 0; i < parts.length; i++) {
+    const row = parts[i];
+    if (row.length < 4) continue;
+    const code = row.slice(0, 2);
+    const repositoryPath = row.slice(3);
+    const hasPair = code.includes("R") || code.includes("C");
+    const originalPath = hasPair ? parts[++i] : undefined;
+    if (code === "??" || UNMERGED_CODES.has(code)) continue;
+    if (repositoryPath.startsWith(prefix)) {
+      hasInPrefix = true;
+      const rel = repositoryPath.slice(prefix.length);
+      paths.push(rel);
+      if (pathspecsComplete) {
+        pathspecs.push(rel);
+        pathspecChars += rel.length + 1;
+      }
+    }
+    if (code.includes("R") && originalPath !== undefined) {
+      if (originalPath.startsWith(prefix)) {
+        hasInPrefix = true;
+        const rel = originalPath.slice(prefix.length);
+        if (pathspecsComplete) {
+          pathspecs.push(rel);
+          pathspecChars += rel.length + 1;
+        }
+      } else {
+        pathspecsComplete = false;
+      }
+    }
+    if (pathspecs.length > NUMSTAT_PATHSPEC_LIMIT || pathspecChars > NUMSTAT_PATHSPEC_CHARS) {
+      pathspecsComplete = false;
+    }
+  }
+  // Clean trees, untracked-only, conflict-only, and outside-prefix changes have no numstat here.
+  if (!hasInPrefix) return "";
+  const narrowed = pathspecsComplete && pathspecs.length > 0 ? pathspecs : [];
+  const read = () => {
+    const base = ["diff", "--relative", "--no-ext-diff", "--no-textconv", "--numstat", "-z"];
+    const tail = narrowed.length ? ["--", ...narrowed] : ["--"];
+    return git(root, [...base, "HEAD", ...tail]).catch(() =>
+      git(root, ["diff", "--cached", ...base.slice(1), ...tail]),
     );
+  };
   try {
     let gitDir = resolve(root, ".git");
     const dotGit = await stat(gitDir);
@@ -1430,14 +1483,6 @@ async function cachedHostNumstat(root: string, head: string, status: string): Pr
       gitDir = resolve(root, link[1].trim());
     }
     const index = await stat(resolve(gitDir, "index"));
-    const parts = status.split("\0"),
-      paths: string[] = [];
-    for (let i = 0; i < parts.length; i++) {
-      const row = parts[i];
-      if (row.length < 4) continue;
-      if (row[0] !== "?" || row[1] !== "?") paths.push(row.slice(3));
-      if (row.slice(0, 2).includes("R") || row.slice(0, 2).includes("C")) i++;
-    }
     // Avoid turning a very large refresh into another unbounded metadata walk.
     if (paths.length > 512) return read();
     const stamps = Array.from<string>({ length: paths.length });
@@ -1461,7 +1506,7 @@ async function cachedHostNumstat(root: string, head: string, status: string): Pr
       stamps,
     ]);
     const hit = hostNumstats.get(root);
-    if (hit?.key === key && Date.now() - hit.at < 5000) return hit.value;
+    if (hit?.key === key && Date.now() - hit.at < NUMSTAT_CACHE_TTL_MS) return hit.value;
     const entry = { key, at: Date.now(), value: read() };
     if (key.length <= 1024 * 1024) {
       hostNumstats.delete(root);

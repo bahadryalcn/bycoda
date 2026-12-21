@@ -33,7 +33,7 @@ export interface HostGitServicePorts {
   branches(cwd: string): Promise<dto.GitBranches>;
   switch(cwd: string, branch: unknown, remote?: unknown): Promise<dto.GitBranches>;
   createBranch(cwd: string, branch: unknown): Promise<dto.GitBranches>;
-  worktrees(cwd: string): Promise<dto.GitWorktrees>;
+  worktrees(cwd: string, background?: boolean, light?: boolean): Promise<dto.GitWorktrees>;
   worktreeCreate(
     root: string,
     branch: unknown,
@@ -139,7 +139,9 @@ export function createHostGitService(ports: HostGitServicePorts) {
     branches: (p: unknown, c: HostDomainContext, o: Options = {}) =>
       read(dto.GitReadParamsSchema, p, c, o, (cwd) => ports.branches(cwd)),
     worktrees: (p: unknown, c: HostDomainContext, o: Options = {}) =>
-      read(dto.GitReadParamsSchema, p, c, o, (_cwd, _params, root) => ports.worktrees(root)),
+      read(dto.GitWorktreesParamsSchema, p, c, o, (_cwd, params, root) =>
+        ports.worktrees(root, false, params.light === true),
+      ),
     index: (p: unknown, c: HostDomainContext, o: Options = {}) =>
       read(dto.GitReadParamsSchema, p, c, o, (cwd) => ports.index(cwd)),
     generateText: (p: unknown, c: HostDomainContext, o: Options = {}) =>

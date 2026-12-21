@@ -10,6 +10,7 @@ import type {
 import { useLiveStream } from "../hooks/useLiveStream";
 import { LiveStreamConnection } from "./LiveStreamConnection";
 import { LiveStreamControls } from "./LiveStreamControls";
+import { LiveStreamPanel } from "./LiveStreamPanel";
 
 const request = vi.hoisted(() => vi.fn());
 vi.mock("../model/liveStreamClient", () => ({ liveStreamRequest: request }));
@@ -228,4 +229,95 @@ it("runs only one stop request and shows its failure while the broadcast remains
       ).toHaveLength(1);
     },
   );
+});
+
+it("renders the 4-tile KPI strip without aria-pressed, focuses target sections without starting broadcasts, and exposes safe copy actions", async () => {
+  request.mockReset();
+  const status: LiveStreamStatus = {
+    connection: { platform: "tiktok", channel: "creator_studio", attempts: 0, status: "connected" },
+    snapshot: {
+      viewers: 84,
+      totals: { diamonds: 240, gifts: 6, comments: 31, likes: 120, follows: 5, peakViewers: 95 },
+      topGifters: [],
+    },
+    obs: { configured: true, scene: "Main Scene" },
+    eulerKeyConfigured: false,
+    events: [],
+  };
+  const live: LiveStreamLiveStatus = {
+    state: "idle",
+    canStop: false,
+    destinations: [],
+  };
+  const accounts = [
+    { accountId: "yt-1", platform: "youtube" as const, label: "Main YouTube" },
+    { accountId: "tt-1", platform: "tiktok" as const, label: "Creator TikTok" },
+  ];
+  request.mockImplementation(async (method: string) => {
+    if (method === "liveStream.status") return status;
+    if (method === "liveStream.report") return null;
+    if (method === "liveStream.live.status") return live;
+    if (method === "liveStream.live.accounts") return { accounts };
+    return null;
+  });
+
+  const cache = new QueryClient();
+  cache.setQueryData(["liveStream.status"], status);
+  cache.setQueryData(["liveStream.report"], null);
+  cache.setQueryData(["liveStream.live.status"], live);
+  cache.setQueryData(["liveStream.live.accounts"], { accounts });
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        createElement(QueryClientProvider, { client: cache }, createElement(LiveStreamPanel)),
+      ),
+    );
+    const kpiGroup = container.querySelector('[role="group"][aria-label="Live overview"]');
+    expect(kpiGroup).not.toBeNull();
+    const tiles = Array.from(kpiGroup!.querySelectorAll("button"));
+    expect(tiles).toHaveLength(4);
+    for (const tile of tiles) {
+      expect(tile.hasAttribute("aria-pressed")).toBe(false);
+    }
+    expect(kpiGroup!.textContent).toContain("Configured");
+    expect(kpiGroup!.textContent).toContain("Status unknown");
+    expect(kpiGroup!.textContent).toContain("31 comments");
+
+    for (const [index, heading] of [
+      "Scene",
+      "Go live",
+      "Live source",
+      "Session report",
+    ].entries()) {
+      await act(async () => tiles[index]!.click());
+      const titleId = document.activeElement?.getAttribute("aria-labelledby");
+      expect(document.getElementById(titleId ?? "")?.textContent).toBe(heading);
+    }
+    expect(
+      request.mock.calls.some(([method]) => /live\.(start|stop)$|obsStream$/.test(method)),
+    ).toBe(false);
+
+    // Safe public CopyButtons exist for channel handle and OBS scene name.
+    expect(button("Copy channel handle", container)).toBeDefined();
+    expect(button("Copy scene name", container)).toBeDefined();
+
+    // Selecting both horizontal and vertical accounts updates the pre-flight broadcast summary.
+    const checkboxes = Array.from(
+      container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
+    );
+    await act(async () => checkboxes[0]!.click());
+    await act(async () => checkboxes[1]!.click());
+    const summary = container.querySelector('[aria-label="Broadcast summary"]');
+    expect(summary?.textContent).toContain("Main Scene");
+    expect(summary?.textContent).toContain("2 selected");
+    expect(summary?.textContent).toContain("Main + Aitum Vertical");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    cache.clear();
+  }
 });

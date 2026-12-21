@@ -18,6 +18,7 @@ export const HOST_COMMANDS = new Set([
   "session_checkpoint_keep",
   "session_checkpoint_cleanup_safe",
   "list_dir",
+  "find_ignored_file",
   "browse_dir",
   "list_project_files",
   "read_text_file",
@@ -129,6 +130,7 @@ export const HOST_COMMANDS = new Set([
 const PATH_ARGS = ["path", "cwd", "parent", "from", "destParent", "paths"];
 /** Commands whose string result is a path. */
 const PATH_RESULTS = new Set([
+  "find_ignored_file",
   "create_path",
   "rename_path",
   "copy_path",
@@ -236,6 +238,8 @@ async function runOnMachine(
       args: hostArgs,
     });
   } catch (reason) {
+    if (command === "find_ignored_file" && /Unsupported workspace command/i.test(String(reason)))
+      return undefined;
     if (/Unsupported (host method|remote operation|workspace command)/i.test(String(reason)))
       throw new Error(
         command === "browse_dir"

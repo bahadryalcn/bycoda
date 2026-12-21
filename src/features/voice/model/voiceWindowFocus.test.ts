@@ -1,6 +1,9 @@
 import { expect, it, vi } from "vitest";
 import { directWindowFocus, focusVoiceWindow } from "./voiceWindowFocus";
 import { speakVoiceTurn } from "./voiceReplyPolicy";
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: async () => ({ app: "editor.exe", windowId: "b", pid: "21" }),
+}));
 
 it.each(["Chrome'u öne getir!", "Chrome uygulamasını öne getir", "Bring Chrome to front."])(
   "routes only standalone focus without a spoken preamble: %s",
@@ -129,6 +132,53 @@ it("does not report unverified focus as success or retry the input", async () =>
   expect(result.status).toBe("uncertain");
   expect(run).toHaveBeenCalledTimes(3);
 });
+
+it("prefers a whole title to a substring even with omitted Turkish diacritics", async () => {
+  const run = runner();
+  const result = await focusVoiceWindow(
+    { app: "Editor", title: "calisma" },
+    async (args) => {
+      const response = await run(args);
+      if (args.action === "desktop.windows.list")
+        return {
+          windows: [
+            { ...windows[0], title: "Çalışma taslağı" },
+            { ...windows[1], title: "ÇALIŞMA" },
+          ],
+        };
+      return response;
+    },
+    () => true,
+  );
+  expect(result).toMatchObject({ focused: true });
+  expect(run.mock.calls[2][0].input).toMatchObject({ windowId: "b" });
+});
+
+it.each([true, false])(
+  "prefers the current document on app-only focus with a foreground flag %s",
+  async (hasFlag) => {
+    const run = runner();
+    const result = await focusVoiceWindow(
+      { app: "Editor" },
+      async (args) => {
+        const response = await run(args);
+        if (args.action === "desktop.windows.list")
+          return {
+            windows: windows.map((w, i) => ({
+              ...w,
+              pid: 20 + i,
+              app: "Editor",
+              ...(hasFlag ? { foreground: i === 1 } : {}),
+            })),
+          };
+        return response;
+      },
+      () => true,
+    );
+    expect(result).toMatchObject({ focused: true });
+    expect(run.mock.calls[2][0].input).toMatchObject({ windowId: "b" });
+  },
+);
 
 it("stops before input on a replaced window", async () => {
   const run = runner();

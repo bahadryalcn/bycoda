@@ -1,4 +1,5 @@
 import { nativeRun, type DesktopRunner } from "./desktop-control-runner";
+import { desktopCommandController, voiceDesktopSignal } from "./desktop-voice-interruption";
 import { CuaDriverClient } from "./cua-driver-client";
 import {
   resolveDesktopProviders,
@@ -42,6 +43,7 @@ import {
   sameDesktopApp,
 } from "./desktop-control-permission";
 import { resolveWindowsAppPath } from "./desktop-app-paths";
+import { manageByPilotFile } from "./bypilot-files";
 import {
   AGENT_DESKTOP_PROTOCOL,
   AGENT_DESKTOP_UPSTREAM_REF,
@@ -65,7 +67,13 @@ type ByPilotBackend = Pick<
   Partial<
     Pick<
       ByPilotWindowsWorker,
-      "ocrScreen" | "listApps" | "findFiles" | "listMonitors" | "systemAction"
+      | "ocrScreen"
+      | "listApps"
+      | "findFiles"
+      | "searchFiles"
+      | "listMonitors"
+      | "monitorInventory"
+      | "systemAction"
     >
   >;
 
@@ -381,6 +389,7 @@ export class HostDesktopControl {
     const generation = this.stopGeneration;
     const execute = async () => {
       await this.ready;
+      voiceDesktopSignal()?.throwIfAborted();
       if (this.closing) throw new Error("Desktop control is closing.");
       await this.authorize(principal);
       if (generation !== this.stopGeneration && input.op !== "stop" && input.op !== "status")
@@ -389,9 +398,16 @@ export class HostDesktopControl {
       await this.authorize(principal);
       if (generation !== this.stopGeneration && input.op !== "stop" && input.op !== "status") {
         if (
-          ["act", "launch", "clipboard", "window", "pointer", "open", "system"].includes(
-            input.op,
-          ) &&
+          [
+            "act",
+            "launch",
+            "clipboard",
+            "window",
+            "pointer",
+            "open",
+            "system",
+            "files.manage",
+          ].includes(input.op) &&
           response.operation
         )
           return { operation: response.operation };
@@ -415,7 +431,10 @@ export class HostDesktopControl {
     return run;
   }
   async actReceipt(
-    input: Extract<DesktopControlRequest, { op: "act" }>,
+    input: Extract<
+      DesktopControlRequest,
+      { op: "act" | "files.manage" | "pointer" | "open" | "window" }
+    >,
     principal: DesktopControlPrincipal,
     authorized: () => boolean | Promise<boolean>,
   ) {
@@ -557,6 +576,7 @@ export class HostDesktopControl {
         "Desktop presence is locked or unknown; no observation or input was dispatched.",
       );
     await this.binary(configuration);
+    voiceDesktopSignal()?.throwIfAborted();
     if (this.halted || this.closing) throw new Error("Desktop control was stopped.");
   }
   private async invoke(
@@ -580,7 +600,7 @@ export class HostDesktopControl {
     ) as NodeJS.ProcessEnv;
     env.AGENT_DESKTOP_HOME = stateRoot;
     env.AGENT_DESKTOP_SESSION = this.namespace;
-    const controller = new AbortController();
+    const controller = desktopCommandController();
     this.active = controller;
     this.statusChanged();
     try {
@@ -936,7 +956,10 @@ export class HostDesktopControl {
   }
   /** Journal one ByPilot window, coordinate pointer, safe open, or system effect with full gates & audit. */
   private async journalByPilotCommand(
-    input: Extract<DesktopControlRequest, { op: "window" | "pointer" | "open" | "system" }>,
+    input: Extract<
+      DesktopControlRequest,
+      { op: "window" | "pointer" | "open" | "system" | "files.manage" }
+    >,
     configuration: DesktopControlConfiguration,
     principal: DesktopControlPrincipal,
   ): Promise<DesktopControlResponse> {
@@ -975,13 +998,16 @@ export class HostDesktopControl {
     }
     await this.available(configuration, principal);
     const action: DesktopOperationAudit["action"] =
-      input.op === "window"
-        ? (`${input.action}-window` as DesktopOperationAudit["action"])
-        : input.op === "pointer"
-          ? input.action
-          : input.op === "system"
-            ? (input.action as DesktopOperationAudit["action"])
-            : "open";
+      input.op === "files.manage"
+        ? `file-${input.action}`
+        : input.op === "window"
+          ? (`${input.action}-window` as DesktopOperationAudit["action"])
+          : input.op === "pointer"
+            ? input.action
+            : input.op === "system"
+              ? (input.action as DesktopOperationAudit["action"])
+              : "open";
+    const startedAt = this.now();
     let operation: DesktopControlOperation = {
       requestId,
       state: "unknown",
@@ -1018,52 +1044,70 @@ export class HostDesktopControl {
           .run(receiptId, JSON.stringify(receipt)),
       "critical",
     );
+    const controller = desktopCommandController();
+    this.active = controller;
     this.currentAction = { app, action };
     this.statusChanged();
     try {
       await this.available(configuration, principal);
-      if (!(await this.physicalAuthorities.getStore()?.()))
+      const physicalAuthorized = this.physicalAuthorities.getStore();
+      if (!(await physicalAuthorized?.()) || controller.signal.aborted)
         throw new Error("Physical input approval expired before dispatch.");
       const result =
-        input.op === "window"
-          ? await this.byPilot.windowAction({
-              windowId: input.windowId,
-              app: input.app,
-              action: input.action,
-              position: input.position,
-              monitor: input.monitor,
-              x: input.x,
-              y: input.y,
-              width: input.width,
-              height: input.height,
+        input.op === "files.manage"
+          ? await manageByPilotFile(input, async () => {
+              await this.available(configuration, principal);
+              if (!(await physicalAuthorized?.()) || controller.signal.aborted)
+                throw new Error("File operation stopped or authorization expired.");
             })
-          : input.op === "pointer"
-            ? await this.byPilot.pointerAction({
-                target: input.target,
-                app: input.app,
+          : input.op === "window"
+            ? await this.byPilot.windowAction({
                 windowId: input.windowId,
-                monitor: input.monitor,
+                app: input.app,
                 action: input.action,
+                position: input.position,
+                monitor: input.monitor,
                 x: input.x,
                 y: input.y,
-                toX: input.toX,
-                toY: input.toY,
-                direction: input.direction,
-                amount: input.amount,
-                text: input.text,
-                keys: input.keys,
+                width: input.width,
+                height: input.height,
               })
-            : input.op === "system"
-              ? await (async () => {
-                  if (!this.byPilot.systemAction)
-                    throw new Error("ByPilot system controls are unavailable on this Host.");
-                  return this.byPilot.systemAction({
+            : input.op === "pointer"
+              ? await this.byPilot.pointerAction(
+                  {
+                    target: input.target,
+                    app: input.app,
+                    windowId: input.windowId,
+                    monitor: input.monitor,
                     action: input.action,
-                    level: input.level,
-                    muted: input.muted,
-                  });
-                })()
-              : await this.byPilot.openTarget({ target: input.target });
+                    x: input.x,
+                    y: input.y,
+                    toX: input.toX,
+                    toY: input.toY,
+                    direction: input.direction,
+                    amount: input.amount,
+                    text: input.text,
+                    keys: input.keys,
+                  },
+                  {
+                    signal: controller.signal,
+                    authorize: async () => {
+                      await this.available(configuration, principal);
+                      return !!(await physicalAuthorized?.()) && !controller.signal.aborted;
+                    },
+                  },
+                )
+              : input.op === "system"
+                ? await (async () => {
+                    if (!this.byPilot.systemAction)
+                      throw new Error("ByPilot system controls are unavailable on this Host.");
+                    return this.byPilot.systemAction({
+                      action: input.action,
+                      level: input.level,
+                      muted: input.muted,
+                    });
+                  })()
+                : await this.byPilot.openTarget({ target: input.target });
       const delivery =
         result.delivery ??
         (result.ok
@@ -1075,8 +1119,15 @@ export class HostDesktopControl {
         requestId,
         state: "settled",
         ok: result.ok,
+        elapsedMs: Math.max(0, Math.round(this.now() - startedAt)),
         delivery,
-        retry: delivery === "not_delivered" ? "safe" : "unsafe",
+        retry:
+          delivery === "not_delivered" &&
+          !["owner_cancelled", "owner_takeover", "approval_expired", "target_changed"].includes(
+            result.code ?? "",
+          )
+            ? "safe"
+            : "unsafe",
         ...(result.code ? { errorCode: result.code } : {}),
         ...(result.message && !result.ok ? { errorMessage: result.message } : {}),
       };
@@ -1097,6 +1148,9 @@ export class HostDesktopControl {
       );
       return {
         operation,
+        ...("dataJson" in result && typeof result.dataJson === "string"
+          ? { dataJson: result.dataJson }
+          : {}),
         ...(result.message ? { dataJson: JSON.stringify({ message: result.message }) } : {}),
       };
     } catch (error) {
@@ -1109,6 +1163,7 @@ export class HostDesktopControl {
       }
       return { operation };
     } finally {
+      if (this.active === controller) this.active = undefined;
       this.currentAction = undefined;
       this.statusChanged();
       if (input.op === "window" || (input.op === "pointer" && input.app)) {
@@ -1219,6 +1274,7 @@ export class HostDesktopControl {
             input.op === "ocr" ||
             input.op === "apps.list" ||
             input.op === "files.find" ||
+            input.op === "files.manage" ||
             input.op === "monitors.list" ||
             input.op === "system" ||
             input.op === "waitFor")))
@@ -1412,6 +1468,7 @@ export class HostDesktopControl {
       case "window":
       case "pointer":
       case "open":
+      case "files.manage":
         return this.journalByPilotCommand(input, configuration, principal);
       case "ocr": {
         if (!this.supportsByPilot || !this.byPilot.ocrScreen)
@@ -1444,22 +1501,25 @@ export class HostDesktopControl {
         return { apps };
       }
       case "files.find": {
-        if (!this.supportsByPilot || !this.byPilot.findFiles)
+        if (!this.supportsByPilot || (!this.byPilot.searchFiles && !this.byPilot.findFiles))
           throw new Error("Local file search requires Windows or macOS.");
         await this.available(configuration, principal);
-        const files = await this.byPilot.findFiles({
-          query: input.query,
-          folder: input.folder,
-          limit: input.limit,
-        });
-        return { files };
+        const request = { query: input.query, folder: input.folder, limit: input.limit };
+        const response = this.byPilot.searchFiles
+          ? await this.byPilot.searchFiles(request, voiceDesktopSignal())
+          : { files: await this.byPilot.findFiles!(request) };
+        await this.available(configuration, principal);
+        return response;
       }
       case "monitors.list": {
-        if (!this.supportsByPilot || !this.byPilot.listMonitors)
+        if (!this.supportsByPilot || (!this.byPilot.monitorInventory && !this.byPilot.listMonitors))
           throw new Error("Monitor inventory requires Windows or macOS.");
         await this.available(configuration, principal);
-        const monitors = await this.byPilot.listMonitors();
-        return { monitors };
+        const response = this.byPilot.monitorInventory
+          ? await this.byPilot.monitorInventory()
+          : { monitors: await this.byPilot.listMonitors!() };
+        await this.available(configuration, principal);
+        return response;
       }
       case "system": {
         if (!this.supportsByPilot || !this.byPilot.systemAction)

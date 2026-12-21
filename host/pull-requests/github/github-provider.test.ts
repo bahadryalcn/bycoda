@@ -771,4 +771,92 @@ describe("GithubProvider list and edit", () => {
     releaseB();
     expect(await removing).toEqual([{ name: "keep", color: "0e8a16" }]);
   });
+
+  it("paginates check contexts concurrently across PRs in a snapshot batch", async () => {
+    const started: number[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const fetch = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as {
+        query: string;
+        variables: Record<string, unknown>;
+      };
+      if (body.query.includes("query PullRequestSnapshots")) {
+        return Response.json({
+          data: {
+            p0: { pullRequest: prNode(1, rollup([context(1, "a")], "c1")) },
+            p1: { pullRequest: prNode(2, rollup([context(2, "b")], "c2")) },
+          },
+        });
+      }
+      if (body.query.includes("query PullRequestCheckContexts")) {
+        const number = Number(body.variables.number);
+        started.push(number);
+        if (started.length === 2) release();
+        await gate;
+        return Response.json({
+          data: {
+            repository: {
+              pullRequest: {
+                headRefOid: HEAD,
+                commits: rollup([context(number + 10, `extra-${number}`)], null),
+              },
+            },
+          },
+        });
+      }
+      return Response.json({ errors: [{ message: "unexpected" }] }, { status: 500 });
+    });
+    const http = new GithubHttp({
+      token: { get: async () => "token", invalidate: () => undefined },
+      fetch: fetch as unknown as typeof globalThis.fetch,
+      now: () => NOW,
+      quota: new GithubQuota(() => NOW),
+    });
+    const provider = new GithubProvider({ http, now: () => NOW });
+    const results = await provider.snapshots([
+      { ...ref, number: 1 },
+      { ...ref, number: 2 },
+    ]);
+    expect(started.sort()).toEqual([1, 2]);
+    expect(results.map((entry) => ("error" in entry ? entry.error : entry.checks.total))).toEqual([
+      2, 2,
+    ]);
+  });
+
+  it("runs snapshot batches concurrently and preserves ref order", async () => {
+    const refs = Array.from({ length: 26 }, (_, i) => ({ ...ref, number: i + 1 }));
+    let batchCalls = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const fetch = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as {
+        variables: Record<string, unknown>;
+      };
+      batchCalls += 1;
+      if (batchCalls === 2) release();
+      await gate;
+      const data: Record<string, unknown> = {};
+      for (let i = 0; `n${i}` in body.variables; i += 1) {
+        data[`p${i}`] = { pullRequest: prNode(Number(body.variables[`n${i}`])) };
+      }
+      return Response.json({ data });
+    });
+    const http = new GithubHttp({
+      token: { get: async () => "token", invalidate: () => undefined },
+      fetch: fetch as unknown as typeof globalThis.fetch,
+      now: () => NOW,
+      quota: new GithubQuota(() => NOW),
+    });
+    const provider = new GithubProvider({ http, now: () => NOW });
+    const results = await provider.snapshots(refs);
+    expect(batchCalls).toBe(2);
+    expect(results.map((entry) => ("error" in entry ? -1 : entry.ref.number))).toEqual(
+      refs.map((entry) => entry.number),
+    );
+  });
 });

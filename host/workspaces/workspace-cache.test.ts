@@ -80,10 +80,13 @@ it.each([
   });
 });
 
-it("reuses metadata-validated numstat but refreshes after worktree/index edits", async () => {
+it("reuses metadata-validated numstat past 5s but refreshes after worktree/index edits", async () => {
   const root = await repo();
+  let now = 1_000;
+  vi.spyOn(Date, "now").mockImplementation(() => now);
   gitReplies();
   await hostGitIndex(root, false);
+  now += 10_000;
   await hostGitIndex(root, false);
   expect(diffCalls()).toBe(1);
   await writeFile(join(root, "a.txt"), "one\ntwo\n");
@@ -92,6 +95,45 @@ it("reuses metadata-validated numstat but refreshes after worktree/index edits",
   await writeFile(join(root, ".git/index"), "another-index");
   await hostGitIndex(root, false);
   expect(diffCalls()).toBe(3);
+});
+
+it("skips numstat diff for clean, untracked-only, conflict-only, and outside-prefix statuses", async () => {
+  const root = await repo();
+  for (const [status, prefix] of [
+    ["## main\0", ""],
+    ["## main\0?? new.txt\0", ""],
+    ["## main\0UU conflict.txt\0", ""],
+    ["## main\0 M other/file.txt\0", "sub/"],
+  ] as const) {
+    api.exec.mockReset();
+    api.exec.mockImplementation(async (_file: string, args: string[]) => {
+      if (args.includes("--is-inside-work-tree"))
+        return { stdout: `true\n${prefix}\n${"a".repeat(40)}\n`, stderr: "" };
+      if (args.includes("status")) return { stdout: status, stderr: "" };
+      return { stdout: "", stderr: "" };
+    });
+    await hostGitIndex(root, false, false);
+    expect(diffCalls()).toBe(0);
+  }
+});
+
+it("narrows small tracked change sets without counting a rename as a new file", async () => {
+  const root = await repo();
+  await writeFile(join(root, "new.txt"), "one\n");
+  api.exec.mockImplementation(async (_file: string, args: string[]) => {
+    if (args.includes("--is-inside-work-tree"))
+      return { stdout: `true\n\n${"a".repeat(40)}\n`, stderr: "" };
+    if (args.includes("status"))
+      return { stdout: "## main\0 M a.txt\0R  new.txt\0old.txt\0", stderr: "" };
+    if (args.includes("--numstat")) return { stdout: "1\t0\ta.txt\0", stderr: "" };
+    return { stdout: "", stderr: "" };
+  });
+  await hostGitIndex(root, false, false);
+  const diffArgs = api.exec.mock.calls.find(([, args]) => args.includes("--numstat"))?.[1] as
+    | string[]
+    | undefined;
+  expect(diffArgs).not.toContain("--no-renames");
+  expect(diffArgs?.slice(diffArgs.indexOf("--") + 1)).toEqual(["a.txt", "new.txt", "old.txt"]);
 });
 
 it("preserves an unrelated in-flight Git read on scoped invalidation", async () => {

@@ -1,5 +1,6 @@
 import type { DesktopControlResponse } from "../../../shared/model/host-contracts/desktop-control";
 import { newRequestId } from "../../../shared/lib/id/requestId";
+import { foldSearchText } from "../../../shared/lib/searchFold";
 
 type Run = (args: Record<string, unknown>) => Promise<unknown>;
 
@@ -35,6 +36,33 @@ export function directWindowFocus(text: string) {
 }
 
 const key = (s: string) => s.normalize("NFC").trim().toLowerCase();
+export type VoiceDesktopWindow = NonNullable<DesktopControlResponse["windows"]>[number];
+export type VoiceForeground = { app: string; windowId: string; pid: string };
+export const voiceAppKey = (name: string) => key(name).replace(/\.exe$/, "");
+
+export async function readVoiceForeground() {
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<VoiceForeground>("voice_screen_target");
+}
+
+/** Never take a title substring before an exact title. Allow spoken Turkish without diacritics. */
+export function matchingVoiceWindows(windows: VoiceDesktopWindow[], title: string) {
+  if (!title) return windows;
+  const needle = key(title);
+  const exact = windows.filter((w) => key(w.title) === needle);
+  if (exact.length) return exact;
+  const folded = foldSearchText(title.normalize("NFC").trim());
+  const same = windows.filter((w) => foldSearchText(w.title.trim()) === folded);
+  return same.length ? same : windows.filter((w) => foldSearchText(w.title).includes(folded));
+}
+
+export function matchesForeground(w: VoiceDesktopWindow, front: VoiceForeground) {
+  return (
+    w.id === front.windowId &&
+    String(w.pid) === front.pid &&
+    voiceAppKey(w.app) === voiceAppKey(front.app)
+  );
+}
 
 /** Run consecutive, separately authorized desktop calls without returning UI trees to the model. */
 export async function focusVoiceWindow(
@@ -44,7 +72,7 @@ export async function focusVoiceWindow(
   advise?: (app: string, allowed: string[]) => Promise<string | undefined>,
 ) {
   const requested = typeof args.app === "string" ? args.app.trim() : "";
-  const title = typeof args.title === "string" ? key(args.title) : "";
+  const title = typeof args.title === "string" ? args.title.trim() : "";
   if (
     (!requested && !title) ||
     requested.length > 200 ||
@@ -69,19 +97,28 @@ export async function focusVoiceWindow(
   const { status, allowedApps = [] } = await call("desktop.status");
   if (!status?.capabilities?.ready || !status.capabilities.physicalInputEnabled)
     throw new Error(status?.message || "Window focus requires Computer use and physical input.");
-  const appKey = (name: string) => key(name).replace(/\.exe$/, "");
   const matches = requested
-    ? allowedApps.filter((name) => appKey(name) === appKey(requested))
+    ? allowedApps.filter((name) => voiceAppKey(name) === voiceAppKey(requested))
     : allowedApps;
   if (matches.length > 1 || (!requested && matches.length !== 1))
     throw new Error("Specify the app name as well as the window title.");
   const alias = !matches.length && current() ? await advise?.(requested, allowedApps) : undefined;
   const app = matches[0] ?? (alias && allowedApps.includes(alias) ? alias : requested);
   const { windows = [] } = await call("desktop.windows.list", { app });
-  const candidates = title ? windows.filter((w) => key(w.title).includes(title)) : windows;
-  const selected = candidates[0];
+  const candidates = matchingVoiceWindows(windows, title);
+  let selected = candidates[0];
   if (!selected || (title && candidates.length !== 1))
     throw new Error("No unique matching window was found. No input was sent.");
+  if (!title && candidates.length > 1 && current()) {
+    // App-only focus may use any app window, but should keep the owner's current document.
+    const front = candidates.find((w) => w.foreground);
+    if (front) selected = front;
+    else if (candidates.every((w) => w.pid && w.app)) {
+      const foreground = await readVoiceForeground().catch(() => undefined);
+      if (foreground)
+        selected = candidates.find((w) => matchesForeground(w, foreground)) ?? selected;
+    }
+  }
   const { snapshot } = await call("desktop.snapshot", {
     app,
     windowId: selected.id,

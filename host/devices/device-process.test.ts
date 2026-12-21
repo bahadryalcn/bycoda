@@ -1,31 +1,40 @@
+import { tracingChannel } from "node:diagnostics_channel";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
-import * as childProcesses from "node:child_process";
 import { deviceBinaryCommand, deviceCommand } from "./device-process";
-vi.mock("node:child_process", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:child_process")>();
-  return { ...actual, spawn: vi.fn(actual.spawn) };
-});
+
 /** A tool that never closes its pipes: only `exit` (or nothing) is ever emitted. */
 function stuckChild() {
-  const child = Object.assign(new EventEmitter(), {
+  return Object.assign(new EventEmitter(), {
+    stdin: null,
     stdout: new PassThrough(),
     stderr: new PassThrough(),
+    exitCode: null,
+    signalCode: null,
     kill: vi.fn(() => true),
   });
-  vi.mocked(childProcesses.spawn).mockImplementationOnce(() => child as never);
-  return child;
 }
 describe("owned device subprocesses", () => {
   afterEach(() => vi.useRealTimers());
-  it("passes input literally without a shell", async () => {
-    const output = await deviceCommand(process.execPath, [
-      "-e",
-      "process.stdout.write(process.argv[1])",
-      "hello;$(whoami)",
-    ]);
-    expect(output).toBe("hello;$(whoami)");
+  it("passes input literally without a shell and spawns off the main thread", async () => {
+    const spawns = tracingChannel("child_process.spawn");
+    let mainThreadSpawns = 0;
+    const onStart = () => {
+      mainThreadSpawns++;
+    };
+    spawns.start.subscribe(onStart);
+    try {
+      const output = await deviceCommand(process.execPath, [
+        "-e",
+        "process.stdout.write(process.argv[1])",
+        "hello;$(whoami)",
+      ]);
+      expect(output).toBe("hello;$(whoami)");
+      expect(mainThreadSpawns).toBe(0);
+    } finally {
+      spawns.start.unsubscribe(onStart);
+    }
   });
   it("terminates hung commands and rejects instead of claiming success", async () => {
     await expect(
@@ -35,7 +44,7 @@ describe("owned device subprocesses", () => {
   it("rejects a timed-out command that never closes, escalating to SIGKILL", async () => {
     vi.useFakeTimers();
     const child = stuckChild();
-    const result = deviceCommand("tool", [], { timeoutMs: 100 });
+    const result = deviceCommand("tool", [], { timeoutMs: 100, spawn: () => child });
     const assertion = expect(result).rejects.toThrow("timed out");
     await vi.advanceTimersByTimeAsync(100);
     expect(child.kill).toHaveBeenCalledWith();
@@ -47,7 +56,7 @@ describe("owned device subprocesses", () => {
   it("settles on exit when a leaked grandchild keeps the pipes open", async () => {
     vi.useFakeTimers();
     const child = stuckChild();
-    const result = deviceCommand("tool", [], { timeoutMs: 60_000 });
+    const result = deviceCommand("tool", [], { timeoutMs: 60_000, spawn: () => child });
     child.stdout.write("done");
     child.emit("exit", 0);
     await vi.advanceTimersByTimeAsync(1000);

@@ -34,6 +34,8 @@ assert 'TURN_MEL' not in top_assigns, 'TURN_MEL should be initialized lazily'
 # CUDA smoke-test decode must disable previous-text conditioning, VAD, and cap max_new_tokens.
 assert 'condition_on_previous_text=False' in source
 assert 'max_new_tokens' in source
+cuda = next(n for n in startup_try.body if isinstance(n, ast.Try) and 'no-cuda' in ast.unparse(n))
+assert ast.unparse(cuda).index('no-cuda') < ast.unparse(cuda).index('turbo =')
 `,
       ],
       { input: localVoicePython, encoding: "utf8", windowsHide: true, timeout: 10000 },

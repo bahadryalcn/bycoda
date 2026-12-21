@@ -187,9 +187,35 @@ export async function bykitHint(
       bykitPlatformProfile(options?.platform),
       hasNativeFileTools(options?.harness),
     );
-    return present.missingLineLookup
-      ? ["Line: bykit find NAME FILE", edit].filter(Boolean).join("\n")
-      : edit;
+    const additions = [];
+    if (present.missingLineLookup) additions.push("Line: bykit find NAME FILE");
+    const role = options?.role ?? "owner";
+    if (
+      present.missingCommands.length ||
+      present.missingInspect ||
+      (present.missingMultiRead && role === "owner")
+    ) {
+      const hint = (await hostGuidance())?.[role];
+      const lines = hint?.split("\n");
+      for (const command of present.missingCommands) {
+        if (lines?.includes(command)) additions.push(command);
+      }
+      const inspect = "bykit inspect NAME PATH";
+      if (present.missingInspect && hint?.includes(inspect))
+        additions.push(
+          hint.includes(`Def+callers: ${inspect}`)
+            ? `Def+callers: ${inspect}`
+            : `Trace: ${inspect}`,
+        );
+      if (
+        present.missingMultiRead &&
+        role === "owner" &&
+        (lines?.includes("Files: bykit read A B") || lines?.includes("bykit read A B"))
+      )
+        additions.push("Files: bykit read A B");
+    }
+    if (edit) additions.push(edit);
+    return additions.join("\n");
   }
   return formatBykitHint(options, await hostGuidance());
 }

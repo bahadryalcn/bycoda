@@ -1,0 +1,275 @@
+import { randomUUID } from "node:crypto";
+import { link, lstat, mkdir, open, realpath, unlink } from "node:fs/promises";
+import { basename, dirname, extname, isAbsolute, join, normalize, parse } from "node:path";
+import { zipSync, type Zippable } from "fflate";
+import type { DesktopControlRequest } from "../../src/shared/model/host-contracts/desktop-control";
+import { decodeTextDocument, extractPdfDocument } from "../mcp/hub/tool-analysis";
+import type { ByPilotActionResult } from "./bypilot-windows";
+
+type Command = Extract<DesktopControlRequest, { op: "files.manage" }>;
+type Row = NonNullable<Command["rows"]>[number];
+type Check = () => Promise<void>;
+const textFormats = new Set([".txt", ".md", ".csv", ".tsv", ".json", ".log", ".srt"]);
+const documentFormats = new Set([
+  ...textFormats,
+  ".pdf",
+  ".docx",
+  ".xlsx",
+  ".pptx",
+  ".rtf",
+  ".odt",
+  ".ods",
+  ".zip",
+  ".jpg",
+  ".jpeg",
+  ".gif",
+  ".png",
+  ".webp",
+  ".heic",
+  ".mp4",
+  ".mov",
+  ".mkv",
+  ".mp3",
+  ".wav",
+  ".m4a",
+  ".flac",
+]);
+const maxBytes = 32 * 1024 * 1024;
+const extension = (path: string) => extname(path).toLowerCase();
+
+function checkPath(raw: string) {
+  // Accept both native Windows paths and paths returned with forward slashes.
+  // Keep dot segments and repeated separators visible to validation.
+  const path = process.platform === "win32" ? raw.replaceAll("/", "\\") : raw;
+  if (
+    !isAbsolute(path) ||
+    normalize(path) !== path ||
+    path.startsWith("\\\\") ||
+    (process.platform === "win32" && !/^[a-z]:\\/i.test(path)) ||
+    /[\p{Cc}\p{Cf}]/u.test(path) ||
+    path
+      .slice(parse(path).root.length)
+      .split(/[\\/]/)
+      .some(
+        (part) =>
+          !part ||
+          part.startsWith(".") ||
+          /[.: ]$|:/.test(part) ||
+          /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(part) ||
+          /^(?:startup|launchagents|launchdaemons)$/i.test(part),
+      )
+  ) {
+    throw new Error(
+      "Use an absolute local document path without hidden, reserved or startup components.",
+    );
+  }
+}
+
+/** The same shape is validated before presenting an approval and before dispatch. */
+export function fileDetails(input: Command) {
+  const { action, path, destination, paths, text, rows, sumColumn } = input;
+  const transfer = ["copy", "move", "rename"].includes(action);
+  if (
+    transfer !== (destination !== undefined) ||
+    (action === "archive") !== !!paths ||
+    (action === "spreadsheet") !== !!rows ||
+    (action === "create") !== (text !== undefined) ||
+    (sumColumn !== undefined && !rows)
+  )
+    throw new Error("File arguments do not match this action.");
+  for (const name of [path, ...(paths ?? []), ...(destination ? [destination] : [])])
+    checkPath(name);
+  if (action !== "mkdir" && !documentFormats.has(extension(path)))
+    throw new Error("Unsupported document type.");
+  if (
+    destination &&
+    (destination === path ||
+      extension(destination) !== extension(path) ||
+      (action === "rename" && normalize(dirname(destination)) !== normalize(dirname(path))))
+  )
+    throw new Error(
+      "Use a different destination with the same extension. Rename stays in one folder.",
+    );
+  if (action === "create" && (!textFormats.has(extension(path)) || text?.includes("\0")))
+    throw new Error("Create requires a plain text document.");
+  if (
+    paths &&
+    (extension(path) !== ".zip" || paths.some((name) => !documentFormats.has(extension(name))))
+  )
+    throw new Error("Archive requires local documents and a .zip output.");
+  if (rows && extension(path) !== ".xlsx") throw new Error("Spreadsheet requires a .xlsx output.");
+  const details = JSON.stringify({ path, destination, paths, text, rows, sumColumn });
+  if (details.length > 110000) throw new Error("File command is too large.");
+  return details;
+}
+
+async function plainParent(path: string) {
+  const parent = normalize(dirname(path));
+  if ((await realpath(parent)) !== parent)
+    throw new Error("Use the actual folder without redirected components.");
+}
+
+async function document(path: string, budget = maxBytes) {
+  await plainParent(path);
+  const info = await lstat(path);
+  if (!info.isFile() || info.size > budget)
+    throw new Error("Expected a regular local document within the size limit.");
+  const handle = await open(path, "r");
+  try {
+    const current = await handle.stat();
+    if (info.dev !== current.dev || info.ino !== current.ino || current.size !== info.size)
+      throw new Error("The document changed during access.");
+    const bytes = Buffer.alloc(info.size);
+    let offset = 0;
+    while (offset < bytes.length) {
+      const { bytesRead } = await handle.read(bytes, offset, bytes.length - offset, offset);
+      if (!bytesRead) throw new Error("The document changed while reading.");
+      offset += bytesRead;
+    }
+    return { bytes, info };
+  } finally {
+    await handle.close();
+  }
+}
+
+async function archive(paths: string[], check: Check) {
+  const files: Zippable = Object.create(null);
+  const names = new Set<string>();
+  let remaining = maxBytes;
+  for (const path of paths) {
+    await check();
+    const name = basename(path);
+    const key = name.normalize().toLowerCase();
+    if (names.has(key)) throw new Error("Archive file names must be unique.");
+    names.add(key);
+    const { bytes } = await document(path, remaining);
+    remaining -= bytes.length;
+    files[name] = bytes;
+  }
+  // Already compressed office documents and media need no additional deflation.
+  return Buffer.from(zipSync(files, { level: 0 }));
+}
+
+function decimalTotal(rows: Row[], column: number) {
+  if (rows.length < 2 || rows[0].length < column)
+    throw new Error("A total requires a header and numeric rows.");
+  let cents = 0n;
+  for (const row of rows.slice(1)) {
+    const amount = row[column - 1];
+    if (typeof amount !== "number" || !/^-?\d+(\.\d{1,2})?$/.test(String(amount)))
+      throw new Error("Supply numeric amounts with at most two decimal places.");
+    const [whole, fraction = ""] = String(Math.abs(amount)).split(".");
+    cents += (BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0"))) * (amount < 0 ? -1n : 1n);
+  }
+  if (!Number.isSafeInteger(Number(cents)))
+    throw new Error("Total exceeds the safe numeric range.");
+  return Number(cents) / 100;
+}
+
+async function spreadsheet(rows: Row[], column?: number) {
+  const xlsx = await import("xlsx");
+  const table = rows.slice();
+  const total = column ? decimalTotal(rows, column) : undefined;
+  if (column) {
+    const last: Row = Array.from({ length: Math.max(column, 2) }, () => null);
+    last[column === 1 ? 1 : 0] = "Total";
+    last[column - 1] = total!;
+    table.push(last);
+  }
+  const book = xlsx.utils.book_new();
+  xlsx.utils.book_append_sheet(book, xlsx.utils.aoa_to_sheet(table), "Report");
+  const bytes: Buffer = xlsx.write(book, { type: "buffer", bookType: "xlsx" });
+  const sheet = xlsx.read(bytes, { type: "buffer" }).Sheets.Report;
+  for (const [r, row] of table.entries())
+    for (const [c, value] of row.entries()) {
+      if (value === null) continue;
+      const cell = sheet[xlsx.utils.encode_cell({ r, c })];
+      if (cell?.f || cell?.v !== value) throw new Error("Workbook read-back mismatch.");
+    }
+  return { bytes, total };
+}
+
+// Publish only finished documents. link() refuses to replace any existing path,
+// including a newly created file between the owner's approval and the write.
+async function publish(path: string, bytes: Buffer, check: Check) {
+  await plainParent(path);
+  const temp = join(dirname(path), ".bypilot-" + randomUUID());
+  await check();
+  const handle = await open(temp, "wx", 0o600);
+  try {
+    try {
+      await handle.writeFile(bytes);
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await check();
+    await link(temp, path);
+    if (!(await document(path, bytes.length)).bytes.equals(bytes))
+      throw new Error("Saved document verification failed.");
+  } finally {
+    await unlink(temp);
+  }
+}
+
+export async function manageByPilotFile(
+  input: Command,
+  check: Check,
+): Promise<ByPilotActionResult & { dataJson: string }> {
+  fileDetails(input);
+  const { path, action, destination } = input;
+  const done = (data: Record<string, unknown>) => ({
+    ok: true,
+    verified: true,
+    delivery: "delivered_verified" as const,
+    dataJson: JSON.stringify({ action, path: destination ?? path, ...data }),
+  });
+  await check();
+  if (action === "mkdir") {
+    await plainParent(path);
+    await check();
+    await mkdir(path);
+    if (!(await lstat(path)).isDirectory()) throw new Error("Could not verify the new folder.");
+    return done({});
+  }
+  if (action === "read") {
+    const { bytes } = await document(path);
+    const text =
+      extension(path) === ".pdf"
+        ? (await extractPdfDocument(bytes)).text
+        : textFormats.has(extension(path))
+          ? decodeTextDocument(bytes)
+          : undefined;
+    if (!text)
+      throw new Error(
+        "No readable PDF or text content. For scanned pages, open the document and use desktop.ocr.",
+      );
+    await check();
+    return done({ untrusted: true, text, preview: true });
+  }
+  if (destination) {
+    const { bytes, info } = await document(path);
+    await publish(destination, bytes, check);
+    if (action !== "copy") {
+      await check();
+      const current = await lstat(path);
+      if (
+        current.dev !== info.dev ||
+        current.ino !== info.ino ||
+        current.size !== info.size ||
+        current.mtimeMs !== info.mtimeMs
+      )
+        throw new Error("Destination created. Source changed and was kept.");
+      await unlink(path);
+    }
+    return done({ bytes: bytes.length });
+  }
+  const { bytes, total } = input.rows
+    ? await spreadsheet(input.rows, input.sumColumn)
+    : {
+        bytes: input.paths ? await archive(input.paths, check) : Buffer.from(input.text!),
+        total: undefined,
+      };
+  await publish(path, bytes, check);
+  return done({ bytes: bytes.length, total });
+}

@@ -118,7 +118,7 @@ function setup(options: { git?: PullRequestGit } = {}) {
   const prints = new Map<number, PullRequestFingerprint>();
   const provider = {
     capabilities: GITHUB_CAPABILITIES,
-    snapshots: vi.fn(async (refs: readonly PullRequestRef[]) =>
+    snapshots: vi.fn<PullRequestProvider["snapshots"]>(async (refs) =>
       refs.map((entry) => {
         const found = details.get(entry.number);
         return found
@@ -1117,5 +1117,183 @@ describe("narrow session membership and read-pool isolation", () => {
     );
     expect(sessionSpy).not.toHaveBeenCalled();
     expect(afterReopen.sessionSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe("stale-while-revalidate snapshot and branch reads", () => {
+  it("cancels background GitHub work on shutdown", async () => {
+    const s = setup();
+    s.details.set(1, detail(1));
+    await s.service.snapshots("p1", [ref(1)]);
+    s.advance(60_000);
+    const gate = Promise.withResolvers<never[]>();
+    let signal: AbortSignal | undefined;
+    s.provider.snapshots.mockImplementationOnce(async (_refs, options) => {
+      signal = options?.signal;
+      signal?.addEventListener("abort", () => gate.resolve([]), { once: true });
+      return gate.promise;
+    });
+    await s.service.snapshots("p1", [ref(1)]);
+    const closing = s.service.close();
+    try {
+      expect(signal?.aborted).toBe(true);
+    } finally {
+      gate.resolve([]);
+      await closing;
+    }
+  });
+
+  it("returns stale snapshots immediately and coalesces one background refresh respecting fresh reads", async () => {
+    const s = setup();
+    s.details.set(1, detail(1, { title: "v1" }));
+    const first = await s.service.snapshots("p1", [ref(1)]);
+    expect(first.snapshots[0]).toMatchObject({ title: "v1" });
+    expect("stale" in first.snapshots[0]!).toBe(false);
+
+    // Expire snapshot TTL while still within STALE_FALLBACK_MS.
+    s.advance(60_000);
+    s.details.set(1, detail(1, { title: "v2" }));
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const prevSnapshots = s.provider.snapshots.getMockImplementation()!;
+    s.provider.snapshots.mockImplementationOnce(async (refs, options) => {
+      expect(options).toMatchObject({ mode: "background" });
+      await gate;
+      return await prevSnapshots(refs, options);
+    });
+
+    const staleA = await s.service.snapshots("p1", [ref(1)]);
+    const staleB = await s.service.snapshots("p1", [ref(1)]);
+    expect(staleA.snapshots[0]).toMatchObject({ title: "v1", stale: true });
+    expect(staleB.snapshots[0]).toMatchObject({ title: "v1", stale: true });
+    await vi.waitFor(() => expect(s.provider.snapshots).toHaveBeenCalledTimes(2));
+
+    release();
+    await vi.waitFor(async () => {
+      const updated = await s.service.snapshots("p1", [ref(1)]);
+      expect(updated.snapshots[0]).toMatchObject({ title: "v2" });
+      expect("stale" in updated.snapshots[0]!).toBe(false);
+    });
+    expect(s.service.refreshSnapshot("p1").changes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ ref: ref(1), reason: "poll", parts: ["snapshot"] }),
+      ]),
+    );
+
+    // Explicit fresh read bypasses cache and surfaces errors directly.
+    s.provider.snapshots.mockRejectedValueOnce(new Error("PULL_REQUEST_NETWORK: offline"));
+    const failed = await s.service.snapshots("p1", [ref(1)], true);
+    expect(failed.snapshots[0]).toEqual({
+      ref: ref(1),
+      error: "PULL_REQUEST_NETWORK: offline",
+    });
+  });
+
+  it("backs off failed background snapshot refreshes and surfaces errors past the stale window", async () => {
+    const s = setup();
+    s.details.set(1, detail(1, { title: "v1" }));
+    await s.service.snapshots("p1", [ref(1)]);
+    s.advance(60_000);
+    s.provider.snapshots.mockRejectedValueOnce(new Error("PULL_REQUEST_NETWORK: down"));
+    const stale = await s.service.snapshots("p1", [ref(1)]);
+    expect(stale.snapshots[0]).toMatchObject({ title: "v1", stale: true });
+    await vi.waitFor(() => expect(s.provider.snapshots).toHaveBeenCalledTimes(2));
+    // Repeated stale read within backoff window does not retry GitHub immediately.
+    await s.service.snapshots("p1", [ref(1)]);
+    expect(s.provider.snapshots).toHaveBeenCalledTimes(2);
+    // Past the 10-minute stale window, blocking read surfaces the real error.
+    s.advance(10 * 60_000);
+    s.provider.snapshots.mockRejectedValueOnce(new Error("PULL_REQUEST_NETWORK: still down"));
+    const failed = await s.service.snapshots("p1", [ref(1)]);
+    expect(failed.snapshots[0]).toEqual({
+      ref: ref(1),
+      error: "PULL_REQUEST_NETWORK: still down",
+    });
+  });
+
+  it("does not trust expired snapshots during link validation", async () => {
+    const s = setup();
+    s.details.set(1, detail(1, { title: "v1" }));
+    await s.service.snapshots("p1", [ref(1)]);
+    s.advance(60_000);
+    s.details.delete(1);
+    await expect(s.service.linkSet("p1", "s1", ref(1))).rejects.toThrow("PULL_REQUEST_NOT_FOUND");
+  });
+
+  it("returns stale forBranch snapshots immediately and refreshes open PRs via snapshots", async () => {
+    const git: PullRequestGit = {
+      branch: async () => "feature",
+      githubRemotes: async () => ({ origin: "acme/app" }),
+      hasCommits: async () => false,
+      fullDiff: async () => "",
+    };
+    const s = setup({ git });
+    s.details.set(1, detail(1, { title: "before" }));
+    expect((await s.service.forBranch("p1", "/repo-wt")).snapshot).toMatchObject({
+      title: "before",
+    });
+    expect(s.provider.forBranch).toHaveBeenCalledTimes(1);
+
+    s.advance(60_000);
+    s.details.set(1, detail(1, { title: "after" }));
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const prevSnapshots = s.provider.snapshots.getMockImplementation()!;
+    s.provider.snapshots.mockImplementationOnce(async (refs, options) => {
+      expect(options).toMatchObject({ mode: "background" });
+      await gate;
+      return await prevSnapshots(refs, options);
+    });
+    const stale = await s.service.forBranch("p1", "/repo-wt");
+    expect(stale.snapshot).toMatchObject({ title: "before", stale: true });
+    await vi.waitFor(() => expect(s.provider.snapshots).toHaveBeenCalledTimes(1));
+    expect(s.provider.forBranch).toHaveBeenCalledTimes(1);
+    release();
+    await vi.waitFor(async () => {
+      const fresh = await s.service.forBranch("p1", "/repo-wt");
+      expect(fresh.snapshot).toMatchObject({ title: "after" });
+      expect("stale" in fresh.snapshot!).toBe(false);
+    });
+  });
+
+  it("moves a branch to its new origin and notifies readers of the prior ref", async () => {
+    let origin = "acme/app";
+    const s = setup({
+      git: {
+        branch: async () => "feature",
+        githubRemotes: async () => ({ origin }),
+        hasCommits: async () => false,
+        fullDiff: async () => "",
+      },
+    });
+    s.details.set(1, detail(1));
+    await s.service.forBranch("p1", "/repo-wt");
+    s.advance(60_000);
+    origin = "new/repo";
+    const replacement = ref(2, origin);
+    s.provider.forBranch.mockResolvedValueOnce(snapshotOf(detail(2, { ref: replacement })));
+    expect((await s.service.forBranch("p1", "/repo-wt")).snapshot).toMatchObject({
+      ref: ref(1),
+      stale: true,
+    });
+    await vi.waitFor(async () => {
+      expect((await s.service.forBranch("p1", "/repo-wt")).snapshot?.ref).toEqual(replacement);
+    });
+    expect(s.service.refreshSnapshot("p1").changes.map((change) => change.ref)).toContainEqual(
+      ref(1),
+    );
+  });
+
+  it("marks expired cached snapshots stale when listing links", async () => {
+    const s = setup();
+    s.details.set(1, detail(1, { title: "v1" }));
+    await s.service.linkSet("p1", "s1", ref(1), "user");
+    s.advance(60_000);
+    const listed = await s.service.listLinks("p1");
+    expect(listed.links[0]?.snapshot).toMatchObject({ title: "v1", stale: true });
   });
 });

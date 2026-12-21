@@ -16,8 +16,9 @@ export function readHostAccountQuota(
   accountId: string,
   intent: "read" | "refresh" | "approved",
   maxAgeMs?: number,
+  onPreview?: (limits: ProviderRateLimits) => void,
 ): Promise<ProviderRateLimits | undefined> | undefined {
-  if (isTauri()) return readLocalHostQuota(provider, accountId, intent, maxAgeMs);
+  if (isTauri()) return readLocalHostQuota(provider, accountId, intent, maxAgeMs, onPreview);
 }
 
 let remoteMachinesInFlight: Promise<RemoteMachine[]> | undefined;
@@ -51,17 +52,24 @@ async function readLocalHostQuota(
   accountId: string,
   intent: "read" | "refresh" | "approved",
   maxAgeMs?: number,
+  onPreview?: (limits: ProviderRateLimits) => void,
 ): Promise<ProviderRateLimits | undefined> {
   const machine = await localHostWith(method);
   if (!machine) return undefined;
   // Once the Host claims quota ownership, a failed read must not launch a second
   // provider request through the desktop adapter.
-  return remoteRequest<ProviderRateLimits>(
-    machine.id,
-    method,
-    { provider, accountId, intent, maxAgeMs },
-    false,
-    false,
-    machine.environmentId,
-  );
+  const read = (preview: boolean) =>
+    remoteRequest<ProviderRateLimits>(
+      machine.id,
+      method,
+      { provider, accountId, intent, maxAgeMs, ...(preview ? { preview: true } : {}) },
+      false,
+      false,
+      machine.environmentId,
+    );
+  if (!onPreview || intent !== "read") return read(false);
+  const result = await read(true);
+  if (result.status !== "fetching") return result;
+  onPreview(result);
+  return read(false);
 }

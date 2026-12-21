@@ -1,33 +1,54 @@
+import { useContext, useState } from "react";
 import { Play, CheckList, Square, Trash2, ListBullet } from "../../../../shared/ui/icons";
 import { Text } from "../../../../shared/ui/Text";
 import { errorText } from "../../../../shared/lib/errors";
 import type { AssistantSnapshot } from "../../../../shared/model/host-contracts/assistant";
-import { t } from "../../../../shared/i18n";
+import { formatNumber, t } from "../../../../shared/i18n";
+import { useMinuteNow } from "../../../../shared/hooks/useMinuteNow";
 import { isImeComposition } from "../../../../shared/lib/keyboard";
 import { Button } from "../../../../shared/ui/Button";
 import { EmptyState } from "../../../../shared/ui/EmptyState";
 import { SectionLabel } from "../../../../shared/ui/SectionLabel";
+import { SegmentedControl } from "../../../../shared/ui/SegmentedControl";
 import { PromptField } from "../../../../shared/ui/PromptField";
 import { Disclosure } from "../../../../shared/ui/Disclosure";
-import { useState } from "react";
 import { openWorkBoardAt } from "../../../tasks/public/workBoard";
 import { JobDiscussion } from "./JobDiscussion";
-import { assistantJobProjectIds } from "../../model/assistantJobs";
+import { assistantJobProjectIds, assistantJobVisible } from "../../model/assistantJobs";
 import styles from "./Jobs.module.css";
-import { finished } from "./assistantRoomHelpers";
+import { finished, matches } from "./assistantRoomHelpers";
 import { useAssistantRoom } from "./assistantRoomContext";
+import { matchesAssistantJobFilter } from "./todayGlanceData";
+import { TodayJobFilterContext, type TodayJobFilter } from "./TodayGlance";
 import { JobRow } from "./JobRow";
 
-/** Today shows this many active jobs; the full list lives on the Work board. */
+export type { TodayJobFilter };
+
+/** Today shows this many jobs by default; expanding or opening the Work board shows the rest. */
 const TODAY_JOB_LIMIT = 3;
 
-/** Today's jobs: the active ones, the written brief and the job discussion. */
-export function JobsTab({ snapshot }: { snapshot: AssistantSnapshot }) {
+/** Today's jobs: the active ones, inline status filter, the written brief and the job discussion. */
+export function JobsTab({
+  snapshot,
+  statusFilter: controlledFilter,
+  onStatusFilter: controlledOnStatusFilter,
+}: {
+  snapshot: AssistantSnapshot;
+  statusFilter?: TodayJobFilter;
+  onStatusFilter?: (next: TodayJobFilter) => void;
+}) {
   const room = useAssistantRoom();
+  const filterContext = useContext(TodayJobFilterContext);
+  const [localFilter, setLocalFilter] = useState<TodayJobFilter>("all");
+  const [expanded, setExpanded] = useState(false);
   const [discussing, setDiscussing] = useState(false);
+  const now = useMinuteNow();
+  const dayStart = new Date(now).setHours(0, 0, 0, 0);
+
   const {
     environmentId,
     privacy,
+    canSeeProject,
     identity,
     query,
     setQuery,
@@ -52,10 +73,17 @@ export function JobsTab({ snapshot }: { snapshot: AssistantSnapshot }) {
     bulk,
     visibleSelectedCount,
     allJobs,
-    active,
     projectName,
     errorFor,
   } = room;
+
+  const statusFilter = controlledFilter ?? filterContext?.statusFilter ?? localFilter;
+  const setStatusFilter = (next: TodayJobFilter) => {
+    setExpanded(false);
+    if (controlledOnStatusFilter) controlledOnStatusFilter(next);
+    else if (filterContext) filterContext.onStatusFilter(next);
+    else setLocalFilter(next);
+  };
 
   const confirmJobs = snapshot.profile.confirmJobs === true;
   const canStart =
@@ -81,8 +109,24 @@ export function JobsTab({ snapshot }: { snapshot: AssistantSnapshot }) {
         room.setError({ key: "jobs.create", text: errorText(error) }),
       );
   }
-  const todayJobs = allJobs.slice(0, TODAY_JOB_LIMIT);
-  const filtered = Boolean(query || filter);
+
+  const doneTodayJobs = snapshot.jobs.filter(
+    (job) =>
+      assistantJobVisible(job, canSeeProject) &&
+      matches(query, job.title, job.request, job.summary) &&
+      matchesAssistantJobFilter(job, "doneToday", dayStart),
+  );
+  const filteredJobs =
+    statusFilter === "all"
+      ? allJobs
+      : statusFilter === "done"
+        ? doneTodayJobs
+        : allJobs.filter((job) => matchesAssistantJobFilter(job, statusFilter, dayStart));
+  const overflowCount = Math.max(0, filteredJobs.length - TODAY_JOB_LIMIT);
+  const todayJobs = expanded ? filteredJobs : filteredJobs.slice(0, TODAY_JOB_LIMIT);
+  const showFilterBar = allJobs.length > 0 || doneTodayJobs.length > 0 || statusFilter !== "all";
+  const filtered = Boolean(query || filter || statusFilter !== "all");
+
   const discuss = (
     <Button
       size="sm"
@@ -148,7 +192,7 @@ export function JobsTab({ snapshot }: { snapshot: AssistantSnapshot }) {
           as="h2"
           actions={
             <>
-              {active.length > TODAY_JOB_LIMIT && (
+              {allJobs.length > 0 && (
                 <Button
                   variant="link"
                   startIcon={<ListBullet className="icon-sm" />}
@@ -157,7 +201,7 @@ export function JobsTab({ snapshot }: { snapshot: AssistantSnapshot }) {
                   {t("View all")}
                 </Button>
               )}
-              {(allJobs.length > 0 || discussing) && discuss}
+              {(allJobs.length > 0 || filteredJobs.length > 0 || discussing) && discuss}
             </>
           }
         >
@@ -192,37 +236,64 @@ export function JobsTab({ snapshot }: { snapshot: AssistantSnapshot }) {
       </div>
       {discussing && <JobDiscussion />}
       {brief}
-      {todayJobs.length ? (
-        <div className={styles.list} data-selection={visibleSelectedCount > 0 || undefined}>
-          {todayJobs.map((job) => (
-            <JobRow
-              key={job.id}
-              job={job}
-              projectName={assistantJobProjectIds(job).map(projectName).join(" · ")}
-              selected={selected.has(job.id)}
-              selectionMode={visibleSelectedCount > 0}
-              busy={pending?.key === job.id}
-              pending={Boolean(pending)}
-              notice={error?.key === job.id ? error.text : ""}
-              onEdit={
-                job.kind !== "quick" && !finished(job) && environmentId
-                  ? (mode) => setJobEdit({ job, mode, environmentId, scopeKey: privacy.key })
-                  : undefined
-              }
-              onSelect={(checked) =>
-                setSelected((current) => {
-                  const next = new Set(current);
-                  if (checked) next.add(job.id);
-                  else next.delete(job.id);
-                  return next;
-                })
-              }
-              onDetails={() => setDetail(job.id)}
-              onControl={(action) => control(job, action)}
-              onReviewTasks={props.onReviewJobTasks ? () => reviewJobTasks(job) : undefined}
-            />
-          ))}
+      {showFilterBar && (
+        <div className={styles.filterBar}>
+          <SegmentedControl
+            size="sm"
+            label={t("Filter jobs")}
+            value={statusFilter}
+            onValueChange={(value) => setStatusFilter(value as TodayJobFilter)}
+            options={[
+              { value: "all", label: t("All") },
+              { value: "waiting", label: t("Waiting") },
+              { value: "working", label: t("Working") },
+              { value: "done", label: t("Done") },
+            ]}
+          />
         </div>
+      )}
+      {todayJobs.length ? (
+        <>
+          <div className={styles.list} data-selection={visibleSelectedCount > 0 || undefined}>
+            {todayJobs.map((job) => (
+              <JobRow
+                key={job.id}
+                job={job}
+                projectName={assistantJobProjectIds(job).map(projectName).join(" · ")}
+                selected={selected.has(job.id)}
+                selectionMode={visibleSelectedCount > 0}
+                busy={pending?.key === job.id}
+                pending={Boolean(pending)}
+                notice={error?.key === job.id ? error.text : ""}
+                onEdit={
+                  job.kind !== "quick" && !finished(job) && environmentId
+                    ? (mode) => setJobEdit({ job, mode, environmentId, scopeKey: privacy.key })
+                    : undefined
+                }
+                onSelect={(checked) =>
+                  setSelected((current) => {
+                    const next = new Set(current);
+                    if (checked) next.add(job.id);
+                    else next.delete(job.id);
+                    return next;
+                  })
+                }
+                onDetails={() => setDetail(job.id)}
+                onControl={(action) => control(job, action)}
+                onReviewTasks={props.onReviewJobTasks ? () => reviewJobTasks(job) : undefined}
+              />
+            ))}
+          </div>
+          {overflowCount > 0 && (
+            <div className={styles.listFooter}>
+              <Button variant="ghost" size="sm" onClick={() => setExpanded((open) => !open)}>
+                {expanded
+                  ? t("Show less")
+                  : t("Show more ({p0})", { p0: formatNumber(overflowCount) })}
+              </Button>
+            </div>
+          )}
+        </>
       ) : (
         <EmptyState
           context="panel"
@@ -240,6 +311,7 @@ export function JobsTab({ snapshot }: { snapshot: AssistantSnapshot }) {
               ? () => {
                   setQuery("");
                   setFilter("");
+                  setStatusFilter("all");
                 }
               : undefined
           }

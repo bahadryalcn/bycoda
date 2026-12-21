@@ -1,6 +1,7 @@
 import { win32 } from "node:path";
 import { SHARE_ENV, Worker } from "node:worker_threads";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
+import { SPAWN_WORKER_SOURCE } from "../execution/spawn-worker";
 import { createLogger } from "../diagnostics/logger";
 
 const log = createLogger("git.pool");
@@ -92,6 +93,7 @@ type Chunk = { id: number; stream: "stdout" | "stderr"; bytes: Uint8Array };
 
 // Inline CommonJS keeps the same worker usable from the bundled Host and source tests.
 const WORKER_SOURCE = `
+${SPAWN_WORKER_SOURCE}
 const { parentPort } = require("node:worker_threads");
 const { execFile, execFileSync, spawn } = require("node:child_process");
 const { StringDecoder } = require("node:string_decoder");
@@ -465,6 +467,12 @@ export class GitExecPool {
       slot.worker.postMessage({ type: "close" });
     }
     return this.closing;
+  }
+
+  /** Interactive children share this thread so Windows cannot cross-inherit pipes during concurrent launches. */
+  processWorker(): Worker {
+    if (this.closing) throw new Error("Host process worker is closing");
+    return (this.slot ??= this.createSlot()).worker;
   }
 
   private dispatch() {

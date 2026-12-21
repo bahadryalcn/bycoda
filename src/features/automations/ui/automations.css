@@ -53,6 +53,7 @@
   .automation-wide-only {
     display: none;
   }
+  .automation-layout:not([data-list-open]) .automation-overview,
   .automation-layout:not([data-list-open]) .automation-list,
   .automation-layout:not([data-list-open]) .automation-list-filter,
   .automation-layout[data-list-open] .automation-workspace {

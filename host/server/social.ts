@@ -212,6 +212,7 @@ export async function createSocialRuntime(
       assistantCriticalApprovalRequired(await dependencies.assistant.profile(), operation),
   );
   const conversationDesktopControl = new ConversationDesktopControlTools({
+    store: dependencies.engine.store,
     environmentId: dependencies.engine.store.environmentId,
     desktop: dependencies.desktopControl,
     presence: async () => {

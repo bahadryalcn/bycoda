@@ -99,6 +99,50 @@ async function managedDeliverySetup(startMutation?: WorkspaceCommandDelivery["st
   return { commands, registry, service, project, tree, git, projects };
 }
 
+it("uses the explorer's numeric order and stops after 40 directories on a remote link miss", async () => {
+  const { commands, project } = await managedDeliverySetup();
+  await writeFile(join(project, ".gitignore"), "out*\n");
+  await Promise.all(Array.from({ length: 40 }, (_, i) => mkdir(join(project, "out" + (i + 1)))));
+  for (const dir of ["out2", "out10"]) await writeFile(join(project, dir, "a.png"), "");
+  for (const dir of ["out39", "out40"]) await writeFile(join(project, dir, dir + ".png"), "");
+  const find = (hint: string) => commands.run("find_ignored_file", { cwd: project, hint });
+  const expected = (file: string) => join(project, file).replaceAll("\\", "/");
+  expect(await find("a.png")).toBe(expected("out2/a.png"));
+  expect(await find("out39.png")).toBe(expected("out39/out39.png"));
+  expect(await find("out40.png")).toBeNull();
+  const listing = await commands.run("list_dir", { path: project });
+  expect(listing).toContainEqual(expect.objectContaining({ name: "out2", ignored: true }));
+  const signal = AbortSignal.abort(new Error("Link closed"));
+  await expect(
+    commands.run("find_ignored_file", { cwd: project, hint: "a.png" }, "", undefined, { signal }),
+  ).rejects.toThrow("Link closed");
+});
+
+it("finds ignored files breadth first within the selected workspace without following links", async () => {
+  const { commands, project } = await managedDeliverySetup();
+  const find = (hint: string, cwd = project) => commands.run("find_ignored_file", { cwd, hint });
+  await writeFile(join(project, ".gitignore"), "out*\nnode_modules\n");
+  for (const folder of ["outB", "outA/deep", "visible", "node_modules", "outA/a/b/c/d"]) {
+    await mkdir(join(project, folder), { recursive: true });
+    await writeFile(join(project, folder, "hit.png"), "");
+  }
+  await symlink(join(project, "visible"), join(project, "out0"), "junction");
+  const expected = (file: string) => join(project, file).replaceAll("\\", "/");
+  expect(await find("hit.png")).toBe(expected("outB/hit.png"));
+  await writeFile(join(project, "outA/hit.png"), "");
+  expect(await find("hit.png")).toBe(expected("outA/hit.png"));
+  expect(await find("deep/hit.png")).toBe(expected("outA/deep/hit.png"));
+  for (const hint of [
+    "out0/hit.png",
+    "visible/hit.png",
+    "node_modules/hit.png",
+    "d/hit.png",
+    "../hit.png",
+  ])
+    expect(await find(hint)).toBeNull();
+  await expect(find("hit.png", tmpdir())).rejects.toThrow();
+});
+
 it("lists and diffs commit files with non-ASCII names by their real names", async () => {
   const { commands, project, git } = await managedDeliverySetup();
   const names = ["café.md", "日本語 notes.md", "plain.md"];

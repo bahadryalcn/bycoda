@@ -1,10 +1,10 @@
-import { spawn } from "node:child_process";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { constants } from "node:fs";
 import { access, mkdtemp, open, readdir, rm, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { truncateGraphemes } from "../../../src/shared/lib/text/truncate";
+import { spawnOffMainThread } from "../../execution/spawn-worker";
 
 export const DEFAULT_PROCESS_TIMEOUT_MS = 15_000;
 // One analysis may start several subprocesses, including fallback decoders.
@@ -193,10 +193,12 @@ export async function runGuardedProcess(
     const stderrChunks: Buffer[] = [];
     let killEscalation: ReturnType<typeof setTimeout> | undefined;
 
-    const child = spawn(executable, [...args], {
-      shell: false,
+    const child = spawnOffMainThread(executable, [...args], {
       windowsHide: true,
-      stdio: ["ignore", "pipe", "pipe"],
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+      killTreeOnKill: true,
       env: childEnv(
         options.env ?? process.env,
         platform,
@@ -246,7 +248,7 @@ export async function runGuardedProcess(
       });
     };
 
-    child.stdout.on("data", (chunk: Buffer) => {
+    child.stdout!.on("data", (chunk: Buffer) => {
       if (outputExceeded) return;
       if (stdoutLen + chunk.length > maxStdoutBytes) {
         outputExceeded = true;
@@ -259,7 +261,7 @@ export async function runGuardedProcess(
       stdoutChunks.push(chunk);
     });
 
-    child.stderr.on("data", (chunk: Buffer) => {
+    child.stderr!.on("data", (chunk: Buffer) => {
       if (stderrLen >= maxStderrBytes) return;
       const keep = Math.min(chunk.length, maxStderrBytes - stderrLen);
       if (keep > 0) {

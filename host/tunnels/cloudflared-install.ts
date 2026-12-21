@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
 import { chmod, mkdir, readFile, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 import { writeFileAtomic } from "../storage/atomic-write";
 import { tunnelExecutable } from "./tunnel-providers";
 
@@ -80,10 +79,11 @@ export async function installCloudflared(directory: string, cancel?: AbortSignal
   }
   const staging = await mkdtemp(join(target, "extract-"));
   try {
-    await promisify(execFile)("tar", ["-xzf", archive, "-C", staging, "cloudflared"], {
+    await execFileAsync("tar", ["-xzf", archive, "-C", staging, "cloudflared"], {
       timeout: 15_000,
       windowsHide: true,
       maxBuffer: 64 * 1024,
+      lane: "background",
     });
     const executable = join(target, "cloudflared");
     await writeFileAtomic(executable, await readFile(join(staging, "cloudflared")), {

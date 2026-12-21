@@ -21,6 +21,8 @@ const CAT_FILE_MAX_BUFFER = 32 * 1024 * 1024;
 export type GitStageEntry = {
   mode: string;
   oid: string;
+  /** Last indexed working-tree size, only for estimating attribute prefetch. */
+  sizeHint?: number;
   /** True only for a normal stage-0 regular file (`H`, mode 100644/100755) without special index flags. */
   cleanCandidate: boolean;
 };
@@ -227,7 +229,12 @@ export function parseGitIndexStageEntries(
       (mode === 0o100644 || mode === 0o100755);
     const existing = tracked.get(rawPath);
     if (!existing) {
-      tracked.set(rawPath, { mode: modeStr, oid, cleanCandidate });
+      tracked.set(rawPath, {
+        mode: modeStr,
+        oid,
+        cleanCandidate,
+        sizeHint: buf.readUInt32BE(entryStart + 36),
+      });
       paths.push(rawPath);
     } else {
       existing.cleanCandidate = false;

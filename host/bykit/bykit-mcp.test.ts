@@ -28,6 +28,27 @@ afterEach(async () => {
 });
 
 describe("resolveBykitMcpLaunch", () => {
+  it("limits managed child sessions to one MCP schema on compatible releases", async () => {
+    const host = createStore();
+    const options = {
+      bundledPath: () => "/managed/bykit",
+      bundledVersion: () => "0.4.20",
+      cwd: tmpdir(),
+      child: true,
+    };
+    const launch = async (opts: typeof options) => (await resolveBykitMcpLaunch(host, opts))?.args;
+    expect(await launch(options)).toEqual(["mcp", "--batch-only", "--cwd", tmpdir()]);
+    expect(await launch({ ...options, child: false })).toEqual(["mcp", "--cwd", tmpdir()]);
+    expect(await launch({ ...options, cwd: "" })).toEqual(["mcp", "--batch-only"]);
+    expect(await launch({ ...options, bundledVersion: () => "0.4.19" })).toEqual([
+      "mcp",
+      "--cwd",
+      tmpdir(),
+    ]);
+    await saveBykitEnabled(host, false);
+    expect(await launch(options)).toBeUndefined();
+  });
+
   it("respects native ACP server names in the selected profile or worktree without changing either", async () => {
     const host = createStore();
     const root = mkdtempSync(join(tmpdir(), "bykit-acp-"));

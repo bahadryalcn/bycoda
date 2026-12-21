@@ -26,10 +26,17 @@ import {
 } from "../../model/modelRoutingDraft";
 import { isRoutingSaveConflict, routingSaveMessage } from "../../model/routingSaveConflict";
 import { setupCatalogQuery } from "../../model/smartSetupCatalog";
+import { pendingCatalogRefetchMs } from "../../../../shared/model/modelCatalogPolling";
 
 export function useOrderSettings(machineId: string) {
   const routing = useModelRouting(machineId, true);
-  const catalog = useQuery(setupCatalogQuery(machineId));
+  const catalog = useQuery({
+    ...setupCatalogQuery(machineId, "progressive"),
+    refetchInterval: ({ state }) =>
+      state.status === "success" && state.data?.pending?.length
+        ? pendingCatalogRefetchMs(state.dataUpdateCount - 1)
+        : false,
+  });
   const limits = useQuery({
     queryKey: ["model-routing-limits", machineId],
     queryFn: async () => {

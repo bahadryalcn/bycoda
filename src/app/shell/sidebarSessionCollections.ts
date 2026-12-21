@@ -1,4 +1,5 @@
 import type { SessionSummary } from "../../features/sessions/data/sessionStore";
+import { globalSessionKey } from "../../features/sessions/model/globalRecentSessions";
 import { listedSessionTurnStatus } from "../../features/sessions/model/sessionIssue";
 import type { LiveAgent } from "../../features/sessions/model/liveAgents";
 import type { RemoteRailSession } from "../../features/connections/model/remoteRailSessions";
@@ -121,6 +122,15 @@ export function workingAgentIdsByProject(
     byProject.set(key, ids);
   }
   return byProject;
+}
+
+/** A Host session id alone is ambiguous across projects. Keep visible order for bulk actions. */
+export function globalSessionsForActionKeys(
+  rows: readonly SessionSummary[],
+  keys: readonly string[],
+) {
+  const selected = new Set(keys);
+  return rows.filter((row) => selected.has(globalSessionKey(row)));
 }
 
 export function sessionsForActionIds(rows: readonly SessionSummary[], ids: readonly string[]) {

@@ -1,5 +1,12 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
+import { ServerResponse, IncomingMessage } from "node:http";
+import { Socket } from "node:net";
+import {
+  interruptVoiceDesktop,
+  registerVoiceDesktop,
+  withVoiceDesktop,
+} from "./desktop-voice-interruption";
 import { execFile } from "node:child_process";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -802,7 +809,7 @@ it("preserves elevated-target error messages and disposition in durable operatio
     delivery: "not_delivered",
     retry: "safe",
     errorMessage:
-      "This window runs as administrator. Windows blocks other apps from controlling it unless bycoda also runs as administrator.",
+      "This window may be running as administrator. ByPilot can request Windows approval for one desktop.pointer click with target=window, app and windowId.",
   });
   await f.restart();
   expect(await f.request(input)).toEqual(result);
@@ -1464,6 +1471,161 @@ it("a failed post-act refresh never fails the act", async () => {
   expect(result.next).toMatchObject({ error: expect.stringContaining("helper gone") });
 });
 
+it("a voice correction interrupts its pending administrator click without globally stopping the next action", async () => {
+  const response = new ServerResponse(new IncomingMessage(new Socket()));
+  const source = { threadId: "room", action: "desktop.pointer", requestId: "voice-interrupt" };
+  registerVoiceDesktop("host", "device", source, response);
+  const entered = Promise.withResolvers<AbortSignal>();
+  const finish = Promise.withResolvers<void>();
+  let attempts = 0;
+  const f = await setup({
+    platform: "win32",
+    byPilot: {
+      listWindows: vi.fn(),
+      windowAction: vi.fn(),
+      captureScreen: vi.fn(),
+      openTarget: vi.fn(),
+      close: vi.fn(),
+      pointerAction: async (_input, authority) => {
+        attempts++;
+        if (!authority) throw new Error("No authority");
+        if (attempts === 1) {
+          entered.resolve(authority.signal);
+          await finish.promise;
+        }
+        return authority.signal.aborted
+          ? { ok: false, verified: false, code: "approval_expired", delivery: "not_delivered" }
+          : { ok: true, verified: true };
+      },
+    },
+  });
+  await f.request({
+    op: "configure",
+    expectedVersion: 0,
+    configuration: {
+      enabled: true,
+      binaryPath: f.binary,
+      binarySha256: f.digest,
+      allowedApps: ["Notepad"],
+      allowPhysicalInput: true,
+    },
+  });
+  const click = (requestId: string) =>
+    f.control.request(
+      {
+        op: "pointer",
+        requestId,
+        target: "window",
+        app: "Notepad",
+        windowId: "120",
+        action: "click",
+        x: 0.5,
+        y: 0.5,
+      },
+      agent,
+      () => true,
+      () => true,
+    );
+  const first = withVoiceDesktop(response, () => click("first"));
+  const signal = await entered.promise;
+  const next = click("correction");
+  interruptVoiceDesktop("host", "other", source);
+  interruptVoiceDesktop("host", "device", { ...source, threadId: "other" });
+  expect(signal.aborted).toBe(false);
+  interruptVoiceDesktop("host", "device", source);
+  finish.resolve();
+  const old = await first;
+  response.emit("close");
+  expect(signal.aborted).toBe(true);
+  expect(old.operation).toMatchObject({ ok: false, delivery: "not_delivered", retry: "unsafe" });
+  expect((await next).operation?.ok).toBe(true);
+  expect((await click("first")).operation).toEqual(old.operation);
+  expect(attempts).toBe(2);
+});
+
+it.each(["stop", "revoke", "cancel", "partial"])(
+  "fences and journals a pending ByPilot administrator click on %s",
+  async (reason) => {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    let approved = true;
+    let calls = 0;
+    const f = await setup({
+      platform: "win32",
+      byPilot: {
+        listWindows: vi.fn(),
+        windowAction: vi.fn(),
+        captureScreen: vi.fn(),
+        openTarget: vi.fn(),
+        close: vi.fn(),
+        pointerAction: async (_input, authority) => {
+          calls++;
+          if (!authority) throw new Error("missing click authority");
+          expect(await authority.authorize()).toBe(true);
+          entered.resolve();
+          await release.promise;
+          if (reason === "stop") expect(authority.signal.aborted).toBe(true);
+          if (reason === "revoke") expect(await authority.authorize()).toBe(false);
+          return {
+            ok: false,
+            verified: false,
+            delivery: reason === "partial" ? "delivered_unverified" : "not_delivered",
+            code:
+              reason === "partial"
+                ? "partial_input"
+                : reason === "cancel"
+                  ? "owner_cancelled"
+                  : "approval_expired",
+          };
+        },
+      },
+    });
+    await f.request({
+      op: "configure",
+      expectedVersion: 0,
+      configuration: {
+        enabled: true,
+        binaryPath: f.binary,
+        binarySha256: f.digest,
+        allowedApps: ["Notepad"],
+        allowPhysicalInput: true,
+      },
+    });
+    const click = () =>
+      f.control.request(
+        {
+          op: "pointer",
+          requestId: "admin-1",
+          target: "window",
+          app: "Notepad",
+          windowId: "120",
+          action: "click",
+          x: 0.5,
+          y: 0.5,
+        },
+        agent,
+        () => true,
+        () => approved,
+      );
+    const pending = click();
+    await entered.promise;
+    if (reason === "revoke") approved = false;
+    const stop = reason === "stop" ? f.request({ op: "stop" }) : undefined;
+    release.resolve();
+    const { operation } = await pending;
+    expect(operation).toMatchObject({
+      state: "settled",
+      ok: false,
+      retry: "unsafe",
+      delivery: reason === "partial" ? "delivered_unverified" : "not_delivered",
+    });
+    await stop;
+    approved = true;
+    if (!stop) expect((await click()).operation).toEqual(operation);
+    expect(calls).toBe(1);
+  },
+);
+
 it("routes ByPilot windows.list (all), screen screenshot, window, pointer and open through Host gates and receipts", async () => {
   const byPilot = {
     listWindows: vi.fn(async () => [
@@ -1851,6 +2013,7 @@ it("routes ByPilot power pack ops (ocr, apps, files, monitors, system, waitFor, 
   );
   expect(byPilot.pointerAction).toHaveBeenCalledWith(
     expect.objectContaining({ action: "paste", text: "Hello ByPilot" }),
+    expect.objectContaining({ signal: expect.any(AbortSignal), authorize: expect.any(Function) }),
   );
 
   const waitWin = await f.control.request(

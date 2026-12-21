@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text, textAttributes } from "../../../shared/ui/Text";
 import type { AssistantJob } from "../../../shared/model/host-contracts/assistant";
@@ -26,6 +27,13 @@ import styles from "./AssistantView.module.css";
 import sessionStyles from "./AssistantSessions.module.css";
 import { assistantJobProjectIds } from "../model/assistantJobs";
 
+/** Matches a job status against the Sessions filter, including the grouped `working` bucket. */
+export function matchesSessionJobFilter(status: string, filter: string): boolean {
+  if (!filter) return true;
+  if (filter === "working") return ["planning", "running", "stalled", "working"].includes(status);
+  return status === filter;
+}
+
 export function AssistantSessions({
   jobs,
   contextSettings,
@@ -33,6 +41,7 @@ export function AssistantSessions({
   filter,
   environmentId,
   projectName,
+  headerActions,
   onOpenSession,
   onJobs,
   onReset,
@@ -43,6 +52,7 @@ export function AssistantSessions({
   filter: string;
   environmentId?: string;
   projectName: (id: string) => string;
+  headerActions?: ReactNode;
   onOpenSession?: (id: string, environmentId?: string) => void | Promise<void>;
   onJobs?: () => void;
   onReset?: () => void;
@@ -51,7 +61,7 @@ export function AssistantSessions({
     .flatMap((job) => job.sessionIds.map((id) => ({ id, job })))
     .filter(
       ({ id, job }) =>
-        (!filter || job.status === filter) &&
+        matchesSessionJobFilter(job.status, filter) &&
         (!query.trim() ||
           `${id}\n${job.title}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())),
     );
@@ -64,9 +74,12 @@ export function AssistantSessions({
   const filtered = Boolean(query.trim() || filter);
   return (
     <section className={sessionStyles.panel}>
-      <SectionLabel as="h2" count={entries.length}>
-        {t("Job sessions")}
-      </SectionLabel>
+      <div className={sessionStyles.panelHead}>
+        <SectionLabel as="h2" count={entries.length}>
+          {t("Job sessions")}
+        </SectionLabel>
+        {headerActions}
+      </div>
       {groups.map(({ job, ids }) => (
         <div
           key={job.id}

@@ -2,8 +2,10 @@ import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { cpus, freemem, homedir, loadavg, tmpdir, totalmem } from "node:os";
 import { extname, join, posix } from "node:path";
 import { z } from "zod";
+import { voiceDesktopSignal, withVoiceInputPermit } from "./desktop-voice-interruption";
 import { execFileAsync } from "../../src/shared/lib/processExecution.node";
-import { isoTimestamp } from "../../src/shared/lib/time/timestamps";
+import { withTimeout } from "../../src/shared/lib/withTimeout";
+import { searchByPilotFiles, type ByPilotSearchResult } from "./bypilot-file-search";
 import {
   DESKTOP_POINTER_ACTIONS,
   DESKTOP_SNAP_POSITIONS,
@@ -13,7 +15,10 @@ import {
 } from "../../src/shared/model/host-contracts/desktop-control";
 import { writeFileAtomic } from "../storage/atomic-write";
 import {
+  ByPilotAppCache,
   computeSnapBounds,
+  filterAppsList,
+  filterOcrMatches,
   parseByPilotKeys,
   validateOpenTarget,
   type ByPilotActionResult,
@@ -113,6 +118,7 @@ export type VisionBoundingBox = {
 export type ByPilotMacosDirEntry = {
   name: string;
   isDirectory(): boolean;
+  isSymbolicLink?(): boolean;
 };
 
 export type ByPilotMacosReadDirFn = (path: string) => Promise<ByPilotMacosDirEntry[]>;
@@ -151,7 +157,7 @@ const POINTER_ACTION_SET = new Set<string>(DESKTOP_POINTER_ACTIONS);
 const SYSTEM_ACTION_SET = new Set<string>(DESKTOP_SYSTEM_ACTIONS);
 
 const DEFAULT_TIMEOUT_MS = 15_000;
-const MDFIND_TIMEOUT_MS = 10_000;
+const MDFIND_TIMEOUT_MS = 2_500;
 const MAX_EXEC_BUFFER_BYTES = 16 * 1024 * 1024;
 const MAX_CAPTURE_BYTES = 512 * 1024;
 const SHRINK_DIMENSIONS = [960, 768, 640] as const;
@@ -160,7 +166,6 @@ const DEFAULT_APP_LIMIT = 50;
 const MAX_APP_LIMIT = 200;
 const DEFAULT_FILE_LIMIT = 30;
 const MAX_FILE_LIMIT = 100;
-const MAX_FILE_STAT_CANDIDATES = 250;
 const BRIGHTNESS_UNSUPPORTED_MESSAGE =
   "Programmatic display brightness requires a supported built-in display utility on macOS.";
 
@@ -350,39 +355,6 @@ export function visionBoxToTopLeft(box: VisionBoundingBox): {
   const x = clampUnit(box.origin.x + box.size.width / 2);
   const y = clampUnit(1 - (box.origin.y + box.size.height / 2));
   return { x, y, width, height };
-}
-
-const WORD_CHAR_RE = /[\p{L}\p{N}_]/u;
-
-function hasWordBoundaryMatch(haystack: string, needle: string): boolean {
-  let start = 0;
-  while (start <= haystack.length - needle.length) {
-    const idx = haystack.indexOf(needle, start);
-    if (idx === -1) return false;
-    const beforeOk = idx === 0 || !WORD_CHAR_RE.test(haystack[idx - 1]);
-    const afterIdx = idx + needle.length;
-    const afterOk = afterIdx >= haystack.length || !WORD_CHAR_RE.test(haystack[afterIdx]);
-    if (beforeOk && afterOk) return true;
-    start = idx + 1;
-  }
-  return false;
-}
-
-function filterOcrBoxes(boxes: ByPilotOcrBox[], query?: string): ByPilotOcrBox[] {
-  const needle = query?.trim().toLowerCase();
-  if (!needle) return boxes.slice(0, MAX_OCR_MATCHES);
-  const ranked: { box: ByPilotOcrBox; rank: number; order: number }[] = [];
-  for (let i = 0; i < boxes.length; i++) {
-    const box = boxes[i];
-    const hay = box.text.trim().toLowerCase();
-    if (!hay.includes(needle)) continue;
-    let rank = 2;
-    if (hay === needle) rank = 0;
-    else if (hasWordBoundaryMatch(hay, needle)) rank = 1;
-    ranked.push({ box, rank, order: i });
-  }
-  ranked.sort((a, b) => a.rank - b.rank || a.order - b.order);
-  return ranked.slice(0, MAX_OCR_MATCHES).map((entry) => entry.box);
 }
 
 /**
@@ -877,6 +849,8 @@ function handleListWindows(payload) {
 }
 
 function handleWindowAction(payload) {
+  inputPermit = payload.inputPermit;
+  if (inputStopped()) return interruptedInput(false);
   if (isScreenLocked()) {
     return { ok: false, verified: false, delivery: "not_delivered", code: "screen_locked", message: "Desktop presence is locked." };
   }
@@ -1186,8 +1160,18 @@ function currentCursorLocation() {
   return $.CGEventGetLocation(ev);
 }
 
-function isEscapeDown() {
-  return Boolean($.CGEventSourceKeyState(1, 53));
+var inputPermit;
+function inputStopped() {
+  return Boolean($.CGEventSourceKeyState(1, 53)) ||
+    (inputPermit && !$.NSFileManager.defaultManager.fileExistsAtPath(inputPermit));
+}
+
+function interruptedInput(partial) {
+  return {
+    ok: false, verified: false,
+    delivery: partial ? "delivered_unverified" : "not_delivered",
+    code: "owner_takeover", message: "Desktop input was interrupted."
+  };
 }
 
 function postMouseEvent(eventType, pt, button, clickState) {
@@ -1223,7 +1207,7 @@ function postKeyCode(keyCode, flags) {
 function postUnicodeText(text) {
   var i = 0;
   while (i < text.length) {
-    if (isEscapeDown()) return "owner_takeover";
+    if (inputStopped()) return "owner_takeover";
     var ch = text.charAt(i);
     if (ch === "\r") {
       if (i + 1 < text.length && text.charAt(i + 1) === "\n") i++;
@@ -1312,18 +1296,11 @@ function modifierFlagsFromList(modifiers) {
 }
 
 function handlePointerAction(payload) {
+  inputPermit = payload.inputPermit;
   if (isScreenLocked()) {
     return { ok: false, verified: false, delivery: "not_delivered", code: "screen_locked", message: "Desktop presence is locked." };
   }
-  if (isEscapeDown()) {
-    return {
-      ok: false,
-      verified: false,
-      delivery: "not_delivered",
-      code: "owner_takeover",
-      message: "Stopped because you moved the mouse or pressed Escape.",
-    };
-  }
+  if (inputStopped()) return interruptedInput(false);
   var input = payload.input;
   var rect = null;
   if (input.target === "window") {
@@ -1356,6 +1333,7 @@ function handlePointerAction(payload) {
     rect = screens[monIdx].frame;
   }
 
+  if (inputStopped()) return interruptedInput(false);
   var action = input.action;
   if (action === "move") {
     var movePt = mapNormalizedPoint(rect, input.x, input.y);
@@ -1376,6 +1354,7 @@ function handlePointerAction(payload) {
     postMouseEvent(1, dblPt, 0, 1);
     postMouseEvent(2, dblPt, 0, 1);
     delay(0.03);
+    if (inputStopped()) return interruptedInput(true);
     postMouseEvent(1, dblPt, 0, 2);
     postMouseEvent(2, dblPt, 0, 2);
     return { ok: true, verified: true, delivery: "delivered_verified" };
@@ -1410,15 +1389,9 @@ function handlePointerAction(payload) {
       var cur = currentCursorLocation();
       var dx = cur.x - expectedX;
       var dy = cur.y - expectedY;
-      if (isEscapeDown() || Math.sqrt(dx * dx + dy * dy) > 16) {
+      if (inputStopped() || Math.sqrt(dx * dx + dy * dy) > 16) {
         postMouseEvent(2, cur, 0, 1);
-        return {
-          ok: false,
-          verified: false,
-          delivery: "not_delivered",
-          code: "owner_takeover",
-          message: "Stopped because you moved the mouse or pressed Escape.",
-        };
+        return interruptedInput(true);
       }
       var nx = startPt.x + ((endPt.x - startPt.x) * s) / steps;
       var ny = startPt.y + ((endPt.y - startPt.y) * s) / steps;
@@ -1453,15 +1426,7 @@ function handlePointerAction(payload) {
   }
   if (action === "type") {
     var typed = postUnicodeText(String(input.text));
-    if (typed === "owner_takeover") {
-      return {
-        ok: false,
-        verified: false,
-        delivery: "not_delivered",
-        code: "owner_takeover",
-        message: "Stopped because you moved the mouse or pressed Escape.",
-      };
-    }
+    if (typed === "owner_takeover") return interruptedInput(true);
     if (typed !== "ok") {
       return { ok: false, verified: false, delivery: "not_delivered", code: typed, message: "Could not send keyboard input." };
     }
@@ -1473,6 +1438,7 @@ function handlePointerAction(payload) {
     var prevObj = pb.stringForType(pbType);
     var hadPrev = Boolean(prevObj && !prevObj.isNil());
     var prevStr = hadPrev ? String(ObjC.unwrap(prevObj)) : null;
+    var pasteChanged = false;
     try {
       if (typeof input.x === "number" && typeof input.y === "number") {
         var pastePt = mapNormalizedPoint(rect, input.x, input.y);
@@ -1482,7 +1448,9 @@ function handlePointerAction(payload) {
         postMouseEvent(2, pastePt, 0, 1);
         delay(0.025);
       }
+      if (inputStopped()) return interruptedInput(typeof input.x === "number");
       pb.clearContents();
+      pasteChanged = true;
       pb.setStringForType(String(input.text), pbType);
       var cmdMask = typeof $.kCGEventFlagMaskCommand === "number" ? $.kCGEventFlagMaskCommand : 0x00100000;
       var pasted = postKeyCode(9, cmdMask);
@@ -1495,7 +1463,7 @@ function handlePointerAction(payload) {
         message: pasted ? null : "Could not post Cmd+V paste shortcut.",
       };
     } finally {
-      try {
+      if (pasteChanged) try {
         pb.clearContents();
         if (hadPrev && typeof prevStr === "string") {
           pb.setStringForType(prevStr, pbType);
@@ -1832,6 +1800,7 @@ const defaultExec: ByPilotMacosExec = async (file, args, options) => {
  * CoreGraphics/AppKit/System Events, `screencapture`, `sips`, and `/usr/bin/open`.
  */
 export class ByPilotMacosWorker {
+  private readonly appsCache = new ByPilotAppCache();
   private readonly customExec?: ByPilotMacosExec;
   private readonly customReadDir?: ByPilotMacosReadDirFn;
   private readonly platform: NodeJS.Platform;
@@ -1866,7 +1835,13 @@ export class ByPilotMacosWorker {
 
   async windowAction(input: ByPilotMacosWindowActionInput): Promise<ByPilotActionResult> {
     const validated = validateWindowActionInput(input);
-    const raw = await this.runJxa({ op: "windowAction", input: validated });
+    const raw = await withVoiceInputPermit((inputPermit) =>
+      this.runJxa({
+        op: "windowAction",
+        input: validated,
+        ...(inputPermit ? { inputPermit } : {}),
+      }),
+    );
     return normalizeActionResult(raw);
   }
 
@@ -1916,9 +1891,20 @@ export class ByPilotMacosWorker {
     }
   }
 
-  async pointerAction(input: ByPilotPointerInput): Promise<ByPilotActionResult> {
+  async pointerAction(
+    input: ByPilotPointerInput,
+    authority?: { signal: AbortSignal },
+  ): Promise<ByPilotActionResult> {
     const validated = validatePointerInput(input);
-    const raw = await this.runJxa({ op: "pointerAction", input: validated });
+    const raw = await withVoiceInputPermit(
+      (inputPermit) =>
+        this.runJxa({
+          op: "pointerAction",
+          input: validated,
+          ...(inputPermit ? { inputPermit } : {}),
+        }),
+      authority?.signal,
+    );
     return normalizeActionResult(raw);
   }
 
@@ -1969,7 +1955,7 @@ export class ByPilotMacosWorker {
         ...visionBoxToTopLeft({ origin: obs.origin, size: obs.size }),
       }));
       const fullText = boxes.map((box) => box.text).join("\n");
-      const matches = filterOcrBoxes(boxes, validated.query);
+      const matches = filterOcrMatches(boxes, validated.query);
       return {
         engine: "native",
         scope: validated.scope,
@@ -2001,69 +1987,56 @@ export class ByPilotMacosWorker {
       throw new Error("ByPilot macOS engine is only supported on macOS.");
     }
 
-    const roots = [
-      "/Applications",
-      "/System/Applications",
-      posix.join(this.homeDir, "Applications"),
-    ];
-    const seen = new Map<string, ByPilotAppEntry>();
+    const entries = await this.appsCache.read(async () => {
+      const roots = [
+        "/Applications",
+        "/System/Applications",
+        posix.join(this.homeDir, "Applications"),
+      ];
+      const seen = new Map<string, ByPilotAppEntry>();
 
-    const recordApp = (entryName: string, fullPath: string) => {
-      if (!entryName.toLowerCase().endsWith(".app")) return;
-      const appName = entryName.slice(0, -4).trim();
-      if (!appName) return;
-      const key = appName.toLowerCase();
-      if (!seen.has(key)) {
-        seen.set(key, { name: appName, path: fullPath });
-      }
-    };
+      const recordApp = (entryName: string, fullPath: string) => {
+        if (!entryName.toLowerCase().endsWith(".app")) return;
+        const appName = entryName.slice(0, -4).trim();
+        if (!appName) return;
+        const key = appName.toLowerCase();
+        if (!seen.has(key)) {
+          seen.set(key, { name: appName, path: fullPath });
+        }
+      };
 
-    for (const root of roots) {
-      let entries: ByPilotMacosDirEntry[];
-      try {
-        entries = await this.readDir(root);
-      } catch {
-        continue;
-      }
-      for (const entry of entries) {
-        if (entry.name.startsWith(".")) continue;
-        const entryPath = posix.join(root, entry.name);
-        if (entry.name.toLowerCase().endsWith(".app")) {
-          recordApp(entry.name, entryPath);
-        } else if (entry.isDirectory()) {
-          let nested: ByPilotMacosDirEntry[];
-          try {
-            nested = await this.readDir(entryPath);
-          } catch {
-            continue;
-          }
-          for (const child of nested) {
-            if (child.name.startsWith(".")) continue;
-            if (child.name.toLowerCase().endsWith(".app")) {
-              recordApp(child.name, posix.join(entryPath, child.name));
+      for (const root of roots) {
+        let dirEntries: ByPilotMacosDirEntry[];
+        try {
+          dirEntries = await this.readDir(root);
+        } catch {
+          continue;
+        }
+        for (const entry of dirEntries) {
+          if (entry.name.startsWith(".")) continue;
+          const entryPath = posix.join(root, entry.name);
+          if (entry.name.toLowerCase().endsWith(".app")) {
+            recordApp(entry.name, entryPath);
+          } else if (entry.isDirectory()) {
+            let nested: ByPilotMacosDirEntry[];
+            try {
+              nested = await this.readDir(entryPath);
+            } catch {
+              continue;
+            }
+            for (const child of nested) {
+              if (child.name.startsWith(".")) continue;
+              if (child.name.toLowerCase().endsWith(".app")) {
+                recordApp(child.name, posix.join(entryPath, child.name));
+              }
             }
           }
         }
       }
-    }
-
-    const query = input.query?.trim().toLowerCase() ?? "";
-    const candidates = [...seen.values()].filter((app) =>
-      query ? app.name.toLowerCase().includes(query) : true,
-    );
-
-    candidates.sort((a, b) => {
-      if (query) {
-        const aLower = a.name.toLowerCase();
-        const bLower = b.name.toLowerCase();
-        const aRank = aLower === query ? 0 : aLower.startsWith(query) ? 1 : 2;
-        const bRank = bLower === query ? 0 : bLower.startsWith(query) ? 1 : 2;
-        if (aRank !== bRank) return aRank - bRank;
-      }
-      return a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+      return [...seen.values()];
     });
 
-    return candidates.slice(0, limit);
+    return filterAppsList(entries, input.query, limit);
   }
 
   async findFiles(input: {
@@ -2071,6 +2044,17 @@ export class ByPilotMacosWorker {
     folder?: string;
     limit?: number;
   }): Promise<ByPilotFileEntry[]> {
+    return (await this.searchFiles(input)).files;
+  }
+
+  async searchFiles(
+    input: {
+      query: string;
+      folder?: string;
+      limit?: number;
+    },
+    signal?: AbortSignal,
+  ): Promise<ByPilotSearchResult> {
     if (
       typeof input.query !== "string" ||
       input.query.trim().length === 0 ||
@@ -2094,7 +2078,7 @@ export class ByPilotMacosWorker {
       }
       let info: ByPilotMacosStatResult;
       try {
-        info = await this.statPath(folder);
+        info = await withTimeout(this.statPath(folder), 2500, "File search directory check");
       } catch {
         throw new Error("folder must be an existing absolute directory.");
       }
@@ -2106,59 +2090,39 @@ export class ByPilotMacosWorker {
 
     this.assertSupportedPlatform();
 
-    const uniquePaths = new Set<string>();
-    const mdfindArgs = explicitDir ? ["-onlyin", explicitDir, "-name", query] : ["-name", query];
-    const { stdout } = await this.runCommand(
-      "/usr/bin/mdfind",
-      mdfindArgs,
-      undefined,
-      MDFIND_TIMEOUT_MS,
-    );
-    for (const rawLine of stdout.split(/\r?\n/)) {
-      const filePath = rawLine.trim();
-      if (filePath) uniquePaths.add(filePath);
-      if (uniquePaths.size >= MAX_FILE_STAT_CANDIDATES) break;
+    signal?.throwIfAborted();
+    let indexed = false;
+    let indexResults: string[] = [];
+    const timeout = Math.min(this.timeoutMs, MDFIND_TIMEOUT_MS);
+    // Null delimiters preserve legal newlines in Finder names. If Spotlight is
+    // disabled, stale, or timed out, still walk the requested locations.
+    const args = ["-0", ...(explicitDir ? ["-onlyin", explicitDir] : []), "-name", query];
+    try {
+      const { stdout } = await withTimeout(
+        this.runCommand("/usr/bin/mdfind", args, undefined, timeout),
+        timeout,
+        "Spotlight",
+      );
+      indexResults = stdout.split("\0").filter(Boolean);
+      indexed = true;
+    } catch {
+      // The fileSearch response distinguishes index coverage from a direct walk.
     }
-
-    const entries: { entry: ByPilotFileEntry; mtimeMs: number }[] = [];
-    for (const filePath of uniquePaths) {
-      let info: ByPilotMacosStatResult;
-      try {
-        info = await this.statPath(filePath);
-      } catch {
-        continue;
-      }
-      const isDir = info.isDirectory();
-      const kind: "file" | "directory" = isDir ? "directory" : "file";
-      const entry: ByPilotFileEntry = {
-        name: posix.basename(filePath),
-        path: filePath,
-        kind,
-      };
-      if (
-        kind === "file" &&
-        typeof info.size === "number" &&
-        Number.isFinite(info.size) &&
-        info.size >= 0
-      ) {
-        entry.sizeBytes = Math.trunc(info.size);
-      }
-      let mtimeMs = -1;
-      const modifiedAt = isoTimestamp(info.mtime ?? info.mtimeMs);
-      if (modifiedAt) {
-        entry.modifiedAt = modifiedAt;
-        mtimeMs =
-          info.mtime instanceof Date && Number.isFinite(info.mtime.getTime())
-            ? info.mtime.getTime()
-            : typeof info.mtimeMs === "number" && Number.isFinite(info.mtimeMs)
-              ? info.mtimeMs
-              : -1;
-      }
-      entries.push({ entry, mtimeMs });
-    }
-
-    entries.sort((a, b) => b.mtimeMs - a.mtimeMs || a.entry.path.localeCompare(b.entry.path));
-    return entries.slice(0, limit).map((item) => item.entry);
+    return searchByPilotFiles({
+      platform: "darwin",
+      signal,
+      query,
+      folder: explicitDir,
+      limit,
+      timeoutMs: this.timeoutMs,
+      indexed,
+      indexResults,
+      roots: ["Desktop", "Documents", "Downloads", "Pictures", "Movies", "Music", ""].map((name) =>
+        posix.join(this.homeDir, name),
+      ),
+      readDir: this.customReadDir,
+      statPath: this.statPath,
+    });
   }
 
   async listMonitors(): Promise<ByPilotMonitor[]> {
@@ -2312,7 +2276,7 @@ export class ByPilotMacosWorker {
   }
 
   close(): void {
-    // Stateless per-command invocation; nothing persistent to tear down.
+    this.appsCache.clear();
   }
 
   private assertSupportedPlatform(): void {
@@ -2328,6 +2292,7 @@ export class ByPilotMacosWorker {
     timeoutMs?: number,
   ): Promise<{ stdout: string; stderr?: string }> {
     this.assertSupportedPlatform();
+    voiceDesktopSignal()?.throwIfAborted();
     const runner = this.customExec ?? defaultExec;
     return runner(file, args, { env, timeoutMs: timeoutMs ?? this.timeoutMs });
   }

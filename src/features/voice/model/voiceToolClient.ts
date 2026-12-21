@@ -2,6 +2,7 @@ import {
   captureVoiceToolHost,
   featureHost,
   hostFeatureRequest,
+  resolveSessionProjectId,
 } from "../../connections/model/hostFeatureClient";
 import { remoteRequest, remoteSessionFor } from "../../connections/model/connections";
 import {
@@ -39,6 +40,8 @@ export type VoiceToolTarget = {
   };
 };
 export type VoiceToolCall = {
+  /** Local-only. The model cannot supply a signal or invoke the cancellation endpoint. */
+  desktopSignal?: AbortSignal;
   family: VoiceToolFamily;
   action: string;
   accountId?: string;
@@ -252,6 +255,38 @@ export async function callVoiceTool(
   // Capture the exact transport subject once; a later cache refresh must not
   // route this operation to a replacement Host/project while proof is pending.
   let expectedSource: AssistantVoiceDisclosureSource | undefined;
+  const interrupt =
+    call.family === "conversation" && call.action.startsWith("desktop.") && call.requestId
+      ? call.desktopSignal
+      : undefined;
+  async function invoke(
+    send: (
+      method: "voice.tools.call" | "voice.tools.cancelDesktop",
+      input: Record<string, unknown>,
+    ) => Promise<unknown>,
+  ) {
+    if (!interrupt) return send("voice.tools.call", params);
+    interrupt.throwIfAborted();
+    const cancel = () => {
+      // Preserve the original receipt even after cancellation. Never replay input
+      // or fall back to a machine-wide Stop if an older Host lacks this method.
+      void send("voice.tools.cancelDesktop", {
+        ...context,
+        action: call.action,
+        requestId: call.requestId,
+      }).catch(() =>
+        console.warn(
+          "[voice.desktop] Could not confirm cancellation. Check the operation outcome.",
+        ),
+      );
+    };
+    interrupt.addEventListener("abort", cancel, { once: true });
+    try {
+      return await send("voice.tools.call", params);
+    } finally {
+      interrupt.removeEventListener("abort", cancel);
+    }
+  }
   const result = !target.cwd.trim()
     ? await (async () => {
         const bound = await captureVoiceToolHost(targetEnvironmentId(target));
@@ -263,11 +298,19 @@ export async function callVoiceTool(
           family: call.family,
           action: call.action,
         };
-        return bound.request<unknown>("voice.tools.call", params);
+        return invoke((method, payload) => bound.request<unknown>(method, payload));
       })()
-    : target.causalContext
+    : target.causalContext || interrupt
       ? await (async () => {
           const bound = await featureHost(target.cwd, VOICE_TOOLS_CAPABILITY);
+          const projectId = target.causalContext
+            ? bound.projectId
+            : await resolveSessionProjectId(
+                target.cwd,
+                bound.machine,
+                bound.projectId,
+                context.sessionId,
+              );
           expectedSource = {
             environmentId: bound.machine.environmentId,
             projectId: bound.projectId,
@@ -277,10 +320,18 @@ export async function callVoiceTool(
             family: call.family,
             action: call.action,
           };
-          return remoteRequest<unknown>(bound.machine.id, "voice.tools.call", {
-            ...params,
-            projectId: bound.projectId,
-          });
+          return invoke((method, payload) =>
+            interrupt
+              ? remoteRequest<unknown>(
+                  bound.machine.id,
+                  method,
+                  { ...payload, projectId },
+                  false,
+                  false,
+                  bound.machine.environmentId,
+                )
+              : remoteRequest<unknown>(bound.machine.id, method, { ...payload, projectId }),
+          );
         })()
       : await hostFeatureRequest<unknown>(
           target.cwd,

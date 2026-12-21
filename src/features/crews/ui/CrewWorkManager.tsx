@@ -40,6 +40,7 @@ export function CrewWorkManager({
   definitionId,
   initialRunId,
   onOpen,
+  onRunChange,
   onCrewChange,
   renderCoordinator,
 }: {
@@ -49,6 +50,7 @@ export function CrewWorkManager({
   initialRunId?: string;
   onOpen?: OpenCrewSession;
   /** The crew whose work is shown, so the page's "New work" starts work for that crew. */
+  onRunChange?: (id: string | undefined) => void;
   onCrewChange?: (crewId: string | undefined) => void;
   renderCoordinator?: (target: BackgroundSessionTarget) => ReactNode;
 }) {
@@ -134,6 +136,10 @@ export function CrewWorkManager({
   useEffect(() => {
     onCrewChange?.(resolvedCrewId);
   }, [onCrewChange, resolvedCrewId]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keep the sheet copy action aligned with the run resolved from live data.
+  useEffect(() => {
+    onRunChange?.(resolvedRunId);
+  }, [onRunChange, resolvedRunId]);
   const act = async (key: string, label: string, operation: () => Promise<unknown>) => {
     if (pendingGate.current) return;
     pendingGate.current = true;

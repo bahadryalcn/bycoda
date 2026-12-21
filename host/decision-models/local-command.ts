@@ -1,5 +1,5 @@
-import { type ChildProcess, spawn } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
+import { spawnOffMainThread } from "../execution/spawn-worker";
 
 export type CommandResult = { code: number; stdout: string };
 
@@ -9,59 +9,41 @@ const DEFAULT_OUTPUT_CHARS = 256_000;
  * Runs a fixed external command with a deadline. Output is decoded leniently, so one invalid
  * byte never ends the read. A timeout or abort kills the process tree and resolves undefined.
  */
-export function runCommand(
+export async function runCommand(
   file: string,
   args: readonly string[],
   options: { timeoutMs: number; signal?: AbortSignal; maxOutputChars?: number },
 ): Promise<CommandResult | undefined> {
-  return new Promise((resolve) => {
-    if (options.signal?.aborted) {
-      resolve(undefined);
-      return;
-    }
+  if (options.signal?.aborted) return undefined;
+  const limit = options.maxOutputChars ?? DEFAULT_OUTPUT_CHARS;
+  return await new Promise<CommandResult | undefined>((resolve) => {
+    const child = spawnOffMainThread(file, args, {
+      windowsHide: true,
+      stdin: "ignore",
+      stderr: "ignore",
+      killTreeOnKill: true,
+    });
+    // Process listings can be arbitrarily long. Retain the tail even when earlier rows exceed the cap.
     const decoder = new StringDecoder("utf8");
-    const limit = options.maxOutputChars ?? DEFAULT_OUTPUT_CHARS;
     let output = "";
-    let settled = false;
-    let child: ChildProcess;
     const finish = (value?: CommandResult) => {
-      if (settled) return;
-      settled = true;
       clearTimeout(timer);
       options.signal?.removeEventListener("abort", abort);
       resolve(value);
     };
-    const kill = () => {
-      if (!child.pid) return;
-      if (process.platform === "win32") {
-        spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
-          windowsHide: true,
-          stdio: "ignore",
-        }).on("error", () => child.kill());
-      } else child.kill();
-    };
     const abort = () => {
-      kill();
+      child.kill();
+      child.stdout?.destroy();
       finish();
     };
-    try {
-      child = spawn(file, [...args], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
-    } catch {
-      resolve(undefined);
-      return;
-    }
-    const timer = setTimeout(() => {
-      kill();
-      finish();
-    }, options.timeoutMs);
+    const timer = setTimeout(abort, options.timeoutMs);
     options.signal?.addEventListener("abort", abort, { once: true });
     child.stdout?.on("data", (chunk: Buffer) => {
       output = (output + decoder.write(chunk)).slice(-limit);
     });
-    child.on("error", () => finish());
-    child.on("close", (code) => {
-      output += decoder.end();
-      finish(code === 0 ? { code, stdout: output } : undefined);
-    });
-  });
+    child.once("error", () => finish());
+    child.once("close", (code) =>
+      finish(code === 0 ? { code, stdout: (output + decoder.end()).slice(-limit) } : undefined),
+    );
+  }).catch(() => undefined);
 }

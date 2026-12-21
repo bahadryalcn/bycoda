@@ -1,5 +1,11 @@
 import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
-import { listDir, listProjectFiles, statFiles, type ProjectFile } from "../../../platform/tauri/fs";
+import {
+  findRemoteIgnoredFile,
+  listDir,
+  listProjectFiles,
+  statFiles,
+  type ProjectFile,
+} from "../../../platform/tauri/fs";
 import { dirBelongsToRoot, subscribeDirsChanged } from "./fileTree";
 import { MAX_RECENTS } from "./rankProjectFiles";
 import { resolveWorkspacePath, slash } from "../../../shared/lib/paths";
@@ -105,7 +111,7 @@ async function runIndexRefresh() {
   if (!cwd) return;
   refreshing = true;
   try {
-    await loadProjectFiles(cwd, true);
+    await revalidateProjectFiles(cwd);
   } catch {
     /* next focus / dir change will retry */
   } finally {
@@ -131,6 +137,7 @@ export function recentOpenedFiles(cwd: string): string[] {
 export function prefetchProjectFiles(cwd: string) {
   if (!looksLikeProject(cwd)) return;
   const remote = parseRemotePath(cwd);
+  if (remote) lastCwd = null;
   if (remote && isBackgroundPollingSuspended(remote.environmentId)) return;
   void loadProjectFiles(cwd).catch(() => undefined);
 }
@@ -140,7 +147,7 @@ export function loadProjectFiles(cwd: string, refresh = false): Promise<ProjectF
   if (cwd.startsWith(REMOTE_PATH_PREFIX)) return loadRemoteProjectFiles(cwd, refresh);
   lastCwd = cwd;
   const cached = cache.get(cwd);
-  if (!refresh && cached) {
+  if (!refresh && cached && loadedAtByCwd.has(cwd)) {
     // Bound retained listings by least-recently-used worktree.
     cache.delete(cwd);
     cache.set(cwd, cached);
@@ -185,11 +192,13 @@ export function revalidateProjectFiles(cwd: string): Promise<ProjectFile[]> {
     lastCwd = cwd;
     return pending;
   }
-  const fresh = Date.now() - (loadedAtByCwd.get(cwd) ?? 0) < LOCAL_INDEX_TTL_MS;
+  const loaded = loadedAtByCwd.get(cwd);
+  const fresh = loaded !== undefined && Date.now() - loaded < LOCAL_INDEX_TTL_MS;
   return loadProjectFiles(cwd, !fresh);
 }
 
 function loadRemoteProjectFiles(cwd: string, refresh: boolean): Promise<ProjectFile[]> {
+  lastCwd = null;
   let entry = remoteIndexes.get(cwd);
   if (entry?.pending) return entry.pending;
   if (!refresh && entry?.files && Date.now() - entry.loadedAt < REMOTE_INDEX_TTL_MS)
@@ -228,6 +237,7 @@ export async function resolveOpenablePath(cwd: string, href: string): Promise<st
   const exists = await fileExists(direct);
   if (exists === true) return direct;
 
+  const previous = peekProjectFiles(cwd);
   let files: ProjectFile[];
   try {
     files = await loadProjectFiles(cwd);
@@ -245,12 +255,13 @@ export async function resolveOpenablePath(cwd: string, href: string): Promise<st
 
   // Nothing is at the direct path. The file may be newer than the index, or
   // generated into an ignored folder, which the index leaves out.
-  const fresh = await loadProjectFiles(cwd, true).catch(() => files);
-  return (
-    indexedFile(fresh, cwd, direct, relHint) ??
-    (await findInIgnoredFolders(cwd, searchHint(relHint))) ??
-    direct
-  );
+  // Only a reused snapshot can benefit from another index read on this lookup.
+  if (previous === files) {
+    const fresh = await loadProjectFiles(cwd, true).catch(() => undefined);
+    const match = fresh && indexedFile(fresh, cwd, direct, relHint);
+    if (match) return match;
+  }
+  return (await findInIgnoredFolders(cwd, searchHint(relHint))) ?? direct;
 }
 
 function indexedFile(
@@ -322,6 +333,11 @@ const IGNORED_SEARCH_SKIPPED = new Set([
  */
 async function findInIgnoredFolders(cwd: string, relHint: string): Promise<string | undefined> {
   if (!relHint || relHint.includes("://") || /^[A-Za-z]:\//.test(relHint)) return undefined;
+  if (cwd.startsWith(REMOTE_PATH_PREFIX)) {
+    // Only fall back to the old walk when the Host explicitly lacks the command.
+    const hit = await findRemoteIgnoredFile(cwd, relHint).catch(() => null);
+    if (hit !== undefined) return hit ?? undefined;
+  }
   const suffix = `/${relHint}`;
   const pending = [{ path: cwd, depth: 0, ignored: false }];
   for (let listed = 0; pending.length > 0 && listed < IGNORED_SEARCH_MAX_FOLDERS; listed += 1) {
@@ -397,10 +413,15 @@ function pickOpenableFile(candidates: ProjectFile[], cwd: string, relHint: strin
 
 subscribeDirsChanged((_roots, paths) => {
   for (const [cwd, entry] of remoteIndexes) {
-    if (!paths || paths.some((path) => dirBelongsToRoot(path, cwd))) entry.loadedAt = 0;
+    if (!paths || paths.some((path) => dirBelongsToRoot(path, cwd))) {
+      remoteIndexes.set(cwd, { files: entry.files, loadedAt: -Infinity });
+    }
   }
-  for (const cwd of loadedAtByCwd.keys()) {
-    if (!paths || paths.some((path) => dirBelongsToRoot(path, cwd))) loadedAtByCwd.set(cwd, 0);
+  for (const cwd of new Set([...cache.keys(), ...inflight.keys()])) {
+    if (!paths || paths.some((path) => dirBelongsToRoot(path, cwd))) {
+      loadedAtByCwd.delete(cwd);
+      inflight.delete(cwd);
+    }
   }
   if (!paths || (lastCwd && paths.some((path) => dirBelongsToRoot(path, lastCwd!))))
     scheduleIndexRefresh();
@@ -410,8 +431,8 @@ if (typeof document !== "undefined") {
   const resume = () => {
     if (document.hidden) return;
     // Changes made outside Bycoda have no checkout-scoped notification.
-    // Revalidate the active index and discard inactive snapshots on return.
-    for (const cwd of new Set([...cache.keys(), ...inflight.keys()])) {
+    for (const [cwd, loaded] of loadedAtByCwd) {
+      if (Date.now() - loaded < LOCAL_INDEX_TTL_MS || inflight.has(cwd)) continue;
       if (cwd !== lastCwd) invalidateProjectFiles(cwd);
     }
     scheduleIndexRefresh();

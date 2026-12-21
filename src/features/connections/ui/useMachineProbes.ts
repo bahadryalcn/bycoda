@@ -10,6 +10,7 @@ import { loadDisabledMachines } from "../model/machineEnabled";
 import {
   isBackgroundPollingSuspended,
   subscribeBackgroundPollingState,
+  subscribeRemoteRecovered,
 } from "../model/remoteHealth";
 import { REMOTE_PROVIDERS, type HostDescriptor, type RemoteMachine } from "../model/protocol";
 
@@ -17,6 +18,9 @@ import type { MachineProbeResult } from "../model/machineSummary";
 
 /** What this page's own check learned about a machine. */
 export type MachineProbe = MachineProbeResult;
+
+const PROBE_INTERVAL_MS = 10_000;
+const PROBE_BACKOFF_MAX_MS = 60_000;
 
 /** Checks enabled machines while Settings is visible and no setup job runs. */
 export function useMachineProbes(machines: RemoteMachine[], busy: boolean) {
@@ -32,7 +36,9 @@ export function useMachineProbes(machines: RemoteMachine[], busy: boolean) {
     if (!signature || busy) return;
     let disposed = false;
     const suspendedEnvironments = new Set<string>();
-    const check = async () => {
+    const resumedEnvironments = new Set<string>();
+    const backoff = new Map<string, { failures: number; skipTicks: number }>();
+    const check = async (wake: boolean) => {
       const disabled = new Set(loadDisabledMachines());
       await Promise.all(
         machinesRef.current.map(async (machine) => {
@@ -42,9 +48,17 @@ export function useMachineProbes(machines: RemoteMachine[], busy: boolean) {
             isBackgroundPollingSuspended(machine.environmentId)
           ) {
             suspendedEnvironments.add(machine.environmentId);
+            backoff.delete(machine.id);
             return;
           }
           suspendedEnvironments.delete(machine.environmentId);
+          const resumed = resumedEnvironments.delete(machine.environmentId);
+          const state = backoff.get(machine.id);
+          if (!resumed && state && state.skipTicks > 0) {
+            // Focus/visibility wakes do not bypass failure backoff; periodic ticks count it down.
+            if (!wake) state.skipTicks--;
+            return;
+          }
           let label: MachineProbe = "connected";
           try {
             const host = await remoteRequest<HostDescriptor>(machine.id, "environment.describe", {
@@ -53,9 +67,10 @@ export function useMachineProbes(machines: RemoteMachine[], busy: boolean) {
             if (host.environmentId !== machine.environmentId)
               throw new Error("Host identity changed. Add this machine again before continuing.");
             if (disposed) return;
+            backoff.delete(machine.id);
             recordRemoteCapabilities(host.environmentId, host.capabilities);
             // The project rail shows the same machine; keep both in step.
-            reportRemoteMachineStatus(machine.id, true);
+            reportRemoteMachineStatus(machine.id, true, undefined, host);
             if (!host.providers.length) label = "provider";
             const update =
               !host.capabilities?.includes("workspace.run") ||
@@ -72,9 +87,16 @@ export function useMachineProbes(machines: RemoteMachine[], busy: boolean) {
                 current[machine.id] === update ? current : { ...current, [machine.id]: update },
               );
           } catch (reason) {
+            if (disposed) return;
+            const failures = Math.min(4, (backoff.get(machine.id)?.failures ?? 0) + 1);
+            const delayMs = Math.min(PROBE_BACKOFF_MAX_MS, PROBE_INTERVAL_MS * 2 ** failures);
+            backoff.set(machine.id, {
+              failures,
+              skipTicks: Math.max(1, Math.ceil(delayMs / PROBE_INTERVAL_MS) - 1),
+            });
             // A busy or slow Host (for example while this computer builds) is not
-            // offline: keep the last status and check again on the next round.
-            if (disposed || classifyRemoteError(reason).kind === "temporary") return;
+            // offline: keep the last status and back off before probing again.
+            if (classifyRemoteError(reason).kind === "temporary") return;
             label = "offline";
             reportRemoteMachineStatus(machine.id, false, reason);
           }
@@ -85,14 +107,32 @@ export function useMachineProbes(machines: RemoteMachine[], busy: boolean) {
         }),
       );
     };
-    const polling = startForegroundPolling(check, 10_000, { urgent: true });
+    const polling = startForegroundPolling(check, PROBE_INTERVAL_MS);
+    const resumeEnvironment = (environmentId?: string) => {
+      let resumed = false;
+      for (const machine of machinesRef.current) {
+        if (environmentId && machine.environmentId !== environmentId) continue;
+        if (isBackgroundPollingSuspended(machine.environmentId)) continue;
+        if (backoff.delete(machine.id) || suspendedEnvironments.delete(machine.environmentId)) {
+          resumedEnvironments.add(machine.environmentId);
+          resumed = true;
+        }
+      }
+      if (resumed) polling.refresh();
+    };
+    const stopRecovered = subscribeRemoteRecovered((environmentId) => {
+      if (!disposed) resumeEnvironment(environmentId);
+    });
     const stopPollingState = subscribeBackgroundPollingState(() => {
       if (disposed) return;
       let resumed = false;
       for (const machine of machinesRef.current) {
         if (isBackgroundPollingSuspended(machine.environmentId)) {
           suspendedEnvironments.add(machine.environmentId);
+          backoff.delete(machine.id);
         } else if (suspendedEnvironments.delete(machine.environmentId)) {
+          backoff.delete(machine.id);
+          resumedEnvironments.add(machine.environmentId);
           resumed = true;
         }
       }
@@ -100,6 +140,7 @@ export function useMachineProbes(machines: RemoteMachine[], busy: boolean) {
     });
     return () => {
       disposed = true;
+      stopRecovered();
       stopPollingState();
       polling.stop();
     };

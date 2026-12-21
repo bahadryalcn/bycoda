@@ -28,6 +28,21 @@ beforeEach(() => {
   vi.mocked(invoke).mockResolvedValue([local]);
 });
 
+it("publishes an interim Host window, then joins the same account read without requesting another preview", async () => {
+  vi.mocked(cachedRemoteCapabilities).mockReturnValue([method]);
+  const preview = { provider: "codex", status: "fetching", updatedAt: 123 };
+  const final = { provider: "codex", status: "ok", updatedAt: 456 };
+  vi.mocked(remoteRequest).mockResolvedValueOnce(preview).mockResolvedValueOnce(final);
+  const show = vi.fn();
+  await expect(readHostAccountQuota("codex", "work", "read", 60_000, show)).resolves.toBe(final);
+  expect(show).toHaveBeenCalledExactlyOnceWith(preview);
+  const params = { provider: "codex", accountId: "work", intent: "read", maxAgeMs: 60_000 };
+  expect(vi.mocked(remoteRequest).mock.calls.map((call) => call[2])).toEqual([
+    { ...params, preview: true },
+    params,
+  ]);
+});
+
 it("keeps native compatibility for an older Host", async () => {
   vi.mocked(loadRemoteCapabilities).mockResolvedValue(["usage.limits.read"]);
   await expect(readHostAccountQuota("claude", "default", "read")).resolves.toBeUndefined();

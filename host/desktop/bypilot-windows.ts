@@ -4,6 +4,11 @@ import { stat } from "node:fs/promises";
 import { extname, isAbsolute, join } from "node:path";
 import { SHARE_ENV, Worker } from "node:worker_threads";
 import { z } from "zod";
+import { requestAdminClick, type ClickAuthority } from "./bypilot-admin-click";
+import { voiceDesktopSignal, withVoiceInputPermit } from "./desktop-voice-interruption";
+import { searchByPilotFiles, type ByPilotSearchResult } from "./bypilot-file-search";
+import { withTimeout } from "../../src/shared/lib/withTimeout";
+import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 import {
   DESKTOP_POINTER_ACTIONS,
   DESKTOP_SNAP_POSITIONS,
@@ -185,7 +190,11 @@ export type ByPilotWorkerRequest =
   | { op: "listWindows"; app?: string }
   | { op: "windowAction"; input: ByPilotWindowActionInput }
   | { op: "captureScreen"; input: ByPilotCaptureInput & { maxDimension: number } }
-  | { op: "pointerAction"; input: ByPilotPointerInput & { parsedKeys?: string[] } }
+  | {
+      op: "pointerAction";
+      input: ByPilotPointerInput & { parsedKeys?: string[] };
+      inputPermit?: string;
+    }
   | { op: "openTarget"; target: string }
   | {
       op: "ocrScreen";
@@ -444,30 +453,106 @@ function escapeRegExp(value: string): string {
 }
 
 /**
- * Filters OCR text boxes case-insensitively, prioritizing exact matches,
- * then word-boundary matches, then substring matches, capped at 500 entries.
+ * Normalizes text for case- and diacritic-insensitive matching, including
+ * Turkish dotted/dotless I (`İ`/`ı` -> `i`) so WinRT/Vision OCR accented output
+ * matches ASCII queries cleanly.
+ */
+export function foldOcrText(value: string): string {
+  return value
+    .replace(/[\u0130\u0131]/g, "i")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+/**
+ * Filters OCR text boxes case- and diacritic-insensitively, prioritizing exact raw
+ * matches, then exact folded matches, then word-boundary matches, then substring
+ * matches, capped at 500 entries.
  */
 export function filterOcrMatches(boxes: readonly ByPilotOcrBox[], query?: string): ByPilotOcrBox[] {
   const trimmed = query?.trim() ?? "";
   if (trimmed.length === 0) {
     return boxes.slice(0, 500);
   }
-  const needle = trimmed.toLowerCase();
+  const rawNeedle = trimmed.toLowerCase();
+  const needle = foldOcrText(trimmed);
   const boundaryPattern = new RegExp(
     `(?:^|[^\\p{L}\\p{N}])${escapeRegExp(needle)}(?:$|[^\\p{L}\\p{N}])`,
     "u",
   );
-  const exact: ByPilotOcrBox[] = [];
+  const exactRaw: ByPilotOcrBox[] = [];
+  const exactFolded: ByPilotOcrBox[] = [];
   const boundary: ByPilotOcrBox[] = [];
   const substring: ByPilotOcrBox[] = [];
   for (const box of boxes) {
-    const hay = box.text.trim().toLowerCase();
+    const rawHay = box.text.trim().toLowerCase();
+    const hay = foldOcrText(box.text.trim());
     if (!hay.includes(needle)) continue;
-    if (hay === needle) exact.push(box);
+    if (rawHay === rawNeedle) exactRaw.push(box);
+    else if (hay === needle) exactFolded.push(box);
     else if (boundaryPattern.test(hay)) boundary.push(box);
     else substring.push(box);
   }
-  return [...exact, ...boundary, ...substring].slice(0, 500);
+  return [...exactRaw, ...exactFolded, ...boundary, ...substring].slice(0, 500);
+}
+
+// Cache the full inventory, never an individual search. Closing a worker also
+// detaches pending scans so a late completion cannot repopulate a fresh cache.
+export class ByPilotAppCache {
+  private cached?: { entries: ByPilotAppEntry[]; at: number };
+  private pending?: Promise<ByPilotAppEntry[]>;
+
+  async read(scan: () => Promise<ByPilotAppEntry[]>): Promise<ByPilotAppEntry[]> {
+    if (this.cached && elapsedSince(this.cached.at) < APPS_CACHE_TTL_MS) return this.cached.entries;
+    if (this.pending) return this.pending;
+    const pending = scan();
+    this.pending = pending;
+    try {
+      const entries = await pending;
+      if (this.pending === pending) this.cached = { entries, at: monotonicNow() };
+      return entries;
+    } finally {
+      if (this.pending === pending) this.pending = undefined;
+    }
+  }
+
+  clear() {
+    this.cached = undefined;
+    this.pending = undefined;
+  }
+}
+
+const appNameOrder = new Intl.Collator(undefined, { sensitivity: "base" });
+
+/** Rank folded names by exact match, prefix, then substring, with alphabetical ties. */
+export function filterAppsList(
+  apps: readonly ByPilotAppEntry[],
+  query: string | undefined,
+  limit: number,
+): ByPilotAppEntry[] {
+  const needle = foldOcrText(query?.trim() ?? "");
+  const candidates = needle
+    ? apps.filter((app) => {
+        if (foldOcrText(app.name).includes(needle)) return true;
+        if (app.executable && foldOcrText(app.executable).includes(needle)) return true;
+        if (app.path && foldOcrText(app.path).includes(needle)) return true;
+        return false;
+      })
+    : [...apps];
+
+  candidates.sort((a, b) => {
+    if (needle) {
+      const aName = foldOcrText(a.name);
+      const bName = foldOcrText(b.name);
+      const aRank = aName === needle ? 0 : aName.startsWith(needle) ? 1 : 2;
+      const bRank = bName === needle ? 0 : bName.startsWith(needle) ? 1 : 2;
+      if (aRank !== bRank) return aRank - bRank;
+    }
+    return appNameOrder.compare(a.name, b.name);
+  });
+
+  return candidates.slice(0, limit).map((entry) => ({ ...entry }));
 }
 
 /**
@@ -834,7 +919,7 @@ async function validateFindFilesInput(
     }
     let info: { isFile(): boolean; isDirectory(): boolean };
     try {
-      info = await statPath(trimmed);
+      info = await withTimeout(statPath(trimmed), 2500, "File search directory check");
     } catch {
       throw new Error("folder does not exist or cannot be accessed.");
     }
@@ -936,6 +1021,13 @@ public static class BycodaByPilot {
     public uint dwLowDateTime;
     public uint dwHighDateTime;
   }
+  [ComImport, Guid("AA509086-5CA9-4C25-8F95-589D3C07B48A")]
+  private class VirtualDesktopManagerCom { }
+  [ComImport, Guid("A5CD92FF-29BE-454C-8D04-D82879FB3F1B"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  private interface IVirtualDesktopManager {
+    [PreserveSig] int IsWindowOnCurrentVirtualDesktop(IntPtr topLevelWindow, [MarshalAs(UnmanagedType.Bool)] out bool current);
+    [PreserveSig] int GetWindowDesktopId(IntPtr topLevelWindow, out Guid desktopId);
+  }
   [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
   private class MMDeviceEnumeratorCom { }
   [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -1023,6 +1115,11 @@ public static class BycodaByPilot {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern bool GetMonitorInfoW(IntPtr hMonitor, ref MONITORINFOEX lpmi);
   [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
   [DllImport("user32.dll", SetLastError=true)] private static extern bool OpenClipboard(IntPtr hWndNewOwner);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern IntPtr CreateWindowExW(uint exStyle, string cls, string name, uint style, int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
+  [DllImport("user32.dll")] private static extern bool DestroyWindow(IntPtr hwnd);
+  [DllImport("user32.dll")] private static extern uint GetClipboardSequenceNumber();
+  [DllImport("user32.dll")] private static extern uint EnumClipboardFormats(uint format);
+  [DllImport("user32.dll")] private static extern int CountClipboardFormats();
   [DllImport("user32.dll", SetLastError=true)] private static extern bool CloseClipboard();
   [DllImport("user32.dll", SetLastError=true)] private static extern bool EmptyClipboard();
   [DllImport("user32.dll")] private static extern bool IsClipboardFormatAvailable(uint format);
@@ -1046,6 +1143,11 @@ public static class BycodaByPilot {
   [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, uint attribute, out int value, int cbAttribute);
   [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, uint attribute, out RECT value, int cbAttribute);
   [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+  [DllImport("kernel32.dll")] private static extern IntPtr GetCurrentProcess();
+  [DllImport("advapi32.dll")] private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+  [DllImport("advapi32.dll")] private static extern bool GetTokenInformation(IntPtr token, int kind, out int value, int size, out int returned);
+  [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(POINT point);
+  [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
   [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] private static extern bool QueryFullProcessImageNameW(IntPtr handle, int flags, StringBuilder path, ref int size);
   [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
   [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
@@ -1255,6 +1357,34 @@ public static class BycodaByPilot {
       }
     } catch { }
     return 1.0;
+  }
+
+  // The documented shell API identifies a window's desktop, not a desktop
+  // ordinal. Do not infer an identity during focus handoffs or Shell transitions.
+  public static string ForegroundVirtualDesktopId() {
+    IntPtr hwnd = GetForegroundWindow();
+    uint pid;
+    if (hwnd == IntPtr.Zero || IsSessionLocked() || !IsWindowVisible(hwnd) || IsIconic(hwnd)
+        || GetWindowThreadProcessId(hwnd, out pid) == 0) return null;
+    object manager = null;
+    try {
+      manager = new VirtualDesktopManagerCom();
+      var desktop = (IVirtualDesktopManager)manager;
+      Guid id;
+      bool current;
+      uint checkedPid;
+      if (desktop.GetWindowDesktopId(hwnd, out id) != 0 || id == Guid.Empty ||
+          desktop.IsWindowOnCurrentVirtualDesktop(hwnd, out current) != 0 || !current ||
+          GetForegroundWindow() != hwnd || GetWindowThreadProcessId(hwnd, out checkedPid) == 0 ||
+          checkedPid != pid) return null;
+      return id.ToString("D");
+    } catch (COMException) {
+      return null;
+    } catch (InvalidCastException) {
+      return null;
+    } finally {
+      if (manager != null) Marshal.ReleaseComObject(manager);
+    }
   }
 
   public static object[] ListMonitors() {
@@ -1611,8 +1741,41 @@ public static class BycodaByPilot {
     int vy = GetSystemMetrics(77);
     int vw = Math.Max(1, GetSystemMetrics(78));
     int vh = Math.Max(1, GetSystemMetrics(79));
-    absX = Math.Max(0, Math.Min(65535, (int)Math.Round(((double)(px - vx) * 65535.0) / Math.Max(1, vw - 1))));
-    absY = Math.Max(0, Math.Min(65535, (int)Math.Round(((double)(py - vy) * 65535.0) / Math.Max(1, vh - 1))));
+    absX = (int)Math.Max(0L, Math.Min(65535L, (((long)px - vx) * 65536L + 32768L) / vw));
+    absY = (int)Math.Max(0L, Math.Min(65535L, (((long)py - vy) * 65536L + 32768L) / vh));
+  }
+
+  private static bool IsElevated(IntPtr process) {
+    IntPtr token;
+    if (process == IntPtr.Zero || !OpenProcessToken(process, 8, out token)) return false;
+    try {
+      int elevated, size;
+      return GetTokenInformation(token, 20, out elevated, 4, out size) && elevated != 0;
+    } finally { CloseHandle(token); }
+  }
+
+  private static bool NeedsElevation(uint pid) {
+    IntPtr process = OpenProcess(0x1000, false, pid);
+    if (process == IntPtr.Zero) return false;
+    try { return IsElevated(process) && !IsElevated(GetCurrentProcess()); }
+    finally { CloseHandle(process); }
+  }
+
+  private static bool HitsWindow(IntPtr hwnd, int x, int y) {
+    return GetAncestor(WindowFromPoint(new POINT { X = x, Y = y }), 2) == hwnd;
+  }
+
+  private static uint SendClick(int px, int py, string action, out uint count) {
+    int ax, ay;
+    PhysicalToAbsolute(px, py, out ax, out ay);
+    count = action == "double-click" ? 5u : 3u;
+    uint down = action == "right-click" ? 8u : action == "middle-click" ? 32u : 2u;
+    var inputs = new INPUT[count];
+    inputs[0].u.mi = new MOUSEINPUT { dx = ax, dy = ay, dwFlags = 0x0001 | 0x8000 | 0x4000 };
+    for (int i = 1; i < inputs.Length; i++) inputs[i].u.mi.dwFlags = (i % 2 == 1) ? down : down * 2;
+    uint sent = SendInput(count, inputs, Marshal.SizeOf(typeof(INPUT)));
+    if (sent == 2 || sent == 4) SendMouse(down * 2, 0, 0, 0);
+    return sent;
   }
 
   private static bool SendMouse(uint flags, int absX, int absY, uint mouseData) {
@@ -1633,6 +1796,10 @@ public static class BycodaByPilot {
 
   private static bool IsEscapeDown() {
     return (GetAsyncKeyState(0x1B) & 0x8000) != 0;
+  }
+
+  private static bool InputStopped(string inputPermit) {
+    return IsEscapeDown() || (!String.IsNullOrEmpty(inputPermit) && !Directory.Exists(inputPermit));
   }
 
   private static bool ResolveKey(string key, out ushort vk, out bool extended) {
@@ -1716,23 +1883,26 @@ public static class BycodaByPilot {
   public static object PointerAction(
     string target, string windowId, long pid, string app, int monitorIndex,
     string action, bool hasCoords, double nx, double ny, bool hasTo, double toX, double toY,
-    string direction, int amount, string text, string[] keys
+    string direction, int amount, string text, string[] keys, string inputPermit
   ) {
     if (IsSessionLocked()) {
       return new { ok = false, verified = false, delivery = "not_delivered", code = "session_locked", message = "Desktop session is locked." };
     }
-    if (IsEscapeDown()) {
-      return new { ok = false, verified = false, delivery = "not_delivered", code = "owner_takeover", message = "Stopped because you moved the mouse or pressed Escape." };
+    if (InputStopped(inputPermit)) {
+      return new { ok = false, verified = false, delivery = "not_delivered", code = "owner_takeover", message = "Desktop input was interrupted." };
     }
 
     RECT rect;
+    IntPtr hwnd = IntPtr.Zero;
+    uint windowPid = 0;
+    bool click = action == "click" || action == "double-click" || action == "right-click" || action == "middle-click";
     if (target == "window") {
-      IntPtr hwnd; string code; string message;
+      string code; string message;
       if (!VerifyWindow(windowId, pid, app, out hwnd, out code, out message)) {
         return new { ok = false, verified = false, delivery = "not_delivered", code = code, message = message };
       }
-      bool needsFocus = action == "click" || action == "double-click" || action == "right-click"
-                     || action == "middle-click" || action == "drag" || action == "type"
+      GetWindowThreadProcessId(hwnd, out windowPid);
+      bool needsFocus = click || action == "drag" || action == "type"
                      || action == "paste" || action == "press";
       if (needsFocus && GetForegroundWindow() != hwnd) {
         if (!BringToForeground(hwnd)) {
@@ -1764,24 +1934,35 @@ public static class BycodaByPilot {
     int px = rect.Left + (int)Math.Round(nx * Math.Max(1, rw - 1));
     int py = rect.Top + (int)Math.Round(ny * Math.Max(1, rh - 1));
 
+    if (hwnd != IntPtr.Zero && action != "move") {
+      uint currentPid;
+      if (GetWindowThreadProcessId(hwnd, out currentPid) == 0 || currentPid != windowPid ||
+          (action != "scroll" && GetForegroundWindow() != hwnd) ||
+          ((click || action == "drag" || (hasCoords && (action == "paste" || action == "scroll"))) && !HitsWindow(hwnd, px, py))) {
+        return new { ok = false, verified = false, delivery = "not_delivered", code = "target_changed", message = "The window lost focus, changed or is covered. Refresh the target." };
+      }
+      if (NeedsElevation(windowPid)) {
+        if (click && !String.IsNullOrWhiteSpace(app)) {
+          return new { ok = false, verified = false, delivery = "not_delivered", code = "target-elevated",
+            message = "The administrator click requires Windows approval.", windowId = windowId, pid = windowPid,
+            x = px, y = py, left = rect.Left, top = rect.Top, right = rect.Right, bottom = rect.Bottom };
+        }
+        return new { ok = false, verified = false, delivery = "not_delivered", code = "target-elevated", message = "Only window-targeted clicks can request Windows approval." };
+      }
+    }
+    if (InputStopped(inputPermit)) {
+      return new { ok = false, verified = false, delivery = "not_delivered", code = "owner_takeover", message = "Desktop input was interrupted." };
+    }
     if (action == "move") {
       bool ok = MoveMouseTo(px, py);
       return new { ok = ok, verified = ok, delivery = ok ? "delivered_verified" : "not_delivered", code = ok ? null : "input_blocked", message = ok ? null : "Mouse move was blocked." };
     }
-    if (action == "click" || action == "double-click" || action == "right-click" || action == "middle-click") {
-      uint downFlag = action == "right-click" ? 0x0008u : (action == "middle-click" ? 0x0020u : 0x0002u);
-      uint upFlag = action == "right-click" ? 0x0010u : (action == "middle-click" ? 0x0040u : 0x0004u);
-      int ax, ay;
-      PhysicalToAbsolute(px, py, out ax, out ay);
-      bool ok = MoveMouseTo(px, py)
-             && SendMouse(downFlag | 0x8000u | 0x4000u, ax, ay, 0)
-             && SendMouse(upFlag | 0x8000u | 0x4000u, ax, ay, 0);
-      if (ok && action == "double-click") {
-        Thread.Sleep(40);
-        ok = SendMouse(downFlag | 0x8000u | 0x4000u, ax, ay, 0)
-          && SendMouse(upFlag | 0x8000u | 0x4000u, ax, ay, 0);
-      }
-      return new { ok = ok, verified = ok, delivery = ok ? "delivered_verified" : "not_delivered", code = ok ? null : "input_blocked", message = ok ? null : "Mouse input was blocked by Windows." };
+    if (click) {
+      uint count;
+      uint sent = SendClick(px, py, action, out count);
+      return new { ok = sent == count, verified = false, delivery = sent > 0 ? "delivered_unverified" : "not_delivered",
+        code = sent == count ? null : sent == 0 ? "input_blocked" : "partial_input",
+        message = sent == count ? null : sent == 0 ? "Mouse input was blocked by Windows." : "Only part of the click was sent. Inspect the window before continuing." };
     }
     if (action == "drag") {
       int ex = rect.Left + (int)Math.Round(toX * Math.Max(1, rw - 1));
@@ -1802,40 +1983,64 @@ public static class BycodaByPilot {
         for (int step = 1; step <= steps; step++) {
           Thread.Sleep(15);
           POINT cur;
-          if (IsEscapeDown() || (GetCursorPos(out cur) && (Math.Abs(cur.X - lastPos.X) > 16 || Math.Abs(cur.Y - lastPos.Y) > 16))) {
-            SendMouse(0x0004u, 0, 0, 0);
-            released = true;
-            return new { ok = false, verified = false, delivery = "delivered_unverified", code = "owner_takeover", message = "Stopped because you moved the mouse or pressed Escape." };
+          if (InputStopped(inputPermit) || (GetCursorPos(out cur) && (Math.Abs(cur.X - lastPos.X) > 16 || Math.Abs(cur.Y - lastPos.Y) > 16))) {
+            released = SendMouse(0x0004u, 0, 0, 0);
+            return new { ok = false, verified = false, delivery = "delivered_unverified", code = "owner_takeover", message = "The drag was interrupted." };
           }
           int sx = px + (int)Math.Round((ex - px) * (step / (double)steps));
           int sy = py + (int)Math.Round((ey - py) * (step / (double)steps));
-          MoveMouseTo(sx, sy);
+          if (!MoveMouseTo(sx, sy)) {
+            return new { ok = false, verified = false, delivery = "delivered_unverified", code = "partial_input", message = "Drag was interrupted before the destination." };
+          }
           if (!GetCursorPos(out lastPos)) { lastPos.X = sx; lastPos.Y = sy; }
         }
         int endAx, endAy;
         PhysicalToAbsolute(ex, ey, out endAx, out endAy);
-        SendMouse(0x0004u | 0x8000u | 0x4000u, endAx, endAy, 0);
-        released = true;
+        released = SendMouse(0x0004u | 0x8000u | 0x4000u, endAx, endAy, 0);
+        if (!released) return new { ok = false, verified = false, delivery = "delivered_unverified", code = "partial_input", message = "Drag release was blocked by Windows." };
         return new { ok = true, verified = true, delivery = "delivered_verified", code = (string)null, message = (string)null };
       } finally {
         if (!released) SendMouse(0x0004u, 0, 0, 0);
       }
     }
     if (action == "scroll") {
-      if (hasCoords) MoveMouseTo(px, py);
+      if (hasCoords && !MoveMouseTo(px, py)) {
+        return new { ok = false, verified = false, delivery = "not_delivered", code = "input_blocked", message = "Could not position the pointer for scrolling." };
+      }
       int delta = Math.Max(1, amount) * 120;
       uint flags = (direction == "left" || direction == "right") ? 0x1000u : 0x0800u;
       int signedDelta = (direction == "down" || direction == "left") ? -delta : delta;
       bool ok = SendMouse(flags, 0, 0, unchecked((uint)signedDelta));
       return new { ok = ok, verified = ok, delivery = ok ? "delivered_verified" : "not_delivered", code = ok ? null : "input_blocked", message = ok ? null : "Scroll input was blocked." };
     }
+    string prevText = null;
+    uint originalSequence = 0;
+    if (action == "paste") {
+      if (!TryGetClipboardText(out prevText, out originalSequence)) {
+        // Never replace files, images, rich formats or unreadable clipboard data.
+        // Enter and Tab can submit a form, so don't simulate them for a paste.
+        if (String.IsNullOrEmpty(text) || Array.Exists(text.ToCharArray(), char.IsControl)) {
+          return new { ok = false, verified = false, delivery = "not_delivered", code = "clipboard_preserved", message = "Cannot safely paste multiline text while the clipboard contains other data. The clipboard was preserved." };
+        }
+        action = "type";
+      }
+      if (hasCoords) {
+        if (InputStopped(inputPermit)) return new { ok = false, verified = false, delivery = "not_delivered", code = "owner_takeover", message = "Paste was interrupted." };
+        uint count;
+        uint sent = SendClick(px, py, "click", out count);
+        if (sent != count) {
+          return new { ok = false, verified = false, delivery = sent == 0 ? "not_delivered" : "delivered_unverified", code = "input_blocked", message = "Mouse click before paste was blocked by Windows." };
+        }
+        Thread.Sleep(40);
+      }
+    }
     if (action == "type") {
       string normalized = (text ?? "").Replace("\r\n", "\n").Replace("\r", "\n");
       var batch = new List<INPUT>(64);
       int size = Marshal.SizeOf(typeof(INPUT));
       for (int i = 0; i < normalized.Length; i++) {
-        if ((i & 31) == 0 && IsEscapeDown()) {
-          return new { ok = false, verified = false, delivery = "delivered_unverified", code = "owner_takeover", message = "Stopped because you moved the mouse or pressed Escape." };
+        if ((i & 31) == 0 && (InputStopped(inputPermit) || (hwnd != IntPtr.Zero && GetForegroundWindow() != hwnd))) {
+          return new { ok = false, verified = false, delivery = "delivered_unverified", code = "owner_takeover", message = "Text entry was interrupted." };
         }
         char ch = normalized[i];
         if (ch == '\n') {
@@ -1860,44 +2065,44 @@ public static class BycodaByPilot {
       return new { ok = true, verified = true, delivery = "delivered_verified", code = (string)null, message = (string)null };
     }
     if (action == "paste") {
-      if (hasCoords) {
-        int ax, ay;
-        PhysicalToAbsolute(px, py, out ax, out ay);
-        bool clicked = MoveMouseTo(px, py)
-                    && SendMouse(0x0002u | 0x8000u | 0x4000u, ax, ay, 0)
-                    && SendMouse(0x0004u | 0x8000u | 0x4000u, ax, ay, 0);
-        if (!clicked) {
-          return new { ok = false, verified = false, delivery = "not_delivered", code = "input_blocked", message = "Mouse click before paste was blocked by Windows." };
+      if (InputStopped(inputPermit)) return new { ok = false, verified = false, delivery = hasCoords ? "delivered_unverified" : "not_delivered", code = "owner_takeover", message = "Paste was interrupted." };
+      uint pasteSequence;
+      if (!TryReplaceClipboard(text, originalSequence, out pasteSequence)) {
+        uint unused;
+        if (pasteSequence != 0 && prevText != null && !TryReplaceClipboard(prevText, pasteSequence, out unused)) {
+          return new { ok = false, verified = false, delivery = hasCoords ? "delivered_unverified" : "not_delivered", code = "clipboard_restore_failed", message = "Could not restore the previous clipboard." };
         }
-        Thread.Sleep(40);
+        return new { ok = false, verified = false, delivery = hasCoords ? "delivered_unverified" : "not_delivered", code = "clipboard_unavailable", message = "The Windows clipboard changed or was unavailable." };
       }
-      bool hadPrev;
-      string prevText;
-      TryGetClipboardText(out hadPrev, out prevText);
-      if (!TrySetClipboardText(text ?? "")) {
-        return new { ok = false, verified = false, delivery = "not_delivered", code = "clipboard_unavailable", message = "Could not update the Windows clipboard." };
-      }
-      bool ok = false;
+      uint sent = 0;
+      bool restored;
       try {
+        if (GetClipboardSequenceNumber() != pasteSequence || InputStopped(inputPermit) ||
+            (hwnd != IntPtr.Zero && GetForegroundWindow() != hwnd)) {
+          return new { ok = false, verified = false, delivery = hasCoords ? "delivered_unverified" : "not_delivered", code = "owner_takeover", message = "The clipboard or foreground window changed before paste." };
+        }
         var chord = new INPUT[] {
           MakeKeyVk(0x11, false, false),
           MakeKeyVk(0x56, false, false),
           MakeKeyVk(0x56, false, true),
           MakeKeyVk(0x11, false, true)
         };
-        uint sent = SendInput((uint)chord.Length, chord, Marshal.SizeOf(typeof(INPUT)));
-        ok = sent == (uint)chord.Length;
+        sent = SendInput((uint)chord.Length, chord, Marshal.SizeOf(typeof(INPUT)));
+        if (sent > 0 && sent < 4) {
+          var release = sent == 2 ? new INPUT[] { chord[2], chord[3] } : new INPUT[] { chord[3] };
+          SendInput((uint)release.Length, release, Marshal.SizeOf(typeof(INPUT)));
+        }
         Thread.Sleep(80);
       } finally {
-        if (hadPrev) TrySetClipboardText(prevText ?? "");
-        else TryClearClipboard();
+        uint unused;
+        restored = GetClipboardSequenceNumber() != pasteSequence || TryReplaceClipboard(prevText, pasteSequence, out unused);
       }
       return new {
-        ok = ok,
-        verified = ok,
-        delivery = ok ? "delivered_verified" : "not_delivered",
-        code = ok ? null : "input_blocked",
-        message = ok ? null : "Paste shortcut was blocked by Windows."
+        ok = sent == 4 && restored,
+        verified = false,
+        delivery = sent > 0 || hasCoords ? "delivered_unverified" : "not_delivered",
+        code = !restored ? "clipboard_restore_failed" : sent == 4 ? null : "input_blocked",
+        message = !restored ? "Could not restore the previous clipboard." : sent == 4 ? null : "Paste shortcut was blocked by Windows."
       };
     }
     if (action == "press") {
@@ -1917,35 +2122,49 @@ public static class BycodaByPilot {
       for (int i = 0; i < vks.Count; i++) seq.Add(MakeKeyVk(vks[i], exts[i], false));
       for (int i = vks.Count - 1; i >= 0; i--) seq.Add(MakeKeyVk(vks[i], exts[i], true));
       var arr = seq.ToArray();
-      uint sent = SendInput((uint)arr.Length, arr, Marshal.SizeOf(typeof(INPUT)));
+      int size = Marshal.SizeOf(typeof(INPUT));
+      uint sent = SendInput((uint)arr.Length, arr, size);
       bool ok = sent == (uint)arr.Length;
-      return new { ok = ok, verified = ok, delivery = ok ? "delivered_verified" : "not_delivered", code = ok ? null : "input_blocked", message = ok ? null : "Key press was blocked by Windows." };
+      if (!ok && sent > 0) {
+        int held = Math.Min((int)sent, arr.Length - (int)sent);
+        var release = seq.GetRange(arr.Length - held, held).ToArray();
+        SendInput((uint)release.Length, release, size);
+      }
+      return new { ok = ok, verified = false, delivery = sent > 0 ? "delivered_unverified" : "not_delivered", code = ok ? null : sent > 0 ? "partial_input" : "input_blocked", message = ok ? null : "Key press was blocked by Windows." };
     }
     return new { ok = false, verified = false, delivery = "not_delivered", code = "unknown_action", message = "Unsupported pointer action." };
   }
 
-  private static bool OpenClipboardWithRetry() {
+  private static bool OpenClipboardWithRetry(IntPtr owner) {
     for (int i = 0; i < 10; i++) {
-      if (OpenClipboard(IntPtr.Zero)) return true;
+      if (OpenClipboard(owner)) return true;
       Thread.Sleep(15);
     }
     return false;
   }
 
-  private static bool TryGetClipboardText(out bool hadText, out string text) {
-    hadText = false;
+  private static bool TryGetClipboardText(out string text, out uint sequence) {
+    sequence = 0;
     text = null;
-    if (!IsClipboardFormatAvailable(13u)) return true;
-    if (!OpenClipboardWithRetry()) return false;
+    if (!OpenClipboardWithRetry(IntPtr.Zero)) return false;
     try {
+      sequence = GetClipboardSequenceNumber();
+      if (sequence == 0) return false;
+      int count = CountClipboardFormats();
+      if (count == 0) return true;
+      uint format = 0;
+      for (int i = 0; i < count; i++) {
+        format = EnumClipboardFormats(format);
+        if (format != 1 && format != 7 && format != 13 && format != 16) return false;
+      }
+      if (!IsClipboardFormatAvailable(13u)) return false;
       IntPtr handle = GetClipboardData(13u);
-      if (handle == IntPtr.Zero) return true;
+      if (handle == IntPtr.Zero) return false;
       IntPtr ptr = GlobalLock(handle);
       if (ptr == IntPtr.Zero) return false;
       try {
         text = Marshal.PtrToStringUni(ptr);
-        hadText = text != null;
-        return true;
+        return text != null;
       } finally {
         GlobalUnlock(handle);
       }
@@ -1954,11 +2173,16 @@ public static class BycodaByPilot {
     }
   }
 
-  private static bool TrySetClipboardText(string value) {
-    if (!OpenClipboardWithRetry()) return false;
+  private static bool TryReplaceClipboard(string value, uint expected, out uint sequence) {
+    sequence = 0;
+    // A real, message-only clipboard owner is required for SetClipboardData.
+    IntPtr owner = CreateWindowExW(0, "STATIC", null, 0, 0, 0, 0, 0, new IntPtr(-3), IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+    if (owner == IntPtr.Zero) return false;
+    if (!OpenClipboardWithRetry(owner)) { DestroyWindow(owner); return false; }
     try {
-      if (!EmptyClipboard()) return false;
-      string s = value ?? "";
+      if (GetClipboardSequenceNumber() != expected) return false;
+      if (value == null) return EmptyClipboard();
+      string s = value;
       uint byteCount = (uint)((s.Length + 1) * 2);
       IntPtr hGlobal = GlobalAlloc(0x0002u, new UIntPtr(byteCount));
       if (hGlobal == IntPtr.Zero) return false;
@@ -1974,151 +2198,44 @@ public static class BycodaByPilot {
       } finally {
         GlobalUnlock(hGlobal);
       }
-      if (SetClipboardData(13u, hGlobal) == IntPtr.Zero) {
+      if (!EmptyClipboard()) {
         GlobalFree(hGlobal);
         return false;
       }
-      return true;
+      if (SetClipboardData(13u, hGlobal) == IntPtr.Zero) {
+        sequence = GetClipboardSequenceNumber();
+        GlobalFree(hGlobal);
+        return false;
+      }
+      sequence = GetClipboardSequenceNumber();
+      return sequence != 0;
     } finally {
       CloseClipboard();
+      DestroyWindow(owner);
     }
   }
 
-  private static void TryClearClipboard() {
-    if (!OpenClipboardWithRetry()) return;
-    try { EmptyClipboard(); }
-    finally { CloseClipboard(); }
-  }
-
-  private struct DirWalkItem { public string Path; public int Depth; }
-  private struct FileMatchRow {
-    public string Name;
-    public string Path;
-    public string Kind;
-    public long? SizeBytes;
-    public DateTime ModifiedUtc;
-  }
-
-  private static readonly HashSet<string> SkippedDirNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
-    "node_modules", ".git", "AppData", "$RECYCLE.BIN", "System Volume Information"
-  };
-
-  public static object[] FindFiles(string query, string folder, int limit) {
-    int maxResults = Math.Max(1, Math.Min(100, limit));
+  public static string[] FileSearchRoots() {
     var roots = new List<string>();
-    var seenRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     Action<string> addRoot = delegate(string candidate) {
-      if (string.IsNullOrWhiteSpace(candidate)) return;
-      try {
-        string full = Path.GetFullPath(candidate);
-        if (Directory.Exists(full) && seenRoots.Add(full)) roots.Add(full);
-      } catch { }
+      if (!string.IsNullOrWhiteSpace(candidate)) roots.Add(candidate);
     };
-    if (!string.IsNullOrWhiteSpace(folder)) {
-      addRoot(folder);
-    } else {
-      addRoot(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
-      addRoot(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
-      string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-      if (!string.IsNullOrWhiteSpace(profile)) {
-        addRoot(Path.Combine(profile, "Downloads"));
-        addRoot(Path.Combine(profile, "Pictures"));
-        addRoot(Path.Combine(profile, "Videos"));
-        addRoot(Path.Combine(profile, "Music"));
-        addRoot(profile);
-      }
+    addRoot(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
+    addRoot(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
+    string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+    if (!string.IsNullOrWhiteSpace(profile)) {
+      addRoot(Path.Combine(profile, "Downloads"));
+      addRoot(Path.Combine(profile, "Pictures"));
+      addRoot(Path.Combine(profile, "Videos"));
+      addRoot(Path.Combine(profile, "Music"));
+      addRoot(profile);
+    }
+    foreach (DriveInfo drive in DriveInfo.GetDrives()) {
       try {
-        foreach (DriveInfo drive in DriveInfo.GetDrives()) {
-          if (drive.IsReady && drive.DriveType == DriveType.Fixed) {
-            addRoot(drive.RootDirectory.FullName);
-          }
-        }
-      } catch { }
+        if (drive.DriveType == DriveType.Fixed && drive.IsReady) addRoot(drive.RootDirectory.FullName);
+      } catch (IOException) { }
     }
-
-    var queue = new Queue<DirWalkItem>();
-    for (int i = 0; i < roots.Count; i++) {
-      queue.Enqueue(new DirWalkItem { Path = roots[i], Depth = 0 });
-    }
-
-    const int maxDepth = 5;
-    const int maxVisited = 8000;
-    bool wholePcWalk = string.IsNullOrWhiteSpace(folder);
-    int visited = 0;
-    var matches = new List<FileMatchRow>();
-    var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-    while (queue.Count > 0 && visited < maxVisited) {
-      var cur = queue.Dequeue();
-      IEnumerable<string> entries;
-      try { entries = Directory.EnumerateFileSystemEntries(cur.Path); }
-      catch { continue; }
-      foreach (string entry in entries) {
-        if (visited >= maxVisited) break;
-        visited++;
-        string name = Path.GetFileName(entry);
-        if (string.IsNullOrEmpty(name)) continue;
-        FileAttributes attrs;
-        try { attrs = File.GetAttributes(entry); }
-        catch { continue; }
-        bool isDir = (attrs & FileAttributes.Directory) != 0;
-        bool isReparse = (attrs & FileAttributes.ReparsePoint) != 0;
-        if (isDir && SkippedDirNames.Contains(name)) continue;
-        if (
-          wholePcWalk &&
-          isDir &&
-          cur.Depth == 0 &&
-          (name.Equals("Windows", StringComparison.OrdinalIgnoreCase) ||
-            name.Equals("ProgramData", StringComparison.OrdinalIgnoreCase))
-        ) continue;
-
-        if (name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 && seenPaths.Add(entry)) {
-          try {
-            if (isDir) {
-              var di = new DirectoryInfo(entry);
-              matches.Add(new FileMatchRow {
-                Name = name,
-                Path = entry,
-                Kind = "directory",
-                SizeBytes = null,
-                ModifiedUtc = di.LastWriteTimeUtc
-              });
-            } else {
-              var fi = new FileInfo(entry);
-              matches.Add(new FileMatchRow {
-                Name = name,
-                Path = entry,
-                Kind = "file",
-                SizeBytes = fi.Length,
-                ModifiedUtc = fi.LastWriteTimeUtc
-              });
-            }
-          } catch { }
-        }
-
-        if (isDir && !isReparse && cur.Depth < maxDepth) {
-          queue.Enqueue(new DirWalkItem { Path = entry, Depth = cur.Depth + 1 });
-        }
-      }
-    }
-
-    matches.Sort(delegate(FileMatchRow a, FileMatchRow b) {
-      return b.ModifiedUtc.CompareTo(a.ModifiedUtc);
-    });
-
-    int count = Math.Min(maxResults, matches.Count);
-    var output = new object[count];
-    for (int i = 0; i < count; i++) {
-      var m = matches[i];
-      var row = new Dictionary<string, object>();
-      row["name"] = m.Name;
-      row["path"] = m.Path;
-      row["kind"] = m.Kind;
-      row["sizeBytes"] = m.SizeBytes;
-      row["modifiedAt"] = m.ModifiedUtc.ToString("o", CultureInfo.InvariantCulture);
-      output[i] = row;
-    }
-    return output;
+    return roots.ToArray();
   }
 
   private static ulong FileTimeToUInt64(FILETIME ft) {
@@ -2361,7 +2478,9 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
   try {
     $req = $line | ConvertFrom-Json
     $op = [string]$req.op
-    if ($op -eq 'listWindows') {
+    if ($req.inputPermit -and -not [System.IO.Directory]::Exists([string]$req.inputPermit)) {
+      $res = @{ ok = $false; verified = $false; delivery = 'not_delivered'; code = 'owner_takeover'; message = 'Desktop input was interrupted.' }
+    } elseif ($op -eq 'listWindows') {
       $appFilter = if ($null -ne $req.app) { [string]$req.app } else { '' }
       $wins = [BycodaByPilot]::ListWindows($appFilter)
       $res = @{ ok = $true; windows = @($wins) }
@@ -2400,12 +2519,13 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       $amtVal = if ($null -ne $inp.amount) { [int]$inp.amount } else { 3 }
       $txtVal = if ($null -ne $inp.text) { [string]$inp.text } else { '' }
       $keysVal = if ($null -ne $inp.parsedKeys) { [string[]]@($inp.parsedKeys) } else { [string[]]@() }
-      $res = [BycodaByPilot]::PointerAction([string]$inp.target, $widVal, $pidVal, $appVal, $monVal, [string]$inp.action, $hasCoords, $nx, $ny, $hasTo, $tx, $ty, $dirVal, $amtVal, $txtVal, $keysVal)
+      $res = [BycodaByPilot]::PointerAction([string]$inp.target, $widVal, $pidVal, $appVal, $monVal, [string]$inp.action, $hasCoords, $nx, $ny, $hasTo, $tx, $ty, $dirVal, $amtVal, $txtVal, $keysVal, [string]$req.inputPermit)
     } elseif ($op -eq 'openTarget') {
       $res = [BycodaByPilot]::OpenTarget([string]$req.target)
     } elseif ($op -eq 'listMonitors') {
       $mons = [BycodaByPilot]::ListMonitors()
       $res = @{ ok = $true; monitors = @($mons) }
+      try { $res.virtualDesktopId = [BycodaByPilot]::ForegroundVirtualDesktopId() } catch { }
     } elseif ($op -eq 'findFiles') {
       $inp = $req.input
       $qVal = [string]$inp.query
@@ -2413,15 +2533,19 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       $limVal = if ($null -ne $inp.limit) { [int]$inp.limit } else { 30 }
       $combined = New-Object 'System.Collections.Generic.List[object]'
       $seenFilePaths = @{}
+      $indexed = $false
       if ([string]::IsNullOrWhiteSpace($fVal)) {
         $conn = $null
         $rs = $null
         try {
           $escaped = $qVal.Replace("'", "''").Replace('[', '[[]').Replace('%', '[%]').Replace('_', '[_]')
           $conn = New-Object -ComObject ADODB.Connection
+          $conn.ConnectionTimeout = 2
+          $conn.CommandTimeout = 2
           $conn.Open("Provider=Search.CollatorDSO;Extended Properties='Application=Windows';")
           $sql = "SELECT TOP $limVal System.ItemPathDisplay, System.FileName, System.Size, System.DateModified, System.ItemType FROM SystemIndex WHERE System.FileName LIKE '%$escaped%' ORDER BY System.DateModified DESC"
           $rs = $conn.Execute($sql)
+          $indexed = $true
           while (-not $rs.EOF -and $combined.Count -lt $limVal) {
             try {
               $itemPath = [string]$rs.Fields.Item('System.ItemPathDisplay').Value
@@ -2460,24 +2584,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
           if ($null -ne $conn) { try { $conn.Close() } catch {} }
         }
       }
-      if ($combined.Count -lt $limVal) {
-        $walked = [BycodaByPilot]::FindFiles($qVal, $fVal, $limVal)
-        foreach ($wItem in @($walked)) {
-          if ($combined.Count -ge $limVal) { break }
-          $wPath = if ($null -ne $wItem) { [string]$wItem['path'] } else { '' }
-          if (-not [string]::IsNullOrWhiteSpace($wPath) -and (-not $seenFilePaths.ContainsKey($wPath))) {
-            $seenFilePaths[$wPath] = $true
-            [void]$combined.Add(@{
-              name = [string]$wItem['name']
-              path = $wPath
-              kind = [string]$wItem['kind']
-              sizeBytes = $wItem['sizeBytes']
-              modifiedAt = [string]$wItem['modifiedAt']
-            })
-          }
-        }
-      }
-      $res = @{ ok = $true; files = @($combined.ToArray()) }
+      $res = @{ ok = $true; files = @($combined.ToArray()); indexed = $indexed; roots = @([BycodaByPilot]::FileSearchRoots()) }
     } elseif ($op -eq 'listApps') {
       $inp = $req.input
       $qVal = if ($null -ne $inp.query) { ([string]$inp.query).Trim().ToLowerInvariant() } else { '' }
@@ -2930,10 +3037,13 @@ const AppEntrySchema = z.object({
 
 const ListAppsResponseSchema = z.object({
   ok: z.boolean(),
-  apps: coerceArray(AppEntrySchema, 200).optional(),
+  apps: coerceArray(AppEntrySchema, 2000).optional(),
   code: z.string().nullable().optional(),
   message: z.string().nullable().optional(),
 });
+
+const APPS_CACHE_TTL_MS = 60_000;
+const APPS_CACHE_FETCH_LIMIT = 2000;
 
 const FileEntrySchema = z.object({
   name: z.string().min(1),
@@ -2946,6 +3056,8 @@ const FileEntrySchema = z.object({
 const FindFilesResponseSchema = z.object({
   ok: z.boolean(),
   files: coerceArray(FileEntrySchema, 100).optional(),
+  indexed: z.boolean().optional(),
+  roots: z.array(z.string().min(1)).max(64).optional(),
   code: z.string().nullable().optional(),
   message: z.string().nullable().optional(),
 });
@@ -2962,6 +3074,12 @@ const MonitorSchema = z.object({
 const ListMonitorsResponseSchema = z.object({
   ok: z.boolean(),
   monitors: coerceArray(MonitorSchema, 16).optional(),
+  virtualDesktopId: z
+    .guid()
+    .toLowerCase()
+    .refine((id) => !/^([0-]+|[f-]+)$/.test(id))
+    .optional()
+    .catch(undefined),
   code: z.string().nullable().optional(),
   message: z.string().nullable().optional(),
 });
@@ -3026,6 +3144,7 @@ export class ByPilotWindowsWorker {
   private waiter?: { resolve(line: string): void; reject(error: Error): void };
   private inflight?: Promise<unknown>;
   private idle?: ReturnType<typeof setTimeout>;
+  private readonly appsCache = new ByPilotAppCache();
   private readonly executor?: ByPilotExecutor;
   private readonly spawnChild: ByPilotSpawn;
   private readonly idleMs: number;
@@ -3083,10 +3202,17 @@ export class ByPilotWindowsWorker {
     };
   }
 
-  async pointerAction(input: ByPilotPointerInput): Promise<ByPilotActionResult> {
+  async pointerAction(
+    input: ByPilotPointerInput,
+    authority?: ClickAuthority,
+  ): Promise<ByPilotActionResult> {
     const validated = validatePointerInput(input);
-    const raw = await this.dispatch({ op: "pointerAction", input: validated });
-    return normalizeActionResult(raw);
+    const raw = await this.dispatch({ op: "pointerAction", input: validated }, authority?.signal);
+    const result = normalizeActionResult(raw);
+    if (authority && this.platform === "win32" && result.code === "target-elevated") {
+      return (await requestAdminClick(validated, raw, authority)) ?? result;
+    }
+    return result;
   }
 
   async openTarget(input: ByPilotOpenInput): Promise<ByPilotActionResult> {
@@ -3130,29 +3256,48 @@ export class ByPilotWindowsWorker {
 
   async listApps(input: ByPilotListAppsInput = {}): Promise<ByPilotAppEntry[]> {
     const validated = validateListAppsInput(input);
-    const raw = await this.dispatch({ op: "listApps", input: validated });
-    const parsed = ListAppsResponseSchema.parse(raw);
-    if (!parsed.ok) {
-      throw new Error(
-        parsed.message ?? parsed.code ?? "Could not enumerate installed applications.",
-      );
-    }
-    return (parsed.apps ?? []).slice(0, validated.limit).map((app) => {
-      const entry: ByPilotAppEntry = { name: app.name };
-      if (app.executable) entry.executable = app.executable;
-      if (app.path) entry.path = app.path;
-      return entry;
+    const entries = await this.appsCache.read(async () => {
+      const raw = await this.dispatch({
+        op: "listApps",
+        input: { limit: APPS_CACHE_FETCH_LIMIT },
+      });
+      const parsed = ListAppsResponseSchema.parse(raw);
+      if (!parsed.ok) {
+        throw new Error(
+          parsed.message ?? parsed.code ?? "Could not enumerate installed applications.",
+        );
+      }
+      return (parsed.apps ?? []).map((app) => {
+        const entry: ByPilotAppEntry = { name: app.name };
+        if (app.executable) entry.executable = app.executable;
+        if (app.path) entry.path = app.path;
+        return entry;
+      });
     });
+    return filterAppsList(entries, validated.query, validated.limit);
   }
 
   async findFiles(input: ByPilotFindFilesInput): Promise<ByPilotFileEntry[]> {
+    return (await this.searchFiles(input)).files;
+  }
+
+  async searchFiles(
+    input: ByPilotFindFilesInput,
+    signal?: AbortSignal,
+  ): Promise<ByPilotSearchResult> {
     const validated = await validateFindFilesInput(input, this.statPath);
-    const raw = await this.dispatch({ op: "findFiles", input: validated });
+    signal?.throwIfAborted();
+    if (!this.executor && this.platform !== "win32")
+      throw new Error("ByPilot Windows engine is only supported on Windows.");
+    // A scoped walk does not need to start PowerShell or query the entire system index.
+    const raw = validated.folder
+      ? { ok: true }
+      : await this.dispatch({ op: "findFiles", input: validated });
     const parsed = FindFilesResponseSchema.parse(raw);
     if (!parsed.ok) {
       throw new Error(parsed.message ?? parsed.code ?? "File search failed.");
     }
-    return (parsed.files ?? []).slice(0, validated.limit).map((file) => {
+    const indexResults = (parsed.files ?? []).map((file) => {
       const entry: ByPilotFileEntry = {
         name: file.name,
         path: file.path,
@@ -3162,15 +3307,29 @@ export class ByPilotWindowsWorker {
       if (file.modifiedAt) entry.modifiedAt = file.modifiedAt;
       return entry;
     });
+    return searchByPilotFiles({
+      ...validated,
+      signal,
+      platform: "win32",
+      timeoutMs: this.timeoutMs,
+      indexed: parsed.indexed ?? false,
+      indexResults,
+      roots: parsed.roots ?? [],
+      statPath: this.statPath,
+    });
   }
 
   async listMonitors(): Promise<ByPilotMonitor[]> {
+    return (await this.monitorInventory()).monitors;
+  }
+
+  async monitorInventory(): Promise<{ monitors: ByPilotMonitor[]; virtualDesktopId?: string }> {
     const raw = await this.dispatch({ op: "listMonitors" });
     const parsed = ListMonitorsResponseSchema.parse(raw);
     if (!parsed.ok) {
       throw new Error(parsed.message ?? parsed.code ?? "Could not enumerate display monitors.");
     }
-    return (parsed.monitors ?? []).map((mon) => {
+    const monitors = (parsed.monitors ?? []).map((mon) => {
       const entry: ByPilotMonitor = {
         index: mon.index,
         primary: mon.primary,
@@ -3181,6 +3340,9 @@ export class ByPilotWindowsWorker {
       if (typeof mon.scaleFactor === "number") entry.scaleFactor = mon.scaleFactor;
       return entry;
     });
+    return parsed.virtualDesktopId
+      ? { monitors, virtualDesktopId: parsed.virtualDesktopId }
+      : { monitors };
   }
 
   async systemAction(input: ByPilotSystemInput): Promise<ByPilotSystemResult> {
@@ -3199,6 +3361,7 @@ export class ByPilotWindowsWorker {
   }
 
   close(): void {
+    this.appsCache.clear();
     const waiter = this.waiter;
     this.waiter = undefined;
     this.stopChild();
@@ -3213,7 +3376,22 @@ export class ByPilotWindowsWorker {
     if (child && child.exitCode === null) child.kill();
   }
 
-  private dispatch(request: ByPilotWorkerRequest): Promise<unknown> {
+  private dispatch(request: ByPilotWorkerRequest, signal?: AbortSignal): Promise<unknown> {
+    if (
+      request.op === "pointerAction" ||
+      request.op === "windowAction" ||
+      request.op === "openTarget" ||
+      (request.op === "systemAction" && request.input.action !== "status")
+    ) {
+      return withVoiceInputPermit(
+        (inputPermit) => this.enqueue(inputPermit ? { ...request, inputPermit } : request),
+        signal,
+      );
+    }
+    return this.enqueue(request);
+  }
+
+  private enqueue(request: ByPilotWorkerRequest & { inputPermit?: string }): Promise<unknown> {
     if (this.executor) {
       return this.executor(request, this.timeoutMs);
     }
@@ -3221,7 +3399,11 @@ export class ByPilotWindowsWorker {
       return Promise.reject(new Error("ByPilot Windows engine is only supported on Windows."));
     }
     const line = serializeAsciiJson(request);
-    const start = () => this.queryJson(line);
+    const interrupt = voiceDesktopSignal();
+    const start = async () => {
+      interrupt?.throwIfAborted();
+      return this.queryJson(line);
+    };
     const next = (this.inflight ? this.inflight.then(start, start) : start()).finally(() => {
       if (this.inflight === next) this.inflight = undefined;
     });

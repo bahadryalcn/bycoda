@@ -50,7 +50,7 @@ it("revalidates an existing worktree and starts in it while keeping the project 
     mode: "current",
     tree,
   });
-  expect(invoke).toHaveBeenCalledWith("git_worktrees", { cwd: base.cwd });
+  expect(invoke).toHaveBeenCalledWith("git_worktrees", { cwd: base.cwd, light: true });
   const launch = parseQuickLaunch({ ...base, ...fields })!;
   expect(applyQuickWorkspace(newSession("codex", base.cwd), launch)).toMatchObject({
     cwd: base.cwd,
@@ -98,7 +98,7 @@ it("keeps an explicitly selected project checkout current when project policy wo
   vi.mocked(invoke).mockResolvedValue({ worktrees: [main] });
   const fields = await quickWorkspaceLaunch({ cwd: base.cwd, mode: "current", tree: main });
   expect(fields).toEqual({ workspaceMode: "current" });
-  expect(invoke).toHaveBeenCalledWith("git_worktrees", { cwd: base.cwd });
+  expect(invoke).toHaveBeenCalledWith("git_worktrees", { cwd: base.cwd, light: true });
   const launch = parseQuickLaunch({ ...base, ...fields })!;
   const session = applyQuickWorkspace(newSession("codex", base.cwd), launch);
   expect(session.workspaceMode).toBe("current");

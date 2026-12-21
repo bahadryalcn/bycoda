@@ -197,47 +197,49 @@ export class GithubProvider implements PullRequestProvider {
     refs: readonly PullRequestRef[],
     options: ProviderCallOptions = {},
   ): Promise<(PullRequestSnapshot | RefError)[]> {
-    const results: (PullRequestSnapshot | RefError)[] = [];
-    for (const batch of chunks(refs, BATCH_SIZE)) {
-      const valid: { ref: PullRequestRef; pr: Pr; index: number }[] = [];
-      const slots: (PullRequestSnapshot | RefError | undefined)[] = batch.map(() => undefined);
-      batch.forEach((ref, index) => {
-        try {
-          valid.push({ ref, pr: this.pr(ref), index });
-        } catch (error) {
-          slots[index] = refError(ref, error);
-        }
-      });
-      if (valid.length) {
-        try {
-          const { data, errors } = await this.http.graphqlPartial<Record<string, unknown>>(
-            snapshotBatchQuery(valid.length),
-            batchVariables(valid.map((entry) => entry.pr)),
-            options,
-          );
-          const observedAt = this.now();
-          for (const [i, entry] of valid.entries()) {
-            try {
-              const node = record(record(data?.[`p${i}`]).pullRequest);
-              const own = errors.filter((error) => error.path?.[0] === `p${i}`);
-              if (!node.url) throw own.length ? graphqlError(own) : notFound(entry.ref);
-              const checks = await this.allContexts(entry.pr, node, options);
-              slots[entry.index] = parseSnapshot(entry.ref, node, checks, observedAt);
-            } catch (error) {
-              if (options.signal?.aborted) throw error;
-              slots[entry.index] = refError(entry.ref, error);
-            }
+    const batches = await Promise.all(
+      chunks(refs, BATCH_SIZE).map(async (batch) => {
+        const valid: { ref: PullRequestRef; pr: Pr; index: number }[] = [];
+        const slots: (PullRequestSnapshot | RefError | undefined)[] = batch.map(() => undefined);
+        batch.forEach((ref, index) => {
+          try {
+            valid.push({ ref, pr: this.pr(ref), index });
+          } catch (error) {
+            slots[index] = refError(ref, error);
           }
-        } catch (error) {
-          if (options.signal?.aborted) throw error;
-          for (const entry of valid) slots[entry.index] ??= refError(entry.ref, error);
+        });
+        if (valid.length) {
+          try {
+            const { data, errors } = await this.http.graphqlPartial<Record<string, unknown>>(
+              snapshotBatchQuery(valid.length),
+              batchVariables(valid.map((entry) => entry.pr)),
+              options,
+            );
+            const observedAt = this.now();
+            // Paginate check contexts across PRs concurrently; GithubHttp's gate caps outbound calls.
+            await Promise.all(
+              valid.map(async (entry, i) => {
+                try {
+                  const node = record(record(data?.[`p${i}`]).pullRequest);
+                  const own = errors.filter((error) => error.path?.[0] === `p${i}`);
+                  if (!node.url) throw own.length ? graphqlError(own) : notFound(entry.ref);
+                  const checks = await this.allContexts(entry.pr, node, options);
+                  slots[entry.index] = parseSnapshot(entry.ref, node, checks, observedAt);
+                } catch (error) {
+                  if (options.signal?.aborted) throw error;
+                  slots[entry.index] = refError(entry.ref, error);
+                }
+              }),
+            );
+          } catch (error) {
+            if (options.signal?.aborted) throw error;
+            for (const entry of valid) slots[entry.index] ??= refError(entry.ref, error);
+          }
         }
-      }
-      results.push(
-        ...slots.map((slot, index) => slot ?? refError(batch[index]!, notFound(batch[index]!))),
-      );
-    }
-    return results;
+        return slots.map((slot, index) => slot ?? refError(batch[index]!, notFound(batch[index]!)));
+      }),
+    );
+    return batches.flat();
   }
 
   async forBranch(

@@ -122,6 +122,98 @@ it("keeps standalone provider guidance intact and scopes the opt-out to the sess
   }
 });
 
+it("supplements older native profiles only when the active binary advertises inspect", async () => {
+  const host = store();
+  const dir = mkdtempSync(join(tmpdir(), "bykit-inspect-"));
+  cleanups.push(async () => rmSync(dir, { recursive: true, force: true }));
+  vi.stubEnv("CODEX_HOME", dir);
+  const path = join(dir, "AGENTS.md");
+  writeFileSync(path, managed);
+  vi.spyOn(bykitPath, "bundledBykitPath").mockReturnValue(join(dir, "bykit"));
+  const probe = vi.spyOn(processExecution, "execFileAsync");
+  const hint = () =>
+    bykitHint(host, undefined, undefined, undefined, { platform: "linux", harness: "codex" });
+  probe.mockResolvedValueOnce({ stdout: JSON.stringify(snapshot), stderr: "" });
+  expect(await hint()).toBe("");
+  resetBykitCache();
+  const trace = "Trace: bykit inspect NAME PATH";
+  probe.mockResolvedValueOnce({
+    stdout: JSON.stringify({ owner: trace, child: trace }),
+    stderr: "",
+  });
+  expect(await hint()).toBe(trace);
+  writeFileSync(path, managed.replace("<!-- bykit:end -->", trace + "\n<!-- bykit:end -->"));
+  expect(await hint()).toBe("");
+  resetBykitCache();
+  const inspect = "Def+callers: bykit inspect NAME PATH";
+  const files = "Files: bykit read A B";
+  probe.mockResolvedValueOnce({
+    stdout: JSON.stringify({ owner: [inspect, files].join("\n"), child: inspect }),
+    stderr: "",
+  });
+  expect(await hint()).toBe(files);
+  writeFileSync(path, managed);
+  expect(await hint()).toBe([inspect, files].join("\n"));
+  expect(
+    await bykitHint(host, undefined, undefined, undefined, {
+      harness: "codex",
+      platform: "linux",
+      role: "child",
+    }),
+  ).toBe(inspect);
+  const project = join(dir, "project");
+  mkdirSync(project);
+  writeFileSync(
+    join(project, "AGENTS.md"),
+    managed.replace("<!-- bykit:end -->", files + "\n<!-- bykit:end -->"),
+  );
+  writeFileSync(path, managed.replace("<!-- bykit:end -->", inspect + "\n<!-- bykit:end -->"));
+  expect(
+    await bykitHint(host, undefined, undefined, undefined, {
+      harness: "codex",
+      platform: "linux",
+      cwd: project,
+    }),
+  ).toBe("");
+});
+
+it("fills only missing SQL, log and count hints advertised for the active role", async () => {
+  const host = store();
+  const dir = mkdtempSync(join(tmpdir(), "bykit-specialists-"));
+  cleanups.push(async () => rmSync(dir, { recursive: true, force: true }));
+  vi.stubEnv("CODEX_HOME", dir);
+  const project = join(dir, "project");
+  mkdirSync(project);
+  const sql = 'bykit sql DB --schema or "SQL"';
+  const log = "bykit log FILE";
+  const count = "bykit find -c -e P -e Q -g G";
+  const block = (line: string) =>
+    managed.replace("<!-- bykit:end -->", line + "\n<!-- bykit:end -->");
+  writeFileSync(join(dir, "AGENTS.md"), block(sql));
+  const local = join(project, "AGENTS.md");
+  writeFileSync(local, block("private instructions"));
+  vi.spyOn(bykitPath, "bundledBykitPath").mockReturnValue(join(dir, "bykit"));
+  vi.spyOn(processExecution, "execFileAsync").mockResolvedValueOnce({
+    stdout: JSON.stringify({ owner: [sql, log, "bykit read A B", count].join("\n"), child: log }),
+    stderr: "",
+  });
+  const hint = (role: "owner" | "child") =>
+    bykitHint(host, undefined, undefined, undefined, {
+      platform: "linux",
+      harness: "codex",
+      cwd: project,
+      role,
+    });
+  const read = "Files: bykit read A B";
+  expect(await hint("owner")).toBe([log, count, read].join("\n"));
+  expect(await hint("child")).toBe(log);
+  writeFileSync(local, block([log, read].join("\n")));
+  expect(await hint("owner")).toBe(count);
+  expect(await hint("child")).toBe("");
+  writeFileSync(local, block([log, count, read].join("\n")));
+  expect(await hint("owner")).toBe("");
+});
+
 it("adds only the missing line lookup to earlier profiles and never quotes their text", async () => {
   const host = store();
   const dir = mkdtempSync(join(tmpdir(), "bykit-guidance-"));
@@ -201,7 +293,7 @@ it("adds the instruction block only when bykit resolves", async () => {
   const host = store();
   const hint = await bykitHint(host, async () => "/usr/bin/bykit");
   expect(hint).toBe(BYKIT_HINT);
-  expect(hint).toContain("bykit json FILE 'KEY.PATH'");
+  expect(hint).toContain("bykit json FILE [KEY.PATH]");
   expect(hint).toContain("Skip discovery");
   expect(hint).not.toContain("even for one lookup");
   expect(hint).toContain("bykit run -- CMD");

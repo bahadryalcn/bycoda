@@ -182,3 +182,109 @@ it("pauses passive capability probes in useRemoteSupports while tunnel is closed
     vi.unstubAllGlobals();
   }
 });
+
+it("dedupes concurrent passive describes behind an active fresh dial or provider probe without delaying fresh probes", async () => {
+  const { invoke } = await import("@tauri-apps/api/core");
+  const { describeRemoteHost, invalidateRemoteCapabilities, remoteRequest } =
+    await import("./connections");
+  const { REMOTE_PROVIDERS } = await import("./protocol");
+  const machine = {
+    id: "m-dedupe",
+    name: "Mac",
+    endpoint: "ssh://owner@mac",
+    environmentId: "env-dedupe",
+    ssh: { target: "owner@mac", remotePort: 3774 },
+  };
+  adoptRemoteMachineInventory([machine]);
+  invalidateRemoteCapabilities(machine.environmentId);
+  const firstDial = Promise.withResolvers<{
+    environmentId: string;
+    name: string;
+    capabilities: string[];
+    providers: string[];
+  }>();
+  const describes: Array<{ fresh?: boolean; params?: unknown }> = [];
+  vi.mocked(invoke).mockImplementation(async (command: string, args: unknown) => {
+    if (command === "remote_request") {
+      const call = args as { method?: string; fresh?: boolean; params?: unknown };
+      if (call.method === "environment.describe") {
+        describes.push({ fresh: call.fresh, params: call.params });
+        return firstDial.promise;
+      }
+    }
+    throw new Error(command);
+  });
+
+  // A fresh reconnect dial starts; passive describe and capability reads join it instead of racing SSH.
+  const reconnectDial = remoteRequest(machine.id, "environment.describe", {}, true);
+  const passiveA = describeRemoteHost(machine);
+  const passiveB = loadRemoteCapabilities(machine.environmentId);
+  expect(describes).toHaveLength(1);
+  expect(describes[0]?.fresh).toBe(true);
+
+  firstDial.resolve({
+    environmentId: machine.environmentId,
+    name: "Mac",
+    capabilities: ["machine.changes"],
+    providers: ["codex"],
+  });
+  await Promise.all([reconnectDial, passiveA, passiveB]);
+  expect(describes).toHaveLength(1);
+
+  // Passive default describe also joins an in-flight REMOTE_PROVIDERS probe; a manual fresh dial starts immediately.
+  invalidateRemoteCapabilities(machine.environmentId);
+  const providerProbe = Promise.withResolvers<{
+    environmentId: string;
+    name: string;
+    capabilities: string[];
+    providers: string[];
+  }>();
+  const manualDial = Promise.withResolvers<{
+    environmentId: string;
+    name: string;
+    capabilities: string[];
+    providers: string[];
+  }>();
+  let nextResolve = 0;
+  vi.mocked(invoke).mockImplementation(async (command: string, args: unknown) => {
+    if (command === "remote_request") {
+      const call = args as { method?: string; fresh?: boolean; params?: unknown };
+      if (call.method === "environment.describe") {
+        describes.push({ fresh: call.fresh, params: call.params });
+        return nextResolve++ === 0 ? providerProbe.promise : manualDial.promise;
+      }
+    }
+    throw new Error(command);
+  });
+
+  const probeReq = remoteRequest(machine.id, "environment.describe", {
+    supportedProviders: REMOTE_PROVIDERS,
+  });
+  const passiveDefault = describeRemoteHost(machine);
+  expect(describes).toHaveLength(2);
+  const manualFresh = describeRemoteHost(machine, { fresh: true, userInitiated: true });
+  expect(describes).toHaveLength(3);
+  expect(describes[2]?.fresh).toBe(true);
+
+  manualDial.resolve({
+    environmentId: machine.environmentId,
+    name: "New name",
+    capabilities: ["machine.changes"],
+    providers: ["codex"],
+  });
+  await manualFresh;
+  providerProbe.resolve({
+    environmentId: machine.environmentId,
+    name: "Mac",
+    capabilities: ["machine.changes"],
+    providers: ["codex", "cursor"],
+  });
+  const [full, legacy] = await Promise.all([probeReq, passiveDefault, manualFresh]);
+  expect(full).toMatchObject({ providers: ["codex", "cursor"] });
+  expect(legacy.providers).toEqual(["codex"]);
+  expect(await describeRemoteHost(machine)).toMatchObject({
+    name: "New name",
+    providers: ["codex"],
+  });
+  adoptRemoteMachineInventory([]);
+});

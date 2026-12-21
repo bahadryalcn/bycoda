@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { afterEach, expect, it, vi } from "vitest";
 const launch = vi.hoisted(() => ({ spawn: vi.fn() }));
-vi.mock("node:child_process", () => ({ spawn: launch.spawn }));
+vi.mock("../execution/spawn-worker", () => ({ spawnOffMainThread: launch.spawn }));
 import { VoiceSpeechService } from "./voice-speech";
 let service: VoiceSpeechService;
 afterEach(() => {
@@ -36,6 +36,24 @@ function worker() {
   launch.spawn.mockReturnValue(child);
   return child;
 }
+it("settles cancelled queued speech and ignores late messages from that worker", async () => {
+  vi.useFakeTimers();
+  const first = worker();
+  service = new VoiceSpeechService();
+  const stopped = service.start({ python: "python" }).catch(String);
+  service.close();
+  const next = worker();
+  const replacement = service.start({ python: "python" });
+  first.emit("close", null, "SIGTERM");
+  expect(vi.getTimerCount()).toBe(1);
+  await expect(stopped).resolves.toContain("Natural voice disconnected");
+  first.stdout.write('{"error":"late failure"}\n');
+  next.stdout.write('{"ready":true}\n');
+  await replacement;
+  expect(next.kill).not.toHaveBeenCalled();
+  expect(service.started).toBe(true);
+});
+
 it("streams PCM only to the owning lease and cancels a waiting reader on release", async () => {
   const child = worker();
   service = new VoiceSpeechService();

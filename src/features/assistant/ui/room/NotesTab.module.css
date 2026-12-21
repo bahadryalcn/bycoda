@@ -140,6 +140,12 @@
 .unavailable {
   margin: 0 0 var(--ui-space-3);
 }
+.kindFilter {
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+  margin-block-end: var(--ui-space-3);
+}
 .readerTitle h3 {
   overflow-wrap: anywhere;
 }

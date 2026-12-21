@@ -721,6 +721,7 @@ Connect another computer using an SSH forward to the loopback port.`);
       const cwd = found?.session.worktreeCwd || found?.session.cwd;
       return resolveBykitMcpLaunch(store, {
         cwd,
+        child: !!settings?.delegationParent,
         harness: found?.session.harness,
         providerAccountId: found?.session.providerAccountId,
       });

@@ -89,6 +89,8 @@ export function assistantCriticalApprovalRequired(
       "desktop.window",
       "desktop.pointer",
       "desktop.open",
+      "desktop.files.manage",
+      "desktop.workflow",
       "desktop.system",
     ].includes(action)
   )

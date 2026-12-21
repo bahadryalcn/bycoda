@@ -14,6 +14,29 @@ const catalog = {
 };
 
 describe("provider account status", () => {
+  it("returns other providers while a first sign-in probe runs, then wakes the stream even for an unknown result", async () => {
+    const probe = Promise.withResolvers<"unknown">();
+    const onChange = vi.fn();
+    const cache = createProviderAccountStatusCache({ probe: () => probe.promise, onChange });
+    const onPending = vi.fn();
+    const read = cache.read(catalog, onPending);
+    try {
+      expect(onPending).toHaveBeenCalledWith("claude");
+      const partial = withProviderAccountStatus(catalog, await read);
+      expect(partial.claude).toEqual([]);
+      expect(partial.grok).toEqual(catalog.grok);
+    } finally {
+      probe.resolve("unknown");
+    }
+    await flush();
+    expect(onChange).toHaveBeenCalled();
+    onPending.mockClear();
+    expect(
+      withProviderAccountStatus(catalog, await cache.read(catalog, onPending)).claude,
+    ).toHaveLength(3);
+    expect(onPending).not.toHaveBeenCalled();
+  });
+
   it("omits signed-out accounts and marks the rest", async () => {
     const probe = vi.fn(async (_provider: string, id: string) =>
       id === "old"

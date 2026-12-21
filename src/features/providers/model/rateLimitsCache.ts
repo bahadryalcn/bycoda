@@ -140,7 +140,17 @@ export function loadRateLimits(
     let result: ProviderRateLimits;
     try {
       const intent = oneShot ? "approved" : force && !background ? "refresh" : "read";
-      const hostRead = readHostAccountQuota(provider, accountId, intent, maxAgeMs);
+      const hostRead = readHostAccountQuota(
+        provider,
+        accountId,
+        intent,
+        maxAgeMs,
+        cached && hasWindows(cached)
+          ? undefined
+          : (preview) => {
+              if (generations.get(key) === generation) publish(key, preview);
+            },
+      );
       // Startup polling frees the quota history older builds kept in localStorage.
       if (hostRead) void handOverLegacyQuotaHistory().catch(console.warn);
       result =
@@ -160,9 +170,10 @@ export function loadRateLimits(
       const { retryAt } = result;
       // A failed request (a 429, a dropped connection) says nothing about the
       // usage itself: the last windows stay, dated when they were read.
-      if (result.reason !== "signedOut" && cached && hasWindows(cached)) {
+      const previous = snapshots.get(key);
+      if (result.reason !== "signedOut" && previous && hasWindows(previous)) {
         result = {
-          ...errorRateLimits(result.provider, result.error ?? "", cached, result.reason),
+          ...errorRateLimits(result.provider, result.error ?? "", previous, result.reason),
           ...(renewalPending ? { renewalPending } : {}),
           ...(retryAt !== undefined ? { retryAt } : {}),
         };

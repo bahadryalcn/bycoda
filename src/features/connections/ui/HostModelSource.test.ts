@@ -9,14 +9,14 @@ import {
   type ModelSource,
 } from "../../sessions/ui/modelSource";
 import type { HostDescriptor, HostModelCatalog, RemoteMachine } from "../model/protocol";
-import {
-  HostModelSource as RawHostModelSource,
-  hostModelSource,
-  pendingCatalogRefetchMs,
-} from "./HostModelSource";
+import { HostModelSource as RawHostModelSource, hostModelSource } from "./HostModelSource";
+import { pendingCatalogRefetchMs } from "../../../shared/model/modelCatalogPolling";
 
 const { request, projects } = vi.hoisted(() => ({ request: vi.fn(), projects: vi.fn() }));
-vi.mock("../model/connections", () => ({ remoteRequest: request }));
+vi.mock("../model/connections", () => ({
+  remoteRequest: request,
+  describeRemoteHost: (machine: RemoteMachine) => request(machine.id, "environment.describe"),
+}));
 vi.mock("../../automations/model/machineSnapshot", () => ({ machineProjects: projects }));
 const HostModelSource = withQueryClient(RawHostModelSource);
 

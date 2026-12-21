@@ -1,6 +1,6 @@
 import { resolveOnPath } from "../mcp/hub/launch";
-// Compatibility snapshot for older and PATH-only installs. Regenerate from
-// bykit setup --print-instructions > host/bykit/bykit-guidance.json
+// Compatibility fallback for older and PATH-only installs. Only the verified
+// binary's live guidance may advertise newer commands such as inspect.
 import snapshot from "./bykit-guidance.json";
 
 export type BykitPlatformProfile = "windows" | "macos" | "linux";

@@ -1,3 +1,6 @@
+import type { useMemberFilters } from "./page/useCrewsFilters";
+import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+import { matchesMembership, type MembershipFilter } from "./CrewLibrarySearch";
 import { ActionHost } from "../../../shared/ui/ActionHost";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
@@ -42,6 +45,7 @@ export function CrewLibrary({
   cwd,
   state,
   data,
+  filters,
   newMemberOpen,
   onNewMember,
   onNewMemberClose,
@@ -50,14 +54,14 @@ export function CrewLibrary({
   state: CrewState;
   data: ProjectCrews;
   /** The profile dialog for a new member is open. */
+  filters: ReturnType<typeof useMemberFilters>;
   newMemberOpen: boolean;
   /** The empty library's New member button. */
   onNewMember: () => void;
   onNewMemberClose: () => void;
 }) {
   useLocale();
-  const [query, setQuery] = useState("");
-  const [group, setGroup] = useState("");
+  const { query, setQuery, group, setGroup, membership, setMembership } = filters;
   const [editing, setEditing] = useState<SavedCrewAgent | null>(null);
   const [groupDialog, setGroupDialog] = useState<"rename" | "delete" | null>(null);
   const [groupMenu, setGroupMenu] = useState(false);
@@ -72,7 +76,12 @@ export function CrewLibrary({
   const activeGroup = groups.includes(group) ? group : "";
   const long = rosterSearchable(data.agents.length, !!query.trim() || !!activeGroup);
   // Search matches what each row shows plus its instructions (CR-E06).
-  const agents = visibleLibraryMembers(data.agents, data.catalog, query, activeGroup);
+  const agents = visibleLibraryMembers(
+    data.agents.filter((agent) => matchesMembership(membership, teamIds.has(agent.id))),
+    data.catalog,
+    query,
+    activeGroup,
+  );
   return (
     <>
       {!data.agents.length ? (
@@ -89,6 +98,19 @@ export function CrewLibrary({
             "settings-collection",
           )}
         >
+          <div className="flex min-w-0 items-center px-3 py-2">
+            <SegmentedControl
+              size="sm"
+              label={t("Team membership")}
+              value={membership}
+              onValueChange={(value) => setMembership(value as MembershipFilter)}
+              options={[
+                { value: "all", label: t("All") },
+                { value: "assigned", label: t("In teams") },
+                { value: "unassigned", label: t("Unassigned") },
+              ]}
+            />
+          </div>
           {long ? (
             <CollectionToolbar
               label={t("Search name, role, model or group")}
@@ -153,6 +175,7 @@ export function CrewLibrary({
                 onReset={() => {
                   setQuery("");
                   setGroup("");
+                  setMembership("all");
                 }}
               />
             ) : null}
@@ -164,6 +187,19 @@ export function CrewLibrary({
                   "settings-collection-row",
                 )}
               >
+                <div className="flex min-w-0 items-center px-3 py-2">
+                  <SegmentedControl
+                    size="sm"
+                    label={t("Team membership")}
+                    value={membership}
+                    onValueChange={(value) => setMembership(value as MembershipFilter)}
+                    options={[
+                      { value: "all", label: t("All") },
+                      { value: "assigned", label: t("In teams") },
+                      { value: "unassigned", label: t("Unassigned") },
+                    ]}
+                  />
+                </div>
                 {long ? (
                   <Checkbox
                     aria-label={t("Select {p0}", { p0: agent.name })}

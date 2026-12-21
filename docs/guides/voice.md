@@ -1353,7 +1353,8 @@ Optional native computer use exposes status, snapshot, find, screenshot, OCR, wi
 installed apps, local file search, monitor list, window management, pointer input, safe open,
 system controls, wait, launch, clipboard and act (`desktop.status`, `desktop.snapshot`,
 `desktop.find`, `desktop.screenshot`, `desktop.ocr`, `desktop.windows.list`,
-`desktop.apps.list`, `desktop.files.find`, `desktop.monitors.list`, `desktop.window`,
+`desktop.apps.list`, `desktop.files.find`, `desktop.files.manage`, `desktop.workflow`,
+`desktop.monitors.list`, `desktop.window`,
 `desktop.pointer`, `desktop.open`, `desktop.system`, `desktop.wait`, `desktop.waitFor`,
 `desktop.launch`, `desktop.clipboard` and `desktop.act`).
 `desktop.windows.list` lists all open visible windows across permitted apps when `app`
@@ -1391,7 +1392,12 @@ checks, Stop control and operation receipts:
 - **On-screen OCR and text clicking (`desktop.ocr` / `screen_guide` `find_text` + `click_text`):**
   Read visible text and normalized bounding boxes on a window or full monitor screen using
   native OS OCR (Windows WinRT OCR or macOS Vision) with no extra setup, and click a matched
-  text target directly—even with voice providers that do not support vision.
+  text target directly, even with voice providers that do not support vision.
+  Name the document when several windows of one app are open. For repeated controls
+  you can say “Click the second Save button.” ByPilot counts from top to bottom, then
+  left to right. If OCR misses a button, the assistant can use a unique accessible
+  control. It stops when the target is ambiguous. A requested result such as a new
+  “Saved” message is checked separately from delivery of the click.
 - **Direct OS window management (`desktop.window` / `screen_guide` `window`):** Focus,
   minimize, maximize, restore, gracefully close (sending a standard close request so
   unsaved prompts stay safe), move, resize, snap a window to a screen half, quadrant
@@ -1404,7 +1410,9 @@ checks, Stop control and operation receipts:
   window or full-screen frame when controls are outside the accessibility tree (custom
   titlebars, canvases, games, icons). Each frame allows one action and expires after 20
   seconds; window actions re-verify the foreground window and process identity against the
-  Host inventory before acting.
+  Host inventory before acting. On Windows, paste preserves non-text clipboard data by
+  typing single-line text directly. If a paste needs line breaks or tabs and the clipboard
+  cannot be restored safely, ByPilot leaves it alone and reports the limitation.
 - **Desktop discovery, system controls and waiting (`desktop.apps.list`, `desktop.files.find`,
   `desktop.monitors.list`, `desktop.system`, `desktop.waitFor`, `desktop.open`):** List
   installed apps, search local files, inspect connected monitors, check or adjust system
@@ -1412,8 +1420,40 @@ checks, Stop control and operation receipts:
   wait for a window or on-screen text to appear (`desktop.waitFor`), and open `https://` /
   `http://` links or existing local folders and documents in the default OS application
   without running executables or scripts.
-- **Automatic human takeover stop:** Moving the mouse physically or pressing **Escape**
-  stops active ByPilot input immediately.
+- **Documents and reports.** For example, ask “Find the last three invoices in my
+  Downloads folder and save their amounts and total in a new Excel workbook.”
+  `desktop.files.find` reports incomplete searches. A narrower folder can help
+  when an index or scan misses files. `desktop.files.manage` can read text previews
+  from local PDFs and plain text files. Scans may need on-screen OCR. The assistant
+  must check amounts and currencies before writing a total. The Host verifies the
+  saved workbook and never overwrites an existing destination. It also creates
+  text documents and folders, copies, moves or renames individual documents and
+  packs selected files into a ZIP archive. Document transfers and ZIP input are
+  limited to 32 MiB per operation. These actions use the Computer use input gate.
+- **Routines.** Ask “Put my report on the left of monitor two, then focus my notes.”
+  `desktop.workflow` checks each result before continuing. It can also watch a
+  window for a title or text change, wait for a label, or transfer a unique visible
+  line between apps. Specify the starting label and the destination text field.
+  Transfer appends by default
+  and reads back the value. The target app must expose an editable control.
+  Windows can create or switch virtual desktops. macOS can request the previous
+  or next Space. A shortcut without a confirmed desktop change stops the routine
+  with an unverified result.
+  Verified routines keep their selectors in the current conversation for replay,
+  including any specified titles and text queries. They never save captured data,
+  window handles or permission grants. History shows step times, recent durations
+  and the success rate over the last 100 attempts. Ask to repeat a routine to find
+  its windows again, or forget it to remove its saved steps.
+- **Administrator windows on Windows.** A window-targeted left, right, middle or double
+  click can request Windows approval for that click. This includes clicking an OCR match
+  in a window. The packaged Host rechecks physical input permission after approval.
+  Changing the foreground window, moving it or covering the target cancels the click.
+  Screen coordinates, typing, dragging and shortcuts never request elevation. ByPilot
+  cannot operate the Windows approval screen.
+- **Stopping input.** A spoken correction interrupts the active voice action on
+  that device. Actions already delivered can still have effects. The Computer use
+  Stop command cancels pending approval. Escape or moving the mouse
+  interrupts an active drag. Inspect the result before repeating a partially delivered action.
 
 macOS and Linux use **agent-desktop**. Windows also offers a choice of drivers in
 **Computer use** settings. **Cua Driver** is downloaded once from its pinned release and
@@ -1442,8 +1482,9 @@ assistant wants to use an app, a dialog asks whether to allow that app. If you a
 it, the app joins **Approved apps** in the settings and the assistant continues; remove
 it there to be asked again. **Ask every time** (the default) also shows the native
 approval dialog for every action, launch and clipboard use, whether you are present or
-away. **Full access** asks nothing and covers every app, clipboard and physical input,
-even while you are away. For a clear spoken request, the
+away. **Full access** covers every app, clipboard and physical input without a bycoda
+approval dialog, even while you are away. Windows approval for an administrator click
+still requires you to be present. For a clear spoken request, the
 assistant uses the effective permission directly and verifies the result in the
 target app. Native approval dialogs, when required, name
 the exact app, window, element, action and text, and identifies the real coding
@@ -1571,8 +1612,8 @@ System Settings and bycoda still shows **Waiting for access** after reopening,
 follow the [Full Disk Access recovery steps](diagnostics.md#full-disk-access-stays-on-waiting-for-access).
 
 Windows microphone access requires both **Microphone access** and **Let desktop apps
-access your microphone**. Desktop control cannot reach an app running as administrator
-from a process without elevation. Linux uses desktop portal dialogs and may also need
+access your microphone**. For an administrator window, use a ByPilot window click and
+approve the Windows prompt yourself. Linux uses desktop portal dialogs and may also need
 sandbox permissions. Camera and protected-folder access for terminal tools can belong
 to the tool process rather than bycoda.
 

@@ -430,3 +430,35 @@ it("pauses sessions.list polling when automatic reconnect is off or tunnel exits
     resetRemoteHealth();
   }
 });
+
+it("keeps remaining backoff across a brief hide/show instead of forcing an immediate retry", async () => {
+  vi.useFakeTimers();
+  const { doc } = railWindow();
+  const load = vi.fn(async (_target: string, _force?: boolean): Promise<HostSessionSummary[]> => {
+    throw new Error("unreachable");
+  });
+  const stop = startRailPoller({
+    targets: ["down"],
+    load,
+    onResult: vi.fn(),
+    onError: vi.fn(),
+    random: () => 0.5,
+  });
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    expect(load).toHaveBeenCalledTimes(1);
+
+    // Hide for 2 s (< 6 s backoff) and show again: must wait the remaining 4 s instead of forcing immediately.
+    doc.hidden = true;
+    doc.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(2_000);
+    doc.hidden = false;
+    doc.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(3_999);
+    expect(load).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(load).toHaveBeenCalledTimes(2);
+  } finally {
+    stop();
+  }
+});

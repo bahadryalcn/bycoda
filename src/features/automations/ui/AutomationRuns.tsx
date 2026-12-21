@@ -1,3 +1,4 @@
+import { AutomationTrend } from "./AutomationTrend";
 import { useState } from "react";
 import { RecipeRunSteps } from "./RecipeRunSteps";
 import { t, useFormat, useLocale } from "../../../shared/i18n";
@@ -138,6 +139,7 @@ export function AutomationRuns({
       ) : null}
       {runs.length > 0 ? (
         <Surface variant="card" padding="none" className="mt-2">
+          <AutomationTrend runs={runs} />
           {data.length > 1 ? (
             <div className="flex flex-wrap items-center justify-center gap-3 p-3">
               <div className="w-32 max-w-full">

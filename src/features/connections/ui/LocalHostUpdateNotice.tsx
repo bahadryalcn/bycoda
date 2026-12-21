@@ -1,4 +1,5 @@
 import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
+import { elapsedSince, monotonicNow } from "../../../shared/lib/time/timestamps";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { t, useLocale } from "../../../shared/i18n";
@@ -26,9 +27,15 @@ export function LocalHostUpdateNotice() {
   const [updating, setUpdating] = useState(false);
   const [error, setError] = useState<string>();
   const [compatibility, setCompatibility] = useState<LocalHostCompatibility>("pending");
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keep Host compatibility in sync with foreground events and bundled Host changes.
   useEffect(() => {
     let cancelled = false;
-    const loadCompatibility = async () => {
+    let inFlight = false;
+    let lastCheckedAt: number | undefined;
+    const loadCompatibility = async (focusWake = false) => {
+      if (inFlight) return;
+      if (focusWake && lastCheckedAt !== undefined && elapsedSince(lastCheckedAt) < 15_000) return;
+      inFlight = true;
       try {
         const machines = await invoke<RemoteMachine[]>("remote_machines");
         const machine = machines.find((entry) => entry.localHost);
@@ -49,10 +56,13 @@ export function LocalHostUpdateNotice() {
         // refresh does not undo what an earlier answer already established.
         if (!cancelled)
           setCompatibility((current) => (current === "pending" ? "unavailable" : current));
+      } finally {
+        inFlight = false;
+        lastCheckedAt = monotonicNow();
       }
     };
     void loadCompatibility();
-    const onFocus = () => void loadCompatibility();
+    const onFocus = () => void loadCompatibility(true);
     const stopAppForeground = subscribeAppForeground(onFocus);
     return () => {
       cancelled = true;

@@ -1,13 +1,14 @@
 import { useState } from "react";
-import { useT } from "../../../shared/i18n";
+import { useFormat, useT } from "../../../shared/i18n";
 import type { LiveStreamStatus } from "../../../shared/model/host-contracts/live-stream";
 import { Button } from "../../../shared/ui/Button";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
+import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
 import { Check, Play, Square } from "../../../shared/ui/icons";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { Skeleton } from "../../../shared/ui/Skeleton";
 import { SkeletonList } from "../../../shared/ui/SkeletonList";
-import { StatusText } from "../../../shared/ui/StatusText";
+import { Surface } from "../../../shared/ui/Surface";
 import type {
   LiveStreamAccountsQuery,
   LiveStreamFeedback,
@@ -15,6 +16,7 @@ import type {
 } from "../hooks/useLiveStream";
 import {
   CONFIGURED_OBS,
+  groupAccounts,
   hasVerticalAccount,
   platformNames,
   selectedAccounts,
@@ -36,10 +38,12 @@ export function LiveStreamControls({
   feedback: LiveStreamFeedback;
 }) {
   const t = useT();
+  const { formatNumber } = useFormat();
   const { confirm, dialog } = useConfirm();
   const [selected, setSelected] = useState<string[]>([CONFIGURED_OBS]);
   const available = accounts.data?.accounts ?? [];
   const picked = selectedAccounts(selected, available);
+  const pickedGroups = groupAccounts(picked);
   const obsChosen = selected.includes(CONFIGURED_OBS);
   const activity = live.data;
   const destinations = activity?.destinations ?? [];
@@ -60,10 +64,29 @@ export function LiveStreamControls({
     obsChosen && activity?.managedDestination && !managed && !obs.streaming;
   const reason =
     activity && (managed || destinations.length > 0) ? streamReason(activity.reason, t) : undefined;
+  const needsUrgentAttention = Boolean(
+    activity?.needsPlatformConfirmation ||
+    activity?.state === "uncertain" ||
+    activity?.state === "owner_step",
+  );
+  const prominentNotice = needsUrgentAttention
+    ? (reason ??
+      (activity?.needsPlatformConfirmation
+        ? t("End any live or pending broadcast on the platform before confirming.")
+        : undefined))
+    : undefined;
   const operationError =
     feedback.error("live-stop") ||
     (activity?.state !== "streaming" ? feedback.error("live-start") : undefined);
   const hasSelection = picked.length > 0 || obsChosen;
+  const canvasSummary =
+    pickedGroups.horizontal.length > 0 && pickedGroups.vertical.length > 0
+      ? t("Main + Aitum Vertical")
+      : pickedGroups.vertical.length > 0
+        ? t("Aitum Vertical")
+        : pickedGroups.horizontal.length > 0
+          ? t("Main OBS canvas")
+          : undefined;
 
   const start = () => {
     if (picked.length > 0) {
@@ -162,6 +185,38 @@ export function LiveStreamControls({
       {destinations.length > 0 ? (
         <LiveDestinationStatus destinations={destinations} overallReason={activity?.reason} />
       ) : null}
+      {prominentNotice ? (
+        <InlineMessage
+          tone={
+            activity?.needsPlatformConfirmation || activity?.state === "uncertain"
+              ? "danger"
+              : "warning"
+          }
+        >
+          {prominentNotice}
+        </InlineMessage>
+      ) : null}
+      {!shouldStop && !managed ? (
+        <Surface variant="inset" padding="sm">
+          <DescriptionList size="sm" aria-label={t("Broadcast summary")}>
+            <DescriptionItem term={t("Scene")} truncate>
+              {obs.configured
+                ? obs.scene?.trim() || t("Current OBS scene")
+                : t("OBS not configured")}
+            </DescriptionItem>
+            <DescriptionItem term={t("Destinations")}>
+              {picked.length > 0
+                ? t("{p0} selected", { p0: formatNumber(picked.length) })
+                : obsChosen
+                  ? t("Configured OBS server")
+                  : t("None selected")}
+            </DescriptionItem>
+            {canvasSummary ? (
+              <DescriptionItem term={t("Canvas")}>{canvasSummary}</DescriptionItem>
+            ) : null}
+          </DescriptionList>
+        </Surface>
+      ) : null}
       <div>
         {shouldStop ? (
           <Button
@@ -198,13 +253,13 @@ export function LiveStreamControls({
             }
             disabledReason={
               !obs.configured
-                ? t("Set up OBS in step 2 first.")
+                ? t("Set up OBS before starting a broadcast.")
                 : managed
                   ? t("A live stream is already running.")
                   : !hasSelection
                     ? t("Choose where to stream first.")
                     : requiresManualCredentials
-                      ? t("Enter the stream key in step 3 first.")
+                      ? undefined
                       : t("Wait for the current live stream action to finish.")
             }
             loading={starting}
@@ -245,19 +300,11 @@ export function LiveStreamControls({
           {t("Could not check broadcast status.")}
         </InlineError>
       ) : live.isPending ? (
-        <Skeleton inline width="10rem" label={t("Loading…")} />
-      ) : reason ? (
+        <Skeleton inline label={t("Loading…")} />
+      ) : !prominentNotice && reason ? (
         <InlineMessage tone={activity?.state === "failed" ? "danger" : "warning"}>
           {reason}
         </InlineMessage>
-      ) : activity?.state === "streaming" && destinations.length === 0 ? (
-        <StatusText tone="done">{t("Streaming")}</StatusText>
-      ) : (activity?.state === "starting" && !starting) ||
-        (activity?.state === "stopping" && !stopping) ? (
-        // The pressed action already shows this progress beside its spinner.
-        <StatusText tone="running">
-          {activity.state === "starting" ? t("Starting…") : t("Stopping…")}
-        </StatusText>
       ) : null}
       {!reason && operationError ? (
         <InlineError>

@@ -1,7 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { shouldSilentlyAcknowledgeVoice, shouldWaitForVoice } from "./voiceSpeechPolicy";
+import {
+  shouldSilentlyAcknowledgeVoice,
+  shouldWaitForVoice,
+  voicePauseKind,
+} from "./voiceSpeechPolicy";
 
 describe("voice speech policy", () => {
+  it.each(["Dur!", "Lütfen bekle.", "Stop", "hold on"])(
+    "interrupts the current desktop turn for %s",
+    (text) => {
+      expect(voicePauseKind(text)).toBe("stop");
+      expect(shouldWaitForVoice(text)).toBe(true);
+    },
+  );
+  it.each(["Sadece dinle.", "Stop talking.", "Durum", "Dur düğmesini bul.", "tamam"])(
+    "does not cancel desktop work for %s",
+    (text) => {
+      expect(voicePauseKind(text)).not.toBe("stop");
+    },
+  );
   const context = { lastDeliveredAssistant: "Bitti." };
   it.each(["tamam", "Anladım.", "teşekkürler", "hı hı", "thanks"])(
     "silently handles %s",

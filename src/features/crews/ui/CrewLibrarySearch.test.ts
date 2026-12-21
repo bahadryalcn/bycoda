@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   filterLibraryMembers,
   hiddenSelection,
+  matchesMembership,
   matchesMemberQuery,
   memberSearchHaystack,
   type MemberSearchLabels,
@@ -87,4 +88,12 @@ describe("crew library search", () => {
     expect(hiddenSelection([], visible)).toEqual([]);
     expect(hiddenSelection(["b"], visible)).toEqual([]);
   });
+});
+
+it("filters assigned and unassigned profiles independently of groups", () => {
+  for (const assigned of [true, false]) {
+    expect(matchesMembership("all", assigned)).toBe(true);
+    expect(matchesMembership("assigned", assigned)).toBe(assigned);
+    expect(matchesMembership("unassigned", assigned)).toBe(!assigned);
+  }
 });

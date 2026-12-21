@@ -402,6 +402,41 @@ it("retains global workspace discovery when no project/session or Host catalog i
   expect(mock.discover).not.toHaveBeenCalled();
 });
 
+it("cancels the previous desktop turn on accepted replacement, pause and disconnect only", async () => {
+  const f = setup();
+  f.ports.getThreadId = () => "thread";
+  const pending = Promise.withResolvers<unknown>();
+  const entered = Promise.withResolvers<void>();
+  const send = (id: string) =>
+    f.controller.execute("app_tool_call", {
+      family: "conversation",
+      action: "desktop.pointer",
+      input: {},
+      requestId: id,
+    });
+  f.controller.captureTurn();
+  mock.call.mockImplementationOnce(() => {
+    entered.resolve();
+    return pending.promise;
+  });
+  const old = send("first");
+  await entered.promise;
+  const signal = mock.call.mock.calls[0][1].desktopSignal;
+  expect(signal.aborted).toBe(false);
+  f.controller.captureTurn();
+  expect(signal.aborted).toBe(true);
+  pending.resolve({ operation: { state: "unknown" } });
+  await old;
+  mock.call.mockResolvedValue({ ok: true });
+  await send("next");
+  const next = mock.call.mock.calls[1][1].desktopSignal;
+  expect(next.aborted).toBe(false);
+  f.controller.interruptDesktop();
+  expect(next.aborted).toBe(true);
+  await expect(send("stale")).rejects.toThrow(/no longer active/);
+  expect(mock.call).toHaveBeenCalledTimes(2);
+});
+
 it.each(["desktop.launch", "desktop.clipboard", "desktop.act", "desktop.click"])(
   "uses the Global assistant thread for %s without a project or coding session",
   async (action) => {

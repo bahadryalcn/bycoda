@@ -64,6 +64,20 @@ it("preserves full discovery/custom settings and decorates only configured owner
   });
   expect(f.ports.read).toHaveBeenCalledExactlyOnceWith("project", true, true);
 });
+it("combines pending sign-in checks and model discovery only for progressive requests", async () => {
+  const f = fixture();
+  const service = createModelsService({
+    ...f.ports,
+    accounts: async (pending) => {
+      pending?.("codex");
+      pending?.("codex");
+      return f.ports.accounts();
+    },
+  });
+  expect((await service.list({ progressive: true }, f.context)).pending).toEqual(["pi", "codex"]);
+  expect((await service.list({}, f.context)).pending).toEqual(["pi"]);
+});
+
 it("serves the catalog without models the desktop turned off", async () => {
   const f = fixture();
   const service = createModelsService({ ...f.ports, disabledModels: async () => ["codex:özgün"] });

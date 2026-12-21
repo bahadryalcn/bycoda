@@ -1,3 +1,5 @@
+import { Sheet } from "../../../shared/ui/Sheet";
+import { CopyButton } from "../../../shared/ui/CopyButton";
 import { Text } from "../../../shared/ui/Text";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { useEffect, useState, type ComponentProps } from "react";
@@ -187,11 +189,36 @@ export function CrewSessions({
   );
 }
 
-/** The Crew work dialog: the shared work manager in a modal. */
+/** The Crew work dialog: the shared work manager in a modal or side sheet. */
 export function CrewManagementDialog({
   onClose,
+  presentation = "modal",
   ...props
-}: ComponentProps<typeof CrewWorkManager> & { onClose: () => void }) {
+}: Omit<ComponentProps<typeof CrewWorkManager>, "onRunChange"> & {
+  onClose: () => void;
+  presentation?: "modal" | "sheet";
+}) {
+  const [runId, setRunId] = useState(props.initialRunId);
+  if (presentation === "sheet")
+    return (
+      <Sheet
+        modal={false}
+        role="dialog"
+        side="end"
+        size="md"
+        resizable={{ min: 440, max: 880, defaultSize: 600 }}
+        padding="none"
+        title={t("Crew work")}
+        onClose={onClose}
+        headerActions={
+          runId ? (
+            <CopyButton key={runId} iconOnly label={t("Copy run ID")} text={runId} />
+          ) : undefined
+        }
+      >
+        <CrewWorkManager {...props} onRunChange={setRunId} />
+      </Sheet>
+    );
   return (
     <Modal
       padding="none"

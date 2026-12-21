@@ -3,6 +3,7 @@ import type {
   LiveStreamLiveDestination,
   LiveStreamLiveStatus,
 } from "../../../shared/model/host-contracts/live-stream";
+import { Badge } from "../../../shared/ui/Badge";
 import { StatusText } from "../../../shared/ui/StatusText";
 import { Text } from "../../../shared/ui/Text";
 import { destinationTone, platformNames } from "../model/liveDestinations";
@@ -36,12 +37,17 @@ export function LiveDestinationStatus({
         return (
           <li key={destination.accountId} className="flex min-w-0 flex-col gap-0.5">
             <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-              <Text size="body" tone="primary" truncate>
-                {t("{p0} · {p1}", {
-                  p0: platformNames[destination.platform],
-                  p1: destination.label,
-                })}
-              </Text>
+              <div className="flex min-w-0 items-center gap-1.5">
+                <Text size="body" tone="primary" truncate>
+                  {t("{p0} · {p1}", {
+                    p0: platformNames[destination.platform],
+                    p1: destination.label,
+                  })}
+                </Text>
+                <Badge size="xs" tone="neutral">
+                  {destination.orientation === "vertical" ? t("Vertical") : t("Horizontal")}
+                </Badge>
+              </div>
               <StatusText tone={destinationTone(destination.state)}>
                 {stateLabel(destination.state, t)}
               </StatusText>

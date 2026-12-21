@@ -597,9 +597,7 @@ export function DesktopControlSettings({
     >
       <InlineError details={error.includes("target-elevated") ? undefined : error}>
         {error.includes("target-elevated")
-          ? t(
-              "bycoda cannot control apps running as administrator. Run the target app without elevation.",
-            )
+          ? t("Windows asks for approval each time ByPilot clicks in an administrator window.")
           : t("Desktop control could not complete this.")}
       </InlineError>
     </div>

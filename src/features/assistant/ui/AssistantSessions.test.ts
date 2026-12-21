@@ -1,8 +1,11 @@
 // @vitest-environment happy-dom
-import { act, createElement } from "react";
+import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { AssistantJob } from "../../../shared/model/host-contracts/assistant";
+import type {
+  AssistantJob,
+  AssistantSnapshot,
+} from "../../../shared/model/host-contracts/assistant";
 import type { ManualSupervisionController } from "../model/assistantManual";
 
 const mocks = vi.hoisted(() => ({ session: vi.fn() }));
@@ -24,6 +27,8 @@ vi.mock("../../../shared/i18n", () => ({
 }));
 import { AssistantSessions } from "./AssistantSessions";
 import { ManualSessionSupervision } from "./ManualSessionSupervision";
+import { AssistantRoomContext, type AssistantRoom } from "./room/assistantRoomContext";
+import { SessionsTab } from "./room/SessionsTab";
 
 let container: HTMLDivElement, root: ReturnType<typeof createRoot>;
 const job = {
@@ -236,4 +241,173 @@ it("keeps disabled supervision compact during a background refresh", async () =>
   expect(container.textContent).toContain("Off");
   expect(container.textContent).not.toContain("Turn off supervision");
   expect(container.textContent).not.toContain("No visible conversations");
+});
+
+it("matches planning, running and stalled jobs under the working session filter", async () => {
+  await render({
+    filter: "working",
+    jobs: [
+      { ...job, id: "j-run", title: "Running job", status: "running", sessionIds: ["s-run"] },
+      { ...job, id: "j-plan", title: "Planning job", status: "planning", sessionIds: ["s-plan"] },
+      { ...job, id: "j-stall", title: "Stalled job", status: "stalled", sessionIds: ["s-stall"] },
+      { ...job, id: "j-wait", title: "Waiting job", status: "waiting", sessionIds: ["s-wait"] },
+      { ...job, id: "j-done", title: "Done job", status: "done", sessionIds: ["s-done"] },
+    ],
+  });
+  const groups = [...container.querySelectorAll("[data-assistant-session-group]")].map((node) =>
+    node.getAttribute("data-assistant-session-group"),
+  );
+  expect(groups).toEqual(["j-run", "j-plan", "j-stall"]);
+});
+
+it("renders the 4-tile session overview and syncs tiles and quick filter control", async () => {
+  const controller: ManualSupervisionController = {
+    data: {
+      policy: { enabled: true, version: 1, projectIds: ["project-one"] },
+      grants: [
+        {
+          id: "g-visible",
+          version: 1,
+          active: true,
+          sessionId: "manual-1",
+          title: "Visible manual",
+          source: { projectId: "project-one" },
+        },
+        {
+          id: "g-hidden",
+          version: 1,
+          active: true,
+          sessionId: "manual-hidden",
+          title: "Hidden project manual",
+          source: { projectId: "project-locked" },
+        },
+        {
+          id: "g-inactive",
+          version: 1,
+          active: false,
+          sessionId: "manual-off",
+          title: "Revoked manual",
+          source: { projectId: "project-one" },
+        },
+      ] as unknown as NonNullable<ManualSupervisionController["data"]>["grants"],
+      candidates: [],
+    },
+    pending: "",
+    stopping: false,
+    problem: null,
+    chief: true,
+    refresh: vi.fn(),
+    enroll: vi.fn(),
+    revoke: vi.fn(),
+    save: vi.fn(),
+    off: vi.fn(),
+  };
+  const snapshot = {
+    profile: {},
+    jobs: [
+      { ...job, id: "j-run", title: "Run", status: "running", sessionIds: ["s-1", "s-2"] },
+      { ...job, id: "j-wait", title: "Wait", status: "waiting", sessionIds: ["s-3"] },
+      { ...job, id: "j-done", title: "Done", status: "done", sessionIds: ["s-4"] },
+    ],
+  } as unknown as AssistantSnapshot;
+
+  function Harness() {
+    const [filter, setFilter] = useState("");
+    const [query, setQuery] = useState("");
+    const room = {
+      environmentId: "env-1",
+      projects: [{ id: "project-one", name: "One", path: "/one" }],
+      view: "Sessions",
+      setSettings: vi.fn(),
+      query,
+      setQuery,
+      filter,
+      setFilter,
+      manual: controller,
+      onOpenSession: vi.fn(),
+      props: {},
+      projectName: (id: string) => id,
+    } as unknown as AssistantRoom;
+    return createElement(
+      AssistantRoomContext.Provider,
+      { value: room },
+      createElement(SessionsTab, { snapshot }),
+    );
+  }
+
+  await act(() => root.render(createElement(Harness)));
+  const summary = container.querySelector('[role="group"][aria-label="Session overview"]');
+  expect(summary).toBeTruthy();
+  expect(summary?.textContent).toContain("Working2");
+  expect(summary?.textContent).toContain("Waiting1");
+  expect(summary?.textContent).toContain("Supervised1");
+  expect(summary?.textContent).toContain("Total sessions4");
+
+  const tile = (name: string) =>
+    [...summary!.querySelectorAll<HTMLButtonElement>("button")].find((node) =>
+      node.textContent?.startsWith(name),
+    )!;
+  await act(() => tile("Working").click());
+  expect(container.querySelectorAll("[data-assistant-session]")).toHaveLength(2);
+  // Clicking the active tile again clears the filter back to all sessions.
+  await act(() => tile("Working").click());
+  expect(container.querySelectorAll("[data-assistant-session]")).toHaveLength(4);
+
+  await act(() => tile("Waiting").click());
+  expect(container.querySelectorAll("[data-assistant-session]")).toHaveLength(1);
+  await act(() => tile("Total sessions").click());
+  expect(container.querySelectorAll("[data-assistant-session]")).toHaveLength(4);
+
+  const quickFilter = container.querySelector('[role="radiogroup"][aria-label="Filter sessions"]');
+  expect(quickFilter).toBeTruthy();
+  const segment = (name: string) =>
+    [...quickFilter!.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(
+      (node) => node.textContent === name,
+    )!;
+  await act(() => segment("Done").click());
+  expect(container.querySelectorAll("[data-assistant-session]")).toHaveLength(1);
+  expect(container.querySelector('[data-assistant-session="s-4"]')).toBeTruthy();
+  await act(() => segment("All").click());
+  expect(container.querySelectorAll("[data-assistant-session]")).toHaveLength(4);
+});
+
+it("hides the inline quick filter when no job sessions exist", async () => {
+  const controller: ManualSupervisionController = {
+    data: { policy: { enabled: false, version: 1, projectIds: [] }, grants: [], candidates: [] },
+    pending: "",
+    stopping: false,
+    problem: null,
+    chief: true,
+    refresh: vi.fn(),
+    enroll: vi.fn(),
+    revoke: vi.fn(),
+    save: vi.fn(),
+    off: vi.fn(),
+  };
+  const room = {
+    environmentId: "env-1",
+    projects: [],
+    view: "Sessions",
+    setSettings: vi.fn(),
+    query: "",
+    setQuery: vi.fn(),
+    filter: "",
+    setFilter: vi.fn(),
+    manual: controller,
+    onOpenSession: vi.fn(),
+    props: {},
+    projectName: (id: string) => id,
+  } as unknown as AssistantRoom;
+  await act(() =>
+    root.render(
+      createElement(
+        AssistantRoomContext.Provider,
+        { value: room },
+        createElement(SessionsTab, {
+          snapshot: { profile: {}, jobs: [] } as unknown as AssistantSnapshot,
+        }),
+      ),
+    ),
+  );
+  expect(container.querySelector('[role="radiogroup"][aria-label="Filter sessions"]')).toBeNull();
 });

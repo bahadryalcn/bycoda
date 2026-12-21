@@ -1,12 +1,12 @@
 import { expect, it, vi } from "vitest";
 
 const spawnOverride = vi.hoisted(() => ({ child: undefined as unknown }));
-vi.mock("node:child_process", async (importActual) => {
-  const actual = await importActual<typeof import("node:child_process")>();
+vi.mock("../execution/spawn-worker", async (importActual) => {
+  const actual = await importActual<typeof import("../execution/spawn-worker")>();
   return {
     ...actual,
-    spawn: ((...args: Parameters<typeof actual.spawn>) =>
-      spawnOverride.child ?? actual.spawn(...args)) as typeof actual.spawn,
+    spawnOffMainThread: (...args: Parameters<typeof actual.spawnOffMainThread>) =>
+      spawnOverride.child ?? actual.spawnOffMainThread(...args),
   };
 });
 import {
@@ -891,6 +891,36 @@ it("refuses a phone reply voice while a voice conversation without one is runnin
   } finally {
     inspect.mockRestore();
     service.close();
+  }
+});
+
+it("settles a cancelled queued recognizer without unloading its replacement", async () => {
+  const { EventEmitter } = await import("node:events");
+  const { PassThrough } = await import("node:stream");
+  const child = () =>
+    Object.assign(new EventEmitter(), {
+      stdin: new PassThrough(),
+      stdout: new PassThrough(),
+      kill: vi.fn(),
+    });
+  const service = new LocalVoiceService();
+  try {
+    const first = child();
+    spawnOverride.child = first;
+    const stopped = service.start(undefined, true).catch(String);
+    service.close();
+    const next = child();
+    spawnOverride.child = next;
+    const replacement = service.start(undefined, true);
+    void replacement.catch(() => {});
+    first.emit("close", null, "SIGTERM");
+    expect(await Promise.race([stopped, flush()])).toContain("Local voice disconnected");
+    expect(next.kill).not.toHaveBeenCalled();
+    next.stdout.write(JSON.stringify({ ready: true, ...workerInfo }) + "\n");
+    await expect(replacement).resolves.toMatchObject(workerInfo);
+  } finally {
+    service.close();
+    spawnOverride.child = undefined;
   }
 });
 

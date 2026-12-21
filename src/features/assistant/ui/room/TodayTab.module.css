@@ -1,3 +1,17 @@
+.kpiStrip {
+  container-type: inline-size;
+  display: grid;
+  min-inline-size: 0;
+}
+.kpiStrip > [role="group"] {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+@container (max-width: 34rem) {
+  .kpiStrip > [role="group"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .workspace {
   container-type: inline-size;
   display: grid;
@@ -107,4 +121,50 @@
 
 .muted {
   margin: 0;
+}
+
+.sessions {
+  display: grid;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
+}
+
+.sessionsHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
+}
+
+.sessionsHeading {
+  margin: 0;
+}
+
+.sessionList {
+  display: grid;
+  gap: var(--ui-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-inline-size: 0;
+}
+
+.sessionRow {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
+}
+
+.sessionMark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.sessionTitle {
+  flex: 1 1 auto;
+  min-inline-size: 0;
 }

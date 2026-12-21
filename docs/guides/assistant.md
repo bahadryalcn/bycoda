@@ -51,6 +51,26 @@ Memory and History. Existing links to those destinations still open the right vi
 Background privacy checks appear in **Assistant status** without moving the page;
 failures that need attention remain visible. Actions show progress where they start.
 
+### Control Room workflow
+
+The Bycoda Room brings supervision, inspection and records together in one control surface:
+
+- **Today** opens with a compact KPI strip, inline job filters and an active sessions card
+  alongside owner questions and current jobs, so you can scan running work and narrow the job
+  list without leaving the view.
+- **Quick Jump (`Cmd/Ctrl+K`)** opens a keyboard palette inside the Room to jump directly
+  between views, jobs, sessions, notes and common Room actions.
+- **Job Inspector** opens a wide, resizable detail panel for any job with a chronological
+  timeline of status changes, activity entries and linked notes or sessions.
+- **Sessions** includes a top summary and quick filters above job-created sessions and
+  manual conversation supervision.
+- **Records > History** pairs its day-grouped log with a problem filter for errors and
+  failures plus a 7-day activity trend.
+- **Records > Memory** and **Records > Notes** include quick category filters: Memory
+  filters by **All**, **Rules**, **About me** or **Learned** with an **Active only** switch
+  whenever paused entries exist; Notes shows **All**, **Briefings** and **Notes** filters
+  whenever both daily briefings and regular notes are present.
+
 In **Records > Notes**, the note list and reading pane scroll separately. Open a
 note to read it, then choose **Edit** to use the same document and Markdown editor
 as Notes. Right-click a note, or press **Shift+F10** on its row, to open its actions.

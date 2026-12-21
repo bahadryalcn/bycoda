@@ -290,6 +290,48 @@ it("lists dirty and unpushed state for every worktree so remote clients see what
   expect((await hostWorktrees(cwd)).worktrees[0]).not.toHaveProperty("dirty");
 });
 
+it("shares slow light lists until five seconds after success and retries failures", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "bycoda-list-flight-"));
+  cleanups.push(() => rmSync(cwd, { recursive: true, force: true }));
+  const release = Promise.withResolvers<void>();
+  const now = vi.spyOn(Date, "now").mockReturnValue(0);
+  const exec = vi.spyOn(hostGitExec, "exec").mockImplementation(async () => {
+    await release.promise;
+    return { stdout: `worktree ${cwd}\0HEAD ${"f".repeat(40)}\0\0`, stderr: "" };
+  });
+  try {
+    const first = hostWorktrees(cwd);
+    now.mockReturnValue(6000);
+    const joined = hostWorktrees(cwd, true);
+    release.resolve();
+    await Promise.all([first, joined]);
+    expect(joined).toBe(first);
+    now.mockReturnValue(10999);
+    expect(hostWorktrees(cwd)).toBe(first);
+    expect(exec).toHaveBeenCalledTimes(1);
+    now.mockReturnValue(11000);
+    exec.mockRejectedValueOnce(new Error("offline"));
+    await expect(hostWorktrees(cwd)).rejects.toThrow("offline");
+    await hostWorktrees(cwd);
+    expect(exec).toHaveBeenCalledTimes(3);
+    invalidateHostWorktrees(cwd);
+    const background = hostWorktrees(cwd, true);
+    const interactive = hostWorktrees(cwd);
+    await Promise.all([background, interactive]);
+    expect(exec).toHaveBeenCalledTimes(5);
+    // An absent checkout forces a second lookup even while the list is fresh.
+    await expect(resolveHostWorktreeAsync(cwd, join(cwd, "absent"))).rejects.toThrow(
+      "Choose an available worktree",
+    );
+    expect(exec).toHaveBeenCalledTimes(6);
+  } finally {
+    release.resolve();
+    exec.mockRestore();
+    now.mockRestore();
+    invalidateHostWorktrees(cwd);
+  }
+});
+
 it("shares pending worktree state and starts the cache lifetime at completion", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "bycoda-worktree-state-flight-"));
   cleanups.push(() => rmSync(cwd, { recursive: true, force: true }));

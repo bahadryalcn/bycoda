@@ -165,6 +165,7 @@ export async function prepareProviderGuardian(
     executable = undefined;
     let used = false;
     let disposed = false;
+    let spawned: Promise<void> | undefined;
     return {
       async supportsTunnelCustody() {
         if (disposed || !["win32", "linux"].includes(process.platform)) return false;
@@ -222,11 +223,20 @@ export async function prepareProviderGuardian(
           identity(metadataNow) !== manifestIdentity
         )
           throw unavailable();
-        return new NativeGuardianChild(path, launch, beforeStart, commitStart);
+        // Recheck at the actual spawn boundary, after any time queued on the process worker.
+        const child = new NativeGuardianChild(path, launch, beforeStart, commitStart, {
+          executable: identity(before),
+          manifest: manifestIdentity,
+          manifestPath,
+          fd: original.fd,
+        });
+        spawned = child.processSpawned;
+        return child;
       },
       async dispose() {
         if (!disposed) {
           disposed = true;
+          await spawned?.catch(() => {});
           await original.close();
         }
       },

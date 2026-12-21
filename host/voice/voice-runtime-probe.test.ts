@@ -1,21 +1,11 @@
-import { EventEmitter } from "node:events";
 import { afterEach, expect, it, vi } from "vitest";
 const command = vi.hoisted(() => ({ statuses: new Map<string, unknown>(), calls: [] as string[] }));
 vi.mock("node:fs/promises", () => ({ readdir: vi.fn(async () => []) }));
 vi.mock("./voice-gpu", () => ({ detectNvidiaGpu: async () => undefined }));
-vi.mock("node:child_process", () => ({
-  spawn: (python: string) => {
+vi.mock("../../src/shared/lib/processExecution.node", () => ({
+  execFileAsync: async (python: string) => {
     command.calls.push(python);
-    const child = Object.assign(new EventEmitter(), {
-      stdout: new EventEmitter(),
-      stderr: new EventEmitter(),
-      kill: vi.fn(),
-    });
-    queueMicrotask(() => {
-      child.stdout.emit("data", JSON.stringify(command.statuses.get(python) ?? {}));
-      child.emit("close", 0);
-    });
-    return child;
+    return { stdout: JSON.stringify(command.statuses.get(python) ?? {}), stderr: "" };
   },
 }));
 import { inspectVoiceRuntime } from "./voice-runtime";
@@ -50,4 +40,12 @@ it("honors an explicit installation without replacing it with automatic candidat
     ready: false,
   });
   expect(command.calls).toEqual(["chosen-python"]);
+});
+
+it("starts voice with only the preferred interpreter when it is ready", async () => {
+  vi.stubEnv("BYCODA_VOICE_PYTHON", "preferred-python");
+  const ready = { python: "preferred-python", missing: [], ready: true };
+  command.statuses.set("preferred-python", ready);
+  expect(await inspectVoiceRuntime({ natural: false }, { readinessOnly: true })).toEqual(ready);
+  expect(command.calls).toEqual(["preferred-python"]);
 });

@@ -1,6 +1,8 @@
+import type { Ref } from "react";
 import { useT } from "../../../shared/i18n";
 import type { LiveStreamStatus } from "../../../shared/model/host-contracts/live-stream";
 import { Button } from "../../../shared/ui/Button";
+import { CopyButton } from "../../../shared/ui/CopyButton";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { StatusText } from "../../../shared/ui/StatusText";
 import { Text } from "../../../shared/ui/Text";
@@ -9,25 +11,29 @@ import type { LiveStreamFeedback, LiveStreamLiveQuery } from "../hooks/useLiveSt
 import { liveStreamRequest } from "../model/liveStreamClient";
 import { LiveSection } from "./LiveSection";
 
-/** Step 2: connect OBS and show the scene it broadcasts. */
+/** Connect local OBS over authenticated loopback WebSocket and inspect the active scene. */
 export function ObsControls({
   status,
   feedback,
   live,
+  sectionRef,
 }: {
   status: LiveStreamStatus;
   feedback: LiveStreamFeedback;
   live: LiveStreamLiveQuery;
+  sectionRef?: Ref<HTMLElement>;
 }) {
   const t = useT();
   const operationError = feedback.error("obs-setup", "obs-start", "obs-stop");
   const setupPending = feedback.pending("obs-setup");
   const managed =
     live.data?.canStop || live.data?.state === "starting" || live.data?.state === "stopping";
+  const sceneName = status.obs.scene?.trim();
+  const probeUnknown = status.obs.configured && status.obs.streaming === undefined && !managed;
 
   return (
     <LiveSection
-      step={2}
+      sectionRef={sectionRef}
       title={t("Scene")}
       status={
         <StatusText
@@ -43,10 +49,28 @@ export function ObsControls({
         </StatusText>
       }
     >
-      {status.obs.scene ? (
-        <Text size="caption" tone="secondary">
-          {status.obs.scene}
-        </Text>
+      {sceneName || probeUnknown ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          {sceneName ? (
+            <div className="flex min-w-0 items-center gap-1">
+              <Text size="caption" tone="secondary" truncate>
+                {sceneName}
+              </Text>
+              <CopyButton
+                iconOnly
+                size="xs"
+                label={t("Copy scene name")}
+                text={sceneName}
+                resetKeys={[sceneName]}
+              />
+            </div>
+          ) : null}
+          {probeUnknown ? (
+            <Text size="caption" tone="muted">
+              {t("Status unknown")}
+            </Text>
+          ) : null}
+        </div>
       ) : null}
       <div>
         <Button

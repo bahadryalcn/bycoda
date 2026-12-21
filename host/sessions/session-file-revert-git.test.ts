@@ -46,6 +46,37 @@ async function gitFixture() {
 }
 
 describe("SessionFileRevert Git lazy baseline", () => {
+  it("bounds attribute prefetch without missing a filtered file when the index overestimates size", async () => {
+    const f = await gitFixture();
+    await writeFile(join(f.cwd, "a.txt"), "first\n");
+    await writeFile(join(f.cwd, "b.txt"), "x".repeat(2048));
+    await writeFile(join(f.cwd, "z.id"), "$Id$\n");
+    await writeFile(join(f.cwd, ".git", "info", "attributes"), "*.id ident\n");
+    await f.git("add", ".");
+    await f.git("commit", "-qm", "seed");
+    const history = new SessionFileRevert(join(f.root, "bounded"), 256, async () => {});
+    const gitSpy = vi.spyOn(hostGitExec, "exec");
+    const pathsChecked = () =>
+      gitSpy.mock.calls.flatMap(([, args, options]) =>
+        args[0] === "check-attr" ? String(options?.input).split("\0").filter(Boolean) : [],
+      );
+    try {
+      await history.begin("one", f.cwd, "first");
+      expect(pathsChecked()).toEqual(["a.txt"]);
+      await history.finish("one", f.cwd, "first");
+      await f.git("update-index", "--assume-unchanged", "b.txt");
+      await writeFile(join(f.cwd, "b.txt"), "x");
+      gitSpy.mockClear();
+      fsSpy.readPaths.length = 0;
+      await history.begin("two", f.cwd, "next");
+      expect(pathsChecked()).toEqual(["a.txt", "z.id"]);
+      expect(fsSpy.readPaths).toContain(join(f.cwd, "z.id").replaceAll("\\", "/"));
+      await history.finish("two", f.cwd, "next");
+    } finally {
+      gitSpy.mockRestore();
+    }
+  }, 60_000);
+
   it("reconstructs exact bytes for identical, pure CRLF, and pure LF deltas while rejecting mixed EOL", () => {
     const lf = Buffer.from("one\ntwo\nthree\n", "utf8");
     const crlf = Buffer.from("one\r\ntwo\r\nthree\r\n", "utf8");
@@ -181,6 +212,7 @@ describe("SessionFileRevert Git lazy baseline", () => {
       expect(parsed).toBeDefined();
       expect(parsed!.paths).toEqual(["alpha.txt", "dir/beta.txt", "dir/sub/gamma.txt"]);
       expect(parsed!.tracked.get("dir/sub/gamma.txt")?.cleanCandidate).toBe(true);
+      expect(parsed!.tracked.get("dir/sub/gamma.txt")?.sizeHint).toBe(2);
     }
 
     // assume-unchanged and skip-worktree mark cleanCandidate=false (matching ls-files tags `h` and `S`).

@@ -5,6 +5,7 @@ import { windowReading, type WindowReading } from "./limits-pace";
 import { recordHostQuotaReading } from "./quota-history";
 import {
   errorRateLimits,
+  fetchingRateLimits,
   idleRateLimits,
   mergeCodexQuotaWindows,
   quotaBillingProvider,
@@ -253,14 +254,21 @@ export async function readDesktopQuota(
   target: { provider: QuotaSource; accountId: string },
   intent: "read" | "refresh" | "approved",
   maxAgeMs?: number,
+  preview = false,
 ): Promise<ProviderRateLimits> {
   const provider = quotaBillingProvider(target.provider);
-  const { latest, good, attemptedAt, nextReadAt } = await readAccountQuota(
-    deps,
-    target,
-    intent,
-    maxAgeMs,
-  );
+  const reading = readAccountQuota(deps, target, intent, maxAgeMs);
+  if (preview && intent === "read") {
+    const entry = cache.get(quotaKey(deps.environmentId, target.provider, target.accountId));
+    const last = entry?.observation;
+    // A fresh hit is a different promise. Only preview a prior success while its
+    // replacement is in flight. Manual refreshes and older clients await the result.
+    if (entry?.pending === reading && last?.latest.status === "ok" && last.good) {
+      void reading.catch(() => {}); // The client can disconnect before joining the read.
+      return fetchingRateLimits(provider, overallLimits(target.provider, last.good));
+    }
+  }
+  const { latest, good, attemptedAt, nextReadAt } = await reading;
   const previous = good ? overallLimits(target.provider, good) : null;
   if (latest.status === "ok" && previous) return previous;
   if (latest.status === "ok") throw new Error("Quota observation missing");

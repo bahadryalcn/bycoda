@@ -326,3 +326,46 @@ it("stops its 5-second remote discovery loop while the machine is offline and re
     vi.unstubAllGlobals();
   }
 });
+
+it("pauses delegated discovery while hidden and backs off repeated failures instead of polling every 5 seconds", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  let hidden = false;
+  const visibility = vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
+  const parent = { id: "p-backoff", cwd: "/p", modelSettings: {} } as Session;
+  resetSessionsStore([parent]);
+  discover.mockReset().mockRejectedValue(new Error("Host rejected request: [RPC_TIMEOUT]"));
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(createElement(Probe, { id: "p-backoff" })));
+    expect(discover).toHaveBeenCalledTimes(1);
+
+    // Failure backoff: 6 s, then 12 s, then 24 s (3 calls over 25 s instead of 6 at 5 s flat).
+    await act(async () => vi.advanceTimersByTimeAsync(5_999));
+    expect(discover).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(discover).toHaveBeenCalledTimes(2);
+    await act(async () => vi.advanceTimersByTimeAsync(11_999));
+    expect(discover).toHaveBeenCalledTimes(2);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(discover).toHaveBeenCalledTimes(3);
+
+    // Hiding the window pauses timers completely until visible again.
+    hidden = true;
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    await act(async () => vi.advanceTimersByTimeAsync(120_000));
+    expect(discover).toHaveBeenCalledTimes(3);
+
+    discover.mockResolvedValue([]);
+    hidden = false;
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    await act(async () => vi.advanceTimersByTimeAsync(24_000));
+    expect(discover).toHaveBeenCalledTimes(4);
+  } finally {
+    await act(async () => root.unmount());
+    visibility.mockRestore();
+    resetSessionsStore([]);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});

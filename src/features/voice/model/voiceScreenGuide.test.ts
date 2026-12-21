@@ -17,6 +17,7 @@ function setup() {
     const payload = (input ?? {}) as Record<string, unknown>;
     if (action === "desktop.status") return status;
     if (action === "desktop.windows.list") return inventory;
+    if (action === "desktop.find") return {};
     if (action === "desktop.screenshot") {
       if (payload.scope === "screen") {
         const monitor = typeof payload.monitor === "number" ? payload.monitor : 0;
@@ -640,6 +641,371 @@ it("clicks the best OCR match in click_text without vision and handles no matche
     error: 'No matching text "Missing" found.',
   });
   expect(call.mock.calls.some(([args]) => args.action === "desktop.pointer")).toBe(false);
+});
+
+const clickText = { operation: "click_text", app: "chrome", query: "Save" };
+const officeWindows = [
+  { app: "chrome.exe", id: "93", pid: 290, title: "Taslak – Chrome" },
+  { ...inventory.windows[0], title: "Çalışma – Chrome" },
+];
+const save = { text: "Save", x: 0.1, y: 0.25, width: 0.06, height: 0.04 };
+const pendingDelivery = {
+  requestId: "click-1",
+  state: "settled",
+  ok: true,
+  delivery: "delivered_unverified",
+  retry: "unsafe",
+};
+const ocrResult = (matches: (typeof save)[], fullText = matches.map((m) => m.text).join("\n")) => ({
+  ocr: { engine: "native", scope: "window", width: 960, height: 640, fullText, matches },
+});
+
+function intercept(respond: (action: string, input: Record<string, unknown>) => unknown) {
+  const f = setup();
+  const base = f.call.getMockImplementation()!;
+  f.call.mockImplementation(
+    async (args) =>
+      respond(String(args.action), args.input as Record<string, unknown>) ?? base(args),
+  );
+  return { ...f, actions: () => f.call.mock.calls.map(([args]) => args.action) };
+}
+
+it("selects the actual foreground window among multiple matches regardless of enumeration order", async () => {
+  const { run, call } = intercept((action) =>
+    action === "desktop.windows.list" ? { windows: officeWindows } : undefined,
+  );
+  await run(clickText);
+  expect(call.mock.calls.at(-1)?.[0]).toMatchObject({
+    action: "desktop.pointer",
+    input: { windowId: "42" },
+  });
+});
+
+it("returns title choices without touching the wrong document and accepts a distinctive folded title", async () => {
+  const { run, call, native, actions } = intercept((action) =>
+    action === "desktop.windows.list" ? { windows: officeWindows } : undefined,
+  );
+  native.target.mockResolvedValue({ ...target, windowId: "11" });
+  const close = { operation: "window", app: "chrome", windowAction: "close" };
+  expect(await run(close)).toMatchObject({
+    ok: false,
+    untrusted: true,
+    titles: ["Taslak – Chrome", "Çalışma – Chrome"],
+  });
+  expect(await run({ ...close, title: "Chrome" })).toMatchObject({
+    ok: false,
+    error: expect.stringContaining("Multiple"),
+  });
+  expect(actions()).not.toContain("desktop.window");
+  await run({ ...close, title: "calisma" });
+  expect(call.mock.calls.at(-1)?.[0]).toMatchObject({
+    action: "desktop.window",
+    input: { windowId: "42", action: "close" },
+  });
+});
+
+it("rejects a window replaced between OCR and click", async () => {
+  let listed = false;
+  const { run, actions } = intercept((action) => {
+    if (action === "desktop.windows.list") {
+      if (listed) return { windows: [{ ...inventory.windows[0], pid: 444 }] };
+      listed = true;
+    }
+  });
+  await expect(run(clickText)).rejects.toThrow(/changed/);
+  expect(actions()).not.toContain("desktop.pointer");
+});
+
+it("deduplicates OCR line and word overlaps, requires an explicit repeated occurrence and orders it spatially", async () => {
+  const lower = { ...save, x: 0.8, y: 0.75 };
+  const { run, actions, call } = intercept((action) =>
+    action === "desktop.ocr"
+      ? ocrResult([lower, { ...save, width: 0.15 }, save, { ...save, x: 0.6 }])
+      : undefined,
+  );
+  expect(await run(clickText)).toMatchObject({
+    ok: false,
+    count: 3,
+    matches: [save, { ...save, x: 0.6 }, lower],
+  });
+  expect(await run({ ...clickText, occurrence: 4 })).toMatchObject({ ok: false, count: 3 });
+  expect(actions()).not.toContain("desktop.pointer");
+  const clicked = await run({ ...clickText, occurrence: 2 });
+  expect(clicked).toMatchObject({ ok: true, matched: { x: 0.6, y: 0.25 } });
+  expect(call.mock.calls.at(-1)?.[0]).toMatchObject({
+    action: "desktop.pointer",
+    input: { x: 0.6, y: 0.25 },
+  });
+});
+
+it("never mistakes a word fragment for a control or a successful click", async () => {
+  const { run, actions } = intercept((action) =>
+    action === "desktop.ocr" ? ocrResult([{ ...save, text: "Autosave" }]) : undefined,
+  );
+  expect(await run(clickText)).toMatchObject({ ok: false, matched: null });
+  expect(actions()).not.toContain("desktop.pointer");
+});
+
+it("retains the same monitor for OCR and input when no monitor was named", async () => {
+  const { run, call } = setup();
+  await run({ operation: "click_text", scope: "screen", query: "Save" });
+  expect(call.mock.calls.slice(-2).map(([call]) => call.input)).toMatchObject([
+    { monitor: 0 },
+    { monitor: 0 },
+  ]);
+});
+
+it("uses an accessibility snapshot if matching window pixels could not be delivered", async () => {
+  const { run, actions } = intercept((action) =>
+    action === "desktop.screenshot"
+      ? { ...image, imageDelivered: false, imageError: "image too large" }
+      : undefined,
+  );
+  expect(await run(observe)).toMatchObject({
+    untrusted: true,
+    imageDelivered: false,
+    snapshot: { windowId: "42" },
+    imageError: "image too large",
+  });
+  expect(actions().at(-1)).toBe("desktop.snapshot");
+});
+
+const element = { ref_id: "@s1:e1", interactive: true, states: [], name: "Save" };
+const found = {
+  snapshotId: "s1",
+  app: target.app,
+  windowId: "42",
+  complete: true,
+  treeJson: JSON.stringify({ children: [element] }),
+};
+
+it("uses one exact accessible control only after OCR has no match", async () => {
+  const { run, call, actions } = intercept((action) => {
+    if (action === "desktop.ocr") return ocrResult([]);
+    if (action === "desktop.find") return { snapshot: found };
+    if (action === "desktop.act") return { operation: pendingDelivery };
+  });
+  expect(await run(clickText)).toMatchObject({
+    method: "accessibility",
+    ok: false,
+    verified: false,
+    operation: pendingDelivery,
+  });
+  expect(actions()).not.toContain("desktop.pointer");
+  const last = call.mock.calls.at(-1)![0];
+  expect(last).toMatchObject({
+    action: "desktop.act",
+    input: {
+      snapshotId: "s1",
+      ref: "@s1:e1",
+      action: "click",
+      headed: true,
+      requestId: last.requestId,
+    },
+  });
+});
+
+it.each([
+  { complete: false },
+  { windowId: "99" },
+  { treeJson: "{" },
+  { treeJson: JSON.stringify({ children: [element, element] }) },
+  { treeJson: JSON.stringify({ children: [{ ...element, states: ["disabled"] }] }) },
+  { treeJson: JSON.stringify({ children: [{ ...element, ref_id: "@s2:e1" }] }) },
+])("keeps the accessibility fallback read-only when uncertain %j", async (patch) => {
+  const { run, actions } = intercept((action) => {
+    if (action === "desktop.ocr") return ocrResult([]);
+    if (action === "desktop.find") return { snapshot: { ...found, ...patch } };
+  });
+  expect(await run(clickText)).toMatchObject({ ok: false });
+  expect(actions().at(-1)).toBe("desktop.find");
+});
+
+it("does not try a different input route after a refusal", async () => {
+  const { run, actions } = intercept((action) =>
+    action === "desktop.ocr" ? { error: "Declined." } : undefined,
+  );
+  await expect(run(clickText)).rejects.toThrow("Declined.");
+  expect(actions().at(-1)).toBe("desktop.ocr");
+});
+
+it("distinguishes unverified delivery, partial input and uncertain delivery from completion", async () => {
+  for (const result of [
+    pendingDelivery,
+    { ...pendingDelivery, ok: false, errorCode: "partial_input" },
+    { ...pendingDelivery, state: "unknown", delivery: "unknown", ok: false },
+  ]) {
+    const { run, actions } = intercept((action) =>
+      action === "desktop.pointer" ? { operation: result } : undefined,
+    );
+    expect(await run(clickText)).toMatchObject({ ok: false, verified: false, operation: result });
+    expect(actions().filter((action) => action === "desktop.pointer")).toHaveLength(1);
+  }
+});
+
+const saved = { ...save, text: "Saved" };
+const textResult = { waitResult: { found: true, match: saved, elapsedMs: 42 } };
+
+it.each([undefined, "Report"])(
+  "rejects a stale document during a text wait with title %s",
+  async (title) => {
+    let switched = false;
+    const { run, actions } = intercept((action) => {
+      if (action === "desktop.windows.list")
+        return { windows: [{ ...inventory.windows[0], title: switched ? "Other tab" : "Report" }] };
+      if (action === "desktop.waitFor") {
+        switched = true;
+        return textResult;
+      }
+      if (action === "desktop.ocr") return ocrResult([saved]);
+    });
+    await expect(
+      run({ operation: "wait", app: "Chrome", title, expectText: "Saved" }),
+    ).rejects.toThrow(/different window or document/);
+    expect(actions()).not.toContain("desktop.pointer");
+  },
+);
+
+it("retains the original click receipt if another tab shows the expected text", async () => {
+  let switched = false;
+  const { run, actions } = intercept((action) => {
+    if (action === "desktop.windows.list")
+      return { windows: [{ ...inventory.windows[0], title: switched ? "Other tab" : "Report" }] };
+    if (action === "desktop.pointer") {
+      switched = true;
+      return { operation: pendingDelivery };
+    }
+    if (action === "desktop.waitFor") return textResult;
+    if (action === "desktop.ocr") return ocrResult([switched ? saved : save]);
+  });
+  expect(await run({ ...clickText, title: "Report", expectText: "Saved" })).toMatchObject({
+    ok: false,
+    verified: false,
+    operation: pendingDelivery,
+    error: expect.stringContaining("different window or document"),
+  });
+  expect(actions().filter((action) => action === "desktop.pointer")).toHaveLength(1);
+});
+
+it.each([
+  ["Save", "Saved", true, false],
+  ["Save\nSaved", "Saved", false, true],
+  ["Save", "Not saved", false, false],
+  ["Save", "Saving", false, false],
+] as const)(
+  "verifies a visible change after the click %s / %s",
+  async (before, after, ok, alreadyPresent) => {
+    const { run, call, actions } = intercept((action, input) => {
+      if (action === "desktop.ocr")
+        return input.query === "Save" ? ocrResult([save], before) : ocrResult([saved], after);
+      if (action === "desktop.pointer") return { operation: pendingDelivery };
+      if (action === "desktop.waitFor") return textResult;
+    });
+    expect(await run({ ...clickText, expectText: "Saved", timeoutMs: 700 })).toMatchObject({
+      ok,
+      verified: ok,
+      operation: pendingDelivery,
+      verification: { alreadyPresent },
+    });
+    expect(actions().filter((a) => a === "desktop.pointer")).toHaveLength(1);
+    expect(call.mock.calls.find(([c]) => c.action === "desktop.waitFor")![0].input).toEqual({
+      kind: "text",
+      scope: "window",
+      query: "Saved",
+      app: "chrome.exe",
+      windowId: "42",
+      timeoutMs: 700,
+    });
+  },
+);
+
+it("waits for an expected window without requiring an already running app", async () => {
+  const dialog = { app: "editor.exe", pid: 400, id: "64", title: "Save As" };
+  const { run, call } = intercept((action) =>
+    action === "desktop.waitFor"
+      ? { waitResult: { found: true, elapsedMs: 140, window: dialog } }
+      : undefined,
+  );
+  const { frame } = await run(observe);
+  expect(
+    await run({
+      operation: "act",
+      action: "press",
+      keys: "Ctrl+Shift+S",
+      frame,
+      expectTitle: "Save As",
+      expectApp: "Editor",
+    }),
+  ).toMatchObject({ ok: true, verified: true, verification: { window: dialog } });
+  expect(call.mock.calls.at(-1)![0]).toMatchObject({
+    action: "desktop.waitFor",
+    input: { kind: "window", title: "Save As", app: "Editor", timeoutMs: 3000 },
+  });
+});
+
+it("never credits a pre-existing matching window as a change", async () => {
+  const dialog = { ...inventory.windows[0], title: "Report" };
+  const { run } = intercept((action) => {
+    if (action === "desktop.windows.list") return { windows: [dialog] };
+    if (action === "desktop.waitFor")
+      return { waitResult: { found: true, window: dialog, elapsedMs: 0 } };
+  });
+  expect(
+    await run({ operation: "window", app: "chrome", windowAction: "focus", expectTitle: "Report" }),
+  ).toMatchObject({ ok: false, verified: false, verification: { alreadyPresent: true } });
+});
+
+it.each([{ waitResult: { found: false, elapsedMs: 500 } }, { error: "Observation unavailable." }])(
+  "retains input receipts on a failed observation %j",
+  async (result) => {
+    const { run, actions } = intercept((action) => {
+      if (action === "desktop.pointer") return { operation: pendingDelivery };
+      if (action === "desktop.waitFor") return result;
+    });
+    expect(await run({ ...clickText, expectText: "Done" })).toMatchObject({
+      ok: false,
+      verified: false,
+      operation: pendingDelivery,
+    });
+    expect(actions().at(-1)).toBe("desktop.waitFor");
+    expect(actions().filter((a) => a === "desktop.pointer")).toHaveLength(1);
+  },
+);
+
+it("can wait for a condition with no effect and cancels checks when the turn ends", async () => {
+  const { run, actions, active } = intercept((action) => {
+    if (action === "desktop.waitFor") return textResult;
+    if (action === "desktop.ocr") return ocrResult([saved]);
+    if (action === "desktop.pointer") {
+      active.mockReturnValue(false);
+      return { operation: pendingDelivery };
+    }
+  });
+  expect(await run({ operation: "wait", expectText: "Saved", app: "Chrome" })).toMatchObject({
+    ok: true,
+    verification: { found: true },
+  });
+  expect(actions()).not.toContain("desktop.pointer");
+  await expect(run({ ...clickText, query: "Saved", expectText: "Done" })).rejects.toThrow(
+    /no longer active/,
+  );
+  expect(actions().at(-1)).toBe("desktop.pointer");
+});
+
+it.each([
+  { operation: "wait" },
+  { operation: "wait", expectTitle: "x", expectText: "y" },
+  { operation: "wait", expectText: "x", timeoutMs: 15001 },
+  { operation: "wait", expectApp: "Editor" },
+  { ...clickText, occurrence: 0 },
+  { ...clickText, timeoutMs: 1 },
+  { ...clickText, expectText: "  " },
+  { operation: "click_text", query: "OK", title: "Report" },
+  { operation: "find_text", query: "X", occurrence: 2 },
+])("rejects malformed targeting or verification input before any request %j", async (args) => {
+  const { run, call } = setup();
+  await expect(run(args)).rejects.toThrow(/Invalid/);
+  expect(call).not.toHaveBeenCalled();
 });
 
 it("reports screen guidance ready on macOS and unsupported on Linux", async () => {

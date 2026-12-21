@@ -1,7 +1,7 @@
 {
   "name": "bycoda-desktop",
   "private": true,
-  "version": "0.7.84",
+  "version": "0.7.85",
   "type": "module",
   "packageManager": "pnpm@12.21.0",
   "engines": {
@@ -172,6 +172,7 @@
     "cuelume": "^0.2.8",
     "dompurify": "^3.4.17",
     "es-toolkit": "^1.53.0",
+    "fflate": "0.8.3",
     "file-type": "21.3.4",
     "franc-min": "^6.2.0",
     "image-size": "^2.3.0",
@@ -230,7 +231,7 @@
     "react-scan": "^0.5.7",
     "shadcn": "^4.22.1",
     "tailwindcss": "^4.3.3",
-    "tsrs": "7.1.0-beta.tsrs4",
+    "tsrs": "7.1.0",
     "typescript": "~7.0.2",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8000",
     "vite-plus": "1.7.0",

@@ -276,7 +276,13 @@ export async function handleUsageRpc(
         );
         break;
       }
-      request.result = await readDesktopQuota(limits, { provider, accountId }, intent, maxAgeMs);
+      request.result = await readDesktopQuota(
+        limits,
+        { provider, accountId },
+        intent,
+        maxAgeMs,
+        request.params.preview === true,
+      );
       break;
     }
     case "usage.limits.read": {

@@ -63,7 +63,7 @@ export type CachePrior<T> = { value: T; etag?: string; headSha?: string; fetched
 export type CacheLoadResult<T> = { value: T; etag?: string; headSha?: string; ttlMs?: number };
 export type CacheRead<T> = {
   value: T;
-  /** The fresh read failed and this value is the cached one, at most 10 minutes old. */
+  /** An expired cached value while a fresh read is pending or has failed. */
   stale: boolean;
   fetchedAt: number;
 };
@@ -74,6 +74,8 @@ export type CacheReadInput<T> = {
   variant?: string;
   /** Skip the time to live; still joins a read already in flight. */
   fresh?: boolean;
+  /** Fall back to a cached value up to 10 minutes old on failure. Defaults to `!fresh`. */
+  allowStale?: boolean;
   /** Reads GitHub. `prior` is the last stored value with its etag, for conditional requests. */
   load: (prior: CachePrior<T> | undefined) => Promise<CacheLoadResult<T>>;
 };
@@ -108,7 +110,7 @@ export function withStale<T extends object>(read: CacheRead<T>): T & { stale?: t
 }
 
 function defaultTtl(part: CachePart, value: unknown): number {
-  if (part === "detail" && typeof value === "object" && value !== null) {
+  if ((part === "detail" || part === "snapshot") && typeof value === "object" && value !== null) {
     const state = (value as { state?: unknown }).state;
     if (state === "merged" || state === "closed") return ENDED_DETAIL_TTL_MS;
   }
@@ -159,9 +161,18 @@ export class PullRequestReadCache {
         return { value: entry.value as T, stale: false, fetchedAt: entry.fetchedAt };
     }
     // Checked after the lookup awaited: another caller may have started the read meanwhile.
-    const flight = this.inFlight.get(key);
-    if (flight) return flight as Promise<CacheRead<T>>;
-    return this.start(key, input);
+    const flight = this.inFlight.get(key) as Promise<CacheRead<T>> | undefined;
+    // Share the provider request, never another caller's permission to fall back.
+    try {
+      return await (flight ?? this.start(key, input));
+    } catch (error) {
+      if (input.allowStale ?? !input.fresh) {
+        const prior = await this.entry(key, input.part);
+        if (prior && this.now() - prior.fetchedAt <= STALE_FALLBACK_MS)
+          return { value: prior.value as T, stale: true, fetchedAt: prior.fetchedAt };
+      }
+      throw error;
+    }
   }
 
   /** Hydrates persisted keys for `refs` in one batched SQLite read to avoid N+1 link queries. */
@@ -257,6 +268,11 @@ export class PullRequestReadCache {
     this.store(cacheKey(ref, part, options.variant), part, loaded, this.now());
   }
 
+  /** Whether a read for this key is currently in flight. */
+  isInFlight(ref: PullRequestRef, part: CachePart, variant?: string): boolean {
+    return this.inFlight.has(cacheKey(ref, part, variant));
+  }
+
   /** The invalidation generation of one pull request, for `write`'s `since`. */
   generationOf(ref: PullRequestRef): number {
     return this.generation(pullRequestKey(ref));
@@ -316,25 +332,19 @@ export class PullRequestReadCache {
     const generation = this.generation(refKey);
     const promise: Promise<CacheRead<T>> = (async () => {
       const prior = await this.entry(key, input.part);
-      try {
-        const loaded = await input.load(
-          prior
-            ? {
-                value: prior.value as T,
-                etag: prior.etag,
-                headSha: prior.headSha,
-                fetchedAt: prior.fetchedAt,
-              }
-            : undefined,
-        );
-        const now = this.now();
-        if (this.generation(refKey) === generation) this.store(key, input.part, loaded, now);
-        return { value: loaded.value, stale: false, fetchedAt: now };
-      } catch (error) {
-        if (prior && this.now() - prior.fetchedAt <= STALE_FALLBACK_MS)
-          return { value: prior.value as T, stale: true, fetchedAt: prior.fetchedAt };
-        throw error;
-      }
+      const loaded = await input.load(
+        prior
+          ? {
+              value: prior.value as T,
+              etag: prior.etag,
+              headSha: prior.headSha,
+              fetchedAt: prior.fetchedAt,
+            }
+          : undefined,
+      );
+      const now = this.now();
+      if (this.generation(refKey) === generation) this.store(key, input.part, loaded, now);
+      return { value: loaded.value, stale: false, fetchedAt: now };
     })().finally(() => {
       if (this.inFlight.get(key) === promise) this.inFlight.delete(key);
     });

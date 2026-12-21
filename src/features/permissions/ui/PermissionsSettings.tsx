@@ -29,10 +29,7 @@ export function PermissionsSettings({ children }: { children?: ReactNode }) {
     permissionHelp.push(
       report.elevated
         ? t("{p0} is running as administrator.", { p0: PRODUCT_IDENTITY.displayName })
-        : t(
-            "{p0} cannot control apps running as administrator. Run the target app without elevation.",
-            { p0: PRODUCT_IDENTITY.displayName },
-          ),
+        : t("Windows asks for approval each time ByPilot clicks in an administrator window."),
     );
   }
   return (

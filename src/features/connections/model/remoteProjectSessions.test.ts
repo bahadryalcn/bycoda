@@ -181,3 +181,54 @@ it("parses a cached remote list once until its stored text changes", () => {
     localStorage.removeItem(key);
   }
 });
+
+it("reuses a fresh shared session list on project mount instead of duplicating sessions.list, while explicit refresh still forces a read", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  localStorage.clear();
+  const channel = await import("./remoteMachineChannel");
+  const subscribe = vi
+    .spyOn(channel, "subscribeRemoteMachineChannel")
+    .mockImplementation(() => () => {});
+  const machine = { id: "mac-shared", name: "MacBook", environmentId: "env-mac-shared" };
+  let listReads = 0;
+  vi.mocked(invoke).mockImplementation(async (command, input) => {
+    if (command === "remote_machines") return [machine];
+    if ((input as { method?: string } | undefined)?.method === "sessions.list") {
+      listReads++;
+      return [{ id: "s1", projectId: "shared-proj", revision: 1, status: "idle", updatedAt: 1 }];
+    }
+    return undefined;
+  });
+  recordRemoteCapabilities("env-mac-shared", ["machine.changes"]);
+  const project = rememberRemoteProject("env-mac-shared", {
+    id: "shared-proj",
+    cwd: "/shared-proj",
+    name: "shared-proj",
+  });
+  let latest!: ReturnType<typeof useRemoteProjectSessions>;
+  function View({ keyId: _keyId }: { keyId: number }) {
+    latest = useRemoteProjectSessions(project.key);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(createElement(View, { keyId: 1 })));
+    await vi.waitFor(() => expect(latest.dataState.phase).toBe("ready"));
+    expect(listReads).toBe(1);
+
+    // Remounting the project within 5 s reuses the fresh shared session list (0 extra sessions.list calls).
+    await act(async () => root.render(createElement("div")));
+    await act(async () => root.render(createElement(View, { keyId: 2 })));
+    await vi.waitFor(() => expect(latest.dataState.phase).toBe("ready"));
+    expect(listReads).toBe(1);
+
+    // Explicit refresh always forces a fresh sessions.list read.
+    await act(async () => latest.refresh());
+    await vi.waitFor(() => expect(listReads).toBe(2));
+  } finally {
+    await act(async () => root.unmount());
+    subscribe.mockRestore();
+    localStorage.clear();
+    vi.unstubAllGlobals();
+  }
+});

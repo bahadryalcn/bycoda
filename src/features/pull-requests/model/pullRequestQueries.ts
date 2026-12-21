@@ -57,6 +57,16 @@ export const REVIEW_DRAFT_SAVE_KEY = [PULL_REQUEST_QUERY_ROOT, "draftSave"] as c
 /** The Host caches GitHub and the stream says when a part changed, so reads stay fresh longer. */
 const HOST_CACHED_MS = 30_000;
 
+// A missed stream event can otherwise leave every 60 s fallback poll looking at
+// the last expired 30 s snapshot. Recheck previews within the Host's fresh window.
+function previewInterval({
+  state,
+}: {
+  state: { status: string; data?: { stale?: boolean } | null };
+}) {
+  return state.status === "success" && state.data?.stale ? HOST_CACHED_MS / 2 : false;
+}
+
 type Target = { cwd: string | undefined; ref: PullRequestRef | undefined; enabled?: boolean };
 
 /**
@@ -89,6 +99,7 @@ export function pullRequestSnapshotQuery(target: Target) {
     queryKey: [PULL_REQUEST_QUERY_ROOT, target.cwd ?? "", "snapshot", refKey(target.ref)] as const,
     queryFn: ready(target) ? () => loadPullRequestSnapshot(target.cwd, target.ref) : skipToken,
     staleTime: HOST_CACHED_MS,
+    refetchInterval: previewInterval,
   });
 }
 
@@ -102,6 +113,7 @@ export function pullRequestForBranchQuery(cwd: string | undefined, enabled = tru
     queryKey: [PULL_REQUEST_QUERY_ROOT, cwd ?? "", "forBranch", branch] as const,
     queryFn: checkout ? () => readPullRequestForBranch(checkout) : skipToken,
     staleTime: HOST_CACHED_MS,
+    refetchInterval: previewInterval,
   });
 }
 

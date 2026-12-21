@@ -68,3 +68,9 @@ export function hiddenSelection(
   const shown = new Set(visible.map((agent) => agent.id));
   return selected.filter((id) => !shown.has(id));
 }
+
+export type MembershipFilter = "all" | "assigned" | "unassigned";
+
+export function matchesMembership(filter: MembershipFilter, inTeam: boolean) {
+  return filter === "all" || (filter === "assigned") === inTeam;
+}

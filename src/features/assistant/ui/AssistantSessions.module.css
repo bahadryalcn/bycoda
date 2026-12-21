@@ -2,13 +2,26 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
-/* One column on the canvas: the supervision status row, then the job sessions. */
+/* One column on the canvas: the summary row, supervision status row, then the job sessions. */
 .layout {
   display: flex;
   flex-direction: column;
   gap: var(--ui-space-6);
   max-inline-size: 72rem;
   min-inline-size: 0;
+}
+/* Four tiles in one row, or two by two in a narrow pane; never three and an orphan. */
+.summary {
+  container-type: inline-size;
+  min-inline-size: 0;
+}
+.summary > [role="group"] {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+@container (max-width: 34rem) {
+  .summary > [role="group"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 /* Job sessions sit on the canvas; the container query below collapses rows to the panel width, not the window. */
 .panel {
@@ -17,6 +30,14 @@
   display: flex;
   flex-direction: column;
   gap: var(--ui-space-2);
+}
+.panelHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
 }
 /* Thin outline frame for the supervision status row and its enrolled conversations. */
 .frame {

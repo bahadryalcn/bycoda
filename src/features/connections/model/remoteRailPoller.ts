@@ -226,11 +226,32 @@ export function startRailPoller<T>(options: {
       else if (state.force) schedule(state, 0);
     }
   };
+  const wakeFromHidden = () => {
+    for (const state of states) {
+      if (isSuspended(state.target)) {
+        state.suspended = true;
+        clear(state);
+        continue;
+      }
+      if (!active() || state.running) continue;
+      const spent = state.settledAt === undefined ? undefined : elapsedSince(state.settledAt);
+      const due = state.failures > 0 ? delayFor(state) : RAIL_WAKE_RECHECK_MS;
+      if (spent !== undefined && spent < due) {
+        schedule(state, Math.max(0, delayFor(state) - spent));
+        continue;
+      }
+      clear(state);
+      state.force = true;
+      schedule(state, 0);
+    }
+  };
   let wasVisible = foregroundPollsVisible();
   const stopWatching = subscribeForegroundPolling((resumed) => {
     const visible = foregroundPollsVisible();
-    if (resumed) wake(!wasVisible);
-    else
+    if (resumed) {
+      if (!wasVisible) wakeFromHidden();
+      else wake(false);
+    } else
       for (const state of states) {
         if (!active()) clear(state);
         else if (!state.running) {

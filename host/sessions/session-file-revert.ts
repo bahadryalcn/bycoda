@@ -300,7 +300,9 @@ export function reverseProviderUpdate(current: string, diff: string): string {
  * Parent folders proven plain during one read-only workspace scan. A scan is one snapshot of the
  * checkout; edits, claims and reverts never pass one and check every component each time.
  */
-type ScanFolders = Map<string, Promise<void> | true>;
+type ScanFolders = Map<string, Promise<void> | true> & {
+  parents?: Map<string, Promise<string>>;
+};
 /**
  * Puts `from` at `to` without replacing anything already there. A hard link is exclusive, but
  * exFAT, FAT32 and some network or FUSE volumes refuse links; there the move is a rename after
@@ -427,6 +429,31 @@ async function image(cwd: string, path: string, scan?: ScanFolders): Promise<Ima
  * Checks every parent folder once per scan for links and nested repos without redundant `realpath` calls.
  */
 async function validateScanPath(cwd: string, path: string, scan: ScanFolders): Promise<string> {
+  // Share the full parent check (including pending checks) only within this scan.
+  // Restrict reuse to ordinary leaf names. Unusual Windows names, separators,
+  // metadata and traversal must still pass the complete path validator.
+  if (typeof path === "string" && path.length <= 4096) {
+    const slash = path.lastIndexOf("/");
+    const leaf = path.slice(slash + 1);
+    if (
+      /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(leaf) &&
+      !leaf.endsWith(".") &&
+      !/^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(leaf)
+    ) {
+      const prefix = path.slice(0, slash + 1);
+      const parents = (scan.parents ??= new Map<string, Promise<string>>());
+      let parent = parents.get(prefix);
+      if (!parent) {
+        parent = checkedScanPath(cwd, path, scan).then((abs) => abs.slice(0, -leaf.length));
+        parents.set(prefix, parent);
+      }
+      return (await parent) + leaf;
+    }
+  }
+  return checkedScanPath(cwd, path, scan);
+}
+
+async function checkedScanPath(cwd: string, path: string, scan: ScanFolders): Promise<string> {
   if (typeof path !== "string") throw new UnrevertablePathError("Invalid Git path");
   if (path.split(/[\\/]/).includes(".."))
     throw new UnrevertablePathError("Path is outside the workspace");
@@ -1087,11 +1114,23 @@ export class SessionFileRevert {
     const scan: ScanFolders = new Map();
     const attrAbort = abandoned ? new AbortController() : undefined;
     let prefetchedFiltered: Promise<Set<string>> | undefined;
+    let prefetchedSubset: Set<string> | undefined;
+    let attemptedPrefetch = false;
     const startPrefetchFiltered = (snapshot: GitWorkspaceSnapshot) => {
-      if (prefetchedFiltered) return;
+      if (attemptedPrefetch) return;
+      attemptedPrefetch = true;
       const candidates: string[] = [];
+      let estimatedBytes = 0;
       for (const path of paths) {
         const tracked = snapshot.tracked.get(path);
+        // Start Git alongside the first stats. An index size can be stale or
+        // missing, so it bounds only speculation, never the captured baseline.
+        if (tracked?.sizeHint && tracked.sizeHint <= MAX_FILE)
+          estimatedBytes += base64Length(tracked.sizeHint);
+        if (estimatedBytes > this.budget) {
+          prefetchedSubset = new Set(candidates);
+          break;
+        }
         if (tracked?.cleanCandidate && !snapshot.statusDirty.has(path)) {
           candidates.push(path);
           if (candidates.length > PARALLEL_CHECK_ATTR_LIMIT) return;
@@ -1154,15 +1193,18 @@ export class SessionFileRevert {
           for (const [path, mark] of marks) active.excluded.set(path, await mark);
         }
         if (active.complete) {
-          const filteredPaths = cleanInBudget.length
-            ? prefetchedFiltered
+          const filteredPaths =
+            cleanInBudget.length && prefetchedFiltered
               ? await prefetchedFiltered
-              : await findGitFilteredPaths(
-                  cwd,
-                  cleanInBudget.map((item) => item.path),
-                  attrAbort?.signal,
-                )
-            : new Set<string>();
+              : new Set<string>();
+          // Every actual clean candidate must have a verified attribute result.
+          if (!prefetchedFiltered || prefetchedSubset) {
+            const remaining = cleanInBudget.flatMap(({ path }) =>
+              prefetchedSubset?.has(path) ? [] : [path],
+            );
+            for (const path of await findGitFilteredPaths(cwd, remaining, attrAbort?.signal))
+              filteredPaths.add(path);
+          }
           for (const item of cleanInBudget) {
             if (filteredPaths.has(item.path)) {
               eagerInBudget.push({ path: item.path, abs: item.abs, meta: item.meta });

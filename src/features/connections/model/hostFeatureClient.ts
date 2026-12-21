@@ -155,7 +155,7 @@ function isSessionScopeRefusal(error: unknown): boolean {
  * may live under a sibling row for the exact same folder. Only resolve an alias proven to point
  * at the same folder on the same machine; never cross into a different project.
  */
-async function resolveSessionProjectId(
+export async function resolveSessionProjectId(
   cwd: string,
   machine: RemoteMachine,
   projectId: string,
@@ -356,6 +356,7 @@ const OWNER_HOST_METHOD_CAPABILITIES: Readonly<Record<string, string>> = {
   "assistant.request": "assistant.v1",
   "voice.tools.list": "voice.tools.v1",
   "voice.tools.call": "voice.tools.v1",
+  "voice.tools.cancelDesktop": "voice.tools.v1",
   "desktop.request": "desktop.control.v1",
   "desktop.helper.request": "desktop.control.v1",
   "devices.sources.list": SSH_DEVICE_SOURCES_CAPABILITY,
@@ -510,7 +511,7 @@ export async function captureVoiceToolHost(expectedEnvironmentId?: string) {
   return {
     machine,
     request: <T>(
-      method: "voice.tools.list" | "voice.tools.call",
+      method: "voice.tools.list" | "voice.tools.call" | "voice.tools.cancelDesktop",
       params: Record<string, unknown>,
     ) => hostToolRequest<T>("", "voice.tools.v1", method, params, target, machine.environmentId),
   };

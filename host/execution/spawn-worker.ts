@@ -1,0 +1,310 @@
+import { EventEmitter } from "node:events";
+import { PassThrough, Writable } from "node:stream";
+import { MessageChannel, SHARE_ENV, Worker } from "node:worker_threads";
+
+export type SpawnIdentity = {
+  executable: string;
+  manifest: string;
+  manifestPath: string;
+  fd: number;
+};
+
+export type OffloadedSpawnOptions = {
+  cwd?: string;
+  env?: NodeJS.ProcessEnv;
+  windowsHide?: boolean;
+  detached?: boolean;
+  stdin?: "pipe" | "ignore";
+  stdout?: "pipe" | "ignore";
+  stderr?: "pipe" | "drain" | "ignore";
+  killOnWorkerExit?: boolean;
+  killTreeOnKill?: boolean;
+  finishOnExit?: boolean;
+  identity?: SpawnIdentity;
+};
+
+export type SpawnLikeChild = Pick<EventEmitter, "on" | "once"> & {
+  stdin: Writable | null;
+  stdout: PassThrough | null;
+  stderr: PassThrough | null;
+  readonly exitCode: number | null;
+  readonly signalCode: NodeJS.Signals | null;
+  kill(signal?: NodeJS.Signals): boolean;
+};
+
+export type OffloadedChild = SpawnLikeChild & {
+  /** Settles after the worker has finished using the executable and its open descriptor. */
+  readonly processSpawned: Promise<void>;
+};
+
+// One private channel per child. The serving Host embeds this in its existing command worker,
+// so long-lived helpers and short probes cannot inherit each other's pipes during Windows spawn.
+export const SPAWN_WORKER_SOURCE = `
+(() => {
+  const { parentPort } = require("node:worker_threads");
+  const { spawn, execFile, execFileSync } = require("node:child_process");
+  const { lstatSync, fstatSync } = require("node:fs");
+  const children = new Set();
+  const identity = s => [s.dev, s.ino, s.mode, s.size, s.mtimeMs, s.ctimeMs].join(":");
+  const failure = error => ({ message: error.message, code: error.code, errno: error.errno, syscall: error.syscall });
+  function start({ port, file, args, options, cancelled }) {
+    let child;
+    try {
+      if (Atomics.load(cancelled, 0)) {
+        port.postMessage({ type: "close", code: null, signal: "SIGTERM" });
+        port.close();
+        return;
+      }
+      const check = options.identity;
+      if (check && (identity(lstatSync(file)) !== check.executable ||
+        identity(fstatSync(check.fd)) !== check.executable ||
+        identity(lstatSync(check.manifestPath)) !== check.manifest)) {
+        throw new Error("Provider guardian changed before launch");
+      }
+      child = spawn(file, args, {
+        cwd: options.cwd, env: options.env, shell: false,
+        windowsHide: options.windowsHide ?? true, detached: options.detached ?? false,
+        stdio: [options.stdin ?? "pipe", options.stdout ?? "pipe", options.stderr === "ignore" ? "ignore" : "pipe"],
+      });
+    } catch (error) {
+      port.postMessage({ type: "error", error: failure(error) });
+      port.postMessage({ type: "close", code: null, signal: null });
+      port.close();
+      return;
+    }
+    port.postMessage({ type: "spawned" });
+    const kill = (signal = "SIGTERM", sync = false) => {
+      if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
+      if (process.platform === "win32" && options.killTreeOnKill) {
+        const args = ["/PID", String(child.pid), "/T", "/F"];
+        try {
+          if (sync) execFileSync("taskkill", args, { windowsHide: true, stdio: "ignore", timeout: 2000 });
+          else execFile("taskkill", args, { windowsHide: true, timeout: 1500 }, () => child.kill(signal));
+          return;
+        } catch {}
+      }
+      child.kill(signal);
+    };
+    const destroyPipes = () => {
+      child.stdin?.destroy();
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+    };
+    const stop = (sync) => {
+      if (options.killOnWorkerExit ?? !options.detached) {
+        kill("SIGKILL", sync);
+        destroyPipes();
+      } else {
+        // A detached guardian retires its own job when its private input closes.
+        child.stdin?.end();
+      }
+    };
+    children.add(stop);
+    const finish = (code, signal) => {
+      if (!children.delete(stop)) return;
+      port.postMessage({ type: "close", code, signal });
+      port.close();
+    };
+    for (const stream of ["stdout", "stderr"]) {
+      if (stream === "stderr" && options.stderr === "drain") {
+        child.stderr.resume();
+        continue;
+      }
+      child[stream]?.on("data", chunk => {
+        child[stream].pause();
+        const bytes = Uint8Array.from(chunk);
+        port.postMessage({ type: "data", stream, bytes }, [bytes.buffer]);
+      });
+    }
+    child.stdin?.on("error", error => port.postMessage({ type: "stdin-error", error: failure(error) }));
+    child.on("error", error => port.postMessage({ type: "error", error: failure(error) }));
+    child.once("exit", (code, signal) => {
+      port.postMessage({ type: "exit", code, signal });
+      if (options.finishOnExit || Atomics.load(cancelled, 0)) {
+        destroyPipes();
+        finish(code, signal);
+      }
+    });
+    child.once("close", finish);
+    port.on("message", message => {
+      switch (message.type) {
+        case "write":
+          child.stdin.write(message.bytes, error => port.postMessage({ type: "written", error: error && failure(error) }));
+          break;
+        case "end": child.stdin.end(); break;
+        case "resume": child[message.stream]?.resume(); break;
+        case "destroy": child[message.stream]?.destroy(); break;
+        case "kill":
+          // A descendant can keep stdio open after the parent has already exited.
+          if (child.exitCode !== null || child.signalCode !== null) {
+            destroyPipes();
+            finish(child.exitCode, child.signalCode);
+          } else kill(message.signal);
+          break;
+      }
+    });
+    port.on("close", () => { if (children.has(stop)) stop(false); });
+  }
+  parentPort.on("message", message => {
+    if (message.type === "spawn") start(message);
+    if (message.type === "shutdown") parentPort.close();
+    if (message.type === "close") for (const stop of children) stop(false);
+  });
+  const drain = () => { for (const stop of children) stop(true); };
+  process.on("uncaughtExceptionMonitor", drain);
+  process.on("exit", drain);
+})();
+`;
+
+let servingWorker: (() => Worker) | undefined;
+let standalone: Worker | undefined;
+
+export function setSpawnWorker(getWorker?: () => Worker) {
+  servingWorker = getWorker;
+}
+
+function processWorker() {
+  if (servingWorker) return servingWorker();
+  // Native build scripts and isolated tests run without the Host command pool.
+  if (standalone) return standalone;
+  const worker = new Worker(SPAWN_WORKER_SOURCE, { eval: true, execArgv: [], env: SHARE_ENV });
+  worker.on("error", () => {
+    /* Channel closure reports failure to each caller. */
+  });
+  worker.once("exit", () => {
+    if (standalone === worker) standalone = undefined;
+  });
+  worker.unref();
+  return (standalone = worker);
+}
+
+export async function closeSpawnWorker(): Promise<void> {
+  const worker = standalone;
+  if (!worker) return;
+  standalone = undefined;
+  const exited = new Promise<void>((resolve) => worker.once("exit", () => resolve()));
+  worker.ref();
+  worker.postMessage({ type: "close" });
+  worker.postMessage({ type: "shutdown" });
+  await exited;
+}
+
+export function spawnOffMainThread(
+  file: string,
+  args: readonly string[],
+  options: OffloadedSpawnOptions = {},
+): OffloadedChild {
+  const worker = processWorker();
+  const { port1: port, port2 } = new MessageChannel();
+  const cancelled = new Int32Array(new SharedArrayBuffer(4));
+  let spawned!: () => void;
+  const processSpawned = new Promise<void>((resolve) => {
+    spawned = resolve;
+  });
+  const child = new EventEmitter();
+  let closed = false;
+  let writeCallback: ((error?: Error | null) => void) | undefined;
+  const stdin =
+    options.stdin === "ignore"
+      ? null
+      : new Writable({
+          write(chunk: Buffer, _encoding, callback) {
+            writeCallback = callback;
+            const bytes = Uint8Array.from(chunk);
+            port.postMessage({ type: "write", bytes }, [bytes.buffer]);
+          },
+          final(callback) {
+            port.postMessage({ type: "end" });
+            callback();
+          },
+        });
+  const stdout = options.stdout === "ignore" ? null : new PassThrough();
+  const stderr =
+    options.stderr === "ignore" || options.stderr === "drain" ? null : new PassThrough();
+  for (const [stream, pipe] of Object.entries({ stdin, stdout, stderr })) {
+    pipe?.on("close", () => {
+      if (!closed) port.postMessage({ type: "destroy", stream });
+    });
+  }
+  const handle = Object.assign(child, {
+    stdin,
+    stdout,
+    stderr,
+    exitCode: null as number | null,
+    signalCode: null as NodeJS.Signals | null,
+    processSpawned,
+    kill(signal: NodeJS.Signals = "SIGTERM") {
+      if (closed) return false;
+      Atomics.store(cancelled, 0, 1);
+      port.postMessage({ type: "kill", signal });
+      return handle.exitCode === null && handle.signalCode === null;
+    },
+  });
+  const finish = (code: number | null, signal: NodeJS.Signals | null) => {
+    if (closed) return;
+    closed = true;
+    spawned();
+    handle.exitCode = code;
+    handle.signalCode = signal;
+    writeCallback?.(new Error("Child process closed before write completed."));
+    writeCallback = undefined;
+    stdin?.destroy();
+    stdout?.end();
+    stderr?.end();
+    child.emit("close", code, signal);
+    port.close();
+  };
+  port.on("message", (message) => {
+    const error = message.error && Object.assign(new Error(message.error.message), message.error);
+    switch (message.type) {
+      case "spawned":
+        spawned();
+        break;
+      case "error":
+        spawned();
+        child.emit("error", error);
+        break;
+      case "stdin-error":
+        stdin?.destroy(error);
+        break;
+      case "written": {
+        const callback = writeCallback;
+        writeCallback = undefined;
+        callback?.(error);
+        break;
+      }
+      case "data": {
+        const stream = message.stream;
+        const output = stream === "stdout" ? stdout : stderr;
+        const resume = () => port.postMessage({ type: "resume", stream });
+        if (output?.write(Buffer.from(message.bytes.buffer))) resume();
+        else output?.once("drain", resume);
+        break;
+      }
+      case "exit":
+        handle.exitCode = message.code;
+        handle.signalCode = message.signal;
+        child.emit("exit", message.code, message.signal);
+        break;
+      case "close":
+        finish(message.code, message.signal);
+        break;
+    }
+  });
+  port.once("close", () => {
+    if (!closed) {
+      spawned();
+      child.emit("error", new Error("Host process worker exited"));
+      finish(null, null);
+    }
+  });
+  try {
+    worker.postMessage({ type: "spawn", file, args, options, cancelled, port: port2 }, [port2]);
+  } catch (error) {
+    closed = true;
+    port.close();
+    port2.close();
+    throw error;
+  }
+  return handle;
+}

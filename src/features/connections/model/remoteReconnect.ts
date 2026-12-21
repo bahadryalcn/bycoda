@@ -20,15 +20,18 @@ import {
   subscribeRemoteAutoReconnect,
 } from "../../settings/public/settings";
 import {
+  AUTO_RETRY_MAX_MS,
   AUTO_RETRY_STABLE_MS,
   autoRetryDelay,
   blocksSending,
   connectionOutcome,
+  HIDDEN_RETRY_LIMIT_MS,
   localizeConnectionReason,
   needsSignIn,
   shouldAutoRetry,
   shouldRetryBlocked,
   type ReconnectOutcome,
+  type RemoteConnectionStatus,
 } from "./remoteConnection";
 import { t } from "../../../shared/i18n";
 import { presentRemoteError } from "./remoteFailure";
@@ -149,6 +152,7 @@ function attempt(environmentId: string, fresh: boolean): Promise<ReconnectOutcom
       );
       if (!isCurrentConnectionAttempt(environmentId, token))
         return { ok: false, error: SUPERSEDED_CONNECTION };
+      lastAttemptAt.set(environmentId, monotonicNow());
       recordRemoteCapabilities(environmentId, host?.capabilities);
       recordFeatureHealth(environmentId, "host", true);
       setConnectionPhase(environmentId, "restoring");
@@ -159,6 +163,9 @@ function attempt(environmentId: string, fresh: boolean): Promise<ReconnectOutcom
     } catch (reason) {
       if (!isCurrentConnectionAttempt(environmentId, token))
         return { ok: false, error: SUPERSEDED_CONNECTION };
+      // Measure focus/visibility cooldown from when the dial settled, not when it began:
+      // an SSH timeout runs 11–21 s and would otherwise expire the 15 s cooldown before returning.
+      lastAttemptAt.set(environmentId, monotonicNow());
       // `startedAt` lets a deadline expiry count toward "unreachable" like any other timeout.
       recordRemoteConnection(environmentId, reason, { startedAt });
       recordFeatureHealth(environmentId, "host", false);
@@ -337,10 +344,18 @@ async function retry(environmentId: string, force: boolean) {
 }
 
 /** A focus, network or visibility re-check skips a machine attempted this recently,
- * so switching windows cannot repeat SSH logins. A machine waiting for sign-in is
- * re-checked at most this often. */
+ * so switching windows cannot repeat SSH logins. Cooldown doubles with consecutive failures
+ * up to `AUTO_RETRY_MAX_MS`, so an offline machine is not re-dialed every 15 s while working
+ * in other apps. A machine waiting for sign-in is re-checked at most every five minutes. */
 const FORCED_RECHECK_MS = 15_000;
 const SIGN_IN_RECHECK_MS = 5 * 60_000;
+
+function forcedRecheckWait(environmentId: string, status: RemoteConnectionStatus): number {
+  if (needsSignIn(status)) return SIGN_IN_RECHECK_MS;
+  const failures = retryCounts.get(environmentId) ?? 0;
+  if (failures <= 1) return FORCED_RECHECK_MS;
+  return Math.min(AUTO_RETRY_MAX_MS, FORCED_RECHECK_MS * 2 ** Math.min(8, failures - 1));
+}
 
 /** `recent` false: the network came back or the setting was turned on, so a
  * recent failed attempt says nothing; only the sign-in wait still applies. */
@@ -348,15 +363,19 @@ function retryNow(recent = true) {
   for (const [environmentId, state] of listRemoteConnections()) {
     // Skipped here, not in `retry`, so a pending scheduled retry keeps its timer.
     const last = lastAttemptAt.get(environmentId);
-    const wait = needsSignIn(state.status) ? SIGN_IN_RECHECK_MS : recent ? FORCED_RECHECK_MS : 0;
+    const wait = needsSignIn(state.status)
+      ? SIGN_IN_RECHECK_MS
+      : recent
+        ? forcedRecheckWait(environmentId, state.status)
+        : 0;
     if (last !== undefined && elapsedSince(last) < wait) continue;
     void retry(environmentId, true);
   }
 }
 const retryOnFocus = () => retryNow();
-/** The network returning or the window coming back after being hidden is new
+/** The network returning or a window returning after a long hidden pause is new
  * evidence, so the ladder starts again from its shortest wait. A plain focus
- * change is not: it re-checks once but keeps the backoff. */
+ * change or brief hide/show is not: it re-checks within its cooldown and keeps backoff. */
 function wake() {
   retryCounts.clear();
   retryNow(false);
@@ -374,10 +393,14 @@ export function startRemoteAutoRecovery(): () => void {
   if (stopRecovery) return stopRecovery;
   startNativeDisabledMachinesSync();
   const onVisibility = () => {
-    const wasHidden = hiddenSince !== undefined;
+    const previouslyHiddenAt = hiddenSince;
     hiddenSince = document.visibilityState === "hidden" ? Date.now() : undefined;
     if (hiddenSince === undefined) {
-      if (wasHidden) wake();
+      if (
+        previouslyHiddenAt !== undefined &&
+        Date.now() - previouslyHiddenAt >= HIDDEN_RETRY_LIMIT_MS
+      )
+        wake();
       else retryNow();
     }
     schedule();
@@ -403,9 +426,12 @@ export function startRemoteAutoRecovery(): () => void {
   });
   const stopTunnelWatch = watchTunnelExits();
   const stopTurnOff = subscribeMachineTurnedOff(closeTurnedOffMachine);
-  // Opening a down machine's project is new demand: dial it now instead of at the next check.
+  // Opening a down machine's project is new demand: dial it now unless an attempt just settled.
   const stopFocus = subscribeMachineFocused((environmentId) => {
-    void retry(environmentId, true);
+    const state = readRemoteConnection(environmentId);
+    const last = lastAttemptAt.get(environmentId);
+    const wait = forcedRecheckWait(environmentId, state.status);
+    if (last === undefined || elapsedSince(last) >= wait) void retry(environmentId, true);
     schedule();
   });
   const stopAppForeground = subscribeAppForeground(retryOnFocus);

@@ -579,6 +579,10 @@ fn kind_open<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error>
     deserialize_kind(d, "open")
 }
 
+fn kind_files<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    deserialize_kind(d, "files.manage")
+}
+
 fn kind_system<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     deserialize_kind(d, "system")
 }
@@ -670,6 +674,16 @@ struct DesktopPointerApproval {
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DesktopFileApproval {
+    #[serde(deserialize_with = "kind_files")]
+    kind: String,
+    request_id: String,
+    action: String,
+    details: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct DesktopOpenApproval {
     #[serde(deserialize_with = "kind_open")]
     kind: String,
@@ -702,6 +716,7 @@ enum DesktopApprovalOperation {
     Window(DesktopWindowApproval),
     Pointer(Box<DesktopPointerApproval>),
     Open(DesktopOpenApproval),
+    Files(DesktopFileApproval),
     System(DesktopSystemApproval),
 }
 
@@ -1381,6 +1396,32 @@ fn desktop_action_approval(request: &Value, now: u64) -> Result<DesktopActionApp
                 return Err("Desktop pointer settings do not match the reviewed action".into());
             }
         }
+        DesktopApprovalOperation::Files(operation) => {
+            if !plain(&operation.request_id, 200)
+                || !plain(&operation.details, 110_000)
+                || !matches!(
+                    operation.action.as_str(),
+                    "read"
+                        | "create"
+                        | "mkdir"
+                        | "copy"
+                        | "move"
+                        | "rename"
+                        | "archive"
+                        | "spreadsheet"
+                )
+            {
+                return Err("Invalid desktop file operation".into());
+            }
+            let details = serde_json::from_str::<Value>(&operation.details)
+                .map_err(|_| "Invalid desktop file details")?;
+            if !details["path"]
+                .as_str()
+                .is_some_and(|path| plain(path, 2048))
+            {
+                return Err("Missing desktop file path".into());
+            }
+        }
         DesktopApprovalOperation::Open(operation) => {
             if operation.kind != "open"
                 || !plain(&operation.request_id, 200)
@@ -1640,6 +1681,10 @@ fn desktop_action_approval(request: &Value, now: u64) -> Result<DesktopActionApp
             literal(&environment_id), subject_context, project, target_details, literal(&operation.action), details, literal(&operation.request_id), input.operation_hash,
         )
       }
+      DesktopApprovalOperation::Files(operation) => format!(
+        "Review this exact ByPilot file operation. Approval applies once.\n\nHost: {}\n{}\nProject: {}\nAction: {}\nFile details (JSON): {}\nRequest: {}\n\nOperation SHA-256: {}",
+        literal(&environment_id), subject_context, project, literal(&operation.action), operation.details, literal(&operation.request_id), input.operation_hash,
+      ),
       DesktopApprovalOperation::Open(operation) => format!(
         "Review this exact desktop open request. Approval applies once to this operation only.\n\nHost: {}\n{}\nProject: {}\nAction: OPEN — opens the reviewed file, folder or URL with the system default handler\nTarget (JSON literal): {}\nRequest: {}\n\nOperation SHA-256: {}",
         literal(&environment_id), subject_context, project, literal(&operation.target), literal(&operation.request_id), input.operation_hash,
@@ -2605,6 +2650,21 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn desktop_file_approval_binds_action_and_destination() {
+        let canonical = r#"{"kind":"files.manage","requestId":"doc-1","action":"move","details":"{\"path\":\"/tmp/report.txt\",\"destination\":\"/tmp/final.txt\"}"}"#;
+        let mut request = desktop_approval_fixture();
+        request["input"] = json!({
+            "operation": serde_json::from_str::<Value>(canonical).unwrap(),
+            "operationHash": format!("{:x}", Sha256::digest(canonical.as_bytes())),
+        });
+        let approval = desktop_action_approval(&request, 10).unwrap();
+        assert!(approval.message.contains("final.txt"));
+        assert!(approval.message.contains("move"));
+        request["input"]["operation"]["details"] = json!(r#"{"path":"/tmp/changed.txt"}"#);
+        assert!(desktop_action_approval(&request, 10).is_err());
+    }
+
     #[test]
     fn desktop_system_approval_matches_canonical_order_and_rejects_mismatched_fields() {
         let canonical_hash =

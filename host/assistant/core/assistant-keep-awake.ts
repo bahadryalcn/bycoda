@@ -1,5 +1,5 @@
-import { spawn } from "node:child_process";
 import { join } from "node:path";
+import { spawnOffMainThread } from "../../execution/spawn-worker";
 import { elapsedSince, monotonicNow } from "../../../src/shared/lib/time/timestamps";
 
 export type KeepAwakeStatus = {
@@ -15,6 +15,39 @@ export interface KeepAwakePorts {
   acquire?(signal?: AbortSignal): Promise<KeepAwakeHandle>;
   onChange?(status: KeepAwakeStatus): void;
 }
+export type KeepAwakeChild = {
+  stdin: {
+    end(): unknown;
+    destroy(): unknown;
+    on(event: "error", listener: () => void): unknown;
+  };
+  stdout: {
+    destroy(): unknown;
+    on(event: "data", listener: (data: Buffer | Uint8Array) => void): unknown;
+  };
+  stderr: {
+    resume?(): unknown;
+    destroy(): unknown;
+  };
+  once(event: "exit" | "close", listener: () => void): unknown;
+  once(event: "error", listener: (error: Error) => void): unknown;
+  kill(): unknown;
+  /** Optional hard stop when a worker-backed helper ignores kill. */
+  terminate?(): unknown;
+};
+export type KeepAwakeSpawner = (binary: string, args: string[]) => KeepAwakeChild;
+export type KeepAwakeAcquireOptions = {
+  binary?: string;
+  args?: string[];
+  startTimeoutMs?: number;
+  releaseGraceMs?: number;
+  releaseKillGraceMs?: number;
+};
+
+const START_TIMEOUT_MS = 10_000;
+const RELEASE_GRACE_MS = 3_000;
+const RELEASE_KILL_GRACE_MS = 1_500;
+
 export const WINDOWS_KEEP_AWAKE_SCRIPT = String.raw`
 $ErrorActionPreference='Stop'
 Add-Type -TypeDefinition @'
@@ -28,93 +61,188 @@ if($held -eq 0){throw 'The system-awake request was refused.'}
 try { [Console]::WriteLine('bycoda-power-ready');[Console]::Out.Flush();[Console]::ReadLine() | Out-Null }
 finally { [BycodaPowerRequest]::SetThreadExecutionState([uint32]2147483648) | Out-Null }
 `;
-function acquireNative(signal?: AbortSignal): Promise<KeepAwakeHandle> {
+
+export function spawnKeepAwakeWorker(binary: string, args: string[]): KeepAwakeChild {
+  const child = spawnOffMainThread(binary, args, {
+    windowsHide: true,
+    killTreeOnKill: true,
+    // SetThreadExecutionState ends at exit. Compiler descendants can retain the pipes.
+    finishOnExit: true,
+  });
+  return {
+    stdin: child.stdin!,
+    stdout: child.stdout!,
+    stderr: child.stderr!,
+    once: child.once.bind(child),
+    kill: () => child.kill(),
+    terminate: () => child.kill("SIGKILL"),
+  };
+}
+
+export function acquireKeepAwakeChild(
+  spawnChild: KeepAwakeSpawner,
+  signal?: AbortSignal,
+  options: KeepAwakeAcquireOptions = {},
+): Promise<KeepAwakeHandle> {
+  if (signal?.aborted) {
+    return Promise.reject(new Error("The system-awake request was stopped."));
+  }
   return new Promise((resolve, reject) => {
-    const binary = join(
-      process.env.SystemRoot ?? "C:/Windows",
-      "System32",
-      "WindowsPowerShell",
-      "v1.0",
-      "powershell.exe",
-    );
-    const child = spawn(
-      binary,
-      [
-        "-NoLogo",
-        "-NoProfile",
-        "-NonInteractive",
-        "-WindowStyle",
-        "Hidden",
-        "-Command",
-        WINDOWS_KEEP_AWAKE_SCRIPT,
-      ],
-      { windowsHide: true, shell: false, stdio: ["pipe", "pipe", "pipe"] },
-    );
+    const binary =
+      options.binary ??
+      join(
+        process.env.SystemRoot ?? "C:/Windows",
+        "System32",
+        "WindowsPowerShell",
+        "v1.0",
+        "powershell.exe",
+      );
+    const args = options.args ?? [
+      "-NoLogo",
+      "-NoProfile",
+      "-NonInteractive",
+      "-WindowStyle",
+      "Hidden",
+      "-Command",
+      WINDOWS_KEEP_AWAKE_SCRIPT,
+    ];
+    const startTimeoutMs = options.startTimeoutMs ?? START_TIMEOUT_MS;
+    const releaseGraceMs = options.releaseGraceMs ?? RELEASE_GRACE_MS;
+    const releaseKillGraceMs = options.releaseKillGraceMs ?? RELEASE_KILL_GRACE_MS;
+    const child = spawnChild(binary, args);
     let ready = false;
     let finished = false;
+    let settled = false;
     let output = "";
-    let timeout: ReturnType<typeof setTimeout>;
-    // Add-Type's compiler child inherits these pipes and can hold "close" open after the kill.
-    const abandon = (message: string) => {
-      child.kill();
-      child.stdin.destroy();
-      child.stdout.destroy();
-      child.stderr.destroy();
-      reject(new Error(message));
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    let resolveClosed!: () => void;
+    const closed = new Promise<void>((done) => {
+      resolveClosed = done;
+    });
+    const destroyPipes = () => {
+      try {
+        child.stdin.destroy();
+      } catch {
+        /* already destroyed */
+      }
+      try {
+        child.stdout.destroy();
+      } catch {
+        /* already destroyed */
+      }
+      try {
+        child.stderr.destroy();
+      } catch {
+        /* already destroyed */
+      }
     };
-    const stop = () => abandon("The system-awake request was stopped.");
-    if (signal?.aborted) stop();
-    else signal?.addEventListener("abort", stop, { once: true });
-    const closed = new Promise<void>((done) =>
-      child.once("close", () => {
-        finished = true;
-        clearTimeout(timeout);
-        signal?.removeEventListener("abort", stop);
-        done();
-        if (!ready)
-          reject(new Error("The system-awake helper exited before acknowledging its request."));
-      }),
-    );
-    child.once("error", () => {
+    const markFinished = (beforeReadyMessage?: string) => {
+      if (finished) return;
+      finished = true;
       clearTimeout(timeout);
       signal?.removeEventListener("abort", stop);
-      reject(new Error("The system-awake helper could not start."));
-    });
-    child.stdin.on("error", () => undefined);
-    child.stderr.resume();
-    child.stdout.on("data", (data: Buffer) => {
-      output += data.toString("utf8");
-      if (output.length > 1024) {
+      destroyPipes();
+      resolveClosed();
+      if (!ready && !settled) {
+        settled = true;
+        reject(
+          new Error(
+            beforeReadyMessage ??
+              "The system-awake helper exited before acknowledging its request.",
+          ),
+        );
+      }
+    };
+    // Add-Type's compiler child inherits these pipes and can hold "close" open after exit or kill.
+    const abandon = (message: string) => {
+      try {
         child.kill();
+      } catch {
+        /* already exited */
+      }
+      markFinished(message);
+    };
+    const stop = () => abandon("The system-awake request was stopped.");
+    signal?.addEventListener("abort", stop, { once: true });
+    child.once("exit", () => markFinished());
+    child.once("close", () => markFinished());
+    child.once("error", () => markFinished("The system-awake helper could not start."));
+    child.stdin.on("error", () => undefined);
+    child.stderr.resume?.();
+    let releasePromise: Promise<void> | undefined;
+    const release = () => {
+      if (releasePromise) return releasePromise;
+      releasePromise = (async () => {
+        if (finished) return;
+        try {
+          child.stdin.end();
+        } catch {
+          /* stdin already closed */
+        }
+        let forceKill: ReturnType<typeof setTimeout> | undefined;
+        let hardBound: ReturnType<typeof setTimeout> | undefined;
+        forceKill = setTimeout(() => {
+          if (finished) return;
+          try {
+            child.kill();
+          } catch {
+            /* already exited */
+          }
+          destroyPipes();
+          hardBound = setTimeout(() => {
+            if (finished) return;
+            try {
+              child.terminate?.();
+            } catch {
+              /* worker already closed */
+            }
+            markFinished();
+          }, releaseKillGraceMs);
+          hardBound.unref?.();
+        }, releaseGraceMs);
+        forceKill.unref?.();
+        try {
+          await closed;
+        } finally {
+          clearTimeout(forceKill);
+          clearTimeout(hardBound);
+          destroyPipes();
+        }
+      })();
+      return releasePromise;
+    };
+    child.stdout.on("data", (data: Buffer | Uint8Array) => {
+      if (finished) return;
+      output += Buffer.from(data).toString("utf8");
+      if (output.length > 1024) {
+        if (!ready) abandon("The system-awake helper produced unexpected output.");
+        else {
+          try {
+            child.kill();
+          } catch {
+            /* already exited */
+          }
+          markFinished();
+        }
         return;
       }
-      if (!ready && output.includes("bycoda-power-ready")) {
+      if (!ready && !settled && output.includes("bycoda-power-ready")) {
         ready = true;
+        settled = true;
         clearTimeout(timeout);
         signal?.removeEventListener("abort", stop);
-        resolve({
-          closed,
-          release: async () => {
-            if (finished) return;
-            child.stdin.end();
-            const terminate = setTimeout(() => {
-              if (!finished) child.kill();
-            }, 3000);
-            terminate.unref?.();
-            try {
-              await closed;
-            } finally {
-              clearTimeout(terminate);
-            }
-          },
-        });
+        resolve({ closed, release });
       }
     });
     timeout = setTimeout(() => {
       if (!ready) abandon("The system-awake helper did not acknowledge its request.");
-    }, 10000);
+    }, startTimeoutMs);
     timeout.unref?.();
   });
+}
+
+function acquireNative(signal?: AbortSignal): Promise<KeepAwakeHandle> {
+  return acquireKeepAwakeChild(spawnKeepAwakeWorker, signal);
 }
 /** Restart budget after an unexpected helper exit: 1s, 2s, 4s, 8s, 16s, then give up. */
 const RESTART_ATTEMPTS = 5;
@@ -196,8 +324,11 @@ export class HostAssistantKeepAwake {
     if (!this.requested || this.closing) {
       const handle = this.handle;
       if (handle) {
-        await handle.release();
-        if (this.handle === handle) this.handle = undefined;
+        try {
+          await handle.release();
+        } finally {
+          if (this.handle === handle) this.handle = undefined;
+        }
       }
       this.error = undefined;
       this.publish();
@@ -215,7 +346,7 @@ export class HostAssistantKeepAwake {
       this.handle = handle;
       this.error = undefined;
       this.failedAt = undefined;
-      void handle.closed?.then(() => {
+      const stopped = () => {
         if (this.handle === handle) {
           this.handle = undefined;
           if (this.requested && !this.closing) {
@@ -224,7 +355,8 @@ export class HostAssistantKeepAwake {
           }
           this.publish();
         }
-      });
+      };
+      if (handle.closed) void handle.closed.then(stopped, stopped);
     } catch (error) {
       this.error = error instanceof Error ? error.message : "The system-awake request failed.";
       this.failedAt = monotonicNow();

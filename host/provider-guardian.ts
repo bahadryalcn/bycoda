@@ -1,7 +1,12 @@
-import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { PassThrough, Writable } from "node:stream";
+import {
+  spawnOffMainThread,
+  type OffloadedChild,
+  type SpawnIdentity,
+} from "./execution/spawn-worker.ts";
 import type { GuardianProviderChild } from "./providers/provider-child";
 
 /** Unblock the JS guard's watchdog read after it observes its own provider exit. */
@@ -96,6 +101,8 @@ export class NativeGuardianChild extends EventEmitter implements GuardianProvide
   readonly stdin: Writable;
   readonly started: Promise<void>;
   readonly retirement: Promise<void>;
+  /** Resolves once the guardian's OS spawn finishes, keeping pre-spawn fd checks valid across the worker hop. */
+  readonly processSpawned: Promise<void>;
   private readonly startResult = deferred<void>();
   private readonly retireResult = deferred<void>();
   private readonly closedResult = deferred<void>();
@@ -115,7 +122,7 @@ export class NativeGuardianChild extends EventEmitter implements GuardianProvide
   private stopping = false;
   private stopWork?: Promise<void>;
   private readonly blockedStreams = new Set<"stdout" | "stderr">();
-  private readonly raw: ChildProcessWithoutNullStreams;
+  private readonly raw: OffloadedChild;
   private readonly beforeStart?: () => Promise<void>;
   private readonly commitStart?: () => void;
   private startupTimer: ReturnType<typeof setTimeout>;
@@ -125,6 +132,7 @@ export class NativeGuardianChild extends EventEmitter implements GuardianProvide
     launch: GuardianLaunch,
     beforeStart?: () => Promise<void>,
     commitStart?: () => void,
+    identity?: SpawnIdentity,
   ) {
     super();
     this.beforeStart = beforeStart;
@@ -133,7 +141,9 @@ export class NativeGuardianChild extends EventEmitter implements GuardianProvide
     this.retirement = this.retireResult.promise;
     // The guardian receives no provider credentials/environment in argv or env.
     // Provider environment is sent once through the private start frame.
-    this.raw = spawn(executable, ["--provider-process-guardian"], {
+    // Spawn off the Host event loop so parallel provider discovery/startup never stalls ticks on Windows.
+    this.raw = spawnOffMainThread(executable, ["--provider-process-guardian"], {
+      identity,
       cwd: launch.cwd,
       env: Object.fromEntries(
         Object.entries(process.env).filter(
@@ -142,11 +152,15 @@ export class NativeGuardianChild extends EventEmitter implements GuardianProvide
             ["SYSTEMROOT", "WINDIR", "TEMP", "TMP", "LANG", "LC_ALL"].includes(key.toUpperCase()),
         ),
       ) as NodeJS.ProcessEnv,
-      stdio: "pipe",
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "drain",
       windowsHide: true,
       // Keep the supervisor alive after Node exits so its own job can drain.
       detached: process.platform === "win32",
+      killOnWorkerExit: false,
     });
+    this.processSpawned = this.raw.processSpawned;
     this.on("error", () => {});
     this.stdin = new Writable({
       write: (chunk: Buffer, _encoding, callback) => {
@@ -163,11 +177,10 @@ export class NativeGuardianChild extends EventEmitter implements GuardianProvide
       },
     });
     this.stdin.on("error", () => {});
-    this.raw.stdin.on("error", (error) => {
+    this.raw.stdin!.on("error", (error) => {
       if (!this.terminal) this.fail(error);
     });
-    this.raw.stderr.resume();
-    this.raw.stdout.on("data", (chunk: Buffer) => {
+    this.raw.stdout!.on("data", (chunk: Buffer) => {
       try {
         this.consume(chunk, launch);
       } catch (error) {
@@ -257,7 +270,7 @@ export class NativeGuardianChild extends EventEmitter implements GuardianProvide
     if (encoded.length > MAX_FRAME_BYTES)
       return Promise.reject(new ProviderGuardianError("Guardian frame is too large."));
     return new Promise<void>((resolve, reject) => {
-      this.raw.stdin.write(encoded, (error) => (error ? reject(error) : resolve()));
+      this.raw.stdin!.write(encoded, (error) => (error ? reject(error) : resolve()));
     });
   }
 
@@ -412,7 +425,7 @@ export class NativeGuardianChild extends EventEmitter implements GuardianProvide
         pending.reject(new ProviderGuardianError("Provider closed during write."));
       if (!this.ownerId)
         this.startResult.reject(new ProviderGuardianError("Provider was not started."));
-      this.raw.stdin.end();
+      this.raw.stdin!.end();
       return;
     }
     if (!this.ownerId || frame.ownerId !== this.ownerId) throw new ProviderGuardianError();
@@ -421,10 +434,10 @@ export class NativeGuardianChild extends EventEmitter implements GuardianProvide
       const stream = frame.stream;
       if (!this[stream].write(bytes(frame.data))) {
         this.blockedStreams.add(stream);
-        this.raw.stdout.pause();
+        this.raw.stdout!.pause();
         this[stream].once("drain", () => {
           this.blockedStreams.delete(stream);
-          if (!this.blockedStreams.size) this.raw.stdout.resume();
+          if (!this.blockedStreams.size) this.raw.stdout!.resume();
         });
       }
       return;
@@ -454,7 +467,7 @@ export class NativeGuardianChild extends EventEmitter implements GuardianProvide
     for (const pending of this.writes.values()) pending.reject(error);
     // EOF asks this original guardian to stop. A timeout/crash remains unknown;
     // no PID-tree request or replacement owner is used as a substitute.
-    this.raw.stdin.end();
+    this.raw.stdin!.end();
     this.emit("error", error);
   }
 
@@ -463,6 +476,6 @@ export class NativeGuardianChild extends EventEmitter implements GuardianProvide
     this.stopping = true;
     // Keep parsing the original guardian's final receipt. A visible startup
     // deadline/cancel is not a protocol failure or a retirement proof.
-    this.raw.stdin.end();
+    this.raw.stdin!.end();
   }
 }

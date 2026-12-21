@@ -20,7 +20,10 @@ import {
 } from "./automations";
 import { automationFromHost, hostAutomationFromDraft } from "./hostAutomationClient";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", async (original) => ({
+  ...(await original<typeof import("@tauri-apps/api/core")>()),
+  invoke: vi.fn(),
+}));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 
 const draft = (patch: Partial<AutomationDraft> = {}): AutomationDraft => ({

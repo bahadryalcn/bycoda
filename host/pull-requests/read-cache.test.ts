@@ -56,13 +56,18 @@ describe("pull request read cache", () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps merged and closed details for ten minutes and honours a loader's ttl", async () => {
+  it("keeps merged and closed details and snapshots for ten minutes and honours a loader's ttl", async () => {
     const { cache, clock } = setup();
     const detail = vi.fn(async () => ({ value: { state: "merged" } }));
     await cache.read({ ref, part: "detail", load: detail });
     clock.now += ENDED_DETAIL_TTL_MS - 1;
     await cache.read({ ref, part: "detail", load: detail });
     expect(detail).toHaveBeenCalledTimes(1);
+    const snapshot = vi.fn(async () => ({ value: { state: "closed" } }));
+    await cache.read({ ref: other, part: "snapshot", load: snapshot });
+    clock.now += ENDED_DETAIL_TTL_MS - 1;
+    await cache.read({ ref: other, part: "snapshot", load: snapshot });
+    expect(snapshot).toHaveBeenCalledTimes(1);
     const log = vi.fn(async () => ({ value: "done", ttlMs: 3_600_000 }));
     await cache.read({ ref, part: "log", variant: "42", load: log });
     clock.now += 3_599_000;
@@ -74,14 +79,17 @@ describe("pull request read cache", () => {
     const { cache } = setup();
     const gate = deferred<{ value: number }>();
     const load = vi.fn(() => gate.promise);
+    expect(cache.isInFlight(ref, "checks")).toBe(false);
     const first = cache.read({ ref, part: "checks", load });
     const second = cache.read({ ref, part: "checks", load });
     const fresh = cache.read({ ref, part: "checks", fresh: true, load });
     await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+    expect(cache.isInFlight(ref, "checks")).toBe(true);
     gate.resolve({ value: 3 });
     expect((await Promise.all([first, second, fresh])).map((read) => read.value)).toEqual([
       3, 3, 3,
     ]);
+    expect(cache.isInFlight(ref, "checks")).toBe(false);
     expect(load).toHaveBeenCalledTimes(1);
   });
 
@@ -94,7 +102,22 @@ describe("pull request read cache", () => {
     expect((await cache.read({ ref, part: "activity", fresh: true, load })).value).toBe(2);
   });
 
-  it("answers a failed read with a value up to ten minutes old, marked stale", async () => {
+  it("shares one request but never reports a stale fallback to a fresh caller", async () => {
+    const { cache, clock } = setup();
+    await cache.read({ ref, part: "snapshot", load: async () => ({ value: 1 }) });
+    clock.now += 60_000;
+    const gate = deferred<{ value: number }>();
+    const load = vi.fn(() => gate.promise);
+    const ordinary = cache.read({ ref, part: "snapshot", load });
+    await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+    const fresh = cache.read({ ref, part: "snapshot", fresh: true, load });
+    gate.reject(new Error("offline"));
+    await expect(fresh).rejects.toThrow("offline");
+    await expect(ordinary).resolves.toMatchObject({ value: 1, stale: true });
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers a failed read with a value up to ten minutes old, marked stale, unless fresh", async () => {
     const { cache, clock } = setup();
     await cache.read({ ref, part: "snapshot", load: async () => ({ value: { title: "a" } }) });
     clock.now += STALE_FALLBACK_MS;
@@ -104,6 +127,12 @@ describe("pull request read cache", () => {
     const read = await cache.read({ ref, part: "snapshot", load: failing });
     expect(read).toMatchObject({ stale: true, value: { title: "a" } });
     expect(withStale(read)).toEqual({ title: "a", stale: true });
+    await expect(cache.read({ ref, part: "snapshot", fresh: true, load: failing })).rejects.toThrow(
+      "PULL_REQUEST_NETWORK",
+    );
+    await expect(
+      cache.read({ ref, part: "snapshot", allowStale: false, load: failing }),
+    ).rejects.toThrow("PULL_REQUEST_NETWORK");
     clock.now += 1;
     await expect(cache.read({ ref, part: "snapshot", load: failing })).rejects.toThrow(
       "PULL_REQUEST_NETWORK",

@@ -10,7 +10,7 @@ const { remoteRequest, remoteMachineFor, invokeLocal } = vi.hoisted(() => ({
   ),
 }));
 vi.mock("./connections", () => ({ remoteRequest, remoteMachineFor }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeLocal }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeLocal, isTauri: () => false }));
 
 import { WORKSPACE_COMMANDS } from "../../../../host/workspaces/workspace-commands";
 import { GIT_ACTION_COMMANDS } from "../../../../host/git/git-actions";
@@ -21,6 +21,7 @@ import {
   deleteSkill,
   importSkill,
   listDir,
+  findRemoteIgnoredFile,
   browseDirectory,
   listClaudeCommands,
   readBinaryFile,
@@ -102,6 +103,29 @@ it("runs the same file command on the machine with host paths", async () => {
     command: "list_dir",
     args: { path: "/home/me/repo" },
   });
+});
+
+it("routes one ignored file lookup and restores the owning machine path", async () => {
+  remoteRequest.mockResolvedValue("/home/repo/out/a.png");
+  expect(await findRemoteIgnoredFile("remote://env/home/repo", "a.png")).toBe(
+    "remote://env/home/repo/out/a.png",
+  );
+  expect(remoteRequest).toHaveBeenCalledTimes(1);
+  expect(remoteRequest).toHaveBeenCalledWith("machine", "workspace.run", {
+    command: "find_ignored_file",
+    args: { cwd: "/home/repo", hint: "a.png" },
+  });
+  expect(invokeLocal).not.toHaveBeenCalled();
+});
+
+it("distinguishes an older Host from a miss or an interrupted file lookup", async () => {
+  const find = () => findRemoteIgnoredFile("remote://env/home/repo", "a.png");
+  remoteRequest.mockRejectedValueOnce(new Error("Unsupported workspace command"));
+  await expect(find()).resolves.toBeUndefined();
+  remoteRequest.mockResolvedValueOnce(null);
+  await expect(find()).resolves.toBeNull();
+  remoteRequest.mockRejectedValueOnce(new Error("Disconnected"));
+  await expect(find()).rejects.toThrow("Disconnected");
 });
 
 it("routes Windows folders outside projects to metadata browsing on their owning machine", async () => {

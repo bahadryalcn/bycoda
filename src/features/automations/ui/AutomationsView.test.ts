@@ -10,6 +10,7 @@ import {
 } from "../model/automations";
 import * as hostAutomationClient from "../model/hostAutomationClient";
 import { AutomationsView as RawAutomationsView } from "./AutomationsView";
+import { AutomationInspector } from "./AutomationInspector";
 import { EventTriggerSentence } from "./TriggerEditor";
 import { TRIGGER_EVENTS } from "../model/automationTriggerCatalog";
 import { withQueryClient } from "../../../../tests/browser/support/queryTest";
@@ -332,7 +333,6 @@ it("parks assistant navigation behind an unsaved draft and owner filters, then r
     token: 1,
   };
   {
-    // A long list is what offers the filter.
     await renderControlEditor({}, 7);
     fake.rows = [hostRow, ...fake.rows];
     const name = container.querySelector<HTMLInputElement>('[aria-label="Automation name"]')!;
@@ -632,7 +632,7 @@ it("has no label field on triggers that are not about labels", async () => {
   expect(container.textContent).toContain("Issue reopened");
 });
 
-/** `fillers` adds that many other local automations so the list is long enough to be filtered. */
+/** `fillers` adds that many other local automations to the collection. */
 async function renderControlEditor(overrides: Partial<Automation> = {}, fillers = 0) {
   const automation = hostRow(overrides);
   const others: Automation[] = Array.from({ length: fillers }, (_, index) => ({
@@ -664,9 +664,10 @@ async function changeInput(input: HTMLInputElement, value: string) {
   });
 }
 
-it("offers the filter only once the list is long enough to need it", async () => {
+it("offers filters and all four status tiles for one automation", async () => {
   await renderControlEditor();
-  expect(container.querySelector('[aria-label="Filter automations"]')).toBeNull();
+  expect(container.querySelector('[aria-label="Filter automations"]')).not.toBeNull();
+  expect(container.querySelectorAll("[data-automation-overview] button")).toHaveLength(4);
 });
 
 it("opens the collection before a detail on a narrow pane", async () => {
@@ -1115,6 +1116,51 @@ it("keeps event runs distinct from the current time schedule without event metad
   expect(row?.textContent).not.toContain("Scheduled");
 });
 
+it("keeps inspector errors behind Details and distinguishes empty history", async () => {
+  const Inspector = withQueryClient(AutomationInspector);
+  const automation = hostRow();
+  const renderHistory = async (selectedRuns: AutomationRun[], selectedRunsError?: string) =>
+    act(async () =>
+      root.render(
+        createElement(Inspector, {
+          automation,
+          projectLabel: "Project",
+          isSelected: true,
+          selectedRuns,
+          selectedRunsError,
+          queryVisible: true,
+          running: false,
+          disabled: false,
+          hasDraft: false,
+          onClose: vi.fn(),
+          onRun: vi.fn(),
+          onEdit: vi.fn(),
+        }),
+      ),
+    );
+  await renderHistory([]);
+  expect(document.body.textContent).toContain("This automation has not run yet.");
+  await renderHistory([], "History unavailable");
+  expect(document.body.textContent).toContain("Could not load recent runs.");
+  expect(document.body.textContent).not.toContain("This automation has not run yet.");
+  await renderHistory([
+    {
+      id: "failed",
+      automationId: automation.id,
+      trigger: "scheduled",
+      scheduledFor: 1000,
+      createdAt: 1000,
+      status: "failed",
+      error: "Transport failure",
+    },
+  ]);
+  expect(document.body.textContent).not.toContain("Transport failure");
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('[aria-label="Details: Failed"]')!.click(),
+  );
+  expect(document.body.textContent).toContain("Transport failure");
+});
+
 it("keeps a failed run's full error outside its disabled session button", async () => {
   const error = "Complete failure detail. ".repeat(80);
   await openHistory("Failed history", [
@@ -1162,4 +1208,24 @@ it("leaves running again to Run now: a failed row has no second Retry", async ()
     Array.from(row.querySelectorAll("button")).some((node) => node.textContent?.trim() === "Retry"),
   ).toBe(false);
   expect(row.textContent).toContain("Failed");
+});
+
+it("jumps to a matching automation from the command dialog", async () => {
+  await renderControlEditor({}, 1);
+  await act(async () => {
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "k", ctrlKey: true, cancelable: true }),
+    );
+  });
+  const search = document.querySelector<HTMLInputElement>(
+    "[data-automation-command-dialog] input",
+  )!;
+  await changeInput(search, "Filler 0");
+  await act(async () => {
+    search.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
+  });
+  expect(document.querySelector("[data-automation-command-dialog]")).toBeNull();
+  expect(shownName()).toBe("Filler 0");
 });

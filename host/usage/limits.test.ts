@@ -95,6 +95,43 @@ it("normalises reset timestamps", () => {
 
 beforeEach(clearLimitsCache);
 
+it("lets the desktop show an expired window during a slow automatic probe without replaying it", async () => {
+  const seed = {
+    status: "ok" as const,
+    limits: parseClaudeUsage({ seven_day: { utilization: 41 } }),
+  };
+  const delayed = Promise.withResolvers<typeof seed>();
+  const fetchAccount = vi.fn().mockResolvedValueOnce(seed).mockReturnValueOnce(delayed.promise);
+  let now = NOW;
+  const deps = {
+    environmentId: "preview",
+    accounts: async () => ({}),
+    fetchAccount,
+    now: () => now,
+  };
+  const target = { provider: "claude" as const, accountId: "default" };
+  await readDesktopQuota(deps, target, "read", 60_000);
+  now += 60_000;
+  const preview = readDesktopQuota(deps, target, "read", 60_000, true);
+  const settled = readDesktopQuota(deps, target, "read", 60_000);
+  try {
+    // A preview is already available in this turn, while the provider is still blocked.
+    await expect(Promise.race([preview, Promise.resolve("still waiting")])).resolves.toMatchObject({
+      status: "fetching",
+      updatedAt: NOW,
+      weekly: { usedPercent: 41 },
+    });
+  } finally {
+    delayed.resolve({ ...seed, limits: parseClaudeUsage({ seven_day: { utilization: 52 } }) });
+  }
+  await expect(settled).resolves.toMatchObject({
+    status: "ok",
+    updatedAt: now,
+    weekly: { usedPercent: 52 },
+  });
+  expect(fetchAccount).toHaveBeenCalledTimes(2);
+});
+
 it("serves fresh ordinary reads during refresh and coalesces expired reads", async () => {
   const seed = {
     status: "ok" as const,

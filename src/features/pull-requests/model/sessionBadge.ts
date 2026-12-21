@@ -22,6 +22,7 @@ export type SessionPullRequestSummary = {
   state?: PullRequestSnapshot["state"];
   isDraft?: boolean;
   checks?: ChecksSummary;
+  stale?: boolean;
   source: SessionPullRequestLink["source"];
   watching: boolean;
   /** The watch keeps the session waiting (composer line and wake source). */
@@ -37,7 +38,12 @@ export function linkSummary(link: SessionPullRequestLink): SessionPullRequestSum
     number: link.ref.number,
     url: link.url,
     ...(snapshot
-      ? { state: snapshot.state, isDraft: snapshot.isDraft, checks: snapshot.checks }
+      ? {
+          state: snapshot.state,
+          isDraft: snapshot.isDraft,
+          checks: snapshot.checks,
+          ...(snapshot.stale ? { stale: true } : {}),
+        }
       : {}),
     source: link.source,
     watching: !!link.watch,

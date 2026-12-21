@@ -7,6 +7,30 @@
   inline-size: 100%;
   min-inline-size: 0;
 }
+.trendBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
+}
+.trendHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
+}
+.categories {
+  min-inline-size: 0;
+}
+.list {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  gap: var(--ui-space-4);
+  min-inline-size: 0;
+}
 .day {
   display: grid;
   gap: var(--ui-space-2);

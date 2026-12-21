@@ -10,10 +10,20 @@ import type { z } from "zod";
 export type SetupCatalog = Pick<z.infer<typeof ModelsListResultSchema>, "models"> &
   Partial<Pick<z.infer<typeof ModelsListResultSchema>, "errors" | "pending">>;
 
-export const setupCatalogQuery = (machineId: string) => ({
-  queryKey: ["model-routing-setup-catalog", machineId] as const,
+// A partial result can populate the editor, but must not satisfy a setup action.
+export const setupCatalogQuery = (
+  machineId: string,
+  mode: "progressive" | "complete" = "complete",
+) => ({
+  queryKey: ["model-routing-setup-catalog", machineId, mode] as const,
   queryFn: async (): Promise<SetupCatalog> =>
-    ModelsListResultSchema.parse(await remoteRequest(machineId, "models.list", {})),
+    ModelsListResultSchema.parse(
+      await remoteRequest(
+        machineId,
+        "models.list",
+        mode === "progressive" ? { progressive: true } : {},
+      ),
+    ),
   retry: false as const,
   staleTime: 30_000,
 });

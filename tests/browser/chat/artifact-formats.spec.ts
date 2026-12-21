@@ -727,6 +727,34 @@ for (const { theme, width } of themeByWidth([800, 1280]))
   });
 
 for (const { theme, width } of themeByWidth([800, 1280]))
+  test(`stale pull request status in the link and preview ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 480 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/tests/browser/chat/artifact-formats.html?stale-pull-request");
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    const chip = page.locator('[data-github-work-item-chip="pr"]');
+    await expect(chip.locator("[data-pr-stale]")).toHaveText("Out of date");
+    await chip.focus();
+    const card = page.locator("[data-hover-card]");
+    await expect(card).toContainText("Fixture review");
+    await expect(card.locator("[data-pr-stale]")).toBeVisible();
+    await expect(card.locator("[data-pr-checks]")).toContainText("1/1");
+    for (const appearance of [theme, theme === "light" ? "dark" : "light"]) {
+      await page.evaluate(
+        (light) => document.documentElement.classList.toggle("theme-light", light),
+        appearance === "light",
+      );
+      await page.screenshot({
+        animations: "disabled",
+        path: `temp/verification/perf-1220/pr-${appearance}-${width}.png`,
+      });
+    }
+  });
+
+for (const { theme, width } of themeByWidth([800, 1280]))
   test(`shared work item chip interaction ${theme} ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await page.emulateMedia({ reducedMotion: "reduce" });

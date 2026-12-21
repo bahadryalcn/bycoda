@@ -7,7 +7,7 @@ import { StatusText } from "../../../shared/ui/StatusText";
 import { Switch } from "../../../shared/ui/Switch";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
-import { Pencil, Play } from "../../../shared/ui/icons";
+import { Eye, Pencil, Play } from "../../../shared/ui/icons";
 import { Text } from "../../../shared/ui/Text";
 import { projectKey, projectName } from "../../../shared/lib/paths";
 import { formatGithubRelativeTime } from "../../../shared/i18n/format";
@@ -35,6 +35,7 @@ export function AutomationList({
   isDisabled,
   runningId,
   dirtyId,
+  onInspect,
   onSelect,
   onEdit,
   onToggle,
@@ -51,6 +52,7 @@ export function AutomationList({
   isDisabled: (automation: Automation) => boolean;
   runningId: string | null;
   dirtyId: string | null;
+  onInspect: (automation: Automation) => void;
   onSelect: (automation: Automation) => void;
   onEdit: (automation: Automation) => void;
   onToggle: (automation: Automation, enabled: boolean) => void;
@@ -111,6 +113,7 @@ export function AutomationList({
                   anotherRunPending={runningId !== null}
                   hasDraft={automationKey(automation) === dirtyId}
                   labels={groupLabels}
+                  onInspect={() => onInspect(automation)}
                   onSelect={() => onSelect(automation)}
                   onEdit={() => onEdit(automation)}
                   onToggle={(enabled) => onToggle(automation, enabled)}
@@ -135,6 +138,7 @@ function AutomationCard({
   automation,
   active,
   labels,
+  onInspect,
   onSelect,
   onEdit,
   onToggle,
@@ -148,6 +152,7 @@ function AutomationCard({
   automation: Automation;
   active: boolean;
   labels: Record<string, string>;
+  onInspect: () => void;
   onSelect: () => void;
   onEdit: () => void;
   onToggle: (enabled: boolean) => void;
@@ -205,7 +210,10 @@ function AutomationCard({
     <StatusText tone="needs-you" wrap>
       {t("Needs input")}
     </StatusText>
-  ) : status === "failed" || status === "running" || status === "pending" ? (
+  ) : status === "skipped" ||
+    status === "failed" ||
+    status === "running" ||
+    status === "pending" ? (
     <RunStatusPill status={status} />
   ) : null;
   return (
@@ -247,10 +255,21 @@ function AutomationCard({
         </span>
       </Button>
       <div className="automation-list-row-actions">
+        {active && (
+          <Button
+            iconOnly
+            size="xs"
+            variant="ghost"
+            label={t("Inspect {p0}", { p0: automation.name })}
+            startIcon={<Eye className="icon-sm" />}
+            onClick={onInspect}
+          />
+        )}
         {/* The open detail owns edit and run while both panes are visible. */}
         <span className={active ? "contents @min-[640px]/automations:hidden" : "contents"}>
           <Button
             iconOnly
+            size="xs"
             label={t("Edit {p0}", { p0: automation.name })}
             variant="ghost"
             startIcon={<Pencil className="icon-sm" />}
@@ -258,6 +277,7 @@ function AutomationCard({
           />
           <Button
             iconOnly
+            size="xs"
             label={t("Run {p0}", { p0: automation.name })}
             tooltip={t("Run now")}
             variant="ghost"

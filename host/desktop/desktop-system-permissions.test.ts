@@ -89,7 +89,7 @@ it.each([
   );
   expect(error.code).toBe("target-elevated");
   expect(error.message).toBe(
-    "This window runs as administrator. Windows blocks other apps from controlling it unless bycoda also runs as administrator.",
+    "This window may be running as administrator. ByPilot can request Windows approval for one desktop.pointer click with target=window, app and windowId.",
   );
 });
 

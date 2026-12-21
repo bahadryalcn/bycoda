@@ -1,6 +1,6 @@
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text, textAttributes } from "../../../shared/ui/Text";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { AssistantMemory } from "../../../shared/model/host-contracts/assistant";
 import { t } from "../../../shared/i18n";
 import { ActionHost, InlineAction } from "../../../shared/ui/ActionHost";
@@ -12,6 +12,7 @@ import { Heading } from "../../../shared/ui/Heading";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { SearchInput } from "../../../shared/ui/SearchInput";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
+import { SubTabs } from "../../../shared/ui/SubTabs";
 import { Switch } from "../../../shared/ui/Switch";
 import { Timestamp } from "../../../shared/ui/Timestamp";
 import { Pencil, Plus, Trash2 } from "../../../shared/ui/icons";
@@ -33,6 +34,7 @@ type Props = {
 };
 
 const GROUPS = ["rule", "profile", "fact"] as const;
+type MemoryCategoryFilter = "all" | (typeof GROUPS)[number];
 
 /** The translated group title; call it while rendering. */
 function groupLabel(kind: (typeof GROUPS)[number]): string {
@@ -51,6 +53,18 @@ const RULE_LIMIT_NOTICE = 30;
 
 /** Memory owns its readable collection; mutations retain the Room's Host and receipts. */
 export function AssistantMemoryPanel(props: Props) {
+  const [category, setCategory] = useState<MemoryCategoryFilter>("all");
+  const [activeOnly, setActiveOnly] = useState(false);
+
+  const hasInactive = props.entries.some((entry) => entry.active === false);
+  const filterActiveOnly = activeOnly && hasInactive;
+  const baseEntries = filterActiveOnly
+    ? props.entries.filter((entry) => entry.active)
+    : props.entries;
+  const visibleGroups = category === "all" ? GROUPS : ([category] as const);
+  const visibleEntries =
+    category === "all" ? baseEntries : baseEntries.filter((entry) => entry.kind === category);
+
   return (
     <div className={styles.panel}>
       <header className={styles.header}>
@@ -79,6 +93,35 @@ export function AssistantMemoryPanel(props: Props) {
           {t("Add memory")}
         </Button>
       </header>
+      {props.entries.length > 0 && (
+        <div className={styles.filters}>
+          <SubTabs
+            id="memory-category"
+            label={t("Memory categories")}
+            wrap
+            value={category}
+            onValueChange={setCategory}
+            items={[
+              { value: "all", label: t("All") },
+              ...GROUPS.map((kind) => ({
+                value: kind,
+                label: groupLabel(kind),
+                count: baseEntries.filter((entry) => entry.kind === kind).length,
+              })),
+            ]}
+          />
+          {hasInactive && (
+            <Switch
+              className={styles.activeToggle}
+              label={t("Active only")}
+              labelPosition="start"
+              labelText={{ size: "caption", tone: "secondary" }}
+              checked={activeOnly}
+              onCheckedChange={setActiveOnly}
+            />
+          )}
+        </div>
+      )}
       <LiveText className="sr-only" text={props.searching ? t("Loading…") : ""} />
       {props.searchError && (
         <InlineError details={props.searchError}>{t("Could not search memory.")}</InlineError>
@@ -95,8 +138,24 @@ export function AssistantMemoryPanel(props: Props) {
           }
         />
       )}
-      {GROUPS.map((kind) => {
-        const entries = props.entries.filter((entry) => entry.kind === kind);
+      {!props.searching &&
+        !props.searchError &&
+        props.entries.length > 0 &&
+        visibleEntries.length === 0 && (
+          <EmptyState
+            context="panel"
+            kind="filtered"
+            title={t("No results")}
+            description={t("Try a different search or reset the filters.")}
+            resetLabel={t("Reset")}
+            onReset={() => {
+              setCategory("all");
+              setActiveOnly(false);
+            }}
+          />
+        )}
+      {visibleGroups.map((kind) => {
+        const entries = visibleEntries.filter((entry) => entry.kind === kind);
         if (!entries.length) return null;
         return (
           <section key={kind} className={styles.group} aria-label={groupLabel(kind)}>

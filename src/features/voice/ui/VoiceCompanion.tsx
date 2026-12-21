@@ -81,7 +81,7 @@ import {
   markAcceptedVoiceSpeech,
 } from "../model/voicePresence";
 import { voiceSleepRequested } from "../model/voiceWakePhrase";
-import { shouldSilentlyAcknowledgeVoice, shouldWaitForVoice } from "../model/voiceSpeechPolicy";
+import { shouldSilentlyAcknowledgeVoice, voicePauseKind } from "../model/voiceSpeechPolicy";
 import {
   directVoiceCommand,
   shouldSpeakVoiceUpdate,
@@ -1297,6 +1297,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   const narrationClosure = useRef<Promise<void>>(Promise.resolve());
   const retirementKeys = useRef(new Map<RealtimeVoice | LocalVoice, Set<string>>());
   function closeVoiceRuntime() {
+    controller.current?.interruptDesktop();
     screenGuide.current?.dispose();
     screenGuide.current = undefined;
     stopLocalLine();
@@ -2735,7 +2736,9 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       queueMicrotask(() => stopTo("ready"));
       return true;
     }
-    if (shouldWaitForVoice(text)) {
+    const pause = voicePauseKind(text);
+    if (pause) {
+      if (pause === "stop") controller.current?.interruptDesktop();
       markAdmittedSpeech();
       if (!pendingChoice.current && !pendingJobs.current) {
         sequence.current++;

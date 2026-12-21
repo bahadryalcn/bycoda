@@ -41,7 +41,6 @@ try:
     # GPU runtime; it replaces only a stock small/base/tiny model.
     stock = not config.get('whisperExact') and (model_name != 'custom' or re.search(r'whisper-(small|base|tiny)', model_path.replace(os.sep, '/')))
     owned_turbo = os.path.join(os.path.expanduser('~'), '.bycoda', 'voice', 'models', 'whisper-large-v3-turbo')
-    turbo = (cached(None, owned_turbo) or cached('mobiuslabsgmbh/faster-whisper-large-v3-turbo')) if stock else None
     try:
         # The owner's CPU choice keeps recognition off the GPU entirely.
         if config.get('device') == 'cpu':
@@ -49,6 +48,7 @@ try:
         import ctranslate2, inspect
         if not ctranslate2.get_cuda_device_count():
             raise RuntimeError('no-cuda')
+        turbo = (cached(None, owned_turbo) or cached('mobiuslabsgmbh/faster-whisper-large-v3-turbo')) if stock else None
         model = WhisperModel(turbo or model_path, device='cuda', compute_type='float16', local_files_only=True)
         # Test runtime DLL availability now, before the microphone opens.
         # A single one-token decode exercises encoder+decoder CUDA/cuDNN DLLs

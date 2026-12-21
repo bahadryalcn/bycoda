@@ -138,6 +138,25 @@ it("routes real owner voice RPCs through scoped tools without leaking or retaini
     });
     expect(released.error).toBeUndefined();
     const sibling = await server.conversationAccess.issueSessionGrant(created.sessionId!);
+    const interrupt = { ...target, action: "desktop.waitFor", requestId: "cancel-before-start" };
+    expect((await call("voice.tools.cancelDesktop", interrupt, sibling.token)).error).toBeTruthy();
+    expect(
+      (await call("voice.tools.cancelDesktop", { ...interrupt, action: "notes.create" })).error,
+    ).toBeTruthy();
+    expect(
+      (await call("voice.tools.cancelDesktop", { ...interrupt, input: { text: "unexpected" } }))
+        .error,
+    ).toBeTruthy();
+    expect((await call("voice.tools.cancelDesktop", interrupt)).result).toEqual({ matched: false });
+    expect(
+      (
+        await call("voice.tools.call", {
+          ...interrupt,
+          family: "conversation",
+          input: { kind: "window", title: "Waiting", timeoutMs: 1000 },
+        })
+      ).error,
+    ).toMatch(/interrupted before dispatch/);
     const attemptedEscalation = await call(
       "voice.tools.list",
       { projectId: project.id },

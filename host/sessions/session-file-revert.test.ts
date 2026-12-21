@@ -17,6 +17,7 @@ import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 import { HostCheckpoints } from "../checkpoints/checkpoints";
 import { hostGitExec } from "../git/git-exec-pool";
 import {
+  type FileRevertBeginReuse,
   MAX_NON_GIT_SCAN_FILES,
   reverseProviderUpdate,
   SessionFileRevert,
@@ -79,6 +80,28 @@ async function fixture(gitRepo = true) {
   };
 }
 describe("session message file revert", () => {
+  it("rechecks shared parents after a tracked folder becomes a nested repository", async () => {
+    const f = await fixture();
+    const history = new SessionFileRevert(join(f.root, "history"));
+    const paths = ["dir/a.txt", "dir/b.txt"];
+    await mkdir(join(f.cwd, "dir"));
+    for (const path of paths) await f.write(path, "initial");
+    await f.git("add", "dir");
+    await f.git("commit", "-qm", "siblings");
+    for (const path of paths) await f.write(path, path);
+    const first: FileRevertBeginReuse = {};
+    await history.begin("first", f.cwd, "one", "one", undefined, { reuseOut: first });
+    for (const path of paths)
+      expect(first.baseline?.get(path)?.raw).toBe(Buffer.from(path).toString("base64"));
+
+    await f.git("init", "-q", "dir");
+    await f.write("a.txt", "still visible");
+    const second: FileRevertBeginReuse = {};
+    await history.begin("second", f.cwd, "two", "two", undefined, { reuseOut: second });
+    expect(second.baseline?.has("a.txt")).toBe(true);
+    for (const path of paths) expect(second.baseline?.has(path)).toBe(false);
+  });
+
   it.each([false, true])(
     "never captures or reverts the Host's own database files inside a workspace (git: %s)",
     async (gitRepo) => {

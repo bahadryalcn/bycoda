@@ -1,3 +1,4 @@
+import { CrewsRunList } from "./CrewsRunList";
 import { Text } from "../../../../shared/ui/Text";
 import { useMemo, useRef, useState } from "react";
 import { t } from "../../../../shared/i18n";
@@ -83,9 +84,7 @@ export function CrewTeamItem({
       {crewRunTitle(single)}
     </Button>
   ) : runs.length > 1 ? (
-    <Text size="caption" tone="muted">
-      {t("{p0} ongoing", { p0: runs.length })}
-    </Text>
+    <CrewsRunList runs={runs} onOpenRun={onOpenRun} />
   ) : null;
   return (
     <Surface

@@ -1,16 +1,17 @@
-import { useId, type ReactNode } from "react";
+import { useId, type ReactNode, type Ref } from "react";
 import { Heading } from "../../../shared/ui/Heading";
 import { Surface } from "../../../shared/ui/Surface";
-import { Text } from "../../../shared/ui/Text";
 
-/** One titled card of the Live streaming page; `step` numbers the setup order. */
+/** One titled card of the Live streaming page. */
 export function LiveSection({
-  step,
+  id,
+  sectionRef,
   title,
   status,
   children,
 }: {
-  step?: number;
+  id?: string;
+  sectionRef?: Ref<HTMLElement>;
   title: string;
   /** Quiet state shown at the end of the title row. */
   status?: ReactNode;
@@ -19,18 +20,17 @@ export function LiveSection({
   const titleId = useId();
   return (
     <Surface
+      id={id}
+      ref={sectionRef}
       as="section"
       variant="card"
       padding="md"
+      tabIndex={sectionRef ? -1 : undefined}
+      focusRing={sectionRef ? "inset" : undefined}
       aria-labelledby={titleId}
       className="flex min-w-0 flex-col gap-3"
     >
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-        {step ? (
-          <Text size="caption" tone="secondary" className="tabular-nums" aria-hidden="true">
-            {step}
-          </Text>
-        ) : null}
         <Heading id={titleId} size="section">
           {title}
         </Heading>

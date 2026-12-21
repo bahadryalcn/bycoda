@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
+import { DesktopControlResponseSchema } from "../../src/shared/model/host-contracts/desktop-control";
 import {
   ByPilotWindowsWorker,
   computeSnapBounds,
@@ -277,6 +278,28 @@ describe("filterOcrMatches", () => {
       "myC++lib",
     ]);
     expect(filterOcrMatches(boxes, "şifre").map((b) => b.text)).toEqual(["Şifre", "Şifre gir"]);
+  });
+
+  it("matches Turkish diacritics insensitively across dotted/dotless I and accented letters", () => {
+    const boxes: ByPilotOcrBox[] = [
+      { text: "Müşteri:", x: 0.1, y: 0.2, width: 0.1, height: 0.03 },
+      { text: "NOT KAYDEDİLDİ", x: 0.2, y: 0.2, width: 0.2, height: 0.03 },
+      { text: "Fatura Kontrolü", x: 0.3, y: 0.2, width: 0.2, height: 0.03 },
+      { text: "TAŞINDI: Tamamlandı", x: 0.4, y: 0.2, width: 0.2, height: 0.03 },
+      { text: "Şifre", x: 0.5, y: 0.2, width: 0.1, height: 0.03 },
+      { text: "sifre", x: 0.6, y: 0.2, width: 0.1, height: 0.03 },
+    ];
+    expect(filterOcrMatches(boxes, "musteri").map((b) => b.text)).toEqual(["Müşteri:"]);
+    expect(filterOcrMatches(boxes, "NOT KAYDEDILDI").map((b) => b.text)).toEqual([
+      "NOT KAYDEDİLDİ",
+    ]);
+    expect(filterOcrMatches(boxes, "Fatura Kontrolu").map((b) => b.text)).toEqual([
+      "Fatura Kontrolü",
+    ]);
+    expect(filterOcrMatches(boxes, "TASINDI").map((b) => b.text)).toEqual(["TAŞINDI: Tamamlandı"]);
+    // Exact raw match ranks ahead of folded match when both exist
+    expect(filterOcrMatches(boxes, "Şifre").map((b) => b.text)).toEqual(["Şifre", "sifre"]);
+    expect(filterOcrMatches(boxes, "sifre").map((b) => b.text)).toEqual(["sifre", "Şifre"]);
   });
 });
 
@@ -675,12 +698,19 @@ describe("ByPilotWindowsWorker RPC and validation", () => {
         executable: "notepad.exe",
         path: "C:\\Windows\\System32\\notepad.exe",
       },
-      { name: "Calculator" },
     ]);
+    // Second call with a different query reuses the 60s in-memory cache without re-dispatching
+    const calcApps = await pilot.listApps({ query: "calc", limit: 10 });
+    expect(calcApps).toEqual([{ name: "Calculator" }]);
+    expect(seen.filter((r) => r.op === "listApps")).toHaveLength(1);
+    // Closing invalidates the cache
+    pilot.close();
+    const afterClose = await pilot.listApps({ limit: 10 });
+    expect(afterClose.map((a) => a.name)).toEqual(["Calculator", "Notepad"]);
+    expect(seen.filter((r) => r.op === "listApps")).toHaveLength(2);
 
     const files = await pilot.findFiles({
       query: "report",
-      folder: "C:\\Users\\owner\\Documents",
       limit: 10,
     });
     expect(files).toEqual([
@@ -767,6 +797,7 @@ describe("ByPilotWindowsWorker RPC and validation", () => {
     expect(seen.map((r) => r.op)).toEqual([
       "ocrScreen",
       "listApps",
+      "listApps",
       "findFiles",
       "listMonitors",
       "systemAction",
@@ -789,6 +820,26 @@ describe("ByPilotWindowsWorker RPC and validation", () => {
     await expect(pilot.ocrScreen({ scope: "screen" })).rejects.toThrow(
       "Windows OCR is unavailable on this machine.",
     );
+  });
+
+  it("reports the foreground virtual desktop only when the worker returned a real GUID", async () => {
+    const id = "319E20BB-B96A-4188-9C08-CAA2BE2A2555";
+    const inventory = (virtualDesktopId: unknown) =>
+      createByPilotWindows({
+        executor: async () => ({ ok: true, monitors: [], virtualDesktopId }),
+      }).monitorInventory();
+    const result = await inventory(id);
+    expect(result).toEqual({ monitors: [], virtualDesktopId: id.toLowerCase() });
+    expect(DesktopControlResponseSchema.parse(result)).toEqual(result);
+    for (const unavailable of [
+      null,
+      undefined,
+      "",
+      "unknown",
+      "00000000-0000-0000-0000-000000000000",
+      "ffffffff-ffff-ffff-ffff-ffffffffffff",
+    ])
+      expect(await inventory(unavailable)).toEqual({ monitors: [] });
   });
 
   it("reuses one hidden PowerShell worker, restarts after timeout, and closes cleanly", async () => {
@@ -828,6 +879,32 @@ describe("ByPilotWindowsWorker RPC and validation", () => {
     const worker = createByPilotWindows({ platform: "linux" });
     await expect(worker.listWindows()).rejects.toThrow(/only supported on Windows/i);
   });
+});
+
+it("shares concurrent inventory scans across queries and never caches failed or stale results", async () => {
+  const old = Promise.withResolvers<unknown>();
+  const executor = vi
+    .fn(async (): Promise<unknown> => ({
+      ok: true,
+      apps: [{ name: "Terminal" }, { name: "Notepad" }],
+    }))
+    .mockRejectedValueOnce(new Error("failed"))
+    .mockReturnValueOnce(old.promise);
+  const pilot = createByPilotWindows({ executor });
+  await expect(pilot.listApps()).rejects.toThrow("failed");
+  const pending = pilot.listApps();
+  pilot.close();
+  const [term, note] = await Promise.all([
+    pilot.listApps({ query: "term" }),
+    pilot.listApps({ query: "note" }),
+  ]);
+  expect(term).toEqual([{ name: "Terminal" }]);
+  expect(note).toEqual([{ name: "Notepad" }]);
+  term[0].name = "Changed";
+  old.resolve({ ok: true, apps: [{ name: "Stale" }] });
+  await pending;
+  expect(await pilot.listApps()).toEqual([{ name: "Notepad" }, { name: "Terminal" }]);
+  expect(executor).toHaveBeenCalledTimes(3);
 });
 
 it.runIf(process.platform === "win32")(
@@ -913,9 +990,10 @@ it.runIf(process.platform === "win32")(
       // Verify bounded file search finds matching files while skipping node_modules/.git noise.
       const tempDir = await mkdtemp(join(tmpdir(), "bypilot-find-"));
       try {
-        await mkdir(join(tempDir, "nested"), { recursive: true });
+        const deep = join(tempDir, ...Array.from({ length: 12 }, (_, i) => "d" + i));
+        await mkdir(deep, { recursive: true });
         await mkdir(join(tempDir, "node_modules", "pkg"), { recursive: true });
-        await writeFile(join(tempDir, "nested", "bypilot-smoke-note.txt"), "hello", "utf8");
+        await writeFile(join(deep, "bypilot-smoke-note.txt"), "hello", "utf8");
         await writeFile(
           join(tempDir, "node_modules", "pkg", "bypilot-smoke-ignored.txt"),
           "skip",
@@ -931,6 +1009,15 @@ it.runIf(process.platform === "win32")(
           name: "bypilot-smoke-note.txt",
           kind: "file",
           sizeBytes: 5,
+        });
+        const skipped = await worker.searchFiles({ query: "absent", folder: tempDir });
+        expect(skipped.fileSearch).toMatchObject({ partial: true, reasons: ["skipped"] });
+        const complete = await worker.searchFiles({ query: "absent", folder: deep });
+        expect(complete.fileSearch).toEqual({
+          partial: false,
+          indexed: false,
+          visited: 1,
+          reasons: [],
         });
       } finally {
         await rm(tempDir, { recursive: true, force: true });

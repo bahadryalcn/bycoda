@@ -1,9 +1,9 @@
-import { spawn } from "node:child_process";
 import { realpath } from "node:fs/promises";
 import { isAbsolute, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
 import { bundledBykitPath, bundledBykitVersion, withBundledBykit } from "../bykit/bykit-path";
+import { spawnOffMainThread } from "../execution/spawn-worker";
 import { resolveOnPath } from "../mcp/hub/launch";
 import {
   DEFAULT_LABEL,
@@ -100,13 +100,18 @@ function runBykit(
   options: { cwd?: string; env: NodeJS.ProcessEnv; deadlineMs: number; stop?: AbortSignal },
 ): Promise<Run> {
   return new Promise((resolve, reject) => {
-    const deadline = AbortSignal.timeout(options.deadlineMs);
-    const child = spawn(command.file, [...(command.args ?? []), ...args], {
+    if (options.stop?.aborted) {
+      resolve({ exitCode: null, stdout: "", stderr: "", timedOut: true });
+      return;
+    }
+    const child = spawnOffMainThread(command.file, [...(command.args ?? []), ...args], {
       cwd: options.cwd,
       env: options.env,
       windowsHide: true,
-      stdio: ["ignore", "pipe", "pipe"],
-      signal: options.stop ? AbortSignal.any([deadline, options.stop]) : deadline,
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+      killTreeOnKill: true,
     });
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
@@ -118,21 +123,42 @@ function runBykit(
         size += chunk.byteLength;
       };
     };
-    child.stdout.on("data", collect(stdout));
-    child.stderr.on("data", collect(stderr));
+    child.stdout!.on("data", collect(stdout));
+    child.stderr!.on("data", collect(stderr));
     let timedOut = false;
+    let settled = false;
+    const abort = () => {
+      if (settled || timedOut) return;
+      timedOut = true;
+      child.kill("SIGKILL");
+    };
+    const timer = setTimeout(abort, options.deadlineMs);
+    timer.unref?.();
+    options.stop?.addEventListener("abort", abort, { once: true });
+    const cleanup = () => {
+      clearTimeout(timer);
+      options.stop?.removeEventListener("abort", abort);
+    };
     child.once("error", (error: Error) => {
+      if (settled) return;
       if (error.name === "AbortError") timedOut = true;
-      else reject(error);
+      else {
+        settled = true;
+        cleanup();
+        reject(error);
+      }
     });
-    child.once("close", (code) =>
+    child.once("close", (code) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
       resolve({
         exitCode: code,
         stdout: decodeLines(stdout),
         stderr: decodeLines(stderr),
         timedOut,
-      }),
-    );
+      });
+    });
   });
 }
 

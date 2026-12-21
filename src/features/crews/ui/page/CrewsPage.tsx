@@ -1,9 +1,15 @@
+import { hasActiveOverlay } from "../../../../shared/ui/overlay";
+import { shouldTriggerCrewsJumpShortcut, type CrewJumpAction } from "../../model/crewJump";
+import { computeCrewOverview, type CrewsStatusFilter } from "../../model/crewOverview";
+import { CrewsCommandDialog } from "./CrewsCommandDialog";
+import { CrewsOverview } from "./CrewsOverview";
+import { useTeamFilters, useMemberFilters } from "./useCrewsFilters";
 import { Text } from "../../../../shared/ui/Text";
 import { surfaceAttributes } from "../../../../shared/ui/Surface";
 import { useEffect, useState, type ReactNode } from "react";
 import { t, useLocale } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
-import { Bot, ListBullet, Plus } from "../../../../shared/ui/icons";
+import { Bot, ListBullet, Plus, Search } from "../../../../shared/ui/icons";
 import { PaneHeader, type PaneHeaderProps } from "../../../../shared/ui/PaneHeader";
 import { TabList, TabPanel, Tabs, type TabItem } from "../../../../shared/ui/Tabs";
 import { isProjectLockedIn } from "../../../group-lock/public/lockState";
@@ -56,13 +62,38 @@ export function CrewsPage({
   renderCoordinator,
 }: CrewsPageProps) {
   useLocale();
-  const state = useProjectCrews(cwd);
+  const lock = useLockSnapshot();
+  const locked = isProjectLockedIn(lock, cwd);
+  const state = useProjectCrews(cwd, !locked);
+  const overview = state.data && !locked ? computeCrewOverview(state.data) : undefined;
+  const teams = useTeamFilters();
+  const members = useMemberFilters();
+  const [search, setSearch] = useState(false);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Bind the page shortcut only while Crews owns the window.
+  useEffect(() => {
+    if (embedded || locked) return;
+    const keydown = (event: KeyboardEvent) => {
+      if (
+        event.repeat ||
+        !shouldTriggerCrewsJumpShortcut(event, {
+          dialogOpen: search,
+          hasActiveModal: hasActiveOverlay(),
+        })
+      )
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      setSearch(!search);
+    };
+    window.addEventListener("keydown", keydown, true);
+    return () => window.removeEventListener("keydown", keydown, true);
+  }, [embedded, locked, search]);
   const [picked, setPicked] = useState<CrewsTab | null>(null);
   // The run a landing request asked for, shown in the work dialog over the page.
   const [run, setRun] = useState<{ cwd?: string; definitionId?: string; runId: string } | null>(
     null,
   );
-  const lock = useLockSnapshot();
+
   const runCwd = run?.cwd ?? cwd;
   const runLocked = !!run && isProjectLockedIn(lock, runCwd);
   const linkedRunCwd = !runLocked && runCwd !== cwd ? runCwd : "";
@@ -91,6 +122,33 @@ export function CrewsPage({
   const noProject = !cwd || cwd === "~";
   const tab: CrewsTab = picked ?? "teams";
   const [dialog, setDialog] = useState<CrewDialog | null>(null);
+  const showTeams = (status: CrewsStatusFilter, query = "") => {
+    setPicked("teams");
+    teams.setStatus(status);
+    teams.setQuery(query);
+    const orphan =
+      status === "attention" && !overview?.teamsWithAttention
+        ? overview?.firstAttentionRun
+        : status === "ongoing" && !overview?.teamsWithOngoing
+          ? overview?.firstOngoingRun
+          : undefined;
+    if (orphan) setRun({ cwd, definitionId: orphan.definition.id, runId: orphan.id });
+  };
+  const jump = (action: CrewJumpAction) => {
+    if (action.kind === "team") showTeams("all", action.name);
+    else if (action.kind === "member") {
+      setPicked("members");
+      members.setQuery(action.name);
+      members.setGroup("");
+      members.setMembership("all");
+    } else if (action.kind === "run")
+      setRun({ cwd, definitionId: action.definitionId, runId: action.runId });
+    else if (action.id === "view-work") openWorkBoardAt({ source: "crew" });
+    else if (action.id === "new-member") {
+      setPicked("members");
+      setNewMemberOpen(true);
+    } else setDialog({ kind: "edit", createScope: "project" });
+  };
   const known = state.data
     ? { machineId: state.data.machine.id, projectId: state.data.project.id, cwd }
     : undefined;
@@ -113,6 +171,14 @@ export function CrewsPage({
   const actions = (
     <>
       <Button
+        variant="chip"
+        shortcut={embedded ? undefined : "Mod+K"}
+        startIcon={<Search className="icon-sm" />}
+        onClick={() => setSearch(true)}
+      >
+        {t("Search")}
+      </Button>
+      <Button
         variant="secondary"
         startIcon={<ListBullet className="icon-sm" />}
         onClick={() => openWorkBoardAt({ source: "crew" })}
@@ -132,6 +198,7 @@ export function CrewsPage({
       ) : null}
     </>
   );
+  if (locked) return null;
   return (
     <Text
       data-app-crews
@@ -155,6 +222,17 @@ export function CrewsPage({
             {navigation}
           </PaneHeader>
         )}
+        {overview ? (
+          <CrewsOverview
+            overview={overview}
+            activeTab={tab}
+            statusFilter={teams.status}
+            onSelectTeams={() => showTeams("all")}
+            onSelectMembers={() => setPicked("members")}
+            onSelectOngoing={() => showTeams("ongoing")}
+            onSelectAttention={() => showTeams("attention")}
+          />
+        ) : null}
         <div
           {...surfaceAttributes(
             { frame: "pane", edge: "bottom" },
@@ -172,6 +250,7 @@ export function CrewsPage({
             {(data) =>
               tab === "teams" ? (
                 <CrewsTeams
+                  filters={teams}
                   cwd={cwd}
                   data={data}
                   onCreate={header.onClick}
@@ -184,6 +263,7 @@ export function CrewsPage({
               ) : (
                 <div className={empty ? "flex flex-1 flex-col" : "settings-topics flex-1 p-4"}>
                   <CrewLibrary
+                    filters={members}
                     cwd={cwd}
                     state={state}
                     data={data}
@@ -197,9 +277,19 @@ export function CrewsPage({
           </CrewsLoadState>
         </TabPanel>
       </Tabs>
+      {search ? (
+        <CrewsCommandDialog
+          cwd={cwd}
+          lock={lock}
+          data={state.data}
+          onSelect={jump}
+          onClose={() => setSearch(false)}
+        />
+      ) : null}
       <CrewDialogHost cwd={cwd} state={state} dialog={dialog} setDialog={setDialog} />
       {run && !runLocked ? (
         <CrewManagementDialog
+          presentation="sheet"
           key={`${runCwd}:${run.runId}`}
           cwd={runCwd}
           state={linkedRunCwd ? linkedRunState : state}

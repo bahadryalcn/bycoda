@@ -1,7 +1,8 @@
-import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { access, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 import {
   DEVICE_HUB_VERSION,
@@ -192,35 +193,47 @@ const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 /** The vendor defaults to `adb` on PATH and visible Windows consoles, so both are replaced. */
 function adbDependencies(adb: string) {
   return {
-    runAdb: (
+    runAdb: async (
       serial: string,
       args: string[],
       options: { timeoutMs: number; signal?: AbortSignal },
-    ) =>
-      new Promise((resolve) => {
-        execFile(
-          adb,
-          ["-s", serial, ...args],
-          {
-            timeout: options.timeoutMs,
-            signal: options.signal,
-            windowsHide: true,
-            maxBuffer: 8 * 1024 * 1024,
-            encoding: "utf8",
-          },
-          (error, stdout, stderr) => {
-            const code = error?.code;
-            resolve({
-              status: error ? (typeof code === "number" ? code : null) : 0,
-              signal: error?.signal ?? null,
-              stdout,
-              stderr,
-              timedOut: Boolean(error?.killed && !options.signal?.aborted),
-              error: error && typeof code !== "number" ? error : undefined,
-            });
-          },
-        );
-      }),
+    ) => {
+      try {
+        const { stdout, stderr } = await execFileAsync(adb, ["-s", serial, ...args], {
+          timeout: options.timeoutMs,
+          signal: options.signal,
+          windowsHide: true,
+          maxBuffer: 8 * 1024 * 1024,
+          encoding: "utf8",
+          lane: "control",
+        });
+        return {
+          status: 0,
+          signal: null,
+          stdout,
+          stderr,
+          timedOut: false,
+          error: undefined,
+        };
+      } catch (caught) {
+        const error = caught as NodeJS.ErrnoException & {
+          code?: number | string | null;
+          signal?: NodeJS.Signals | null;
+          killed?: boolean;
+          stdout?: string;
+          stderr?: string;
+        };
+        const code = error?.code;
+        return {
+          status: typeof code === "number" ? code : null,
+          signal: error?.signal ?? null,
+          stdout: typeof error?.stdout === "string" ? error.stdout : "",
+          stderr: typeof error?.stderr === "string" ? error.stderr : "",
+          timedOut: Boolean(error?.killed && !options.signal?.aborted),
+          error: typeof code !== "number" ? error : undefined,
+        };
+      }
+    },
     spawnAdb: (serial: string, args: string[]) =>
       spawn(adb, ["-s", serial, ...args], {
         stdio: ["ignore", "pipe", "pipe"],

@@ -12,6 +12,7 @@ vi.mock("../../connections/model/connections", () => ({
 vi.mock("../../connections/model/hostFeatureClient", () => ({
   hostFeatureRequest: request,
   featureHost: captureHost,
+  resolveSessionProjectId: async () => "effective-project",
   captureVoiceToolHost: globalHost,
 }));
 import { callVoiceTool, discoverVoiceTools, forgetDiscoveredVoiceTools } from "./voiceToolClient";
@@ -41,6 +42,95 @@ describe("voice tool client", () => {
       machine: { id: "local-host", environmentId: "host" },
       projectId: "project",
     });
+  });
+  it("cancels only the pending desktop call on its original global Host without disclosing input", async () => {
+    const stop = new AbortController();
+    const active = Promise.withResolvers<unknown>();
+    const entered = Promise.withResolvers<void>();
+    rpc
+      .mockImplementationOnce(() => {
+        entered.resolve();
+        return active.promise;
+      })
+      .mockResolvedValueOnce({ matched: true });
+    const running = callVoiceTool(
+      { cwd: "", threadId: "room", environmentId: "host" },
+      {
+        family: "conversation",
+        action: "desktop.pointer",
+        requestId: "operation-1",
+        input: { text: "private" },
+        desktopSignal: stop.signal,
+      },
+    );
+    await entered.promise;
+    stop.abort();
+    active.resolve({ operation: { state: "unknown" } });
+    expect(await running).toEqual({ operation: { state: "unknown" } });
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(rpc).toHaveBeenLastCalledWith("voice.tools.cancelDesktop", {
+      threadId: "room",
+      action: "desktop.pointer",
+      requestId: "operation-1",
+    });
+    expect(globalHost).toHaveBeenCalledOnce();
+  });
+  it("blocks dispatch when a correction arrives during desktop Host discovery", async () => {
+    const stop = new AbortController();
+    globalHost.mockImplementationOnce(async () => {
+      stop.abort();
+      return { machine: { environmentId: "host" }, request: rpc };
+    });
+    await expect(
+      callVoiceTool(
+        { cwd: "", threadId: "room" },
+        {
+          family: "conversation",
+          action: "desktop.workflow",
+          requestId: "op",
+          input: {},
+          desktopSignal: stop.signal,
+        },
+      ),
+    ).rejects.toThrow();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+  it("pins cancellation to the resolved project and remote session, never the newly selected target", async () => {
+    const stop = new AbortController();
+    const active = Promise.withResolvers<unknown>();
+    const entered = Promise.withResolvers<void>();
+    remoteId.mockReturnValue("captured-session");
+    rpc
+      .mockImplementationOnce(() => {
+        entered.resolve();
+        return active.promise;
+      })
+      .mockResolvedValueOnce({ matched: true });
+    const running = callVoiceTool(target, {
+      family: "conversation",
+      action: "desktop.workflow",
+      requestId: "op-2",
+      input: { steps: [] },
+      desktopSignal: stop.signal,
+    });
+    await entered.promise;
+    remoteId.mockReturnValue("replacement");
+    stop.abort();
+    active.resolve({ ok: false });
+    await running;
+    expect(rpc).toHaveBeenLastCalledWith(
+      "local-host",
+      "voice.tools.cancelDesktop",
+      {
+        projectId: "effective-project",
+        sessionId: "captured-session",
+        requestId: "op-2",
+        action: "desktop.workflow",
+      },
+      false,
+      false,
+      "host",
+    );
   });
   it("discovers global Room tools on its original Host without a project or coding session", async () => {
     rpc.mockResolvedValue({ tools: [descriptor] });

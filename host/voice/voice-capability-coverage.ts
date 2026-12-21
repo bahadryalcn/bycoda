@@ -93,6 +93,8 @@ export const VOICE_CAPABILITY_COVERAGE: Record<
       "desktop.window",
       "desktop.pointer",
       "desktop.open",
+      "desktop.files.manage",
+      "desktop.workflow",
       "desktop.ocr",
       "desktop.apps.list",
       "desktop.files.find",

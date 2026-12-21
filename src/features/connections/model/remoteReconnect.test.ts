@@ -257,6 +257,58 @@ describe("automatic recovery", () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 
+  it("measures focus cooldown from dial settlement after a slow SSH timeout and scales cooldown with failures without delaying manual reconnect", async () => {
+    request.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          setTimeout(() => reject(new Error("SSH timed out connecting to the machine.")), 18_000);
+        }),
+    );
+    recordRemoteConnection("env", down);
+    // First focus triggers attempt #1 which takes 18 s to time out.
+    await focusWindow();
+    expect(request).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(18_000);
+
+    // 2 s after the 18 s timeout settled (20 s after start), focus must still respect the 15 s cooldown.
+    await vi.advanceTimersByTimeAsync(2_000);
+    await focusWindow();
+    expect(request).toHaveBeenCalledTimes(1);
+
+    // Scheduled backoff attempt #2 runs at +4 s after attempt #1 settled and takes 18 s.
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(request).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(18_000);
+
+    // After 2 failures the focus cooldown doubles to 30 s from settlement: a focus at +20 s is skipped.
+    // (Scheduled timer #3 is at +8 s, which runs attempt #3 and doubles cooldown to 60 s.)
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(request).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(18_000);
+
+    // Now at 3 failures (60 s focus cooldown, 16 s timer): a brief hide/show (< 10 min) must NOT
+    // reset retryCounts or fire an immediate dial.
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(5_000);
+    visibility.mockReturnValue("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(request).toHaveBeenCalledTimes(3);
+
+    // Bouncing machine focus right after a failure also respects cooldown.
+    releaseFocus();
+    releaseFocus = focusMachine("env");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(request).toHaveBeenCalledTimes(3);
+
+    // Manual reconnect is never delayed by focus cooldown or backoff.
+    request.mockResolvedValueOnce({ capabilities: [] });
+    await expect(reconnectRemoteMachine("env")).resolves.toEqual({ ok: true });
+    expect(request).toHaveBeenCalledTimes(4);
+    visibility.mockRestore();
+  });
+
   it("re-checks a machine waiting for sign-in on focus at most once in five minutes", async () => {
     recordRemoteConnection("env", denied);
     request.mockRejectedValue(denied);

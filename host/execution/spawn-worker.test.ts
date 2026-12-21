@@ -1,0 +1,142 @@
+import { tracingChannel } from "node:diagnostics_channel";
+import { once } from "node:events";
+import { afterAll, expect, it } from "vitest";
+import { GitExecPool } from "../git/git-exec-pool";
+import { registerHostProcessExecution } from "../git/host-process-execution";
+import { closeSpawnWorker, spawnOffMainThread, type SpawnLikeChild } from "./spawn-worker";
+
+function waitForClose(child: SpawnLikeChild) {
+  return new Promise<void>((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", () => resolve());
+  });
+}
+
+afterAll(async () => {
+  await closeSpawnWorker();
+});
+
+it("shares the serving worker with buffered commands and drains its children on pool shutdown", async () => {
+  const pool = new GitExecPool();
+  const unregister = registerHostProcessExecution(pool);
+  const child = spawnOffMainThread(process.execPath, [
+    "-e",
+    "process.stdin.resume(); process.stdout.write('ready');",
+  ]);
+  const closed = waitForClose(child);
+  try {
+    await once(child.stdout!, "data");
+    const read = await pool.exec(process.execPath, ["-e", "process.stdout.write('ok')"], {
+      timeout: 5000,
+    });
+    expect(read.stdout).toBe("ok");
+    await pool.close();
+    await closed;
+    expect(child.exitCode !== null || child.signalCode !== null).toBe(true);
+  } finally {
+    unregister();
+    child.kill();
+    await pool.close();
+  }
+});
+
+it("resumes a paused binary pipe without dropping or duplicating bytes", async () => {
+  const child = spawnOffMainThread(process.execPath, ["-e", "process.stdin.pipe(process.stdout)"]);
+  const closed = waitForClose(child);
+  const output: Buffer[] = [];
+  const payload = Buffer.alloc(2 * 1024 * 1024, 43);
+  child.stdout!.on("data", (chunk: Buffer) => {
+    output.push(chunk);
+    child.stdout!.pause();
+    setImmediate(() => child.stdout!.resume());
+  });
+  child.stdin!.write(payload.subarray(0, 500_000));
+  child.stdin!.end(payload.subarray(500_000));
+  await closed;
+  expect(Buffer.concat(output).equals(payload)).toBe(true);
+});
+
+it("rejects a changed guardian identity on the worker before launching the command", async () => {
+  const child = spawnOffMainThread(process.execPath, ["-e", "process.exit(0)"], {
+    identity: { executable: "changed", fd: -1, manifest: "", manifestPath: "" },
+  });
+  const failure = new Promise<Error>((resolve) => child.once("error", resolve));
+  const closed = new Promise<void>((resolve) => child.once("close", () => resolve()));
+  const error = await failure;
+  expect(error.message).toContain("changed before launch");
+  await closed;
+  expect(child.exitCode).toBeNull();
+});
+
+it("spawns subprocesses off the main thread with zero child_process.spawn events", async () => {
+  const spawns = tracingChannel("child_process.spawn");
+  let mainThreadSpawns = 0;
+  const onStart = () => {
+    mainThreadSpawns++;
+  };
+  spawns.start.subscribe(onStart);
+  try {
+    const child = spawnOffMainThread(
+      process.execPath,
+      [
+        "-e",
+        "process.stdin.on('data', d => { process.stdout.write('echo:' + d.toString()); process.stderr.write('err'); process.exit(0); });",
+      ],
+      { stdin: "pipe", stdout: "pipe", stderr: "pipe", windowsHide: true },
+    );
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    child.stdout!.on("data", (chunk) => out.push(chunk));
+    child.stderr!.on("data", (chunk) => err.push(chunk));
+    const closed = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
+      (resolve) => {
+        child.once("close", (code, signal) => resolve({ code, signal }));
+      },
+    );
+    await new Promise<void>((resolve, reject) => {
+      child.stdin!.write("hello", (error) => (error ? reject(error) : resolve()));
+    });
+    child.stdin!.end();
+    const result = await closed;
+    expect(result.code).toBe(0);
+    expect(Buffer.concat(out).toString("utf8")).toBe("echo:hello");
+    expect(Buffer.concat(err).toString("utf8")).toBe("err");
+    expect(mainThreadSpawns).toBe(0);
+  } finally {
+    spawns.start.unsubscribe(onStart);
+  }
+});
+
+it("surfaces spawn errors and closes cleanly when the executable is missing", async () => {
+  const child = spawnOffMainThread("bycoda-nonexistent-executable-for-worker-test", [], {
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const outcome = await new Promise<{ error?: NodeJS.ErrnoException; closed: boolean }>(
+    (resolve) => {
+      let seenError: NodeJS.ErrnoException | undefined;
+      child.once("error", (error: NodeJS.ErrnoException) => {
+        seenError = error;
+      });
+      child.once("close", () => resolve({ error: seenError, closed: true }));
+    },
+  );
+  expect(outcome.closed).toBe(true);
+  expect(outcome.error?.code).toBe("ENOENT");
+});
+
+it("resolves processSpawned and preserves kill semantics for long-running children", async () => {
+  const child = spawnOffMainThread(
+    process.execPath,
+    ["-e", "process.stdout.write('ready'); setInterval(() => {}, 1000);"],
+    { stdin: "ignore", stdout: "pipe", stderr: "ignore", killTreeOnKill: true },
+  );
+  await child.processSpawned;
+  await new Promise<void>((resolve) => {
+    child.stdout!.on("data", () => resolve());
+  });
+  const closed = new Promise<void>((resolve) => child.once("close", () => resolve()));
+  child.kill();
+  await closed;
+});

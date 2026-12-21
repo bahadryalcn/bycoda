@@ -43,7 +43,7 @@ it("puts Windows caveats and ungated permissions in the local section help", () 
   for (const id of ["screen-recording", "accessibility", "full-disk-access"])
     expect(html).not.toContain(`data-row="${id}"`);
   expect(html).not.toContain("This system does not ask for these permissions");
-  expect(html).not.toContain("cannot control apps running as administrator");
+  expect(html).not.toContain("Windows asks for approval each time");
 });
 
 it("keeps every row until the first status read arrives", () => {

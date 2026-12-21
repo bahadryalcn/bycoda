@@ -41,6 +41,21 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+it("keeps simultaneous selection and status reads separate", async () => {
+  const Probe = () => {
+    const light = useProjectWorktrees(CWD, true, "light");
+    const full = useProjectWorktrees(CWD);
+    return [light.data?.defaultRoot, full.data?.defaultRoot].join("/");
+  };
+  invokeWorkspace.mockImplementation(async (_, params) => ({
+    worktrees: [],
+    defaultRoot: params.light ? "selection" : "status",
+  }));
+  await act(async () => root.render(createElement(Probe)));
+  expect(container.textContent).toBe("selection/status");
+  expect(invokeWorkspace).toHaveBeenCalledTimes(2);
+});
+
 it("does not refresh the worktrees of an offline machine", async () => {
   let shown: ReturnType<typeof useProjectWorktrees> | undefined;
   const Probe = () => {

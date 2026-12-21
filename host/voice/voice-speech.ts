@@ -1,4 +1,4 @@
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawnOffMainThread, type OffloadedChild } from "../execution/spawn-worker";
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 import { voiceSpeechPython } from "./voice-speech-python";
@@ -30,7 +30,7 @@ const OVERFLOW_ERROR = "Speech playback fell behind and was stopped. Try again."
 /** One warm synthesizer: a local Python worker, or ElevenLabs over HTTPS.
  * A new utterance supersedes only its owner's playback. */
 export class VoiceSpeechService {
-  private child?: ChildProcessWithoutNullStreams;
+  private child?: OffloadedChild;
   private cloud?: { key: string; voiceId?: string };
   private loading?: Promise<void>;
   private speeches = new Map<string, Speech>();
@@ -56,21 +56,25 @@ export class VoiceSpeechService {
       return loading;
     }
     this.loading = new Promise<void>((resolve, reject) => {
-      const child = (this.child = spawn(config.python!, ["-u", "-c", voiceSpeechPython], {
-        windowsHide: true,
-        stdio: ["pipe", "pipe", "pipe"],
-        env: {
-          ...process.env,
-          PYTHONIOENCODING: "utf-8",
-          BYCODA_VOICE_CONFIG: JSON.stringify(config),
+      const child = (this.child = spawnOffMainThread(
+        config.python!,
+        ["-u", "-c", voiceSpeechPython],
+        {
+          windowsHide: true,
+          stderr: "drain",
+          env: {
+            ...process.env,
+            PYTHONIOENCODING: "utf-8",
+            BYCODA_VOICE_CONFIG: JSON.stringify(config),
+          },
         },
-      }));
+      ));
       const timer = setTimeout(() => {
         reject(new Error("Natural voice startup timed out."));
-        this.close();
+        if (this.child === child) this.close();
       }, 90_000);
-      child.stderr.on("data", () => {});
-      createInterface({ input: child.stdout }).on("line", (line) => {
+      createInterface({ input: child.stdout! }).on("line", (line) => {
+        if (this.child !== child) return;
         try {
           if (line.length > 262144) throw new Error("Invalid speech chunk.");
           const message = JSON.parse(line);
@@ -103,7 +107,8 @@ export class VoiceSpeechService {
       };
       child.on("error", failed);
       child.on("exit", failed);
-      child.stdin.on("error", failed);
+      child.on("close", failed);
+      child.stdin!.on("error", failed);
     });
     return this.loading;
   }
@@ -146,7 +151,9 @@ export class VoiceSpeechService {
     }
     this.speeches.set(id, { owner, chunks: [] });
     this.armDeadline(id);
-    this.child!.stdin.write(JSON.stringify({ id, text, ...(language ? { language } : {}) }) + "\n");
+    this.child!.stdin!.write(
+      JSON.stringify({ id, text, ...(language ? { language } : {}) }) + "\n",
+    );
     return { id };
   }
 
@@ -156,7 +163,7 @@ export class VoiceSpeechService {
     clearTimeout(speech.timer);
     speech.timer = setTimeout(() => {
       speech.abort?.abort();
-      if (!speech.abort) this.child?.stdin.write(JSON.stringify({ cancel: id }) + "\n");
+      if (!speech.abort) this.child?.stdin!.write(JSON.stringify({ cancel: id }) + "\n");
       this.deliver(id, { done: true, error: "Speech playback timed out. Try again." });
     }, ms);
     speech.timer.unref();
@@ -189,7 +196,7 @@ export class VoiceSpeechService {
     speech.ended = true;
     if (!finished) {
       if (speech.abort) speech.abort.abort();
-      else this.child?.stdin.write(JSON.stringify({ cancel: id }) + "\n");
+      else this.child?.stdin!.write(JSON.stringify({ cancel: id }) + "\n");
     }
     speech.chunks = [{ done: true, error: OVERFLOW_ERROR }];
   }
@@ -220,7 +227,7 @@ export class VoiceSpeechService {
     if (!speech || speech.owner !== owner) return;
     clearTimeout(speech.timer);
     if (speech.abort) speech.abort.abort();
-    else this.child?.stdin.write(JSON.stringify({ cancel: id }) + "\n");
+    else this.child?.stdin!.write(JSON.stringify({ cancel: id }) + "\n");
     speech.waiter?.({ done: true });
     this.speeches.delete(String(id));
   }

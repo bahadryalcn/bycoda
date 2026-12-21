@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { withVoiceDesktop, voiceDesktopSignal } from "../desktop/desktop-voice-interruption";
 import { browserOrigin, chromeDocument } from "../browser/browser-document";
 import { createWork } from "../tasks/work-request";
 import { quotaAllowsAgentAction } from "../delegation/service";
@@ -292,13 +293,16 @@ export async function dispatchConversationTools(
         const cwd = sessionWorkCwd(
           (await dependencies.featureMeta(boundPrincipal.sessionId)).session,
         );
-        request.result = await dependencies.conversationDesktopControl.call(
-          action,
-          args,
-          boundPrincipal,
-          cwd,
-          scopedDeviceAuthorized,
-        );
+        request.result = await withVoiceDesktop(request.response, () => {
+          const signal = voiceDesktopSignal();
+          return dependencies.conversationDesktopControl.call(
+            action,
+            args,
+            boundPrincipal,
+            cwd,
+            async () => !signal?.aborted && (await scopedDeviceAuthorized()) && !signal?.aborted,
+          );
+        });
       } else if (action === "sessions.projects.list") {
         request.result = await visibleProjects.list(
           Number(args.offset ?? 0),

@@ -1,4 +1,9 @@
 import { randomUUID } from "node:crypto";
+import {
+  interruptVoiceDesktop,
+  registerVoiceDesktop,
+  withVoiceDesktop,
+} from "../desktop/desktop-voice-interruption";
 import { monotonicNow } from "../../src/shared/lib/time/timestamps";
 import {
   projectVoiceDeviceAction,
@@ -102,6 +107,15 @@ async function dispatchVoiceTools(
   )
     throw new Error("Native owner device required for voice tools.");
   const ownerToken = request.token;
+  if (request.input.method === "voice.tools.cancelDesktop") {
+    const result = interruptVoiceDesktop(
+      dependencies.engine.store.environmentId,
+      request.tokenHash,
+      request.params,
+    );
+    request.response.end(JSON.stringify({ result }));
+    return true;
+  }
   if (request.input.method === "voice.tools.list") {
     validateVoiceToolList(request.params);
     const project =
@@ -141,6 +155,24 @@ async function dispatchVoiceTools(
   log.action = loggable(request.params.action);
   log.requestId = loggable(request.params.requestId);
   const call = parseVoiceToolCall(request.params);
+  const desktopSignal =
+    call.family === "conversation" &&
+    isDesktopControlConversationTool(call.action) &&
+    call.requestId
+      ? registerVoiceDesktop(
+          dependencies.engine.store.environmentId,
+          request.tokenHash,
+          {
+            projectId: call.projectId,
+            threadId: call.threadId,
+            sessionId: typeof call.sessionId === "string" ? call.sessionId : undefined,
+            action: call.action,
+            requestId: call.requestId,
+          },
+          request.response,
+          request.signal,
+        )
+      : undefined;
   log.action = call.action;
   log.requestId = call.requestId ?? null;
   log.projectId = call.projectId ?? null;
@@ -525,16 +557,19 @@ async function dispatchVoiceTools(
       await assertAgentDevicesEnabled(dependencies.engine.store);
       request.result = await listHostDevices(dependencies.deviceHost, call.input, authorizeGlobal);
     } else if (isDesktopControlConversationTool(call.action))
-      request.result = await dependencies.conversationDesktopControl.call(
-        call.action,
-        call.input,
-        {
-          kind: "assistant-thread",
-          threadId: call.threadId!,
-          environmentId: dependencies.engine.store.environmentId,
-        },
-        undefined,
-        authorizeGlobal,
+      request.result = await withVoiceDesktop(request.response, () =>
+        dependencies.conversationDesktopControl.call(
+          call.action,
+          call.input,
+          {
+            kind: "assistant-thread",
+            threadId: call.threadId!,
+            environmentId: dependencies.engine.store.environmentId,
+          },
+          undefined,
+          async () =>
+            !desktopSignal?.aborted && (await authorizeGlobal()) && !desktopSignal?.aborted,
+        ),
       );
     else if (isGlobalRuntimeRead(call.action))
       request.result = await dependencies.conversationManagementRuntime.call(
@@ -690,11 +725,14 @@ async function dispatchVoiceTools(
       action: call.action,
     });
     log.stage = "room-operation";
-    const output = await dependencies.assistantPorts.roomManagement!(qualifiedCall, {
-      environmentId: dependencies.engine.store.environmentId,
-      deviceHash: request.tokenHash,
-      authorized,
-    });
+    const output = await withVoiceDesktop(request.response, () =>
+      dependencies.assistantPorts.roomManagement!(qualifiedCall, {
+        environmentId: dependencies.engine.store.environmentId,
+        deviceHash: request.tokenHash,
+        authorized,
+        ...(desktopSignal ? { signal: desktopSignal } : {}),
+      }),
+    );
     log.stage = "project-result-disclosure";
     request.voiceDisclosure?.bindProjectProofs(output.contributorProjects ?? []);
     // The disclosure stage may hold the room-operation stage's scope proof instead of capturing again.

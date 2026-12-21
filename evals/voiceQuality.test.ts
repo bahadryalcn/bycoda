@@ -129,7 +129,8 @@ describe("voice decision regression corpus", () => {
     ["düşünüyorum ama aç", false],
     ["tamam", false],
     ["hayır, ekipleri", false],
-    ["stop", false],
+    ["stop", true],
+    ["stop the server", false],
     ["", false],
   ])("thinking pause %s: %s", (transcript, expected) => {
     expect(shouldWaitForVoice(transcript)).toBe(expected);

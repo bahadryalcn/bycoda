@@ -6,6 +6,7 @@ import { filterAssistantManagedSessions } from "../../features/sessions/model/se
 import {
   folderCandidates,
   freshRemoteProjects,
+  globalSessionsForActionKeys,
   projectSessionCollection,
   sessionsForActionIds,
   workingAgentIdsByProject,
@@ -27,6 +28,16 @@ const remoteHost = (id: string): HostSessionSummary => ({
 });
 
 describe("sidebar session collections", () => {
+  it("matches a large global selection by project and id in visible order without scanning keys per row", () => {
+    const rows = Array.from({ length: 1000 }, (_, i) => row(String(i)));
+    const keys = rows.map(({ cwd, id }) => JSON.stringify([cwd, id])).reverse();
+    const scan = vi.spyOn(keys, "includes");
+    expect(globalSessionsForActionKeys([{ ...rows[0], cwd: "/other" }, ...rows], keys)).toEqual(
+      rows,
+    );
+    expect(scan).not.toHaveBeenCalled();
+  });
+
   it("checks each freshly listed project once, even after a stale row for that project", () => {
     const rows = [
       { project: "a", fresh: false },

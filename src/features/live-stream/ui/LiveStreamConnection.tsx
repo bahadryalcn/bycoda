@@ -1,14 +1,16 @@
-import { useState } from "react";
+import { useState, type Ref } from "react";
 import { useFormat, useT } from "../../../shared/i18n";
 import type { LiveStreamStatus } from "../../../shared/model/host-contracts/live-stream";
 import { Button } from "../../../shared/ui/Button";
+import { CopyButton } from "../../../shared/ui/CopyButton";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { StatusText, type StatusTextTone } from "../../../shared/ui/StatusText";
 import { Text } from "../../../shared/ui/Text";
 import { TextField } from "../../../shared/ui/TextField";
 import { CircleDot, Play } from "../../../shared/ui/icons";
-import { liveStreamRequest } from "../model/liveStreamClient";
 import type { LiveStreamFeedback } from "../hooks/useLiveStream";
+import { normalizeChannel } from "../model/liveEvents";
+import { liveStreamRequest } from "../model/liveStreamClient";
 import { LiveSection } from "./LiveSection";
 
 const connectionTone: Record<LiveStreamStatus["connection"]["status"], StatusTextTone> = {
@@ -20,19 +22,23 @@ const connectionTone: Record<LiveStreamStatus["connection"]["status"], StatusTex
   error: "failed",
 };
 
-/** Step 1: connect a TikTok channel or run the demo. */
+/** Connect a public TikTok channel for live event intake or run the local demo. */
 export function LiveStreamConnection({
   status,
   feedback,
+  sectionRef,
 }: {
   status: LiveStreamStatus;
   feedback: LiveStreamFeedback;
+  sectionRef?: Ref<HTMLElement>;
 }) {
   const t = useT();
   const { formatNumber } = useFormat();
   const [channelDraft, setChannelDraft] = useState<string>();
   const { connection, snapshot } = status;
   const channel = channelDraft ?? (connection.platform === "tiktok" ? connection.channel : "");
+  const publicChannel =
+    connection.platform === "tiktok" ? normalizeChannel(connection.channel) : "";
   const connected = ["connecting", "connected", "reconnecting"].includes(connection.status);
   const detail = feedback.error("connect", "disconnect", "demo");
   const connectionLabel = {
@@ -62,7 +68,7 @@ export function LiveStreamConnection({
 
   return (
     <LiveSection
-      step={1}
+      sectionRef={sectionRef}
       title={t("Live source")}
       status={
         connection.status === "idle" ||
@@ -146,10 +152,28 @@ export function LiveStreamConnection({
           {t("Run demo")}
         </Button>
       </form>
-      {connected ? (
-        <Text size="caption" tone="secondary">
-          {t("{p0} watching", { p0: formatNumber(snapshot.viewers) })}
-        </Text>
+      {publicChannel || connected ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          {publicChannel ? (
+            <div className="flex min-w-0 items-center gap-1">
+              <Text size="caption" tone="secondary" truncate>
+                {`@${publicChannel}`}
+              </Text>
+              <CopyButton
+                iconOnly
+                size="xs"
+                label={t("Copy channel handle")}
+                text={`@${publicChannel}`}
+                resetKeys={[publicChannel]}
+              />
+            </div>
+          ) : null}
+          {connected ? (
+            <Text size="caption" tone="secondary">
+              {t("{p0} watching", { p0: formatNumber(snapshot.viewers) })}
+            </Text>
+          ) : null}
+        </div>
       ) : null}
       {detail ? (
         <InlineError details={detail}>{t("Could not update the live source")}</InlineError>

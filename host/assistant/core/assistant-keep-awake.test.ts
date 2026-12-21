@@ -1,5 +1,13 @@
+import { tracingChannel } from "node:diagnostics_channel";
+import { EventEmitter } from "node:events";
 import { afterEach, expect, it, vi } from "vitest";
-import { HostAssistantKeepAwake, KEEP_AWAKE_RETRY_MS } from "./assistant-keep-awake";
+import {
+  acquireKeepAwakeChild,
+  HostAssistantKeepAwake,
+  KEEP_AWAKE_RETRY_MS,
+  spawnKeepAwakeWorker,
+  type KeepAwakeChild,
+} from "./assistant-keep-awake";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -38,6 +46,27 @@ it("restarts the helper after an unexpected exit while still requested, then cle
   expect(helper.acquired).toBe(2);
   expect(service.status).toMatchObject({ requested: true, active: true });
   expect(service.status.error).toBeUndefined();
+  await service.close();
+});
+
+it("clears the active state and schedules recovery if the helper close promise rejects", async () => {
+  vi.useFakeTimers();
+  let rejectClose!: (error: Error) => void;
+  const closed = new Promise<void>((_resolve, reject) => {
+    rejectClose = reject;
+  });
+  const acquire = vi
+    .fn()
+    .mockResolvedValueOnce({ closed, release: async () => {} })
+    .mockResolvedValueOnce({ release: async () => {} });
+  const service = new HostAssistantKeepAwake({ platform: "win32", acquire });
+  await service.setEnabled(true);
+  rejectClose(new Error("helper failed"));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(service.status).toMatchObject({ active: false, requested: true });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(service.status.active).toBe(true);
+  expect(acquire).toHaveBeenCalledTimes(2);
   await service.close();
 });
 
@@ -218,4 +247,156 @@ it("does not claim unsupported platforms or failed power requests are active", a
   await failing.setEnabled(true);
   expect(failing.status).toMatchObject({ supported: true, active: false, error: "Denied" });
   await failing.close();
+});
+
+function fakeNativeChild() {
+  const emitter = new EventEmitter();
+  const stdout = new EventEmitter();
+  const stdin = new EventEmitter();
+  let stdinDestroyed = false;
+  let stdoutDestroyed = false;
+  let stderrDestroyed = false;
+  const end = vi.fn();
+  const kill = vi.fn();
+  const terminate = vi.fn();
+  const child: KeepAwakeChild = {
+    stdin: {
+      end,
+      destroy: () => {
+        stdinDestroyed = true;
+      },
+      on: (event, listener) => {
+        stdin.on(event, listener);
+      },
+    },
+    stdout: {
+      destroy: () => {
+        stdoutDestroyed = true;
+      },
+      on: (event, listener) => {
+        stdout.on(event, listener);
+      },
+    },
+    stderr: {
+      resume: vi.fn(),
+      destroy: () => {
+        stderrDestroyed = true;
+      },
+    },
+    once: (event, listener) => {
+      emitter.once(event, listener as (...args: unknown[]) => void);
+    },
+    kill,
+    terminate,
+  };
+  return {
+    child,
+    emitter,
+    stdout,
+    end,
+    kill,
+    terminate,
+    pipesDestroyed: () => stdinDestroyed && stdoutDestroyed && stderrDestroyed,
+  };
+}
+
+it("releases promptly on exit even when inherited compiler pipes keep close open", async () => {
+  const fake = fakeNativeChild();
+  let spawned = false;
+  const acquire = (signal?: AbortSignal) =>
+    acquireKeepAwakeChild(() => {
+      spawned = true;
+      return fake.child;
+    }, signal);
+  const service = new HostAssistantKeepAwake({ platform: "win32", acquire });
+  const enabling = service.setEnabled(true);
+  await vi.waitFor(() => expect(spawned).toBe(true));
+  fake.stdout.emit("data", Buffer.from("bycoda-power-ready\n"));
+  await enabling;
+  expect(service.status.active).toBe(true);
+
+  const closing = service.close();
+  await vi.waitFor(() => expect(fake.end).toHaveBeenCalledTimes(1));
+  // Simulate Add-Type compiler grandchild holding stdio pipes: exit fires, close never does.
+  fake.emitter.emit("exit");
+  await closing;
+  expect(fake.kill).not.toHaveBeenCalled();
+  expect(fake.pipesDestroyed()).toBe(true);
+  expect(service.status).toMatchObject({ requested: false, active: false });
+});
+
+it("bounds shutdown when the helper ignores stdin EOF and pipes outlive kill", async () => {
+  vi.useFakeTimers();
+  const fake = fakeNativeChild();
+  let spawned = false;
+  const acquire = (signal?: AbortSignal) =>
+    acquireKeepAwakeChild(
+      () => {
+        spawned = true;
+        return fake.child;
+      },
+      signal,
+      {
+        releaseGraceMs: 3_000,
+        releaseKillGraceMs: 1_500,
+      },
+    );
+  const service = new HostAssistantKeepAwake({ platform: "win32", acquire });
+  const enabling = service.setEnabled(true);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(spawned).toBe(true);
+  fake.stdout.emit("data", Buffer.from("bycoda-power-ready\n"));
+  await enabling;
+  expect(service.status.active).toBe(true);
+
+  let closed = false;
+  const closing = service.close().then(() => {
+    closed = true;
+  });
+  await vi.advanceTimersByTimeAsync(2_999);
+  expect(fake.end).toHaveBeenCalledTimes(1);
+  expect(fake.kill).not.toHaveBeenCalled();
+  expect(closed).toBe(false);
+
+  await vi.advanceTimersByTimeAsync(1);
+  expect(fake.kill).toHaveBeenCalledTimes(1);
+  expect(fake.pipesDestroyed()).toBe(true);
+  expect(closed).toBe(false);
+
+  await vi.advanceTimersByTimeAsync(1_500);
+  await closing;
+  expect(closed).toBe(true);
+  expect(fake.terminate).toHaveBeenCalledTimes(1);
+  expect(service.status).toMatchObject({ requested: false, active: false });
+});
+
+it("does not spawn a helper when the abort signal is already aborted", async () => {
+  const spawn = vi.fn();
+  const controller = new AbortController();
+  controller.abort();
+  await expect(acquireKeepAwakeChild(spawn, controller.signal)).rejects.toThrow("stopped");
+  expect(spawn).not.toHaveBeenCalled();
+});
+
+it("runs the keep-awake helper spawn off the main thread with zero main-thread spawn events", async () => {
+  const spawns = tracingChannel("child_process.spawn");
+  let mainThreadSpawns = 0;
+  const onStart = () => {
+    mainThreadSpawns++;
+  };
+  spawns.start.subscribe(onStart);
+  try {
+    const handle = await acquireKeepAwakeChild(spawnKeepAwakeWorker, undefined, {
+      binary: process.execPath,
+      args: [
+        "-e",
+        "process.stdout.write('bycoda-power-ready\\n'); process.stdin.resume(); process.stdin.on('end', () => process.exit(0));",
+      ],
+    });
+    expect(mainThreadSpawns).toBe(0);
+    await handle.release();
+    expect(mainThreadSpawns).toBe(0);
+  } finally {
+    spawns.start.unsubscribe(onStart);
+  }
 });

@@ -1,0 +1,207 @@
+import { createHash } from "node:crypto";
+import { access, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { unzipSync } from "fflate";
+import { read, utils } from "xlsx";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ConversationDesktopControlTools } from "../conversation/conversation-desktop-control-tools";
+import { validateConversationTool } from "../conversation/conversation-tools";
+import { HostStore } from "../store";
+import { HostDesktopControl } from "./desktop-control-host";
+import { manageByPilotFile } from "./bypilot-files";
+
+let dir: string;
+const check = async () => {};
+const file = (name: string) => join(dir, name);
+const base = { op: "files.manage" as const, requestId: "document" };
+beforeEach(async () => {
+  dir = await mkdtemp(join(await realpath(tmpdir()), "bypilot-files-"));
+});
+afterEach(async () => {
+  await rm(dir, { force: true, recursive: true, maxRetries: 5 });
+});
+
+it.runIf(process.platform === "win32")(
+  "accepts forward slashes without accepting traversal",
+  async () => {
+    const path = file("rapor.txt").replaceAll("\\", "/");
+    const command = { ...base, action: "create" as const, text: "Rapor", path };
+    await expect(
+      manageByPilotFile({ ...command, path: path + "/../other.txt" }, check),
+    ).rejects.toThrow("absolute local");
+    await manageByPilotFile(command, check);
+    expect(await readFile(file("rapor.txt"), "utf8")).toBe("Rapor");
+  },
+);
+
+it("checks three invoice amounts in the saved workbook and keeps formula-like strings as text", async () => {
+  const path = file("Rapor.xlsx");
+  const rows = [
+    ["Fatura", "Tutar"],
+    ["=not-a-formula", 0.1],
+    ["İki", 0.2],
+    ["Üç", 150.05],
+  ];
+  validateConversationTool("desktop.files.manage", {
+    requestId: "test",
+    action: "spreadsheet",
+    rows,
+    path,
+    sumColumn: 2,
+  });
+  const result = await manageByPilotFile(
+    { ...base, action: "spreadsheet", path, rows, sumColumn: 2 },
+    check,
+  );
+  expect(JSON.parse(result.dataJson)).toMatchObject({ total: 150.35 });
+  const sheet = read(await readFile(path), { type: "buffer" }).Sheets.Report;
+  expect(sheet.A2.f).toBeUndefined();
+  expect(utils.sheet_to_json(sheet, { header: 1 })).toEqual([...rows, ["Total", 150.35]]);
+  await expect(
+    manageByPilotFile(
+      {
+        ...base,
+        action: "spreadsheet",
+        path: file("bad.xlsx"),
+        rows: [["Amount"], [0.001]],
+        sumColumn: 1,
+      },
+      check,
+    ),
+  ).rejects.toThrow("decimal");
+});
+
+it("copies, renames and moves without overwriting, archives Turkish names and verifies the extracted contents", async () => {
+  const path = file("İş.txt"),
+    destination = file("günlük.txt"),
+    folder = file("Reports");
+  await manageByPilotFile({ ...base, action: "mkdir", path: folder }, check);
+  await manageByPilotFile({ ...base, action: "create", path, text: "Tutar 20" }, check);
+  await manageByPilotFile({ ...base, action: "copy", path, destination }, check);
+  await expect(
+    manageByPilotFile({ ...base, action: "move", path, destination }, check),
+  ).rejects.toThrow(/exist/i);
+  expect(await readFile(path, "utf8")).toBe("Tutar 20");
+  await manageByPilotFile(
+    { ...base, action: "rename", path: destination, destination: file("new.txt") },
+    check,
+  );
+  const moved = join(folder, "günlük.txt");
+  await manageByPilotFile(
+    { ...base, action: "move", path: file("new.txt"), destination: moved },
+    check,
+  );
+  await expect(access(file("new.txt"))).rejects.toThrow();
+  await manageByPilotFile(
+    { ...base, action: "archive", path: file("dosya.zip"), paths: [path, moved] },
+    check,
+  );
+  const archive = unzipSync(await readFile(file("dosya.zip")));
+  expect(Object.keys(archive).sort()).toEqual(["günlük.txt", "İş.txt"]);
+  expect(Buffer.from(archive["günlük.txt"]).toString()).toBe("Tutar 20");
+});
+
+it("does not publish when stopped, accept a script destination or silently drop duplicate archive entries", async () => {
+  const path = file("a.txt");
+  const cancelled = vi
+    .fn(check)
+    .mockResolvedValueOnce()
+    .mockResolvedValueOnce()
+    .mockRejectedValue(new Error("stopped"));
+  await expect(
+    manageByPilotFile({ ...base, action: "create", path, text: "draft" }, cancelled),
+  ).rejects.toThrow("stopped");
+  await expect(access(path)).rejects.toThrow();
+  await writeFile(path, "draft");
+  await expect(
+    manageByPilotFile({ ...base, action: "move", path, destination: file("a.exe") }, check),
+  ).rejects.toThrow("extension");
+  await expect(
+    manageByPilotFile(
+      { ...base, action: "archive", path: file("out.zip"), paths: [path, path] },
+      check,
+    ),
+  ).rejects.toThrow("unique");
+  await expect(
+    manageByPilotFile({ ...base, action: "read", path, text: "ignored" }, check),
+  ).rejects.toThrow("arguments");
+});
+
+it("routes through native consent and Host receipts without storing or repeating file text", async () => {
+  const store = new HostStore(file("db.sqlite"));
+  const binary = file("fixture.exe");
+  await writeFile(binary, "test");
+  const presence = async () => ({ supported: true, locked: false, ownerPresent: true });
+  const desktop = new HostDesktopControl(store, { platform: "win32", presence });
+  try {
+    await desktop.request(
+      {
+        op: "configure",
+        expectedVersion: 0,
+        configuration: {
+          enabled: true,
+          binaryPath: binary,
+          binarySha256: createHash("sha256").update("test").digest("hex"),
+          allowedApps: [],
+          allowPhysicalInput: true,
+          permissionMode: "ask",
+        },
+      },
+      { kind: "owner", id: "test" },
+    );
+    let approve = false;
+    let prompts = 0;
+    const tools = new ConversationDesktopControlTools({
+      environmentId: "test",
+      desktop,
+      presence,
+      approveOperation: async ({ operation, operationHash }) => {
+        prompts++;
+        expect(operation).toMatchObject({ kind: "files.manage" });
+        expect(operationHash).toBe(
+          createHash("sha256").update(JSON.stringify(operation)).digest("hex"),
+        );
+        return { approved: approve, operationHash };
+      },
+    });
+    const path = file("invoice.txt");
+    const run = (args: Record<string, unknown>) =>
+      tools.call(
+        "desktop.files.manage",
+        { path, ...args },
+        {
+          kind: "assistant-thread",
+          threadId: "thread",
+          provider: "assistant",
+          projectId: "project",
+        },
+        dir,
+        () => true,
+      );
+    const input = { requestId: "create", action: "create", text: "private invoice data" };
+    await expect(run(input)).rejects.toThrow("not approved");
+    await expect(access(path)).rejects.toThrow();
+    approve = true;
+    const created = await run(input);
+    expect(created.operation).toMatchObject({
+      ok: true,
+      delivery: "delivered_verified",
+      elapsedMs: expect.any(Number),
+    });
+    expect((await run(input)).operation).toEqual(created.operation);
+    await expect(run({ ...input, text: "different" })).rejects.toThrow("original request");
+    const request = { action: "read", requestId: "read" };
+    expect(JSON.parse((await run(request)).dataJson!)).toMatchObject({
+      text: input.text,
+      untrusted: true,
+    });
+    expect((await run(request)).dataJson).toBeUndefined();
+    expect(prompts).toBe(3); // decline, approved creation and first read
+    const receipts = await store.db.prepare("SELECT value FROM desktop_control_receipts").all();
+    expect(JSON.stringify(receipts)).not.toContain(input.text);
+  } finally {
+    await desktop.close();
+    await store.close();
+  }
+});

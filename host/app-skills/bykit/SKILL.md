@@ -11,7 +11,8 @@ Compact, paged CLI for sessions with Bykit enabled. Run `bykit <cmd> --help` for
 
 Use Bykit directly. Skip tool discovery. Stop when the result answers the question.
 
-- JSON value: `bykit json FILE KEY.PATH`. For a key containing a slash, quote the entire path once, as in `bykit json FILE 'a.b/c.d'`.
+- Use `bykit json FILE` for an unfamiliar small config or `bykit json FILE KEY.PATH` for a known key. A slash is literal.
+- When the active CLI advertises `inspect`, use `bykit inspect NAME PATH` to trace a definition and its callers together.
 - For a value on one line, use `bykit find NAME FILE`. Count matching lines per file with `bykit find -c -e PAT -- PATH`.
 - For the full definition or ambiguous scope, use `bykit read FILE -s NAME`. Reuse a complete result.
 
@@ -27,7 +28,7 @@ Keep required native reads before editing. Wait for prerequisites. Reuse results
 }
 ```
 
-- **Focused & repeat lookups.** Pass explicit `lines`, `symbol`, `at` (or `outline: true` for structure), or `full: true` when the whole file is required, to avoid a retry after auto-outline on large source files. Set top-level `changes_only: true` only when repeating the same non-empty `bykit_batch` requests within 60 seconds and the previous output is still available.
+- **Focused & repeat lookups.** Use `lines`, `symbol`, `at`, `outline: true` or `full: true` for the view you need. Set top-level `changes_only: true` only when repeating the same MCP request within 60 seconds on the same connection and you still have the prior result. A read can return a small edit relative to that output.
 - **Tests, builds & diffs**: use `bykit run -- <cmd>` (errors first, full log path, real exit code) instead of piping through `| tail` or `| grep`, and `bykit diff`.
 - **Code exploration & structural queries**: use `bykit map`, `bykit symbol`, `bykit refs`, `bykit deps`, `bykit find`, and `bykit read a.ts:1-80 b.ts:1-60` / `--outline` / `--symbol`.
 - **Structured data & local dev**: use `bykit json`, `bykit sql`, `bykit env`, `bykit port`, `bykit wait`, `bykit http`, `bykit serve`.

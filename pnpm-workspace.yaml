@@ -5,18 +5,20 @@ pmOnFail: ignore
 packages:
   - apps/*
   - packages/*
+overrides:
+  "vite-plus@1.7.0>tsrs": 7.1.0
 allowBuilds:
   esbuild: true
   core-js: false
   "@ast-grep/cli": false
   "@openuidev/lang-core": false
 minimumReleaseAgeExclude:
-  - "@tsrs/darwin-arm64@7.1.0-beta.tsrs4"
-  - "@tsrs/darwin-x64@7.1.0-beta.tsrs4"
-  - "@tsrs/linux-arm64-gnu@7.1.0-beta.tsrs4"
-  - "@tsrs/linux-arm64-musl@7.1.0-beta.tsrs4"
-  - "@tsrs/linux-x64-gnu@7.1.0-beta.tsrs4"
-  - "@tsrs/linux-x64-musl@7.1.0-beta.tsrs4"
-  - "@tsrs/win32-arm64@7.1.0-beta.tsrs4"
-  - "@tsrs/win32-x64@7.1.0-beta.tsrs4"
-  - tsrs@7.1.0-beta.tsrs4
+  - "@tsrs/darwin-arm64@7.1.0"
+  - "@tsrs/darwin-x64@7.1.0"
+  - "@tsrs/linux-arm64-gnu@7.1.0"
+  - "@tsrs/linux-arm64-musl@7.1.0"
+  - "@tsrs/linux-x64-gnu@7.1.0"
+  - "@tsrs/linux-x64-musl@7.1.0"
+  - "@tsrs/win32-arm64@7.1.0"
+  - "@tsrs/win32-x64@7.1.0"
+  - tsrs@7.1.0

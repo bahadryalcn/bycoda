@@ -10,9 +10,10 @@ import { formatDate, t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
 import { Heading } from "../../../../shared/ui/Heading";
 import { Checkbox } from "../../../../shared/ui/Checkbox";
+import { SubTabs } from "../../../../shared/ui/SubTabs";
 import { deleteNotesInOrder } from "./noteBulkDelete";
 import { matches } from "./assistantRoomHelpers";
-import { sortNotesForDisplay } from "./assistantNoteDisplay";
+import { dailyNoteDay, sortNotesForDisplay } from "./assistantNoteDisplay";
 import { useAssistantRoom } from "./assistantRoomContext";
 import { NotesList } from "./NotesList";
 import { NotesReader } from "./NotesReader";
@@ -45,9 +46,17 @@ export function NotesTab({ snapshot }: { snapshot: AssistantSnapshot }) {
   } = room;
 
   const [selectedId, setSelectedId] = useState<string>();
-  const visible = sortNotesForDisplay(snapshot.notes).filter((note) =>
-    matches(query, note.title, note.body),
-  );
+  const [kindFilter, setKindFilter] = useState<"all" | "briefings" | "notes">("all");
+  const sorted = sortNotesForDisplay(snapshot.notes);
+  const hasBriefings = sorted.some((note) => dailyNoteDay(note) !== undefined);
+  const hasRegularNotes = sorted.some((note) => dailyNoteDay(note) === undefined);
+  const showKindFilter = hasBriefings && hasRegularNotes;
+  const activeKind = showKindFilter ? kindFilter : "all";
+  const visible = sorted.filter((note) => {
+    if (activeKind === "briefings" && dailyNoteDay(note) === undefined) return false;
+    if (activeKind === "notes" && dailyNoteDay(note) !== undefined) return false;
+    return matches(query, note.title, note.body);
+  });
   // The selection follows search and deletion: a missing id falls back to the first visible note.
   const selected = visible.find((note) => note.id === selectedId) ?? visible[0];
   // Keep selection across search; deleted notes leave it when the snapshot changes.
@@ -193,6 +202,22 @@ export function NotesTab({ snapshot }: { snapshot: AssistantSnapshot }) {
               {t("Global notes are unavailable on this Host.")}
             </Text>
           )}
+          {showKindFilter && (
+            <div className={styles.kindFilter}>
+              <SubTabs
+                id="assistant-notes-kind"
+                label={t("Note categories")}
+                wrap
+                value={activeKind}
+                onValueChange={setKindFilter}
+                items={[
+                  { value: "all", label: t("All") },
+                  { value: "briefings", label: t("Briefings") },
+                  { value: "notes", label: t("Notes") },
+                ]}
+              />
+            </div>
+          )}
           {(visible.length > 0 || checkedNotes.length > 0) && (
             <div className={styles.layout}>
               <div
@@ -267,13 +292,20 @@ export function NotesTab({ snapshot }: { snapshot: AssistantSnapshot }) {
           )}
           {snapshot.capabilities.notes &&
             visible.length === 0 &&
-            (query ? (
+            (query || activeKind !== "all" ? (
               <EmptyState
                 context="panel"
                 kind="filtered"
                 title={t("No results")}
-                description={t("Try a different search.")}
-                onReset={() => setQuery("")}
+                description={
+                  activeKind !== "all"
+                    ? t("Try a different search or reset the filters.")
+                    : t("Try a different search.")
+                }
+                onReset={() => {
+                  setQuery("");
+                  setKindFilter("all");
+                }}
               />
             ) : (
               <EmptyState

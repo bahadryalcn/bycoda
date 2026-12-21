@@ -1189,6 +1189,19 @@ fn host_tools_methods_are_allowed_but_unknown_methods_are_not() {
 }
 
 #[test]
+fn ignored_file_search_shares_reads_without_logging_the_file_hint() {
+    let params = serde_json::json!({
+        "command": "find_ignored_file",
+        "args": {"cwd": "/private", "hint": "nested/private.txt"}
+    });
+    assert!(super::shareable_remote_read("workspace.run", &params));
+    assert_eq!(
+        super::rpc_operation("workspace.run", &params),
+        "workspace.run:find_ignored_file"
+    );
+}
+
+#[test]
 fn sharing_never_serializes_writes_behind_a_read() {
     for method in [
         "mobile.access.enable",
@@ -1373,6 +1386,7 @@ fn voice_rpc_methods_are_bounded_and_model_loading_has_time_to_finish() {
         "voice.call.desktopDefault",
         "voice.tools.list",
         "voice.tools.call",
+        "voice.tools.cancelDesktop",
         "voice.cloud.status",
         "voice.cloud.setKey",
     ] {

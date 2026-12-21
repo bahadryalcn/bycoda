@@ -4,6 +4,10 @@ Bycoda follows a GitHub pull request and its checks next to the session that wor
 it. The Host of the project reads GitHub once per pull request and shares that read with
 the desktop panel, the session list, remote clients and agent watches.
 
+If a check takes time, Bycoda can show the last result with **Out of date** while
+the Host refreshes it in the background. Watches still require a fresh result
+before they act.
+
 ## Requirements
 
 - The project lives on github.com. GitLab and Azure DevOps pull requests keep their

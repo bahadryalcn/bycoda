@@ -7,7 +7,7 @@ import { ATTACHMENT_CHUNK_BYTES } from "./attachmentData";
 import { AttachmentOwnership } from "./attachmentOwnership";
 import { createMemoryDurableStore } from "./durableClientStore";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => false }));
 vi.mock("./attachmentPrefix", () => ({ hashBase64Prefix: vi.fn() }));
 afterEach(() => vi.clearAllMocks());
 

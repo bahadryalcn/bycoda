@@ -5,8 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { execFileAsync } from "../../src/shared/lib/processExecution.node";
+import { runCommand } from "../decision-models/local-command";
+import { deviceCommand } from "../devices/device-process";
+import { closeSpawnWorker } from "../execution/spawn-worker";
 import { GitExecPool } from "../git/git-exec-pool";
 import { registerHostProcessExecution } from "../git/host-process-execution";
+import { inspectVoiceRuntime } from "../voice/voice-runtime";
 import {
   inflightRpcSummary,
   setStallProfilesEnabled,
@@ -318,5 +322,46 @@ it("records zero main-thread spawn events for worker-offloaded launches while di
     spawns.start.unsubscribe(onStart);
     unregister();
     await pool.close();
+  }
+});
+
+it("records zero main-thread spawn events for offloaded device, decision and voice probes", async () => {
+  const pool = new GitExecPool();
+  const unregister = registerHostProcessExecution(pool);
+  const spawns = tracingChannel("child_process.spawn");
+  let mainThreadSpawns = 0;
+  const onStart = () => {
+    mainThreadSpawns++;
+  };
+  spawns.start.subscribe(onStart);
+  try {
+    expect(await deviceCommand(process.execPath, ["-e", "process.stdout.write('device-ok')"])).toBe(
+      "device-ok",
+    );
+    expect(
+      await runCommand(process.execPath, ["-e", "process.stdout.write('decision-ok')"], {
+        timeoutMs: 10_000,
+      }),
+    ).toEqual({ code: 0, stdout: "decision-ok" });
+    expect(
+      await runCommand(
+        process.execPath,
+        ["-e", "process.stdout.write('x'.repeat(2 * 1024 * 1024) + 'end')"],
+        {
+          timeoutMs: 10_000,
+          maxOutputChars: 3,
+        },
+      ),
+    ).toEqual({ code: 0, stdout: "end" });
+    await inspectVoiceRuntime(
+      { python: process.execPath, natural: false, device: "cpu" },
+      { readinessOnly: true },
+    );
+    expect(mainThreadSpawns).toBe(0);
+  } finally {
+    spawns.start.unsubscribe(onStart);
+    unregister();
+    await pool.close();
+    await closeSpawnWorker();
   }
 });

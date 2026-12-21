@@ -128,6 +128,7 @@ pub(super) fn supported_remote_method(method: &str) -> bool {
             | "voice.call.desktopDefault"
             | "voice.tools.list"
             | "voice.tools.call"
+            | "voice.tools.cancelDesktop"
             | "voice.cloud.status"
             | "voice.cloud.setKey"
             | "voice.cloud.transcribe"

@@ -52,6 +52,57 @@ async function fixture(authority?: (sessionId: string, generation?: number) => P
 }
 
 describe("checkpoint nested wait, stage timings, token reuse and large-manifest I/O", () => {
+  it("shares status reads arriving from separate async root checks until sampling starts", async () => {
+    const dir = await realpath(await mkdtemp(join(tmpdir(), "bycoda-status-group-")));
+    roots.push(dir);
+    const authority = vi.fn(async () => {});
+    const checkpoints = new HostCheckpoints(dir, undefined, authority);
+    try {
+      const first = checkpoints.status("same", dir, 1);
+      // Each workspace command completes its own asynchronous path checks.
+      await Promise.resolve();
+      const second = checkpoints.status("same", dir, 1);
+      await Promise.resolve();
+      const third = checkpoints.status("same", dir, 1);
+      await Promise.all([first, second, third]);
+      expect(authority).toHaveBeenCalledTimes(1);
+      await checkpoints.status("same", dir, 1);
+      expect(authority).toHaveBeenCalledTimes(2);
+    } finally {
+      checkpoints.close();
+    }
+  });
+
+  it("keeps status groups ordered across queued writes and authority generations", async () => {
+    const dir = await realpath(await mkdtemp(join(tmpdir(), "bycoda-status-order-")));
+    roots.push(dir);
+    const order: string[] = [];
+    const checkpoints = new HostCheckpoints(dir, undefined, async (_, generation) => {
+      order.push(String(generation));
+      if (generation === 2) throw new Error("revoked");
+    });
+    try {
+      const read = () => checkpoints.status("same", dir, 1);
+      const first = read();
+      const write = checkpoints["serializeSession"]("same", async () => {
+        order.push("write");
+      });
+      const second = read();
+      const duplicate = read();
+      const denied = checkpoints.status("same", dir, 2);
+      await Promise.all([
+        first,
+        write,
+        second,
+        duplicate,
+        expect(denied).rejects.toThrow("revoked"),
+      ]);
+      expect(order).toEqual(["1", "write", "1", "2"]);
+    } finally {
+      checkpoints.close();
+    }
+  });
+
   it("cancels a same-session read promptly without releasing the preceding operation", async () => {
     const dir = await realpath(await mkdtemp(join(tmpdir(), "bycoda-checkpoint-queue-")));
     roots.push(dir);

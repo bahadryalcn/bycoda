@@ -4,7 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { machineProjects } from "../../automations/model/machineSnapshot";
 import { pathKey } from "../../../shared/lib/paths";
 import { t } from "../../../shared/i18n";
-import { remoteRequest } from "../model/connections";
+import { describeRemoteHost, remoteRequest } from "../model/connections";
+import { pendingCatalogRefetchMs } from "../../../shared/model/modelCatalogPolling";
 import { hostImplicitAccount } from "../../../shared/model/helperSettings";
 import { usableHostAccounts } from "../../providers/public/providerAccountId";
 import { parseRemotePath } from "../model/remoteProjects";
@@ -87,13 +88,6 @@ export function hostModelSource(
   };
 }
 
-/** Poll interval while a provider is still pending: 1 s for ~10 polls, 5 s for 4 more, then 15 s. */
-export function pendingCatalogRefetchMs(polls: number) {
-  if (polls < 10) return 1_000;
-  if (polls < 14) return 5_000;
-  return 15_000;
-}
-
 /** Catalog ownership follows the execution target, never the desktop context.
  * Reading a catalog does not register a project or alter the host's defaults. */
 export function HostModelSource({
@@ -117,7 +111,7 @@ export function HostModelSource({
     enabled: !local && !!machine,
     queryFn: async () => {
       const [descriptor, projects] = await Promise.all([
-        remoteRequest<HostDescriptor>(machine!.id, "environment.describe"),
+        describeRemoteHost(machine!),
         cwd ? machineProjects(machine!) : [],
       ]);
       const hostPath = parseRemotePath(cwd)?.hostPath ?? cwd;

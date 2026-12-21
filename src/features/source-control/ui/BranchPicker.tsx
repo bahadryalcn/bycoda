@@ -166,7 +166,7 @@ export function BranchPicker({
     unreachable,
   } = useProjectBranchesState(cwd, inProject);
 
-  const { data: worktreeData } = useProjectWorktrees(cwd, inProject && open);
+  const { data: worktreeData } = useProjectWorktrees(cwd, inProject && open, "light");
   const byBranch = useMemo(
     () => branchWorktrees(worktreeData?.worktrees, cwd),
     [worktreeData, cwd],

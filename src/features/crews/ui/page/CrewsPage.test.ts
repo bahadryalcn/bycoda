@@ -63,11 +63,11 @@ vi.mock("./CrewsTeams", () => ({ CrewsTeams: () => createElement("div", null, "t
 
 let root: ReturnType<typeof createRoot> | undefined;
 let host: HTMLElement | undefined;
-function mount() {
+function mount(embedded = false) {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  act(() => root!.render(createElement(CrewsPage, { cwd: "/p" })));
+  act(() => root!.render(createElement(CrewsPage, { cwd: "/p", embedded })));
   return host;
 }
 const tabs = () => [...document.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent);
@@ -88,9 +88,10 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-it("has Teams and Members tabs and no Work tab", () => {
-  mount();
+it("shows Teams and Members tabs with overview KPI counts", () => {
+  const page = mount();
   expect(tabs()).toEqual(["Teams", "Members"]);
+  expect(page.querySelector('[role="group"][aria-label="Crews overview"]')).not.toBeNull();
 });
 
 it("lands on Teams even when a run needs the owner", () => {
@@ -121,6 +122,7 @@ it("leaves creation to the illustrated empty state when there are no teams or me
   crews.definitions = [];
   crews.agents = [];
   const page = mount();
+  expect(tabs()).toEqual(["Teams", "Members"]);
   expect(headerAction(page)).toBeUndefined();
   act(() => openCrewsPageAt({ tab: "members" }));
   expect(headerAction(page)).toBeUndefined();
@@ -145,7 +147,7 @@ it("opens a requested run in the crew work dialog over the page", () => {
   act(() => openCrewsPageAt({ definitionId: "d9", runId: "r9" }));
   expect(page.textContent).toContain("teams-body");
   expect(managed).toHaveBeenLastCalledWith(
-    expect.objectContaining({ definitionId: "d9", initialRunId: "r9" }),
+    expect.objectContaining({ definitionId: "d9", initialRunId: "r9", presentation: "sheet" }),
   );
   act(() => button(page, "work-dialog")!.click());
   expect(page.textContent).not.toContain("work-dialog");
@@ -198,3 +200,24 @@ it("shows work in other projects on the Teams tab", () => {
   act(() => openCrewsPageAt({ tab: "members" }));
   expect(page.textContent).not.toContain("elsewhere-body");
 });
+
+it.each([false, true])(
+  "reserves Mod+K for standalone Crews and keeps Search available (embedded %s)",
+  (embedded) => {
+    crews.definitions = [];
+    crews.agents = [];
+    const page = mount(embedded);
+    const shortcut = new KeyboardEvent("keydown", {
+      key: "k",
+      ctrlKey: true,
+      cancelable: true,
+      bubbles: true,
+    });
+    act(() => {
+      page.dispatchEvent(shortcut);
+    });
+    expect(shortcut.defaultPrevented).toBe(!embedded);
+    if (embedded) act(() => button(page, "Search")!.click());
+    expect(document.querySelectorAll("[data-crews-command-dialog]")).toHaveLength(1);
+  },
+);

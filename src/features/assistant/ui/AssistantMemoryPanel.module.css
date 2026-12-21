@@ -29,6 +29,18 @@
   flex: 0 0 auto;
   margin-inline-start: auto;
 }
+.filters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2) var(--ui-space-3);
+  min-inline-size: 0;
+}
+.activeToggle {
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+}
 .group {
   display: grid;
   gap: var(--ui-space-2);

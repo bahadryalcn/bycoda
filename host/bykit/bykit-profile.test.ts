@@ -45,7 +45,8 @@ describe("formatBykitHint", () => {
       for (const platform of platforms) {
         for (const role of ["owner", "child"] as const) {
           const hint = formatBykitHint({ platform, role, harness });
-          expect(hint).toContain("bykit json FILE 'KEY.PATH'");
+          expect(hint).toContain("bykit json FILE [KEY.PATH]");
+          expect(hint).not.toContain("bykit inspect");
           expect(hint).toContain("Line: bykit find NAME FILE");
           expect(hint).toContain("bykit find -c -e PAT -- PATH");
           expect(hint.indexOf("bykit json")).toBeLessThan(hint.indexOf("bykit find -c"));

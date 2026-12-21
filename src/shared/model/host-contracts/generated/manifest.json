@@ -39112,6 +39112,49 @@
           {
             "additionalProperties": false,
             "properties": {
+              "action": {
+                "enum": [
+                  "read",
+                  "create",
+                  "mkdir",
+                  "copy",
+                  "move",
+                  "rename",
+                  "archive",
+                  "spreadsheet"
+                ],
+                "type": "string"
+              },
+              "destination": { "type": "string" },
+              "op": { "const": "files.manage", "type": "string" },
+              "path": { "type": "string" },
+              "paths": {
+                "items": { "type": "string" },
+                "maxItems": 100,
+                "minItems": 1,
+                "type": "array"
+              },
+              "requestId": { "type": "string" },
+              "rows": {
+                "items": {
+                  "items": { "type": ["string", "number", "boolean", "null"] },
+                  "maxItems": 50,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "maxItems": 1000,
+                "minItems": 1,
+                "type": "array"
+              },
+              "sumColumn": { "maximum": 50, "minimum": 1, "type": "integer" },
+              "text": { "type": "string" }
+            },
+            "required": ["op", "requestId", "action", "path"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
               "app": { "type": "string" },
               "monitor": { "maximum": 16, "minimum": 0, "type": "integer" },
               "op": { "const": "ocr", "type": "string" },
@@ -39352,6 +39395,24 @@
             "type": "object"
           },
           "dataJson": { "type": "string" },
+          "fileSearch": {
+            "additionalProperties": false,
+            "properties": {
+              "indexed": { "type": "boolean" },
+              "partial": { "type": "boolean" },
+              "reasons": {
+                "items": {
+                  "enum": ["limit", "timeout", "skipped", "index_only", "scope"],
+                  "type": "string"
+                },
+                "maxItems": 5,
+                "type": "array"
+              },
+              "visited": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" }
+            },
+            "required": ["partial", "indexed", "visited", "reasons"],
+            "type": "object"
+          },
           "files": {
             "items": {
               "additionalProperties": false,
@@ -39503,6 +39564,7 @@
                 ],
                 "type": "string"
               },
+              "elapsedMs": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
               "errorCode": { "type": "string" },
               "errorMessage": { "type": "string" },
               "ok": { "type": "boolean" },
@@ -39683,6 +39745,11 @@
               "volumePercent": { "maximum": 100, "minimum": 0, "type": "integer" }
             },
             "type": "object"
+          },
+          "virtualDesktopId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
+            "type": "string"
           },
           "waitResult": {
             "additionalProperties": false,
@@ -49802,6 +49869,7 @@
         "additionalProperties": false,
         "properties": {
           "cwd": { "type": "string" },
+          "light": { "type": "boolean" },
           "projectId": {
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
             "type": "string"
@@ -104493,6 +104561,49 @@
                 {
                   "additionalProperties": false,
                   "properties": {
+                    "action": {
+                      "enum": [
+                        "read",
+                        "create",
+                        "mkdir",
+                        "copy",
+                        "move",
+                        "rename",
+                        "archive",
+                        "spreadsheet"
+                      ],
+                      "type": "string"
+                    },
+                    "destination": { "type": "string" },
+                    "op": { "const": "files.manage", "type": "string" },
+                    "path": { "type": "string" },
+                    "paths": {
+                      "items": { "type": "string" },
+                      "maxItems": 100,
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "requestId": { "type": "string" },
+                    "rows": {
+                      "items": {
+                        "items": { "type": ["string", "number", "boolean", "null"] },
+                        "maxItems": 50,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "maxItems": 1000,
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "sumColumn": { "maximum": 50, "minimum": 1, "type": "integer" },
+                    "text": { "type": "string" }
+                  },
+                  "required": ["op", "requestId", "action", "path"],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
                     "app": { "type": "string" },
                     "monitor": { "maximum": 16, "minimum": 0, "type": "integer" },
                     "op": { "const": "ocr", "type": "string" },
@@ -127830,6 +127941,7 @@
               "additionalProperties": false,
               "properties": {
                 "cwd": { "type": "string" },
+                "light": { "type": "boolean" },
                 "projectId": {
                   "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
                   "type": "string"
@@ -135118,5 +135230,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "cb3713420ff712355f7478072b1067838c194e451de9a34fefa900068cadd6a8"
+  "schemaHash": "fc1ac2c24fdf19635efdec009ee1d140084476bf8bd2bf7b265d92b3aea67ce1"
 }

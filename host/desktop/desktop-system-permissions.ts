@@ -74,7 +74,7 @@ export class DesktopSystemPermissions {
 }
 
 export const TARGET_ELEVATED_MESSAGE =
-  "This window runs as administrator. Windows blocks other apps from controlling it unless bycoda also runs as administrator.";
+  "This window may be running as administrator. ByPilot can request Windows approval for one desktop.pointer click with target=window, app and windowId.";
 
 /** Only explicit Windows integrity evidence is mapped; generic PERM_DENIED can be a file ACL. */
 export function normalizeDesktopError<

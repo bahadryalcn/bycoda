@@ -1035,7 +1035,7 @@ export const HOST_RPC_METHODS = Object.freeze({
   ),
   "git.diff": gitOperation(gitDto.GitReadParamsSchema, z.string()),
   "git.branches": gitOperation(gitDto.GitReadParamsSchema, gitDto.GitBranchesSchema),
-  "git.worktrees": gitOperation(gitDto.GitReadParamsSchema, gitDto.GitWorktreesSchema),
+  "git.worktrees": gitOperation(gitDto.GitWorktreesParamsSchema, gitDto.GitWorktreesSchema),
   "git.index": gitOperation(gitDto.GitReadParamsSchema, gitDto.GitIndexSchema),
   "git.generateText": {
     ...gitOperation(gitDto.GitGenerateTextParamsSchema, gitDto.GitGenerateTextResultSchema, true),

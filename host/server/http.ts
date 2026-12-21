@@ -641,7 +641,11 @@ export function createHttpRuntime(
           response.end(peerBody);
           return;
         }
-        if (input.method === "voice.tools.list" || input.method === "voice.tools.call") {
+        if (
+          input.method === "voice.tools.list" ||
+          input.method === "voice.tools.call" ||
+          input.method === "voice.tools.cancelDesktop"
+        ) {
           if (
             await handleVoiceTools(dependencies, {
               get request() {

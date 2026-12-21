@@ -78,6 +78,11 @@ function LiveStatusRead({ cwd, pullRequest, fallback = null }: Props) {
           <span className="sr-only">{status.checks.label}</span>
         </StatusBadge>
       ) : null}
+      {snapshot.stale ? (
+        <Badge size="xs" tone="warning" data-pr-stale="true">
+          {t("Out of date")}
+        </Badge>
+      ) : null}
     </span>
   );
 }

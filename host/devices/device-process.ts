@@ -1,15 +1,29 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { spawnOffMainThread, type SpawnLikeChild } from "../execution/spawn-worker";
 
 /** After a kill signal, wait this long for a graceful exit before SIGKILL and giving up. */
 const KILL_GRACE_MS = 2000;
 /** After `exit`, wait this long for buffered output before a leaked pipe holder is ignored. */
 const EXIT_DRAIN_MS = 500;
 
+export type DeviceCommandOptions = {
+  cwd?: string;
+  env?: NodeJS.ProcessEnv;
+  timeoutMs?: number;
+  maxBytes?: number;
+  /** Test seam for injecting a fake child with pinned pipes. */
+  spawn?: (
+    command: string,
+    args: string[],
+    options: { cwd?: string; env?: NodeJS.ProcessEnv },
+  ) => SpawnLikeChild;
+};
+
 /** Hidden, argument-array-only subprocess. Hard time and output bounds. */
 export function deviceCommand(
   command: string,
   args: string[],
-  options: { cwd?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number } = {},
+  options: Omit<DeviceCommandOptions, "maxBytes"> = {},
 ): Promise<string> {
   return deviceBinaryCommand(command, args, { ...options, maxBytes: 1024 * 1024 }).then((output) =>
     output.toString("utf8"),
@@ -20,16 +34,21 @@ export function deviceCommand(
 export function deviceBinaryCommand(
   command: string,
   args: string[],
-  options: { cwd?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number; maxBytes?: number } = {},
+  options: DeviceCommandOptions = {},
 ): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const { maxBytes = 4 * 1024 * 1024, ...processOptions } = options;
-    const child = spawn(command, args, {
-      ...processOptions,
-      windowsHide: true,
-      shell: false,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    const { maxBytes = 4 * 1024 * 1024, spawn: customSpawn, cwd, env } = options;
+    const child = customSpawn
+      ? customSpawn(command, args, { cwd, env })
+      : spawnOffMainThread(command, args, {
+          cwd,
+          env,
+          windowsHide: true,
+          stdin: "ignore",
+          stdout: "pipe",
+          stderr: "pipe",
+          killTreeOnKill: true,
+        });
     const output: Buffer[] = [];
     let diagnostic = "";
     let bytes = 0;
@@ -79,12 +98,12 @@ export function deviceBinaryCommand(
     };
     child.stdout?.on("data", (chunk: Buffer) => collect(chunk, false));
     child.stderr?.on("data", (chunk: Buffer) => collect(chunk, true));
-    child.once("error", (error) => settle(() => reject(error)));
-    child.once("exit", (code) => {
+    child.once("error", (error: Error) => settle(() => reject(error)));
+    child.once("exit", (code: number | null) => {
       if (failure) settle(() => reject(failure));
       else later(() => settle(() => exitResult(code)), EXIT_DRAIN_MS);
     });
-    child.once("close", (code) => settle(() => exitResult(code)));
+    child.once("close", (code: number | null) => settle(() => exitResult(code)));
   });
 }
 export async function stopDeviceChild(child: ChildProcess): Promise<void> {

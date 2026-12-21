@@ -408,6 +408,8 @@ for (const action of [
   "desktop.window",
   "desktop.pointer",
   "desktop.open",
+  "desktop.files.manage",
+  "desktop.workflow",
   "desktop.ocr",
   "desktop.apps.list",
   "desktop.files.find",
@@ -586,6 +588,8 @@ function effectFor(group: ManagedToolGroup, action: string, read: boolean): Tool
       "desktop.window",
       "desktop.pointer",
       "desktop.open",
+      "desktop.files.manage",
+      "desktop.workflow",
       "desktop.system",
     ].includes(action)
   )
@@ -746,6 +750,8 @@ function buildManagedToolCatalog(
             "desktop.window",
             "desktop.pointer",
             "desktop.open",
+            "desktop.files.manage",
+            "desktop.workflow",
             "desktop.system",
           ].includes(action))
       )
@@ -1143,6 +1149,8 @@ const CORE_ACTIONS_BY_FAMILY: Readonly<Record<string, readonly string[]>> = {
     "desktop.window",
     "desktop.pointer",
     "desktop.open",
+    "desktop.files.manage",
+    "desktop.workflow",
     "desktop.ocr",
     "desktop.apps.list",
     "desktop.files.find",
@@ -1331,6 +1339,10 @@ const ACTION_ALIASES: Record<string, string> = {
     "computer use bypilot click double click right click drag scroll type paste keyboard hotkey volume media coordinate os automation",
   "conversation:desktop.open":
     "computer use bypilot open url website link folder file os automation",
+  "conversation:desktop.files.manage":
+    "computer use bypilot documents pdf excel spreadsheet xlsx zip create move copy rename archive dosya fatura oluştur taşı yeniden adlandır arşivle",
+  "conversation:desktop.workflow":
+    "computer use bypilot repeat automation workflow task verify window transfer desktop spaces layout run performance tekrarla öğren görev masaüstü aktar düzen",
   "conversation:desktop.ocr":
     "computer use bypilot ocr text read screen find text click text winrt vision os automation",
   "conversation:desktop.apps.list":

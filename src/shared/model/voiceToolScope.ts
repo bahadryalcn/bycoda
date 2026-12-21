@@ -196,6 +196,8 @@ export function voiceDesktopInputAction(action: string) {
     "desktop.window",
     "desktop.pointer",
     "desktop.open",
+    "desktop.files.manage",
+    "desktop.workflow",
     "desktop.system",
   ].includes(action);
 }

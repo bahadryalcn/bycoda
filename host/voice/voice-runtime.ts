@@ -1,8 +1,7 @@
-import { StringDecoder } from "node:string_decoder";
-import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { readdir } from "node:fs/promises";
+import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 import { detectNvidiaGpu } from "./voice-gpu";
 import { ggufInstalled, ggufSupported, ownedGgufModel } from "./voice-gguf";
 
@@ -178,67 +177,35 @@ elif c.get('natural', True) and c.get('engine') != 'elevenlabs':
 print(json.dumps({**({'python': sys.executable} if (3, 10) <= sys.version_info[:2] < (3, 13) else {}), 'whisperPath': w, 'ttsPath': t, **({} if accelerated is None else {'accelerated': accelerated}), 'missing': missing, 'ready': not missing}))
 `;
 
-function inspect(
+async function inspect(
   python: string,
   config: VoiceRuntimeConfig,
   signal: AbortSignal,
   args: string[] = [],
 ): Promise<VoiceRuntimeStatus | undefined> {
-  return new Promise((resolve) => {
-    const child = spawn(python, [...args, "-c", probe, JSON.stringify(config)], {
+  if (signal.aborted) return undefined;
+  try {
+    // Route through execFileAsync so Windows python/py discovery probes run off the Host event loop
+    // and inherit worker-side process-tree termination on abort, timeout or output cap.
+    const { stdout } = await execFileAsync(python, [...args, "-c", probe, JSON.stringify(config)], {
       windowsHide: true,
-      stdio: ["ignore", "pipe", "pipe"],
+      timeout: 6000,
+      maxBuffer: 32_000,
+      encoding: "utf8",
+      signal,
+      lane: "background",
       env: { ...process.env, PYTHONIOENCODING: "utf-8" },
     });
-    const decoder = new StringDecoder("utf8");
-    let output = "";
-    let settled = false;
-    const stop = () => {
-      if (settled) return;
-      // `py` can own a Python child; terminating only the launcher leaves a
-      // timed-out probe running after discovery has finished.
-      if (process.platform === "win32" && child.pid) {
-        const killer = spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
-          windowsHide: true,
-          stdio: "ignore",
-          timeout: 5000,
-        });
-        killer.on("error", () => child.kill());
-      } else child.kill();
-      finish(false);
-    };
-    const timer = setTimeout(stop, 6000);
-    child.stdout.on("data", (chunk) => {
-      if (settled) return;
-      const text = decoder.write(chunk);
-      if (output.length + text.length > 32000) stop();
-      else output += text;
-    });
-    child.stderr.on("data", () => {});
-    const finish = (success: boolean) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      signal.removeEventListener("abort", stop);
-      try {
-        const value = success ? JSON.parse(output) : undefined;
-        resolve(
-          value &&
-            typeof value.ready === "boolean" &&
-            Array.isArray(value.missing) &&
-            value.missing.every((item: unknown) => typeof item === "string")
-            ? value
-            : undefined,
-        );
-      } catch {
-        resolve(undefined);
-      }
-    };
-    child.on("error", () => finish(false));
-    child.on("close", (code) => finish(code === 0));
-    signal.addEventListener("abort", stop, { once: true });
-    if (signal.aborted) stop();
-  });
+    const value = JSON.parse(stdout);
+    return value &&
+      typeof value.ready === "boolean" &&
+      Array.isArray(value.missing) &&
+      value.missing.every((item: unknown) => typeof item === "string")
+      ? value
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Detect only; never install packages, download models or open the microphone. */
@@ -332,6 +299,7 @@ export async function inspectVoiceRuntime(
     }
     controller.abort();
   };
+  let releaseFallbacks: (() => void) | undefined;
   const scan = async () => {
     while (!controller.signal.aborted && next < readyAt) {
       const index = next++;
@@ -353,10 +321,23 @@ export async function inspectVoiceRuntime(
       )
         best = status;
       settleReady();
+      if (index === 0) releaseFallbacks?.();
     }
   };
   try {
-    await Promise.all(Array.from({ length: Math.min(4, probes.length) }, scan));
+    // Avoid spawning three competing Python processes on a normal voice start.
+    // A failed first probe releases the other lanes immediately, a stall after 200 ms.
+    const first = scan();
+    if (options.readinessOnly && probes.length > 1) {
+      await new Promise<void>((resolve) => {
+        const delay = setTimeout(resolve, 200);
+        releaseFallbacks = () => {
+          clearTimeout(delay);
+          resolve();
+        };
+      });
+    }
+    await Promise.all([first, ...Array.from({ length: Math.min(3, probes.length - 1) }, scan)]);
   } finally {
     clearTimeout(timer);
     if (grace) clearTimeout(grace);

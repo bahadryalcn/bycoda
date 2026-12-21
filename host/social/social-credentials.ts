@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { writeFileAtomic } from "../storage/atomic-write";
 import { readFile, open, mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { spawn } from "node:child_process";
+import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 
 export type SocialCredential = {
   accessToken: string;
@@ -18,32 +18,20 @@ export interface SocialCredentialStore {
 const KEY_RETRY_COOLDOWN_MS = 30_000;
 
 /** Sensitive input uses stdin, never argv/stderr. Every helper is hidden on Windows. */
-function secretCommand(command: string, args: string[], input: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, {
+async function secretCommand(command: string, args: string[], input: string): Promise<string> {
+  try {
+    const { stdout } = await execFileAsync(command, args, {
+      input,
+      timeout: 10_000,
+      maxBuffer: 1024 * 1024,
       windowsHide: true,
-      stdio: ["pipe", "pipe", "ignore"],
+      encoding: "utf8",
+      lane: "background",
     });
-    let output = "";
-    const timer = setTimeout(() => {
-      child.kill();
-      reject(new Error("OS credential store unavailable."));
-    }, 10_000);
-    child.stdout.on("data", (chunk) => {
-      output += String(chunk);
-      if (output.length > 1024 * 1024) child.kill();
-    });
-    child.on("error", () => {
-      clearTimeout(timer);
-      reject(new Error("OS credential store unavailable."));
-    });
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      code === 0 ? resolve(output.trim()) : reject(new Error("OS credential store unavailable."));
-    });
-    child.stdin.on("error", () => undefined);
-    child.stdin.end(input);
-  });
+    return stdout.trim();
+  } catch {
+    throw new Error("OS credential store unavailable.");
+  }
 }
 
 /** Dedicated social vault: Windows DPAPI CurrentUser; macOS Keychain; Linux Secret Service.

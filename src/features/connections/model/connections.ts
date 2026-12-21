@@ -18,6 +18,7 @@ import {
   type HostDescriptor,
   type HostSession,
   type HostSessionSummary,
+  REMOTE_PROVIDERS,
   type RemoteMachine,
   type SessionSync,
   type SessionSyncChunk,
@@ -43,7 +44,7 @@ import {
 import { blocksSending } from "./remoteConnection";
 import { classifyRemoteError, isMachineConnectingRefusal } from "./remoteFailure";
 import { isMachineEnabled, startNativeDisabledMachinesSync } from "./machineEnabled";
-import { subscribeMachineFocused } from "./machineFocus";
+import { isMachineFocused, subscribeMachineFocused } from "./machineFocus";
 import { monotonicNow } from "../../../shared/lib/time/timestamps";
 import {
   bindMachineEnvironment,
@@ -223,9 +224,41 @@ export function invalidateRemoteCapabilities(environmentId: string) {
   descriptorsByEnvironment.delete(environmentId);
 }
 
+/** How long `watchMachineStatus` reuses a descriptor another caller just verified and suppresses
+ * rapid focus-bounce re-checks (shorter than its 15 s status cadence). */
+const MACHINE_STATUS_REUSE_MS = 10_000;
+const REMOTE_PROVIDERS_SCOPE = JSON.stringify(REMOTE_PROVIDERS);
+let descriptorRevision = 0;
+
+/** Match the Host's default provider projection when sharing a full negotiation. */
+function defaultDescriptor(host: HostDescriptor): HostDescriptor {
+  if (!Array.isArray(host?.providers)) return host;
+  return {
+    ...host,
+    providers: host.providers.filter((provider) => provider === "codex" || provider === "claude"),
+  };
+}
+
+function describeProviderScope(params: unknown): string | undefined {
+  if (params === undefined || params === null) return "";
+  if (typeof params !== "object" || Array.isArray(params)) return undefined;
+  const entries = Object.entries(params as Record<string, unknown>).filter(
+    ([, value]) => value !== undefined,
+  );
+  if (entries.length === 0) return "";
+  if (
+    entries.length === 1 &&
+    entries[0]?.[0] === "supportedProviders" &&
+    Array.isArray(entries[0][1]) &&
+    entries[0][1].every((entry) => typeof entry === "string")
+  )
+    return JSON.stringify(entries[0][1]);
+  return undefined;
+}
+
 const descriptorsByEnvironment = new Map<
   string,
-  { machineId: string; at: number; descriptor: HostDescriptor }
+  { machineId: string; at: number; revision: number; descriptor: HostDescriptor }
 >();
 const descriptorLookups = new Map<string, Promise<HostDescriptor>>();
 
@@ -235,45 +268,41 @@ const descriptorLookups = new Map<string, Promise<HostDescriptor>>();
  * (reconnect after a failure). The answer carries no provider filter. */
 export function describeRemoteHost(
   machine: { id: string; environmentId: string },
-  options: { fresh?: boolean; userInitiated?: boolean } = {},
+  options: { fresh?: boolean; userInitiated?: boolean; maxAgeMs?: number } = {},
 ): Promise<HostDescriptor> {
   const { id, environmentId } = machine;
+  const maxAgeMs = options.maxAgeMs ?? REMOTE_CAPABILITIES_TTL_MS;
   const known = descriptorsByEnvironment.get(environmentId);
   if (
     !options.fresh &&
+    maxAgeMs > 0 &&
     known?.machineId === id &&
     known.descriptor.environmentId === environmentId &&
-    Date.now() - known.at < REMOTE_CAPABILITIES_TTL_MS
+    Date.now() - known.at < maxAgeMs
   )
     return Promise.resolve(known.descriptor);
-  const key = `${id}\n${environmentId}`;
-  const pending = !options.fresh ? descriptorLookups.get(key) : undefined;
-  if (pending) return pending;
-  const lookup = remoteRequest<HostDescriptor>(
+  return remoteRequest<HostDescriptor>(
     id,
     "environment.describe",
     {},
     options.fresh === true,
     options.userInitiated === true,
     environmentId,
-  )
-    .then((descriptor) => {
-      recordRemoteDescriptor(id, descriptor);
-      return descriptor;
-    })
-    .finally(() => {
-      if (descriptorLookups.get(key) === lookup) descriptorLookups.delete(key);
-    });
-  descriptorLookups.set(key, lookup);
-  return lookup;
+  );
 }
 
 /** Keeps an `environment.describe` answer the caller just received for `describeRemoteHost`. */
-export function recordRemoteDescriptor(machineId: string, descriptor: HostDescriptor) {
+export function recordRemoteDescriptor(
+  machineId: string,
+  descriptor: HostDescriptor,
+  revision = ++descriptorRevision,
+) {
   if (!descriptor?.environmentId) return;
+  if ((descriptorsByEnvironment.get(descriptor.environmentId)?.revision ?? 0) > revision) return;
   descriptorsByEnvironment.set(descriptor.environmentId, {
     machineId,
     at: Date.now(),
+    revision,
     descriptor,
   });
   recordRemoteCapabilities(descriptor.environmentId, descriptor.capabilities);
@@ -696,6 +725,46 @@ export function remoteRequest<T>(
       if (!current()) throw superseded();
       return send();
     });
+  // Share compatible in-flight `environment.describe` lookups per machine generation across
+  // status watchers, capability probes, reconnect attempts and session opens. Fresh or
+  // user-initiated probes still start immediately so manual reconnect never waits behind a
+  // passive read, while passive callers join an active dial instead of racing it.
+  if (method === "environment.describe" && expectedEnvironment) {
+    const scope = describeProviderScope(params);
+    if (scope !== undefined) {
+      const lookupGeneration = generation ?? captureConnectionGeneration(expectedEnvironment);
+      const exactKey = `${machineId}\n${expectedEnvironment}\n${lookupGeneration}\n${scope}`;
+      if (!fresh && !userInitiated) {
+        const pending = descriptorLookups.get(exactKey);
+        if (pending) return pending as Promise<T>;
+        if (scope === "") {
+          const full = descriptorLookups.get(exactKey + REMOTE_PROVIDERS_SCOPE);
+          if (full) return full.then(defaultDescriptor) as Promise<T>;
+        }
+      }
+      // Full negotiation and default probes use different keys but publish to the
+      // same cache. Do not let an older probe replace a newer manual answer.
+      const startedRevision = ++descriptorRevision;
+      const lookup = send()
+        .then((result) => {
+          const descriptor = result as HostDescriptor | undefined;
+          if (
+            descriptor?.environmentId === expectedEnvironment &&
+            descriptorLookups.get(exactKey) === lookup
+          ) {
+            if (scope === "") recordRemoteDescriptor(machineId, descriptor, startedRevision);
+            else if (scope === REMOTE_PROVIDERS_SCOPE)
+              recordRemoteDescriptor(machineId, defaultDescriptor(descriptor), startedRevision);
+          }
+          return result;
+        })
+        .finally(() => {
+          if (descriptorLookups.get(exactKey) === lookup) descriptorLookups.delete(exactKey);
+        });
+      descriptorLookups.set(exactKey, lookup as Promise<HostDescriptor>);
+      return lookup;
+    }
+  }
   return send();
 }
 
@@ -1422,12 +1491,10 @@ function startMachineInventory() {
   window.addEventListener(CHANGE, onChange);
   const stopAppForeground = subscribeAppForeground(wake);
   window.addEventListener("online", wake);
-  document.addEventListener("visibilitychange", wake);
   stopInventoryWindowListeners = () => {
     window.removeEventListener(CHANGE, onChange);
     stopAppForeground();
     window.removeEventListener("online", wake);
-    document.removeEventListener("visibilitychange", wake);
   };
   // The first listener reads the list again; the cache may be stale after a quiet period.
   refreshMachineInventory(false);
@@ -1463,7 +1530,12 @@ subscribeMachineFocused((environmentId) => {
 
 /** Records whether a machine answered its latest request, for every view
  * that shows its connection state. `error` is why it did not. */
-export function reportRemoteMachineStatus(machineId: string, online: boolean, error?: unknown) {
+export function reportRemoteMachineStatus(
+  machineId: string,
+  online: boolean,
+  error?: unknown,
+  descriptor?: HostDescriptor,
+) {
   const environmentId = cachedMachines.find((entry) => entry.id === machineId)?.environmentId;
   if (environmentId)
     recordRemoteConnection(environmentId, online ? undefined : (error ?? "Machine is unreachable"));
@@ -1485,6 +1557,8 @@ export function reportRemoteMachineStatus(machineId: string, online: boolean, er
   // Views that gave up on this machine reload as soon as it answers again.
   if (online && wasOffline) {
     if (environmentId) invalidateRemoteCapabilities(environmentId);
+    if (descriptor && descriptor.environmentId === environmentId)
+      recordRemoteDescriptor(machineId, defaultDescriptor(descriptor));
     announceRemoteRecovery(environmentId); // keeps a blocked or outdated state
   }
 }
@@ -1497,13 +1571,39 @@ function watchMachineStatus(machineId: string): () => void {
     const watcher: StatusWatcher = { count: 1 };
     statusWatchers.set(machineId, watcher);
     let failures = 0;
+    let seenDescriptorRev = 0;
+    let forcedWake = false;
+    let recentPoll = false;
+    let cooldownTimer: ReturnType<typeof setTimeout> | undefined;
+    const armRecentPoll = (ms: number) => {
+      clearTimeout(cooldownTimer);
+      recentPoll = true;
+      cooldownTimer = setTimeout(() => {
+        cooldownTimer = undefined;
+        recentPoll = false;
+      }, ms);
+    };
+    const clearRecentPoll = () => {
+      clearTimeout(cooldownTimer);
+      cooldownTimer = undefined;
+      recentPoll = false;
+    };
     const environmentId = () =>
       cachedMachines.find((entry) => entry.id === machineId)?.environmentId ??
       environmentForMachine(machineId);
     const suspended = () => isBackgroundPollingSuspended(environmentId());
     let wasSuspended = suspended();
-    const poll = async () => {
+    const poll = async (wake = false) => {
+      const forced = forcedWake;
+      forcedWake = false;
       if (!computerOnline() || suspended() || statusWatchers.get(machineId) !== watcher) return;
+      const env = environmentId();
+      if (wake && !forced) {
+        // A down machine nobody works in stays on its slow cadence; focus wakes never redial it.
+        if (failures > 0 && env && !isMachineFocused(env)) return;
+        // Skip rapid focus bounces while the previous status check or failure backoff is still fresh.
+        if (recentPoll) return;
+      }
       const machine = cachedMachines.find((entry) => entry.id === machineId);
       const generation = machine ? captureConnectionGeneration(machine.environmentId) : undefined;
       const current = () =>
@@ -1513,18 +1613,45 @@ function watchMachineStatus(machineId: string): () => void {
             (entry) => entry.id === machineId && entry.environmentId === machine.environmentId,
           ) &&
             readRemoteLifecycle(machine.environmentId).generation === generation));
+      // If another caller (reconnect, settings probe, capability read) already verified this
+      // machine since our last poll, reuse that fresh descriptor instead of asking again.
+      const known = machine ? descriptorsByEnvironment.get(machine.environmentId) : undefined;
+      if (
+        known &&
+        known.machineId === machineId &&
+        known.descriptor.environmentId === machine?.environmentId &&
+        known.revision > seenDescriptorRev &&
+        Date.now() - known.at < MACHINE_STATUS_REUSE_MS
+      ) {
+        seenDescriptorRev = known.revision;
+        failures = 0;
+        armRecentPoll(MACHINE_STATUS_REUSE_MS);
+        reportRemoteMachineStatus(machineId, true, undefined, known.descriptor);
+        polling.setPeriod(computerOnline() && !suspended() ? 15_000 : 0, false);
+        return;
+      }
       try {
-        const host = await remoteRequest<HostDescriptor>(machineId, "environment.describe");
+        const host = machine
+          ? await describeRemoteHost(machine, { maxAgeMs: 0 })
+          : await remoteRequest<HostDescriptor>(machineId, "environment.describe");
         if (current()) {
-          if (host?.environmentId) recordRemoteDescriptor(machineId, host);
+          if (machine)
+            seenDescriptorRev =
+              descriptorsByEnvironment.get(machine.environmentId)?.revision ?? seenDescriptorRev;
           failures = 0;
-          reportRemoteMachineStatus(machineId, true);
+          armRecentPoll(MACHINE_STATUS_REUSE_MS);
+          reportRemoteMachineStatus(machineId, true, undefined, host);
         }
       } catch (reason) {
         if (current()) {
           reportRemoteMachineStatus(machineId, false, reason);
           // Back off only while the machine counts as down; a busy answer keeps the normal pace.
           if (machineOnline.get(machineId) === false) failures = Math.min(4, failures + 1);
+          armRecentPoll(
+            failures > 0
+              ? machineStatusPollDelay(failures, machine?.environmentId)
+              : MACHINE_STATUS_REUSE_MS,
+          );
         }
       }
       if (statusWatchers.get(machineId) !== watcher) return;
@@ -1534,29 +1661,42 @@ function watchMachineStatus(machineId: string): () => void {
         computerOnline() && !nowSuspended
           ? machineStatusPollDelay(failures, machine?.environmentId)
           : 0,
-        failures > 0,
+        false,
       );
-      if (!current() && !nowSuspended && foregroundPollsVisible()) polling.refresh();
+      if (!current() && !nowSuspended && foregroundPollsVisible()) {
+        forcedWake = true;
+        polling.refresh();
+      }
     };
     const polling = startForegroundPolling(poll, computerOnline() && !wasSuspended ? 15_000 : 0, {
       immediate: false,
     });
     const resume = () => {
       if (suspended()) return;
+      forcedWake = true;
       polling.refresh();
     };
     const pauseOffline = () => polling.setPeriod(0);
     const stopPollingState = subscribeBackgroundPollingState(() => {
       if (statusWatchers.get(machineId) !== watcher) return;
       const nowSuspended = suspended();
+      const env = environmentId();
       if (nowSuspended) {
         wasSuspended = true;
+        clearRecentPoll();
         polling.setPeriod(0);
-      } else if (wasSuspended) {
+      } else if (
+        wasSuspended ||
+        (failures > 0 && env && readRemoteConnection(env).status === "connected")
+      ) {
         wasSuspended = false;
         failures = 0;
+        clearRecentPoll();
         polling.setPeriod(computerOnline() ? 15_000 : 0, false);
-        if (computerOnline()) polling.refresh();
+        if (computerOnline()) {
+          forcedWake = true;
+          polling.refresh();
+        }
       }
     });
     watcher.wake = () => {
@@ -1565,6 +1705,7 @@ function watchMachineStatus(machineId: string): () => void {
     window.addEventListener("online", resume);
     window.addEventListener("offline", pauseOffline);
     watcher.dispose = () => {
+      clearRecentPoll();
       polling.stop();
       stopPollingState();
       window.removeEventListener("online", resume);
@@ -1705,17 +1846,25 @@ export function useRemoteProjectSessions(
   const lastVerified = useRef<number | undefined>(undefined);
   const verifiedProject = useRef(project);
   const [refresh, setRefresh] = useState(0);
+  const lastRefresh = useRef(0);
   const refreshList = useCallback(() => setRefresh((value) => value + 1), []);
   // The snapshot is a string, so a capability change on another machine renders nothing.
   const capabilityKey = useSyncExternalStore(subscribeRemoteCapabilities, () =>
     sessionCapabilityKey([remote?.environmentId]),
   );
+  const hasRemote = !!remote;
+  const machineId = machine?.id;
+  const machineName = machine?.name;
+  const projectId = remote?.projectId;
+  const environmentId = remote?.environmentId;
+  const remoteKey = remote?.key;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Listen for history invalidation while a remote project is open.
   useEffect(() => {
-    if (!remote) return;
-    const changed = () => setRefresh((value) => value + 1);
-    window.addEventListener(REMOTE_HISTORY_CHANGE, changed);
-    return () => window.removeEventListener(REMOTE_HISTORY_CHANGE, changed);
-  }, [!!remote]);
+    if (!hasRemote) return;
+    window.addEventListener(REMOTE_HISTORY_CHANGE, refreshList);
+    return () => window.removeEventListener(REMOTE_HISTORY_CHANGE, refreshList);
+  }, [hasRemote, refreshList]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Subscribe to the selected project's machine channel or its fallback poller.
   useEffect(() => {
     if (verifiedProject.current !== project) {
       verifiedProject.current = project;
@@ -1725,10 +1874,10 @@ export function useRemoteProjectSessions(
     setSessionList((previous) =>
       previous.project === project
         ? previous
-        : { project, sessions: remote ? cachedSessions(project) : [] },
+        : { project, sessions: hasRemote ? cachedSessions(project) : [] },
     );
     setFailed(false);
-    if (!remote || !machine) {
+    if (!machineId || !projectId || !environmentId || !remoteKey) {
       setLoaded(false);
       lastVerified.current = undefined;
       setDataState({ phase: "loading" });
@@ -1763,8 +1912,7 @@ export function useRemoteProjectSessions(
       setSessionList({ project, sessions: next });
       setLoaded(true);
       setFailed(false);
-      lastVerified.current =
-        sharedSessionLists.verifiedAt(machine.id, remote.projectId) ?? Date.now();
+      lastVerified.current = sharedSessionLists.verifiedAt(machineId, projectId) ?? Date.now();
       setDataState((previous) =>
         previous.phase === (next.length ? "ready" : "empty") &&
         previous.updatedAt === lastVerified.current
@@ -1784,60 +1932,62 @@ export function useRemoteProjectSessions(
         /* refetch from host next time */
       }
     };
-    if (cachedRemoteCapabilities(remote.environmentId)?.includes("machine.changes")) {
+    const explicitRefresh = refresh !== lastRefresh.current;
+    lastRefresh.current = refresh;
+    if (cachedRemoteCapabilities(environmentId)?.includes("machine.changes")) {
       const unsubscribe = subscribeRemoteMachineChannel(
-        machine.id,
+        machineId,
         () => ({
           projects: [
             {
-              projectId: remote.projectId,
-              known: sharedSessionLists.known(machine.id, remote.projectId),
+              projectId,
+              known: sharedSessionLists.known(machineId, projectId),
             },
           ],
         }),
         (changes) => {
-          const changed = changes.projects.find((entry) => entry.projectId === remote.projectId);
+          const changed = changes.projects.find((entry) => entry.projectId === projectId);
           const next =
             changed &&
-            applyProjectChange(sharedSessionLists, machine, remote, changed, changes.reset);
+            applyProjectChange(
+              sharedSessionLists,
+              { id: machineId, name: machineName ?? machineId },
+              { projectId, key: remoteKey },
+              changed,
+              changes.reset,
+            );
           if (next) saveList(next);
           else if (changed || changes.reset) {
-            sharedSessionLists.invalidateProject(machine.id, remote.projectId);
+            sharedSessionLists.invalidateProject(machineId, projectId);
             setDataState({
               phase: "refreshing",
               updatedAt: lastVerified.current,
             });
-            void sharedSessionLists
-              .load(machine.id, remote.projectId, true)
-              .then(saveList)
-              .catch(fail);
+            void sharedSessionLists.load(machineId, projectId, true).then(saveList).catch(fail);
           } else if (recovering) {
             recovering = false;
             setDataState({
               phase: "refreshing",
               updatedAt: lastVerified.current,
             });
-            void sharedSessionLists
-              .load(machine.id, remote.projectId, true)
-              .then(saveList)
-              .catch(fail);
+            void sharedSessionLists.load(machineId, projectId, true).then(saveList).catch(fail);
           }
         },
         (reason) => {
           // Only this list's stream was refused; the machine still answers, so
           // re-read over HTTP instead of reporting the list as unrefreshable.
           if (reason instanceof MachineChannelStreamError) {
-            void sharedSessionLists
-              .load(machine.id, remote.projectId, true)
-              .then(saveList)
-              .catch(fail);
+            void sharedSessionLists.load(machineId, projectId, true).then(saveList).catch(fail);
             return;
           }
           recovering = true;
           fail(reason);
         },
       );
-      void sharedSessionLists.load(machine.id, remote.projectId, true).then(saveList).catch(fail);
+      void sharedSessionLists
+        .load(machineId, projectId, explicitRefresh)
+        .then(saveList)
+        .catch(fail);
       return () => {
         disposed = true;
         unsubscribe();
@@ -1845,14 +1995,14 @@ export function useRemoteProjectSessions(
     }
     let firstRead = true;
     const stopFallback = startRailPoller({
-      targets: [remote.projectId],
+      targets: [projectId],
       foregroundMs: 3_000,
       random: () => 0.5,
-      environmentId: () => remote.environmentId,
+      environmentId: () => environmentId,
       load: async (_target, wake) => {
-        const force = firstRead || failures > 0 || wake === true;
+        const force = (firstRead && explicitRefresh) || failures > 0 || wake === true;
         firstRead = false;
-        return sharedSessionLists.load(machine.id, remote.projectId, force);
+        return sharedSessionLists.load(machineId, projectId, force);
       },
       onResult: (_target, next) => {
         failures = 0;
@@ -1868,7 +2018,18 @@ export function useRemoteProjectSessions(
       disposed = true;
       stopFallback();
     };
-  }, [project, remote?.projectId, machine?.id, refresh, capabilityKey, readable]);
+  }, [
+    project,
+    hasRemote,
+    projectId,
+    environmentId,
+    remoteKey,
+    machineId,
+    machineName,
+    refresh,
+    capabilityKey,
+    readable,
+  ]);
   // Effects run after render. Never expose the previous project's cards with
   // the new project's click handlers during that transition.
   const current = sessionList.project === project;
@@ -2037,6 +2198,7 @@ export function useRemoteRailSessions(
   const capabilityKey = useSyncExternalStore(subscribeRemoteCapabilities, () =>
     sessionCapabilityKey(machines.map((machine) => machine.environmentId)),
   );
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keep rail subscriptions and pollers bound to the visible projects and machine routes.
   useEffect(() => {
     const targets = (key ? key.split("\n") : []).flatMap((project) => {
       const remote = railProject(project);
@@ -2163,6 +2325,10 @@ export function useRemoteRailSessions(
           .run(
             () => {
               queued = false;
+              if (isBackgroundPollingSuspended(machine.environmentId)) {
+                recovering = true;
+                return Promise.resolve(undefined);
+              }
               // A read that never settles must not hold its slot.
               return withTimeout(
                 sharedSessionLists.load(machine.id, remote.projectId),

@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.85]
+
+### Added
+
+- Assistant Room Control Room redesign: full-width Today KPI strip with inline job status filtering, Active Sessions overview card, 7-day smooth area activity charts, global `Cmd/Ctrl+K` Quick Jump (`RoomCommandDialog`), live Today/Sessions navigation badges, wide resizable non-modal Job Inspector with `Copy job ID` and chronological `Timeline`, Sessions summary strip, History 7-day trend with Problems category filter, and Memory/Notes quick category filters across all 21 locales.
+- Live Stream Control Room upgrade: 4-tile live readiness KPI strip (`OBS`, `Destinations`, `Live intake`, `Session`), category-filtered `Timeline` event feed, chronological viewer trend chart, complete session totals (`Likes`, `Follows`, `Peak viewers`), and public channel/scene copy actions.
+- Crews Control Room upgrade: 4-tile overview KPI strip (`Teams`, `Members`, `Ongoing work`, `Needs attention`), persistent tab filters, selectable multi-run list, `All / In teams / Unassigned` member library filter, non-modal resizable `Sheet` run inspector with `Copy run ID`, and `Cmd/Ctrl+K` Quick Jump.
+- Automations Control Room upgrade: 4-tile KPI strip (`All`, `Active`, `Paused`, `Needs attention`), always-visible status filter, `Skipped` status badge, 7-day run trend chart from full history, non-modal resizable `AutomationInspector` `Sheet`, and draft-safe `Cmd/Ctrl+K` Quick Jump.
+- ByPilot desktop control additions including bounded admin click helpers, file search and workflow history support, and explicit voice stop/quiet pause classification.
+
+### Changed
+
+- Regenerated the closed Host schema manifest to include `files.manage` alongside desktop-control and Git worktree contract updates, preserving full mobile compatibility.
+- Hardened remote connection probes, pull request live status badges, provider account quota caching, and ByKit runtime/MCP guidance.
+
+### Fixed
+
+- Preserved locked-project privacy across Assistant Room Quick Jump, Crews active cross-project activity, and Automations inspector/overview views.
+- Fixed voice evaluation regression corpus alignment for explicit `"stop"` interruption handling and kept Automations row titles unclipped at 800px width.
+
 ## [0.7.84]
 
 ### Added

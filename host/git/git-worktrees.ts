@@ -264,11 +264,9 @@ const LIST_ARGS = ["worktree", "list", "--porcelain", "-z"];
 
 type CachedList = {
   lane: "default" | "background";
-  at: number;
+  completedAt?: number;
   generation: number;
   promise: Promise<HostWorktrees>;
-  /** Set once the list is known, for callers that cannot await. */
-  value?: HostWorktrees;
 };
 const listCache = new Map<string, CachedList>();
 let listGeneration = 0;
@@ -315,7 +313,9 @@ function remember(cwd: string, entry: CachedList) {
 
 function fresh(cwd: string): CachedList | undefined {
   const hit = listCache.get(cwd);
-  return hit && hit.generation === listGeneration && Date.now() - hit.at < LIST_TTL_MS
+  return hit &&
+    hit.generation === listGeneration &&
+    (hit.completedAt === undefined || Date.now() - hit.completedAt < LIST_TTL_MS)
     ? hit
     : undefined;
 }
@@ -328,16 +328,16 @@ function listCached(
 ): Promise<HostWorktrees> {
   const hit = force ? undefined : fresh(cwd);
   // Interactive callers can reuse completed inventory without waiting behind its lane.
-  if (hit && (hit.value || hit.lane === "default" || lane === "background")) return hit.promise;
+  if (hit && (hit.completedAt !== undefined || hit.lane === "default" || lane === "background"))
+    return hit.promise;
   const entry: CachedList = {
     lane,
-    at: Date.now(),
     generation: listGeneration,
     promise: hostGitExec
       .exec("git", LIST_ARGS, { ...bufferedOptions(cwd), lane })
       .then(async ({ stdout }) => {
         const value = await build(stdout);
-        entry.value = value;
+        entry.completedAt = Date.now();
         return value;
       }),
   };

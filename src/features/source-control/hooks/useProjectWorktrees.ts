@@ -20,6 +20,8 @@ export type WorktreeStatusPatch = {
 
 type Snapshot = { data?: Worktrees; error?: string; loading?: boolean };
 type Entry = {
+  key: string;
+  light: boolean;
   cwd: string;
   snapshot: Snapshot;
   listeners: ReturnType<typeof createStore<[]>>;
@@ -108,11 +110,13 @@ export function resetProjectWorktreesCache() {
   observedStatus.clear();
 }
 
-function entryFor(cwd: string): Entry {
-  const key = pathKey(cwd);
+function entryFor(cwd: string, light: boolean): Entry {
+  const key = `${light ? "light" : "full"}:${pathKey(cwd)}`;
   let entry = entries.get(key);
   if (!entry) {
     entry = {
+      key,
+      light,
       cwd,
       snapshot: EMPTY,
       listeners: createStore(),
@@ -127,7 +131,7 @@ function publish(entry: Entry, snapshot: Snapshot) {
   const previous = entry.snapshot;
   entry.snapshot = snapshot;
   if (previous.data !== snapshot.data || previous.error !== snapshot.error)
-    entries.refresh(pathKey(entry.cwd));
+    entries.refresh(entry.key);
   entry.listeners.notify();
 }
 
@@ -136,7 +140,7 @@ function load(
   lane: "default" | "background" = "default",
   invalidated = false,
 ): Promise<boolean> {
-  if (entries.get(pathKey(entry.cwd)) !== entry) return Promise.resolve(false);
+  if (entries.get(entry.key) !== entry) return Promise.resolve(false);
   if (entry.inFlight && !(lane === "default" && entry.activeLane === "background")) {
     // A Git mutation during a read needs a follow-up; repeated focus/open
     // events can share the request already in progress.
@@ -150,9 +154,10 @@ function load(
   entry.inFlight = (async () => {
     let loaded = false;
     try {
-      const raw = await (lane === "background"
-        ? listWorktrees(entry.cwd, { background: true })
-        : listWorktrees(entry.cwd));
+      const raw = await listWorktrees(entry.cwd, {
+        background: lane === "background",
+        light: entry.light,
+      });
       if (entry.generation !== generation) return false;
       const data = overlayObserved(raw, startedAt);
       publish(entry, { data, loading: false });
@@ -228,14 +233,15 @@ function start(entry: Entry) {
 
 /** Share cached working copies between settings and composers. Revalidation
  * never clears the last successful result, including across unmounts. */
-export function useProjectWorktrees(cwd: string, enabled = true) {
+export function useProjectWorktrees(cwd: string, enabled = true, mode: "light" | "full" = "full") {
+  const light = mode === "light";
   const active = enabled && !!cwd && cwd !== "~";
   // The last worktrees stay shown, but a machine that cannot be asked is not read.
   const readable = useMachineAvailability(cwd).available;
   const subscribe = useCallback(
     (listener: () => void) => {
       if (!active || !readable) return () => {};
-      const entry = entryFor(cwd);
+      const entry = entryFor(cwd, light);
       const unsubscribe = entry.listeners.subscribe(listener);
       if (entry.listeners.size === 1) start(entry);
       return () => {
@@ -247,12 +253,17 @@ export function useProjectWorktrees(cwd: string, enabled = true) {
         entries.prune();
       };
     },
-    [active, readable, cwd],
+    [active, readable, cwd, light],
   );
-  const getSnapshot = useCallback(() => (active ? entryFor(cwd).snapshot : EMPTY), [active, cwd]);
+  const getSnapshot = useCallback(
+    () => (active ? entryFor(cwd, light).snapshot : EMPTY),
+    [active, cwd, light],
+  );
   const refresh = useCallback(() => {
-    return active && readable ? load(entryFor(cwd), "default", true) : Promise.resolve(false);
-  }, [active, readable, cwd]);
+    return active && readable
+      ? load(entryFor(cwd, light), "default", true)
+      : Promise.resolve(false);
+  }, [active, readable, cwd, light]);
   return {
     ...useSyncExternalStore(subscribe, getSnapshot, getSnapshot),
     refresh,

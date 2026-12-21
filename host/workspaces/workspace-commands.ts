@@ -1,3 +1,4 @@
+import { findIgnoredFile } from "./workspace-ignored-file";
 import { replaceHostContent } from "./workspace-replace";
 import { joined, alreadyExists } from "./workspace-path-labels";
 import { moveWithRecovery } from "./cross-volume-move";
@@ -123,6 +124,7 @@ export const WORKSPACE_COMMANDS = [
   "session_checkpoint_keep",
   "session_checkpoint_cleanup_safe",
   "list_dir",
+  "find_ignored_file",
   "skill_policy_get",
   "skill_policy_set",
   "skill_groups_get",
@@ -564,6 +566,12 @@ export class WorkspaceCommands {
         return await this.checkpoint(command as string, input, authority?.signal);
       case "list_dir":
         return await this.listDir(input.path);
+      case "find_ignored_file": {
+        const { root, relative } = await this.locate(input.cwd);
+        if (resolve(input.cwd as string) !== resolve(root, relative)) return null;
+        const hit = await findIgnoredFile(root, relative, input.hint, authority?.signal);
+        return hit ? joined(input.cwd as string, hit) : null;
+      }
       case "browse_dir":
         return await this.browseDir(input.path, input.containing, readAllFiles);
       case "list_project_files":

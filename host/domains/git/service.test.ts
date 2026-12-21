@@ -5,10 +5,11 @@ import { join } from "node:path";
 import { execFileAsync as exec } from "../../../src/shared/lib/processExecution.node";
 import { hostBranches, createHostBranch, switchHostBranch } from "../../git/git-branches";
 import {
-  hostWorktrees,
+  hostWorktreesWithState,
   resolveHostWorktreeAsync,
   createHostWorktree,
 } from "../../git/git-worktrees";
+import { hostGitExec } from "../../git/git-exec-pool";
 import { withHostGitMutation } from "../../git/git-mutations";
 import { hostGitAction, hostGitIndex, hostFileDiff } from "../../workspaces/workspace";
 import { createHostGitService, type HostGitServicePorts } from "./service";
@@ -44,7 +45,7 @@ async function fixture() {
     branches: hostBranches,
     switch: switchHostBranch,
     createBranch: createHostBranch,
-    worktrees: hostWorktrees,
+    worktrees: hostWorktreesWithState,
     worktreeCreate: createHostWorktree,
     index: hostGitIndex,
     fileDiff: hostFileDiff,
@@ -66,6 +67,30 @@ it("uses real repository owners for reads and index mutations, preserving strict
   expect((await f.git("diff", "--cached", "--name-only")).stdout.trim()).toBe("file.txt");
   expect(f.release).toHaveBeenCalledTimes(1);
 });
+it("lists four checkouts once for selection and probes each for full status", async () => {
+  const f = await fixture();
+  await f.git("add", ".");
+  await f.git("-c", "user.name=test", "-c", "user.email=test@example.org", "commit", "-m", "base");
+  for (const branch of ["one", "two", "three"]) {
+    const path = f.root + "-" + branch;
+    roots.push(path);
+    await f.git("worktree", "add", "-b", branch, path);
+  }
+  const exec = vi.spyOn(hostGitExec, "exec");
+  try {
+    const params = { projectId: "project" };
+    const light = await f.service.worktrees({ ...params, light: true }, f.context);
+    expect(light.worktrees).toHaveLength(4);
+    expect(exec.mock.calls.map(([, args]) => args[0])).toEqual(["worktree"]);
+    const full = await f.service.worktrees(params, f.context);
+    expect(full.worktrees).toMatchObject(light.worktrees);
+    expect(full.worktrees.every((tree) => tree.dirty === false)).toBe(true);
+    expect(exec).toHaveBeenCalledTimes(9);
+  } finally {
+    exec.mockRestore();
+  }
+});
+
 it("checks the generation checkout and rejects revoked readers before returning text", async () => {
   const f = await fixture(),
     other = await fixture();

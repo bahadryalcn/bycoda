@@ -1,5 +1,10 @@
 /** Conservative whole-utterance policy. Unknown speech always reaches the normal route. */
 export function shouldWaitForVoice(transcript: string): boolean {
+  return !!voicePauseKind(transcript);
+}
+
+/** Silence alone does not cancel the owner's computer work. */
+export function voicePauseKind(transcript: string): "stop" | "quiet" | undefined {
   const text = transcript
     .toLocaleLowerCase("tr")
     .normalize("NFC")
@@ -12,10 +17,18 @@ export function shouldWaitForVoice(transcript: string): boolean {
     ) ||
     /^(?:please )?(?:stop talking|stop speaking|be quiet|just listen|listen to me)$/.test(text)
   )
-    return true;
-  return /^(dur|bekle|bir saniye|bir dakika|(?:bir (?:saniye|dakika) dur)|(?:dur bir (?:saniye|dakika))|biraz bekle|dur bakayım|düşünüyorum|bir saniye düşünüyorum|bir dakika düşünüyorum|hold on|wait|one moment|one second|wait a moment|wait a (?:sec|second|minute)|hold on a (?:sec|second|minute|moment)|let me think)$/.test(
+    return "quiet";
+  if (
+    /^(?:lütfen |please )?(?:dur|dur bakayım|bekle|biraz bekle|bir (?:saniye|dakika) dur|dur bir (?:saniye|dakika)|stop|wait|hold on)(?: lütfen| please)?$/.test(
+      text,
+    )
+  )
+    return "stop";
+  return /^(bir saniye|bir dakika|düşünüyorum|bir saniye düşünüyorum|bir dakika düşünüyorum|one moment|one second|wait a moment|wait a (?:sec|second|minute)|hold on a (?:sec|second|minute|moment)|let me think)$/.test(
     text,
-  );
+  )
+    ? "quiet"
+    : undefined;
 }
 
 const OFFER_TR =

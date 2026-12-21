@@ -25,6 +25,16 @@ export function desktopProviderOrder(
 }
 export const CUA_DRIVER_RELEASE = "cua-driver-rs-v0.49.11";
 export const DESKTOP_OCR_ENGINES = ["native"] as const;
+export const DESKTOP_FILE_ACTIONS = [
+  "read",
+  "create",
+  "mkdir",
+  "copy",
+  "move",
+  "rename",
+  "archive",
+  "spreadsheet",
+] as const;
 export type DesktopOcrEngine = (typeof DESKTOP_OCR_ENGINES)[number];
 export const DESKTOP_WINDOW_ACTIONS = [
   "focus",
@@ -152,6 +162,26 @@ function requestSchema(bounded: boolean) {
       op: z.literal("open"),
       requestId: text(200),
       target: text(2048),
+    }),
+    z.strictObject({
+      op: z.literal("files.manage"),
+      requestId: text(200),
+      action: z.enum(DESKTOP_FILE_ACTIONS),
+      path: text(2048),
+      destination: text(2048).optional(),
+      paths: z.array(text(2048)).min(1).max(100).optional(),
+      text: plain(100000).optional(),
+      rows: z
+        .array(
+          z
+            .array(z.union([plain(4096), z.number().finite(), z.boolean(), z.null()]))
+            .min(1)
+            .max(50),
+        )
+        .min(1)
+        .max(1000)
+        .optional(),
+      sumColumn: z.number().int().min(1).max(50).optional(),
     }),
     z.strictObject({
       op: z.literal("ocr"),
@@ -299,6 +329,7 @@ export const DesktopControlConfigurationSchema = z.strictObject({
 });
 export const DesktopControlOperationSchema = z.strictObject({
   requestId: z.string(),
+  elapsedMs: z.number().int().nonnegative().optional(),
   state: z.enum(["unknown", "settled"]),
   ok: z.boolean(),
   delivery: z.enum([
@@ -469,6 +500,16 @@ export const DesktopControlResponseSchema = z.strictObject({
     )
     .max(100)
     .optional(),
+  fileSearch: z
+    .strictObject({
+      partial: z.boolean(),
+      indexed: z.boolean(),
+      visited: z.number().int().nonnegative(),
+      reasons: z.array(z.enum(["limit", "timeout", "skipped", "index_only", "scope"])).max(5),
+    })
+    .optional(),
+  /** Windows desktop hosting the foreground window, omitted when indeterminate. */
+  virtualDesktopId: z.guid().optional(),
   monitors: z
     .array(
       z.strictObject({

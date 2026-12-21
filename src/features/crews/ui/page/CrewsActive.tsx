@@ -1,3 +1,13 @@
+import { isProjectLocked } from "../../../group-lock/public/projectLock";
+import { useQuery } from "@tanstack/react-query";
+import {
+  backgroundMachines,
+  hostProjectCwd,
+  machineProjects,
+} from "../../../automations/public/hostMachines";
+import { isProjectLockedIn } from "../../../group-lock/public/lockState";
+import { useLockSnapshot } from "../../../group-lock/public/useGroupLock";
+import { HOST_CREW_ACTIVE } from "../../model/crew";
 import { useState } from "react";
 import { t } from "../../../../shared/i18n";
 import { Badge } from "../../../../shared/ui/Badge";
@@ -44,6 +54,30 @@ export function CrewsActive({
   const supported = useActiveCrewSupported();
   const active = useActiveCrewMembers(supported);
   const [error, setError] = useState("");
+  const lock = useLockSnapshot();
+  const restricted = lock.lockedProjectKeys.size > 0;
+  const machineIds = [...new Set(active.data?.items.map((item) => item.machineId))].sort();
+  const paths = useQuery({
+    queryKey: ["crew-active-paths", machineIds],
+    enabled: supported && restricted && machineIds.length > 0,
+    queryFn: async () => {
+      const machines = (await backgroundMachines(HOST_CREW_ACTIVE)).filter((machine) =>
+        machineIds.includes(machine.id),
+      );
+      const entries = await Promise.all(
+        machines.map(async (machine) =>
+          (await machineProjects(machine)).map(
+            (project) =>
+              [
+                activeProjectKey({ machineId: machine.id, projectId: project.id }),
+                hostProjectCwd(machine, project),
+              ] as const,
+          ),
+        ),
+      );
+      return Object.fromEntries(entries.flat());
+    },
+  });
   if (!supported) return null;
   if (active.error) {
     const { message: summary, details } = describeRemoteError(active.error);
@@ -59,13 +93,21 @@ export function CrewsActive({
     );
   }
   const currentKey = known ? activeProjectKey(known) : undefined;
-  const items = (active.data?.items ?? []).filter((item) => activeProjectKey(item) !== currentKey);
+  const items = (active.data?.items ?? []).filter((item) => {
+    const key = activeProjectKey(item);
+    if (key === currentKey) return false;
+    if (!restricted) return true;
+    const cwd = paths.data?.[key];
+    return !!cwd && !isProjectLockedIn(lock, cwd);
+  });
   if (!items.length) return null;
   const open = (item: ActiveCrewMemberView) => {
     if (!onOpenSession || !item.sessionId) return;
     setError("");
     void activeSessionTarget(item, known)
-      .then(onOpenSession)
+      .then((target) => {
+        if (!isProjectLocked(target.cwd)) return onOpenSession(target);
+      })
       .catch((reason: unknown) => setError(presentRemoteError(reason, { explicit: true })));
   };
   return (

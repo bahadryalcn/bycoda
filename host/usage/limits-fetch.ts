@@ -1,8 +1,8 @@
-import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { execFileAsync } from "../../src/shared/lib/processExecution.node";
+import { StringDecoder } from "node:string_decoder";
+import { spawnOffMainThread } from "../execution/spawn-worker";
 import { providerLaunch } from "../process";
 import { providerAccountEnvironment } from "../providers/provider-accounts";
 import { readClaudeKeychain, type KeychainRunner } from "./limits-keychain";
@@ -156,40 +156,27 @@ export async function fetchCodexLimits(
     };
   }
   return await new Promise<LimitsFetch>((resolve) => {
-    const child = spawn(launch.command, launch.args, {
+    const child = spawnOffMainThread(launch.command, launch.args, {
       env,
-      stdio: ["pipe", "pipe", "ignore"],
+      stderr: "ignore",
       windowsHide: true,
+      killTreeOnKill: true,
+      finishOnExit: true,
     });
+    const decoder = new StringDecoder();
     let buffer = "";
     let done = false;
     let exited = false;
     const stopChild = (immediate: boolean) => {
       if (exited) return;
-      // Closing stdin lets `codex app-server` exit cleanly instead of aborting on a broken pipe.
-      child.stdin.end();
-      const terminateTree = () => {
-        if (exited) return;
-        if (process.platform === "win32" && child.pid !== undefined) {
-          void execFileAsync("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
-            windowsHide: true,
-            timeout: 5_000,
-            lane: "control",
-          })
-            .catch(() => undefined)
-            .finally(() => {
-              if (!exited) child.kill();
-            });
-          return;
-        }
+      // Let the app server release the profile on EOF before cancelling its process tree.
+      child.stdin!.end();
+      if (immediate) {
         child.kill();
-      };
-      if (immediate || process.platform !== "win32") {
-        terminateTree();
         return;
       }
-      const grace = setTimeout(terminateTree, 500);
-      grace.unref?.();
+      const grace = setTimeout(() => child.kill(), 500);
+      grace.unref();
       child.once("exit", () => clearTimeout(grace));
     };
     const finish = (value: LimitsFetch, immediate = false) => {
@@ -203,7 +190,7 @@ export async function fetchCodexLimits(
       () => finish({ status: "error", error: "Codex usage probe timed out" }, true),
       CODEX_MS,
     );
-    const send = (message: object) => child.stdin.write(`${JSON.stringify(message)}\n`);
+    const send = (message: object) => child.stdin!.write(`${JSON.stringify(message)}\n`);
     child.on("error", () => {
       exited = true;
       finish({ status: "unavailable", error: "Codex CLI not found" }, true);
@@ -212,9 +199,9 @@ export async function fetchCodexLimits(
       exited = true;
       finish({ status: "error", error: "Codex usage probe exited" }, true);
     });
-    child.stdin.on("error", () => undefined);
-    child.stdout.on("data", (chunk: Buffer) => {
-      buffer += chunk.toString("utf8");
+    child.stdin!.on("error", () => undefined);
+    child.stdout!.on("data", (chunk: Buffer) => {
+      buffer += decoder.write(chunk);
       if (buffer.length > 4 * MAX_BODY_BYTES)
         return finish({
           status: "error",
@@ -234,6 +221,7 @@ export async function fetchCodexLimits(
         } catch {
           continue;
         }
+        if (!message || typeof message !== "object") continue;
         if (message.id === 1 && !message.error) {
           send({ method: "initialized" });
           send({ id: 2, method: "account/rateLimits/read", params: {} });

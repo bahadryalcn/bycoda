@@ -217,6 +217,14 @@ export function claudeSessions(
   });
 }
 
+/** null means no match. Only a Host without this command returns undefined. */
+export function findRemoteIgnoredFile(
+  cwd: string,
+  hint: string,
+): Promise<string | null | undefined> {
+  return invoke<string | null | undefined>("find_ignored_file", { cwd, hint });
+}
+
 export function listDir(path: string): Promise<FsEntry[]> {
   return invoke<FsEntry[]>("list_dir", { path });
 }

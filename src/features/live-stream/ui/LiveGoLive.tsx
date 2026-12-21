@@ -1,10 +1,11 @@
-import { useRef } from "react";
+import { useRef, type Ref } from "react";
 import { useT } from "../../../shared/i18n";
 import type { LiveStreamStatus } from "../../../shared/model/host-contracts/live-stream";
 import { Button } from "../../../shared/ui/Button";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { PasswordField } from "../../../shared/ui/PasswordField";
+import { StatusText, type StatusTextTone } from "../../../shared/ui/StatusText";
 import { TextField } from "../../../shared/ui/TextField";
 import type {
   LiveStreamAccountsQuery,
@@ -15,23 +16,50 @@ import { liveStreamRequest } from "../model/liveStreamClient";
 import { LiveSection } from "./LiveSection";
 import { LiveStreamControls } from "./LiveStreamControls";
 
-/** Step 3: pick the destination, start or stop the broadcast, and keep its credentials. */
+/** Pick destinations, start or stop the broadcast, and manage optional credentials. */
 export function LiveGoLive({
   status,
   feedback,
   live,
   accounts,
+  sectionRef,
 }: {
   status: LiveStreamStatus;
   feedback: LiveStreamFeedback;
   live: LiveStreamLiveQuery;
   accounts: LiveStreamAccountsQuery;
+  sectionRef?: Ref<HTMLElement>;
 }) {
   const t = useT();
+  const activity = live.data;
   const managed =
-    live.data?.canStop || live.data?.state === "starting" || live.data?.state === "stopping";
+    activity?.canStop || activity?.state === "starting" || activity?.state === "stopping";
+
+  let sectionStatus: { label: string; tone: StatusTextTone } | undefined;
+  if (activity?.needsPlatformConfirmation || activity?.state === "uncertain") {
+    sectionStatus = { label: t("Needs confirmation"), tone: "failed" };
+  } else if (activity?.state === "owner_step") {
+    sectionStatus = { label: t("Needs confirmation"), tone: "needs-you" };
+  } else if (activity?.state === "failed") {
+    sectionStatus = { label: t("Failed"), tone: "failed" };
+  } else if (activity?.state === "streaming") {
+    sectionStatus = { label: t("Streaming"), tone: "done" };
+  } else if (activity?.state === "starting") {
+    sectionStatus = { label: t("Starting…"), tone: "running" };
+  } else if (activity?.state === "stopping") {
+    sectionStatus = { label: t("Stopping…"), tone: "running" };
+  }
+
   return (
-    <LiveSection step={3} title={t("Go live")}>
+    <LiveSection
+      sectionRef={sectionRef}
+      title={t("Go live")}
+      status={
+        sectionStatus ? (
+          <StatusText tone={sectionStatus.tone}>{sectionStatus.label}</StatusText>
+        ) : null
+      }
+    >
       <LiveStreamControls obs={status.obs} live={live} accounts={accounts} feedback={feedback} />
       <LiveStreamCredentials feedback={feedback} status={status} streamLocked={Boolean(managed)} />
     </LiveSection>
@@ -109,7 +137,7 @@ function LiveStreamCredentials({
               disabled={feedback.busy || streamLocked || !status.obs.configured}
               disabledReason={
                 !status.obs.configured
-                  ? t("Set up OBS in step 2 first.")
+                  ? t("Set up OBS before starting a broadcast.")
                   : streamLocked
                     ? t("Stop the current stream before changing its credentials.")
                     : t("Wait for the current live stream action to finish.")

@@ -134,3 +134,74 @@ it("stops probing a machine whose background polling is suspended and probes aga
     vi.unstubAllGlobals();
   }
 });
+
+it("backs off failing and timing-out machines per machine without bypassing backoff on focus, and probes immediately on recovery", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  resetRemoteHealth();
+  saveRemoteAutoReconnect(true);
+  const visibility = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  const request = vi.mocked(remoteRequest);
+  request.mockReset();
+  request.mockImplementation(async (machineId) => {
+    if (machineId === "offline-http") throw new Error("Machine is unreachable.");
+    if (machineId === "slow-timeout") throw new Error("Host rejected request: [RPC_TIMEOUT]");
+    return { ...descriptor, environmentId: "env-healthy-backoff" };
+  });
+  const list = [
+    {
+      id: "offline-http",
+      environmentId: "env-offline-http",
+      name: "Offline",
+      endpoint: "https://offline.example",
+    },
+    {
+      id: "slow-timeout",
+      environmentId: "env-slow-timeout",
+      name: "Slow",
+      endpoint: "https://slow.example",
+    },
+    {
+      id: "healthy-backoff",
+      environmentId: "env-healthy-backoff",
+      name: "Healthy",
+      endpoint: "http://localhost:3021",
+    },
+  ];
+  const root = createRoot(document.createElement("div"));
+  function Probe() {
+    useMachineProbes(list, false);
+    return null;
+  }
+  const callsFor = (id: string) => request.mock.calls.filter(([machineId]) => machineId === id);
+  try {
+    await act(async () => root.render(createElement(Probe)));
+    expect(callsFor("offline-http")).toHaveLength(1);
+    expect(callsFor("slow-timeout")).toHaveLength(1);
+    expect(callsFor("healthy-backoff")).toHaveLength(1);
+
+    // Focus wakes must not bypass per-machine failure backoff.
+    for (let i = 0; i < 3; i++) {
+      await act(async () => window.dispatchEvent(new Event("focus")));
+    }
+    expect(callsFor("offline-http")).toHaveLength(1);
+    expect(callsFor("slow-timeout")).toHaveLength(1);
+
+    // Over 60 s, failing machines back off (20 s, then 40 s -> 3 calls instead of 7 at 10 s flat).
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(callsFor("offline-http")).toHaveLength(3);
+    expect(callsFor("slow-timeout")).toHaveLength(3);
+    expect(callsFor("healthy-backoff").length).toBeGreaterThanOrEqual(7);
+
+    // Recovery resets backoff and probes the recovered machine immediately.
+    request.mockResolvedValue({ ...descriptor, environmentId: "env-offline-http" });
+    await act(async () => notifyRemoteRecovered("env-offline-http"));
+    expect(callsFor("offline-http")).toHaveLength(4);
+  } finally {
+    await act(async () => root.unmount());
+    visibility.mockRestore();
+    resetRemoteHealth();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});

@@ -2021,17 +2021,21 @@ for (const { theme, width } of themeByWidth([1280, 800]))
       path: join(output, `replan-unknown-${theme}-${width}.png`),
     });
     await replan.getByRole("button", { name: "Close", exact: true }).last().click();
-    // Job filtering lives on the Work board now: a Today count hands the Room's jobs to that board.
+    // Today's KPI tiles filter jobs inline; "View all" hands the Room's jobs to the Work board.
+    const workingTile = page
+      .getByRole("group", { name: "Today at a glance", exact: true })
+      .getByRole("button", { name: /^Working/ });
+    await workingTile.click();
+    await expect(workingTile).toHaveAttribute("aria-pressed", "true");
+    await workingTile.click();
+    await expect(workingTile).toHaveAttribute("aria-pressed", "false");
     await page.evaluate(() => {
       (window as unknown as { workBoardOpens: number }).workBoardOpens = 0;
       window.addEventListener("bycoda:open-work-board", () => {
         (window as unknown as { workBoardOpens: number }).workBoardOpens += 1;
       });
     });
-    await page
-      .getByRole("group", { name: "Today at a glance", exact: true })
-      .getByRole("button", { name: /^Working/ })
-      .click();
+    await page.getByRole("button", { name: "View all", exact: true }).click();
     await expect
       .poll(() =>
         page.evaluate(() => (window as unknown as { workBoardOpens: number }).workBoardOpens),
@@ -2187,4 +2191,82 @@ for (const [theme, width] of [
     if (width === 480) expect(readerBox!.y).toBeGreaterThanOrEqual(listBox!.y + listBox!.height);
     else expect(readerBox!.x).toBeGreaterThan(listBox!.x + listBox!.width);
   });
+}
+
+for (const theme of ["light", "dark"] as const) {
+  for (const width of [1280, 800] as const) {
+    test(`assistant control room ${theme} ${width}`, async ({ page }) => {
+      page.setDefaultTimeout(15000);
+      const output = "temp/verification/assistant-control-room";
+      await mkdir(output, { recursive: true });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/tests/browser/assistant/assistant-room.html?theme=${theme}`);
+      await openRoomSection(page, "Today");
+      await expect(
+        page.getByRole("group", { name: "Today at a glance", exact: true }),
+      ).toBeVisible();
+      await page.screenshot({
+        animations: "disabled",
+        path: join(output, `today-${theme}-${width}.png`),
+      });
+
+      // Quick Jump (Mod+K) dialog
+      await page.getByRole("button", { name: /^Search/ }).click();
+      const quickJump = page.getByRole("dialog", { name: "Jump to…", exact: true });
+      await expect(quickJump).toBeVisible();
+      await page.screenshot({
+        animations: "disabled",
+        path: join(output, `quick-jump-${theme}-${width}.png`),
+      });
+      await page.keyboard.press("Escape");
+      await expect(quickJump).toHaveCount(0);
+
+      // Resizable Job Inspector sheet
+      await page.getByRole("button", { name: "Improve session recovery", exact: true }).click();
+      await expect(page.getByRole("button", { name: "Copy job ID", exact: true })).toBeVisible();
+      await page.screenshot({
+        animations: "disabled",
+        path: join(output, `job-inspector-${theme}-${width}.png`),
+      });
+      await page.keyboard.press("Escape");
+
+      // Sessions summary & filters
+      await openRoomSection(page, "Sessions");
+      await expect(
+        page.getByRole("group", { name: "Session overview", exact: true }),
+      ).toBeVisible();
+      await page.screenshot({
+        animations: "disabled",
+        path: join(output, `sessions-${theme}-${width}.png`),
+      });
+
+      // History 7-day trend & category tabs
+      await openRoomSection(page, "History");
+      await expect(
+        page.getByRole("tablist", { name: "History categories", exact: true }),
+      ).toBeVisible();
+      await page.screenshot({
+        animations: "disabled",
+        path: join(output, `history-${theme}-${width}.png`),
+      });
+
+      // Memory category tabs
+      await openRoomSection(page, "Memory");
+      await expect(
+        page.getByRole("tablist", { name: "Memory categories", exact: true }),
+      ).toBeVisible();
+      await page.screenshot({
+        animations: "disabled",
+        path: join(output, `memory-${theme}-${width}.png`),
+      });
+
+      // Notes
+      await openRoomSection(page, "Notes");
+      await page.screenshot({
+        animations: "disabled",
+        path: join(output, `notes-${theme}-${width}.png`),
+      });
+    });
+  }
 }

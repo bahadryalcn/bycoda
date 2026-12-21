@@ -6,6 +6,7 @@ const base = { projectId: IdentifierSchema, cwd: z.string().optional() };
 // Semantic branch limits remain in the Git owner shared with legacy HTTP.
 const branch = z.string();
 export const GitReadParamsSchema = z.strictObject(base);
+export const GitWorktreesParamsSchema = z.strictObject({ ...base, light: z.boolean().optional() });
 export const GitGenerateTextParamsSchema = z.strictObject({
   ...base,
   kind: z.enum(["commit", "pr"]),

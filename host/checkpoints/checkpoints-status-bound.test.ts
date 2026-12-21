@@ -395,7 +395,14 @@ it("skips cold active-index scans when HEAD moved or a lease is active, and reus
       "refreshActiveIndex",
     );
     try {
-      const movedStatus = await coldMoved.status("sess", cwd);
+      calls.args = [];
+      const reads = Array.from({ length: 3 }, () => coldMoved.status("sess", cwd, 1));
+      const [movedStatus, second, third] = await Promise.all(reads);
+      expect(second).toEqual(movedStatus);
+      expect(third).toEqual(movedStatus);
+      expect(
+        calls.args.filter(({ args }) => args.includes("--verify") && args.includes("HEAD")),
+      ).toHaveLength(1);
       expect(movedStatus.files).toHaveLength(2);
       expect(movedStatus.files.every((f) => !f.undoable)).toBe(true);
       expect(coldMovedRefresh).not.toHaveBeenCalled();

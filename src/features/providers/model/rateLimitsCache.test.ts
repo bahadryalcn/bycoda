@@ -24,7 +24,7 @@ const fetchClaude = vi.mocked(fetchClaudeRateLimits);
 
 vi.mock("./grokRateLimitsFetch", () => ({ fetchGrokRateLimits: vi.fn() }));
 const hostQuota = vi.hoisted(() => ({
-  read: vi.fn((): Promise<ProviderRateLimits | undefined> | undefined => undefined),
+  read: vi.fn<typeof import("./hostAccountQuota").readHostAccountQuota>(),
   handOver: vi.fn(async () => {}),
 }));
 vi.mock("./hostAccountQuota", () => ({ readHostAccountQuota: hostQuota.read }));
@@ -316,9 +316,13 @@ it.each(["grok", "antigravity"] as const)(
     const sidebar = loadPolledRateLimits(provider, "default", visible);
     const limits = loadPolledRateLimits(provider, "default", visible);
     expect(limits).toBe(sidebar);
+    const preview = { ...usage(23), provider, status: "fetching" as const };
+    hostQuota.read.mock.calls[0][4]?.(preview);
+    expect(getCachedRateLimits(provider)).toEqual(preview);
     const reading = { ...usage(45), provider };
     complete(reading);
     await sidebar;
+    expect(getCachedRateLimits(provider)).toEqual(reading);
     expect(await loadPolledRateLimits(provider, "default", visible)).toBe(
       getCachedRateLimits(provider),
     );
@@ -328,6 +332,7 @@ it.each(["grok", "antigravity"] as const)(
       "default",
       "read",
       QUOTA_POLL_MS[provider],
+      expect.any(Function),
     );
 
     vi.setSystemTime(Date.now() + QUOTA_POLL_MS[provider]);
@@ -339,6 +344,7 @@ it.each(["grok", "antigravity"] as const)(
       "default",
       "read",
       QUOTA_POLL_MS[provider],
+      undefined,
     );
   },
 );

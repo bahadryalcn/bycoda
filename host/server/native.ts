@@ -164,11 +164,11 @@ export function createNativeRuntime(
   });
   const modelsService = createModelsService({
     read: dependencies.models,
-    accounts: async () => {
+    accounts: async (onPending) => {
       const inventory = await hostProviderAccounts();
       const [styles, statuses] = await Promise.all([
         readProviderAccountStyles(dependencies.engine.store).catch(() => ({})),
-        accountStatuses.read(inventory),
+        accountStatuses.read(inventory, onPending),
       ]);
       return withProviderAccountStatus(applyProviderAccountStyles(inventory, styles), statuses);
     },

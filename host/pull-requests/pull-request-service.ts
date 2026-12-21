@@ -64,6 +64,7 @@ import {
 import {
   FINISHED_LOG_TTL_MS,
   PullRequestReadCache,
+  STALE_FALLBACK_MS,
   withStale,
   type CachePart,
   type CacheRead,
@@ -82,6 +83,8 @@ const HEAD_BOUND_ACTIONS: ReadonlySet<PullRequestAction> = new Set(["merge", "up
 const OWN_END_MS = 10 * 60_000;
 /** A branch's pull request is looked up at most this often per checkout. */
 const BRANCH_READ_MS = 30_000;
+/** Backoff after a background refresh fails so stale reads do not hammer GitHub. */
+const BACKGROUND_REFRESH_BACKOFF_MS = 15_000;
 const ERROR_CHARS = 2_000;
 /** Known states remembered so repeated reads cost no archive query; cleared past this size. */
 const KNOWN_STATES_LIMIT = 5_000;
@@ -90,6 +93,13 @@ const SNAPSHOT_KEYS = Object.keys(PullRequestSnapshotSchema.shape).filter(
   (key) => key !== "stale",
 ) as (keyof PullRequestSnapshot)[];
 
+type BranchReadEntry = {
+  at: number;
+  snapshot?: PullRequestSnapshot;
+  generation?: number;
+  promise?: Promise<PullRequestSnapshot | null>;
+  refreshing?: Promise<void>;
+};
 type State = PullRequestSnapshot["state"];
 type Mode = "interactive" | "background";
 type HostSessionView = { projectId: string; session: Parameters<typeof sessionWorkCwd>[0] };
@@ -242,10 +252,15 @@ export class PullRequestService {
   private readonly tickMs: number;
   private readonly ownEnds = new Map<string, number>();
   private readonly knownStates = new Map<string, State>();
-  private readonly branchReads = new Map<
-    string,
-    { at: number; promise: Promise<PullRequestSnapshot | null> }
-  >();
+  private readonly branchReads = new Map<string, BranchReadEntry>();
+  private readonly backgroundSnapshotRefreshes = new Map<string, Promise<void>>();
+  private readonly backgroundBranchRefreshes = new Set<Promise<void>>();
+  private readonly backgroundRefreshFailures = new Map<string, number>();
+  private readonly shutdown = new AbortController();
+  private readonly background: ProviderCallOptions = {
+    mode: "background",
+    signal: this.shutdown.signal,
+  };
   private timer: ReturnType<typeof setInterval> | undefined;
   private stopPruning: (() => void) | undefined;
 
@@ -307,12 +322,17 @@ export class PullRequestService {
   }
 
   async close(): Promise<void> {
+    this.shutdown.abort();
     clearInterval(this.timer);
     this.timer = undefined;
     this.stopPruning?.();
     this.stopPruning = undefined;
     await this.reviewGuides?.close();
     await this.sweep.idle();
+    await Promise.allSettled([
+      ...this.backgroundSnapshotRefreshes.values(),
+      ...this.backgroundBranchRefreshes,
+    ]);
     await this.cache.flush();
   }
 
@@ -410,42 +430,91 @@ export class PullRequestService {
     refs: readonly PullRequestRef[],
     fresh = false,
   ): Promise<PullRequestsResult<"pullRequests.snapshot">> {
+    return await this.readSnapshots(projectId, refs, { fresh, allowStale: !fresh });
+  }
+
+  private async readSnapshots(
+    projectId: string,
+    refs: readonly PullRequestRef[],
+    options: { fresh: boolean; allowStale: boolean },
+  ): Promise<PullRequestsResult<"pullRequests.snapshot">> {
     const wanted = refs.slice(0, PULL_REQUEST_LIMITS.snapshotRefs);
-    const pending: PullRequestRef[] = [];
+    const { fresh, allowStale } = options;
+    const blocking: PullRequestRef[] = [];
+    const staleEntries = new Map<string, PullRequestSnapshot>();
+    const staleToRefresh: PullRequestRef[] = [];
+    const seenStale = new Set<string>();
     if (!fresh) {
       await this.cache.prefetch(
         wanted.filter((ref) => isPullRequestRef(ref)),
         ["snapshot"],
       );
+    } else {
+      for (const ref of wanted) {
+        if (isPullRequestRef(ref)) this.backgroundRefreshFailures.delete(pullRequestKey(ref));
+      }
     }
+    const wallNow = this.now();
     for (const ref of wanted) {
       if (!isPullRequestRef(ref)) continue;
-      const cached = fresh ? undefined : await this.cache.cached(ref, "snapshot");
-      if (!cached || cached.expired) pending.push(ref);
+      if (fresh) {
+        if (!this.cache.isInFlight(ref, "snapshot")) blocking.push(ref);
+        continue;
+      }
+      const cached = await this.cache.cached<PullRequestSnapshot>(ref, "snapshot");
+      if (!cached) {
+        if (!this.cache.isInFlight(ref, "snapshot")) blocking.push(ref);
+        continue;
+      }
+      if (!cached.expired) continue;
+      const key = pullRequestKey(ref);
+      if (allowStale && wallNow - cached.fetchedAt <= STALE_FALLBACK_MS) {
+        staleEntries.set(key, cached.value);
+        if (
+          !this.shutdown.signal.aborted &&
+          !seenStale.has(key) &&
+          !this.backgroundSnapshotRefreshes.has(key) &&
+          !this.cache.isInFlight(ref, "snapshot") &&
+          !this.inBackgroundBackoff(key)
+        ) {
+          seenStale.add(key);
+          staleToRefresh.push(ref);
+        }
+        continue;
+      }
+      if (!this.cache.isInFlight(ref, "snapshot")) blocking.push(ref);
     }
-    // One GraphQL batch for every ref that needs GitHub; the cache keeps one read per ref.
+    if (staleToRefresh.length) this.refreshSnapshotsInBackground(projectId, staleToRefresh);
+    // One GraphQL batch for every ref that needs GitHub now; the cache keeps one read per ref.
     let batch: Promise<(PullRequestSnapshot | RefError)[]> | undefined;
     const load = async (ref: PullRequestRef) => {
-      const index = pending.findIndex((entry) => samePullRequest(entry, ref));
+      const index = blocking.findIndex((entry) => samePullRequest(entry, ref));
       const results =
         index >= 0
-          ? await (batch ??= this.provider.snapshots(pending, INTERACTIVE))
+          ? await (batch ??= this.provider.snapshots(blocking, INTERACTIVE))
           : await this.provider.snapshots([ref], INTERACTIVE);
       const result = results[Math.max(index, 0)];
       if (!result) throw pullRequestError("NOT_FOUND", "GitHub returned no pull request.");
       if ("error" in result) throw new Error(result.error);
+      this.backgroundRefreshFailures.delete(pullRequestKey(ref));
       return { value: result, headSha: result.headSha };
     };
     const settled = await Promise.allSettled(
       wanted.map(async (ref) => {
         checkedRef(ref);
+        const stale = staleEntries.get(pullRequestKey(ref));
+        if (stale) {
+          this.sweep.observe(projectId, ref);
+          return withStale({ value: stale, stale: true, fetchedAt: wallNow });
+        }
         const read = await this.cache.read<PullRequestSnapshot>({
           ref,
           part: "snapshot",
           fresh,
+          allowStale: !fresh && allowStale,
           load: () => load(ref),
         });
-        this.seen(projectId, ref, read.value.state);
+        this.seen(projectId, ref, read.stale ? undefined : read.value.state);
         return withStale(read);
       }),
     );
@@ -465,14 +534,14 @@ export class PullRequestService {
   ): Promise<PullRequestsResult<"pullRequests.forBranch">> {
     const project = await this.projects.project(projectId);
     const checkout = await this.projects.resolveWorktree(project.cwd, cwd);
-    const snapshot = await this.branchSnapshot(checkout);
-    if (snapshot) this.seen(projectId, snapshot.ref, snapshot.state);
+    const snapshot = await this.branchSnapshot(checkout, { projectId, allowStale: true });
+    if (snapshot) this.seen(projectId, snapshot.ref, snapshot.stale ? undefined : snapshot.state);
     return { snapshot };
   }
 
   async detail(projectId: string, ref: PullRequestRef, fresh = false) {
     const read = await this.readDetail(checkedRef(ref), fresh, "interactive");
-    this.seen(projectId, ref, read.value.state);
+    this.seen(projectId, ref, read.stale ? undefined : read.value.state);
     return withStale(read);
   }
 
@@ -1000,7 +1069,8 @@ export class PullRequestService {
     else session = await this.assertSession(projectId, sessionId);
     await this.canWatch?.(sessionId);
     const ref = await this.legacyTarget(projectId, session, input);
-    const [read] = (await this.snapshots(projectId, [ref])).snapshots;
+    const [read] = (await this.readSnapshots(projectId, [ref], { fresh: false, allowStale: false }))
+      .snapshots;
     if (!read || "error" in read)
       throw new Error(read?.error ?? "The pull request could not be read.");
     if (read.state !== "open") throw new Error(`This pull request is already ${read.state}.`);
@@ -1106,14 +1176,15 @@ export class PullRequestService {
       project.cwd,
       sessionWorkCwd(session.session),
     );
-    const snapshot = await this.branchSnapshot(checkout);
+    const snapshot = await this.branchSnapshot(checkout, { projectId, allowStale: false });
     if (!snapshot) throw new Error("No pull request exists for this session's branch.");
     return snapshot.ref;
   }
 
-  private seen(projectId: string, ref: PullRequestRef, state: State): void {
+  private seen(projectId: string, ref: PullRequestRef, state: State | undefined): void {
     this.sweep.observe(projectId, ref);
-    this.noteState(ref, state);
+    // Expired previews must never feed auto-archive.
+    if (state) this.noteState(ref, state);
   }
 
   /** Records a state in the background; `recordState` logs its own failures. */
@@ -1251,9 +1322,20 @@ export class PullRequestService {
   /** The cached snapshot, or the snapshot part of a cached detail; never reads GitHub. */
   private async cachedSnapshot(ref: PullRequestRef): Promise<PullRequestSnapshot | undefined> {
     const snapshot = await this.cache.cached<PullRequestSnapshot>(ref, "snapshot");
-    if (snapshot) return snapshot.value;
+    if (snapshot)
+      return withStale({
+        value: snapshot.value,
+        stale: snapshot.expired,
+        fetchedAt: snapshot.fetchedAt,
+      });
     const detail = await this.cache.cached<PullRequestDetail>(ref, "detail");
-    return detail ? snapshotOf(detail.value) : undefined;
+    return detail
+      ? withStale({
+          value: snapshotOf(detail.value),
+          stale: detail.expired,
+          fetchedAt: detail.fetchedAt,
+        })
+      : undefined;
   }
 
   private async decorate(link: StoredPullRequestLink): Promise<SessionPullRequestLink> {
@@ -1263,7 +1345,8 @@ export class PullRequestService {
 
   /** The state to record with a new link. A missing pull request refuses the link. */
   private async stateForLink(projectId: string, ref: PullRequestRef): Promise<State | undefined> {
-    const [read] = (await this.snapshots(projectId, [ref])).snapshots;
+    const [read] = (await this.readSnapshots(projectId, [ref], { fresh: false, allowStale: false }))
+      .snapshots;
     if (read && !("error" in read)) return read.state;
     const reason = read ? pullRequestErrorReason(read.error) : null;
     if (read && (reason === "NOT_FOUND" || reason === "FORBIDDEN" || reason === "UNSUPPORTED"))
@@ -1327,36 +1410,224 @@ export class PullRequestService {
     }
   }
 
-  private async branchSnapshot(checkout: string): Promise<PullRequestSnapshot | null> {
+  private branchBackoffKey(key: string): string {
+    return `branch:${key}`;
+  }
+
+  private inBackgroundBackoff(key: string): boolean {
+    const failedAt = this.backgroundRefreshFailures.get(key);
+    if (failedAt === undefined) return false;
+    if (this.clock() - failedAt < BACKGROUND_REFRESH_BACKOFF_MS) return true;
+    this.backgroundRefreshFailures.delete(key);
+    return false;
+  }
+
+  private backOff(key: string): void {
+    if (this.backgroundRefreshFailures.size >= KNOWN_STATES_LIMIT)
+      this.backgroundRefreshFailures.clear();
+    this.backgroundRefreshFailures.set(key, this.clock());
+  }
+
+  private refreshSnapshotsInBackground(projectId: string, refs: readonly PullRequestRef[]): void {
+    const sinceByKey = new Map(
+      refs.map((ref) => [pullRequestKey(ref), this.cache.generationOf(ref)]),
+    );
+    const startedAt = this.now();
+    const task = (async () => {
+      try {
+        const results = await this.provider.snapshots(refs, this.background);
+        if (this.shutdown.signal.aborted) return;
+        for (const [index, ref] of refs.entries()) {
+          const key = pullRequestKey(ref);
+          const result = results[index];
+          if (!result || "error" in result) {
+            this.backOff(key);
+            log.warn(
+              "Pull request background snapshot refresh failed",
+              failureFields(result?.error ?? "GitHub returned no pull request."),
+            );
+            continue;
+          }
+          const since = sinceByKey.get(key)!;
+          if (this.cache.generationOf(ref) !== since) continue;
+          const current = await this.cache.cached<PullRequestSnapshot>(ref, "snapshot");
+          if (
+            this.shutdown.signal.aborted ||
+            this.cache.generationOf(ref) !== since ||
+            (current && current.fetchedAt > startedAt)
+          )
+            continue;
+          this.cache.write(ref, "snapshot", { value: result, headSha: result.headSha }, { since });
+          this.backgroundRefreshFailures.delete(key);
+          this.noteState(ref, result.state);
+          this.changed(ref, [projectId], "poll", ["snapshot"]);
+        }
+      } catch (error) {
+        if (this.shutdown.signal.aborted) return;
+        for (const ref of refs) this.backOff(pullRequestKey(ref));
+        log.warn("Pull request background snapshot refresh failed", failureFields(error));
+      }
+    })().finally(() => {
+      for (const ref of refs) {
+        const key = pullRequestKey(ref);
+        if (this.backgroundSnapshotRefreshes.get(key) === task)
+          this.backgroundSnapshotRefreshes.delete(key);
+      }
+    });
+    for (const ref of refs) this.backgroundSnapshotRefreshes.set(pullRequestKey(ref), task);
+  }
+
+  private async lookupBranch(
+    checkout: string,
+    branch: string,
+    callOptions: ProviderCallOptions,
+    prior?: PullRequestSnapshot,
+  ): Promise<PullRequestSnapshot | null> {
+    const git = this.git!;
+    const { origin, upstream } = await git.githubRemotes(checkout, branch);
+    callOptions.signal?.throwIfAborted();
+    // The existing ref is a shortcut only while this checkout still targets the
+    // same repository. Fork lookups also depend on the owner of the head.
+    if (
+      prior?.state === "open" &&
+      !upstream &&
+      origin?.toLowerCase() === prior.ref.repo.toLowerCase()
+    ) {
+      const [read] = await this.provider.snapshots([prior.ref], callOptions);
+      callOptions.signal?.throwIfAborted();
+      if (read && !("error" in read) && read.state === "open" && read.headBranch === branch)
+        return read;
+      if (read && "error" in read && pullRequestErrorReason(read.error) !== "NOT_FOUND")
+        throw new Error(read.error);
+    }
+    let snapshot: PullRequestSnapshot | null = null;
+    // A fork's pull request lives in the upstream repository, headed by the fork's owner.
+    if (upstream && upstream.toLowerCase() !== origin?.toLowerCase())
+      snapshot = await this.provider.forBranch(upstream, branch, {
+        ...callOptions,
+        ...(origin ? { headOwner: origin.split("/")[0] } : {}),
+      });
+    if (!snapshot && origin) snapshot = await this.provider.forBranch(origin, branch, callOptions);
+    return snapshot;
+  }
+
+  private refreshBranchInBackground(
+    key: string,
+    checkout: string,
+    branch: string,
+    entry: BranchReadEntry,
+    projectId: string | undefined,
+  ): void {
+    const prior = entry.snapshot;
+    if (!prior || this.shutdown.signal.aborted || entry.refreshing) return;
+    const backoffKey = this.branchBackoffKey(key);
+    if (this.inBackgroundBackoff(backoffKey)) return;
+    const since = this.cache.generationOf(prior.ref);
+    const startedAt = this.now();
+    const projects = projectId ? [projectId] : [];
+    const task = (async () => {
+      try {
+        const found = await this.lookupBranch(checkout, branch, this.background, prior);
+        const foundSince = found ? this.cache.generationOf(found.ref) : undefined;
+        const current = found
+          ? await this.cache.cached<PullRequestSnapshot>(found.ref, "snapshot")
+          : undefined;
+        if (
+          this.shutdown.signal.aborted ||
+          this.branchReads.get(key) !== entry ||
+          this.cache.generationOf(prior.ref) !== since
+        )
+          return;
+        if (!found) {
+          this.branchReads.delete(key);
+          this.backgroundRefreshFailures.delete(backoffKey);
+          this.changed(prior.ref, projects, "poll", ["snapshot"]);
+          return;
+        }
+        if (
+          this.cache.generationOf(found.ref) !== foundSince ||
+          (current && current.fetchedAt > startedAt)
+        ) {
+          this.branchReads.delete(key);
+          this.changed(prior.ref, projects, "poll", ["snapshot"]);
+          return;
+        }
+        this.cache.write(
+          found.ref,
+          "snapshot",
+          { value: found, headSha: found.headSha },
+          { since: foundSince },
+        );
+        entry.at = this.clock();
+        entry.snapshot = found;
+        entry.generation = this.cache.generationOf(found.ref);
+        this.backgroundRefreshFailures.delete(backoffKey);
+        this.backgroundRefreshFailures.delete(pullRequestKey(found.ref));
+        this.noteState(found.ref, found.state);
+        if (!samePullRequest(prior.ref, found.ref))
+          this.changed(prior.ref, projects, "poll", ["snapshot"]);
+        this.changed(found.ref, projects, "poll", ["snapshot"]);
+      } catch (error) {
+        if (this.shutdown.signal.aborted) return;
+        this.backOff(backoffKey);
+        log.warn("Pull request background branch refresh failed", failureFields(error));
+      }
+    })().finally(() => {
+      if (entry.refreshing === task) entry.refreshing = undefined;
+      this.backgroundBranchRefreshes.delete(task);
+    });
+    entry.refreshing = task;
+    this.backgroundBranchRefreshes.add(task);
+  }
+
+  private async branchSnapshot(
+    checkout: string,
+    options: { projectId?: string; allowStale?: boolean } = {},
+  ): Promise<PullRequestSnapshot | null> {
     const git = this.git;
     if (!git) return null;
     const branch = await git.branch(checkout);
     if (!branch) return null;
     const key = `${checkout}\n${branch}`;
     const now = this.clock();
-    for (const [entry, read] of this.branchReads)
-      if (now - read.at >= BRANCH_READ_MS) this.branchReads.delete(entry);
+    for (const [entryKey, read] of this.branchReads)
+      if (!read.promise && now - read.at > STALE_FALLBACK_MS) this.branchReads.delete(entryKey);
     const current = this.branchReads.get(key);
-    if (current) return await current.promise;
+    if (current?.promise) return await current.promise;
+    if (current?.snapshot && current.generation === this.cache.generationOf(current.snapshot.ref)) {
+      if (now - current.at < BRANCH_READ_MS) return current.snapshot;
+      if (options.allowStale !== false && now - current.at <= STALE_FALLBACK_MS) {
+        this.refreshBranchInBackground(key, checkout, branch, current, options.projectId);
+        return withStale({ value: current.snapshot, stale: true, fetchedAt: this.now() });
+      }
+    }
+    const entry: BranchReadEntry = { at: now };
     const promise = (async () => {
-      const { origin, upstream } = await git.githubRemotes(checkout, branch);
-      let snapshot: PullRequestSnapshot | null = null;
-      // A fork's pull request lives in the upstream repository, headed by the fork's owner.
-      if (upstream && upstream.toLowerCase() !== origin?.toLowerCase())
-        snapshot = await this.provider.forBranch(upstream, branch, {
-          ...INTERACTIVE,
-          ...(origin ? { headOwner: origin.split("/")[0] } : {}),
-        });
-      if (!snapshot && origin)
-        snapshot = await this.provider.forBranch(origin, branch, INTERACTIVE);
-      if (snapshot)
-        this.cache.write(snapshot.ref, "snapshot", { value: snapshot, headSha: snapshot.headSha });
+      const snapshot = await this.lookupBranch(checkout, branch, INTERACTIVE);
+      if (snapshot && this.branchReads.get(key) === entry) {
+        const generation = this.cache.generationOf(snapshot.ref);
+        this.cache.write(
+          snapshot.ref,
+          "snapshot",
+          { value: snapshot, headSha: snapshot.headSha },
+          { since: generation },
+        );
+        if (this.branchReads.get(key) === entry) {
+          entry.at = this.clock();
+          entry.snapshot = snapshot;
+          entry.generation = generation;
+          entry.promise = undefined;
+        }
+        this.backgroundRefreshFailures.delete(this.branchBackoffKey(key));
+        this.backgroundRefreshFailures.delete(pullRequestKey(snapshot.ref));
+      }
       return snapshot;
     })();
-    this.branchReads.set(key, { at: now, promise });
+    entry.promise = promise;
+    this.branchReads.set(key, entry);
     // Only a found pull request is reused: "none yet" must not hide one created moments later.
     const forget = () => {
-      if (this.branchReads.get(key)?.promise === promise) this.branchReads.delete(key);
+      if (this.branchReads.get(key) === entry) this.branchReads.delete(key);
     };
     promise.then((snapshot) => {
       if (!snapshot) forget();
@@ -1378,8 +1649,18 @@ export class PullRequestService {
   /** Expires cached parts after a write, and tells the poll its cached reads are outdated. */
   private async invalidate(ref: PullRequestRef, parts?: CachePart[]): Promise<void> {
     const has = (...wanted: CachePart[]) => !parts || wanted.some((part) => parts.includes(part));
+    const affectsSnapshot = has("snapshot", "detail", "checks");
+    if (affectsSnapshot) {
+      this.backgroundRefreshFailures.delete(pullRequestKey(ref));
+      for (const [key, entry] of this.branchReads) {
+        if (!entry.snapshot || samePullRequest(entry.snapshot.ref, ref)) {
+          this.branchReads.delete(key);
+          this.backgroundRefreshFailures.delete(this.branchBackoffKey(key));
+        }
+      }
+    }
     this.sweep.expire(ref, {
-      detail: has("snapshot", "detail", "checks"),
+      detail: affectsSnapshot,
       activity: has("activity"),
     });
     await this.cache.invalidate(ref, parts);

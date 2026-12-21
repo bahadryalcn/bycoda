@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectFile } from "../../../platform/tauri/fs";
-import { listDir, listProjectFiles, statFiles } from "../../../platform/tauri/fs";
+import {
+  findRemoteIgnoredFile,
+  listDir,
+  listProjectFiles,
+  statFiles,
+} from "../../../platform/tauri/fs";
 import {
   invalidateProjectFiles,
   loadProjectFiles,
@@ -47,6 +52,7 @@ vi.mock("../../../platform/tauri/fs", async (importOriginal) => {
     ...actual,
     listProjectFiles: vi.fn(async () => files),
     listDir: vi.fn(async () => []),
+    findRemoteIgnoredFile: vi.fn(),
     statFiles: vi.fn(async () => []),
   };
 });
@@ -67,6 +73,7 @@ describe("resolveOpenablePath", () => {
   beforeEach(() => {
     invalidateProjectFiles();
     list.mockReset();
+    vi.mocked(findRemoteIgnoredFile).mockReset();
     list.mockResolvedValue(files);
     dir.mockReset();
     dir.mockResolvedValue([]);
@@ -145,25 +152,52 @@ describe("resolveOpenablePath", () => {
     await expect(resolveOpenablePath(cwd, "summary.pdf")).resolves.toBe(pdf);
   });
 
+  it("uses one index read and one Host search for a cold miss, refreshing a reused index on demand", async () => {
+    const remote = "remote://env/home/repo";
+    const find = vi.mocked(findRemoteIgnoredFile).mockResolvedValue(null);
+    list.mockResolvedValueOnce([{ name: "a.ts", path: `${remote}/a.ts`, relative: "a.ts" }]);
+    stat.mockResolvedValue([{ path: `${remote}/new.png`, mtimeMs: null }]);
+    await expect(resolveOpenablePath(remote, "new.png")).resolves.toBe(`${remote}/new.png`);
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(find).toHaveBeenCalledTimes(1);
+    list.mockResolvedValueOnce([
+      { name: "new.png", path: `${remote}/src/new.png`, relative: "src/new.png" },
+    ]);
+    await expect(resolveOpenablePath(remote, "new.png")).resolves.toBe(`${remote}/src/new.png`);
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(find).toHaveBeenCalledTimes(1);
+    expect(dir).not.toHaveBeenCalled();
+  });
+
+  it("keeps resolving shortened paths on older Hosts without retrying errors as directory walks", async () => {
+    const remote = "remote://env/home/repo";
+    const png = `${remote}/out/a.png`;
+    list.mockResolvedValue([{ name: "a.ts", path: `${remote}/a.ts`, relative: "a.ts" }]);
+    stat.mockResolvedValue([{ path: `${remote}/a.png`, mtimeMs: null }]);
+    const find = vi.mocked(findRemoteIgnoredFile);
+    find.mockRejectedValueOnce(new Error("Access denied"));
+    expect(await resolveOpenablePath(remote, "a.png")).toBe(`${remote}/a.png`);
+    expect(dir).not.toHaveBeenCalled();
+    find.mockResolvedValueOnce(undefined);
+    dir
+      .mockResolvedValueOnce([{ name: "out", path: `${remote}/out`, isDir: true, ignored: true }])
+      .mockResolvedValueOnce([{ name: "a.png", path: png, isDir: false, ignored: true }]);
+    expect(await resolveOpenablePath(remote, "a.png")).toBe(png);
+    expect(dir).toHaveBeenCalledTimes(2);
+  });
+
   it("finds an ignored file on a remote machine from an absolute remote path", async () => {
     const remote = "remote://env1/Users/me/project";
     const png = `${remote}/Screenshots/lumisqa/ui.png`;
-    const entry = (path: string, isDir: boolean, ignored: boolean) => ({
-      name: path.split("/").pop()!,
-      path,
-      isDir,
-      ignored,
-    });
+    const find = vi.mocked(findRemoteIgnoredFile).mockResolvedValue(png);
     list.mockResolvedValue([{ name: "a.ts", path: `${remote}/a.ts`, relative: "a.ts" }]);
     stat.mockResolvedValue([{ path: `${remote}/ui.png`, mtimeMs: null }]);
-    dir.mockImplementation(async (path) => {
-      if (path === remote) return [entry(`${remote}/Screenshots`, true, true)];
-      if (path === `${remote}/Screenshots`)
-        return [entry(`${remote}/Screenshots/lumisqa`, true, true)];
-      if (path === `${remote}/Screenshots/lumisqa`) return [entry(png, false, false)];
-      throw new Error(`unexpected listing of ${path}`);
-    });
     await expect(resolveOpenablePath(remote, `${remote}/ui.png`)).resolves.toBe(png);
+    expect(find).toHaveBeenCalledWith(remote, "ui.png");
+    expect(find).toHaveBeenCalledTimes(1);
+    find.mockRejectedValueOnce(new Error("Unknown workspace command"));
+    await expect(resolveOpenablePath(remote, "ui.png")).resolves.toBe(`${remote}/ui.png`);
+    expect(dir).not.toHaveBeenCalled();
     // The session's folder need not be the project root the path sits under.
     await expect(resolveOpenablePath(`${remote}/Screenshots`, `${remote}/ui.png`)).resolves.toBe(
       png,
@@ -387,6 +421,19 @@ describe("loadProjectFiles", () => {
     pending.resolve([...files, extra]);
     expect(await first).toEqual([...files, extra]);
     expect(await second).toEqual([...files, extra]);
+  });
+
+  it("discards a pending scan superseded by a directory change", async () => {
+    vi.useFakeTimers();
+    const old = deferred<ProjectFile[]>();
+    list.mockReturnValueOnce(old.promise).mockResolvedValueOnce([extra]);
+    const pending = loadProjectFiles(cwd);
+    notifyDirsChanged();
+    await vi.runAllTimersAsync();
+    old.resolve(files);
+    await pending;
+    expect(peekProjectFiles(cwd)).toEqual([extra]);
+    expect(list).toHaveBeenCalledTimes(2);
   });
 
   it("rescans an old listing once and a directory change marks it stale", async () => {
