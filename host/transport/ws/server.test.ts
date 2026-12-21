@@ -284,6 +284,8 @@ describe("native WebSocket upgrade and negotiation", () => {
       },
       apps: [{ name: "Notes" }],
       files: [{ name: "a.txt", path: "/a.txt", kind: "file" as const }],
+      fileSearch: { partial: false, indexed: true, visited: 1, reasons: [] },
+      virtualDesktopId: "11111111-1111-4111-8111-111111111111",
       monitors: [
         {
           index: 0,
@@ -294,6 +296,14 @@ describe("native WebSocket upgrade and negotiation", () => {
       ],
       system: { volumePercent: 50 },
       waitResult: { found: true, elapsedMs: 10 },
+      operation: {
+        requestId: "req-1",
+        elapsedMs: 12,
+        state: "settled" as const,
+        ok: true,
+        delivery: "delivered_verified" as const,
+        retry: "safe" as const,
+      },
     };
     const host = await fixture({ methods: ["desktop.request"], dispatch: async () => result });
     for (const clientKind of ["mobile", "desktop"]) {
@@ -310,7 +320,19 @@ describe("native WebSocket upgrade and negotiation", () => {
       const reply = await client.request("read", "desktop.request", { op: "status" });
       expect(reply.result).toEqual(
         clientKind === "mobile"
-          ? { configuration, status, windows: [windowBase], screenshot: screenshotBase }
+          ? {
+              configuration,
+              status,
+              windows: [windowBase],
+              screenshot: screenshotBase,
+              operation: {
+                requestId: "req-1",
+                state: "settled",
+                ok: true,
+                delivery: "delivered_verified",
+                retry: "safe",
+              },
+            }
           : result,
       );
     }

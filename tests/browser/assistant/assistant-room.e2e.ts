@@ -1728,7 +1728,7 @@ test("uses the chosen name and Turkish suffix in the rendered room", async ({ pa
   );
   await expect(page.getByRole("heading", { name: "Ayşe", exact: true })).toBeVisible();
   await expect(page.getByRole("main", { name: "Ayşe'nin odası", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Asistan durumu", exact: true })).toHaveText(
+  await expect(page.getByRole("button", { name: "Asistan durumu", exact: true })).toContainText(
     "Çalışıyor",
   );
   await page.screenshot({

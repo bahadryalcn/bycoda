@@ -91,7 +91,9 @@ for (const { theme, width } of [
         await localPermissions.getByRole("img", { name: "Help", exact: true }).focus();
         const help = page.getByRole("tooltip");
         await expect(help).toContainText("Screen recording, Accessibility, Full Disk Access");
-        await expect(help).toContainText("cannot control apps running as administrator");
+        await expect(help).toContainText(
+          "Windows asks for approval each time ByPilot clicks in an administrator window.",
+        );
         await page.keyboard.press("Escape");
       }
       if (surface === "guide")

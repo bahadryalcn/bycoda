@@ -24,7 +24,10 @@ const { request, projects, pickers } = vi.hoisted(() => ({
   projects: vi.fn(),
   pickers: {} as Record<string, { source: ModelSource; props: ComponentProps<typeof ModelPicker> }>,
 }));
-vi.mock("../../../connections/model/connections", () => ({ remoteRequest: request }));
+vi.mock("../../../connections/model/connections", () => ({
+  remoteRequest: request,
+  describeRemoteHost: (machine: RemoteMachine) => request(machine.id, "environment.describe"),
+}));
 vi.mock("../../../automations/model/machineSnapshot", () => ({ machineProjects: projects }));
 vi.mock("./useSocialWorkspace", () => ({ useSocialWorkspace: vi.fn() }));
 vi.mock("./SocialFirstRun", () => ({ SocialFirstRun: () => null }));

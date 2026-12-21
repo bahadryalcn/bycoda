@@ -713,9 +713,12 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
             delete result.ocr;
             delete result.apps;
             delete result.files;
+            delete result.fileSearch;
+            delete result.virtualDesktopId;
             delete result.monitors;
             delete result.system;
             delete result.waitResult;
+            if (result.operation) delete result.operation.elapsedMs;
             if (result.windows) {
               for (const win of result.windows) {
                 delete win.minimized;

@@ -360,7 +360,10 @@ it("selects an existing worktree from the draft workspace menu", async () => {
   expect(existingWorktree.getAttribute("aria-controls")).toBe(
     document.querySelector('[aria-label="Existing worktrees"][role="listbox"]')?.id,
   );
-  expect(listWorktrees).toHaveBeenCalledWith("/existing-worktree-picker");
+  expect(listWorktrees).toHaveBeenCalledWith("/existing-worktree-picker", {
+    background: false,
+    light: true,
+  });
   const option = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((item) =>
     item.textContent?.includes(tree.path),
   )!;

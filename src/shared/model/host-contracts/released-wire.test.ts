@@ -56,9 +56,12 @@ const MOBILE_STRIPPED_DESKTOP_FIELDS = new Set([
   "ocr",
   "apps",
   "files",
+  "fileSearch",
+  "virtualDesktopId",
   "monitors",
   "system",
   "waitResult",
+  "elapsedMs",
 ]);
 function matchesMobileDesktopResult(method: string, result: unknown, hash: string) {
   if (method !== "desktop.request") return false;
