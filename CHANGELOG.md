@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.87]
+
+### Fixed
+
+- Kept mid-turn agent messages visible after a turn settles instead of folding them into the worked-for tool and reasoning trail, while preserving Zen visibility showing only the final answer (#1999).
+
 ## [0.7.86]
 
 ### Added
