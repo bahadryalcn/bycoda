@@ -41,7 +41,8 @@ import { InlineMessage } from "../../../shared/ui/InlineError";
 import { taskStateText } from "../model/taskTextLabels";
 import { runtimeModeLabel } from "../model/runtimeModeLabel";
 import { formatDate, t, useLocale } from "../../../shared/i18n";
-import { Fragment, type FormEvent, type ReactNode, useState } from "react";
+import { Fragment, type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { observeResize } from "../../../shared/lib/observeResize";
 import { HarnessIcon } from "../../sessions/public/HarnessIcon";
 import { Bot, Clock, Pencil, Sparkles } from "../../../shared/ui/icons";
 import { Spinner } from "../../../shared/ui/Spinner";
@@ -125,6 +126,16 @@ export function TaskDetail({
   const [title, setTitle] = useState(task.title);
   const [prompt, setPrompt] = useState(task.prompt);
   const [saving, setSaving] = useState(false);
+  const [narrowPane, setNarrowPane] = useState(false);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Expands the container Sheet to fill narrow task panes (<= 640px) via the shared ResizeObserver.
+  useEffect(() => {
+    const node = overlayRef.current;
+    if (!node) return;
+    const sync = () => setNarrowPane(node.clientWidth > 0 && node.clientWidth <= 640);
+    sync();
+    return observeResize(node, sync);
+  }, []);
   const model = resolveModel(task.harness, task.model);
   const status = taskDisplayStatus(task);
   const resolvedLine = taskResolvedLine(task.resolved);
@@ -201,6 +212,8 @@ export function TaskDetail({
       side="end"
       title={t("Task details")}
       resizable={{ min: 380, max: 820, defaultSize: 520 }}
+      expanded={narrowPane}
+      overlayRef={overlayRef}
       headerActions={<CopyButton iconOnly label={t("Copy task ID")} text={task.id} />}
       closeLabel={t("Close details")}
       scroll="none"

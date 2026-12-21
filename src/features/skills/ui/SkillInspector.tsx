@@ -144,17 +144,6 @@ export function SkillInspector({
                   onChange={onToggle}
                 />
               ) : null}
-              <div className="hidden @max-[44rem]:flex">
-                <Button
-                  data-skill-back=""
-                  size="sm"
-                  variant="ghost"
-                  disabled={saving}
-                  onClick={onClose}
-                >
-                  {t("Back")}
-                </Button>
-              </div>
               <Button
                 ref={closePreview}
                 variant="ghost"
