@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Browser and device previews that show still frames no longer keep every past frame in memory until the app restarts.
 
+### Changed
+
+- The Host bundles Bykit 0.4.33.
+
 ## [0.7.87]
 
 ### Fixed
