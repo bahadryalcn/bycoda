@@ -8,7 +8,7 @@ import { FolderOpen } from "../../../shared/ui/icons";
 import { homeDir, pickFolders } from "../../../platform/tauri/fs";
 import { newProjectFolderSetting, newProjectParent } from "../../projects/public/newProjectFolder";
 import { loadRecents } from "../../projects/public/recents";
-import { Group, Row, SettingsFeedback } from "../../../shared/ui/settings";
+import { Row, SettingsFeedback } from "../../../shared/ui/settings";
 import { errorText } from "../../../shared/lib/errors";
 
 /** Page-level "Restore defaults": bycoda chooses the folder again. */
@@ -18,7 +18,7 @@ export const restoreNewProjectFolderDefault = () => {
 };
 
 /** Where projects created by voice or the assistant ("create a snake game") are placed. */
-export function NewProjectFolderGroup() {
+export function NewProjectFolderRow() {
   useLocale();
   const [chosen] = useStoredPreferenceState(
     newProjectFolderSetting.load,
@@ -112,61 +112,59 @@ export function NewProjectFolderGroup() {
   const displayPath = chosen || automatic;
 
   return (
-    <Group title={null}>
-      <Row
-        id="new-project-folder"
-        controlWidth="wide"
-        label={t("Folder for new projects")}
-        modified={Boolean(chosen) && !busy}
-        resetLabel={t("Choose automatically")}
-        onReset={resetChosen}
-        feedback={
-          error ? (
-            <SettingsFeedback
-              state="error"
-              details={error.detail}
-              action={error.retry ? { label: t("Retry"), onClick: error.retry } : undefined}
-            >
-              {error.title}
-            </SettingsFeedback>
-          ) : !chosen && homeError ? (
-            <SettingsFeedback
-              state="error"
-              details={typeof homeError === "string" ? homeError : undefined}
-              action={{
-                label: t("Retry"),
-                disabled: busy,
-                onClick: () => setHomeAttempt((attempt) => attempt + 1),
-              }}
-            >
-              {t("Could not read your home folder. Retry or choose a folder.")}
-            </SettingsFeedback>
-          ) : undefined
-        }
-      >
-        {!chosen && home === null && !homeError ? (
-          <Skeleton inline width="12rem" label={t("Loading…")} />
-        ) : (
-          <Button
-            variant="secondary"
-            size="sm"
-            className="min-w-0 max-w-full"
-            startIcon={<FolderOpen className="icon-xs shrink-0" aria-hidden />}
-            loading={busy}
-            disabled={busy}
-            loadingLabel={t("Choosing folder…")}
-            onClick={() => void choose()}
+    <Row
+      id="new-project-folder"
+      controlWidth="wide"
+      label={t("Folder for new projects")}
+      modified={Boolean(chosen) && !busy}
+      resetLabel={t("Choose automatically")}
+      onReset={resetChosen}
+      feedback={
+        error ? (
+          <SettingsFeedback
+            state="error"
+            details={error.detail}
+            action={error.retry ? { label: t("Retry"), onClick: error.retry } : undefined}
           >
-            {displayPath ? (
-              <MiddleTruncate size="secondary" tone="inherit">
-                {displayPath}
-              </MiddleTruncate>
-            ) : (
-              t("Choose folder…")
-            )}
-          </Button>
-        )}
-      </Row>
-    </Group>
+            {error.title}
+          </SettingsFeedback>
+        ) : !chosen && homeError ? (
+          <SettingsFeedback
+            state="error"
+            details={typeof homeError === "string" ? homeError : undefined}
+            action={{
+              label: t("Retry"),
+              disabled: busy,
+              onClick: () => setHomeAttempt((attempt) => attempt + 1),
+            }}
+          >
+            {t("Could not read your home folder. Retry or choose a folder.")}
+          </SettingsFeedback>
+        ) : undefined
+      }
+    >
+      {!chosen && home === null && !homeError ? (
+        <Skeleton inline width="12rem" label={t("Loading…")} />
+      ) : (
+        <Button
+          variant="secondary"
+          size="sm"
+          className="min-w-0 max-w-full"
+          startIcon={<FolderOpen className="icon-xs shrink-0" aria-hidden />}
+          loading={busy}
+          disabled={busy}
+          loadingLabel={t("Choosing folder…")}
+          onClick={() => void choose()}
+        >
+          {displayPath ? (
+            <MiddleTruncate size="secondary" tone="inherit">
+              {displayPath}
+            </MiddleTruncate>
+          ) : (
+            t("Choose folder…")
+          )}
+        </Button>
+      )}
+    </Row>
   );
 }

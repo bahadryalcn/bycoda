@@ -200,6 +200,24 @@ describe("account center", () => {
     expect(mocks.signInWithProvider.mock.calls).toEqual([["google"], ["apple"], ["github"]]);
   });
 
+  it("names a code that could not be sent, not the sign-in", async () => {
+    mocks.authProvider = "supabase";
+    mocks.state = { phase: "signed-out", notice: null, message: null };
+    mocks.requestEmailCode.mockRejectedValueOnce(new Error("mail service down"));
+    await render(AccountScreen);
+    const input = container.querySelector('input[type="email"]') as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        input,
+        "ada@example.com",
+      );
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click(button("Send"));
+    expect(container.textContent).toContain("Could not send the code. Try again.");
+    expect(container.textContent).not.toContain("Sign-in did not finish");
+  });
+
   it("shows browser wait copy and cancellation while Supabase browser OAuth is active", async () => {
     mocks.authProvider = "supabase";
     mocks.state = { phase: "signed-out", notice: null, message: null };

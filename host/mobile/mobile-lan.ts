@@ -451,6 +451,13 @@ export class MobileLanAccess {
     await writeFileAtomic(this.file, JSON.stringify(saved), { mode: 0o600 });
     this.saved = saved;
   }
+  listensOn(port: number) {
+    return [this.gateway, this.wssGateway].some((gateway) => {
+      const bound = gateway?.address();
+      return bound && typeof bound !== "string" && bound.port === port;
+    });
+  }
+
   async status({ includeNetworkHint = true } = {}): Promise<MobileAccessStatus> {
     await this.load();
     if (this.addresses === localMobileAddresses) await defaultRouteAddress();

@@ -14,14 +14,15 @@ import { OPEN_SETTINGS_EVENT } from "../../settings/public/settingsLink";
 
 const mocks = vi.hoisted(() => ({
   request: vi.fn(),
-  featureHost: vi.fn(async () => ({})),
+  hostSupports: vi.fn(async () => true),
 }));
 vi.mock("../model/pullRequestClient", async (original) => ({
   ...(await original<object>()),
   pullRequestRequest: mocks.request,
 }));
 vi.mock("../../connections/public/hostFeatureClient", () => ({
-  featureHost: mocks.featureHost,
+  featureHost: vi.fn(async () => ({})),
+  hostSupports: mocks.hostSupports,
   hostFeatureRequest: vi.fn(),
 }));
 vi.mock("../hooks/usePullRequestInterest", () => ({ usePullRequestInterest: () => {} }));
@@ -132,8 +133,8 @@ describe("PrGuideTab", () => {
     client.clear();
     resetRetainedState();
     mocks.request.mockReset();
-    mocks.featureHost.mockReset();
-    mocks.featureHost.mockResolvedValue({});
+    mocks.hostSupports.mockReset();
+    mocks.hostSupports.mockResolvedValue(true);
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);

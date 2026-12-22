@@ -669,10 +669,28 @@ export async function loadCompositeImage(
  * Renders the candidate look + real background image onto an offscreen canvas and encodes a
  * base64 JPEG sized within `AppearanceThemeReviewSchema.preview`'s limit.
  */
-export async function renderLookCompositeJpeg(
+export function renderLookCompositeJpeg(
   look: ThemeSuggestion,
   appearance: Pick<AppearanceSettings, "preferences">,
   imageSrc?: string | null,
+): Promise<string | undefined> {
+  return encodeJpeg(imageSrc, (ctx, loaded) => drawLookComposite(ctx, look, appearance, loaded));
+}
+
+/** A stored picture as a 16:9 JPEG within the same limit, for a model that changes it. */
+export function renderImageJpeg(src: string): Promise<string | undefined> {
+  return encodeJpeg(src, (ctx, loaded) => {
+    if (!loaded) throw new Error("The picture could not be read");
+    const { width, height } = ctx.canvas;
+    const scale = Math.max(width / loaded.width, height / loaded.height);
+    const [w, h] = [loaded.width * scale, loaded.height * scale];
+    ctx.drawImage(loaded, (width - w) / 2, (height - h) / 2, w, h);
+  });
+}
+
+async function encodeJpeg(
+  imageSrc: string | null | undefined,
+  draw: (ctx: CanvasRenderingContext2D, loaded: ImageLike | null) => void,
 ): Promise<string | undefined> {
   if (typeof document === "undefined") return undefined;
   const loaded = await loadCompositeImage(imageSrc);
@@ -681,13 +699,14 @@ export async function renderLookCompositeJpeg(
       [COMPOSITE_WIDTH, COMPOSITE_HEIGHT, 0.8],
       [COMPOSITE_WIDTH, COMPOSITE_HEIGHT, 0.68],
       [960, 540, 0.72],
+      [960, 540, 0.5],
     ] as const) {
       const canvas = document.createElement("canvas");
       canvas.width = w;
       canvas.height = h;
       const ctx = canvas.getContext("2d");
       if (!ctx) return undefined;
-      drawLookComposite(ctx, look, appearance, loaded);
+      draw(ctx, loaded);
       const dataUrl = canvas.toDataURL("image/jpeg", quality);
       if (!dataUrl?.startsWith("data:image/jpeg;base64,")) return undefined;
       const base64 = dataUrl.slice("data:image/jpeg;base64,".length);

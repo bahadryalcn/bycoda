@@ -66,7 +66,7 @@ export function ExternalMcpRemoteAccess({
                 <Code size="caption" className="min-w-0 break-all">
                   {url}
                 </Code>
-                <CopyButton size="sm" text={url} label={t("Copy public MCP address")} />
+                <CopyButton iconOnly size="sm" text={url} label={t("Copy public MCP address")} />
               </div>
             ))}
           </div>

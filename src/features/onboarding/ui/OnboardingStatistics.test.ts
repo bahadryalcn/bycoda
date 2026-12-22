@@ -20,17 +20,17 @@ async function render() {
   await act(async () => root.render(createElement(OnboardingStatistics)));
 }
 
-function trigger(label: string): HTMLButtonElement {
-  const found = [
-    ...container.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="listbox"]'),
-  ].find((item) => item.getAttribute("aria-label")?.startsWith(`${label}: `));
+function group(label: string): HTMLElement {
+  const found = container.querySelector<HTMLElement>(`[role="radiogroup"][aria-label="${label}"]`);
   if (!found) throw new Error(`Option not found: ${label}`);
   return found;
 }
 
+const chosen = (label: string) =>
+  group(label).querySelector('[role="radio"][aria-checked="true"]')?.textContent;
+
 async function choose(label: string, choice: string) {
-  await act(async () => trigger(label).click());
-  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+  const option = [...group(label).querySelectorAll<HTMLElement>('[role="radio"]')].find(
     (item) => item.textContent?.trim() === choice,
   );
   expect(option).toBeDefined();
@@ -61,35 +61,35 @@ describe("OnboardingStatistics choice", () => {
     expect(section.querySelector("h3")?.textContent).toBe("What is sent");
     expect(section.querySelector(`[id="${titleId}"]`)?.textContent).toBe("What is sent");
     expect(
-      section.compareDocumentPosition(trigger("Share anonymous usage statistics")) &
+      section.compareDocumentPosition(group("Share anonymous usage statistics")) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
 
   it("shows the same defaults as Privacy settings", async () => {
     await render();
-    expect(trigger("Share anonymous usage statistics").textContent).toContain("Do not send");
-    expect(trigger("Share diagnostic logs").textContent).toContain("Ask every time");
+    expect(chosen("Share anonymous usage statistics")).toContain("Off");
+    expect(chosen("Share diagnostic logs")).toContain("Ask");
   });
 
-  it("shows existing settings, including Ask every time for statistics", async () => {
+  it("shows existing settings, including Ask for statistics", async () => {
     setStatisticsMode("ask");
     setDiagnosticsMode("off");
     await render();
-    expect(trigger("Share anonymous usage statistics").textContent).toContain("Ask every time");
-    expect(trigger("Share diagnostic logs").textContent).toContain("Do not send");
+    expect(chosen("Share anonymous usage statistics")).toContain("Ask");
+    expect(chosen("Share diagnostic logs")).toContain("Off");
   });
 
   it("persists each onboarding choice in the store read by Privacy settings", async () => {
     await render();
-    await choose("Share diagnostic logs", "Send every time");
+    await choose("Share diagnostic logs", "Automatic");
     expect(getDiagnosticsMode()).toBe("auto");
     expect(getStatisticsMode()).toBe("off");
-    await choose("Share anonymous usage statistics", "Send every time");
+    await choose("Share anonymous usage statistics", "Automatic");
     expect(getStatisticsMode()).toBe("auto");
     await act(async () => {
       setDiagnosticsMode("off");
     });
-    expect(trigger("Share diagnostic logs").textContent).toContain("Do not send");
+    expect(chosen("Share diagnostic logs")).toContain("Off");
   });
 });

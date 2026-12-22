@@ -76,13 +76,16 @@ describe("bounded annotation data", () => {
 
   it("does not load remote URLs or malformed images while exporting a frozen frame", async () => {
     await expect(
-      rasterizeImageAnnotations("https://example.invalid/phone.png", valid),
+      rasterizeImageAnnotations(
+        { mime: "image/png", base64: "https://example.invalid/phone.png" },
+        valid,
+      ),
     ).rejects.toThrow("source");
     await expect(
-      rasterizeImageAnnotations("data:image/svg+xml;base64,AAAA", valid),
+      rasterizeImageAnnotations({ mime: "image/svg+xml", base64: "AAAA" }, valid),
     ).rejects.toThrow("source");
-    await expect(rasterizeImageAnnotations("data:image/png;base64,!!!", valid)).rejects.toThrow(
-      "source",
-    );
+    await expect(
+      rasterizeImageAnnotations({ mime: "image/png", base64: "!!!" }, valid),
+    ).rejects.toThrow("source");
   });
 });

@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const invoke = vi.fn();
-vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: (...args: unknown[]) => invoke(...args),
+  isTauri: () => false,
+}));
 // The Host owns draft rows; the spy keeps the row-level shape the assertions read.
 vi.mock("../../connections/public/localHost", async (original) => ({
   ...(await original<typeof import("../../connections/public/localHost")>()),

@@ -230,7 +230,9 @@ function VoiceAssistantGroup({
             <Row
               id="voice-speaker"
               label={t("Speaker")}
-              modified={settings.speakers[engine] !== DEFAULTS.speakers[engine]}
+              // The speaker is part of the installing configuration, like the rows above.
+              disabled={installing}
+              modified={!installing && settings.speakers[engine] !== DEFAULTS.speakers[engine]}
               onReset={() =>
                 change({
                   speakers: {
@@ -256,6 +258,7 @@ function VoiceAssistantGroup({
               id="voice-elevenlabs-voice"
               label={t("ElevenLabs voice ID")}
               description={t("Optional. Leave empty for a multilingual default voice.")}
+              disabled={installing}
             >
               <TextField
                 label={t("ElevenLabs voice ID")}

@@ -103,6 +103,7 @@ export function FoundList({
               <Button
                 variant="secondary"
                 size="sm"
+                className="shrink-0"
                 disabled={busy}
                 onClick={() => onAdd(candidate)}
               >

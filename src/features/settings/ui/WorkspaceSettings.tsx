@@ -128,7 +128,7 @@ export function ExactGitRewindSetting() {
     >
       {pending && enabled === undefined ? (
         <Skeleton inline width="2.25rem" label={t("Loading…")} />
-      ) : (
+      ) : enabled === undefined ? null : (
         <span className="inline-flex items-center gap-2">
           {pending && isSaving ? (
             <LoadingText as="span" size="caption" tone="secondary">
@@ -137,7 +137,7 @@ export function ExactGitRewindSetting() {
           ) : null}
           <Toggle
             label={t("Exact Git rewind")}
-            on={enabled ?? false}
+            on={enabled}
             disabled={pending || !loaded}
             onChange={save}
           />
@@ -268,7 +268,7 @@ export function WorkspacePage({ children }: { children?: ReactNode }) {
         <Row
           id="working-agents"
           label={t("Working agents")}
-          info={t("Show running and recently finished chats in the project rail.")}
+          description={t("Show running and recently finished chats in the project rail.")}
           modified={liveAgentsEnabled !== LIVE_AGENTS_ENABLED_DEFAULT && !pending("working-agents")}
           onReset={() => onLiveAgentsEnabled(LIVE_AGENTS_ENABLED_DEFAULT)}
           feedback={feedback("working-agents")}

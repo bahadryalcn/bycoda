@@ -108,23 +108,17 @@ export function useGeneratorState<T>(key: string, initial: T | (() => T)) {
 }
 
 type SessionState = {
-  batch: number;
   selected: number | null;
   appearance: unknown;
   intent: number;
 };
-const state: SessionState = { batch: 0, selected: null, appearance: null, intent: 0 };
+const state: SessionState = { selected: null, appearance: null, intent: 0 };
 
 /**
  * Session counters and handles (the old `useRef`s) that background work reads after the generator
  * closes. Functions, not fields: components may not mutate module state directly.
  */
 export const generatorSession = {
-  /** Suggestion-list generation; drawings for an older list never reach the new chips. */
-  bumpBatch: () => {
-    state.batch += 1;
-  },
-  batch: () => state.batch,
   /** The chip chosen last: only its image is applied; the others stay on their chips. */
   select: (index: number | null) => {
     state.selected = index;
@@ -150,18 +144,6 @@ export const generatorSession = {
 };
 
 /**
- * Shows the description of an opened design or result. Text the owner typed and has not used yet
- * always stays; `replaceablePrompt` is text that was filled in here or already sent with a job.
- */
-export function fillPrompt(prompt: string) {
-  const current = readGeneratorValue("prompt", "");
-  const replaceable = !current.trim() || current === readGeneratorValue("replaceablePrompt", "");
-  if (!prompt || !replaceable) return;
-  writeGeneratorValue("prompt", prompt, "");
-  writeGeneratorValue("replaceablePrompt", prompt, "");
-}
-
-/**
  * Every string held in the session (drafts, chips, in-flight drawings), found by a bounded walk.
  * Callers use it to learn which stored files the open generator may still point at.
  */
@@ -185,7 +167,7 @@ export function generatorSessionStrings(): string[] {
 export function resetGeneratorSession() {
   values.clear();
   gradientCallback = undefined;
-  Object.assign(state, { batch: 0, selected: null, appearance: null, intent: 0 });
+  Object.assign(state, { selected: null, appearance: null, intent: 0 });
   shareGeneratorReferences();
   changes.notify();
 }

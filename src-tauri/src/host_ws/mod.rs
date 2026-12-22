@@ -41,24 +41,13 @@ pub type EventSink = Arc<dyn Fn(NativeEvent) + Send + Sync>;
 const MAX_REQUEST_ID_BYTES: usize = 200;
 
 fn private_native_method(method: &str) -> bool {
-    method.starts_with("native.") || method.starts_with("devServers.bridge")
+    method.starts_with("native.")
 }
 
 fn subscription_control_method(method: &str) -> bool {
     matches!(
         method,
         "subscriptions.open" | "subscriptions.ack" | "subscriptions.close"
-    )
-}
-
-fn native_gateway_method(method: &str) -> bool {
-    matches!(
-        method,
-        "devServers.bridgeOpen"
-            | "devServers.bridgeWrite"
-            | "devServers.bridgeRead"
-            | "devServers.bridgeCheck"
-            | "devServers.bridgeClose"
     )
 }
 
@@ -1061,7 +1050,6 @@ pub struct HostWsBroker {
 #[derive(Clone, Copy)]
 enum RequestScope {
     Window,
-    NativeGateway,
     NativeService,
     NativePeerService,
     NativeDevice,
@@ -1356,7 +1344,6 @@ impl HostWsBroker {
         let method = contracts.wire_method(method);
         if match scope {
             RequestScope::Window => private_native_method(method),
-            RequestScope::NativeGateway => !native_gateway_method(method),
             RequestScope::NativeService => !native_service_method(method),
             RequestScope::NativePeerService => !native_peer_service_method(method),
             RequestScope::NativeDevice => !native_device_method(method),

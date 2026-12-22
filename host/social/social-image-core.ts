@@ -8,6 +8,8 @@ export type ImageRequest = {
   progress?: (percent: number) => void | Promise<void>;
   prompt: string;
   model?: string;
+  /** The picture to change. Only the Codex and Gemini adapters read it. */
+  source?: { mimeType: "image/jpeg"; base64: string };
   aspectRatio: ProgramConfig["image"]["aspectRatio"];
   signal: AbortSignal;
   checkpoint: (providerJobId: string) => void | Promise<void>;

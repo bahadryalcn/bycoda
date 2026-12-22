@@ -6,6 +6,7 @@ import {
   attachmentPath,
   attachmentUploadStatus,
   MAX_REMOTE_ATTACHMENT_BYTES,
+  resolveReferencedFileForStream,
   readAttachmentChunk,
   resolveSessionAttachmentForStream,
   writeAttachmentChunk,
@@ -844,6 +845,34 @@ export async function handleSessionsRpc(
       );
       break;
     case "attachments.readGrant": {
+      if (request.params.path !== undefined && request.params.id === undefined) {
+        const file = await resolveReferencedFileForStream(
+          dependencies.engine.store,
+          request.params,
+          (sessionId) =>
+            dependencies.sessionService.attachmentView(sessionId, request.domainContext),
+        );
+        const issued =
+          file.size > 0
+            ? dependencies.transcriptImageGrants.issue({
+                kind: "file",
+                principalId: request.tokenHash,
+                sessionId: file.sessionId,
+                rawPath: file.rawPath,
+                resolvedPath: file.resolvedPath,
+                version: file.version,
+                size: file.size,
+                mimeType: "application/octet-stream",
+              })
+            : undefined;
+        request.result = {
+          ...(issued ? { streamPath: issued.streamPath, expiresAt: issued.expiresAt } : {}),
+          size: file.size,
+          version: file.version,
+          ...(file.servedPath ? { servedPath: file.servedPath } : {}),
+        };
+        break;
+      }
       const streamInfo = await resolveSessionAttachmentForStream(
         dependencies.engine.store,
         request.params,

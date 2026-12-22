@@ -5,7 +5,10 @@ export function SkillsOverview({
   overview,
   selected,
   onOpen,
+  pending = false,
 }: {
+  /** This computer's list has not been read, so skill counts are unknown rather than zero. */
+  pending?: boolean;
   overview: ReturnType<typeof skillOverview>;
   selected: string;
   onOpen: (key: "enabled" | "off" | "groups" | "machines") => void;
@@ -24,7 +27,9 @@ export function SkillsOverview({
         <StatTile
           key={key}
           label={label}
-          value={formatNumber(overview[key])}
+          value={
+            pending && (key === "enabled" || key === "off") ? "–" : formatNumber(overview[key])
+          }
           selected={selected === key}
           onOpen={() => onOpen(key)}
         />

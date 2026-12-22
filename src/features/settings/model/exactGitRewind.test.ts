@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
 const mock = vi.hoisted(() => ({ invoke: vi.fn(), remote: vi.fn() }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke: mock.invoke }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: mock.invoke, isTauri: () => true }));
 vi.mock("../../connections/model/connections", () => ({ remoteRequest: mock.remote }));
 import {
   getExactGitRewindEnabled,

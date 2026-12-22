@@ -11,7 +11,7 @@ const remote = vi.hoisted(() => vi.fn());
 const binding = vi.hoisted(() => vi.fn());
 const machine = vi.hoisted(() => vi.fn());
 const capabilities = vi.hoisted(() => vi.fn());
-vi.mock("@tauri-apps/api/core", () => ({ invoke: native }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: native, isTauri: () => false }));
 vi.mock("../../connections/model/connections", () => ({
   remoteRequest: remote,
   remoteSessionFor: binding,

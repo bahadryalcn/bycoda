@@ -35,8 +35,8 @@ it("does not repeat the Code blocks toggle label as a row description", () => {
 // Error and discovery feedback is not help copy and must survive the consolidation,
 // while transient saving/saved status is rendered inline via saveState with zero layout shift.
 it("keeps save, discovery and inline saveState feedback on the shell rows", () => {
-  expect(source).toMatch(/Could not save the terminal profile\. Select it again to retry\./);
-  expect(source).toMatch(/Could not discover shells\. Use Look again to retry\./);
+  expect(source).toMatch(/Could not save the terminal profile\./);
+  expect(source).toMatch(/Could not discover shells\./);
   expect(source).toMatch(/saveState=\{saving \? "saving" : undefined\}/);
   expect(source).toMatch(/saveState=\{saving \? "saving" : saved \? "saved" : undefined\}/);
   expect(source).not.toMatch(/persistence=\{\{ mode: "automatic" \}\}/);

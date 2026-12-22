@@ -1,6 +1,8 @@
 //! Supervision for the installed desktop's local Host. The kernel lease remains
 //! authoritative across desktop, SSH, manual and service launches.
 mod process;
+#[cfg(any(target_os = "macos", all(unix, test)))]
+pub(crate) mod service_launcher;
 pub(crate) mod switch;
 
 use crate::bundled_host::{self, OwnerState};
@@ -92,6 +94,15 @@ pub(crate) fn start(app: &AppHandle) {
     let Some(base) = crate::local_host::host_data_dir() else {
         return;
     };
+    #[cfg(target_os = "macos")]
+    match crate::system_permissions::macos::running_app_bundle() {
+        Ok(app) => {
+            if let Err(error) = service_launcher::record_app(&base, &app) {
+                log::warn!("could not record the app folder for the Host service: {error}");
+            }
+        }
+        Err(error) => log::warn!("could not record the app folder for the Host service: {error}"),
+    }
     std::thread::spawn(move || {
         while !QUITTING.load(Ordering::Acquire) {
             switch::apply_pending(&base);

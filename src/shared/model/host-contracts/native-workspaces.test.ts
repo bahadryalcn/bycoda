@@ -12,25 +12,17 @@ import {
   nativeWorkspaceReadOnly,
 } from "./native-workspaces";
 
-it("classifies private development-server gateway ingress independently of generic cleanup and recovery", () => {
+it("keeps cleanup and development-server operations available outside native ingress", () => {
   for (const method of [
-    "devServers.bridgeCheck",
-    "devServers.bridgeOpen",
-    "devServers.bridgeRead",
-    "devServers.bridgeWrite",
-    "devServers.bridgeClose",
-    "devServers.bridgeFuture",
-  ]) {
-    expect(nativeDesktopMethod(method), method).toBe(true);
-  }
-  for (const method of [
+    "devServers.linkTarget",
+    "devServers.tunnelAccess",
+    "devServers.setTunnelAccess",
     "workspaces.cleanup.plan",
     "workspaces.cleanup.apply",
     "workspaces.cleanup.status",
     "devServers.list",
     "devServers.openExternal",
     "devServers.restart",
-    "devServer.bridgeOpen",
   ])
     expect(nativeDesktopMethod(method), method).toBe(false);
   expect(nativeDesktopMethod("native.future.method")).toBe(true);

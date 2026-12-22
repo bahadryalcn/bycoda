@@ -904,27 +904,22 @@ export const HOST_RPC_METHODS = Object.freeze({
     devDto.DevServersOpenExternalParamsSchema,
     devDto.DevServersOpenExternalResultSchema,
   ),
-  "devServers.bridgeCheck": devServerOperation(
-    devDto.DevServersBridgeEndpointParamsSchema,
-    devDto.DevServersBridgeCheckResultSchema,
+  "devServers.linkTarget": workflowOperation(
+    "dev.servers.tunnel.v2",
+    devDto.LinkTargetParamsSchema,
+    devDto.LinkTargetSchema,
     true,
   ),
-  "devServers.bridgeOpen": devServerOperation(
-    devDto.DevServersBridgeEndpointParamsSchema,
-    devDto.DevServersBridgeOpenResultSchema,
+  "devServers.tunnelAccess": workflowOperation(
+    "dev.servers.tunnel.v2",
+    z.strictObject({}),
+    devDto.TunnelAccessSchema,
+    true,
   ),
-  // Consumes buffered bytes, so cancellation only stops waiting and never replays.
-  "devServers.bridgeRead": devServerOperation(
-    devDto.DevServersBridgeStreamParamsSchema,
-    devDto.DevServersBridgeReadResultSchema,
-  ),
-  "devServers.bridgeWrite": devServerOperation(
-    devDto.DevServersBridgeWriteParamsSchema,
-    devDto.DevServersBridgeWriteResultSchema,
-  ),
-  "devServers.bridgeClose": devServerOperation(
-    devDto.DevServersBridgeStreamParamsSchema,
-    devDto.DevServersBridgeCloseResultSchema,
+  "devServers.setTunnelAccess": workflowOperation(
+    "dev.servers.tunnel.v2",
+    devDto.TunnelAccessSchema,
+    devDto.TunnelAccessSchema,
   ),
   // Keep the Epics RPC family's wait-only transport policy for snapshot reads.
   "epics.list": epicOperation(epicsDto.EpicsEmptyParamsSchema, epicsDto.EpicsListResultSchema),
@@ -1190,11 +1185,11 @@ export function getHostRpcMethod(method: string): HostRpcMethodDefinition | unde
     : undefined;
 }
 
-/** Private Native workspace and development-server gateway ingress. Canonical
+/** Private Native workspace ingress. Canonical
  * declaration alone grants neither mobile/window ingress nor gateway access. */
 export function nativeDesktopMethod(method: string): boolean {
   const wireMethod = hostRpcWireMethod(method);
-  return wireMethod.startsWith("native.") || wireMethod.startsWith("devServers.bridge");
+  return wireMethod.startsWith("native.");
 }
 
 export function hostRpcCost(method: string, params: Record<string, unknown>): "read" | "control" {

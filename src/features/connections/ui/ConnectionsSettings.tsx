@@ -91,7 +91,7 @@ import { NetworkNodeInspector } from "./network/NetworkNodeInspector";
 import { UnifiedConnectModal, type UnifiedConnectTab } from "./network/UnifiedConnectModal";
 import type { TunnelOverview } from "../../../integrations/external-tunnels";
 import { externalTunnelApi, readTunnelOverview } from "../model/externalTunnelController";
-import { ComputerDevices } from "./PairedDevicesPanel";
+import { ComputerDevices } from "./ComputerDevices";
 import { entryKey } from "./usePairedDevices";
 import { useTunnelDrafts } from "./TunnelStartForm";
 import type { TunnelSession } from "./useTunnelSession";

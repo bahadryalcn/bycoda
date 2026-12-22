@@ -137,6 +137,8 @@ export class ExternalTunnels {
   private closing = false;
   private repair?: TunnelRepair;
   private automaticHostAccess = false;
+  private portAccess = false;
+  private readonly portClosers = new Set<() => void>();
   private phonesOverPublic = false;
   private remoteMcp = false;
   private automaticTimer?: ReturnType<typeof setTimeout>;
@@ -207,6 +209,7 @@ export class ExternalTunnels {
         this.automaticHostAccess = setting.value ?? false;
         // Never on by default; damaged or unreadable state counts as off until the owner sets it.
         this.phonesOverPublic = await this.readOptIn("phones.json");
+        this.portAccess = await this.readOptIn("ports.json", true);
         this.remoteMcp = await this.readOptIn("remote-mcp.json");
       } catch {
         throw new TunnelError("storage-unavailable");
@@ -290,20 +293,25 @@ export class ExternalTunnels {
   }
 
   /** An owner opt-in file; anything but this environment's saved `true` reads as off. */
-  private async readOptIn(name: string): Promise<boolean> {
+  private async readOptIn(name: string, missing = false): Promise<boolean> {
     return await readStateFile(join(this.directory, name), (text) => {
       const value = JSON.parse(text);
       if (value.environmentId !== this.environmentId || typeof value.enabled !== "boolean")
         throw new Error(`Invalid ${name}`);
       return value.enabled as boolean;
     }).then(
-      (setting) => setting.status === "ok" && setting.value === true,
+      (setting) =>
+        setting.status === "missing" ? missing : setting.status === "ok" && setting.value === true,
       () => false,
     );
   }
 
   /** Owner-only. Writes first, so a failed write leaves the setting unchanged. */
-  private setOptIn(name: string, input: Record<string, unknown>): Promise<boolean> {
+  private setOptIn(
+    name: string,
+    input: Record<string, unknown>,
+    apply?: (enabled: boolean) => void,
+  ): Promise<boolean> {
     return this.serialized(async () => {
       await this.initialize();
       if (typeof input.enabled !== "boolean") throw new TunnelError("invalid-target");
@@ -316,8 +324,32 @@ export class ExternalTunnels {
       } catch {
         throw new TunnelError("storage-unavailable");
       }
+      apply?.(input.enabled);
       return input.enabled;
     });
+  }
+
+  allowsPortTunnels() {
+    return this.portAccess;
+  }
+
+  /** Waits for the saved setting, so a request right after Host start is not refused. */
+  async portAccessReady() {
+    await this.initialize().catch(() => {});
+    return this.portAccess;
+  }
+
+  onPortAccessDisabled(close: () => void) {
+    this.portClosers.add(close);
+    return () => this.portClosers.delete(close);
+  }
+
+  async setTunnelAccess(input: { enabled: boolean }) {
+    const enabled = await this.setOptIn("ports.json", input, (saved) => {
+      this.portAccess = saved;
+      if (!saved) for (const close of this.portClosers) close();
+    });
+    return { enabled };
   }
 
   /** Whether phones may connect through public tunnels. Read at request time by the ingress. */

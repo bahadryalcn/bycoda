@@ -22,9 +22,11 @@ const PULL_POLL_MS = 1_000;
 const STATUS_KEY = ["providers", "ollama", "status"] as const;
 
 type Busy = "" | "start" | "pull" | "cancel" | "save" | "port";
+/** The action a failure names; `refresh` is reading the model list again after a saved choice. */
+type Failed = Busy | "refresh";
 
 /** The action-specific headline above the technical details of a failed Ollama action. */
-function failureTitle(kind: Busy) {
+function failureTitle(kind: Failed) {
   switch (kind) {
     case "start":
       return t("Could not start Ollama.");
@@ -34,6 +36,8 @@ function failureTitle(kind: Busy) {
       return t("Could not cancel the download.");
     case "port":
       return t("Could not change the Ollama port.");
+    case "refresh":
+      return t("The models were saved, but the model list could not be refreshed.");
     default:
       return t("Could not save the OpenCode models.");
   }
@@ -146,7 +150,7 @@ export function OllamaSettings({ opencodeAvailable }: { opencodeAvailable: boole
   const status = query.data;
   const loadError = query.error ? errorText(query.error) : "";
   const load = () => void query.refetch();
-  const [failure, setFailure] = useState<{ kind: Busy; detail: string } | null>(null);
+  const [failure, setFailure] = useState<{ kind: Failed; detail: string } | null>(null);
   const error = failure?.detail ?? "";
   const [busy, setBusy] = useState<Busy>("");
   /** The owner's unsaved choice; undefined follows the models saved in the OpenCode config. */
@@ -184,7 +188,7 @@ export function OllamaSettings({ opencodeAvailable }: { opencodeAvailable: boole
     setDraft(undefined);
     // OpenCode reloads its config by itself; the app's cached model list is read again.
     void refreshHarnessCatalogsStrict(["opencode"], { force: true }).catch((reason: unknown) =>
-      setFailure({ kind: "save", detail: errorText(reason) }),
+      setFailure({ kind: "refresh", detail: errorText(reason) }),
     );
   };
 
@@ -330,14 +334,20 @@ export function OllamaSettings({ opencodeAvailable }: { opencodeAvailable: boole
             {pulling ? (
               <Button
                 type="button"
+                reserveLabels={[t("Download"), t("Cancel")]}
                 loading={busy === "cancel"}
-                onClick={() => void run("cancel", ollamaClient.cancelPull)}
+                onClick={(event) => {
+                  // Cancel takes Download's place: the second click of a double click is not one.
+                  if (event.detail > 1) return;
+                  void run("cancel", ollamaClient.cancelPull);
+                }}
               >
                 {t("Cancel")}
               </Button>
             ) : (
               <Button
                 type="submit"
+                reserveLabels={[t("Download"), t("Cancel")]}
                 disabled={!modelName.trim() || !!busy}
                 loading={busy === "pull"}
               >

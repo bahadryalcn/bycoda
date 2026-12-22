@@ -5,7 +5,13 @@ import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { pathKey } from "../../../shared/lib/paths";
 import { saveProjectGroups, saveProjectGroupAssignments } from "../../projects/model/projectGroups";
-import { getGroupLockView, hideGroup, isProjectLocked, setLockPassword } from "../model/groupLock";
+import {
+  getGroupLockView,
+  hideGroup,
+  isProjectLocked,
+  setAutoLockMinutes,
+  setLockPassword,
+} from "../model/groupLock";
 import { GroupLockSettings, type GroupLockControls } from "./GroupLockSettings";
 
 const writes = vi.hoisted(() => ({
@@ -47,7 +53,8 @@ const controls: GroupLockControls = {
       onClick: () => onChange(!on),
       "aria-label": label,
     }),
-  Select: ({ label, disabled }) => createElement("select", { "aria-label": label, disabled }),
+  Select: ({ label, value, disabled }) =>
+    createElement("select", { "aria-label": label, "data-value": value, disabled }),
 };
 let container: HTMLDivElement;
 let root: Root;
@@ -197,9 +204,7 @@ it("disables only the preference with a pending write and retains local retry fe
   const together = container.querySelector<HTMLButtonElement>(
     '[aria-label="Unlock groups together"]',
   )!;
-  const idle = container.querySelector<HTMLSelectElement>(
-    '[aria-label="Auto-lock after inactivity"]',
-  )!;
+  const idle = container.querySelector<HTMLButtonElement>('[aria-label="Lock when idle"]')!;
   await act(async () => relock.click());
   expect(relock.disabled).toBe(true);
   expect(together.disabled).toBe(false);
@@ -220,6 +225,25 @@ it("disables only the preference with a pending write and retains local retry fe
   expect(relock.disabled).toBe(false);
   expect(container.textContent).toContain("Applied in this window, but not saved.");
   expect(button("Retry")).toBeDefined();
+});
+
+it("turns idle locking on with a time and brings the chosen time back", async () => {
+  await setLockPassword("correct-password");
+  await act(async () => root.render(createElement(GroupLockSettings, { controls })));
+  const idle = () => container.querySelector<HTMLButtonElement>('[aria-label="Lock when idle"]')!;
+  const time = () =>
+    container
+      .querySelector('[aria-label="Auto-lock after inactivity"]')
+      ?.getAttribute("data-value");
+  expect(time()).toBeUndefined();
+  await act(async () => idle().click());
+  await vi.waitFor(() => expect(time()).toBe("15"));
+  await act(async () => void setAutoLockMinutes(30));
+  await vi.waitFor(() => expect(time()).toBe("30"));
+  await act(async () => idle().click());
+  await vi.waitFor(() => expect(time()).toBeUndefined());
+  await act(async () => idle().click());
+  await vi.waitFor(() => expect(time()).toBe("30"));
 });
 
 it("renders Saving inline beside group protection toggle without dependsOn indent", async () => {

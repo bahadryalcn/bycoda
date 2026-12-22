@@ -3,9 +3,11 @@ import type { HostCommand } from "./protocol";
 import { t } from "../../../shared/i18n/core";
 import { canonicalJson } from "../../sync/model/canonicalJson";
 import {
+  describeSavedRequest,
   readPendingEntry,
   type AttachmentCommand,
   type PendingEntry,
+  type SavedRequestOwner,
 } from "./remoteOutboxValidation";
 import {
   remoteRequestPastRetryLimit,
@@ -97,7 +99,28 @@ export type OutboxIssue = {
   loading?: boolean;
   oversized?: boolean;
   oversizedRecord?: { key: string; version: number; bytes: number; revision: number };
+  owner?: SavedRequestOwner;
+  /** The message in the request, when it has one that can still be read. */
+  text?: string;
+  savedAt?: number;
 };
+/** One chat: its Host session, or `null` while the new chat `shellId` has none. */
+export type OutboxChat = { sessionId: string | null; shellId: string };
+
+/**
+ * Whether a saved request that cannot be sent or settled holds this chat. One without a readable
+ * owner may belong to any existing chat, but to a new chat only when that chat saved a create.
+ */
+function requestHoldsChat(
+  owner: SavedRequestOwner | undefined,
+  sessionId: string | null | undefined,
+  shellId: string | undefined,
+): boolean {
+  if (sessionId === undefined) return true;
+  if (!owner) return sessionId !== null || !shellId || hasUnfinishedCreate(shellId);
+  if ("sessionId" in owner) return owner.sessionId === sessionId;
+  return sessionId === null && (!owner.shellId || owner.shellId === shellId);
+}
 export type RemoteIntentAuthority = { authorityGeneration?: number };
 /** Capture only while constructing a new intent. Never derive persisted intent provenance again. */
 export function remoteIntentAuthority(
@@ -210,8 +233,14 @@ export function useRemoteOutboxIssues(project?: string, environment?: string): O
 export function durableRemoteOutboxIssues(
   project?: string,
   environment?: string,
+  chat?: OutboxChat,
 ): Promise<OutboxIssue[]> {
-  return retryOutboxConflict(() => durableRemoteOutboxIssuesOnce(project, environment));
+  return retryOutboxConflict(async () => {
+    const issues = await durableRemoteOutboxIssuesOnce(project, environment);
+    return chat
+      ? issues.filter((issue) => requestHoldsChat(issue.owner, chat.sessionId, chat.shellId))
+      : issues;
+  });
 }
 
 async function durableRemoteOutboxIssuesOnce(
@@ -236,6 +265,7 @@ async function durableRemoteOutboxIssuesOnce(
         key,
         project: scope?.project ?? "Unknown project",
         environment: scope?.environment ?? "",
+        ...describeSavedRequest(raw),
       });
       return;
     }
@@ -246,7 +276,12 @@ async function durableRemoteOutboxIssuesOnce(
         ? ["create", entry.shellId ?? null]
         : ["session", entry.command.sessionId],
     ]);
-    const issue = { key, project: scope.project, environment: scope.environment };
+    const issue = {
+      key,
+      project: scope.project,
+      environment: scope.environment,
+      ...describeSavedRequest(raw),
+    };
     const previous = owners.get(owner);
     if (previous && previous.key !== key) {
       issues.set(previous.key, previous);
@@ -300,19 +335,28 @@ async function durableRemoteOutboxIssuesOnce(
   return [...issues.values()].sort((a, b) => a.key.localeCompare(b.key));
 }
 
+/** Saved requests that need the owner. With `chat`, only those that hold that chat. */
 export function useDurableRemoteOutboxIssues(
   project?: string,
   environment?: string,
+  chat?: OutboxChat,
 ): OutboxIssue[] {
+  const sessionId = chat?.sessionId;
+  const shellId = chat?.shellId;
   const [issues, setIssues] = useState<OutboxIssue[]>([
     { key: "", project: "", environment: "", unavailable: true, loading: true },
   ]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Reads saved requests from IndexedDB and again after every outbox change.
   useEffect(() => {
     let active = true;
     let generation = 0;
     const refresh = () => {
       const current = ++generation;
-      void durableRemoteOutboxIssues(project, environment)
+      void durableRemoteOutboxIssues(
+        project,
+        environment,
+        sessionId === undefined || shellId === undefined ? undefined : { sessionId, shellId },
+      )
         .then((value) => {
           if (active && current === generation) setIssues(value);
         })
@@ -347,7 +391,7 @@ export function useDurableRemoteOutboxIssues(
       active = false;
       unsubscribe();
     };
-  }, [project, environment]);
+  }, [project, environment, sessionId, shellId]);
   return issues;
 }
 
@@ -607,7 +651,7 @@ export function clearPendingRemoteCommand(project: string, environment: string, 
   changed();
 }
 
-/** Read durable and legacy evidence against one IDB revision. Unknown data holds sending. */
+/** Read durable and legacy evidence against one IDB revision. Unknown data holds its own chat. */
 export async function readDurableRemoteCommand(
   project: string,
   environment: string,
@@ -635,12 +679,16 @@ async function readDurableRemoteCommandOnce(
   let after: string | undefined;
   let revision: number | undefined;
   let command: HostCommand | undefined;
+  const holds = (raw: string) =>
+    requestHoldsChat(describeSavedRequest(raw).owner, sessionId, shellId);
   const consider = (key: string, raw: string) => {
     const scope = scopeForKey(key);
-    if (!scope) throw new Error("An unreadable pending request requires recovery.");
-    if (scope.project !== project || scope.environment !== environment) return;
-    const entry = readPendingEntry(raw, scope.id);
-    if (!entry) throw new Error("An unreadable pending request requires recovery.");
+    if (scope && (scope.project !== project || scope.environment !== environment)) return;
+    const entry = scope && readPendingEntry(raw, scope.id);
+    if (!entry) {
+      if (holds(raw)) throw new Error("An unreadable pending request requires recovery.");
+      return;
+    }
     if (
       sessionId === undefined ||
       (sessionId === null
@@ -688,7 +736,7 @@ async function readDurableRemoteCommandOnce(
       if (record.revision !== revision || (await readOutboxLegacyValue(key)) !== raw)
         throw new OutboxConflictError("Pending requests changed; try again.");
       if (record.settlement === raw) continue;
-      if (record.entry !== undefined && record.entry !== raw)
+      if (record.entry !== undefined && record.entry !== raw && (holds(raw) || holds(record.entry)))
         throw new Error("A pending request has conflicting saved versions.");
       if (record.entry === undefined) consider(key, raw);
     }

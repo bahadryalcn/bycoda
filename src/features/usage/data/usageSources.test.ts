@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => false }));
 vi.mock("../../connections/public/connections", () => ({ remoteRequest: vi.fn() }));
 vi.mock("../../connections/public/localSync", () => ({
   isLocalSyncMachine: (machine: { localHost?: boolean }) => !!machine.localHost,

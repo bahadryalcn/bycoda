@@ -96,7 +96,7 @@ export function MicrophoneInputSettings() {
         ) : undefined
       }
     >
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
         <Select
           hideLabel
           label={t("Microphone")}
@@ -104,70 +104,73 @@ export function MicrophoneInputSettings() {
           options={audioDeviceChoices("audioinput", devices, unidentified, settings.microphoneId)}
           onChange={(microphoneId) => saveVoiceSettingsPatch({ microphoneId })}
         />
-        {state === "requesting" ? (
+        {/* The test and delete buttons wrap together, so a narrow row never squeezes the Select. */}
+        <div className="flex items-center gap-2">
+          {state === "requesting" ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              reserveLabels={testLabels}
+              onClick={() => recording.current?.cancel()}
+            >
+              {t("Cancel")}
+            </Button>
+          ) : state === "recording" ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              startIcon={<Square className="icon-sm" />}
+              reserveLabels={testLabels}
+              tooltip={t("Stop recording")}
+              onClick={() => recording.current?.stop()}
+            >
+              {t("Recording…")}
+            </Button>
+          ) : state === "playing" ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              startIcon={<Square className="icon-sm" />}
+              reserveLabels={testLabels}
+              onClick={() => recording.current?.stopPlayback()}
+            >
+              {t("Stop playback")}
+            </Button>
+          ) : state === "ready" ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              startIcon={<Play className="icon-sm" />}
+              reserveLabels={testLabels}
+              onClick={() => void recording.current?.play()}
+            >
+              {t("Listen")}
+            </Button>
+          ) : (
+            <Button
+              variant="secondary"
+              size="sm"
+              reserveLabels={testLabels}
+              // ui-drift-ignore: disabled-without-reason -- the row warning beside this button names the cause
+              disabled={missing || microphoneInUse}
+              onClick={() => void recording.current?.record(settings.microphoneId)}
+            >
+              {t("Record test")}
+            </Button>
+          )}
+          {/* Always mounted so the Select keeps its place; only a finished recording can be deleted. */}
           <Button
-            variant="secondary"
             size="sm"
-            reserveLabels={testLabels}
+            iconOnly
+            variant="ghost"
+            label={t("Delete recording")}
+            // ui-drift-ignore: disabled-without-reason -- nothing to delete until a test is recorded
+            disabled={!hasRecording}
             onClick={() => recording.current?.cancel()}
           >
-            {t("Cancel")}
+            <Trash2 className="icon-sm" />
           </Button>
-        ) : state === "recording" ? (
-          <Button
-            variant="secondary"
-            size="sm"
-            startIcon={<Square className="icon-sm" />}
-            reserveLabels={testLabels}
-            tooltip={t("Stop recording")}
-            onClick={() => recording.current?.stop()}
-          >
-            {t("Recording…")}
-          </Button>
-        ) : state === "playing" ? (
-          <Button
-            variant="secondary"
-            size="sm"
-            startIcon={<Square className="icon-sm" />}
-            reserveLabels={testLabels}
-            onClick={() => recording.current?.stopPlayback()}
-          >
-            {t("Stop playback")}
-          </Button>
-        ) : state === "ready" ? (
-          <Button
-            variant="secondary"
-            size="sm"
-            startIcon={<Play className="icon-sm" />}
-            reserveLabels={testLabels}
-            onClick={() => void recording.current?.play()}
-          >
-            {t("Listen")}
-          </Button>
-        ) : (
-          <Button
-            variant="secondary"
-            size="sm"
-            reserveLabels={testLabels}
-            // ui-drift-ignore: disabled-without-reason -- the row warning beside this button names the cause
-            disabled={missing || microphoneInUse}
-            onClick={() => void recording.current?.record(settings.microphoneId)}
-          >
-            {t("Record test")}
-          </Button>
-        )}
-        {/* Always mounted so the Select keeps its place; only a finished recording can be deleted. */}
-        <Button
-          size="sm"
-          iconOnly
-          variant="ghost"
-          label={t("Delete recording")}
-          // ui-drift-ignore: disabled-without-reason -- nothing to delete until a test is recorded
-          disabled={!hasRecording}
-          onClick={() => recording.current?.cancel()}
-        >
-          <Trash2 className="icon-sm" />
-        </Button>
+        </div>
       </div>
     </Row>
   );

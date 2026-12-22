@@ -1,5 +1,5 @@
 import { VoicePreferenceRow as Row } from "./VoicePreferenceRow";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Button } from "../../../shared/ui/Button";
 import { Checkbox } from "../../../shared/ui/Checkbox";
 import { FieldGroup } from "../../../shared/ui/FieldGroup";
@@ -11,7 +11,7 @@ import {
   type VoiceUpdateEvent,
 } from "../model/voiceReplyPolicy";
 import { saveVoiceTurnEndChoice, voiceTurnChoiceFailedText } from "../model/voiceTurnPolicy";
-import { Group, Select, SettingsFeedback, Toggle } from "../../../shared/ui/settings";
+import { Group, Segmented, Select, SettingsFeedback, Toggle } from "../../../shared/ui/settings";
 import { openAssistantRoom, VoiceMemoryRow } from "./VoiceCompanionSettings";
 import { VOICE_SETTINGS_DEFAULTS, type VoiceSettings as Preferences } from "../model/voiceSettings";
 
@@ -45,7 +45,8 @@ export function VoiceConversationStyle({
     { event: "completed", label: t("Completed") },
     { event: "attention", label: t("Needs attention") },
   ];
-  const idleChoices = [0, 5, 10, 15, 30, 60];
+  const idleChoices = [5, 10, 15, 30, 60];
+  const lastIdleMinutes = useRef(VOICE_SETTINGS_DEFAULTS.idleSleepMinutes);
   // One choice covers both ways a turn ends; leaving manual mode goes through the acknowledged opt-in save.
   const chooseTurnEnd = (value: string) => {
     try {
@@ -76,8 +77,7 @@ export function VoiceConversationStyle({
         modified={replyMode !== "auto"}
         onReset={() => change({ replyMode: "auto" })}
       >
-        <Select
-          hideLabel
+        <Segmented
           label={t("Voice reply")}
           value={replyMode}
           options={[
@@ -201,20 +201,28 @@ export function VoiceConversationStyle({
           "Ends the conversation when idle. If enabled, wake phrase listening continues locally while the computer is unlocked.",
         )}
       >
-        <Select
-          hideLabel
-          label={t("Turn voice off when idle")}
-          value={String(settings.idleSleepMinutes)}
-          options={[
-            { value: "0", label: t("Never") },
-            ...[...idleChoices.slice(1), settings.idleSleepMinutes]
-              .filter((minutes, index, all) => minutes > 0 && all.indexOf(minutes) === index)
+        {settings.idleSleepMinutes > 0 ? (
+          <Select
+            hideLabel
+            label={t("Idle after")}
+            value={String(settings.idleSleepMinutes)}
+            options={[...idleChoices, settings.idleSleepMinutes]
+              .filter((minutes, index, all) => all.indexOf(minutes) === index)
               .map((minutes) => ({
                 value: String(minutes),
                 label: t("{p0} min", { p0: minutes }),
-              })),
-          ]}
-          onChange={(value) => change({ idleSleepMinutes: Number(value) })}
+              }))}
+            onChange={(value) => change({ idleSleepMinutes: Number(value) })}
+          />
+        ) : null}
+        <Toggle
+          label={t("Turn voice off when idle")}
+          on={settings.idleSleepMinutes > 0}
+          onChange={(on) => {
+            // Turning it on again brings back the time chosen before.
+            if (!on) lastIdleMinutes.current = settings.idleSleepMinutes;
+            change({ idleSleepMinutes: on ? lastIdleMinutes.current : 0 });
+          }}
         />
       </Row>
       <Row

@@ -118,9 +118,13 @@ export function ProviderAccountsSettings({
   const [working, setWorking] = useState<string | null>(null);
   // The failure is kept as an error plus its action and presented at render, so a language
   // change retranslates an open banner and the error's code is never flattened to text early.
-  const [error, setError] = useState<{ error: unknown; action: ProviderAccountAction } | null>(
-    null,
-  );
+  // It belongs to the provider it happened on and is not shown under another one.
+  const [failure, setError] = useState<{
+    error: unknown;
+    action: ProviderAccountAction;
+    harness: HarnessId | undefined;
+  } | null>(null);
+  const error = failure && failure.harness === harness ? failure : null;
   const [confirmRemove, setConfirmRemove] = useState<ProviderAccount | null>(null);
   // The overflow menu and the colour popover share the row's menu button as their anchor.
   const [menu, setMenu] = useState<{
@@ -270,7 +274,7 @@ export function ProviderAccountsSettings({
       if (caught instanceof Error && caught.name === "AbortError") {
         setEditor(null);
       } else {
-        setError({ error: caught, action: "save" });
+        setError({ error: caught, action: "save", harness });
       }
     } finally {
       registrationAbort.current = null;
@@ -304,7 +308,7 @@ export function ProviderAccountsSettings({
         );
       }
     } catch (caught) {
-      setError({ error: caught, action: "signIn" });
+      setError({ error: caught, action: "signIn", harness });
     } finally {
       setVersion((value) => value + 1);
       refreshProviderAccountChoices();
@@ -343,7 +347,7 @@ export function ProviderAccountsSettings({
         setEditor(null);
       }
     } catch (caught) {
-      setError({ error: caught, action: "remove" });
+      setError({ error: caught, action: "remove", harness });
     } finally {
       finish();
     }
@@ -354,7 +358,7 @@ export function ProviderAccountsSettings({
     try {
       setDefaultProviderAccount(account.provider, account.id);
     } catch (caught) {
-      setError({ error: caught, action: "makeDefault" });
+      setError({ error: caught, action: "makeDefault", harness });
     } finally {
       finish();
     }
@@ -367,7 +371,7 @@ export function ProviderAccountsSettings({
       onStandaloneSignIn?.(provider);
       await refreshStandaloneCatalog(provider);
     } catch (caught) {
-      setError({ error: caught, action: "signIn" });
+      setError({ error: caught, action: "signIn", harness });
     } finally {
       finish();
     }
@@ -404,7 +408,11 @@ export function ProviderAccountsSettings({
     <div hidden={!supportedHarness}>
       {/* First child: a hidden sibling before it would still add the stack gap. */}
       {sharedCliHarness ? (
-        <SharedCliAccountCard provider={sharedCliHarness} visible={visible} />
+        <SharedCliAccountCard
+          key={sharedCliHarness}
+          provider={sharedCliHarness}
+          visible={visible}
+        />
       ) : null}
       <div hidden={Boolean(sharedCliHarness)}>
         <Group
@@ -426,24 +434,28 @@ export function ProviderAccountsSettings({
                   <Plus className="icon-sm" strokeWidth={1.5} aria-hidden />
                   {t("Add account")}
                 </Button>
-                {accountProvider !== "antigravity" && (
-                  <TerminalProfileDiscovery
-                    key={accountProvider}
-                    provider={accountProvider}
+                {/* The refresh icon wraps with its neighbour, never alone onto its own line. */}
+                <span className="flex items-center gap-2">
+                  {accountProvider !== "antigravity" && (
+                    <TerminalProfileDiscovery
+                      key={accountProvider}
+                      provider={accountProvider}
+                      disabled={Boolean(working)}
+                      onAdd={startAddExisting}
+                    />
+                  )}
+                  {/* Only a usage read spins it; a sign-in or removal shows its own progress. */}
+                  <AccountUsageRefresh
                     disabled={Boolean(working)}
-                    onAdd={startAddExisting}
+                    usage={{
+                      ...usage,
+                      refresh: () => {
+                        setVersion((value) => value + 1);
+                        usage.refresh();
+                      },
+                    }}
                   />
-                )}
-                <AccountUsageRefresh
-                  usage={{
-                    ...usage,
-                    refreshing: usage.refreshing || Boolean(working),
-                    refresh: () => {
-                      setVersion((value) => value + 1);
-                      usage.refresh();
-                    },
-                  }}
-                />
+                </span>
               </div>
             ) : undefined
           }

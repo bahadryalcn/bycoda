@@ -564,8 +564,6 @@
   display: grid;
   gap: var(--ui-space-4);
   min-inline-size: 0;
-  max-block-size: clamp(16rem, 48dvh, 32rem);
-  overflow-y: auto;
 }
 
 .network-device-list:empty,

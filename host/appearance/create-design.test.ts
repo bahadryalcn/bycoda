@@ -42,6 +42,25 @@ it("asks for a motion-only result and retains working project animations", async
   );
 });
 
+it("tells another try what was seen, and a change which preset it changes", async () => {
+  const run = vi.fn(async () => reply);
+  await createAppearanceDesign({ ...params(), avoid: ["Forest lake"] }, run);
+  expect(run).toHaveBeenCalledWith(
+    expect.objectContaining({ prompt: expect.stringContaining('["Forest lake"]') }),
+  );
+  const motion = vi.fn(async () =>
+    JSON.stringify([{ name: "Sweep", interface: { workingStyle: "sweep" } }]),
+  );
+  const previousSource = '{"working":{"style":"pulse"}}';
+  await createAppearanceDesign(
+    { ...params(), kind: "motion", prompt: "Slower", previousSource, avoid: ["Calm"] },
+    motion,
+  );
+  const { prompt } = (motion.mock.calls as unknown as [{ prompt: string }][])[0]![0];
+  expect(prompt).toContain(JSON.stringify(previousSource));
+  expect(prompt).toContain('["Calm"]');
+});
+
 it("uses one isolated bounded model call, returns a preview draft and quotes untrusted source", async () => {
   const run = vi.fn(async () => reply);
   const result = await createAppearanceDesign(

@@ -40,7 +40,8 @@ export function ChatSection({ appearance }: { appearance: AppearanceSettings }) 
       </AppearancePreviewLayout>
       <AppearanceSaveFeedback
         settingIds={[
-          "appearance-preferences",
+          // A dirty draft already has the page-level Retry; show one message, not two.
+          ...(appearance.preferencesDirty ? [] : ["appearance-preferences"]),
           "transcript-surface",
           "transcript-surface-opacity",
           "transcript-surface-blur",

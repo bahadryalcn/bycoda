@@ -137,6 +137,9 @@ it("confirms persisted routing on its save button and clears confirmation on edi
         }),
       ),
     );
+    // A custom route exists, so the header must not claim everything is automatic.
+    expect(container.textContent).not.toContain("Automatic: local models first");
+    expect(container.textContent).toContain("Other tasks: local models first");
     await act(async () =>
       [...container.querySelectorAll("button")].find((b) => b.textContent === "Customize")!.click(),
     );

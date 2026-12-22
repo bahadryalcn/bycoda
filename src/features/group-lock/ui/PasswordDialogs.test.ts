@@ -393,6 +393,9 @@ it("cannot be dismissed while the check runs and keeps an unsaved change open", 
   expect(cancel.disabled).toBe(true);
   act(() => cancel.click());
   expect(onClose).not.toHaveBeenCalled();
+  // The header close button says it is held too, instead of ignoring clicks.
+  const close = document.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!;
+  expect(close.disabled || close.getAttribute("aria-disabled") === "true").toBe(true);
   await act(async () => {
     resolve({ ok: true, incomplete: "not-saved" });
   });

@@ -96,8 +96,9 @@ it("retains the previous value after a rejected save and allows another attempt"
 it("shows a retryable read error without allowing an unknown policy to be changed", async () => {
   mock.load.mockRejectedValueOnce(new Error("Synthetic Host offline"));
   await act(async () => root.render(createElement(ExactGitRewindSetting)));
-  expect(toggle().disabled).toBe(true);
   await expectErrorDetails(container, "Could not load Exact Git rewind.", "Synthetic Host offline");
+  // An unknown policy shows no switch at all, so a failed read never looks like "off".
+  expect(container.querySelector('[role="switch"]')).toBeNull();
   const retry = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
     (button) => button.textContent === "Retry",
   )!;

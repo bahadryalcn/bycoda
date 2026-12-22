@@ -183,7 +183,14 @@ export function RoutingTable({
   };
   return (
     <>
-      <Row label={t("Automatic: local models first")}>
+      <Row
+        label={
+          // With a custom route, the automatic order only covers the other tasks.
+          DECISION_TASK_TYPES.some((task) => draft[task]?.sourceIds.length)
+            ? t("Other tasks: local models first")
+            : t("Automatic: local models first")
+        }
+      >
         {saved && !dirty && saveError === null ? (
           <StatusText tone="done">{t("Saved")}</StatusText>
         ) : null}
@@ -338,14 +345,14 @@ export function RoutingTable({
                     </div>
                     <div className="flex items-center justify-end gap-2">
                       <Text size="caption">
-                        {formatNumber(route?.threshold ?? DEFAULT_ROUTE_THRESHOLD, {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2,
+                        {t("{p0} · {p1}", {
+                          p0: t("Minimum confidence"),
+                          p1: formatNumber(route?.threshold ?? DEFAULT_ROUTE_THRESHOLD, {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          }),
                         })}
                       </Text>
-                      <Button variant="ghost" size="sm" onClick={() => setExpanded(true)}>
-                        {t("Edit")}
-                      </Button>
                     </div>
                   </>
                 )}

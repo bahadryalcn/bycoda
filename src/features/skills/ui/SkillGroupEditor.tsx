@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { t, useLocale } from "../../../shared/i18n";
-import { HARNESS_TITLE } from "../../../shared/model/harnessIdentity";
+import { errorText } from "../../../shared/lib/errors";
+import { skillSourceLabel } from "./skillSourceLabel";
 import { BrandMark } from "../../../shared/ui/BrandMark";
 import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { Button } from "../../../shared/ui/Button";
@@ -105,7 +106,7 @@ export function SkillGroupEditor({
       setSkillGroupMembers(group.id, add, remove);
       setError(null);
     } catch (cause) {
-      setError(String(cause));
+      setError(errorText(cause));
     }
   };
   const allShown = shown.length > 0 && checkedShown === shown.length;
@@ -158,10 +159,12 @@ export function SkillGroupEditor({
           </Button>
         </div>
         <Text size="caption" tone="secondary">
-          {t("/{p0} runs {p1} skills", {
-            p0: skillGroupInvocation(group),
-            p1: group.skillNames.length,
-          })}
+          {group.skillNames.length === 1
+            ? t("/{p0} runs 1 skill", { p0: skillGroupInvocation(group) })
+            : t("/{p0} runs {p1} skills", {
+                p0: skillGroupInvocation(group),
+                p1: group.skillNames.length,
+              })}
         </Text>
       </header>
       <div className={styles.groupEditorToolbar}>
@@ -200,7 +203,7 @@ export function SkillGroupEditor({
       ) : null}
       {missing.length ? (
         <div className={styles.groupEditorNote}>
-          <ClampText as="p" lines={1} expandable={false} size="caption" tone="secondary">
+          <ClampText as="p" lines={1} size="caption" tone="secondary">
             {t("{p0} missing skills stay in the group: {p1}", {
               p0: missing.length,
               p1: missing.join(", "),
@@ -242,12 +245,7 @@ export function SkillGroupEditor({
               <Surface as="ul" dividers="pane" padding="none" className="m-0 list-none">
                 {shown.map((entry) => {
                   const { description, source } = entry.primary.skill;
-                  const sourceName =
-                    source === "agents"
-                      ? ".agents/skills"
-                      : source === "bycoda"
-                        ? "bycoda"
-                        : HARNESS_TITLE[source];
+                  const sourceName = skillSourceLabel(source);
                   const sourceLabel = scopeTwins.has(`${source}\n${entry.name}`)
                     ? t("{p0} · {p1}", {
                         p0: sourceName,

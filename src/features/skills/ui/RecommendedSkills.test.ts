@@ -227,3 +227,11 @@ it("lets the user dismiss an unconfirmed attempt whose status read finds no rece
   await act(async () => dismiss!.click());
   expect(installButton().textContent).toBe("Install");
 });
+
+it("states an unconfirmed installation once when the failure carries an error", async () => {
+  vi.mocked(installRecommendedSkill).mockRejectedValue(new Error("Connection lost"));
+  const row = installButton().closest("li")!;
+  await act(async () => installButton().click());
+  expect(row.textContent).toContain("Could not confirm the skill installation.");
+  expect(row.textContent).not.toContain("Installation result is not confirmed.");
+});

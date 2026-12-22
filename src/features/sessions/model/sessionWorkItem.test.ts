@@ -18,7 +18,7 @@ import {
 } from "./sessionWorkItem";
 
 const { hostFeatureRequest } = vi.hoisted(() => ({ hostFeatureRequest: vi.fn() }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => false }));
 vi.mock("../../connections/public/hostFeatureClient", () => ({
   hostFeatureRequest,
   featureHost: vi.fn(),

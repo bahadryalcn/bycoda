@@ -11,7 +11,7 @@ import {
   writeSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, dirname, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { getCACertificates, setDefaultCACertificates } from "node:tls";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
@@ -34,6 +34,7 @@ import {
 import { acquireHostOwner, probeHostOwner } from "./owner";
 import { startHostDiagnostics, type HostDiagnostics } from "./diagnostics/host-lifecycle";
 import { createBootTimer } from "./server/boot-phases";
+import { withHostRuntimeLast } from "./execution/runtime-path";
 import { hostGitExec } from "./git/git-exec-pool";
 import { registerHostProcessExecution } from "./git/host-process-execution";
 import {
@@ -44,9 +45,7 @@ import {
 } from "./service/lifecycle-mode";
 
 process.umask(0o077);
-// npm-based providers can launch Node subprocesses without a separate Node
-// installation. Keep the packaged runtime first in the host's own PATH.
-process.env.PATH = [dirname(process.execPath), process.env.PATH ?? ""].join(delimiter);
+process.env.PATH = withHostRuntimeLast();
 const args = process.argv.slice(2);
 const command = args[0] ?? "help";
 // The packaged MCP dispatcher imports this bundle for ordinary host commands.
@@ -242,7 +241,8 @@ Connect another computer using an SSH forward to the loopback port.`);
     stopWindowsHostForUninstall,
     posixHostPath,
   } = await import("./service");
-  if (parentPid && process.platform !== "win32") process.env.PATH = posixHostPath();
+  if (parentPid && process.platform !== "win32")
+    process.env.PATH = withHostRuntimeLast(posixHostPath());
   if (command === "service" && args[1] === "status") {
     const state = await readLifecycleMode(directory);
     const registered = await serviceRegistered();

@@ -393,6 +393,18 @@ describe("manual check during a background flow", () => {
     });
   });
 
+  it("leaves the result to a caller that shows it, without a second toast", async () => {
+    mocks.updaterEnabled = true;
+    const updater = await import("./updater");
+    const phases: string[] = [];
+    mocks.check.mockResolvedValue(null);
+    await updater.runUpdateFlow(true, (snapshot) => phases.push(snapshot.phase));
+    mocks.check.mockRejectedValue(new Error("offline"));
+    await updater.runUpdateFlow(true, (snapshot) => phases.push(snapshot.phase));
+    expect(phases).toEqual(["checking", "current", "checking", "error"]);
+    expect(mocks.toastShow).not.toHaveBeenCalled();
+  });
+
   it("keeps the update a running flow prompted with when a background probe finds a newer one", async () => {
     mocks.updaterEnabled = true;
     const flowInstall = vi.fn().mockResolvedValue(undefined);

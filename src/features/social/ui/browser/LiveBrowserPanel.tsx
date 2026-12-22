@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import { useImageObjectUrl } from "../../../../shared/hooks/useImageObjectUrl";
 import { t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
 import { Heading } from "../../../../shared/ui/Heading";
@@ -27,6 +28,9 @@ export function LiveBrowserPanel(props: LiveBrowserPanelProps) {
 
 function BrowserWindow({ client, accountId, onClose }: LiveBrowserPanelProps) {
   const { frame, status, details, retry, markError } = useLiveBrowserView(client, accountId);
+  const frameUrl = useImageObjectUrl(
+    frame ? { mime: "image/jpeg", base64: frame.jpegBase64 } : undefined,
+  );
   const [text, setText] = useState("");
   const pending = useSocialPending();
   const busy = pending.is("input");
@@ -114,7 +118,7 @@ function BrowserWindow({ client, accountId, onClose }: LiveBrowserPanelProps) {
           >
             <img
               ref={imageRef}
-              src={`data:image/jpeg;base64,${frame.jpegBase64}`}
+              src={frameUrl}
               alt={t("Live view of the browser window")}
               width={frame.width}
               height={frame.height}

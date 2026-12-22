@@ -180,7 +180,8 @@ export function QuotaHistory({
         </div>
       </div>
       <Text as="div" size="caption" tone="inherit" leading="inherit" className="usage-quota-legend">
-        {visibleAccounts.map((a) => {
+        {/* Without any reading the state below says why; "No records" rows would repeat or contradict it. */}
+        {(rows.length ? visibleAccounts : []).map((a) => {
           const sample = latest.get(accountKey(a));
           return (
             <div

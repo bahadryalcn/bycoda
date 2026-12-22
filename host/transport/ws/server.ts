@@ -81,7 +81,6 @@ export type HostWsPrincipal = {
   authorized: () => boolean | Promise<boolean>;
   exposeQueueAttachments?: HostDispatchContext["exposeQueueAttachments"];
   retargetTask?: HostDispatchContext["retargetTask"];
-  devServerAccess?: HostDispatchContext["devServerAccess"];
   requesterName?: HostDispatchContext["requesterName"];
   workspaceOwner?: HostDispatchContext["workspaceOwner"];
   nativeServices?: HostDispatchContext["nativeServices"];

@@ -280,7 +280,9 @@ export function ExternalMcpConsents({
   if (!shown.length && !notice) return null;
   return (
     <section className={styles.stack} aria-label={t("Connection requests")}>
-      <SectionLabel as="h3">{t("Connection requests")}</SectionLabel>
+      <div className={styles.requestsHeading}>
+        <SectionLabel as="h3">{t("Connection requests")}</SectionLabel>
+      </div>
       {notice ? (
         <SettingsFeedback
           state="error"

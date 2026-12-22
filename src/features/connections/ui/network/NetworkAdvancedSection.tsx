@@ -14,6 +14,7 @@ import type { RemoteMachine } from "../../model/protocol";
 import { DesktopAccessRow } from "../DesktopAccessRow";
 import { LocalNetworkAccessRow } from "../LocalNetworkAccessRow";
 import { PublicPhoneAccessRow } from "../PublicPhoneAccessRow";
+import { TunnelAccessRow } from "../TunnelAccessRow";
 import "./network-view.css";
 
 export type NetworkAdvancedSectionProps = {
@@ -63,6 +64,7 @@ export function NetworkAdvancedSection({
             {localMachine ? (
               <LocalNetworkAccessRow machine={localMachine} active={active} mode="tailscale" />
             ) : null}
+            {localMachine ? <TunnelAccessRow machine={localMachine} active={active} /> : null}
             <Row
               label={t("Let my signed-in devices find this computer")}
               info={t(

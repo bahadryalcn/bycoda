@@ -154,13 +154,14 @@ it("returns to All projects when the list closes without a pick", async () => {
   expect(onTargetsChange).not.toHaveBeenCalled();
 });
 
-it("summarizes several targets and switches back to All projects", async () => {
+it("names every chosen target and switches back to All projects", async () => {
   const onTargetsChange = await render([
     { kind: "group", id: "wallet" },
     { kind: "project", path: "C:/work/alpha" },
   ]);
   expect(scopeTrigger().textContent).toBe("Groups and projects");
-  expect(host.textContent).toContain("1 group, 1 project");
+  expect(host.textContent).toContain("Wallet");
+  expect(host.textContent).toContain("alpha");
   await chooseSelect(scopeTrigger(), "All projects");
   expect(onTargetsChange).toHaveBeenLastCalledWith([{ kind: "global" }]);
 });

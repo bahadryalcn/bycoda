@@ -1,4 +1,4 @@
-import { type DevServerAction, type DevServerBridgeAction } from "../domains/dev-servers/service";
+import { type DevServerAction } from "../domains/dev-servers/service";
 import type { ServerBindings } from "./bindings";
 import type { OwnerRpcRequest } from "./owner-rpc-context";
 export async function handleDevelopmentRpc(
@@ -22,18 +22,10 @@ export async function handleDevelopmentRpc(
 
     case "devServers.openExternal":
 
-    case "devServers.bridgeCheck":
-
-    case "devServers.bridgeOpen":
-
-    case "devServers.bridgeRead":
-
-    case "devServers.bridgeWrite":
-
-    case "devServers.bridgeClose": {
-      const action = request.input.method.slice("devServers.".length) as
-        | DevServerAction
-        | DevServerBridgeAction;
+    case "devServers.linkTarget":
+    case "devServers.tunnelAccess":
+    case "devServers.setTunnelAccess": {
+      const action = request.input.method.slice("devServers.".length) as DevServerAction;
       request.result = await dependencies.devServersService.execute(
         action,
         request.params,

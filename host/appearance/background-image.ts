@@ -16,6 +16,9 @@ type Params = {
   prompt: string;
   provider: "codex" | "gemini";
   context?: ImageGenerationContext;
+  /** JPEG (base64) of the picture to change. */
+  previousImage?: string;
+  avoid?: readonly string[];
 };
 
 const IMAGE_DIRECTORY = join(tmpdir(), "bycoda-appearance-images");
@@ -25,7 +28,11 @@ const TIMEOUT_MS = 600_000;
 const IMAGE_RETENTION_MS = 25 * 60 * 60 * 1_000;
 
 /** The owner's words stay quoted data; theme context and composition keep the image harmonious behind chat text. */
-export function backgroundImagePrompt(request: string, context?: ImageGenerationContext): string {
+export function backgroundImagePrompt(
+  request: string,
+  context?: ImageGenerationContext,
+  { change = false, another = false }: { change?: boolean; another?: boolean } = {},
+): string {
   const lines = [
     "A wide 16:9 desktop wallpaper used behind the chat pane of a developer app.",
     "Keep the central reading column and bottom composer band calm, low-detail and low-contrast; place focal visual interest toward the top third and outer edges, with no text, no letters, no logos, no watermarks and no user interface.",
@@ -40,7 +47,15 @@ export function backgroundImagePrompt(request: string, context?: ImageGeneration
       lines.push(`Cohesive color palette: ${context.palette.join(", ")}.`);
     }
   }
-  lines.push(`Scene, quoted as plain description: ${JSON.stringify(request)}`);
+  if (another)
+    lines.push(
+      "The user has already seen a picture for this description and wants something else: choose a clearly different composition, viewpoint and light.",
+    );
+  lines.push(
+    change
+      ? `Change the attached wallpaper. Keep its subject, composition and style except where the change needs otherwise. Requested change, quoted as plain description: ${JSON.stringify(request)}`
+      : `Scene, quoted as plain description: ${JSON.stringify(request)}`,
+  );
   return lines.join(" ");
 }
 
@@ -80,6 +95,9 @@ export async function generateAppearanceBackgroundImage(
         ? "Gemini images need GEMINI_API_KEY and BYCODA_SOCIAL_GEMINI_IMAGE_MODEL on this Host."
         : "Codex image generation is not available on this Host.",
     );
+  const source = params.previousImage;
+  if (source && (!source.startsWith("/9j/") || !/^[A-Za-z0-9+/]+={0,2}$/.test(source)))
+    throw new Error("The picture to change is not a JPEG image.");
   const capability = await adapter.capability();
   if (!capability.available)
     throw new Error(capability.reason || "The selected image provider is unavailable.");
@@ -87,7 +105,11 @@ export async function generateAppearanceBackgroundImage(
   signal.throwIfAborted();
   const id = randomUUID();
   const result = await adapter.generate({
-    prompt: backgroundImagePrompt(params.prompt, params.context),
+    prompt: backgroundImagePrompt(params.prompt, params.context, {
+      change: !!source,
+      another: !!params.avoid?.length,
+    }),
+    ...(source ? { source: { mimeType: "image/jpeg" as const, base64: source } } : {}),
     aspectRatio: "16:9",
     signal,
     checkpoint: () => undefined,

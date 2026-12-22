@@ -28,8 +28,8 @@ export type SurfaceLoadingProps = Omit<ComponentPropsWithoutRef<"div">, "title" 
 };
 
 /**
- * One first-load surface for a page, dialog, editor or media pane: the standard loading line
- * above optional content-shaped placeholders. It keeps its box but stays invisible for the shared
+ * One first-load surface for a page, dialog, editor or media pane. Content-shaped placeholders
+ * replace the loading line visually. It keeps its box but stays invisible for the shared
  * loading delay, so a warm load never flashes it. Once the load is slow the same card adds the
  * elapsed time, an explanation and an optional way out.
  * @group feedback
@@ -65,6 +65,7 @@ export function SurfaceLoading({
     const timer = window.setInterval(() => setElapsed(elapsedSince(startedAt)), 1_000);
     return () => window.clearInterval(timer);
   }, [slow, startedAt]);
+  const message = title ?? label ?? t("Loading…");
   return (
     <div
       {...props}
@@ -79,10 +80,15 @@ export function SurfaceLoading({
         data-content={Boolean(heading || children || slowAction) || undefined}
       >
         {heading ? <h2 className={styles.heading}>{heading}</h2> : null}
-        <div className={styles.status}>
-          {visible ? (
+        <div className={children && !slow ? "sr-only" : styles.status}>
+          {visible && children ? (
+            <div role="status" className="text-ui-caption">
+              <span className="sr-only">{message}</span>
+              {slow ? slowDescription : null}
+            </div>
+          ) : visible ? (
             <LoadingText delay={false} description={slow ? slowDescription : undefined}>
-              {title ?? label ?? t("Loading…")}
+              {message}
             </LoadingText>
           ) : null}
           {/* The ticking time is visual only; the status announces its text once. */}

@@ -1,7 +1,15 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { createServer as httpsServer } from "node:https";
+import { once } from "node:events";
+import { ExternalTunnels } from "../tunnels/tunnels";
+import { MobileTlsAuthority } from "../security/mobile-tls";
 import { afterEach, describe, expect, it } from "vitest";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
-import { WebSocket, WebSocketServer } from "ws";
+import { connect as tlsConnect } from "node:tls";
+import { createWebSocketStream, WebSocket, WebSocketServer } from "ws";
 import type { DevServerDetails } from "../../src/features/host-tools/devServerTypes";
 import { DevServerAccess } from "./dev-server-access";
 import {
@@ -19,6 +27,8 @@ import {
 const TOKEN = "T".repeat(43);
 const ALIAS = `b${"0123456789abcdef".repeat(2)}.test`;
 const cleanups: Array<() => Promise<unknown> | unknown> = [];
+const UPGRADE =
+  "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n";
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
@@ -72,6 +82,8 @@ describe("rewriteRequestHead", () => {
       `Host: ${ALIAS}:5173`,
       "Connection: Upgrade",
       "Upgrade: websocket",
+      "Sec-WebSocket-Version: 13",
+      "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
     ]);
     expect(result.ok && result.upgrade).toBe(true);
     expect(result.ok && result.head.toString("latin1")).toContain("Connection: Upgrade");
@@ -144,9 +156,7 @@ describe("RequestHeadRewriter", () => {
   it("goes raw after an upgrade head", () => {
     const rewriter = new RequestHeadRewriter(ALIAS, 5173);
     const input = Buffer.concat([
-      Buffer.from(
-        `GET /hmr HTTP/1.1\r\nHost: ${ALIAS}:5173\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`,
-      ),
+      Buffer.from(`GET /hmr HTTP/1.1\r\nHost: ${ALIAS}:5173\r\n${UPGRADE}\r\n`),
       Buffer.from(`Host: ${ALIAS}:5173\r\n\r\n`),
       Buffer.from([0x81, 0x80, 1, 2, 3, 4]),
     ]);
@@ -270,6 +280,8 @@ async function fixture(options: { limits?: DevServerTunnelOptions["limits"] } = 
       url: request.url,
     });
     if (request.url === "/redirect") {
+      response.setHeader("Access-Control-Allow-Origin", request.headers.origin ?? "*");
+      response.setHeader("Set-Cookie", "key=value; Domain=localhost; Path=/");
       response.writeHead(302, { Location: `http://localhost:${devPort()}/landing` }).end();
       return;
     }
@@ -312,9 +324,17 @@ async function fixture(options: { limits?: DevServerTunnelOptions["limits"] } = 
   };
   const access = new DevServerAccess(
     async () => details,
-    () => corePort,
+    (port) => port === corePort,
   );
+  const folder = await mkdtemp(join(tmpdir(), "bycoda-tunnel-"));
+  const settings = new ExternalTunnels(folder, "fixture", () => "");
+  cleanups.push(async () => {
+    await settings.close();
+    await rm(folder, { recursive: true, force: true });
+  });
+  await settings.boot();
   const tunnel = attachDevServerTunnel({
+    portAccess: settings,
     server: core,
     authenticate: async (token) =>
       token === TOKEN && !revoked.value
@@ -325,13 +345,18 @@ async function fixture(options: { limits?: DevServerTunnelOptions["limits"] } = 
   });
   cleanups.push(async () => {
     await tunnel.close();
-    access.close();
     core.closeAllConnections();
     await new Promise<void>((resolve) => core.close(() => resolve()));
   });
 
   const open = (
-    input: { port?: number; pid?: number; token?: string | null; startedAt?: string } = {},
+    input: {
+      query?: string;
+      port?: number;
+      pid?: number;
+      token?: string | null;
+      startedAt?: string;
+    } = {},
   ) => {
     const port = input.port ?? devPort();
     const query = new URLSearchParams({
@@ -344,7 +369,7 @@ async function fixture(options: { limits?: DevServerTunnelOptions["limits"] } = 
       alias: ALIAS,
     });
     const client = new WebSocket(
-      `ws://127.0.0.1:${corePort}/ws-tunnel?${query}`,
+      `ws://127.0.0.1:${corePort}/ws-tunnel?${input.query ?? query}`,
       TUNNEL_SUBPROTOCOL,
       {
         headers: input.token === null ? {} : { Authorization: `Bearer ${input.token ?? TOKEN}` },
@@ -378,7 +403,21 @@ async function fixture(options: { limits?: DevServerTunnelOptions["limits"] } = 
       client.on("message", (data) => chunks.push(data as Buffer));
       client.once("close", () => resolve(Buffer.concat(chunks).toString("latin1")));
     });
-  return { tunnel, dev, devPort, core, corePort, seen, revoked, open, failure, opened, collect };
+  return {
+    settings,
+    folder,
+    tunnel,
+    dev,
+    devPort,
+    core,
+    corePort,
+    seen,
+    revoked,
+    open,
+    failure,
+    opened,
+    collect,
+  };
 }
 
 describe("dev server tunnel", () => {
@@ -413,30 +452,42 @@ describe("dev server tunnel", () => {
     expect(await response).toContain(`Location: http://${ALIAS}:${port}/landing`);
   });
 
-  it("relays a WebSocket upgrade and echoes frames", async () => {
-    const input = await fixture();
-    const { client, port } = input.open();
-    await input.opened(client);
-    const received: Buffer[] = [];
-    client.on("message", (data) => received.push(data as Buffer));
-    client.send(
-      Buffer.from(
-        `GET /hmr HTTP/1.1\r\nHost: ${ALIAS}:${port}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`,
-      ),
-    );
-    await expect
-      .poll(() => Buffer.concat(received).toString("latin1"), { timeout: 5000 })
-      .toContain("101 Switching Protocols");
-    expect(input.seen).toEqual([]);
-    // Masked client text frame "hi" -> unmasked echo.
-    const mask = Buffer.from([1, 2, 3, 4]);
-    const payload = Buffer.from("hi").map((byte, index) => byte ^ mask[index % 4]);
-    received.length = 0;
-    client.send(Buffer.concat([Buffer.from([0x81, 0x80 | 2]), mask, payload]));
-    await expect
-      .poll(() => Buffer.concat(received), { timeout: 5000 })
-      .toEqual(Buffer.from([0x81, 2, ...Buffer.from("hi")]));
-  });
+  it.each(["v1", "phone", "desktop"])(
+    "relays a WebSocket upgrade and echoes frames on %s",
+    async (mode) => {
+      const input = await fixture();
+      const port = input.devPort();
+      const viewer = mode === "desktop" ? "localhost:4567" : ALIAS + ":" + port;
+      const query =
+        mode === "v1"
+          ? undefined
+          : "mode=port&port=" +
+            port +
+            "&tls=0&" +
+            (mode === "desktop" ? "local=4567" : "alias=" + ALIAS);
+      const { client } = input.open({ query });
+      await input.opened(client);
+      const received: Buffer[] = [];
+      client.on("message", (data) => received.push(data as Buffer));
+      client.send(
+        Buffer.from(
+          `GET /hmr HTTP/1.1\r\nHost: ${viewer}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`,
+        ),
+      );
+      await expect
+        .poll(() => Buffer.concat(received).toString("latin1"), { timeout: 5000 })
+        .toContain("101 Switching Protocols");
+      expect(input.seen).toEqual([]);
+      // Masked client text frame "hi" -> unmasked echo.
+      const mask = Buffer.from([1, 2, 3, 4]);
+      const payload = Buffer.from("hi").map((byte, index) => byte ^ mask[index % 4]);
+      received.length = 0;
+      client.send(Buffer.concat([Buffer.from([0x81, 0x80 | 2]), mask, payload]));
+      await expect
+        .poll(() => Buffer.concat(received), { timeout: 5000 })
+        .toEqual(Buffer.from([0x81, 2, ...Buffer.from("hi")]));
+    },
+  );
 
   it("answers 401 without a bearer token and for an unknown token", async () => {
     const input = await fixture();
@@ -529,5 +580,236 @@ describe("dev server tunnel", () => {
     const closed = new Promise<number>((resolve) => client.once("close", (code) => resolve(code)));
     await input.tunnel.close();
     expect(await closed).toBe(1001);
+  });
+});
+
+describe("port tunnels", () => {
+  it.each(["phone", "desktop"])("rewrites HTTP authorities and cookies for %s", async (mode) => {
+    const f = await fixture();
+    const phone = mode === "phone";
+    const viewer = phone ? ALIAS + ":" + f.devPort() : "127.0.0.1:4210";
+    const query =
+      "mode=port&tls=0&port=" + f.devPort() + (phone ? "&alias=" + ALIAS : "&local=4210");
+    const { client } = f.open({ query });
+    await f.opened(client);
+    const response = f.collect(client);
+    client.send(
+      Buffer.from(
+        "GET /redirect HTTP/1.1\r\nHost: " +
+          viewer +
+          "\r\nOrigin: http://" +
+          viewer +
+          "\r\nSec-Fetch-Site: cross-site\r\nSec-Fetch-Mode: navigate\r\nSec-Fetch-Dest: document\r\n\r\n",
+      ),
+    );
+    const result = await response;
+    expect(result).toContain("Location: http://" + viewer + "/landing");
+    expect(result).toContain("Access-Control-Allow-Origin: http://" + viewer);
+    expect(result.includes("Domain=localhost")).toBe(!phone);
+    expect(f.seen[0]).toMatchObject({
+      host: "localhost:" + f.devPort(),
+      origin: "http://localhost:" + f.devPort(),
+      connection: "close",
+    });
+  });
+
+  it("terminates self-signed TLS for the phone and passes desktop TLS through", async () => {
+    const f = await fixture();
+    const material = await new MobileTlsAuthority(join(f.folder, "ca.json"), "fixture").issue([
+      "127.0.0.1",
+    ]);
+    const server = httpsServer(
+      { key: material.privateKeyPem, cert: material.certificatePem },
+      (request, response) => {
+        response.end(request.headers.origin);
+      },
+    );
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    cleanups.push(() => {
+      server.closeAllConnections();
+      server.close();
+    });
+    const port = (server.address() as AddressInfo).port;
+    const { client } = f.open({ query: "mode=port&tls=1&port=" + port + "&alias=" + ALIAS });
+    await f.opened(client);
+    const response = f.collect(client);
+    const viewer = ALIAS + ":" + port;
+    client.send(
+      Buffer.from(
+        "GET / HTTP/1.1\r\nHost: " + viewer + "\r\nOrigin: http://" + viewer + "\r\n\r\n",
+      ),
+    );
+    expect(await response).toContain("https://localhost:" + port);
+
+    const desktop = f.open({ query: "mode=port&tls=1&port=" + port + "&local=4000" }).client;
+    await f.opened(desktop);
+    const tls = tlsConnect({ socket: createWebSocketStream(desktop), rejectUnauthorized: false });
+    await once(tls, "secureConnect");
+    tls.write(
+      "GET / HTTP/1.1\r\nHost: localhost:4000\r\nOrigin: https://localhost:4000\r\nConnection: close\r\n\r\n",
+    );
+    const [data] = await once(tls, "data");
+    expect(data.toString()).toContain("https://localhost:4000");
+    tls.destroy();
+  });
+
+  it("rejects foreign origins, wrong authorities, cross-site fetches and unsafe pipelining", async () => {
+    const f = await fixture();
+    const valid = "GET / HTTP/1.1\r\nHost: localhost:4000\r\n";
+    const foreign = valid + "Origin: http://foreign.test\r\n\r\n";
+    for (const bytes of [
+      foreign,
+      valid.replace(":4000", ":4001") + "\r\n",
+      valid + "Sec-Fetch-Site: cross-site\r\n\r\n",
+      valid + "\r\n" + foreign,
+      valid + UPGRADE + "\r\n" + foreign,
+      "plaintext",
+    ]) {
+      const { client } = f.open({
+        query: "mode=port&local=4000&port=" + f.devPort() + "&tls=" + Number(bytes === "plaintext"),
+      });
+      await f.opened(client);
+      const closed = once(client, "close");
+      client.send(Buffer.from(bytes));
+      expect((await closed)[0]).toBe(1008);
+    }
+    expect(f.seen).toEqual([]);
+  });
+
+  it("refuses foreign frames and smuggled upgrades on the phone", async () => {
+    const f = await fixture();
+    const authority = `Host: ${ALIAS}:${f.devPort()}\r\n`;
+    const valid = `POST / HTTP/1.1\r\n${authority}`;
+    for (const bytes of [
+      valid + "Origin: https://foreign.test\r\n\r\n",
+      valid + "Origin: null\r\n\r\n",
+      valid + "Origin: http://localhost:3000\r\n\r\n",
+      valid + "Sec-Fetch-Site: cross-site\r\n\r\n",
+      `GET / HTTP/1.1\r\n${authority}Referer: http://foreign.test/\r\n\r\n`,
+      `GET / HTTP/1.1\r\n${authority}${UPGRADE}\r\n${valid}\r\n`,
+    ]) {
+      const { client } = f.open({
+        query: `mode=port&tls=0&port=${f.devPort()}&alias=${ALIAS}`,
+      });
+      await f.opened(client);
+      const closed = once(client, "close");
+      client.send(Buffer.from(bytes));
+      expect((await closed)[0]).toBe(1008);
+    }
+    expect(f.seen).toEqual([]);
+  });
+
+  it("keeps a tenant subdomain of localhost in both directions", () => {
+    const viewer = {
+      target: { mode: "port" as const, local: 4050, port: 3000, tls: false },
+      host: "",
+    };
+    const { out } = new RequestHeadRewriter("", 3000, viewer).push(
+      Buffer.from(
+        "GET / HTTP/1.1\r\nHost: acme.localhost:4050\r\nOrigin: http://acme.localhost:4050\r\n\r\n",
+      ),
+    );
+    const head = Buffer.concat(out).toString();
+    expect(head).toContain("Host: acme.localhost:3000");
+    expect(head).toContain("Origin: http://acme.localhost:3000");
+    const redirect = (to: string) =>
+      rewriteResponseHead(`HTTP/1.1 302 Found\r\nLocation: ${to}`, "", 3000, viewer);
+    expect(redirect("http://acme.localhost:3000/a")).toContain("http://acme.localhost:4050/a");
+    expect(redirect("http://localhost:3000/login")).toContain("http://localhost:4050/login");
+  });
+
+  it("passes only a plain WebSocket handshake as an upgrade", () => {
+    const send = (method: string, extra: string) => {
+      const viewer = {
+        target: { mode: "port" as const, local: 4050, port: 3000, tls: false },
+        host: "",
+      };
+      const { out } = new RequestHeadRewriter("", 3000, viewer).push(
+        Buffer.from(`${method} / HTTP/1.1\r\nHost: localhost:4050\r\n${extra}\r\n`),
+      );
+      return Buffer.concat(out).toString();
+    };
+    expect(send("GET", UPGRADE)).toContain("Upgrade: websocket");
+    for (const [method, extra] of [
+      ["GET", UPGRADE.replace("Upgrade: websocket", "Upgrade: websocket, h2c")],
+      ["GET", UPGRADE.replace("Version: 13", "Version: 8")],
+      ["GET", "Connection: Upgrade\r\nUpgrade: websocket\r\n"],
+      ["GET", UPGRADE + "Content-Length: 3\r\n"],
+      ["POST", UPGRADE],
+    ]) {
+      expect(send(method, extra)).not.toMatch(/^upgrade:/im);
+      expect(send(method, extra)).toContain("Connection: close");
+    }
+  });
+
+  it("tells the viewer not to reuse a connection the server closes", () => {
+    const viewer = {
+      target: { mode: "port" as const, local: 4050, port: 3000, tls: false },
+      host: "localhost",
+    };
+    const reply = (head: string) => rewriteResponseHead(head, "", 3000, viewer);
+    expect(
+      reply("HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nKeep-Alive: timeout=5\r\nETag: a"),
+    ).toBe("HTTP/1.1 200 OK\r\nETag: a\r\nConnection: close");
+    expect(reply("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade")).toContain(
+      "Connection: Upgrade",
+    );
+  });
+
+  it("checks chunked requests across frames before forwarding the next head", () => {
+    const viewer = {
+      target: { mode: "port" as const, local: 4050, port: 3000, tls: false },
+      host: "",
+    };
+    const requests = new RequestHeadRewriter("", 3000, viewer);
+    const head = requests.push(
+      Buffer.from(
+        "POST / HTTP/1.1\r\nHost: app.localhost:4050\r\nOrigin: http://app.localhost:8080\r\nReferer: http://app.localhost:4050/a\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc",
+      ),
+    );
+    const text = Buffer.concat(head.out).toString();
+    expect(text).toContain("Origin: http://app.localhost:8080");
+    expect(text).toContain("Referer: http://app.localhost:3000/a");
+    expect(
+      requests.push(
+        Buffer.from(
+          "\r\n0\r\n\r\nGET / HTTP/1.1\r\nHost: app.localhost:4050\r\nOrigin: https://foreign.test\r\n\r\n",
+        ),
+      ).error,
+    ).toBeDefined();
+  });
+
+  it("rejects ambiguous queries, foreign addresses and the Host port", async () => {
+    const f = await fixture();
+    const base = "mode=port&local=4000&tls=0&port=";
+    for (const suffix of [
+      "&unknown=1",
+      "&local=4000",
+      "&alias=" + ALIAS,
+      "&address=192.0.2.222",
+      "",
+    ]) {
+      const query = base + (suffix ? f.devPort() : f.corePort) + suffix;
+      expect(await f.failure(f.open({ query }).client)).toEqual({ status: 403, code: "forbidden" });
+    }
+  });
+
+  it("closes a live port tunnel, persists denial and fails closed on corrupt state", async () => {
+    const f = await fixture();
+    const query = "mode=port&local=4000&tls=0&port=" + f.devPort();
+    const { client } = f.open({ query });
+    await f.opened(client);
+    const closed = once(client, "close");
+    await f.settings.setTunnelAccess({ enabled: false });
+    expect((await closed)[0]).toBe(1008);
+    expect(await f.failure(f.open({ query }).client)).toEqual({ status: 403, code: "disabled" });
+    await f.opened(f.open().client);
+    for (const corrupt of [false, true]) {
+      if (corrupt) await writeFile(join(f.folder, "ports.json"), "{");
+      const next = new ExternalTunnels(f.folder, "fixture", () => "");
+      await next.boot();
+      expect(next.allowsPortTunnels()).toBe(false);
+      await next.close();
+    }
   });
 });

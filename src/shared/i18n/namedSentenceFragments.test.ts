@@ -69,7 +69,6 @@ const FRAGMENTS = [
 const MESSAGES = [
   "Add {p0} account",
   "Use {p0} instead of the IP",
-  "Updated to {p0}",
   "Reconnecting failed: {p0}",
   "Reconnecting failed",
   "This computer’s link to {p0} is removed and created again right away, so local chats, drafts and notes keep working.",

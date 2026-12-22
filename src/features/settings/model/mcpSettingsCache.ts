@@ -1,3 +1,4 @@
+import { errorText } from "../../../shared/lib/errors";
 import { createStore } from "../../../shared/lib/store";
 import {
   parseClaudeMcpList,
@@ -203,7 +204,7 @@ async function fetchMcpSettings(
       })),
       // The last good read still describes these files; a failed refresh does not clear it.
       ...(previous?.configWarnings ? { configWarnings: previous.configWarnings } : {}),
-      error: String(cause),
+      error: errorText(cause),
       claudeError: "",
       nativeConfigAvailable: previous?.nativeConfigAvailable,
     };
@@ -263,7 +264,7 @@ function loadClaudeHealth(cwd: string, discovery: Promise<McpSettingsSnapshot>, 
             ? { ...server, status: server.enabled === false ? "Disabled" : "Configured" }
             : server,
         ),
-        claudeError: String(cause),
+        claudeError: errorText(cause),
         claudeChecking: false,
         claudePartial: false,
       });

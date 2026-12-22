@@ -179,3 +179,10 @@ it("uses the offline native route, excludes same-origin/forms, and closes exact 
     token: (create[1] as { token: string }).token,
   });
 });
+
+it("tells a preview that the selected scene cannot be shown", async () => {
+  vi.mocked(invoke).mockRejectedValueOnce(new Error("Missing file"));
+  const onFail = vi.fn();
+  await act(() => root.render(createElement(ChatBackgroundMedia, { path: "/gone.html", onFail })));
+  expect(onFail).toHaveBeenCalledOnce();
+});

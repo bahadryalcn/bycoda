@@ -16,12 +16,13 @@ export function SshSetupPromptForm({
   onRespond: (value: string) => Promise<boolean>;
 }) {
   const [answer, setAnswer] = useState("");
-  const [answering, setAnswering] = useState(false);
+  // The answer on its way, so only the pressed button shows progress.
+  const [answering, setAnswering] = useState<"accept" | "reject">();
   const respond = async (value: string) => {
     if (answering) return;
-    setAnswering(true);
+    setAnswering(prompt.confirm && value === "no" ? "reject" : "accept");
     if (await onRespond(value)) setAnswer("");
-    else setAnswering(false);
+    else setAnswering(undefined);
   };
   return (
     <form
@@ -41,20 +42,31 @@ export function SshSetupPromptForm({
           hideLabel
           aria-label={t("SSH password or passphrase")}
           autoComplete="off"
-          disabled={answering}
+          disabled={Boolean(answering)}
           value={answer}
           onChange={(event) => setAnswer(event.target.value)}
         />
       )}
       <div className="flex gap-2">
-        <Button loading={answering} variant="primary" type="submit">
+        <Button
+          loading={answering === "accept"}
+          disabled={answering === "reject"}
+          disabledReason={
+            answering === "reject" ? t("Wait for the current action to finish.") : undefined
+          }
+          variant="primary"
+          type="submit"
+        >
           {prompt.confirm ? t("Trust host and continue") : t("Continue")}
         </Button>
         {prompt.confirm && (
           <Button
             type="button"
-            disabled={answering}
-            disabledReason={answering ? t("Wait for the current action to finish.") : undefined}
+            loading={answering === "reject"}
+            disabled={answering === "accept"}
+            disabledReason={
+              answering === "accept" ? t("Wait for the current action to finish.") : undefined
+            }
             onClick={() => void respond("no")}
             variant="secondary"
           >

@@ -117,6 +117,15 @@ phones on its public tunnels and offers live public Host tunnel addresses as the
 route, after the local network and Tailscale. Turning it off refuses phones on new
 requests and connections again.
 
+### Server links on paired devices
+
+A link to a website running on a connected computer, such as `http://localhost:5173`,
+opens on the computer or phone you are holding, over the paired connection. No public
+tunnel is created. **Settings → Connections → Devices → Private to your devices → Open
+server links on paired devices** controls this for your computer. It is on by default;
+turning it off closes open connections at once. bycoda's own ports are never reachable.
+See [Open a remote development website](chat-artifacts-and-connected-files.md#open-a-remote-development-website).
+
 ### Device keys
 
 Every computer or phone paired with a Host is bound to its own Ed25519 key, and every
@@ -296,7 +305,12 @@ on the Host; changing or clearing the account uses the Host's settings. Closing
 the tab or losing the connection does not stop an accepted turn. An uncertain
 send retains its command ID for receipt recovery.
 
-Unreadable saved requests remain held for review. Archived recovery evidence also
+A saved request that cannot be read holds only the conversation it belongs to; new
+chats and other conversations stay usable. Its notice shows the saved message and
+date. **Copy message** keeps the text, and **Archive reviewed request** sets the
+request aside without sending it and opens the conversation. When the request does
+not show its owner, it holds existing conversations until it is archived. Archived
+recovery evidence also
 uses local storage, so new requests can be refused when that storage budget is
 full. A refused request is not sent; retain its draft while recovering earlier
 requests.
@@ -524,6 +538,8 @@ Prerequisites:
 - Install and authenticate each provider you want to use on the host under the connecting OS account. The host must be able to find its CLI on PATH or in its standard install directory. Antigravity uses its ACP server (`agy_acp_server`) when installed and otherwise the `agy` CLI's headless mode, on every host OS, preferring the ACP server as the desktop does. To pin a binary, put absolute paths in `provider-binaries.json` inside the host data directory, for example `{"codex": "/opt/tools/codex"}`, then restart the host. A configured path that is missing fails with an explicit error instead of falling back to discovery.
 - Linux needs systemd user services. Setup runs `loginctl enable-linger` for the SSH account so the host survives logout. Lingering applies to all of that account's user services, and `service uninstall` leaves it enabled. If enabling it requires administrator access, Settings displays the recovery command. macOS needs an active desktop login; keep that Mac signed in and awake.
 - Windows uses a per-user Task Scheduler task, with no time limit, under the connecting user's normal permissions. Sign in to that same account at the Windows desktop and keep it signed in and awake. Locking the desktop and disconnecting SSH are fine; signing out or rebooting interrupts agents. The task starts again at the next login. No Windows password is stored for scheduling. This uses an interactive logon token because S4U tasks cannot access network or encrypted files. [Microsoft task logon documentation](https://learn.microsoft.com/en-us/windows/win32/taskschd/principal-logontype).
+- Commands the Host starts for agents and terminals use the `node` from your own PATH.
+  The Host's bundled Node is only the fallback on a machine without one.
 - Windows provider discovery supports native `.exe` installations and npm-generated `.cmd` shims. The host reads a shim's target without running `cmd.exe`: Node scripts run with the bundled Node runtime, installer shims with their own `node.exe`, and native targets directly. Targets outside the shim's directory and custom `.cmd` wrappers with other commands are not supported. Registry ACP agent installs use npm from the user's Node.js installation or PATH. SSH aliases can supply Windows domain/user names through the normal SSH config.
 
 SSH host verification and password/passphrase prompts appear in Settings. Changed host keys are rejected by OpenSSH. Passwords/passphrases are used only for the current authentication, not saved. When key/agent authentication is available, opening the remote view restores a lost tunnel automatically. If SSH needs another prompt, use **Reconnect** in Settings. Reconnecting uses the saved device credential and checks the host's identity.

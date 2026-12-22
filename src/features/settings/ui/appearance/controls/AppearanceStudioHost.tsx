@@ -12,7 +12,7 @@ import {
   generationFailedLabel,
   generationRunningLabel,
   generationUnsavedLabel,
-} from "./ThemeGenerationActivity";
+} from "./GenerationStatus";
 
 const Studio = lazy(() =>
   import("./DesignStudio").then((module) => ({ default: module.DesignStudio })),
@@ -82,7 +82,6 @@ function GenerationToast() {
           openAiStudio({
             kind: job.look ? "themes" : job.kind,
             project: job.project,
-            initialView: "activity",
           }),
       }}
       actionOnCardClick

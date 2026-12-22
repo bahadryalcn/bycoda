@@ -360,6 +360,7 @@ export function EmailAccountForm({ account, onSaved, onCancel, onSavingChange }:
         saving={saving}
         error={error}
         disabled={draft.auth !== "password" && !signedIn}
+        primary={draft.auth === "password" || signedIn}
         onSave={() => submit()}
         onCancel={onCancel}
       />

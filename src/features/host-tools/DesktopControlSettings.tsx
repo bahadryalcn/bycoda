@@ -355,7 +355,7 @@ export function DesktopControlSettings({
       label={t("Refresh")}
       startIcon={<RefreshCw className="icon-sm" />}
       disabled={pending}
-      disabledReason={t("Another change is being applied")}
+      disabledReason={saving ? t("Another change is being applied") : undefined}
       onClick={() => void perform("status")}
     />
   );
@@ -592,7 +592,7 @@ export function DesktopControlSettings({
     <div
       {...surfaceAttributes(
         { frame: embedded ? "pane" : undefined, edge: "block-start" },
-        embedded ? styles.embeddedError : undefined,
+        styles.errorLine,
       )}
     >
       <InlineError details={error.includes("target-elevated") ? undefined : error}>
@@ -660,7 +660,7 @@ export function DesktopControlSettings({
       </Group>
       {priorityRows && (
         <Group
-          title={nativeOnly ? t("Helper") : t("Priority")}
+          title={nativeOnly ? t("Driver") : t("Priority")}
           layout="full"
           info={
             !nativeOnly ? (

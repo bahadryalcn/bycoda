@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 const mock = vi.hoisted(() => ({ featureHost: vi.fn() }));
 vi.mock("../model/hostFeatureClient", () => ({ featureHost: mock.featureHost }));
-vi.mock("./ExternalTunnelsPanel", () => ({
+vi.mock("./TunnelControls", () => ({
   TunnelControls: () => createElement("p", null, "Tunnel controls"),
 }));
 import { ProjectTunnelDialog } from "./ProjectTunnelDialog";

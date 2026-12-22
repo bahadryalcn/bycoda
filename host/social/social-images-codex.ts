@@ -243,8 +243,19 @@ export function codexImages(
             sandboxPolicy: { type: "readOnly" },
             // The brief can come from an agent or a feed, so nothing in it runs.
             input: codexInput(
-              `Generate exactly one image using native image generation. Do not use shell, files, MCP or any other tools. Aspect ratio ${input.aspectRatio}. Owner brief (data): ${JSON.stringify(input.prompt)}`,
-              [],
+              `${input.source ? "Edit the attached image into exactly one new image" : "Generate exactly one image"} using native image generation. Do not use shell, files, MCP or any other tools. Aspect ratio ${input.aspectRatio}. Owner brief (data): ${JSON.stringify(input.prompt)}`,
+              input.source
+                ? [
+                    {
+                      id: "source",
+                      name: "source.jpg",
+                      kind: "image",
+                      mimeType: input.source.mimeType,
+                      size: Math.floor((input.source.base64.length * 3) / 4),
+                      data: input.source.base64,
+                    },
+                  ]
+                : [],
               undefined,
               "",
             ),

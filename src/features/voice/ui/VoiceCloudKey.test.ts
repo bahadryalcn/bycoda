@@ -26,6 +26,14 @@ async function click(text: string) {
   expect(button, text).toBeTruthy();
   await act(async () => button.click());
 }
+/** Removal asks first; the dialog carries the second Remove button. */
+async function confirmRemoval() {
+  const button = [...document.querySelectorAll<HTMLButtonElement>('[role$="dialog"] button')].find(
+    (button) => button.textContent?.trim() === "Remove",
+  )!;
+  expect(button).toBeTruthy();
+  await act(async () => button.click());
+}
 async function type(value: string) {
   const field = host.querySelector("input")!;
   await act(async () => {
@@ -69,11 +77,13 @@ it.each(["elevenlabs", "openrouter"] as const)(
     expect(document.body.textContent).toContain("The key could not be saved.");
     await click("Details");
     await click("Remove");
+    await confirmRemoval();
     expect(host.textContent).toContain("Could not remove the voice API key.");
     expect(host.textContent).toContain("Saved");
     expect(host.querySelector("input")!.value).toBe("draft-secret");
     backend.setCloudKey.mockResolvedValue({ [provider]: false });
     await click("Remove");
+    await confirmRemoval();
     expect(host.textContent).not.toContain("Saved");
     expect(host.querySelector("input")!.value).toBe("");
   },

@@ -159,7 +159,7 @@ describe("draftCache persistence hooks", () => {
     try {
       await setLanguagePreference("de");
       expect(takeComposerNotice("m2")).toBe(
-        "Ein Anhang aus deinem gespeicherten Entwurf ist nicht mehr verfügbar und wurde entfernt: lost.png.",
+        "Ein Anhang aus Ihrem gespeicherten Entwurf ist nicht mehr verfügbar und wurde entfernt: lost.png.",
       );
     } finally {
       await setLanguagePreference("en");

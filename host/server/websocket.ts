@@ -37,6 +37,7 @@ export function createWebsocketRuntime(
     | "subscriptionHub"
     | "bulkTransfers"
     | "devServerAccess"
+    | "tunnels"
     | "nativeDevicesOwner"
     | "nativeDeliveryOwner"
     | "nativeServicesOwner"
@@ -55,6 +56,7 @@ export function createWebsocketRuntime(
     methods: dependencies.domainDispatcher.methods,
     capabilities: [
       TUNNEL_CAPABILITY,
+      "dev.servers.tunnel.v2",
       "browser.sessionScopes.v1",
       "browser.activityRead.v1",
       "browser.ownerPresentationScopes.v1",
@@ -133,8 +135,6 @@ export function createWebsocketRuntime(
         if (!(await dependencies.engine.store.authenticated(token))) return null;
         return {
           id: createHash("sha256").update(token).digest("hex"),
-          devServerAccess: (method, params, authorize) =>
-            dependencies.devServerAccess.handle(method, params, token, authorize),
           requesterName: memoized(() => requestingDeviceName(dependencies.engine.store, token)),
           nativeDevices: dependencies.nativeDevicesOwner(token),
           nativeDelivery: dependencies.nativeDeliveryOwner(token),
@@ -174,6 +174,8 @@ export function createWebsocketRuntime(
           : null,
       ),
     proof: (request, token) => dependencies.deviceProofGate(request, token),
+    portAccess: dependencies.tunnels,
+    ownPort: (port) => dependencies.devServerAccess.ownPort(port),
     endpoint: async (params) => await dependencies.devServerAccess.endpoint(params),
   });
   const closeBrowserMedia = attachBrowserMedia({

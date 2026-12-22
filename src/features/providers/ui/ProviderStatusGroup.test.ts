@@ -7,6 +7,7 @@ const updateState = vi.hoisted(() => ({
   catalogRefresh: "unchanged",
   failed: false,
   updating: false,
+  verifying: false,
 }));
 vi.mock("../../../integrations/harness/core/availability", () => ({
   hasProbedHarnessAvailability: () => true,
@@ -17,7 +18,7 @@ vi.mock("../model/harnessUpdateActions", () => ({
     checking: false,
     runs: {
       codex: updateState.updating
-        ? { status: "updating" }
+        ? { status: "updating", ...(updateState.verifying ? { verifying: true } : {}) }
         : updateState.failed
           ? {
               status: "failed",
@@ -60,6 +61,7 @@ it("shows the installed version and update action without a second status mark",
   // The Update button says it; no second status mark.
   expect(html).not.toContain('role="img"');
   // The latest version rides in the Update button tooltip, not a second visible column.
+  expect(html).toContain("0.94.0 → 0.95.0");
   expect(html).toContain("Update</span>");
   expect(html).not.toContain("settings-row");
 });
@@ -155,6 +157,21 @@ it("shows update failure feedback once even when the last version check succeede
   }
 });
 
+it("offers one Retry for the update after it failed", () => {
+  updateState.failed = true;
+  updateState.catalogRefresh = "initial";
+  try {
+    const html = renderToStaticMarkup(
+      createElement(ProviderStatusGroup, { harness: "codex", available: true, checkedAt: null }),
+    );
+    expect(html).toContain("Retry</span>");
+    expect(html).not.toContain("Update</span>");
+  } finally {
+    updateState.failed = false;
+    updateState.catalogRefresh = "unchanged";
+  }
+});
+
 it("keeps progress inline and puts Cancel in the check action's place during an update", () => {
   updateState.updating = true;
   updateState.catalogRefresh = "initial";
@@ -177,6 +194,24 @@ it("keeps progress inline and puts Cancel in the check action's place during an 
     expect(document.querySelector('button[aria-busy="true"]')?.textContent).toContain("Updating…");
   } finally {
     updateState.updating = false;
+    updateState.catalogRefresh = "unchanged";
+  }
+});
+
+it("keeps a disabled check in Cancel's place while the updated CLI is verified", () => {
+  updateState.updating = true;
+  updateState.verifying = true;
+  updateState.catalogRefresh = "initial";
+  try {
+    const html = renderToStaticMarkup(
+      createElement(ProviderStatusGroup, { harness: "codex", available: true, checkedAt: null }),
+    );
+    const document = new DOMParser().parseFromString(html, "text/html");
+    expect(document.querySelector('button[aria-label="Cancel"]')).toBeNull();
+    expect(document.querySelector('button[aria-label="Check for updates: Codex"]')).not.toBeNull();
+  } finally {
+    updateState.updating = false;
+    updateState.verifying = false;
     updateState.catalogRefresh = "unchanged";
   }
 });

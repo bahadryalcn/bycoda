@@ -7,7 +7,6 @@ import { IMAGE_MODELS_KEY } from "../../../shared/model/host-contracts/image-mod
 import { ModelLabel } from "../../sessions/public/ModelLabel";
 import { EffortScale } from "../../../shared/ui/EffortScale";
 import { RUNTIME_MODE_ICONS } from "../../sessions/public/runtimeModeOptions";
-import { WandSparkles } from "../../../shared/ui/icons";
 import { missingProviderWideSettings, providerWideSetting } from "../model/providerWideSetting";
 import { Text } from "../../../shared/ui/Text";
 import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
@@ -199,6 +198,12 @@ export function ProviderDefaultsForm({
   const inheritedRuntimeMode = inheritedDefaults?.runtimeMode;
   const validInheritedRuntimeMode =
     inheritedRuntimeMode != null && !runtimeModeUnavailableReason(harness, inheritedRuntimeMode);
+  // With no level to inherit, a new chat starts supervised: the row says so, and Reset returns
+  // there. A provider without that mode keeps the Automatic choice.
+  const followsAbove = Boolean(
+    inheritedRuntimeMode || runtimeModeUnavailableReason(harness, "supervised"),
+  );
+  const shownRuntimeMode = scopeDefaults.runtimeMode ?? (followsAbove ? "" : "supervised");
   // Other model controls can also get defaults for new conversations.
   const extrasFor = (model: AgentModel): ModelSetting[] =>
     menuSettings({
@@ -375,16 +380,21 @@ export function ProviderDefaultsForm({
             <Select
               hideLabel
               label={t("{p0} default permissions", { p0: HARNESS_TITLE[harness] })}
-              value={scopeDefaults.runtimeMode ?? ""}
+              value={shownRuntimeMode}
               options={[
-                {
-                  value: "",
-                  label: inheritedChoiceLabel(
-                    inheritedRuntimeMode ? runtimeModeLabels[inheritedRuntimeMode] : undefined,
-                    validInheritedRuntimeMode,
-                  ),
-                  icon: <WandSparkles className="icon-sm" />,
-                },
+                ...(followsAbove
+                  ? [
+                      {
+                        value: "",
+                        label: inheritedChoiceLabel(
+                          inheritedRuntimeMode
+                            ? runtimeModeLabels[inheritedRuntimeMode]
+                            : undefined,
+                          validInheritedRuntimeMode,
+                        ),
+                      },
+                    ]
+                  : []),
                 ...(scopeDefaults.runtimeMode &&
                 runtimeModeUnavailableReason(harness, scopeDefaults.runtimeMode)
                   ? [

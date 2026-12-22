@@ -66,7 +66,7 @@ for (const [theme, width] of [
     await expect(helpDialog).toBeVisible();
     await expect(
       helpDialog.getByText(
-        "Controls navigation visibility. Hiding this tool does not stop work or change permissions.",
+        "Controls navigation visibility. Hiding a tool does not stop work or change permissions.",
       ),
     ).toHaveCount(1);
     await page.keyboard.press("Escape");

@@ -11,6 +11,10 @@
 .actions {
   min-inline-size: 0;
 }
+.requestsHeading {
+  padding-inline: var(--ui-row-inset-inline);
+  padding-block-start: var(--ui-row-inset-block);
+}
 .toolbar {
   display: flex;
   flex-wrap: wrap;

@@ -3,7 +3,6 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { DesignDraft } from "../../../model/designs";
-import type { StudioTarget } from "../../../model/aiStudio";
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async () => []),
@@ -11,11 +10,8 @@ vi.mock("@tauri-apps/api/core", () => ({
   convertFileSrc: (path: string) => path,
 }));
 vi.mock("../../useAppearanceSettings", () => ({ useAppearanceSettings: () => ({}) }));
-vi.mock("./ThemeGenerator", () => ({ ThemeGenerator: () => null }));
-vi.mock("./ThemeGenerationActivity", () => ({ ThemeGenerationActivity: () => null }));
 vi.mock("./DesignEditor", () => ({ DesignEditor: () => null }));
 vi.mock("./AppearanceModelPicker", () => ({ AppearanceModelPicker: () => null }));
-vi.mock("./ImageProviderButton", () => ({ ImageProviderButton: () => null }));
 type Library = { project?: string; openDesign: (draft: DesignDraft) => Promise<void> };
 const library = vi.hoisted(() => ({ props: undefined as unknown }));
 vi.mock("./SavedDesigns", () => ({
@@ -27,20 +23,13 @@ vi.mock("./SavedDesigns", () => ({
 
 const { DesignStudio } = await import("./DesignStudio");
 const { readDraftSlot } = await import("../../../runtime/designDrafts");
-const { readGeneratorValue, resetGeneratorSession, writeGeneratorValue } =
-  await import("./themeGeneratorSession");
+const { resetGeneratorSession, writeGeneratorValue } = await import("./themeGeneratorSession");
 
 let root: Root;
 const props = () => library.props as Library;
-const render = (
-  kind: "themes" | "image",
-  project?: string,
-  initialView?: StudioTarget["initialView"],
-) =>
+const render = (kind: "themes" | "image", project?: string) =>
   act(async () =>
-    root.render(
-      createElement(DesignStudio, { target: { kind, project, initialView }, onClose: () => {} }),
-    ),
+    root.render(createElement(DesignStudio, { target: { kind, project }, onClose: () => {} })),
   );
 const design: DesignDraft = {
   kind: "image",
@@ -80,38 +69,26 @@ it("opens the shared library for the project from any kind", async () => {
   expect(document.querySelectorAll("[data-saved-designs]")).toHaveLength(1);
 });
 
-it("fills in the description of an opened design, but keeps typed text", async () => {
+it("opens a saved design as the result that the next message changes", async () => {
   await render("image");
   await openSaved();
+  await act(async () => writeGeneratorValue("prompt", "Darker", ""));
   await act(async () => props().openDesign(design));
   expect(readDraftSlot("image")?.draft.name).toBe("Lake");
-  expect(document.querySelector("textarea")?.value).toBe("A quiet lake");
-  await act(async () => writeGeneratorValue("prompt", "A forest", ""));
-  await act(async () => props().openDesign({ ...design, kind: "scene", prompt: "Waves" }));
-  expect(readGeneratorValue("prompt", "")).toBe("A forest");
+  expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("Create");
+  expect(document.body.textContent).toContain("Editing Lake");
+  expect(document.querySelector("textarea")?.value).toBe("Darker");
 });
 
-it("shows the submit shortcut on the create button", async () => {
-  await render("image");
-  await act(async () => writeGeneratorValue("prompt", "A lake", ""));
-  const create = [...document.querySelectorAll("button")].find((entry) =>
-    entry.textContent?.includes("Create image"),
-  )!;
-  // A text button owns a tooltip only when it has something to add, here the shortcut.
-  expect(create.hasAttribute("data-tooltip-owner")).toBe(true);
-});
-
-it("keeps a fixed height and scrolls each tab inside it, without card fills", async () => {
+it("keeps a fixed height while each part scrolls on its own", async () => {
   await render("themes");
   // `tall` is one working height for every tab, so switching tabs never resizes the dialog.
   expect(document.querySelector('[class*="h-[min(760px,85dvh)]"]')).toBeTruthy();
-  const panel = document.querySelector('[role="tabpanel"]')!;
-  expect(panel.classList.contains("studio-tab-panel")).toBe(true);
-  expect(panel.getAttribute("data-axis")).toBe("y");
-  expect(panel.getAttribute("data-gutter")).toBe("stable");
-  expect(panel.getAttribute("data-scrollbar")).toBe("always");
-  expect(document.querySelector('.ai-studio [data-surface-role="card"]')).toBeNull();
-  expect(document.querySelector(".studio-nav")?.getAttribute("data-surface-variant")).toBeNull();
+  // The message field is outside the scrolling conversation, so it never leaves the view.
+  const chat = document.querySelector(".studio-chat-scroll")!;
+  expect(chat.getAttribute("data-axis")).toBe("y");
+  expect(chat.getAttribute("data-scrollbar")).toBe("always");
+  expect(chat.querySelector("textarea")).toBeNull();
   expect(document.querySelector(".popover-solid")).toBeNull();
   expect(document.querySelector(".popover-backdrop")).toBeTruthy();
   await openSaved();
@@ -120,20 +97,12 @@ it("keeps a fixed height and scrolls each tab inside it, without card fills", as
   );
 });
 
-it("opens Activity directly from the job toast", async () => {
-  await render("image", undefined, "activity");
-  expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain(
-    "Recent activity",
-  );
-  expect(document.querySelector("textarea")).toBeNull();
-});
-
-it("shows upfront Background mode and Image provider controls for theme generation", async () => {
+it("keeps the theme's background choices behind Options", async () => {
   await render("themes");
+  const options = document.querySelector<HTMLElement>('button[aria-label="Options"]')!;
+  await act(async () => options.click());
   expect(document.querySelector('button[aria-label="Background: Auto"]')).toBeTruthy();
-  expect(
-    document.querySelector('button[aria-label="Image provider: Codex ImageGen"]'),
-  ).toBeTruthy();
+  expect(document.querySelector('button[aria-label="Image provider: Codex"]')).toBeTruthy();
   await act(async () => writeGeneratorValue("backgroundMode", "live", "auto"));
   expect(document.querySelector('button[aria-label="Background: Live"]')).toBeTruthy();
   expect(document.querySelector('button[aria-label^="Image provider"]')).toBeNull();

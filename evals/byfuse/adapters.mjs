@@ -32,14 +32,14 @@ const inputSchema = {
   properties: { cursor: { type: "string" } },
   additionalProperties: false,
 };
-export async function start() {
+export async function start(entry = "evals/byfuse/worker.mjs") {
   const version = JSON.parse(
     readFileSync(resolve(deps, "node_modules/@cloudflare/codemode/package.json"), "utf8"),
   ).version;
   if (version !== "0.5.9") throw Error("Benchmark v1 requires @cloudflare/codemode 0.5.9");
   const { Miniflare } = vendor("miniflare");
   const { outputFiles } = await vendor("esbuild").build({
-    entryPoints: ["evals/byfuse/worker.mjs"],
+    entryPoints: [entry],
     nodePaths: [resolve(deps, "node_modules")],
     bundle: true,
     write: false,

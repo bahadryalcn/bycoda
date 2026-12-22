@@ -1,5 +1,6 @@
 import { hostGitExec } from "../git/git-exec-pool";
 import { sessionWorkReader } from "../work/session-items";
+import { linkTarget } from "../dev-servers/link-target";
 import { openDevServerBrowser } from "../dev-servers/dev-server-browser";
 import { createDevServersService } from "../domains/dev-servers/service";
 import { createFileService } from "../domains/files/service";
@@ -64,6 +65,8 @@ export function createGitRuntime(
     | "workspaceForOwnerRpc"
     | "managed"
     | "devServers"
+    | "devServerAccess"
+    | "tunnels"
     | "sprints"
     | "gitWatches"
     | "conversationDelegation"
@@ -254,6 +257,22 @@ export function createGitRuntime(
     workspace: async (id) => (await dependencies.workspaceForOwnerRpc(id)) ?? undefined,
     assertWorkspaceWritable: (id) => dependencies.managed.assertWritable(id),
     servers: dependencies.devServers,
+    linkTarget: async (url) => {
+      await dependencies.tunnels.portAccessReady();
+      return linkTarget(url, dependencies.devServerAccess.ownPort, () =>
+        dependencies.tunnels.allowsPortTunnels(),
+      );
+    },
+    tunnelAccess: async () => ({ enabled: await dependencies.tunnels.portAccessReady() }),
+    setTunnelAccess: async (input, principalId) => {
+      const allowed =
+        principalId &&
+        (await dependencies.engine.store.db
+          .prepare("SELECT id FROM devices WHERE hash=? AND management>0")
+          .get(principalId));
+      if (!allowed) throw new Error("Device management permission required.");
+      return dependencies.tunnels.setTunnelAccess(input);
+    },
     openExternal: async (url, _context, authorize) => {
       await authorize();
       return openDevServerBrowser(url);

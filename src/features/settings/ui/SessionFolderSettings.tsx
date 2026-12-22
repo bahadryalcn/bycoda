@@ -7,7 +7,7 @@ import { Skeleton } from "../../../shared/ui/Skeleton";
 import { MiddleTruncate } from "../../../shared/ui/MiddleTruncate";
 import { FolderOpen } from "../../../shared/ui/icons";
 import { loadSessionFolder, saveSessionFolder, type SessionFolder } from "../model/sessionFolder";
-import { Group, Row, SettingsFeedback } from "../../../shared/ui/settings";
+import { Row, SettingsFeedback } from "../../../shared/ui/settings";
 import { errorText } from "../../../shared/lib/errors";
 
 /** Page-level "Restore defaults": sessions without a project go back to the home folder. */
@@ -18,7 +18,7 @@ export const restoreSessionFolderDefault = async () => {
 };
 
 /** Older projectless sessions use the selected folder, or home when unset. */
-export function SessionFolderGroup() {
+export function SessionFolderRow() {
   useLocale();
   const [folder, setFolder] = useState<SessionFolder | null>(null);
   const [operation, setOperation] = useState<"read" | "choose" | "reset" | null>("read");
@@ -126,59 +126,57 @@ export function SessionFolderGroup() {
   const displayPath = folder?.chosen ?? folder?.home;
 
   return (
-    <Group title={null}>
-      <Row
-        id="session-folder"
-        controlWidth="wide"
-        label={t("Folder for sessions without a project")}
-        modified={Boolean(folder?.chosen) && !busy}
-        resetLabel={t("Use home folder")}
-        onReset={reset}
-        description={t(
-          "Older projectless sessions use this folder. New sessions get their own folder.",
-        )}
-        feedback={
-          error ? (
-            <SettingsFeedback
-              state="error"
-              details={error.detail}
-              action={{ label: t("Retry"), onClick: error.retry }}
-            >
-              {error.title}
-            </SettingsFeedback>
-          ) : undefined
-        }
-      >
-        {operation === "read" && !folder ? (
-          <Skeleton inline width="12rem" label={t("Loading…")} />
-        ) : (
-          <span className="inline-flex min-w-0 max-w-full items-center gap-2">
-            {operation === "reset" ? (
-              <LoadingText as="span" size="caption" tone="secondary">
-                {t("Saving…")}
-              </LoadingText>
-            ) : null}
-            <Button
-              variant="secondary"
-              size="sm"
-              className="min-w-0 max-w-full"
-              startIcon={<FolderOpen className="icon-xs shrink-0" aria-hidden />}
-              onClick={() => void choose()}
-              disabled={busy}
-              loading={operation === "choose"}
-              loadingLabel={t("Choosing folder…")}
-            >
-              {displayPath ? (
-                <MiddleTruncate size="secondary" tone="inherit">
-                  {displayPath}
-                </MiddleTruncate>
-              ) : (
-                t("Choose folder…")
-              )}
-            </Button>
-          </span>
-        )}
-      </Row>
-    </Group>
+    <Row
+      id="session-folder"
+      controlWidth="wide"
+      label={t("Folder for sessions without a project")}
+      modified={Boolean(folder?.chosen) && !busy}
+      resetLabel={t("Use home folder")}
+      onReset={reset}
+      description={t(
+        "Older projectless sessions use this folder. New sessions get their own folder.",
+      )}
+      feedback={
+        error ? (
+          <SettingsFeedback
+            state="error"
+            details={error.detail}
+            action={{ label: t("Retry"), onClick: error.retry }}
+          >
+            {error.title}
+          </SettingsFeedback>
+        ) : undefined
+      }
+    >
+      {operation === "read" && !folder ? (
+        <Skeleton inline width="12rem" label={t("Loading…")} />
+      ) : (
+        <span className="inline-flex min-w-0 max-w-full items-center gap-2">
+          {operation === "reset" ? (
+            <LoadingText as="span" size="caption" tone="secondary">
+              {t("Saving…")}
+            </LoadingText>
+          ) : null}
+          <Button
+            variant="secondary"
+            size="sm"
+            className="min-w-0 max-w-full"
+            startIcon={<FolderOpen className="icon-xs shrink-0" aria-hidden />}
+            onClick={() => void choose()}
+            disabled={busy}
+            loading={operation === "choose"}
+            loadingLabel={t("Choosing folder…")}
+          >
+            {displayPath ? (
+              <MiddleTruncate size="secondary" tone="inherit">
+                {displayPath}
+              </MiddleTruncate>
+            ) : (
+              t("Choose folder…")
+            )}
+          </Button>
+        </span>
+      )}
+    </Row>
   );
 }

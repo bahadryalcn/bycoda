@@ -25,7 +25,7 @@
 
 .terminal-host-name {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 4px 8px;
   overflow: visible;
@@ -37,17 +37,23 @@
   overflow-wrap: anywhere;
 }
 
+/* The machine icon and save state stay beside a wrapping name. */
+.terminal-host-name > :not(:first-child) {
+  flex: none;
+}
+
 .terminal-host-select {
-  flex: 0 1 15rem;
-  min-inline-size: 10rem;
+  flex: 1 1 14rem;
+  max-inline-size: 15rem;
+  min-inline-size: 0;
 }
 
 .terminal-host-feedback {
-  padding: 0 8px 8px;
+  padding: 0 16px 8px;
 }
 
 .terminal-host-notice {
-  padding: 8px;
+  padding: 8px 16px;
 }
 
 .terminal-host-detail-anchor {

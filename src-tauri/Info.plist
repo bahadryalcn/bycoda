@@ -2,6 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- host/service/macos-launch.sh starts the Host through an app with this key. -->
+	<key>BycodaHostLauncher</key>
+	<true/>
 	<key>NSMicrophoneUsageDescription</key>
         <string>bycoda uses the microphone when you start dictation, a microphone test, or a voice conversation.</string>
         <key>NSScreenCaptureUsageDescription</key>

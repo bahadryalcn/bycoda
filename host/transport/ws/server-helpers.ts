@@ -131,7 +131,6 @@ export function principalCapabilities(principal: HostWsPrincipal) {
   return {
     exposeQueueAttachments: principal.exposeQueueAttachments,
     retargetTask: principal.retargetTask,
-    devServerAccess: principal.devServerAccess,
     requesterName: principal.requesterName,
     workspaceOwner: principal.workspaceOwner,
     nativeServices: principal.nativeServices,

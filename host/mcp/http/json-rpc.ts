@@ -2,7 +2,6 @@ import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import {
   BYFUSE,
-  BYFUSE_STANDALONE_INSTRUCTIONS,
   hubIndexesConnection,
   mcpClientGuidance,
 } from "../../../src/shared/model/bycoda-tool-guidance";
@@ -28,6 +27,8 @@ import { quotaAllowsAgentAction } from "../../delegation/service";
 import { withDelegateModelRequirement } from "../../delegation/tools";
 import { RequestAuthorizationError } from "../../store-db";
 import { byfuseTool, parseByfuseRequest } from "./byfuse";
+import { compactByfuseDiscovery } from "./byfuse-discovery";
+import { byfuseInstructions, byfuseSessionListing } from "./byfuse-listing";
 import { untrustedRepoServerMessage } from "../hub/mcp-primitives";
 import { sessionHubLaunch } from "../../sessions/session-caller";
 import type { McpHttpOptions } from "../mcp-http";
@@ -43,6 +44,9 @@ import {
   type McpReject,
 } from "./request-gate";
 import { safeMcpError, type McpToolCalls } from "./tool-calls";
+
+/** How long `initialize` may wait for the connections this project used before. */
+const PREPARE_USED_MS = 1_500;
 
 /** JSON-RPC methods of the `/mcp` group routes: initialize, ping, tools/list and the Hub tools. */
 export class McpJsonRpc {
@@ -171,12 +175,25 @@ export class McpJsonRpc {
         const protocolVersion = MCP_PROTOCOL_VERSIONS.includes(message.params?.protocolVersion)
           ? message.params.protocolVersion
           : "2025-11-25";
+        // The listing is an extra: an unreadable MCP inventory must not stop the connection.
+        const listed =
+          (isByfuseRoute && externalHubReader) ||
+          (projectReader && (isByfuseRoute || current.includes("conversation")))
+            ? await this.scope
+                .hubCatalog(identities, undefined, true, PREPARE_USED_MS)
+                .catch(() => undefined)
+            : undefined;
+        const sessionListing =
+          !isByfuseRoute && listed?.byfuseAllowed ? byfuseSessionListing(listed.tools) : undefined;
         result = isByfuseRoute
           ? {
               protocolVersion,
               capabilities: { tools: {} },
               serverInfo: { name: BYFUSE, version: "1.0.0" },
-              instructions: BYFUSE_STANDALONE_INSTRUCTIONS,
+              instructions:
+                listed?.byfuseAllowed || externalHubReader
+                  ? byfuseInstructions(listed?.tools ?? [], listed?.connections ?? [])
+                  : byfuseInstructions([], []),
             }
           : {
               protocolVersion,
@@ -195,6 +212,7 @@ export class McpJsonRpc {
                   (identity) => identity?.principal?.kind === "session",
                 ),
               ),
+              ...(sessionListing ? { instructions: sessionListing } : {}),
             };
       } else if (message.method === "ping") result = {};
       else if (message.method === "tools/list") {
@@ -447,7 +465,10 @@ export class McpJsonRpc {
                   indexInput: 'Pass {"describe":"<server>"} to index a connection.',
                 }),
               };
-              result = await this.hubMetadata(page, projectId);
+              result = await this.hubMetadata(
+                compactByfuseDiscovery(page, externalTools),
+                projectId,
+              );
             } else if (parsed.kind === "describe") {
               if (parsed.connection) {
                 const indexId = externalConnectionId(parsed.connection);
@@ -459,22 +480,25 @@ export class McpJsonRpc {
                 if (!connection)
                   throw new Error("Unknown MCP connection. Call byfuse({}) to list connections.");
                 result = await this.hubMetadata(
-                  {
-                    indexedConnection: connection,
-                    ...searchHubTools(
-                      tools.filter((tool) => tool.group === "external"),
-                      {
-                        group: "external",
-                        family: connection.name,
-                        cursor: parsed.cursor,
-                      },
-                      {
-                        includeManagedListTypes: false,
-                        connectionIndex: true,
-                        byfuseAllowed: true,
-                      },
-                    ),
-                  },
+                  compactByfuseDiscovery(
+                    {
+                      indexedConnection: connection,
+                      ...searchHubTools(
+                        tools.filter((tool) => tool.group === "external"),
+                        {
+                          group: "external",
+                          family: connection.name,
+                          cursor: parsed.cursor,
+                        },
+                        {
+                          includeManagedListTypes: false,
+                          connectionIndex: true,
+                          byfuseAllowed: true,
+                        },
+                      ),
+                    },
+                    tools,
+                  ),
                   projectId,
                 );
               } else {

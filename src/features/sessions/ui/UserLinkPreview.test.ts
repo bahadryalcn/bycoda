@@ -162,6 +162,29 @@ describe("links in sent messages", () => {
     expect(openUrl).not.toHaveBeenCalled();
   });
 
+  it("offers the server link menu on a development chip", async () => {
+    await act(async () =>
+      root.render(
+        createElement(UserLinkPreview, {
+          link: { url, host: "localhost", displayUrl: "localhost/report" },
+          cwd,
+        }),
+      ),
+    );
+    const chip = container.querySelector<HTMLAnchorElement>("[data-user-link-preview]")!;
+    await act(async () => {
+      chip.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+    const items = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+    expect(items.map((item) => item.textContent)).toEqual([
+      "Open",
+      "Copy link",
+      "Create public link…",
+    ]);
+    await act(async () => items[0].click());
+    expect(openWorkspaceUrl).toHaveBeenCalledWith(cwd, url, undefined);
+  });
+
   it("surfaces a failed Host open without opening a local address", async () => {
     const failure = "No running development server in this project matches the link.";
     vi.mocked(openWorkspaceUrl).mockRejectedValueOnce(new Error(failure));

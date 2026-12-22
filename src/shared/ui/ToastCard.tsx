@@ -156,7 +156,7 @@ export type ToastAction = NoticeAction;
 export type ToastContentProps = {
   /** Primary text. With `title`, it is the body under the heading. */
   message?: ReactNode;
-  /** Optional custom leading icon replacing the default tone glyph (e.g. a brand badge). */
+  /** Optional custom leading icon replacing the default tone glyph (e.g. a brand badge); `null` drops it. */
   icon?: ReactNode;
   /** Optional source/origin eyebrow shown above the title (e.g. platform name and severity badge). */
   source?: ReactNode;
@@ -167,6 +167,8 @@ export type ToastContentProps = {
   count?: number;
   /** Extra body, such as a list of rows. Rendered below the message. */
   children?: ReactNode;
+  /** A list that spans the card edge to edge under the heading line; each row owns its padding. */
+  rows?: ReactNode;
   /** One secondary action (Undo, Retry, Open), at the end of the row. */
   action?: ToastAction;
   /**
@@ -190,8 +192,11 @@ export type ToastContentProps = {
    * "Update all"; `"footer"` for answers to a question the message asks (Yes / Later / No).
    */
   actionsPlacement?: "header" | "footer";
-  /** Determinate progress from 0 to 1, with an accessible label. */
-  progress?: { value: number; label: string };
+  /**
+   * Progress from 0 to 1 with a visible label. Without a `value` the amount is unknown: a thin line
+   * moves on the card's bottom edge, the label is its accessible name, and the card keeps its height.
+   */
+  progress?: { value?: number; label: string };
   /** Omit for a toast the owner removes itself (no dismiss control, no expiry). */
   onDismiss?: () => void;
   /** Disables the dismiss control (and pauses expiry) while an operation cannot be interrupted. */
@@ -258,6 +263,7 @@ export function ToastCard({
   tone,
   count,
   children,
+  rows,
   action,
   actionOnCardClick = false,
   actions,
@@ -353,7 +359,9 @@ export function ToastCard({
       actionRow("header")
     );
   const cardAction = actionOnCardClick && !action?.pending && !action?.disabled ? action : null;
-  const hasBody = Boolean(children || progress || (hasActions && actionsPlacement === "header"));
+  const hasBody = Boolean(
+    children || progress?.value !== undefined || (hasActions && actionsPlacement === "header"),
+  );
   // The card is the announced region and the hover/focus timer surface in one element.
   return (
     <ToastStackCard
@@ -368,7 +376,22 @@ export function ToastCard({
       icon={icon}
       source={source}
       title={title}
-      description={message}
+      description={
+        progress && progress.value === undefined ? (
+          <>
+            {message}
+            {/* Positioned by the card, so starting or ending the work never changes its height. */}
+            <Progress
+              compact
+              aria-label={progress.label}
+              className="absolute inset-x-0 bottom-0"
+              style={{ "--progress-track-size": "2px" } as CSSProperties}
+            />
+          </>
+        ) : (
+          message
+        )
+      }
       detail={
         shownDetail !== null && !detailBehind ? (
           <span ref={detailRef} className="line-clamp-3 select-text">
@@ -377,7 +400,9 @@ export function ToastCard({
         ) : null
       }
       action={hasActions || detailTrigger ? null : actionButton}
-      footer={detailRow ?? actionRow("footer")}
+      footer={
+        detailRow ?? actionRow("footer") ?? (rows ? <div data-toast-rows="">{rows}</div> : null)
+      }
       close={
         onDismiss ? (
           <Button
@@ -419,7 +444,7 @@ export function ToastCard({
         <>
           {headerRow}
           {children}
-          {progress ? (
+          {progress?.value !== undefined ? (
             <Progress compact value={progress.value * 100} max={100} label={progress.label} />
           ) : null}
         </>

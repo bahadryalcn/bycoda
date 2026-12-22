@@ -64,5 +64,32 @@ OS browser on the owning host; it does not reinterpret a remote localhost URL on
 the local desktop. A remote machine without a desktop browser reports the opener
 error. Copy URL copies the address as seen from that host.
 
+## Paired device links
+
+The Host must be on and reachable. Paired devices can open local server links even
+when the server was started outside the project. Sharing a public link is a separate
+explicit action. Public phone connections still require the owner's opt-in.
+
+The Host advertises dev.servers.tunnel.v2. The read-only devServers.linkTarget RPC
+classifies an HTTP or HTTPS URL as external, blocked or local and probes local ports
+for up to one second. A local interface address is used only when loopback has no
+listener. Host HTTP, phone, desktop TLS and public ingress ports are excluded.
+The devServers.tunnelAccess RPC returns the current setting. Device managers can
+change it with devServers.setTunnelAccess. Access defaults to on, unreadable state
+counts as off and disabling access closes active port tunnels immediately.
+
+Both clients use /ws-tunnel with the bycoda.tunnel.v1 subprotocol. Port mode takes
+port, tls, optional address and either a phone alias or a desktop local port. The
+Host checks desktop HTTP requests individually and passes desktop TLS through.
+The same checks apply to phones: a foreign Origin, referrer or cross-site request is
+refused, and only a plain WebSocket handshake may leave per-request checking. Desktop
+TLS has no such check, so an HTTPS server is as exposed to other browser tabs as it is
+on its own computer.
+For phones the Host terminates upstream TLS locally. Installed phones retain their
+project and process verified v1 route. The Host Browser remains available as a fallback.
+
+If the desktop port is busy, a page with that port hard-coded cannot reach the
+remote server there. On phones, pages may lack a secure context on some platforms.
+
 These are source-level contracts. Platform fixtures and host tests do not prove
 an installed desktop, a remote OS, or a production host has accepted an update.

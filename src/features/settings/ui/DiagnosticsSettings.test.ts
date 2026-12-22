@@ -67,7 +67,7 @@ it("keeps copy feedback local, prevents duplicates, and preserves retry after fa
     expect(document.activeElement).toBe(button);
     await act(async () => reject(new Error("Clipboard unavailable")));
     expect(button.getAttribute("data-copy-state")).toBe("failed");
-    expect(button.textContent).toBe("Copy failed. Try again.");
+    expect(button.textContent).toBe("Copy failed");
     expect(button.getAttribute("aria-busy")).not.toBe("true");
     await act(async () => button.click());
     expect(copy).toHaveBeenCalledTimes(2);
@@ -126,6 +126,27 @@ it("says so, with a retry, when the trace preference cannot be stored", async ()
     await act(async () => container.querySelector<HTMLElement>('[role="switch"]')!.click());
   } finally {
     setItem.mockRestore();
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("does not show an unread Host setting as off", async () => {
+  stallProfiles.load.mockRejectedValueOnce(new Error("Host offline"));
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(DiagnosticsGroup)));
+    // Only the performance trace switch remains.
+    expect(container.querySelectorAll('[role="switch"]')).toHaveLength(1);
+    expect(container.textContent).toContain("Unknown");
+    const retry = [...container.querySelectorAll("button")].find(
+      (node) => node.textContent === "Retry",
+    )!;
+    await act(async () => retry.click());
+    expect(container.querySelectorAll('[role="switch"]')).toHaveLength(2);
+  } finally {
     await act(async () => root.unmount());
     container.remove();
   }

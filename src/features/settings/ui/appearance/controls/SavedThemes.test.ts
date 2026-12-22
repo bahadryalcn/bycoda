@@ -14,6 +14,7 @@ import {
 const state = vi.hoisted(() => ({
   rename: vi.fn(() => true),
   share: vi.fn(),
+  confirm: vi.fn((_request: { onConfirm: () => void }) => Promise.resolve(true)),
   themes: [{ id: "night", name: "Siyah Ufuk", createdAt: 1, updatedAt: 1, look: {} }] as {
     id: string;
     name: string;
@@ -38,7 +39,7 @@ vi.mock("../../../model/backgroundLibrary", () => ({
   libraryImageSrc: () => "",
 }));
 vi.mock("../../../../../shared/ui/ConfirmDialog", () => ({
-  useConfirm: () => ({ confirm: vi.fn(), dialog: null }),
+  useConfirm: () => ({ confirm: state.confirm, dialog: null }),
 }));
 vi.mock("./SaveLookButton", () => ({
   SaveLookButton: () => createElement("button", { className: "theme-saved-add" }, "Save"),
@@ -187,6 +188,14 @@ it("shows one studio toolbar and one empty state only when nothing is saved", ()
   expect(
     [...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent?.trim()),
   ).toEqual(["Open", "Rename", "Export", "Delete"]);
+});
+
+it("names a failed delete as a delete, not a save", () => {
+  state.confirm.mockClear();
+  act(() => root.render(createElement(SavedThemes, { appearance })));
+  openMenu();
+  act(() => menuItem("Delete").click());
+  expect(() => state.confirm.mock.calls[0]![0].onConfirm()).toThrow("Could not delete the theme.");
 });
 
 it("shares a saved theme from its menu", () => {

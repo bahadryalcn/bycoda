@@ -555,6 +555,19 @@ it("scopes the gateway and runs a Hub-managed read tool without asking in every 
   );
   expect(deniedShortcut.body.result.isError).toBe(true);
 
+  // The read above taught the Host this tool, so the next session starts with its fields.
+  const sessionInit = await s.send(
+    supervisedGrant.token,
+    "initialize",
+    { protocolVersion: "2025-11-25" },
+    "/mcp/conversation",
+  );
+  expect(sessionInit.body.result.serverInfo.name).not.toBe("byfuse");
+  expect(sessionInit.body.result.instructions).toMatch(
+    new RegExp(`\n${name}/ look\\(.*\\)=>\\{ok:boolean;`),
+  );
+  expect(sessionInit.body.result.instructions).not.toContain("risky");
+
   // Standalone `/mcp/byfuse` route: serves only `byfuse` (`serverInfo.name === "byfuse"`),
   // rejects non-hub grants, and handles discovery, describe, direct calls, and read-only plans.
   const deniedByfuseRoute = await s.send(legacy.token, "tools/list", {}, "/mcp/byfuse");
@@ -567,6 +580,8 @@ it("scopes the gateway and runs a Hub-managed read tool without asking in every 
   );
   expect(byfuseInit.body.result.serverInfo).toEqual({ name: "byfuse", version: "1.0.0" });
   expect(byfuseInit.body.result.instructions).toContain("byfuse");
+  // The indexed tools come with the connection, so a client can query them without discovery.
+  expect(byfuseInit.body.result.instructions).toContain(`${name}/ look`);
   expect(byfuseInit.body.result.instructions).not.toContain("conversation_tools_search");
   const byfuseOnlyList = await s.send(gateway.token, "tools/list", {}, "/mcp/byfuse");
   expect(byfuseOnlyList.body.result.tools).toEqual([byfuseTool]);
@@ -576,8 +591,8 @@ it("scopes the gateway and runs a Hub-managed read tool without asking in every 
 
   const standaloneSearch = await s.hub(gateway.token, "byfuse", { search: "look" }, "/mcp/byfuse");
   expect(
-    standaloneSearch.body.result.structuredContent.data.tools.map((t: { id: string }) => t.id),
-  ).toEqual([readId]);
+    standaloneSearch.body.result.structuredContent.data.tools.map((t: { tool: string }) => t.tool),
+  ).toEqual([`${name}/look`]);
   const standaloneDescribe = await s.hub(
     gateway.token,
     "byfuse",

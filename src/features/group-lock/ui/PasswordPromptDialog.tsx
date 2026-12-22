@@ -158,7 +158,8 @@ export function PasswordPromptDialog({
       title={title}
       description={description}
       size="sm"
-      onClose={busy ? () => {} : onClose}
+      closeDisabled={busy}
+      onClose={onClose}
       footer={
         <ModalActions>
           <Button type="button" size="sm" onClick={onClose} variant="ghost" disabled={busy}>

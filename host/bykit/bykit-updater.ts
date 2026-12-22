@@ -52,8 +52,12 @@ export interface BykitUpdateStateSnapshot {
   checking: boolean;
   updating: boolean;
   updateError: string | null;
+  /** Which operation `updateError` came from; null when there is no error. */
+  updateErrorOperation: BykitUpdateOperation | null;
   checkedAt: number | null;
 }
+
+export type BykitUpdateOperation = "check" | "install";
 
 export interface BykitUpdateResult {
   updated: boolean;
@@ -164,6 +168,7 @@ export class BykitUpdater {
   private latestVersion: string | null = null;
   private checkedAt: number | null = null;
   private updateError: string | null = null;
+  private updateErrorOperation: BykitUpdateOperation = "check";
   private closed = false;
   private readonly abort = new AbortController();
 
@@ -227,6 +232,7 @@ export class BykitUpdater {
       checking: this.inFlightCheck !== undefined,
       updating: this.inFlightInstall !== undefined,
       updateError: this.updateError,
+      updateErrorOperation: this.updateError === null ? null : this.updateErrorOperation,
       checkedAt: this.checkedAt,
     };
   }
@@ -321,6 +327,7 @@ export class BykitUpdater {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.updateError = message;
+      this.updateErrorOperation = "check";
       return {
         status: "unknown",
         currentVersion: current,
@@ -441,6 +448,7 @@ export class BykitUpdater {
       }
     } catch (error) {
       this.updateError = error instanceof Error ? error.message : String(error);
+      this.updateErrorOperation = "install";
       throw error;
     }
   }

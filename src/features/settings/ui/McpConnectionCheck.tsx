@@ -72,7 +72,7 @@ export function McpConnectionCheck({
       }
     >
       <Row
-        label={result ? t("Last checked") : t("Not checked")}
+        label={pending ? t("Checking…") : result ? t("Last checked") : t("Not checked")}
         description={
           result
             ? format.formatDate(result.checkedAt, { dateStyle: "medium", timeStyle: "short" })

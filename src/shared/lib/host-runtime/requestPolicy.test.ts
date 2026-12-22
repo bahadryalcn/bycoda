@@ -3,13 +3,7 @@ import { getHostRpcMethod } from "../../model/host-contracts";
 import { hostRpcHasEffect } from "./requestPolicy";
 
 it("classifies effects from exact method metadata independently of retry policy, cost or read-like names", () => {
-  for (const method of [
-    "epics.list",
-    "tasks.save",
-    "files.write",
-    "devServers.bridgeRead",
-    "sessions.queue.get",
-  ])
+  for (const method of ["epics.list", "tasks.save", "files.write", "sessions.queue.get"])
     expect(hostRpcHasEffect(method, getHostRpcMethod(method)!.kind)).toBe(true);
   for (const method of [
     "projects.list",

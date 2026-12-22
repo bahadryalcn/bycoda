@@ -47,6 +47,8 @@ it("holds silently for the loading delay, then shows one status with the skeleto
   const status = node.querySelectorAll('[role="status"]');
   expect(status).toHaveLength(1);
   expect(status[0]!.textContent).toBe("Loading Settings…");
+  expect(status[0]!.closest(".sr-only")).not.toBeNull();
+  expect(card.querySelector("[data-loading-layout]")).toBeNull();
   // Skeleton shapes live in the same card and stay hidden from assistive technology.
   expect(card.querySelector("[data-shape]")!.closest('[aria-hidden="true"]')).not.toBeNull();
   expect(node.textContent).not.toContain("taking longer");
@@ -63,6 +65,7 @@ it("explains a slow load inside the same card and offers its way out", async () 
   );
   // The elapsed time never reads less than the wait that made the load slow.
   expect(card.textContent).toContain("3s");
+  expect(card.querySelector("[data-loading-layout]")).toBeNull();
   card.querySelector("button")!.click();
   expect(onBack).toHaveBeenCalledOnce();
 });

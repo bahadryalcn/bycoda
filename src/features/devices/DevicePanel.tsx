@@ -1309,10 +1309,7 @@ function DevicePanelSurface({
       "addImage",
       async (isCurrent) => {
         const image = currentDraft?.document.marks.length
-          ? await rasterizeImageAnnotations(
-              `data:${still.mime};base64,${still.base64}`,
-              currentDraft.document,
-            )
+          ? await rasterizeImageAnnotations(still, currentDraft.document)
           : still;
         if (!isCurrent()) return;
         try {

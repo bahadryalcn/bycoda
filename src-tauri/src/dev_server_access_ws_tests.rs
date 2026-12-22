@@ -1,181 +1,327 @@
-use super::super::native_gateway::tests::{endpoint, target, Fixture};
 use super::*;
-use crate::host_ws::tests::{accept, hello, next, result, Server};
+use crate::remote::{same_request_route, StoredMachine};
+use futures_util::{SinkExt, StreamExt};
+use tokio::io::AsyncReadExt;
+use tokio_tungstenite::{
+    accept_hdr_async,
+    tungstenite::{
+        handshake::server::{Request, Response},
+        Message,
+    },
+};
 
-#[test]
-fn actual_browser_relay_streams_bodies_larger_than_a_frame_on_one_private_ws_connection() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let browser_address = listener.local_addr().unwrap();
-    let request_body = (0..CHUNK * 4 + 37)
-        .map(|index| (index % 251) as u8)
-        .collect::<Vec<_>>();
-    let response_body = (0..CHUNK * 4 + 53)
-        .map(|index| (250 - index % 251) as u8)
-        .collect::<Vec<_>>();
-    let expected_request = request_body.clone();
-    let expected_response = response_body.clone();
-    let observed = Arc::new(Mutex::new(Vec::new()));
-    let saved = observed.clone();
-    let mut response = format!("HTTP/1.1 200 OK\r\nLocation: http://127.0.0.1:5173/next\r\nX-Original: retained: value\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", response_body.len()).into_bytes();
-    response.extend_from_slice(&response_body);
-    let server = Server::spawn(move |listener| async move {
-        let mut socket = accept(&listener).await;
-        hello(
-            &mut socket,
-            &[
-                "devServers.bridgeCheck",
-                "devServers.bridgeOpen",
-                "devServers.bridgeWrite",
-                "devServers.bridgeRead",
-                "devServers.bridgeClose",
-            ],
-            "host.1",
-        )
-        .await;
-        let mut uploaded = Vec::new();
-        let mut cursor = 0;
-        let mut writes = 0;
-        loop {
-            let request = next(&mut socket).await;
-            assert_eq!(request["params"]["projectId"], "project");
-            match request["method"].as_str().unwrap() {
-                "devServers.bridgeCheck" => {
-                    assert_eq!(request["params"], target());
-                    result(&mut socket, &request, endpoint()).await;
-                }
-                "devServers.bridgeOpen" => {
-                    assert_eq!(request["params"], target());
-                    result(&mut socket, &request, json!({"streamId":"stream"})).await;
-                }
-                "devServers.bridgeWrite" => {
-                    assert_eq!(request["params"]["streamId"], "stream");
-                    let data = STANDARD
-                        .decode(request["params"]["data"].as_str().unwrap())
-                        .unwrap();
-                    assert!(data.len() <= CHUNK);
-                    uploaded.extend_from_slice(&data);
-                    writes += 1;
-                    result(&mut socket, &request, json!({"written":data.len()})).await;
-                }
-                "devServers.bridgeRead" => {
-                    assert_eq!(request["params"]["streamId"], "stream");
-                    let complete = uploaded
-                        .windows(4)
-                        .position(|part| part == b"\r\n\r\n")
-                        .is_some_and(|end| uploaded.len() == end + 4 + expected_request.len());
-                    if !complete {
-                        result(&mut socket, &request, json!({"data":"","ended":false})).await;
-                        continue;
-                    }
-                    // Deliberately split the status/header across three guarded
-                    // replies before sending raw response body chunks.
-                    let limit = if cursor == 0 {
-                        7
-                    } else if cursor == 7 {
-                        17
-                    } else {
-                        CHUNK
-                    };
-                    let end = (cursor + limit).min(response.len());
-                    let data = STANDARD.encode(&response[cursor..end]);
-                    cursor = end;
-                    result(
-                        &mut socket,
-                        &request,
-                        json!({"data":data,"ended":cursor == response.len()}),
-                    )
-                    .await;
-                }
-                "devServers.bridgeClose" => {
-                    assert!(writes >= 5);
-                    assert_eq!(cursor, response.len());
-                    // Publish the upload before replying: the relay returns as
-                    // soon as this reply arrives and the test then reads it.
-                    *saved.lock().unwrap() = uploaded;
-                    result(&mut socket, &request, json!({"closed":true})).await;
-                    break;
-                }
-                method => panic!("unexpected private method {method}"),
-            }
-        }
-    });
-    let fixture = Fixture::new(&server.endpoint);
-    let channel = fixture.channel(true);
-    channel.request("devServers.bridgeCheck", target()).unwrap();
-    let access = Access {
-        channel: channel.clone(),
-        params: target(),
-        target_origin: "http://127.0.0.1:5173".into(),
+fn channel(host: u16, id: &str) -> Arc<Channel> {
+    let machine = StoredMachine {
+        id: id.into(),
+        name: "Fixture".into(),
+        endpoint: format!("http://127.0.0.1:{host}"),
+        environment_id: "fixture".into(),
+        token: "test-credential".into(),
+        ssh: None,
+        local_host: false,
+        proof_seed: None,
+        tls_ca_pin: None,
     };
-    let gateway = Arc::new(Gateway {
-        port: browser_address.port(),
-        alive: AtomicBool::new(true),
-        active: AtomicUsize::new(1),
-        touched: Mutex::new(Instant::now()),
-        channel: Arc::downgrade(&channel),
-    });
-    let relay = std::thread::spawn(move || {
-        let (socket, _) = listener.accept().unwrap();
-        connection(socket, access, gateway);
-    });
-    let mut browser = TcpStream::connect(browser_address).unwrap();
-    browser
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
-    browser
-        .set_write_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
-    let header = format!("POST /nested?kept=1 HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: http://127.0.0.1:{}\r\nReferer: http://127.0.0.1:{}/before\r\nX-Original: unchanged: value\r\nAuthorization: app-local-only\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n", browser_address.port(), browser_address.port(), browser_address.port(), request_body.len());
-    browser.write_all(header.as_bytes()).unwrap();
-    browser.write_all(&request_body).unwrap();
-    let mut received = Vec::new();
-    browser.read_to_end(&mut received).unwrap();
-    relay.join().unwrap();
-    let end = received
-        .windows(4)
-        .position(|part| part == b"\r\n\r\n")
-        .unwrap();
-    let header = std::str::from_utf8(&received[..end]).unwrap();
-    assert!(header.starts_with("HTTP/1.1 200 OK"));
-    assert!(header.contains(&format!(
-        "Location: http://127.0.0.1:{}/next",
-        browser_address.port()
-    )));
-    assert!(header.contains("X-Original: retained: value"));
-    assert_eq!(&received[end + 4..], expected_response);
-    let uploaded = observed.lock().unwrap();
-    let end = uploaded
-        .windows(4)
-        .position(|part| part == b"\r\n\r\n")
-        .unwrap();
-    let header = std::str::from_utf8(&uploaded[..end]).unwrap();
-    assert!(header.starts_with("POST /nested?kept=1 HTTP/1.1"));
-    assert!(header.contains("Host: 127.0.0.1:5173\r\n"));
-    assert!(header.contains("Origin: http://127.0.0.1:5173\r\n"));
-    assert!(header.contains("Referer: http://127.0.0.1:5173/before\r\n"));
-    assert!(header.contains("X-Original: unchanged: value\r\n"));
-    assert!(header.contains("Authorization: app-local-only\r\n"));
-    assert!(header.contains("Connection: close"));
-    assert!(!header.contains("keep-alive"));
-    assert!(!header.contains("secret-native-token"));
-    assert_eq!(&uploaded[end + 4..], request_body);
+    Arc::new(Channel {
+        revoked: Default::default(),
+        machine,
+        endpoint: format!("ws://127.0.0.1:{host}/ws-tunnel").parse().unwrap(),
+        pin: None,
+        current: Box::new(|_, _| true),
+    })
 }
 
-#[test]
-fn raw_read_bounds_cover_decoded_size_and_canonical_encoding() {
-    let bytes = vec![0xff; CHUNK];
-    assert_eq!(
-        read_chunk(&json!({"data":STANDARD.encode(&bytes),"ended":false}))
-            .unwrap()
-            .0,
-        bytes
-    );
-    for response in [
-        json!({"data":STANDARD.encode(vec![0; CHUNK + 1]),"ended":false}),
-        json!({"data":"!","ended":false}),
-        json!({"data":"AA=="}),
-        json!({"ended":true}),
-    ] {
-        assert!(read_chunk(&response).is_err());
+fn target(port: u16) -> Target {
+    Target {
+        port,
+        address: None,
+        tls: false,
     }
+}
+
+async fn listen(ip: IpAddr) -> TcpListener {
+    TcpListener::bind((ip, 0)).await.unwrap()
+}
+
+fn port(listener: &TcpListener) -> u16 {
+    listener.local_addr().unwrap().port()
+}
+
+#[tokio::test]
+async fn same_port_localhost_reuses_only_the_same_machine_channel() {
+    let host = listen(V4).await;
+    let listeners = Listeners::default();
+    let first = channel(port(&host), "first");
+    let target = target(port(&listen(V4).await));
+    let local = listeners.open(&first, target, vec![]).await.unwrap();
+    assert_eq!(local, target.port);
+    assert_eq!(listeners.open(&first, target, vec![]).await.unwrap(), local);
+    TcpStream::connect(("localhost", local)).await.unwrap();
+    TcpStream::connect((V4, local)).await.unwrap();
+    if TcpListener::bind((V6, 0)).await.is_ok() {
+        TcpStream::connect((V6, local)).await.unwrap();
+    }
+    let second = channel(port(&host), "second");
+    assert_ne!(
+        listeners.open(&second, target, vec![]).await.unwrap(),
+        local
+    );
+}
+
+#[tokio::test]
+async fn never_shadows_a_wildcard_or_loopback_listener() {
+    let listeners = Listeners::default();
+    let host = listen(V4).await;
+    let channel = channel(port(&host), "first");
+    for ip in [IpAddr::V4(Ipv4Addr::UNSPECIFIED), V4, V6] {
+        let held = match TcpListener::bind((ip, 0)).await {
+            Err(_) if ip == V6 => continue,
+            result => result.unwrap(),
+        };
+        let local = listeners
+            .open(&channel, target(port(&held)), vec![])
+            .await
+            .unwrap();
+        assert_ne!(local, port(&held));
+        TcpStream::connect((V4, local)).await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn busy_siblings_get_no_fallback_and_only_eight_are_attempted() {
+    let host = listen(V4).await;
+    let channel = channel(port(&host), "first");
+    let listeners = Listeners::default();
+    let mut reserved = Vec::new();
+    for _ in 0..10 {
+        reserved.push(listen(V4).await);
+    }
+    let mut ports: Vec<_> = reserved.iter().map(port).collect();
+    let main = target(ports.pop().unwrap());
+    drop(reserved);
+    listeners
+        .open(&channel, main, vec![port(&host)])
+        .await
+        .unwrap();
+    assert_eq!(listeners.entries().len(), 1);
+    listeners.open(&channel, main, ports.clone()).await.unwrap();
+    let entries = listeners.entries();
+    assert_eq!(entries.len(), 9);
+    for p in &ports[..8] {
+        assert!(entries.values().any(|entry| entry.port == *p));
+    }
+}
+
+#[tokio::test]
+// Tungstenite fixes the callback's error type to its HTTP response.
+#[allow(clippy::result_large_err)]
+async fn browser_upgrade_and_binary_data_survive_half_close() {
+    timeout(Duration::from_secs(5), async {
+        let host = listen(V4).await;
+        let listeners = Listeners::default();
+        let channel = channel(port(&host), "first");
+        let target = Target { address: Some(V6), ..target(port(&listen(V4).await)) };
+        let local = listeners.open(&channel, target, vec![]).await.unwrap();
+        let mut browser = TcpStream::connect((V4, local)).await.unwrap();
+        let (tcp, _) = host.accept().await.unwrap();
+        let mut ws = accept_hdr_async(tcp, |request: &Request, mut response: Response| {
+            assert_eq!(request.uri().to_string(), format!("/ws-tunnel?mode=port&port={}&tls=0&local={local}&address=%3A%3A1", target.port));
+            assert_eq!(request.headers()["authorization"], "Bearer test-credential");
+            assert_eq!(request.headers()["x-bycoda-environment"], "fixture");
+            assert_eq!(request.headers()["sec-websocket-protocol"], "bycoda.tunnel.v1");
+            response.headers_mut().insert("sec-websocket-protocol", "bycoda.tunnel.v1".parse().unwrap());
+            Ok(response)
+        }).await.unwrap();
+        let request = format!("GET /hmr HTTP/1.1\r\nHost: localhost:{local}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n");
+        browser.write_all(request.as_bytes()).await.unwrap();
+        let mut received = Vec::new();
+        while received.len() < request.len() {
+            received.extend_from_slice(&ws.next().await.unwrap().unwrap().into_data());
+        }
+        assert_eq!(received, request.as_bytes());
+        let switching = b"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n";
+        ws.send(Message::binary(switching.to_vec())).await.unwrap();
+        let mut head = vec![0; switching.len()];
+        browser.read_exact(&mut head).await.unwrap();
+        assert_eq!(head, switching);
+        let payload = [0x82, 0x82, 1, 2, 3, 4, 0xff, 0];
+        browser.write_all(&payload).await.unwrap();
+        browser.shutdown().await.unwrap();
+        assert_eq!(&ws.next().await.unwrap().unwrap().into_data()[..], &payload);
+        ws.send(Message::binary(vec![0x82, 2, 0xfe, 2])).await.unwrap();
+        ws.close(None).await.unwrap();
+        let mut reply = Vec::new();
+        browser.read_to_end(&mut reply).await.unwrap();
+        assert_eq!(reply, [0x82, 2, 0xfe, 2]);
+    }).await.unwrap();
+}
+
+#[tokio::test]
+async fn refused_upgrade_closes_without_injecting_http_into_tls() {
+    timeout(Duration::from_secs(5), async {
+        let host = listen(V4).await;
+        let channel = channel(port(&host), "first");
+        let listeners = Listeners::default();
+        let local = listeners
+            .open(
+                &channel,
+                Target {
+                    tls: true,
+                    ..target(port(&listen(V4).await))
+                },
+                vec![],
+            )
+            .await
+            .unwrap();
+        let mut browser = TcpStream::connect((V4, local)).await.unwrap();
+        browser.write_all(&[0x16, 3, 1]).await.unwrap();
+        let (mut tcp, _) = host.accept().await.unwrap();
+        let mut data = [0; 4096];
+        let n = tcp.read(&mut data).await.unwrap();
+        assert!(String::from_utf8_lossy(&data[..n]).contains("&tls=1&"));
+        tcp.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
+            .await
+            .unwrap();
+        assert_eq!(browser.read(&mut data).await.unwrap(), 0);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn host_revocation_retires_listener_after_clean_eof() {
+    timeout(Duration::from_secs(6), async {
+        let host = listen(V4).await;
+        let channel = channel(port(&host), "first");
+        let listeners = Listeners::default();
+        let target = target(port(&listen(V4).await));
+        let local = listeners.open(&channel, target, vec![]).await.unwrap();
+        let touched = listeners.entries().values().next().unwrap().touched.clone();
+        let mut browser = TcpStream::connect((V4, local)).await.unwrap();
+        let (mut tcp, _) = host.accept().await.unwrap();
+        let mut data = [0; 4096];
+        assert!(tcp.read(&mut data).await.unwrap() > 0);
+        tcp.write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n")
+            .await
+            .unwrap();
+        assert_eq!(browser.read(&mut data).await.unwrap(), 0);
+        touched.closed().await;
+        assert!(TcpStream::connect((V4, local)).await.is_err());
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn replacing_credentials_ends_listener_and_pending_handshake() {
+    timeout(Duration::from_secs(5), async {
+        let host = listen(V4).await;
+        let mut channel = channel(port(&host), "first");
+        let saved = Arc::new(Mutex::new(channel.machine.clone()));
+        let store = saved.clone();
+        Arc::get_mut(&mut channel).unwrap().current =
+            Box::new(move |expected, _| same_request_route(expected, &store.lock().unwrap()));
+        let listeners = Listeners::default();
+        let local = listeners
+            .open(&channel, target(port(&listen(V4).await)), vec![])
+            .await
+            .unwrap();
+        let mut browser = TcpStream::connect((V4, local)).await.unwrap();
+        let (_pending, _) = host.accept().await.unwrap();
+        saved.lock().unwrap().token = "replacement".into();
+        assert_eq!(browser.read(&mut [0]).await.unwrap(), 0);
+        assert!(TcpStream::connect((V4, local)).await.is_err());
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn full_listener_answers_with_retryable_503() {
+    let listener = listen(V4).await;
+    let mut browser = TcpStream::connect((V4, port(&listener))).await.unwrap();
+    browser.write_all(b"GET / HTTP/1.1\r\n\r\n").await.unwrap();
+    refuse_over_capacity(listener.accept().await.unwrap().0).await;
+    let mut reply = String::new();
+    browser.read_to_string(&mut reply).await.unwrap();
+    assert!(reply.starts_with("HTTP/1.1 503 Service Unavailable\r\nRetry-After: 1\r\n"));
+}
+
+#[tokio::test]
+async fn a_busy_port_falls_back_to_a_free_one_on_both_loopback_families() {
+    let held = listen(V4).await;
+    let listeners = Listeners::default();
+    let local = listeners
+        .open(&channel(9, "first"), target(port(&held)), vec![])
+        .await
+        .unwrap();
+    assert_ne!(local, port(&held));
+    TcpStream::connect((V4, local)).await.unwrap();
+    if TcpListener::bind((V6, 0)).await.is_ok() {
+        TcpStream::connect((V6, local)).await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_revoked_listener_is_not_handed_out_again() {
+    let held = listen(V4).await;
+    let listeners = Listeners::default();
+    let target = target(port(&held));
+    let ended = channel(9, "first");
+    let old = listeners.open(&ended, target, vec![]).await.unwrap();
+    ended
+        .revoked
+        .store(true, std::sync::atomic::Ordering::Release);
+    let new = listeners
+        .open(&channel(9, "first"), target, vec![])
+        .await
+        .unwrap();
+    assert_ne!(new, old);
+}
+
+#[tokio::test]
+async fn a_host_at_its_connection_limit_is_asked_again() {
+    timeout(Duration::from_secs(5), async {
+        let host = listen(V4).await;
+        let listeners = Listeners::default();
+        let target = target(port(&listen(V4).await));
+        let channel = channel(port(&host), "first");
+        let local = listeners.open(&channel, target, vec![]).await.unwrap();
+        let _browser = TcpStream::connect((V4, local)).await.unwrap();
+        for _ in 0..2 {
+            let (mut tcp, _) = host.accept().await.unwrap();
+            assert!(tcp.read(&mut [0; 4096]).await.unwrap() > 0);
+            tcp.write_all(b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\n\r\n")
+                .await
+                .unwrap();
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn a_new_link_opens_at_the_listener_cap_by_ending_the_oldest() {
+    let channel = channel(9, "first");
+    let listeners = Listeners::default();
+    // Held programs make every link use its own free port, so nothing depends on fixed numbers.
+    let mut held = Vec::new();
+    for _ in 0..=MAX_LISTENERS {
+        held.push(listen(V4).await);
+    }
+    let mut opened = Vec::new();
+    for program in &held {
+        let local = listeners
+            .open(&channel, target(port(program)), vec![])
+            .await
+            .unwrap();
+        opened.push(local);
+        tokio::time::sleep(Duration::from_millis(2)).await;
+    }
+    let entries = listeners.entries();
+    assert_eq!(entries.len(), MAX_LISTENERS);
+    assert!(!entries.values().any(|entry| entry.port == opened[0]));
+    assert!(entries
+        .values()
+        .any(|entry| entry.port == opened[MAX_LISTENERS]));
 }

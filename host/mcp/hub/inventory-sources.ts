@@ -292,7 +292,8 @@ function pluginOwnsProject(entry: Record<string, unknown>, cwd: string): boolean
 
 /**
  * Installed plugins first, then any synced manifests (bounded depth and count). Like Claude Code,
- * a plugin turned off in `enabledPlugins` is skipped; without `cwd` only user-scope plugins are
+ * a plugin turned off in `enabledPlugins` is skipped (synced ones are keyed `<name>@synced`, with
+ * the name from plugin.json because their folders carry an id); without `cwd` only user-scope plugins are
  * listed, with `cwd` only the project/local-scope plugins installed for that project.
  */
 export async function discoverPluginManifests(
@@ -329,6 +330,11 @@ export async function discoverPluginManifests(
   const walk = async (dir: string, depth: number, plugin: string): Promise<void> => {
     if (depth > MAX_SYNCED_DEPTH) return;
     const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+    if (entries.some((entry) => entry.isDirectory() && entry.name === ".claude-plugin")) {
+      const manifest = await readJson(join(dir, ".claude-plugin", "plugin.json"));
+      if (typeof manifest?.name === "string" && manifest.name) plugin = manifest.name;
+      if (!enabled(`${plugin}@synced`)) return;
+    }
     for (const entry of entries) {
       if (found.length >= MAX_PLUGIN_FILES) return;
       const full = join(dir, entry.name);

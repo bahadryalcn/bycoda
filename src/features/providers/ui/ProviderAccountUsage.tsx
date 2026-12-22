@@ -94,7 +94,13 @@ export function AccountStatusLabel({
   );
 }
 
-export function AccountUsageRefresh({ usage }: { usage: AccountUsage }) {
+export function AccountUsageRefresh({
+  usage,
+  disabled,
+}: {
+  usage: AccountUsage;
+  disabled?: boolean;
+}) {
   useLocale();
   return (
     <Button
@@ -103,6 +109,8 @@ export function AccountUsageRefresh({ usage }: { usage: AccountUsage }) {
       iconOnly
       label={t("Refresh usage limits")}
       loading={usage.refreshing}
+      disabled={disabled}
+      disabledReason={t("Wait for the current operation to finish")}
       onClick={usage.refresh}
     >
       <RefreshCw className="icon-sm" strokeWidth={1.5} />

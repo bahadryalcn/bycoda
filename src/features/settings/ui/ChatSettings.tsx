@@ -28,7 +28,6 @@ import {
   Group,
   Row,
   Segmented,
-  Select,
   Toggle,
   useConfirmedPreferences,
 } from "../../../shared/ui/settings";
@@ -41,6 +40,7 @@ import {
   saveComposerSpelling,
   useComposerSpelling,
 } from "../model/composerSpelling";
+import { AutoSettleRow } from "./AutoSettleRow";
 import { HelperModelsSettings } from "./HelperModelsSettings";
 import {
   loadMessageSuggestions,
@@ -216,6 +216,7 @@ export function ChatPage() {
         </Row>
         <Row
           id="message-suggestions"
+          feedback={feedback("message-suggestions")}
           label={t("Message suggestions")}
           description={t(
             "Send the last exchange to a helper model after each reply. Press Tab to accept the suggestion.",
@@ -230,6 +231,7 @@ export function ChatPage() {
             disabled={pending("message-suggestions")}
           />
         </Row>
+        <AutoSettleRow />
         <HelperModelsSettings />
         <Row
           id="import-history"
@@ -309,8 +311,7 @@ export function ChatPage() {
             </InfoPopover>
           }
         >
-          <Select
-            hideLabel
+          <Segmented
             label={t("At usage limit, continue on")}
             value={usageLimitFailover}
             options={[

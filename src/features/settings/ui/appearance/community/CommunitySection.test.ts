@@ -739,3 +739,50 @@ describe("Community appearance images and categories", () => {
     expect(update.body.payload.background.media).toBe("omitted");
   });
 });
+
+describe("CommunitySection outcomes", () => {
+  const buttons = (label: string) =>
+    Array.from(container.querySelectorAll("button")).filter(
+      (button) => button.textContent?.trim() === label,
+    );
+  const render = async () => {
+    act(() => {
+      root.render(createElement(CommunitySection, { appearance: createFakeAppearance() }));
+    });
+    await flush();
+  };
+
+  it("states a failed account read once, with one retry", async () => {
+    mocks.accountState = signedInState;
+    mocks.listMyAppearances.mockRejectedValue(new Error("Offline"));
+    await render();
+    await vi.waitFor(() => expect(buttons("Try again")).toHaveLength(1));
+    expect(container.textContent!.split("Could not load your shared and saved").length).toBe(2);
+    expect(container.textContent).not.toContain("You have not shared any appearances yet.");
+  });
+
+  it("retries the next page, not the first, after Load more fails", async () => {
+    mocks.listPublicAppearances
+      .mockResolvedValueOnce({ items: [makeAppearance()], nextCursor: "next" })
+      .mockRejectedValueOnce(new Error("Offline"))
+      .mockResolvedValueOnce({
+        items: [makeAppearance({ id: "app-2", code: "two", name: "Second Page" })],
+        nextCursor: null,
+      });
+    await render();
+    await act(async () => buttons("Load more")[0]!.click());
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain("Could not load more appearances."),
+    );
+    expect(buttons("Load more")).toHaveLength(0);
+    await act(async () => buttons("Try again")[0]!.click());
+    await vi.waitFor(() => expect(container.textContent).toContain("Second Page"));
+    expect(mocks.listPublicAppearances.mock.calls[2]![0].query.cursor).toBe("next");
+  });
+
+  it("offers no sign-in while the session is still being read", async () => {
+    mocks.accountState = { phase: "starting" };
+    await render();
+    expect(container.textContent).not.toContain("Sign in to share and sync");
+  });
+});

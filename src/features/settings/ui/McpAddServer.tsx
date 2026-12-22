@@ -349,7 +349,11 @@ export function AddServerModal({
         editing
           ? ["bycoda Hub", scopeLabel(editing.scope), machineName ?? t("This computer")].join(" · ")
           : [
-              machineName ? t("Save on {p0}", { p0: machineName }) : null,
+              remote
+                ? t("Save on {p0}", { p0: machineName ?? "" })
+                : machineName
+                  ? t("Save on this computer")
+                  : null,
               scope === "user" ? null : t("Selected project: {p0}", { p0: projectName(cwd) }),
             ]
               .filter(Boolean)

@@ -48,7 +48,7 @@ export function AdvisorControl({
   const control = (
     <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
       {on || mustPick ? (
-        <div className="min-w-0 max-w-64">
+        <div className="min-w-0 max-w-80">
           <SearchableSelect
             hideLabel
             label={t("{p0} model", { p0: name })}

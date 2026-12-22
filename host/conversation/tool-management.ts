@@ -71,6 +71,8 @@ export type ManagedTool = {
   summary: string;
   inputSchema: Record<string, unknown>;
   outputSchema?: Record<string, unknown>;
+  /** Fields seen in earlier replies of an external tool without an output schema. A hint only. */
+  observedOutput?: Record<string, unknown>;
   description: string;
   annotations: ToolCatalogEntry["annotations"];
   authorizationScope: "read" | "write";
@@ -2021,6 +2023,10 @@ function formatManagedToolAsTypeScript(
         })
       : "unknown";
   lines.push(`declare function ${signature}: Promise<${returnType}>;`);
+  if (returnType === "unknown" && "observedOutput" in tool && tool.observedOutput)
+    lines.push(
+      `// fields seen in earlier replies: ${formatSchemaAsTypeScript(tool.observedOutput, { maxChars: 2_000 })}`,
+    );
   if (emitManagedListTypes) {
     const hints = managedListTypeHints();
     lines.push(

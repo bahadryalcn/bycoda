@@ -7,7 +7,6 @@ import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { errorText } from "../../../shared/lib/errors";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { LiveText } from "../../../shared/ui/LiveText";
-import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Checkbox } from "../../../shared/ui/Checkbox";
 import { Stepper } from "../../../shared/ui/Stepper";
 import { Progress } from "../../../shared/ui/Progress";
@@ -442,12 +441,15 @@ function Projects({
             />
           ) : null}
           {loading ? (
-            <div className="onboarding-scan">
-              <LoadingText delay={false}>
-                {t("Scanning this computer’s conversation history…")}
-              </LoadingText>
-              <SkeletonList rows={4} framed leading="icon" lines={1} trailing="text" seed={5} />
-            </div>
+            <SkeletonList
+              label={t("Scanning this computer’s conversation history…")}
+              rows={4}
+              framed
+              leading="icon"
+              lines={1}
+              trailing="text"
+              seed={5}
+            />
           ) : null}
           {listing && folders.length > 0 ? (
             <div

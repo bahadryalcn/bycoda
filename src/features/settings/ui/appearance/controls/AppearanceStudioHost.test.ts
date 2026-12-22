@@ -124,7 +124,7 @@ it("shows the reason for a failure and reopens a look drawing on the theme scree
       kind: "image",
       phase: "failed",
       detail: "Usage limit reached.",
-      look: { batch: 0, index: 0 },
+      look: { index: 0 },
     }),
   );
   expect(card()?.dataset.toastTone).toBe("danger");

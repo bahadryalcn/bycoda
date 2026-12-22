@@ -120,6 +120,38 @@ it("publishes a fast provider within 150ms while sharing a slow discovery across
   expect(vi.getTimerCount()).toBe(0);
 });
 
+it("starts a few provider CLIs at a time across folders, an awaited one first", async () => {
+  const started: string[] = [];
+  const finish = new Map<string, () => void>();
+  const cache = new ModelCatalogCache(
+    ["codex", "claude", "cursor", "pi", "opencode"],
+    async () => "v1",
+    (provider, cwd) => {
+      started.push(`${cwd}:${provider}`);
+      return new Promise((resolve) =>
+        finish.set(`${cwd}:${provider}`, () => resolve([model(`${provider}:one`)])),
+      );
+    },
+  );
+  const first = cache.read("/a");
+  const second = cache.read("/b");
+  await vi.waitFor(() => expect(started).toHaveLength(3));
+  const awaited = cache.read("/b", false, false, { provider: "opencode" });
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(started).toHaveLength(3);
+  finish.get(started[0])!();
+  await vi.waitFor(() => expect(started).toHaveLength(4));
+  expect(started[3]).toBe("/b:opencode");
+  finish.get("/b:opencode")!();
+  expect((await awaited).models.opencode).toEqual([model("opencode:one")]);
+  for (let index = 0; index < 10; index++) {
+    await vi.waitFor(() => expect(started.length).toBeGreaterThan(index));
+    finish.get(started[index])!();
+  }
+  await Promise.all([first, second]);
+  expect(new Set(started).size).toBe(10);
+});
+
 it("bounds the initial binary lookup too, without starting duplicate work", async () => {
   vi.useFakeTimers();
   let ready!: (value: string) => void;
@@ -228,9 +260,10 @@ it("shares forced reads with in-flight catalogs even beyond the settled cache li
   await vi.advanceTimersByTimeAsync(150);
   await Promise.all(previews);
   const forced = cache.read("/0", false, true);
-  expect(discover).toHaveBeenCalledTimes(40);
   waiting.forEach((pending, index) => pending.resolve([model(String(index))]));
   expect((await forced).models.codex).toEqual([model("0")]);
+  await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(40));
+  await vi.advanceTimersByTimeAsync(0);
   expect(discover).toHaveBeenCalledTimes(40);
 });
 

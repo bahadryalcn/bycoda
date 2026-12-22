@@ -471,6 +471,35 @@ describe("project-scoped sources", () => {
     const elsewhere = await inventory.definitions(join(home, "work", "other"));
     expect(elsewhere.map((def) => def.name)).not.toContain("cx");
   });
+
+  it("skips synced Claude plugins turned off as name@synced", async () => {
+    const { files, claudeDir } = fixtureHome();
+    // Synced folders carry an id, so only plugin.json tells which plugin they hold.
+    const sync = (folder: string, plugin: string, server: string) => {
+      const root = join(claudeDir, "plugins", "synced", "account", folder);
+      mkdirSync(join(root, ".claude-plugin"), { recursive: true });
+      writeFileSync(join(root, ".claude-plugin", "plugin.json"), JSON.stringify({ name: plugin }));
+      writeFileSync(
+        join(root, ".mcp.json"),
+        JSON.stringify({ mcpServers: { [server]: { command: "node", args: [server] } } }),
+      );
+    };
+    sync("2529b2d1", "data", "snowflake");
+    sync("2529b2d1~g3", "data", "snowflake-next");
+    sync("bc6b85b0", "docs", "docs-search");
+    writeFileSync(
+      join(claudeDir, "settings.json"),
+      JSON.stringify({ enabledPlugins: { "data@synced": false } }),
+    );
+
+    const defs = await new McpInventory(files, Date.now, undefined, noAccounts).definitions();
+    const names = defs.map((def) => def.name);
+    expect(names).not.toContain("snowflake");
+    expect(names).not.toContain("snowflake-next");
+    expect(defs.find((def) => def.name === "docs-search")?.aliases).toEqual([
+      { provider: "claude", name: "plugin:docs:docs-search" },
+    ]);
+  });
 });
 
 describe("provider-account sources", () => {

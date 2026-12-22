@@ -48,7 +48,16 @@ function noticeText(notice: Exclude<AccountNotice, "sign-in-failed">): string {
   }
 }
 
-function NoticeMessage({ notice, message }: { notice: AccountNotice; message: string | null }) {
+function NoticeMessage({
+  notice,
+  message,
+  failedTitle,
+}: {
+  notice: AccountNotice;
+  message: string | null;
+  /** Names the failed step when it was not the sign-in itself. */
+  failedTitle?: string;
+}) {
   if (notice !== "sign-in-failed") {
     return (
       <InlineMessage tone={notice === "declined" ? "neutral" : "warning"}>
@@ -56,7 +65,9 @@ function NoticeMessage({ notice, message }: { notice: AccountNotice; message: st
       </InlineMessage>
     );
   }
-  const failure = signInFailure(message);
+  const failure = failedTitle
+    ? { title: failedTitle, detail: message ?? undefined }
+    : signInFailure(message);
   return (
     <InlineMessage
       tone="warning"
@@ -111,7 +122,7 @@ function SupabaseSignIn({
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [browserPending, setBrowserPending] = useState(false);
-  const [localError, setLocalError] = useState<string | null>(null);
+  const [localError, setLocalError] = useState<{ detail: string; title?: string } | null>(null);
 
   if (state.phase === "signing-in") {
     return (
@@ -148,7 +159,7 @@ function SupabaseSignIn({
     setBrowserPending(true);
     void onSignInWithProvider(provider)
       .catch((error) => {
-        setLocalError(toNativeError(error).message);
+        setLocalError({ detail: toNativeError(error).message });
       })
       .finally(() => {
         setBrowserPending(false);
@@ -163,7 +174,10 @@ function SupabaseSignIn({
       await onRequestEmailCode(trimmedEmail);
       setSentTo(trimmedEmail);
     } catch (error) {
-      setLocalError(toNativeError(error).message);
+      setLocalError({
+        detail: toNativeError(error).message,
+        title: t("Could not send the code. Try again."),
+      });
     } finally {
       setSending(false);
     }
@@ -182,7 +196,7 @@ function SupabaseSignIn({
     const submitCode = trimmedCode;
     setCode("");
     void onVerifyEmailCode(submitEmail, submitCode).catch((error) => {
-      setLocalError(toNativeError(error).message);
+      setLocalError({ detail: toNativeError(error).message });
     });
   };
 
@@ -194,12 +208,16 @@ function SupabaseSignIn({
     const submitPassword = password;
     setPassword("");
     void onSignInWithPassword(trimmedEmail, submitPassword).catch((error) => {
-      setLocalError(toNativeError(error).message);
+      setLocalError({ detail: toNativeError(error).message });
     });
   };
 
   const feedback = localError ? (
-    <NoticeMessage notice="sign-in-failed" message={localError} />
+    <NoticeMessage
+      notice="sign-in-failed"
+      message={localError.detail}
+      failedTitle={localError.title}
+    />
   ) : state.notice ? (
     <NoticeMessage notice={state.notice} message={state.message} />
   ) : sentTo ? (

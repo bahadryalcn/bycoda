@@ -9,7 +9,7 @@ import {
 } from "../../account";
 import {
   ActivitySharingSetting,
-  SharingModeSelect,
+  SharingModeControl,
   SharingHistorySetting,
 } from "../../data-sharing";
 import { DiagnosticsSharingSetting } from "../../diagnostics";
@@ -94,14 +94,14 @@ export function PrivacyStartupSettings() {
       <Row
         id="anonymous-statistics"
         label={t("Share anonymous usage statistics")}
-        description={statsDisclosure()}
+        description={statsDisclosure("settings")}
         feedback={
           statisticsSaveFailed && (
             <SettingsFeedback state="error">{t("Could not save changes")}</SettingsFeedback>
           )
         }
       >
-        <SharingModeSelect
+        <SharingModeControl
           label={t("Share anonymous usage statistics")}
           value={statisticsMode}
           change={(mode) => setStatisticsSaveFailed(!setStatisticsMode(mode))}

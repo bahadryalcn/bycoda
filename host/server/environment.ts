@@ -340,6 +340,8 @@ export function createEnvironmentRuntime(
         "attachments.ownership.v1",
         "attachments.read",
         "attachments.binary.v1",
+        // `files.readGrant`, and `attachments.readGrant` by transcript path.
+        "files.binary.v1",
         "sessions.draft",
         "sessions.plan",
         "sessions.shell",
@@ -490,6 +492,7 @@ export function createEnvironmentRuntime(
         "dev.servers",
         "dev.servers.private-access",
         "dev.servers.tunnel.v1",
+        "dev.servers.tunnel.v2",
         "voice.realtime.v1",
         "voice.realtime.v2",
         "voice.realtime.relay.v1",

@@ -282,3 +282,34 @@ it("windows archived projects and filters by an updated project label", async ()
   expect(group.textContent).toContain("Renamed archive");
   expect(group.textContent).toContain("project-188");
 });
+
+// The app answers `false` for a cancelled worktree question and for a failure it already reported.
+it("returns Delete to rest when the conversation was not deleted", async () => {
+  const remove = vi.fn().mockResolvedValue(false);
+  const sessions = [
+    {
+      id: "s1",
+      cwd: "/work/app",
+      title: "Kept",
+      harness: "codex" as const,
+      model: "m",
+      runtimeMode: "supervised" as const,
+      createdAt: 1,
+      updatedAt: 1,
+      archived: true,
+    },
+  ];
+  await act(async () =>
+    root.render(createElement(ArchivePage, { ...baseProps, sessions, onDeleteSession: remove })),
+  );
+  await act(async () => button("Delete")!.click());
+  // A press right after the question appears is ignored on purpose.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 350));
+  });
+  await act(async () => button("Confirm delete")!.click());
+  expect(remove).toHaveBeenCalledWith("s1");
+  expect(container.textContent).not.toContain("Delete failed");
+  expect(container.textContent).not.toContain("Confirm delete");
+  expect(button("Delete")).toBeDefined();
+});

@@ -43,7 +43,8 @@ export function ConversationDisplaySettings({ appearance: a }: { appearance: App
     });
   const saveMode = (next: StreamingTextMode) =>
     commit("streaming-text-mode", {
-      write: () => saveAgentDefaultConfirmed("streamingTextMode", next),
+      // The row reports the failure; a toast would say it a second time.
+      write: () => saveAgentDefaultConfirmed("streamingTextMode", next, { silent: true }),
       verify: () => loadStreamingTextMode() === next,
     });
   const [transcriptLayout, setTranscriptLayout] = useStoredPreferenceState(

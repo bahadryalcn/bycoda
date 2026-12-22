@@ -209,4 +209,23 @@ it("keeps the notice visible when dismissing it fails", async () => {
   await expectErrorDetails(container, "Could not dismiss the notice.", "Disk full");
   expect(container.textContent).toContain("Saved folder permissions could not be read");
   expect(dismissButton()).toBeDefined();
+  // Retry repeats the dismissal that failed, not a status read.
+  const retry = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent?.trim() === "Retry",
+  )!;
+  await act(async () => retry.click());
+  expect(dismissFileAccessRecovery).toHaveBeenCalledTimes(2);
+  expect(container.textContent).not.toContain("Saved folder permissions could not be read");
+  expect(container.textContent).not.toContain("Could not dismiss the notice.");
+});
+
+it("keeps a failed status read and its Retry when a notice is dismissed", async () => {
+  vi.mocked(getFileAccessRecoveries).mockResolvedValueOnce([
+    { id: "r3", kind: "mode", quarantine: "C:/data/access-mode.json.corrupt-3" },
+  ]);
+  await act(async () => root.render(createElement(FileAccessSettings)));
+  vi.mocked(getFileAccessMode).mockRejectedValueOnce(new Error("Status read failed"));
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  await act(async () => dismissButton().click());
+  await expectErrorDetails(container, "Could not read file access status.", "Status read failed");
 });

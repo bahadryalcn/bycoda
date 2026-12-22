@@ -341,9 +341,8 @@ export function ArchivePage({
             onArchiveSession={onArchiveSession}
             onDeleteSession={onDeleteSession}
             run={run}
-            clearError={clearError}
+
             pending={pending}
-            errors={errors}
           />
         </TabPanel>
       </Tabs>

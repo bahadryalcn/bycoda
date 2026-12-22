@@ -27,8 +27,10 @@ import { FileActionError } from "../../files/public/FileActionError";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
 import {
   isHostDevelopmentUrl,
+  isRemoteServerLink,
   openWorkspaceUrl,
   useDevelopmentLinkMachine,
+  ServerLinkMenu,
 } from "../../connections/public/workspaceUrls";
 import { UserLinkIcon } from "./UserLinkIcon";
 import { TranscriptSessionId } from "./TranscriptSessionId";
@@ -210,6 +212,7 @@ function GenericLinkPreview({ link, cwd }: { link: UserLink; cwd?: string }) {
   const [metadata, setMetadata] = useState<LinkPreviewMetadata | null>(null);
   const [faviconFailed, setFaviconFailed] = useState(false);
   const [openError, setOpenError] = useState<string>();
+  const [serverMenu, setServerMenu] = useState<{ x: number; y: number }>();
   const sessionId = useContext(TranscriptSessionId);
   const development = isHostDevelopmentUrl(link.url);
   const machine = useDevelopmentLinkMachine(cwd, link.url);
@@ -246,14 +249,18 @@ function GenericLinkPreview({ link, cwd }: { link: UserLink; cwd?: string }) {
     restTimer.current = null;
   };
 
-  const open = (event: MouseEvent<HTMLAnchorElement>) => {
-    event.stopPropagation();
-    if (!development || !cwd || event.defaultPrevented) return;
-    event.preventDefault();
+  const openDevelopmentLink = () => {
+    if (!cwd) return;
     setOpenError(undefined);
     void openWorkspaceUrl(cwd, link.url, sessionId).catch((error: unknown) => {
       setOpenError(presentRemoteError(error, { explicit: true }));
     });
+  };
+  const open = (event: MouseEvent<HTMLAnchorElement>) => {
+    event.stopPropagation();
+    if (!development || !cwd || event.defaultPrevented) return;
+    event.preventDefault();
+    openDevelopmentLink();
   };
 
   const title = machine
@@ -272,6 +279,12 @@ function GenericLinkPreview({ link, cwd }: { link: UserLink; cwd?: string }) {
           "group mx-0.5 inline-flex h-5.5 max-w-full items-center gap-1.5 ps-1.5 pe-2 align-[1px] text-(--transcript-ink-emphasis) no-underline",
         )}
         onClick={open}
+        onContextMenu={(event) => {
+          if (!isRemoteServerLink(cwd, link.url)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          setServerMenu({ x: event.clientX, y: event.clientY });
+        }}
         onPointerEnter={(event) => {
           if (event.pointerType === "touch" || development || requested.current) return;
           cancelRest();
@@ -324,6 +337,16 @@ function GenericLinkPreview({ link, cwd }: { link: UserLink; cwd?: string }) {
       {preview}
       {openError ? (
         <FileActionError details={openError} onDismiss={() => setOpenError(undefined)} />
+      ) : null}
+      {serverMenu && cwd ? (
+        <ServerLinkMenu
+          {...serverMenu}
+          cwd={cwd}
+          href={link.url}
+          onOpen={openDevelopmentLink}
+          onError={setOpenError}
+          onClose={() => setServerMenu(undefined)}
+        />
       ) : null}
     </>
   );

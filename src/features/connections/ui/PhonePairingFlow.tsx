@@ -212,9 +212,6 @@ export function PhonePairingFlow({
   // computer's tailnet address only). The public choice is the Host's live public tunnel.
   const lanCopy = {
     label: t("Local network access"),
-    setup: t(
-      "Your phone connects while it is on the same Wi-Fi as this computer. Pairing and workspace data are encrypted.",
-    ),
     unavailable: t(
       "Local network access is unavailable. Check your computer's network and firewall, then try again.",
     ),
@@ -229,9 +226,6 @@ export function PhonePairingFlow({
       : mode === "tailscale"
         ? {
             label: t("Tailscale (private) access"),
-            setup: t(
-              "Your phone connects from anywhere through your Tailscale network. Only devices in it can reach this computer, never the public internet.",
-            ),
             unavailable: t(
               "Tailscale is not connected on this computer. Install Tailscale and sign in on this computer and your phone, then check again.",
             ),
@@ -321,7 +315,8 @@ export function PhonePairingFlow({
         key={state.machine.id}
         machine={state.machine}
         mode={mode}
-        qr={state.stage === "qr"}
+        // A code, or the public warning, says it already.
+        hideDescription={state.stage === "qr" || (mode === "public" && state.stage === "access")}
         onMode={onMode}
       />
 
@@ -350,14 +345,10 @@ export function PhonePairingFlow({
           ) : (
             <>
               {/* The network hint above already explains a bare failure; the Host reason adds to it. */}
-              {state.access.reason || !(mode === "lan" && networkHint) ? (
-                <InlineMessage tone="info">
-                  {state.access.reason
-                    ? state.access.reason
-                    : state.access.state === "setup-required"
-                      ? copy.setup
-                      : copy.unavailable}
-                </InlineMessage>
+              {/* A network not yet turned on is described by the choice above. */}
+              {state.access.reason ||
+              (state.access.state !== "setup-required" && !(mode === "lan" && networkHint)) ? (
+                <InlineMessage tone="info">{state.access.reason || copy.unavailable}</InlineMessage>
               ) : null}
               {addresses.length > 1 ? (
                 <SearchableSelect

@@ -267,9 +267,16 @@ test("adds the marked image and preserved comment to the originating conversatio
 }) => {
   await page.setViewportSize({ width: 480, height: 980 });
   await ready(page);
+  // The preview's own URL is revoked when marking starts, so keep a copy of the picture.
   const source = await page
     .getByRole("img", { name: "Current device screen", exact: true })
-    .getAttribute("src");
+    .evaluate((image: HTMLImageElement) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      canvas.getContext("2d")!.drawImage(image, 0, 0);
+      return canvas.toDataURL("image/png");
+    });
   await page.getByRole("button", { name: "Mark device screen", exact: true }).click();
   await draw(page, { x: 0.15, y: 0.25 }, { x: 0.6, y: 0.45 });
   await page.getByRole("button", { name: "Annotation note", exact: true }).click();

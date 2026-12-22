@@ -198,9 +198,10 @@ export function ProjectNotificationSettings({
       aria-label={t("Project notifications")}
       className="project-notification-settings @container/notifications"
     >
-      <div className="settings-collection-header">
+      {/* Sits on the same inset and heading size as the settings groups above it. */}
+      <div className="settings-collection-header px-(--ui-row-inset-inline)">
         <div className="flex items-center gap-2">
-          <Heading size="item" level={2}>
+          <Heading size="page" level={3}>
             {t("Project notifications")}
           </Heading>
           <InfoPopover label={t("About project notifications")}>
@@ -334,7 +335,7 @@ export function ProjectNotificationSettings({
                   size="inline"
                   kind="filtered"
                   description={t("No projects found")}
-                  resetLabel={t("Clear search")}
+                  resetLabel={scope === "all" ? t("Clear search") : t("Clear search and filters")}
                   onReset={() => {
                     setQuery("");
                     setScope("all");
@@ -447,7 +448,11 @@ export function ProjectNotificationSettings({
                                 ? t("Muted")
                                 : enabledCount === categories.length
                                   ? t("All")
-                                  : t("{p0} categories", { p0: enabledCount })}
+                                  : enabledCount === 0
+                                    ? t("None")
+                                    : enabledCount === 1
+                                      ? t("1 category")
+                                      : t("{p0} categories", { p0: enabledCount })}
                             </Text>
                           </div>
                         </Button>

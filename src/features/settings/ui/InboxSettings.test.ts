@@ -450,3 +450,21 @@ it("keeps Linear team refresh local, preserves results while pending, and explai
   expect(refresh.getAttribute("aria-busy")).not.toBe("true");
   expect(container.textContent).toContain("No teams available. Refresh teams to try again.");
 });
+
+it("does not show a failed Linear team read as an empty list", async () => {
+  let fail = true;
+  vi.mocked(invoke).mockImplementation(async (command) => {
+    if (command === "linear_status") return { connected: true };
+    if (command === "linear_list_teams") {
+      if (fail) throw new Error("Host unavailable");
+      return [{ id: "engineering", key: "ENG", name: "Engineering" }];
+    }
+    throw new Error(`Unexpected command: ${command}`);
+  });
+  await act(async () => root.render(createElement(LinearSettings)));
+  expect(container.textContent).toContain("The inbox request did not complete.");
+  expect(container.textContent).not.toContain("No teams available");
+  fail = false;
+  await click("Retry");
+  expect(container.textContent).toContain("Engineering");
+});

@@ -379,6 +379,10 @@ export function UpdateRow({ onOpenWhatsNew }: { onOpenWhatsNew: (version: string
   const [flowBusy, setFlowBusy] = useState(false);
   const busy = flowBusy || snapshot.phase === "checking" || snapshot.phase === "downloading";
   const hasUpdate = snapshot.phase === "available";
+  const installing = snapshot.phase === "downloading";
+  // A failed install keeps the version it tried to install; a failed check has none.
+  const installFailed = snapshot.phase === "error" && snapshot.availableVersion != null;
+  const versionKnown = snapshot.currentVersion !== "…";
 
   const onClick = async () => {
     if (busy) return;
@@ -417,7 +421,9 @@ export function UpdateRow({ onOpenWhatsNew }: { onOpenWhatsNew: (version: string
           : snapshot.phase === "current"
             ? t("You're on the latest version.")
             : snapshot.phase === "error"
-              ? t("Update check failed.")
+              ? installFailed
+                ? t("Couldn't install the update.")
+                : t("Update check failed.")
               : null;
 
   const showStatusFeedback =
@@ -432,10 +438,12 @@ export function UpdateRow({ onOpenWhatsNew }: { onOpenWhatsNew: (version: string
         label={
           <span className="flex min-w-0 flex-wrap items-baseline gap-2">
             {t("Version")}
-            {snapshot.currentVersion === "…" ? (
-              <Skeleton inline width="4rem" label={t("Loading…")} />
-            ) : (
+            {versionKnown ? (
               <Code>{snapshot.currentVersion}</Code>
+            ) : metadataError ? (
+              <span>{t("Unknown")}</span>
+            ) : (
+              <Skeleton inline width="4rem" label={t("Loading…")} />
             )}
           </span>
         }
@@ -464,13 +472,7 @@ export function UpdateRow({ onOpenWhatsNew }: { onOpenWhatsNew: (version: string
                           ? "warning"
                           : snapshot.phase === "current"
                             ? "success"
-                            : "loading"
-                  }
-                  immediate={snapshot.phase === "downloading"}
-                  action={
-                    snapshot.phase === "error" && updatesEnabled !== false
-                      ? { label: t("Retry"), onClick: () => void onClick() }
-                      : undefined
+                            : "info"
                   }
                   details={
                     snapshot.phase === "error" && updatesEnabled !== false && snapshot.error
@@ -481,10 +483,10 @@ export function UpdateRow({ onOpenWhatsNew }: { onOpenWhatsNew: (version: string
                   {status}
                 </SettingsFeedback>
               ) : null}
-              {snapshot.phase === "downloading" ? (
+              {installing ? (
                 <Progress
                   compact
-                  label={t("Downloading…")}
+                  aria-label={t("Downloading…")}
                   value={snapshot.progress ?? undefined}
                   max={100}
                 />
@@ -498,8 +500,12 @@ export function UpdateRow({ onOpenWhatsNew }: { onOpenWhatsNew: (version: string
           className="shrink-0"
           startIcon={<Sparkles strokeWidth={1.5} aria-hidden />}
           onClick={() => onOpenWhatsNew(snapshot.currentVersion)}
-          disabled={snapshot.currentVersion === "…"}
-          disabledReason={t("Wait for the version to load.")}
+          disabled={!versionKnown}
+          disabledReason={
+            metadataError
+              ? t("Could not read update information.")
+              : t("Wait for the version to load.")
+          }
         >
           {t("What's new")}
         </Button>
@@ -509,9 +515,7 @@ export function UpdateRow({ onOpenWhatsNew }: { onOpenWhatsNew: (version: string
             className="shrink-0"
             stableWidth
             onClick={() => void onClick()}
-            disabled={
-              busy || metadataError || snapshot.currentVersion === "…" || updatesEnabled !== true
-            }
+            disabled={busy || metadataError || !versionKnown || updatesEnabled !== true}
             disabledReason={
               busy
                 ? t("Wait for the current operation to finish")
@@ -522,14 +526,14 @@ export function UpdateRow({ onOpenWhatsNew }: { onOpenWhatsNew: (version: string
             loading={snapshot.phase === "checking"}
             loadingLabel={snapshot.phase === "checking" ? t("Checking for updates…") : undefined}
             startIcon={
-              hasUpdate ? (
+              hasUpdate || installing ? (
                 <ArrowDownCircle strokeWidth={1.5} aria-hidden />
               ) : (
                 <RefreshCw strokeWidth={1.5} aria-hidden />
               )
             }
           >
-            {hasUpdate ? t("Install and restart") : t("Check for updates")}
+            {hasUpdate || installing ? t("Install and restart") : t("Check for updates")}
           </Button>
         )}
       </Row>

@@ -60,7 +60,7 @@ export function ProviderDetailHeader({
     </header>
   );
 }
-/** Detail below the line: why an update failed, or what a finished one left unverified. */
+/** Detail below the line: why an update stopped, or what a finished one left unverified. */
 function updateNotice(
   harness: HarnessId,
   state: HarnessUpdateRun,
@@ -68,7 +68,12 @@ function updateNotice(
 ): { state: "error" | "warning"; text: string; detail?: string } | null {
   if (state.status === "failed") {
     const { headline, detail } = describeHarnessUpdateFailure(harness, state.failure);
-    return { state: "error", text: headline, detail };
+    // The user's own Cancel is not an error.
+    return {
+      state: state.failure.kind === "cancelled" ? "warning" : "error",
+      text: headline,
+      detail,
+    };
   }
   if (state.status !== "updated" || check?.status === "behind") return null;
   if (state.catalogRefresh === "failed") {
@@ -171,7 +176,7 @@ export function ProviderStatusGroup({
       <div className="provider-cli-status-line">
         {version ? (
           <Code size="caption" tone="secondary" className="tabular-nums">
-            {version}
+            {updateOffered ? `${version} → ${check.latest}` : version}
           </Code>
         ) : null}
         {unknown === "checking" ? (
@@ -205,14 +210,14 @@ export function ProviderStatusGroup({
               loadingLabel={t("Updating…")}
               tooltip={t("Update {p0} to {p1}", { p0: title, p1: check.latest })}
             >
-              {t("Update")}
+              {run.status === "failed" ? t("Retry") : t("Update")}
             </Button>
           ) : updating ? (
             <LoadingText size="caption" tone="secondary" delay={false}>
               {t("Updating…")}
             </LoadingText>
           ) : null}
-          {updating ? (
+          {run.status === "updating" && !run.verifying ? (
             <Button
               size="sm"
               variant="ghost"
@@ -223,14 +228,16 @@ export function ProviderStatusGroup({
               <X className="icon-sm" aria-hidden />
             </Button>
           ) : !notFound && !unknown && canCheck ? (
+            // Stays, disabled, while a finished updater is verified so the row does not shift.
             <Button
               size="sm"
               variant="ghost"
               iconOnly
               label={checkLabel}
               tooltip={checkLabel}
-              loading={busy}
-              disabled={busy}
+              loading={rowChecking}
+              disabled={busy || updating}
+              disabledReason={t("Wait for the current action to finish.")}
               onClick={onCheck}
             >
               <RefreshCw className="icon-sm" aria-hidden />

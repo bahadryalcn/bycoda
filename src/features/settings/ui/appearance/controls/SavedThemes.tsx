@@ -133,7 +133,7 @@ export function SavedThemes({
       }),
       confirmLabel: t("Delete"),
       onConfirm: () => {
-        if (!deleteTheme(theme.id)) throw new Error(t("Could not save the theme."));
+        if (!deleteTheme(theme.id)) throw new Error(t("Could not delete the theme."));
       },
     }).catch((error: unknown) => console.error(error));
   const pick = (theme: SavedTheme, action: SavedThemeAction) => {

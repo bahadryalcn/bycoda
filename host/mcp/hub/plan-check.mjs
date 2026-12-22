@@ -103,6 +103,34 @@ function getProgramMcpInfo(checker, file) {
 
 const IMPLICIT_ANY_CODES = new Set([7005, 7006, 7031, 7034]);
 
+const NULLISH_CODES = new Set([2531, 2532, 2533, 18047, 18048, 18049]);
+// `const totals = {}` makes Object.entries(totals) unknown although the JavaScript is valid.
+const UNKNOWN_CODES = new Set([2571, 18046]);
+const isUnknownValue = (diagnostic) =>
+  UNKNOWN_CODES.has(diagnostic.code) ||
+  ((diagnostic.code === 2322 || diagnostic.code === 2345) &&
+    // An empty array in an object literal, `{odd: []}`, is typed never[] and rejects every push.
+    /^(Type|Argument of type) ('unknown' is not assignable|.* to (parameter of )?type 'never'\.)/.test(
+      ts.flattenDiagnosticMessageText(diagnostic.messageText, " "),
+    ));
+
+// Reading a property of a missing value throws at run time, so it may be left to the program.
+// Arithmetic on one yields NaN without any error and stays a compile error.
+function isNullishAccess(diagnostic, file) {
+  if (typeof diagnostic.start !== "number") return false;
+  const token = findTokenAtPosition(file, diagnostic.start);
+  for (let node = token; node && node.getStart(file) === diagnostic.start; node = node.parent) {
+    if (node.end !== diagnostic.start + diagnostic.length) continue;
+    const parent = node.parent;
+    return (
+      !!parent &&
+      (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) &&
+      parent.expression === node
+    );
+  }
+  return false;
+}
+
 function isLocalObjectIndexedDiagnostic(diagnostic, checker, file, fragmentStart, mcpInfo) {
   if (typeof diagnostic.start !== "number") return false;
   const token = findTokenAtPosition(file, diagnostic.start);
@@ -345,6 +373,9 @@ function diagnosticHint(diagnostic, program, file, isProgram, semantic) {
     if (mcpInfo && receiverType === mcpInfo.mcpType && mcpInfo.aliases.length) {
       return `Declared read methods: ${mcpInfo.aliases.join(", ")}.`;
     }
+    // A shape check such as Array.isArray(rows) ? rows : rows.items leaves nothing for the other branch.
+    if (mcpInfo && receiverType.flags & ts.TypeFlags.Never)
+      return "The rows are already an array of every page. Remove the shape check.";
     if (checker.isArrayType(receiverType) && mcpInfo?.returnTypes.has(receiverType)) {
       const [elem] = checker.getTypeArguments(receiverType);
       if (
@@ -378,7 +409,8 @@ export function checkTransform(code, types, where, stateType, isProgram, allowIm
     fragments.push({ name, start: source.length, end: source.length + body.length });
     source += body + "\n);";
   }
-  const result = "type Result = string | number | boolean | Record<string, unknown> | object[];\n";
+  const result =
+    "type Result = string | number | boolean | Record<string, unknown> | object[] | (string | number | boolean | null | undefined)[];\n";
   append("where", "const predicate: (row: Row) => unknown", where);
   append(
     isProgram ? "program" : stateType ? "reduce" : "transform",
@@ -428,7 +460,8 @@ export function checkTransform(code, types, where, stateType, isProgram, allowIm
     const checker = program.getTypeChecker();
     const mcpInfo = getProgramMcpInfo(checker, file);
     semantic = rawSemantic.filter((d) => {
-      if (IMPLICIT_ANY_CODES.has(d.code)) return false;
+      if (IMPLICIT_ANY_CODES.has(d.code) || isUnknownValue(d)) return false;
+      if (NULLISH_CODES.has(d.code)) return !isNullishAccess(d, file);
       if (d.code === 7053)
         return !isLocalObjectIndexedDiagnostic(d, checker, file, programFragment.start, mcpInfo);
       return true;

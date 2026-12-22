@@ -184,7 +184,7 @@ export function AccountNotifications() {
   };
   return (
     <Group
-      title={t("Notifications")}
+      title={t("Account")}
       description={t(
         "Sign-ins from a new device always notify you, so they cannot be switched off.",
       )}

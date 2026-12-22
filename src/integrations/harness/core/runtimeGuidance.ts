@@ -116,7 +116,7 @@ function claudeDeferredHint(
         : "";
   if (!server) return "";
   if (role !== "owner") return `ToolSearch: mcp__${server}__conversation_tools_search, _call.`;
-  return `Load via ToolSearch: mcp__${server}__conversation_tools_search, mcp__${server}__conversation_tools_call.`;
+  return `ToolSearch: mcp__${server}__conversation_tools_search, mcp__${server}__conversation_tools_call.`;
 }
 
 /** One capability-discovery contract for desktop and headless turns. */

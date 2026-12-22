@@ -344,9 +344,11 @@ export function ProvidersPage({
   const entries = orderedHarnesses.map(entryFor);
 
   // Update summary for the whole page; each provider's own state lives in its Status group.
-  const pendingUpdates = pendingHarnessUpdates(checks ?? []).filter(
+  const behindUpdates = pendingHarnessUpdates(checks ?? []);
+  const pendingUpdates = behindUpdates.filter(
     (update) => runs[update.harness]?.status !== "updating",
   );
+  const updating = Object.values(runs).some((run) => run.status === "updating");
   const attention = checks
     ? checks.filter(
         (check) => check.status !== "current" || runs[check.harness]?.status === "failed",
@@ -370,19 +372,21 @@ export function ProvidersPage({
     ) : null;
   const updatesSummary = checking
     ? t("Checking installed CLIs…")
-    : checks === null
-      ? t("Not checked yet")
-      : checks.length === 0
-        ? t("None of the CLIs with a release feed are installed.")
-        : pendingUpdates.length > 0 && pendingUpdates.length <= 3
-          ? t("Update available: {p0}", {
-              p0: pendingUpdates.map((update) => HARNESS_TITLE[update.harness]).join(", "),
-            })
-          : attention > 0
-            ? attention === 1
-              ? t("1 CLI needs attention")
-              : t("{p0} CLIs need attention", { p0: attention })
-            : t("Up to date");
+    : updating
+      ? t("Updating…")
+      : checks === null
+        ? t("Not checked yet")
+        : checks.length === 0
+          ? t("None of the CLIs with a release feed are installed.")
+          : pendingUpdates.length > 0 && pendingUpdates.length <= 3
+            ? t("Update available: {p0}", {
+                p0: pendingUpdates.map((update) => HARNESS_TITLE[update.harness]).join(", "),
+              })
+            : attention > 0
+              ? attention === 1
+                ? t("1 CLI needs attention")
+                : t("{p0} CLIs need attention", { p0: attention })
+              : t("Up to date");
 
   // A tab holding unsaved changes carries a dot, so switching tabs never hides them.
   const dirtyTabs = new Set<ProvidersTab>(
@@ -471,18 +475,22 @@ export function ProvidersPage({
                     >
                       {t("Check all")}
                     </Button>
-                    {pendingUpdates.length ? (
+                    {/* Stays, disabled, while the last updates run so Check all does not jump. */}
+                    {behindUpdates.length ? (
                       <Button
                         size="sm"
                         stableWidth
-                        disabled={checking}
+                        disabled={checking || pendingUpdates.length === 0}
+                        disabledReason={t("Wait for the current action to finish.")}
                         onClick={() => {
                           for (const update of pendingUpdates) void runHarnessUpdate(update);
                         }}
                         variant="primary"
                         startIcon={<ArrowDownCircle aria-hidden />}
                       >
-                        {t("Update all ({p0})", { p0: pendingUpdates.length })}
+                        {t("Update all ({p0})", {
+                          p0: pendingUpdates.length || behindUpdates.length,
+                        })}
                       </Button>
                     ) : null}
                   </div>

@@ -22,9 +22,23 @@ export class DesktopRelayPreDeliveryError extends Error {
   }
 }
 
-export function isDesktopRelayPreDeliveryError(error: unknown): boolean {
-  return error instanceof DesktopRelayPreDeliveryError;
+/** The desktop took the request and answered it with this error, so nothing is still running. */
+export class DesktopRelayAnswerError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "DesktopRelayAnswerError";
+  }
 }
+
+/** True when a failed request cannot still take effect. A timeout or a lost desktop is unknown. */
+export function isDesktopRelayOutcomeKnown(error: unknown): boolean {
+  return (
+    error instanceof DesktopRelayPreDeliveryError ||
+    error instanceof DesktopRelayAnswerError ||
+    (error instanceof VoiceToolError && error.code === "DESKTOP_RELAY_BUSY")
+  );
+}
+
 /** A capture that took longer than this end to end is reported with where the time went. */
 const SLOW_CAPTURE_MS = 1_000;
 
@@ -711,7 +725,7 @@ export class ConversationDesktopRelay {
       entry.reject(
         new VoiceToolError("DESKTOP_RELAY_BUSY", error.slice(BUSY_PREFIX.length).trim(), true),
       );
-    else if (error) entry.reject(new Error(error));
+    else if (error) entry.reject(new DesktopRelayAnswerError(error));
     else entry.resolve(value, owner);
     return { accepted: true };
   }

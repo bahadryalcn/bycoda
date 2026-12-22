@@ -8,6 +8,7 @@
    columns so the palettes always share one line; a narrow row stacks them. */
 .diff-swatches {
   display: grid;
+  inline-size: min(100%, 32rem);
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
 }
@@ -18,6 +19,7 @@
 }
 .diff-swatch-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   justify-items: stretch;
   gap: 2px;

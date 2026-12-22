@@ -194,6 +194,8 @@ textarea.control {
     opacity: 0;
     transition: opacity var(--duration-fast) var(--ease-standard);
   }
+  /* A body value sits among read-only values, so its pencil stays visible to say it can change. */
+  .root[data-variant="body"] .pencil,
   .display:hover ~ .frame .pencil,
   .display:focus-visible ~ .frame .pencil,
   .pencil:hover {

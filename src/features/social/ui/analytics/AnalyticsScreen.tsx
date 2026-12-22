@@ -348,8 +348,8 @@ export function AnalyticsScreen({
           <Button
             variant="ghost"
             size="sm"
-            loading={fetching}
-            disabled={shellState.unreachable}
+            loading={refreshing}
+            disabled={loadingInitial || shellState.unreachable}
             disabledReason={
               shellState.unreachable ? t("Could not reach this computer.") : undefined
             }

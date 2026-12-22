@@ -133,7 +133,8 @@ export function SetLockPasswordDialog({ mode, onClose, onDone }: Props) {
       size="sm"
       fitViewport
       // The running change cannot be cancelled, so the dialog stays until it finishes.
-      onClose={busy ? () => {} : onClose}
+      closeDisabled={busy}
+      onClose={onClose}
       footer={
         <ModalActions>
           <Button type="button" size="sm" onClick={onClose} variant="ghost" disabled={busy}>

@@ -372,8 +372,12 @@ export function TranslationResultDialog({
         <footer {...surfaceAttributes({ frame: "pane", edge: "top" }, styles.footer)}>
           <Text size="caption" tone="secondary" leading="inherit">
             <span className={styles.status} role="status">
-              {pending ? <Spinner size="xs" /> : null}
-              {pending ? (reprompt ? t("Rewriting…") : t("Translating…")) : null}
+              {pending && result ? <Spinner size="xs" /> : null}
+              {pending ? (
+                <span className={result ? undefined : "sr-only"}>
+                  {reprompt ? t("Rewriting…") : t("Translating…")}
+                </span>
+              ) : null}
               {/* The count appears once a wait is noticeable; "0s" beside the spinner is noise. */}
               {pending && elapsed >= 2 ? (
                 <Text

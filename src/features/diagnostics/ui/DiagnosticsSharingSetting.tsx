@@ -3,14 +3,14 @@ import { DIAGNOSTIC_RETENTION_DAYS } from "@bycoda/account-contracts";
 import { t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
-import { Select } from "../../../shared/ui/Select";
+
 import { Row, SettingsFeedback } from "../../../shared/ui/settings";
 import { TextField } from "../../../shared/ui/TextField";
+import { SharingModeControl } from "../../data-sharing";
 import {
   getDiagnosticsMode,
   setDiagnosticsMode,
   subscribeDiagnosticsConsent,
-  type DiagnosticsMode,
 } from "../model/diagnosticsConsent";
 import type { DiagnosticSendStatus } from "../model/diagnosticsReport";
 import { sendDiagnosticLogs } from "../model/diagnosticsService";
@@ -84,16 +84,10 @@ export function DiagnosticsSharingSetting() {
         ) : undefined
       }
     >
-      <Select
-        hideLabel
+      <SharingModeControl
         label={t("Share diagnostic logs")}
         value={mode}
-        onValueChange={(value) => setSaveFailed(!setDiagnosticsMode(value as DiagnosticsMode))}
-        options={[
-          { value: "off", label: t("Do not send") },
-          { value: "ask", label: t("Ask every time") },
-          { value: "auto", label: t("Send every time") },
-        ]}
+        change={(next) => setSaveFailed(!setDiagnosticsMode(next))}
       />
       <Button
         variant="secondary"

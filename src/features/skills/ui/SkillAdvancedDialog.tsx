@@ -113,7 +113,7 @@ export function SkillAdvancedDialog({ cwd, onClose }: { cwd: string; onClose: ()
             details={errorText(homeQuery.error)}
             retry={{ onRetry: () => void homeQuery.refetch() }}
           >
-            {t("Could not open the folder.")}
+            {t("Could not find your home folder.")}
           </InlineError>
         ) : null}
         {error ? (

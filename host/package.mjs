@@ -329,6 +329,8 @@ for (const target of targets) {
     join(folder, "workspace-cleanup-worker.mjs"),
   );
   await copyFile("host/provider-guard.mjs", join(folder, "provider-guard.mjs"));
+  if (target.startsWith("darwin-"))
+    await copyFile("host/service/macos-launch.sh", join(folder, "macos-launch.sh"));
   // Interactive project terminals need the native PTY binding for this target.
   await copyHostPty({ target, folder, cache });
   if (windows)

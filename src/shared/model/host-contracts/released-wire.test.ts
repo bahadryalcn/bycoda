@@ -14,6 +14,10 @@ import released from "./generated/released-results.json";
  * `node scripts/checks/check-host-contracts.mjs --freeze-released <revision>`.
  */
 const approved: { method: string; reason: string }[] = [
+  ...["Check", "Open", "Read", "Write", "Close"].map((operation) => ({
+    method: "devServers.bridge" + operation,
+    reason: "Retired desktop-only stream RPC. Installed phones use the v1 WebSocket tunnel.",
+  })),
   {
     method: "models.list",
     reason:

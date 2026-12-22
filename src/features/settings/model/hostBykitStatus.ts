@@ -20,6 +20,8 @@ export interface HostBykitStatus {
   checking?: boolean;
   updating?: boolean;
   updateError?: string | null;
+  /** Which operation `updateError` came from. Absent on older Hosts. */
+  updateErrorOperation?: "check" | "install" | null;
   checkedAt?: number | null;
 }
 
@@ -103,6 +105,11 @@ export function parseHostBykitStatus(value: unknown): HostBykitStatus | null {
     ...(typeof raw.checking === "boolean" ? { checking: raw.checking } : {}),
     ...(typeof raw.updating === "boolean" ? { updating: raw.updating } : {}),
     ...(updateError !== undefined ? { updateError } : {}),
+    ...(raw.updateErrorOperation === "check" ||
+    raw.updateErrorOperation === "install" ||
+    raw.updateErrorOperation === null
+      ? { updateErrorOperation: raw.updateErrorOperation }
+      : {}),
     ...(checkedAt !== undefined ? { checkedAt } : {}),
   };
 }

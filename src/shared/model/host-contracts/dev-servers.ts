@@ -112,33 +112,24 @@ export const DevServersOpenExternalParamsSchema = DevServersTargetParamsSchema.e
   port,
   address: z.string().optional(),
 });
-export const DevServersBridgeEndpointParamsSchema = DevServersTargetParamsSchema.extend({
-  port,
-  address: z.string(),
-});
-export const DevServersBridgeStreamParamsSchema = z.strictObject({
-  ...project,
-  streamId: z.string(),
-});
-export const DEV_SERVER_BRIDGE_CHUNK_BYTES = 256 * 1024;
-// Size, encoding and actual decoded-byte bounds belong to DevServerAccess.
-const bridgeData = z.string();
-export const DevServersBridgeWriteParamsSchema = DevServersBridgeStreamParamsSchema.extend({
-  data: bridgeData,
-});
-export const DevServersBridgeCheckResultSchema = DevServerEndpointSchema.extend({
-  connectAddress: z.string(),
-});
-export const DevServersBridgeOpenResultSchema = z.strictObject({ streamId: z.string() });
-export const DevServersBridgeReadResultSchema = z.strictObject({
-  data: bridgeData,
-  ended: z.boolean(),
-  error: z.string().optional(),
-});
-export const DevServersBridgeWriteResultSchema = z.strictObject({
-  written: SafeCounterSchema.max(DEV_SERVER_BRIDGE_CHUNK_BYTES),
-});
-export const DevServersBridgeCloseResultSchema = z.strictObject({ closed: z.literal(true) });
+export const LinkTargetParamsSchema = z.strictObject({ url: z.string() });
+export const LinkTargetSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("tunnel"),
+    port,
+    address: z.string().optional(),
+    tls: z.boolean(),
+    listening: z.boolean(),
+  }),
+  z.strictObject({ kind: z.literal("external") }),
+  z.strictObject({
+    kind: z.literal("blocked"),
+    reason: z.enum(["own-port", "disabled", "invalid"]),
+  }),
+]);
+export const TunnelAccessSchema = z.strictObject({ enabled: z.boolean() });
+export type LinkTarget = z.infer<typeof LinkTargetSchema>;
+export type TunnelAccess = z.infer<typeof TunnelAccessSchema>;
 
 export type HostDevServer = z.infer<typeof HostDevServerSchema>;
 export type DevServersListResult = z.infer<typeof DevServersListResultSchema>;
@@ -147,10 +138,3 @@ export type DevServersStartResult = z.infer<typeof DevServersStartResultSchema>;
 export type DevServersStopResult = z.infer<typeof DevServersStopResultSchema>;
 export type DevServersLogsResult = z.infer<typeof DevServersLogsResultSchema>;
 export type DevServerWorkspaceLease = z.infer<typeof DevServerWorkspaceLeaseSchema>;
-export type DevServersBridgeResult = z.infer<
-  | typeof DevServersBridgeCheckResultSchema
-  | typeof DevServersBridgeOpenResultSchema
-  | typeof DevServersBridgeReadResultSchema
-  | typeof DevServersBridgeWriteResultSchema
-  | typeof DevServersBridgeCloseResultSchema
->;

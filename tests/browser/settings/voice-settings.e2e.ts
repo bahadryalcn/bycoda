@@ -100,17 +100,15 @@ for (const { theme, width } of [
       )
       .toBe(true);
     await capture("notices");
-    await reply.getByRole("button", { name: "Voice reply: Automatic" }).click();
-    await page.getByRole("option", { name: "Never", exact: true }).click();
-    await expect(reply.getByRole("button", { name: "Voice reply: Never" })).toBeVisible();
+    await reply.getByRole("radio", { name: "Never", exact: true }).click();
+    await expect(reply.getByRole("radio", { name: "Never", exact: true })).toBeChecked();
     await expect(notices).toHaveCount(0);
     await expect
       .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("bycoda.voice")!).replyMode))
       .toBe("silent");
     await capture("reply-mode");
-    await reply.getByRole("button", { name: "Voice reply: Never" }).click();
-    await page.getByRole("option", { name: "Always", exact: true }).click();
-    await expect(reply.getByRole("button", { name: "Voice reply: Always" })).toBeVisible();
+    await reply.getByRole("radio", { name: "Always", exact: true }).click();
+    await expect(reply.getByRole("radio", { name: "Always", exact: true })).toBeChecked();
     await assertVoiceRows(region);
     // The Assistant owns identity: Voice settings has no persona, style dialog or appearance fold.
     await expect(region.locator('[data-setting-id="voice-persona"]')).toHaveCount(0);

@@ -4,8 +4,8 @@ import { observeVisible } from "./observeVisible";
 const HIDDEN_ATTRIBUTE = "data-animation-hidden";
 
 /**
- * Whether the animation is a loop: endless, or repeated as a bounded wait such as the
- * indeterminate Progress (twelve sweeps). A single play is a transition and is left alone.
+ * Whether the animation is a loop: endless, such as the indeterminate Progress, or repeated as a
+ * bounded wait. A single play is a transition and is left alone.
  */
 function loops(target: Element, event: AnimationEvent): boolean {
   const style = getComputedStyle(target, event.pseudoElement || null);

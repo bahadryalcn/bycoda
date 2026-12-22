@@ -1,4 +1,4 @@
-import { useT } from "../../../../../shared/i18n";
+import { useFormat, useT } from "../../../../../shared/i18n";
 import { NumberField } from "../../../../../shared/ui/NumberField";
 import { SYSTEM_FONT, resolveFontFamily } from "../../../model/fontPreference";
 import { APPEARANCE_DEFAULTS } from "../../../model/appearancePreferences";
@@ -20,6 +20,7 @@ function terminalWeightChoice(weight: number): "300" | "400" | "700" {
 /** Terminal font picker (first choice: same as the code font), size, weight and line spacing; the sample lives in the sticky specimen dock. */
 export function TerminalFontGroup({ appearance: a }: { appearance: AppearanceSettings }) {
   const t = useT();
+  const format = useFormat();
   const p = a.preferences;
   const d = APPEARANCE_DEFAULTS;
   const terminalSize = useNumberDraft(p.terminalSize, (size) =>
@@ -106,7 +107,7 @@ export function TerminalFontGroup({ appearance: a }: { appearance: AppearanceSet
           label={t("Terminal font weight")}
           value={terminalWeightChoice(p.terminalWeight)}
           options={[
-            { value: "300", label: t("Light") },
+            { value: "300", label: t("Light weight") },
             { value: "400", label: t("Regular") },
             { value: "700", label: t("Bold") },
           ]}
@@ -123,10 +124,10 @@ export function TerminalFontGroup({ appearance: a }: { appearance: AppearanceSet
           label={t("Terminal line spacing")}
           value={String(p.terminalLineHeight)}
           options={[
-            { value: "1", label: "1×" },
-            { value: "1.15", label: "1.15×" },
-            { value: "1.35", label: "1.35×" },
-            { value: "1.5", label: "1.5×" },
+            { value: "1", label: `${format.formatNumber(1)}×` },
+            { value: "1.15", label: `${format.formatNumber(1.15)}×` },
+            { value: "1.35", label: `${format.formatNumber(1.35)}×` },
+            { value: "1.5", label: `${format.formatNumber(1.5)}×` },
           ]}
           onChange={(value) => a.onPreferences({ ...p, terminalLineHeight: Number(value) })}
         />

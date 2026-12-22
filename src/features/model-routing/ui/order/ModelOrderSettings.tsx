@@ -200,11 +200,7 @@ function OrderSettingsForm({
           <SmartSetupStatusMessage status={setupStatus} />
           <Divider decorative />
         </div>
-        <TabPanel
-          className={
-            tab === "jobs" ? "max-h-[clamp(18rem,65dvh,46rem)] overflow-y-auto" : undefined
-          }
-        >
+        <TabPanel>
           <FieldGroup variant="bare" disabled={editor.pending} inert={editor.pending}>
             {tab === "jobs" ? (
               <ModelRolesGroups

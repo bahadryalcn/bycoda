@@ -11,7 +11,7 @@ import {
   statsDisclosure,
   subscribeStatisticsMode,
 } from "../../account";
-import { SharingModeSelect, type SharingMode } from "../../data-sharing";
+import { SharingModeControl, type SharingMode } from "../../data-sharing";
 import {
   getDiagnosticsMode,
   setDiagnosticsMode,
@@ -47,7 +47,7 @@ export function OnboardingStatistics() {
             <Text as="p" size="secondary" tone="secondary" leading="normal">
               {statsDisclosure()}
             </Text>
-            <SharingModeSelect
+            <SharingModeControl
               label={t("Share anonymous usage statistics")}
               value={statistics}
               showLabel
@@ -60,7 +60,7 @@ export function OnboardingStatistics() {
                 "We use error logs only to understand problems and improve Bycoda. You can inspect the report before sending it.",
               )}
             </Text>
-            <SharingModeSelect
+            <SharingModeControl
               label={t("Share diagnostic logs")}
               value={diagnostics}
               showLabel

@@ -56,6 +56,18 @@
   gap: var(--ui-space-2, 0.5rem);
   min-inline-size: 0;
 }
+/* A plain-text label flows like text, so its info icon follows the last word when the label wraps
+   instead of floating at the far edge of the column. */
+.settings-title-line:has(> .settings-row-title):not(:has(> button, > .settings-row-title > *)) {
+  display: block;
+}
+.settings-title-line:not(:has(> button, > .settings-row-title > *)) > .settings-row-title {
+  display: inline;
+}
+.settings-title-line:not(:has(> button, > .settings-row-title > *)) > [role="img"] {
+  margin-inline-start: var(--ui-space-2, 0.5rem);
+  vertical-align: middle;
+}
 /* Info and reset icons are 28px targets; they must not make a titled row taller than a plain one,
    and the reset icon appearing must not move anything. */
 .settings-title-line > button {
@@ -73,6 +85,14 @@
 .settings-group-action {
   flex-shrink: 0;
   max-inline-size: 100%;
+}
+/* A disclosure row between settings rows shares their text column and right edge. Its body adds no
+   inset of its own: the rows inside bring theirs. */
+.settings-group-content > details[data-variant="row"] {
+  --disclosure-row-inset: var(--ui-row-inset-inline);
+}
+.settings-group-content > details[data-variant="row"] > :not(summary):has(> .settings-row) {
+  padding-inline: 0;
 }
 /* The frame: every topic (open or box) uses it. Rows pad themselves, so the frame has no padding. */
 .settings-group[data-settings-variant][data-settings-layout] > .settings-group-content {

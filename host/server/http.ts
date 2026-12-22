@@ -94,7 +94,6 @@ export function createHttpRuntime(
     | "nativeDeliveryOwner"
     | "nativeServicesOwner"
     | "requestWorkspaceOwner"
-    | "devServerAccess"
     | "withWorkspaceOwner"
     | "tasks"
     | "assistant"
@@ -524,11 +523,6 @@ export function createHttpRuntime(
           workspaceOwner: dependencies.requestWorkspaceOwner(token),
           principalId: tokenHash,
           requesterName: memoized(() => requestingDeviceName(dependencies.engine.store, token)),
-          devServerAccess: (
-            method: string,
-            params: Record<string, unknown>,
-            authorize: () => Promise<void>,
-          ) => dependencies.devServerAccess.handle(method, params, transportToken, authorize),
           retargetTask: (id: string, target: unknown, autoMerge: unknown) =>
             dependencies.withWorkspaceOwner(transportToken, (owner) =>
               dependencies.tasks.retarget(id, target, autoMerge, owner),

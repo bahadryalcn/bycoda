@@ -11,7 +11,6 @@ import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { Popover } from "../../../shared/ui/Popover";
 import { SearchInput } from "../../../shared/ui/SearchInput";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
-import { LoadingText } from "../../../shared/ui/LoadingText";
 import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { Switch } from "../../../shared/ui/Switch";
 import { useLocale, useT } from "../../../shared/i18n";
@@ -361,20 +360,17 @@ export function SessionImportDialog({ onClose, onImported, initialContext }: Pro
     >
       <div className="flex min-h-0 flex-col gap-3">
         {load.status === "loading" ? (
-          <div className="flex flex-col gap-2 py-4">
-            <LoadingText layout="fill" inset="none" size="secondary" delay={false}>
-              {t("Scanning conversation history…")}
-            </LoadingText>
-            <SkeletonList
-              rows={5}
-              framed
-              leading="icon"
-              lines={1}
-              trailing="text"
-              density="compact"
-              seed={9}
-            />
-          </div>
+          <SkeletonList
+            className="py-4"
+            label={t("Scanning conversation history…")}
+            rows={5}
+            framed
+            leading="icon"
+            lines={1}
+            trailing="text"
+            density="compact"
+            seed={9}
+          />
         ) : null}
         {load.status === "error" ? (
           <Text as="p" size="secondary" tone="danger" className="py-10 text-center">

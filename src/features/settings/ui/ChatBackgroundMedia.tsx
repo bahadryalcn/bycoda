@@ -1,6 +1,7 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { chatBackgroundKind } from "../../../shared/lib/chatBackgroundKind";
+import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import {
   useBackgroundMotionVisible,
   useBackgroundPlaybackEnabled,
@@ -19,6 +20,8 @@ type BackgroundMediaProps = {
   live?: boolean;
   className?: string;
   style?: CSSProperties;
+  /** Told once the video or scene cannot be shown, so a preview does not pass for an empty one. */
+  onFail?: () => void;
 };
 
 /** Decorative media only. Each selection owns its failures and native resources. */
@@ -32,6 +35,7 @@ function BackgroundMedia({
   live = true,
   className = "",
   style,
+  onFail,
 }: BackgroundMediaProps) {
   const motion = useBackgroundPlaybackEnabled();
   const reduced = useSystemReducedMotion();
@@ -48,6 +52,12 @@ function BackgroundMedia({
   const stillVideo = active && !running && visible && pageVisible && kind === "video";
   const stillScene = active && !running && visible && pageVisible && kind === "html";
   const sceneMode = running ? "live" : stillScene ? "still" : null;
+  const reportFailure = useStableCallback(() => onFail?.());
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Report a failed selection to the surface that previews it.
+  useEffect(() => {
+    if (path && failed === path) reportFailure();
+  }, [path, failed, reportFailure]);
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Observe DOM intersection and document visibility while this decorative layer is mounted.
   useEffect(() => {

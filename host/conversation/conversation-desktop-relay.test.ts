@@ -11,6 +11,7 @@ import {
   CAPTURE_REQUEST_MS,
   ConversationDesktopRelay,
   DESKTOP_RELAY_STALE_MS,
+  isDesktopRelayOutcomeKnown,
   SESSION_FULL_ACCESS_ACTIONS,
 } from "./conversation-desktop-relay";
 
@@ -190,6 +191,32 @@ it("fails a caller at once with a pre-effect DESKTOP_RELAY_BUSY when the desktop
     message: "Desktop is busy with other requests. Retry shortly.",
   });
   relay.close();
+});
+
+it("tells an answered refusal apart from a request whose outcome is unknown", async () => {
+  vi.useFakeTimers();
+  try {
+    const relay = new ConversationDesktopRelay("host");
+    await relay.take("native");
+    const refused = relay
+      .call(action, {}, "/project", principal, () => true)
+      .catch((error: unknown) => error);
+    const [request] = await relay.take("native");
+    await relay.finish(String(request.id), undefined, "Open the source conversation.", "native");
+    const answer = await refused;
+    expect(answer).toMatchObject({ message: "Open the source conversation." });
+    expect(isDesktopRelayOutcomeKnown(answer)).toBe(true);
+
+    const silent = relay
+      .call(action, {}, "/project", principal, () => true)
+      .catch((error: unknown) => error);
+    await relay.take("native");
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(isDesktopRelayOutcomeKnown(await silent)).toBe(false);
+    relay.close();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("defaults to approval and ignores tool-supplied permission fields", async () => {

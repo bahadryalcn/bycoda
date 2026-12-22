@@ -188,9 +188,10 @@ export function InboxDetail({
   // Summary · Guide · Timeline · Code. GitLab, Azure DevOps and checkout-less GitHub pull
   // requests keep the read-only Summary · Code · Checks layout below.
   const hostDetail = usePullRequestDetail(pullRequest?.cwd, pullRequest?.ref, !!pullRequest).data;
-  // A Host without review guides hides the Guide tab; it shows while that is still unknown.
+  // A Host without review guides, or out of reach, hides the Guide tab; it shows while that is unknown.
+  const guideSettings = useReviewGuideSettings(pullRequest?.cwd, !!pullRequest);
   const guideTab =
-    useReviewGuideSettings(pullRequest?.cwd, !!pullRequest).data?.supported !== false;
+    guideSettings.data?.supported !== false && !(guideSettings.isError && !guideSettings.data);
   // Only the Host's pull request layout has a Guide tab.
   if (tab === "guide" && (!guideTab || !pullRequest)) setTab("summary");
   const externalActionLabel =

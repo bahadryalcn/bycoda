@@ -13,13 +13,18 @@ import { Alert } from "../../../shared/ui/Alert";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { t, useLocale } from "../../../shared/i18n";
 import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Lock, MoreHorizontal, RotateCcw, ShieldOff } from "../../../shared/ui/icons";
 import "./GroupPrivacy.css";
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { loadProjectGroupAssignments, projectGroupTree } from "../../projects/public/projectGroups";
 import { useGroupLock } from "../hooks/useGroupLock";
-import { AUTO_LOCK_MINUTES, autoLockLabel, parseAutoLockMinutes } from "../model/autoLock";
+import {
+  AUTO_LOCK_MINUTES,
+  AUTO_LOCK_ON,
+  autoLockLabel,
+  parseAutoLockMinutes,
+} from "../model/autoLock";
 import {
   getGroupLockView,
   lockAllGroups,
@@ -102,6 +107,7 @@ export function GroupLockSettings({
   const lock = useGroupLock();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [groupQuery, setGroupQuery] = useState("");
+  const lastIdleMinutes = useRef(AUTO_LOCK_ON);
   const [passwordMenu, setPasswordMenu] = useState<HTMLElement | null>(null);
   const { pending: pendingWrites, failed: unsaved } = useSyncExternalStore(
     subscribePrivacySettingsOperations,
@@ -258,18 +264,31 @@ export function GroupLockSettings({
           feedback={unsavedNote("idle")}
         >
           {savingIndicator("idle")}
-          <Select
-            label={t("Auto-lock after inactivity")}
-            hideLabel
-            value={String(lock.settings.autoLockMinutes)}
+          {lock.settings.autoLockMinutes > 0 ? (
+            <Select
+              label={t("Auto-lock after inactivity")}
+              hideLabel
+              value={String(lock.settings.autoLockMinutes)}
+              disabled={!lock.hasPassword || Boolean(pendingWrites.idle)}
+              options={AUTO_LOCK_MINUTES.filter((minutes) => minutes > 0).map((minutes) => ({
+                value: String(minutes),
+                label: autoLockLabel(minutes),
+              }))}
+              onChange={(value) =>
+                commit("idle", () => setAutoLockMinutes(parseAutoLockMinutes(Number(value))))
+              }
+            />
+          ) : null}
+          <Toggle
+            label={t("Lock when idle")}
+            on={lock.settings.autoLockMinutes > 0}
             disabled={!lock.hasPassword || Boolean(pendingWrites.idle)}
-            options={AUTO_LOCK_MINUTES.map((minutes) => ({
-              value: String(minutes),
-              label: autoLockLabel(minutes),
-            }))}
-            onChange={(value) =>
-              commit("idle", () => setAutoLockMinutes(parseAutoLockMinutes(Number(value))))
-            }
+            onChange={(on) => {
+              // Turning it on again brings back the time chosen before.
+              if (!on) lastIdleMinutes.current = lock.settings.autoLockMinutes;
+              const minutes = on ? lastIdleMinutes.current : 0;
+              commit("idle", () => setAutoLockMinutes(minutes));
+            }}
           />
         </Row>
         <Row

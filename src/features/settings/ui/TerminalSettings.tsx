@@ -149,7 +149,7 @@ export function TerminalPage() {
                     onClick: () => void chooseProfile(lastRequested.current),
                   }}
                 >
-                  {t("Could not save the terminal profile. Select it again to retry.")}
+                  {t("Could not save the terminal profile.")}
                 </SettingsFeedback>
               ) : unmirrored && !saving ? (
                 <SettingsFeedback
@@ -171,7 +171,7 @@ export function TerminalPage() {
                   details={problem}
                   action={{ label: t("Retry"), onClick: () => scan(true) }}
                 >
-                  {t("Could not discover shells. Use Look again to retry.")}
+                  {t("Could not discover shells.")}
                 </SettingsFeedback>
               ) : null
             }

@@ -2,12 +2,21 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { shownImage, trackObjectUrls } from "../../../../shared/lib/imageBlob.test-support";
+import { LIVE_VIEW_POLL_MS } from "../../hooks/useLiveBrowserView";
 import type { SocialClient } from "../../model/socialClient";
 import { LiveBrowserPanel } from "./LiveBrowserPanel";
 
+vi.mock("../../../../shared/lib/imageBlob", async () => {
+  const { readableImageBlob } = await import("../../../../shared/lib/imageBlob.test-support");
+  return readableImageBlob;
+});
+
 let element: HTMLDivElement, root: Root;
+let heldUrls: Set<string>;
 
 beforeEach(() => {
+  heldUrls = trackObjectUrls();
   element = document.createElement("div");
   document.body.append(element);
   root = createRoot(element);
@@ -16,6 +25,8 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   element.remove();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 function clientWith(frame: unknown) {
@@ -38,6 +49,27 @@ async function render(client: SocialClient, onClose = vi.fn()) {
   return onClose;
 }
 
+it("holds one image while frames replace each other and none after it closes", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  let reads = 0;
+  const { client, browserViewFrame } = clientWith(null);
+  browserViewFrame.mockImplementation(async () => ({
+    seq: ++reads,
+    jpegBase64: `frame-${reads}`,
+    width: 800,
+    height: 600,
+  }));
+  await render(client);
+  for (let turn = 0; turn < 4; turn++)
+    await act(async () => vi.advanceTimersByTimeAsync(LIVE_VIEW_POLL_MS));
+  expect(reads).toBeGreaterThan(3);
+  const image = element.querySelector("img");
+  expect(shownImage(image)).toBe(`frame-${reads}`);
+  expect([...heldUrls]).toEqual([image?.getAttribute("src")]);
+  await act(async () => root.render(null));
+  expect(heldUrls.size).toBe(0);
+});
+
 it("shows the frame as an image and maps a click to frame pixels", async () => {
   const { client, browserViewInput } = clientWith({
     jpegBase64: "QUFB",
@@ -46,7 +78,7 @@ it("shows the frame as an image and maps a click to frame pixels", async () => {
   });
   await render(client);
   const image = element.querySelector("img");
-  expect(image?.getAttribute("src")).toBe("data:image/jpeg;base64,QUFB");
+  expect(shownImage(image)).toBe("QUFB");
   image!.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 300 }) as DOMRect;
   await act(async () => {
     image!.dispatchEvent(

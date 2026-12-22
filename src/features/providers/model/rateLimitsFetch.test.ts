@@ -12,7 +12,7 @@ const child = vi.hoisted(() => ({
   methods: [] as string[],
 }));
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => false }));
 vi.mock("../../../platform/tauri/fs", () => ({
   homeDir: async () => "/home/test",
 }));

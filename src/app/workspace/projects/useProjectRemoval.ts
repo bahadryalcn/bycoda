@@ -21,6 +21,7 @@ import { loadProjectSidebarTab } from "../../../features/settings/model/projectS
 import type { SidebarTabId } from "../../../features/settings/model/appearance";
 import { t } from "../../../shared/i18n";
 import { removeProjectData } from "../../../features/projects/model/projectData";
+import { ProjectRemovalCancelled } from "../../../features/projects/model/projectRemovalCancelled";
 import { purgeProject } from "../../../features/sync/model/syncProjectRemoval";
 import { filterTabsForProject } from "../../../features/workspace/model/workspaceTabGroups";
 import { cancelHarnessTurn, forgetHarnessSession } from "../../../integrations/harness";
@@ -123,7 +124,7 @@ export function useProjectRemoval({
           ) {
             // Bulk/group callers must stop, rather than marking this project
             // removed and proceeding with the rest of their selection.
-            throw new Error(t("Cancelled"));
+            throw new ProjectRemovalCancelled(t("Cancelled"));
           }
           for (const file of unsaved) confirmedDirtyIds.add(file.id);
           // A newly opened or newly dirty buffer needs its own decision.

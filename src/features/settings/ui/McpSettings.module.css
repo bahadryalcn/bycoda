@@ -67,3 +67,14 @@
     justify-self: end;
   }
 }
+/* Phone width: the filters would squeeze search and scope, so each takes its own line. */
+@container (max-width: 30rem) {
+  .search,
+  .filters {
+    grid-column: 1 / -1;
+  }
+
+  .filters {
+    justify-content: flex-end;
+  }
+}

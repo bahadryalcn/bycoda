@@ -100,6 +100,7 @@ import {
 } from "../../features/projects/model/projectRepositories";
 import { pathKey } from "../../shared/lib/paths";
 import { projectNameError } from "../../features/projects/model/projectNames";
+import { ProjectRemovalCancelled } from "../../features/projects/model/projectRemovalCancelled";
 import { TabGroupMenu, type TabGroupMenuExtraItem } from "../../features/workspace/ui/TabGroupMenu";
 import { groupKindItem, pickKindAction, projectKindItem } from "./projectKindMenu";
 import { useProjectKindsSync } from "./useProjectKindsSync";
@@ -528,6 +529,9 @@ export function useProjectMenu({
     else if (action === "archive") {
       void Promise.resolve()
         .then(() => onRemoveProject?.(path, { purgeData: false }))
+        .catch((reason: unknown) => {
+          if (!(reason instanceof ProjectRemovalCancelled)) throw reason;
+        })
         .then(() => {
           setProjectMenu(null);
           restoreFocus();

@@ -1,3 +1,13 @@
+import { connect as connectTls } from "node:tls";
+import {
+  acceptHead,
+  parsePortTarget,
+  rewriteUrl,
+  serverName,
+  type PortTarget,
+  type Viewer,
+} from "./port-tunnel";
+import type { ExternalTunnels } from "../tunnels/tunnels";
 import { timingSafeEqual } from "node:crypto";
 import { DEVICE_PROOF_REFUSAL_HEADERS, type DeviceProofGate } from "../security/device-proof";
 import type { IncomingMessage, Server } from "node:http";
@@ -41,7 +51,7 @@ export function validTunnelAlias(alias: string): boolean {
 const QUERY_KEYS = ["projectId", "id", "pid", "startedAt", "port", "address", "alias"];
 
 /** Strict parse of the upgrade query: exactly the contract keys, each once. */
-export function parseTunnelQuery(url: string | undefined): TunnelTarget | null {
+export function parseTunnelQuery(url: string | undefined): TunnelTarget | PortTarget | null {
   if (!isTunnelUpgradeUrl(url)) return null;
   let params: URLSearchParams;
   try {
@@ -49,6 +59,7 @@ export function parseTunnelQuery(url: string | undefined): TunnelTarget | null {
   } catch {
     return null;
   }
+  if (params.get("mode") === "port") return parsePortTarget(params, validTunnelAlias);
   const keys = [...params.keys()];
   if (keys.length !== QUERY_KEYS.length || new Set(keys).size !== keys.length) return null;
   const read = (key: string, max: number) => {
@@ -110,6 +121,7 @@ export function rewriteRequestHead(
   headBytes: Buffer,
   alias: string,
   port: number,
+  viewer?: Viewer,
 ): RequestHeadResult {
   const parsed = parseLines(headBytes.toString("latin1"));
   if (!parsed) return { ok: false, reason: "malformed" };
@@ -118,7 +130,13 @@ export function rewriteRequestHead(
   const count = (name: string) => parsed.headers.filter((header) => header.lower === name);
   const hosts = count("host");
   const authority = `${alias}:${port}`;
-  if (hosts.length !== 1 || hosts[0].value.toLowerCase() !== authority)
+  if (
+    viewer
+      ? !acceptHead(viewer, first[1], parsed.headers) ||
+        !first[2].startsWith("/") ||
+        /[\r\n\0]/.test(headBytes.toString("latin1").replaceAll("\r\n", ""))
+      : hosts.length !== 1 || hosts[0].value.toLowerCase() !== authority
+  )
     return { ok: false, reason: "host" };
   const lengths = count("content-length");
   const encodings = count("transfer-encoding");
@@ -139,15 +157,26 @@ export function rewriteRequestHead(
     .map((header) => header.value.toLowerCase())
     .join(",");
   const upgrade =
-    upgradeValue.split(/\s*,\s*/).includes("websocket") &&
-    connection.split(/\s*,\s*/).includes("upgrade");
+    // Exactly a WebSocket handshake: any other protocol switch would escape the per-request checks.
+    first[1] === "GET" &&
+    contentLength === 0 &&
+    !chunked &&
+    upgradeValue === "websocket" &&
+    connection.split(/\s*,\s*/).includes("upgrade") &&
+    count("sec-websocket-key").length === 1 &&
+    count("sec-websocket-version")
+      .map((header) => header.value)
+      .join() === "13";
   const from = `http://${authority}`;
   const to = `http://localhost:${port}`;
   const lines = [parsed.first];
   for (const header of parsed.headers) {
-    if (header.lower === "host") lines.push(`${header.name}: localhost:${port}`);
+    if (header.lower === "host")
+      lines.push(`${header.name}: ${viewer ? serverName(viewer) : "localhost"}:${port}`);
     else if (header.lower === "origin" || header.lower === "referer")
-      lines.push(`${header.name}: ${replaceOrigin(header.value, from, to)}`);
+      lines.push(
+        `${header.name}: ${viewer ? rewriteUrl(header.value, viewer) : replaceOrigin(header.value, from, to)}`,
+      );
     else if (!upgrade && (header.lower === "connection" || header.lower === "upgrade")) continue;
     else lines.push(`${header.name}: ${header.value}`);
   }
@@ -161,10 +190,37 @@ export function rewriteRequestHead(
   };
 }
 
+function rewriteViewerHead(lines: string[], viewer: Viewer): string[] {
+  return lines.map((line, index) => {
+    const colon = line.indexOf(":");
+    if (index === 0 || colon < 1) return line;
+    const key = line.slice(0, colon).toLowerCase();
+    if (key === "set-cookie" && viewer.target.alias)
+      return line.replace(/;\s*domain\s*=\s*\.?localhost\s*(?=;|$)/gi, "");
+    if (key === "location" || key === "access-control-allow-origin")
+      return `${line.slice(0, colon + 1)} ${rewriteUrl(line.slice(colon + 1).trim(), viewer, true)}`;
+    return line;
+  });
+}
+
 /** Rewrites `Location` of a response head so redirects stay on the tunnel alias. */
-export function rewriteResponseHead(head: string, alias: string, port: number): string {
+export function rewriteResponseHead(
+  head: string,
+  alias: string,
+  port: number,
+  viewer?: Viewer,
+): string {
   const lines = head.split("\r\n");
   const local = [`http://localhost:${port}`, `http://127.0.0.1:${port}`];
+  // The server was told to close after this response, so the viewer must not reuse the connection.
+  if (viewer && !/^HTTP\/1\.[01] 1\d\d/.test(lines[0]))
+    return [
+      ...rewriteViewerHead(lines, viewer).filter(
+        (line) => !/^(?:connection|keep-alive)\s*:/i.test(line),
+      ),
+      "Connection: close",
+    ].join("\r\n");
+  if (viewer) return rewriteViewerHead(lines, viewer).join("\r\n");
   return lines
     .map((line, index) => {
       if (index === 0) return line;
@@ -192,6 +248,7 @@ export class RequestHeadRewriter {
   constructor(
     private alias: string,
     private port: number,
+    private viewer?: Viewer,
   ) {}
 
   push(chunk: Buffer): { out: Buffer[]; error?: string } {
@@ -205,6 +262,8 @@ export class RequestHeadRewriter {
     };
     while (data.length) {
       if (this.state === "raw") {
+        // A client cannot opt out of per-request checks by claiming an upgrade.
+        if (this.viewer && !this.viewer.upgraded) return fail("upgrade");
         out.push(data);
         break;
       }
@@ -224,7 +283,12 @@ export class RequestHeadRewriter {
           break;
         }
         if (end + 4 > MAX_HEAD_BYTES) return fail("head-too-large");
-        const result = rewriteRequestHead(data.subarray(0, end), this.alias, this.port);
+        const result = rewriteRequestHead(
+          data.subarray(0, end),
+          this.alias,
+          this.port,
+          this.viewer,
+        );
         if (!result.ok) return fail(result.reason);
         out.push(result.head);
         data = data.subarray(end + 4);
@@ -243,13 +307,14 @@ export class RequestHeadRewriter {
         break;
       }
       const line = data.subarray(0, end).toString("latin1");
+      if (/[\r\n\0]/.test(line)) return fail("chunk");
       out.push(data.subarray(0, end + 2));
       data = data.subarray(end + 2);
       if (this.state === "chunk-crlf") {
         if (line !== "") return fail("chunk");
         this.state = "chunk-size";
       } else if (this.state === "chunk-size") {
-        const hex = line.split(";", 1)[0].trim();
+        const hex = line.split(";", 1)[0].trimEnd();
         if (!/^[0-9a-fA-F]{1,12}$/.test(hex)) return fail("chunk");
         this.remaining = parseInt(hex, 16);
         this.state = this.remaining === 0 ? "trailer" : "chunk-data";
@@ -267,6 +332,7 @@ export class ResponseHeadRewriter {
   constructor(
     private alias: string,
     private port: number,
+    private viewer?: Viewer,
   ) {}
 
   push(chunk: Buffer): Buffer[] {
@@ -288,10 +354,19 @@ export class ResponseHeadRewriter {
       }
       const text = data.subarray(0, end).toString("latin1");
       out.push(
-        Buffer.from(`${rewriteResponseHead(text, this.alias, this.port)}\r\n\r\n`, "latin1"),
+        Buffer.from(
+          `${rewriteResponseHead(text, this.alias, this.port, this.viewer)}\r\n\r\n`,
+          "latin1",
+        ),
       );
       data = data.subarray(end + 4);
       const status = Number(/^HTTP\/1\.[01] (\d{3})/.exec(text)?.[1]);
+      if (
+        this.viewer &&
+        status === 101 &&
+        /\r\nupgrade:[ \t]*websocket[ \t]*(?:\r\n|$)/i.test(text)
+      )
+        this.viewer.upgraded = true;
       // 1xx heads (except 101) precede the final head, which is the one that matters.
       if (!(status >= 100 && status < 200 && status !== 101)) this.done = true;
     }
@@ -304,9 +379,16 @@ export class ResponseHeadRewriter {
 // Tunnel endpoint
 // ---------------------------------------------------------------------------
 
-export type TunnelErrorCode = "unauthorized" | "forbidden" | "identity" | "limit" | "connect";
+export type TunnelErrorCode =
+  | "disabled"
+  | "unauthorized"
+  | "forbidden"
+  | "identity"
+  | "limit"
+  | "connect";
 const ERROR_STATUS: Record<TunnelErrorCode, [number, string]> = {
   unauthorized: [401, "Unauthorized"],
+  disabled: [403, "Forbidden"],
   forbidden: [403, "Forbidden"],
   identity: [403, "Forbidden"],
   limit: [429, "Too Many Requests"],
@@ -341,6 +423,11 @@ export type DevServerTunnelOptions = {
   proof?: DeviceProofGate;
   /** `DevServerAccess.endpoint`: project ownership, live process identity, HTTP-only, never the Host port. */
   endpoint: (params: Record<string, unknown>) => Promise<{ connectAddress: string; port: number }>;
+  ownPort?: (port: number) => boolean;
+  portAccess?: Pick<
+    ExternalTunnels,
+    "allowsPortTunnels" | "onPortAccessDisabled" | "portAccessReady"
+  >;
   limits?: Partial<{
     perDevice: number;
     total: number;
@@ -353,7 +440,11 @@ export type DevServerTunnelOptions = {
   }>;
 };
 
-type Tunnel = { principalId: string; finish: (code: number, reason: string) => void };
+type Tunnel = {
+  portMode: boolean;
+  principalId: string;
+  finish: (code: number, reason: string) => void;
+};
 
 export function attachDevServerTunnel(options: DevServerTunnelOptions) {
   const limits = {
@@ -368,7 +459,7 @@ export function attachDevServerTunnel(options: DevServerTunnelOptions) {
     ...options.limits,
   };
   const tunnels = new Set<Tunnel>();
-  const attempts = new Set<{ socket: Duplex; tcp?: Socket }>();
+  const attempts = new Set<{ socket: Duplex; tcp: Set<Socket> }>();
   let reserved = 0;
   const reservedByDevice = new Map<string, number>();
   let closing = false;
@@ -381,6 +472,10 @@ export function attachDevServerTunnel(options: DevServerTunnelOptions) {
       protocols.has(TUNNEL_SUBPROTOCOL) ? TUNNEL_SUBPROTOCOL : false,
   });
 
+  const unsubscribe = options.portAccess?.onPortAccessDisabled?.(() => {
+    for (const tunnel of tunnels) if (tunnel.portMode) tunnel.finish(1008, "Disabled.");
+  });
+
   function release(principalId: string) {
     reserved--;
     const count = (reservedByDevice.get(principalId) ?? 1) - 1;
@@ -388,10 +483,20 @@ export function attachDevServerTunnel(options: DevServerTunnelOptions) {
     else reservedByDevice.delete(principalId);
   }
 
-  function connectTcp(host: string, port: number, attempt: { tcp?: Socket }): Promise<Socket> {
+  function connectTcp(
+    host: string,
+    port: number,
+    attempt: { tcp: Set<Socket> },
+    tls = false,
+    own = false,
+  ): Promise<Socket> {
     return new Promise<Socket>((resolve, reject) => {
-      const tcp = connect({ host, port });
-      attempt.tcp = tcp;
+      // Bound to that same address, the connection cannot reach another computer that took it.
+      const from = own ? { localAddress: host } : {};
+      const tcp = tls
+        ? connectTls({ host, port, servername: "localhost", rejectUnauthorized: false, ...from })
+        : connect({ host, port, ...from });
+      attempt.tcp.add(tcp);
       const timer = setTimeout(() => {
         tcp.destroy();
         reject(new Error("timeout"));
@@ -401,9 +506,14 @@ export function attachDevServerTunnel(options: DevServerTunnelOptions) {
         clearTimeout(timer);
         reject(error);
       });
-      tcp.once("connect", () => {
+      tcp.once("close", () => {
         clearTimeout(timer);
-        tcp.removeAllListeners("error");
+        reject(new Error("Connection closed"));
+      });
+      tcp.once(tls ? "secureConnect" : "connect", () => {
+        clearTimeout(timer);
+        // Keep an error listener during asynchronous reauthorization.
+        tcp.on("error", () => tcp.destroy());
         resolve(tcp);
       });
     });
@@ -413,11 +523,14 @@ export function attachDevServerTunnel(options: DevServerTunnelOptions) {
     ws: WebSocket,
     tcp: Socket,
     principal: { id: string; authorized: () => Promise<boolean> },
-    target: TunnelTarget,
+    target: TunnelTarget | PortTarget,
     entry: Tunnel,
   ) {
-    const requests = new RequestHeadRewriter(target.alias, target.port);
-    const responses = new ResponseHeadRewriter(target.alias, target.port);
+    const viewer = "mode" in target ? { target, host: target.alias ?? "" } : undefined;
+    const raw = viewer?.target.local && viewer.target.tls;
+    let handshake = true;
+    const requests = new RequestHeadRewriter(target.alias ?? "", target.port, viewer);
+    const responses = new ResponseHeadRewriter(target.alias ?? "", target.port, viewer);
     let lastActive = monotonicNow();
     let finished = false;
     const timers: Array<ReturnType<typeof setInterval>> = [];
@@ -452,6 +565,7 @@ export function attachDevServerTunnel(options: DevServerTunnelOptions) {
       tcp.once("close", () => clearTimeout(kill));
     });
     ws.on("message", (data: RawData, isBinary: boolean) => {
+      if (finished) return;
       if (!isBinary) {
         finish(1003, "Binary frames only.");
         return;
@@ -462,7 +576,11 @@ export function attachDevServerTunnel(options: DevServerTunnelOptions) {
         : Buffer.isBuffer(data)
           ? data
           : Buffer.from(data);
-      const result = requests.push(buffer);
+      if (raw && handshake && buffer.length) {
+        if (buffer[0] !== 0x16) return finish(1008, "TLS required.");
+        handshake = false;
+      }
+      const result = raw ? { out: [buffer], error: undefined } : requests.push(buffer);
       if (result.error) {
         finish(1008, "Unsupported request.");
         return;
@@ -475,8 +593,9 @@ export function attachDevServerTunnel(options: DevServerTunnelOptions) {
       }
     });
     tcp.on("data", (chunk: Buffer) => {
+      if (finished) return;
       touch();
-      for (const piece of responses.push(chunk)) {
+      for (const piece of raw ? [chunk] : responses.push(chunk)) {
         ws.send(piece, { binary: true }, (error) => {
           if (error) {
             finish(1011, "Tunnel failed.");
@@ -552,12 +671,12 @@ export function attachDevServerTunnel(options: DevServerTunnelOptions) {
       rejectTunnel(socket, "limit");
       return;
     }
-    const attempt: { socket: Duplex; tcp?: Socket } = { socket };
+    const attempt = { socket, tcp: new Set<Socket>() };
     attempts.add(attempt);
     socket.on("error", () => socket.destroy());
     const deadline = setTimeout(() => {
       socket.destroy();
-      attempt.tcp?.destroy();
+      for (const tcp of attempt.tcp) tcp.destroy();
     }, limits.handshakeTimeoutMs);
     deadline.unref();
     let principalId: string | undefined;
@@ -568,7 +687,7 @@ export function attachDevServerTunnel(options: DevServerTunnelOptions) {
     let accepted = false;
     let piped = false;
     socket.once("close", () => {
-      attempt.tcp?.destroy();
+      for (const tcp of attempt.tcp) tcp.destroy();
       // The client vanished between accepting and the 101: `pipe` never runs.
       if (accepted && !piped && principalId) {
         release(principalId);
@@ -599,40 +718,69 @@ export function attachDevServerTunnel(options: DevServerTunnelOptions) {
         reserved++;
         reservedByDevice.set(principal.id, (reservedByDevice.get(principal.id) ?? 0) + 1);
         principalId = principal.id;
-        let endpoint: { connectAddress: string; port: number };
-        try {
-          endpoint = await options.endpoint({
-            projectId: target.projectId,
-            id: target.id,
-            identity: { pid: target.pid, startedAt: target.startedAt },
-            port: target.port,
-            address: target.address,
-          });
-        } catch {
-          rejectTunnel(socket, "identity");
-          return;
+        const portMode = "mode" in target;
+        const forbidden = () => {
+          const bound = options.server.address();
+          return (
+            (bound && typeof bound !== "string" && bound.port === target.port) ||
+            options.ownPort?.(target.port)
+          );
+        };
+        let addresses: string[];
+        if (portMode) {
+          addresses = target.address ? [target.address] : ["127.0.0.1", "::1"];
+        } else {
+          try {
+            const endpoint = await options.endpoint({
+              projectId: target.projectId,
+              id: target.id,
+              identity: { pid: target.pid, startedAt: target.startedAt },
+              port: target.port,
+              address: target.address,
+            });
+            if (
+              endpoint.port !== target.port ||
+              !isIP(endpoint.connectAddress.replace(/^\[|\]$/g, ""))
+            )
+              return rejectTunnel(socket, "forbidden");
+            addresses = [endpoint.connectAddress];
+          } catch {
+            return rejectTunnel(socket, "identity");
+          }
         }
+        if (portMode && !(await options.portAccess?.portAccessReady()))
+          return rejectTunnel(socket, "disabled");
         if (closing || socket.destroyed) return;
-        if (
-          endpoint.port !== target.port ||
-          !isIP(endpoint.connectAddress.replace(/^\[|\]$/g, ""))
-        ) {
-          rejectTunnel(socket, "forbidden");
-          return;
-        }
-        let tcp: Socket;
-        try {
-          tcp = await connectTcp(endpoint.connectAddress, endpoint.port, attempt);
-        } catch {
-          rejectTunnel(socket, "connect");
-          return;
-        }
-        if (closing || socket.destroyed || !(await principal.authorized())) {
+        if (portMode && forbidden()) return rejectTunnel(socket, "forbidden");
+        // A refused loopback connection takes about two seconds on Windows, so a server on `::1`
+        // alone must not wait for the refusal on `127.0.0.1`.
+        const connected = await Promise.any(
+          addresses.map((address) =>
+            connectTcp(
+              address,
+              target.port,
+              attempt,
+              portMode && !!target.alias && target.tls,
+              portMode && !!target.address,
+            ),
+          ),
+        ).catch(() => undefined);
+        for (const other of attempt.tcp) if (other !== connected) other.destroy();
+        if (!connected) return rejectTunnel(socket, "connect");
+        const tcp = connected;
+        if (closing || socket.destroyed || !(await principal.authorized()) || tcp.destroyed) {
+          rejectTunnel(
+            socket,
+            closing || socket.destroyed || tcp.destroyed ? "connect" : "unauthorized",
+          );
           tcp.destroy();
-          rejectTunnel(socket, closing || socket.destroyed ? "connect" : "unauthorized");
           return;
         }
-        const entry: Tunnel = { principalId: principal.id, finish: () => {} };
+        if (portMode && (!options.portAccess?.allowsPortTunnels() || forbidden())) {
+          tcp.destroy();
+          return rejectTunnel(socket, forbidden() ? "forbidden" : "disabled");
+        }
+        const entry: Tunnel = { portMode, principalId: principal.id, finish: () => {} };
         accepted = true;
         // The 101 reply is produced by ws, which validates key/version again.
         sockets.handleUpgrade(request, socket, head, (ws) => {
@@ -642,6 +790,7 @@ export function attachDevServerTunnel(options: DevServerTunnelOptions) {
           pipe(ws, tcp, principal, target, entry);
         });
       } catch {
+        for (const tcp of attempt.tcp) tcp.destroy();
         rejectTunnel(socket, "connect");
       } finally {
         if (!accepted && principalId) release(principalId);
@@ -656,10 +805,11 @@ export function attachDevServerTunnel(options: DevServerTunnelOptions) {
     close(): Promise<void> {
       return (closePromise ??= new Promise<void>((resolve) => {
         closing = true;
+        unsubscribe?.();
         options.server.off("upgrade", upgrade);
         for (const attempt of attempts) {
           attempt.socket.destroy();
-          attempt.tcp?.destroy();
+          for (const tcp of attempt.tcp) tcp.destroy();
         }
         for (const tunnel of Array.from(tunnels)) tunnel.finish(1001, "Host is stopping.");
         sockets.close(() => resolve());

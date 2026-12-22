@@ -1,3 +1,5 @@
+import { loadBase64Image } from "./loadBase64Image";
+
 export type ImageAnnotationPoint = { x: number; y: number };
 export type ImageAnnotationTool = "box" | "arrow" | "pen" | "pin";
 export type ImageAnnotationMark =
@@ -209,22 +211,21 @@ function themeColor(token: string) {
 }
 
 /** Renders the selected fixed frame, never a newer live preview or a remote image URL. */
-export async function rasterizeImageAnnotations(src: string, annotations: ImageAnnotationDocument) {
+export async function rasterizeImageAnnotations(
+  source: { mime: string; base64: string },
+  annotations: ImageAnnotationDocument,
+) {
   validateImageAnnotationDocument(annotations);
   // An export is bound to the chosen edits even if the owner changes its draft while decoding.
   const snapshot = structuredClone(annotations);
   if (
-    typeof src !== "string" ||
-    src.length > 64 * 1024 * 1024 ||
-    !/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(src)
+    !/^image\/(?:png|jpeg)$/.test(source.mime) ||
+    typeof source.base64 !== "string" ||
+    source.base64.length > 64 * 1024 * 1024 ||
+    !/^[A-Za-z0-9+/]+={0,2}$/.test(source.base64)
   )
     throw new Error("Invalid image annotation source");
-  const image = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const value = new Image();
-    value.onload = () => resolve(value);
-    value.onerror = () => reject(new Error("Could not load image for annotation"));
-    value.src = src;
-  });
+  const image = await loadBase64Image(source, "Could not load image for annotation");
   if (
     !image.naturalWidth ||
     !image.naturalHeight ||

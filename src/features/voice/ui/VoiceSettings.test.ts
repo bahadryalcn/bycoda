@@ -423,6 +423,20 @@ it("does not call a detected interpreter ready when the backend rejects its vers
   expect(container.textContent).toContain("Install Python to continue.");
   expect(container.textContent).toContain("Get Python");
   expect(container.textContent).not.toContain("Detected");
+  // After installing Python the owner can retry from the same row.
+  await click("Try again");
+  await advance();
+  expect(container.textContent).toContain("Install");
+  expect(container.textContent).not.toContain("Install Python to continue.");
+});
+it("locks the speaker while an install runs, because it is part of that configuration", async () => {
+  backend.setup.mockResolvedValue({ state: "installing", stage: "packages" });
+  await setup();
+  await advance();
+  const speaker = () => container.querySelector('[data-setting-id="voice-speaker"]')!;
+  expect(speaker().getAttribute("aria-disabled")).toBeNull();
+  await click("Install");
+  expect(speaker().getAttribute("aria-disabled")).toBe("true");
 });
 it("does not apply a completed background job over newer voice preferences", async () => {
   saveVoiceSettings({ ...loadVoiceSettings(), python: "G:/my-python.exe" });
@@ -837,13 +851,23 @@ it("persists Automatic spoken notice choices across reply mode changes with row-
     attention: true,
   });
 
-  await chooseSelect(selectTrigger(container, "Voice reply"), "Never");
+  const reply = (label: string) =>
+    act(async () =>
+      [
+        ...container.querySelectorAll<HTMLButtonElement>(
+          '[data-setting-id="voice-reply-mode"] button',
+        ),
+      ]
+        .find((button) => button.textContent?.trim() === label)!
+        .click(),
+    );
+  await reply("Never");
   expect(loadVoiceSettings().replyMode).toBe("silent");
   expect(row()).toBeNull();
-  await chooseSelect(selectTrigger(container, "Voice reply"), "Always");
+  await reply("Always");
   expect(loadVoiceSettings().replyMode).toBe("always");
   expect(row()).toBeNull();
-  await chooseSelect(selectTrigger(container, "Voice reply"), "Automatic");
+  await reply("Automatic");
   expect(loadVoiceSettings().replyMode).toBe("auto");
   expect(checkbox("Started").checked).toBe(true);
 

@@ -63,7 +63,7 @@ function CandidateRow({
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
       <MachineIcon machine={machine} />
-      <div className="flex min-w-0 flex-1 items-baseline gap-2">
+      <div className="flex min-w-0 flex-1 basis-40 items-baseline gap-2">
         <Text truncate weight="medium" tone="primary">
           {machine.name}
         </Text>

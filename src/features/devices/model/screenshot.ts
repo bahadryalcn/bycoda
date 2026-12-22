@@ -1,3 +1,4 @@
+import { loadBase64Image } from "../../../shared/lib/loadBase64Image";
 import type { DeviceFrame } from "../types";
 
 /** A file name for a saved device screen, from the device name and the frame's capture time. */
@@ -11,12 +12,7 @@ export function screenshotName(deviceName: string, capturedAt: string): string {
 /** The frame as PNG base64: a PNG frame as it is, a JPEG (live video still) re-encoded. */
 export async function framePng(frame: DeviceFrame): Promise<string> {
   if (frame.mime === "image/png") return frame.base64;
-  const image = new Image();
-  await new Promise<void>((resolve, reject) => {
-    image.onload = () => resolve();
-    image.onerror = () => reject(new Error("Could not read the device screen."));
-    image.src = `data:${frame.mime};base64,${frame.base64}`;
-  });
+  const image = await loadBase64Image(frame, "Could not read the device screen.");
   const canvas = document.createElement("canvas");
   canvas.width = image.naturalWidth;
   canvas.height = image.naturalHeight;

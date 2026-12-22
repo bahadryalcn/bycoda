@@ -95,6 +95,11 @@ async function fixture(maxSocketsPerDevice = 4, limits?: MobileWssOptions["limit
   await new Promise<void>((done) => dev.listen(0, "127.0.0.1", done));
   const devPort = (dev.address() as AddressInfo).port;
   const tunnel = attachDevServerTunnel({
+    portAccess: {
+      allowsPortTunnels: () => true,
+      portAccessReady: async () => true,
+      onPortAccessDisabled: () => () => false,
+    },
     server: core,
     authenticate: async (token) =>
       token === TOKEN && !revoked.value
@@ -177,7 +182,12 @@ async function fixture(maxSocketsPerDevice = 4, limits?: MobileWssOptions["limit
       call.on("error", reject);
       call.end();
     });
-  const tunnelSocket = (port: number, extra: ClientOptions = {}, protocol = TUNNEL_SUBPROTOCOL) => {
+  const tunnelSocket = (
+    port: number,
+    extra: ClientOptions = {},
+    protocol = TUNNEL_SUBPROTOCOL,
+    portMode = false,
+  ) => {
     const query = new URLSearchParams({
       projectId: "p",
       id: "dev",
@@ -187,6 +197,11 @@ async function fixture(maxSocketsPerDevice = 4, limits?: MobileWssOptions["limit
       address: "127.0.0.1",
       alias: "b0123456789abcdef0123456789abcdef.test",
     });
+    if (portMode) {
+      for (const key of ["projectId", "id", "pid", "startedAt"]) query.delete(key);
+      query.set("mode", "port");
+      query.set("tls", "0");
+    }
     const client = new WebSocket(`wss://127.0.0.1:${gatewayPort()}/ws-tunnel?${query}`, protocol, {
       ca: material.caCertificatePem,
       rejectUnauthorized: true,
@@ -273,33 +288,36 @@ it("relays the client's DPoP proof to the Host on upgrades and bulk reads and re
   ).rejects.toThrow(/403/);
 });
 
-it("forwards /ws-tunnel with its own subprotocol, pipes bytes and propagates the error code", async () => {
-  const input = await fixture();
-  const client = input.tunnelSocket(input.devPort);
-  await once(client, "open");
-  expect(client.protocol).toBe(TUNNEL_SUBPROTOCOL);
-  const alias = "b0123456789abcdef0123456789abcdef.test";
-  const reply = new Promise<string>((done) => {
-    const chunks: Buffer[] = [];
-    client.on("message", (data) => chunks.push(data as Buffer));
-    client.once("close", () => done(Buffer.concat(chunks).toString("latin1")));
-  });
-  client.send(Buffer.from(`GET / HTTP/1.1\r\nHost: ${alias}:${input.devPort}\r\n\r\n`));
-  expect(await reply).toContain("200 OK");
-  expect(input.requests.some((entry) => entry.url?.startsWith("/ws-tunnel?"))).toBe(true);
+it.each([false, true])(
+  "forwards /ws-tunnel and propagates errors (port mode %s)",
+  async (portMode) => {
+    const input = await fixture();
+    const client = input.tunnelSocket(input.devPort, {}, TUNNEL_SUBPROTOCOL, portMode);
+    await once(client, "open");
+    expect(client.protocol).toBe(TUNNEL_SUBPROTOCOL);
+    const alias = "b0123456789abcdef0123456789abcdef.test";
+    const reply = new Promise<string>((done) => {
+      const chunks: Buffer[] = [];
+      client.on("message", (data) => chunks.push(data as Buffer));
+      client.once("close", () => done(Buffer.concat(chunks).toString("latin1")));
+    });
+    client.send(Buffer.from(`GET / HTTP/1.1\r\nHost: ${alias}:${input.devPort}\r\n\r\n`));
+    expect(await reply).toContain("200 OK");
+    expect(input.requests.some((entry) => entry.url?.startsWith("/ws-tunnel?"))).toBe(true);
 
-  const refused = input.tunnelSocket(input.devPort + 1);
-  const failure = await new Promise<{ status: number; code?: string }>((done) =>
-    refused.once("unexpected-response", (_request, response) => {
-      response.resume();
-      done({
-        status: response.statusCode!,
-        code: response.headers["x-bycoda-tunnel-error"] as string | undefined,
-      });
-    }),
-  );
-  expect(failure).toEqual({ status: 403, code: "identity" });
-});
+    const refused = input.tunnelSocket(input.devPort + 1);
+    const failure = await new Promise<{ status: number; code?: string }>((done) =>
+      refused.once("unexpected-response", (_request, response) => {
+        response.resume();
+        done({
+          status: response.statusCode!,
+          code: response.headers["x-bycoda-tunnel-error"] as string | undefined,
+        });
+      }),
+    );
+    expect(failure).toEqual({ status: 403, code: "identity" });
+  },
+);
 
 it("refuses /ws-tunnel with the RPC subprotocol, an Origin or a malformed query", async () => {
   const input = await fixture();
@@ -475,6 +493,16 @@ it("bounds raw connections before TLS handshakes complete", async () => {
   expect(third.destroyed).toBe(false);
 });
 
+it("keeps room for the RPC socket when a page uses every tunnel", async () => {
+  const input = await fixture(4, { maxConnections: 4, rejectReserve: 1 });
+  const open = () => input.tunnelSocket(input.devPort, {}, TUNNEL_SUBPROTOCOL, true);
+  for (let index = 0; index < 3; index++) await once(open(), "open");
+  const [, refused] = await once(open(), "unexpected-response");
+  refused.resume();
+  expect(refused.statusCode).toBe(429);
+  await input.socket();
+});
+
 it("answers a TLS session past the admission cap with 429 and Retry-After", async () => {
   const input = await fixture(4, { maxConnections: 1, rejectReserve: 1 });
   // The WebSocket is the only established session the cap admits.
@@ -574,6 +602,10 @@ it("proxies POST /attachment-upload/:grantId and GET /transcript-image/:grantId 
   const imagePayload = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4, 5]);
   const binaryPayload = Buffer.from("binary-doc-bytes");
   const grantId = "a".repeat(43);
+  // A video larger than an attachment upload passes; one over the file bound does not.
+  const videoGrant = "v".repeat(43);
+  const oversizedGrant = "o".repeat(43);
+  const video = Buffer.alloc(101 * 1024 * 1024, 3);
 
   const core = createHttpServer((request, response) => {
     if (request.method === "POST" && request.url === `/attachment-upload/${grantId}`) {
@@ -594,6 +626,24 @@ it("proxies POST /attachment-upload/:grantId and GET /transcript-image/:grantId 
           })
           .end(json);
       });
+      return;
+    }
+    if (request.url === `/transcript-image/${videoGrant}`) {
+      response
+        .writeHead(200, {
+          "Content-Type": "application/octet-stream",
+          "Content-Length": video.length,
+        })
+        .end(video);
+      return;
+    }
+    if (request.url === `/transcript-image/${oversizedGrant}`) {
+      response
+        .writeHead(200, {
+          "Content-Type": "application/octet-stream",
+          "Content-Length": 1024 * 1024 * 1024 + 1,
+        })
+        .write("x");
       return;
     }
     if (request.method === "GET" && request.url === `/transcript-image/${grantId}`) {
@@ -708,4 +758,9 @@ it("proxies POST /attachment-upload/:grantId and GET /transcript-image/:grantId 
   expect(downloaded.status).toBe(200);
   expect(downloaded.contentType).toBe("application/octet-stream");
   expect(downloaded.bytes.equals(binaryPayload)).toBe(true);
+
+  const streamed = await send(`/transcript-image/${videoGrant}`);
+  expect(streamed.status).toBe(200);
+  expect(streamed.bytes.equals(video)).toBe(true);
+  expect((await send(`/transcript-image/${oversizedGrant}`)).status).toBe(502);
 });

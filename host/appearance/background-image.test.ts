@@ -75,6 +75,35 @@ describe("appearance background image", () => {
     expect(codex).not.toHaveBeenCalled();
   });
 
+  it("changes the attached picture, and refuses anything that is not a JPEG", async () => {
+    const generate = vi.fn(async (_request: unknown) => ({
+      bytes: png(),
+      model: "native-default",
+    }));
+    const adapters: SocialImageAdapters = {
+      codex: { capability: async () => available("codex"), generate },
+    };
+    const { path } = await generateAppearanceBackgroundImage(
+      { prompt: "Darker sky", provider: "codex", previousImage: "/9j/AAAA" },
+      adapters,
+    );
+    expect(generate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source: { mimeType: "image/jpeg", base64: "/9j/AAAA" },
+        prompt: expect.stringMatching(/Change the attached wallpaper.*Darker sky/),
+      }),
+    );
+    await rm(path, { force: true });
+    generate.mockClear();
+    await expect(
+      generateAppearanceBackgroundImage(
+        { prompt: "Darker sky", provider: "codex", previousImage: "iVBORw0K" },
+        adapters,
+      ),
+    ).rejects.toThrow("not a JPEG");
+    expect(generate).not.toHaveBeenCalled();
+  });
+
   it("keeps concurrent outputs available for separate library copies", async () => {
     const adapters: SocialImageAdapters = {
       codex: {

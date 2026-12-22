@@ -1,11 +1,9 @@
-.external-tunnels-panel,
 .external-tunnel-controls {
   display: grid;
   gap: var(--ui-space-5);
   min-inline-size: 0;
 }
 
-.external-tunnel-group,
 .external-tunnel-credentials,
 .external-tunnel-form,
 .external-tunnel-details {

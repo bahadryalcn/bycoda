@@ -17,8 +17,7 @@ import {
 import type { DesignDraft, DesignKind } from "../../../model/designs";
 import { isActiveJob, useAppearanceJobs } from "../../../runtime/appearanceJobs";
 import { Skeleton, SkeletonBar } from "../../../../../shared/ui/Skeleton";
-import { StatusText } from "../../../../../shared/ui/StatusText";
-import { generationRunningLabel } from "./ThemeGenerationActivity";
+import { generationRunningLabel } from "./GenerationStatus";
 import { workingIndicatorColor } from "../../../model/workingIndicator";
 import {
   loadCrewGrowthEnabled,
@@ -60,7 +59,6 @@ export function DesignPreview({ kind, draft }: { kind: DesignKind; draft: Design
               placeholder={<SkeletonBar height="100%" className="absolute inset-0" />}
             />
           </span>
-          <StatusText tone="running">{generationRunningLabel(generating)}</StatusText>
         </div>
       ) : !draft ? (
         <EmptyState

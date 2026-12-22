@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { activitySharing, dataTransfers, type SharingMode } from "../model/transfers";
 import { DataSharingNotices } from "./DataSharingNotices";
+import { ActivitySharingSetting } from "./SharingSettings";
 
 it("applies all five active-time choices, recording successful sends without a toast", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -267,4 +268,31 @@ it("walks the open details through every queued request and closes the notice af
     container.remove();
     vi.unstubAllGlobals();
   }
+});
+
+it("says when the active-time choice could not be saved", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  HTMLElement.prototype.scrollIntoView = () => {};
+  const save = vi.spyOn(activitySharing, "save").mockReturnValue(false);
+  await act(async () => root.render(createElement(ActivitySharingSetting)));
+  const never = [...container.querySelectorAll<HTMLElement>('[role="radio"]')].find((node) =>
+    node.textContent?.includes("Off"),
+  )!;
+  await act(async () => never.click());
+  expect(container.textContent).toContain("Could not save changes");
+  save.mockRestore();
+  await act(async () => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
 });

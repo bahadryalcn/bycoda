@@ -5,6 +5,7 @@ import { Button } from "../../shared/ui/Button";
 import { Modal, ModalActions } from "../../shared/ui/Modal";
 import { ArrowDownCircle, ArrowRight, Download, RefreshCw } from "../../shared/ui/icons";
 import { InlineError } from "../../shared/ui/InlineError";
+import { Progress } from "../../shared/ui/Progress";
 import { Spinner } from "../../shared/ui/Spinner";
 import { StatusDot } from "../../shared/ui/StatusDot";
 import { useEffect, useRef, useState } from "react";
@@ -35,8 +36,10 @@ export function SidebarUpdateFooter({
   const t = useT();
   const [promptOpen, setPromptOpen] = useState(false);
   const { snapshot, notes, setSnapshot } = useAppUpdater();
-  // Only the reminder action snoozes. Dismissal and failures leave reminders unchanged.
-  const canSnooze = snapshot.phase !== "error";
+  // Only the reminder action snoozes. Dismissal and failures leave reminders unchanged, and a
+  // running install has nothing to remind about.
+  const downloading = snapshot.phase === "downloading";
+  const canSnooze = snapshot.phase !== "error" && !downloading;
   const closePrompt = () => setPromptOpen(false);
   const onLaterPrompt = () => {
     snoozeUpdatePrompt();
@@ -107,7 +110,13 @@ export function SidebarUpdateFooter({
     >
       {promptOpen && actionable ? (
         <Modal
-          title={snapshot.phase === "error" ? t("Update failed") : t("Update available")}
+          title={
+            snapshot.phase === "error"
+              ? t("Update failed")
+              : downloading
+                ? t("Updating {p0}…", { p0: "bycoda" })
+                : t("Update available")
+          }
           size="md"
           height={notes ? "tall" : undefined}
           onClose={closePrompt}
@@ -119,7 +128,8 @@ export function SidebarUpdateFooter({
                 </Button>
               }
             >
-              {snapshot.availableVersion ? (
+              {/* While it installs, the title and progress bar already say so. */}
+              {snapshot.availableVersion && !downloading ? (
                 <SidebarUpdate snapshot={snapshot} onSnapshot={setSnapshot} compact confirmed />
               ) : null}
             </ModalActions>
@@ -138,14 +148,23 @@ export function SidebarUpdateFooter({
                   </Text>
                 </div>
               ) : null}
-              <GithubStarPrompt oncePerVersion version={snapshot.currentVersion} />
+              {/* Its own dismiss would put a second X under the dialog's. */}
+              {downloading ? null : (
+                <GithubStarPrompt oncePerVersion version={snapshot.currentVersion} />
+              )}
             </div>
             {snapshot.error ? (
               <InlineError details={snapshot.error}>{t("Could not update the app")}</InlineError>
             ) : null}
-            {snapshot.availableVersion && snapshot.phase !== "downloading" ? (
-              <UpdateImpact target="app" />
+            {downloading ? (
+              <Progress
+                aria-label={t("Downloading…")}
+                value={snapshot.progress ?? undefined}
+                max={100}
+                showValue
+              />
             ) : null}
+            {snapshot.availableVersion && !downloading ? <UpdateImpact target="app" /> : null}
             <UpdateReleaseNotes notes={notes} />
           </div>
         </Modal>

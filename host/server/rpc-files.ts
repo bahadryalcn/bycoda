@@ -1,7 +1,10 @@
 import type { ServerBindings } from "./bindings";
 import type { OwnerRpcRequest } from "./owner-rpc-context";
 export async function handleFilesRpc(
-  dependencies: Pick<ServerBindings, "fileService" | "nativeServicesService" | "workspace">,
+  dependencies: Pick<
+    ServerBindings,
+    "fileService" | "nativeServicesService" | "workspace" | "transcriptImageGrants"
+  >,
   request: OwnerRpcRequest,
 ): Promise<void> {
   switch (request.input.method) {
@@ -10,6 +13,33 @@ export async function handleFilesRpc(
         legacy: true,
       });
       break;
+
+    case "files.readGrant": {
+      const rawPath = request.params.path;
+      const source = await dependencies.workspace.streamSource(
+        rawPath,
+        request.readAllFiles === true,
+      );
+      const issued =
+        source.size > 0
+          ? dependencies.transcriptImageGrants.issue({
+              kind: "project",
+              principalId: request.tokenHash,
+              sessionId: "",
+              rawPath: rawPath as string,
+              resolvedPath: source.path,
+              version: source.version,
+              size: source.size,
+              mimeType: "application/octet-stream",
+            })
+          : undefined;
+      request.result = {
+        ...(issued ? { streamPath: issued.streamPath, expiresAt: issued.expiresAt } : {}),
+        size: source.size,
+        version: source.version,
+      };
+      break;
+    }
 
     case "files.list":
       request.result = await dependencies.fileService.list(request.params, request.domainContext, {

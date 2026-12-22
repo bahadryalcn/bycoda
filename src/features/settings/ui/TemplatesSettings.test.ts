@@ -106,6 +106,7 @@ it("refuses to replace corrupt stored templates with an empty library", async ()
     window.dispatchEvent(new StorageEvent("storage", { key: "bycoda.promptTemplates" }));
   });
   expect(container.textContent).toContain("Template storage is unavailable");
+  expect(button("Add template")).toBeUndefined();
   expect(button("Save templates").disabled).toBe(true);
   expect(localStorage.getItem("bycoda.promptTemplates")).toBe("{broken");
 });

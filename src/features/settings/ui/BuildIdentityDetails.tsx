@@ -56,11 +56,15 @@ export function BuildIdentityDetails() {
     };
   }, [attempt]);
   const comparison = compareBuildIdentity(buildIdentity, native);
+  // Until the first read settles, the native stamp is pending rather than unknown.
+  const reading = readState === "loading" && !native;
   return (
     <Disclosure
       summary={t("Build details")}
       size="md"
-      className="min-w-0"
+      // Lines up with the rows around it and takes part in their dividers.
+      className="min-w-0 px-[var(--ui-row-inset-inline)] py-[var(--ui-row-inset-block)]"
+      data-settings-part="row"
       data-testid="build-identity-details"
       summaryActions={
         <CopyButton
@@ -85,9 +89,11 @@ export function BuildIdentityDetails() {
           <>
             <DescriptionItem term={t("App source")}>{identityLabel(buildIdentity)}</DescriptionItem>
             <DescriptionItem term={t("Native source")}>
-              {readState === "failed" && !native
-                ? t("Unavailable: the native build stamp could not be read.")
-                : identityLabel(native)}
+              {reading
+                ? t("Loading…")
+                : readState === "failed" && !native
+                  ? t("Unavailable: the native build stamp could not be read.")
+                  : identityLabel(native)}
               {readState === "failed" && native ? (
                 <Text size="inherit" tone="secondary">
                   {" "}
@@ -96,14 +102,14 @@ export function BuildIdentityDetails() {
               ) : null}
             </DescriptionItem>
             <DescriptionItem term={t("Source comparison")}>
-              {
-                {
-                  exact: t("Same source"),
-                  included: t("Source included"),
-                  different: t("Different source"),
-                  unknown: t("Unknown"),
-                }[comparison]
-              }
+              {reading
+                ? t("Loading…")
+                : {
+                    exact: t("Same source"),
+                    included: t("Source included"),
+                    different: t("Different source"),
+                    unknown: t("Unknown"),
+                  }[comparison]}
             </DescriptionItem>
           </>
         )}

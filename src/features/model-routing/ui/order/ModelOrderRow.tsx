@@ -36,7 +36,7 @@ import { useQuotaLabel } from "./useQuotaLabel";
  * shows only the lead and model.
  */
 const ORDER_COLUMNS =
-  "grid-cols-[5rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 @min-[58rem]/model-order:grid-cols-[5rem_minmax(0,1fr)_4.25rem_5rem_6.5rem_7.5rem_2rem]";
+  "grid-cols-[5rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 @min-[58rem]/model-order:grid-cols-[5rem_minmax(0,1fr)_4.25rem_5rem_6rem_10.25rem_2rem]";
 export const ORDER_GRID = `grid ${ORDER_COLUMNS}`;
 /** Inline labels for rows below 58rem, where the columns have no titles; wider, the header names them. */
 const NARROW_LABEL = "@min-[58rem]/model-order:sr-only";

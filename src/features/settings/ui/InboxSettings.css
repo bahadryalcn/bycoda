@@ -65,7 +65,9 @@
   flex: 1 1 10rem;
 }
 .inbox-account-fields[data-state="summary"] > span:first-child {
-  flex: 1 1 12rem;
+  /* A rem basis wider than the text would push the last action onto its own line. */
+  flex: 0 1 auto;
+  min-inline-size: 0;
   max-inline-size: none;
 }
 

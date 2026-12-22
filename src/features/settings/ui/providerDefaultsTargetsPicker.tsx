@@ -1,6 +1,7 @@
 import { useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { t } from "../../../shared/i18n";
 import { pathKey } from "../../../shared/lib/paths";
+import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
 import { Folder, FolderTree } from "../../../shared/ui/icons";
 import {
@@ -20,7 +21,6 @@ import { parseRemotePath } from "../../connections/public/remoteProjects";
 import { isProjectLockedIn } from "../../group-lock/public/lockState";
 import { useLockSnapshot } from "../../group-lock/public/useGroupLock";
 import {
-  isWorkspaceProjectGroup,
   loadProjectGroupAssignments,
   loadProjectGroups,
   projectGroupTree,
@@ -101,24 +101,6 @@ export function defaultsTargetOptions(
     });
   }
   return options;
-}
-
-/** "All projects", one target's name, or how many groups and projects are chosen. */
-export function defaultsTargetsSummary(targets: readonly DefaultsTarget[]): string {
-  const chosen = targets.filter((target) => target.kind !== "global");
-  if (!chosen.length) return t("All projects");
-  if (chosen.length === 1) return defaultsTargetLabel(chosen[0]!);
-  // Workspaces are not counted as groups; the open list says which is which.
-  const groupIds = new Set(chosen.flatMap((target) => (target.kind === "group" ? target.id : [])));
-  if (loadProjectGroups().some((g) => groupIds.has(g.id) && isWorkspaceProjectGroup(g)))
-    return t("{p0} selected", { p0: chosen.length });
-  const groups = groupIds.size;
-  const projects = chosen.length - groups;
-  const parts = [
-    groups === 1 ? t("1 group") : groups ? t("{p0} groups", { p0: groups }) : "",
-    projects === 1 ? t("1 project") : projects ? t("{p0} projects", { p0: projects }) : "",
-  ];
-  return parts.filter(Boolean).join(", ");
 }
 
 /** What the scope control decides, for the information popover beside its group's title. */
@@ -217,6 +199,14 @@ export function ProviderDefaultsScope({
   };
   return (
     <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+      {/* Several targets are named in full, never counted. */}
+      {shown.length > 1
+        ? shown.map((target) => (
+            <Badge key={targetValue(target)} size="sm">
+              {defaultsTargetLabel(target)}
+            </Badge>
+          ))
+        : null}
       <Select
         hideLabel
         label={t("Where these settings apply")}
@@ -243,7 +233,7 @@ export function ProviderDefaultsScope({
           expanded={open}
           onClick={() => (open ? close() : setOpen(true))}
         >
-          {values.length ? defaultsTargetsSummary(shown) : t("Choose groups or projects")}
+          {shown.length === 1 ? defaultsTargetLabel(shown[0]!) : t("Choose groups or projects")}
         </Button>
       ) : null}
       {open ? (

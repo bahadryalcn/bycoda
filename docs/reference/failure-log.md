@@ -495,6 +495,14 @@ scrolling under reader control.
   verify the glyph, use its rendered selector unless the caller supplies explicit
   metadata.
 
+### A deadline timer appears after the fake clock moved
+
+- **What happened:** A test advanced fake timers once, then waited for a second
+  model call. The worker set its deadline after real database work, so on a slow
+  runner the timer was created after the clock had already moved.
+- **Rule:** When a fake timer follows real I/O, advance the clock inside the
+  bounded wait for the outcome, with a short real delay in each turn.
+
 ### Settings layout sweep timed out
 
 - **What happened:** The row wrapping test sent two Playwright calls for each

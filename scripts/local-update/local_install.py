@@ -250,9 +250,14 @@ def desktop_running():
     if os.name == 'nt':
         app = pathlib.Path(os.environ['LOCALAPPDATA']) / PRODUCT_IDENTITY['productName'] / (PRODUCT_IDENTITY['binaryName'] + '.exe')
         return ps('@(' + windows_app_process_filter(app) + ').Count') != '0'
-    executable = MAC_APPLICATIONS / (PRODUCT_IDENTITY['productName'] + '.app') / 'Contents/MacOS' / PRODUCT_IDENTITY['binaryName']
-    return any(line.strip() == str(executable)
-               for line in run(['ps', '-ax', '-o', 'comm='], timeout=15).splitlines())
+    return mac_app_running(MAC_APPLICATIONS / (PRODUCT_IDENTITY['productName'] + '.app'))
+
+def mac_app_running(app):
+    """The login service runs the same executable as `bycoda host-service`; that is not the app."""
+    executable = str(app / 'Contents/MacOS' / PRODUCT_IDENTITY['binaryName'])
+    commands = [line.strip() for line in run(['ps', '-axww', '-o', 'command='], timeout=15).splitlines()]
+    return any((command == executable or command.startswith(executable + ' ')) and
+               not command.startswith(executable + ' host-service ') for command in commands)
 
 def app_host_activity():
     with contextlib.closing(sqlite3.connect((BASE / 'host.db').resolve().as_uri() + '?mode=ro', uri=True, timeout=3)) as conn:
@@ -531,13 +536,18 @@ def host_install(release, manifest, report):
             config = plistlib.load(f)
         # The executable now lives outside the versioned package. Derive the
         # previous package from host.mjs, never from engine/node.
-        actual_previous = str(pathlib.Path(config['ProgramArguments'][1]).parent)
+        entry = next(index for index, arg in enumerate(config['ProgramArguments'])
+                     if arg.endswith('/host.mjs') or arg.endswith('\\host.mjs'))
+        actual_previous = str(pathlib.Path(config['ProgramArguments'][entry]).parent)
         config['ProgramArguments'] = [arg.replace(actual_previous, str(runtime)) for arg in config['ProgramArguments']]
         config['EnvironmentVariables']['PATH'] = config['EnvironmentVariables']['PATH'].replace(actual_previous, str(runtime))
         domain = f'gui/{os.getuid()}'
         run(['launchctl', 'bootout', domain, str(plist)])
         try:
-            config['ProgramArguments'][0] = str(prepare_posix_node(runtime))
+            # The package's launcher gives the Host bycoda's macOS privacy access.
+            launcher = runtime / 'macos-launch.sh'
+            config['ProgramArguments'][:entry] = [
+                *(['/bin/sh', str(launcher)] if launcher.is_file() else []), str(prepare_posix_node(runtime))]
             with plist.open('wb') as f:
                 plistlib.dump(config, f)
             (BASE / 'runtime-path').write_text(str(runtime)+'\n')
@@ -554,7 +564,7 @@ def host_install(release, manifest, report):
             # engine is required when the previous plist used the stable path.
             with plist.open('rb') as f:
                 restored = plistlib.load(f)
-            if restored['ProgramArguments'][0] == str(BASE / 'engine/node'):
+            if str(BASE / 'engine/node') in restored['ProgramArguments']:
                 prepare_posix_node(pathlib.Path(previous))
             run(['launchctl', 'bootstrap', domain, str(plist)])
             raise
@@ -690,9 +700,7 @@ def app_install(release, manifest, report):
             run(['osascript', '-e', f'tell application "{PRODUCT_IDENTITY["productName"]}" to quit'])
         deadline = time.monotonic() + (65 if owned_host else 30)
         while time.monotonic() < deadline:
-            try:
-                run(['pgrep', '-f', re.escape(str(app/'Contents/MacOS'/PRODUCT_IDENTITY['binaryName']))])
-            except Exception:
+            if not mac_app_running(app):
                 break
             time.sleep(1)
         else:

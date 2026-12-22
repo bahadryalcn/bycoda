@@ -7,6 +7,9 @@ import { POLICIES } from "../model/policies";
 import { searchSettings } from "../model/settings";
 
 const language = vi.hoisted(() => ({ locale: "en" }));
+const external = vi.hoisted(() => ({ open: vi.fn(), copy: vi.fn() }));
+vi.mock("../../../platform/tauri/openExternal", () => ({ openExternal: external.open }));
+vi.mock("../../../platform/tauri/clipboard", () => ({ copyText: external.copy }));
 vi.mock("../../../shared/i18n", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../shared/i18n")>()),
   useLocale: () => language.locale,
@@ -102,4 +105,19 @@ it("lists every document as a row and opens the reader dialog at the chosen one"
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
   );
   expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+
+it("confirms the copied contact address when the email app does not open", async () => {
+  external.open.mockRejectedValueOnce(new Error("no mail app"));
+  external.copy.mockResolvedValue(undefined);
+  await openPolicy();
+  const link = document.createElement("a");
+  link.href = "mailto:info@bycoda.codes";
+  container.querySelector("article")!.append(link);
+  await act(async () => link.click());
+  const button = (label: string) =>
+    [...container.querySelectorAll("button")].find((node) => node.textContent === label)!;
+  await act(async () => button("Copy").click());
+  expect(external.copy).toHaveBeenCalledWith("info@bycoda.codes");
+  expect(button("Copied")).toBeDefined();
 });

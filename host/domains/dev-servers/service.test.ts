@@ -7,15 +7,9 @@ import { dirname, join, resolve } from "node:path";
 import type { spawn, ChildProcess, SpawnOptions } from "node:child_process";
 import { DevServersService, type DevServerProcessDiscovery } from "../../dev-servers/dev-servers";
 import { DevPortLeases } from "../../dev-servers/dev-port-leases";
-import { DevServerAccess } from "../../dev-servers/dev-server-access";
 import * as dto from "../../../src/shared/model/host-contracts/dev-servers";
 import { createDevServersService, type DevServersContext } from "./service";
 
-const net = vi.hoisted(() => ({ connect: vi.fn() }));
-vi.mock("node:net", async (original) => ({
-  ...(await original<typeof import("node:net")>()),
-  createConnection: (...args: unknown[]) => net.connect(...args),
-}));
 type Process = NonNullable<dto.HostDevServer["process"]>;
 const endpoint = (port: number) => ({
   address: "127.0.0.1",
@@ -25,7 +19,6 @@ const endpoint = (port: number) => ({
 const cleanups: Array<() => void> = [];
 afterEach(() => {
   for (const cleanup of cleanups.splice(0).reverse()) cleanup();
-  net.connect.mockReset();
 });
 
 class Discovery implements DevServerProcessDiscovery {
@@ -120,6 +113,9 @@ function fixture(
   };
   const projects = [{ id: "project", name: "Project", cwd: project }];
   const ports = {
+    linkTarget: vi.fn(),
+    tunnelAccess: vi.fn(),
+    setTunnelAccess: vi.fn(),
     servers: owner,
     project: vi.fn(async (id: string) => {
       if (id !== "project") throw new Error("Project is not registered");
@@ -362,118 +358,6 @@ it("selects only the current discovered endpoint and rechecks the existing brows
   );
 });
 
-class Socket extends EventEmitter {
-  setNoDelay = vi.fn();
-  pause = vi.fn();
-  resume = vi.fn();
-  destroy = vi.fn(() => {
-    this.emit("close");
-    return this;
-  });
-  write = vi.fn((_data: Buffer, callback: (error?: Error) => void) => {
-    queueMicrotask(() => callback());
-    return true;
-  });
-}
-async function bridgeFixture() {
-  const f = fixture(),
-    socket = new Socket();
-  net.connect.mockImplementation(() => {
-    queueMicrotask(() => socket.emit("connect"));
-    return socket;
-  });
-  const access = new DevServerAccess(
-    async (params) =>
-      dto.DevServersDetailsResultSchema.parse(
-        await f.owner.handle("devServers.details", params, [
-          { id: "project", name: "Project", path: f.project },
-        ]),
-      ),
-    () => 3776,
-  );
-  cleanups.push(() => access.close());
-  const cap =
-    (owner: string) =>
-    (method: string, params: Record<string, unknown>, authorize: () => Promise<void>) =>
-      access.handle(method, params, owner, authorize);
-  f.context.devServerAccess = cap("paired.a");
-  const params = { ...(await f.target()), port: 3101, address: "127.0.0.1" };
-  return { ...f, socket, access, cap, params };
-}
-
-it("keeps private stream grants request scoped to the existing credential owner and project", async () => {
-  const f = await bridgeFixture();
-  expect(
-    dto.DevServersBridgeCheckResultSchema.parse(await f.service.bridgeCheck(f.params, f.context))
-      .connectAddress,
-  ).toBe("127.0.0.1");
-  const opened = dto.DevServersBridgeOpenResultSchema.parse(
-    await f.service.bridgeOpen(f.params, f.context),
-  );
-  expect(net.connect).toHaveBeenCalledWith({ host: "127.0.0.1", port: 3101 });
-  const other: DevServersContext = { ...f.context, devServerAccess: f.cap("paired.b") };
-  await expect(
-    f.service.bridgeClose({ projectId: "project", streamId: opened.streamId }, other),
-  ).rejects.toThrow("another device");
-  const data = Buffer.from("GET /nested?x=1 HTTP/1.1\r\n\r\n");
-  expect(
-    await f.service.bridgeWrite(
-      { projectId: "project", streamId: opened.streamId, data: data.toString("base64") },
-      f.context,
-    ),
-  ).toEqual({ written: data.length });
-  expect(f.socket.write.mock.calls[0][0]).toEqual(data);
-  f.socket.emit("data", Buffer.from("preserved"));
-  expect(
-    dto.DevServersBridgeReadResultSchema.parse(
-      await f.service.bridgeRead({ projectId: "project", streamId: opened.streamId }, f.context),
-    ).data,
-  ).toBe(Buffer.from("preserved").toString("base64"));
-  expect(
-    await f.service.bridgeClose({ projectId: "project", streamId: opened.streamId }, f.context),
-  ).toEqual({ closed: true });
-  expect(f.socket.destroy).toHaveBeenCalledTimes(1);
-});
-
-it("suppresses a revoked private read after its actual wait without consuming the pending bytes", async () => {
-  const f = await bridgeFixture();
-  const { streamId } = dto.DevServersBridgeOpenResultSchema.parse(
-    await f.service.bridgeOpen(f.params, f.context),
-  );
-  const pending = f.service.bridgeRead({ projectId: "project", streamId }, f.context);
-  // Every fake owner dependency resolves in microtasks. A full event-loop turn
-  // reaches the real long-poll wait, without reading private relay state.
-  await new Promise<void>((done) => setImmediate(done));
-  vi.mocked(f.context.authorized).mockResolvedValue(false);
-  f.socket.emit("data", Buffer.from("not disclosed"));
-  await expect(pending).rejects.toThrow("revoked");
-  vi.mocked(f.context.authorized).mockResolvedValue(true);
-  expect(
-    dto.DevServersBridgeReadResultSchema.parse(
-      await f.service.bridgeRead({ projectId: "project", streamId }, f.context),
-    ).data,
-  ).toBe(Buffer.from("not disclosed").toString("base64"));
-});
-
-it("rechecks a private endpoint lookup before connect and destroys a newly connected revoked lease", async () => {
-  const f = await bridgeFixture();
-  const listeners = f.discovery.listeners.getMockImplementation()!;
-  f.discovery.listeners.mockImplementationOnce(async () => {
-    vi.mocked(f.context.authorized).mockResolvedValue(false);
-    return listeners();
-  });
-  await expect(f.service.bridgeOpen(f.params, f.context)).rejects.toThrow("revoked");
-  expect(net.connect).not.toHaveBeenCalled();
-  vi.mocked(f.context.authorized).mockResolvedValue(true);
-  net.connect.mockImplementationOnce(() => f.socket);
-  const pending = f.service.bridgeOpen(f.params, f.context);
-  await vi.waitFor(() => expect(net.connect).toHaveBeenCalledTimes(1));
-  vi.mocked(f.context.authorized).mockResolvedValue(false);
-  f.socket.emit("connect");
-  await expect(pending).rejects.toThrow("revoked");
-  expect(f.socket.destroy).toHaveBeenCalledTimes(1);
-});
-
 it("does not spawn a replacement after a completed restart stop loses its request grant", async () => {
   const f = fixture(),
     target = await f.target();
@@ -488,36 +372,4 @@ it("does not spawn a replacement after a completed restart stop loses its reques
   expect(f.discovery.signal).toHaveBeenCalledTimes(1);
   expect(f.spawnProcess).not.toHaveBeenCalled();
   expect(f.release).not.toHaveBeenCalled();
-});
-
-it("rejects missing request capabilities and stale endpoint identities before private connection I/O", async () => {
-  const f = await bridgeFixture();
-  await expect(f.service.bridgeOpen(f.params, { authorized: async () => true })).rejects.toThrow(
-    "unavailable",
-  );
-  await expect(
-    f.service.bridgeOpen({ ...f.params, identity: { pid: 101, startedAt: "reused" } }, f.context),
-  ).rejects.toThrow("identity must match");
-  expect(net.connect).not.toHaveBeenCalled();
-});
-
-it("waits for an actual private write settlement before reporting revoked delivery, without replay", async () => {
-  const f = await bridgeFixture();
-  const { streamId } = dto.DevServersBridgeOpenResultSchema.parse(
-    await f.service.bridgeOpen(f.params, f.context),
-  );
-  let finish!: () => void;
-  f.socket.write.mockImplementationOnce((_data, callback) => {
-    finish = () => callback();
-    return true;
-  });
-  const result = f.service.bridgeWrite(
-    { projectId: "project", streamId, data: Buffer.from("one delivery").toString("base64") },
-    f.context,
-  );
-  await vi.waitFor(() => expect(f.socket.write).toHaveBeenCalledTimes(1));
-  vi.mocked(f.context.authorized).mockResolvedValue(false);
-  finish();
-  await expect(result).rejects.toThrow("revoked");
-  expect(f.socket.write).toHaveBeenCalledTimes(1);
 });

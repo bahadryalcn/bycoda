@@ -3,7 +3,7 @@ import { expectErrorDetails } from "./errorDetails.test-support";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import { SessionFolderGroup, restoreSessionFolderDefault } from "./SessionFolderSettings";
+import { SessionFolderRow, restoreSessionFolderDefault } from "./SessionFolderSettings";
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const mocks = vi.hoisted(() => ({ load: vi.fn(), save: vi.fn(), open: vi.fn() }));
 vi.mock("../model/sessionFolder", () => ({
@@ -27,7 +27,7 @@ it("refreshes mounted value after reset and guards duplicate pending pickers", a
   document.body.append(container);
   const root = createRoot(container);
   try {
-    await act(async () => root.render(createElement(SessionFolderGroup)));
+    await act(async () => root.render(createElement(SessionFolderRow)));
     expect(container.textContent).toContain("C:\\custom");
     await act(async () => restoreSessionFolderDefault());
     expect(container.textContent).toContain("C:\\home");
@@ -66,7 +66,7 @@ it("retains verified path on failed reset and ignores an old initial read", asyn
   document.body.append(container);
   const root = createRoot(container);
   try {
-    await act(async () => root.render(createElement(SessionFolderGroup)));
+    await act(async () => root.render(createElement(SessionFolderRow)));
     await act(async () => restoreSessionFolderDefault());
     await act(async () => initial({ chosen: "C:\\old", home: "C:\\home" }));
     expect(container.textContent).toContain("C:\\home");
@@ -88,7 +88,7 @@ it("retains verified path and exposes failed native save", async () => {
   document.body.append(container);
   const root = createRoot(container);
   try {
-    await act(async () => root.render(createElement(SessionFolderGroup)));
+    await act(async () => root.render(createElement(SessionFolderRow)));
     const choose = [...container.querySelectorAll("button")].find((button) =>
       button.textContent?.includes("C:\\verified"),
     )!;

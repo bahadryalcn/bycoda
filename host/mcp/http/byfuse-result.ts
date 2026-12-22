@@ -101,6 +101,8 @@ export function compactByfuseResult(value: unknown): unknown {
   const complete = hasCompleteFlag && !hasNextOffset;
   const readRows = isPlainRecord(value.readRows) ? value.readRows : undefined;
   const emptyOrZeroRows = complete && readRows !== undefined && hasEmptyOrZeroRows(rows);
+  // One field instead of two: the counts of reads that are known to have reached the last row.
+  const everyRow = value.allRowsRead === true && readRows !== undefined;
   // Retain existing plan-completion metadata on complete empty/zero program
   // answers so callers see the transform ran on readRows and no further result
   // pages remain, without claiming upstream completeness or growing normal replies.
@@ -133,6 +135,11 @@ export function compactByfuseResult(value: unknown): unknown {
   let changed = false;
 
   for (const [key, entry] of Object.entries(value)) {
+    if (everyRow && (key === "readRows" || key === "allRowsRead")) {
+      if (key === "readRows") out.allRowsRead = entry;
+      changed = true;
+      continue;
+    }
     if (key === "transformApplied" && typeof entry === "boolean" && omitTransformApplied) {
       changed = true;
       continue;

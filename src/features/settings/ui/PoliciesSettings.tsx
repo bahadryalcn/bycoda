@@ -6,6 +6,7 @@ import { BookOpen } from "../../../shared/ui/icons";
 import { Group, Row, Select, SettingsFeedback } from "../../../shared/ui/settings";
 import { useEffect, useRef, useState } from "react";
 import { openExternal } from "../../../platform/tauri/openExternal";
+import { copyText } from "../../../platform/tauri/clipboard";
 import { t, useLocale } from "../../../shared/i18n";
 import { AgentMarkdown } from "../../sessions/public/AgentMarkdown";
 import { POLICIES } from "../model/policies";
@@ -29,6 +30,7 @@ export function PoliciesSettings({ initialPolicyId }: { initialPolicyId?: string
   const reader = useRef<HTMLDivElement>(null);
   const mailAttempt = useRef(0);
   const contactError = contactErrorContext === context;
+  const [addressCopy, setAddressCopy] = useState<"copied" | "failed" | null>(null);
   const headings = [...body.matchAll(/^##\s+(.+)$/gm)].map((match) => match[1]);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Invalidates in-flight external mailto opens when policy document context changes or unmounts.
   useEffect(() => {
@@ -52,6 +54,7 @@ export function PoliciesSettings({ initialPolicyId }: { initialPolicyId?: string
         const origin = currentContext.current;
         const attempt = ++mailAttempt.current;
         setContactErrorContext(null);
+        setAddressCopy(null);
         void openExternal("mailto:info@bycoda.codes").catch(() => {
           if (origin === currentContext.current && attempt === mailAttempt.current)
             setContactErrorContext(origin);
@@ -115,13 +118,19 @@ export function PoliciesSettings({ initialPolicyId }: { initialPolicyId?: string
         <SettingsFeedback
           state="error"
           action={{
-            label: t("Copy"),
+            label: addressCopy === "copied" ? t("Copied") : t("Copy"),
             onClick: () => {
-              void navigator.clipboard?.writeText("info@bycoda.codes").catch(() => {});
+              void copyText("info@bycoda.codes").then(
+                () => setAddressCopy("copied"),
+                () => setAddressCopy("failed"),
+              );
             },
           }}
         >
           {t("Could not open your email app. Copy info@bycoda.codes into your email app.")}
+          {addressCopy === "failed" ? (
+            <p>{t("Could not copy. Select the details and copy them manually.")}</p>
+          ) : null}
         </SettingsFeedback>
       ) : null}
       <Text

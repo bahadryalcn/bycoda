@@ -326,7 +326,8 @@ export function MentionsList({
             variant="secondary"
             size="sm"
             startIcon={<RefreshCw className="icon-sm" aria-hidden />}
-            loading={loading}
+            loading={loading && mentions.length > 0}
+            disabled={loading}
             onClick={reload}
           >
             {t("Refresh")}

@@ -55,7 +55,19 @@ export function availableFunnelPort(value: unknown): number | undefined {
 
 /** Reads the node's current Serve and Funnel configuration for the port choice. */
 export async function readServeConfig(program: string): Promise<unknown> {
-  const { stdout } = await execFileAsync(program, ["serve", "status", "--json"], {
+  return readStatus(program, ["serve", "status", "--json"]);
+}
+
+export async function tailscaleDnsName() {
+  const program = await tailscaleExecutable();
+  if (!program) return;
+  const status = objectValue(await readStatus(program, ["status", "--json"]));
+  const name = objectValue(status.Self).DNSName;
+  return typeof name === "string" ? name : undefined;
+}
+
+async function readStatus(program: string, args: string[]): Promise<unknown> {
+  const { stdout } = await execFileAsync(program, args, {
     windowsHide: true,
     shell: false,
     encoding: "utf8",

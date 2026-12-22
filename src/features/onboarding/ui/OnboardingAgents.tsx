@@ -211,11 +211,8 @@ export function OnboardingAgents({
         </Button>
       </div>
       <div className="onboarding-scroll">
-        {checking && listed.length === 0 ? (
-          // The skeleton and the single live line below are the only scanning indicators.
-          <OnboardingAgentsSkeleton />
-        ) : null}
-        {probed && listed.length === 0 ? (
+        {checking && listed.length === 0 ? <OnboardingAgentsSkeleton /> : null}
+        {!checking && probed && listed.length === 0 ? (
           <div className="onboarding-provider-empty">
             <EmptyState size="inline" kind="empty" description={t("No providers found")} />
           </div>
@@ -388,11 +385,7 @@ export function OnboardingAgents({
           })}
         </div>
         {/* One live region for the whole list; rows only show their own visual status. */}
-        <LiveText
-          size="caption"
-          tone="secondary"
-          text={checking ? t("Scanning this computer…") : ""}
-        />
+        <LiveText className="sr-only" text={checking ? t("Scanning this computer…") : ""} />
         {missing.length > 0 ? (
           <div className="onboarding-provider-footer">
             <Button

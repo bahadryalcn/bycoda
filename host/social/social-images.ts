@@ -206,7 +206,16 @@ export function createSocialImageAdapters(
               "x-goog-api-key": key,
             },
             body: JSON.stringify({
-              contents: [{ parts: [{ text: i.prompt }] }],
+              contents: [
+                {
+                  parts: [
+                    { text: i.prompt },
+                    ...(i.source
+                      ? [{ inlineData: { mimeType: i.source.mimeType, data: i.source.base64 } }]
+                      : []),
+                  ],
+                },
+              ],
               generationConfig: {
                 responseModalities: ["IMAGE"],
                 imageConfig: { aspectRatio: i.aspectRatio },

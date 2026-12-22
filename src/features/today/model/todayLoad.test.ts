@@ -5,7 +5,10 @@ const accounts = [
   { provider: "claude", id: "b" },
 ];
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: async () => ({ turns: [] }) }));
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: async () => ({ turns: [] }),
+  isTauri: () => false,
+}));
 vi.mock("../../providers/public/providerAccounts", () => ({
   PROVIDER_ACCOUNT_PROVIDERS: ["claude"],
   providerAccounts: () => accounts,

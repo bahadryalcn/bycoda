@@ -5,7 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { featureHost } from "../../connections/public/hostFeatureClient";
+import { hostSupports } from "../../connections/public/hostFeatureClient";
 import {
   PULL_REQUESTS_GUIDE_CAPABILITY,
   type PullRequestRef,
@@ -68,12 +68,9 @@ export function pullRequestGuideSettingsQuery(cwd: string | undefined, enabled =
     queryFn:
       enabled && cwd
         ? async (): Promise<ReviewGuideAvailability> => {
-            try {
-              await featureHost(cwd, PULL_REQUESTS_GUIDE_CAPABILITY);
-            } catch {
-              // An older Host (or none reachable): the guide surfaces stay hidden.
+            // Only an older Host answers "unsupported"; one that cannot be reached fails the read.
+            if (!(await hostSupports(cwd, PULL_REQUESTS_GUIDE_CAPABILITY)))
               return { supported: false };
-            }
             const settings = await pullRequestRequest(cwd, "pullRequests.guide.settings.get", {});
             return { supported: true, ...settings };
           }

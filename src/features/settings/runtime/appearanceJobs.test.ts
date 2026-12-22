@@ -414,20 +414,31 @@ it("replaces an untouched result, which its own job can still open", async () =>
   expect((await jobs.loadAppearanceResult(first)).draft?.path).toBe("/stored/first.png");
 });
 
-it("puts a drawing on its card, or only in the library when the list has changed", async () => {
-  const batch = session.generatorSession.batch();
-  const current = start("image", { look: { batch, index: 1 } });
-  const older = start("image", { look: { batch: batch - 1, index: 0 } });
+it("puts a drawing on its look and never in the image draft", async () => {
+  const current = start("image", { look: { index: 1 } });
   await poll();
   finish(current, "/current.png");
-  finish(older, "/older.png");
   await poll();
-  expect(media.add).toHaveBeenCalledTimes(2);
+  expect(media.add).toHaveBeenCalledTimes(1);
   expect(session.readGeneratorValue("chipImages", {})).toEqual({
     1: { status: "done", image: { id: "/current.png", path: "/current.png" } },
   });
-  expect(view(older)?.image?.path).toBe("/older.png");
   expect(drafts.readDraftSlot("image")).toBeUndefined();
+});
+
+it("retries a failed sign-in with the account chosen now and keeps the message", async () => {
+  const id = start("image", { message: "Darker" });
+  await poll();
+  Object.assign(host.jobs.get(id)!, { status: "failed", error: "OAuth session expired" });
+  await poll();
+  const other = { harness: "claude" as const, model: "claude:sonnet", providerAccountId: "two" };
+  expect(jobs.retryAppearanceJob(view(id)!, other)).toBe(true);
+  expect(jobs.readAppearanceJobs()).toHaveLength(1);
+  expect(jobs.readAppearanceJobs()[0]).toMatchObject({
+    phase: "running",
+    message: "Darker",
+    request: other,
+  });
 });
 
 it("reads a finished result again instead of paying for a new generation", async () => {

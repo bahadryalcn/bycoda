@@ -14,6 +14,7 @@ import {
   type SkillGroup,
 } from "../index";
 import { slugSkillName } from "../model/skills";
+import { errorText } from "../../../shared/lib/errors";
 import { isImeComposition } from "../../../shared/lib/keyboard";
 
 export type GroupEdit =
@@ -79,7 +80,7 @@ export function SkillGroupDialogs({
       else renameSkillGroup(edit.group.id, name, invocation);
       onClose();
     } catch (cause) {
-      setError(String(cause));
+      setError(errorText(cause));
     }
   };
   const saveOnEnter = (event: KeyboardEvent) => {

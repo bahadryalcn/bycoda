@@ -11,7 +11,16 @@ const LOG_SOURCES_WAIT_MS = 1_500;
 const LOG_SOURCES_FAILURE_LOG_MS = 60_000;
 
 export function createDevelopmentRuntime(
-  dependencies: Pick<ServerBindings, "engine" | "devServers" | "server">,
+  dependencies: Pick<
+    ServerBindings,
+    | "engine"
+    | "devServers"
+    | "server"
+    | "tunnelIngress"
+    | "mobileLan"
+    | "mobileTailnet"
+    | "desktopTls"
+  >,
 ) {
   const devServerAccess = new DevServerAccess(
     async (params) => {
@@ -26,9 +35,15 @@ export function createDevelopmentRuntime(
         })),
       )) as DevServerDetails;
     },
-    () => {
+    (port) => {
       const address = dependencies.server.address();
-      return address && typeof address !== "string" ? address.port : undefined;
+      return (
+        !!(address && typeof address !== "string" && address.port === port) ||
+        dependencies.tunnelIngress.port() === port ||
+        dependencies.mobileLan.listensOn(port) ||
+        dependencies.mobileTailnet.listensOn(port) ||
+        dependencies.desktopTls.listensOn(port)
+      );
     },
   );
   let failureLog: { name: string; loggedAt: number } | undefined;

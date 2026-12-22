@@ -208,7 +208,10 @@ export function McpServerDetail({
     hubEntry?.kind === "http" &&
     !hubEntry.gatewayClient &&
     (hasHubOAuth || (!credentialConfigured && !hubEntry.credentialsConfigured));
-  const repeatsSignIn = status === "sign-in" && showHubSignIn;
+  // The sign-in row already says it: its button for a first sign-in, its badge for an expired one.
+  const repeatsSignIn =
+    showHubSignIn &&
+    (status === "sign-in" || (status === "expired" && hubEntry?.oauth === "expired"));
   const profileName = !stale && hubEntry?.oauth === "signed-in" ? hubEntry.name : undefined;
   const profileScope = JSON.stringify([
     remote?.machineId,
@@ -527,7 +530,7 @@ export function McpServerDetail({
               ) : null}
               {providerConnection ? (
                 <Row
-                  label={t("Start MCP servers")}
+                  label={t("Start with every session")}
                   info={t(
                     "bycoda has no sign-in or credentials for this server, so each provider connects with its own. Sign in here to use it from every provider.",
                   )}

@@ -96,11 +96,7 @@ export function LocalHostModeSwitch({ variant = "inline" }: { variant?: "inline"
           }
           disabled={disabled}
           disabledReason={
-            view.unsupported
-              ? t("Update this computer's Host to change this.")
-              : switching
-                ? t("Switching…")
-                : undefined
+            view.unsupported ? t("Update this computer's Host to change this.") : undefined
           }
           feedback={feedback}
         >

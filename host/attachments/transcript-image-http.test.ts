@@ -1,12 +1,16 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { HostSession } from "../../src/features/connections/model/protocol";
-import { readAttachmentChunk, resolveSessionAttachmentForStream } from "./attachments";
+import {
+  readAttachmentChunk,
+  resolveReferencedFileForStream,
+  resolveSessionAttachmentForStream,
+} from "./attachments";
 import { createTranscriptImageHandler, TranscriptImageGrants } from "./transcript-image-http";
 import { HostStore } from "../store";
 
@@ -34,6 +38,7 @@ async function startFixture(options?: {
   proofOk?: () => boolean;
   revoked?: () => boolean;
   sessionBlocks?: () => Array<{ text?: string }>;
+  projectFile?: (path: string, principalId: string) => Promise<{ version: string }>;
 }) {
   const directory = mkdtempSync(join(tmpdir(), "transcript-image-http-"));
   const store = new HostStore(join(directory, "host.db"));
@@ -65,6 +70,7 @@ async function startFixture(options?: {
       options?.proofOk && !options.proofOk()
         ? { ok: false, reason: "invalid-proof" }
         : { ok: true },
+    projectFile: options?.projectFile,
   });
   const server: Server = createServer((req, res) => {
     void handler(req, res).then((handled) => {
@@ -100,6 +106,8 @@ async function startFixture(options?: {
 
   return {
     baseUrl,
+    store,
+    sessionView,
     imagePath,
     initial,
     grants,
@@ -348,5 +356,116 @@ describe("transcript image binary HTTP streaming", () => {
       headers: { Authorization: `Bearer ${TOKEN_A}` },
     });
     expect(revokedRes.status).toBe(404);
+  });
+
+  it("streams a video the conversation names as raw bytes until the conversation stops naming it", async () => {
+    const f = await startFixture();
+    const path = join(f.imagePath, "..", "clip.mp4");
+    const bytes = Buffer.alloc(24 * 1024 * 1024, 7);
+    writeFileSync(path, bytes);
+    const resolveClip = () =>
+      resolveReferencedFileForStream(f.store, { sessionId: "s1", path }, f.sessionView);
+    await expect(resolveClip()).rejects.toThrow();
+
+    f.setBlocks([{ text: `Saved ${path}` }]);
+    const info = await resolveClip();
+    const grant = f.grants.issue({
+      kind: "file",
+      principalId: PRINCIPAL_A,
+      mimeType: "application/octet-stream",
+      ...info,
+    })!;
+    const read = (token = TOKEN_A) =>
+      fetch(`${f.baseUrl}${grant.streamPath}`, { headers: { Authorization: `Bearer ${token}` } });
+    const reply = await read();
+    expect(reply.status).toBe(200);
+    expect(reply.headers.get("content-type")).toBe("application/octet-stream");
+    expect(Buffer.from(await reply.arrayBuffer()).equals(bytes)).toBe(true);
+    expect((await read(TOKEN_B)).status).toBe(404);
+
+    f.setBlocks([{ text: "cleared" }]);
+    expect((await read()).status).toBe(404);
+  });
+
+  it("streams a project file only while this device may read that same file", async () => {
+    let refuse = false;
+    let version = "";
+    const asked: string[][] = [];
+    const f = await startFixture({
+      projectFile: async (path, principalId) => {
+        asked.push([path, principalId]);
+        if (refuse) throw new Error("Path is outside this machine’s projects");
+        return { version };
+      },
+    });
+    f.setBlocks([{ text: `Saved ${f.imagePath}` }]);
+    const file = await resolveReferencedFileForStream(
+      f.store,
+      { sessionId: "s1", path: f.imagePath },
+      f.sessionView,
+    );
+    const issue = () =>
+      f.grants.issue({
+        kind: "project",
+        principalId: PRINCIPAL_A,
+        sessionId: "",
+        rawPath: f.imagePath,
+        resolvedPath: file.resolvedPath,
+        version: file.version,
+        size: file.size,
+        mimeType: "application/octet-stream",
+      })!;
+    const read = async () =>
+      await fetch(`${f.baseUrl}${issue().streamPath}`, {
+        headers: { Authorization: `Bearer ${TOKEN_A}` },
+      });
+    version = file.version;
+    const reply = await read();
+    expect(reply.status).toBe(200);
+    expect(Buffer.from(await reply.arrayBuffer()).equals(f.initial)).toBe(true);
+    expect(asked).toEqual([[f.imagePath, PRINCIPAL_A]]);
+
+    version = "another-file";
+    expect((await read()).status).toBe(409);
+    refuse = true;
+    expect((await read()).status).toBe(404);
+  });
+
+  it("stops a long stream when the device is revoked while it runs", async () => {
+    let revoked = false;
+    const f = await startFixture({ revoked: () => revoked });
+    const path = join(f.imagePath, "..", "long.mp4");
+    const size = 160 * 1024 * 1024;
+    writeFileSync(path, "");
+    truncateSync(path, size);
+    f.setBlocks([{ text: `Saved ${path}` }]);
+    const info = await resolveReferencedFileForStream(
+      f.store,
+      { sessionId: "s1", path },
+      f.sessionView,
+    );
+    const grant = f.grants.issue({
+      kind: "file",
+      principalId: PRINCIPAL_A,
+      mimeType: "application/octet-stream",
+      ...info,
+    })!;
+    const reply = await fetch(`${f.baseUrl}${grant.streamPath}`, {
+      headers: { Authorization: `Bearer ${TOKEN_A}` },
+    });
+    expect(reply.status).toBe(200);
+    const reader = reply.body!.getReader();
+    let received = (await reader.read()).value!.length;
+    revoked = true;
+    await expect(
+      (async () => {
+        for (;;) {
+          const part = await reader.read();
+          if (part.done) return;
+          received += part.value.length;
+        }
+      })(),
+    ).rejects.toThrow();
+    expect(received).toBeLessThan(size / 2);
   });
 });

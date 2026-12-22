@@ -20,8 +20,9 @@ import type { UsageMetric, UsageSessionTreeNode } from "../model/usageAnalytics"
 import { formatMetric, metricName } from "./UsageCharts";
 import { UsageProviderIdentity, usageAccountLabel, usageLabel } from "./UsageProviderIdentity";
 
-/** Shared width of the right-aligned metric columns, so every row lines up. */
-const METRIC_COLUMN = "w-20 shrink-0 text-end";
+/** Shared width of the right-aligned metric columns, so every row lines up; narrower in a narrow
+ *  pane so the session title keeps readable room. */
+const METRIC_COLUMN = "w-20 shrink-0 text-end @max-[30rem]:w-16";
 const CLI_ID =
   /^(?:rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-)?[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 

@@ -168,18 +168,27 @@ const programPool = new WorkerPool("exec", 2, {
 });
 let nextJobId = 1;
 
-/** Normalizes an isolated result: a scalar, one object or up to 10000 object rows. */
+/** Normalizes an isolated result: a scalar, one object, or up to 10000 scalars or object rows. */
 export function resultRows(json: string): Row[] {
   const result: unknown = JSON.parse(json);
   if (typeof result === "number" || typeof result === "string" || typeof result === "boolean")
     return [{ value: result }];
   if (result && typeof result === "object" && !Array.isArray(result)) return [result as Row];
   if (
+    Array.isArray(result) &&
+    result.length <= 10000 &&
+    result.some((item) => item !== null) &&
+    result.every((item) => item === null || typeof item !== "object")
+  )
+    return result.map((value) => ({ value }));
+  if (
     !Array.isArray(result) ||
     result.length > 10000 ||
     !result.every((row) => row && typeof row === "object" && !Array.isArray(row))
   )
-    throw new Error("Transform must return a scalar, a JSON object or up to 10000 object rows.");
+    throw new Error(
+      "Transform must return a scalar, a JSON object, or up to 10000 scalars or object rows.",
+    );
   return result;
 }
 

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Text } from "../../../shared/ui/Text";
 import { t } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
+import { useConfirm } from "../../../shared/ui/ConfirmDialog";
 import { NumberField } from "../../../shared/ui/NumberField";
 import { Select } from "../../../shared/ui/Select";
 import { Group, Row, SettingsFeedback, SettingsSaveBar, Toggle } from "../../../shared/ui/settings";
@@ -61,6 +62,15 @@ export function WorkspacePolicyEditor({
   update: (next: WorkspacePolicy) => void;
   onKeepEdits: () => void;
 }) {
+  const { confirm, dialog } = useConfirm();
+  const reset = async () => {
+    const approved = await confirm({
+      title: t("Reset to Host defaults"),
+      message: t("Reset removes the whole override immediately."),
+      confirmLabel: t("Reset"),
+    });
+    if (approved) await save({});
+  };
   const hasProjectOverride = policy.resolved.appliedScopes.includes("project");
   const invalidDisk = Object.keys(diskErrors).length > 0;
   const listed = dirty ? workspacePolicyChanges(draft, policy.resolved.policy, update) : [];
@@ -68,6 +78,7 @@ export function WorkspacePolicyEditor({
   const changes = dirty && !listed.length ? [{ id: "other", label: t("Other changes") }] : listed;
   return (
     <>
+      {dialog}
       <Group
         title={t("Defaults for new workspaces")}
         layout="full"
@@ -77,9 +88,11 @@ export function WorkspacePolicyEditor({
           hasProjectOverride ? (
             <Button
               variant="link"
-              disabled={saving || loading}
-              tooltip={t("Reset removes the whole override immediately.")}
-              onClick={async () => await save({})}
+              // Reset replaces the draft, so unsaved edits are saved or discarded first.
+              disabled={saving || loading || dirty}
+              disabledReason={dirty ? t("Save or discard your edits first.") : undefined}
+              aria-haspopup="dialog"
+              onClick={reset}
             >
               {t("Reset to Host defaults")}
             </Button>

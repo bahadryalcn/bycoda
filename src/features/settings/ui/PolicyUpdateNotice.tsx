@@ -57,7 +57,6 @@ export function PolicyUpdateNotice() {
         label: document === "privacy" ? t("Privacy policy") : t("Terms of use"),
         onClick: () => openExternal(policyDocumentUrl(document)).catch(() => undefined),
       }))}
-      action={{ label: t("Dismiss"), onClick: dismiss }}
       onDismiss={dismiss}
     />
   );

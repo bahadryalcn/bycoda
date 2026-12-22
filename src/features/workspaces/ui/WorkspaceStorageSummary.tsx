@@ -18,13 +18,11 @@ export function WorkspaceStorageSummary({
   storage,
   busy,
   disabled,
-  stale,
   onRefresh,
 }: {
   storage: WorkspaceStorageStatus;
   busy: boolean;
   disabled: boolean;
-  stale: boolean;
   onRefresh: () => void;
 }) {
   const warning =
@@ -43,7 +41,6 @@ export function WorkspaceStorageSummary({
             {storage.root}
           </Text>
         }
-        scope={stale && !busy ? t("Showing the last storage reading.") : undefined}
         info={
           <InfoTooltip>
             <Text as="span" size="caption" tone="secondary" leading="normal">

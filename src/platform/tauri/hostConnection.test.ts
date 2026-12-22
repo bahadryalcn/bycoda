@@ -407,7 +407,6 @@ it.each([
     },
   ],
   ["files.write", { projectId: "p", path: "file", expected: "before", content: "after" }],
-  ["devServers.bridgeRead", { projectId: "p", streamId: "bridge" }],
 ] as const)(
   "keeps unvalidated native %s failures uncertain without inventing a command receipt",
   async (method, params) => {

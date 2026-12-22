@@ -1,5 +1,4 @@
 import { t, useLocale } from "../../../shared/i18n";
-import { Button } from "../../../shared/ui/Button";
 import { Toast } from "../../../shared/ui/ToastRegion";
 
 /**
@@ -24,10 +23,11 @@ export function WaitingSend({
       message={t("Your message is saved. It will be sent when {p0} is connected.", {
         p0: hostLabel,
       })}
-    >
-      <Button size="sm" aria-description={name} onClick={onTakeBack}>
-        {t("Take back")}
-      </Button>
-    </Toast>
+      action={{
+        label: t("Take back"),
+        ariaLabel: t("{p0}: {p1}", { p0: t("Take back"), p1: name }),
+        onClick: onTakeBack,
+      }}
+    />
   );
 }

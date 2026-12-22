@@ -384,6 +384,10 @@ export class DesktopTlsAccess {
     return await this.refresh();
   }
 
+  listensOn(port: number) {
+    return Array.from(this.listeners.values()).some(({ relay }) => relay.address()?.port === port);
+  }
+
   async status(): Promise<DesktopAccessStatus> {
     await this.load();
     const enabled = this.saved?.enabled === true;

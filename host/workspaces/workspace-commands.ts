@@ -1293,11 +1293,23 @@ export class WorkspaceCommands {
       if (info.size > BigInt(MAX_TRANSFER_FILE))
         throw new Error("File is too large to open on this computer (maximum 1 GB).");
       const version = [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(":");
-      return { file, size: Number(info.size), version };
+      return { file, path, size: Number(info.size), version };
     } catch (error) {
       await file.close();
       throw error;
     }
+  }
+
+  /** Checks a whole-file read like `read_file_info` and names the file a binary stream opens. */
+  async streamSource(input: unknown, readAllFiles = false) {
+    const { file, path, size, version } = await this.transferFile(
+      input,
+      undefined,
+      undefined,
+      readAllFiles,
+    );
+    await file.close();
+    return { path, size, version };
   }
 
   private async readFileInfo(

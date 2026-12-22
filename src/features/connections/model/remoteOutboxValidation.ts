@@ -171,10 +171,7 @@ export function readPendingEntry(value: string, id: string): PendingEntry | unde
     if (entry.v !== undefined && entry.v !== 1) return;
     if (
       entry.savedAt !== undefined &&
-      (typeof entry.savedAt !== "number" ||
-        !Number.isFinite(entry.savedAt) ||
-        entry.savedAt <= 0 ||
-        Date.now() - entry.savedAt >= 6 * 24 * 60 * 60 * 1000)
+      (typeof entry.savedAt !== "number" || !Number.isFinite(entry.savedAt) || entry.savedAt <= 0)
     )
       return;
     if (
@@ -195,4 +192,41 @@ export function readPendingEntry(value: string, id: string): PendingEntry | unde
   } catch {
     return;
   }
+}
+
+/** The chat a request belongs to: a Host session, or a new chat (`shellId`) without one yet. */
+export type SavedRequestOwner = { sessionId: string } | { shellId?: string };
+
+/** What can still be told about a saved request, also when `readPendingEntry` refuses it. */
+export function describeSavedRequest(value: string): {
+  owner?: SavedRequestOwner;
+  text?: string;
+  savedAt?: number;
+} {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    return {};
+  }
+  if (!object(parsed)) return {};
+  const command = "command" in parsed ? parsed.command : parsed;
+  if (!object(command)) return {};
+  const text = [command, command.firstTurn, parsed.followup]
+    .map((part) => (object(part) ? part.text : undefined))
+    .find((part): part is string => typeof part === "string" && !!part.trim());
+  const { savedAt } = parsed;
+  return {
+    owner:
+      command.type === "create"
+        ? { shellId: typeof parsed.shellId === "string" ? parsed.shellId : undefined }
+        : typeof command.sessionId === "string" && command.sessionId
+          ? { sessionId: command.sessionId }
+          : undefined,
+    text,
+    savedAt:
+      typeof savedAt === "number" && !Number.isNaN(new Date(savedAt).getTime())
+        ? savedAt
+        : undefined,
+  };
 }

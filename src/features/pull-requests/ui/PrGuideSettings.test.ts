@@ -7,14 +7,15 @@ import { createAppQueryClient } from "../../../shared/lib/queryClient";
 
 const mocks = vi.hoisted(() => ({
   request: vi.fn(),
-  featureHost: vi.fn(async () => ({})),
+  hostSupports: vi.fn(async () => true),
 }));
 vi.mock("../model/pullRequestClient", async (original) => ({
   ...(await original<object>()),
   pullRequestRequest: mocks.request,
 }));
 vi.mock("../../connections/public/hostFeatureClient", () => ({
-  featureHost: mocks.featureHost,
+  featureHost: vi.fn(async () => ({})),
+  hostSupports: mocks.hostSupports,
   hostFeatureRequest: vi.fn(),
 }));
 vi.mock("../../projects/public/recents", () => ({
@@ -50,8 +51,8 @@ describe("PrGuideSettings", () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     client.clear();
     mocks.request.mockReset();
-    mocks.featureHost.mockReset();
-    mocks.featureHost.mockResolvedValue({});
+    mocks.hostSupports.mockReset();
+    mocks.hostSupports.mockResolvedValue(true);
     let pair = { global: { enabled: false }, project: null as null | Record<string, unknown> };
     mocks.request.mockImplementation(
       async (_cwd: string, method: string, params: Record<string, unknown>) => {
@@ -103,8 +104,30 @@ describe("PrGuideSettings", () => {
     );
   });
 
+  it("holds further changes while a save runs and reports its failure once", async () => {
+    let fail!: (reason: Error) => void;
+    mocks.request.mockImplementation(async (_cwd: string, method: string) => {
+      if (method === "pullRequests.guide.settings.get")
+        return { global: { enabled: false }, project: null };
+      return new Promise((_, reject) => {
+        fail = reject;
+      });
+    });
+    await render();
+    await vi.waitFor(() => expect(toggle("Review guides")).not.toBeNull());
+
+    await click(toggle("Review guides"));
+    await vi.waitFor(() => expect(toggle("Review guides")!.disabled).toBe(true));
+    expect(toggle("Own settings for web")!.disabled).toBe(true);
+
+    await act(async () => fail(new Error("Synthetic Host busy")));
+    await vi.waitFor(() => expect(toggle("Review guides")!.disabled).toBe(false));
+    const title = "Could not save the review guide settings.";
+    expect(container.textContent!.split(title)).toHaveLength(2);
+  });
+
   it("says when the project's Host cannot write review guides", async () => {
-    mocks.featureHost.mockRejectedValue(new Error("Update bycoda Host"));
+    mocks.hostSupports.mockResolvedValue(false);
     await render();
     await vi.waitFor(() =>
       expect(container.textContent).toContain(
@@ -114,4 +137,14 @@ describe("PrGuideSettings", () => {
     expect(toggle("Review guides")).toBeNull();
     expect(mocks.request).not.toHaveBeenCalled();
   });
+
+  it("offers a retry, not a Host update, when the Host cannot be reached", async () => {
+    mocks.hostSupports.mockRejectedValue(new Error("This project's machine is not connected."));
+    await render();
+    await vi.waitFor(
+      () => expect(container.textContent).toContain("Could not read the review guide settings."),
+      { timeout: 10_000 },
+    );
+    expect(container.textContent).not.toContain("to write review guides.");
+  }, 15_000);
 });

@@ -6,7 +6,7 @@ import { Modal } from "../../../shared/ui/Modal";
 import { featureHost } from "../model/hostFeatureClient";
 import { tunnelUiIssue } from "../model/externalTunnelController";
 import type { RemoteMachine } from "../model/protocol";
-import { TunnelControls } from "./ExternalTunnelsPanel";
+import { TunnelControls } from "./TunnelControls";
 
 /** Resolve through the project's existing host routing, with no local fallback. */
 export function ProjectTunnelDialog({

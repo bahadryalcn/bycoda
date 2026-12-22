@@ -94,14 +94,12 @@ export function GuestSupport() {
   useLocale();
   return (
     <Group title={t("Support")}>
-      <Row label={t("Questions or problems? Write to us.")}>
-        <ContactByEmail />
-      </Row>
-      {PRODUCT_IDENTITY.repositoryUrl ? (
-        <Row label={t("GitHub")}>
+      <Row label={t("Questions or problems? Write to us.")} controlWidth="fill">
+        <span className="flex flex-wrap items-center justify-end gap-2">
+          <ContactByEmail />
           <ProjectLinks />
-        </Row>
-      ) : null}
+        </span>
+      </Row>
     </Group>
   );
 }

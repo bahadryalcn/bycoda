@@ -4972,6 +4972,30 @@ describe("remote host API", () => {
     );
   });
 
+  it("streams a project video to a paired phone and refuses it outside projects", async () => {
+    const s = await setup();
+    const outside = mkdtempSync(join(tmpdir(), "bycoda-phone-stream-"));
+    cleanups.push(async () => rmSync(outside, { recursive: true, force: true }));
+    const phone = await s.store.issueDevice("Phone", "phone");
+    const path = join(s.project.cwd, "demo.mp4");
+    const bytes = Buffer.alloc(3 * 1024 * 1024, 5);
+    writeFileSync(path, bytes);
+    const grant = (await s.call("files.readGrant", { path }, phone.token)).value.result;
+    expect(grant.size).toBe(bytes.length);
+    const read = (token: string) =>
+      fetch(new URL(grant.streamPath, s.url), { headers: { Authorization: `Bearer ${token}` } });
+    const reply = await read(phone.token);
+    expect(reply.status).toBe(200);
+    expect(Buffer.from(await reply.arrayBuffer()).equals(bytes)).toBe(true);
+    expect((await read(s.first.token)).status).toBe(404);
+
+    const secret = join(outside, "secret.mp4");
+    writeFileSync(secret, bytes);
+    expect((await s.call("files.readGrant", { path: secret }, phone.token)).value.error).toContain(
+      "outside",
+    );
+  });
+
   it("answers this app's file commands inside host projects only", async () => {
     const s = await setup();
     const outside = mkdtempSync(join(tmpdir(), "bycoda-outside-"));

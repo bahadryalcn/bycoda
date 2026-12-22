@@ -79,18 +79,30 @@ works as before. CSS animations, timers and a scene's own replacement for
 
 ### Create, save and reuse a design
 
-Every entry point opens **Generate with AI**. Choose Theme, Image, Live scene or
-Motion preset under **Create**. Each kind keeps its own draft. **Discard draft**
-clears it. **Recent activity** shows background jobs, and **Saved designs** holds
-the designs you keep.
-Describe the result and choose the provider and model. Theme, live scene and
+Every entry point opens **Generate with AI**, a conversation. Choose Theme, Image,
+Live scene or Motion preset in the message field, describe the result and press
+Enter. Shift+Enter starts a new line. Every request stays in the conversation with
+its status and results, and **Saved designs** holds the designs you keep.
+
+Select a result to see it large beside the conversation:
+
+- **Use now** puts it in use. Nothing changes before that.
+- **Change** continues from it: say what should change, and the answer appears beside
+  the original. The field shows **Editing** and the name; **Start fresh** (the ×)
+  asks for something new instead. A picture is sent along, so only what you ask for
+  changes. An imported video cannot be changed this way.
+- **Try something else** answers the same description again, away from the results
+  you have already seen.
+
+Each kind keeps its own draft, and **Discard draft** clears it. Theme, live scene and
 motion preset generation offer the speed tiers supported by the selected model.
 Images use the selected image provider. Live scenes use a text model to write
-HTML, CSS and JavaScript.
+HTML, CSS and JavaScript. For a theme, **Options** holds the background type, the
+image provider, the automatic visual check, a random prompt and **Shuffle looks**,
+which needs no model.
 Motion presets can include a live backdrop, Crew, tab motion and working project
 effects. The preview runs the effects included in the preset when motion is
-enabled. For live scene generation, the revision switch changes the open scene
-instead of making a new one. The work
+enabled. The work
 continues on the Host after you close the screen; the Appearance button and a notice
 show its status. Finished results are saved on bycoda Host and survive a restart. Saving
 an image or live scene removes its result from the list; theme and motion results stay
@@ -98,13 +110,13 @@ until you dismiss them. If a result could not be saved, bycoda says so and tries
 After a Host update, a theme marked damaged by an older version becomes available
 again if its saved result passes validation. Work that a restart cut short shows
 as **Interrupted**. Starting it again or replacing a damaged result can cost
-money again. Cancel or retry keeps the prompt, previous preview and active design.
+money again. Cancel or retry keeps the message, previous preview and active design.
+When a sign-in has expired, pick another account in the message field and select
+**Retry**; it uses the account chosen now.
 
-A theme candidate shows a sample of the interface and conversation. Select
-**Review and refine preview** to send that sample and its appearance settings to
-Codex or Claude. Other text providers can **Review and refine settings**. Add notes
-for specific adjustments. The refined theme appears alongside the original for
-comparison. Choose **Apply** when you want to switch to it.
+A theme shows a sample of the interface and conversation. When you ask for a change,
+Codex and Claude also receive that sample; other text providers work from its
+settings.
 
 Give a design a name and select **Save** to keep it in **Saved designs**. Open a
 saved design to revise its prompt or source, save changes or save a copy, and
@@ -357,7 +369,8 @@ In an expanded footer with enough room, hovering or focusing the update icon rev
 its label. Click it to compare your installed version with the available version
 and read the release notes. Scroll the notes to read each section while the update
 actions stay visible. Use the download button to start the update or choose
-**Remind me tomorrow** to see the prompt later.
+**Remind me tomorrow** to see the prompt later. While the update downloads, the dialog
+shows its progress; closing it only hides the dialog.
 
 **Ctrl+B** on Windows and Linux or **Command+B** on macOS cycles through three layouts.
 With both panes open, the first press collapses the project list while keeping the
@@ -836,8 +849,9 @@ In a project list, select several conversations and choose **Settle** from the
 right-click menu or the check mark on a selected row. The same action works in
 local and connected remote projects. It leaves already settled conversations in place.
 Pin, Unpin, Settle and Un-settle update the list immediately. If the Host rejects a change, the list returns to its confirmed state and shows the error.
-Conversations idle for three days settle on their own; change or turn this off
-in Settings → Session list → **Auto-settle after**. Pinned, archived, running and
+Conversations settle only when you settle them. To settle idle ones
+automatically, choose 1, 3, 7, 14 or 30 days in Settings → Chat →
+**Auto-settle after**; the phone follows the same choice. Pinned, archived, running and
 waiting conversations never settle automatically, and pinned, foldered or
 reminder conversations stay where you placed them. Settling applies to
 conversations on their owning Host. Archive and tasks are separate actions.

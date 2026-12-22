@@ -49,16 +49,6 @@ export function InboxConnectionStatus({
       info={t(
         "Checking reads the saved configuration and does not test access. Save and test verifies the credentials you enter; Verified applies to this visit only.",
       )}
-      feedback={
-        error ? (
-          <SettingsFeedback
-            state="error"
-            extra={<ErrorDetails title={t("Connection check failed.")} detail={error} />}
-          >
-            {t("Connection check failed.")}
-          </SettingsFeedback>
-        ) : undefined
-      }
     >
       <Tooltip
         label={
@@ -108,6 +98,7 @@ export function InboxConnectionStatus({
               : t("Not configured")}
         </Badge>
       </Tooltip>
+      {error ? <ErrorDetails title={t("Connection check failed.")} detail={error} /> : null}
       {error ? (
         <Button disabled={busy || checking} onClick={onCheck}>
           {t("Retry")}
@@ -129,11 +120,21 @@ export function InboxAccountChecking() {
   );
 }
 
-export function InboxConnectionError({ error }: { error: string | null }) {
+export function InboxConnectionError({
+  error,
+  onRetry,
+}: {
+  error: string | null;
+  onRetry?: () => void;
+}) {
   if (!error) return null;
   const title = t("The inbox request did not complete.");
   return (
-    <SettingsFeedback state="error" extra={<ErrorDetails title={title} detail={error} />}>
+    <SettingsFeedback
+      state="error"
+      action={onRetry ? { label: t("Retry"), onClick: onRetry } : undefined}
+      extra={<ErrorDetails title={title} detail={error} />}
+    >
       {title}
     </SettingsFeedback>
   );
@@ -141,10 +142,13 @@ export function InboxConnectionError({ error }: { error: string | null }) {
 
 /** Account actions keep credential deletion behind an explicit confirmation. */
 export function InboxAccountActions({
+  account,
   disabled,
   loading,
   onDisconnect,
 }: {
+  /** Names the account in the confirmation when a service holds several. */
+  account?: string;
   disabled: boolean;
   loading: boolean;
   onDisconnect: () => void;
@@ -185,7 +189,11 @@ export function InboxAccountActions({
           }
         >
           <Text as="p" size="secondary" tone="inherit">
-            {t("Saved credentials will be removed from this computer.")}
+            {account
+              ? t("Saved credentials for {p0} will be removed from this computer.", {
+                  p0: account,
+                })
+              : t("Saved credentials will be removed from this computer.")}
           </Text>
         </Modal>
       ) : null}

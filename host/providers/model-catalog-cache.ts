@@ -41,6 +41,10 @@ const signature = (entry: Entry) =>
 // an explicit refresh or a failed provider's backoff probes sooner.
 const MAX_AGE_MS = 60 * 60_000;
 const PREVIEW_WAIT_MS = 150;
+// Each discovery starts a provider CLI. A new folder probes them all, and on Windows that many
+// starts at once held a turn's own git commands for seconds. A new folder shows known lists
+// meanwhile, so the background work can take turns.
+const MAX_DISCOVERIES = 3;
 const RETRY_MS = 30_000;
 const MAX_ENTRIES = 32;
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -50,6 +54,8 @@ const IDLE_MS = 30 * 60_000;
 export class ModelCatalogCache {
   private entries = new Map<string, Entry>();
   private codexIdentity?: string | null;
+  private discoveries = 0;
+  private readonly waitingDiscoveries: { awaited: () => boolean; start: () => void }[] = [];
 
   constructor(
     private readonly providers: RemoteProvider[],
@@ -91,6 +97,21 @@ export class ModelCatalogCache {
     if (!times.length) return;
     entry.wake = setTimeout(() => this.notify(), Math.max(1_000, Math.min(...times) - Date.now()));
     entry.wake.unref?.();
+  }
+
+  /** Runs one discovery within the Host-wide limit; one a caller waits for goes first. */
+  private async limited<T>(awaited: () => boolean, work: () => Promise<T>): Promise<T> {
+    if (this.discoveries < MAX_DISCOVERIES) this.discoveries++;
+    else await new Promise<void>((start) => this.waitingDiscoveries.push({ awaited, start }));
+    try {
+      return await work();
+    } finally {
+      // A finished discovery hands its place on, so the count changes only when nobody waits.
+      const index = this.waitingDiscoveries.findIndex((waiting) => waiting.awaited());
+      const [next] = this.waitingDiscoveries.splice(Math.max(index, 0), 1);
+      if (next) next.start();
+      else this.discoveries--;
+    }
   }
 
   private resolveProviderWaiters(entry: Entry, provider?: RemoteProvider) {
@@ -263,7 +284,10 @@ export class ModelCatalogCache {
       await Promise.all(
         providers.map(async (provider) => {
           try {
-            const discovered = await this.discover(provider, cwd);
+            const discovered = await this.limited(
+              () => entry.providerWaiters.has(provider),
+              () => this.discover(provider, cwd),
+            );
             const models = Array.isArray(discovered) ? discovered : discovered.models;
             if (provider === "codex" && this.codex) {
               if (identity !== (await this.codex.identity()) || this.entries.get(cwd) !== entry) {

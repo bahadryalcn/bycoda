@@ -276,7 +276,7 @@ fn bundle_path(executable: &std::path::Path) -> Option<std::path::PathBuf> {
     is_bundle.then(|| bundle.to_path_buf())
 }
 
-pub(super) fn running_app_bundle() -> Result<std::path::PathBuf, String> {
+pub(crate) fn running_app_bundle() -> Result<std::path::PathBuf, String> {
     let executable = std::env::current_exe().map_err(|error| error.to_string())?;
     bundle_path(&executable).ok_or_else(|| "bycoda is not running from an app bundle.".to_string())
 }

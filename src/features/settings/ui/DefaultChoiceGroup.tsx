@@ -1,8 +1,11 @@
+import "./ProviderDefaults.css";
 import type { ReactNode } from "react";
 import { t, useLocale } from "../../../shared/i18n";
+import { isHarnessAvailable } from "../../../integrations/harness/core/availability";
 import { HARNESS_TITLE, type HarnessId } from "../../../shared/model/harnessIdentity";
+import { EffortScale } from "../../../shared/ui/EffortScale";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
-import { Group, Row, Select, SettingsFeedback } from "../../../shared/ui/settings";
+import { Group, Row, SettingsFeedback } from "../../../shared/ui/settings";
 import { Text } from "../../../shared/ui/Text";
 import { AccountColorDot } from "../../providers/public/accountIdentity";
 import { refreshProviderCatalog } from "../../providers/public/catalogReceipts";
@@ -79,7 +82,7 @@ export function DefaultChoiceGroup({
       }))
     : [];
   const automatic = current ? modelDefaultEffort(harness, current.id) : undefined;
-  const automaticLabel = levels.find((level) => level.value === automatic)?.label;
+  const chosenEffort = levels.some((level) => level.value === choice.effort) ? choice.effort! : "";
   const inheritLabel = t("Use the inherited value");
   return (
     <Group
@@ -155,22 +158,13 @@ export function DefaultChoiceGroup({
         </div>
       </Row>
       <Row
-        label={effort ? t("Model and effort") : t("Model")}
+        label={t("Model")}
         controlWidth="wide"
-        modified={own.model || own.effort}
-        onReset={() =>
-          onDraftChange(
-            withDefaultEffort(
-              withDefaultModel(draft, targets, choice, null),
-              targets,
-              choice,
-              null,
-            ),
-          )
-        }
+        modified={own.model}
+        onReset={() => onDraftChange(withDefaultModel(draft, targets, choice, null))}
         resetLabel={inheritLabel}
       >
-        <div className={choiceLayout(Boolean(effort))}>
+        <div className={choiceLayout(false)}>
           {current ? (
             <SearchableSelect
               hideLabel
@@ -192,36 +186,44 @@ export function DefaultChoiceGroup({
             />
           ) : (
             <Text size="caption" tone="muted">
-              {t("Loading models…")}
+              {isHarnessAvailable(harness) ? t("Loading models…") : t("Available after CLI setup")}
             </Text>
           )}
-          {effort ? (
-            <Select
-              hideLabel
-              controlWidth="fill"
+        </div>
+      </Row>
+      {effort ? (
+        <Row
+          label={t("Effort")}
+          controlWidth="wide"
+          modified={own.effort}
+          onReset={() => onDraftChange(withDefaultEffort(draft, targets, choice, null))}
+          resetLabel={inheritLabel}
+        >
+          <div className="provider-effort">
+            <EffortScale
               label={t("Default effort")}
-              value={levels.some((level) => level.value === choice.effort) ? choice.effort! : ""}
-              options={[
-                // Over an inherited level there is no Automatic to return to; the reset is.
-                ...(scoped && choice.effort
-                  ? []
-                  : [
-                      {
-                        value: "",
-                        label: automaticLabel
-                          ? t("Automatic ({p0})", { p0: automaticLabel })
-                          : t("Automatic"),
+              showLabel={false}
+              value={chosenEffort}
+              inheritedValue={automatic}
+              // Over an inherited level there is no Automatic to return to; the reset is.
+              automatic={
+                scoped && choice.effort
+                  ? undefined
+                  : {
+                      on: !chosenEffort,
+                      onChange: (on) => {
+                        if (on) onDraftChange(withDefaultEffort(draft, targets, choice, null));
                       },
-                    ]),
-                ...levels,
-              ]}
-              onChange={(value) =>
+                    }
+              }
+              options={levels}
+              onValueChange={(value) =>
                 onDraftChange(withDefaultEffort(draft, targets, choice, value || null))
               }
             />
-          ) : null}
-        </div>
-      </Row>
+          </div>
+        </Row>
+      ) : null}
     </Group>
   );
 }

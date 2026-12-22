@@ -647,6 +647,11 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "avoid": {
+            "items": { "maxLength": 160, "minLength": 1, "type": "string" },
+            "maxItems": 12,
+            "type": "array"
+          },
           "currentLook": { "maxLength": 6000, "type": "string" },
           "harness": {
             "enum": [
@@ -709,6 +714,7 @@
             "type": "object"
           },
           "name": { "maxLength": 160, "minLength": 1, "type": "string" },
+          "previousImage": { "maxLength": 180000, "minLength": 4, "type": "string" },
           "previousSource": { "maxLength": 120000, "type": "string" },
           "prompt": { "maxLength": 2000, "minLength": 1, "type": "string" },
           "providerAccountId": { "maxLength": 80, "minLength": 1, "type": "string" },
@@ -39826,200 +39832,6 @@
       "retry": "never",
       "scope": "device"
     },
-    "devServers.bridgeCheck": {
-      "admissionTimeoutMs": 5000,
-      "cancellation": "query",
-      "controlTypes": [],
-      "cost": "read",
-      "kind": "query",
-      "params": {
-        "$defs": {
-          "__schema0": {
-            "anyOf": [
-              { "type": "string" },
-              { "type": "number" },
-              { "type": "boolean" },
-              { "type": "null" },
-              { "items": { "$ref": "#/$defs/__schema0" }, "type": "array" },
-              {
-                "additionalProperties": { "$ref": "#/$defs/__schema0" },
-                "propertyNames": { "type": "string" },
-                "type": "object"
-              }
-            ]
-          }
-        },
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "additionalProperties": false,
-        "properties": {
-          "address": { "type": "string" },
-          "expectedImpact": { "type": "string" },
-          "id": { "type": "string" },
-          "identity": {
-            "additionalProperties": { "$ref": "#/$defs/__schema0" },
-            "propertyNames": { "type": "string" },
-            "type": "object"
-          },
-          "port": { "maximum": 65535, "minimum": 1, "type": "integer" },
-          "projectId": { "type": "string" },
-          "tree": { "type": "boolean" }
-        },
-        "required": ["projectId", "id", "port", "address"],
-        "type": "object"
-      },
-      "requiredCapability": "transport.ws.devServers.v2",
-      "responseTimeoutMs": 12000,
-      "result": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "additionalProperties": false,
-        "properties": {
-          "address": { "type": "string" },
-          "connectAddress": { "type": "string" },
-          "port": { "maximum": 65535, "minimum": 1, "type": "integer" },
-          "url": { "type": "string" }
-        },
-        "required": ["address", "port", "url", "connectAddress"],
-        "type": "object"
-      },
-      "retry": "safe-query",
-      "scope": "device"
-    },
-    "devServers.bridgeClose": {
-      "admissionTimeoutMs": 5000,
-      "cancellation": "wait-only",
-      "controlTypes": [],
-      "cost": "read",
-      "kind": "control",
-      "params": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "additionalProperties": false,
-        "properties": { "projectId": { "type": "string" }, "streamId": { "type": "string" } },
-        "required": ["projectId", "streamId"],
-        "type": "object"
-      },
-      "requiredCapability": "transport.ws.devServers.v2",
-      "responseTimeoutMs": 12000,
-      "result": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "additionalProperties": false,
-        "properties": { "closed": { "const": true, "type": "boolean" } },
-        "required": ["closed"],
-        "type": "object"
-      },
-      "retry": "never",
-      "scope": "device"
-    },
-    "devServers.bridgeOpen": {
-      "admissionTimeoutMs": 5000,
-      "cancellation": "wait-only",
-      "controlTypes": [],
-      "cost": "read",
-      "kind": "control",
-      "params": {
-        "$defs": {
-          "__schema0": {
-            "anyOf": [
-              { "type": "string" },
-              { "type": "number" },
-              { "type": "boolean" },
-              { "type": "null" },
-              { "items": { "$ref": "#/$defs/__schema0" }, "type": "array" },
-              {
-                "additionalProperties": { "$ref": "#/$defs/__schema0" },
-                "propertyNames": { "type": "string" },
-                "type": "object"
-              }
-            ]
-          }
-        },
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "additionalProperties": false,
-        "properties": {
-          "address": { "type": "string" },
-          "expectedImpact": { "type": "string" },
-          "id": { "type": "string" },
-          "identity": {
-            "additionalProperties": { "$ref": "#/$defs/__schema0" },
-            "propertyNames": { "type": "string" },
-            "type": "object"
-          },
-          "port": { "maximum": 65535, "minimum": 1, "type": "integer" },
-          "projectId": { "type": "string" },
-          "tree": { "type": "boolean" }
-        },
-        "required": ["projectId", "id", "port", "address"],
-        "type": "object"
-      },
-      "requiredCapability": "transport.ws.devServers.v2",
-      "responseTimeoutMs": 12000,
-      "result": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "additionalProperties": false,
-        "properties": { "streamId": { "type": "string" } },
-        "required": ["streamId"],
-        "type": "object"
-      },
-      "retry": "never",
-      "scope": "device"
-    },
-    "devServers.bridgeRead": {
-      "admissionTimeoutMs": 5000,
-      "cancellation": "wait-only",
-      "controlTypes": [],
-      "cost": "read",
-      "kind": "control",
-      "params": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "additionalProperties": false,
-        "properties": { "projectId": { "type": "string" }, "streamId": { "type": "string" } },
-        "required": ["projectId", "streamId"],
-        "type": "object"
-      },
-      "requiredCapability": "transport.ws.devServers.v2",
-      "responseTimeoutMs": 12000,
-      "result": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "additionalProperties": false,
-        "properties": {
-          "data": { "type": "string" },
-          "ended": { "type": "boolean" },
-          "error": { "type": "string" }
-        },
-        "required": ["data", "ended"],
-        "type": "object"
-      },
-      "retry": "never",
-      "scope": "device"
-    },
-    "devServers.bridgeWrite": {
-      "admissionTimeoutMs": 5000,
-      "cancellation": "wait-only",
-      "controlTypes": [],
-      "cost": "read",
-      "kind": "control",
-      "params": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "additionalProperties": false,
-        "properties": {
-          "data": { "type": "string" },
-          "projectId": { "type": "string" },
-          "streamId": { "type": "string" }
-        },
-        "required": ["projectId", "streamId", "data"],
-        "type": "object"
-      },
-      "requiredCapability": "transport.ws.devServers.v2",
-      "responseTimeoutMs": 12000,
-      "result": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "additionalProperties": false,
-        "properties": { "written": { "maximum": 262144, "minimum": 0, "type": "integer" } },
-        "required": ["written"],
-        "type": "object"
-      },
-      "retry": "never",
-      "scope": "device"
-    },
     "devServers.details": {
       "admissionTimeoutMs": 5000,
       "cancellation": "query",
@@ -40210,6 +40022,56 @@
         "type": "object"
       },
       "retry": "never",
+      "scope": "device"
+    },
+    "devServers.linkTarget": {
+      "admissionTimeoutMs": 5000,
+      "cancellation": "query",
+      "controlTypes": [],
+      "cost": "read",
+      "kind": "query",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": { "url": { "type": "string" } },
+        "required": ["url"],
+        "type": "object"
+      },
+      "requiredCapability": "dev.servers.tunnel.v2",
+      "responseTimeoutMs": 12000,
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "address": { "type": "string" },
+              "kind": { "const": "tunnel", "type": "string" },
+              "listening": { "type": "boolean" },
+              "port": { "maximum": 65535, "minimum": 1, "type": "integer" },
+              "tls": { "type": "boolean" }
+            },
+            "required": ["kind", "port", "tls", "listening"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": { "kind": { "const": "external", "type": "string" } },
+            "required": ["kind"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "kind": { "const": "blocked", "type": "string" },
+              "reason": { "enum": ["own-port", "disabled", "invalid"], "type": "string" }
+            },
+            "required": ["kind", "reason"],
+            "type": "object"
+          }
+        ]
+      },
+      "retry": "safe-query",
       "scope": "device"
     },
     "devServers.list": {
@@ -40593,6 +40455,31 @@
             "type": "object"
           }
         },
+        "type": "object"
+      },
+      "retry": "never",
+      "scope": "device"
+    },
+    "devServers.setTunnelAccess": {
+      "admissionTimeoutMs": 5000,
+      "cancellation": "wait-only",
+      "controlTypes": [],
+      "cost": "read",
+      "kind": "control",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": { "enabled": { "type": "boolean" } },
+        "required": ["enabled"],
+        "type": "object"
+      },
+      "requiredCapability": "dev.servers.tunnel.v2",
+      "responseTimeoutMs": 12000,
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": { "enabled": { "type": "boolean" } },
+        "required": ["enabled"],
         "type": "object"
       },
       "retry": "never",
@@ -41003,6 +40890,30 @@
         "type": "object"
       },
       "retry": "never",
+      "scope": "device"
+    },
+    "devServers.tunnelAccess": {
+      "admissionTimeoutMs": 5000,
+      "cancellation": "query",
+      "controlTypes": [],
+      "cost": "read",
+      "kind": "query",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "requiredCapability": "dev.servers.tunnel.v2",
+      "responseTimeoutMs": 12000,
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": { "enabled": { "type": "boolean" } },
+        "required": ["enabled"],
+        "type": "object"
+      },
+      "retry": "safe-query",
       "scope": "device"
     },
     "devices.action": {
@@ -110275,6 +110186,11 @@
             "params": {
               "additionalProperties": false,
               "properties": {
+                "avoid": {
+                  "items": { "maxLength": 160, "minLength": 1, "type": "string" },
+                  "maxItems": 12,
+                  "type": "array"
+                },
                 "currentLook": { "maxLength": 6000, "type": "string" },
                 "harness": {
                   "enum": [
@@ -110337,6 +110253,7 @@
                   "type": "object"
                 },
                 "name": { "maxLength": 160, "minLength": 1, "type": "string" },
+                "previousImage": { "maxLength": 180000, "minLength": 4, "type": "string" },
                 "previousSource": { "maxLength": 120000, "type": "string" },
                 "prompt": { "maxLength": 2000, "minLength": 1, "type": "string" },
                 "providerAccountId": { "maxLength": 80, "minLength": 1, "type": "string" },
@@ -118881,23 +118798,11 @@
               "type": "string"
             },
             "jsonrpc": { "const": "2.0", "type": "string" },
-            "method": { "const": "devServers.bridgeCheck", "type": "string" },
+            "method": { "const": "devServers.linkTarget", "type": "string" },
             "params": {
               "additionalProperties": false,
-              "properties": {
-                "address": { "type": "string" },
-                "expectedImpact": { "type": "string" },
-                "id": { "type": "string" },
-                "identity": {
-                  "additionalProperties": { "$ref": "#/$defs/__schema0" },
-                  "propertyNames": { "type": "string" },
-                  "type": "object"
-                },
-                "port": { "maximum": 65535, "minimum": 1, "type": "integer" },
-                "projectId": { "type": "string" },
-                "tree": { "type": "boolean" }
-              },
-              "required": ["projectId", "id", "port", "address"],
+              "properties": { "url": { "type": "string" } },
+              "required": ["url"],
               "type": "object"
             }
           },
@@ -118912,25 +118817,8 @@
               "type": "string"
             },
             "jsonrpc": { "const": "2.0", "type": "string" },
-            "method": { "const": "devServers.bridgeOpen", "type": "string" },
-            "params": {
-              "additionalProperties": false,
-              "properties": {
-                "address": { "type": "string" },
-                "expectedImpact": { "type": "string" },
-                "id": { "type": "string" },
-                "identity": {
-                  "additionalProperties": { "$ref": "#/$defs/__schema0" },
-                  "propertyNames": { "type": "string" },
-                  "type": "object"
-                },
-                "port": { "maximum": 65535, "minimum": 1, "type": "integer" },
-                "projectId": { "type": "string" },
-                "tree": { "type": "boolean" }
-              },
-              "required": ["projectId", "id", "port", "address"],
-              "type": "object"
-            }
+            "method": { "const": "devServers.tunnelAccess", "type": "string" },
+            "params": { "additionalProperties": false, "properties": {}, "type": "object" }
           },
           "required": ["jsonrpc", "id", "method", "params"],
           "type": "object"
@@ -118943,53 +118831,11 @@
               "type": "string"
             },
             "jsonrpc": { "const": "2.0", "type": "string" },
-            "method": { "const": "devServers.bridgeRead", "type": "string" },
+            "method": { "const": "devServers.setTunnelAccess", "type": "string" },
             "params": {
               "additionalProperties": false,
-              "properties": { "projectId": { "type": "string" }, "streamId": { "type": "string" } },
-              "required": ["projectId", "streamId"],
-              "type": "object"
-            }
-          },
-          "required": ["jsonrpc", "id", "method", "params"],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "id": {
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
-              "type": "string"
-            },
-            "jsonrpc": { "const": "2.0", "type": "string" },
-            "method": { "const": "devServers.bridgeWrite", "type": "string" },
-            "params": {
-              "additionalProperties": false,
-              "properties": {
-                "data": { "type": "string" },
-                "projectId": { "type": "string" },
-                "streamId": { "type": "string" }
-              },
-              "required": ["projectId", "streamId", "data"],
-              "type": "object"
-            }
-          },
-          "required": ["jsonrpc", "id", "method", "params"],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "id": {
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
-              "type": "string"
-            },
-            "jsonrpc": { "const": "2.0", "type": "string" },
-            "method": { "const": "devServers.bridgeClose", "type": "string" },
-            "params": {
-              "additionalProperties": false,
-              "properties": { "projectId": { "type": "string" }, "streamId": { "type": "string" } },
-              "required": ["projectId", "streamId"],
+              "properties": { "enabled": { "type": "boolean" } },
+              "required": ["enabled"],
               "type": "object"
             }
           },
@@ -135230,5 +135076,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "fc1ac2c24fdf19635efdec009ee1d140084476bf8bd2bf7b265d92b3aea67ce1"
+  "schemaHash": "086d8244f4880bacf16339a0894fa00e8b538d636d680961d6d91c97fc490ef6"
 }

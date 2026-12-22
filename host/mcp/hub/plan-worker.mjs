@@ -31,6 +31,26 @@ function loadCheckTransform() {
   return (checkTransformPromise ??= import("./plan-check.mjs").then((m) => m.checkTransform));
 }
 
+// Reveal only messages the engine itself writes. Text thrown by the program may carry upstream
+// data, and errors leave outside the untrusted result envelope.
+const ENGINE_ERROR =
+  /^(?:cannot (?:read|set) property '[\w$]{1,64}' of (?:null|undefined)|cannot (?:read|set) property of (?:null|undefined)|'?[\w$]{1,64}'? is not (?:defined|initialized|iterable|a function|a constructor|an object)|(?:value is )?not (?:iterable|a function|a constructor|an object)|out of memory|stack overflow|invalid array length|Arguments must be JSON\.)$/i;
+function programError(context, handle, firstLine) {
+  let dumped;
+  try {
+    dumped = context.dump(handle);
+  } catch {
+    return "Check fields, calls and memory use.";
+  }
+  const message = typeof dumped?.message === "string" ? dumped.message : "";
+  const at = /transform\.js:(\d+)/.exec(typeof dumped?.stack === "string" ? dumped.stack : "");
+  const line = at ? Number(at[1]) - firstLine : 0;
+  const where = line > 0 ? ` at line ${line}` : "";
+  return ENGINE_ERROR.test(message)
+    ? `${message}${where}. Check optional fields with ?. and compare with the described types.`
+    : `The code threw an error${where}. Check fields, calls and memory use.`;
+}
+
 // The worker never evaluates user code in Node. Only JSON crosses the WASM boundary,
 // and every execution allocates a fresh QuickJS runtime and context with its own limits.
 async function transform(data, id) {
@@ -43,7 +63,7 @@ async function transform(data, id) {
   }
   const module = await acquireQuickJSModule();
   const runtime = module.newRuntime();
-  runtime.setMemoryLimit((program ? 32 : 16) * 1024 * 1024);
+  runtime.setMemoryLimit((program ? 128 : 16) * 1024 * 1024);
   runtime.setMaxStackSize(512 * 1024);
   // Compute time only. Time blocked on a Host read extends the budget, up to the plan deadline.
   let deadline = performance.now() + (program ? 1000 : 250);
@@ -96,14 +116,15 @@ async function transform(data, id) {
     }
     const result = context.evalCode(source, "transform.js", { type: "global" });
     if (result.error) {
-      result.error.dispose();
-      return {
-        error: expired()
-          ? "TypeScript time limit exceeded."
-          : program
-            ? "TypeScript program failed. Check fields, calls and memory use."
-            : "TypeScript transform failed. Check fields and memory use.",
-      };
+      try {
+        if (expired()) return { error: "TypeScript time limit exceeded." };
+        const firstLine = source.slice(0, source.indexOf(js)).split("\n").length;
+        return {
+          error: `TypeScript ${program ? "program" : "transform"} failed: ${programError(context, result.error, firstLine)}`,
+        };
+      } finally {
+        result.error.dispose();
+      }
     }
     try {
       if (context.typeof(result.value) !== "string")

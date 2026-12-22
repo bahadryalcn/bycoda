@@ -183,7 +183,7 @@ describe("on a 240 Hz display with no stored choice", () => {
 
   it("runs the indeterminate progress stepped, pauses it while unseen and resumes it", () => {
     expect(state(progress)).toEqual({ name: "progress-wait", timing: "steps(54)", paused: false });
-    // Twelve sweeps is a loop as well: the pause must take it.
+    // The bar sweeps for as long as it is mounted, so the pause must take it.
     setElementVisible(progress, false);
     expect(state(progress).paused).toBe(true);
     setElementVisible(progress, true);

@@ -106,7 +106,9 @@ export function AgentDevicesRow({ description }: { description: string }) {
                 : undefined
             }
           >
-            {error.kind === "read" ? t("Could not load devices") : t("Could not save changes")}
+            {error.kind === "read"
+              ? t("Could not check agent access to devices.")
+              : t("Could not save changes")}
           </SettingsFeedback>
         ) : undefined
       }
@@ -278,7 +280,11 @@ export function DeviceSourcesGroup() {
             <Text size="inherit" tone="inherit" leading="inherit" truncate>
               {name}
             </Text>
-            {machine ? <Badge size="xs">{machine.ssh ? "SSH" : t("Host")}</Badge> : null}
+            {machine ? (
+              <Badge size="xs" className="shrink-0">
+                {machine.ssh ? "SSH" : t("Host")}
+              </Badge>
+            ) : null}
           </span>
         }
         description={description}
@@ -367,8 +373,12 @@ export function DeviceSourcesGroup() {
             {t("Could not load saved computers: {p1}", { p1: loadError })}
           </SettingsFeedback>
         ) : ssh.error ? (
-          <SettingsFeedback state="error" action={{ label: t("Retry"), onClick: ssh.refresh }}>
-            {t("Could not load saved computers: {p1}", { p1: ssh.error })}
+          <SettingsFeedback
+            state="error"
+            details={ssh.error}
+            action={{ label: t("Retry"), onClick: ssh.refresh }}
+          >
+            {t("Could not load SSH device sources.")}
           </SettingsFeedback>
         ) : !machines ? (
           <SettingsFeedback state="loading">{t("Loading device sources…")}</SettingsFeedback>

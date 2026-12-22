@@ -55,8 +55,8 @@ import {
 import { SettingsSearch } from "./SettingsSearch";
 import { settingsRevealControl } from "./settingsReveal";
 import { GeneralPage, HelpSettings } from "./GeneralSettings";
-import { SessionFolderGroup } from "./SessionFolderSettings";
-import { NewProjectFolderGroup } from "./NewProjectFolderSettings";
+import { SessionFolderRow } from "./SessionFolderSettings";
+import { NewProjectFolderRow } from "./NewProjectFolderSettings";
 import { ExternalMcpAccess } from "./ExternalMcpAccess";
 import { LegalDocuments } from "./PoliciesSettings";
 import { NotificationAlerts } from "./NotificationsSettings";
@@ -649,8 +649,10 @@ export function SettingsView({
                                 />
                               </Row>
                             </Group>
-                            <SessionFolderGroup />
-                            <NewProjectFolderGroup />
+                            <Group title={t("Folders")}>
+                              <SessionFolderRow />
+                              <NewProjectFolderRow />
+                            </Group>
                             <WorkspaceEditorSettings />
                           </WorkspacePage>
                         ) : null}

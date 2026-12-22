@@ -189,7 +189,8 @@ export function UsageAccountRow({
           </Heading>
           {subtitle}
         </div>
-        {limits.updatedAt > 0 ? (
+        {/* Without a window nothing was observed; the time would be that of a failed check. */}
+        {limits.updatedAt > 0 && windows.length ? (
           <Text size="caption" tone="muted" leading="inherit" className="usage-account-observed">
             <span className="sr-only">{t("Last observed")}: </span>
             <Timestamp

@@ -47,10 +47,11 @@ beforeEach(() => {
   );
 });
 
-function generate(prompt = "A quiet lake") {
+function generate(prompt = "A quiet lake", source?: { mimeType: "image/jpeg"; base64: string }) {
   return codexImages("fixture").generate({
     id: "image",
     prompt,
+    source,
     aspectRatio: "16:9",
     signal: new AbortController().signal,
     checkpoint: () => undefined,
@@ -85,5 +86,17 @@ it("keeps Codex's own reason for a failed turn", async () => {
   calls.notify?.("turn/completed", {
     turn: { status: "failed", error: { message: "Usage limit\n reached." } },
   });
+  await failed;
+});
+
+it("sends the picture to change with the brief", async () => {
+  const failed = expect(
+    generate("Darker sky", { mimeType: "image/jpeg", base64: "/9j/AAAA" }),
+  ).rejects.toThrow("Stop");
+  await turnStarted();
+  const { input } = calls.request.mock.calls.find(([method]) => method === "turn/start")![1];
+  expect(input).toContainEqual({ type: "image", url: "data:image/jpeg;base64,/9j/AAAA" });
+  expect(input[0].text).toContain("Edit the attached image");
+  calls.notify?.("turn/completed", { turn: { status: "failed", error: { message: "Stop" } } });
   await failed;
 });

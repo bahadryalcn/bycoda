@@ -32,8 +32,14 @@ export type InlineMessageProps = Omit<ComponentPropsWithoutRef<"div">, "role" | 
   live?: "assertive" | "polite" | "off";
   /** Replaces the tone glyph. `null` drops it; the tone alone never carries meaning, so keep the copy explicit. */
   icon?: ReactNode | null;
-  /** Retry recovery. The caller owns the operation; `pending` shows progress and blocks a second press. Omit `label` for the shared "Try again" wording. */
-  retry?: { onRetry: () => void; label?: string; pending?: boolean; disabled?: boolean };
+  /** Retry recovery. The caller owns the operation; `pending` shows progress and blocks a second press. Omit `label` for the shared "Try again" wording. `ariaLabel` names the target when a list repeats the link. */
+  retry?: {
+    onRetry: () => void;
+    label?: string;
+    ariaLabel?: string;
+    pending?: boolean;
+    disabled?: boolean;
+  };
   /** One follow-up (an "Open settings" link) rendered as a text link after the copy. Prefer `retry` for a plain retry. */
   action?: NoticeAction;
   /** A second follow-up (Dismiss, Discard) rendered after `action`. */
@@ -114,6 +120,7 @@ export function InlineMessage({
             <NoticeLink
               action={{
                 label: retry.label ?? t("Try again"),
+                ariaLabel: retry.ariaLabel,
                 onClick: retry.onRetry,
                 pending: retry.pending,
                 disabled: retry.disabled,

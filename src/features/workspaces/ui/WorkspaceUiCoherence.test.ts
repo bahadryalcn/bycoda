@@ -25,7 +25,6 @@ it("keeps unknown storage distinct from a measured zero and shows the full Host 
         storage: { ...storage, materializedBytes },
         busy: false,
         disabled: false,
-        stale: false,
         onRefresh: () => {},
       }),
     );

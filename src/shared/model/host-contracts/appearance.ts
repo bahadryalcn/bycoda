@@ -112,6 +112,10 @@ export const AppearanceCreateDesignParamsSchema = AppearanceThemeSuggestionsPara
   kind: z.enum(["image", "scene", "motion"]),
   prompt: z.string().min(1).max(2000),
   previousSource: z.string().max(120_000).optional(),
+  /** JPEG (base64) of the picture an image generation changes, instead of drawing a new one. */
+  previousImage: z.string().min(4).max(180_000).optional(),
+  /** Results the owner has already seen for this description; the next one has to differ. */
+  avoid: z.array(z.string().min(1).max(160)).max(12).optional(),
   imageProvider: z.enum(["codex", "gemini"]).optional(),
   imageContext: AppearanceImageContextSchema.optional(),
 });

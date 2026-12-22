@@ -363,7 +363,8 @@ describe("model defaults scope inheritance", () => {
     await selectScope("repo");
     const permissions = () =>
       container.querySelector('[aria-label^="Claude Code default permissions"]')?.textContent;
-    expect(permissions()).not.toContain("Supervised");
+    // Nothing is inherited yet: the row names the mode that applies, not an inherited default.
+    expect(permissions()).toBe("Supervised");
     await pick("Claude Code account for this project", "Work");
     expect(permissions()).toContain("Bycoda defaults (Supervised)");
     await clickButton("Save");
@@ -454,6 +455,48 @@ describe("model defaults scope inheritance", () => {
     await clickButton("Save");
     expect(loadLastModelChoice()?.harness).toBe("codex");
   });
+  it("keeps the default effort's Automatic as a switch, not a list value", async () => {
+    saveLastModelChoice("codex", "codex:test");
+    setHarnessModels("codex", [
+      {
+        id: "codex:test",
+        harness: "codex",
+        name: "Test",
+        settings: [
+          {
+            id: "effort",
+            label: "Effort",
+            kind: "select",
+            value: "medium",
+            options: [
+              { value: "medium", label: "Medium" },
+              { value: "high", label: "High" },
+            ],
+          },
+        ],
+      },
+    ]);
+    try {
+      await render();
+      await openDefaults("Codex");
+      const scale = () =>
+        container.querySelector('[aria-label="Default effort"]')!.closest(".provider-effort")!;
+      const automatic = () => scale().querySelector<HTMLInputElement>('[role="switch"]')!;
+      expect(automatic()).toBeTruthy();
+      expect(
+        container.querySelector('[aria-label^="Codex default permissions"]')?.textContent,
+      ).toBe("Supervised");
+      await pick("Default effort", "High");
+      await clickButton("Save");
+      expect(providerSessionDefaults("codex").effort).toBe("high");
+      await act(async () => automatic().click());
+      await clickButton("Save");
+      expect(providerSessionDefaults("codex").effort).toBeUndefined();
+    } finally {
+      setHarnessModels("codex", []);
+    }
+  });
+
   it("offers only providers that are turned on, and shows the default when one is turned off", async () => {
     saveLastModelChoice("codex", "codex:gpt-6.1-sol");
     savePickerProviderVisible("cursor", false);

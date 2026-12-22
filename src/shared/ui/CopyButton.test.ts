@@ -52,7 +52,7 @@ it("keeps a failure visible and reports it until the next press", async () => {
   await act(async () => button().click());
   expect(onCopyError).toHaveBeenCalledWith(expect.objectContaining({ message: "denied" }));
   expect(button().dataset.copyState).toBe("failed");
-  expect(button().textContent).toContain("Copy failed. Try again.");
+  expect(button().textContent).toContain("Copy failed");
   expect(host.querySelector('[role="status"]')?.textContent).toBe("Copy failed. Try again.");
   await act(async () => button().click());
   expect(button().dataset.copyState).toBe("copied");

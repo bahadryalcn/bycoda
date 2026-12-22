@@ -98,6 +98,7 @@ function TeamsAccountForm({ account, onSaved, onCancel, onSavingChange }: Accoun
         saving={saving}
         error={error}
         disabled={!account && authHandle === null}
+        primary={authHandle !== null || Boolean(account?.connected)}
         onSave={() => submit()}
         onCancel={onCancel}
       />

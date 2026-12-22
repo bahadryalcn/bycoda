@@ -42,6 +42,8 @@ mod gitlab;
 mod handoff_history;
 mod harness;
 mod host_lifecycle;
+#[cfg(target_os = "macos")]
+pub use host_lifecycle::service_launcher::maybe_run as host_service_launcher;
 mod host_ws;
 mod html_preview;
 mod inbox_cache;

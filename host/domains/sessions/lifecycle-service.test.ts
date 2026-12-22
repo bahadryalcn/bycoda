@@ -104,8 +104,17 @@ it("a pending settle survives a Host restart and applies on recovery", async () 
   expect((await restarted.get("s")).state).toBe("settled");
 });
 
+it("never settles an idle session on its own until the owner turns it on", async () => {
+  const { service, state } = await fixture();
+  state.rows = [idle("old", 400)];
+  expect(await service.autoSettleSettings()).toEqual({ afterDays: null, archiveAfterDays: null });
+  expect(await service.autoSettle()).toBe(0);
+  expect(await service.list()).toEqual([]);
+});
+
 it("auto-settles only idle sessions past the window", async () => {
   const { service, state } = await fixture();
+  await service.configure({ afterDays: 3 }, context);
   state.rows = [
     idle("old", 4),
     idle("recent", 1),
@@ -125,6 +134,7 @@ it("auto-settle persists in batches and re-reads each row when its batch lands",
   const writes = vi.spyOn(SessionLifecycleStore.prototype, "updateMany");
   const single = vi.spyOn(SessionLifecycleStore.prototype, "update");
   try {
+    await service.configure({ afterDays: 3 }, context);
     state.rows = Array.from({ length: 250 }, (_, index) => idle(`s${index}`, 9));
     // An un-settle that lands first keeps its session active, as the per-session write did.
     await service.unsettle("s7", context);
@@ -145,6 +155,7 @@ it("auto-settle persists in batches and re-reads each row when its batch lands",
 
 it("a concurrent un-settle between the checks and the batch write wins", async () => {
   const { service, state, ports } = await fixture();
+  await service.configure({ afterDays: 3 }, context);
   state.rows = [idle("a", 9), idle("b", 9)];
   (ports.runState as ReturnType<typeof vi.fn>).mockImplementation(async (sessionId: string) => {
     if (sessionId === "b") await service.unsettle("a", context);
@@ -156,6 +167,7 @@ it("a concurrent un-settle between the checks and the batch write wins", async (
 
 it("auto-settle skips queued sessions and can be turned off", async () => {
   const { service, state } = await fixture();
+  await service.configure({ afterDays: 3 }, context);
   state.rows = [idle("s", 9)];
   state.queued = 2;
   expect(await service.autoSettle()).toBe(0);
@@ -294,6 +306,7 @@ it("auto-settle re-settles idle sessions whose activity superseded an older sett
   at(NOW - 20 * DAY);
   await service.settle("stale", context);
   at(NOW);
+  await service.configure({ afterDays: 3 }, context);
   state.rows = [idle("stale", 10)];
   expect(await service.autoSettle()).toBe(1);
   expect(await service.get("stale")).toMatchObject({

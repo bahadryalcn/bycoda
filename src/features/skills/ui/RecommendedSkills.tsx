@@ -426,7 +426,7 @@ export function RecommendedSkills({
                       </InlineError>
                     )
                   ) : null}
-                  {unresolved && busy !== skill.id ? (
+                  {unresolved && busy !== skill.id && !result?.error ? (
                     <InlineMessage tone="warning">
                       {t("Installation result is not confirmed. Check status before retrying.")}
                     </InlineMessage>
@@ -501,6 +501,8 @@ export function RecommendedSkills({
                 ? t("Every matching skill is already installed on the selected computer.")
                 : t("No matching skills")
             }
+            resetLabel={t("Clear search")}
+            onReset={query.trim() ? () => setQuery("") : undefined}
           />
         ) : null}
       </div>

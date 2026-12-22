@@ -145,7 +145,9 @@ function GenericAcpMachineSettings({ cwd, embedded }: { cwd: string; embedded: b
         await probeHarnessAvailability({ force: true });
       }
     } catch (reason) {
-      if (activeRef.current) {
+      // A stopped installation is the user's own action, not a failure to report.
+      const stopped = label === "installing" && cancelingInstallRef.current !== "";
+      if (activeRef.current && !stopped) {
         setFailure({ action: label, detail: errorText(reason) });
       }
       // A confirmation owns its failure state. A refresh failure after the
@@ -279,6 +281,8 @@ function GenericAcpMachineSettings({ cwd, embedded }: { cwd: string; embedded: b
           {loading ||
           (busy &&
             busy !== "saving" &&
+            // The confirm control already shows "Removing…".
+            busy !== "removing" &&
             !(busy === "registry" && registryOpen) &&
             !(busy === "installing" && Boolean(cancelingInstallId))) ? (
             <LoadingText delay={false} className="min-w-0">

@@ -7,6 +7,7 @@ import { DEVICE_PROOF_REFUSAL_HEADERS, type DeviceProofGate } from "../security/
 import {
   imageFileVersion,
   MAX_REMOTE_ATTACHMENT_BYTES,
+  MAX_REMOTE_FILE_BYTES,
   MAX_REMOTE_PREVIEW_BYTES,
   transcriptNamesPath,
 } from "./attachments";
@@ -39,12 +40,17 @@ export const TRANSCRIPT_IMAGE_ROUTE_PREFIX = "/transcript-image/";
 export const TRANSCRIPT_IMAGE_PATH_PATTERN = /^\/transcript-image\/([A-Za-z0-9_-]{32,128})$/;
 
 const STREAM_CHUNK_BYTES = 64 * 1024;
+/** A long file stream asks for the device's authority again after this many bytes. */
+const REAUTHORIZE_BYTES = 16 * 1024 * 1024;
 const DEFAULT_TTL_MS = 15 * 60_000;
 const DEFAULT_MAX_GRANTS = 256;
 
+/** `file` is any file the transcript names; `project` is a file the device may read in a workspace. */
+type FileGrantKind = "file" | "project";
+
 export interface TranscriptImageGrant {
   readonly grantId: string;
-  readonly kind: "path" | "attachment";
+  readonly kind: "path" | "attachment" | FileGrantKind;
   readonly principalId: string;
   readonly sessionId: string;
   readonly rawPath: string;
@@ -116,29 +122,39 @@ export class TranscriptImageGrants {
           version: string;
           size: number;
           mimeType: string;
+        }
+      | {
+          kind: FileGrantKind;
+          principalId: string;
+          /** Empty for a project file, which belongs to no session. */
+          sessionId: string;
+          rawPath: string;
+          resolvedPath: string;
+          version: string;
+          size: number;
+          mimeType: "application/octet-stream";
         },
   ): IssuedTranscriptImageGrant | undefined {
     const kind = input.kind ?? "path";
-    const rawPath = kind === "path" ? (input as { rawPath: string }).rawPath : "";
+    const rawPath = kind === "attachment" ? "" : (input as { rawPath: string }).rawPath;
     const attachmentId =
       kind === "attachment" ? (input as { attachmentId: string }).attachmentId : undefined;
-    const allowedMime =
-      kind === "attachment"
-        ? SESSION_ATTACHMENT_STREAM_MIME_TYPES.has(input.mimeType)
-        : TRANSCRIPT_IMAGE_MIME_TYPES.has(input.mimeType);
+    const allowedMime = grantServesMime(kind, input.mimeType);
     if (
       this.closed ||
       !input.principalId ||
-      !input.sessionId ||
-      (kind === "path" ? !rawPath : !attachmentId) ||
+      (kind === "project" ? !!input.sessionId : !input.sessionId) ||
+      (kind === "attachment" ? !attachmentId : !rawPath) ||
       !input.resolvedPath ||
       !input.version ||
       !Number.isSafeInteger(input.size) ||
       input.size <= 0 ||
       input.size >
-        (kind === "attachment" || input.mimeType === "image/gif"
-          ? MAX_REMOTE_ATTACHMENT_BYTES
-          : MAX_REMOTE_PREVIEW_BYTES) ||
+        (kind === "file" || kind === "project"
+          ? MAX_REMOTE_FILE_BYTES
+          : kind === "attachment" || input.mimeType === "image/gif"
+            ? MAX_REMOTE_ATTACHMENT_BYTES
+            : MAX_REMOTE_PREVIEW_BYTES) ||
       !allowedMime
     ) {
       return undefined;
@@ -235,6 +251,14 @@ export class TranscriptImageGrants {
   }
 }
 
+/** Named and project files leave only as raw bytes, never under a type a browser would render. */
+function grantServesMime(kind: TranscriptImageGrant["kind"], mimeType: string): boolean {
+  if (kind === "file" || kind === "project") return mimeType === "application/octet-stream";
+  return kind === "attachment"
+    ? SESSION_ATTACHMENT_STREAM_MIME_TYPES.has(mimeType)
+    : TRANSCRIPT_IMAGE_MIME_TYPES.has(mimeType);
+}
+
 function versionEtag(version: string): string {
   return `"${createHash("sha256").update(version).digest("hex")}"`;
 }
@@ -310,6 +334,8 @@ export function createTranscriptImageHandler(options: {
     principalId: string,
     authorized: () => Promise<boolean>,
   ) => Promise<HostSession>;
+  /** Whether this device may read a project file right now; rejects when it may not. */
+  projectFile?: (path: string, principalId: string) => Promise<{ version: string }>;
   proof?: DeviceProofGate;
 }) {
   return async (request: IncomingMessage, response: ServerResponse): Promise<boolean> => {
@@ -342,26 +368,30 @@ export function createTranscriptImageHandler(options: {
         return true;
       }
       const grant = options.grants.lookup(principal, grantId);
-      const validMime =
-        grant &&
-        (grant.kind === "attachment"
-          ? SESSION_ATTACHMENT_STREAM_MIME_TYPES.has(grant.mimeType)
-          : TRANSCRIPT_IMAGE_MIME_TYPES.has(grant.mimeType));
-      if (!grant || !validMime) {
+      if (!grant || !grantServesMime(grant.kind, grant.mimeType)) {
         response.writeHead(404).end();
         return true;
       }
       const authorized = async () => (await options.authenticate(token)) === principal;
-      let session: HostSession;
+      let session: HostSession | undefined;
       try {
-        session = await options.sessionFor(grant.sessionId, principal, authorized);
+        if (grant.kind === "project") {
+          if (!options.projectFile) throw new Error("Project files are not served here");
+          // The path must still lead to the granted file, not to another one behind a changed link.
+          if ((await options.projectFile(grant.rawPath, principal)).version !== grant.version) {
+            options.grants.delete(grantId);
+            response.writeHead(409).end();
+            return true;
+          }
+        } else session = await options.sessionFor(grant.sessionId, principal, authorized);
       } catch {
         options.grants.delete(grantId);
         response.writeHead(404).end();
         return true;
       }
       const stillInSession =
-        grant.kind === "attachment"
+        !session ||
+        (grant.kind === "attachment"
           ? Boolean(
               grant.attachmentId &&
               session.session.blocks.some(
@@ -370,7 +400,7 @@ export function createTranscriptImageHandler(options: {
                   block.attachments?.some((file) => file.id === grant.attachmentId),
               ),
             )
-          : transcriptNamesPath(session.session.blocks, grant.rawPath);
+          : transcriptNamesPath(session.session.blocks, grant.rawPath));
       if (!stillInSession) {
         options.grants.delete(grantId);
         response.writeHead(404).end();
@@ -412,6 +442,7 @@ export function createTranscriptImageHandler(options: {
       }
       const buffer = Buffer.allocUnsafe(Math.min(STREAM_CHUNK_BYTES, grant.size));
       let position = 0;
+      let reauthorizeAt = REAUTHORIZE_BYTES;
       let headersWritten = false;
       const writeHeaders = () => {
         if (headersWritten) return;
@@ -445,6 +476,13 @@ export function createTranscriptImageHandler(options: {
             ? Buffer.from(buffer)
             : Buffer.from(buffer.subarray(0, bytesRead));
         position += bytesRead;
+        if (position >= reauthorizeAt && position < grant.size) {
+          reauthorizeAt = position + REAUTHORIZE_BYTES;
+          if (!(await authorized())) {
+            response.destroy();
+            return true;
+          }
+        }
         if (position === grant.size) {
           // Verify version and credential before flushing the final chunk so a mutated file
           // or revoked device can never complete a full Content-Length transfer.

@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Locator } from "@playwright/test";
 import { themeByWidth } from "../support/uiLayoutAssertions";
 
 for (const { theme, width } of themeByWidth([800, 1280])) {
@@ -123,8 +123,14 @@ for (const { theme, width } of [
     await page.goto(`/tests/browser/notifications/notifications.html?harnessUpdate&theme=${theme}`);
     const notice = page.getByLabel("Harness updates", { exact: true });
     await expect(notice).toBeVisible();
+    const idle = (await notice.boundingBox())!;
+    await notice.screenshot({
+      path: `temp/verification/harness-update-toast/available-${theme}-${width}.png`,
+    });
     await notice.getByRole("button", { name: "Update", exact: true }).click();
     await expect(notice.getByRole("button", { name: "Cancel", exact: true })).toBeVisible();
+    // Starting the update must not wrap the actions or grow the card.
+    expect((await notice.boundingBox())!.height).toBeCloseTo(idle.height, 0);
     const version = notice.getByText("0.176.0 → 0.177.0", { exact: true });
     expect(
       await version.evaluate((element) => {
@@ -142,10 +148,102 @@ for (const { theme, width } of [
     const toasts = page.locator("[data-toast-item]:not([data-toast-leaving]) [data-toast-tone]");
     await expect(toasts).toHaveCount(1);
     await expect(toasts).toHaveAttribute("data-toast-tone", "success");
-    await expect(toasts).toContainText("Updated to 0.177.0");
+    await expect(toasts).toContainText("0.177.0");
     await toasts.screenshot({
       path: `temp/verification/harness-update-toast/completed-${theme}-${width}.png`,
     });
+  });
+
+  test(`${theme} at ${width}px: several harness updates confirm in their rows`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/notifications/notifications.html?harnessUpdate=several&theme=${theme}`,
+    );
+    const notice = page.getByLabel("Harness updates", { exact: true });
+    await expect(notice).toContainText("2 updates available");
+    await notice.screenshot({
+      path: `temp/verification/harness-update-toast/several-${theme}-${width}.png`,
+    });
+    const rows = notice.getByRole("article");
+    await rows.first().getByRole("button", { name: "Update", exact: true }).click();
+    await page.evaluate(() => window.dispatchEvent(new Event("fixture-update-finished")));
+    await expect(notice).toContainText("1 of 2 updated");
+    await rows.last().getByRole("button", { name: "Update", exact: true }).click();
+    await expect(rows.last().getByRole("progressbar")).toBeVisible();
+    const card = (await notice.boundingBox())!;
+    const row = (await rows.last().boundingBox())!;
+    expect(row.width).toBeGreaterThan(card.width - 4);
+    await notice.screenshot({
+      path: `temp/verification/harness-update-toast/several-running-${theme}-${width}.png`,
+    });
+  });
+}
+
+for (const { theme, width } of [
+  ...themeByWidth([800, 1280]),
+  ...themeByWidth([800, 1280], "dark"),
+]) {
+  test(`${theme} at ${width}px: chat notices keep one close control and aligned rows`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const open = async (kind: string) => {
+      await page.goto(
+        `/tests/browser/notifications/notifications.html?notice=${kind}&theme=${theme}`,
+      );
+      const card = page.locator("[data-toast-item] [data-toast-tone]");
+      await expect(card).toHaveCount(1);
+      expect(await card.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+      const box = (await card.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      return card;
+    };
+    const shot = (kind: string, card: Locator) =>
+      card.screenshot({ path: `temp/verification/notice-cleanup/${kind}-${theme}-${width}.png` });
+    const dismiss = (card: Locator) =>
+      card.getByRole("button", { name: "Dismiss notice", exact: true });
+
+    const linked = await open("linked");
+    await expect(dismiss(linked)).toHaveCount(1);
+    const rows = linked.locator(".linked-activity-notice button").filter({ hasText: "@maya" });
+    await expect(rows).toHaveCount(3);
+    const boxes = [];
+    for (const row of await rows.all()) {
+      boxes.push((await row.boundingBox())!);
+      const icon = (await row.locator("svg").boundingBox())!;
+      const author = (await row.getByText("@maya").boundingBox())!;
+      expect(
+        Math.abs(icon.y + icon.height / 2 - (author.y + author.height / 2)),
+      ).toBeLessThanOrEqual(1.5);
+    }
+    const gaps = [1, 2].map((i) => boxes[i]!.y - boxes[i - 1]!.y - boxes[i - 1]!.height);
+    expect(gaps[0]).toBeGreaterThanOrEqual(3);
+    expect(gaps[1]).toBeCloseTo(gaps[0]!, 0);
+    // The two actions sit on the card's content edges, mirrored.
+    const card = (await linked.boundingBox())!;
+    const first = (await linked.getByRole("button", { name: "Address with agent" }).boundingBox())!;
+    const second = (await linked.getByRole("button", { name: "Open PR" }).boundingBox())!;
+    expect(first.x - card.x).toBeCloseTo(card.x + card.width - second.x - second.width, 0);
+    await shot("linked", linked);
+
+    const waiting = await open("waiting");
+    await expect(dismiss(waiting)).toHaveCount(0);
+    const text = (await waiting.getByText("Your message is saved.").boundingBox())!;
+    const takeBack = (await waiting.getByRole("button", { name: /Take back/ }).boundingBox())!;
+    expect(takeBack.x).toBeGreaterThanOrEqual(text.x + text.width - 1);
+    expect(takeBack.y).toBeLessThan(text.y + text.height);
+    expect(takeBack.y + takeBack.height).toBeGreaterThan(text.y);
+    await shot("waiting", waiting);
+
+    const unsent = await open("unsent");
+    await expect(dismiss(unsent)).toHaveCount(1);
+    await expect(unsent.getByRole("listitem")).toHaveCount(2);
+    await shot("unsent", unsent);
   });
 }
 

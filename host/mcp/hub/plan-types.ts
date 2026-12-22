@@ -43,7 +43,7 @@ function render(schema: unknown) {
 }
 
 function groupKeyType(schema: unknown, path: string | undefined, countBy: string) {
-  const scalar = "string | number | boolean";
+  const scalar = "string | number | boolean | null";
   function property(node: unknown, name: string): unknown {
     if (!node || typeof node !== "object" || !("properties" in node)) return;
     const properties = node.properties;

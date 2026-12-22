@@ -58,6 +58,8 @@ export function CopyButton({
   const feedback = useCopyFeedback({ resetKeys });
   const done = copiedLabel ?? t("Copied");
   const failedLabel = t("Copy failed. Try again.");
+  // The visible label stays short: its width is reserved while the button is idle.
+  const shortFailedLabel = t("Copy failed");
   const run = (event: MouseEvent<HTMLButtonElement>) => {
     onClick?.(event);
     const write = async () =>
@@ -121,7 +123,7 @@ export function CopyButton({
         loading={feedback.pending}
         success={feedback.copied}
         successLabel={done}
-        reserveLabels={errorDetail ? undefined : [failedLabel]}
+        reserveLabels={errorDetail ? undefined : [shortFailedLabel]}
         startIcon={
           showButtonFailure ? (
             <AlertCircle tone="danger" className="icon-sm" />
@@ -131,7 +133,7 @@ export function CopyButton({
         }
         onClick={run}
       >
-        {showButtonFailure ? failedLabel : label}
+        {showButtonFailure ? shortFailedLabel : label}
       </Button>
       {announcement}
     </>

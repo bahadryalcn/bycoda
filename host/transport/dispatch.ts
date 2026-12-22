@@ -63,7 +63,6 @@ export type HostDispatchContext = {
   ingressAt?: number;
   exposeQueueAttachments?: HostDomainContext["exposeQueueAttachments"];
   retargetTask?: HostDomainContext["retargetTask"];
-  devServerAccess?: HostDomainContext["devServerAccess"];
   requesterName?: HostDomainContext["requesterName"];
   workspaceOwner?: HostDomainContext["workspaceOwner"];
   nativeServices?: HostDomainContext["nativeServices"];
@@ -214,7 +213,6 @@ export function createHostDispatcher(services: HostServices) {
         ingressAt: context.ingressAt,
         exposeQueueAttachments: context.exposeQueueAttachments,
         retargetTask: context.retargetTask,
-        devServerAccess: context.devServerAccess,
         requesterName: context.requesterName,
         workspaceOwner: context.workspaceOwner,
         nativeServices: context.nativeServices,

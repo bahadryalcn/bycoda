@@ -153,7 +153,7 @@ it("shows known device sources and access while the Host confirms them", async (
 it("reports a load failure with Retry on AgentDevicesRow instead of a save error", async () => {
   mock.devices.mockRejectedValue(new Error("Host offline"));
   await act(async () => root.render(createElement(AgentDevicesRow, { description: "" })));
-  expect(container.textContent).toContain("Could not load devices");
+  expect(container.textContent).toContain("Could not check agent access to devices.");
   expect(container.textContent).not.toContain("Could not save changes");
   mock.devices.mockResolvedValue(true);
   const retry = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
@@ -161,7 +161,7 @@ it("reports a load failure with Retry on AgentDevicesRow instead of a save error
   )!;
   expect(retry).toBeTruthy();
   await act(async () => retry.click());
-  expect(container.textContent).not.toContain("Could not load devices");
+  expect(container.textContent).not.toContain("Could not check agent access to devices.");
   expect(
     container
       .querySelector<HTMLButtonElement>('[aria-label="Agents can use devices"]')

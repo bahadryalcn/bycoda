@@ -6,14 +6,15 @@ import { resetRetainedState } from "../../shared/hooks/useRetainedState";
 import { DevServersPanel } from "./DevServersPanel";
 import { toolPreferences } from "./model/toolPreferences";
 import { hostFeatureRequest } from "../connections/model/hostFeatureClient";
+import { accessibleDevelopmentUrl, openWorkspaceUrl } from "../connections/model/workspaceUrls";
 import { readToolsDraftTransfer, restoreToolsDraftTransfer } from "./toolsDraftTransfer";
 import type { DevServer, DevServerDetails } from "./devServerTypes";
 
 vi.mock("../connections/model/hostFeatureClient", () => ({ hostFeatureRequest: vi.fn() }));
 vi.mock("../connections/model/workspaceUrls", () => ({
   accessibleDevelopmentUrl: vi.fn(async (_cwd: string, url: string) => url),
+  openWorkspaceUrl: vi.fn(async () => undefined),
 }));
-vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 vi.mock("../connections/ui/ProjectTunnelDialog", () => ({
   ProjectTunnelDialog: ({ localUrl }: { localUrl: string }) =>
     createElement("div", { "data-sharing-url": localUrl }),
@@ -167,6 +168,22 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
+});
+it("opens and copies an HTTPS endpoint through the chat link path", async () => {
+  const writeText = vi.fn(async () => {});
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  const url = "https://localhost:8443/";
+  vi.mocked(hostFeatureRequest).mockResolvedValue({
+    status: "ok",
+    servers: [{ ...server, endpoints: [{ address: "127.0.0.1", port: 8443, url }] }],
+    scannedAt: 1,
+  });
+  await mount("remote://owner/repo");
+  await act(async () => button("Open in this computer's browser").click());
+  expect(openWorkspaceUrl).toHaveBeenCalledWith("remote://owner/repo", url);
+  await act(async () => button("Copy URL").click());
+  expect(accessibleDevelopmentUrl).toHaveBeenCalledWith("remote://owner/repo", url);
+  expect(writeText).toHaveBeenCalledWith(url);
 });
 it("uses saved refresh defaults while keeping manual discovery available", async () => {
   toolPreferences.serversAutoRefresh.save(false);

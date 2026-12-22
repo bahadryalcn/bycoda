@@ -56,7 +56,9 @@ export function DesktopHelperSetup({
   const [state, setState] = useState<DesktopHelperResponse>();
   // Older Hosts know only agent-desktop and reject an unknown field.
   const driverField = driver === "agent-desktop" ? {} : { driver };
-  const [error, setError] = useState("");
+  // A failed status read and a failed preparation name different operations and retry differently.
+  const [error, setError] = useState<{ read: boolean; detail: string }>();
+  const [reload, setReload] = useState(0);
   const [pending, setPending] = useState(false);
   const preparing = pending || state?.phase === "preparing";
   const helper = state?.phase === "ready" ? state.helper : undefined;
@@ -90,12 +92,12 @@ export function DesktopHelperSetup({
         if (!cancelled) {
           failures = 0;
           setState(next);
-          setError("");
+          setError(undefined);
         }
       } catch (cause) {
         if (!cancelled) {
           failures += 1;
-          setError(errorText(cause));
+          setError({ read: true, detail: errorText(cause) });
         }
       } finally {
         reading = false;
@@ -116,15 +118,15 @@ export function DesktopHelperSetup({
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [driver]);
+  }, [driver, reload]);
   async function act(op: "prepare" | "cancel") {
     if (pending) return;
     setPending(true);
-    setError("");
+    setError(undefined);
     try {
       setState(await desktopHelperRequest({ op, ...driverField }));
     } catch (cause) {
-      setError(errorText(cause));
+      setError({ read: false, detail: errorText(cause) });
     } finally {
       setPending(false);
     }
@@ -148,7 +150,7 @@ export function DesktopHelperSetup({
     applied.current = true;
     onUse(helper);
   }, [autoPrepare, helper, onUse, selectedPath]);
-  const message = error || state?.error;
+  const message = error?.detail || state?.error;
   if (compact && helper && selectedPath === helper.binaryPath && !message && !preparing)
     return null;
   const failed = !helper && !preparing && (!!message || state?.phase === "interrupted");
@@ -167,17 +169,24 @@ export function DesktopHelperSetup({
       description={t("Helper readiness is separate from OS access and running computer use.")}
       feedback={
         message ? (
-          <InlineError details={message}>{t("Could not prepare the helper.")}</InlineError>
+          <InlineError details={message}>
+            {error?.read ? t("Could not check the helper.") : t("Could not prepare the helper.")}
+          </InlineError>
         ) : undefined
       }
     >
-      <Badge
-        appearance="subtle"
-        tone={preparing ? "info" : helper ? "success" : failed ? "danger" : "neutral"}
-      >
-        {label}
-      </Badge>
-      <LiveText className="sr-only" text={label} />
+      {/* The error line already states a failure; a badge would repeat it. */}
+      {failed && message ? null : (
+        <>
+          <Badge
+            appearance="subtle"
+            tone={preparing ? "info" : helper ? "success" : failed ? "danger" : "neutral"}
+          >
+            {label}
+          </Badge>
+          <LiveText className="sr-only" text={label} />
+        </>
+      )}
       {preparing ? (
         <Button type="button" loading={pending} onClick={() => void act("cancel")}>
           {t("Stop preparation")}
@@ -199,9 +208,12 @@ export function DesktopHelperSetup({
             type="button"
             disabled={disabled}
             disabledReason={t("Wait for the current operation to finish")}
-            onClick={() => void act("prepare")}
+            onClick={() => {
+              if (error?.read) setReload((value) => value + 1);
+              else void act("prepare");
+            }}
           >
-            {t("Retry")}
+            {failed ? t("Retry") : t("Install")}
           </Button>
         )
       )}

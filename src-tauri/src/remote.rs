@@ -39,8 +39,7 @@ pub(crate) mod assistant_room_delegation;
 mod native_service;
 pub(crate) use native_service::{NativeServiceChannel, NativeServiceReply};
 
-#[path = "remote_native_gateway.rs"]
-mod native_gateway;
+mod port_tunnel;
 
 #[path = "remote_native_devices.rs"]
 mod native_devices;
@@ -73,7 +72,7 @@ pub struct RemoteConnections {
     window_requests: window_requests::WindowRequests,
     native_service_ws: crate::host_ws::native_profile::NativeProfileBroker,
     native_service_channel: Mutex<Option<Arc<NativeServiceChannel>>>,
-    native_gateway_ws: crate::host_ws::native_profile::NativeProfileBroker,
+    dev_listeners: dev_access::Listeners,
     native_device_ws: crate::host_ws::native_profile::NativeProfileBroker,
     ws_capabilities: Mutex<HashMap<String, WsCapability>>,
 }
@@ -88,9 +87,7 @@ impl RemoteConnections {
                 state
                     .native_service_ws
                     .invalidate_environment(&exit.environment_id);
-                state
-                    .native_gateway_ws
-                    .invalidate_environment(&exit.environment_id);
+                state.dev_listeners.stop_environment(&exit.environment_id);
                 state
                     .native_device_ws
                     .invalidate_environment(&exit.environment_id);
@@ -101,7 +98,7 @@ impl RemoteConnections {
     pub fn shutdown(&self) {
         self.ws.shutdown();
         self.native_service_ws.shutdown();
-        self.native_gateway_ws.shutdown();
+        self.dev_listeners.shutdown();
         self.native_device_ws.shutdown();
         folder_access::shutdown();
         if let Ok(jobs) = self.jobs.lock() {
@@ -120,7 +117,7 @@ impl RemoteConnections {
     pub(crate) fn invalidate_ws(&self, machine_id: &str) {
         self.ws.invalidate_machine(machine_id);
         self.native_service_ws.invalidate_machine(machine_id);
-        self.native_gateway_ws.invalidate_machine(machine_id);
+        self.dev_listeners.stop_machine(machine_id);
         self.native_device_ws.invalidate_machine(machine_id);
         self.ws_capabilities
             .lock()
@@ -142,7 +139,7 @@ impl RemoteConnections {
             drop(capabilities);
             self.ws.invalidate_machine(&machine.id);
             self.native_service_ws.invalidate_machine(&machine.id);
-            self.native_gateway_ws.invalidate_machine(&machine.id);
+            self.dev_listeners.stop_machine(&machine.id);
             self.native_device_ws.invalidate_machine(&machine.id);
             return false;
         }
@@ -174,7 +171,7 @@ impl RemoteConnections {
         if !enabled {
             self.ws.invalidate_machine(&machine.id);
             self.native_service_ws.invalidate_machine(&machine.id);
-            self.native_gateway_ws.invalidate_machine(&machine.id);
+            self.dev_listeners.stop_machine(&machine.id);
             self.native_device_ws.invalidate_machine(&machine.id);
         }
     }

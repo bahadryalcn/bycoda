@@ -167,30 +167,28 @@ export async function managedRead(
   forPlan: boolean,
   parent?: AbortSignal,
   seconds = 60,
-  program?: { connectedProviders?: string[] },
+  program?: { connectedProviders?: Promise<string[]> },
 ) {
   managedDescription(id, tool);
   const args = (work.has(id) ? list : status).parse(input);
   const deadline = AbortSignal.timeout(seconds * 1000);
   const signal = parent ? AbortSignal.any([parent, deadline]) : deadline;
   const key = createHash("sha256").update(requestId).digest("hex");
-  // A program calls its aliases sequentially. The desktop returns every provider
-  // in one status reply. Reuse only those names, never the item or approval data.
+  // A program may start several aliases together. The desktop returns every provider in one
+  // status reply. Share only that lookup, never the item or approval data.
   const scope = forPlan && work.has(id) ? program : undefined;
-  let names = scope?.connectedProviders;
-  if (!names) {
-    names = connected(
-      await receipt(
-        request,
-        "inbox.providers.connections",
-        { requestId: "status_" + id + "_" + key },
-        cachedOnly,
-        signal,
-      ),
-    );
-    if (scope) scope.connectedProviders = names;
-  }
-  if (!names.includes(id)) throw new Error("Integration unavailable. Check Bycoda Integrations.");
+  const lookup =
+    scope?.connectedProviders ??
+    receipt(
+      request,
+      "inbox.providers.connections",
+      { requestId: "status_" + id + "_" + key },
+      cachedOnly,
+      signal,
+    ).then(connected);
+  if (scope) scope.connectedProviders = lookup;
+  if (!(await lookup).includes(id))
+    throw new Error("Integration unavailable. Check Bycoda Integrations.");
   if (!work.has(id))
     return callResult(
       { structuredContent: { items: [{ provider: id, connected: true }] } },

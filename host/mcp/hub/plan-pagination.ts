@@ -67,7 +67,7 @@ function isObject(value: unknown): value is Row {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-function detectImplicitTotal(root: Row): { path: string; value: number } | undefined {
+export function detectImplicitTotal(root: Row): { path: string; value: number } | undefined {
   let found: { path: string; value: number } | undefined;
   for (const path of IMPLICIT_TOTAL_PATHS) {
     const value = field(root, path);
@@ -79,7 +79,24 @@ function detectImplicitTotal(root: Row): { path: string; value: number } | undef
   return found;
 }
 
-function detectImplicitMore(root: Row): boolean | undefined {
+/** The number of pages a numbered list reports, for example `{orders, page, total_pages}`. */
+export function detectTotalPages(root: Row): number | undefined {
+  for (const prefix of ["", "meta.", "pagination.", "page_info.", "pageInfo."])
+    for (const name of [
+      "total_pages",
+      "totalPages",
+      "page_count",
+      "pageCount",
+      "last_page",
+      "lastPage",
+    ]) {
+      const value = field(root, prefix + name);
+      if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) return value;
+    }
+  return undefined;
+}
+
+export function detectImplicitMore(root: Row): boolean | undefined {
   let more: boolean | undefined;
   for (const path of IMPLICIT_MORE_PATHS) {
     const value = field(root, path);
@@ -104,7 +121,8 @@ function hasImplicitContinuation(
 ): boolean {
   for (const path of IMPLICIT_CURSOR_PATHS) {
     if (path === excludeCursorPath) continue;
-    if (field(root, path) != null) return true;
+    // Some services close the last page with an empty cursor.
+    if (field(root, path) != null && field(root, path) !== "") return true;
   }
   if (includeNextPage) {
     for (const path of IMPLICIT_NEXT_PAGE_PATHS) {
@@ -115,19 +133,25 @@ function hasImplicitContinuation(
   return false;
 }
 
+const PARTIAL_PAGE =
+  "Partial MCP page. Remove explicit page, offset or cursor arguments to read every page, or narrow the filters. In mcp.execute, stream:true with countBy or reduce also accepts pagination.";
+
 export function assertCompleteSinglePage(root: Row, size: number, envelope: boolean) {
   if (!isObject(root)) return;
   const implicitFlag = detectImplicitMore(root);
-  if (implicitFlag === true || hasImplicitContinuation(root))
-    throw new Error(
-      "Partial MCP page. Use byfuse (groupBy/code) or stream:true with countBy or reduce and the tool's pagination fields.",
-    );
+  if (implicitFlag === true || hasImplicitContinuation(root)) throw new Error(PARTIAL_PAGE);
   if (!envelope) return;
   const declared = detectImplicitTotal(root);
-  if (declared && declared.value > size)
-    throw new Error(
-      "Partial MCP page. Use byfuse (groupBy/code) or stream:true with countBy or reduce and pagination.mode page or offset with totalPath.",
-    );
+  if (declared && declared.value > size) throw new Error(PARTIAL_PAGE);
+}
+
+/** Whether a reply says that more rows exist than the ones it holds. */
+export function isPartialPage(root: Row, size: number) {
+  return (
+    detectImplicitMore(root) === true ||
+    hasImplicitContinuation(root) ||
+    (detectImplicitTotal(root)?.value ?? 0) > size
+  );
 }
 
 export function validatePagination(source: PlanSource) {
@@ -253,12 +277,10 @@ export function paginator(
         if (more === true) throw new Error("Invalid or repeated MCP nextCursor.");
         if (objRoot && (implicitFlag === true || hasImplicitContinuation(root, cursorPath)))
           throw new Error(
-            "Missing cursor for an incomplete page. Configure pagination.nextPath and argument.",
+            "Partial MCP page without a cursor this tool accepts. Narrow the filters. In mcp.execute, set pagination.nextPath and argument.",
           );
         if (expectedTotal !== undefined && startedAtBeginning && collected < expectedTotal)
-          throw new Error(
-            "Partial MCP page. Use byfuse (groupBy/code) or stream:true with countBy or reduce and pagination.mode page or offset with totalPath.",
-          );
+          throw new Error(PARTIAL_PAGE);
         return;
       }
       if (more === undefined && implicitFlag === false)
@@ -321,9 +343,7 @@ export function paginator(
         if (!flag && implicitFlag === true)
           throw new Error("Partial MCP page. Configure pagination.morePath or lastPath.");
         if (objRoot && hasImplicitContinuation(root, undefined, !flag))
-          throw new Error(
-            "Partial MCP page. Use byfuse (groupBy/code) or stream:true with countBy or reduce and the tool's pagination fields.",
-          );
+          throw new Error(PARTIAL_PAGE);
         return;
       }
       if (!size || (mode === "page" && p?.pageSize && size !== p.pageSize))

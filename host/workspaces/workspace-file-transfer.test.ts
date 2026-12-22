@@ -39,8 +39,21 @@ async function setup() {
     { projects: () => [{ cwd: project }], attachmentDir: join(root, "attachments") } as never,
     (async (_id: string, action: () => Promise<unknown>) => action()) as never,
   );
-  return { root, project, run: commands.run.bind(commands) };
+  return { root, project, commands, run: commands.run.bind(commands) };
 }
+
+it("names a stream source with the same version and limits as a chunked read", async () => {
+  const { root, project, commands, run } = await setup();
+  const path = join(project, "movie.mp4");
+  await writeFile(path, "abc");
+  const info = (await run("read_file_info", { path })) as { version: string };
+  expect(await commands.streamSource(path)).toEqual({ path, size: 3, version: info.version });
+  const outside = join(root, "private.mp4");
+  await writeFile(outside, "private");
+  await expect(commands.streamSource(outside)).rejects.toThrow("outside");
+  await truncate(path, 1024 * 1024 * 1024 + 1);
+  await expect(commands.streamSource(path)).rejects.toThrow("maximum 1 GB");
+});
 
 it("reads only bounded chunks from a stable file version", async () => {
   const { project, run } = await setup();

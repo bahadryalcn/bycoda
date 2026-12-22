@@ -186,8 +186,10 @@ it.each(["en", "reprompt"] as const)(
     expect(translateSelection).toHaveBeenCalledOnce();
     const label = target === "reprompt" ? "Rewriting…" : "Translating…";
     expect(document.body.textContent?.split(label).length).toBe(2);
+    expect(document.querySelector('[role="status"] .sr-only')?.textContent).toBe(label);
     expect(document.body.textContent).not.toContain("After applying:");
     await act(async () => request[5]?.("Partial output"));
+    expect(document.querySelector('[role="status"] .sr-only')).toBeNull();
     expect(document.body.textContent).toContain("Partial output");
     const apply = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
       (button) =>

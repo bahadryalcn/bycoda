@@ -47,10 +47,10 @@ it("shows the bundled notice offline and keeps dismissal on this installation", 
   try {
     await act(async () => root.render(createElement(PolicyUpdateNotice)));
     expect(document.body.textContent).toContain(bundledPolicyUpdate!.en);
-    const dismiss = [...document.querySelectorAll("button")].find(
-      (button) => button.textContent === "Dismiss",
+    const dismiss = document.querySelector<HTMLButtonElement>(
+      'button[aria-label="Dismiss notice"]',
     );
-    expect(dismiss).toBeDefined();
+    expect(dismiss).not.toBeNull();
     await act(async () => dismiss!.click());
     expect(document.body.textContent).not.toContain(bundledPolicyUpdate!.en);
     expect(localStorage.getItem(policyUpdateStorageKey)).toBe(

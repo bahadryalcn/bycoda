@@ -122,7 +122,8 @@ function FeedbackForm({ signedIn, open }: { signedIn: boolean; open: boolean }) 
       footer={
         <ModalActions>
           <Button variant="ghost" onClick={close}>
-            {t("Cancel")}
+            {/* After a send there is nothing left to abandon. */}
+            {result?.status === "sent" ? t("Close") : t("Cancel")}
           </Button>
           <Button
             variant="primary"

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../../../shared/ui/Button";
+import { useConfirm } from "../../../shared/ui/ConfirmDialog";
 import { StatusText } from "../../../shared/ui/StatusText";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { PasswordField } from "../../../shared/ui/PasswordField";
@@ -43,6 +44,7 @@ export function VoiceCloudKey({
   const generation = useRef(0);
   const previousProvider = useRef(provider);
   const statusCallback = useRef(onStatusChange);
+  const { confirm, dialog } = useConfirm();
   statusCallback.current = onStatusChange;
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Own the mounted Host credential-status request and discard results after provider changes or unmount.
   useEffect(() => {
@@ -138,6 +140,7 @@ export function VoiceCloudKey({
       }
       stacked
     >
+      {dialog}
       <form
         className="flex flex-wrap items-center gap-2"
         onSubmit={(event) => {
@@ -145,17 +148,18 @@ export function VoiceCloudKey({
           if (saved !== undefined && !busy && key.trim()) void apply(key.trim());
         }}
       >
-        <PasswordField
-          label={copy.label()}
-          hideLabel
-          value={key}
-          onChange={(event) => setKey(event.target.value)}
-          placeholder={t("Paste API key")}
-          disabled={busy !== null}
-          autoComplete="off"
-          spellCheck={false}
-          fieldClassName="min-w-48 flex-1"
-        />
+        <div className="min-w-48 flex-1">
+          <PasswordField
+            label={copy.label()}
+            hideLabel
+            value={key}
+            onChange={(event) => setKey(event.target.value)}
+            placeholder={t("Paste API key")}
+            disabled={busy !== null}
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </div>
         <Button
           type="submit"
           variant="secondary"
@@ -184,7 +188,16 @@ export function VoiceCloudKey({
             loading={busy === "remove"}
             disabled={busy !== null}
             disabledReason={t("Wait for the current key action to finish.")}
-            onClick={() => void apply(null)}
+            onClick={() =>
+              void confirm({
+                title: t("Remove {p0}?", { p0: copy.label() }),
+                message: t(
+                  "The saved key is deleted from this computer. Paste it again to use it.",
+                ),
+                confirmLabel: t("Remove"),
+                danger: true,
+              }).then((confirmed) => (confirmed ? apply(null) : undefined))
+            }
           >
             {t("Remove")}
           </Button>

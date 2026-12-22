@@ -32,6 +32,7 @@ import { reconcileProjectReturn } from "../../features/projects/model/projectRet
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn().mockImplementation((command: string) => nativeSuccess(command)),
+  isTauri: () => false,
 }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ label: "main" }) }));
 

@@ -1,55 +1,70 @@
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { t, useLocale } from "../../../shared/i18n";
-import { Select } from "../../../shared/ui/Select";
-import { Row } from "../../../shared/ui/settings";
+import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+import { Row, SettingsFeedback } from "../../../shared/ui/settings";
+import { Text } from "../../../shared/ui/Text";
 import { activitySharing, type SharingMode } from "../model/transfers";
 
-export function SharingModeSelect({
+/** Off, Ask or Automatic: the one control for every kind of sharing. */
+export function SharingModeControl({
   label,
   value,
   change,
-  askLabel,
   showLabel,
 }: {
   label: string;
   value: SharingMode;
   change: (mode: SharingMode) => void;
-  askLabel?: string;
+  /** Shows the label above the choice; a settings Row already shows it. */
   showLabel?: boolean;
 }) {
   useLocale();
-  return (
-    <Select
+  const control = (
+    <SegmentedControl
+      size="sm"
       label={label}
-      hideLabel={!showLabel}
       value={value}
       onValueChange={(mode) => {
         if (mode === "off" || mode === "ask" || mode === "auto") change(mode);
       }}
       options={[
-        { value: "off", label: t("Do not send") },
-        { value: "ask", label: askLabel ?? t("Ask every time") },
-        { value: "auto", label: t("Send every time") },
+        { value: "off", label: t("Off") },
+        { value: "ask", label: t("Ask") },
+        { value: "auto", label: t("Automatic") },
       ]}
     />
+  );
+  if (!showLabel) return control;
+  return (
+    <div className="grid justify-items-start gap-2">
+      <Text size="secondary" weight="medium">
+        {label}
+      </Text>
+      {control}
+    </div>
   );
 }
 
 export function ActivitySharingSetting() {
   useLocale();
   const mode = useSyncExternalStore(activitySharing.subscribe, activitySharing.load);
+  const [saveFailed, setSaveFailed] = useState(false);
   const label = t("Share active time");
   return (
     <Row
       id="activity-sharing"
       label={label}
       description={t("Sync daily active minutes to your Bycoda account.")}
+      feedback={
+        saveFailed ? (
+          <SettingsFeedback state="error">{t("Could not save changes")}</SettingsFeedback>
+        ) : undefined
+      }
     >
-      <SharingModeSelect
+      <SharingModeControl
         label={label}
         value={mode}
-        change={activitySharing.save}
-        askLabel={t("Ask daily")}
+        change={(next) => setSaveFailed(!activitySharing.save(next))}
       />
     </Row>
   );

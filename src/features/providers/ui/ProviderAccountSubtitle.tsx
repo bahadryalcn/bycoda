@@ -42,8 +42,9 @@ export function ProviderAccountSubtitle({
       {identity.plan ? (
         <span
           {...optionalTextAttributes(
-            wrap ? { wrap: "anywhere" } : {},
-            wrap ? "min-w-0" : "shrink-0",
+            // On one line a long plan shortens too, so it never pushes the email out of the row.
+            wrap ? { wrap: "anywhere" } : { truncate },
+            wrap || truncate ? "min-w-0" : "shrink-0",
           )}
         >
           {identity.plan}

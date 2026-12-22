@@ -156,15 +156,22 @@ export function MicrosoftDeviceSignIn({
           </Code>
         </p>
         <div className="integration-actions">
-          <CopyButton label={t("Copy code")} text={start.userCode} resetKeys={[start.userCode]} />
+          <CopyButton
+            size="sm"
+            label={t("Copy code")}
+            text={start.userCode}
+            resetKeys={[start.userCode]}
+          />
           <Button
-            variant="ghost"
+            size="sm"
             startIcon={<ExternalLink className="icon-sm" />}
             onClick={() => openSignIn(start, request.current)}
           >
             {t("Open again")}
           </Button>
-          <Button onClick={cancel}>{t("Cancel")}</Button>
+          <Button size="sm" variant="ghost" onClick={cancel}>
+            {t("Cancel")}
+          </Button>
         </div>
         <LoadingText delay={false}>{t("Waiting for you to finish signing in…")}</LoadingText>
         {browserError ? (
@@ -188,6 +195,7 @@ export function MicrosoftDeviceSignIn({
     <div className="integration-device">
       <div className="integration-actions">
         <Button
+          size="sm"
           variant={signedIn || phase.kind === "done" ? "secondary" : "primary"}
           stableWidth
           loading={phase.kind === "starting"}

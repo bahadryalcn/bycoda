@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { join } from "node:path";
 import { crewMcpServers } from "../../crews/crew-native-tools";
 import { truncateGraphemes } from "../../../src/shared/lib/text/truncate";
 import { elapsedSince, monotonicNow } from "../../../src/shared/lib/time/timestamps";
@@ -44,6 +45,7 @@ import {
   type Rpc,
 } from "./http-client";
 import { callLedgerPath, McpCallLedger, type CallReservation } from "./call-ledger";
+import { ObservedOutputs } from "./observed-outputs";
 import { callFailure, callResult, type CallResult } from "./tool-results";
 import { readMedia, type MediaAnalysis } from "./tool-media";
 import {
@@ -236,6 +238,7 @@ export type ExternalMcpToolsOptions = {
         | "recheckInventory"
         | "discoveryStatus"
         | "manageServer"
+        | "dataDir"
       >
     >;
   projectCwd?: (projectId: string) => Promise<string | undefined>;
@@ -367,6 +370,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
   private readonly httpPeeks = new Map<string, HubPeek>();
   private readonly indexing = new Map<string, Promise<HubPeek>>();
   private readonly pins = new ToolAccessPins();
+  private readonly outputs: ObservedOutputs;
   /** Also forwards wired sessions' requests to the http connections the Hub hosts. */
   readonly http: McpHttpClient;
 
@@ -377,6 +381,10 @@ export class HubExternalMcpTools implements ExternalMcpTools {
     )
       throw new RangeError("MCP receipt capacity must be a positive integer.");
     this.http = new McpHttpClient(options);
+    const { dataDir } = options.hub;
+    this.outputs = new ObservedOutputs(
+      dataDir ? join(dataDir, "mcp-hub", "observed-outputs.json") : undefined,
+    );
     options.hub.onConnectionReset?.(() => {
       this.httpPeeks.clear();
     });
@@ -698,6 +706,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
   /** Discovery reads metadata only. The model must explicitly describe a connection to index it. */
   async managedCatalog(ctx: ExternalMcpContext, readOnly: boolean, indexId?: string) {
     const { defs, cwd } = await this.visible(ctx);
+    await this.outputs.ready();
     // The same policy the call applies, so the catalog never promises a call without a prompt.
     const requiresOwnerApproval = (access: "read" | "write") =>
       !readOnly &&
@@ -752,7 +761,17 @@ export class HubExternalMcpTools implements ExternalMcpTools {
             )
               return [];
             seen.add(tool.name);
-            return [managedExternalTool(def.name, tool, access, requiresOwnerApproval(access))];
+            const managed = managedExternalTool(
+              def.name,
+              tool,
+              access,
+              requiresOwnerApproval(access),
+            );
+            const observedOutput =
+              access === "read"
+                ? this.outputs.get(this.outputKey(def, cwd, credential), tool.name)
+                : undefined;
+            return [observedOutput ? { ...managed, observedOutput } : managed];
           });
           return {
             ...connection,
@@ -787,7 +806,9 @@ export class HubExternalMcpTools implements ExternalMcpTools {
         entry !== undefined && !("untrustedRepoSource" in entry),
     );
     if (indexId && !available.some((entry) => entry.id === indexId))
-      throw new Error("Unknown MCP connection. Use conversation_tools_search.");
+      throw new Error(
+        "Unknown MCP connection. List connections with byfuse({}) or conversation_tools_search.",
+      );
     return {
       tools: available.flatMap((entry) => entry.tools),
       connections: available.map(({ tools, ...entry }) => ({ ...entry, toolCount: tools.length })),
@@ -1183,6 +1204,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
         reservation?.markDispatched();
         receipt.dispatched = true;
       },
+      trustedRead,
     );
     // For writes, retain a failed receipt so a retry cannot repeat the side effect.
     // For trusted reads, clear failed/cancelled attempts so the same requestId can resume
@@ -1327,6 +1349,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
     signal?: AbortSignal,
     retryTransient = false,
     onDispatch?: () => void,
+    observe = false,
   ): Promise<CallResult> {
     const startedAt = monotonicNow();
     const maxAttempts = retryTransient ? MAX_PLAN_READ_RETRIES + 1 : 1;
@@ -1361,6 +1384,8 @@ export class HubExternalMcpTools implements ExternalMcpTools {
       }
     }
     if (signal?.aborted) throw cancelledError(signal);
+    if (observe && reply.isError !== true)
+      this.outputs.observe(this.outputKey(def, cwd, credential), tool, reply);
     const content: unknown[] = Array.isArray(reply.content) ? reply.content : [];
     // A failed or unsupported view must never replace a successful tool result.
     const appView =
@@ -1473,6 +1498,47 @@ export class HubExternalMcpTools implements ExternalMcpTools {
     const def = defs.find((item) => item.name === name);
     if (!def) throw new Error("Unknown MCP server.");
     return { def, cwd };
+  }
+
+  /**
+   * Another project, configuration or saved credential may see other fields. Unlike the listing
+   * cache this ignores the configuration generation, which every OAuth token refresh raises.
+   */
+  private outputKey(def: InventoryDefinition, cwd?: string, credential?: ProjectCredential) {
+    return JSON.stringify([
+      cwd,
+      def.name,
+      def.url ?? [def.command, def.args],
+      def.kind === "http" ? credential?.revision : undefined,
+      def.profile?.id,
+    ]);
+  }
+
+  /**
+   * Lists the tools of connections this project has queried before, so a new client can see them.
+   * It waits at most `waitMs`; a slower server is ready for the next client.
+   */
+  async prepareUsed(ctx: ExternalMcpContext, readOnly: boolean, waitMs: number) {
+    const { defs, cwd } = await this.visible(ctx);
+    await this.outputs.ready();
+    const pending = defs.map(async (def) => {
+      // A stdio listing is saved on disk. Only http listings are lost with the process.
+      if (def.kind !== "http" || ctx.wiredServerNames?.includes(def.name)) return;
+      if (readOnly && !trustsToolAnnotations(def.sources)) return;
+      const credential = await this.options.hub.projectCredentialsFor?.(cwd, def);
+      if (!this.outputs.has(this.outputKey(def, cwd, credential))) return;
+      if (this.http.signInRequired(def, cwd) || (await this.cached(def, cwd, credential))) return;
+      if (!((await this.options.hub.hubConnects?.(def, cwd)) ?? false)) return;
+      await this.snapshot(ctx, def, cwd);
+    });
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([
+      Promise.allSettled(pending),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, waitMs);
+      }),
+    ]);
+    clearTimeout(timer);
   }
 
   private async authOf(

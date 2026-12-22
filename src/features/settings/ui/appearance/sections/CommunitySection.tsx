@@ -159,6 +159,7 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
   const account = useAccount();
   const signedIn = isSignedIn(account.state);
   const unavailable = account.state.phase === "unavailable";
+  const busyReason = t("Updating appearance…");
   const { confirm, dialog } = useConfirm();
 
   const rootRef = useRef<HTMLDivElement>(null);
@@ -178,6 +179,7 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
   const [galleryLoading, setGalleryLoading] = useState(false);
   const [galleryLoadingMore, setGalleryLoadingMore] = useState(false);
   const [galleryFailure, setGalleryFailure] = useState<LoadFailure | null>(null);
+  const [moreFailure, setMoreFailure] = useState<LoadFailure | null>(null);
   const [galleryNotice, setGalleryNotice] = useState<Notice | null>(null);
   const [galleryReloadKey, setGalleryReloadKey] = useState(0);
 
@@ -187,6 +189,7 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
   const [mineLoading, setMineLoading] = useState(false);
   const [mineFailure, setMineFailure] = useState<LoadFailure | null>(null);
   const [mineNotice, setMineNotice] = useState<Notice | null>(null);
+  const [savedNotice, setSavedNotice] = useState<Notice | null>(null);
   const [mineReloadKey, setMineReloadKey] = useState(0);
   const [mutatingId, setMutatingId] = useState<string | null>(null);
 
@@ -232,6 +235,9 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
     const controller = new AbortController();
     setGalleryLoading(true);
     setGalleryFailure(null);
+    // A page still loading for the old filters is dropped, so it must not stay pending.
+    setGalleryLoadingMore(false);
+    setMoreFailure(null);
     void (async () => {
       try {
         await startAccount();
@@ -307,6 +313,8 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
   const savedIdSet = new Set(savedItems.map((item) => item.id));
   const galleryUrl = accountAppearancesUrl();
   const hasFilters = Boolean(debouncedSearch || schemeFilter !== "all");
+  // A build without a gallery has nothing to search or filter, however that was learned.
+  const notConfigured = unavailable || galleryFailure?.retryable === false;
 
   const resetFilters = () => {
     setSearchInput("");
@@ -319,7 +327,7 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
     if (!nextCursor || galleryLoadingMore) return;
     const seq = galleryRequestSeq.current;
     setGalleryLoadingMore(true);
-    setGalleryFailure(null);
+    setMoreFailure(null);
     try {
       await startAccount();
       if (seq !== galleryRequestSeq.current) return;
@@ -341,7 +349,7 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
       setNextCursor(response.nextCursor);
     } catch (cause) {
       if (seq !== galleryRequestSeq.current) return;
-      setGalleryFailure({
+      setMoreFailure({
         headline: t("Could not load more appearances."),
         detail: errorText(cause),
       });
@@ -422,12 +430,17 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
     }
   };
 
-  const toggleSaveAccount = async (item: SharedAppearanceSummary) => {
+  // The outcome is reported in the group whose menu was used.
+  const toggleSaveAccount = async (
+    item: SharedAppearanceSummary,
+    setNotice: (next: Notice | null) => void,
+  ) => {
     if (!signedIn || mutatingId) return;
     const alreadySaved = savedIdSet.has(item.id);
     setMutatingId(item.id);
     setGalleryNotice(null);
     setMineNotice(null);
+    setSavedNotice(null);
     try {
       await startAccount();
       if (alreadySaved) {
@@ -440,7 +453,7 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
               : entry,
           ),
         );
-        setMineNotice({
+        setNotice({
           tone: "success",
           headline: t("Removed “{p0}” from your account.", { p0: item.name }),
         });
@@ -453,15 +466,14 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
         setGalleryItems((prev) =>
           prev.map((entry) => (entry.id === item.id ? response.appearance : entry)),
         );
-        setGalleryNotice({
+        setNotice({
           tone: "success",
           headline: t("Saved “{p0}” to your account.", { p0: item.name }),
         });
       }
     } catch (cause) {
       await reportAccountFailure(cause).catch(() => undefined);
-      const targetNotice = alreadySaved ? setMineNotice : setGalleryNotice;
-      targetNotice({
+      setNotice({
         tone: "danger",
         headline: alreadySaved
           ? t("Could not remove “{p0}” from your account.", { p0: item.name })
@@ -629,7 +641,7 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
           }
           feedback={renderNotice(galleryNotice, () => setGalleryNotice(null))}
         >
-          {unavailable ? (
+          {notConfigured ? (
             <div className={styles.stateWrap}>
               <EmptyState
                 size="inline"
@@ -682,14 +694,10 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
                   <SettingsFeedback
                     state="error"
                     details={galleryFailure.detail}
-                    retry={
-                      galleryFailure.retryable === false
-                        ? undefined
-                        : {
-                            onRetry: () => setGalleryReloadKey((count) => count + 1),
-                            pending: galleryLoading,
-                          }
-                    }
+                    retry={{
+                      onRetry: () => setGalleryReloadKey((count) => count + 1),
+                      pending: galleryLoading,
+                    }}
                   >
                     {galleryFailure.headline}
                   </SettingsFeedback>
@@ -750,6 +758,8 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
                                     ? t("Remove from account")
                                     : t("Save to my account"),
                                   icon: <Save />,
+                                  disabled: mutatingId !== null,
+                                  disabledReason: busyReason,
                                 },
                               ]
                             : []),
@@ -781,7 +791,7 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
                               <CardMenuButton
                                 items={menuItems}
                                 disabled={mutatingId === item.id}
-                                disabledReason={t("Updating appearance…")}
+                                disabledReason={busyReason}
                                 onPick={(actionId) => {
                                   if (actionId === "apply")
                                     applyShared(item, setGalleryNotice).catch((cause: unknown) =>
@@ -792,8 +802,8 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
                                       console.error(cause),
                                     );
                                   else if (actionId === "save-account")
-                                    toggleSaveAccount(item).catch((cause: unknown) =>
-                                      console.error(cause),
+                                    toggleSaveAccount(item, setGalleryNotice).catch(
+                                      (cause: unknown) => console.error(cause),
                                     );
                                   else if (actionId === "copy-link")
                                     copyShareLink(item, setGalleryNotice).catch((cause: unknown) =>
@@ -806,7 +816,20 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
                         );
                       })}
                     </ul>
-                    {nextCursor ? (
+                    {moreFailure ? (
+                      <InlineError
+                        details={moreFailure.detail}
+                        retry={{
+                          onRetry: () => {
+                            loadMore().catch((cause: unknown) => console.error(cause));
+                          },
+                          pending: galleryLoadingMore,
+                        }}
+                      >
+                        {moreFailure.headline}
+                      </InlineError>
+                    ) : null}
+                    {nextCursor && !moreFailure ? (
                       <div className={styles.loadMore}>
                         <Button
                           variant="secondary"
@@ -828,18 +851,30 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
           )}
         </Group>
 
-        {signedIn ? (
+        {signedIn && mineFailure && !publishedItems.length && !savedItems.length ? (
+          // One read feeds both lists, so its failure is stated once.
+          <Group title={t("Your account appearances")}>
+            <div className={styles.stateWrap}>
+              {mineLoading ? (
+                <AppearanceCardsSkeleton label={t("Loading your shared appearances…")} />
+              ) : (
+                <SettingsFeedback
+                  state="error"
+                  details={mineFailure.detail}
+                  retry={{ onRetry: () => setMineReloadKey((count) => count + 1) }}
+                >
+                  {mineFailure.headline}
+                </SettingsFeedback>
+              )}
+            </div>
+          </Group>
+        ) : signedIn ? (
           <>
             <Group
               title={t("Shared by you")}
-              feedback={renderNotice(mineNotice, () => setMineNotice(null))}
-            >
-              <div className={styles.gridBody}>
-                {mineLoading && publishedItems.length === 0 ? (
-                  <AppearanceCardsSkeleton label={t("Loading your shared appearances…")} />
-                ) : mineFailure && publishedItems.length === 0 ? (
-                  <SettingsFeedback
-                    state="error"
+              feedback={
+                mineFailure ? (
+                  <InlineError
                     details={mineFailure.detail}
                     retry={{
                       onRetry: () => setMineReloadKey((count) => count + 1),
@@ -847,7 +882,15 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
                     }}
                   >
                     {mineFailure.headline}
-                  </SettingsFeedback>
+                  </InlineError>
+                ) : (
+                  renderNotice(mineNotice, () => setMineNotice(null))
+                )
+              }
+            >
+              <div className={styles.gridBody}>
+                {mineLoading && publishedItems.length === 0 ? (
+                  <AppearanceCardsSkeleton label={t("Loading your shared appearances…")} />
                 ) : publishedItems.length === 0 ? (
                   <EmptyState
                     size="inline"
@@ -883,8 +926,8 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
                           id: "visibility",
                           label: t("Change visibility"),
                           icon: <Eye />,
-                          disabled: hidden,
-                          disabledReason: hidden ? hiddenReasonText : undefined,
+                          disabled: hidden || mutatingId !== null,
+                          disabledReason: hidden ? hiddenReasonText : busyReason,
                           submenu: [
                             {
                               kind: "item",
@@ -915,26 +958,28 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
                           label: t("Show my display name"),
                           selectionRole: "checkbox",
                           checked: item.showAuthor,
-                          disabled: hidden,
-                          disabledReason: hidden ? hiddenReasonText : undefined,
+                          disabled: hidden || mutatingId !== null,
+                          disabledReason: hidden ? hiddenReasonText : busyReason,
                         },
                         {
                           kind: "item",
                           id: "update-current",
                           label: t("Update from current look"),
                           icon: <RefreshCw />,
-                          disabled: hidden,
-                          disabledReason: hidden ? hiddenReasonText : undefined,
+                          disabled: hidden || mutatingId !== null,
+                          disabledReason: hidden ? hiddenReasonText : busyReason,
                         },
                         {
                           kind: "item",
                           id: "rotate-link",
                           label: t("Rotate link"),
                           icon: <RotateCcw />,
-                          disabled: unavailable,
+                          disabled: unavailable || mutatingId !== null,
                           disabledReason: hidden
                             ? hiddenReasonText
-                            : t("Turn sharing on to copy a link."),
+                            : unavailable
+                              ? t("Turn sharing on to copy a link.")
+                              : busyReason,
                         },
                         { kind: "sep" },
                         {
@@ -943,6 +988,8 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
                           label: t("Delete"),
                           icon: <Trash2 />,
                           danger: true,
+                          disabled: mutatingId !== null,
+                          disabledReason: busyReason,
                         },
                       ];
                       return (
@@ -970,7 +1017,7 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
                             <CardMenuButton
                               items={menuItems}
                               disabled={mutatingId === item.id}
-                              disabledReason={t("Updating appearance…")}
+                              disabledReason={busyReason}
                               onPick={(actionId) => {
                                 if (actionId === "copy-link") {
                                   copyShareLink(item, setMineNotice).catch((cause: unknown) =>
@@ -988,7 +1035,7 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
                                   updatePublished(
                                     item,
                                     { showAuthor: !item.showAuthor },
-                                    t("Updated visibility for “{p0}”.", { p0: item.name }),
+                                    t("Updated “{p0}”.", { p0: item.name }),
                                   ).catch((cause: unknown) => console.error(cause));
                                 } else if (actionId === "update-current") {
                                   let freshPayload;
@@ -1044,21 +1091,13 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
               </div>
             </Group>
 
-            <Group title={t("Saved to your account")}>
+            <Group
+              title={t("Saved to your account")}
+              feedback={renderNotice(savedNotice, () => setSavedNotice(null))}
+            >
               <div className={styles.gridBody}>
                 {mineLoading && savedItems.length === 0 ? (
                   <AppearanceCardsSkeleton label={t("Loading your saved appearances…")} />
-                ) : mineFailure && savedItems.length === 0 ? (
-                  <SettingsFeedback
-                    state="error"
-                    details={mineFailure.detail}
-                    retry={{
-                      onRetry: () => setMineReloadKey((count) => count + 1),
-                      pending: mineLoading,
-                    }}
-                  >
-                    {mineFailure.headline}
-                  </SettingsFeedback>
                 ) : savedItems.length === 0 ? (
                   <EmptyState
                     size="inline"
@@ -1102,6 +1141,8 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
                           label: t("Remove"),
                           icon: <Trash2 />,
                           danger: true,
+                          disabled: mutatingId !== null,
+                          disabledReason: busyReason,
                         },
                       ];
                       return (
@@ -1116,23 +1157,23 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
                             <CardMenuButton
                               items={menuItems}
                               disabled={mutatingId === item.id}
-                              disabledReason={t("Updating appearance…")}
+                              disabledReason={busyReason}
                               onPick={(actionId) => {
                                 if (actionId === "apply")
-                                  applyShared(item, setMineNotice).catch((cause: unknown) =>
+                                  applyShared(item, setSavedNotice).catch((cause: unknown) =>
                                     console.error(cause),
                                   );
                                 else if (actionId === "preview") openImportAppearance(item.code);
                                 else if (actionId === "save-local")
-                                  saveLocally(item, setMineNotice).catch((cause: unknown) =>
+                                  saveLocally(item, setSavedNotice).catch((cause: unknown) =>
                                     console.error(cause),
                                   );
                                 else if (actionId === "copy-link")
-                                  copyShareLink(item, setMineNotice).catch((cause: unknown) =>
+                                  copyShareLink(item, setSavedNotice).catch((cause: unknown) =>
                                     console.error(cause),
                                   );
                                 else if (actionId === "remove")
-                                  toggleSaveAccount(item).catch((cause: unknown) =>
+                                  toggleSaveAccount(item, setSavedNotice).catch((cause: unknown) =>
                                     console.error(cause),
                                   );
                               }}
@@ -1149,21 +1190,36 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
         ) : !unavailable ? (
           <Group title={t("Your account appearances")}>
             <div className={styles.stateWrap}>
-              <EmptyState
-                context="panel"
-                illustration={false}
-                title={t("Sign in to share and sync")}
-                description={t(
-                  "Sign in with your Bycoda account to publish looks and sync saved appearances from account.bycoda.codes.",
-                )}
-                action={{
-                  label: t("Sign in"),
-                  pending: account.state.phase === "signing-in",
-                  onClick: () => {
-                    account.signIn().catch((cause: unknown) => console.error(cause));
-                  },
-                }}
-              />
+              {account.state.phase === "starting" ? (
+                // The session is still being read; a sign-in offer would be a guess.
+                <AppearanceCardsSkeleton label={t("Checking account…")} />
+              ) : (
+                <EmptyState
+                  context="panel"
+                  illustration={false}
+                  title={t("Sign in to share and sync")}
+                  description={t(
+                    "Sign in with your Bycoda account to publish looks and sync saved appearances from account.bycoda.codes.",
+                  )}
+                  action={{
+                    label: t("Sign in"),
+                    pending: account.state.phase === "signing-in",
+                    onClick: () => {
+                      account.signIn().catch((cause: unknown) => console.error(cause));
+                    },
+                  }}
+                  secondaryAction={
+                    account.state.phase === "signing-in"
+                      ? {
+                          label: t("Cancel"),
+                          onClick: () => {
+                            account.cancelSignIn().catch((cause: unknown) => console.error(cause));
+                          },
+                        }
+                      : undefined
+                  }
+                />
+              )}
             </div>
           </Group>
         ) : null}

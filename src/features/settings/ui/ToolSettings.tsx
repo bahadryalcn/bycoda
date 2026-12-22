@@ -397,7 +397,7 @@ export function BrowserSettingsPage() {
   return (
     <ToolSettingsGroup
       tab="browser"
-      title={t("Browser")}
+      title={t("Browser defaults")}
       keys={[
         "browserViewport",
         "browserLiveView",
@@ -847,6 +847,8 @@ export function BykitSettingsPage() {
   });
 
   const hostError = status?.updateError ?? null;
+  // Older Hosts do not say what failed: the title stays neutral and Retry only reads.
+  const hostErrorOperation = status?.updateErrorOperation;
   const statusFeedback =
     notice?.kind === "error" ? (
       <SettingsFeedback
@@ -862,9 +864,13 @@ export function BykitSettingsPage() {
       <SettingsFeedback
         state="error"
         details={hostError}
-        retry={{ onRetry: status?.updateAvailable ? onInstallUpdate : onCheckUpdates }}
+        retry={{ onRetry: hostErrorOperation === "install" ? onInstallUpdate : onCheckUpdates }}
       >
-        {t("Could not check for bykit updates.")}
+        {hostErrorOperation === "install"
+          ? t("Could not update bykit.")
+          : hostErrorOperation === "check"
+            ? t("Could not check for bykit updates.")
+            : t("{p0} update failed", { p0: "bykit" })}
       </SettingsFeedback>
     ) : notice?.kind === "updated" ? (
       <SettingsFeedback state="success">

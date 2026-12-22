@@ -110,13 +110,13 @@ it("resolves a missing row path before dispatch while preserving valid root prog
   expect(root.data.rows).toEqual([{ n: 3 }]);
 });
 
-it("infers each read independently and leaves an adjacent root read intact", async () => {
+it("infers each read independently and never counts a list envelope as one row", async () => {
   const reads = { a: "bench/a", b: "bench/b", c: "bench/c" };
   const { data, seen } = await run({
     reads,
     code: "m=>({a:m.a().filter(r=>r.ms>20).length,b:m.b().filter(r=>r.kind==='ok').length,c:m.c().length})",
   });
-  expect(data.rows).toEqual([{ a: 1, b: 2, c: 1 }]);
+  expect(data.rows).toEqual([{ a: 1, b: 2, c: 3 }]);
   expect(seen).toEqual(["bench/a:all", "bench/b:all", "bench/c:all"]);
 });
 
@@ -200,7 +200,8 @@ it("keeps the first tied row and rejects an incomplete or ambiguous ranking", as
         omittedParts: 0,
       }),
     );
-  await expect(run({}, { products })).rejects.toThrow("scalar");
+  // An undeclared envelope is still recognized from the reply; two lists stay ambiguous.
+  expect(await run({}, { products })).toMatchObject({ uniqueTop: false, rows: [{ sku: "A" }] });
   expect(await run({ products: rows }, { products })).toMatchObject({
     uniqueTop: false,
     rows: [{ sku: "A" }],
@@ -548,7 +549,7 @@ it("advertises every validated field and all standalone gateway modes in a compa
   );
   expect(byfuseTool.description).toContain("{reads:{a:'server/tool#items'}}");
   expect(byfuseTool.description).toContain("Sync code:");
-  expect(byfuseTool.description).toContain("Queries follow nextCursor");
+  expect(byfuseTool.description).toContain("Queries read all pages");
   expect(byfuseTool.description).not.toContain("partial pages rejected");
   expect(() => byfuseCall({ reads: { a: { server: "s" } } })).toThrow();
   expect(() => byfuseCall({ reads: { a: { server: "s", tool: "t", extra: true } } })).toThrow();
@@ -733,4 +734,27 @@ it("parses standalone search, describe, and auto-routed single call operations",
     arguments: { pr: 42 },
     timeoutSeconds: 20,
   });
+});
+
+it("runs rows => code on one call as a program with its arguments and timeout", async () => {
+  const request = parseByfuseRequest({
+    call: "bench/samples",
+    arguments: { cursor: "all" },
+    code: "rows => rows.filter(r => r.ms > 20).map(r => r.ms) // trailing comment",
+    timeoutSeconds: 5,
+  });
+  if (request.kind !== "plan") throw new Error("Expected a plan.");
+  const seen: PlanSource[] = [];
+  const data = await executePlan(request.plan.input, check, async (source: PlanSource) => {
+    seen.push(source);
+    return {
+      text: "",
+      structuredContent: pages[String(source.arguments.cursor)],
+      truncated: false,
+      isError: false,
+      omittedParts: 0,
+    };
+  });
+  expect(data.rows).toEqual([{ value: 49 }]);
+  expect(seen).toMatchObject([{ arguments: { cursor: "all" }, timeoutSeconds: 5 }]);
 });

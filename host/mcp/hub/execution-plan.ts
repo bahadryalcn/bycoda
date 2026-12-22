@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { sourceRows, scalar, countRows } from "./plan-stream";
+import { assertKnownKey, countRows, nullableScalar, scalar, sourceRows } from "./plan-stream";
 import { PlanCache, planInputs, structuredPageBytes } from "./plan-cache";
 import { inferOutputSchema } from "./plan-inference";
 import { checkArguments } from "./plan-arguments";
@@ -296,10 +296,12 @@ function progressReporter(
   };
 }
 
+/** Sorts by a scalar key. Rows without a value go last in both directions. */
 function sortRows(rows: Row[], keyOf: (row: Row) => unknown, descending?: boolean) {
   return rows
-    .map((row) => ({ row, key: keyOf(row) as string | number | boolean }))
+    .map((row) => ({ row, key: keyOf(row) as string | number | boolean | null }))
     .sort((a, b) => {
+      if (a.key === null || b.key === null) return Number(a.key === null) - Number(b.key === null);
       if (typeof a.key !== typeof b.key) throw new Error("Mixed sort key types.");
       return (descending ? -1 : 1) * (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
     })
@@ -307,11 +309,13 @@ function sortRows(rows: Row[], keyOf: (row: Row) => unknown, descending?: boolea
 }
 
 /** A one-row ranking can tell whether the first result is tied before projection. */
-function rankInfo(rows: Row[], sortBy: string, descending?: boolean) {
+function rankRows(rows: Row[], sortBy: string, descending?: boolean) {
   const op = descending ? "max" : "min";
-  if (!rows.length) return { [op]: sortBy };
-  const best = scalar(rows[0], sortBy);
-  return { [op]: sortBy, uniqueTop: rows.length === 1 || scalar(rows[1], sortBy) !== best };
+  // Nulls sort last, so a leading null means no row has a value to rank.
+  if (!rows.length || nullableScalar(rows[0], sortBy) === null)
+    return { rank: { [op]: sortBy }, rows: [] };
+  const unique = rows.length === 1 || nullableScalar(rows[1], sortBy) !== scalar(rows[0], sortBy);
+  return { rank: { [op]: sortBy, uniqueTop: unique }, rows: rows.slice(0, 1) };
 }
 
 /** One output page within the 24 KB reply budget. */
@@ -349,11 +353,17 @@ async function runProgramPlan(
   const report = progressReporter(onProgress, signal, started, stats);
   const { groupBy, sortBy, descending, select, limit = 20, offset = 0 } = data;
   const readRows = new Map<string, number>();
+  let everyRow = true;
+  const notes = new Set<string>();
   report("reading", undefined);
   let rows = await runProgram(program, check, read, {
     cachedOnly: data.cachedOnly ?? false,
     deadline,
     signal,
+    onRead: (complete) => {
+      everyRow &&= complete;
+    },
+    onNote: (note) => notes.add(note),
     onCall: (count, bytes, alias) => {
       readRows.set(alias, (readRows.get(alias) ?? 0) + count);
       stats.processedRows += count;
@@ -368,9 +378,12 @@ async function runProgramPlan(
   report("processing", stats.sourcePages);
   const matched = rows.length;
   if (groupBy) rows = countRows(rows, groupBy);
-  if (sortBy) rows = sortRows(rows, (row) => scalar(row, sortBy), descending);
-  const rank = data.extremum && sortBy ? rankInfo(rows, sortBy, descending) : undefined;
-  if (rank) rows = rows.slice(0, 1);
+  if (sortBy) {
+    assertKnownKey(rows, sortBy);
+    rows = sortRows(rows, (row) => nullableScalar(row, sortBy), descending);
+  }
+  const ranked = data.extremum && sortBy ? rankRows(rows, sortBy, descending) : undefined;
+  if (ranked) rows = ranked.rows;
   const { output, bytes, nextOffset, hasMore } = pageRows(rows, select, offset, limit);
   report("completed", stats.sourcePages);
   return {
@@ -384,8 +397,11 @@ async function runProgramPlan(
         }
       : {}),
     transformApplied: true,
-    ...rank,
+    ...(notes.size ? { notes: [...notes] } : {}),
+    ...ranked?.rank,
     ...(readRows.size ? { readRows: Object.fromEntries(readRows) } : {}),
+    // Without this a careful caller spends further queries on proving that no page is missing.
+    ...(readRows.size && everyRow && !notes.size ? { allRowsRead: true } : {}),
     matched,
     total: rows.length,
     rows: output,
@@ -538,6 +554,7 @@ async function runPlan(
     collect && input?.properties && Object.hasOwn(input.properties, "cursor")
       ? (single?.path ?? singleRowArray(schemas[0]?.outputSchema))
       : undefined;
+  const notes = new Set<string>();
   const samples = new Map<number, CallResult>();
   signal.throwIfAborted();
   report("reading");
@@ -635,7 +652,9 @@ async function runPlan(
   let matched: number;
   if (saved) {
     stats.cacheHits++;
-    ({ rows, matched } = JSON.parse(saved));
+    const cached = JSON.parse(saved);
+    ({ rows, matched } = cached);
+    for (const note of cached.notes) notes.add(note);
   } else {
     const sets = await Promise.all(
       sources.map((source, i) =>
@@ -643,12 +662,19 @@ async function runPlan(
           source,
           results[i],
           (next) => {
-            if (cursorPath) checkArguments(input, next.arguments);
+            if (cursorPath || collect) checkArguments(input, next.arguments);
             return read(next, cachedOnly);
           },
           signal,
           {
             cursorPath,
+            inputSchema: schemas[i]?.inputSchema,
+            fields: [source.countBy, source.countTrue, sortBy, ...(select ?? [])].filter(
+              (name) => name !== undefined,
+            ),
+            unwrap: parsed.data.limit !== undefined || offset > 0,
+            collectAll: !!(sortBy || parsed.data.transform),
+            onNote: (note) => notes.add(note),
             streamMaxRows: parsed.data.streamMaxRows,
             streamMaxPages: parsed.data.streamMaxPages,
             onPage: (count) => {
@@ -682,18 +708,20 @@ async function runPlan(
         !!parsed.data.transform,
         !!groupBy,
       );
+      if (!sharedSort) assertKnownKey(rows, sortBy);
       rows = sortRows(
         rows,
-        (row) => (sharedSort ? sharedJoinSortKey(row, normalizedJoin!) : scalar(row, sortBy)),
+        (row) =>
+          sharedSort ? sharedJoinSortKey(row, normalizedJoin!) : nullableScalar(row, sortBy),
         descending,
       );
     }
     // A raw many-to-many join may expand beyond the serialization budget.
     if (parsed.data.transform || groupBy || (!join && (sortBy || sources[0].countBy || filter)))
-      computed.put(results, JSON.stringify({ rows, matched }), key);
+      computed.put(results, JSON.stringify({ rows, matched, notes: [...notes] }), key);
   }
-  const rank = parsed.data.extremum && sortBy ? rankInfo(rows, sortBy, descending) : undefined;
-  if (rank) rows = rows.slice(0, 1);
+  const ranked = parsed.data.extremum && sortBy ? rankRows(rows, sortBy, descending) : undefined;
+  if (ranked) rows = ranked.rows;
   const outputLimit =
     cursorPath && stats.sourcePages > 1 && parsed.data.limit === undefined ? 100 : limit;
   const { output, bytes, nextOffset, hasMore } = pageRows(rows, select, offset, outputLimit);
@@ -721,7 +749,8 @@ async function runPlan(
     ...(omittedParts ? { omittedParts } : {}),
     ...(parsed.data.transform ? { transformApplied: true } : {}),
     ...(saved ? { reused: true } : {}),
-    ...rank,
+    ...(notes.size ? { notes: [...notes] } : {}),
+    ...ranked?.rank,
     matched,
     total: rows.length,
     rows: output,

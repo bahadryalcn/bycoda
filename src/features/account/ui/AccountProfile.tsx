@@ -48,7 +48,7 @@ export function AccountProfile({ user }: { user: User }) {
     >
       <Row label={t("Display name")}>
         {/* The editor reserves room for its save actions; a floor keeps a short name whole. */}
-        <span className="grid min-w-48">
+        <span className="grid min-w-32 justify-items-end sm:min-w-48">
           <InlineEdit
             label={t("Display name")}
             variant="body"

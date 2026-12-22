@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { InboxScopeCollection } from "./InboxScopeCollection";
 import { JiraSettings } from "./JiraSettings";
 import { errorText } from "../../../shared/lib/errors";
+import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import {
   InboxAccountActions,
   InboxAccountChecking,
@@ -144,6 +145,7 @@ export function GithubSettings() {
             {label}
           </Badge>
         )}
+        {error ? <ErrorDetails title={description} detail={error} /> : null}
         <Button
           size="sm"
           stableWidth
@@ -155,7 +157,6 @@ export function GithubSettings() {
           {t("Check again")}
         </Button>
       </Row>
-      <InboxConnectionError error={error} />
       <PrGuideSettings />
     </>
   );
@@ -260,6 +261,7 @@ export function GitlabSettings() {
       />
       <Row
         label={t("Account")}
+        controlWidth="wide"
         stacked={!checking && !(connected && !editing)}
         info={t(
           "Connect GitLab.com or a self-managed GitLab instance. Use a personal access token with API access; the token is stored locally and Disconnect deletes it.",
@@ -272,22 +274,24 @@ export function GitlabSettings() {
             <Text size="caption" tone="muted" className="max-w-56 break-all">
               {savedUrl}
             </Text>
-            <Button
-              size="sm"
-              stableWidth
-              disabled={busy || checking}
-              onClick={() => {
-                setUrl(savedUrl);
-                setEditing(true);
-              }}
-            >
-              {t("Edit")}
-            </Button>
-            <InboxAccountActions
-              onDisconnect={() => void onDisconnect()}
-              loading={operation === "disconnect"}
-              disabled={busy || checking}
-            />
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                stableWidth
+                disabled={busy || checking}
+                onClick={() => {
+                  setUrl(savedUrl);
+                  setEditing(true);
+                }}
+              >
+                {t("Edit")}
+              </Button>
+              <InboxAccountActions
+                onDisconnect={() => void onDisconnect()}
+                loading={operation === "disconnect"}
+                disabled={busy || checking}
+              />
+            </div>
           </div>
         ) : (
           <div className="inbox-account-fields" data-state="form">
@@ -326,6 +330,7 @@ export function GitlabSettings() {
                   setEditing(false);
                   setUrl(savedUrl);
                   setToken("");
+                  setError(null);
                 }}
               >
                 {t("Cancel")}
@@ -451,6 +456,7 @@ export function AzureDevOpsSettings() {
       />
       <Row
         label={t("Account")}
+        controlWidth="wide"
         stacked={!checking && !(connected && !editing)}
         info={t(
           "Connect your ADO organization with a personal access token (Boards + Repos read & write for comments). The token is stored locally and Disconnect deletes it.",
@@ -463,22 +469,24 @@ export function AzureDevOpsSettings() {
             <Text size="caption" tone="muted" className="max-w-56 break-all">
               {savedUrl}
             </Text>
-            <Button
-              size="sm"
-              stableWidth
-              disabled={busy || checking}
-              onClick={() => {
-                setUrl(savedUrl);
-                setEditing(true);
-              }}
-            >
-              {t("Edit")}
-            </Button>
-            <InboxAccountActions
-              onDisconnect={() => void onDisconnect()}
-              loading={operation === "disconnect"}
-              disabled={busy || checking}
-            />
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                stableWidth
+                disabled={busy || checking}
+                onClick={() => {
+                  setUrl(savedUrl);
+                  setEditing(true);
+                }}
+              >
+                {t("Edit")}
+              </Button>
+              <InboxAccountActions
+                onDisconnect={() => void onDisconnect()}
+                loading={operation === "disconnect"}
+                disabled={busy || checking}
+              />
+            </div>
           </div>
         ) : (
           <div className="inbox-account-fields" data-state="form">
@@ -517,6 +525,7 @@ export function AzureDevOpsSettings() {
                   setEditing(false);
                   setUrl(savedUrl);
                   setToken("");
+                  setError(null);
                 }}
               >
                 {t("Cancel")}
@@ -686,6 +695,7 @@ export function LinearSettings() {
       <Row
         stacked={!checking && !(connected && !editing)}
         label={t("API key")}
+        controlWidth="wide"
         info={t(
           "Create a personal API key in Linear → Settings → Security & Access. Disconnect deletes it.",
         )}
@@ -697,19 +707,21 @@ export function LinearSettings() {
             <Text size="caption" tone="muted">
               {t("API key saved on this computer")}
             </Text>
-            <Button
-              size="sm"
-              stableWidth
-              disabled={busy || checking}
-              onClick={() => setEditing(true)}
-            >
-              {t("Edit")}
-            </Button>
-            <InboxAccountActions
-              onDisconnect={() => void onDisconnect()}
-              loading={operation === "disconnect"}
-              disabled={busy || checking}
-            />
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                stableWidth
+                disabled={busy || checking}
+                onClick={() => setEditing(true)}
+              >
+                {t("Edit")}
+              </Button>
+              <InboxAccountActions
+                onDisconnect={() => void onDisconnect()}
+                loading={operation === "disconnect"}
+                disabled={busy || checking}
+              />
+            </div>
           </div>
         ) : (
           <div className="inbox-account-fields" data-state="form">
@@ -736,6 +748,7 @@ export function LinearSettings() {
                 onClick={() => {
                   setEditing(false);
                   setToken("");
+                  setError(null);
                 }}
               >
                 {t("Cancel")}
@@ -775,7 +788,11 @@ export function LinearSettings() {
             ) : undefined
           }
         >
-          {teamScope.available ? (
+          <InboxConnectionError
+            error={teamsError}
+            onRetry={teams.length ? undefined : () => void loadTeams()}
+          />
+          {teamScope.available && !(teamsError && !teams.length) ? (
             <InboxScopeCollection
               label={t("Teams")}
               searchLabel={t("Search teams")}
@@ -806,7 +823,6 @@ export function LinearSettings() {
           ) : null}
         </Row>
       ) : null}
-      <InboxConnectionError error={teamsError} />
     </>
   );
 }

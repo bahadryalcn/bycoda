@@ -62,7 +62,7 @@ for (const theme of ["light"]) {
     const frame = pane.locator("img.host-browser-frame");
     await expect(frame).toBeVisible();
     expect(
-      await frame.evaluate((image) => atob(image.getAttribute("src")!.split(",")[1])),
+      await frame.evaluate(async (image: HTMLImageElement) => (await fetch(image.src)).text()),
     ).toContain("Remote project Host fixture");
     await hub.screenshot({
       path: `temp/verification/remote-web-preview-audit/detached-${theme}.png`,

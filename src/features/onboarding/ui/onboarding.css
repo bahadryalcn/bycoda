@@ -335,13 +335,6 @@
   margin-block-start: 12px;
 }
 /* Step 5: projects */
-.onboarding-scan {
-  display: grid;
-  gap: 8px;
-}
-.onboarding-scan > p {
-  margin: 0;
-}
 .onboarding-import-progress {
   display: grid;
   gap: 8px;

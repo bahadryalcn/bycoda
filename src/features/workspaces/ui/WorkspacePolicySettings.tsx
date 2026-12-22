@@ -525,7 +525,7 @@ export function WorkspacePolicySettings({
                       setFilter("all");
                     }}
                   >
-                    {t("Clear search")}
+                    {filter === "all" ? t("Clear search") : t("Clear filters")}
                   </Button>
                 </Text>
               ) : (
@@ -603,6 +603,7 @@ export function WorkspacePolicySettings({
         <SettingsFeedback
           state="error"
           extra={<ErrorDetails title={t("Could not open the folder.")} detail={revealError} />}
+          onDismiss={() => setRevealError(undefined)}
         >
           {t("Could not open the folder.")}
         </SettingsFeedback>
@@ -613,7 +614,6 @@ export function WorkspacePolicySettings({
           storage={storage}
           busy={!!stageBusy.storage}
           disabled={loading || saving || removing}
-          stale={!!stageError.storage}
           onRefresh={() => void runStage("storage", epoch.current)}
         />
       )}

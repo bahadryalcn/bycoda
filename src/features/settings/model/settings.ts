@@ -218,7 +218,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
       return t("Manage connected computers, phones, routes, and shared links.");
     },
     keywords:
-      "devices cihazlar sharing paylaşım computers bilgisayarlar network ağ mesh ssh remote host machine server environment phone device tunnel tailscale lan always on",
+      "devices cihazlar sharing paylaşım computers bilgisayarlar network ağ mesh ssh remote host machine server environment phone device tunnel tailscale lan always on server links localhost sunucu bağlantıları",
   },
   {
     id: "worktrees",
@@ -969,6 +969,14 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     },
     keywords:
       "tab prompt suggestion ghost text autocomplete helper mesaj önerileri otomatik tamamlama",
+  },
+  {
+    id: "auto-settle",
+    section: "chat",
+    get label() {
+      return t("Auto-settle after");
+    },
+    keywords: "settled shelf idle sessions days automatic otomatik rafa kaldırma raf oturum",
   },
   {
     id: "helper-models",
@@ -2953,7 +2961,7 @@ export function saveKeybindingOverride(
       localStorage.removeItem(KEYBINDING_OVERRIDES_KEY);
     }
   } catch {
-    throw new Error("Could not save shortcuts");
+    throw new Error(t("Could not save shortcut."));
   }
   activeKeybindingDispatch = null;
   keybindingDispatchGeneration += 1;

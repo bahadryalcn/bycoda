@@ -150,6 +150,8 @@ export async function attachmentUploadStatus(
 }
 export const MAX_REMOTE_ATTACHMENT_BYTES = MAX_ATTACHMENT_UPLOAD_BYTES;
 export const MAX_REMOTE_PREVIEW_BYTES = 20 * 1024 * 1024;
+/** A named or project file a client saves straight to its disk, same bound as a workspace transfer. */
+export const MAX_REMOTE_FILE_BYTES = 1024 * 1024 * 1024;
 const MAX_CHUNK_BYTES = 512 * 1024;
 export function attachmentPath(store: HostStore, id: string): string {
   if (!UUID.test(id)) throw new Error("Invalid attachment ID");
@@ -630,20 +632,41 @@ function namedTexts(block: TranscriptBlock): string[] {
 }
 /** Characters that continue a path name: a match next to one names a longer or different file. */
 const PATH_CHAR = /[\p{L}\p{N}_~$@%+-]/u;
-function namesAt(text: string, needle: string, at: number): boolean {
+/** The start of a local file URL, up to the slash that begins a POSIX path. */
+const FILE_URL_PREFIX = /file:\/\/(?:localhost)?$/i;
+function namesAt(text: string, drive: boolean, at: number, end: number): boolean {
   const before = text[at - 1];
-  // `/etc/shadow` inside `/backup/etc/shadow` is a different file; a drive path may follow `file:///`.
+  // `/etc/shadow` inside `/backup/etc/shadow` is a different file; a drive path may follow
+  // `file:///`, and a POSIX path follows `file://`.
   if (
     before !== undefined &&
-    (PATH_CHAR.test(before) || before === "." || (before === "/" && !/^[a-z]:/i.test(needle)))
+    !FILE_URL_PREFIX.test(text.slice(Math.max(0, at - 16), at)) &&
+    (PATH_CHAR.test(before) || before === "." || (before === "/" && !drive))
   )
     return false;
-  const after = text[at + needle.length];
+  const after = text[end];
   if (after === undefined) return true;
   // `id_rsa` is not named by `id_rsa.pub`, nor `.env` by `.env.example`, nor a file by its folder.
   if (PATH_CHAR.test(after) || after === "/") return false;
-  if (after === ".") return !PATH_CHAR.test(text[at + needle.length + 1] ?? "");
+  if (after === ".") return !PATH_CHAR.test(text[end + 1] ?? "");
   return true;
+}
+/**
+ * Matches the path with any of its characters percent-encoded: agents often encode only the spaces
+ * of a link and leave other letters as they are. A separator is never read from an escape.
+ */
+function encodedPathPattern(path: string): RegExp {
+  const literal = (value: string) => value.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&");
+  const source = Array.from(path, (char) => {
+    const plain = literal(foldPath(char));
+    if (/[A-Za-z0-9/]/.test(char)) return plain;
+    const escape = Array.from(
+      Buffer.from(char),
+      (byte) => `%${byte.toString(16).padStart(2, "0")}`,
+    ).join("");
+    return `(?:${plain}|${escape}|${escape.toUpperCase()})`;
+  }).join("");
+  return new RegExp(source, "g");
 }
 /** The transcript names this absolute file path as a whole: in a message, a tool call or result, or a file record. */
 export function transcriptNamesPath(blocks: readonly TranscriptBlock[], path: string): boolean {
@@ -652,21 +675,41 @@ export function transcriptNamesPath(blocks: readonly TranscriptBlock[], path: st
   const msysPaths = msys
     ? [`/${msys[1].toLowerCase()}/${msys[2]}`, `/${msys[1].toUpperCase()}/${msys[2]}`]
     : [];
-  const candidates = [
-    foldPath(path),
-    foldPath(encodeURI(normalized)),
-    ...msysPaths.flatMap((entry) => [foldPath(entry), foldPath(encodeURI(entry))]),
-  ];
-  const needles = [...new Set(candidates)].filter((needle) => needle.length > 3);
+  const needles = [normalized, ...msysPaths]
+    .filter((entry) => entry.length > 3)
+    .map((entry) => ({
+      text: foldPath(entry),
+      encoded: encodedPathPattern(entry),
+      drive: /^[a-z]:/i.test(entry),
+    }));
   return blocks.some((block) =>
-    namedTexts(block).some((text) =>
-      needles.some((needle) => {
-        for (let at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + 1))
-          if (namesAt(text, needle, at)) return true;
+    namedTexts(block).some((text) => {
+      const escapes = text.includes("%");
+      return needles.some((needle) => {
+        for (let at = text.indexOf(needle.text); at >= 0; at = text.indexOf(needle.text, at + 1))
+          if (namesAt(text, needle.drive, at, at + needle.text.length)) return true;
+        if (!escapes) return false;
+        for (const match of text.matchAll(needle.encoded))
+          if (namesAt(text, needle.drive, match.index, match.index + match[0].length)) return true;
         return false;
-      }),
-    ),
+      });
+    }),
   );
+}
+/** The file a percent-encoded plain path (`C:/My%20Docs/a.pdf`) means when no file has that literal name. */
+function percentDecodedPath(raw: string): string | undefined {
+  // An escaped separator would name a file in another folder than the one written.
+  if (!/%[0-9a-f]{2}/i.test(raw) || /%(?:2f|5c|00)/i.test(raw)) return undefined;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    return undefined;
+  }
+  if (/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(decoded)) return undefined;
+  if (process.platform === "win32" ? !/^[a-z]:[\\/]/i.test(decoded) : !isAbsolute(decoded))
+    return undefined;
+  return resolve(decoded);
 }
 /**
  * Reads a file outside every project that the conversation itself names, for the owner's phone to
@@ -687,6 +730,8 @@ async function readReferencedFile(
   sessionFor: HostStore["session"],
   issueImageStream?: IssueTranscriptImageStream,
   projectFor?: HostStore["project"],
+  /** Returns the opened file's identity for a stream grant instead of its bytes. */
+  forStream = false,
 ) {
   const sessionId = String(input.sessionId ?? "");
   const rawInput = input.path;
@@ -701,7 +746,7 @@ async function readReferencedFile(
     return value;
   };
   const raw = normalizeWindowsInput(rawInput);
-  const imagePreview = input.imagePreview === true;
+  const imagePreview = input.imagePreview === true && !forStream;
   if (
     typeof raw !== "string" ||
     !raw ||
@@ -711,7 +756,7 @@ async function readReferencedFile(
     (imagePreview && process.platform === "win32" && !/^[a-z]:[\\/]/i.test(raw))
   )
     throw new Error("Invalid file path");
-  const offset = input.offset;
+  const offset = forStream ? 0 : input.offset;
   if (!Number.isSafeInteger(offset) || Number(offset) < 0)
     throw new Error("Invalid attachment offset");
   // Every chunk re-reads the transcript through the caller's authority checks; the per-block text is cached.
@@ -727,12 +772,24 @@ async function readReferencedFile(
   return serializeAttachment(path, async () => {
     let handle: FileHandle;
     let servedPath = path;
-    const flags = imagePreview ? constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) : "r";
+    let fromProject = false;
+    const flags =
+      imagePreview || forStream ? constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) : "r";
     try {
       handle = await open(path, flags);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       const fallback = await (async () => {
+        const decoded = percentDecodedPath(raw);
+        if (decoded) {
+          try {
+            const file = await open(decoded, flags);
+            servedPath = decoded;
+            return file;
+          } catch (cause) {
+            if ((cause as NodeJS.ErrnoException).code !== "ENOENT") throw cause;
+          }
+        }
         if (!projectFor || !session.projectId) return;
         const project = await projectFor(session.projectId).catch((cause: unknown) => {
           if (
@@ -785,6 +842,7 @@ async function readReferencedFile(
             )
               return;
             servedPath = candidate;
+            fromProject = true;
             return file;
           } finally {
             if (servedPath !== candidate) await file.close();
@@ -805,7 +863,8 @@ async function readReferencedFile(
       }
       handle = fallback;
     }
-    const fallbackInfo = servedPath === path ? {} : { servedPath };
+    // Clients read `servedPath` as "opened from the main project"; a decoded link is the same file.
+    const fallbackInfo = fromProject ? { servedPath } : {};
     try {
       if (imagePreview) {
         const preview = await readReferencedImage(
@@ -819,28 +878,35 @@ async function readReferencedFile(
         );
         return { ...preview, ...fallbackInfo };
       }
-      const info = await handle.stat();
+      const info = await handle.stat({ bigint: true });
       if (!info.isFile()) throw new Error("Not a file");
-      // Mobile saves these media chunks directly to its private file cache.
-      const limit = /\.(?:gif|mp4|m4v|mov|webm|mkv|avi|mpg|mpeg)$/i.test(servedPath)
-        ? MAX_REMOTE_ATTACHMENT_BYTES
-        : MAX_REMOTE_PREVIEW_BYTES;
-      if (info.size > limit)
+      // Mobile saves these bytes directly to its private file cache.
+      if (info.size > BigInt(MAX_REMOTE_FILE_BYTES))
         throw new HostDomainRefusalError(
           "COMMAND_INVALID",
           "validation",
           false,
           FILE_TOO_LARGE_MESSAGE,
         );
-      if (Number(offset) > info.size) throw new Error("Invalid attachment offset");
+      const size = Number(info.size);
+      if (forStream)
+        return {
+          sessionId,
+          rawPath: raw,
+          resolvedPath: servedPath,
+          version: imageFileVersion(info),
+          size,
+          ...fallbackInfo,
+        };
+      if (Number(offset) > size) throw new Error("Invalid attachment offset");
       const bytes = Buffer.alloc(
-        Math.min(3 * Math.floor(MAX_CHUNK_BYTES / 3), info.size - Number(offset)),
+        Math.min(3 * Math.floor(MAX_CHUNK_BYTES / 3), size - Number(offset)),
       );
       await readExactly(handle, bytes, Number(offset));
       return {
         data: bytes.toString("base64"),
         offset: Number(offset) + bytes.length,
-        size: info.size,
+        size,
         ...fallbackInfo,
       };
     } finally {
@@ -912,6 +978,28 @@ async function readReferencedImage(
   return { size, version, data: bytes.toString("base64"), offset, length: bytes.length };
 }
 
+/** A file the transcript names, resolved for one binary stream (`attachments.readGrant` with `path`). */
+export async function resolveReferencedFileForStream(
+  store: HostStore,
+  input: Record<string, unknown>,
+  sessionFor: HostStore["session"] = async (id) => await store.session(id),
+) {
+  return (await readReferencedFile(
+    input,
+    sessionFor,
+    undefined,
+    (id) => store.project(id),
+    true,
+  )) as {
+    sessionId: string;
+    rawPath: string;
+    resolvedPath: string;
+    version: string;
+    size: number;
+    servedPath?: string;
+  };
+}
+
 /** Reads only an attachment already accepted into this session, or (with `path`) a file its
  * transcript names. Each response stays below the RPC cap. */
 export async function readAttachmentChunk(
@@ -921,7 +1009,9 @@ export async function readAttachmentChunk(
   issueImageStream?: IssueTranscriptImageStream,
 ) {
   if (input.path !== undefined && input.id === undefined)
-    return readReferencedFile(input, sessionFor, issueImageStream, (id) => store.project(id));
+    return (await readReferencedFile(input, sessionFor, issueImageStream, (id) =>
+      store.project(id),
+    )) as Exclude<Awaited<ReturnType<typeof readReferencedFile>>, { rawPath: string }>;
   const { attachment, generated } = await resolveSessionAttachment(store, input, sessionFor);
   if (
     !Number.isSafeInteger(attachment.size) ||

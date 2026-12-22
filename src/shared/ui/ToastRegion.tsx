@@ -401,7 +401,10 @@ export function ToastSlot({ placement = "top-center", order, children }: ToastSl
 
 export type ToastProps = ToastContentProps & {
   placement?: ToastPlacement;
-  /** Plain-text summary for the notification log. Never include secrets or hidden context. */
+  /**
+   * Plain-text summary for the notification log. The log takes a new entry when the summary changes,
+   * not when only the title does. Never include secrets or hidden context.
+   */
   historyMessage?: string;
 };
 
@@ -435,7 +438,7 @@ export function Toast({ placement, historyMessage, ...props }: ToastProps) {
   // Record only announced plain text; rendered children and action payloads stay out of history.
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- synchronizes the mounted notice's announced text with external notification history
   useEffect(() => {
-    const signature = JSON.stringify([title, message, tone]);
+    const signature = JSON.stringify([historyMessage || title, message, tone]);
     if ((!title && !message) || signature === previous.current) return;
     previous.current = signature;
     const entry = {
@@ -448,7 +451,7 @@ export function Toast({ placement, historyMessage, ...props }: ToastProps) {
       hasAction: hasAction || undefined,
     };
     for (const listener of announcementListeners) listener(entry);
-  }, [id, title, message, tone, persist, hasAction]);
+  }, [id, title, historyMessage, message, tone, persist, hasAction]);
   return (
     <StackedToast placement={placement ?? defaultPlacement(tone)}>
       <ToastCard {...props} />

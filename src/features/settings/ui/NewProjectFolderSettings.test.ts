@@ -3,7 +3,7 @@ import { expectErrorDetails } from "./errorDetails.test-support";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import { NewProjectFolderGroup } from "./NewProjectFolderSettings";
+import { NewProjectFolderRow } from "./NewProjectFolderSettings";
 const mocks = vi.hoisted(() => ({ pick: vi.fn(), home: vi.fn(async () => "C:/home") }));
 vi.mock("../../../platform/tauri/fs", () => ({ homeDir: mocks.home, pickFolders: mocks.pick }));
 vi.mock("../../projects/public/recents", () => ({ loadRecents: () => [] }));
@@ -14,7 +14,7 @@ it("keeps an unreadable native home directory recoverable instead of crashing", 
   document.body.append(container);
   const root = createRoot(container);
   try {
-    await act(async () => root.render(createElement(NewProjectFolderGroup)));
+    await act(async () => root.render(createElement(NewProjectFolderRow)));
     expect(container.textContent).toContain("Could not read your home folder.");
     const retry = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === "Retry",
@@ -40,7 +40,7 @@ it("owns one pending picker and clears cancellation without changing the saved f
   document.body.append(container);
   const root = createRoot(container);
   try {
-    await act(async () => root.render(createElement(NewProjectFolderGroup)));
+    await act(async () => root.render(createElement(NewProjectFolderRow)));
     // The resolved folder itself is the picker button.
     const choose = [...container.querySelectorAll("button")].find((button) =>
       button.textContent?.includes("C:/home/Projects"),

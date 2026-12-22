@@ -15,7 +15,10 @@ const fixture = vi.hoisted(() => ({
     },
   },
 }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn().mockResolvedValue(undefined) }));
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn().mockResolvedValue(undefined),
+  isTauri: () => false,
+}));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ label: fixture.label }) }));
 vi.mock("../../features/sessions/data/sessionStore", async (original) => ({
   ...(await original<typeof import("../../features/sessions/data/sessionStore")>()),

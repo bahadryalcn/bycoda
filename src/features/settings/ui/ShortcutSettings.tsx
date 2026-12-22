@@ -47,7 +47,11 @@ import { useDictationKeyLabel } from "../model/useDictationKeyLabel";
 import { acceptsHoldKey, holdKeyFromModifiers } from "../model/holdKeybinding";
 import { persistQuickComposerShortcut } from "../model/quickComposerPersist";
 import { keybindingActionLabel } from "../model/keybindingLabel";
-import { keybindingCategoryLabel, keybindingWhenLabel } from "../model/keybindingLabels";
+import {
+  keybindingCategoryLabel,
+  keybindingCommandLabel,
+  keybindingWhenLabel,
+} from "../model/keybindingLabels";
 import {
   isGlobalShortcut,
   QUICK_COMPOSER_DEFAULT_SHORTCUT,
@@ -360,7 +364,23 @@ export function ShortcutEditor({
             displayText={recording ? preview || t("Record shortcut") : (display ?? t("Disabled"))}
           />
         </div>
-        <span className={styles.actionSlot}>
+        {!display && onEnable ? (
+          <Button
+            variant="ghost"
+            loading={busyKind === "enable"}
+            loadingLabel={t("Saving…")}
+            disabled={busy || disabled}
+            disabledReason={busy ? t("Finish the current change first.") : undefined}
+            onClick={() => void run(onEnable, "enable")}
+          >
+            {t("Enable")}
+          </Button>
+        ) : null}
+        {/* With Enable showing and nothing to reset, the empty slot would only squeeze "Disabled". */}
+        <span
+          className={styles.actionSlot}
+          hidden={!display && !!onEnable && !recording && !resetVisible}
+        >
           {recording ? (
             <Button
               variant="ghost"
@@ -400,18 +420,6 @@ export function ShortcutEditor({
           ) : null}
         </span>
       </div>
-      {!display && onEnable ? (
-        <Button
-          variant="ghost"
-          loading={busyKind === "enable"}
-          loadingLabel={t("Saving…")}
-          disabled={busy || disabled}
-          disabledReason={busy ? t("Finish the current change first.") : undefined}
-          onClick={() => void run(onEnable, "enable")}
-        >
-          {t("Enable")}
-        </Button>
-      ) : null}
       {onFeedbackChange ? null : error ? (
         <SettingsFeedback
           state="error"
@@ -513,7 +521,7 @@ export function KeybindingShortcutEditor({
   const keyLabel = useDictationKeyLabel(command, display);
   return (
     <ShortcutEditor
-      name={command}
+      name={keybindingCommandLabel(command)}
       display={keyLabel}
       resetVisible={modified}
       disabled={disabled}
@@ -668,12 +676,13 @@ export function KeybindingsPage() {
   const categories = [...new Set(KEYBINDINGS.map((row) => row.command.split(":")[0]))];
   const isModified = (command: string) =>
     command === "App: Quick Composer"
-      ? !loadQuickComposerEnabled() ||
+      ? loadQuickComposerEnabled() !== QUICK_COMPOSER_ENABLED_DEFAULT ||
         loadQuickComposerShortcut() !== QUICK_COMPOSER_DEFAULT_SHORTCUT
       : Boolean(overrides[command]);
-  const rows = filterKeybindings(allRows, query).filter(
+  // Companion shortcuts are not part of the page while the voice assistant is off.
+  const availableRows = allRows.filter((row) => voiceEnabled || !isCompanionShortcut(row.command));
+  const rows = filterKeybindings(availableRows, query).filter(
     (row) =>
-      (voiceEnabled || !isCompanionShortcut(row.command)) &&
       (category === "all" || row.command.startsWith(`${category}:`)) &&
       (status === "all" ||
         (status === "modified"
@@ -749,11 +758,13 @@ export function KeybindingsPage() {
           for (const command of Object.keys(loadKeybindingOverrides())) {
             await save(command, {});
           }
-          if (
-            !loadQuickComposerEnabled() ||
-            loadQuickComposerShortcut() !== QUICK_COMPOSER_DEFAULT_SHORTCUT
-          ) {
-            await persistQuickComposerShortcut(true, QUICK_COMPOSER_DEFAULT_SHORTCUT, true, true);
+          if (isModified("App: Quick Composer")) {
+            await persistQuickComposerShortcut(
+              QUICK_COMPOSER_ENABLED_DEFAULT,
+              QUICK_COMPOSER_DEFAULT_SHORTCUT,
+              true,
+              true,
+            );
             refreshOverrides();
           }
         }
@@ -806,9 +817,10 @@ export function KeybindingsPage() {
         {query.trim() || filtered ? (
           <span className={styles.summary}>
             <InlineMessage tone="neutral" icon={null} live="polite" className="tabular-nums">
-              {t("Showing {p0} of {p1} bindings", { p0: rows.length, p1: allRows.length })}
+              {t("Showing {p0} of {p1} bindings", { p0: rows.length, p1: availableRows.length })}
             </InlineMessage>
-            {filtered ? (
+            {/* With no rows the empty state below owns the reset. */}
+            {filtered && rows.length > 0 ? (
               <Button variant="ghost" size="sm" onClick={resetFilters}>
                 {t("Reset filters")}
               </Button>

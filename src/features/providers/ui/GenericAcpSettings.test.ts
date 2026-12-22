@@ -273,6 +273,38 @@ it("retains install cancellation across a language change for the original opera
   }
 });
 
+it("reports no failure for an installation the user stopped", async () => {
+  let reject!: (reason: Error) => void;
+  mock.local.mockImplementation((command) => {
+    if (command === "generic_acp_registry")
+      return Promise.resolve([
+        {
+          id: "test-install",
+          name: "Fixture",
+          version: "1.2.3",
+          description: "Fixture agent",
+          package: "fixture-agent@1.2.3",
+          supported: true,
+        },
+      ]);
+    if (command === "generic_acp_install")
+      return new Promise((_, fail) => {
+        reject = fail;
+      });
+    if (command === "generic_acp_cancel_install") return Promise.resolve();
+    return Promise.resolve([config]);
+  });
+  await render();
+  await act(async () =>
+    container.querySelector<HTMLElement>("#setting-acp-registry summary")!.click(),
+  );
+  await vi.waitFor(() => expect(button("Install fixture-agent@1.2.3")).toBeDefined());
+  await act(async () => button("Install fixture-agent@1.2.3").click());
+  await act(async () => button("Stop installation").click());
+  await act(async () => reject(new Error("installation cancelled")));
+  expect(container.textContent).not.toContain("Could not install the ACP agent.");
+});
+
 it("keeps the status line mounted through a reload so the agent list does not move", async () => {
   await render();
   const status = container.querySelector<HTMLElement>("[data-acp-status]")!;

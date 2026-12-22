@@ -105,3 +105,12 @@ Supersedes the 2026-11-28 "word wrap and per-kind file tones stay outside genera
 - When a background image arrives, client pixel analysis and deterministic blur-0 contrast calibration run automatically for all providers, including hue harmonization when the image has clear chroma.
 - Automatic one-pass vision self-verification is enabled by default for vision-capable providers (with an opt-out switch in the composer) and replaces the look in place; text-only providers keep free calibration automatic and manual refine on demand.
 - AI ranges match slider bounds for saturation (0-100), image blur (0-40) and image opacity (5-65), guarded dynamically by contrast calibration, and cover gradient `mesh`, custom scrollbar color, panel blur `"theme"`, and `workingMascot`.
+
+## Generation as a conversation
+
+Owner quote, 2026-12-22 (translated):
+
+> This AI creation screen is an incredibly bad design and unusable. Redesign it completely, maybe it should be like a chat. It should be able to make updates if I ask, and offer options such as use now, change, try something else. The same for images.
+
+- Generate with AI is one conversation for every kind, with the chosen result on a stage beside it. There is no separate activity list, refinement form or revision switch.
+- Every result offers Use now, Change and Try something else. A message changes the result on the stage unless the owner starts fresh.

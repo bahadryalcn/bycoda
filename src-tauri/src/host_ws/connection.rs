@@ -907,15 +907,25 @@ impl SubscriptionWork {
                 );
             }
         }
+        // Decide once: a window can detach and re-attach between two reads. A binding dropped by
+        // the second read alone would leave its member in the union, and reopening it would fail.
+        let retired: Vec<_> = self
+            .bindings
+            .iter()
+            .filter(|(member, binding)| !shared.active_epoch(&member.owner, binding.consumer_epoch))
+            .map(|(member, _)| member.clone())
+            .collect();
         let bindings = &self.bindings;
         let detached = self.union.detach_members(|member| {
-            bindings.get(member).map_or_else(
-                || shared.active(&member.owner),
-                |binding| shared.active_epoch(&member.owner, binding.consumer_epoch),
-            )
+            if bindings.contains_key(member) {
+                !retired.contains(member)
+            } else {
+                shared.active(&member.owner)
+            }
         });
-        self.bindings
-            .retain(|member, binding| shared.active_epoch(&member.owner, binding.consumer_epoch));
+        for member in &retired {
+            self.bindings.remove(member);
+        }
         self.effects(shared, contracts, generation, detached)
     }
     fn request(

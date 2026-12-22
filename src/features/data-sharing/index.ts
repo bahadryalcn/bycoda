@@ -6,5 +6,5 @@ export type {
   SharingPermission,
 } from "./model/transfers";
 export { DataSharingNotices } from "./ui/DataSharingNotices";
-export { ActivitySharingSetting, SharingModeSelect } from "./ui/SharingSettings";
+export { ActivitySharingSetting, SharingModeControl } from "./ui/SharingSettings";
 export { SharingHistorySetting } from "./ui/SharingHistorySetting";

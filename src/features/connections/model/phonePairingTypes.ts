@@ -79,16 +79,10 @@ export type PhonePairingState = (
     }
 ) & { mode?: PhonePairingMode };
 
-export type PhoneConnectionPanelProps = {
-  machines: RemoteMachine[];
-  loaded: boolean;
-  loading: boolean;
-  onRefresh: () => void | Promise<void>;
-  /** Whether the Phone tab is showing. The panel only holds a pairing code while it is. Default true. */
-  active?: boolean;
-};
-
-export type PhonePairingDialogProps = {
+export type PhonePairingFlowProps = {
+  variant: "inline" | "dialog";
+  /** Extra option rows, listed under the divider in the inline variant. */
+  children?: ReactNode;
   machines: RemoteMachine[];
   state: Exclude<PhonePairingState, { stage: "closed" }>;
   onSelect: (machine: RemoteMachine) => void;
@@ -99,12 +93,6 @@ export type PhonePairingDialogProps = {
   onDisable?: () => void;
   onCreate: () => void;
   onRegenerate: () => void;
-};
-
-export type PhonePairingFlowProps = PhonePairingDialogProps & {
-  variant: "inline" | "dialog";
-  /** Extra option rows, listed under the divider in the inline variant. */
-  children?: ReactNode;
 };
 
 export type PhonePairingLinkProps = {

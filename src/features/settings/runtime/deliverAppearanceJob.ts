@@ -29,7 +29,6 @@ import {
   applyThemeSuggestion,
 } from "../ui/appearance/controls/applyThemeSuggestion";
 import { renderLookCompositeJpeg } from "../ui/appearance/controls/lookCompositeRenderer";
-import type { ChipImage } from "../ui/appearance/controls/ThemeGenerator";
 import {
   currentAppearanceForModel,
   type BackgroundImageProvider,
@@ -47,6 +46,7 @@ import type {
 } from "./appearanceJobs";
 import { designDraftFromResult } from "./createDesign";
 import { draftReplaceable, openDraft } from "./designDrafts";
+import { lookBrief, presentThemes, readLookImages, readLooks, type LookImage } from "./themeTurns";
 
 export const DEFAULT_AUTO_REFINE = true;
 
@@ -92,46 +92,6 @@ export async function convertJobResult(
   };
 }
 
-/** Shows a new list of looks. Drawings for the old list stay in the activity list. */
-export function replaceSuggestions(suggestions: ThemeSuggestion[], prompt: string) {
-  generatorSession.bumpBatch();
-  generatorSession.invalidateImageIntent();
-  writeGeneratorValue<number | null>("selectedIndex", null, null);
-  writeGeneratorValue<number | null>("reviewIndex", null, null);
-  writeGeneratorValue<Record<string, number>>("reviewJobIndices", {}, {});
-  writeGeneratorValue<Record<number, string>>("reviewPrompts", {}, {});
-  writeGeneratorValue<Record<number, ChipImage>>("chipImages", {}, {});
-  writeGeneratorValue<Record<number, LookCalibrationRecord>>("lookCalibrations", {}, {});
-  writeGeneratorValue<Record<number, string>>("savedImagePrompts", {}, {});
-  writeGeneratorValue<string | null>("imageFailure", null, null);
-  writeGeneratorValue("suggestionPrompt", prompt, "");
-  writeGeneratorValue<ThemeSuggestion[]>("suggestions", suggestions, []);
-}
-
-/** A review adds a candidate and selects it. Reopening the same review only selects its result. */
-export function presentReviewedThemes(
-  jobId: string,
-  suggestions: ThemeSuggestion[],
-  prompt: string,
-): number {
-  const indices = readGeneratorValue<Record<string, number>>("reviewJobIndices", {});
-  let index = indices[jobId];
-  if (index === undefined) {
-    const existing = readGeneratorValue<ThemeSuggestion[]>("suggestions", []);
-    const nextIndex = existing.length;
-    writeGeneratorValue("suggestions", [...existing, ...suggestions], []);
-    writeGeneratorValue("reviewJobIndices", { ...indices, [jobId]: nextIndex }, {});
-    writeGeneratorValue<Record<number, string>>(
-      "reviewPrompts",
-      (current) => ({ ...current, [nextIndex]: prompt }),
-      {},
-    );
-    index = nextIndex;
-  }
-  writeGeneratorValue("reviewIndex", index, null);
-  return index;
-}
-
 /** Replaces an existing look card in place (keeping its image and selection) after auto-refine. */
 export function replaceLookInPlace(index: number, suggestion: ThemeSuggestion) {
   writeGeneratorValue<ThemeSuggestion[]>(
@@ -167,11 +127,9 @@ function maybeStartLookImage(
     readGeneratorValue<ThemeBackgroundMode>("backgroundMode", DEFAULT_THEME_BACKGROUND_MODE);
   if (mode !== "image" && mode !== "auto") return;
   if (mode === "auto" && !look.imagePrompt) return;
-  const batch = generatorSession.batch();
   const alreadyDrawing = jobs.some(
     (entry) =>
-      entry.look?.batch === batch &&
-      entry.look.index === index &&
+      entry.look?.index === index &&
       (entry.phase === "running" || entry.phase === "cancelling" || entry.phase === "saving"),
   );
   if (alreadyDrawing) return;
@@ -191,7 +149,7 @@ function maybeStartLookImage(
       imageProvider,
       imageContext: imageContextForLook(look, effectiveScheme),
     },
-    { look: { batch, index }, backgroundMode: mode },
+    { look: { index }, backgroundMode: mode },
   );
 }
 
@@ -206,15 +164,12 @@ function maybeStartLookImage(
 async function harmonizeLookForImage(
   job: AppearanceJobView,
   image: BackgroundLibraryImage,
-  batch: number,
   index: number,
   startJob?: (request: AppearanceJobRequest, placement?: AppearanceJobPlacement) => string,
 ) {
   const src = libraryImageSrc(image);
   const stats = await decodeAndAnalyzeImage(src);
-  if (batch !== generatorSession.batch()) return;
-  const suggestions = readGeneratorValue<ThemeSuggestion[]>("suggestions", []);
-  const current = suggestions[index];
+  const current = readLooks()[index];
   if (!current) return;
 
   const calibrated = stats ? calibrateLook(current, stats, calibrationEnv(true)) : null;
@@ -236,7 +191,7 @@ async function harmonizeLookForImage(
   }
 
   // If the owner already clicked Apply on this look while its image was still drawing, apply now.
-  if (generatorSession.selected() === index && batch === generatorSession.batch()) {
+  if (generatorSession.selected() === index) {
     const intent = generatorSession.imageIntent();
     const live = generatorSession.appearance() as AppearanceSettings | null;
     if (live?.onChooseChatBackground) {
@@ -268,29 +223,23 @@ async function harmonizeLookForImage(
   ) {
     return;
   }
-  if (batch !== generatorSession.batch()) return;
-
   const live = generatorSession.appearance() as AppearanceSettings | null;
   const preview = await renderLookCompositeJpeg(
     nextLook,
     { preferences: live?.preferences ?? APPEARANCE_DEFAULTS },
     src,
   );
-  if (batch !== generatorSession.batch() || !preview) return;
+  if (!preview) return;
 
   const mode =
     job.backgroundMode ??
     readGeneratorValue<ThemeBackgroundMode>("backgroundMode", DEFAULT_THEME_BACKGROUND_MODE);
-  const brief =
-    readGeneratorValue<Record<number, string>>("reviewPrompts", {})[index] ??
-    readGeneratorValue("suggestionPrompt", "") ??
-    nextLook.name;
 
   startJob(
     {
       kind: "themes",
       name: nextLook.name,
-      prompt: brief || nextLook.name,
+      prompt: lookBrief(index) || nextLook.name,
       harness: job.request.harness,
       model: job.request.model,
       modelSettings: job.request.modelSettings,
@@ -304,7 +253,7 @@ async function harmonizeLookForImage(
         ...(calibrated?.stats ? { backdrop: calibrated.stats } : {}),
       },
     },
-    { refineOf: { batch, index }, backgroundMode: mode },
+    { refineOf: { index }, backgroundMode: mode },
   );
 }
 
@@ -317,7 +266,6 @@ export function placeJobContent(
 ) {
   const { image, draft } = content;
   if (content.suggestions && job.refineOf) {
-    if (job.refineOf.batch !== generatorSession.batch()) return;
     const { index } = job.refineOf;
     const existingRecord = readGeneratorValue<Record<number, LookCalibrationRecord>>(
       "lookCalibrations",
@@ -347,18 +295,13 @@ export function placeJobContent(
     if (generatorSession.selected() === index) {
       const live = generatorSession.appearance() as AppearanceSettings | null;
       if (live) {
-        const chip = readGeneratorValue<Record<number, ChipImage>>("chipImages", {})[index];
         applyThemeSuggestion(live, guarded.look, {
           deferImageTuning: false,
-          hasBackgroundImage: chip?.status === "done" || Boolean(guarded.look.imagePrompt),
+          hasBackgroundImage: !!readLookImages()[index] || Boolean(guarded.look.imagePrompt),
           clearChatBackground: false,
         });
       }
     }
-  } else if (content.suggestions && job.revisionOf) {
-    if (job.revisionOf.batch !== generatorSession.batch()) return;
-    const index = presentReviewedThemes(job.jobId, content.suggestions, job.prompt);
-    maybeStartLookImage(job, content.suggestions[0], index, jobs, startJob);
   } else if (content.suggestions) {
     const env = calibrationEnv(false);
     const calibrations: Record<number, LookCalibrationRecord> = {};
@@ -371,24 +314,40 @@ export function placeJobContent(
       }
       return result.look;
     });
-    replaceSuggestions(calibratedSuggestions, job.prompt);
-    if (Object.keys(calibrations).length > 0) {
+    const source = job.revisionOf?.index;
+    const sourcePrompt = source === undefined ? undefined : readLooks()[source]?.imagePrompt;
+    const start = presentThemes(job.jobId, calibratedSuggestions, job.prompt);
+    writeGeneratorValue<Record<number, LookCalibrationRecord>>(
+      "lookCalibrations",
+      (records) => ({
+        ...records,
+        ...Object.fromEntries(
+          Object.entries(calibrations).map(([offset, record]) => [start + Number(offset), record]),
+        ),
+      }),
+      {},
+    );
+    // A change that leaves the picture alone keeps it instead of paying for the same one again.
+    const kept = source === undefined ? undefined : readLookImages()[source];
+    if (kept && calibratedSuggestions[0]?.imagePrompt === sourcePrompt && sourcePrompt) {
+      writeGeneratorValue<Record<number, LookImage>>(
+        "chipImages",
+        (current) => ({ ...current, [start]: kept }),
+        {},
+      );
       writeGeneratorValue<Record<number, LookCalibrationRecord>>(
         "lookCalibrations",
-        calibrations,
+        (records) => ({ ...records, [start]: { adjustments: [], stats: records[source!]?.stats } }),
         {},
       );
-    }
-    maybeStartLookImage(job, calibratedSuggestions[0], 0, jobs, startJob);
+    } else maybeStartLookImage(job, calibratedSuggestions[0], start, jobs, startJob);
   } else if (image && job.look) {
-    const { batch, index } = job.look;
-    if (batch === generatorSession.batch()) {
-      writeGeneratorValue<Record<number, ChipImage>>(
-        "chipImages",
-        (current) => ({ ...current, [index]: { status: "done", image } }),
-        {},
-      );
-      void harmonizeLookForImage(job, image, batch, index, startJob).catch(console.error);
-    }
+    const { index } = job.look;
+    writeGeneratorValue<Record<number, LookImage>>(
+      "chipImages",
+      (current) => ({ ...current, [index]: { status: "done", image } }),
+      {},
+    );
+    void harmonizeLookForImage(job, image, index, startJob).catch(console.error);
   } else if (draft && draftReplaceable(draft.kind, jobs)) openDraft(draft, job.jobId);
 }

@@ -90,7 +90,8 @@ export function VoiceSetupRow({
                 {t("Install GPU support")}
               </Button>
             ) : null}
-            {visibleError ? (
+            {/* A failed install must stay retryable even when no other action remains. */}
+            {visibleError || pythonMissing || (setup.setupFailed && ready) ? (
               <Button
                 variant="secondary"
                 size="sm"

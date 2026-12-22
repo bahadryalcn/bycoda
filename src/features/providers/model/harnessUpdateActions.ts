@@ -12,6 +12,7 @@ import {
 import { HARNESSES, HARNESS_TITLE, type HarnessId } from "../../../shared/model/harnessIdentity";
 import { t } from "../../../shared/i18n";
 import { toast } from "../../../shared/ui/ToastRegion";
+import { logToastAnnouncement } from "../../notifications/public/notificationLog";
 import {
   describeHarnessUpdateFailure,
   HARNESS_UPDATE_BUSY_ERROR,
@@ -39,7 +40,8 @@ export type HarnessCatalogRefresh = "fresh" | "unchanged" | "failed";
 
 export type HarnessUpdateRun =
   | { status: "idle" }
-  | { status: "updating" }
+  /** `verifying`: the updater has exited, so there is nothing left to cancel. */
+  | { status: "updating"; verifying?: true }
   | { status: "updated"; version: string; catalogRefresh?: HarnessCatalogRefresh }
   | { status: "failed"; failure: HarnessUpdateFailure };
 
@@ -145,6 +147,22 @@ export function cancelHarnessUpdateRun(harness: HarnessId): Promise<boolean> {
   );
 }
 
+type ConfirmsInPlace = (harness: HarnessId, outcome: "updated" | "failed") => boolean;
+
+let confirmsInPlace: ConfirmsInPlace | null = null;
+
+/**
+ * The launch notice shows a failure in the harness's own row, and a finished update there while
+ * other rows are open, so a toast would only repeat it; such a failure still goes to the
+ * notification log. Returns the release.
+ */
+export function confirmHarnessUpdatesInPlace(confirms: ConfirmsInPlace): () => void {
+  confirmsInPlace = confirms;
+  return () => {
+    if (confirmsInPlace === confirms) confirmsInPlace = null;
+  };
+}
+
 /** A second request for a harness already updating waits on the first run. */
 export function runHarnessUpdate(update: HarnessUpdate): Promise<HarnessUpdateRun> {
   const current = running.get(update.harness);
@@ -157,21 +175,27 @@ export function runHarnessUpdate(update: HarnessUpdate): Promise<HarnessUpdateRu
     if (result.status === "updated") {
       markCurrent(update, result.version);
     }
-    // The launch notice may have expired; completion still reaches the owner and notification log.
+    // The launch notice may be closed; completion still reaches the owner and notification log.
     // A cancel is the user's own action, so it does not need a toast.
-    if (
-      result.status === "updated" ||
-      (result.status === "failed" && result.failure.kind !== "cancelled")
-    ) {
+    const id = `harness-update:${update.harness}`;
+    if (result.status === "updated" && !confirmsInPlace?.(update.harness, "updated")) {
       toast.show({
-        id: `harness-update:${update.harness}`,
-        title: HARNESS_TITLE[update.harness],
-        tone: result.status === "failed" ? "danger" : "success",
-        message:
-          result.status === "failed"
-            ? describeHarnessUpdateFailure(update.harness, result.failure).toastMessage
-            : t("Updated to {p0}", { p0: result.version }),
+        id,
+        title: t("{p0} updated", { p0: HARNESS_TITLE[update.harness] }),
+        tone: "success",
+        message: result.version,
       });
+    } else if (result.status === "failed" && result.failure.kind !== "cancelled") {
+      const failed = {
+        id,
+        title: HARNESS_TITLE[update.harness],
+        tone: "danger" as const,
+        message: describeHarnessUpdateFailure(update.harness, result.failure).toastMessage,
+      };
+      // A danger toast records itself; shown in the notice's row, the failure is recorded here.
+      if (confirmsInPlace?.(update.harness, "failed"))
+        logToastAnnouncement({ ...failed, occurredAt: Date.now() });
+      else toast.show(failed);
     }
     return result;
   });
@@ -210,6 +234,7 @@ async function performUpdate(update: HarnessUpdate): Promise<HarnessUpdateRun> {
   try {
     updaterDetail = await updateHarnessCli(update.harness, update.latest);
     stage = "version check";
+    setRun(update.harness, { status: "updating", verifying: true });
     const after = await inspectHarnessBinary(update.harness);
     const version = parseHarnessVersion(update.harness, after.version ?? "");
     if (!version) {

@@ -140,6 +140,9 @@ it.each([false, true])(
       if (newer) await type("New unsent feedback");
       await act(async () => complete({ id: "feedback-receipt" }));
       expect(container.textContent).toContain("Reference: feedback-receipt");
+      const footer = () => [...container.querySelectorAll("button")].map((b) => b.textContent);
+      expect(footer()).toContain("Close");
+      expect(footer()).not.toContain("Cancel");
       if (newer) expect(container.querySelector("textarea")!.value).toBe("New unsent feedback");
       const close = [...container.querySelectorAll("button")].find(
         (button) => button.textContent === "Close dialog",

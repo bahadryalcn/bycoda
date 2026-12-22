@@ -3,7 +3,7 @@ import { t, useFormat, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { EmptyState } from "../../../shared/ui/EmptyState";
-import { Modal, ModalActions } from "../../../shared/ui/Modal";
+import { Modal } from "../../../shared/ui/Modal";
 import { Row } from "../../../shared/ui/settings";
 import { Text } from "../../../shared/ui/Text";
 import { dataTransfers } from "../model/transfers";
@@ -13,19 +13,7 @@ function SharingHistoryDialog({ close }: { close: () => void }) {
   const history = useSyncExternalStore(dataTransfers.subscribeHistory, dataTransfers.history);
   const format = useFormat();
   return (
-    <Modal
-      title={t("Data sharing history")}
-      onClose={close}
-      size="md"
-      fitViewport
-      footer={
-        <ModalActions>
-          <Button variant="ghost" size="sm" onClick={close}>
-            {t("Close")}
-          </Button>
-        </ModalActions>
-      }
-    >
+    <Modal title={t("Data sharing history")} onClose={close} size="md" fitViewport>
       {history.length === 0 ? (
         <EmptyState size="inline" description={t("No data has been sent yet.")} />
       ) : (

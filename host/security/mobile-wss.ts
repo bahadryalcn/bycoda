@@ -20,7 +20,11 @@ import {
   TRANSCRIPT_IMAGE_PATH_PATTERN,
 } from "../attachments/transcript-image-http";
 import { ATTACHMENT_UPLOAD_PATH_PATTERN } from "../attachments/attachment-upload-http";
-import { MAX_REMOTE_ATTACHMENT_BYTES, MAX_REMOTE_PREVIEW_BYTES } from "../attachments/attachments";
+import {
+  MAX_REMOTE_ATTACHMENT_BYTES,
+  MAX_REMOTE_FILE_BYTES,
+  MAX_REMOTE_PREVIEW_BYTES,
+} from "../attachments/attachments";
 import { TUNNEL_ERROR_HEADER, TUNNEL_SUBPROTOCOL } from "../dev-servers/dev-server-tunnel";
 import type { MobileTlsMaterial } from "./mobile-tls";
 import { GATEWAY_ADMISSION, OVER_CAPACITY_RETRY_AFTER_SECONDS } from "./gateway-admission";
@@ -56,7 +60,7 @@ const singular = new Set([
   "sec-websocket-version",
   "sec-websocket-protocol",
 ]);
-const tunnelPath = /^\/ws-tunnel\?[A-Za-z0-9_.~%=&+-]{1,1500}$/;
+const tunnelPath = /^\/ws-tunnel\?[A-Za-z0-9_.~%=&+:-]{1,1500}$/;
 const authority = (address: string, port: number) =>
   `${isIP(address) === 6 ? `[${address}]` : address}:${port}`;
 
@@ -103,7 +107,8 @@ export function createMobileWssGateway(options: MobileWssOptions) {
   const limits = {
     maxConnections: GATEWAY_ADMISSION.maxAdmitted,
     rejectReserve: GATEWAY_ADMISSION.rejectReserve,
-    maxPending: 16,
+    // A page opens a tunnel per request; browsers start at most 32 through one proxy.
+    maxPending: 32,
     handshakeTimeoutMs: WS_LIMITS.handshakeTimeoutMs,
     ...options.limits,
   };
@@ -114,6 +119,9 @@ export function createMobileWssGateway(options: MobileWssOptions) {
   const ceiling = limits.maxConnections + limits.rejectReserve;
   const raw = new Set<Duplex>();
   const admitted = new Set<Duplex>();
+  /** Tunnel sockets leave a quarter of the admission to `/ws`, so a busy page cannot lock phones out. */
+  const tunnels = new Set<Duplex>();
+  const maxTunnels = Math.max(1, Math.ceil(limits.maxConnections * 0.75));
   const overCapacity = new WeakSet<Duplex>();
   const upstreams = new Set<Duplex>();
   let pending = 0;
@@ -453,9 +461,11 @@ export function createMobileWssGateway(options: MobileWssOptions) {
             SESSION_ATTACHMENT_STREAM_MIME_TYPES.has(contentType))
         : contentType === "application/octet-stream";
       const maxLength = imageMatch
-        ? contentType === "image/gif" || contentType === "application/octet-stream"
-          ? MAX_REMOTE_ATTACHMENT_BYTES
-          : MAX_REMOTE_PREVIEW_BYTES
+        ? contentType === "application/octet-stream"
+          ? MAX_REMOTE_FILE_BYTES
+          : contentType === "image/gif"
+            ? MAX_REMOTE_ATTACHMENT_BYTES
+            : MAX_REMOTE_PREVIEW_BYTES
         : BULK_HTTP_SPAN_BYTES;
       if (!validType || !Number.isSafeInteger(length) || length < 1 || length > maxLength) {
         reply.destroy();
@@ -529,7 +539,11 @@ export function createMobileWssGateway(options: MobileWssOptions) {
       rejectSocket(socket, 403);
       return;
     }
-    if (overCapacity.has(socket) || pending >= limits.maxPending) {
+    if (
+      overCapacity.has(socket) ||
+      pending >= limits.maxPending ||
+      (tunnel && tunnels.size >= maxTunnels)
+    ) {
       rejectSocket(socket, 429);
       return;
     }
@@ -539,6 +553,10 @@ export function createMobileWssGateway(options: MobileWssOptions) {
     } catch {
       rejectSocket(socket, 503);
       return;
+    }
+    if (tunnel) {
+      tunnels.add(socket);
+      socket.once("close", () => tunnels.delete(socket));
     }
     pending++;
     const done = release();

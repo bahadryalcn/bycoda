@@ -171,7 +171,6 @@ export async function createLifecycleRuntime(
     | "voiceSetup"
     | "pushNotifications"
     | "terminals"
-    | "devServerAccess"
     | "devServers"
     | "gitWatches"
     | "diagnostics"
@@ -376,7 +375,6 @@ export async function createLifecycleRuntime(
       drain("conversationSecrets", () => dependencies.conversationSecrets.close());
       drain("attachmentOwnership", () => dependencies.attachmentOwnership.close());
       drain("terminals", async () => await dependencies.terminals.close());
-      drain("devServerAccess", () => dependencies.devServerAccess.close());
       drain("devServers", () => dependencies.devServers.close());
       drain("gitWatches", () => dependencies.gitWatches.close());
       drain("diagnostics", () => dependencies.diagnostics.close());

@@ -511,7 +511,10 @@ function DurableRemoteSessionGate(props: Parameters<typeof ConnectedRemoteSessio
     ready: false,
   });
   const [attempt, setAttempt] = useState(0);
-  const issues = useDurableRemoteOutboxIssues(project.key, machine.environmentId);
+  const owner = hostSessionBinding(shell);
+  const session = owner?.created ? owner.sessionId : remoteSessionFor(shell.id);
+  const chat = { sessionId: session ?? null, shellId: shell.id };
+  const issues = useDurableRemoteOutboxIssues(project.key, machine.environmentId, chat);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Loads any saved durable outbox command from storage before mounting the session.
   useEffect(() => {
     let active = true;
@@ -548,7 +551,12 @@ function DurableRemoteSessionGate(props: Parameters<typeof ConnectedRemoteSessio
         {state.error ? (
           <>
             {issues.length ? (
-              <RemoteOutboxNotice project={project.key} environment={machine.environmentId} />
+              <RemoteOutboxNotice
+                project={project.key}
+                environment={machine.environmentId}
+                chat={chat}
+                onArchived={retry}
+              />
             ) : (
               <ErrorNotice
                 tone="warning"
@@ -557,7 +565,7 @@ function DurableRemoteSessionGate(props: Parameters<typeof ConnectedRemoteSessio
                 action={{ label: t("Retry"), onClick: retry }}
               />
             )}
-            {issues.length ? (
+            {issues[0]?.unavailable && !issues[0].loading ? (
               <div>
                 <Button onClick={retry}>{t("Retry")}</Button>
               </div>
@@ -6224,7 +6232,8 @@ function ConnectedRemoteSession({
     return displayPath(absolute);
   };
 
-  const outboxIssues = useDurableRemoteOutboxIssues(project.key, machine.environmentId);
+  const outboxChat = { sessionId: sessionId ?? null, shellId: shell.id };
+  const outboxIssues = useDurableRemoteOutboxIssues(project.key, machine.environmentId, outboxChat);
   const loadEarlierRemote = async (): Promise<number> => {
     const current = sessionStream.current;
     if (!sessionId || !current?.history || historyPageRequest.current) return 0;
@@ -6688,7 +6697,11 @@ function ConnectedRemoteSession({
             connectionIssueHandled={connectionIssueHandled}
           />
         )}
-        <RemoteOutboxNotice project={project.key} environment={machine.environmentId} />
+        <RemoteOutboxNotice
+          project={project.key}
+          environment={machine.environmentId}
+          chat={outboxChat}
+        />
         {visible && deletedNotice && closedNotice !== deletedNotice ? (
           <Toast
             tone="info"

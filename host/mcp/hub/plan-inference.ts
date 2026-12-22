@@ -30,6 +30,7 @@ type TypeNode = {
 };
 
 type InferState = {
+  maxDepth: number;
   ancestors: Set<object>;
   work: number;
   workExhausted: boolean;
@@ -134,7 +135,7 @@ function inferNode(value: unknown, depth: number, state: InferState): TypeNode |
   const isArr = Array.isArray(value);
   if (!isArr && !isPlainObject(value)) return unknownType();
 
-  if (depth >= MAX_DEPTH) {
+  if (depth >= state.maxDepth) {
     return isArr ? arrayType(unknownType()) : objectType(new Map(), new Set(), true);
   }
   if (!takeWork(state)) {
@@ -258,8 +259,11 @@ function emitType(node: TypeNode, depth: number, maxDepth: number): Record<strin
  * Never emits sample literals/values, excludes prototype keys, rejects cycles,
  * and bounds depth, object fields, array inspection, work, and output size.
  */
-export function inferOutputSchema(value: unknown): Record<string, unknown> | undefined {
-  const state: InferState = { ancestors: new Set(), work: 0, workExhausted: false };
+export function inferOutputSchema(
+  value: unknown,
+  maxDepth = MAX_DEPTH,
+): Record<string, unknown> | undefined {
+  const state: InferState = { maxDepth, ancestors: new Set(), work: 0, workExhausted: false };
   let node: TypeNode | undefined;
   try {
     node = inferNode(value, 0, state);
@@ -268,7 +272,7 @@ export function inferOutputSchema(value: unknown): Record<string, unknown> | und
   }
   if (!node || node.unknown) return undefined;
 
-  for (let depthLimit = MAX_DEPTH; depthLimit >= 0; depthLimit--) {
+  for (let depthLimit = maxDepth; depthLimit >= 0; depthLimit--) {
     const schema = emitType(node, 0, depthLimit);
     if (Buffer.byteLength(JSON.stringify(schema)) <= MAX_SCHEMA_BYTES) return schema;
   }

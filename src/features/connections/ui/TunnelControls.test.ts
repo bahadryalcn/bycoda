@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setLanguagePreference } from "../../../shared/i18n";
 import { remoteRequest } from "../model/connections";
 import { copyText } from "../../../platform/tauri/clipboard";
-import { ExternalTunnelsPanel } from "./ExternalTunnelsPanel";
+import { TunnelControls } from "./TunnelControls";
 import type { RemoteMachine } from "../model/protocol";
 import type { TunnelOverview } from "../../../integrations/external-tunnels";
 
@@ -125,26 +125,15 @@ afterEach(async () => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
-async function render() {
-  await act(async () =>
-    root.render(
-      createElement(ExternalTunnelsPanel, {
-        machines: [remote, local],
-        loaded: true,
-        loading: false,
-      }),
-    ),
-  );
+async function render(machine = local) {
+  await act(async () => root.render(createElement(TunnelControls, { machine })));
 }
 function button(text: string) {
   const value = [...container.querySelectorAll("button")].find((b) => b.textContent === text);
   if (!value) throw new Error(`Missing ${text}`);
   return value;
 }
-/** Opens the share dialog of the first computer (This computer) from the header action. */
-async function openShare() {
-  await act(async () => button("Create link").click());
-}
+
 async function choose(label: string, value: string) {
   const radio = container.querySelector<HTMLButtonElement>(
     `[role="radiogroup"][aria-label="${label}"] [role="radio"][aria-label="${value}"]`,
@@ -172,7 +161,6 @@ async function chooseTarget(value: "dev-server" | "host") {
 
 it("only enables automatic Host access when Start sharing is submitted", async () => {
   await render();
-  await openShare();
   expect(container.querySelector('input[type="checkbox"]')).toBeNull();
   await chooseTarget("host");
   const toggle = container.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
@@ -182,11 +170,7 @@ it("only enables automatic Host access when Start sharing is submitted", async (
   expect(vi.mocked(remoteRequest).mock.calls.some(([, method]) => method === "tunnels.start")).toBe(
     false,
   );
-  await act(async () => button("Cancel").click());
-  await openShare();
-  const reopened = container.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-  expect(reopened.checked).toBe(false);
-  await act(async () => reopened.click());
+
   await act(async () => button("Share").click());
   expect(remoteRequest).toHaveBeenCalledWith(
     "local",
@@ -207,7 +191,6 @@ it("only enables automatic Host access when Start sharing is submitted", async (
 it("hides automatic access for an older Host that cannot persist the setting", async () => {
   delete current.automaticHostAccess;
   await render();
-  await openShare();
   await chooseTarget("host");
   expect(container.querySelector('input[type="checkbox"]')).toBeNull();
   expect(remoteRequest).not.toHaveBeenCalledWith(
@@ -221,7 +204,6 @@ it("hides automatic access for an older Host that cannot persist the setting", a
 
 it("starts a one-time Cloudflare Host tunnel when automatic restart is unchecked", async () => {
   await render();
-  await openShare();
   await chooseTarget("host");
   await act(async () => button("Share").click());
   expect(remoteRequest).toHaveBeenCalledWith(
@@ -236,7 +218,6 @@ it("starts a one-time Cloudflare Host tunnel when automatic restart is unchecked
 it("can explicitly stop automatic Host access even without an active link", async () => {
   current = { ...current, automaticHostAccess: true, tunnels: [] };
   await render();
-  await openShare();
   await chooseTarget("host");
   await act(async () => button("Stop automatic Host access").click());
   expect(remoteRequest).toHaveBeenCalledWith(
@@ -257,7 +238,6 @@ it("keeps a rejected token for retry and clears it only after acknowledged save"
     return original(...args);
   });
   await render();
-  await openShare();
   await choose("Tunnel provider", "ngrok");
   const field = container.querySelector<HTMLInputElement>('input[type="password"]')!;
   await act(async () => {
@@ -282,65 +262,8 @@ it("keeps a rejected token for retry and clears it only after acknowledged save"
   expect(field.value).toBe("");
 });
 
-it("retains separate machine drafts and binds delayed token completion to its owner", async () => {
-  let finish!: (value: unknown) => void;
-  const original = vi.mocked(remoteRequest).getMockImplementation()!;
-  vi.mocked(remoteRequest).mockImplementation(async (...args) =>
-    args[1] === "tunnels.credential"
-      ? new Promise((resolve) => {
-          finish = resolve;
-        })
-      : original(...args),
-  );
-  await render();
-  await openShare();
-  await choose("Tunnel provider", "ngrok");
-  // Only the dialog of the computer being shared from is mounted.
-  const field = () => container.querySelector<HTMLInputElement>('input[type="password"]')!;
-  const fill = (value: string) =>
-    act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
-        field(),
-        value,
-      );
-      field().dispatchEvent(new Event("input", { bubbles: true }));
-    });
-  await fill("local-token");
-  await act(async () =>
-    field()
-      .closest("form")!
-      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
-  );
-  expect(field().disabled).toBe(true);
-  expect(button("Save token securely").getAttribute("aria-busy")).toBe("true");
-  await choose("Computer", "Home Mac");
-  await choose("Tunnel provider", "ngrok");
-  await fill("remote-token");
-  await act(async () => finish({}));
-  expect(field().value).toBe("remote-token");
-  await choose("Computer", "This computer");
-  expect(field().value).toBe("");
-  await choose("Computer", "Home Mac");
-  expect(field().value).toBe("remote-token");
-  await act(async () =>
-    root.render(
-      createElement(ExternalTunnelsPanel, {
-        machines: [remote, local],
-        loaded: true,
-        loading: true,
-      }),
-    ),
-  );
-  expect(field().value).toBe("remote-token");
-});
-
-it("separates dev and host targets and routes host start to the selected computer", async () => {
-  await render();
-  await openShare();
-  expect(container.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe(
-    "Create link",
-  );
-  await choose("Computer", "Home Mac");
+it("separates dev and host targets and routes host start to its own computer", async () => {
+  await render(remote);
   expect(container.textContent).toContain("Port or local address");
   await chooseTarget("host");
   // Remote access shares bycoda itself: no address to type and no web-app warning.
@@ -355,8 +278,6 @@ it("separates dev and host targets and routes host start to the selected compute
     false,
     true,
   );
-  // A started tunnel closes the dialog; its link shows in the list.
-  expect(container.querySelector('[role="dialog"][aria-label="Create link"]')).toBeNull();
 });
 
 it("copies the public URL, shows a QR and removes sharing actions after stop", async () => {
@@ -368,18 +289,15 @@ it("copies the public URL, shows a QR and removes sharing actions after stop", a
   expect(container.querySelector('[role="dialog"] svg title')?.textContent).toBe("Tunnel URL");
   await act(async () => button("Stop tunnel").click());
   expect(remoteRequest).toHaveBeenCalledWith("local", "tunnels.stop", { id: info.id }, false, true);
-  // The first group is This computer; Home Mac's own link stays connected.
-  const groups = container.querySelectorAll('[aria-label="Tunnel status"]');
-  expect(groups[0].textContent).not.toContain("Copy URL");
-  expect(groups[0].textContent).toContain("Stopped");
-  expect(groups[1].textContent).toContain("Copy URL");
+  const status = container.querySelector('[aria-label="Tunnel status"]')!;
+  expect(status.textContent).not.toContain("Copy URL");
+  expect(status.textContent).toContain("Stopped");
 });
 
 it("shows missing dependencies and locked credentials and never renders secret diagnostic text", async () => {
   current.providers[0].installed = false;
   current.providers[1].credential = "unavailable";
   await render();
-  await openShare();
   expect(container.textContent).not.toContain("Install cloudflared on This computer");
   expect(button("Share").disabled).toBe(false);
   await choose("Tunnel provider", "ngrok");
@@ -395,42 +313,6 @@ it("shows missing dependencies and locked credentials and never renders secret d
     "Copy URL",
   );
   expect(container.textContent).toContain("selected computer could not be reached");
-});
-
-it("says a host tunnel is for other computers and never offers phone pairing", async () => {
-  current.tunnels[0] = { ...info, target: "host", localUrl: "http://127.0.0.1:3776" };
-  await render();
-  expect(container.textContent).toContain("Anyone on the internet can open a shared link.");
-  expect(container.textContent).toContain("Phones use one only if you allow it in Devices.");
-  expect(container.textContent).not.toContain("Connect your phone");
-});
-
-it("groups links under a heading per computer, This computer first", async () => {
-  await render();
-  const headings = [...container.querySelectorAll("h3")].map((heading) => heading.textContent);
-  expect(headings).toHaveLength(2);
-  expect(headings[0]).toContain("This computer");
-  expect(headings[1]).toContain("Home Mac");
-  expect(container.querySelectorAll('[aria-label="Tunnel status"]')).toHaveLength(2);
-  expect(container.querySelector("h2")?.textContent).toContain("Shared links");
-});
-
-it("keeps each computer's late status under its own group", async () => {
-  let resolve!: (value: TunnelOverview) => void;
-  vi.mocked(remoteRequest).mockReturnValueOnce(
-    new Promise((r) => {
-      resolve = r;
-    }),
-  );
-  await render();
-  expect(container.querySelectorAll('[aria-label="Tunnel status"]')).toHaveLength(1);
-  await act(async () =>
-    resolve({ ...overview(), tunnels: [{ ...info, publicUrl: "https://late.trycloudflare.com" }] }),
-  );
-  const groups = container.querySelectorAll('[aria-label="Tunnel status"]');
-  expect(groups).toHaveLength(2);
-  expect(groups[0].textContent).toContain("late.trycloudflare.com");
-  expect(groups[1].textContent).not.toContain("late.trycloudflare.com");
 });
 
 it("shows a dismissible notice after the Host repaired damaged tunnel state", async () => {
@@ -449,19 +331,10 @@ it("does not show the repair notice when the Host reports no repair", async () =
   expect(container.textContent).not.toContain("could not be recovered");
 });
 
-it("shows the empty state with a Share action and one setup popover in the dialog", async () => {
+it("offers one setup popover and a status check without any link", async () => {
   current = { ...overview(), tunnels: [] };
-  vi.mocked(remoteRequest).mockImplementation(async (machineId, method) => {
-    if (method === "tunnels.status")
-      return machineId === "local" ? current : { ...overview(remote), tunnels: [] };
-    throw new Error("unexpected method");
-  });
   await render();
-  expect(container.textContent).toContain("No shared links");
   expect(container.querySelector('[aria-label="Tunnel status"]')).toBeNull();
-  expect(container.querySelector('[aria-label="Tunnel setup"]')).toBeNull();
-  await openShare();
-  expect(container.querySelector('[aria-label="Tunnel setup"]')).not.toBeNull();
   expect(
     container.querySelectorAll("button[aria-label$=' setup'], button[aria-label='Tunnel setup']"),
   ).toHaveLength(1);
@@ -475,20 +348,17 @@ it.each([false, true])(
       failed ? Promise.reject(new Error("Host disconnected")) : new Promise(() => {}),
     );
     await render();
-    await openShare();
     expect(container.textContent).not.toContain("CLI needed");
     await choose("Tunnel provider", "ngrok");
     expect(container.textContent).not.toContain("needs a valid authtoken");
-    // The footer states the reason once; the button itself is simply disabled.
-    expect(button("Share").disabled).toBe(true);
+    // It stays focusable so its tooltip can name the reason.
+    expect(button("Share").getAttribute("aria-disabled")).toBe("true");
     if (failed) expect(container.textContent).toContain("could not be reached");
   },
 );
 
-it("offers Tailscale Funnel as a public host-only provider and warns about public reach", async () => {
+it("offers Tailscale Funnel as a public host-only provider", async () => {
   await render();
-  await openShare();
-  expect(container.textContent).toContain("Anyone on the internet can open a shared link.");
   await choose("Tunnel provider", "Tailscale Funnel (public)");
   // Funnel cannot publish a web app, so that choice turns off and remote access is picked.
   expect(

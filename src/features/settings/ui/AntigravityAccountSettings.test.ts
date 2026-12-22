@@ -147,6 +147,7 @@ it("shows discovery errors and allows retry", async () => {
   expect(container.querySelector('[role="alert"]')?.textContent).toContain(
     "Could not check Antigravity CLI.",
   );
+  expect(container.textContent).not.toContain("Ready");
   const trigger = document.querySelector<HTMLButtonElement>('button[aria-label^="Details"]')!;
   await act(async () => trigger.click());
   expect([...document.querySelectorAll('[role="dialog"]')].at(-1)?.textContent).toContain(

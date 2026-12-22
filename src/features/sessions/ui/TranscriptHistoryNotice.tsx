@@ -1,8 +1,7 @@
 import { useT } from "../../../shared/i18n";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { LoadingText } from "../../../shared/ui/LoadingText";
-import { SkeletonBar } from "../../../shared/ui/Skeleton";
-import { useDelayedVisible } from "../../../shared/hooks/useDelayedVisible";
+import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
 
 /** A quiet centred line above the first turn, not a card: it is a state of the page, not an event. */
 const LINE = "justify-center [&>span:last-child]:flex-none";
@@ -56,31 +55,23 @@ export function TranscriptHistoryNotice({
         {t("Earlier messages could not be loaded.")}
       </InlineError>
     );
-  if (loading)
-    return (
-      <div className="flex flex-col gap-6">
-        <LoadingText className={LINE} inset="panel">
-          {initial ? t("Loading conversation…") : t("Loading earlier messages…")}
-        </LoadingText>
-        {initial ? <TranscriptSkeleton /> : null}
-      </div>
-    );
-  return null;
+  if (!loading) return null;
+  return initial ? (
+    <Skeleton label={t("Loading conversation…")} placeholder={<TranscriptSkeleton />} />
+  ) : (
+    <LoadingText className={LINE} inset="panel">
+      {t("Loading earlier messages…")}
+    </LoadingText>
+  );
 }
 
 /**
  * Decorative turns shaped like a transcript (a right-aligned request, a reply and a tool row) so
- * the first read of a conversation holds its layout instead of an empty page. It waits out the
- * shared loading delay like the status line above it, so a warm open never flashes it.
+ * the first read holds its layout. The loading surface owns the delay and announcement.
  */
 export function TranscriptSkeleton() {
-  const visible = useDelayedVisible(true);
   return (
-    <div
-      aria-hidden="true"
-      className={["flex flex-col gap-6", visible ? "" : "invisible"].join(" ")}
-      data-transcript-skeleton
-    >
+    <div aria-hidden="true" className="flex flex-col gap-6" data-transcript-skeleton>
       {[0, 1].map((turn) => (
         <div key={turn} className="flex flex-col gap-4">
           <div className="flex justify-end">

@@ -444,7 +444,7 @@ export function ProviderBinaryControl({
                     className="shrink-0"
                     aria-label={t("Open {p0} CLI location", { p0: title })}
                     disabled={!inspection}
-                    disabledReason={t("Checking the selected CLI…")}
+                    disabledReason={working ? t("Checking the selected CLI…") : undefined}
                     onClick={() => {
                       if (inspection) {
                         void revealPath(inspection.path).catch((cause) => {

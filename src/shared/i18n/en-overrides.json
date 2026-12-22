@@ -193,5 +193,7 @@
   "The other machine’s bycoda Host needs updating to delete skills. Update it in Machines settings.": "The other machine’s bycoda Host needs updating to delete skills. Update it in Connections settings.",
   "Update bycoda Host in Machines settings before controlling this desktop turn.": "Update bycoda Host in Connections settings before controlling this desktop turn.",
   "{p0}'s {p1} Host needs updating to list skills. Update it in Machines settings.": "{p0}'s {p1} Host needs updating to list skills. Update it in Connections settings.",
-  "sessionFocus && !overlay": "Session focused, with overlays closed"
+  "sessionFocus && !overlay": "Session focused, with overlays closed",
+  "Light weight": "Light",
+  "Color tone": "Tone"
 }

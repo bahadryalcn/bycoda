@@ -146,20 +146,25 @@ export function HostShellRow({
             hideLabel
             label={selectLabel}
             disabled={disabled || loading || !listed}
-            value={chosen && !missing ? chosen : ""}
-            options={[
-              {
-                value: "",
-                label: systemDefault
-                  ? t("Automatic ({p0})", { p0: systemDefault.name })
-                  : t("Automatic"),
-              },
-              ...(listed?.profiles ?? []).map((profile) => ({
-                value: profile.id,
-                label: profile.name,
-                description: profile.path,
-              })),
-            ]}
+            value={listed && chosen && !missing ? chosen : ""}
+            options={
+              listed
+                ? [
+                    {
+                      value: "",
+                      label: systemDefault
+                        ? t("Automatic ({p0})", { p0: systemDefault.name })
+                        : t("Automatic"),
+                    },
+                    ...listed.profiles.map((profile) => ({
+                      value: profile.id,
+                      label: profile.name,
+                      description: profile.path,
+                    })),
+                  ]
+                : // Nothing was read yet, so no choice may pose as the saved one.
+                  [{ value: "", label: loading ? t("Loading…") : t("Unavailable") }]
+            }
             onChange={onChoose}
           />
         </div>
@@ -188,7 +193,13 @@ export function HostShellRow({
             expanded={expanded}
             aria-controls={detailPanel}
             disabled={!listed || noShells}
-            disabledReason={noShells ? t("No shells found") : t("Wait for the shell list to load.")}
+            disabledReason={
+              noShells
+                ? t("No shells found")
+                : loading
+                  ? t("Wait for the shell list to load.")
+                  : undefined
+            }
             onClick={() => setOpen((current) => !current)}
           />
         </div>

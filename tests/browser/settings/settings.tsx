@@ -1,4 +1,5 @@
 import { writeGeneratorValue } from "../../../src/features/settings/ui/appearance/controls/themeGeneratorSession";
+import { presentThemes } from "../../../src/features/settings/runtime/themeTurns";
 import { ChatBackgroundMedia } from "../../../src/features/settings/ui/ChatBackgroundMedia";
 import { ProjectBackgroundDialog } from "../../../src/features/projects/ui/ProjectBackgroundDialog";
 import {
@@ -288,7 +289,7 @@ if (seededJob && seededJob !== "silent")
     prompt: "Pine forest at dawn",
     imageProvider: "codex",
     status:
-      seededJob === "interrupted" || seededJob === "damaged"
+      seededJob === "interrupted" || seededJob === "damaged" || seededJob === "signed-out"
         ? "failed"
         : seededJob === "unsaved"
           ? "done"
@@ -296,6 +297,9 @@ if (seededJob && seededJob !== "silent")
     ...(seededJob === "damaged" ? { damaged: true, error: "The image is damaged." } : {}),
     ...(seededJob === "interrupted" ? { interrupted: true, error: "bycoda Host stopped." } : {}),
     ...(seededJob === "unsaved" ? { error: "The disk is full." } : {}),
+    ...(seededJob === "signed-out"
+      ? { error: "Failed to authenticate: OAuth session expired and could not be refreshed" }
+      : {}),
     startedAt: Date.now(),
     ...(seededJob === "failed"
       ? { error: "Codex stopped before it returned an image. Review before retry." }
@@ -1236,6 +1240,7 @@ mockIPC(
         // No Pi endpoint has answered yet. Opening Network also polls device and tunnel status.
         if (statusFixture && machine.id === "fixture-pi")
           throw "RPC_WS_OVERLOAD: Host read capacity is busy; retry later.";
+        if (args.method === "devServers.tunnelAccess") return { enabled: true };
         if (args.method === "desktop.access.status")
           return {
             enabled: true,
@@ -1579,15 +1584,15 @@ if (generationFixture) {
   if (!seededJob) writeGeneratorValue("autoRefine", false, true);
   writeGeneratorValue("choice", { harness: "codex", model: "codex:auto" }, undefined);
   writeGeneratorValue("roleInitialized", true, false);
-  writeGeneratorValue(
-    "suggestions",
+  presentThemes(
+    "fixture-looks",
     [
       { name: "Meadow", hue: 140, saturation: 24, accent: "#69b68e" },
       { name: "Bay", hue: 190, saturation: 32, accent: "#51b9dc" },
     ],
-    [],
+    "",
+    true,
   );
-  writeGeneratorValue("withImage", true, false);
 }
 if (new URLSearchParams(location.search).has("appearanceModelSpeed")) {
   setHarnessVerdict("codex", "present");
@@ -1612,10 +1617,11 @@ if (new URLSearchParams(location.search).has("appearanceModelSpeed")) {
   writeGeneratorValue("choice", { harness: "codex", model: "codex:gpt-6.2-sol" }, undefined);
 }
 if (new URLSearchParams(location.search).has("generatorSuggestions")) {
-  writeGeneratorValue(
-    "suggestions",
+  presentThemes(
+    "fixture-looks",
     [{ name: "Fixture meadow", hue: 140, saturation: 24, accent: "#69b68e" }],
-    [],
+    "",
+    true,
   );
 }
 const params = new URLSearchParams(location.search);

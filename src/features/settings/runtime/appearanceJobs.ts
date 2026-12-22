@@ -39,11 +39,14 @@ type HostJob = z.infer<typeof AppearanceJobSchema>;
 export type AppearanceJobRequest = Omit<z.infer<typeof AppearanceJobStartParamsSchema>, "jobId">;
 /** Where a job belongs in this window; the Host does not know it. */
 export type AppearanceJobPlacement = {
-  /** A drawing for one card of the suggestion list `batch`. */
-  look?: { batch: number; index: number };
-  revisionOf?: { batch: number };
+  /** A drawing for one look of the conversation. */
+  look?: { index: number };
+  /** The look this theme job changes. */
+  revisionOf?: { index: number };
   /** Automatic post-backdrop verification pass that replaces `index` in place. */
-  refineOf?: { batch: number; index: number };
+  refineOf?: { index: number };
+  /** What the owner asked for, when it is not the job's own description. */
+  message?: string;
   /** The project whose background the studio was opened for. */
   project?: string;
   /** Upfront background strategy requested for a theme generation job. */
@@ -547,8 +550,12 @@ async function dismissOnHost(jobId: string, userInitiated = true) {
 /**
  * Reads a finished result again, or starts a new job. `false` when its settings were lost. While
  * the first start may still run, it only asks the Host again, so the work is never paid twice.
+ * `choice` replaces the model and account, so a failed sign-in can be retried with another one.
  */
-export function retryAppearanceJob(job: AppearanceJobView): boolean {
+export function retryAppearanceJob(
+  job: AppearanceJobView,
+  choice: Partial<AppearanceJobRequest> = {},
+): boolean {
   if (job.unresolved) {
     poll?.refresh();
     return true;
@@ -559,13 +566,17 @@ export function retryAppearanceJob(job: AppearanceJobView): boolean {
   }
   if (!job.request) return false;
   void dismissAppearanceJob(job.jobId).catch(console.error);
-  startAppearanceJob(job.request, {
-    look: job.look,
-    project: job.project,
-    revisionOf: job.revisionOf,
-    refineOf: job.refineOf,
-    backgroundMode: job.backgroundMode,
-  });
+  startAppearanceJob(
+    { ...job.request, ...choice },
+    {
+      look: job.look,
+      message: job.message,
+      project: job.project,
+      revisionOf: job.revisionOf,
+      refineOf: job.refineOf,
+      backgroundMode: job.backgroundMode,
+    },
+  );
   return true;
 }
 

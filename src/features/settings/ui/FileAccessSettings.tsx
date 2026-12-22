@@ -29,6 +29,7 @@ export function FileAccessSettings({ embedded = false }: { embedded?: boolean })
   const [pending, setPending] = useState<"read" | "configure" | null>(null);
   const [error, setError] = useState("");
   const [errorOperation, setErrorOperation] = useState<"read" | "configure" | "dismiss">("read");
+  const [failedDismissal, setFailedDismissal] = useState("");
   const [statusUnavailable, setStatusUnavailable] = useState(false);
   const [recoveries, setRecoveries] = useState<FileAccessRecovery[]>([]);
   const active = useRef(false);
@@ -72,14 +73,19 @@ export function FileAccessSettings({ embedded = false }: { embedded?: boolean })
   const dismiss = async (id: string) => {
     if (operation.current) return;
     operation.current = true;
-    setError("");
     try {
       await dismissFileAccessRecovery(id);
-      if (active.current) setRecoveries((current) => current.filter((item) => item.id !== id));
-    } catch (reason) {
       if (active.current) {
+        setRecoveries((current) => current.filter((item) => item.id !== id));
+        // A failed status read keeps its message and Retry; only this dismissal's failure clears.
+        if (errorOperation === "dismiss") setError("");
+      }
+    } catch (reason) {
+      // An unread status outranks a notice that stays on screen with its own Dismiss.
+      if (active.current && !statusUnavailable) {
         setError(errorText(reason));
         setErrorOperation("dismiss");
+        setFailedDismissal(id);
       }
     } finally {
       operation.current = false;
@@ -178,7 +184,8 @@ export function FileAccessSettings({ embedded = false }: { embedded?: boolean })
                     label: t("Retry"),
                     pending: pending === "read",
                     disabled: pending === "configure",
-                    onClick: () => void refresh(),
+                    onClick: () =>
+                      void (errorOperation === "dismiss" ? dismiss(failedDismissal) : refresh()),
                   }}
                 >
                   <p>

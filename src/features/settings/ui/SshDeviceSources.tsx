@@ -70,12 +70,12 @@ export function SshDeviceSourceRow({
   ];
   const address = server ? sshServerAddress(server) : "";
   const stateText = problem ?? sshDeviceStateText(source);
-  const run = async (action: () => Promise<void>) => {
+  const run = async (action: () => Promise<void>, failure = t("Connection failed")) => {
     setBusy(true);
     try {
       await action();
     } catch (reason) {
-      toast.show({ title: t("Connection failed"), tone: "danger", detail: errorText(reason) });
+      toast.show({ title: failure, tone: "danger", detail: errorText(reason) });
     } finally {
       setBusy(false);
       onChanged();
@@ -98,7 +98,8 @@ export function SshDeviceSourceRow({
       const result = await connectSavedServer(source, [server]);
       if (result.problem) throw new Error(result.problem);
     });
-  const remove = () => run(() => removeSshDeviceSource(source.id));
+  const remove = () =>
+    run(() => removeSshDeviceSource(source.id), t("Could not remove this source."));
   return (
     <Row
       label={
@@ -201,9 +202,10 @@ export function SshDeviceSourceDialog({
       title={t("SSH server without Bycoda Host")}
       size="sm"
       onClose={onClose}
+      closeDisabled={saving}
       footer={
         <ModalActions>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" disabled={saving} onClick={onClose}>
             {t("Cancel")}
           </Button>
           <Button

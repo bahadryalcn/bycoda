@@ -1,6 +1,9 @@
 import { expect, it, vi } from "vitest";
 import { ConversationPreviewWorkflow, type PreviewBrowserState } from "./conversation-preview";
-import { DesktopRelayPreDeliveryError } from "./conversation-desktop-relay";
+import {
+  DesktopRelayAnswerError,
+  DesktopRelayPreDeliveryError,
+} from "./conversation-desktop-relay";
 
 const scope = { projectId: "project", sessionId: "session", principalId: "principal" };
 function fixture(now?: () => number) {
@@ -538,6 +541,24 @@ it("settles previews when the desktop relay refuses before delivery, and holds s
   await expect(
     workflow.run({ requestId: "timeout-4", url: "http://localhost:3000" }, scope, ports),
   ).rejects.toThrow("busy");
+});
+
+it("keeps previewing while the desktop answers that it cannot show the conversation", async () => {
+  const { workflow, ports } = fixture();
+  ports.present.mockRejectedValue(new DesktopRelayAnswerError("Open the source conversation."));
+  for (let i = 0; i < 6; i++)
+    expect(
+      await workflow.run({ requestId: `closed-${i}`, url: "http://localhost:3000" }, scope, ports),
+    ).toMatchObject({
+      execution: { state: "succeeded" },
+      presentation: { state: "unavailable", error: "Open the source conversation." },
+    });
+  // The desktop answered with its panels and none shows the browser: that is an answer too.
+  ports.present.mockResolvedValue({ open: false, panels: [] });
+  for (let i = 0; i < 6; i++)
+    expect(
+      await workflow.run({ requestId: `hidden-${i}`, url: "http://localhost:3000" }, scope, ports),
+    ).toMatchObject({ execution: { state: "succeeded" }, presentation: { state: "blocked" } });
 });
 
 it("auto-generates a UUID requestId when omitted and surfaces top-level leaseId and next guidance", async () => {

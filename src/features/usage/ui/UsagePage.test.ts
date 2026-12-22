@@ -176,6 +176,22 @@ it("shows remaining quota and does not invent reset times", () => {
   expect(markup).toContain("Reset time unavailable");
 });
 
+it("claims no observation time when a failed check read no window", () => {
+  const fixture = limits as { updatedAt?: number; session: unknown };
+  const session = fixture.session;
+  fixture.updatedAt = Date.now();
+  try {
+    expect(renderToStaticMarkup(createElement(UsagePage))).toContain("Last observed");
+    fixture.session = null;
+    limits.error = "Could not refresh limits";
+    expect(renderToStaticMarkup(createElement(UsagePage))).not.toContain("Last observed");
+  } finally {
+    fixture.session = session;
+    delete fixture.updatedAt;
+    limits.error = null;
+  }
+});
+
 it("keeps known quota visible when refresh fails", () => {
   limits.error = "Could not refresh limits";
   const markup = renderToStaticMarkup(createElement(UsagePage));

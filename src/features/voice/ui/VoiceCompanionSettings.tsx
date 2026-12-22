@@ -20,12 +20,13 @@ export function openAssistantRoom(tab: "settings" | "memory") {
 /** Whether the companion keeps notes between conversations, with a link to manage them. */
 export function VoiceMemoryRow({ assistantMemoryCount }: { assistantMemoryCount?: number }) {
   const memory = useVoiceMemory();
+  const noteCount = assistantMemoryCount ?? memory.notes.length;
   return (
     <Row id="voice-memory" label={t("Memory")}>
       {/* The note count opens the Room's memory tab; it sits beside the switch so the row stays one line. */}
       <div className="flex items-center gap-3">
         <Button variant="link" size="sm" onClick={() => openAssistantRoom("memory")}>
-          {t("{p0} notes", { p0: assistantMemoryCount ?? memory.notes.length })}
+          {noteCount === 1 ? t("1 note") : t("{p0} notes", { p0: noteCount })}
         </Button>
         <Toggle
           label={t("Memory")}

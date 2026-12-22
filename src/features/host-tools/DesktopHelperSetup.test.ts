@@ -131,7 +131,10 @@ it("shows an error with Retry after a failed automatic preparation instead of lo
   await render({ autoPrepare: true });
   expect(prepares()).toBe(1);
   expect(container.textContent).toContain("Could not prepare the helper.");
-  expect(container.textContent).toContain("Error");
+  // The error line is the only statement of the failure: no "Error" badge beside it.
+  expect([...container.querySelectorAll("span")].map((node) => node.textContent)).not.toContain(
+    "Error",
+  );
   await act(async () =>
     [...container.querySelectorAll<HTMLButtonElement>("button")]
       .find((button) => button.getAttribute("aria-label")?.startsWith("Details"))!
@@ -144,4 +147,24 @@ it("shows an error with Retry after a failed automatic preparation instead of lo
       .click(),
   );
   expect(prepares()).toBe(2);
+});
+
+it("offers Install for a helper that was never prepared", async () => {
+  await render();
+  expect(
+    container.querySelector<HTMLButtonElement>('button:not([aria-label="Help"])')?.textContent,
+  ).toBe("Install");
+});
+it("names a failed status read and retries the read, not a preparation", async () => {
+  mock.request.mockRejectedValueOnce(new Error("helper offline"));
+  await render();
+  expect(container.textContent).toContain("Could not check the helper.");
+  await act(async () =>
+    [...container.querySelectorAll<HTMLButtonElement>("button")]
+      .find((button) => button.textContent === "Retry")!
+      .click(),
+  );
+  expect(prepares()).toBe(0);
+  expect(mock.request).toHaveBeenCalledTimes(2);
+  expect(container.textContent).not.toContain("Could not check the helper.");
 });

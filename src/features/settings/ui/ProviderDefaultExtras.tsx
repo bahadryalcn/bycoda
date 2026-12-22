@@ -276,9 +276,11 @@ function ExtraRow({
       resetLabel={resetLabel}
       feedback={feedback}
       controlWidth={
+        // The effort bars need the wide column, or their end labels run into each other.
         setting.id === CROSS_SUBAGENTS_KEY || setting.id === IMAGE_MODELS_KEY
           ? "fill"
           : delegation ||
+              effortCeiling ||
               // The window slider alone keeps the default column, so its label stays on one line.
               setting.id === "autoCompact" ||
               setting.id === "fast" ||

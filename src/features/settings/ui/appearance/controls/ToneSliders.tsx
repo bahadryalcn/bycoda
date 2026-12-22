@@ -52,7 +52,7 @@ export function ToneSliders({ appearance }: { appearance: AppearanceSettings }) 
     });
   };
   return (
-    <Group title={t("Tone")} modified={modified} resetLabel={t("Reset tone")} onReset={reset}>
+    <Group title={t("Color tone")} modified={modified} resetLabel={t("Reset tone")} onReset={reset}>
       <Row id="hue" label={t("Hue")}>
         <div className="theme-hue-field" style={HUE_TRACK_STYLE}>
           <DraftSlider

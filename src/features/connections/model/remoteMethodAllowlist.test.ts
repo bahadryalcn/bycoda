@@ -214,18 +214,6 @@ describe("remote method allowlist", () => {
     ]);
   });
 
-  it("keeps raw development-server relay operations behind their dedicated native gateway", () => {
-    const allowed = allowlist();
-    const served = hostMethods();
-    for (const action of ["Check", "Open", "Read", "Write", "Close"]) {
-      const method = `devServers.bridge${action}`;
-      expect(served.has(method), `${method} must remain available to the dedicated gateway`).toBe(
-        true,
-      );
-      expect(allowed.has(method), `${method} must not pass the generic desktop bridge`).toBe(false);
-    }
-  });
-
   it("forwards sprint lifecycle and source synchronization without opening arbitrary methods", () => {
     const allowed = allowlist();
     const served = hostMethods();

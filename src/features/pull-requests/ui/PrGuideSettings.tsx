@@ -4,7 +4,6 @@ import { projectName } from "../../../shared/lib/paths";
 import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
 import type { ReviewGuideSettings } from "../../../shared/model/host-contracts/pull-requests";
 import { Button } from "../../../shared/ui/Button";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { TextareaField } from "../../../shared/ui/TextareaField";
 import { Row, SettingsFeedback, Toggle } from "../../../shared/ui/settings";
@@ -95,7 +94,6 @@ export function PrGuideSettings() {
   const query = useReviewGuideSettings(cwd);
   const save = useSaveReviewGuideSettings(cwd);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const saveError = save.error ? pullRequestErrorMessage(save.error, t) : null;
 
   const projectRow = (
     <Row
@@ -159,6 +157,27 @@ export function PrGuideSettings() {
     save.mutate({ cwd, scope, settings });
   const draft = drafts[cwd] ?? project?.instructions ?? "";
   const draftDirty = own && draft !== (project?.instructions ?? "");
+  // Each save sends whole settings built from the last answer, so one change waits for the other.
+  const saving = save.isPending;
+  // A failure stays beside the control that caused it, and only for the project it was saved for.
+  const failed = save.error && save.variables?.cwd === cwd ? save.variables : undefined;
+  const failedAt = !failed
+    ? null
+    : failed.scope === "global"
+      ? "global"
+      : failed.settings && failed.settings.instructions !== project?.instructions
+        ? "instructions"
+        : "project";
+  const saveFailure = (at: typeof failedAt) =>
+    failed && failedAt === at ? (
+      <SettingsFeedback
+        state="error"
+        details={pullRequestErrorMessage(save.error, t)}
+        retry={{ onRetry: () => save.mutate(failed) }}
+      >
+        {t("Could not save the review guide settings.")}
+      </SettingsFeedback>
+    ) : undefined;
   return (
     <>
       {projectRow}
@@ -168,10 +187,12 @@ export function PrGuideSettings() {
           "An agent on the Host reads a pull request and writes a tour of it when you ask in the Guide tab.",
         )}
         scope={t("Every project on this Host")}
+        feedback={saveFailure("global")}
       >
         <Toggle
           label={t("Review guides")}
           on={global.enabled}
+          disabled={saving}
           onChange={(enabled) => write("global", withChange(global, { enabled }))}
         />
       </Row>
@@ -179,16 +200,19 @@ export function PrGuideSettings() {
         <GuideModelSelect
           label={t("Guide model")}
           value={global.model}
+          disabled={saving}
           onChange={(model) => write("global", withChange(global, { model }))}
         />
       </Row>
       <Row
         label={t("Own settings for {p0}", { p0: projectName(cwd) })}
         description={t("Off: this project follows the settings above.")}
+        feedback={saveFailure("project")}
       >
         <Toggle
           label={t("Own settings for {p0}", { p0: projectName(cwd) })}
           on={own}
+          disabled={saving}
           onChange={(next) => write("project", next ? withChange(global, {}) : null)}
         />
       </Row>
@@ -198,6 +222,7 @@ export function PrGuideSettings() {
             <Toggle
               label={t("Review guides in this project")}
               on={project.enabled}
+              disabled={saving}
               onChange={(enabled) => write("project", withChange(project, { enabled }))}
             />
           </Row>
@@ -205,6 +230,7 @@ export function PrGuideSettings() {
             <GuideModelSelect
               label={t("Guide model in this project")}
               value={project.model}
+              disabled={saving}
               onChange={(model) => write("project", withChange(project, { model }))}
             />
           </Row>
@@ -215,6 +241,7 @@ export function PrGuideSettings() {
             )}
             dependsOn
             stacked
+            feedback={saveFailure("instructions")}
           >
             <div className="flex min-w-0 flex-col gap-2">
               <TextareaField
@@ -231,7 +258,7 @@ export function PrGuideSettings() {
               />
               <div className="flex justify-end">
                 <Button
-                  disabled={!draftDirty}
+                  disabled={!draftDirty || saving}
                   disabledReason={t("Change the instructions first.")}
                   loading={save.isPending && save.variables?.scope === "project"}
                   loadingLabel={t("Saving…")}
@@ -260,21 +287,6 @@ export function PrGuideSettings() {
             </div>
           </Row>
         </>
-      ) : null}
-      {saveError ? (
-        <Row label={t("Review guides")}>
-          <SettingsFeedback
-            state="error"
-            extra={
-              <ErrorDetails
-                title={t("Could not save the review guide settings.")}
-                detail={saveError}
-              />
-            }
-          >
-            {t("Could not save the review guide settings.")}
-          </SettingsFeedback>
-        </Row>
       ) : null}
     </>
   );

@@ -1874,6 +1874,49 @@ it.each(["idle", "delivered"] as const)(
   },
 );
 
+const saveUnreadable = (sessionId: string) =>
+  outboxFixture.entries.set(
+    `bycoda.remote-command.v1:${JSON.stringify([projectKey, "env"])}:bad`,
+    JSON.stringify({
+      v: 2,
+      savedAt: Date.now(),
+      command: { type: "send", commandId: "bad", sessionId, text: "Written last week" },
+    }),
+  );
+
+it("opens a chat while an unreadable request of another chat is saved", async () => {
+  openExistingChat();
+  saveUnreadable("another-session");
+  await renderRemoteProbe();
+  await vi.waitFor(() => expect(remoteOverrides.session?.blocks.length).toBeGreaterThan(0));
+  expect(document.body.textContent).not.toContain("needs recovery");
+  expect(remoteOverrides.sendBlockedReason).toBeUndefined();
+});
+
+it("shows the message of its own unreadable request and opens once that is archived", async () => {
+  openExistingChat();
+  saveUnreadable("host-session");
+  remoteOverrides = {} as RemoteSessionOverrides;
+  await renderRemoteProbe();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Written last week"));
+  expect(remoteOverrides.session).toBeUndefined();
+  const press = async (label: string) => {
+    const button = [...document.body.querySelectorAll("button")].find(
+      (entry) => entry.textContent?.trim() === label,
+    );
+    await act(async () => button?.click());
+    await settle();
+  };
+  await press("Archive reviewed request");
+  // The confirm button ignores a press that follows the first one too fast.
+  await vi.waitFor(async () => {
+    await press("Archive");
+    expect(outboxFixture.entries.size).toBe(0);
+  });
+  await vi.waitFor(() => expect(remoteOverrides.session?.blocks.length).toBeGreaterThan(0));
+  expect(document.body.textContent).not.toContain("needs recovery");
+});
+
 it("releases an idle chat with a legacy unconfirmed send but keeps its text for review", async () => {
   commandStatusSupported = true;
   openExistingChat({ status: "idle", runId: "last-run" });

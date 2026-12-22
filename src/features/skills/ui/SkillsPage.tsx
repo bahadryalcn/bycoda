@@ -530,7 +530,9 @@ export function SkillsPage({
           if (!cancelled)
             setPolicyErrors((current) => ({
               ...current,
-              local: presentRemoteError(error, { explicit: true }),
+              local: t("Could not read skill settings. {p0}", {
+                p0: presentRemoteError(error, { explicit: true }),
+              }),
             }));
         });
     for (const machine of machines) {
@@ -974,6 +976,7 @@ export function SkillsPage({
           {header ? null : filterField}
           <SkillsOverview
             overview={overview}
+            pending={skills === null}
             selected={
               groupView.view === "groups" ? "groups" : filteredMachine ? "machines" : listFilter
             }
@@ -1086,11 +1089,7 @@ export function SkillsPage({
                 kind="filtered"
                 icon={null}
                 description={t("No matching skills")}
-                onReset={() => {
-                  setQuery("");
-                  setListFilter("all");
-                  setGroupFilter("all");
-                }}
+                onReset={() => showAll()}
                 resetLabel={t("Clear filters")}
               />
             ) : skills !== null ? (

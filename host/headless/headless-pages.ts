@@ -1,5 +1,6 @@
-import { realpath } from "node:fs/promises";
-import { isAbsolute, relative } from "node:path";
+import { mkdtemp, readFile, realpath, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
 import { bundledBykitPath, bundledBykitVersion, withBundledBykit } from "../bykit/bykit-path";
@@ -11,6 +12,7 @@ import {
   headlessCloseArgs,
   headlessPageArgs,
   headlessSessionName,
+  headlessShotArgs,
   type HeadlessPageInput,
 } from "./headless-tools";
 
@@ -18,6 +20,8 @@ import {
 export const MIN_BYKIT_VERSION = "0.2.4";
 /** Characters of page output returned to the agent. */
 export const HEADLESS_TEXT_LIMIT = 40_000;
+/** Largest screenshot returned to the agent. */
+export const HEADLESS_IMAGE_LIMIT_BYTES = 4 * 1024 * 1024;
 /** The Host deadline is bykit's own `--timeout` plus this grace. */
 const DEADLINE_GRACE_MS = 15_000;
 /**
@@ -71,7 +75,14 @@ export function watcherSessions(output: string, binary: string, windows: boolean
 
 /** A bykit binary: `file` plus leading `args` (tests run a script through Node). */
 export type BykitCommand = { file: string; args?: string[]; version?: string };
-export type HeadlessResult = { ok: boolean; exitCode: number; text: string; truncated?: true };
+export type HeadlessResult = {
+  ok: boolean;
+  exitCode: number;
+  text: string;
+  truncated?: true;
+  /** Sent to the agent as image content. */
+  frame?: { mimeType: "image/png"; data: string };
+};
 export type HeadlessContext = {
   projectId: string;
   sessionId: string;
@@ -257,8 +268,39 @@ export class HeadlessPages {
       deadlineMs: seconds * 1000 + (this.options.deadlineGraceMs ?? DEADLINE_GRACE_MS),
       what: "headless.page",
     });
+    const page = result(run, "headless.page");
+    if (input.screenshot) await this.addScreenshot(page, command, name, input, context.root);
     if (!(await context.authorized())) throw new Error("Session authority revoked.");
-    return result(run, "headless.page");
+    return page;
+  }
+
+  /** The page call already ran, so a failed capture is a note in its result, not an error. */
+  private async addScreenshot(
+    page: HeadlessResult,
+    command: BykitCommand,
+    session: string,
+    input: HeadlessPageInput,
+    root: string,
+  ) {
+    const folder = await mkdtemp(join(tmpdir(), "bycoda-headless-"));
+    try {
+      const out = join(folder, "page.png");
+      const seconds = input.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS;
+      const run = await this.run(command, headlessShotArgs(session, input, out), root, {
+        deadlineMs: seconds * 1000 + (this.options.deadlineGraceMs ?? DEADLINE_GRACE_MS),
+        what: "headless.page screenshot",
+      });
+      if (run.exitCode !== 0) throw new Error(run.stderr || run.stdout || "bykit failed");
+      if ((await stat(out)).size > HEADLESS_IMAGE_LIMIT_BYTES)
+        throw new Error("the picture is over 4 MB; use a smaller size");
+      page.frame = { mimeType: "image/png", data: (await readFile(out)).toString("base64") };
+    } catch (error) {
+      if (this.closed) throw error;
+      const reason = error instanceof Error ? error.message : String(error);
+      page.text += `\n[no screenshot: ${truncateGraphemes(reason, 500)}]`;
+    } finally {
+      await rm(folder, { recursive: true, force: true }).catch(() => undefined);
+    }
   }
 
   async close(input: { label?: string }, context: HeadlessContext): Promise<HeadlessResult> {

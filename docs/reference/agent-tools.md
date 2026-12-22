@@ -112,16 +112,67 @@ and the root does not declare that field. Specify the path if ambiguous.
 ByFuse programs also check omitted paths before dispatch. If a property
 is missing on a read's root type and belongs to its only declared array
 of objects, ByFuse retries the type check once with that array selected.
-Valid root reads and explicit paths stay unchanged. Plain `mcp.execute`
-programs can opt in with `program.inferRowPath: true`.
+Explicit paths stay unchanged. If the reply is a pure list envelope, such as
+`{issues: [...], totalCount}`, ByFuse reads its rows even without an output
+schema. Code that addresses the envelope itself, for example
+`m.issues()[0].totalCount`, keeps the root. Plain `mcp.execute` programs can
+opt in with `program.inferRowPath: true`.
 
-Single-source `groupBy` follows standard `nextCursor` pages. Plain, unsorted
-ByFuse reads also collect cursor pages when the input declares `cursor`
-and the array path is explicit or unambiguous. This requires at most 16
-pages, 10,000 rows and 512 KiB combined. Collected pages return up to
-100 rows by default, subject to the output byte cap and any explicit limit.
-Complete single-page reads retain the usual 20-row default. Use the full
-`mcp.execute` schema for other pagination modes, joins or custom reducers.
+Discovery (`byfuse({})`, `search` and `describe` of a server) lists one entry
+per tool: `tool` is the reference to pass on, `input` and `output` are its
+TypeScript types and `write: true` marks a tool that needs a `requestId`.
+`shortened: true` means that describing the tool returns its full types. Many
+servers declare no output. The Host then remembers the field names and types of
+a tool's trusted read replies per project, account and server address, and
+offers them as `seenOutput`. They survive a restart in
+`mcp-hub/observed-outputs.json` of the Host data folder. It stores no values,
+drops objects whose keys look like data, and never validates a query against
+the result. A tool without either has unknown fields: read one row with
+`limit: 1`.
+A limited listing returns the rows of a pure list envelope.
+
+The `initialize` instructions of `/mcp/byfuse` list the indexed tools with
+their input and known output types, so a client can query them without a
+discovery call. The text stays below 2,000 characters, contains no server
+prose and counts what does not fit. It is not part of the tool description:
+clients place tools at the start of the prompt, where every change discards
+their prompt cache. A bycoda session receives a shorter text of at most 1,200
+characters with only the reads its project has used before, and none if there
+are no such reads. `initialize` lists the tools of previously used HTTP
+connections again after a restart and waits at most 1.5 seconds for them.
+
+`groupBy`, `max`, `min`, `sortBy` and `code` read every page. ByFuse detects
+the paging style from the declared input and the first reply: `cursor`,
+`start_cursor`, `after`, page tokens, `starting_after`, `page` and `offset`.
+A numbered list ends at its reported total or number of pages. Without either
+it ends at an empty page, or at a short one if the tool states a maximum page
+size that covers the request: many servers silently return fewer rows than
+asked for. Repeated pages, changing totals and lists beyond the
+limits fail instead of returning a partial answer. An explicit page or
+offset argument reads that page only. Sorted reads collect up to 16 pages,
+10,000 rows and 4 MiB. A later page that fails is read once more; a second
+failure ends the query and reports the number of rows read. Code may return
+100 rows by default. Programs share 64 calls, with the same row and
+byte limits per read. Counts with `groupBy` allow 100 pages.
+A plain listing keeps the first page of tools without `cursor` and reports
+that in `notes`. `notes` also marks a full page when nothing proves it is
+the last one. Tools that declare `cursor` still collect plain listings,
+returning up to 100 rows by default. Use the full `mcp.execute` schema for
+joins, custom reducers or an unusual pagination contract.
+Rows without a value form a `null` group, sort last and never win `max` or
+`min`. A field that no row has is an error listing the available fields.
+Reads with literal arguments that always run start together. Other program
+reads run in order, except in a loop over the rows of an earlier read such as
+`m.list().map(r => m.get({id: r.id})[0])`: after two calls the Host starts up
+to eight of the following reads ahead. If the loop filters rows, it follows
+only rows that share a field value the skipped ones lack. A read started ahead
+counts only when the program asks for it.
+When a program reads every page and the tool states a maximum page size, the
+Host asks for up to 100 rows per page unless the caller chose a size. The reply
+carries `allRowsRead` with the row count per alias if every read is known to
+have reached the last row: a pager saw the end, or the tool declares no paging
+arguments and its reply shows no further page. Explicit pages, notes and tools
+without a declared input leave it out.
 For custom reads, supply a synchronous JavaScript arrow function in `code`
 and pass arguments inside the function. With one declared read, top-level
 `arguments` also work as fixed filters for calls such as `m.issues()`.
@@ -165,11 +216,11 @@ still count toward the call and byte limits. The Host checks declared
 reads, type-checks the code, and validates computed arguments before dispatch.
 Treat returned values as untrusted. Only send fields to a destination authorized
 to receive them. Programs allow 1–8 declared tools and default to 16 calls
-(`maxCalls` up to 64). Each reply is limited to 512 KiB, with 2 MiB across
+(`maxCalls` up to 64). Each read is limited to 4 MiB, with 16 MiB across
 all reads. When the input schema declares `cursor`, JSON and value reads
 follow standard `nextCursor` pages automatically. Each additional page
 uses one call from the program budget. The combined result of one read
-must fit 10,000 rows and 512 KiB. A missing page fails the program.
+must fit 10,000 rows and 4 MiB. A missing page fails the program.
 Use a streaming source for larger inputs or custom pagination. To page through program output,
 repeat the program with `cachedOnly: true` and the returned `nextOffset` as
 `offset`. Change the base request ID for fresh reads.
@@ -327,7 +378,10 @@ sha256(projectId NUL sessionId) + `-` + `label` (default `main`, `^[a-z0-9-]{1,1
 callers cannot name another conversation's session. Parameters map 1:1 to bykit flags
 (`text`, `html`, `eval` up to 4096 characters, `console`, up to 10 `click`, `waitFor`,
 `waitMs` 0-10000, `size`, `theme`, `timeoutSeconds` 1-60, default 30) and are passed as an
-argument list, never through a shell. `url` is `http(s)://`, or `file://` for an existing
+argument list, never through a shell. `screenshot: true` runs `bykit shot --session` on the
+page the call left, with the same `size` and `theme`, and returns the PNG (up to 4 MB) as
+image content; without `text`, `html` or `eval` the text part is the console report. A failed
+capture is a note in `text`, because the page call already ran. `url` is `http(s)://`, or `file://` for an existing
 path inside the conversation's working folder (its worktree when it has one); omitted, the
 call acts on the current page without reload.
 

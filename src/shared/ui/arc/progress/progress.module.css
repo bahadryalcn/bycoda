@@ -109,7 +109,7 @@
   color: var(--progress-ink, var(--ui-tone-accent-on-solid));
 }
 .progress[data-compact] .track {
-  block-size: 4px;
+  block-size: var(--progress-track-size, 4px);
   border: 0;
 }
 /* Unknown amount: a short segment that moves, never a bar that looks full or half done.
@@ -127,10 +127,14 @@
     /* A loading loop, not a state change: one sweep per pulse period (the 160ms transition
        duration made the segment flicker across the track). */
     animation: progress-wait var(--motion-pulse-duration, 1.8s)
-      var(--motion-step-progress, ease-in-out) 12;
+      var(--motion-step-progress, ease-in-out) infinite;
   }
   :global(html[data-decorative-motion="off"]:not([data-refresh-limited="on"])) .unknown {
     animation: none;
+  }
+  /* A hidden window holds the frame, as the Spinner does. */
+  :global(html[data-window-visible="off"]) .unknown {
+    animation-play-state: paused;
   }
 }
 @keyframes progress-wait {

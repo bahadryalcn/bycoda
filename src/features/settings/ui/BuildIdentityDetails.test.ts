@@ -62,3 +62,17 @@ it("separates a failed native read from an absent stamp and retries", async () =
   expect(container.textContent).toContain("native-build");
   expect(container.textContent).not.toContain("could not be read");
 });
+
+it("does not call the native stamp unknown while it is still being read", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  mock.native = new Promise(() => {});
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  await act(async () => root.render(createElement(BuildIdentityDetails)));
+  cleanup = () => {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+  };
+  expect(container.textContent).toContain("Loading…");
+  expect(container.textContent).not.toContain("Unknown");
+});

@@ -24,7 +24,7 @@ Owns OS permission presentation under `src/features/permissions/`, the typed pla
 
 - Opening a page only reads status. Only owner clicks can request access.
 - Unknown and failed reads never imply access. Clear stale grants after failures.
-- Helper permissions belong to its own process; app grants do not establish helper grants.
+- Helper permissions are a separate fact; app grants do not establish helper grants. On macOS the Host uses the app's grants because the app starts it: directly in app mode, or in service mode through `host/service/macos-launch.sh` and `src-tauri/src/host_lifecycle/service_launcher.rs`. A Host without a supporting app keeps its own grants.
 - Every `usePermissionStatus` consumer shares one report store (`hooks/permissionStatusStore.ts`): one focus listener, focus reads join a current read, and only an explicit `refresh` always reads again.
 - macOS Screen Recording and Full Disk Access reach a running app only after a restart. Entry `detail: "restart-required"` means the OS switch is on but this process lacks it; the UI offers a restart, never "allowed".
 - Poll only while a setup dialog is open.

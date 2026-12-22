@@ -23,6 +23,7 @@ import { CopyButton } from "../../../shared/ui/CopyButton";
 import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
 import { Segmented, Toggle } from "../../../shared/ui/settings";
 import styles from "./SkillsPage.module.css";
+import { skillSourceLabel } from "./skillSourceLabel";
 export function SkillInspector({
   previewId,
   previewSkill,
@@ -160,7 +161,7 @@ export function SkillInspector({
             <div className={styles.meta}>
               <DescriptionList size="sm" columns={2} className="w-full min-w-0">
                 <DescriptionItem term={t("Source")} truncate>
-                  {previewSkill.source} ·{" "}
+                  {skillSourceLabel(previewSkill.source)} ·{" "}
                   {previewSkill.scope === "user"
                     ? t("All projects")
                     : previewSkill.scope === "builtin"

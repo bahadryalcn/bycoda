@@ -24,6 +24,7 @@ import {
   FILE_GONE_MESSAGE,
   transcriptNamesPath,
   MAX_REMOTE_ATTACHMENT_BYTES,
+  MAX_REMOTE_FILE_BYTES,
   MAX_REMOTE_PREVIEW_BYTES,
   parseRemoteAttachments,
   collectAttachmentGarbage,
@@ -244,11 +245,15 @@ it("reads a desktop attachment from its recorded path when the store holds no co
     readAttachmentChunk(store, { sessionId: "owner", id: relative.id, offset: 0 }),
   ).rejects.toThrow(ATTACHMENT_MISSING_MESSAGE);
 });
-it.each(["demo.gif", "demo.mp4"])("reads large named media in bounded chunks: %s", async (name) => {
+it.each([
+  ["demo.gif", 32],
+  ["demo.mp4", 600],
+  ["backup.zip", 600],
+])("reads large named files in bounded chunks: %s", async (name, megabytes) => {
   const { store, directory } = fixture();
   const path = join(directory, name);
   writeFileSync(path, "GIF89a");
-  const size = 32 * 1024 * 1024;
+  const size = megabytes * 1024 * 1024;
   truncateSync(path, size);
   vi.spyOn(store, "session").mockReturnValue({
     session: { blocks: [{ id: "a", role: "assistant", text: path }] },
@@ -259,7 +264,7 @@ it.each(["demo.gif", "demo.mp4"])("reads large named media in bounded chunks: %s
     await expect(
       readAttachmentChunk(store, { ...input, imagePreview: true }),
     ).resolves.toMatchObject({ size, mimeType: "image/gif" });
-  truncateSync(path, MAX_REMOTE_ATTACHMENT_BYTES + 1);
+  truncateSync(path, MAX_REMOTE_FILE_BYTES + 1);
   await expect(readAttachmentChunk(store, input)).rejects.toThrow("too large");
 });
 
@@ -398,6 +403,60 @@ it("matches a named Windows path whatever its separators", () => {
     { id: "p", role: "assistant", text: "Saved under /backup/g/Users/me/Temp/benchmark.md." },
   ] as never;
   expect(transcriptNamesPath(msysPrefix, "G:/Users/me/Temp/benchmark.md")).toBe(false);
+});
+it("matches a file URL and a partly encoded link to the same file", () => {
+  const name = "Şükrü Işık - Gerekçeli İtiraz (2)_v1.editor.pdf";
+  const spaces = name.replaceAll(" ", "%20");
+  const block = (text: string) => [{ id: "a", role: "assistant", text }] as never;
+  for (const root of ["/Users/me/Desktop", "C:/Users/me/Desktop"]) {
+    const url = root.startsWith("/") ? `file://${root}` : `file:///${root}`;
+    const full = encodeURI(name);
+    const lowerHex = full.replace(/%../g, (escape) => escape.toLowerCase());
+    for (const written of [name, spaces, full, lowerHex]) {
+      expect(transcriptNamesPath(block(`[belge](${url}/${written})`), `${root}/${name}`)).toBe(
+        true,
+      );
+      expect(transcriptNamesPath(block(`[belge](${root}/${written})`), `${root}/${name}`)).toBe(
+        true,
+      );
+    }
+    const parens = spaces.replace("(", "%28").replace(")", "%29");
+    expect(transcriptNamesPath(block(`[belge](${url}/${parens})`), `${root}/${name}`)).toBe(true);
+  }
+  expect(
+    transcriptNamesPath(block("[a](file://localhost/Users/me/a.pdf)"), "/Users/me/a.pdf"),
+  ).toBe(true);
+  // The whole-name rule holds for encoded text and file URLs too.
+  const other = block("[a](file:///home/me/a%20b.pdf%20old) and file:///backup/etc/shadow");
+  expect(transcriptNamesPath(other, "/home/me/a b.pdf")).toBe(false);
+  expect(transcriptNamesPath(other, "/home/me/a")).toBe(false);
+  expect(transcriptNamesPath(other, "/etc/shadow")).toBe(false);
+});
+it("opens an encoded plain path when no file has that literal name", async () => {
+  const { store, directory } = fixture();
+  const folder = directory.replace(/\\/g, "/");
+  const encoded = `${folder}/Şükrü%20Işık.pdf`;
+  writeFileSync(join(directory, "Şükrü Işık.pdf"), "decoded");
+  const escaped = `${folder}/sub/%2e%2e/%2e%2e/secret.pdf`;
+  vi.spyOn(store, "session").mockReturnValue({
+    session: {
+      blocks: [{ id: "a", role: "assistant", text: `[belge](${encoded}) [b](${escaped})` }],
+    },
+  } as unknown as ReturnType<HostStore["session"]>);
+  const read = (path: string) =>
+    readAttachmentChunk(store, { sessionId: "owner", path, offset: 0 });
+  // `servedPath` stays absent: clients read it as "opened from the main project".
+  await expect(read(encoded)).resolves.toEqual({
+    data: Buffer.from("decoded").toString("base64"),
+    offset: 7,
+    size: 7,
+  });
+  await expect(read(escaped)).rejects.toThrow(FILE_GONE_MESSAGE);
+  // A file whose real name contains the escape still wins.
+  writeFileSync(join(directory, "Şükrü%20Işık.pdf"), "literal");
+  await expect(read(encoded)).resolves.toMatchObject({
+    data: Buffer.from("literal").toString("base64"),
+  });
 });
 it("reads a Windows referenced file even when the client sends a leading-slash drive path", async () => {
   if (process.platform !== "win32") return;

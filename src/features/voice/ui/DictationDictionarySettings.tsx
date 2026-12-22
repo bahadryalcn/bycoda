@@ -5,6 +5,7 @@ import { useDictionaryDraft } from "../model/voiceSettingsDrafts";
 import { loadVoiceSettings, normalizeVoiceSettings } from "../model/voiceSettings";
 import { t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
+import { useConfirm } from "../../../shared/ui/ConfirmDialog";
 import { ContinuousList } from "../../../shared/ui/ContinuousList";
 import { Pencil, Trash2 } from "../../../shared/ui/icons";
 import { EmptyState } from "../../../shared/ui/EmptyState";
@@ -61,6 +62,7 @@ export function DictationDictionarySettings({
     useDictionaryDraft();
   const [removeError, setRemoveError] = useState(false);
   const [saveError, setSaveError] = useState(false);
+  const { confirm, dialog } = useConfirm();
   const entries = settings.dictationDictionary;
   const rows = rowIdentities(entries);
   const editingIndex = typeof editing === "number" ? editing : null;
@@ -109,6 +111,29 @@ export function DictationDictionarySettings({
       setSaveError(true);
     }
   };
+  const remove = async (entry: Entry, index: number) => {
+    const confirmed = await confirm({
+      title: t("Remove {p0}?", { p0: entry.term }),
+      message: t("The term and its spoken aliases are removed from the dictionary."),
+      confirmLabel: t("Remove"),
+      danger: true,
+    });
+    if (!confirmed) return;
+    // The list may have changed while the question was open, so find the entry again.
+    const current = loadVoiceSettings().dictationDictionary;
+    const same = (other: Entry) => JSON.stringify(other) === JSON.stringify(entry);
+    const target = current[index] && same(current[index]) ? index : current.findIndex(same);
+    const dictationDictionary = current.filter((_, item) => item !== target);
+    try {
+      change({ dictationDictionary });
+      setRemoveError(
+        JSON.stringify(loadVoiceSettings().dictationDictionary) !==
+          JSON.stringify(dictationDictionary),
+      );
+    } catch {
+      setRemoveError(true);
+    }
+  };
   const fullReason = t("The dictionary is full at {p0} terms. Remove a term to add another.", {
     p0: String(DICTIONARY_LIMIT),
   });
@@ -153,6 +178,7 @@ export function DictationDictionarySettings({
         ) : undefined
       }
     >
+      {dialog}
       {editing !== null ? (
         <Row label={editing === "new" ? t("New term") : t("Edit term")} stacked>
           <div className="flex min-w-0 flex-col gap-3">
@@ -282,18 +308,7 @@ export function DictationDictionarySettings({
                   disabled={editing !== null}
                   disabledReason={t("Save or cancel the term you are editing first.")}
                   label={t("Remove {p0}", { p0: entry.term })}
-                  onClick={() => {
-                    const dictationDictionary = entries.filter((_, item) => item !== index);
-                    try {
-                      change({ dictationDictionary });
-                      setRemoveError(
-                        JSON.stringify(loadVoiceSettings().dictationDictionary) !==
-                          JSON.stringify(dictationDictionary),
-                      );
-                    } catch {
-                      setRemoveError(true);
-                    }
-                  }}
+                  onClick={() => void remove(entry, index)}
                 >
                   <Trash2 className="icon-sm" />
                 </Button>

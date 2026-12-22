@@ -156,7 +156,6 @@ describe("environment logical runtime", () => {
       },
     ],
     ["files.write", { projectId: "p", path: "file", expected: "before", content: "after" }],
-    ["devServers.bridgeRead", { projectId: "p", streamId: "bridge" }],
   ] as const)(
     "keeps submitted %s delivery unknown after local cancellation without stopping or replaying it",
     async (method, params) => {

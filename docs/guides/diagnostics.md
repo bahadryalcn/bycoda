@@ -31,8 +31,12 @@ installer or stop an active session merely to diagnose it.
 ## macOS permissions
 
 macOS assigns permissions to the app or process responsible for the request.
-Terminals and agent tools launched by bycoda can use its grants. A separately
-launched Host or helper can have its own grants. Manage permissions in
+Terminals and agent tools launched by bycoda can use its grants. The background
+Host also uses bycoda's grants, so voice and agents need no second grant. The app
+can be in any folder; after moving it, open it once. Don't run it from the disk
+image, because that copy disappears when the image is ejected. A Host installed
+without the app, or started another way, has its own grants, usually listed as
+`node`. Manage permissions in
 **System Settings > Privacy & Security**.
 
 - **Microphone**: voice and dictation. Turn on bycoda, then start voice again.
@@ -40,8 +44,8 @@ launched Host or helper can have its own grants. Manage permissions in
   bycoda and restart it; macOS applies this grant only to a new launch. Without
   it a capture is blank or only the wallpaper. The error offers an
   **Open Privacy Settings** button.
-- **Accessibility**: desktop control. Enable the app or desktop-control helper
-  named by macOS.
+- **Accessibility**: desktop control. Turn on bycoda. If macOS names another
+  process, the Host runs without the app; see above.
 - **Files & Folders** and **Full Disk Access**: projects in Desktop, Documents,
   Downloads, removable or network volumes. Prefer **Files & Folders** for a
   specific location. Grant **Full Disk Access** when the workflow needs broader

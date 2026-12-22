@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { sharedBrowserUrl, sharedBrowserViewport } from "../browser/shared-browser";
 import { RetiredRequestFence } from "../storage/request-fence";
-import { isDesktopRelayPreDeliveryError } from "./conversation-desktop-relay";
+import { isDesktopRelayOutcomeKnown } from "./conversation-desktop-relay";
 
 const RECEIPT_TTL = 10 * 60 * 1000;
 type PreviewReceipt = {
@@ -282,8 +282,8 @@ export class ConversationPreviewWorkflow {
       return "Next: inspect browser.status before retrying or claiming control.";
     };
     let claimDenied = false;
-    let presentationAttempted = false;
-    let presentationRefusedBeforeDelivery = false;
+    // False only while the desktop may still act on a request it never answered.
+    let presentationKnown = true;
     const isSettleable = () => {
       const executionKnown =
         result.execution.state === "succeeded" ||
@@ -291,11 +291,6 @@ export class ConversationPreviewWorkflow {
           (result.execution.stage === "status" ||
             result.execution.stage === "frame" ||
             claimDenied));
-      const presentationKnown =
-        result.presentation.state === "mounted" ||
-        result.presentation.state === "not-requested" ||
-        !presentationAttempted ||
-        presentationRefusedBeforeDelivery;
       return executionKnown && presentationKnown;
     };
     const call = async (
@@ -375,7 +370,6 @@ export class ConversationPreviewWorkflow {
       }
     }
     if (input.show !== false) {
-      presentationAttempted = true;
       try {
         await ports.authorize();
         const panel = visibleBrowserPanel(await ports.present());
@@ -386,7 +380,7 @@ export class ConversationPreviewWorkflow {
               error: "The project Host browser panel is not visible in this conversation.",
             };
       } catch (error) {
-        if (isDesktopRelayPreDeliveryError(error)) presentationRefusedBeforeDelivery = true;
+        presentationKnown = isDesktopRelayOutcomeKnown(error);
         result.presentation = {
           state: "unavailable",
           error:

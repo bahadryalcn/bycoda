@@ -163,3 +163,39 @@ it("bounds admission while stdout is backpressured and drains every queued respo
     await running;
   }
 });
+
+it("overlaps ByFuse read plans but keeps a plain call as a barrier", async () => {
+  const held = gate(),
+    input = new PassThrough(),
+    result = sink();
+  const started: number[] = [];
+  const fetcher = vi.fn(async (_url, options) => {
+    const { id } = JSON.parse(String(options?.body));
+    started.push(id);
+    if (id <= 3) await held.promise;
+    return Response.json({ id, result: {} });
+  }) as unknown as typeof fetch;
+  const running = runMcpProxy("byfuse", input, result.output, env, fetcher);
+  const byfuse = (id: number, args: unknown) =>
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id,
+      method: "tools/call",
+      params: { name: "byfuse", arguments: args },
+    }) + "\n";
+  input.end(
+    byfuse(1, { reads: { a: "s/t" } }) +
+      byfuse(2, { call: "s/t", groupBy: "kind" }) +
+      byfuse(3, { resource: "s/file:///a" }) +
+      byfuse(4, { call: "s/write", arguments: {} }) +
+      byfuse(5, { reads: { a: "s/t" } }),
+  );
+  try {
+    for (let index = 0; index < 4; index++) await turn();
+    expect(started).toEqual([1, 2, 3]);
+  } finally {
+    held.release();
+    await running;
+  }
+  expect(started).toEqual([1, 2, 3, 4, 5]);
+});

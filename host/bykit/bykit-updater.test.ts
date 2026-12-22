@@ -350,6 +350,15 @@ describe("BykitUpdater", () => {
     expect(unknown.status).toBe("unknown");
     expect(unknown.error).toContain("HTTP 429");
     expect(updater.status().updateError).toContain("HTTP 429");
+    expect(updater.status().updateErrorOperation).toBe("check");
+
+    // The same failure from an install is reported as an install failure.
+    await expect(updater.installUpdate()).rejects.toThrow("HTTP 429");
+    expect(updater.status().updateErrorOperation).toBe("install");
+
+    failNext = false;
+    await updater.checkAvailable();
+    expect(updater.status()).toMatchObject({ updateError: null, updateErrorOperation: null });
   });
 
   it("deduplicates concurrent installUpdate calls and honors readAutoUpdate on scheduled checks", async () => {

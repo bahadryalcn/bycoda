@@ -1,6 +1,6 @@
 // Packaged as host.mjs beside the full bycoda-host.mjs bundle. Keep provider
 // helpers and the full host in the same directory so their relative paths hold.
-import { delimiter, dirname } from "node:path";
+import { withHostRuntimeLast } from "./execution/runtime-path";
 
 const command = process.argv[2];
 
@@ -11,7 +11,7 @@ async function entry() {
       command,
     )
   )
-    process.env.PATH = [dirname(process.execPath), process.env.PATH ?? ""].join(delimiter);
+    process.env.PATH = withHostRuntimeLast();
   if (command === "conversation-mcp") {
     const { runMcpProxy } = await import("./mcp/mcp-proxy");
     await runMcpProxy("conversation");

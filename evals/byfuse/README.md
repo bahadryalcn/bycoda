@@ -145,3 +145,61 @@ expected object, either directly or as its single complete output row.
 This diagnostic uses only the local fixture and never changes the prompt or
 tool response. Equivalent answers in other formats may go undetected. Older
 reports have no such measurement.
+
+## Gateway suite v5
+
+Suites v1 and v2 call the plan engine directly with typed fixtures and an
+extra list of reads in the tool description. This suite measures what a client
+receives: a real Host with its own data folder, the `/mcp/byfuse` route and
+loopback MCP servers that declare no output schema. The servers page by number,
+row ID, offset and cursor. The prompt names no tool or field.
+
+```powershell
+pnpm exec vp test run --config evals/byfuse/gateway.config.mjs
+```
+
+The default run sends one fixed query per task and uses no model. Set
+`GATEWAY_ROUNDS` to compare direct MCP, Code Mode and ByFuse with Sonnet 5.5.
+`GATEWAY_ONLY=join,keyset` and `GATEWAY_MODES=byfuse` narrow a run.
+`GATEWAY_RESUME=<report.json>` continues an interrupted series.
+`GATEWAY_LATENCY_MS=150` delays every upstream tool call by the same time for
+every method. `GATEWAY_MODES=session,session-plain` measures a bycoda session
+with and without its list of used reads, in projects that used their servers
+before. Run it apart from `byfuse`, whose round 0 needs an untouched Host.
+Score one series with `node evals/byfuse/score-gateway.mjs <report.json> ...`.
+Tasks can run in parallel parts, and a later report replaces the runs it
+repeats. Each series starts a fresh Host, so round 0 measures ByFuse before it
+has seen any reply. Later rounds use the learned output fields.
+
+Result of 2026-12-22, three rounds of 15 tasks with 150 ms per upstream call:
+
+| Method                   | Exact answers | Median time | Median input tokens |
+| ------------------------ | ------------- | ----------- | ------------------- |
+| Direct MCP               | 42/45         | 11.1 s      | 55,424              |
+| Code Mode                | 41/45         | 10.0 s      | 54,288              |
+| ByFuse                   | 45/45         | 7.8 s       | 46,905              |
+| ByFuse, round 0          | 15/15         | 10.9 s      | 62,943              |
+| ByFuse, rounds 1-2       | 30/30         | 7.0 s       | 46,600              |
+| Session without the list | 45/45         | 8.4 s       | 48,605              |
+| Session with the list    | 45/45         | 7.4 s       | 32,678              |
+
+- All methods ran in one series, in eight parallel parts. `broken` was then
+  measured again for every method: a larger first page failed there, and ByFuse
+  now falls back to the default size.
+- ByFuse was faster than Code Mode in 11 of 15 tasks by median. It was slower
+  in `keyset`, `optional`, `nested` and `revenue`. Before it has seen a reply
+  (round 0), it is slower than Code Mode overall.
+- The series before it (ByFuse 10.1 s, session with the list 9.5 s) showed that
+  models repeat a query to prove that no page is missing, and that small default
+  pages cost round trips. `allRowsRead` and full pages address that.
+- Many tasks shaped these changes, so the suite rather tests for regressions
+  than for unseen work. Only `tickets` and `logs` still count as held out.
+- One Code Mode failure had the right answer with extra text, the others are the
+  task with 45 tools, probably because the client shortens its generated
+  description. The same strict check applied to every method.
+- Do not compare cost between methods here. Direct MCP and Code Mode have other
+  tool definitions in every task, so switching tasks discards their prompt
+  cache, while the ByFuse definition never changes. ByFuse cost $0.72 for its
+  45 runs.
+- Three rounds do not show significance, and synthetic servers do not replace a
+  trial with real accounts.

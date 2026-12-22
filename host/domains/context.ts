@@ -1,5 +1,4 @@
 import type { NativeDeviceOwnerPorts, DeviceResultAuthority } from "./native-devices/ports";
-import type { DevServersBridgeResult } from "../../src/shared/model/host-contracts/dev-servers";
 import type { NativeWorkspaceOwnerScope } from "./native-workspaces/ports";
 import type { NativeServiceOwnerPorts } from "./native-services/ports";
 import type { NativeDeliveryOwnerPorts } from "./native-delivery/ports";
@@ -91,11 +90,6 @@ export interface HostDomainContext {
   exposeQueueAttachments?(ids: string[], params: Record<string, unknown>): Promise<void>;
   /** Existing workspace-owner capability, bound to this authenticated request. */
   retargetTask?(id: string, workspace: unknown, autoMerge: unknown): Promise<unknown>;
-  devServerAccess?(
-    method: `devServers.${"bridgeCheck" | "bridgeOpen" | "bridgeRead" | "bridgeWrite" | "bridgeClose"}`,
-    params: Record<string, unknown>,
-    authorize: () => Promise<void>,
-  ): Promise<DevServersBridgeResult>;
 }
 
 export async function assertDomainAuthority(context: HostDomainContext): Promise<void> {

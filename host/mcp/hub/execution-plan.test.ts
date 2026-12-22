@@ -49,9 +49,12 @@ it("resolves one declared row array for ranked reads and paged counts without ch
       properties: { ...outputSchema.properties, others: outputSchema.properties.items },
     },
   });
-  await expect(executePlan(plan, ambiguous, async () => result([{ x: 2 }]))).rejects.toThrow(
-    "Stream path",
-  );
+  await expect(
+    executePlan(plan, ambiguous, async () => ({
+      ...result([]),
+      structuredContent: { items: [{ x: 2 }], others: [{ x: 3 }] },
+    })),
+  ).rejects.toThrow("Stream path");
   const root = async () => ({
     outputSchema: {
       ...outputSchema,
@@ -117,7 +120,7 @@ it("returns a scalar reduction as one value row", async () => {
 
 it.each([
   ["rows => {while(true) {}}", /time limit/],
-  ["rows => [42]", /TypeScript TS/],
+  ["rows => [[42]]", /scalars or object rows/],
   ["rows => [{big:'x'.repeat(600000)}]", /512 KiB/],
   ["rows => [{big:'x'.repeat(30000000)}]", /failed/],
   ["rows => [{value: process.env}]", /TypeScript TS/],

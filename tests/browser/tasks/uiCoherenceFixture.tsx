@@ -1,7 +1,7 @@
 import { EpicCard } from "../../../src/features/tasks/ui/EpicCard";
 import type { BoardEpic } from "../../../src/features/tasks/model/epicClient";
 import { Group, Row } from "../../../src/shared/ui/settings";
-import { MachineRow } from "../../../src/features/connections/ui/MachineRow";
+import { MachineRoutesLine } from "../../../src/features/connections/ui/MachineRoutesLine";
 import { Button } from "../../../src/shared/ui/Button";
 import { SegmentedControl } from "../../../src/shared/ui/SegmentedControl";
 import { Text } from "../../../src/shared/ui/Text";
@@ -77,22 +77,7 @@ export function UiCoherenceFixture() {
           onDelete={ignore}
           onSessions={ignore}
         />
-        <MachineRow
-          machine={machine}
-          machines={[machine]}
-          probed="offline"
-          needsUpdate={false}
-          showDetails
-          editing={false}
-          busy={false}
-          revoking={false}
-          menuOpen={false}
-          onUpdateHost={ignore}
-          onReconnect={ignore}
-          onToggleMenu={ignore}
-          onToggleDetails={ignore}
-          onSyncNow={ignore}
-        />
+        <MachineRoutesLine machine={machine} onEditAddress={ignore} busy={false} />
       </div>
       <div className="coherence-fixture-switch">
         <SegmentedControl

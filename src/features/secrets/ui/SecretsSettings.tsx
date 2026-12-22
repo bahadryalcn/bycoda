@@ -72,11 +72,12 @@ function OwnerSecretsInventory({ hostId, scope }: { hostId: string; scope: Setti
   const lock = useLockSnapshot();
   const { confirm, dialog } = useConfirm();
   const machine = scope.selected;
-  const hiddenByUnresolvedProjects =
+  // A failed project read leaves some secrets unnamed; under a lock they stay concealed.
+  const unresolvedProjects =
     state.status === "ready" &&
     state.projectsFailed &&
-    lock.lockedGroupIds.size > 0 &&
     state.secrets.some((secret) => !state.projectPaths.has(secret.projectId));
+  const hiddenByUnresolvedProjects = unresolvedProjects && lock.lockedGroupIds.size > 0;
   const groups = useMemo(() => {
     if (state.status !== "ready") return [];
     const removed = new Set(removedRefs);
@@ -102,12 +103,19 @@ function OwnerSecretsInventory({ hostId, scope }: { hostId: string; scope: Setti
 
   const remove = async (secret: OwnerSecret, project: string, projectCwd: string | undefined) => {
     if (isSecretConcealed(getGroupLockView().lock, machine, projectCwd)) return;
+    const values = { p0: secret.name, p1: project };
     const removed = await confirm({
       title: t("Remove secret?"),
-      message: t(
-        "{p0} is deleted from this device and agents in {p1} can no longer use it. Agents can ask for it again.",
-        { p0: secret.name, p1: project },
-      ),
+      message:
+        machine && !machine.localHost
+          ? t(
+              "{p0} is deleted from {p2} and agents in {p1} can no longer use it. Agents can ask for it again.",
+              { ...values, p2: machine.name },
+            )
+          : t(
+              "{p0} is deleted from this device and agents in {p1} can no longer use it. Agents can ask for it again.",
+              values,
+            ),
       confirmLabel: t("Remove"),
       pendingLabel: t("Removing…"),
       onConfirm: async () => {
@@ -142,12 +150,14 @@ function OwnerSecretsInventory({ hostId, scope }: { hostId: string; scope: Setti
   const now = state.loadedAt;
   return (
     <div className="settings-topics">
-      {hiddenByUnresolvedProjects ? (
+      {unresolvedProjects ? (
         <SettingsFeedback
           state="warning"
           action={{ label: t("Retry"), pending: reloading, onClick: reload }}
         >
-          {t("Could not load saved secrets.")}
+          {hiddenByUnresolvedProjects
+            ? t("Could not load project details, so some secrets are not shown.")
+            : t("Could not load project details. Projects are listed by ID.")}
         </SettingsFeedback>
       ) : null}
       {groups.length === 0 ? (

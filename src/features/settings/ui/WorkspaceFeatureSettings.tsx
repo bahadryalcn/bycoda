@@ -53,7 +53,7 @@ export function WorkspaceToolsHelp() {
     <InfoPopover label={t("About workspace tools")} width={340}>
       <p>
         {t(
-          "Controls navigation visibility. Hiding this tool does not stop work or change permissions.",
+          "Controls navigation visibility. Hiding a tool does not stop work or change permissions.",
         )}
       </p>
     </InfoPopover>

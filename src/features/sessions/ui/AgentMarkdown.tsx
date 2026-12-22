@@ -14,8 +14,10 @@ import { CopyButton } from "../../../shared/ui/CopyButton";
 import { useLocale, useT } from "../../../shared/i18n";
 import { noteImageForDisplay, peekNoteImagePath } from "../../notes/notes";
 import {
+  isRemoteServerLink,
   openWorkspaceUrl,
   useDevelopmentLinkMachine,
+  ServerLinkMenu,
 } from "../../connections/public/workspaceUrls";
 import { TranscriptSessionId } from "./TranscriptSessionId";
 import { ChatIntegrationOpenContext } from "./ChatIntegrationOpenContext";
@@ -368,6 +370,8 @@ function MarkdownLink({
   const resolveFile = useWorkspaceFileResolver();
   const [linkError, setLinkError] = useState<string>();
   const file = href ? resolveFile(href, cwd) : undefined;
+  const [serverMenu, setServerMenu] = useState<{ x: number; y: number }>();
+  const serverLink = !file && !!href && isRemoteServerLink(cwd, href);
   const label = textContent(children);
   const fileLeaf = file ? leafName(file.path) : "";
   const fileSlash = !!file && /[\\/]$/.test(file.path);
@@ -431,6 +435,23 @@ function MarkdownLink({
     );
   }
 
+  const openLink = () => {
+    const open = !href
+      ? undefined
+      : /^https?:\/\//i.test(href)
+        ? () => openWorkspaceUrl(cwd, href, sessionId)
+        : isBareWebUrl(href)
+          ? () => openWorkspaceUrl(cwd, `https://${href.trim()}`, sessionId)
+          : /^mailto:/i.test(href)
+            ? () => openExternal(href)
+            : undefined;
+    if (!open) return;
+    setLinkError(undefined);
+    void open().catch((error: unknown) => {
+      setLinkError(presentRemoteError(error, { explicit: true }));
+    });
+  };
+
   const anchor = (
     <Link
       href={href}
@@ -452,30 +473,22 @@ function MarkdownLink({
           scrollToMessageAnchor(event.currentTarget, href.slice(1));
           return;
         }
-        const open = !href
-          ? undefined
-          : /^https?:\/\//i.test(href)
-            ? () => openWorkspaceUrl(cwd, href, sessionId)
-            : isBareWebUrl(href)
-              ? () => openWorkspaceUrl(cwd, `https://${href.trim()}`, sessionId)
-              : /^mailto:/i.test(href)
-                ? () => openExternal(href)
-                : undefined;
-        if (open) {
-          setLinkError(undefined);
-          void open().catch((error: unknown) => {
-            setLinkError(presentRemoteError(error, { explicit: true }));
-          });
-        }
+        openLink();
       }}
       onContextMenu={(event) => {
         onContextMenu?.(event);
         if (event.defaultPrevented) return;
+        if (serverLink) {
+          event.preventDefault();
+          event.stopPropagation();
+          setServerMenu({ x: event.clientX, y: event.clientY });
+          return;
+        }
         if (file && onFileContextMenu) onFileContextMenu(event, file.path, file.navigation);
         if (props["data-inline-code-link"]) copyInlineCode?.(event);
       }}
       onKeyDown={
-        props["data-inline-code-link"]
+        props["data-inline-code-link"] && !serverLink
           ? (event) => {
               onKeyDown?.(event);
               copyInlineCode?.(event);
@@ -508,6 +521,16 @@ function MarkdownLink({
       )}
       {linkError ? (
         <FileActionError details={linkError} onDismiss={() => setLinkError(undefined)} />
+      ) : null}
+      {serverMenu && cwd && href ? (
+        <ServerLinkMenu
+          {...serverMenu}
+          cwd={cwd}
+          href={href}
+          onOpen={openLink}
+          onError={setLinkError}
+          onClose={() => setServerMenu(undefined)}
+        />
       ) : null}
     </>
   );

@@ -18,7 +18,7 @@ import {
 } from "../../src/features/sessions/model/models";
 import type { HarnessId } from "../../src/features/sessions/model/session";
 import { packOfflineScene } from "../../src/features/settings/model/designSource";
-import { extractThemeJson, generateThemeSuggestions } from "./theme-suggestions";
+import { avoidLines, extractThemeJson, generateThemeSuggestions } from "./theme-suggestions";
 import { generateAppearanceBackgroundImage } from "./background-image";
 import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
 import { THREE_RUNTIME_DESCRIPTION } from "../../src/features/settings/data/backgrounds/three-capabilities.generated";
@@ -29,7 +29,12 @@ type Runner = typeof runHarnessTextPrompt;
 /** Bounds the model's turn. It runs in a Host job, so no request waits for it. */
 const SCENE_TIMEOUT_MS = 600_000;
 
-export function sceneCreationPrompt(prompt: string, previousSource?: string, currentLook?: string) {
+export function sceneCreationPrompt(
+  prompt: string,
+  previousSource?: string,
+  currentLook?: string,
+  avoid?: readonly string[],
+) {
   return [
     "Create one self-contained background scene, not application UI. Return JSON only: {name, html}.",
     "Name is at most 40 characters. HTML contains all authored HTML/CSS/JS, at most 120000 characters.",
@@ -51,6 +56,7 @@ export function sceneCreationPrompt(prompt: string, previousSource?: string, cur
         ]
       : []),
     ...(previousSource ? [`Revise this same design: ${JSON.stringify(previousSource)}`] : []),
+    ...avoidLines(avoid),
   ].join("\n");
 }
 
@@ -70,6 +76,8 @@ export async function createAppearanceDesign(
         prompt: params.prompt,
         provider: params.imageProvider ?? "codex",
         context: params.imageContext,
+        previousImage: params.previousImage,
+        avoid: params.avoid,
       },
       undefined,
       signal,
@@ -101,7 +109,12 @@ export async function createAppearanceDesign(
     timeoutMs: SCENE_TIMEOUT_MS,
     maxOutputChars: 160_000,
     signal,
-    prompt: sceneCreationPrompt(params.prompt, params.previousSource, params.currentLook),
+    prompt: sceneCreationPrompt(
+      params.prompt,
+      params.previousSource,
+      params.currentLook,
+      params.avoid,
+    ),
   });
   signal.throwIfAborted();
   const raw = extractThemeJson(output) as Record<string, unknown> | null;

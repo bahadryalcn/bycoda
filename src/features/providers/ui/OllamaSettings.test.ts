@@ -107,6 +107,17 @@ it("lists chat models, marks those without tools and saves the chosen set", asyn
   expect(mock.catalog).toHaveBeenCalledWith(["opencode"], { force: true });
 });
 
+it("does not call a saved choice unsaved when only the model list refresh fails", async () => {
+  mock.remote.mockResolvedValue(running());
+  mock.catalog.mockRejectedValue(new Error("catalog offline"));
+  await render();
+  await act(async () => checkbox("gemma:2b")?.click());
+  expect(container.textContent).toContain(
+    "The models were saved, but the model list could not be refreshed.",
+  );
+  expect(container.textContent).not.toContain("Could not save the OpenCode models.");
+});
+
 it("asks the owner to install OpenCode and keeps saving off without it", async () => {
   mock.remote.mockResolvedValue(running());
   await render(false);

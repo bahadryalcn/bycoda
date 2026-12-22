@@ -38,7 +38,8 @@ The `desktop.*` tools address native apps and windows under their effective app
 permissions. Provider plugins have their own targets and permissions.
 
 `headless.page` keeps an isolated page per conversation between calls. It uses a
-private headless browser with its own cookies and logins. The session closes
+private headless browser with its own cookies and logins. With `screenshot: true` the
+same call also returns a picture of the page. The session closes
 after 15 idle minutes or when the Host stops. It needs bundled bykit 0.2.4 or newer.
 
 ## bykit

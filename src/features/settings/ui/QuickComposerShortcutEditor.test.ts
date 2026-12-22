@@ -661,3 +661,37 @@ it("does not report a global chord saved when persistence rejects it and restore
     shortcut: "Command+Shift+Space",
   });
 });
+
+it("does not count an untouched Quick composer as modified", async () => {
+  data.clear();
+  await act(async () => root.render(createElement(KeybindingsPage)));
+  const modified = [
+    ...container.querySelectorAll<HTMLElement>('[role="radio"], [role="tab"]'),
+  ].find((option) => option.textContent === "Modified")!;
+  await act(async () => modified.click());
+  expect(container.textContent).toContain("No matching bindings");
+  // The empty state is then the only owner of the reset.
+  expect(
+    [...container.querySelectorAll("button")].some((b) => b.textContent === "Reset filters"),
+  ).toBe(false);
+  // The page retains its filter across mounts.
+  const all = [...container.querySelectorAll<HTMLElement>('[role="radio"], [role="tab"]')].find(
+    (option) => option.textContent === "All",
+  )!;
+  await act(async () => all.click());
+});
+
+it("names another command's recorder in the display language", async () => {
+  const labels = await import("../model/keybindingLabels");
+  const spy = vi
+    .spyOn(labels, "keybindingCommandLabel")
+    .mockImplementation((command) => `translated ${command}`);
+  try {
+    await act(async () => root.render(createElement(KeybindingsPage)));
+    expect(
+      container.querySelector('[aria-label="Change translated App: Search shortcut"]'),
+    ).not.toBeNull();
+  } finally {
+    spy.mockRestore();
+  }
+});

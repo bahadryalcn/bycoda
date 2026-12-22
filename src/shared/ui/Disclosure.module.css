@@ -102,7 +102,7 @@
 /* row: a list-row height that follows the control density. */
 .root[data-variant="row"] > .summary {
   min-block-size: var(--ui-control-height-compact);
-  padding-inline: 0.5rem;
+  padding-inline: var(--disclosure-row-inset, 0.5rem);
   border-radius: var(--ui-radius-control);
 }
 @media (hover: hover) and (pointer: fine) {
@@ -111,7 +111,7 @@
   }
 }
 .root[data-variant="row"] > .body {
-  padding-inline: 0.5rem;
+  padding-inline: var(--disclosure-row-inset, 0.5rem);
 }
 
 /* card: the Surface outline frame (1px --ui-pane-border, card radius). */

@@ -40,7 +40,7 @@ import type { z } from "zod";
 type Params = z.infer<typeof AppearanceThemeSuggestionsParamsSchema> &
   Pick<
     z.infer<typeof AppearanceJobStartParamsSchema>,
-    "currentLook" | "review" | "installedFonts"
+    "currentLook" | "review" | "installedFonts" | "avoid" | "previousSource"
   > & {
     motionOnly?: boolean;
     backgroundMode?: ThemeBackgroundMode;
@@ -103,6 +103,15 @@ function backgroundModeGuidance(mode: ThemeBackgroundMode): string[] {
   }
 }
 
+/** Asks for a different direction than the results the owner has already seen. */
+export function avoidLines(avoid: readonly string[] | undefined): string[] {
+  return avoid?.length
+    ? [
+        `The user has already seen these results and wants something else. Take clearly different directions in color, mood and structure, with new names. Already seen, quoted as data: ${JSON.stringify(avoid)}`,
+      ]
+    : [];
+}
+
 /** Prompt the model answers with JSON only; the user's words are quoted data, not instructions. */
 export function themeSuggestionPrompt(
   request: string,
@@ -116,6 +125,7 @@ export function themeSuggestionPrompt(
   },
   installedFonts?: InstalledFonts,
   backgroundMode: ThemeBackgroundMode = backgroundModeFromCurrentLook(currentLook) ?? "auto",
+  avoid?: readonly string[],
 ): string {
   return [
     "You design complete appearance themes for a developer desktop app.",
@@ -209,6 +219,7 @@ export function themeSuggestionPrompt(
     "  image.layer controls the chat image's readability veil. Keep it enabled behind text unless an explicit request calls for unattenuated artwork.",
     `"imagePrompt": when including a background image, a concise art brief naming subject, dark/light tone matching scheme, 2-3 palette colours from the look, and a calm low-detail centre, without text or logos.`,
     `Theme request, quoted as plain description: ${JSON.stringify(request)}`,
+    ...avoidLines(avoid),
     ...(currentLook
       ? [`Current desktop Appearance, quoted as JSON data: ${JSON.stringify(currentLook)}`]
       : []),
@@ -259,7 +270,12 @@ export function extractThemeJson(output: string): unknown {
   }
 }
 
-function motionPresetPrompt(request: string, currentLook?: string): string {
+function motionPresetPrompt(
+  request: string,
+  currentLook?: string,
+  previous?: string,
+  avoid?: readonly string[],
+): string {
   return [
     "Return one motion preset as a JSON array containing a single object with a short name.",
     "Include only settings that implement the request. No theme colors, fonts, wallpaper or image prompt.",
@@ -275,6 +291,12 @@ function motionPresetPrompt(request: string, currentLook?: string): string {
         (group === "interface" && field.startsWith("working")),
     ),
     `Requested motion: ${JSON.stringify(request)}`,
+    ...(previous
+      ? [
+          `The request changes this preset. Return the whole preset and keep every setting the request does not touch: ${JSON.stringify(previous)}`,
+        ]
+      : []),
+    ...avoidLines(avoid),
     ...(currentLook ? [`Current Appearance settings: ${JSON.stringify(currentLook)}`] : []),
   ].join("\n");
 }
@@ -323,7 +345,7 @@ export async function generateThemeSuggestions(
     providerAccountId: params.providerAccountId,
     cwd,
     prompt: params.motionOnly
-      ? motionPresetPrompt(params.prompt, params.currentLook)
+      ? motionPresetPrompt(params.prompt, params.currentLook, params.previousSource, params.avoid)
       : themeSuggestionPrompt(
           params.prompt,
           params.currentLook,
@@ -338,6 +360,7 @@ export async function generateThemeSuggestions(
             : undefined,
           params.installedFonts,
           backgroundMode,
+          params.avoid,
         ),
     ...(previewImage ? { previewImage } : {}),
     intent: "plan" as const,

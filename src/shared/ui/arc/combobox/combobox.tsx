@@ -433,7 +433,10 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
           .filter(Boolean)
           .join(" ")}
       >
-        <Search className={styles.searchIcon} size={16} strokeWidth={1.5} aria-hidden="true" />
+        {/* Free entry is a field with suggestions, not a search. */}
+        {allowCustomValue ? null : (
+          <Search className={styles.searchIcon} size={16} strokeWidth={1.5} aria-hidden="true" />
+        )}
         <SearchInput
           {...inputProps}
           focusOwner="group"

@@ -546,10 +546,37 @@ export function UsageShare({
           return (
             <div key={row.key} className="usage-share-row">
               <Button
-                variant="ghost"
+                variant="item"
                 align="start"
+                fullWidth
                 pressed={activeKey === row.key}
                 onClick={() => onSelect(row.key)}
+                trailing={
+                  <span className="usage-share-values">
+                    <Text
+                      as="span"
+                      size="caption"
+                      tone={available ? "primary" : "muted"}
+                      weight="medium"
+                      leading="inherit"
+                    >
+                      {!available
+                        ? t("Unavailable")
+                        : `${metric === "cost" && row.unpricedTokens > 0 ? "≥ " : ""}${formatMetric(row[metric], metric)}`}
+                    </Text>
+                    {share !== null && (
+                      <Text
+                        as="span"
+                        size="caption"
+                        tone="muted"
+                        leading="inherit"
+                        className="usage-share-percent"
+                      >
+                        {formatUsagePercent(share)}
+                      </Text>
+                    )}
+                  </span>
+                }
               >
                 <span className="flex min-w-0 items-center gap-2">
                   <svg
@@ -563,22 +590,6 @@ export function UsageShare({
                   </svg>
                   <UsageProviderIdentity provider={row.key} />
                 </span>
-                <Text
-                  as="span"
-                  size="caption"
-                  tone={available ? "primary" : "muted"}
-                  weight="medium"
-                  leading="inherit"
-                >
-                  {!available
-                    ? t("Unavailable")
-                    : `${metric === "cost" && row.unpricedTokens > 0 ? "≥ " : ""}${formatMetric(row[metric], metric)}`}
-                </Text>
-                {share !== null && (
-                  <Text as="span" size="caption" tone="muted" leading="inherit">
-                    {formatUsagePercent(share)}
-                  </Text>
-                )}
               </Button>
               {kind === "bar" ? (
                 <span className="usage-rank-track" aria-hidden="true">

@@ -24,7 +24,7 @@ export class MicrophoneRecording {
     this.changed("requesting");
     try {
       if (typeof MediaRecorder === "undefined")
-        throw new Error("Audio recording is unavailable in this browser.");
+        throw new Error(t("Audio recording is unavailable in this browser."));
       this.opening = new AbortController();
       const stream = await openMicrophone(
         {
@@ -47,7 +47,7 @@ export class MicrophoneRecording {
         bytes += event.data.size;
         if (bytes > 4 * 1024 * 1024) {
           this.reset();
-          this.changed("idle", "The microphone recording exceeded its size limit. Try again.");
+          this.changed("idle", t("The microphone recording exceeded its size limit. Try again."));
           return;
         }
         chunks.push(event.data);

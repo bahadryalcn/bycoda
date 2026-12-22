@@ -8,6 +8,7 @@ vi.mock("../model/projectData", () => ({
 import { RemoveProjectDialog } from "./RemoveProjectDialog";
 import { Modal } from "../../../shared/ui/Modal";
 import { projectSessionCount } from "../model/projectData";
+import { ProjectRemovalCancelled } from "../model/projectRemovalCancelled";
 
 it("keeps Cancel focus in the remove dialog and the top window owns Escape", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -119,6 +120,37 @@ it("keeps a failed deletion open and prevents dismissal while it is pending", as
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
     expect(button("Delete").disabled).toBe(false);
     expect(confirm).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("closes without an error when the owner keeps the unsaved files", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const cancel = vi.fn();
+  try {
+    await act(async () =>
+      root.render(
+        createElement(RemoveProjectDialog, {
+          name: "Repo",
+          path: "/repo",
+          onCancel: cancel,
+          onConfirm: () => Promise.reject(new ProjectRemovalCancelled("Cancelled")),
+        }),
+      ),
+    );
+    await act(async () =>
+      [...document.querySelectorAll("button")]
+        .find((item) => item.textContent === "Delete")!
+        .click(),
+    );
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(document.querySelector('[role="alert"]')).toBeNull();
   } finally {
     await act(async () => root.unmount());
     container.remove();

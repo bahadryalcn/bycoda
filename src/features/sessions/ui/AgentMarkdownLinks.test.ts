@@ -7,6 +7,19 @@ import { TranscriptSessionId } from "./TranscriptSessionId";
 
 const openExternal = vi.hoisted(() => vi.fn(async (_url: string) => {}));
 const copyText = vi.hoisted(() => vi.fn(async (_text: string) => {}));
+const openWorkspaceUrl = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => {}));
+vi.mock("../../connections/model/workspaceUrls", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../connections/model/workspaceUrls")>();
+  openWorkspaceUrl.mockImplementation(actual.openWorkspaceUrl as never);
+  return { ...actual, openWorkspaceUrl, publicLinkSource: async () => "http://localhost:3000" };
+});
+vi.mock("../../connections/ui/ProjectTunnelDialog", async () => {
+  const { createElement } = await import("react");
+  return {
+    ProjectTunnelDialog: ({ localUrl }: { localUrl: string }) =>
+      createElement("div", { "data-sharing-url": localUrl }),
+  };
+});
 vi.mock("../../../platform/tauri/clipboard", () => ({ copyText }));
 vi.mock("../../../platform/tauri/openExternal", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../platform/tauri/openExternal")>()),
@@ -181,5 +194,61 @@ describe("markdown navigation and copy", () => {
     expect(anchor?.getAttribute("href")).toBe("https://www.example.com/docs");
     await act(async () => anchor?.click());
     expect(openExternal).toHaveBeenCalledExactlyOnceWith("https://www.example.com/docs");
+  });
+});
+
+describe("server link menu", () => {
+  const cwd = "remote://owner/home/me/app";
+  const url = "http://localhost:3000/docs";
+  let root: Root;
+  let container: HTMLDivElement;
+
+  beforeEach(() => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    openWorkspaceUrl.mockClear();
+    copyText.mockClear();
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  });
+
+  async function pick(text: string, label: string, project = cwd) {
+    await act(async () => root.render(createElement(AgentMarkdown, { text, cwd: project })));
+    const anchor = container.querySelector<HTMLAnchorElement>("a[href]")!;
+    await act(async () => {
+      anchor.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+    const item = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (entry) => entry.textContent === label,
+    );
+    await act(async () => item?.click());
+    return item;
+  }
+
+  it.each([`[docs](${url})`, `\`${url}\``])("opens and copies the link: %s", async (text) => {
+    await pick(text, "Open");
+    expect(openWorkspaceUrl).toHaveBeenCalledWith(cwd, url, undefined);
+    await pick(text, "Copy link");
+    expect(copyText).toHaveBeenCalledWith(url);
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it("creates a public link through the sharing dialog", async () => {
+    await pick(`[docs](${url})`, "Create public link…");
+    await vi.waitFor(() =>
+      expect(document.querySelector("[data-sharing-url]")?.getAttribute("data-sharing-url")).toBe(
+        "http://localhost:3000",
+      ),
+    );
+  });
+
+  it("offers no menu for a project on this computer", async () => {
+    expect(await pick(`[docs](${url})`, "Copy link", "/repo")).toBeUndefined();
   });
 });

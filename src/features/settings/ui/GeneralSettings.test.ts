@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   version: vi.fn(),
   enabled: vi.fn(),
   confirmed: vi.fn(async (_key: string, _value: unknown) => true),
+  updateFlow: vi.fn(),
 }));
 vi.mock("../model/agentDefaults", async (original) => {
   const actual = await original<object>();
@@ -35,6 +36,7 @@ vi.mock("../../../app/model/updater", async (original) => ({
   isUpdaterEnabled: mocks.enabled,
   knownAppVersionState: () => undefined,
   knownUpdaterEnabledState: () => undefined,
+  runUpdateFlow: mocks.updateFlow,
 }));
 vi.mock("../../../shared/ui/settings", async (original) => ({
   ...(await original<object>()),
@@ -48,7 +50,7 @@ vi.mock("../../../shared/i18n", async (original) => ({
   setDomainLanguagePreference: mocks.domain,
 }));
 vi.mock("./SessionFolderSettings", () => ({
-  SessionFolderGroup: () => null,
+  SessionFolderRow: () => null,
   restoreSessionFolderDefault: mocks.session,
 }));
 vi.mock("./GeneralProductDetails", () => ({ ProductDetails: () => null }));
@@ -144,4 +146,89 @@ it("does not repeat the update action as an idle status line", () => {
   const markup = renderToStaticMarkup(createElement(UpdateRow, { onOpenWhatsNew: () => {} }));
   expect(markup).toContain("Check for updates");
   expect(markup).not.toContain("Check for a newer version.");
+});
+
+it("keeps the update button on the running install and says it is downloading once", async () => {
+  mocks.version.mockResolvedValue("0.5.70");
+  mocks.enabled.mockResolvedValue(true);
+  mocks.updateFlow.mockImplementationOnce(
+    (_interactive: boolean, report: (snapshot: object) => void) => {
+      report({ phase: "downloading", currentVersion: "0.5.70", progress: 42 });
+      return new Promise(() => {});
+    },
+  );
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  try {
+    await act(async () => root.render(createElement(UpdateRow, { onOpenWhatsNew: () => {} })));
+    const button = (label: string) =>
+      [...container.querySelectorAll("button")].find((node) => node.textContent?.includes(label));
+    await act(async () => button("Check for updates")!.click());
+    expect(button("Check for updates")).toBeUndefined();
+    // Unavailable without a spinner of its own: the bar is the one moving indicator.
+    expect(button("Install and restart")!.getAttribute("aria-disabled")).toBe("true");
+    expect(container.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(container.querySelector('[data-state="loading"]')).toBeNull();
+    expect(container.textContent!.match(/Downloading/g)).toHaveLength(1);
+    expect(container.querySelector('[role="progressbar"]')!.getAttribute("aria-valuenow")).toBe(
+      "42",
+    );
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("names a failed install as such and leaves one retry on the button", async () => {
+  mocks.version.mockResolvedValue("0.5.70");
+  mocks.enabled.mockResolvedValue(true);
+  mocks.updateFlow.mockImplementationOnce(
+    async (_interactive: boolean, report: (snapshot: object) => void) => {
+      report({
+        phase: "error",
+        currentVersion: "0.5.70",
+        availableVersion: "0.6.0",
+        error: "disk full",
+      });
+    },
+  );
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  try {
+    await act(async () => root.render(createElement(UpdateRow, { onOpenWhatsNew: () => {} })));
+    const buttons = () => [...container.querySelectorAll("button")];
+    await act(async () =>
+      buttons()
+        .find((node) => node.textContent?.includes("Check for updates"))!
+        .click(),
+    );
+    expect(container.textContent).toContain("Couldn't install the update.");
+    expect(container.textContent).not.toContain("Update check failed.");
+    expect(buttons().some((node) => node.textContent === "Retry")).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("stops showing a loading version once it could not be read", async () => {
+  mocks.version.mockRejectedValue(new Error("read failed"));
+  mocks.enabled.mockResolvedValue(true);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  try {
+    await act(async () => root.render(createElement(UpdateRow, { onOpenWhatsNew: () => {} })));
+    expect(container.textContent).toContain("Unknown");
+    expect(container.textContent).not.toContain("Loading…");
+  } finally {
+    mocks.version.mockReset();
+    await act(async () => root.unmount());
+    container.remove();
+  }
 });

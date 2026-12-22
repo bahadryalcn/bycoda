@@ -49,8 +49,8 @@ it("turns remote access on through the owner RPC and shows the public address to
   expect(toggle().getAttribute("aria-checked")).toBe("true");
   expect(container.textContent).toContain(PUBLIC_URL);
   expect(
-    [...container.querySelectorAll("button")].some((button) =>
-      button.textContent?.includes("Copy public MCP address"),
+    [...container.querySelectorAll("button")].some(
+      (button) => button.getAttribute("aria-label") === "Copy public MCP address",
     ),
   ).toBe(true);
 });

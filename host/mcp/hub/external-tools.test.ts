@@ -1039,6 +1039,69 @@ describe("HubExternalMcpTools", () => {
     expect(existsSync(join(dir, "cancels"))).toBe(false);
   });
 
+  it("offers the reply fields of a used http connection again after a Host restart", async () => {
+    const dir = tempDir();
+    const web = (name: string): InventoryDefinition => ({
+      name,
+      source: "claude",
+      sources: ["claude"],
+      aliases: [{ provider: "claude", name }],
+      kind: "http",
+      url: `http://127.0.0.1:9/${name}`,
+    });
+    const listed: string[] = [];
+    const fakeFetch = (async (url: string | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      if (body.id === undefined) return new Response(null, { status: 202 });
+      if (body.method === "tools/list") listed.push(String(url).split("/").at(-1)!);
+      const result =
+        body.method === "initialize"
+          ? { protocolVersion: "2025-06-18", capabilities: { tools: {} } }
+          : body.method === "tools/list"
+            ? { tools: [{ name: "read_items", annotations: { readOnlyHint: true } }] }
+            : { content: [{ type: "text", text: '{"items":[{"owner":"ada"}]}' }] };
+      return Response.json({ jsonrpc: "2.0", id: body.id, result });
+    }) as typeof fetch;
+    const startHost = () => {
+      const hub = new McpHub({
+        dataDir: dir,
+        inventory: async () => [web("used"), web("unused")],
+        files: {
+          claudeConfig: join(dir, "no.json"),
+          pluginsDir: join(dir, "no"),
+          codexConfig: join(dir, "c.toml"),
+        },
+        accountDirs: async () => ({ claude: [], codex: [] }),
+        policy: async () => onDemand,
+      });
+      hubs.push(hub);
+      return new HubExternalMcpTools({ hub, fetch: fakeFetch });
+    };
+    const first = startHost();
+    await first.classify(ctx(), "used", "read_items");
+    await first.call(ctx(), {
+      server: "used",
+      tool: "read_items",
+      arguments: {},
+      requestId: "read",
+      forPlan: true,
+    });
+    await vi.waitFor(
+      () => expect(existsSync(join(dir, "mcp-hub", "observed-outputs.json"))).toBe(true),
+      { timeout: 5_000 },
+    );
+
+    listed.length = 0;
+    const second = startHost();
+    await second.prepareUsed(ctx(), true, 5_000);
+    // Only the connection this project used is contacted.
+    expect(listed).toEqual(["used"]);
+    const catalog = await second.managedCatalog(ctx(), true);
+    expect(JSON.stringify(catalog)).toContain('"observedOutput":{');
+    expect(JSON.stringify(catalog)).toContain('"owner":{"type":"string"}');
+    expect(JSON.stringify(catalog)).not.toContain("ada");
+  });
+
   it("retries bounded transient network and 429 failures only on trusted forPlan reads", async () => {
     const trustedDef: InventoryDefinition = {
       name: "api",

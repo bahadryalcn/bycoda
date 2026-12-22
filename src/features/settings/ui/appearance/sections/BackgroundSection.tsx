@@ -144,7 +144,7 @@ export function BackgroundSection({ appearance }: { appearance: AppearanceSettin
                 { ...background, enabled: !background.enabled },
                 { base: background, fields: ["enabled"] },
               ),
-            strength: background.enabled ? `${background.strength}%` : t("None"),
+            strength: background.enabled ? `${background.strength}%` : t("Off"),
             thumbnail: (
               <span
                 className="workspace-background-preview"
@@ -250,6 +250,7 @@ export function ChatBackgroundCard({ appearance }: { appearance: AppearanceSetti
   const sessionVisibility = Math.round(appearance.chatBackgroundSessionOpacity * 100);
   const busy = appearance.chatBackgroundBusy;
   const [decoded, setDecoded] = useState<{ src: string; state: "ready" | "error" } | null>(null);
+  const [failedMedia, setFailedMedia] = useState<string | null>(null);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Preloads browser Image element to track decode/error status for preview surface.
   useEffect(() => {
     if (!src || media) return;
@@ -395,7 +396,12 @@ export function ChatBackgroundCard({ appearance }: { appearance: AppearanceSetti
               data-project-chat-background="false"
               data-session-empty="true"
             >
-              {media ? <ChatBackgroundMedia path={appearance.chatBackgroundPath} /> : null}
+              {media ? (
+                <ChatBackgroundMedia
+                  path={appearance.chatBackgroundPath}
+                  onFail={() => setFailedMedia(appearance.chatBackgroundPath)}
+                />
+              ) : null}
               {imageState === "loading" ? (
                 <Skeleton
                   label={t("Loading…")}
@@ -470,6 +476,11 @@ export function ChatBackgroundCard({ appearance }: { appearance: AppearanceSetti
       {hasImage && imageState === "error" ? (
         <SettingsFeedback state="error">
           {t("Image could not be loaded. Choose another image or remove it.")}
+        </SettingsFeedback>
+      ) : null}
+      {hasImage && media && failedMedia === appearance.chatBackgroundPath ? (
+        <SettingsFeedback state="error">
+          {t("This background could not be played. Choose another one or remove it.")}
         </SettingsFeedback>
       ) : null}
       {appearance.chatBackgroundError ? (

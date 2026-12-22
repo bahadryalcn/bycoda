@@ -134,7 +134,7 @@ export function MessagingAccountsCard({
                         tone="primary"
                         weight="medium"
                         leading="normal"
-                        truncate
+                        wrap="anywhere"
                         className="settings-collection-title"
                       >
                         {account.label || account.identity}
@@ -173,6 +173,7 @@ export function MessagingAccountsCard({
                         {t("Edit")}
                       </Button>
                       <InboxAccountActions
+                        account={account.label || account.identity}
                         disabled={saving.length > 0 || removing !== null}
                         loading={removing === account.id}
                         onDisconnect={() => {
@@ -263,6 +264,7 @@ export function AccountFormActions({
   error,
   disabled = false,
   disabledReason,
+  primary = true,
   onSave,
   onCancel,
   children,
@@ -271,6 +273,8 @@ export function AccountFormActions({
   error: string | null;
   disabled?: boolean;
   disabledReason?: string;
+  /** False while a sign-in button above is the form's primary action. */
+  primary?: boolean;
   onSave: () => void;
   onCancel?: () => void;
   /** Extra actions before Save, such as Microsoft sign-in. */
@@ -287,7 +291,7 @@ export function AccountFormActions({
         ) : null}
         <Button
           size="sm"
-          variant="primary"
+          variant={primary ? "primary" : "secondary"}
           stableWidth
           reserveLabels={[t("Retry save and test")]}
           loading={saving}

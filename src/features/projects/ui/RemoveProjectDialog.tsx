@@ -3,6 +3,7 @@ import { useT } from "../../../shared/i18n";
 import { useEffect, useState } from "react";
 import { prettyCwd } from "../../../shared/lib/paths";
 import { projectSessionCount } from "../model/projectData";
+import { ProjectRemovalCancelled } from "../model/projectRemovalCancelled";
 import { useProjectConfirmDialog } from "../hooks/useProjectConfirmDialog";
 import { Alert } from "../../../shared/ui/Alert";
 import type { ConfirmRequest } from "../../../shared/ui/ConfirmDialog";
@@ -120,6 +121,8 @@ export function RemoveProjectDialog({
       try {
         await onConfirm();
       } catch (reason) {
+        // Keeping unsaved files is an answer, not a failed deletion.
+        if (reason instanceof ProjectRemovalCancelled) return onCancel();
         setRevision((value) => value + 1);
         throw new Error(describeLocalError(reason, t("Couldn’t delete this project.")), {
           cause: reason,

@@ -145,7 +145,7 @@ it("labels stale storage on its own section and retries it without touching the 
   await act(async () => button("Details")!.click());
   expect(document.querySelector("pre")?.textContent).toContain("storage probe failed");
   // The last good storage reading and the unsaved edit both survive.
-  expect(container.textContent).toContain("Showing the last storage reading");
+  expect(container.textContent).toContain("2.0 GiB / 10.0 GiB");
   expect(pinBox().getAttribute("aria-checked")).toBe("true");
 
   storageFails = false;
@@ -274,4 +274,31 @@ it("leaves workspaces whose directory is already removed out of the roster", asy
   expect(rows).toHaveLength(1);
   expect(rows[0].textContent).toContain("bycoda/s/branch-b");
   expect(container.textContent).not.toContain("Showing");
+});
+
+it("does not let Reset to Host defaults throw away unsaved edits", async () => {
+  hostPolicy = policyAt(1, "current", ["host", "project"]);
+  await mount();
+  const reset = () => button("Reset to Host defaults")!;
+  const blocked = () => reset().disabled || reset().getAttribute("aria-disabled") === "true";
+  expect(blocked()).toBe(false);
+  await act(async () => pinBox().click());
+  expect(blocked()).toBe(true);
+});
+
+it("asks before a reset removes the project's policy", async () => {
+  hostPolicy = policyAt(1, "current", ["host", "project"]);
+  await mount();
+  const resets = () =>
+    vi
+      .mocked(workspaceRequest)
+      .mock.calls.filter(([method]) => method === "projects.workspacePolicy.update");
+  await act(async () => button("Reset to Host defaults")!.click());
+  const answer = (label: string) =>
+    [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+      (item) => item.textContent === label,
+    )!;
+  expect(resets()).toHaveLength(0);
+  await act(async () => answer("Reset").click());
+  expect(resets()).toHaveLength(1);
 });

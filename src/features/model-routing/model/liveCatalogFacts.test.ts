@@ -4,7 +4,7 @@ const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("../../connections/public/connections", () => ({ remoteRequest: request }));
 vi.mock("../../automations/public/hostMachines", () => ({ machineCapabilities: vi.fn() }));
 vi.mock("../../connections/public/localSync", () => ({ isLocalSyncMachine: vi.fn() }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => false }));
 
 import { catalogModelFacts } from "./modelCatalogFacts";
 import { invoke } from "@tauri-apps/api/core";

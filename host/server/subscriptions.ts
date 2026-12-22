@@ -41,6 +41,7 @@ export function createSubscriptionsRuntime(
     ServerBindings,
     | "engine"
     | "deviceProofGate"
+    | "workspace"
     | "deviceHost"
     | "tasks"
     | "epics"
@@ -136,6 +137,11 @@ export function createSubscriptionsRuntime(
         authorized,
       }),
     proof: (request, token) => dependencies.deviceProofGate(request, token),
+    projectFile: async (path, principalId) =>
+      dependencies.workspace.streamSource(
+        path,
+        (await dependencies.engine.store.deviceAuthorityByHash(principalId))?.readAllFiles === true,
+      ),
   });
   const attachmentUploadHandler = createAttachmentUploadHandler({
     grants: attachmentUploadGrants,

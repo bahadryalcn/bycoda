@@ -183,12 +183,15 @@ export function BrowserSignIn({
         <LoadingText delay={false}>{t("Finish signing in in your browser…")}</LoadingText>
         <div className="integration-actions">
           <Button
+            size="sm"
             startIcon={<ExternalLink className="icon-sm" />}
             onClick={() => openBrowser(start, request.current)}
           >
             {t("Open again")}
           </Button>
-          <Button onClick={cancel}>{t("Cancel")}</Button>
+          <Button size="sm" variant="ghost" onClick={cancel}>
+            {t("Cancel")}
+          </Button>
         </div>
       </div>
     );
@@ -198,6 +201,7 @@ export function BrowserSignIn({
     <div className="integration-device">
       <div className="integration-actions">
         <Button
+          size="sm"
           variant={signedIn || phase.kind === "done" ? "secondary" : "primary"}
           stableWidth
           loading={phase.kind === "starting"}

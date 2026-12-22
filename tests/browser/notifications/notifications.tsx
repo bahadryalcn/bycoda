@@ -16,6 +16,9 @@ import {
 import { NOTIFICATION_HISTORY_KEY } from "../../../src/features/notifications/model/notificationHistory";
 import { rememberNotificationProjects } from "../../../src/features/notifications/model/notificationProjects";
 import { HarnessUpdateNotice } from "../../../src/features/providers/ui/HarnessUpdateNotice";
+import { LinkedWorkItemUpdateNotice } from "../../../src/features/inbox/ui/LinkedWorkItemUpdateNotice";
+import { WaitingSend } from "../../../src/features/connections/ui/WaitingSend";
+import { UnsentMessages } from "../../../src/features/connections/ui/UnsentMessages";
 import {
   applyThemePreference,
   applyThemeTint,
@@ -318,26 +321,107 @@ function ToastScenario() {
     </>
   );
 }
+/** The notices a chat raises about its linked work item and unsent messages; invented content. */
+function ChatNotice({ kind }: { kind: string }) {
+  const done = async () => true;
+  const noop = () => {};
+  if (kind === "waiting")
+    return <WaitingSend hostLabel="Studio PC" name="Check the shop totals" onTakeBack={noop} />;
+  if (kind === "unsent")
+    return (
+      <UnsentMessages
+        messages={["Check the shop totals and compare them", "Add a test for the shop cart"].map(
+          (text, index) => ({
+            reason: "The shared queue changed. Refresh it before sending.",
+            turn: {
+              commandId: `unsent-${index}`,
+              text,
+              attachments: [],
+              intent: "default",
+              startedAt: 1,
+              turnModel: { harness: "codex", id: "codex:test", name: "Test" },
+              refused: true,
+            },
+          }),
+        )}
+        hostLabel="Studio PC"
+        disabled={false}
+        onRetry={noop}
+        onRemove={noop}
+      />
+    );
+  const entry = (id: string, entryKind: "comment" | "review" | "commit", text: string) => ({
+    id,
+    kind: entryKind,
+    author: "maya",
+    text,
+    createdAt: "2026-10-18T01:00:00Z",
+    url: "https://example.com",
+  });
+  return (
+    <LinkedWorkItemUpdateNotice
+      sessionId="fixture-chat"
+      card={{
+        kind: "pr",
+        repo: "acme/app",
+        number: 42,
+        title: "Update sidebar activity so long titles still fit on one line",
+        url: "https://example.com",
+        state: "merged",
+        since: 1,
+        updatedAt: 2,
+        status: "ready",
+        counts: { comments: 1, reviews: 1, commits: 1 },
+        truncated: false,
+        entries: [
+          entry("c1", "comment", "Please cover the empty state and check the narrow width too."),
+          entry("r1", "review", "Looks close."),
+          entry("abcdef123456", "commit", "Handle linked activity"),
+        ],
+      }}
+      onAcknowledge={noop}
+      onDismiss={noop}
+      onOpenDiscussion={noop}
+      onAddToChat={() => true}
+      onArchiveSession={done}
+      onDeleteSession={done}
+    />
+  );
+}
+
 const root = createRoot(document.getElementById("root")!);
-if (params.has("harnessUpdate")) {
-  let installed = "0.176.0";
+const chatNotice = params.get("notice");
+if (chatNotice) {
+  root.render(
+    <>
+      <ToastRegion />
+      <ChatNotice kind={chatNotice} />
+    </>,
+  );
+} else if (params.has("harnessUpdate")) {
+  const providers = params.get("harnessUpdate") === "several" ? ["claude", "codex"] : ["codex"];
+  const installed: Record<string, string> = {};
   applyThemeTint(265, 40);
   registerBuiltinHarnesses();
   configureHostCommand(async <T,>(command: string, args?: Record<string, unknown>) => {
     if (command === "update.claimLaunchCheck") return true as T;
-    if (args?.provider !== "codex") throw new Error("binary not found");
+    const provider = String(args?.provider);
+    if (!providers.includes(provider)) throw new Error("binary not found");
     switch (command) {
       case "binary.resolve":
-        return { path: "/fixture/codex" } as T;
+        return { path: `/fixture/${provider}` } as T;
       case "binary.inspect":
-        return { path: "/fixture/codex", version: installed } as T;
+        return {
+          path: `/fixture/${provider}`,
+          version: installed[provider] ?? "0.176.0",
+        } as T;
       case "update.latestVersion":
         return "0.177.0" as T;
       case "update.run":
         await new Promise<void>((resolve) => {
           window.addEventListener("fixture-update-finished", () => resolve(), { once: true });
         });
-        installed = "0.177.0";
+        installed[provider] = "0.177.0";
         return {} as T;
       default:
         throw new Error(`Unexpected fixture command ${command}`);

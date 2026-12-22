@@ -85,7 +85,7 @@ const flag = { type: "boolean" };
 export const byfuseTool = {
   name: BYFUSE,
   description:
-    "MCP: {search?}; {describe:'srv'|'srv/tool'}; {call:'srv/tool',arguments?} (+select/groupBy/max/min/limit/code); {reads:{a:'server/tool#items'}}|{reads:{a:{server,tool,path?}}}; {resource:'srv/uri'}; {prompt:'srv/name'}. Sync code: m=>m.a().filter(r=>r.ok). Queries follow nextCursor.",
+    "MCP: {search?}; {describe:'srv'|'srv/tool'}; {call:'srv/tool',arguments?} (+select/groupBy/max/min/limit/code); {reads:{a:'server/tool#items'}}|{reads:{a:{server,tool,path?}}}; {resource:'srv/uri'}; {prompt:'srv/name'}. Sync code: m=>m.a().filter(r=>r.ok). Queries read all pages.",
   inputSchema: {
     type: "object",
     properties: {
@@ -340,27 +340,11 @@ function buildPlanFromReads(
     throw new Error(
       "Wrap the code in a sync arrow: m=>{const rows=m.a({});return rows.length}. Use your read alias in place of a.",
     );
-  if (singleCallTransform && code !== undefined) {
-    const { fixedArguments, ...source } = sources[0];
-    const sourceArguments = mergeReadArguments(fixedArguments, args) ?? {};
-    return {
-      id: "conversation:mcp.execute",
-      input: {
-        ...options,
-        ...rank,
-        transform: code,
-        sources: [
-          {
-            ...source,
-            arguments: sourceArguments,
-            requestId: id,
-            ...(timeoutSeconds !== undefined ? { timeoutSeconds } : {}),
-            ...(source.path ? { collectCursor: true } : {}),
-          },
-        ],
-      },
-    };
-  }
+  // `rows => ...` on a single call runs as a program over that one read.
+  const programCode =
+    singleCallTransform && code !== undefined
+      ? `m => (\n${code}\n)(m.${Object.keys(reads)[0]}())`
+      : code;
   if (code !== undefined && args && Object.keys(args).length) {
     if (sources.length !== 1)
       throw new Error(
@@ -411,17 +395,22 @@ function buildPlanFromReads(
       },
     };
   }
+  if (timeoutSeconds !== undefined)
+    for (const source of sources) Object.assign(source, { timeoutSeconds });
   return {
     id: "conversation:mcp.execute",
     input: {
       ...options,
       ...rank,
+      // The code chose what to return, so do not cut it at the default of a plain listing.
+      ...("extremum" in rank ? {} : { limit: options.limit ?? 100 }),
       program: {
         reads,
-        code,
+        code: programCode!,
         requestId: id,
         inferRowPath: true,
         allowImplicitAny: true,
+        maxCalls: 64,
       },
     },
   };

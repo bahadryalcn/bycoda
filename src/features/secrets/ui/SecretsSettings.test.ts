@@ -340,6 +340,27 @@ it("hides secrets for locked, hidden and unresolved projects while any group is 
   expect(api.revoke).not.toHaveBeenCalled();
 });
 
+it("says project details are missing instead of showing bare ids without a word", async () => {
+  const api = client();
+  vi.mocked(api.projects).mockRejectedValue(new Error("synthetic"));
+  mocks.client.mockReturnValue(api);
+  await render();
+  expect(container.textContent).toContain("FIXTURE_TOKEN");
+  expect(container.textContent).toContain(
+    "Could not load project details. Projects are listed by ID.",
+  );
+});
+
+it("names the other machine a secret is deleted from", async () => {
+  mocks.machines = [machine("Office", false)];
+  mocks.client.mockReturnValue(client());
+  await render();
+  await act(async () => button("Remove").click());
+  const dialog = document.querySelector('[role="dialog"]')!.textContent;
+  expect(dialog).toContain("is deleted from Office");
+  expect(dialog).not.toContain("this device");
+});
+
 const manyProjects = () => {
   const projects = ["alpha", "bravo", "clinic", "delta"];
   const api: SecretsClient = {

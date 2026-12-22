@@ -214,6 +214,18 @@ it("runs the prompt under the chosen bycoda provider account", async () => {
 });
 
 it("passes the generated sample and keeps unaffected settings in the revision", async () => {
+  // Another try names the looks already shown, so the model moves away from them.
+  const again = vi.fn(async () =>
+    JSON.stringify([{ name: "Kelp", hue: 160, saturation: 20, accent: "#22aa88" }]),
+  );
+  await generateThemeSuggestions(
+    { prompt: "sea", harness: "claude", model: "claude:opus-5-5", avoid: ["Ocean", "Reef"] },
+    again,
+  );
+  expect(again).toHaveBeenCalledWith(
+    expect.objectContaining({ prompt: expect.stringContaining('["Ocean","Reef"]') }),
+  );
+
   const candidate = {
     name: "Kiln",
     hue: 25,

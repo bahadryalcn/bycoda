@@ -2,7 +2,9 @@
 // FAKE_BYKIT_LOG: file that receives one JSON line per call ({ args, cwd }).
 // FAKE_BYKIT_VERSION: version printed by --version (default 0.2.4).
 // FAKE_BYKIT_MODE: ok (default), page-error, invalid, crash, hang, big, close-incomplete.
-import { appendFileSync } from "node:fs";
+// `shot` writes FAKE_BYKIT_SHOT_BYTES bytes to --out, or fails in shot-error mode.
+// oxlint-disable-next-line no-restricted-imports -- the picture is a scratch file of one test call.
+import { appendFileSync, writeFileSync } from "node:fs";
 
 const args = process.argv.slice(2);
 if (process.env.FAKE_BYKIT_LOG)
@@ -21,6 +23,15 @@ if (args.includes("--close")) {
     process.exit(1);
   }
   console.log(`session ${session} closed`);
+  process.exit(0);
+}
+if (args[0] === "shot") {
+  if (mode === "shot-error") {
+    console.error("the browser closed");
+    process.exit(1);
+  }
+  const out = args.find((arg) => arg.startsWith("--out=")).slice(6);
+  writeFileSync(out, Buffer.alloc(Number(process.env.FAKE_BYKIT_SHOT_BYTES ?? 8), 7));
   process.exit(0);
 }
 if (mode === "page-error") {

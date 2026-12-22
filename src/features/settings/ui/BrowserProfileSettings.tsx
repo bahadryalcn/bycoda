@@ -5,10 +5,10 @@ import { isTauri } from "@tauri-apps/api/core";
 import { hostToolRequest, hostToolSupports } from "../../connections/public/hostFeatureClient";
 import { toolPreferences } from "../../host-tools/public/toolPreferences";
 import { t, useLocale } from "../../../shared/i18n";
-import { StatusBadge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
 import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Text } from "../../../shared/ui/Text";
 import { Group, Row, Select, SettingsFeedback, Toggle } from "../../../shared/ui/settings";
 import { preparedFileSize, readTextFile } from "../../../platform/tauri/fs";
 import {
@@ -343,9 +343,9 @@ export function BrowserProfileSettings() {
                   profile.kind === "persistent" ? (
                     <span className="inline-flex items-center gap-2">
                       <span>{profile.name}</span>
-                      <StatusBadge status="done" size="xs">
+                      <Text as="span" size="caption" tone="secondary">
                         {t("Persistent")}
-                      </StatusBadge>
+                      </Text>
                     </span>
                   ) : (
                     profile.name

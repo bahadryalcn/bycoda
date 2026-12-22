@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { HostCommand } from "./protocol";
 import {
   admitDurableRemoteCommand,
+  durableRemoteOutboxIssues,
   hasUnfinishedCreate,
   readDurableRemoteCommand,
   settleDurableRemoteCommand,
@@ -205,6 +206,45 @@ it("re-reads a scan that another writer changed between pages", async () => {
 
   expect(observed.command?.commandId).toBe("alpha");
   expect(wait).toHaveBeenCalledTimes(1);
+});
+
+describe("an unreadable saved request", () => {
+  const read = (sessionId: string | null, shellId = "draft") =>
+    readDurableRemoteCommand("project", "env", sessionId, shellId, retry());
+  const save = (value: string) => store.entries.set(keyOf("bad"), value);
+  beforeEach(() => localStorage.clear());
+
+  it("holds only the conversation it belongs to", async () => {
+    save(JSON.stringify({ v: 2, command: send("bad", "session-a") }));
+    await expect(read("session-a")).rejects.toThrow("requires recovery");
+    await expect(read("session-b")).resolves.toMatchObject({ command: undefined });
+    await expect(read(null)).resolves.toMatchObject({ command: undefined });
+  });
+
+  it("holds only the new chat whose create it is", async () => {
+    save(JSON.stringify({ v: 1, shellId: "draft", command: { type: "create", commandId: "bad" } }));
+    await expect(read(null, "draft")).rejects.toThrow("requires recovery");
+    await expect(read(null, "other-draft")).resolves.toMatchObject({ command: undefined });
+    await expect(read("session-a")).resolves.toMatchObject({ command: undefined });
+  });
+
+  it("with no known owner holds existing chats and a draft with an unfinished create only", async () => {
+    save("{unreadable");
+    await expect(read("session-a")).rejects.toThrow("requires recovery");
+    await expect(read(null)).resolves.toMatchObject({ command: undefined });
+    localStorage.setItem("bycoda.unfinishedCreate:draft", "mark");
+    await expect(read(null)).rejects.toThrow("requires recovery");
+    expect(hasUnfinishedCreate("draft")).toBe(true);
+  });
+
+  it("is reported with its message, date and owner, to its own chat only", async () => {
+    save(JSON.stringify({ v: 2, savedAt, command: send("bad", "session-a") }));
+    const issues = (chat?: { sessionId: string | null; shellId: string }) =>
+      durableRemoteOutboxIssues("project", "env", chat);
+    await expect(issues()).resolves.toMatchObject([{ text: "hello bad", savedAt }]);
+    await expect(issues({ sessionId: "session-a", shellId: "x" })).resolves.toHaveLength(1);
+    await expect(issues({ sessionId: null, shellId: "x" })).resolves.toEqual([]);
+  });
 });
 
 it("does not duplicate a request that another window admitted identically", async () => {

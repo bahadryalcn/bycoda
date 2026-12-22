@@ -208,6 +208,7 @@ export class McpGrantScope {
     identities: ReadonlyMap<McpGroup, McpIdentity>,
     indexId?: string,
     includeExternal = true,
+    prepareMs = 0,
   ) {
     const conversation = identities.get("conversation");
     const principal = conversation?.principal;
@@ -288,11 +289,15 @@ export class McpGrantScope {
         wiredServerNames: principal ? (launch?.wiredServers ?? []) : [],
       };
     }
+    if (context && prepareMs)
+      await hubGatewayTools(this.options.hub).prepareUsed(context, readOnly, prepareMs);
     const external = context
       ? await hubGatewayTools(this.options.hub).managedCatalog(context, readOnly, indexId)
       : { tools: [], connections: [] };
     if (indexId && !context)
-      throw new Error("Unknown MCP connection. Use conversation_tools_search.");
+      throw new Error(
+        "Unknown MCP connection. List connections with byfuse({}) or conversation_tools_search.",
+      );
     const byfuseAllowed =
       !!session &&
       !!sessionId &&

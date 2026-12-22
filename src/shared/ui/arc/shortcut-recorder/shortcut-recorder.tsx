@@ -223,13 +223,14 @@ export function ShortcutRecorder({
   warnReserved = true,
   requireModifier = true,
   platform: platformProp,
-  placeholder = "Record shortcut",
+  placeholder: placeholderProp,
   description,
   disabled = false,
   id,
   className,
 }: ShortcutRecorderProps) {
   const t = useT();
+  const placeholder = placeholderProp ?? t("Record shortcut");
   const reduced = useReducedFlag();
   const platform = usePlatform(platformProp);
   const uid = useId();

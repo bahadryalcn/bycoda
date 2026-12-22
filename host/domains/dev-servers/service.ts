@@ -11,13 +11,10 @@ export type DevServerAction =
   | "kill"
   | "restart"
   | "logs"
-  | "openExternal";
-export type DevServerBridgeAction =
-  | "bridgeCheck"
-  | "bridgeOpen"
-  | "bridgeRead"
-  | "bridgeWrite"
-  | "bridgeClose";
+  | "openExternal"
+  | "linkTarget"
+  | "tunnelAccess"
+  | "setTunnelAccess";
 export type DevServerProject = { id: string; name: string; path: string };
 export type WorkspaceDevServerRequest = {
   workspaceId: string;
@@ -34,16 +31,11 @@ type OwnerResult =
   | dto.DevServersStartResult
   | dto.DevServersStopResult
   | dto.DevServersLogsResult;
-export interface DevServersContext extends HostDomainContext {
-  /** Per-request native capability. Composition closes over the existing paired
-   * credential owner; neither params nor a singleton supply that identity. */
-  devServerAccess?(
-    method: `devServers.${DevServerBridgeAction}`,
-    params: Params,
-    authorize: Authorize,
-  ): Promise<dto.DevServersBridgeResult>;
-}
+export type DevServersContext = HostDomainContext;
 export interface DevServersPorts {
+  linkTarget(url: string): Promise<dto.LinkTarget>;
+  tunnelAccess(): Promise<dto.TunnelAccess>;
+  setTunnelAccess(input: dto.TunnelAccess, principalId?: string): Promise<dto.TunnelAccess>;
   project(id: string): Promise<unknown>;
   projects(): Promise<Array<{ id: string; name: string; cwd: string }>>;
   workspace(id: unknown): Promise<{ id: string; projectId: string; path: string } | undefined>;
@@ -77,86 +69,88 @@ const schemas = {
   restart: dto.DevServersRestartParamsSchema,
   logs: dto.DevServersTargetParamsSchema,
   openExternal: dto.DevServersOpenExternalParamsSchema,
-  bridgeCheck: dto.DevServersBridgeEndpointParamsSchema,
-  bridgeOpen: dto.DevServersBridgeEndpointParamsSchema,
-  bridgeRead: dto.DevServersBridgeStreamParamsSchema,
-  bridgeWrite: dto.DevServersBridgeWriteParamsSchema,
-  bridgeClose: dto.DevServersBridgeStreamParamsSchema,
+  linkTarget: dto.LinkTargetParamsSchema,
+  tunnelAccess: dto.TunnelAccessSchema.pick({}),
+  setTunnelAccess: dto.TunnelAccessSchema,
 };
 
 /** Routing and request grants only. The existing owner remains the sole process,
- * signal, port-lease, activity and private relay implementation. */
+ * signal, port-lease and activity implementation. */
 export function createDevServersService(ports: DevServersPorts) {
   const execute = async (
-    action: DevServerAction | DevServerBridgeAction,
+    action: DevServerAction,
     raw: Params,
     context: DevServersContext,
     options: { legacy?: boolean } = {},
   ) => {
     const authorize = () => assertDomainAuthority(context);
     await authorize();
-    // V1 intentionally keeps its tolerant fields and nested identity/config JSON.
+    if (action === "linkTarget" || action === "tunnelAccess" || action === "setTunnelAccess") {
+      let result;
+      if (action === "linkTarget")
+        result = await ports.linkTarget(schemas.linkTarget.parse(raw).url);
+      else if (action === "setTunnelAccess")
+        result = await ports.setTunnelAccess(
+          schemas.setTunnelAccess.parse(raw),
+          context.principalId,
+        );
+      else {
+        schemas.tunnelAccess.parse(raw);
+        result = await ports.tunnelAccess();
+      }
+      await authorize();
+      return result;
+    }
     const params: Params = options.legacy ? raw : schemas[action].parse(raw);
     await ports.project(String(params.projectId ?? ""));
     await authorize();
     let result;
-    if (action.startsWith("bridge")) {
-      if (!context.devServerAccess)
-        throw new Error("Private development server access is unavailable");
-      result = await context.devServerAccess(
-        `devServers.${action as DevServerBridgeAction}`,
+    const projects = (await ports.projects()).map(({ id, name, cwd }) => ({
+      id,
+      name,
+      path: cwd,
+    }));
+    await authorize();
+    if (action === "openExternal") {
+      const details = (await ports.servers.handle(
+        "devServers.details",
         params,
+        projects,
+        authorize,
+      )) as dto.DevServersDetailsResult;
+      await authorize();
+      const endpoint = details.server.endpoints.find(
+        (entry) =>
+          entry.port === params.port &&
+          (params.address === undefined || entry.address === params.address),
+      );
+      if (!endpoint) throw new Error("The selected server is no longer listening on this port");
+      result = await ports.openExternal(endpoint.url, context, authorize);
+    } else if (action === "start" && params.workspaceId !== undefined) {
+      const workspace = await ports.workspace(params.workspaceId);
+      if (!workspace || workspace.projectId !== params.projectId)
+        throw new Error("Managed workspace belongs to another project");
+      await ports.assertWorkspaceWritable(workspace.id);
+      await authorize();
+      result = await ports.servers.startWorkspace(
+        {
+          workspaceId: workspace.id,
+          runId: String(params.runId ?? ""),
+          kinds: ["vite", "hmr", "host", "cdp"],
+          command: String(params.command ?? ""),
+          cwd: workspace.path,
+          projectId: workspace.projectId,
+          ...(typeof params.name === "string" ? { name: params.name } : {}),
+        },
+        projects,
         authorize,
       );
-    } else {
-      const projects = (await ports.projects()).map(({ id, name, cwd }) => ({
-        id,
-        name,
-        path: cwd,
-      }));
-      await authorize();
-      if (action === "openExternal") {
-        const details = (await ports.servers.handle(
-          "devServers.details",
-          params,
-          projects,
-          authorize,
-        )) as dto.DevServersDetailsResult;
-        await authorize();
-        const endpoint = details.server.endpoints.find(
-          (entry) =>
-            entry.port === params.port &&
-            (params.address === undefined || entry.address === params.address),
-        );
-        if (!endpoint) throw new Error("The selected server is no longer listening on this port");
-        result = await ports.openExternal(endpoint.url, context, authorize);
-      } else if (action === "start" && params.workspaceId !== undefined) {
-        const workspace = await ports.workspace(params.workspaceId);
-        if (!workspace || workspace.projectId !== params.projectId)
-          throw new Error("Managed workspace belongs to another project");
-        await ports.assertWorkspaceWritable(workspace.id);
-        await authorize();
-        result = await ports.servers.startWorkspace(
-          {
-            workspaceId: workspace.id,
-            runId: String(params.runId ?? ""),
-            kinds: ["vite", "hmr", "host", "cdp"],
-            command: String(params.command ?? ""),
-            cwd: workspace.path,
-            projectId: workspace.projectId,
-            ...(typeof params.name === "string" ? { name: params.name } : {}),
-          },
-          projects,
-          authorize,
-        );
-      } else
-        result = await ports.servers.handle(`devServers.${action}`, params, projects, authorize);
-    }
+    } else result = await ports.servers.handle(`devServers.${action}`, params, projects, authorize);
     await authorize();
     return result;
   };
   const operation =
-    (action: DevServerAction | DevServerBridgeAction) =>
+    (action: DevServerAction) =>
     (params: Params, context: DevServersContext, options?: { legacy?: boolean }) =>
       execute(action, params, context, options);
   return {
@@ -169,10 +163,8 @@ export function createDevServersService(ports: DevServersPorts) {
     restart: operation("restart"),
     logs: operation("logs"),
     openExternal: operation("openExternal"),
-    bridgeCheck: operation("bridgeCheck"),
-    bridgeOpen: operation("bridgeOpen"),
-    bridgeRead: operation("bridgeRead"),
-    bridgeWrite: operation("bridgeWrite"),
-    bridgeClose: operation("bridgeClose"),
+    linkTarget: operation("linkTarget"),
+    tunnelAccess: operation("tunnelAccess"),
+    setTunnelAccess: operation("setTunnelAccess"),
   };
 }

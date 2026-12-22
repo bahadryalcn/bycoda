@@ -197,11 +197,13 @@ Native consumers use a process-lifetime workspace channel and guarded projection
 The recovery reader retains its narrower three-method scope. Local SQL consumes
 actual replies only through a commit fence covering all relevant nested replies:
 saved route, Native caller lifecycle, resource and bulk grant. Network waits remain
-outside this fence. Generic window/mobile ingress denies native.* and raw
-devServers.bridge* operations; ordinary cleanup routes retain their accessibility.
-Development preview uses its dedicated process-owned WS gateway. Its listener and
-streams retain the actual saved route, paired principal and exact SSH tunnel
-slot/generation. Raw bridge methods remain inaccessible through generic ingress.
+outside this fence. Generic window/mobile ingress denies native.* operations.
+Development preview uses the paired WebSocket route at /ws-tunnel. The Host advertises
+dev.servers.tunnel.v1 for installed phones and dev.servers.tunnel.v2 for port links.
+The saved route, paired credential, device proof and public phone access policy apply
+to both. Port mode accepts only loopback or a current local interface and excludes
+the Host's own listeners. See [development servers](dev-servers.md#paired-device-links).
+
 Response and bulk leases survive through the original browser socket write; short
 admission releases global locks before IO. Retirement stops new admissions, while
 already admitted bounded writes may settle on their original stream. Old-Host
@@ -271,8 +273,9 @@ again after delayed authorization before screenshot disclosure.
 
 Conversation browser previews apply the same receipt fence to verified results,
 read-only status/frame failures and confirmed claim denials. Requested panel
-presentation must be verified or refused before delivery (for example an offline
-or busy desktop relay) before settlement. Unknown claim/navigation/presentation
+presentation settles once the desktop answered, also when it refused or shows no
+browser panel, or when the relay refused before delivery (offline or busy).
+A timeout or lost desktop is unknown. Unknown claim/navigation/presentation
 outcomes retain admission slots, including after token revocation; revocation
 cannot erase evidence and authorize a retry. Natural token expiry cannot supply a
 result through a newer authorization callback. Ten-minute receipt retirement is

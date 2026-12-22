@@ -187,6 +187,7 @@ function SlackAccountForm({ account, onSaved, onCancel, onSavingChange }: Accoun
         error={error}
         disabled={saveDisabled}
         disabledReason={saveDisabledReason}
+        primary={useBotToken || authHandle !== null || Boolean(account?.connected)}
         onSave={() => (useBotToken ? submitToken() : submitSignIn())}
         onCancel={onCancel}
       />

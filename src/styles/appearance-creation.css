@@ -1,9 +1,9 @@
 /* Creation layout stays intrinsic; controls and type retain shared semantic roles. */
 
 /*
- * The studio fills its fixed-height modal: the tab row stays put, each tab scrolls on its own
- * (ScrollArea attributes give it the visible bar and stable gutter) and errors stay pinned below.
- * Panels sit on the modal canvas; only hairlines separate them.
+ * The studio fills its fixed-height modal: the tab row stays put, the conversation, the stage and
+ * the saved designs scroll on their own, and errors stay pinned below. Panels sit on the modal
+ * canvas; only hairlines separate them.
  */
 .ai-studio {
   display: flex;
@@ -22,10 +22,6 @@
   gap: var(--ui-space-2, 0.5rem);
   padding: var(--space-2) var(--space-4);
 }
-.studio-kind {
-  flex: none;
-  max-inline-size: 100%;
-}
 .studio-tab-panel {
   flex: 1 1 auto;
   min-block-size: 0;
@@ -37,50 +33,145 @@
   flex: none;
   padding: var(--space-2) var(--space-4);
 }
-.ai-studio-composer,
+/* The conversation alone is one centred column; a result on the stage sits beside it. */
+.studio-create-panel {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  container-type: inline-size;
+}
+.studio-creation {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  block-size: 100%;
+  min-inline-size: 0;
+}
+/* Stacked: the stage comes second, under the conversation, with the hairline between them. */
+.studio-creation[data-stage] {
+  --surface-frame-stacked: 1;
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+}
+@container (width >= 42rem) {
+  .studio-creation[data-stage] {
+    --surface-frame-stacked: 0;
+    grid-template-columns: minmax(20rem, 2fr) minmax(0, 3fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+}
+.studio-chat {
+  display: flex;
+  flex-direction: column;
+  inline-size: 100%;
+  min-block-size: 0;
+  min-inline-size: 0;
+  max-inline-size: 46rem;
+  margin-inline: auto;
+}
+/* Laid out from its end, so the newest message stays in view without a script. */
+.studio-chat-scroll {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column-reverse;
+  min-block-size: 0;
+  overscroll-behavior: contain;
+  padding: var(--space-4);
+}
+.studio-send {
+  display: grid;
+  flex: none;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  padding: var(--space-2) var(--space-4) var(--space-4);
+}
+/* The auto margins centre the first screen and keep a short conversation at the top. */
+.studio-starters {
+  display: grid;
+  gap: var(--space-3);
+  margin-block: auto;
+}
+.studio-ideas {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+}
+.studio-turns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-6);
+  margin: 0;
+  margin-block-end: auto;
+  padding: 0;
+  list-style: none;
+}
+.studio-turn,
+.studio-reply,
+.generation-status,
+.studio-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+.studio-turn,
+.studio-options {
+  gap: var(--space-3);
+}
+.studio-request {
+  display: grid;
+  justify-items: end;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+.studio-bubble {
+  max-inline-size: 85%;
+  padding: var(--space-2) var(--space-3);
+  overflow-wrap: anywhere;
+}
+.generation-status-row,
+.studio-request-meta,
+.studio-editing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+.studio-editing {
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  padding: var(--space-1) var(--space-1) 0 var(--space-3);
+}
+.studio-result-card {
+  max-inline-size: 13rem;
+}
+/* Two looks still share a row while the stage is open. */
+.studio-reply .theme-looks {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 7rem), 1fr));
+}
+.studio-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+.studio-stage {
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+.studio-stage-scroll {
+  block-size: 100%;
+  overscroll-behavior: contain;
+  padding: var(--space-4);
+}
+.studio-stage-content,
 .design-studio-column {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  min-inline-size: 0;
-}
-.ai-studio-composer {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  gap: 0.75rem;
-}
-.studio-creation,
-.studio-inputs,
-.studio-results,
-.theme-review {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
   align-content: start;
-  gap: var(--ui-space-3, 0.75rem);
+  gap: var(--space-3);
   min-inline-size: 0;
-}
-.studio-creation {
-  gap: var(--space-4);
-}
-/* Stacked: the hairline sits under the composer. */
-.studio-inputs {
-  --surface-frame-stacked: 1;
-  padding-block-end: var(--space-4);
-}
-/* Side by side: the composer stays in view while the results scroll, one hairline between. */
-@container (width >= 48rem) {
-  .studio-creation {
-    grid-template-columns: minmax(18rem, 22rem) minmax(0, 1fr);
-    align-items: start;
-  }
-  .studio-inputs {
-    --surface-frame-stacked: 0;
-    position: sticky;
-    inset-block-start: 0;
-    align-self: start;
-    padding-block-end: 0;
-    padding-inline-end: var(--space-4);
-  }
 }
 /* Saved designs: one toolbar, then the card grids. Saved themes drop their settings-row inset. */
 .studio-saved {
@@ -100,42 +191,16 @@
 .theme-review-canvas {
   display: block;
   inline-size: 100%;
-  max-inline-size: 34rem;
   block-size: auto;
   border: 1px solid var(--color-stroke);
   border-radius: var(--ui-radius-control);
 }
-.design-studio-column {
-  gap: 0.75rem;
-}
-.ai-studio-bar,
-.ai-studio-config,
-.ai-studio-actions,
 .design-studio-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
   min-inline-size: 0;
-}
-.ai-studio-bar {
-  margin-block-start: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0.625rem;
-  padding-block-start: 0.5rem;
-  border-block-start: 1px solid var(--color-stroke);
-}
-.ai-studio-actions {
-  margin-inline-start: 0;
-  inline-size: 100%;
-}
-.design-studio-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
-  gap: 1rem;
-  align-items: start;
 }
 .design-studio-preview {
   position: relative;

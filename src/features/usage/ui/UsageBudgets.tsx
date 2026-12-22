@@ -274,7 +274,7 @@ function UsageBudgetsContent({ refresh, hidden, extra }: { refresh: number } & B
       {problem ? <Alert tone="danger">{problem}</Alert> : null}
       {editor && editorVisible ? (
         <Modal
-          title={editor === "new" ? t("Add budget") : t("Edit")}
+          title={editor === "new" ? t("Add budget") : t("Edit budget")}
           size="md"
           onClose={() => setEditor(null)}
         >

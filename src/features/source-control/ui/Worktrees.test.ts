@@ -437,13 +437,10 @@ it("keeps the settings rows mounted through focus refreshes and failures", async
   await act(async () => request.reject(new Error("Git unavailable")));
   expect(container.querySelector('[aria-label="Reveal feature"]')).toBe(reveal);
   expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-    "Couldn’t load worktrees",
+    "Couldn’t refresh Worktrees. Showing last loaded data.",
   );
   expect(container.textContent).toContain("Deletion is unavailable until Refresh succeeds.");
   expect(unavailable(worktreeDelete(container, '[aria-label="Delete feature"]'))).toBe(true);
-  expect(
-    await tooltipText(container.querySelector<HTMLElement>('[aria-label="Refresh worktrees"]')!),
-  ).toContain("Git unavailable");
   vi.mocked(listWorktrees).mockResolvedValue(result("updated"));
   await act(async () => window.dispatchEvent(new Event("focus")));
   expect(container.querySelector('[aria-label="Reveal updated"]')).not.toBeNull();

@@ -1,40 +1,6 @@
-.connections-settings,
-.connections-view {
-  min-inline-size: 0;
-}
-
 .connections-settings {
   inline-size: 100%;
-}
-
-.connections-view {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ui-space-4);
-  container-type: inline-size;
-}
-
-.connections-view[hidden] {
-  display: none;
-}
-
-.connections-management-grid {
-  display: grid;
-  align-items: start;
-  gap: var(--ui-space-5);
-}
-
-.connection-details {
-  margin-block-start: var(--ui-space-2);
-  overflow-wrap: anywhere;
-}
-
-.connection-details > summary {
-  cursor: pointer;
-}
-
-.connection-details[open] > summary {
-  margin-block-end: var(--ui-space-2);
+  min-inline-size: 0;
 }
 
 .connection-sync {

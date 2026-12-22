@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -16,6 +24,7 @@ import {
 import { crewToolAllowed } from "../crews/crew-tools";
 import { externalMcpCatalog, managedMcpCatalog } from "../mcp/http/grant-scope";
 import {
+  HEADLESS_IMAGE_LIMIT_BYTES,
   HEADLESS_TEXT_LIMIT,
   HeadlessPages,
   compareVersions,
@@ -66,7 +75,13 @@ function folder() {
 }
 
 function service(
-  options: { mode?: string; version?: string; command?: BykitCommand | null; grace?: number } = {},
+  options: {
+    mode?: string;
+    version?: string;
+    command?: BykitCommand | null;
+    grace?: number;
+    shotBytes?: number;
+  } = {},
 ) {
   const root = folder();
   const log = join(root, "calls.jsonl");
@@ -80,6 +95,7 @@ function service(
       FAKE_BYKIT_LOG: log,
       FAKE_BYKIT_MODE: options.mode ?? "ok",
       FAKE_BYKIT_VERSION: options.version ?? "0.2.4",
+      FAKE_BYKIT_SHOT_BYTES: String(options.shotBytes ?? 8),
     }),
     deadlineGraceMs: options.grace,
   });
@@ -213,6 +229,47 @@ describe("headless.page execution", () => {
     const result = await pages.page({ eval: "missing" }, context());
     expect(result).toMatchObject({ ok: false, exitCode: 1 });
     expect(result.text).toContain("page script failed: ReferenceError");
+  });
+
+  it("returns a screenshot of the same page in the same call and leaves no file behind", async () => {
+    const { pages, calls, context } = service();
+    const result = await pages.page(
+      { url: "http://127.0.0.1/", size: "390x844", theme: "dark", screenshot: true },
+      context(),
+    );
+    expect(result.frame).toEqual({
+      mimeType: "image/png",
+      data: Buffer.alloc(8, 7).toString("base64"),
+    });
+    const [page, shot] = calls().map((call) => call.args);
+    // The picture answers the call, so console problems come with it, not the whole body text.
+    expect(page).toContain("--console");
+    const session = page.find((arg) => arg.startsWith("--session="));
+    const out = shot.find((arg) => arg.startsWith("--out="))!;
+    expect(shot).toEqual([
+      "shot",
+      session,
+      out,
+      "--wait=400",
+      "--timeout=30",
+      "--size=390x844",
+      "--theme=dark",
+    ]);
+    expect(existsSync(out.slice(6))).toBe(false);
+  });
+
+  it("keeps the page result when the screenshot fails or is too large", async () => {
+    const failed = service({ mode: "shot-error" });
+    const broken = await failed.pages.page({ text: "", screenshot: true }, failed.context());
+    expect(broken).toMatchObject({ ok: true, exitCode: 0 });
+    expect(broken.frame).toBeUndefined();
+    expect(broken.text).toContain("hello");
+    expect(broken.text).toContain("[no screenshot: the browser closed]");
+
+    const large = service({ shotBytes: HEADLESS_IMAGE_LIMIT_BYTES + 1 });
+    const big = await large.pages.page({ text: "", screenshot: true }, large.context());
+    expect(big.frame).toBeUndefined();
+    expect(big.text).toContain("use a smaller size");
   });
 
   it("turns exit 2 into a validation error with bykit's message", async () => {

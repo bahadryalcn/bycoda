@@ -31,12 +31,12 @@ it("rejects another queue entry at the limit without truncating existing message
   expect(() => enqueueRemoteMessage(queue, next)).toThrow("full");
   expect(queue.messages).toHaveLength(REMOTE_QUEUE_MAX_MESSAGES);
 });
-it("keeps expired requests visible for recovery instead of replaying beyond host receipt retention", () => {
+it("still reads a request the Host can recognise after more than six days", () => {
   vi.useFakeTimers();
   savePendingRemoteCommand("p", "host", command);
-  vi.advanceTimersByTime(6 * 24 * 60 * 60 * 1000);
-  expect(pendingRemoteCommand("p", "host", "s")).toBeUndefined();
-  expect(remoteOutboxIssues("p", "host")).toHaveLength(1);
+  vi.advanceTimersByTime(8 * 24 * 60 * 60 * 1000);
+  expect(pendingRemoteCommand("p", "host", "s")).toEqual(command);
+  expect(remoteOutboxIssues("p", "host")).toEqual([]);
   expect(localStorage.length).toBe(1);
   vi.useRealTimers();
 });

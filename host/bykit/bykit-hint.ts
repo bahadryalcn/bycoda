@@ -226,6 +226,7 @@ export interface BykitStatusUpdateInfo {
   checking: boolean;
   updating: boolean;
   updateError: string | null;
+  updateErrorOperation?: "check" | "install" | null;
   checkedAt: number | null;
 }
 
@@ -299,6 +300,7 @@ export async function readBykitStatus(
           checking: update.checking,
           updating: update.updating,
           updateError: update.updateError,
+          updateErrorOperation: update.updateErrorOperation,
           checkedAt: update.checkedAt,
         }
       : {}),

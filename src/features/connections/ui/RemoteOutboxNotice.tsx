@@ -1,22 +1,31 @@
 import { Alert } from "../../../shared/ui/Alert";
 import { ConfirmMorph } from "../../../shared/ui/ConfirmMorph";
+import { ClampText } from "../../../shared/ui/ClampText";
+import { CopyButton } from "../../../shared/ui/CopyButton";
 import { useDelayedVisible } from "../../../shared/hooks/useDelayedVisible";
 import { t, useLocale } from "../../../shared/i18n";
+import { formatChatDate } from "../../../shared/i18n/format";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import {
   archiveDurableRemoteOutboxIssue,
   useDurableRemoteOutboxIssues,
+  type OutboxChat,
 } from "../model/remoteOutbox";
 
 export function RemoteOutboxNotice({
   project,
   environment,
+  chat,
+  onArchived,
 }: {
   project?: string;
   environment?: string;
+  /** Show only the requests that hold this chat. */
+  chat?: OutboxChat;
+  onArchived?: () => void;
 }) {
   useLocale();
-  const issues = useDurableRemoteOutboxIssues(project, environment);
+  const issues = useDurableRemoteOutboxIssues(project, environment, chat);
   const checking = issues[0]?.loading === true;
   const checkingShown = useDelayedVisible(checking);
   if (!issues.length) return null;
@@ -42,16 +51,35 @@ export function RemoteOutboxNotice({
       tone="warning"
       title={t("An unfinished request needs recovery")}
       extra={
-        <ConfirmMorph
-          label={t("Archive reviewed request")}
-          confirmLabel={t("Archive")}
-          pendingLabel={t("Archiving…")}
-          doneLabel={t("Archived")}
-          errorLabel={t("Could not archive the request.")}
-          onConfirm={() => archiveDurableRemoteOutboxIssue(issue.key)}
-        />
+        <>
+          {issue.text ? (
+            <CopyButton
+              label={t("Copy message")}
+              text={issue.text}
+              resetKeys={[issue.key]}
+              iconOnly
+            />
+          ) : null}
+          <ConfirmMorph
+            key={issue.key}
+            label={t("Archive reviewed request")}
+            confirmLabel={t("Archive")}
+            pendingLabel={t("Archiving…")}
+            doneLabel={t("Archived")}
+            errorLabel={t("Could not archive the request.")}
+            onConfirm={async () => {
+              await archiveDurableRemoteOutboxIssue(issue.key);
+              onArchived?.();
+            }}
+          />
+        </>
       }
     >
+      {issue.text || issue.savedAt ? (
+        <ClampText key={issue.key} lines={3} className="mb-1 whitespace-pre-wrap break-words">
+          {[issue.savedAt && formatChatDate(issue.savedAt), issue.text].filter(Boolean).join(" · ")}
+        </ClampText>
+      ) : null}
       {issues.length === 1
         ? t(
             "1 saved request could not be safely reconciled. Check the conversations on the host before sending again; a request may already have run.",

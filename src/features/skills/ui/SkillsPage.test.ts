@@ -1312,3 +1312,20 @@ it("opens a new group in the membership editor", async () => {
   await act(async () => checkbox("Project guide").click());
   expect(listSkillGroups()[0].skillNames).toEqual(["Project guide"]);
 });
+
+it("clears a source filter together with the search from the filtered empty state", async () => {
+  await render();
+  await chooseFromMenu("All sources", "Claude Code");
+  const search = container.querySelector<HTMLInputElement>('input[aria-label="Filter skills"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      search,
+      "Personal",
+    );
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(container.textContent).toContain("No matching skills");
+  await click("Clear filters");
+  expect(button("Personal guide")).toBeDefined();
+  expect(button("All sources")).toBeDefined();
+});

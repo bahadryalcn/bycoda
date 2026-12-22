@@ -1,4 +1,4 @@
-/* Fills the loading region and centres one surface: status line on top, the content's skeleton below. */
+/* Centre the skeleton or the loading line in the available region. */
 .layer {
   display: grid;
   flex: 1 1 auto;

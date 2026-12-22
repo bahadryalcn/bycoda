@@ -14,19 +14,19 @@ import { useTunnelSession } from "./useTunnelSession";
 export function PhoneNetworkField({
   machine,
   mode,
-  qr,
+  hideDescription,
   onMode,
 }: {
   machine: RemoteMachine;
   mode: PhonePairingMode;
-  /** A code is showing: the description gives way to it. */
-  qr: boolean;
+  /** The flow already says how the phone connects: the description gives way to it. */
+  hideDescription: boolean;
   onMode?: (mode: PhonePairingMode) => void;
 }) {
   const { overview } = useTunnelSession(machine, true);
   // The selected choice stays listed while its tunnel goes away, so the group never loses its value.
   const publicOption = publicPhoneEndpoint(overview) !== undefined || mode === "public";
-  const description = qr
+  const description = hideDescription
     ? undefined
     : mode === "lan"
       ? t("Your phone and this computer must be on the same Wi-Fi or local network.")

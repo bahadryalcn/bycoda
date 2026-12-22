@@ -145,7 +145,7 @@ export function InboxScopeCollection({
                     tone="primary"
                     weight="regular"
                     leading="normal"
-                    truncate
+                    wrap="anywhere"
                     className="settings-collection-title"
                   >
                     {item.title}

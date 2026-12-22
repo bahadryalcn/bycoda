@@ -29,7 +29,7 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/tests/browser/settings/mcp-servers.html?adopted&theme=${theme}`);
     const list = catalogList(page, /^MCP servers/);
-    const warningSummary = page.getByRole("img", { name: "2 warnings" });
+    const warningSummary = page.getByRole("img", { name: "Warnings: 2" });
     const rowWarning = list.getByRole("img", {
       name: "Source settings changed. Open to update.",
     });
@@ -58,7 +58,7 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     await expect(detail.getByText("Source changed", { exact: true })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(rowWarning).toHaveCount(0);
-    await expect(page.getByRole("img", { name: "1 warnings" })).toBeVisible();
+    await expect(page.getByRole("img", { name: "Warnings: 1" })).toBeVisible();
   });
 
 test("MCP Hub setup supports manual OAuth client and opens the new connection details", async ({
@@ -151,7 +151,7 @@ for (const width of [1280, 800, 480])
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/tests/browser/settings/mcp-servers.html");
     const group = page.getByRole("region", { name: "Session startup" });
-    await expect(group.getByText("Applies to new sessions on This computer.")).toBeVisible();
+    await expect(group.getByText("Applies to new sessions on this computer.")).toBeVisible();
     await expect(group.getByText("The Host starts servers when requested.")).toHaveCount(0);
     await expect(group.getByText("Open a server to start just that one")).toHaveCount(0);
     const mode = group.getByRole("button", { name: "Start MCP servers: When needed" });

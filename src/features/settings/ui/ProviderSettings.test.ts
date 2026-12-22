@@ -298,6 +298,9 @@ it("truncates account identity and metadata while keeping row status and actions
   const subtitle = row.querySelector<HTMLElement>(".provider-account-meta > span")!;
   expect(name.hasAttribute("data-truncate")).toBe(true);
   expect(subtitle.hasAttribute("data-truncate")).toBe(true);
+  // The plan shortens with the line, so a long one cannot push the email out of the row.
+  for (const part of subtitle.querySelectorAll(":scope > span:not([aria-hidden])"))
+    expect(part.className).not.toContain("shrink-0");
 
   const css = readFileSync(resolve(import.meta.dirname, "ProviderSettings.css"), "utf8");
   expect(css).toMatch(/\.provider-account-row[^{]*\{[^}]*flex-wrap:\s*nowrap/);

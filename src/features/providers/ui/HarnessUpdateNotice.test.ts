@@ -52,6 +52,7 @@ vi.mock("../../../integrations/harness/core/child", () => ({
     path: `/bin/${provider}`,
     version: provider === "opencode" ? openCodeInstalled : installed,
   })),
+  cancelHarnessUpdate: vi.fn(async () => true),
   updateHarnessCli: vi.fn(async (provider: string) => {
     if (provider === "opencode") openCodeInstalled = "opencode v2.0.26";
     else installed = "2.1.285 (Claude Code)";
@@ -109,10 +110,11 @@ describe("HarnessUpdateNotice", () => {
     const bulkUpdate = Array.from(notice!.querySelectorAll("button")).find(
       (button) => button.textContent === "Update all",
     )!;
-    const lastRow = notice!.querySelector("article:last-of-type")!;
+    const firstRow = notice!.querySelector("article")!;
     expect(
-      lastRow.compareDocumentPosition(bulkUpdate) & Node.DOCUMENT_POSITION_FOLLOWING,
+      firstRow.compareDocumentPosition(bulkUpdate) & Node.DOCUMENT_POSITION_PRECEDING,
     ).toBeTruthy();
+    expect(notice?.textContent).toContain("2 updates available");
     // Hidden from the picker, so left out of the toast but kept for Settings.
     expect(notice?.textContent).not.toContain("Codex");
     expect(getHarnessUpdateSnapshot().checks?.map((check) => check.harness)).toEqual([
@@ -128,7 +130,10 @@ describe("HarnessUpdateNotice", () => {
       update.click();
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    expect(notice?.textContent).not.toContain("Claude Code");
+    // The finished row confirms itself, so no success toast repeats it over the open card.
+    expect(notice?.textContent).toContain("1 of 2 updated");
+    expect(notice?.querySelector('[aria-label="Claude Code updated"]')).not.toBeNull();
+    expect(document.body.querySelector('[data-toast-tone="success"]')).toBeNull();
     expect(notice?.textContent).toContain("OpenCode");
     expect(getHarnessUpdateSnapshot().checks?.[0]).toMatchObject({
       harness: "claude",
@@ -192,7 +197,7 @@ describe("HarnessUpdateNotice", () => {
     act(() => root.unmount());
   });
 
-  it("keeps the version together during an update and shows only the success toast after", async () => {
+  it("says what one update is doing, offers Cancel only while it can stop, then confirms once", async () => {
     vi.resetModules();
     claimed = false;
     installed = "2.1.285 (Claude Code)";
@@ -219,16 +224,31 @@ describe("HarnessUpdateNotice", () => {
         ),
       );
       const notice = document.body.querySelector('[aria-label="Harness updates"]')!;
-      expect(notice.textContent).toContain("Harness update available");
-      await act(async () => notice.querySelector<HTMLButtonElement>("article button")!.click());
-      const version = Array.from(notice.querySelectorAll("article span")).find(
-        (element) => element.textContent === "2.0.18 → 2.0.26",
-      );
-      expect(version?.classList.contains("whitespace-nowrap")).toBe(true);
-      expect(notice.textContent).toContain("Updating…");
-      expect(notice.textContent).toContain("Cancel");
+      const { inspectHarnessBinary, cancelHarnessUpdate } =
+        await import("../../../integrations/harness/core/child");
+      const button = (label: string) =>
+        Array.from(notice.querySelectorAll("button")).find((item) => item.textContent === label);
+      expect(notice.textContent).toContain("OpenCode update");
+      await act(async () => button("Update")!.click());
+      expect(notice.textContent).toContain("Updating OpenCode…");
+      expect(notice.textContent).toContain("2.0.18 → 2.0.26");
+      expect(notice.querySelector('[role="progressbar"]')).not.toBeNull();
+      expect(button("Update")).toBeUndefined();
+      // The second click of a double click lands on Cancel and must not stop the update.
+      await act(async () => button("Cancel")!.click());
+      expect(cancelHarnessUpdate).not.toHaveBeenCalled();
 
+      let finishCheck!: () => void;
+      vi.mocked(inspectHarnessBinary).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishCheck = () => resolve({ path: "/bin/opencode", version: openCodeInstalled });
+          }),
+      );
       await act(async () => finishUpdate());
+      expect(notice.textContent).toContain("Updating OpenCode…");
+      expect(button("Cancel")).toBeUndefined();
+      await act(async () => finishCheck());
 
       expect(document.body.querySelector('[aria-label="Harness updates"]')).toBeNull();
       const visibleToasts = document.body.querySelectorAll(
@@ -236,12 +256,79 @@ describe("HarnessUpdateNotice", () => {
       );
       expect(visibleToasts).toHaveLength(1);
       expect(visibleToasts[0].getAttribute("data-toast-tone")).toBe("success");
-      expect(visibleToasts[0].textContent).toContain("OpenCode");
-      expect(visibleToasts[0].textContent).toContain("Updated to 2.0.26");
+      expect(visibleToasts[0].textContent).toContain("OpenCode updated");
+      expect(visibleToasts[0].textContent).toContain("2.0.26");
     } finally {
       act(() => root.unmount());
     }
   });
+
+  it.each(["open", "dismissed"] as const)(
+    "reports a failed update once while the notice is %s",
+    async (notice) => {
+      vi.resetModules();
+      claimed = false;
+      installed = "2.1.285 (Claude Code)";
+      openCodeInstalled = "opencode v2.0.18";
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { HarnessUpdateNotice: Notice } = await import("./HarnessUpdateNotice");
+      const { ToastRegion } = await import("../../../shared/ui/ToastRegion");
+      const { updateHarnessCli: updateCli } =
+        await import("../../../integrations/harness/core/child");
+      let failUpdate!: () => void;
+      vi.mocked(updateCli).mockImplementationOnce(
+        () =>
+          new Promise<string | undefined>((_resolve, reject) => {
+            failUpdate = () => reject(new Error("Upgrade failed for bun"));
+          }),
+      );
+      const { logToastAnnouncement } = await import("../../notifications/model/notificationLog");
+      const { readNotificationHistoryStatus } =
+        await import("../../notifications/model/notificationHistory");
+      localStorage.clear();
+      // The log as the owner reads it: what kind of row each arrival became.
+      const history = () => {
+        const read = readNotificationHistoryStatus();
+        return read.state === "ready"
+          ? read.entries.map((entry) => `${entry.kind}×${entry.count ?? 1}`).sort()
+          : [];
+      };
+      const root = createRoot(document.createElement("div"));
+      try {
+        await act(async () =>
+          root.render(
+            createElement(
+              StrictMode,
+              null,
+              createElement(ToastRegion, { onRecord: logToastAnnouncement }),
+              createElement(Notice),
+            ),
+          ),
+        );
+        const card = document.body.querySelector('[aria-label="Harness updates"]')!;
+        const button = (label: string) =>
+          Array.from(card.querySelectorAll<HTMLButtonElement>("button")).find(
+            (item) => item.textContent === label || item.getAttribute("aria-label") === label,
+          )!;
+        await act(async () => button("Update").click());
+        if (notice === "dismissed") await act(async () => button("Dismiss notice").click());
+        await act(async () => failUpdate());
+
+        const danger = document.body.querySelectorAll('[data-toast-tone="danger"]');
+        // The offer, and one failure: recorded as a failure with or without its own toast.
+        await vi.waitFor(() => expect(history()).toEqual(["failed×1", "notice×1"]));
+        expect(danger).toHaveLength(notice === "open" ? 0 : 1);
+        if (notice === "open") {
+          await act(async () => button("Retry").click());
+          await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+          expect(history()).toEqual(["failed×1", "notice×1"]);
+        }
+      } finally {
+        act(() => root.unmount());
+        vi.mocked(console.warn).mockRestore();
+      }
+    },
+  );
 
   it("dismisses while OpenCode is updating and keeps the shared update running", async () => {
     vi.resetModules();
@@ -271,7 +358,7 @@ describe("HarnessUpdateNotice", () => {
       )!;
       await act(async () => row.querySelector("button")!.click());
       expect(snapshot().runs.opencode?.status).toBe("updating");
-      expect(row.querySelector("button")!.getAttribute("aria-busy")).toBe("true");
+      expect(row.querySelector('[role="progressbar"]')).not.toBeNull();
 
       const dismiss = notice.querySelector<HTMLButtonElement>('[aria-label="Dismiss notice"]')!;
       expect(dismiss.disabled).toBe(false);
@@ -322,26 +409,28 @@ describe("HarnessUpdateNotice", () => {
       });
       const notice = document.body.querySelector('[aria-label="Harness updates"]')!;
       expect(notice).not.toBeNull();
-      expect(notice.textContent).toContain(
-        withHarness ? "Harness updates available" : "Update available",
-      );
+      expect(notice.textContent).toContain(withHarness ? "2 updates available" : "bykit update");
       expect(notice.textContent).toContain("bykit");
       expect(notice.textContent).toContain("0.4.6 → 0.4.9");
 
       // Failure surfaces inline error + Retry.
       bykitMock.installHostBykitUpdate.mockRejectedValueOnce(new Error("checksum mismatch"));
       const updateButton = () =>
-        Array.from(notice.querySelectorAll<HTMLButtonElement>("article:last-of-type button")).find(
-          (button) => button.textContent === "Update" || button.textContent === "Retry",
-        )!;
+        Array.from(
+          notice.querySelectorAll<HTMLButtonElement>(
+            withHarness ? "article:last-of-type button" : "button",
+          ),
+        ).find((button) => button.textContent === "Update" || button.textContent === "Retry")!;
       await act(async () => {
         updateButton().click();
         await new Promise((resolve) => setTimeout(resolve, 0));
       });
-      expect(notice.textContent).toContain("Could not update bykit.");
+      expect(notice.textContent).toContain(
+        withHarness ? "Could not update bykit." : "bykit update failed",
+      );
       expect(updateButton().textContent).toBe("Retry");
 
-      // Retry installs and shows Updated to 0.4.9 without provider model-discovery text.
+      // Retry installs and confirms 0.4.9 without provider model-discovery text.
       bykitMock.installHostBykitUpdate.mockResolvedValueOnce({
         available: true,
         enabled: true,
@@ -357,15 +446,16 @@ describe("HarnessUpdateNotice", () => {
         updateButton().click();
         await new Promise((resolve) => setTimeout(resolve, 0));
       });
-      expect(notice.textContent).toContain("Updated to 0.4.9");
+      expect(notice.textContent).toContain(withHarness ? "1 of 2 updated" : "bykit updated");
+      expect(notice.textContent).toContain("0.4.9");
       expect(notice.textContent).not.toContain("Model discovery can be retried in Providers.");
       if (withHarness) {
         await act(async () =>
           notice.querySelector<HTMLButtonElement>("article:first-of-type button")!.click(),
         );
-        expect(document.body.querySelector('[aria-label="Harness updates"]')).toBeNull();
+        expect(document.body.querySelector('[data-toast-tone="info"]')).toBeNull();
         expect(document.body.querySelector('[data-toast-tone="success"]')?.textContent).toContain(
-          "Updated to 0.4.9",
+          "bykit updated",
         );
       }
     } finally {

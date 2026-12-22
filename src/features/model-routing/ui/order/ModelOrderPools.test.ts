@@ -104,6 +104,9 @@ const picker = (model: string) => pickers.findLast((props) => props.model === mo
 
 it("shows every group open with its own models in shared model pickers", () => {
   expect(container.querySelectorAll("section[aria-label]")).toHaveLength(2);
+  // A group of one reads "1 model", not "1 models".
+  expect(container.textContent).toContain("1 model");
+  expect(container.textContent).not.toContain("1 models");
   expect([...main().querySelectorAll("[data-picker]")].map((node) => node.textContent)).toEqual([
     "a",
     "b",

@@ -146,7 +146,7 @@ fn uncategorized_subscription_overload_reconnects_without_blocking_lane() {
 }
 
 #[test]
-fn generic_ws_cannot_bypass_private_native_or_raw_development_gateway_ingress() {
+fn generic_ws_cannot_bypass_private_native_ingress() {
     let broker = HostWsBroker::default();
     let route = NativeRoute::new(
         "machine",
@@ -160,11 +160,6 @@ fn generic_ws_cannot_bypass_private_native_or_raw_development_gateway_ingress() 
         "native.turn.begin",
         "native.services.upload.begin",
         "native.buffers.update",
-        "devServers.bridgeCheck",
-        "devServers.bridgeOpen",
-        "devServers.bridgeRead",
-        "devServers.bridgeWrite",
-        "devServers.bridgeClose",
     ] {
         assert!(Contracts::get().unwrap().methods.contains_key(method));
         assert!(!HostWsBroker::supports_method(method));

@@ -4,6 +4,7 @@ import {
   BYCODA_HUB_DESCRIBE,
   BYCODA_HUB_SEARCH,
   BYFUSE,
+  byfuseHasPlanOperators,
   byfuseIndexesConnection,
   hubIndexesConnection,
 } from "../../src/shared/model/bycoda-tool-guidance";
@@ -83,13 +84,8 @@ type Message = {
 function independentByfuseRead(args: unknown) {
   if (!args || typeof args !== "object" || Array.isArray(args)) return false;
   const record = args as Record<string, unknown>;
-  if (
-    record.call !== undefined ||
-    record.reads !== undefined ||
-    record.resource !== undefined ||
-    record.prompt !== undefined
-  )
-    return false;
+  // The Host refuses anything but trusted reads in a plan. Only a plain call can write.
+  if (record.call !== undefined) return byfuseHasPlanOperators(record);
   if (record.describe !== undefined) return !byfuseIndexesConnection(record);
   return true;
 }

@@ -9,6 +9,7 @@ import { RailAction } from "../../../src/app/shell/RailAction";
 import { RailToolGroup } from "../../../src/app/shell/RailToolGroup";
 import { VoiceLauncher } from "../../../src/features/voice/ui/companion/VoiceLauncher";
 import { snoozeUpdatePrompt } from "../../../src/app/model/updatePrompt";
+import { setAppUpdateSnapshot } from "../../../src/app/model/useAppUpdater";
 import { languageReady } from "../../../src/shared/i18n";
 import { Button } from "../../../src/shared/ui/Button";
 import { ButtonGroup } from "../../../src/shared/ui/ButtonGroup";
@@ -27,6 +28,14 @@ import "../../../src/styles/index.css";
 // Real product components, browser-local state, and mocked native operations only.
 const params = new URLSearchParams(location.search);
 snoozeUpdatePrompt();
+// A download that is already running; the fixture never starts a native install.
+if (params.has("downloading"))
+  setAppUpdateSnapshot({
+    phase: "downloading",
+    currentVersion: appVersion,
+    availableVersion: appVersion.replace(/\d+$/, (patch) => String(Number(patch) + 1)),
+    progress: 42,
+  });
 
 const railTools = [
   { id: "servers", label: "Servers", icon: <PanelLeft className="icon-sm" /> },

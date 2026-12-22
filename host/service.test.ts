@@ -1,7 +1,8 @@
 import { expect, it, vi } from "vitest";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { dirname, join, resolve } from "node:path";
 import {
   commandSucceeds,
   launchAgent,
@@ -300,7 +301,8 @@ it("does not disable a different registered macOS host when stopping a manual pr
     {
       platform: "darwin",
       uid: 501,
-      run: async (_command, args) => {
+      run: async (command, args) => {
+        if (command === "ps") return { stdout: "    1\n" };
         events.push(args[0]);
         return { stdout: "pid = 456\n" };
       },
@@ -308,6 +310,85 @@ it("does not disable a different registered macOS host when stopping a manual pr
   );
   expect(events).toEqual(["print", "stop manual"]);
 });
+
+it("unloads the job when the app's launcher is the parent of the host", async () => {
+  const events: string[] = [];
+  let unloaded = false;
+  await stopHostWithServicePolicy(
+    123,
+    async () => {
+      events.push("drain");
+    },
+    {
+      platform: "darwin",
+      uid: 501,
+      run: async (command, args) => {
+        if (command === "ps") return { stdout: "  456\n" };
+        events.push(args[0]);
+        if (args[0] === "bootout") unloaded = true;
+        if (args[0] === "print" && unloaded)
+          throw new Error('Could not find service "com.bycoda.host" in domain for user gui: 501');
+        return { stdout: "pid = 456\n" };
+      },
+    },
+  );
+  expect(events).toEqual(["print", "disable", "drain", "bootout", "print"]);
+});
+
+it.skipIf(process.platform === "win32")(
+  "starts the macOS host through a supporting app and directly without one",
+  () => {
+    const home = mkdtempSync(join(tmpdir(), "bycoda-launch-test-"));
+    try {
+      const start = () =>
+        execFileSync(
+          "/bin/sh",
+          [resolve("host/service/macos-launch.sh"), "/bin/echo", "a b", "serve"],
+          {
+            env: { ...process.env, HOME: home, PATH: `${join(home, "bin")}:${process.env.PATH}` },
+            encoding: "utf8",
+          },
+        ).trim();
+      const install = (folder: string, name: string, plist = "BycodaHostLauncher") => {
+        const app = join(home, folder, "bycoda.app");
+        mkdirSync(join(app, "Contents/MacOS"), { recursive: true });
+        writeFileSync(join(app, "Contents/MacOS/bycoda"), `#!/bin/sh\necho "${name}:$1:$2:$3"\n`, {
+          mode: 0o755,
+        });
+        writeFileSync(join(app, "Contents/Info.plist"), `<key>${plist}</key>`);
+        return app;
+      };
+      const spotlight = (...apps: string[]) => {
+        mkdirSync(join(home, "bin"), { recursive: true });
+        writeFileSync(
+          join(home, "bin/mdfind"),
+          `#!/bin/sh\ncat <<'END'\n${apps.join("\n")}\nEND\n`,
+          { mode: 0o755 },
+        );
+      };
+      spotlight();
+      expect(start()).toBe("a b serve");
+      // Spotlight finds an app in any folder, but never a trashed or older one.
+      const trashed = install(".Trash", "trash");
+      const older = install("Old", "old", "CFBundleName");
+      spotlight(trashed, older);
+      expect(start()).toBe("a b serve");
+      spotlight(trashed, older, install("My Tools", "found"));
+      expect(start()).toBe("found:host-service:/bin/echo:a b");
+      install("Applications", "standard");
+      expect(start()).toBe("standard:host-service:/bin/echo:a b");
+      mkdirSync(join(home, ".bycoda-host"));
+      const recorded = install("Other Place", "recorded");
+      writeFileSync(join(home, ".bycoda-host/app-path"), `${recorded}\n`);
+      expect(start()).toBe("recorded:host-service:/bin/echo:a b");
+      // The app moved away after it was recorded.
+      rmSync(recorded, { recursive: true });
+      expect(start()).toBe("standard:host-service:/bin/echo:a b");
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  },
+);
 
 it("reports failure when launchd retains the stopped legacy job", async () => {
   vi.useFakeTimers();

@@ -101,10 +101,6 @@ fn unavailable() -> WsFailure {
     )
 }
 impl NativeProfileBroker {
-    pub(crate) fn supports_gateway_params(method: &str, params: &Value) -> bool {
-        Self::supports_scoped_params(method, params, RequestScope::NativeGateway)
-    }
-
     pub(crate) fn supports_service_params(method: &str, params: &Value) -> bool {
         Self::supports_scoped_params(method, params, RequestScope::NativeService)
     }
@@ -119,7 +115,6 @@ impl NativeProfileBroker {
 
     fn supports_scoped_params(method: &str, params: &Value, scope: RequestScope) -> bool {
         let allowed = match scope {
-            RequestScope::NativeGateway => native_gateway_method(method),
             RequestScope::NativeService => native_service_method(method),
             RequestScope::NativePeerService => native_peer_service_method(method),
             RequestScope::NativeDevice => native_device_method(method),
@@ -139,13 +134,6 @@ impl NativeProfileBroker {
                     )
                     .is_some()
             })
-    }
-
-    pub(crate) fn capture_gateway(
-        &self,
-        route: NativeRoute,
-    ) -> Result<Arc<NativeProfileCaller>, WsFailure> {
-        self.capture_scoped(route, RequestScope::NativeGateway)
     }
 
     pub(crate) fn capture_service(
@@ -177,9 +165,7 @@ impl NativeProfileBroker {
         let url = Url::parse(&route.endpoint).map_err(|_| unavailable())?;
         if !matches!(
             request_scope,
-            RequestScope::NativeGateway
-                | RequestScope::NativePeerService
-                | RequestScope::NativeDevice
+            RequestScope::NativePeerService | RequestScope::NativeDevice
         ) && (url.scheme() != "ws" || !loopback(&url))
         {
             return Err(unavailable());
@@ -453,14 +439,6 @@ impl NativeProfileGuard {
     /// Admit one operation while the caller and disclosure leases are current.
     /// The callback must be short and must never perform network IO. Retained
     /// replies continue owning their byte/resource charges after admission.
-    pub(crate) fn admit_gateway<T>(
-        callers: &[&NativeProfileCaller],
-        guards: &[&NativeProfileGuard],
-        admit: impl FnOnce() -> Result<T, String>,
-    ) -> Result<T, String> {
-        Self::admit_callers(callers, guards, RequestScope::NativeGateway, admit)
-    }
-
     pub(crate) fn admit_service<T>(
         callers: &[&NativeProfileCaller],
         guards: &[&NativeProfileGuard],
@@ -537,7 +515,7 @@ mod commit_tests {
         let issuer = issuer_pool.capture_service(route.clone()).unwrap();
         let target = target_pool.capture_device(route.clone()).unwrap();
         let other = target_pool.capture_device(route.clone()).unwrap();
-        let wrong_issuer = issuer_pool.capture_gateway(route).unwrap();
+        let wrong_issuer = issuer_pool.capture_peer_service(route).unwrap();
         assert!(NativeProfileGuard::admit_device_with_issuer(
             &wrong_issuer,
             &[],
@@ -601,7 +579,7 @@ mod commit_tests {
     }
 
     #[test]
-    fn private_service_and_gateway_factories_are_lazy_finite_and_retire_without_window_ownership() {
+    fn private_service_and_peer_factories_are_lazy_finite_and_retire_without_window_ownership() {
         let broker = NativeProfileBroker::default();
         let route = NativeRoute::new(
             "local",
@@ -612,44 +590,39 @@ mod commit_tests {
         )
         .unwrap();
         let service = broker.capture_service(route.clone()).unwrap();
-        let gateway = broker.capture_gateway(route).unwrap();
-        assert!(service.is_current() && gateway.is_current());
+        let peer = broker.capture_peer_service(route).unwrap();
+        assert!(service.is_current() && peer.is_current());
         assert!(
             broker.state.broker.connections.lock().unwrap().is_empty(),
             "HTTP compatibility must not connect WS"
         );
         assert!(NativeProfileGuard::admit_service(&[&service], &[], || Ok(())).is_ok());
-        assert!(NativeProfileGuard::admit_gateway(&[&service], &[], || Ok(())).is_err());
-        assert!(NativeProfileGuard::admit_gateway(&[&gateway], &[], || Ok(())).is_ok());
+        assert!(NativeProfileGuard::admit_peer_service(&[&service], &[], || Ok(())).is_err());
+        assert!(NativeProfileGuard::admit_peer_service(&[&peer], &[], || Ok(())).is_ok());
         assert!(
             service
-                .begin(
-                    "devServers.bridgeRead",
-                    json!({"streamId":"s"}),
-                    RequestOptions::default()
-                )
+                .begin("devices.status", json!({}), RequestOptions::default())
                 .err()
                 .unwrap()
                 .unsupported
         );
         assert!(
-            gateway
-                .begin(
-                    "native.services.conversation.desktop.take",
-                    json!({}),
-                    RequestOptions::default()
-                )
-                .err()
-                .unwrap()
-                .unsupported
+            peer.begin(
+                "native.services.conversation.desktop.take",
+                json!({}),
+                RequestOptions::default()
+            )
+            .err()
+            .unwrap()
+            .unsupported
         );
         broker.invalidate_machine("local");
-        assert!(!service.is_current() && !gateway.is_current());
+        assert!(!service.is_current() && !peer.is_current());
         assert!(NativeProfileGuard::admit_service(&[&service], &[], || Ok(())).is_err());
     }
 
     #[test]
-    fn gateway_io_admission_keeps_owner_without_locking_retirement_through_socket_waits() {
+    fn peer_io_admission_keeps_owner_without_locking_retirement_through_socket_waits() {
         let broker = NativeProfileBroker::default();
         let route = NativeRoute::new(
             "paired",
@@ -659,7 +632,6 @@ mod commit_tests {
             "principal",
         )
         .unwrap();
-        let gateway = broker.capture_gateway(route.clone()).unwrap();
         assert!(
             broker.capture_service(route.clone()).is_err(),
             "local service selection cannot become a paired service"
@@ -667,12 +639,14 @@ mod commit_tests {
         let peer = broker.capture_peer_service(route).unwrap();
         assert!(NativeProfileGuard::admit_service(&[&peer], &[], || Ok(())).is_err());
         let admitted_owner =
-            NativeProfileGuard::admit_gateway(&[&gateway], &[], || Ok(gateway.clone())).unwrap();
+            NativeProfileGuard::admit_peer_service(&[&peer], &[], || Ok(peer.clone())).unwrap();
         // This retained owner stands in for an admitted, pending original-socket
         // write. Retirement must not wait for it or permit a new admission.
         broker.invalidate_machine("paired");
         assert!(!admitted_owner.is_current());
-        assert!(NativeProfileGuard::admit_gateway(&[&admitted_owner], &[], || Ok(())).is_err());
+        assert!(
+            NativeProfileGuard::admit_peer_service(&[&admitted_owner], &[], || Ok(())).is_err()
+        );
         assert!(!peer.is_current());
     }
 

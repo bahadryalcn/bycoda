@@ -52,6 +52,8 @@ it("links to the Room's memory notes, toggles local memory and chooses the visua
     expect(change).toHaveBeenCalledExactlyOnceWith({ visual: "orb" });
     await chooseSelect(selectTrigger(host, "Speaking appearance"), "ASCII silhouette");
     expect(change).toHaveBeenLastCalledWith({ speakingFace: "silhouette" });
+    await act(async () => root.render(createElement(VoiceMemoryRow, { assistantMemoryCount: 1 })));
+    expect(button("1 note")).toBeTruthy();
   } finally {
     window.removeEventListener("bycoda:open-assistant", open);
     await act(async () => root.unmount());

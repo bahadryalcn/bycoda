@@ -133,7 +133,9 @@ export function TerminalProfileDiscovery({
   const [profiles, setProfiles] = useState<TerminalProfile[] | null>(null);
   const [activeOperation, setActiveOperation] = useState<string | null>(null);
   const busy = activeOperation !== null;
-  const [error, setError] = useState<{ title: string; detail: string } | null>(null);
+  const [error, setError] = useState<{ title: string; detail: string; find?: boolean } | null>(
+    null,
+  );
   const [message, setMessage] = useState<string | null>(null);
   const [openPopover, setOpenPopover] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -158,12 +160,20 @@ export function TerminalProfileDiscovery({
     const revision = ++discoveryRevision.current;
     void invoke<TerminalProfile[]>("provider_terminal_profiles", { provider }).then(
       (found) => {
-        if (!cancelled && revision === discoveryRevision.current) setProfiles(found);
+        if (!cancelled && revision === discoveryRevision.current) {
+          setProfiles(found);
+          // A list that now loads retires the earlier "could not find" notice.
+          setError((current) => (current?.find ? null : current));
+        }
       },
       (caught: unknown) => {
         if (!cancelled && revision === discoveryRevision.current) {
           setProfiles(null);
-          setError({ title: t("Could not find terminal profiles."), detail: errorText(caught) });
+          setError({
+            title: t("Could not find terminal profiles."),
+            detail: errorText(caught),
+            find: true,
+          });
         }
       },
     );
@@ -212,8 +222,11 @@ export function TerminalProfileDiscovery({
           title:
             key === "find"
               ? t("Could not find terminal profiles.")
-              : t("Could not choose a terminal profile folder."),
+              : key === "choose"
+                ? t("Could not choose a terminal profile folder.")
+                : t("Could not add this account."),
           detail: errorText(caught),
+          find: key === "find",
         });
     } finally {
       if (current()) {

@@ -2,6 +2,7 @@
 import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { toast } from "../../../shared/ui/ToastRegion";
 import type { ServerRecord } from "../../connections/public/serverInventory";
 import type { SshDeviceSource } from "../model/sshDeviceSources";
 import { SshDeviceSourceDialog, SshDeviceSourceRow } from "./SshDeviceSources";
@@ -239,4 +240,22 @@ it("keeps the dialog open and shows the Host's refusal when saving fails", async
 it("says so when no saved server is left to add", async () => {
   await render(dialog({ servers: [], taken: new Set() }));
   expect(document.body.textContent).toContain("No saved SSH server is left to add.");
+});
+
+it("names a failed removal as a removal, not a connection", async () => {
+  mock.remove.mockRejectedValue(new Error("Host refused"));
+  const show = vi.spyOn(toast, "show");
+  await render(
+    createElement(SshDeviceSourceRow, {
+      source: source(),
+      server: server("a"),
+      onChanged: vi.fn(),
+    }),
+  );
+  await openMenu();
+  await pick("Remove");
+  expect(show).toHaveBeenCalledWith(
+    expect.objectContaining({ title: "Could not remove this source." }),
+  );
+  show.mockRestore();
 });

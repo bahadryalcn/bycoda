@@ -2,18 +2,27 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { assertDepth, canonicalJson, checkArguments } from "./plan-arguments";
 import { planInputs } from "./plan-cache";
-import type { Row } from "./plan-filter";
+import { field, type Row } from "./plan-filter";
 import { MAX_PLAN_SOURCES } from "./plan-join";
-import { pageOf } from "./plan-stream";
-import { assertCompleteSinglePage, paginator } from "./plan-pagination";
+import { acceptsCursor, MAX_READ_BYTES, pageOf } from "./plan-stream";
+import {
+  autoPager,
+  codeUses,
+  envelopePath,
+  fullPageNote,
+  readsEveryRow,
+  withFullPages,
+} from "./plan-autopage";
+import { prefetchCalls } from "./plan-prefetch";
+import { Lookahead } from "./plan-lookahead";
+import { assertCompleteSinglePage, isPartialPage, paginator } from "./plan-pagination";
 import { checkProgram, MissingRowFields, runProgramWorker } from "./plan-transform";
 import { planTypes, singleRowArray, type PlanSchemas } from "./plan-types";
 import type { PlanSource } from "./execution-plan";
 import type { CallResult } from "./tool-results";
 
 const MAX_ARGUMENT_BYTES = 16384;
-const MAX_CALL_BYTES = 524288;
-const MAX_TOTAL_BYTES = 2 * 1024 * 1024;
+const MAX_TOTAL_BYTES = 16 * 1024 * 1024;
 
 const requestId = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/);
 const read = z.strictObject({
@@ -58,6 +67,8 @@ export type PlanProgram = z.infer<typeof programSchema>;
 
 type Check = (source: PlanSource, needsTypes: boolean) => Promise<void | PlanSchemas>;
 type Read = (source: PlanSource, cachedOnly: boolean, signal: AbortSignal) => Promise<CallResult>;
+/** A read started ahead turned out to have more pages. */
+class UnfinishedGuess extends Error {}
 
 /** Declarations for `Mcp`: one namespace per read with Input, Output, Selected and Row. */
 export function programTypes(
@@ -140,6 +151,9 @@ export async function runProgram(
     deadline: number;
     signal: AbortSignal;
     onCall?: (rows: number, bytes: number, alias: string) => void;
+    onNote?: (note: string) => void;
+    /** Whether each finished read is known to hold every row its arguments select. */
+    onRead?: (complete: boolean) => void;
   },
 ): Promise<Row[]> {
   const { signal, cachedOnly } = options;
@@ -234,22 +248,37 @@ export async function runProgram(
   let total = 0;
   // Identical calls in this run share one read. The memo dies with the run, so a
   // later execution never sees these rows, and the program already holds them.
-  const replies = new Map<string, Promise<{ reply: string; bytes: number }>>();
-  const readOnce = async (alias: string, spec: z.infer<typeof read>, canonical: string) => {
-    const source = sourceOf(
-      spec,
-      JSON.parse(canonical),
-      programRequestId(program.requestId, spec, canonical),
-    );
+  type Reply = {
+    reply: string;
+    bytes: number;
+    rows: Row[];
+    pages: [number, number][];
+    complete: boolean;
+  };
+  const replies = new Map<string, Promise<Reply>>();
+  const lookahead = new Lookahead();
+  /** `guess` reads one page and leaves the statistics to the call that claims it. */
+  const readOnce = async (
+    alias: string,
+    spec: z.infer<typeof read>,
+    canonical: string,
+    guess = false,
+  ): Promise<Reply> => {
+    const counted: [number, number][] = [];
     const entry = declared.get(alias)!;
-    const schema = schemas[entry.i]?.inputSchema as
-      | { properties?: Record<string, unknown> }
-      | undefined;
-    const canFollow =
-      !!schema?.properties && Object.hasOwn(schema.properties, "cursor") && spec.format !== "text";
-    const nextPage = canFollow
-      ? paginator(source, { maxPages: maxCalls, maxRows: 10000 })
-      : undefined;
+    const schema = schemas[entry.i]?.inputSchema;
+    const sourceFor = (json: string) =>
+      sourceOf(spec, JSON.parse(json), programRequestId(program.requestId, spec, json));
+    const enlarged =
+      program.inferRowPath && !spec.format
+        ? canonicalJson(withFullPages(schema, JSON.parse(canonical)))
+        : canonical;
+    let source = sourceFor(enlarged);
+    let nextPage: ReturnType<typeof paginator> | undefined;
+    let auto: ReturnType<typeof autoPager>;
+    let selected: PlanSource = source;
+    let pages = 0;
+    let complete = false;
     const rows: Row[] = [];
     let current: PlanSource = source;
     let bytesSeen = 2;
@@ -260,32 +289,89 @@ export async function runProgram(
       let full: string | undefined;
       try {
         result = await fetchPage(current, cachedOnly, signal);
+        // The Host chose the larger page, so its failure must not fail the caller's read.
+        if (result.isError && !pages && enlarged !== canonical) {
+          source = selected = current = sourceFor(canonical);
+          result = await fetchPage(current, cachedOnly, signal);
+        }
+        // The earlier pages prove the query valid, so one retry can save the whole read.
+        if (result.isError && rows.length) result = await fetchPage(current, cachedOnly, signal);
         signal.throwIfAborted();
         if (result.truncated && !result.structuredContent) full = planInputs.take(result, readId);
       } finally {
         planInputs.endRead();
       }
-      const parsed = pageOf(result, source, full);
+      let parsed: ReturnType<typeof pageOf>;
+      try {
+        parsed = pageOf(result, selected, full, rows.length);
+      } catch (error) {
+        // A guessed path such as #items on a bare array: use the list the reply really holds.
+        if (pages || !spec.path || !program.inferRowPath || spec.format || result.isError)
+          throw error;
+        const whole = pageOf(result, { ...source, path: undefined }, full);
+        const path = whole.list ? undefined : envelopePath(whole.root, () => false);
+        if (field(whole.root, spec.path) !== undefined || (!whole.list && !path)) throw error;
+        selected = { ...source, path };
+        parsed = path ? pageOf(result, selected, full) : whole;
+      }
+      if (!pages++ && spec.format !== "text") {
+        // The declared types may hide a list envelope. Unwrap it unless the code reads the root.
+        const path =
+          program.inferRowPath && !spec.path && !spec.format && !parsed.list
+            ? envelopePath(parsed.root, codeUses(program.code))
+            : undefined;
+        if (path) {
+          selected = { ...source, path };
+          parsed = pageOf(result, selected, full);
+        } else if (program.inferRowPath && !spec.path && !spec.format && !parsed.list) {
+          // Code that opens the wrapper itself would see one page only, so say what it gets instead.
+          const list = envelopePath(parsed.root, () => false);
+          const size = list ? (field(parsed.root, list) as Row[]).length : 0;
+          if (list && isPartialPage(parsed.root, size))
+            throw new Error(
+              `Code gets the rows of ${alias} from every page as one array. Remove .${list} and other wrapper fields: rows=>rows.filter(...).`,
+            );
+        }
+        const cursor = acceptsCursor(schema);
+        if (!cursor || parsed.root?.nextCursor == null)
+          auto = autoPager(schema, source.arguments, parsed, {
+            maxPages: maxCalls,
+            maxRows: 10000,
+          });
+        if (!auto && cursor) nextPage = paginator(source, { maxPages: maxCalls, maxRows: 10000 });
+        // A tool that takes cursors ends its list by omitting one.
+        const note = auto || cursor ? undefined : fullPageNote(schema, source.arguments, parsed);
+        if (note) options.onNote?.(`${alias} ${note}`);
+        const followed = !!auto || (cursor && parsed.root?.nextCursor != null);
+        complete =
+          (parsed.list || selected.path !== undefined) &&
+          (followed || !isPartialPage(parsed.root, parsed.rows.length)) &&
+          readsEveryRow(schema, source.arguments, followed || cursor);
+      }
       const count = parsed.rows.length;
       const pageBytes = Buffer.byteLength(JSON.stringify(parsed.rows));
       // Count array brackets once and a comma between non-empty pages.
       bytesSeen += pageBytes - 2 + (count && rows.length ? 1 : 0);
       rows.push(...parsed.rows);
-      if (rows.length > 10000 || bytesSeen > MAX_CALL_BYTES)
+      if (rows.length > 10000 || bytesSeen > MAX_READ_BYTES)
         throw new Error(
-          "MCP program read exceeds 512 KiB or 10000 rows. Narrow its arguments or path.",
+          "MCP program read exceeds 4 MiB or 10000 rows. Narrow its arguments or path.",
         );
-      options.onCall?.(count, pageBytes, alias);
-      if (!nextPage) {
+      if (guess) counted.push([count, pageBytes]);
+      else options.onCall?.(count, pageBytes, alias);
+      if (!nextPage && !auto) {
         assertCompleteSinglePage(parsed.root, count, parsed.envelope);
         break;
       }
-      const next = nextPage(parsed.root, count, parsed.envelope);
-      if (!next) break;
+      const nextArguments = auto
+        ? auto(parsed.root, parsed.rows)
+        : nextPage!(parsed.root, count, parsed.envelope)?.arguments;
+      if (!nextArguments) break;
       if (rows.length >= 10000) throw new Error("MCP program read exceeds 10000 rows.");
+      checkArguments(schema, nextArguments);
+      if (guess) throw new UnfinishedGuess();
       takeCall();
-      checkArguments(schema, next.arguments);
-      const nextCanonical = canonicalJson(next.arguments);
+      const nextCanonical = canonicalJson(nextArguments);
       if (Buffer.byteLength(nextCanonical) > MAX_ARGUMENT_BYTES)
         throw new Error("MCP program call arguments exceed 16 KiB.");
       // Explicit and automatic cursor reads share the same receipt fingerprint.
@@ -297,10 +383,34 @@ export async function runProgram(
     }
     const reply = JSON.stringify(rows);
     const bytes = Buffer.byteLength(reply);
-    if (bytes > MAX_CALL_BYTES)
-      throw new Error("MCP program read exceeds 512 KiB. Narrow its arguments or path.");
-    return { reply, bytes };
+    if (bytes > MAX_READ_BYTES)
+      throw new Error("MCP program read exceeds 4 MiB. Narrow its arguments or path.");
+    return { reply, bytes, rows, pages: counted, complete };
   };
+  // The program blocks on each read, so start independent ones together. Its own calls still
+  // validate, count and claim them; a call that cannot be prepared simply runs in order.
+  const early = prefetchCalls(program.code, [...declared.keys()]).flatMap(
+    ({ alias, arguments: args }) => {
+      const { spec, i } = declared.get(alias)!;
+      try {
+        assertDepth(args);
+        const supplied = canonicalJson(args);
+        if (fixed[i] !== undefined && supplied !== "{}" && supplied !== fixed[i]) return [];
+        if (fixed[i] === undefined) checkArguments(schemas[i]?.inputSchema, args);
+        return [{ alias, spec, canonical: fixed[i] ?? supplied }];
+      } catch {
+        return [];
+      }
+    },
+  );
+  if (new Set(early.map(({ alias, canonical }) => alias + "\n" + canonical)).size > 1)
+    for (const { alias, spec, canonical } of early.slice(0, Math.min(maxCalls, MAX_PLAN_SOURCES))) {
+      const key = alias + "\n" + canonical;
+      if (replies.has(key)) continue;
+      const pending = readOnce(alias, spec, canonical);
+      pending.catch(() => {});
+      replies.set(key, pending);
+    }
   return await runProgramWorker(
     program.code,
     reads.map(([alias]) => alias),
@@ -327,11 +437,29 @@ export async function runProgram(
         pending = readOnce(alias, entry.spec, canonical);
         replies.set(key, pending);
       }
-      const { reply, bytes } = await pending;
+      if (bound === undefined)
+        for (const args of lookahead.next(alias, parsed as Record<string, unknown>)) {
+          const guessed = canonicalJson(args);
+          const guessKey = alias + "\n" + guessed;
+          if (replies.has(guessKey)) continue;
+          const guess = readOnce(alias, entry.spec, guessed, true);
+          guess.catch(() => {});
+          replies.set(guessKey, guess);
+        }
+      const { reply, bytes, rows, pages, complete } = await pending.catch((error: unknown) => {
+        if (!(error instanceof UnfinishedGuess)) throw error;
+        // The guess met a paged reply. Read it again as an ordinary call that follows its pages.
+        const whole = readOnce(alias, entry.spec, canonical);
+        replies.set(key, whole);
+        return whole;
+      });
+      for (const [count, size] of pages.splice(0)) options.onCall?.(count, size, alias);
+      options.onRead?.(complete);
+      lookahead.addRows(rows);
       signal.throwIfAborted();
       // Shared replies still count toward this run's call and byte caps.
       total += bytes;
-      if (total > MAX_TOTAL_BYTES) throw new Error("MCP program reads exceed 2 MiB in total.");
+      if (total > MAX_TOTAL_BYTES) throw new Error("MCP program reads exceed 16 MiB in total.");
       return reply;
     },
     options.deadline,

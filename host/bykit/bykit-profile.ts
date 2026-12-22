@@ -28,6 +28,8 @@ export interface BykitStatusSnapshot {
   updating?: boolean;
   /** Last update check or install failure message, cleared on the next success. */
   updateError?: string | null;
+  /** Which operation `updateError` came from. Absent on older Hosts. */
+  updateErrorOperation?: "check" | "install" | null;
   /** Timestamp (epoch ms) of the last completed release check, if any. */
   checkedAt?: number | null;
 }

@@ -161,7 +161,13 @@ export function WorktreesPage({
                   motion="none"
                   type="button"
                   disabled={!data}
-                  disabledReason={data ? undefined : t("Loading worktrees…")}
+                  disabledReason={
+                    !project
+                      ? t("Open a project first.")
+                      : !data && !loadError
+                        ? t("Loading worktrees…")
+                        : undefined
+                  }
                   onClick={() => setCreating(true)}
                   startIcon={<Plus className="icon-sm" strokeWidth={1.5} />}
                 >
@@ -174,13 +180,6 @@ export function WorktreesPage({
                   type="button"
                   iconOnly
                   label={t("Refresh worktrees")}
-                  tooltip={
-                    loadError
-                      ? t("Refresh failed: {p0}. Click to retry.", {
-                          p0: loadError,
-                        })
-                      : undefined
-                  }
                   disabled={
                     !project ||
                     managedDisabled ||
@@ -275,13 +274,16 @@ export function WorktreesPage({
                 <SettingsFeedback
                   state="error"
                   extra={error.details ? <ErrorDetails detail={error.details} /> : undefined}
+                  onDismiss={() => setError(undefined)}
                 >
                   {error.title}
                 </SettingsFeedback>
               )}
               {loadError && (
                 <SettingsFeedback state="error" extra={<ErrorDetails detail={loadError} />}>
-                  {t("Couldn’t load worktrees")}
+                  {data
+                    ? t("Couldn’t refresh {p0}. Showing last loaded data.", { p0: t("Worktrees") })
+                    : t("Couldn’t load worktrees")}
                 </SettingsFeedback>
               )}
               {(!data && !loadError) || managedStatus === "loading" ? (
@@ -292,7 +294,7 @@ export function WorktreesPage({
               {data &&
                 managedStatus === "ready" &&
                 !worktrees.length &&
-                !managedWorkspaces?.length && (
+                !managedWorkspaces?.some((item) => item.directoryState !== "removed") && (
                   <EmptyState
                     size="inline"
                     inset="row"

@@ -884,3 +884,50 @@ it("renders Saving… inline beside the bykit auto-update toggle without a feedb
     container.remove();
   }
 });
+
+it.each([
+  ["install", "Could not update bykit.", "install"],
+  ["check", "Could not check for bykit updates.", "check"],
+  // An older Host does not say what failed.
+  [undefined, "bykit update failed", "check"],
+] as const)(
+  "titles and retries a Host bykit %s error by what failed",
+  async (operation, title, retried) => {
+    mockBykit.isTauri.mockReturnValue(true);
+    mockBykit.installHostBykitUpdate.mockReset().mockResolvedValue(null);
+    mockBykit.checkHostBykitUpdate.mockReset().mockResolvedValue(null);
+    mockBykit.loadHostBykitStatus.mockResolvedValueOnce({
+      available: true,
+      enabled: true,
+      source: "managed",
+      version: "0.4.6",
+      platform: "windows",
+      missingTools: [],
+      latestVersion: "0.4.9",
+      updateAvailable: true,
+      autoUpdate: false,
+      checking: false,
+      updating: false,
+      updateError: "checksum mismatch",
+      ...(operation ? { updateErrorOperation: operation } : {}),
+      checkedAt: 1_700_000_000_000,
+    });
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(createElement(BykitSettingsPage)));
+      const statusRow = container.querySelector('[data-setting-id="bykit-status"]')!;
+      expect(statusRow.textContent).toContain(title);
+      const retry = [...statusRow.querySelectorAll("button")].find(
+        (button) => button.textContent?.trim() === "Try again",
+      )!;
+      await act(async () => retry.click());
+      expect(mockBykit.installHostBykitUpdate).toHaveBeenCalledTimes(retried === "install" ? 1 : 0);
+      expect(mockBykit.checkHostBykitUpdate).toHaveBeenCalledTimes(retried === "check" ? 1 : 0);
+    } finally {
+      act(() => root.unmount());
+      container.remove();
+    }
+  },
+);

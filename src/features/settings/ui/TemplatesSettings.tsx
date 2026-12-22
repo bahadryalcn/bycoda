@@ -248,11 +248,7 @@ export function TemplatesSettings() {
       size="sm"
       variant="secondary"
       disabled={!available || rows.length >= MAX_TEMPLATES}
-      disabledReason={
-        available
-          ? t("You have reached the template limit.")
-          : t("Template storage is unavailable.")
-      }
+      disabledReason={t("You have reached the template limit.")}
       onClick={addTemplate}
     >
       <Plus strokeWidth={1.5} />
@@ -285,7 +281,7 @@ export function TemplatesSettings() {
             </p>
           </InfoPopover>
         }
-        action={empty ? undefined : addButton}
+        action={empty || !available ? undefined : addButton}
       >
         {!available ? (
           <SettingsFeedback
@@ -462,7 +458,11 @@ export function TemplatesSettings() {
           onSave={save}
         >
           {/* A validation error is already announced on its field; do not announce it twice. */}
-          {error && !(selected && fieldError?.id === selected.id) ? (
+          {/* Lost storage and a change elsewhere already have their own notice. */}
+          {error &&
+          available &&
+          !(changedElsewhere && dirty) &&
+          !(selected && fieldError?.id === selected.id) ? (
             <SettingsFeedback
               state="error"
               details={error.detail}

@@ -111,3 +111,26 @@ it("installs directly without a second confirmation from the update dialog", asy
   await act(async () => dialogButton(dialog, "Update to 1.0.1").click());
   expect(mocks.install).toHaveBeenCalledWith(expect.any(Function), { confirmed: true });
 });
+
+it("shows a running install as updating, with progress and no reminder", async () => {
+  const dialog = await openPrompt({
+    phase: "downloading",
+    currentVersion: "1.0.0",
+    availableVersion: "1.0.1",
+    progress: 42,
+  });
+
+  expect(dialog.querySelector("h2")?.textContent).toBe("Updating bycoda…");
+  expect(dialog.textContent).not.toContain("Remind me tomorrow");
+  expect(dialog.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("42");
+  // The title and the bar say it: no busy button, and no second dismiss control.
+  expect(dialog.querySelector('button[aria-busy="true"]')).toBeNull();
+  expect(dialog.querySelector("[data-github-star-prompt]")).toBeNull();
+  // Closing only hides the dialog: the download is neither cancelled nor snoozed.
+  const close = Array.from(dialog.querySelectorAll("button")).find(
+    (button) => button.textContent?.trim() === "Close",
+  )!;
+  await act(async () => close.click());
+  expect(mocks.snooze).not.toHaveBeenCalled();
+  expect(mocks.install).not.toHaveBeenCalled();
+});

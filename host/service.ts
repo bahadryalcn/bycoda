@@ -1,8 +1,8 @@
 import { execFileAsync as exec } from "../src/shared/lib/processExecution.node";
 import { spawn } from "node:child_process";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   runPowerShell,
   WINDOWS_SERVICE_INSTALL_TIMEOUT_MS,
@@ -105,8 +105,10 @@ const xml = (value: string) =>
       })[char]!,
   );
 
-export function launchAgent(options: ServiceOptions, path: string): string {
+/** `launcher` is the package's macos-launch.sh, which gives the Host the app's privacy access. */
+export function launchAgent(options: ServiceOptions, path: string, launcher?: string): string {
   const args = [
+    ...(launcher ? ["/bin/sh", launcher] : []),
     options.executable,
     options.entry,
     "serve",
@@ -119,6 +121,7 @@ export function launchAgent(options: ServiceOptions, path: string): string {
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>Label</key><string>${LABEL}</string>
+<key>AssociatedBundleIdentifiers</key><string>com.bycoda.desktop</string>
 <key>ProgramArguments</key><array>${args.map((arg) => `<string>${xml(arg)}</string>`).join("")}</array>
 <key>RunAtLoad</key><true/><key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
 <key>ThrottleInterval</key><integer>10</integer>
@@ -227,7 +230,15 @@ export async function stopHostWithServicePolicy(
     return stop();
   }
   // A manually started host must not disable another host's registered job.
-  if (Number(job.match(/^\s*pid = (\d+)\s*$/m)?.[1]) !== pid) return stop();
+  // The job is the Host itself, or the desktop app's launcher as its parent.
+  const jobPid = Number(job.match(/^\s*pid = (\d+)\s*$/m)?.[1]);
+  if (jobPid !== pid) {
+    const parent = await run("ps", ["-o", "ppid=", "-p", String(pid)]).then(
+      (result) => Number(commandOutput(result).trim()),
+      () => undefined,
+    );
+    if (!jobPid || parent !== jobPid) return stop();
+  }
   await run("launchctl", ["disable", target]);
   try {
     await stop();
@@ -439,7 +450,12 @@ export async function installService(
       await run("launchctl", ["kickstart", `${domain}/${LABEL}`]);
     } else {
       const executable = await preparePosixNode(options.executable, options.directory);
-      await writeFile(file, launchAgent({ ...options, executable }, path), {
+      const script = join(dirname(options.entry), "macos-launch.sh");
+      const launcher = await access(script).then(
+        () => script,
+        () => undefined,
+      );
+      await writeFile(file, launchAgent({ ...options, executable }, path, launcher), {
         mode: 0o600,
       });
       await run("launchctl", ["enable", `${domain}/${LABEL}`]);

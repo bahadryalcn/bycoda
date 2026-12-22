@@ -1,6 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
+    #[cfg(target_os = "macos")]
+    if let Some(code) = bycoda_lib::host_service_launcher() {
+        std::process::exit(code);
+    }
     if let Some(code) = bycoda_lib::maybe_run_mcp_config_helper() {
         std::process::exit(code);
     }

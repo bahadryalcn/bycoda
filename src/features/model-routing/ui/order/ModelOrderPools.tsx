@@ -98,10 +98,11 @@ export function ModelOrderPools({
         )}
         {pools.map((pool) => {
           const name = pool.name || t("Unnamed group");
+          const count = modelRoutingPoolEntryIds(pools, pool.id).length;
           return (
             <section key={pool.id} aria-label={name} className="flex flex-col gap-1 px-4 py-3">
               <div className="flex min-w-0 items-center gap-2">
-                <div className="w-64 max-w-full min-w-0">
+                <div className="max-w-64 min-w-0 flex-1">
                   <TextField
                     ref={(input) => {
                       if (!input || newGroup.current !== pool.id) return;
@@ -117,10 +118,10 @@ export function ModelOrderPools({
                     onChange={(event) => rename(pool, event.currentTarget.value)}
                   />
                 </div>
-                <Badge size="sm">
-                  {t("{p0} models", {
-                    p0: format.formatNumber(modelRoutingPoolEntryIds(pools, pool.id).length),
-                  })}
+                <Badge size="sm" className="shrink-0 whitespace-nowrap">
+                  {count === 1
+                    ? t("1 model")
+                    : t("{p0} models", { p0: format.formatNumber(count) })}
                 </Badge>
                 <Button
                   iconOnly

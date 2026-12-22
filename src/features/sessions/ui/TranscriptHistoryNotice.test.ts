@@ -39,10 +39,14 @@ it("names the first read as the conversation and a later read as earlier message
     await show({ initial: true, loading: true });
     expect(host.textContent).toBe("");
     await act(async () => vi.advanceTimersByTime(LOADING_DELAY_MS));
-    expect(host.textContent).toContain("Loading conversation…");
+    expect(host.querySelector('[role="status"]')?.getAttribute("aria-label")).toBe(
+      "Loading conversation…",
+    );
+    expect(host.textContent).toBe("");
     // The first read holds the transcript's shape instead of an empty page.
     expect(host.querySelector("[data-transcript-skeleton]")).not.toBeNull();
     await show({ initial: false, loading: true });
+    await act(async () => vi.advanceTimersByTime(LOADING_DELAY_MS));
     expect(host.textContent).toContain("Loading earlier messages…");
     expect(host.querySelector("[data-transcript-skeleton]")).toBeNull();
   } finally {

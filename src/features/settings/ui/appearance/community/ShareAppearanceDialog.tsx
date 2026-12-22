@@ -385,7 +385,15 @@ export function ShareAppearanceDialog({ target, onClose }: ShareAppearanceDialog
         onClose={onClose}
         footer={
           <ModalActions>
-            <Button variant="ghost" onClick={onClose}>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                // Cancel abandons the sign-in too, not only this dialog.
+                if (signingIn)
+                  account.cancelSignIn().catch((cause: unknown) => console.error(cause));
+                onClose();
+              }}
+            >
               {t("Cancel")}
             </Button>
             <Button

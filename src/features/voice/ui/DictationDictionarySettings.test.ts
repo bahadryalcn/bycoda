@@ -47,6 +47,13 @@ async function rowAction(name: string, row = 0) {
   expect(trigger, name).toBeTruthy();
   await act(async () => trigger.click());
 }
+async function confirmRemoval() {
+  const button = [...document.querySelectorAll<HTMLButtonElement>('[role$="dialog"] button')].find(
+    (button) => button.textContent?.trim() === "Remove",
+  )!;
+  expect(button).toBeTruthy();
+  await act(async () => button.click());
+}
 async function input(label: string, value: string) {
   const field =
     container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`) ??
@@ -89,6 +96,7 @@ it("edits existing aliases and project scope without widening scope or removing 
     { term: "Bycoda", aliases: ["by coda"] },
   ]);
   await rowAction("Remove");
+  await confirmRemoval();
   expect(loadVoiceSettings().dictationDictionary).toEqual([
     { term: "Bycoda", aliases: ["by coda"] },
   ]);
@@ -196,9 +204,11 @@ it("reports failed removal beside saved terms and preserves entry until retry", 
     throw new Error("QuotaExceededError");
   });
   await rowAction("Remove");
+  await confirmRemoval();
   expect(loadVoiceSettings().dictationDictionary[0].term).toBe("Kept");
   expect(container.textContent).toContain("could not be removed");
   await rowAction("Remove");
+  await confirmRemoval();
   expect(loadVoiceSettings().dictationDictionary).toEqual([]);
 });
 

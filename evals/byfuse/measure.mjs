@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { createHash, randomUUID } from "node:crypto";
 export const model = "claude-sonnet-5-5";
-export async function measure({ tools, invoke }, prompt, runner) {
+export async function measure({ tools, invoke, instructions }, prompt, runner) {
   const calls = [],
     route = "/" + randomUUID();
   const server = createServer(async (req, res) => {
@@ -20,6 +20,7 @@ export async function measure({ tools, invoke }, prompt, runner) {
         protocolVersion: params.protocolVersion,
         capabilities: { tools: {} },
         serverInfo: { name: "bench", version: "1" },
+        ...(instructions ? { instructions } : {}),
       };
     if (method === "tools/list") result = { tools };
 
@@ -164,6 +165,7 @@ export async function measure({ tools, invoke }, prompt, runner) {
   } catch {}
   return {
     answer,
+    ...(answer === undefined && final?.result ? { answerText: final.result.slice(0, 500) } : {}),
     ...(final?.is_error && !usage
       ? {
           providerError: /hit your .*limit/i.test(final.result)

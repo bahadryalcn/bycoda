@@ -67,9 +67,7 @@ type ActionState = {
     action: () => void | boolean | Promise<void | boolean>,
     options?: { recordError?: boolean },
   ) => Promise<void>;
-  clearError: (key: string) => void;
   pending: Record<string, boolean>;
-  errors: Record<string, string>;
 };
 
 export function ArchivedConversations({
@@ -80,12 +78,12 @@ export function ArchivedConversations({
   onArchiveSession,
   onDeleteSession,
   run,
-  clearError,
   pending,
-  errors,
 }: ArchiveConversationProps & ActionState) {
   const t = useT();
   const [sessionQuery, setSessionQuery] = useState("");
+  // Bumped to put a row's Delete back at rest after a delete that did not happen.
+  const [declined, setDeclined] = useState<Record<string, number>>({});
   const archived = useMemo(
     () => sessions.filter((session) => session.archived).sort((a, b) => b.updatedAt - a.updatedAt),
     [sessions],
@@ -237,44 +235,41 @@ export function ArchivedConversations({
                         loading={!!pending[`unarchive:${session.id}`]}
                         disabled={!!pending[`delete:${session.id}`]}
                         disabledReason={t("Wait for the current operation to finish")}
+                        // The app reports a failed unarchive itself; a second message would repeat it.
                         onClick={() =>
-                          void run(`unarchive:${session.id}`, () =>
-                            onArchiveSession(session.id, false),
+                          void run(
+                            `unarchive:${session.id}`,
+                            () => onArchiveSession(session.id, false),
+                            { recordError: false },
                           ).catch(() => {})
                         }
                       >
                         {t("Restore")}
                       </Button>
                       <ConfirmMorph
+                        key={declined[session.id] ?? 0}
                         label={t("Delete")}
                         tone="danger"
                         confirmMode="press"
                         disabled={!!pending[`unarchive:${session.id}`]}
                         onConfirm={() =>
-                          run(`delete:${session.id}`, () => onDeleteSession(session.id), {
-                            recordError: false,
-                          })
+                          run(
+                            `delete:${session.id}`,
+                            async () => {
+                              // `false` is a cancelled question or a failure the app already
+                              // reported; neither may read as "Delete failed" or "Deleted".
+                              if ((await onDeleteSession(session.id)) === false) {
+                                setDeclined((current) => ({
+                                  ...current,
+                                  [session.id]: (current[session.id] ?? 0) + 1,
+                                }));
+                              }
+                            },
+                            { recordError: false },
+                          )
                         }
                       />
                     </div>
-                    {errors[`unarchive:${session.id}`] ? (
-                      <div className="settings-collection-feedback">
-                        <SettingsFeedback
-                          state="error"
-                          details={errors[`unarchive:${session.id}`]}
-                          action={{
-                            label: t("Retry"),
-                            onClick: () =>
-                              void run(`unarchive:${session.id}`, () =>
-                                onArchiveSession(session.id, false),
-                              ).catch(() => {}),
-                          }}
-                          onDismiss={() => clearError(`unarchive:${session.id}`)}
-                        >
-                          {t("The conversation could not be unarchived.")}
-                        </SettingsFeedback>
-                      </div>
-                    ) : null}
                   </ActionHost>
                 );
               }}

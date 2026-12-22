@@ -29,7 +29,7 @@ const m = vi.hoisted(() => ({
   captureProcess: vi.fn(),
   killProcess: vi.fn(async () => {}),
 }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => false }));
 vi.mock("../../../features/sessions/data/sessionStore", () => ({
   upsertSession: vi.fn(),
   getSession: vi.fn(),

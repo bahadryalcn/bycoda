@@ -402,3 +402,18 @@ it("reports a chosen folder that is already added instead of adding it again", a
   expect(onAdd).not.toHaveBeenCalled();
   expect(document.body.textContent).toContain("This account is already added.");
 });
+
+it("names a failed Add after the account, not the folder chooser", async () => {
+  const profile = {
+    id: "terminal-broken",
+    provider: "claude",
+    label: "Broken",
+    path: "D:/profiles/broken",
+  };
+  vi.mocked(invoke).mockResolvedValueOnce([profile]);
+  await click("Find terminal profiles");
+  vi.mocked(invoke).mockRejectedValueOnce(new Error("unreadable home"));
+  await click("Add");
+  expect(document.body.textContent).toContain("Could not add this account.");
+  expect(document.body.textContent).not.toContain("Could not choose a terminal profile folder.");
+});

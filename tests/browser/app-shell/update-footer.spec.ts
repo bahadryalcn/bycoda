@@ -363,6 +363,34 @@ async function openUpdatePrompt(page: Page) {
   };
 }
 
+test("update dialog shows a running download with one dismiss control", async ({ page }) => {
+  await page.addInitScript((version) => {
+    localStorage.removeItem(`bycoda.githubStarPrompt.dismissed.${version}`);
+  }, appVersion);
+  const capture = "temp/verification/notice-cleanup";
+  mkdirSync(capture, { recursive: true });
+  for (const theme of ["light", "dark"]) {
+    for (const width of [1280, 800]) {
+      await page.setViewportSize({ width, height: 700 });
+      await page.goto(`${route}?downloading`);
+      await page.evaluate(
+        (light) => document.documentElement.classList.toggle("theme-light", light),
+        theme === "light",
+      );
+      await page.locator('button[aria-haspopup="dialog"]').click();
+      const dialog = page.getByRole("dialog", { name: "Updating bycoda…" });
+      await expect(dialog.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "42");
+      // One X (the dialog's) and the footer Close: no repository prompt, no busy button.
+      await expect(dialog.getByRole("button")).toHaveCount(2);
+      await expect(dialog.locator("[data-github-star-prompt]")).toHaveCount(0);
+      expect(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+      await dialog.screenshot({ path: `${capture}/update-downloading-${theme}-${width}.png` });
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+    }
+  }
+});
+
 test("update dialog keeps a fixed height and visible actions while release notes scroll", async ({
   page,
 }) => {

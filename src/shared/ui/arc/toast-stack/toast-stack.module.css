@@ -79,6 +79,15 @@
     flex: 0 0 100%;
     min-inline-size: 0;
   }
+  /* Rows span the card edge to edge under the heading line, which centers on its controls. */
+  .content:has(> .footer > [data-toast-rows]) > :is(.copy, .controlSlot) {
+    align-self: center;
+  }
+  .footer > [data-toast-rows] {
+    margin-inline: calc(-1 * var(--ui-space-3, 0.75rem));
+    margin-block-end: calc(-1 * var(--ui-space-2, 0.5rem));
+    border-block-start: 1px solid var(--ui-pane-border);
+  }
   .copy {
     flex: 1;
     /* The copy keeps priority width: the action truncates (below) before the copy squeezes. */

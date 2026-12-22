@@ -87,15 +87,13 @@ function HostStallProfilesRow() {
       )}
       feedback={feedback}
     >
-      {enabled === undefined && !readError ? (
-        <Skeleton inline width="2.25rem" label={t("Loading…")} />
+      {enabled !== undefined ? (
+        <Toggle label={t("Host CPU profiles")} on={enabled} disabled={saving} onChange={onChange} />
+      ) : readError ? (
+        // A failed read is not "off": no switch until the Host has answered.
+        <span>{t("Unknown")}</span>
       ) : (
-        <Toggle
-          label={t("Host CPU profiles")}
-          on={enabled === true}
-          disabled={enabled === undefined || saving}
-          onChange={onChange}
-        />
+        <Skeleton inline width="2.25rem" label={t("Loading…")} />
       )}
     </Row>
   );

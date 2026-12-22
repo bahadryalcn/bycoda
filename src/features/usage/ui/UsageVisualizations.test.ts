@@ -60,6 +60,8 @@ vi.mock("../../../shared/ui/Button", () => ({
     truncate: _truncate,
     pressed,
     startIcon,
+    trailing,
+    fullWidth: _fullWidth,
     label,
     disabledReason,
     ...props
@@ -74,6 +76,7 @@ vi.mock("../../../shared/ui/Button", () => ({
     void _textTone;
     void _align;
     void _truncate;
+    void _fullWidth;
     return createElement(
       "button",
       {
@@ -87,6 +90,7 @@ vi.mock("../../../shared/ui/Button", () => ({
       },
       startIcon,
       children,
+      trailing,
     );
   },
 }));

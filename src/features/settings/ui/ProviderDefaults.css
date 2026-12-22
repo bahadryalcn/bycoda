@@ -23,8 +23,10 @@
     margin-inline-start: auto;
   }
 }
+/* A definite width: a shrink-wrapped column would squeeze the two end labels into each other. */
 .provider-effort {
-  inline-size: min(100%, 17rem);
+  inline-size: 17rem;
+  max-inline-size: 100%;
   min-inline-size: 0;
 }
 .provider-icon-marked > :last-child:not(:first-child) {

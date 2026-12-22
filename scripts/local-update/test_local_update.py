@@ -869,8 +869,16 @@ class LocalUpdateTests(unittest.TestCase):
                 self.assertEqual((broker_spawn if os.name == 'nt' else direct_spawn).call_count, 0 if healthy else 1)
                 verify.assert_called_once_with(runtime)
 
+    def test_mac_app_check_ignores_the_login_service_launcher(self):
+        app = pathlib.PurePosixPath('/Applications/bycoda.app')
+        binary = '/Applications/bycoda.app/Contents/MacOS/bycoda'
+        service = f'{binary} host-service /Users/a/.bycoda-host/engine/node\n/usr/sbin/cfprefsd'
+        for processes, running in ((service, False), (service + '\n' + binary, True)):
+            with patch('local_install.run', return_value=processes):
+                self.assertEqual(local_install.mac_app_running(app), running)
+
     def test_mac_update_migrates_legacy_and_stable_services_and_restores_engine_on_failure(self):
-        for stable_service in (False, True):
+        for stable_service in (False, True, 'launcher'):
             for fail in (False, True):
                 with self.subTest(stable=stable_service, fail=fail), temp_dir() as folder:
                     # tempfile may return an 8.3 alias on Windows; the installer
@@ -888,7 +896,9 @@ class LocalUpdateTests(unittest.TestCase):
                     plist = home / 'Library/LaunchAgents/com.bycoda.host.plist'
                     plist.parent.mkdir(parents=True)
                     original = {
-                        'ProgramArguments': [str(engine if stable_service else previous / 'bin/node'),
+                        'ProgramArguments': [*(['/bin/sh', str(previous / 'macos-launch.sh')]
+                                               if stable_service == 'launcher' else []),
+                                             str(engine if stable_service else previous / 'bin/node'),
                                              str(previous / 'host.mjs'), 'serve', '--port', '3776'],
                         'EnvironmentVariables': {'PATH': str(previous / 'bin') + ':/usr/bin'},
                     }
@@ -898,6 +908,7 @@ class LocalUpdateTests(unittest.TestCase):
                     (release / 'host/bin').mkdir(parents=True)
                     (release / 'host/bin/node').write_bytes(b'new node')
                     (release / 'host/host.mjs').write_text('new host')
+                    (release / 'host/macos-launch.sh').write_text('launcher')
                     (release / 'host/bycoda-host.mjs').write_text('new host bundle')
                     system = SimpleNamespace(name='posix', getuid=lambda: 501,
                                              close=os.close, replace=os.replace)
@@ -923,8 +934,9 @@ class LocalUpdateTests(unittest.TestCase):
                             self.assertEqual(engine.read_bytes(), b'old node')
                     else:
                         selected = base / 'runtime/0.6.60-darwin-arm64-fixture'
-                        self.assertEqual(installed['ProgramArguments'][0], str(engine))
-                        self.assertEqual(installed['ProgramArguments'][1], str(selected / 'host.mjs'))
+                        self.assertEqual(installed['ProgramArguments'],
+                                         ['/bin/sh', str(selected / 'macos-launch.sh'), str(engine),
+                                          str(selected / 'host.mjs'), 'serve', '--port', '3776'])
                         self.assertEqual(engine.read_bytes(), b'new node')
                         self.assertEqual((base / 'runtime-path').read_text().strip(), str(selected))
 
@@ -1061,8 +1073,6 @@ class LocalUpdateTests(unittest.TestCase):
                 def command(args, **kwargs):
                     if args[0] == 'ditto':
                         shutil.copytree(args[1], args[2])
-                    elif args[0] == 'pgrep':
-                        raise subprocess.CalledProcessError(1, args)
                     elif args[0] == 'codesign' and args[-1] == str(app) and fail_verification:
                         raise RuntimeError('simulated signature failure')
                     return ''

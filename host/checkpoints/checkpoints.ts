@@ -206,6 +206,8 @@ type StageTimings = {
   readMs: number;
   computeMs: number;
   fileHistoryMs?: number;
+  /** Waiting for the first git commands; high when the computer is slow to start processes. */
+  probeMs?: number;
   retireMs?: number;
   overlapMs?: number;
   statsMs?: number;
@@ -808,6 +810,7 @@ export class HostCheckpoints {
       ...(timings.fileHistoryMs !== undefined
         ? { fileHistoryMs: Math.round(timings.fileHistoryMs) }
         : {}),
+      ...(timings.probeMs !== undefined ? { probeMs: Math.round(timings.probeMs) } : {}),
       ...(timings.retireMs !== undefined ? { retireMs: Math.round(timings.retireMs) } : {}),
       ...(timings.overlapMs !== undefined ? { overlapMs: Math.round(timings.overlapMs) } : {}),
       ...(timings.statsMs !== undefined ? { statsMs: Math.round(timings.statsMs) } : {}),
@@ -1915,7 +1918,9 @@ export class HostCheckpoints {
           | undefined;
 
         const runOverlapAndSnapshot = async (status?: FileRevertGitStatusSummary) => {
+          const probeAt = monotonicNow();
           const [configSettled, probeSettled] = await Promise.all([configPromise, probePromise]);
+          if (timings) timings.probeMs = (timings.probeMs ?? 0) + elapsedSince(probeAt);
           const knownHead = probeSettled.ok ? probeSettled.value.headOid : undefined;
           if (previous?.cwd === cwd) {
             await this.retireResolved(session, previous, undefined, knownHead);

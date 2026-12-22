@@ -1,4 +1,4 @@
-import { t, useLocale } from "../../../../../shared/i18n";
+import { formatNumber, t, useLocale } from "../../../../../shared/i18n";
 import { Badge } from "../../../../../shared/ui/Badge";
 import { ACCENT_CONTRAST_TARGET, solidAccentPair } from "../../../model/accentContrast";
 import { ACCENT_COLOR_DEFAULT } from "../../../model/appearance";
@@ -24,7 +24,7 @@ export function AccentRing({ appearance }: { appearance: AppearanceSettings }) {
       />
       {passes ? null : (
         <Badge size="sm" tone="warning" className="theme-contrast-readout">
-          {`${t("Below AA")} ${ratio.toFixed(1)}:1`}
+          {`${t("Below AA")} ${formatNumber(ratio, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}:1`}
         </Badge>
       )}
     </div>

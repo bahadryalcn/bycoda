@@ -24,14 +24,14 @@ export interface SessionLifecycleRecord {
 }
 
 export interface AutoSettleSettings {
-  /** Settle sessions idle for this many days; null turns automatic settling off. */
+  /** Settle sessions idle for this many days; null (the default) leaves settling to the owner. */
   afterDays: number | null;
   /** Archive sessions settled for this many days; null (the default) keeps them on the shelf. */
   archiveAfterDays: number | null;
 }
 
 export const DEFAULT_AUTO_SETTLE_SETTINGS: AutoSettleSettings = {
-  afterDays: 3,
+  afterDays: null,
   archiveAfterDays: null,
 };
 export const MAX_AUTO_SETTLE_DAYS = 365;

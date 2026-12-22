@@ -1050,7 +1050,7 @@ function McpConnections({
         <div className={styles.filters}>
           {warningItems.length > 0 ? (
             <WarningBadgeTooltip
-              label={t("{p0} warnings", { p0: warningItems.length })}
+              label={t("Warnings: {p0}", { p0: warningItems.length })}
               details={warningItems}
             >
               <StatusBadge status="warning" size="sm">
@@ -1069,7 +1069,7 @@ function McpConnections({
               }}
             >
               <StatusDot tone="warning" />
-              {t("{p0} need sign-in", { p0: signInCount })}
+              {t("Needs sign-in: {p0}", { p0: signInCount })}
             </Button>
           ) : null}
           <Button
@@ -1190,7 +1190,11 @@ function McpConnections({
         <Row
           id="mcp-loading"
           label={t("Start MCP servers")}
-          description={t("Applies to new sessions on {p0}.", { p0: machineName })}
+          description={
+            remote
+              ? t("Applies to new sessions on {p0}.", { p0: machineName })
+              : t("Applies to new sessions on this computer.")
+          }
           descriptionVisible
           info={t("Open a server to start just that one with every session.")}
           controlWidth="aligned"

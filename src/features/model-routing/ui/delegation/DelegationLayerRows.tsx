@@ -86,7 +86,7 @@ export function DelegationLayerRows({
             key={key}
             label={label}
             description={setting.description ? catalogText(t, setting.description) : undefined}
-            controlWidth={key === CROSS_SUBAGENT_MAX_EFFORT_KEY ? undefined : "wide"}
+            controlWidth="wide"
             dependsOn={nested || undefined}
             modified={override && values[key] !== undefined}
             onReset={() => onSet(key, undefined)}

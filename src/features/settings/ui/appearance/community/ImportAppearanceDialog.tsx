@@ -441,13 +441,9 @@ export function ImportAppearanceDialog({
           </Button>
         </div>
 
+        {/* Load preview above is the retry; a second button would repeat it. */}
         {loadFailure ? (
-          <InlineError
-            details={loadFailure.detail}
-            retry={parsedCode ? { onRetry: handleLoad } : undefined}
-          >
-            {loadFailure.headline}
-          </InlineError>
+          <InlineError details={loadFailure.detail}>{loadFailure.headline}</InlineError>
         ) : null}
 
         {loaded && preview ? (
@@ -493,7 +489,11 @@ export function ImportAppearanceDialog({
               available={appearanceCategoriesOf(loaded.payload, Boolean(loaded.backgroundImage))}
               selected={categories}
               disabled={busy}
-              disabledReason={t("Wait for the appearance to apply.")}
+              disabledReason={
+                savingLocally
+                  ? t("Wait for saving to finish.")
+                  : t("Wait for the appearance to apply.")
+              }
               captions={interfaceCaption ? { interface: interfaceCaption } : {}}
               onChange={(next) => {
                 setCategories(next);

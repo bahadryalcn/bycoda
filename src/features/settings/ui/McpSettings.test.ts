@@ -853,7 +853,7 @@ it("locks the startup select while the Host policy file is corrupt", async () =>
   });
   await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
   expect(container.textContent).toContain("The MCP loading file is unreadable");
-  expect(container.textContent).toContain("Applies to new sessions on This computer.");
+  expect(container.textContent).toContain("Applies to new sessions on this computer.");
   expect(container.textContent).not.toContain("The Host starts servers when requested.");
   expect(
     container.querySelector<HTMLButtonElement>('[aria-label="Start MCP servers: When needed"]')!
@@ -1235,7 +1235,7 @@ it("shows compact toolbar warning count and per-server warnings instead of stack
   });
   await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
   // Compact "! 3" warning indicator in toolbar, no bulky warning paragraphs above the list.
-  expect(container.querySelector('[aria-label="3 warnings"]')?.textContent).toBe("3");
+  expect(container.querySelector('[aria-label="Warnings: 3"]')?.textContent).toBe("3");
   expect(container.textContent).not.toContain("Multiple connections found in the same scope.");
   expect(container.textContent).not.toContain("Native MCP loading may still be enabled");
   // Per-server warning indicators sit directly on the affected rows.

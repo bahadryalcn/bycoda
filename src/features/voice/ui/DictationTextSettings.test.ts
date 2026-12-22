@@ -90,6 +90,24 @@ it("shows discovery failure and retries without replacing the saved transcriptio
   expect(container.textContent).toContain("Mistral Voxtral Mini");
   expect(backend.transcriptionModels).toHaveBeenCalledTimes(2);
 });
+it("names the missing key instead of showing an empty model choice", async () => {
+  saveVoiceSettings({ ...loadVoiceSettings(), dictationEngine: "openrouter" });
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () =>
+    root!.render(
+      createElement(DictationModelSettings, {
+        settings: loadVoiceSettings(),
+        change: vi.fn(),
+        openRouterKeySaved: false,
+      }),
+    ),
+  );
+  expect(container.textContent).toContain("API key required");
+  expect(backend.transcriptionModels).not.toHaveBeenCalled();
+});
 it("marks a saved model absent from the live catalog without silently changing it", async () => {
   saveVoiceSettings({
     ...loadVoiceSettings(),

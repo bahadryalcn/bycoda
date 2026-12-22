@@ -14,7 +14,6 @@ import { DesktopSessions } from "./desktop/desktopSessions";
 import { HostTerminals } from "./terminals/terminals";
 import { HostNotes } from "./notes/host-notes";
 import { DevServersService } from "./dev-servers/dev-servers";
-import { DevServerAccess } from "./dev-servers/dev-server-access";
 import { execFileAsync as exec } from "../src/shared/lib/processExecution.node";
 import { createHostServer } from "./server";
 import type { HostSession } from "../src/features/connections/model/protocol";
@@ -456,7 +455,7 @@ describe("Host HTTP/WS read composition", () => {
     );
     expect(send).toHaveBeenCalledOnce();
   });
-  it("shares development-server discovery and binds the private relay to each request's device", async () => {
+  it("shares development-server discovery and classifies links without a project", async () => {
     const server = {
       id: "fixture-server",
       process: { pid: 42, name: "Fixture", startedAt: "birth" },
@@ -476,15 +475,6 @@ describe("Host HTTP/WS read composition", () => {
         return listing;
       },
     );
-    const bridge = vi
-      .spyOn(DevServerAccess.prototype, "handle")
-      .mockImplementation(async (method, _params, _owner, authorize) => {
-        await authorize?.();
-        if (method === "devServers.bridgeCheck")
-          return { ...server.endpoints[0], connectAddress: "127.0.0.1" };
-        if (method === "devServers.bridgeRead") return { data: "aGk=", ended: false };
-        throw new Error("Fixture private relay rejected");
-      });
     const host = await setup();
     const socket = await host.ready();
     for (const method of ["devServers.list", "devServers.details"] as const) {
@@ -497,30 +487,21 @@ describe("Host HTTP/WS read composition", () => {
       expect(getHostRpcMethod(method)!.resultSchema.parse(reply.result)).toEqual(reply.result);
       expect(reply.result).toEqual(await host.http(method, params));
     }
-    const target = {
-      projectId: host.project.id,
-      id: server.id,
-      identity: server.process,
-      address: "127.0.0.1",
-      port: 3000,
-    };
-    expect((await host.rpc(socket, "devServers.bridgeCheck", target)).error).toBeUndefined();
-    expect(bridge.mock.calls[0][2]).toBe(host.device.token);
-    const second = await host.store.issueDevice("Second relay owner");
-    const secondSocket = await host.ready(second.token);
     expect(
-      (
-        await host.rpc(secondSocket, "devServers.bridgeRead", {
-          projectId: host.project.id,
-          streamId: "fixture-stream",
-        })
-      ).result,
-    ).toEqual({ data: "aGk=", ended: false });
-    expect(bridge.mock.calls[1][2]).toBe(second.token);
-    expect(getHostRpcMethod("devServers.bridgeRead")).toMatchObject({
-      retry: "never",
-      cancellation: "wait-only",
-      cost: "read",
+      (await host.rpc(socket, "devServers.linkTarget", { url: "https://example.org" })).result,
+    ).toEqual({ kind: "external" });
+    expect((await host.rpc(socket, "devServers.tunnelAccess")).result).toEqual({ enabled: true });
+    expect(
+      (await host.rpc(socket, "devServers.setTunnelAccess", { enabled: false })).error,
+    ).toBeDefined();
+    const manager = await host.store.issueDevice("Owner", "desktop", true);
+    const owner = await host.ready(manager.token);
+    expect(
+      (await host.rpc(owner, "devServers.setTunnelAccess", { enabled: false })).result,
+    ).toEqual({ enabled: false });
+    expect(await host.http("devServers.linkTarget", { url: "http://localhost" })).toEqual({
+      kind: "blocked",
+      reason: "disabled",
     });
   });
   it("preserves the legacy Epic review RPC while exposing a compatible canonical WS name", async () => {

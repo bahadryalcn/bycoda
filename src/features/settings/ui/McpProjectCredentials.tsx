@@ -41,7 +41,8 @@ export function McpProjectCredentials({
   const [fields, setFields] = useState<CredentialField[]>([
     { id: 0, name: initialName, value: "" },
   ]);
-  const [busy, setBusy] = useState(false);
+  const [running, setRunning] = useState<"set" | "clear">();
+  const busy = running !== undefined;
   const [errorTitle, setErrorTitle] = useState("");
   const dirty = fields.some(
     (field) => field.value || field.name !== (field.id === 0 ? initialName : ""),
@@ -64,7 +65,7 @@ export function McpProjectCredentials({
   async function change(values?: Record<string, string>) {
     if (operating.current) return;
     operating.current = true;
-    setBusy(true);
+    setRunning(values ? "set" : "clear");
     setErrorTitle("");
     try {
       await request(values ? "set" : "clear", name, values);
@@ -80,7 +81,7 @@ export function McpProjectCredentials({
       );
     } finally {
       operating.current = false;
-      setBusy(false);
+      setRunning(undefined);
     }
   }
 
@@ -123,10 +124,11 @@ export function McpProjectCredentials({
             variant="ghost"
             size="sm"
             tone="danger"
+            loading={running === "clear"}
             disabled={busy}
             onClick={() => {
               void confirmInApp({
-                title: projectName ? t("Remove project credentials?") : t("Remove credentials"),
+                title: projectName ? t("Remove project credentials?") : t("Remove credentials?"),
                 message: t("New sessions will use the server’s default authentication."),
                 confirmLabel: t("Remove credentials"),
                 tone: "danger",
@@ -161,7 +163,7 @@ export function McpProjectCredentials({
             form={formId}
             variant="primary"
             size="sm"
-            loading={busy}
+            loading={running === "set"}
             disabled={busy}
           >
             {t("Save credentials")}

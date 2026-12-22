@@ -75,6 +75,14 @@ it("keeps the controls enabled when glass applies", () => {
   for (const slider of sliders()) expect(slider.closest("[inert]")).toBeNull();
 });
 
+it("states why the controls are inert only once", () => {
+  render({ light: true, covered: false });
+  // Each inert row still names the reason for a screen reader; sighted users read it once.
+  const visible = container.cloneNode(true) as HTMLElement;
+  for (const hidden of visible.querySelectorAll(".sr-only")) hidden.remove();
+  expect(visible.textContent!.split("unavailable in light mode")).toHaveLength(2);
+});
+
 it("shows the light-mode reason instead of an empty panel", () => {
   render({ light: true, covered: false });
   expect(container.textContent).toContain("Window glass is unavailable in light mode.");

@@ -248,6 +248,7 @@ it("sorts Time and Reset chronologically over year boundaries, with missing rese
 it.each([
   ["unavailable", "This computer's Host does not keep limit history yet"],
   ["error", "Limit history could not be read"],
+  ["loading", "Limit history"],
   ["ready", "No limit history yet"],
 ])("tells a %s history apart from an empty one", async (state, message) => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -275,6 +276,8 @@ it.each([
       ),
     );
     expect(host.textContent).toContain(message);
+    // No per-account "No records" rows repeat or contradict that state.
+    expect(host.querySelector(".usage-quota-legend-item")).toBeNull();
   } finally {
     historyState.value = "ready";
     await act(async () => root.unmount());

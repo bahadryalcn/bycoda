@@ -35,7 +35,9 @@ export function DictationModelSettings({
   const pending = catalog.isFetching;
   const error = catalog.isError;
   if (engine === "local") return null;
-  const available = engine === "openrouter" ? (models ?? []) : DICTATION_MODELS[engine];
+  // Without a key a cached catalog is not a usable choice.
+  const available =
+    engine === "openrouter" ? (openRouterNeedsKey ? [] : (models ?? [])) : DICTATION_MODELS[engine];
   const chosen = settings.dictationModels[engine];
   const value =
     chosen ?? (engine === "openrouter" ? (available[0]?.id ?? "") : dictationModel(engine, chosen));
@@ -89,7 +91,13 @@ export function DictationModelSettings({
         hideLabel
         label={t("Model")}
         value={loadingCatalog ? "" : value}
-        placeholder={loadingCatalog ? t("Loading transcription models…") : undefined}
+        placeholder={
+          loadingCatalog
+            ? t("Loading transcription models…")
+            : openRouterNeedsKey
+              ? t("API key required")
+              : undefined
+        }
         options={options}
         disabled={engine === "openrouter" && (openRouterNeedsKey || pending || error || !models)}
         onChange={(next) =>

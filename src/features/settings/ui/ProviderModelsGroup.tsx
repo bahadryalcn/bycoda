@@ -262,9 +262,14 @@ export function ProviderModelsGroup({ harness }: { harness: HarnessId }) {
           })
         )}
       </div>
-      <div {...surfaceAttributes({ frame: "pane", edge: "block-start" }, "provider-models-source")}>
-        <CatalogReceiptStatus harness={harness} available={available} />
-      </div>
+      {/* The empty list above already says a missing CLI is why there are no models. */}
+      {available || models.length > 0 ? (
+        <div
+          {...surfaceAttributes({ frame: "pane", edge: "block-start" }, "provider-models-source")}
+        >
+          <CatalogReceiptStatus harness={harness} available={available} />
+        </div>
+      ) : null}
     </Group>
   );
 }

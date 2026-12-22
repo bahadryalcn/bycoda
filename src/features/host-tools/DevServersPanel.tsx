@@ -31,8 +31,7 @@ import {
 import { t, useLocale } from "../../shared/i18n/technical";
 import { hostFeatureRequest } from "../connections/model/hostFeatureClient";
 import { BrowserPanel } from "./BrowserPanel";
-import { accessibleDevelopmentUrl } from "../connections/model/workspaceUrls";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { accessibleDevelopmentUrl, openWorkspaceUrl } from "../connections/model/workspaceUrls";
 import { ProjectTunnelDialog } from "../connections/ui/ProjectTunnelDialog";
 import { ExplorerMenu } from "../files/ui/ExplorerMenu";
 import { Button } from "../../shared/ui/Button";
@@ -546,22 +545,12 @@ function ProjectDevServersPanel({
     setMenu(null);
   };
   const openLocal = (server: DevServer, address: DevServerEndpoint) =>
-    void action(`${server.id}:open`, async () => {
-      await openUrl(
-        await accessibleDevelopmentUrl(cwd, address.url, {
-          server,
-          endpoint: address,
-        }),
-      );
-    });
+    void action(`${server.id}:open`, () => openWorkspaceUrl(cwd, address.url));
   const copyUrl = (server: DevServer, address: DevServerEndpoint) =>
     void action(
       `${server.id}:copy`,
       async () => {
-        const url = await accessibleDevelopmentUrl(cwd, address.url, {
-          server,
-          endpoint: address,
-        });
+        const url = await accessibleDevelopmentUrl(cwd, address.url);
         if (!alive.current) return;
         const copied = await copyAsync(() =>
           navigator.clipboard.writeText(url).catch((cause) => {

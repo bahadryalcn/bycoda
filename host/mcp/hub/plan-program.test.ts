@@ -168,14 +168,14 @@ it("rejects combined program pages over the byte and row limits before a third r
     code: "m=>m.issues({}).length",
   };
   for (const items of [
-    [{ id: 1, owner: "x".repeat(265000) }],
+    [{ id: 1, owner: "x".repeat(2_200_000) }],
     Array.from({ length: 5001 }, () => ({ id: 1, owner: "a" })),
   ]) {
     const read = vi.fn(async (s: PlanSource) =>
       page({ items, nextCursor: s.arguments.cursor ? "2" : "1" }),
     );
     await expect(executePlan({ program }, async () => schema, read)).rejects.toThrow(
-      /512 KiB|10000 rows/,
+      /4 MiB|10000 rows/,
     );
     expect(read).toHaveBeenCalledTimes(2);
   }
@@ -768,7 +768,7 @@ it("enforces program memory and time limits and recovers cleanly after terminati
         program: {
           reads,
           requestId: "oom",
-          code: '() => [{ big: "x".repeat(40_000_000) }]',
+          code: '() => [{ big: "x".repeat(200_000_000) }]',
         },
       },
       check,

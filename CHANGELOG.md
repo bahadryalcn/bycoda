@@ -7,9 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.88]
+
+### Changed
+
+- Idle conversations no longer move to **Settled** on their own. Turn it on, with the number of days, in **Settings → Chat → Auto-settle after**.
+- A link to a server on another paired computer, such as `http://localhost:5173`, opens on the computer or phone you are holding, over the paired connection and with no setup. Any program listening on that computer works, over HTTP or HTTPS, not only servers the project started. **Settings → Devices & sharing → Access → Open server links on paired devices** turns it off.
+- Right-clicking such a link on the desktop offers **Open**, **Copy link** and **Create public link…**.
+- Videos and other files on a paired computer open on the phone up to 1 GiB instead of 100 MiB for videos and 20 MiB for the rest. They stream straight to the phone's storage, show how much has arrived and ask first above 100 MiB, or above 4 MiB while Data saver is active. The question warns about mobile data, and a download that started on Wi-Fi stops and asks again when the phone moves to mobile data. A text file too long to preview opens in another app instead of being refused.
+- ByFuse starts independent reads of one query together, and several ByFuse reads no longer wait for each other over the stdio proxy.
+- ByFuse remembers which fields a tool returned, without their values and across Host restarts. A standalone ByFuse connection lists its tools when it opens, and a conversation starts with the MCP reads its project used before. Agents need fewer calls before the actual query.
+- ByFuse queries that read one item per row, such as every message of a list, no longer wait for each item in turn.
+- ByFuse asks for the largest page a tool allows and confirms when no row is missing, so agents stop checking the same list again.
+- An agent can check a page and get its screenshot with one `headless.page` call, also for a local project file without a server.
+- Opening a new project folder starts at most three provider CLIs at a time to read their models, so the first turn's checkpoint waits less for the computer.
+
 ### Fixed
 
+- Files an agent links in a chat open on the phone again when the link is a `file:///` URL on macOS or Linux, or when only part of its name is percent-encoded, such as a Turkish name with `%20` for spaces. They answered "This file is not named in the conversation."
 - Browser and device previews that show still frames no longer keep every past frame in memory until the app restarts.
+- The Social live browser view, its saved page captures and device screenshot exports release their images too, instead of keeping each one in memory until the app restarts.
+- ByFuse no longer answers from the first page of a paged list or counts a list wrapper as one row. It follows cursor, token, page and offset pagination on its own and adds a note when a listing may be incomplete. A server that returns fewer rows per page than requested no longer ends the list early.
+- ByFuse queries can read lists with long texts, such as issues with their descriptions: up to 4 MiB per read and 16 MiB per query instead of 512 KiB and 2 MiB.
+- ByFuse search and describe replies are about half as long, include output types and tell the agent how to query tools that declare no output. A read that fails midway says how many rows it had.
+- ByFuse retries a page that fails in the middle of a list once, reads lists that carry extra counters such as `resultSizeEstimate`, finds the rows when an agent guesses a wrong list path, and no longer rejects valid JavaScript that sorts totals by value.
+- Agents and terminals use the Node.js version from your own PATH again. The Host's bundled Node was first and hid it; now it is only the fallback, and folders of removed Host versions no longer stay on the PATH.
+- Agents can keep opening browser previews while their conversation is not open on the desktop. After four such previews the tool answered "Preview verification is busy" for the rest of the conversation.
+- ByFuse groups and ranks rows with empty values, accepts optional fields and lists of plain values, and reports which line of a query failed and why.
+- A new chat no longer opens to "An unfinished request needs recovery" because of an old request saved by another conversation. Saved requests stay readable after six days, a request that cannot be read holds only its own conversation, its notice shows the message with a copy action, and archiving it opens the conversation right away.
+- A window that reconnects to a computer right after it disconnects no longer loses live updates because its earlier subscription was still registered.
+- On macOS, the background Host now uses the Accessibility, Screen Recording and folder access granted to bycoda, so the voice assistant no longer reports missing permissions that are already on. macOS may ask once more for folders that were allowed for `node`.
 
 ## [0.7.87]
 

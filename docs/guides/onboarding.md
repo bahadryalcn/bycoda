@@ -67,19 +67,16 @@ The language selector applies immediately. Reopen the flow from Settings → Gen
   screen or Settings, reload the app or lose the connection without stopping them. The
   toolbar button shows running work, new results and failures. While the screen is
   closed, one notice also follows the work until you dismiss it; click it to open the
-  screen again. The dice fills the prompt with a new combination of scene, light and
-  finish. Generate themes and Random look show suggestion cards; choosing a card
-  applies the whole look across every tab, including Chat reading settings and motion
-  (a generated theme may turn animations on even on a high refresh display); a
-  suggestion without its own gradient switches the previous gradient off. Choosing a
-  card never draws an image: with an image provider (Codex or Gemini) each card shows
-  Generate image, which draws only when clicked. Preview opens the finished image in
-  the shared viewer. Change image draws another candidate and keeps the previous one
-  available while it runs. Use image applies the chosen drawing. With None, a theme
-  without an image clears the previous background image. A failed theme refresh keeps
-  the previous suggestions. Generation activity lists every request with its own
-  status and Cancel or Retry. Recent activity opens finished results, including images
-  whose original cards are gone. Results are saved on bycoda Host and stay after a
+  screen again. Describe what you want in the message field. The answer appears in the
+  conversation, and the chosen result is shown large beside it with Use now, Change
+  and Try something else. Themes answer with several look cards; choosing a card only
+  shows it, and draws its background image when the look asks for one. Use now applies
+  the whole look across every tab with its image, including Chat reading settings and
+  motion (a generated theme may turn animations on even on a high refresh display); a
+  look without its own gradient switches the previous gradient off, and one without an
+  image clears the previous background image. Change image draws another candidate and
+  keeps the previous one available while it runs. Every request keeps its own status
+  with Cancel or Retry. Results are saved on bycoda Host and stay after a
   restart. Saving an image or live scene removes its result from the list. Theme and
   motion results stay until you dismiss them. If too many are waiting, bycoda asks you
   to dismiss some before it starts new work. If a result could not be saved, bycoda

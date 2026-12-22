@@ -88,6 +88,14 @@ export function AntigravityAccountSettings({ embedded = false }: { embedded?: bo
   }, [embedded, expanded]);
 
   const showRetry = !available || Boolean(error);
+  const failureNotice = error ? (
+    <SettingsFeedback
+      state="error"
+      extra={error.detail ? <ErrorDetails title={error.title} detail={error.detail} /> : undefined}
+    >
+      {error.title}
+    </SettingsFeedback>
+  ) : null;
   const instructions = (
     <Text
       as="div"
@@ -98,13 +106,14 @@ export function AntigravityAccountSettings({ embedded = false }: { embedded?: bo
       <div className="flex items-center gap-2">
         {checking && !showRetry ? (
           <StatusText tone="running">{t("Checking…")}</StatusText>
-        ) : available && !checking ? (
-          <StatusText tone="done">{t("Ready")}</StatusText>
         ) : !available ? (
           <Text as="span" size="caption" tone="secondary">
             {t("Install Antigravity CLI on the computer running your sessions.")}
           </Text>
-        ) : null}
+        ) : checking ? null : (
+          // A failed check takes the status's place; "Ready" beside it would contradict it.
+          (failureNotice ?? <StatusText tone="done">{t("Ready")}</StatusText>)
+        )}
         <InfoPopover className="shrink-0" width={360}>
           <p>
             {withSlots(
@@ -161,16 +170,7 @@ export function AntigravityAccountSettings({ embedded = false }: { embedded?: bo
           {t("Retry")}
         </Button>
       ) : null}
-      {error ? (
-        <SettingsFeedback
-          state="error"
-          extra={
-            error.detail ? <ErrorDetails title={error.title} detail={error.detail} /> : undefined
-          }
-        >
-          {error.title}
-        </SettingsFeedback>
-      ) : null}
+      {available ? null : failureNotice}
     </Text>
   );
   if (embedded)

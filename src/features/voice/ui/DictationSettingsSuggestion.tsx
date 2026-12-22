@@ -89,14 +89,14 @@ export function DictationSettingsSuggestion({
         }
       >
         {pending ? (
-          <Button variant="secondary" size="sm" onClick={cancel}>
+          <Button variant="ghost" size="sm" onClick={cancel}>
             {t("Cancel")}
           </Button>
-        ) : (
-          <Button variant="secondary" size="sm" onClick={() => void suggest()}>
-            {t("Suggest")}
-          </Button>
-        )}
+        ) : null}
+        {/* Cancel appears beside Suggest, so a double click cannot cancel the request. */}
+        <Button variant="secondary" size="sm" loading={pending} onClick={() => void suggest()}>
+          {t("Suggest")}
+        </Button>
       </Row>
       {suggestion ? (
         <Row label={t("Suggestion · {p0}", { p0: suggestion.label })} stacked>

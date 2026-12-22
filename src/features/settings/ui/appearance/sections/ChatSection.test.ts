@@ -82,6 +82,25 @@ it("shows and retries an appearance preference write failure below the groups", 
   expect(retry).toHaveBeenCalledOnce();
 });
 
+it("leaves a dirty preference draft to the page-level message", () => {
+  const appearance = {
+    preferences: APPEARANCE_DEFAULTS,
+    preferencesDirty: true,
+    onPreferences: vi.fn(),
+  } as unknown as AppearanceSettings;
+  act(() => root.render(createElement(ChatSection, { appearance })));
+  act(() =>
+    registerAppearanceSaveFailure({
+      key: "chat-preference-test",
+      settingId: "appearance-preferences",
+      applied: false,
+      value: null,
+      notify: vi.fn(),
+    }),
+  );
+  expect(container.textContent).not.toContain("Retry save");
+});
+
 it("keeps all eight file-tone search targets in a single stacked row and disables them in Plain", () => {
   render({ transcriptFileRefs: "colored" });
   const cells = toneCells();

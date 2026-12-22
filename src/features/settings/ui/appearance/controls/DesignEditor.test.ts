@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ConfirmRequest } from "../../../../../shared/ui/ConfirmDialog";
 import type { AppearanceSettings } from "../../useAppearanceSettings";
+import type { DesignDraft } from "../../../model/designs";
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),
@@ -35,7 +36,8 @@ let systemReduced: boolean;
 let asked: ConfirmRequest[];
 const onError = vi.fn();
 const onTarget = vi.fn();
-const openDesign = vi.fn(async () => {});
+const onChange = vi.fn();
+const another = vi.fn();
 
 const button = (label: string) =>
   [...host.querySelectorAll("button")].find((entry) => entry.textContent?.trim() === label);
@@ -60,7 +62,8 @@ async function render(extra: Partial<ComponentProps<typeof DesignEditor>> = {}) 
           await action();
         },
         onError,
-        openDesign,
+        generation: { changeable: "Lake", another } as never,
+        onChange,
         // The owner confirms later, through `answer`.
         confirm: async (request) => {
           asked.push(request);
@@ -104,19 +107,30 @@ afterEach(async () => {
 
 it("offers no design actions before there is a draft", async () => {
   await render();
-  expect(button("Apply")).toBeUndefined();
-  expect(button("Use current design")).toBeDefined();
+  expect(button("Use now")).toBeUndefined();
+  expect(button("Save")).toBeUndefined();
+});
+
+it("offers to use, change or replace every result", async () => {
+  writeDraftSlot("image", { draft: draft(), dirty: true });
+  await render();
+  await click("Change");
+  expect(onChange).toHaveBeenCalledOnce();
+  await click("Try something else");
+  expect(another).toHaveBeenCalledOnce();
+  // Neither puts the design in use.
+  expect(saved.apply).not.toHaveBeenCalled();
 });
 
 it("applies a draft, but only a project's studio asks where", async () => {
   writeDraftSlot("image", { draft: draft(), dirty: true });
   await render();
   expect(host.textContent).not.toContain("Apply to");
-  await click("Apply");
+  await click("Use now");
   expect(saved.apply).toHaveBeenLastCalledWith(expect.anything(), draft(), undefined);
   await render({ project: "/shop", target: "project" });
   expect(host.textContent).toContain("Apply to");
-  await click("Apply");
+  await click("Use now");
   expect(saved.apply).toHaveBeenLastCalledWith(expect.anything(), draft(), "/shop");
 });
 
@@ -212,13 +226,21 @@ it("never removes another background that was applied while the question was ope
 });
 
 it("captures a motion preset on a fast display without the automatic value", async () => {
+  const { DesignSources } = await import("./DesignSources");
+  const openDesign = vi.fn(async (_draft: DesignDraft) => {});
   motion.noteDisplayRefreshRate(240);
-  await render({ kind: "motion" });
+  await act(async () =>
+    root.render(
+      createElement(DesignSources, {
+        kind: "motion",
+        working: false,
+        perform: async (action) => void (await action()),
+        openDesign,
+      }),
+    ),
+  );
   await click("Use current design");
-  const opened = openDesign.mock.calls.at(-1) as unknown as [
-    { look: { motion: Record<string, unknown> } },
-  ];
-  expect(opened[0].look.motion).not.toHaveProperty("motionChoice");
+  expect(openDesign.mock.calls.at(-1)?.[0].look.motion).not.toHaveProperty("motionChoice");
 });
 
 it("shows a preset that matches the automatic value as current", async () => {
@@ -229,7 +251,7 @@ it("shows a preset that matches the automatic value as current", async () => {
     dirty: true,
   });
   await render({ kind: "motion" });
-  expect(host.textContent).toContain("Current");
+  expect(button("In use")).toBeDefined();
 });
 
 it("explains still motion by the rule that applies to each kind", async () => {

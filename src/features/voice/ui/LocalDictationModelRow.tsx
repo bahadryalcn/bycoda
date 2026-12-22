@@ -83,7 +83,7 @@ export function LocalDictationModelRow({
     { kind: "item", id: "delete", label: t("Delete"), danger: true },
   ];
   const label = (
-    <span className="inline-flex items-center gap-2">
+    <span className="inline-flex flex-wrap items-center gap-x-2">
       {model.label}
       {model.recommended ? <Badge size="xs">{t("Recommended")}</Badge> : null}
     </span>
@@ -109,7 +109,7 @@ export function LocalDictationModelRow({
         </Button>
       ) : working ? (
         <div className="flex items-center gap-2">
-          <Progress compact className="min-w-0 flex-1" value={progressValue} max={1} />
+          <Progress compact className="w-24 shrink-0" value={progressValue} max={1} />
           <ModelCancelButton state={cancelState} onCancel={onCancel} />
         </div>
       ) : (

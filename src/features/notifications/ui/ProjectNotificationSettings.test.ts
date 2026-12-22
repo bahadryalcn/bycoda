@@ -432,3 +432,13 @@ it("select-all under a search selects only the projects on screen", async () => 
     ),
   ).toBe(false);
 });
+
+it("counts a single or no enabled category in words", async () => {
+  updateNotificationPreferences(["repository:github.com/work/app"], {
+    disabled: ["agentFinished", "agentInput", "agentFailed", "pullRequests", "reminders"],
+  });
+  await act(async () =>
+    root.render(createElement(ProjectNotificationSettings, { cwd: "/work/app" })),
+  );
+  expect(container.textContent).toContain("1 category");
+});

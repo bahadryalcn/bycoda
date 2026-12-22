@@ -423,6 +423,8 @@ CSV and TSV file tabs offer **Preview** and **Source**. You can return to **Prev
 
 Document previews are limited to 25 MiB. Connected project files are checked before downloading. Large media uses a local authorized file or an on-demand disk copy instead of keeping the whole video in JavaScript memory. The owning Host serves session attachment previews up to 20 MiB through the session's authorized reader.
 
+On your phone, a project file or a file the conversation names opens up to 1 GiB, an image up to 100 MiB. The file streams to the phone's private storage while the reader shows how much has arrived. A file above 100 MiB asks before it downloads, and above 4 MiB while **Data saver** is active. The question warns you when the phone is on mobile data. A download you approved on Wi-Fi stops and asks again if the phone moves to mobile data. Keep the app open until the download finishes.
+
 ## Files on another computer
 
 Every connected path retains its owning machine. Windows drive paths, macOS/Linux paths, and network paths are never interpreted as a local path merely because they have the same spelling.
@@ -443,17 +445,27 @@ Local downloads are limited to 1 GiB per file and four simultaneous transfers. T
 
 Desktop chat labels private development links with the computer's saved name, for example **Office PC · localhost:3000/patients**.
 
-On desktop, use **Open in this computer's browser** in Development servers, or click a matching development URL in a user or assistant message in the remote conversation. bycoda resolves the conversation's machine and project, finds the registered running server, and verifies its process identity before creating a private local browser address. Refresh Development servers when a process restarts.
+A link to a server on the conversation's computer opens on the device you are holding, with no setup. This covers `localhost` and the other loopback names, that computer's own network addresses and names, and its Tailscale name. Any program listening on that computer can be reached this way, not only servers this project started. The computer decides whether a link names itself; a link to another private device opens normally. A project on this computer opens its links directly, as before.
 
-HTTP requests and WebSocket connections use the paired host connection. No public tunnel is created. Remote HTTPS sites open in the owning host's browser preview. Ordinary public URLs continue to open normally.
+On desktop, click the link in a user or assistant message, or use **Open in this computer's browser** in Development servers. The page opens in your system browser at a `localhost` address that travels over the paired connection, for both HTTP and HTTPS. No public tunnel is created. An HTTPS server keeps its own certificate, so your browser may warn about a self-signed one. The project's other running servers are forwarded on their own ports when possible, so a page can reach its API.
 
-On mobile, tap a `localhost` link in the original conversation or its composer. When the computer supports phone tunnels and the phone does (iOS 17 or later, or an Android WebView with proxy support), the page opens on the phone itself. It runs in a private in-app browser, and only its bytes travel to the computer's development server over the paired connection. The address bar still shows `localhost`. The server must be an HTTP development server that this project started. The toolbar offers **Open in Host Browser** for anything else.
+Right-click such a link for **Open**, **Copy link** and **Create public link…**. Creating a link for other people stays a separate, explicit step in the sharing dialog with its approval.
 
-Otherwise, the conversation's Browser opens with that address. Use the browser's existing control action and **Go** to load the page on the owning computer. The phone then displays that browser's view through the paired connection.
+If nothing is listening on the port, bycoda says so and names the computer. When the computer runs an older Host, server links are turned off there, or the connection cannot start, the link opens in that computer's Host Browser instead.
 
-**Data saver** (Settings, default **Auto**: on over mobile data) loads chat images only on tap. It streams the Host Browser at lower quality and blocks images and media in the phone browser.
+On a phone, tap a link to such a server in the conversation or its composer. When the computer and the phone support it (iOS 17 or later, or an Android WebView with proxy support and document start scripts), the page opens on the phone in a private in-app browser. The address bar shows the link's own host and port. Otherwise the conversation's Host Browser opens with that address; use its control action and **Go** to load the page.
 
-The HTTP bridge accepts fixed-length request bodies; streaming/chunked request bodies are rejected. Custom private DNS names are not automatically classified from arbitrary chat links; choose the registered endpoint in Development servers. Opening a file or server never silently falls back to a different machine.
+**Data saver** (Settings, default **Auto**: on over mobile data) loads chat images only on tap and asks before a file above 4 MiB downloads. It streams the Host Browser at lower quality and blocks images and media in the phone browser.
+
+Limits:
+
+- The computer running the server must be on and reachable.
+- Server links work on paired devices only. Use **Create public link…** for other people.
+- If the same port is already in use on your desktop, bycoda picks another one, and a page with a hard-coded address for the original port cannot reach its server.
+- On a phone, pages do not count as a secure context on every platform.
+- Custom private DNS names with dots are not recognized; use a `localhost` link instead.
+
+Opening a file or server never silently falls back to a different machine.
 
 ## Notes with question choices
 

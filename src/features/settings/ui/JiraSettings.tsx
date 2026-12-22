@@ -365,6 +365,7 @@ export function JiraSettings({ active = true }: { active?: boolean } = {}) {
                     onClick={() => {
                       setEditing(false);
                       setToken("");
+                      setError(null);
                     }}
                   >
                     {t("Cancel")}
@@ -376,11 +377,12 @@ export function JiraSettings({ active = true }: { active?: boolean } = {}) {
                   variant="primary"
                   className="shrink-0"
                   type="submit"
+                  reserveLabels={[t("Retry save and test")]}
                   loading={operation === "save"}
-                  loadingLabel={t("Connecting…")}
+                  loadingLabel={t("Saving and testing…")}
                   disabled={busy || !site.trim() || !email.trim() || !token.trim()}
                 >
-                  {t("Connect")}
+                  {error ? t("Retry save and test") : t("Save and test connection")}
                 </Button>
                 <Button
                   size="sm"
@@ -416,7 +418,10 @@ export function JiraSettings({ active = true }: { active?: boolean } = {}) {
               persistence={{ mode: "automatic" }}
             >
               <div className="inbox-scope">
-                <InboxConnectionError error={projectsError} />
+                <InboxConnectionError
+                  error={projectsError}
+                  onRetry={projects.length ? undefined : () => void loadProjects()}
+                />
                 {projectScope.error ? (
                   <SettingsFeedback
                     state="error"
@@ -425,7 +430,8 @@ export function JiraSettings({ active = true }: { active?: boolean } = {}) {
                     {t("Saved Inbox scope is unavailable. Retry before changing it.")}
                   </SettingsFeedback>
                 ) : null}
-                {projectScope.available ? (
+                {/* A failed read is not an empty list; the error above owns the retry. */}
+                {projectScope.available && !(projectsError && !projects.length) ? (
                   <InboxScopeCollection
                     label={t("Projects")}
                     searchLabel={t("Search projects")}
@@ -470,7 +476,12 @@ export function JiraSettings({ active = true }: { active?: boolean } = {}) {
               persistence={{ mode: "automatic" }}
             >
               <div className="inbox-scope">
-                <InboxConnectionError error={boardsError} />
+                <InboxConnectionError
+                  error={boardsError}
+                  onRetry={
+                    catalog.length ? undefined : () => setBoardsRevision((value) => value + 1)
+                  }
+                />
                 {boardScope.error ? (
                   <SettingsFeedback
                     state="error"
@@ -479,14 +490,14 @@ export function JiraSettings({ active = true }: { active?: boolean } = {}) {
                     {t("Saved Inbox scope is unavailable. Retry before changing it.")}
                   </SettingsFeedback>
                 ) : null}
-                {boardScope.available ? (
+                {boardScope.available && !(boardsError && !catalog.length) ? (
                   <InboxScopeCollection
                     label={t("Boards")}
                     searchLabel={t("Search boards")}
                     items={boards.map((board) => ({
                       id: String(board.id),
                       title: board.name,
-                      meta: board.kind,
+                      meta: board.kind === "kanban" ? t("Kanban") : t("Scrum"),
                     }))}
                     selectedIds={boards
                       .filter((board) => allowedBoardIds.includes(board.id))

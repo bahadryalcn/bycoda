@@ -16,6 +16,7 @@ import {
 import type { SkillListFilter } from "../model/skillLibrary";
 import type { SkillGroup } from "../index";
 import styles from "./SkillsPage.module.css";
+import { skillSourceLabel } from "./skillSourceLabel";
 
 /** "all", "ungrouped" or a group id. */
 export type SkillGroupFilter = string;
@@ -124,7 +125,7 @@ export function SkillsLibraryToolbar({
               aria-expanded={open === "source"}
               onClick={() => setOpen(open === "source" ? null : "source")}
             >
-              {source || t("All sources")}
+              {source ? skillSourceLabel(source) : t("All sources")}
             </Button>
           ) : null}
           {groups.length ? (
@@ -152,7 +153,7 @@ export function SkillsLibraryToolbar({
           items={["", ...sources].map((id) => ({
             kind: "item",
             id,
-            label: id || t("All sources"),
+            label: id ? skillSourceLabel(id) : t("All sources"),
             checked: id === source,
             selectionRole: "radio",
           }))}

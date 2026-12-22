@@ -151,7 +151,8 @@ async function runUpdateFlowOnce(
       pendingUpdate = null;
       const current: UpdaterSnapshot = { phase: "current", currentVersion };
       onProgress?.(current);
-      if (manual) {
+      // A caller that follows the progress shows this result itself.
+      if (manual && !onProgress) {
         toast.show({ tone: "info", message: t("You're on the latest version.") });
       }
       return current;
@@ -193,7 +194,7 @@ async function runUpdateFlowOnce(
     const error = errorText(err);
     const failed: UpdaterSnapshot = { phase: "error", currentVersion, error };
     onProgress?.(failed);
-    if (manual) {
+    if (manual && !onProgress) {
       toast.show({
         tone: "danger",
         title: t("Couldn't check for updates."),
