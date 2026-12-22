@@ -1,7 +1,7 @@
 //! Supervision for the installed desktop's local Host. The kernel lease remains
 //! authoritative across desktop, SSH, manual and service launches.
 mod process;
-#[cfg(any(target_os = "macos", all(unix, test)))]
+#[cfg(target_os = "macos")]
 pub(crate) mod service_launcher;
 pub(crate) mod switch;
 

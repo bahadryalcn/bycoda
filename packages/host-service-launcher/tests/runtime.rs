@@ -265,13 +265,14 @@ fn a_descendant_holding_the_console_pipes_cannot_stall_the_launcher() {
     let fixture = Fixture::new(
         r#"
 const { spawn } = require('child_process');
-spawn(process.execPath, ['-e', 'setTimeout(() => {}, 8000)'], { stdio: 'inherit', detached: true }).unref();
+spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'inherit', detached: true }).unref();
 "#,
     );
     let started = Instant::now();
     assert!(fixture.launch(&fixture.config(), "0").status.success());
+    // Far below the descendant's lifetime, with room for a runner that is slow to start Node.
     assert!(
-        started.elapsed() < Duration::from_secs(6),
+        started.elapsed() < Duration::from_secs(40),
         "launcher waited for the descendant: {:?}",
         started.elapsed()
     );

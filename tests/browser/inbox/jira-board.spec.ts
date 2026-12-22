@@ -809,7 +809,7 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
 }
 
 for (const { theme, width } of themeByWidth([800, 1280])) {
-  test(`inbox evidence and title hover ${theme} ${width}`, async ({ page }) => {
+  test(`inbox evidence and title link ${theme} ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/tests/browser/inbox/jira-board.html?evidence-fixture");
     await page.evaluate(
@@ -821,8 +821,9 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     // The failing line is marked by the danger tone fill, not a left rule.
     await expect(marked).toHaveAttribute("data-surface-tone", "danger");
     await expect(marked).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-    const title = page.getByText("Update sidebar activity", { exact: true });
-    await expect(title).toHaveCSS("text-decoration-line", "none");
+    // A text link is underlined at rest, so it reads as a link without a pointer.
+    const title = page.getByRole("button", { name: "Update sidebar activity", exact: true });
+    await expect(title).toHaveCSS("text-decoration-line", "underline");
     await title.hover();
     await expect(title).toHaveCSS("text-decoration-line", "underline");
     await page.screenshot({

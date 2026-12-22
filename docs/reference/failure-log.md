@@ -119,7 +119,10 @@ only for the closed case in both suites.
 
 Windows Clippy skipped macOS imports after a panel refactor. When moving native
 calls between modules, check each target's imports in the original module and
-verify the matching platform job before tagging.
+verify the matching platform job before tagging. A macOS launcher later called a
+helper that only Windows exported, which again broke only the Unix jobs. When a
+module gated to one platform calls another module, check that the callee's `cfg`
+covers the same targets.
 
 ## Remote reveal test assumed a network share
 
