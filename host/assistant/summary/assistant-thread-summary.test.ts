@@ -533,9 +533,11 @@ it("wakes on a queued message and retries a blocked thread at its saved deadline
     // A changed capacity key is retried by the deadline alone, with no new message or refresh.
     await f.patch({ perWakeTokenCap: 9000 });
     f.advance(60001);
-    // The patch reschedules after real database work, so its timer can appear once the clock already moved.
+    // A pass still running from the first deadline can save its next deadline from the moved clock,
+    // so the clock has to keep moving with the timers, as it does on a real Host.
     await vi.waitFor(
       async () => {
+        f.advance(60000);
         await vi.advanceTimersByTimeAsync(60000);
         await realDelay(20);
         expect(f.calls).toHaveLength(2);

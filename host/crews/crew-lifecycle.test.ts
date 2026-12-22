@@ -265,15 +265,25 @@ it("starts one independent coordinator on a retried owner launch", async () => {
   expect(first.coordinatorSessionId).toBe(second.coordinatorSessionId);
   expect(first.coordinatorSessionId).not.toBe(f.principal.sessionId);
   expect(first.sourceTaskId).toBeTruthy();
+  // A launch the Host defers is retried by its scheduler tick, which this fixture must drive itself.
+  const deadline = Date.now() + 45_000;
+  while (vi.mocked(f.worker.send).mock.calls.length < 2) {
+    if (Date.now() >= deadline) {
+      const task = await f.tasks.get(first.sourceTaskId!);
+      const run = (await f.crews.list(f.project.id)).runs.find((entry) => entry.id === first.id);
+      throw new Error(
+        `The coordinator never received its request: ${JSON.stringify({ task: task?.status, taskError: task?.error, run: run?.status, runError: run?.error })}`,
+      );
+    }
+    await f.tasks.tick();
+    await f.tasks.idle();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
   await vi.waitFor(
     async () => expect((await f.store.session(first.coordinatorSessionId!)).status).toBe("idle"),
-    {
-      timeout: 15000,
-    },
+    { timeout: 15000 },
   );
-  await vi.waitFor(() => expect(f.worker.send).toHaveBeenCalledTimes(2), {
-    timeout: 15000,
-  });
+  expect(f.worker.send).toHaveBeenCalledTimes(2);
 }, 90000);
 
 it("lets an agent launch a separate coordinator and reuses host-wide crews in another project", async () => {
