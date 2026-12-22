@@ -1,5 +1,6 @@
 import { limitationText } from "./model/browserLimitations";
 import { errorText } from "../../shared/lib/errors";
+import { base64ImageBlob } from "../../shared/lib/imageBlob";
 import {
   isLocalBrowserAddress,
   resolveBrowserAddress,
@@ -85,6 +86,7 @@ import {
   useBrowserLiveFrames,
   useBrowserStatusPolling,
 } from "./hooks/useBrowserLiveFrames";
+import { useBrowserFrameUrl } from "./hooks/useBrowserFrameUrl";
 import { useBrowserSelectionProbe } from "./hooks/useBrowserSelectionProbe";
 import { useBrowserFrameStream } from "./hooks/useBrowserFrameStream";
 import { Disclosure } from "../../shared/ui/Disclosure";
@@ -98,6 +100,8 @@ const selectionConnectionNotice = () =>
   t("Connection to the Host is unstable. Your selection is kept while it reconnects.");
 
 type Frame = {
+  /** The encoded picture; `src` is its object URL, owned by `useBrowserFrameUrl` once shown. */
+  image: Blob;
   src: string;
   width: number;
   height: number;
@@ -327,16 +331,23 @@ function ProjectBrowserPanel({
   const captureChanged = (message: string) =>
     message.includes("Browser document changed during capture.");
   const clearCaptureError = () => setError((message) => (captureChanged(message) ? "" : message));
-  const displayFrame = async (next: Frame) => {
+  const displayFrame = async (next: Omit<Frame, "src">) => {
     const sequence = ++frameSequence.current;
     const version = generation.current;
-    const image = new Image();
-    image.src = next.src;
-    if (typeof image.decode === "function") await image.decode();
-    if (alive.current && version === generation.current && sequence === frameSequence.current) {
-      if (previewCanvas.current) previewCanvas.current.hidden = true;
-      setFrame(next);
-      clearCaptureError();
+    const src = URL.createObjectURL(next.image);
+    let shown = false;
+    try {
+      const image = new Image();
+      image.src = src;
+      if (typeof image.decode === "function") await image.decode();
+      if (alive.current && version === generation.current && sequence === frameSequence.current) {
+        if (previewCanvas.current) previewCanvas.current.hidden = true;
+        shown = true;
+        setFrame({ ...next, src });
+        clearCaptureError();
+      }
+    } finally {
+      if (!shown) URL.revokeObjectURL(src);
     }
   };
   useEffect(
@@ -603,7 +614,10 @@ function ProjectBrowserPanel({
           setHover(undefined);
           setLimitation(null);
           await displayFrame({
-            src: `data:${result.selection.screenshot.mimeType};base64,${result.selection.screenshot.data}`,
+            image: base64ImageBlob(
+              result.selection.screenshot.mimeType,
+              result.selection.screenshot.data,
+            ),
             width: result.selection.screenshot.width,
             height: result.selection.screenshot.height,
             navigationId: result.navigationId,
@@ -613,7 +627,7 @@ function ProjectBrowserPanel({
       }
       if (result.data)
         await displayFrame({
-          src: `data:${result.mimeType};base64,${result.data}`,
+          image: base64ImageBlob(result.mimeType ?? "image/jpeg", result.data),
           width: result.width ?? result.viewport?.width ?? 1280,
           height: result.height ?? result.viewport?.height ?? 720,
           navigationId: result.navigationId,
@@ -823,6 +837,14 @@ function ProjectBrowserPanel({
   });
   const latestFrame = useRef(frame);
   latestFrame.current = frame;
+  useBrowserFrameUrl(frame?.src, () =>
+    setFrame(
+      latestFrame.current && {
+        ...latestFrame.current,
+        src: URL.createObjectURL(latestFrame.current.image),
+      },
+    ),
+  );
   const matchesStreamFrame = (identity: { documentId: string; navigationId: string }) =>
     alive.current &&
     activeRef.current &&

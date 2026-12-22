@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DevicePanel } from "./DevicePanel";
+import { trackObjectUrls } from "../../shared/lib/imageBlob.test-support";
 import { DECODE_QUEUE_LIMIT } from "./model/liveStreamRecovery";
 import type { DeviceHostStatus, DevicePanelApi, DeviceStreamChunk } from "./types";
 
@@ -107,8 +108,13 @@ const button = (text: string) =>
     (node) => (node.getAttribute("aria-label") ?? node.textContent) === text,
   )!;
 const settle = () => act(async () => vi.advanceTimersByTimeAsync(300));
+vi.mock("../../shared/lib/imageBlob", async () => {
+  const { readableImageBlob } = await import("../../shared/lib/imageBlob.test-support");
+  return readableImageBlob;
+});
 beforeEach(() => {
   vi.useFakeTimers();
+  trackObjectUrls();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("VideoDecoder", FakeVideoDecoder);
   vi.stubGlobal(
