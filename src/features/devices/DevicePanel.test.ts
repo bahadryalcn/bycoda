@@ -3,12 +3,19 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DevicePanel } from "./DevicePanel";
+import { shownImage, trackObjectUrls } from "../../shared/lib/imageBlob.test-support";
 import type { DeviceFrame, DeviceHostStatus, DevicePanelApi } from "./types";
 import {
   readToolsDraftTransfer,
   restoreToolsDraftTransfer,
 } from "../host-tools/toolsDraftTransfer";
 
+vi.mock("../../shared/lib/imageBlob", async () => {
+  const { readableImageBlob } = await import("../../shared/lib/imageBlob.test-support");
+  return readableImageBlob;
+});
+
+let heldUrls: Set<string>;
 const status: DeviceHostStatus = {
   running: true,
   installed: true,
@@ -169,6 +176,7 @@ const appInput = () =>
   ).control as HTMLInputElement;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  heldUrls = trackObjectUrls();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -180,6 +188,26 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it("holds one image while stills replace each other and none after it closes", async () => {
+  vi.useFakeTimers();
+  const api = makeApi();
+  let captures = 0;
+  vi.mocked(api.capture).mockImplementation(async () => ({
+    mime: "image/png",
+    base64: `still-${++captures}`,
+    capturedAt: "now",
+  }));
+  await act(async () => root.render(createElement(DevicePanel, { api })));
+  for (let turn = 0; turn < 5; turn++) await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(captures).toBeGreaterThan(4);
+  const image = container.querySelector("img")!;
+  expect(shownImage(image)).toBe(`still-${captures}`);
+  expect([...heldUrls]).toEqual([image.getAttribute("src")]);
+  await clickButton("Mark device screen");
+  expect(heldUrls.size).toBe(1);
+  await act(async () => root.render(null));
+  expect(heldUrls.size).toBe(0);
+});
 it("hides input dialogs with the device panel and preserves their text draft", async () => {
   const api = makeApi();
   await act(async () => root.render(createElement(DevicePanel, { api })));
@@ -1049,7 +1077,7 @@ it("freezes the source frame while marking and never turns annotation gestures i
   vi.useFakeTimers();
   const api = makeApi();
   await act(async () => root.render(createElement(DevicePanel, { api })));
-  const originalFrame = container.querySelector("img")!.getAttribute("src");
+  const originalFrame = shownImage(container.querySelector("img"));
   let finishCapture!: (frame: DeviceFrame) => void;
   vi.mocked(api.capture).mockReturnValueOnce(
     new Promise((resolve) => {
@@ -1074,7 +1102,7 @@ it("freezes the source frame while marking and never turns annotation gestures i
   expect(container.querySelector(".image-annotation-canvas-pin text")?.textContent).toBe("1");
   await act(async () => vi.advanceTimersByTimeAsync(3000));
   expect(api.capture).toHaveBeenCalledTimes(2);
-  expect(container.querySelector("img")!.getAttribute("src")).toBe(originalFrame);
+  expect(shownImage(container.querySelector("img"))).toBe(originalFrame);
   expect(api.action).not.toHaveBeenCalled();
   await clickButton("Undo annotation");
   expect(container.querySelector(".image-annotation-canvas-pin")).toBeNull();
@@ -1115,7 +1143,7 @@ it("retains each device's frozen annotation and note when switching away and ret
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
   await clickButton("Mark device screen");
-  const firstFrame = container.querySelector("img")!.getAttribute("src");
+  const firstFrame = shownImage(container.querySelector("img"));
   await clickButton("Add numbered pin");
   await act(async () =>
     container
@@ -1132,7 +1160,7 @@ it("retains each device's frozen annotation and note when switching away and ret
   await enterNote("Second-device note");
   await selectDevice(0);
   await clickButton("Mark device screen");
-  expect(container.querySelector("img")!.getAttribute("src")).toBe(firstFrame);
+  expect(shownImage(container.querySelector("img"))).toBe(firstFrame);
   expect(container.querySelector(".image-annotation-canvas-pin text")?.textContent).toBe("1");
   await clickButton("Annotation note");
   expect(annotationNote().value).toBe("Keep this first-device note");
@@ -1339,7 +1367,7 @@ it("restores a scoped annotation after remount without sharing its image, note o
   const draftScope = `annotation-remount-${crypto.randomUUID()}`;
   await act(async () => root.render(createElement(DevicePanel, { api: makeApi(), draftScope })));
   await clickButton("Mark device screen");
-  const frozenFrame = container.querySelector("img")!.getAttribute("src");
+  const frozenFrame = shownImage(container.querySelector("img"));
   await clickButton("Add numbered pin");
   await act(async () =>
     container
@@ -1365,7 +1393,7 @@ it("restores a scoped annotation after remount without sharing its image, note o
   await act(async () => root.render(createElement(DevicePanel, { api: restored, draftScope })));
   expect(container.querySelector("img")!.getAttribute("src")).toContain("fresh-after-remount");
   await clickButton("Mark device screen");
-  expect(container.querySelector("img")!.getAttribute("src")).toBe(frozenFrame);
+  expect(shownImage(container.querySelector("img"))).toBe(frozenFrame);
   expect(container.querySelector(".image-annotation-canvas-pin text")?.textContent).toBe("1");
   expect(button("Undo annotation").disabled).toBe(false);
   await clickButton("Annotation note");

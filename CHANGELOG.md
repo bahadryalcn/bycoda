@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Browser and device previews that show still frames no longer keep every past frame in memory until the app restarts.
+
 ## [0.7.87]
 
 ### Fixed

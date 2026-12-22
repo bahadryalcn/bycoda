@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SessionHostTools } from "./SessionHostTools";
 import { toolPreferences } from "./model/toolPreferences";
+import { trackObjectUrls } from "../../shared/lib/imageBlob.test-support";
 import { supplySshDeviceSources } from "../settings/model/sshDeviceSources";
 import {
   deviceTouchAvailable,
@@ -21,6 +22,10 @@ vi.mock("../connections/model/hostFeatureClient", () => ({
   listHostToolMachines: vi.fn(),
   subscribeDeviceVideo: vi.fn().mockRejectedValue(new Error("DEVICE_STREAM_UNSUPPORTED")),
 }));
+vi.mock("../../shared/lib/imageBlob", async () => {
+  const { readableImageBlob } = await import("../../shared/lib/imageBlob.test-support");
+  return readableImageBlob;
+});
 vi.mock("../settings/model/sshDeviceSources", () => ({
   installSshDeviceSourceHandoff: vi.fn(),
   supplySshDeviceSources: vi.fn().mockResolvedValue(undefined),
@@ -50,6 +55,7 @@ async function chooseTool(name: string) {
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  trackObjectUrls();
   vi.mocked(supplySshDeviceSources).mockReset().mockResolvedValue(undefined);
   vi.mocked(listHostToolMachines)
     .mockReset()

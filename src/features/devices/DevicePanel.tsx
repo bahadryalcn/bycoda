@@ -7,6 +7,7 @@ import { NumberField } from "../../shared/ui/NumberField";
 import { DeviceBar } from "./ui/DeviceBar";
 import { DeviceSetupPanel } from "./ui/DeviceSetupPanel";
 import { DeviceConnectState, DeviceWaitingState } from "./ui/DeviceStageStates";
+import { DeviceFrameImage } from "./ui/DeviceFrameImage";
 import { DeviceFrameState } from "./ui/DeviceFrameState";
 import { DeviceOptionsMenu } from "./ui/DeviceOptionsMenu";
 import { DeviceRail, type DeviceAppliedSettings } from "./ui/DeviceRail";
@@ -17,6 +18,7 @@ import { DeviceInspector } from "./ui/DeviceInspector";
 import { isTransientTransportError, presentRemoteError } from "../connections/public/remoteFailure";
 import { useGracedFailure } from "../connections/public/transientFailure";
 import { recordUiLog } from "../diagnostics/public/uiLog";
+import { useImageObjectUrl } from "../../shared/hooks/useImageObjectUrl";
 import { useDeviceStatus } from "./hooks/useDeviceStatus";
 import { useDeviceLiveStream } from "./hooks/useDeviceLiveStream";
 import { kindLabel, platformVersionLabel, stateLabel } from "./model/deviceLabels";
@@ -1289,7 +1291,6 @@ function DevicePanelSurface({
     setSurfaceAnchor(anchor);
     setSurface((current) => (current === name ? undefined : name));
   };
-  const imageSource = (value: DeviceFrame) => `data:${value.mime};base64,${value.base64}`;
   const addImage = (intent?: "review") => {
     if (!device || !onAddImage) return;
     const reviewScreen = intent === "review" && !annotating;
@@ -1308,7 +1309,10 @@ function DevicePanelSurface({
       "addImage",
       async (isCurrent) => {
         const image = currentDraft?.document.marks.length
-          ? await rasterizeImageAnnotations(imageSource(still), currentDraft.document)
+          ? await rasterizeImageAnnotations(
+              `data:${still.mime};base64,${still.base64}`,
+              currentDraft.document,
+            )
           : still;
         if (!isCurrent()) return;
         try {
@@ -1529,6 +1533,7 @@ function DevicePanelSurface({
       },
     );
   const shownFrame = annotating ? draft?.frame : frame;
+  const markedFrameUrl = useImageObjectUrl(annotating ? draft?.frame : undefined);
   // Saving waits on the native Save dialog, so it never holds the panel's device operation.
   const [savingScreenshot, setSavingScreenshot] = useState(false);
   const saveScreenshot = async () => {
@@ -1778,15 +1783,17 @@ function DevicePanelSurface({
                 }
               >
                 {annotating && draft ? (
-                  <ImageAnnotationCanvas
-                    src={imageSource(draft.frame)}
-                    alt={t("Current device screen")}
-                    document={draft.document}
-                    onChange={changeDocument}
-                    tool={annotationTool}
-                    disabled={busy}
-                    className="device-panel-annotation"
-                  />
+                  markedFrameUrl && (
+                    <ImageAnnotationCanvas
+                      src={markedFrameUrl}
+                      alt={t("Current device screen")}
+                      document={draft.document}
+                      onChange={changeDocument}
+                      tool={annotationTool}
+                      disabled={busy}
+                      className="device-panel-annotation"
+                    />
+                  )
                 ) : frame || streaming ? (
                   <Button
                     variant="ghost"
@@ -2076,7 +2083,7 @@ function DevicePanelSurface({
                         aria-label={t("Current device screen")}
                       />
                     ) : frame ? (
-                      <img
+                      <DeviceFrameImage
                         key={inspection?.inspectionId ?? "device-live-frame"}
                         alt={t("Current device screen")}
                         className={
@@ -2084,7 +2091,7 @@ function DevicePanelSurface({
                             ? "host-frame-interactive"
                             : undefined
                         }
-                        src={imageSource(frame)}
+                        frame={frame}
                         draggable={false}
                         onLoad={(event) => {
                           const image = event.currentTarget;

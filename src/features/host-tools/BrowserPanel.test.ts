@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
-import { act, createElement } from "react";
+import { act, Activity, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { BrowserPanel } from "./BrowserPanel";
+import { shownImage, trackObjectUrls } from "../../shared/lib/imageBlob.test-support";
 import { toolPreferences } from "./model/toolPreferences";
 import { LocalBrowserSurface } from "./ui/LocalBrowserSurface";
 import {
@@ -31,6 +32,11 @@ vi.mock("../../platform/tauri/listenWindow", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../platform/tauri/listenWindow")>()),
   listenWindowAsync: vi.fn().mockResolvedValue(() => {}),
 }));
+vi.mock("../../shared/lib/imageBlob", async () => {
+  const { readableImageBlob } = await import("../../shared/lib/imageBlob.test-support");
+  return readableImageBlob;
+});
+let heldUrls: Set<string>;
 let root: Root;
 let container: HTMLDivElement;
 const button = (text: string) =>
@@ -41,6 +47,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers();
   vi.setSystemTime(1_000_000);
+  heldUrls = trackObjectUrls();
   vi.mocked(hostFeatureRequest).mockReset();
   vi.mocked(hostToolRequest).mockReset();
   vi.mocked(hostToolSupports).mockReset().mockResolvedValue(false);
@@ -589,6 +596,46 @@ it("retains the last frame while an input's replacement frame is delayed", async
     resolveFrame({ ...state, data: "ZGVm", mimeType: "image/jpeg", width: 800, height: 600 }),
   );
   expect(container.querySelector("img")?.src).toContain("ZGVm");
+});
+
+it("holds one image while frames replace each other, renews it when shown again, and frees it on close", async () => {
+  let frames = 0;
+  vi.mocked(hostFeatureRequest).mockImplementation(async (_cwd, _capability, method) => ({
+    open: true,
+    controlling: true,
+    leaseId: "lease",
+    documentId: "doc",
+    navigationId: "nav",
+    ...(method === "browser.frame"
+      ? { data: `frame-${++frames}`, mimeType: "image/jpeg", width: 800, height: 600 }
+      : {}),
+  }));
+  const render = (mode: "visible" | "hidden") =>
+    act(async () =>
+      root.render(
+        createElement(Activity, {
+          mode,
+          children: createElement(BrowserPanel, { cwd: "/project", sessionId: "session" }),
+        }),
+      ),
+    );
+  await render("visible");
+  for (let turn = 0; turn < 5; turn++)
+    await act(async () => {
+      button("Refresh frame").click();
+    });
+  expect(frames).toBeGreaterThan(5);
+  const image = container.querySelector("img")!;
+  expect(shownImage(image)).toBe(`frame-${frames}`);
+  expect([...heldUrls]).toEqual([image.getAttribute("src")]);
+  await render("hidden");
+  expect(heldUrls.size).toBe(0);
+  vi.mocked(hostFeatureRequest).mockReturnValue(new Promise(() => {}));
+  await render("visible");
+  expect(shownImage(image)).toBe(`frame-${frames}`);
+  expect([...heldUrls]).toEqual([image.getAttribute("src")]);
+  await act(async () => root.render(null));
+  expect(heldUrls.size).toBe(0);
 });
 
 it("keeps the displayed image until the replacement finishes decoding", async () => {
@@ -1188,7 +1235,7 @@ it.each(["document", "view"])(
       image.click();
       image.click();
     });
-    expect(image.getAttribute("src")).toBe("data:image/jpeg;base64,ZGVm");
+    expect(shownImage(image)).toBe("ZGVm");
     expect(container.textContent).not.toContain("Host rejected request");
     expect(inputs).toBe(1);
     await act(async () => image.click());
