@@ -54,6 +54,10 @@ startup messages. Antigravity's native MCP server uses the Host session's projec
 directory even when the launcher starts elsewhere. An explicit `--cwd` or
 `BYKIT_CWD` still takes precedence.
 
+Claude sessions use the Bykit CLI and hook without its MCP server from Bykit 0.4.34,
+as `bykit setup` does. The tool schemas would cost tokens in every model turn. An
+entry you add to Claude yourself still loads.
+
 The Host ships a pinned bykit across `win32-x64`, `win32-arm64` (x64 emulation),
 `darwin-arm64`, `darwin-x64` and `linux-x64`. With **Tell agents to use bykit**
 enabled in **Settings > Models > Providers**, Bycoda puts its managed copy first

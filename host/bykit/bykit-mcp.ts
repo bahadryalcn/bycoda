@@ -18,6 +18,12 @@ export const MINIMUM_BYKIT_MCP_VERSION = "0.4.9";
 export const MINIMUM_BYKIT_MCP_CWD_VERSION = "0.4.11";
 const MINIMUM_BYKIT_BATCH_ONLY_VERSION = "0.4.20";
 
+/**
+ * From this release `bykit setup` leaves Claude without the MCP server: its tool schemas cost
+ * tokens in every model turn, and Claude reaches the same commands through the CLI and hook.
+ */
+const CLAUDE_CLI_ONLY_VERSION = "0.4.34";
+
 type McpPrefix = ["mcp"] | ["mcp", "--batch-only"];
 
 export type BykitMcpLaunch = {
@@ -87,7 +93,7 @@ async function validDirectory(cwd: string | undefined): Promise<string | undefin
  * Resolves the launch-time `{ command, args }` descriptor when `bykitInstructions` is enabled
  * and a verified `bykit >= 0.4.9` binary is available on the Host. Binds `--cwd <dir>` when a
  * valid session directory is provided and `bykit >= 0.4.11`. Returns `undefined` otherwise so
- * missing or older binaries never wire an incompatible MCP server.
+ * missing or older binaries never wire an incompatible MCP server, and for Claude from 0.4.34.
  */
 export async function resolveBykitMcpLaunch(
   store: SettingsStore,
@@ -95,6 +101,11 @@ export async function resolveBykitMcpLaunch(
 ): Promise<BykitMcpLaunch | undefined> {
   const verified = await resolveVerifiedBykitBinary(store, MINIMUM_BYKIT_MCP_VERSION, options);
   if (!verified) return undefined;
+  if (
+    options?.harness === "claude" &&
+    compareBykitVersions(verified.version, CLAUDE_CLI_ONLY_VERSION) >= 0
+  )
+    return undefined;
   if (options && (await hasNativeBykit(options))) return undefined;
   const cwd =
     compareBykitVersions(verified.version, MINIMUM_BYKIT_MCP_CWD_VERSION) >= 0

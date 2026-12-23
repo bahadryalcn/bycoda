@@ -49,6 +49,24 @@ describe("resolveBykitMcpLaunch", () => {
     expect(await launch(options)).toBeUndefined();
   });
 
+  it("leaves Claude on the CLI from 0.4.34, as bykit setup does, and keeps MCP for the others", async () => {
+    const host = createStore();
+    const args = async (harness: string, version: string, child = false) =>
+      (
+        await resolveBykitMcpLaunch(host, {
+          bundledPath: () => "/managed/bykit",
+          bundledVersion: () => version,
+          harness,
+          child,
+        })
+      )?.args;
+    expect(await args("claude", "0.4.34")).toBeUndefined();
+    expect(await args("claude", "0.5.0", true)).toBeUndefined();
+    expect(await args("claude", "0.4.33")).toEqual(["mcp"]);
+    expect(await args("codex", "0.4.34")).toEqual(["mcp"]);
+    expect(await args("opencode", "0.4.34", true)).toEqual(["mcp", "--batch-only"]);
+  });
+
   it("respects native ACP server names in the selected profile or worktree without changing either", async () => {
     const host = createStore();
     const root = mkdtempSync(join(tmpdir(), "bykit-acp-"));
