@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.89]
+
 ### Changed
 
 - ByFuse replies to a single tool call carry the data once instead of twice, and long number lists inside rows are cut with a note, so agents spend fewer tokens.
