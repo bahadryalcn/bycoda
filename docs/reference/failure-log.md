@@ -955,3 +955,11 @@ Test immediate reattachment and late open replies with all slots occupied.
   of 12,141 on one run and 10,677 on another with identical UI code.
 - **Rule:** In a render budget, count a fixed number of updates. Send the next one after the
   previous one was applied instead of after a delay. Do not raise the bound.
+
+### A strict browser locator met the previous draft's buttons
+
+- **What happened:** `attachment-cards.spec.ts` replaced a draft that names one skill twice.
+  The action layer follows the field one frame later, so the locator still matched two
+  buttons. Playwright reports a strict mode violation at once instead of retrying.
+- **Rule:** When a change removes duplicates that the locator matches, first wait with
+  `toHaveCount(1)`, which retries, and then assert on the element.

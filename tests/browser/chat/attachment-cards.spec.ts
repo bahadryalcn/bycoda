@@ -62,7 +62,9 @@ test("inline draft references open and keep a shared baseline", async ({ page })
   await field.fill(draft);
   const skill = section.getByRole("button", { name: "frontend-design", exact: true });
   const group = section.getByRole("button", { name: "Design interfaces", exact: true });
-  await expect(skill).toBeVisible({ timeout: 2000 });
+  // The initial text names this skill twice, and the action layer follows the field one frame later.
+  await expect(skill).toHaveCount(1, { timeout: 2000 });
+  await expect(skill).toBeVisible();
   await expect(group).toHaveCSS("cursor", "pointer");
   expect((await skill.boundingBox())?.y).toBe((await group.boundingBox())?.y);
   await skill.focus();
