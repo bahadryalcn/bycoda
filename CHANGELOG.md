@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.90]
+
+### Added
+
+- **Read-only tools** in the details of an MCP server: when a server does not say which of its tools only read, choose them yourself. They then run without asking and work in read-only connections such as ByFuse. Tools the server adds later stay unchosen.
+
+### Changed
+
+- Claude sessions use the Bykit CLI and hook without its MCP server from Bykit 0.4.34, which saves the tokens of its tool schemas in every turn. An entry you add to Claude yourself still loads.
+
+### Fixed
+
+- The description of one MCP tool shows its argument rules in full (up to 4,000 characters) instead of the first 700, so agents guess arguments less often.
+- ByFuse no longer rejects code that opens the rows of a declared list when the server names two row shapes, or when TypeScript suggests a similar field name.
+
 ## [0.7.89]
 
 ### Changed
