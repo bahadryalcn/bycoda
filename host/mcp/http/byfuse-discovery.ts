@@ -36,7 +36,7 @@ function compactConnection({
 }
 
 const withheldReason = (count: number) =>
-  `The server does not declare ${count} of its tools read-only, so they cannot be called through this read-only access. Tell the user instead of trying another way.`;
+  `The server does not declare ${count} of its tools read-only, so they cannot be called through this read-only access. Tell the user instead of trying another way: the owner can choose them under Read-only tools in Bycoda Settings > MCP.`;
 
 type Listed = { name: string; indexed?: boolean; withheldTools?: number };
 

@@ -3,6 +3,18 @@ import { JOIN_SLOTS, type JoinKind } from "./plan-join";
 
 export type PlanSchemas = { inputSchema?: unknown; outputSchema?: unknown };
 
+type RowSchema = { type?: unknown; properties?: object; oneOf?: unknown; anyOf?: unknown };
+
+/** The object shapes of a row. A list of `success | error` entries has two; other rows have one. */
+function rowShapes(items: RowSchema | undefined): RowSchema[] | undefined {
+  const options = items?.type === "object" ? [items] : (items?.oneOf ?? items?.anyOf);
+  return Array.isArray(options) &&
+    options.length &&
+    options.every((option: RowSchema | null) => option?.type === "object")
+    ? options
+    : undefined;
+}
+
 export function singleRowArray(schema: unknown, field?: string) {
   if (
     !schema ||
@@ -17,11 +29,12 @@ export function singleRowArray(schema: unknown, field?: string) {
   const paths = Object.entries(schema.properties).filter(([, value]) => value?.type === "array");
   if (paths.length !== 1) return undefined;
   const [name, array] = paths[0];
+  const shapes = rowShapes(array.items);
   if (
     !/^[\w-]{1,64}$/.test(name) ||
     ["__proto__", "constructor", "prototype"].includes(name) ||
-    array.items?.type !== "object" ||
-    (key && !Object.hasOwn(array.items.properties ?? {}, key))
+    !shapes ||
+    (key && !shapes.some(({ properties }) => Object.hasOwn(properties ?? {}, key)))
   )
     return undefined;
   return name;

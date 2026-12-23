@@ -764,6 +764,9 @@
   "GitHub: Pull requests": "GitHub: Solicitações pull",
   "Loaded items": "Itens carregados",
   "Quick filters": "Filtros rápidos",
+  "Read-only tools": "Ferramentas somente leitura",
+  "The tools you choose run without asking you.": "As ferramentas que você escolher são executadas sem perguntar.",
+  "This server does not say which of its tools only read. The ones you choose also work in read-only connections. Choose only tools that change nothing.": "Este servidor não informa quais das suas ferramentas apenas leem. As que você escolher também funcionam em conexões somente leitura. Escolha apenas ferramentas que não alterem nada.",
   "Read status": "Status de leitura",
   "Resize issue details": "Redimensionar detalhes do problema"
 }

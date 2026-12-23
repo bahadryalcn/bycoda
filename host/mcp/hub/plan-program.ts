@@ -259,10 +259,7 @@ export async function runProgram(
           }
         }
       }
-      if (
-        (!error.message.includes("TS2339") && !error.message.includes("TS2345")) ||
-        error.message.includes("on type 'Mcp'")
-      )
+      if (!/TS(?:2339|2551|2345)/.test(error.message) || error.message.includes("on type 'Mcp'"))
         throw error;
       const paths = reads.flatMap(([alias, spec], i) => {
         if (spec.path || (spec.format && spec.format !== "json")) return [];

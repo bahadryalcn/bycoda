@@ -34,6 +34,7 @@ import { AddServerModal, ProviderIcon } from "./McpAddServer";
 import { McpServerConfigEditor } from "./McpServerConfigEditor";
 import { McpProjectCredentials } from "./McpProjectCredentials";
 import { McpConnectionCheck } from "./McpConnectionCheck";
+import { McpReadTools } from "./McpReadTools";
 
 export const STATUS_TONE: Record<McpEntryStatus, BadgeTone> = {
   ready: "success",
@@ -118,7 +119,14 @@ function MemoryStopNotice({ name, loading }: { name: string; loading?: McpLoadin
   );
 }
 
-type ManagedAction = "edit" | "remove" | "toggle" | "reimport" | "sharing" | "import";
+type ManagedAction =
+  | "edit"
+  | "remove"
+  | "toggle"
+  | "reimport"
+  | "sharing"
+  | "read-tools"
+  | "import";
 
 export type McpRowActions = {
   /** An operation is running; every other change waits. */
@@ -275,7 +283,11 @@ export function McpServerDetail({
     }
   }
 
-  async function changeManaged(action: ManagedAction, choice: McpSharing | null = null) {
+  async function changeManaged(
+    action: ManagedAction,
+    choice: McpSharing | null = null,
+    readTools: string[] = [],
+  ) {
     if (changingManaged.current) return;
     if (action === "import") {
       if (!hubEntry || !hub.importServer) return;
@@ -307,6 +319,8 @@ export function McpServerDetail({
         });
       } else if (action === "sharing") {
         await manageServer(managed.scope, { action: "setSharing", ...target, sharing: choice });
+      } else if (action === "read-tools") {
+        await manageServer(managed.scope, { action: "setReadTools", ...target, readTools });
       } else if (action === "reimport") {
         await manageServer(managed.scope, { action: "reimport", ...target });
       } else if (action === "edit") {
@@ -589,6 +603,17 @@ export function McpServerDetail({
                     ]}
                   />
                 </Row>
+              ) : null}
+              {hubEntry.readTools && managed && manageServer ? (
+                <McpReadTools
+                  undeclared={
+                    lastCheck && !("failed" in lastCheck) ? lastCheck.undeclaredTools : undefined
+                  }
+                  chosen={hubEntry.readTools}
+                  disabled={hubLocked || !!managedBusy}
+                  disabledReason={hubLockedReason}
+                  onSave={(tools) => changeManaged("read-tools", null, tools)}
+                />
               ) : null}
               {imported?.source && manageServer ? (
                 <Row

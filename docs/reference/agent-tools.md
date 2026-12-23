@@ -192,7 +192,7 @@ code within 60 seconds, it continues under the first request ID, reads only
 the pages that are missing and says in `notes` how old the rows are. The same
 query, a write call or an own `requestId` always reads again.
 
-Tools without `readOnlyHint` count as writes. A read-only client cannot run
+Tools without `readOnlyHint` count as writes unless the owner chose them under **Read-only tools**. A read-only client cannot run
 them, so search and the listings count them per server with the reason. Code
 may use a nullable field without a guard; the query fails only if a row
 really lacks the value.

@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { byfuseCall } from "../http/byfuse";
 import { executePlan, type PlanSource } from "./execution-plan";
 import { executeWorkflow } from "./plan-workflow";
 import { PlanTemplates } from "./plan-templates";
@@ -240,6 +241,48 @@ it("suggests a declared nested row path early without probing or rewriting the r
   );
   expect(err).not.toContain("without .items");
   expect(read).not.toHaveBeenCalled();
+});
+
+it("opens a declared list of success or error rows although TypeScript suggests the list's name", async () => {
+  const entry = { type: "object", properties: { n: { type: "integer" } }, required: ["n"] };
+  const outputSchema = {
+    type: "object",
+    properties: {
+      results: {
+        type: "array",
+        items: {
+          oneOf: [
+            {
+              type: "object",
+              properties: {
+                result: {
+                  type: "object",
+                  properties: { entries: { type: "array", items: entry } },
+                },
+              },
+              required: ["result"],
+            },
+            { type: "object", properties: { error: { type: "string" } }, required: ["error"] },
+          ],
+        },
+      },
+    },
+    required: ["results"],
+  };
+  const reply = { results: [{ result: { entries: [{ n: 2 }, { n: 3 }] } }] };
+  const run = (code: string) =>
+    executePlan(
+      byfuseCall({ call: "hub/fs", code }).input,
+      async () => ({ inputSchema: { type: "object" }, outputSchema }),
+      async () => page(reply),
+    );
+  // `rows[0].result` on the undivided reply is TS2551: "Did you mean 'results'?".
+  for (const code of [
+    "rows=>rows[0].result.entries.reduce((sum,entry)=>sum+entry.n,0)",
+    "rows=>rows.flatMap(row=>row.result.entries).reduce((sum,entry)=>sum+entry.n,0)",
+    "rows=>rows[0].results[0].result.entries.reduce((sum,entry)=>sum+entry.n,0)",
+  ])
+    expect((await run(code)).rows, code).toEqual([{ value: 5 }]);
 });
 
 it("gives early compact hints for TS7006/TS7031 without relaxing strict types or reading", async () => {

@@ -783,6 +783,67 @@ it("scopes the gateway and runs a Hub-managed read tool without asking in every 
   });
 });
 
+it("lets the owner open undeclared tools to read-only access until the server address changes", async () => {
+  const s = await setup();
+  const endpoint = "https://mcp.example.test/wiki";
+  const nativeFetch = globalThis.fetch;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (address, init) => {
+    if (!String(address).startsWith(endpoint)) return nativeFetch(address, init);
+    if (init?.method === "DELETE") return new Response(null, { status: 204 });
+    const message = JSON.parse(String(init?.body));
+    const reply = (result: unknown) => Response.json({ jsonrpc: "2.0", id: message.id, result });
+    if (message.method === "notifications/initialized") return new Response(null, { status: 202 });
+    if (message.method === "initialize")
+      return reply({ protocolVersion: "2025-06-18", capabilities: { tools: {} } });
+    if (message.method === "tools/list")
+      return reply({
+        tools: [
+          { name: "ask", inputSchema: { type: "object" } },
+          { name: "erase", inputSchema: { type: "object" } },
+        ],
+      });
+    return reply({ content: [{ type: "text", text: "answer" }] });
+  });
+  const servers = (change: object) =>
+    s.rpc("mcp.hub.servers", { name: "wiki", projectId: s.project.id, ...change });
+  await servers({ action: "add", config: { url: endpoint } });
+
+  const entry = async () => {
+    const { result } = (await s.rpc("mcp.hub.loading.get", { projectId: s.project.id })).body;
+    return {
+      ...result.inventory.find(
+        (row: { managed?: { name: string } }) => row.managed?.name === "wiki",
+      ),
+      check: Object.values(result.lastChecks ?? {})[0],
+    };
+  };
+  const { name } = await entry();
+  const { token } = await s.grant({ hub: ["read"] });
+  const ask = async (tool: string) => {
+    await s.hub(token, "byfuse", { describe: name }, "/mcp/byfuse");
+    const { body } = await s.hub(token, "byfuse", { call: `${name}/${tool}` }, "/mcp/byfuse");
+    return body.result.content[0].text as string;
+  };
+  expect(await ask("ask")).toContain("Read-only tools in Bycoda Settings");
+  await s.rpc("mcp.hub.probe", { name, projectId: s.project.id });
+  const before = await entry();
+  expect(before).toMatchObject({ readTools: [], check: { undeclaredTools: ["ask", "erase"] } });
+  const change = { action: "setReadTools", revision: before.managed.revision, readTools: ["ask"] };
+  expect((await servers(change)).body.error).toBeUndefined();
+  expect((await servers(change)).body.error).toBeDefined();
+  const after = await entry();
+  // The check stays valid, so Settings can still list the other tools.
+  expect(after).toMatchObject({ readTools: ["ask"], check: before.check });
+  expect(await ask("ask")).toContain("answer");
+  expect(await ask("erase")).toContain("Unknown or unavailable MCP tool");
+  await servers({
+    action: "update",
+    revision: after.managed.revision,
+    config: { url: `${endpoint}/other` },
+  });
+  expect((await entry()).readTools).toEqual([]);
+});
+
 it("asks the owner before invoking a write through a wired HTTP connection", async () => {
   const s = await setup();
   const endpoint = "https://mcp.example.test/wired";

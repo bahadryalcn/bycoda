@@ -65,13 +65,19 @@ export const trustsToolAnnotations = (sources: readonly string[]): boolean =>
   sources.some((source) => HUB_MANAGED.has(source)) ||
   (sources.length > 0 && sources.every((source) => !source.endsWith("-project")));
 
+/** Whether the server itself says if a tool only reads. Only a silent tool is the owner's to classify. */
+export const declaresToolAccess = (annotations: Record<string, unknown> | undefined): boolean =>
+  (annotations?.readOnlyHint !== undefined && annotations.readOnlyHint !== null) ||
+  annotations?.destructiveHint === true;
+
+/** `ownerRead` is the owner's statement that this tool only reads; it never overrides the server's. */
 export function mcpToolAccess(
   annotations: Record<string, unknown> | undefined,
   sources: readonly string[],
+  ownerRead = false,
 ): McpToolAccess {
-  return annotations?.readOnlyHint === true &&
-    annotations.destructiveHint !== true &&
-    trustsToolAnnotations(sources)
+  if (!trustsToolAnnotations(sources) || annotations?.destructiveHint === true) return "write";
+  return annotations?.readOnlyHint === true || (ownerRead && !declaresToolAccess(annotations))
     ? "read"
     : "write";
 }

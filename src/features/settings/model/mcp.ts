@@ -128,7 +128,13 @@ export type McpConnectionCheck =
       reason?: "sign-in" | "forbidden" | "credentials" | "timeout" | "unavailable";
       credentialName?: "JIRA_API_TOKEN";
     }
-  | { checkedAt: number; toolCount: number; tools: string[] };
+  | {
+      checkedAt: number;
+      toolCount: number;
+      tools: string[];
+      /** Tools whose server does not say whether they only read. */
+      undeclaredTools?: string[];
+    };
 
 export type ManagedMcpOAuth = {
   clientId: string;
@@ -171,6 +177,8 @@ export type ManagedMcpRequest =
   | { action: "setEnabled"; name: string; revision: string; enabled: boolean }
   /** `null` returns the connection to automatic sharing. */
   | { action: "setSharing"; name: string; revision: string; sharing: McpSharing | null }
+  /** Tools the owner says only read; replaces the whole list. */
+  | { action: "setReadTools"; name: string; revision: string; readTools: string[] }
   /** Replace a connection taken from a provider file with what that file declares now. */
   | { action: "reimport"; name: string; revision: string }
   | { action: "remove"; name: string; revision: string };
@@ -194,6 +202,8 @@ export type McpHubServer = {
   imported?: ManagedMcpIdentity & { source?: "changed" | "removed" };
   /** Stdio only: the owner's choice (`null` is automatic) and what applies now. */
   sharing?: { choice: McpSharing | null; effective: McpSharing };
+  /** Tools the owner says only read. Absent when the Host does not let the owner choose. */
+  readTools?: string[];
   connectionScope?: "user" | "project";
   overridesGlobal?: boolean;
 };

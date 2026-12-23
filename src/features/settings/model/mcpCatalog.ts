@@ -31,6 +31,7 @@ export type McpHubEntry = {
   managed?: McpHubServer["managed"];
   imported?: McpHubServer["imported"];
   sharing?: McpHubServer["sharing"];
+  readTools?: McpHubServer["readTools"];
   connectionScope?: McpHubServer["connectionScope"];
   overridesGlobal?: boolean;
 };
@@ -84,6 +85,7 @@ export function buildMcpCatalog(
       managed: hub.managed,
       imported: hub.imported,
       sharing: hub.sharing,
+      readTools: hub.readTools,
       connectionScope: hub.connectionScope,
       overridesGlobal: hub.overridesGlobal,
     };

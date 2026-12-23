@@ -38,6 +38,7 @@ import {
   formatSchemaAsTypeScript,
   formatToolSignature,
 } from "./tool-schema-signature";
+import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
 import { rankConnectionName, scoreSearchDocument, tokenizeSearchText } from "./tool-search";
 
 export { HUB_SEARCH, HUB_DESCRIBE, HUB_CALL };
@@ -1979,6 +1980,19 @@ function sanitizeHeaderText(text: string): string {
     .trim();
 }
 
+/**
+ * A server documents its own argument grammar only in this text. Cut short, the model guesses
+ * arguments and each wrong guess costs a whole turn, so it is shown with its line breaks.
+ */
+const MAX_EXTERNAL_DESCRIPTION = 4_000;
+function externalDescription(description: string) {
+  const text = truncateGraphemes(description, MAX_EXTERNAL_DESCRIPTION);
+  return text.split(/\r\n|[\n\r\u2028\u2029]/).flatMap((line) => {
+    const clean = sanitizeHeaderText(line);
+    return clean ? [`// ${clean}`] : [];
+  });
+}
+
 function formatManagedToolAsTypeScript(
   tool:
     | ManagedTool
@@ -2001,8 +2015,11 @@ function formatManagedToolAsTypeScript(
   const lines = [
     `// id: ${safeId} | scope: ${tool.authorization.legacyScope} | approval: ${tool.authorization.requirement} | retry: ${retryText}${byfuseRef}`,
   ];
-  const summary = sanitizeHeaderText(fullSummary(tool, 700));
-  if (summary) lines.push(`// ${summary}`);
+  if ("external" in tool && tool.external) lines.push(...externalDescription(tool.description));
+  else {
+    const summary = sanitizeHeaderText(fullSummary(tool, 700));
+    if (summary) lines.push(`// ${summary}`);
+  }
   if (tool.effects.length) lines.push(`// effects: ${tool.effects.join(", ")}`);
   if (tool.preconditions.length) lines.push(`// preconditions: ${tool.preconditions.join(", ")}`);
   if (tool.readback.length) lines.push(`// readback: ${tool.readback.join(", ")}`);

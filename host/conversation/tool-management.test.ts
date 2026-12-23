@@ -517,6 +517,20 @@ describe("managed tool discovery", () => {
     );
   });
 
+  it("shows the whole argument grammar of a server's tool in its TypeScript description", () => {
+    const grammar = `Reads files.\n${"Long introduction. ".repeat(60)}\n\n  ls URI [--sort SORT]\n  search URI [QUERY]`;
+    const describe = (description: string) => {
+      const entry = managedExternalTool("hub", { name: "fs", description }, "read", false);
+      return describeManagedTools([entry], { ids: [entry.id], format: "typescript" }).content;
+    };
+    expect(describe(grammar)).toContain("\n// ls URI [--sort SORT]\n// search URI [QUERY]\n");
+    // Every line stays a comment, and a very long text stays bounded.
+    expect(describe("safe\u2028declare const injected: any;")).toContain(
+      "// declare const injected",
+    );
+    expect(describe("x".repeat(50_000)).length).toBeLessThan(4_500);
+  });
+
   it("enforces query and paging bounds with explicit errors and caps oversized page limits", () => {
     const many = createManagedToolCatalog(
       "conversation",

@@ -54,6 +54,17 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     await expect(
       detail.getByRole("button", { name: "Server process: One for all projects" }),
     ).toBeVisible();
+    // The owner names the tools that only read; the server says nothing about two of its three.
+    const readTools = detail.getByRole("button", { name: /^Read-only tools/ });
+    await expect(readTools).toBeDisabled();
+    await detail.getByRole("button", { name: "Test connection" }).click();
+    await readTools.click();
+    await expect(page.getByRole("option")).toHaveText(["ask_question", "purge_cache"]);
+    await page.getByRole("option", { name: "ask_question" }).click();
+    await page.keyboard.press("Escape");
+    await expect(readTools).toContainText("ask_question");
+    await readTools.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${out}/read-tools-${theme}-${width}.png` });
     await detail.getByRole("button", { name: "Update from source" }).click();
     await expect(detail.getByText("Source changed", { exact: true })).toHaveCount(0);
     await page.keyboard.press("Escape");

@@ -86,6 +86,7 @@ let cloudflare: McpHubServer | undefined = {
     source: "changed",
   },
   sharing: { choice: null, effective: "session" },
+  readTools: [],
 };
 let policy = { version: 1, mode: "onDemand", direct: ["firebase"] };
 const oauth = [
@@ -297,6 +298,7 @@ mockIPC(
           revision,
           ...(body.action === "setEnabled" ? { enabled: body.enabled === true } : {}),
         },
+        ...(body.action === "setReadTools" ? { readTools: body.readTools as string[] } : {}),
         ...(body.action === "setSharing"
           ? {
               sharing: {
@@ -311,7 +313,14 @@ mockIPC(
     if (method === "mcp.hub.probe")
       return body.name === "firebase"
         ? { checkedAt: 1_796_181_000_000, toolCount: 2, tools: ["list_projects", "read_project"] }
-        : { checkedAt: 1_796_181_000_000, failed: true, reason: "forbidden" };
+        : body.name === "cloudflare"
+          ? {
+              checkedAt: 1_796_181_000_000,
+              toolCount: 3,
+              tools: ["ask_question", "list_zones", "purge_cache"],
+              undeclaredTools: ["ask_question", "purge_cache"],
+            }
+          : { checkedAt: 1_796_181_000_000, failed: true, reason: "forbidden" };
     if (method === "mcp.hub.loading.set") {
       policy = { version: 1, mode: String(body.mode), direct: body.direct as string[] };
       return { policy, corrupt: false };

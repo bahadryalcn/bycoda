@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { SecretValueStore } from "../../secrets/secret-store";
 import { mcpConnectionSettings, mcpServerIdentity, type InventoryDefinition } from "./inventory";
-import { MCP_SHARING, type McpSharing } from "./policy";
+import { MCP_SHARING, readToolNames, type McpSharing } from "./policy";
 import { projectMcpAccount } from "./project-credentials";
 
 type Profile = NonNullable<InventoryDefinition["profile"]>;
@@ -25,7 +25,8 @@ const isAdopted = (entry: unknown): entry is Adopted => {
     typeof profile.revision === "string" &&
     (profile.scope === "user" || profile.scope === "project") &&
     typeof profile.enabled === "boolean" &&
-    (profile.sharing === undefined || MCP_SHARING.includes(profile.sharing))
+    (profile.sharing === undefined || MCP_SHARING.includes(profile.sharing)) &&
+    (profile.readTools === undefined || !!readToolNames(profile.readTools))
   );
 };
 
@@ -120,6 +121,20 @@ export class AdoptedMcpServers {
     return this.change(cwd, id, revision, authorize, (item) => {
       const { sharing: _previous, ...profile } = item.profile;
       return { ...item, profile: sharing ? { ...profile, sharing } : profile };
+    });
+  }
+
+  /** The owner's list of tools that only read; an empty list clears it. */
+  setReadTools(
+    cwd: string | undefined,
+    id: string,
+    revision: string,
+    readTools: string[],
+    authorize: Authorize,
+  ) {
+    return this.change(cwd, id, revision, authorize, (item) => {
+      const { readTools: _previous, ...profile } = item.profile;
+      return { ...item, profile: readTools.length ? { ...profile, readTools } : profile };
     });
   }
 

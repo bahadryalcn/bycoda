@@ -548,6 +548,54 @@ it("isolates an unknown stdio server per session in the project folder until the
   expect(inFolder(eighth.cwd, project)).toBe(true);
 });
 
+it("keeps the owner's read-only tools on an adopted connection and never on a repository one", async () => {
+  const { home, project, files, open } = setup();
+  mkdirSync(project);
+  const annotated = fileURLToPath(new URL("./fixtures/annotated-mcp-server.mjs", import.meta.url));
+  const config = (log: string) => ({
+    command: process.execPath,
+    args: [annotated],
+    env: { FAKE_MCP_START_LOG: join(home, log) },
+  });
+  write(files.claudeConfig, { mcpServers: { wiki: config("user") } });
+  write(join(project, ".mcp.json"), {
+    mcpServers: { repo: { ...config("repo"), args: [annotated, "--repo"] } },
+  });
+  const hub = open();
+  const tools = new HubExternalMcpTools({ hub });
+  const ctx = { sessionId: "external_grant", projectId: "p", cwd: project };
+  const access = async (server: string, tool: string) => {
+    await tools.describe(ctx, { server });
+    return tools.classify(ctx, server, tool);
+  };
+  const mark = async (name: string, cwd: string | undefined, readTools: string[]) => {
+    const def = (await hub.inventory(project)).find((item) => item.name === name)!;
+    return hub.manageServer(
+      {
+        action: "setReadTools",
+        name: def.profile!.id,
+        revision: def.profile!.revision,
+        readTools,
+      },
+      cwd,
+      authorize,
+    );
+  };
+  // The session has already seen the tool as a write; the owner's choice still applies to it.
+  expect(await access("wiki", "mutate")).toBe("write");
+  await mark("wiki", undefined, ["mutate", "risky", "mutate"]);
+  expect(await access("wiki", "mutate")).toBe("read");
+  expect(await access("wiki", "risky")).toBe("write");
+  expect(await access("wiki", "big")).toBe("write");
+  // The choice survives a Host restart.
+  const [saved] = await open().inventory();
+  expect(saved.profile?.readTools).toEqual(["mutate", "risky"]);
+  await mark("wiki", undefined, []);
+  expect(await access("wiki", "mutate")).toBe("write");
+  await mark("repo", project, ["mutate"]);
+  expect(await access("repo", "mutate")).toBe("write");
+});
+
 it("runs a shared global and overridden stdio connection concurrently with exactly two processes", async () => {
   const { home, project, other, files, open } = setup();
   const startLog = join(home, "starts");

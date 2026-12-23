@@ -9,6 +9,17 @@
 export const MCP_SHARING = ["shared", "project", "session"] as const;
 export type McpSharing = (typeof MCP_SHARING)[number];
 
+/** Most tools one connection can have in the owner's list of tools that only read. */
+export const MAX_READ_TOOLS = 500;
+
+/** The owner's list, unique and sorted; undefined when the request holds anything but tool names. */
+export function readToolNames(value: unknown): string[] | undefined {
+  if (!Array.isArray(value) || value.length > MAX_READ_TOOLS) return undefined;
+  if (!value.every((name) => typeof name === "string" && !!name && name.length <= 200))
+    return undefined;
+  return [...new Set(value as string[])].sort();
+}
+
 export const MCP_HUB_IDLE_MS: Record<McpSharing, number> = {
   shared: 30 * 60_000,
   project: 30 * 60_000,

@@ -95,3 +95,15 @@ change lasting contracts.
   allowlist. Advisors and chat-only children call read tools only. Children never sign in
   or change connections. Their approvals name the child and never inherit the parent's
   remembered approvals, and a child's mode never exceeds its parent's.
+
+## The owner classifies silent tools (2026-12-23)
+
+The owner was told that DeepWiki stays closed on read-only connections because it declares
+nothing, with a "trust this server" setting as the possible fix, and answered (translated):
+"let's handle these too".
+
+- The choice is per tool, not per server: a tool the server adds later is not covered.
+- It only fills in a missing hint. A server's own `readOnlyHint` or `destructiveHint` wins,
+  and a connection only a repository file declares cannot be classified.
+- Only the owner RPC changes it. No conversation action or external grant can.
+- A new command or address drops the list, because the owner spoke about the old server.

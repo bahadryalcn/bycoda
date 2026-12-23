@@ -110,6 +110,8 @@ function getProgramMcpInfo(checker, file) {
   return { mcpType, methods, returnTypes, rowTypes, aliases };
 }
 
+// TypeScript reports a missing property as 2551 instead when another name is close to it.
+const isMissingProperty = ({ code }) => code === 2339 || code === 2551;
 const IMPLICIT_ANY_CODES = new Set([7005, 7006, 7031, 7034]);
 
 const NULLISH_CODES = new Set([2531, 2532, 2533, 18047, 18048, 18049]);
@@ -254,7 +256,7 @@ function missingRowFields(program, file, diagnostics) {
   for (const diagnostic of diagnostics.slice(0, 32)) {
     if (diagnostic.start === undefined) continue;
     const token = findTokenAtPosition(file, diagnostic.start);
-    if (diagnostic.code === 2339) {
+    if (isMissingProperty(diagnostic)) {
       if (
         token?.parent &&
         ts.isPropertyAccessExpression(token.parent) &&
@@ -337,7 +339,7 @@ function methodHint(checker, expr, exprType, propName, mcpInfo) {
 function readMethodHintForDiagnostic(diagnostic, checker, file, mcpInfo) {
   if (!mcpInfo || typeof diagnostic.start !== "number") return undefined;
   const token = findTokenAtPosition(file, diagnostic.start);
-  if (diagnostic.code === 2339) {
+  if (isMissingProperty(diagnostic)) {
     if (ts.isPropertyAccessExpression(token.parent) && token.parent.name === token) {
       const expr = token.parent.expression;
       return methodHint(checker, expr, checker.getTypeAtLocation(expr), token.text, mcpInfo);
@@ -424,7 +426,7 @@ function diagnosticHint(diagnostic, program, file, isProgram, semantic) {
       }
     }
   }
-  if (diagnostic.code === 2339) {
+  if (isMissingProperty(diagnostic)) {
     let receiverType;
     let propName;
     if (ts.isPropertyAccessExpression(token.parent) && token.parent.name === token) {
@@ -532,7 +534,7 @@ export function checkTransform(code, types, where, stateType, isProgram, allowIm
         return false;
       if (NULLISH_CODES.has(d.code)) return !isNullishAccess(d, file);
       if (d.code === 2769) return isMissingArgument(d);
-      if (d.code === 2339) return !isGuardedField(d, checker, file);
+      if (isMissingProperty(d)) return !isGuardedField(d, checker, file);
       if (d.code === 7053)
         return !isLocalObjectIndexedDiagnostic(d, checker, file, programFragment.start, mcpInfo);
       return true;

@@ -437,7 +437,8 @@ export function useMcpHub(
             true,
           );
           if (input.action !== "get") {
-            dropCheck(input.name);
+            // The last check lists the tools the owner chooses from, and it stays true.
+            if (input.action !== "setReadTools") dropCheck(input.name);
             await load(true);
           }
           return result;

@@ -31,6 +31,7 @@ import { readAppView } from "./app-resource";
 import { checkJiraAccount } from "./jira-check";
 import {
   mcpCallApproval,
+  declaresToolAccess,
   mcpToolAccess,
   ToolAccessPins,
   trustsToolAnnotations,
@@ -422,6 +423,9 @@ export class HubExternalMcpTools implements ExternalMcpTools {
         checkedAt: Date.now(),
         toolCount: tools.length,
         tools: tools.map((tool) => truncateGraphemes(tool.name, 200)),
+        undeclaredTools: tools
+          .filter((tool) => tool.name.length <= 200 && !declaresToolAccess(tool.annotations))
+          .map((tool) => tool.name),
       };
     } finally {
       if (def.kind === "stdio") this.options.hub.releaseProbe?.(ctx.sessionId);
@@ -1084,9 +1088,18 @@ export class HubExternalMcpTools implements ExternalMcpTools {
     }
   }
 
-  /** Trusted read annotations only, pinned to the first classification this session saw. */
+  /**
+   * Trusted read annotations, pinned to the first classification this session saw. The owner's own
+   * choice is not the server changing its mind, so it applies at once in both directions.
+   */
   private access(ctx: ExternalMcpContext, def: InventoryDefinition, tool: Tool | undefined) {
     if (!tool) return "write" as const;
+    if (
+      def.profile?.readTools?.includes(tool.name) &&
+      !declaresToolAccess(tool.annotations) &&
+      mcpToolAccess(tool.annotations, def.sources, true) === "read"
+    )
+      return "read" as const;
     const access = mcpToolAccess(tool.annotations, def.sources);
     return this.pins.pin(baseSession(ctx.sessionId), def.name, tool.name, access);
   }

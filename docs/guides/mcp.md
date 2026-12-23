@@ -132,8 +132,16 @@ Automatic shares only servers known to keep nothing between sessions; every othe
 gets one process per session, started in the project folder. A shared process uses less
 memory and CPU, and the row states what applies now.
 
+**Read-only tools** appears when a server does not say which of its tools only read. Such
+tools count as writes: they ask before they run and are missing from read-only connections.
+Run **Test connection**, then choose the tools that change nothing. The choice applies at
+once, also to running conversations. A tool the server adds later is not chosen, a tool the
+server itself marks as writing or destructive keeps asking, and pointing the connection at
+another command or address clears the list. A server that only a repository file declares
+does not offer the setting.
+
 Open a row and look under **Settings** to manage enablement, sign-in, saved credentials,
-session startup, server process sharing, editing and removal in one place.
+session startup, server process sharing, read-only tools, editing and removal in one place.
 A session can also ask for the sign-in itself; see [Sign-in requests from sessions](#sign-in-requests-from-sessions).
 
 **Session startup** below the list applies to new sessions on the selected computer.
@@ -317,6 +325,7 @@ a session calls a server through the gateway, through a wired server or from an 
   `.mcp.json`, `.cursor/mcp.json` or `.codex/config.toml`, or in Claude Code's local
   project scope, asks even for its read-only tools. A tool first seen as a write keeps
   asking for the rest of the conversation, even if the server later marks it read-only.
+- Tools you chose under **Read-only tools** count as read-only too.
   A read-only tool still receives its arguments, so it can send data to its server.
 - **Auto** skips the prompt only where the provider's own reviewer saw the call, which
   means Claude Code in Auto. When Claude's reviewer wants a person, Claude asks you

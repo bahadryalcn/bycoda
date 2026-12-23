@@ -21,6 +21,7 @@ import {
   hubIdleMs,
   isLegacyControlClient,
   MCP_SHARING,
+  readToolNames,
   type McpSharing,
 } from "./policy";
 import {
@@ -269,6 +270,7 @@ export class McpHub {
             scope,
             enabled: item.enabled,
             ...(item.sharing ? { sharing: item.sharing } : {}),
+            ...(item.readTools ? { readTools: item.readTools } : {}),
           },
           ...("url" in item.config
             ? {
@@ -454,6 +456,9 @@ export class McpHub {
         input.sharing ?? undefined,
         authorize,
       );
+    const readTools = action === "setReadTools" ? readToolNames(input.readTools) : undefined;
+    if (readTools)
+      return await this.adopted.setReadTools(cwd, name, revision, readTools, authorize);
     if (action !== "reimport" && action !== "remove") return undefined;
     const scanned = await this.scan(cwd);
     const declared = cwd ? scanned.project : scanned.global;

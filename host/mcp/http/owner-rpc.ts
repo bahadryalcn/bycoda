@@ -6,6 +6,7 @@ import { readLoadingPolicy, writeLoadingPolicy } from "../hub/load-policy";
 import { hubGatewayTools } from "../hub/external-tools";
 import { McpConnectionError } from "../hub/http-client";
 import { JiraCredentialsError } from "../hub/jira-check";
+import { trustsToolAnnotations } from "../hub/approval-policy";
 import { isLegacyControlClient } from "../hub/policy";
 import { sharingOf, type McpHub } from "../hub/hub";
 import { isOAuthMethod, isSignInRequestMethod, oauthRpc, signInRequestRpc } from "../hub/oauth/rpc";
@@ -46,6 +47,10 @@ const LOADING_SET_INPUT = z.object({
 });
 const REMOTE_SET_INPUT = z.strictObject({ enabled: z.boolean() });
 
+type RecordedCheck =
+  | { checkedAt: number; toolCount: number; tools: string[]; undeclaredTools?: string[] }
+  | { checkedAt: number; failed: true; reason?: string };
+
 /** Owner RPCs for MCP Settings: tokens, loading policy, Hub servers, checks, config and credentials. */
 export class McpOwnerRpc {
   private readonly hub: McpHub;
@@ -53,9 +58,7 @@ export class McpOwnerRpc {
     string,
     {
       fingerprint: string;
-      check:
-        | { checkedAt: number; toolCount: number; tools: string[] }
-        | { checkedAt: number; failed: true; reason?: string };
+      check: RecordedCheck;
     }
   >();
 
@@ -159,7 +162,9 @@ export class McpOwnerRpc {
             authorize,
           );
           await authorize();
-          if (change.action !== "get")
+          if (change.action === "setReadTools" && "revision" in result)
+            this.keepRecordedChecks(String(change.revision), String(result.revision));
+          else if (change.action !== "get")
             this.clearRecordedChecks(typeof change.name === "string" ? change.name : undefined);
           return result;
         }
@@ -339,6 +344,12 @@ export class McpOwnerRpc {
     }
   }
 
+  /** Classifying tools changes the revision but nothing that a connection check has proved. */
+  private keepRecordedChecks(before: string, after: string) {
+    for (const recorded of this.lastChecks.values())
+      recorded.fingerprint = recorded.fingerprint.replaceAll(before, after);
+  }
+
   private checkFingerprint(
     def: {
       kind: string;
@@ -368,13 +379,7 @@ export class McpOwnerRpc {
     ]);
   }
 
-  private async recordCheck(
-    cwd: string | undefined,
-    name: string,
-    check:
-      | { checkedAt: number; toolCount: number; tools: string[] }
-      | { checkedAt: number; failed: true; reason?: string },
-  ) {
+  private async recordCheck(cwd: string | undefined, name: string, check: RecordedCheck) {
     const def = (await this.hub.inventory(cwd, true)).find((item) => item.name === name);
     if (!def) return;
     const credential = await this.hub.projectCredentialsFor(cwd, def);
@@ -466,6 +471,10 @@ export class McpOwnerRpc {
         ...(def.kind === "stdio" && def.profile
           ? { sharing: { choice: def.profile.sharing ?? null, effective: sharingOf(def) } }
           : {}),
+        // A repository file can name any server, so its tools always ask.
+        ...(def.profile && trustsToolAnnotations(def.sources)
+          ? { readTools: def.profile.readTools ?? [] }
+          : {}),
         ...(cwd || def.managed || def.profile
           ? { projectCredentialsConfigured: projectCredentials.has(def.name) }
           : {}),
@@ -475,11 +484,7 @@ export class McpOwnerRpc {
           : {}),
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
-    const lastChecks: Record<
-      string,
-      | { checkedAt: number; toolCount: number; tools: string[] }
-      | { checkedAt: number; failed: true; reason?: string }
-    > = {};
+    const lastChecks: Record<string, RecordedCheck> = {};
     for (const def of inventory) {
       const key = this.checkKey(cwd, def.name);
       const recorded = this.lastChecks.get(key);

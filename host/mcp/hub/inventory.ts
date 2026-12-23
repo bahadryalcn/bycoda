@@ -49,6 +49,8 @@ export type InventoryDefinition = {
     enabled: boolean;
     /** The owner's process-sharing choice; absent means automatic. */
     sharing?: McpSharing;
+    /** Tools the server does not classify and the owner says only read. */
+    readTools?: string[];
     /** Set while the provider files no longer match what was adopted. */
     source?: "changed" | "removed";
   };

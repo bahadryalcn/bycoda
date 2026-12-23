@@ -7,7 +7,7 @@ import { readStateFile, writeFileAtomic } from "../../storage/atomic-write";
 import { projectMcpAccount } from "./project-credentials";
 import { mcpServerIdentity } from "./inventory";
 import { safeUrl } from "./oauth/net";
-import { MCP_SHARING } from "./policy";
+import { MCP_SHARING, readToolNames } from "./policy";
 
 const name = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/);
 const revision = z.string().uuid();
@@ -51,6 +51,7 @@ const config = z.union([
   }),
 ]);
 const sharing = z.enum(MCP_SHARING);
+const readTools = z.array(z.string()).refine((names) => !!readToolNames(names));
 const oauthClientSecret = z.string().min(1).max(4096).nullable().optional();
 const entry = z.strictObject({
   name,
@@ -60,6 +61,8 @@ const entry = z.strictObject({
   enabled: z.boolean(),
   /** Absent means automatic process sharing. */
   sharing: sharing.optional(),
+  /** Tools the server does not classify and the owner says only read. */
+  readTools: readTools.optional(),
 });
 const entries = z
   .array(entry)
@@ -76,6 +79,7 @@ const operation = z.discriminatedUnion("action", [
     revision,
     sharing: sharing.nullish(),
   }),
+  z.strictObject({ action: z.literal("setReadTools"), name, revision, readTools }),
   z.strictObject({ action: z.literal("remove"), name, revision }),
 ]);
 export type ManagedMcpServer = z.infer<typeof entry>;
@@ -91,6 +95,22 @@ const identity = (value: ManagedMcpServer["config"]) =>
 function sharingAfter(change: z.infer<typeof operation>, item: ManagedMcpServer | undefined) {
   const next = change.action === "setSharing" ? (change.sharing ?? undefined) : item?.sharing;
   return next ? { sharing: next } : {};
+}
+
+/** The owner's word is about one server, so a different command or address drops it. */
+function readToolsAfter(
+  change: z.infer<typeof operation>,
+  item: ManagedMcpServer | undefined,
+  nextConfig: ManagedMcpServer["config"],
+) {
+  const same = !!item && identity(item.config) === identity(nextConfig);
+  const next =
+    change.action === "setReadTools"
+      ? readToolNames(change.readTools)
+      : same
+        ? item.readTools
+        : undefined;
+  return next?.length ? { readTools: next } : {};
 }
 
 function normalizeOAuth(
@@ -196,6 +216,7 @@ export class ManagedMcpServers {
           config: nextConfig,
           enabled: change.action === "setEnabled" ? change.enabled : (item?.enabled ?? true),
           ...sharingAfter(change, item),
+          ...readToolsAfter(change, item, nextConfig),
         };
       }
       if (saved) {

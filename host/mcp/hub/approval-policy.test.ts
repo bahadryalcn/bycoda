@@ -101,6 +101,14 @@ describe("tool access", () => {
     expect(trustsToolAnnotations(["bycoda-project"])).toBe(true);
   });
 
+  it("takes the owner's word only for a tool its server says nothing about", () => {
+    expect(mcpToolAccess(undefined, ["claude"], true)).toBe("read");
+    expect(mcpToolAccess({ title: "List" }, ["bycoda"], true)).toBe("read");
+    expect(mcpToolAccess({ readOnlyHint: false }, ["claude"], true)).toBe("write");
+    expect(mcpToolAccess({ destructiveHint: true }, ["claude"], true)).toBe("write");
+    expect(mcpToolAccess(undefined, ["claude-project"], true)).toBe("write");
+  });
+
   it("keeps a tool first seen as a write a write for the session", () => {
     const pins = new ToolAccessPins();
     expect(pins.pin("s", "fs", "list", "write")).toBe("write");
