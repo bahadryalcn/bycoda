@@ -15,11 +15,11 @@
         "TitleBar": 12,
         "SessionPane": 12,
         "Composer": 12,
-        "AgentTranscript": 264,
-        "AgentTranscriptComponent": 264,
-        "Turn": 311,
-        "LiveSessionBlocks": 284,
-        "AgentMarkdown": 361
+        "AgentTranscript": 234,
+        "AgentTranscriptComponent": 234,
+        "Turn": 281,
+        "LiveSessionBlocks": 234,
+        "AgentMarkdown": 342
       }
     },
     "composerTyping": {

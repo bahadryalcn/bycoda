@@ -947,3 +947,11 @@ Test immediate reattachment and late open replies with all slots occupied.
 - **Rule:** Reuse the primary target's `ssh -G` config dump between candidate alias resolution and
   reachability probing, and give unbounded Windows `ssh -G` lookups a 10 s default cap while still
   honoring any explicit reconnect deadline.
+
+### The streaming render budget depended on the speed of the runner
+
+- **What happened:** The fixture sent text on a 15 ms timer, so a runner that drew more
+  frames in the same time counted more renders. `streaming` measured 12,257 against a bound
+  of 12,141 on one run and 10,677 on another with identical UI code.
+- **Rule:** In a render budget, count a fixed number of updates. Send the next one after the
+  previous one was applied instead of after a delay. Do not raise the bound.

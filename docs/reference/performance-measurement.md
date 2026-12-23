@@ -141,7 +141,9 @@ app's React plus React Compiler pipeline, counts composite-component renders wit
 `onRender`, and fails when the total or a named root (`SidebarComponent`, `TitleBar`,
 `SessionPane`, `Composer`, `AgentTranscript`, `Turn`, `TasksContent`, ...) exceeds the upper
 bound in `budgets.json`. The streaming scenario also fails unless the streamed token index
-grows in the DOM, so a frozen transcript cannot pass.
+grows in the DOM, so a frozen transcript cannot pass. It sends the next text only after the
+previous batch is on screen, so the number of updates does not depend on the machine's speed;
+`harnessFlush.test.ts` covers the cadence of the queue.
 
 ```powershell
 node scripts/checks/browser-tests.mjs --suite render-budget --project chromium

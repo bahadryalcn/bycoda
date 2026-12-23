@@ -19,7 +19,7 @@ export type Scenario = {
 type MeterWindow = Window & {
   __renderMeter: { reset: () => void; snapshot: () => Meter };
   __shell: {
-    stream: (options: { deltas: number; intervalMs: number; toolAt: number[] }) => Promise<number>;
+    stream: (options: { steps: number; toolAt: number[] }) => Promise<number>;
   };
 };
 
@@ -57,7 +57,7 @@ const shellReady = async (page: Page) => {
 const shell = "/tests/browser/render-budget/shell.html";
 
 async function stream(page: Page, roots: string[]) {
-  const spec = { deltas: 400, intervalMs: 15, toolAt: [120, 260] };
+  const spec = { steps: 180, toolAt: [54, 117] };
   // Liveness: the DOM's last "tokenN" index must grow while the stream runs, otherwise the
   // counts would describe a transcript that never rendered the stream.
   const samples: number[] = [];
@@ -77,7 +77,7 @@ async function stream(page: Page, roots: string[]) {
   await running;
   const distinct = new Set(samples).size;
   const max = Math.max(...samples);
-  if (distinct < 10 || max < spec.deltas / 2)
+  if (distinct < 10 || max < spec.steps)
     throw new Error(`Streaming transcript not live in DOM: distinct=${distinct} maxDom=${max}`);
   return {
     phases: { run: phase(await snapshot(page), roots) },

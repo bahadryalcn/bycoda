@@ -115,11 +115,7 @@ const history = Array.from({ length: 12 }, (_, index) => ({
 declare global {
   interface Window {
     __shell: {
-      stream: (options: {
-        deltas: number;
-        intervalMs: number;
-        toolAt: number[];
-      }) => Promise<number>;
+      stream: (options: { steps: number; toolAt: number[] }) => Promise<number>;
       blocks: () => number;
       liveText: () => number;
       remountPane: () => void;
@@ -201,6 +197,7 @@ function Fixture() {
   const [tab, setTab] = useState<"sessions" | "files" | "changes">("sessions");
   const [paneRevision, setPaneRevision] = useState(0);
   const queue = useRef<HarnessEventQueue | null>(null);
+  const applied = useRef<() => void>(noop);
   useEffect(() => {
     // Mount-only fixture control surface; Playwright drives it through window.__shell.
     queue.current = new HarnessEventQueue(
@@ -216,6 +213,7 @@ function Fixture() {
           sessionsRef.current = next;
           setSessions(next);
         }
+        applied.current();
       },
     );
     window.__shell = {
@@ -252,12 +250,18 @@ function Fixture() {
         const last = sessionsRef.current[0].blocks.at(-1);
         return last?.role === "assistant" ? last.text.length : 0;
       },
-      stream: async ({ deltas, intervalMs, toolAt }) => {
+      // Each step is one applied batch, so a faster or slower machine measures the same number of
+      // updates. The 30 ms cadence of the queue itself is covered by harnessFlush.test.ts.
+      stream: async ({ steps, toolAt }) => {
         updateSession((previous) => appendUser(previous, "Stream a long answer with tools."));
         const emit = (event: HarnessEvent) => queue.current!.enqueue(sessionId, event);
-        const pause = () => new Promise((done) => setTimeout(done, intervalMs));
+        const frame = () => new Promise((done) => requestAnimationFrame(done));
+        const shown = async () => {
+          await new Promise<void>((done) => (applied.current = done));
+          await frame();
+        };
         emit({ type: "turn.started", providerTurnId: "render-measure-turn" });
-        for (let index = 0; index < deltas; index++) {
+        for (let index = 0; index < steps; index++) {
           if (toolAt.includes(index)) {
             const callId = `stream-tool-${index}`;
             emit({
@@ -267,17 +271,18 @@ function Fixture() {
               kind: "execute",
               status: "in_progress",
             });
-            await pause();
+            await shown();
             emit({ type: "tool.updated", callId, status: "completed", detail: "tests passed" });
           }
-          emit({ type: "message.delta", text: `token${index} word${index % 7} ` });
-          await pause();
+          for (const token of [index * 2, index * 2 + 1])
+            emit({ type: "message.delta", text: `token${token} word${token % 7} ` });
+          await shown();
         }
         emit({ type: "message.completed" });
         await new Promise((done) => setTimeout(done, 200));
         queue.current!.flush();
         updateSession((previous) => stopStreaming(previous));
-        return deltas;
+        return steps;
       },
     };
     return () => queue.current?.cancelScheduled();
