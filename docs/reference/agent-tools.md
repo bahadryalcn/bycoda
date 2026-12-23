@@ -120,7 +120,7 @@ opt in with `program.inferRowPath: true`.
 
 Discovery (`byfuse({})`, `search` and `describe` of a server) lists one entry
 per tool: `tool` is the reference to pass on, `input` and `output` are its
-TypeScript types and `write: true` marks a tool that needs a `requestId`.
+TypeScript types and `write: true` marks a tool that counts as a write.
 `shortened: true` means that describing the tool returns its full types. Many
 servers declare no output. The Host then remembers the field names and types of
 a tool's trusted read replies per project, account and server address, and
@@ -133,13 +133,17 @@ A limited listing returns the rows of a pure list envelope.
 
 The `initialize` instructions of `/mcp/byfuse` list the indexed tools with
 their input and known output types, so a client can query them without a
-discovery call. The text stays below 2,000 characters, contains no server
+discovery call. Output types that are too long appear as field names only. The
+text stays below 2,000 characters, contains no server
 prose and counts what does not fit. It is not part of the tool description:
 clients place tools at the start of the prompt, where every change discards
-their prompt cache. A bycoda session receives a shorter text of at most 1,200
-characters with only the reads its project has used before, and none if there
-are no such reads. `initialize` lists the tools of previously used HTTP
-connections again after a restart and waits at most 1.5 seconds for them.
+their prompt cache. A bycoda session receives the same text, and none if no
+MCP tool is indexed. It also lists tools that count as writes, with
+`requestId?` in their signature. A plain `call` of such a tool may omit the
+ID. The Host then refuses the same call within 30 seconds or while the outcome
+of the first one is unknown. `initialize` lists the tools of connected
+HTTP servers that are not indexed yet and waits at most 1.5 seconds for them.
+An unused server that does not answer is tried again after 10 minutes.
 
 `groupBy`, `max`, `min`, `sortBy` and `code` read every page. ByFuse detects
 the paging style from the declared input and the first reply: `cursor`,
@@ -173,6 +177,25 @@ carries `allRowsRead` with the row count per alias if every read is known to
 have reached the last row: a pager saw the end, or the tool declares no paging
 arguments and its reply shows no further page. Explicit pages, notes and tools
 without a declared input leave it out.
+
+A plain `call` returns the data once, as `reply`: the structured content, or
+the JSON of a text reply. Text that only renders the same data is dropped, and
+number lists inside the rows of a reply above 8,000 characters are cut. In the
+same way a query with `limit` up to 3 and no `select`, `where`, `sortBy` or
+`code` is a sample: long lists inside its rows are cut above 2 KB. A note says
+so in both cases, and `select` or `code` still read everything. Code that
+returns its rows unchanged, such as `rows=>rows`, is cut like a plain `call`.
+
+A program whose reads took 3 seconds or longer leaves its rows for the next
+query of the same caller. If that query declares the same reads with other
+code within 60 seconds, it continues under the first request ID, reads only
+the pages that are missing and says in `notes` how old the rows are. The same
+query, a write call or an own `requestId` always reads again.
+
+Tools without `readOnlyHint` count as writes. A read-only client cannot run
+them, so search and the listings count them per server with the reason. Code
+may use a nullable field without a guard; the query fails only if a row
+really lacks the value.
 For custom reads, supply a synchronous JavaScript arrow function in `code`
 and pass arguments inside the function. With one declared read, top-level
 `arguments` also work as fixed filters for calls such as `m.issues()`.

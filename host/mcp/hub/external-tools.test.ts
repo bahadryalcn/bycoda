@@ -1100,6 +1100,10 @@ describe("HubExternalMcpTools", () => {
     expect(JSON.stringify(catalog)).toContain('"observedOutput":{');
     expect(JSON.stringify(catalog)).toContain('"owner":{"type":"string"}');
     expect(JSON.stringify(catalog)).not.toContain("ada");
+    // A client that only queries MCP also gets the others, and a repeat contacts none of them.
+    await second.prepareUsed(ctx(), true, 5_000, true);
+    await second.prepareUsed(ctx(), true, 5_000, true);
+    expect(listed).toEqual(["used", "unused"]);
   });
 
   it("retries bounded transient network and 429 failures only on trusted forPlan reads", async () => {

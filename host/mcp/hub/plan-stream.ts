@@ -306,7 +306,7 @@ export async function sourceRows(
         maxRows: !follow ? Infinity : source.stream ? streamMaxRows : 10000,
       });
       const base = source;
-      if (pager && follow) {
+      if (pager && follow && parsed.list) {
         nextPage = (root, _size, _envelope, rows = []) => {
           const next = pager(root, rows);
           return (

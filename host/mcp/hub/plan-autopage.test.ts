@@ -46,6 +46,44 @@ const slice = (total: number, size: number) => (args: Record<string, unknown>) =
   rows(total).slice(((Number(args.page) || 1) - 1) * size, (Number(args.page) || 1) * size);
 
 describe("detected pagination", () => {
+  it("follows a token inside a wrapper and gives one row per page of a keyed reply", async () => {
+    const reply = (args: Record<string, unknown>) => {
+      const page = Number(args.next_token ?? 0);
+      return {
+        content: {
+          result: {
+            products: { [`p${page}`]: { ok: true }, [`q${page}`]: { ok: page !== 1 } },
+            next_token: page < 2 ? String(page + 1) : null,
+            failed: null,
+          },
+        },
+      };
+    };
+    const code =
+      "rows=>({n:rows.flatMap(r=>Object.values(r.content.result.products)).filter(p=>p.ok).length})";
+    const all = await query({ call: "s/list", code }, input("next_token"), reply);
+    expect(all.data).toEqual({ rows: [{ n: 5 }], allRowsRead: { list: 3 } });
+    // Looking at the first page only is allowed, but never without saying so.
+    const first = await query(
+      { call: "s/list", code: "rows=>Object.keys(rows[0].content.result.products).length" },
+      input("next_token"),
+      reply,
+    );
+    expect(first.data.notes).toEqual([expect.stringContaining("one row per page")]);
+    // Code that passes the token itself gets exactly the page it asks for.
+    const loop = await query(
+      {
+        reads: { a: "s/list" },
+        code: "m=>Object.keys(m.a({next_token:'1'})[0].content.result.products)",
+      },
+      input("next_token"),
+      reply,
+    );
+    expect(loop.calls).toEqual([{ next_token: "1" }]);
+    const unread = await query({ call: "s/list", code }, input("region"), reply);
+    expect(unread.data.notes).toEqual([expect.stringContaining("names a further page")]);
+  });
+
   it("asks for the largest stated page and confirms that every row was read", async () => {
     const schema = (description: string) => ({
       type: "object",
@@ -488,7 +526,7 @@ describe("program speed and errors", () => {
     }
   });
 
-  it("lets optional fields fail at run time but still rejects silent NaN arithmetic", async () => {
+  it("accepts a nullable field in arithmetic only when every row has it", async () => {
     const outputSchema = {
       type: "array",
       items: {
@@ -499,18 +537,122 @@ describe("program speed and errors", () => {
         },
       },
     };
+    let rest: unknown[] = [];
     const run = (code: string) =>
       executePlan(
         byfuseCall({ reads: { a: "s/list" }, code }).input,
         async () => ({ outputSchema }),
         async () => ({
-          text: JSON.stringify([{ labels: ["x"], ms: 1 }]),
+          text: JSON.stringify([{ labels: ["x"], ms: 1 }, ...rest]),
           isError: false,
           truncated: false,
           omittedParts: 0,
         }),
       );
     expect((await run("m=>m.a().filter(r=>r.labels.length).length")).rows).toEqual([{ value: 1 }]);
-    await expect(run("m=>m.a().reduce((t,r)=>t+r.ms,0)")).rejects.toThrow(/TS18048|TS2769|TS2532/);
+    const sum = "m=>m.a().reduce((t,r)=>t+r.ms,0)";
+    expect((await run(sum)).rows).toEqual([{ value: 1 }]);
+    expect((await run("m=>m.a().map(r=>Math.abs(r.ms))")).rows).toEqual([{ value: 1 }]);
+    // A missing or null number would turn the sum into NaN or a silent 0.
+    rest = [{ labels: [] }];
+    await expect(run(sum)).rejects.toThrow(/TS18048.*Some rows have no ms/);
+    rest = [{ labels: [], ms: null }];
+    await expect(run(sum)).rejects.toThrow("Some rows have no ms");
+  });
+
+  it("names the arguments a tool takes when it refuses a read", async () => {
+    const run = executePlan(
+      byfuseCall({ call: "s/list", arguments: { per_page: 5 }, code: "r=>r.length" }).input,
+      async () => ({
+        inputSchema: {
+          type: "object",
+          properties: { topN: { type: "integer", description: "UPSTREAM" }, id: {} },
+        },
+      }),
+      async () => ({ text: "UPSTREAM", isError: true, truncated: false, omittedParts: 0 }),
+    );
+    const error = String(await run.catch((reason: unknown) => reason));
+    expect(error).toContain("Unknown arguments: per_page. The tool takes {topN?:integer, id?}.");
+    expect(error).not.toContain("UPSTREAM");
+  });
+
+  it("tells code that expects the wrapper that it already gets its rows", async () => {
+    const outputSchema = {
+      type: "object",
+      properties: {
+        coins: {
+          type: "array",
+          items: { type: "object", properties: { id: { type: "string" } } },
+        },
+      },
+    };
+    const run = executePlan(
+      byfuseCall({
+        call: "s/list",
+        code: "rows=>rows.map(r=>r.id+r.coins.length)",
+      }).input,
+      async () => ({ outputSchema }),
+      async () => {
+        throw new Error("not dispatched");
+      },
+    );
+    await expect(run).rejects.toThrow("already gets the rows of .coins as one array");
+  });
+
+  it("runs code that handles both shapes of a reply or calls an overloaded method", async () => {
+    const coin = { type: "object", properties: { id: { type: "string" }, n: { type: "number" } } };
+    const outputSchema = {
+      type: "object",
+      required: ["coins"],
+      properties: { coins: { type: "array", items: coin } },
+    };
+    const run = async (code: string) =>
+      (
+        await executePlan(
+          byfuseCall({ call: "s/list", code }).input,
+          async () => ({ outputSchema }),
+          async () => ({
+            text: "",
+            structuredContent: { coins: [{ id: "a", n: 1 }] },
+            isError: false,
+            truncated: false,
+            omittedParts: 0,
+          }),
+        )
+      ).rows;
+    expect(
+      await run(
+        "rows=>{const c=rows[0]&&rows[0].coins?rows.flatMap(r=>r.coins):rows;return c.map(x=>({id:x.id}))}",
+      ),
+    ).toEqual([{ id: "a" }]);
+    expect(await run("rows=>rows.map(r=>r.coins?r.coins.length:r.id)")).toEqual([{ value: 1 }]);
+    expect(await run("rows=>rows[0].coins.map(c=>({id:c.id})).concat([{n:2}])")).toEqual([
+      { id: "a" },
+      { n: 2 },
+    ]);
+    // A misspelled field is still an error, and so is a date made from a value that may be null.
+    await expect(run("rows=>rows.map(r=>r.idd)")).rejects.toThrow("TS2339");
+    await expect(
+      run("rows=>rows.map(r=>[new Date(r.id===''?null:r.id).getTime()])"),
+    ).rejects.toThrow("TS2769");
+  });
+
+  it("returns a list per row as given", async () => {
+    const sorted = await query(
+      {
+        call: "s/list",
+        code: "rows=>rows.map(r=>[r.id,r.id.length*r.id.length]).sort((a,b)=>b[1]-a[1]).slice(0,1)",
+      },
+      input(),
+      () => [{ id: "a" }, { id: "abc" }],
+    );
+    expect(sorted.data.rows).toEqual([{ value: ["abc", 9] }]);
+
+    const { data } = await query(
+      { call: "s/list", code: "rows=>rows.map(r=>[r.id,r.open])" },
+      input(),
+      () => rows(2),
+    );
+    expect(data.rows).toEqual([{ value: ["r0", true] }, { value: ["r1", false] }]);
   });
 });

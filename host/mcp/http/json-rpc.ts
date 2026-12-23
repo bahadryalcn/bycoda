@@ -27,10 +27,17 @@ import { quotaAllowsAgentAction } from "../../delegation/service";
 import { withDelegateModelRequirement } from "../../delegation/tools";
 import { RequestAuthorizationError } from "../../store-db";
 import { byfuseTool, parseByfuseRequest } from "./byfuse";
-import { compactByfuseDiscovery } from "./byfuse-discovery";
-import { byfuseInstructions, byfuseSessionListing } from "./byfuse-listing";
+import { ByfuseReuse } from "./byfuse-reuse";
+import {
+  compactByfuseDiscovery,
+  namesConnection,
+  unknownToolMessage,
+  withheldConnections,
+} from "./byfuse-discovery";
+import { byfuseInstructions, byfuseListing } from "./byfuse-listing";
 import { untrustedRepoServerMessage } from "../hub/mcp-primitives";
 import { sessionHubLaunch } from "../../sessions/session-caller";
+import { KEYLESS_CALL } from "../hub/call-ledger";
 import type { McpHttpOptions } from "../mcp-http";
 import { tokenDigest } from "../mcp-tokens";
 import type { BuiltInMcpSessions } from "./built-in-sessions";
@@ -52,6 +59,7 @@ const PREPARE_USED_MS = 1_500;
 export class McpJsonRpc {
   /** In-flight tool calls keyed by credential (and optional Mcp-Session-Id) digest and JSON-RPC request id. */
   private readonly inFlight = new Map<string, Map<string | number, Set<AbortController>>>();
+  private readonly reuse = new ByfuseReuse();
 
   constructor(
     private readonly options: Pick<
@@ -180,11 +188,13 @@ export class McpJsonRpc {
           (isByfuseRoute && externalHubReader) ||
           (projectReader && (isByfuseRoute || current.includes("conversation")))
             ? await this.scope
-                .hubCatalog(identities, undefined, true, PREPARE_USED_MS)
+                .hubCatalog(identities, undefined, true, PREPARE_USED_MS, true)
                 .catch(() => undefined)
             : undefined;
         const sessionListing =
-          !isByfuseRoute && listed?.byfuseAllowed ? byfuseSessionListing(listed.tools) : undefined;
+          !isByfuseRoute && listed?.byfuseAllowed
+            ? byfuseListing(listed.tools, listed.connections)
+            : undefined;
         result = isByfuseRoute
           ? {
               protocolVersion,
@@ -232,6 +242,7 @@ export class McpJsonRpc {
           if (!raw || typeof raw !== "object" || Array.isArray(raw))
             throw new Error("Tool arguments must be an object.");
           const discoveryOptions = { includeManagedListTypes: projectReader };
+          const caller = this.inFlightKey(token, sessionId);
           // Filter out exhausted agent tools before pagination so cursors stay stable across pages.
           const filterQuotaTools = async (tools: ManagedTool[]) => {
             if (
@@ -277,11 +288,19 @@ export class McpJsonRpc {
             call: ReturnType<typeof hubCallArguments>,
             presentation?: "byfuse",
           ) => {
-            if (target.external && target.authorization.legacyScope !== "read" && !call.requestId)
+            const keyless =
+              target.external && target.authorization.legacyScope !== "read" && !call.requestId;
+            if (keyless && presentation !== "byfuse")
               throw new Error(
                 "External writes require a stable requestId alongside id and input. Reuse it only for the same operation.",
               );
+            // The call ledger then refuses the same write again within 30 seconds, or while the
+            // outcome of the first one is unknown.
+            if (keyless) call = { ...call, requestId: `${KEYLESS_CALL}${randomUUID()}` };
+            // A read may follow what this call changed, so it must not see earlier rows.
             const group = target.group === "external" ? "conversation" : target.group;
+            const isPlan = target.id === "conversation:mcp.execute";
+            if (!isPlan && target.authorization.legacyScope !== "read") this.reuse.forget(caller);
             const groupToken = routeTokens.get(group)!;
             const identity = await this.scope.identity(groupToken, group);
             if (!identity) return reject(401, "MCP credential is invalid or revoked.");
@@ -303,18 +322,24 @@ export class McpJsonRpc {
             const untrack = this.trackInFlight(token, sessionId, id!, requestAbort.controller);
             let dispatched: unknown;
             try {
-              dispatched = await this.calls.dispatch(
-                server,
-                id!,
-                group,
-                groupToken,
-                identity.grant,
-                target,
-                call,
-                identity.principal?.kind === "session",
-                dispatchSignal,
-                presentation,
-              );
+              const run = (input: Record<string, unknown>) =>
+                this.calls.dispatch(
+                  server,
+                  id!,
+                  group,
+                  groupToken,
+                  identity.grant,
+                  target,
+                  { ...call, input },
+                  identity.principal?.kind === "session",
+                  dispatchSignal,
+                  presentation,
+                );
+              // A request ID of the caller already says which read to continue.
+              dispatched =
+                presentation === "byfuse" && isPlan && raw.requestId === undefined
+                  ? await this.reuse.run(caller, call.input, run)
+                  : await run(call.input);
             } finally {
               untrack();
             }
@@ -413,10 +438,23 @@ export class McpJsonRpc {
           } else if (name === BYFUSE && (projectReader || externalHubReader)) {
             const parsed = parseByfuseRequest(raw);
             if (parsed.kind === "search") {
-              const { tools, connections, untrustedConnections, projectId, byfuseAllowed } =
+              let { tools, connections, untrustedConnections, projectId, byfuseAllowed } =
                 await this.scope.hubCatalog(identities, undefined, true);
               if (projectReader && !byfuseAllowed)
                 throw new Error("ByFuse is unavailable in this session.");
+              // The caller would describe a server it names next, so index it now.
+              const named = connections.filter(
+                (entry) =>
+                  parsed.query &&
+                  !parsed.cursor &&
+                  !entry.indexed &&
+                  !("error" in entry && entry.error) &&
+                  namesConnection(parsed.query, entry.name),
+              );
+              for (const entry of named.slice(0, 2))
+                ({ tools, connections } = await this.scope
+                  .hubCatalog(identities, entry.id, true)
+                  .catch(() => ({ tools, connections })));
               const externalTools = tools.filter((tool) => tool.group === "external");
               const found = searchHubTools(
                 externalTools,
@@ -459,6 +497,7 @@ export class McpJsonRpc {
                 ...found,
                 ...(indexedConnections.length ? { indexedConnections } : {}),
                 ...(untrustedConnections?.length && !parsed.cursor ? { untrustedConnections } : {}),
+                ...(parsed.cursor ? {} : withheldConnections(connections, parsed.query)),
                 ...managedHints,
                 ...pageHubConnections(connections, undefined, parsed.query, {
                   indexWith: BYFUSE,
@@ -530,7 +569,10 @@ export class McpJsonRpc {
                 const ids = parsed.tools!.map((item) => externalToolId(item.server, item.tool));
                 if (ids.some((toolId) => !externalTools.some((tool) => tool.id === toolId)))
                   throw new Error(
-                    'Unknown or unavailable MCP tool. Call byfuse({}) or byfuse({"describe":"<server>"}) first.',
+                    unknownToolMessage(
+                      connections,
+                      uniqueServers.length === 1 ? uniqueServers[0] : "",
+                    ),
                   );
                 result = await this.hubMetadata(
                   describeManagedTools(
@@ -576,12 +618,13 @@ export class McpJsonRpc {
               const untrack = this.trackInFlight(token, sessionId, id!, requestAbort.controller);
               let dispatched: unknown;
               try {
-                dispatched = await this.calls.externalByfusePlan(
-                  identity.grant,
-                  token,
-                  parsed.plan.input,
-                  requestAbort.signal,
-                );
+                const { grant } = identity;
+                const run = (input: Record<string, unknown>) =>
+                  this.calls.externalByfusePlan(grant, token, input, requestAbort.signal);
+                dispatched =
+                  raw.requestId === undefined
+                    ? await this.reuse.run(caller, parsed.plan.input, run)
+                    : await run(parsed.plan.input);
               } finally {
                 untrack();
               }
@@ -650,17 +693,14 @@ export class McpJsonRpc {
                       !("error" in entry && entry.error),
                   )
                 ) {
-                  ({ tools } = await this.scope.hubCatalog(
+                  ({ tools, connections } = await this.scope.hubCatalog(
                     identities,
                     externalConnectionId(parsed.server),
                     true,
                   ));
                   target = tools.find((tool) => tool.id === toolId);
                 }
-                if (!target)
-                  throw new Error(
-                    'Unknown or unavailable MCP tool. Call byfuse({}) or byfuse({"describe":"<server>"}) first.',
-                  );
+                if (!target) throw new Error(unknownToolMessage(connections, parsed.server));
                 const call = hubCallArguments({
                   id: target.id,
                   input: parsed.arguments,
@@ -669,7 +709,7 @@ export class McpJsonRpc {
                     ? { timeoutSeconds: parsed.timeoutSeconds }
                     : {}),
                 });
-                if ((await dispatchResolvedCall(target, call)) === true) return true;
+                if ((await dispatchResolvedCall(target, call, "byfuse")) === true) return true;
               }
             }
           } else if (name === HUB_CALL) {

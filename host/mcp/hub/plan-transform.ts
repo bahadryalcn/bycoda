@@ -178,7 +178,7 @@ export function resultRows(json: string): Row[] {
     Array.isArray(result) &&
     result.length <= 10000 &&
     result.some((item) => item !== null) &&
-    result.every((item) => item === null || typeof item !== "object")
+    result.every((item) => item === null || typeof item !== "object" || Array.isArray(item))
   )
     return result.map((value) => ({ value }));
   if (
@@ -247,7 +247,9 @@ export async function reduceRows(code: string, state: Row, rows: Row[], signal: 
   return state;
 }
 
-const checked = new Set<string>();
+/** Fields the code uses as present although the schema allows null. The rows read decide. */
+export type NullableFields = { fields: string[]; error: string };
+const checked = new Map<string, NullableFields | undefined>();
 export async function checkTransform(
   code: string | undefined,
   types: string,
@@ -264,8 +266,8 @@ export async function checkProgram(
   types: string,
   signal?: AbortSignal,
   allowImplicitAny?: boolean,
-) {
-  await checkCode({ code, types, program: true, allowImplicitAny }, signal);
+): Promise<NullableFields | undefined> {
+  return await checkCode({ code, types, program: true, allowImplicitAny }, signal);
 }
 
 async function checkCode(data: CheckData, signal?: AbortSignal) {
@@ -282,11 +284,13 @@ async function checkCode(data: CheckData, signal?: AbortSignal) {
       ]),
     )
     .digest("hex");
-  if (checked.has(key)) return;
+  if (checked.has(key)) return checked.get(key);
   if (data.program && programSlots.hasCapacity()) programPool.prepare(signal);
-  await requestWorker(data, signal);
-  if (checked.size >= 32) checked.delete(checked.values().next().value!);
-  checked.add(key);
+  const reply = await requestWorker(data, signal);
+  const nullable = reply === "ok" ? undefined : (JSON.parse(reply) as NullableFields);
+  if (checked.size >= 32) checked.delete(checked.keys().next().value!);
+  checked.set(key, nullable);
+  return nullable;
 }
 
 type ProgramWorkerMessage =

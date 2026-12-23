@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { assertDepth, canonicalJson, checkArguments } from "./plan-arguments";
+import { argumentHint, assertDepth, canonicalJson, checkArguments } from "./plan-arguments";
 import { planInputs } from "./plan-cache";
 import { field, type Row } from "./plan-filter";
 import { MAX_PLAN_SOURCES } from "./plan-join";
@@ -10,6 +10,7 @@ import {
   codeUses,
   envelopePath,
   fullPageNote,
+  hasNextPage,
   readsEveryRow,
   withFullPages,
 } from "./plan-autopage";
@@ -133,6 +134,30 @@ export function programRequestId(
   );
 }
 
+/**
+ * Whether a field is null, absent beside rows that have it, or never seen. The search covers every
+ * object of the rows, because the check knows the name of the field but not its place.
+ */
+function lacksField(rows: unknown, name: string) {
+  let seen = false;
+  let lacking = false;
+  const visit = (value: unknown) => {
+    if (lacking || !value || typeof value !== "object") return;
+    const items = Object.values(value);
+    if (Array.isArray(value)) {
+      const objects = items.filter((item) => item && typeof item === "object");
+      const having = objects.filter((item) => Object.hasOwn(item, name)).length;
+      if (having && having < items.length) lacking = true;
+    } else if (Object.hasOwn(value, name)) {
+      seen = true;
+      if ((value as Row)[name] == null) lacking = true;
+    }
+    for (const item of items) visit(item);
+  };
+  visit(rows);
+  return lacking || !seen;
+}
+
 /** Place actionable program hints before the raw TypeScript message so truncation never hides them. */
 function insertProgramHint(message: string, hint: string) {
   const detail = message.indexOf(" Property '");
@@ -190,7 +215,7 @@ export async function runProgram(
   });
   async function validateProgram() {
     try {
-      await checkProgram(
+      return await checkProgram(
         program.code,
         programTypes(reads, schemas, program.allowImplicitAny),
         signal,
@@ -211,13 +236,28 @@ export async function runProgram(
           reads[i] = [alias, { ...spec, path }];
           changed = true;
         }
-        if (changed)
-          return checkProgram(
-            program.code,
-            programTypes(reads, schemas, program.allowImplicitAny),
-            signal,
-            program.allowImplicitAny,
-          );
+        if (changed) {
+          try {
+            return await checkProgram(
+              program.code,
+              programTypes(reads, schemas, program.allowImplicitAny),
+              signal,
+              program.allowImplicitAny,
+            );
+          } catch (retry) {
+            // Code for both shapes, such as `r.coins ? r.coins : r`, still names the list.
+            const wrapper = reads.find(
+              ([, { path }]) =>
+                path && retry instanceof Error && retry.message.includes(`Property '${path}'`),
+            );
+            if (wrapper && retry instanceof Error)
+              retry.message = insertProgramHint(
+                retry.message,
+                `Code already gets the rows of .${wrapper[1].path} as one array. Remove that field.`,
+              );
+            throw retry;
+          }
+        }
       }
       if (
         (!error.message.includes("TS2339") && !error.message.includes("TS2345")) ||
@@ -238,7 +278,7 @@ export async function runProgram(
       throw error;
     }
   }
-  await validateProgram();
+  const nullable = await validateProgram();
   const declared = new Map(reads.map(([alias, spec], i) => [alias, { spec, i }]));
   const maxCalls = program.maxCalls ?? 16;
   let calls = 0;
@@ -256,6 +296,7 @@ export async function runProgram(
     complete: boolean;
   };
   const replies = new Map<string, Promise<Reply>>();
+  const rowsRead: Row[] = [];
   const lookahead = new Lookahead();
   /** `guess` reads one page and leaves the statistics to the call that claims it. */
   const readOnce = async (
@@ -305,6 +346,10 @@ export async function runProgram(
       try {
         parsed = pageOf(result, selected, full, rows.length);
       } catch (error) {
+        if (result.isError && !rows.length && error instanceof Error) {
+          const hint = argumentHint(schema, source.arguments);
+          if (hint) error.message += ` ${hint}`;
+        }
         // A guessed path such as #items on a bare array: use the list the reply really holds.
         if (pages || !spec.path || !program.inferRowPath || spec.format || result.isError)
           throw error;
@@ -327,7 +372,7 @@ export async function runProgram(
           // Code that opens the wrapper itself would see one page only, so say what it gets instead.
           const list = envelopePath(parsed.root, () => false);
           const size = list ? (field(parsed.root, list) as Row[]).length : 0;
-          if (list && isPartialPage(parsed.root, size))
+          if (list && (isPartialPage(parsed.root, size) || hasNextPage(parsed.root)))
             throw new Error(
               `Code gets the rows of ${alias} from every page as one array. Remove .${list} and other wrapper fields: rows=>rows.filter(...).`,
             );
@@ -340,11 +385,21 @@ export async function runProgram(
           });
         if (!auto && cursor) nextPage = paginator(source, { maxPages: maxCalls, maxRows: 10000 });
         // A tool that takes cursors ends its list by omitting one.
-        const note = auto || cursor ? undefined : fullPageNote(schema, source.arguments, parsed);
+        const note =
+          auto || cursor
+            ? undefined
+            : (fullPageNote(schema, source.arguments, parsed) ??
+              (hasNextPage(parsed.root) && readsEveryRow(schema, source.arguments, true)
+                ? "names a further page that this tool cannot be asked for."
+                : undefined));
         if (note) options.onNote?.(`${alias} ${note}`);
         const followed = !!auto || (cursor && parsed.root?.nextCursor != null);
+        // Each page of a reply without a row array is a row, and code may look at the first only.
+        const pagesAsRows = !!auto && !parsed.list;
+        if (pagesAsRows && /\[\s*0\s*\]|\.at\(\s*0\s*\)/.test(program.code))
+          options.onNote?.(`${alias} returned one row per page. Loop over every row.`);
         complete =
-          (parsed.list || selected.path !== undefined) &&
+          (parsed.list || selected.path !== undefined || pagesAsRows) &&
           (followed || !isPartialPage(parsed.root, parsed.rows.length)) &&
           readsEveryRow(schema, source.arguments, followed || cursor);
       }
@@ -411,7 +466,7 @@ export async function runProgram(
       pending.catch(() => {});
       replies.set(key, pending);
     }
-  return await runProgramWorker(
+  const result = runProgramWorker(
     program.code,
     reads.map(([alias]) => alias),
     async (alias, json) => {
@@ -456,6 +511,7 @@ export async function runProgram(
       for (const [count, size] of pages.splice(0)) options.onCall?.(count, size, alias);
       options.onRead?.(complete);
       lookahead.addRows(rows);
+      if (nullable) for (const row of rows) rowsRead.push(row);
       signal.throwIfAborted();
       // Shared replies still count toward this run's call and byte caps.
       total += bytes;
@@ -466,4 +522,21 @@ export async function runProgram(
     signal,
     inputJson,
   );
+  if (!nullable) return await result;
+  // Null counts as 0 in arithmetic, so a result that met one could be silently wrong. A missing
+  // number usually fails the program instead, with an error that does not name the field.
+  const assertFields = () => {
+    const lacking = rowsRead.length
+      ? nullable.fields.find((name) => lacksField(rowsRead, name))
+      : undefined;
+    if (lacking)
+      throw new Error(`${nullable.error} Some rows have no ${lacking}: use ?? or skip those rows.`);
+  };
+  const rows = await result.catch((error: unknown) => {
+    signal.throwIfAborted();
+    assertFields();
+    throw error;
+  });
+  assertFields();
+  return rows;
 }

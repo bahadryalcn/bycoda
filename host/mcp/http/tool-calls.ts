@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { compactByfuseResult } from "./byfuse-result";
+import { compactByfuseCall } from "./byfuse-call-result";
 import type { ByfuseParsedRequest } from "./byfuse";
 import { BYFUSE_RESOURCE_TOOL_PREFIX } from "../../../src/shared/model/bycoda-tool-guidance";
 import { mcpOperationId } from "../../../src/shared/model/host-contracts/mcp-apps";
@@ -168,14 +169,20 @@ export class McpToolCalls {
         // Keep the trust envelope intact for both text and structured MCP clients.
         if (
           presentation === "byfuse" &&
-          action === "mcp.execute" &&
+          (action === "mcp.execute" || action === "mcp.tools.call") &&
           result &&
           typeof result === "object" &&
           "untrusted" in result &&
           result.untrusted === true &&
           "data" in result
         )
-          return { ...result, data: compactByfuseResult(result.data) };
+          return {
+            ...result,
+            data:
+              action === "mcp.execute"
+                ? compactByfuseResult(result.data)
+                : compactByfuseCall(result.data),
+          };
         return result;
       },
       group === "conversation" ? { internalAction: action, codingSession, signal } : undefined,

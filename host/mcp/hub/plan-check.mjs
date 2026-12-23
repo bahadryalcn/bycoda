@@ -13,12 +13,21 @@ const COMPILER_OPTIONS = Object.freeze({
   allowJs: false,
 });
 
+// `rows.map(r => [r.id, r.n]).sort((a, b) => b[1] - a[1])` is common in agent code. The standard
+// type of `map` makes each row a (string | number)[], where the subtraction is an error.
+const TUPLE_ROWS = `
+interface Array<T> {
+  map<U extends [unknown, ...unknown[]]>(callbackfn: (value: T, index: number, array: T[]) => U, thisArg?: any): U[];
+}
+`;
+
 // Cache only the static ES2023 lib declarations. Never retain untrusted source or programs.
 let cachedLibText;
 let cachedLibFile;
 function getLib() {
   if (!cachedLibFile) {
-    cachedLibText = typeof __BYCODA_PLAN_LIB__ === "string" ? __BYCODA_PLAN_LIB__ : planLib(ts);
+    cachedLibText =
+      (typeof __BYCODA_PLAN_LIB__ === "string" ? __BYCODA_PLAN_LIB__ : planLib(ts)) + TUPLE_ROWS;
     cachedLibFile = ts.createSourceFile("lib.d.ts", cachedLibText, ts.ScriptTarget.ES2023, true);
   }
   return { text: cachedLibText, file: cachedLibFile };
@@ -104,6 +113,8 @@ function getProgramMcpInfo(checker, file) {
 const IMPLICIT_ANY_CODES = new Set([7005, 7006, 7031, 7034]);
 
 const NULLISH_CODES = new Set([2531, 2532, 2533, 18047, 18048, 18049]);
+// A needless guard such as `rows.map ? rows : []` is always true and harms nothing.
+const ALWAYS_TRUE_CODE = 2774;
 // `const totals = {}` makes Object.entries(totals) unknown although the JavaScript is valid.
 const UNKNOWN_CODES = new Set([2571, 18046]);
 const isUnknownValue = (diagnostic) =>
@@ -129,6 +140,63 @@ function isNullishAccess(diagnostic, file) {
     );
   }
   return false;
+}
+
+/**
+ * No overload fits, as in `list.concat([{n: 1}])` or `new Set(unknown)`: plain JavaScript that runs.
+ * A null argument is different, because `new Date(null)` silently gives 1970.
+ */
+const isMissingArgument = (diagnostic) =>
+  /(?:Type|type) '(?:[^']*\| )?(?:null|undefined)(?: \|[^']*)?' is not assignable/.test(
+    ts.flattenDiagnosticMessageText(diagnostic.messageText, " "),
+  );
+
+/**
+ * Whether the code itself handles the shape that lacks this field: `r.items ? r.items.length : r.n`
+ * reads `n` only without `items`, and a value that is one of two shapes comes from such a choice.
+ */
+function isGuardedField(diagnostic, checker, file) {
+  if (typeof diagnostic.start !== "number") return false;
+  const access = findTokenAtPosition(file, diagnostic.start)?.parent;
+  if (!access || !ts.isPropertyAccessExpression(access)) return false;
+  const type = checker.getTypeAtLocation(access.expression);
+  if (type.isUnion() && type.types.some((option) => option.getProperty(access.name.text)))
+    return true;
+  const receiver = access.expression.getText(file);
+  const testsReceiver = (node) =>
+    (ts.isPropertyAccessExpression(node) &&
+      node.expression.getText(file) === receiver &&
+      node.name.text !== access.name.text) ||
+    !!ts.forEachChild(node, testsReceiver);
+  for (let node = access; node.parent && !ts.isFunctionLike(node); node = node.parent)
+    if (
+      ts.isConditionalExpression(node.parent) &&
+      node.parent.whenFalse === node &&
+      testsReceiver(node.parent.condition)
+    )
+      return true;
+  return false;
+}
+
+/**
+ * The field behind "'r.price' is possibly 'null'". Schemas often allow null where no row has one,
+ * so the caller decides from the rows it read instead of rejecting the program.
+ */
+function nullableField(diagnostic, file) {
+  if (typeof diagnostic.start !== "number") return undefined;
+  const rejected =
+    NULLISH_CODES.has(diagnostic.code) ||
+    (diagnostic.code === 2345 &&
+      /Type '(?:null|undefined)' is not assignable to type '[^']*'\.?$/.test(
+        ts.flattenDiagnosticMessageText(diagnostic.messageText, " "),
+      ));
+  if (!rejected) return undefined;
+  const token = findTokenAtPosition(file, diagnostic.start);
+  for (let node = token; node && node.getStart(file) === diagnostic.start; node = node.parent) {
+    if (node.end !== diagnostic.start + diagnostic.length) continue;
+    if (ts.isPropertyAccessExpression(node)) return node.name.text;
+  }
+  return undefined;
 }
 
 function isLocalObjectIndexedDiagnostic(diagnostic, checker, file, fragmentStart, mcpInfo) {
@@ -460,14 +528,20 @@ export function checkTransform(code, types, where, stateType, isProgram, allowIm
     const checker = program.getTypeChecker();
     const mcpInfo = getProgramMcpInfo(checker, file);
     semantic = rawSemantic.filter((d) => {
-      if (IMPLICIT_ANY_CODES.has(d.code) || isUnknownValue(d)) return false;
+      if (IMPLICIT_ANY_CODES.has(d.code) || d.code === ALWAYS_TRUE_CODE || isUnknownValue(d))
+        return false;
       if (NULLISH_CODES.has(d.code)) return !isNullishAccess(d, file);
+      if (d.code === 2769) return isMissingArgument(d);
+      if (d.code === 2339) return !isGuardedField(d, checker, file);
       if (d.code === 7053)
         return !isLocalObjectIndexedDiagnostic(d, checker, file, programFragment.start, mcpInfo);
       return true;
     });
   }
-  const diagnostic = syntax[0] ?? semantic[0];
+  const nullable = isProgram && allowImplicitAny ? semantic.map((d) => nullableField(d, file)) : [];
+  const certain = semantic.find((_, i) => nullable[i] === undefined);
+  const diagnostic = syntax[0] ?? certain ?? semantic[0];
+  let accepted = "ok";
   if (diagnostic) {
     // Report coordinates in the supplied expression, excluding generated schema declarations.
     const position = diagnostic.start;
@@ -488,11 +562,17 @@ export function checkTransform(code, types, where, stateType, isProgram, allowIm
       ? ""
       : diagnosticHint(diagnostic, program, file, isProgram, semantic);
     const prefix = "TypeScript TS" + diagnostic.code + ": " + location;
-    const missing = isProgram ? missingRowFields(program, file, semantic) : [];
-    return {
-      ...(missing.length ? { missingFields: missing } : {}),
-      error: hint ? prefix + hint + " " + message.slice(0, 240) : prefix + message.slice(0, 300),
-    };
+    if (syntax.length || certain) {
+      const missing = isProgram ? missingRowFields(program, file, semantic) : [];
+      return {
+        ...(missing.length ? { missingFields: missing } : {}),
+        error: hint ? prefix + hint + " " + message.slice(0, 240) : prefix + message.slice(0, 300),
+      };
+    }
+    accepted = JSON.stringify({
+      fields: [...new Set(nullable)],
+      error: prefix + message.slice(0, 300),
+    });
   }
   if (
     !init ||
@@ -501,5 +581,5 @@ export function checkTransform(code, types, where, stateType, isProgram, allowIm
     init.expression.modifiers?.length
   )
     return { error: "Expected one synchronous TypeScript arrow function." };
-  return { json: "ok" };
+  return { json: accepted };
 }

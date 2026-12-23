@@ -24,6 +24,7 @@ import {
 } from "./plan-join";
 import { validatePagination } from "./plan-pagination";
 import { programSchema, runProgram, type PlanProgram } from "./plan-program";
+import { shortenLists } from "./plan-sample";
 import type { CallResult } from "./tool-results";
 
 const path = z
@@ -200,6 +201,16 @@ export function parseExecutionPlan(input: unknown) {
 export type PlanSource = z.infer<typeof source>;
 
 const computed = new PlanCache();
+const MAX_SAMPLE_BYTES = 2_000;
+const MAX_WHOLE_BYTES = 8_000;
+/** Whether code returns its rows as they are: `rows => rows` or `m => m.list({top: 5})`. */
+function returnsWholeRows(code: string) {
+  // ByFuse wraps the code of a single call: `m => (\nrows => rows\n)(m.read())`.
+  const own = /^m => \(\n([\s\S]*)\n\)\(m\.\w+\(\)\)$/.exec(code)?.[1] ?? code;
+  return /^\s*\(?([A-Za-z_$][\w$]*)(?::\s*[\w[\]]+)?\)?\s*=>\s*\1(?:\.\w+\([^()]*\))?\s*;?\s*$/.test(
+    own,
+  );
+}
 
 type Check = (source: PlanSource, needsTypes: boolean) => Promise<void | PlanSchemas>;
 type Read = (source: PlanSource, cachedOnly: boolean, signal: AbortSignal) => Promise<CallResult>;
@@ -384,6 +395,19 @@ async function runProgramPlan(
   }
   const ranked = data.extremum && sortBy ? rankRows(rows, sortBy, descending) : undefined;
   if (ranked) rows = ranked.rows;
+  // `rows => rows` asks to see the rows, not to compute with the chart points inside them.
+  if (
+    !select &&
+    !groupBy &&
+    returnsWholeRows(program.code) &&
+    Buffer.byteLength(JSON.stringify(rows)) > MAX_WHOLE_BYTES
+  ) {
+    const { shown, cut } = shortenLists(rows, "series");
+    if (cut) {
+      rows = shown as Row[];
+      notes.add("Long number lists are cut. Name the field in code or select to read them.");
+    }
+  }
   const { output, bytes, nextOffset, hasMore } = pageRows(rows, select, offset, limit);
   report("completed", stats.sourcePages);
   return {
@@ -725,6 +749,22 @@ async function runPlan(
   const outputLimit =
     cursorPath && stats.sourcePages > 1 && parsed.data.limit === undefined ? 100 : limit;
   const { output, bytes, nextOffset, hasMore } = pageRows(rows, select, offset, outputLimit);
+  // One to three plain rows are asked for to learn their shape, not to read a list inside them.
+  const sampled =
+    parsed.data.limit !== undefined &&
+    limit <= 3 &&
+    bytes > MAX_SAMPLE_BYTES &&
+    !select &&
+    !sortBy &&
+    !groupBy &&
+    !join &&
+    !where &&
+    !parsed.data.transform &&
+    sources.every((source) => !source.stream && !source.countBy && !source.format)
+      ? shortenLists(output, "sample")
+      : undefined;
+  if (sampled?.cut)
+    notes.add("Sample: long lists inside the rows are cut. Read them with code or select.");
   const media = attach
     ? rows.slice(offset, nextOffset).map((row) => results[0].media![Number(row.index)])
     : [];
@@ -753,7 +793,7 @@ async function runPlan(
     ...ranked?.rank,
     matched,
     total: rows.length,
-    rows: output,
+    rows: sampled?.cut ? (sampled.shown as Row[]) : output,
     hasMore,
     ...(hasMore && output.length
       ? { nextOffset, ...(sources.length === 1 ? { requestId: sources[0].requestId } : {}) }

@@ -19,6 +19,8 @@ const FORMAT = "1";
 export const callLedgerPath = (dataDir: string) => join(dataDir, "mcp-hub", "call-ledger.sqlite3");
 const BUSY_TIMEOUT_MS = 2_000;
 const UNKEYED_REPEAT_MS = 30_000;
+/** Starts the request ID that the Host makes for a write without one. It is not a stable key. */
+export const KEYLESS_CALL = "keyless_";
 
 export type CallLedgerOptions = {
   now?: () => number;

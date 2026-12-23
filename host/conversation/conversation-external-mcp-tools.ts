@@ -1,6 +1,7 @@
 import { scrubRuntimeLogText } from "../execution/runtime-logs";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 import { executePlan, executionPlanSchema } from "../mcp/hub/execution-plan";
+import { KEYLESS_CALL } from "../mcp/hub/call-ledger";
 import {
   createThrottledMcpProgress,
   extractMcpExecuteProgressTarget,
@@ -1121,6 +1122,9 @@ export class ConversationExternalMcp {
         ...ctx,
         mcpApps: !workflow && this.dataDir !== undefined,
         ...(context.route === "wired" && context.unkeyedWired ? { unkeyedScope: "wired" } : {}),
+        ...(context.route !== "wired" && String(args.requestId).startsWith(KEYLESS_CALL)
+          ? { unkeyedScope: "gateway" }
+          : {}),
       },
       {
         ...(context.signal ? { signal: context.signal } : {}),
@@ -1243,7 +1247,7 @@ export class ConversationExternalMcp {
       if (!(await context.authorized())) throw new Error(REVOKED);
       const operation = action === "mcp.call.authorize" ? "call" : "connection";
       throw new Error(
-        `MCP ${operation} approval unavailable: owner approval needs the bycoda desktop.`,
+        `MCP ${operation} approval unavailable: owner approval needs the bycoda desktop. No other tool can run it, so tell the user.`,
       );
     }
     // Revocation wins over an approval the owner gave while the dialog was open.

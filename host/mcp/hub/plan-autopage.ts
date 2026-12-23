@@ -14,7 +14,15 @@ const CURSOR_ARGS = [
   "next_cursor",
   "after",
 ] as const;
-const TOKEN_ARGS = ["pageToken", "page_token", "nextPageToken", "next_page_token"] as const;
+const TOKEN_ARGS = [
+  "pageToken",
+  "page_token",
+  "nextPageToken",
+  "next_page_token",
+  "nextToken",
+  "next_token",
+  "NextToken",
+] as const;
 const PAGE_ARGS = ["page", "pageNumber", "page_number"] as const;
 const OFFSET_ARGS = ["offset", "skip", "startAt", "start_at"] as const;
 const SIZE_ARGS = [
@@ -36,6 +44,9 @@ const CONTINUATIONS: [string, readonly string[]][] = [
       [prefix + "next_cursor", CURSOR_ARGS],
       [prefix + "nextPageToken", TOKEN_ARGS],
       [prefix + "next_page_token", TOKEN_ARGS],
+      [prefix + "nextToken", TOKEN_ARGS],
+      [prefix + "next_token", TOKEN_ARGS],
+      [prefix + "NextToken", TOKEN_ARGS],
       [prefix + "nextPage", PAGE_ARGS],
       [prefix + "next_page", PAGE_ARGS],
     ],
@@ -132,6 +143,27 @@ function continuation(root: Row) {
   return undefined;
 }
 
+/** The continuation of a reply or of the only object it wraps, such as `{content:{result:{...}}}`. */
+function wrappedContinuation(root: unknown) {
+  let level = root;
+  let prefix = "";
+  for (let depth = 0; depth < 4 && isRecord(level); depth++) {
+    const found = continuation(level);
+    if (found) return { ...found, prefix };
+    const keys = Object.keys(level).filter((key) => !isMeta(key));
+    if (keys.length !== 1 || !/^[\w-]{1,64}$/.test(keys[0]) || keys[0] === "__proto__")
+      return undefined;
+    prefix += keys[0] + ".";
+    level = level[keys[0]];
+  }
+  return undefined;
+}
+
+/** Whether a reply names a further page. */
+export function hasNextPage(root: unknown) {
+  return isRecord(root) && (!!wrappedContinuation(root) || detectImplicitMore(root) === true);
+}
+
 /** Fails on the first page instead of spending every allowed read on a list that cannot fit. */
 function assertReachable(
   total: number | undefined,
@@ -150,6 +182,8 @@ const digest = (rows: Row[]) => createHash("sha256").update(JSON.stringify(rows)
  * Detects how a tool pages from its declared input and its first reply, so callers never have to
  * describe it. Returns undefined when nothing suggests more rows can be requested. Following stops
  * only on evidence of the last page; repeated or contradictory pages throw instead of miscounting.
+ * A reply without a row array, such as a map keyed by name, is followed by its token only: each
+ * page is then one row.
  */
 export function autoPager(
   inputSchema: unknown,
@@ -157,23 +191,27 @@ export function autoPager(
   first: { root: Row; rows: Row[]; list: boolean },
   limits: { maxPages: number; maxRows: number },
 ): AutoPager | undefined {
-  if (!first.list) return undefined;
   const props = properties(inputSchema);
   let collected = 0;
 
-  const found = continuation(first.root);
+  const found = wrappedContinuation(first.root);
   const argument = found?.accepted.find((name) => Object.hasOwn(props, name));
   const numbered = found?.accepted === PAGE_ARGS;
+  // Code that follows the token of such a reply itself asks for one page at a time.
+  if (!first.list && (!argument || numbered || args[argument] !== undefined)) return undefined;
   if (found && argument && !(numbered && args[argument] !== undefined)) {
     const seen = new Set<unknown>([args[argument]]);
     return (root, rows) => {
       collected += rows.length;
-      const more = detectImplicitMore(root);
+      const level = found.prefix ? field(root, found.prefix.slice(0, -1)) : root;
+      if (!isRecord(level)) throw new Error("Partial MCP page. A later page has another shape.");
+      const more = detectImplicitMore(level);
       if (more === false) return undefined;
-      assertReachable(detectImplicitTotal(root)?.value, first.rows.length, limits);
-      const next = field(root, found.path);
+      const known = first.list ? detectImplicitTotal(level)?.value : undefined;
+      assertReachable(known, first.rows.length, limits);
+      const next = field(level, found.path);
       if (next == null || next === "" || next === false) {
-        const total = args[argument] === undefined ? detectImplicitTotal(root)?.value : undefined;
+        const total = args[argument] === undefined ? known : undefined;
         if (more || (total !== undefined && collected < total))
           throw new Error("Partial MCP page. The tool reports more rows without a next cursor.");
         return undefined;
@@ -276,7 +314,7 @@ const META_KEYS = new Set(
     "hasnextpage hasprevious haspreviouspage islast pageinfo pagination paging meta metadata " +
     "responsemetadata links object type kind etag url self ok success status error errors warnings " +
     "message requestid incompleteresults expand resultsizeestimate totalresults totalhits " +
-    "nextsynctoken"
+    "nextsynctoken nexttoken"
   ).split(" "),
 );
 const isMeta = (key: string) => META_KEYS.has(key.replace(/[_-]/g, "").toLowerCase());

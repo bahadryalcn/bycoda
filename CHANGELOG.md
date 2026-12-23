@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- ByFuse replies to a single tool call carry the data once instead of twice, and long number lists inside rows are cut with a note, so agents spend fewer tokens.
+- When an agent refines the code of a slow ByFuse query within a minute, the rows already read are reused and the reply says how old they are. The same query and any write read again.
+- ByFuse lists the fields of tools with long output types, so agents can query them without a trial call.
+- A conversation starts with the same MCP tool list as a standalone ByFuse connection, including tools it has not used yet, and marks the ones that count as writes. Agents rarely need to search for a tool first.
+- An agent can call an MCP tool that does not declare itself read-only through ByFuse without a request ID. Permission rules are unchanged, and the Host refuses the same call again within 30 seconds or while the first outcome is unknown.
+
+### Fixed
+
+- ByFuse follows lists that return a nested page token or their rows as an object keyed by name.
+- ByFuse says when a server's tools are unavailable because they do not declare themselves read-only, instead of leaving them out silently.
+- ByFuse no longer rejects code that uses a field which may be empty when every row has it, or code that returns a list per row.
+- ByFuse no longer rejects code that sorts rows by position, such as `(a, b) => b[1] - a[1]`. A refused read names the arguments the tool takes, so agents correct it without looking the tool up.
+
 ## [0.7.88]
 
 ### Changed

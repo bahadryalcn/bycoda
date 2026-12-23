@@ -209,6 +209,7 @@ export class McpGrantScope {
     indexId?: string,
     includeExternal = true,
     prepareMs = 0,
+    prepareUnused = false,
   ) {
     const conversation = identities.get("conversation");
     const principal = conversation?.principal;
@@ -290,7 +291,12 @@ export class McpGrantScope {
       };
     }
     if (context && prepareMs)
-      await hubGatewayTools(this.options.hub).prepareUsed(context, readOnly, prepareMs);
+      await hubGatewayTools(this.options.hub).prepareUsed(
+        context,
+        readOnly,
+        prepareMs,
+        prepareUnused,
+      );
     const external = context
       ? await hubGatewayTools(this.options.hub).managedCatalog(context, readOnly, indexId)
       : { tools: [], connections: [] };

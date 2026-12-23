@@ -1,6 +1,11 @@
 import { expect, it } from "vitest";
 import { managedExternalTool, searchHubTools } from "../../conversation/tool-management";
-import { compactByfuseDiscovery } from "./byfuse-discovery";
+import {
+  compactByfuseDiscovery,
+  namesConnection,
+  unknownToolMessage,
+  withheldConnections,
+} from "./byfuse-discovery";
 import { byfuseReference } from "../../../src/shared/model/bycoda-tool-guidance";
 
 const object = (properties: Record<string, unknown>, required: string[] = []) => ({
@@ -18,6 +23,18 @@ const discover = (tools: ReturnType<typeof managedExternalTool>[], limit = 25) =
     ),
     tools,
   ) as { tools: Record<string, unknown>[]; [key: string]: unknown };
+
+it("says why tools are missing and recognizes a server a search names", () => {
+  const wiki = { name: "bycoda-deepwiki-8de182baf255", withheldTools: 3 };
+  expect(withheldConnections([wiki], "DeepWiki structure")).toMatchObject({
+    withheldConnections: [{ name: wiki.name, reason: expect.stringContaining("read-only") }],
+  });
+  expect(withheldConnections([wiki], "github issues")).toEqual({});
+  expect(unknownToolMessage([wiki], wiki.name)).toContain("does not declare 3 of its tools");
+  expect(unknownToolMessage([wiki], "other")).toContain("byfuse({})");
+  expect(namesConnection("Hugging Face models", "bycoda-huggingface-e43bc469ddde")).toBe(true);
+  expect(namesConnection("laws and regions", "bycoda-aws-05bc5a397fa3")).toBe(false);
+});
 
 it("gives the model a callable reference, both types and the query hint only when needed", () => {
   const issues = managedExternalTool(

@@ -56,6 +56,7 @@ import {
 } from "./session-sign-in";
 
 export const MAX_LIST_SERVERS = 100;
+const WARM_RETRY_MS = 10 * 60_000;
 export const MAX_DESCRIBE_TOOLS = 60;
 export const MAX_INSTRUCTIONS = 2_000;
 export const MAX_SCHEMA_BYTES = 16 * 1024;
@@ -369,6 +370,8 @@ export class HubExternalMcpTools implements ExternalMcpTools {
   private readonly receipts = new Map<string, CallReceipt>();
   private readonly httpPeeks = new Map<string, HubPeek>();
   private readonly indexing = new Map<string, Promise<HubPeek>>();
+  /** When an http connection without earlier use was last listed ahead of a query. */
+  private readonly warmed = new Map<string, number>();
   private readonly pins = new ToolAccessPins();
   private readonly outputs: ObservedOutputs;
   /** Also forwards wired sessions' requests to the http connections the Hub hosts. */
@@ -749,11 +752,15 @@ export class HubExternalMcpTools implements ExternalMcpTools {
               : peek;
           const sanitized = asTools(sanitizedPeek?.tools ?? discovered);
           const seen = new Set<string>();
+          let withheldTools = 0;
           const tools = sanitized.flatMap((tool, index) => {
             // Read grant visibility uses the annotation from the unredacted definition.
             const access = this.access(ctx, def, discovered[index]);
+            if (readOnly && access !== "read") {
+              withheldTools++;
+              return [];
+            }
             if (
-              (readOnly && access !== "read") ||
               !tool.name ||
               tool.name !== discovered[index].name ||
               tool.name.length > 200 ||
@@ -777,6 +784,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
             ...connection,
             indexed: !!peek,
             tools,
+            ...(withheldTools ? { withheldTools } : {}),
             ...summarizePeekPrimitives(sanitizedPeek),
           };
         } catch (error) {
@@ -1516,9 +1524,11 @@ export class HubExternalMcpTools implements ExternalMcpTools {
 
   /**
    * Lists the tools of connections this project has queried before, so a new client can see them.
+   * With `unused` it also lists http connections no one has queried yet, each at most once in
+   * `WARM_RETRY_MS`, so an unreachable server does not delay every client.
    * It waits at most `waitMs`; a slower server is ready for the next client.
    */
-  async prepareUsed(ctx: ExternalMcpContext, readOnly: boolean, waitMs: number) {
+  async prepareUsed(ctx: ExternalMcpContext, readOnly: boolean, waitMs: number, unused = false) {
     const { defs, cwd } = await this.visible(ctx);
     await this.outputs.ready();
     const pending = defs.map(async (def) => {
@@ -1526,9 +1536,17 @@ export class HubExternalMcpTools implements ExternalMcpTools {
       if (def.kind !== "http" || ctx.wiredServerNames?.includes(def.name)) return;
       if (readOnly && !trustsToolAnnotations(def.sources)) return;
       const credential = await this.options.hub.projectCredentialsFor?.(cwd, def);
-      if (!this.outputs.has(this.outputKey(def, cwd, credential))) return;
+      const key = this.outputKey(def, cwd, credential);
+      const used = this.outputs.has(key);
+      if (!used && !unused) return;
       if (this.http.signInRequired(def, cwd) || (await this.cached(def, cwd, credential))) return;
       if (!((await this.options.hub.hubConnects?.(def, cwd)) ?? false)) return;
+      if (!used) {
+        const tried = this.warmed.get(key);
+        if (tried !== undefined && elapsedSince(tried) < WARM_RETRY_MS) return;
+        if (this.warmed.size >= MAX_HTTP_CACHE_ENTRIES) this.warmed.clear();
+        this.warmed.set(key, monotonicNow());
+      }
       await this.snapshot(ctx, def, cwd);
     });
     let timer: NodeJS.Timeout | undefined;

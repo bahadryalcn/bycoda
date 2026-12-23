@@ -75,3 +75,30 @@ export function checkArguments(schema: unknown, value: unknown, path = "argument
   } else if (Array.isArray(value) && isRecord(schema.items))
     value.forEach((item, i) => checkArguments(schema.items, item, `${path}.${i}`));
 }
+
+/**
+ * What a caller needs to correct a refused read: the arguments the tool declares, and the given
+ * ones it does not. Names only, because an error reply is not marked as untrusted text.
+ */
+export function argumentHint(schema: unknown, given: Record<string, unknown>): string {
+  if (!isRecord(schema) || !isRecord(schema.properties)) return "";
+  const { properties } = schema;
+  const isName = (name: string) => /^\w{1,40}$/.test(name);
+  const known = Object.keys(properties).filter(isName);
+  if (!known.length) return "";
+  const typeOf = (property: unknown) => {
+    const type = isRecord(property) ? property.type : undefined;
+    return typeof type === "string" && /^[a-z]{1,10}$/.test(type) ? `:${type}` : "";
+  };
+  const required = Array.isArray(schema.required) ? schema.required : [];
+  const unknown = Object.keys(given).filter(
+    (name) => !Object.hasOwn(properties, name) && isName(name),
+  );
+  const fields = known
+    .slice(0, 20)
+    .map((name) => name + (required.includes(name) ? "" : "?") + typeOf(properties[name]));
+  return [
+    ...(unknown.length ? [`Unknown arguments: ${unknown.slice(0, 8).join(", ")}.`] : []),
+    `The tool takes {${fields.join(", ")}}.`,
+  ].join(" ");
+}

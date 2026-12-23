@@ -95,7 +95,7 @@ it.each(scenarios)("answers $id through the shipped gateway", async (scenario) =
   expect(later.instructions).toMatch(/=>\(?\{/);
   const session = await gateway.adapter(scenario, "session");
   expect(session.instructions).toMatch(/=>\(?\{/);
-  expect(session.instructions.length).toBeLessThanOrEqual(1_200);
+  expect(session.instructions.length).toBeLessThanOrEqual(2_000);
   expect(session.tools.map((tool) => tool.name)).toContain("byfuse");
   const listed = await gateway.adapter(scenario, "cf");
   expect(listed.tools.length).toBeGreaterThan(0);

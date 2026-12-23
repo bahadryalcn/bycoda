@@ -120,7 +120,7 @@ it("returns a scalar reduction as one value row", async () => {
 
 it.each([
   ["rows => {while(true) {}}", /time limit/],
-  ["rows => [[42]]", /scalars or object rows/],
+  ["rows => [[42], { a: 1 }]", /scalars or object rows/],
   ["rows => [{big:'x'.repeat(600000)}]", /512 KiB/],
   ["rows => [{big:'x'.repeat(30000000)}]", /failed/],
   ["rows => [{value: process.env}]", /TypeScript TS/],
@@ -707,6 +707,57 @@ it("reduces a single oversized plan response in bounded isolated chunks", async 
   const out = await executePlan({ sources: [reducing] }, check, async () => reply);
   expect(out.rows).toEqual([{ sum: 4999950000 }]);
 }, 15000);
+
+it("cuts long lists in a small sample, but not in a wider or selected read", async () => {
+  const regions = Object.fromEntries(
+    Array.from({ length: 200 }, (_, i) => [`region-${i}`, { name: `Name ${i}`, zones: 3 }]),
+  );
+  const read = async () => result([{ x: 1, regions }]);
+  const run = (extra: object) => executePlan({ sources: [left], ...extra }, check, read);
+  const sample = await run({ limit: 1 });
+  const [row] = sample.rows as { x: number; regions: Record<string, unknown> }[];
+  expect(row.x).toBe(1);
+  expect(Object.keys(row.regions)).toEqual(["region-0", "region-1", "region-2", "..."]);
+  expect(sample.notes?.join()).toContain("Sample:");
+  expect((await run({})).rows).toEqual([{ x: 1, regions }]);
+  expect((await run({ limit: 1, select: ["regions"] })).rows).toEqual([{ regions }]);
+});
+
+it("cuts chart points when code returns whole rows, but not when it names the field", async () => {
+  const chart = Array.from({ length: 900 }, (_, i) => i);
+  const items = [1, 2, 3].map((x) => ({ x, score: x, chart }));
+  const run = (code: string) =>
+    executePlan(
+      {
+        program: {
+          reads: { read: { server: "github", tool: "list", path: "items" } },
+          code,
+          requestId: "dump",
+          allowImplicitAny: true,
+        },
+      },
+      async () => ({}),
+      async () => result(items),
+    );
+  for (const code of ["m => m.read()", "m => (\nrows=>rows\n)(m.read())"]) {
+    const out = await run(code);
+    expect(out.rows[2]).toEqual({ x: 3, score: 3, chart: [0, 1, 2, "+897 more"] });
+    expect(out.notes?.join()).toContain("Long number lists are cut");
+  }
+  const named = await run("m => m.read().map(r => ({ chart: r.chart }))");
+  expect(named.rows[0]).toEqual({ chart });
+});
+
+it("runs a program with a needless shape guard", async () => {
+  const program = {
+    reads: { list: { server: "github", tool: "list", path: "items" } },
+    code: "m => { const rows = m.list(); return (rows.map ? rows : []).map(r => r.x); }",
+    requestId: "guard",
+    allowImplicitAny: true,
+  };
+  const out = await executePlan({ program }, check, async () => result([{ x: 4, score: 1 }]));
+  expect(out.rows).toEqual([{ value: 4 }]);
+});
 
 it("stops when a server advertises a last page before its declared total", async () => {
   const source = {

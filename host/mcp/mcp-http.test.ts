@@ -555,7 +555,32 @@ it("scopes the gateway and runs a Hub-managed read tool without asking in every 
   );
   expect(deniedShortcut.body.result.isError).toBe(true);
 
-  // The read above taught the Host this tool, so the next session starts with its fields.
+  // A write without a request ID runs once: the ledger refuses a quick repeat of the same call.
+  const trusted = await s.engine.command({
+    type: "create",
+    commandId: "external-full-access",
+    workspaceMode: "current",
+    projectId: s.project.id,
+    harness: "codex",
+    model: "fixture",
+    runtimeMode: "full-access",
+  });
+  const trustedGrant = await s.server.conversationAccess.issueSessionGrant(trusted.sessionId);
+  const keylessWrite = () =>
+    s.hub(
+      trustedGrant.token,
+      "byfuse",
+      { call: `${name}/risky`, arguments: {} },
+      "/mcp/conversation",
+    );
+  const firstWrite = await keylessWrite();
+  expect(firstWrite.body.result.isError).not.toBe(true);
+  const repeatedWrite = await keylessWrite();
+  expect(repeatedWrite.body.result.isError).toBe(true);
+  expect(repeatedWrite.body.result.content[0].text).toContain("already ran within 30 seconds");
+
+  // The read above taught the Host this tool, so the next session starts with its fields. A session
+  // may also call writes, which are marked.
   const sessionInit = await s.send(
     supervisedGrant.token,
     "initialize",
@@ -566,7 +591,7 @@ it("scopes the gateway and runs a Hub-managed read tool without asking in every 
   expect(sessionInit.body.result.instructions).toMatch(
     new RegExp(`\n${name}/ look\\(.*\\)=>\\{ok:boolean;`),
   );
-  expect(sessionInit.body.result.instructions).not.toContain("risky");
+  expect(sessionInit.body.result.instructions).toMatch(/ risky\(.*requestId\?\)/);
 
   // Standalone `/mcp/byfuse` route: serves only `byfuse` (`serverInfo.name === "byfuse"`),
   // rejects non-hub grants, and handles discovery, describe, direct calls, and read-only plans.
@@ -582,6 +607,7 @@ it("scopes the gateway and runs a Hub-managed read tool without asking in every 
   expect(byfuseInit.body.result.instructions).toContain("byfuse");
   // The indexed tools come with the connection, so a client can query them without discovery.
   expect(byfuseInit.body.result.instructions).toContain(`${name}/ look`);
+  expect(byfuseInit.body.result.instructions).not.toContain("risky");
   expect(byfuseInit.body.result.instructions).not.toContain("conversation_tools_search");
   const byfuseOnlyList = await s.send(gateway.token, "tools/list", {}, "/mcp/byfuse");
   expect(byfuseOnlyList.body.result.tools).toEqual([byfuseTool]);

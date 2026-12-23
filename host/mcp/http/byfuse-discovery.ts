@@ -21,8 +21,54 @@ type Page = Record<string, unknown> & {
   families?: Record<string, unknown>;
 };
 
-function compactConnection({ id: _id, indexed: _indexed, toolCount, ...entry }: Connection) {
-  return { ...entry, ...(toolCount ? { toolCount } : {}) };
+function compactConnection({
+  id: _id,
+  indexed: _indexed,
+  toolCount,
+  withheldTools,
+  ...entry
+}: Connection) {
+  return {
+    ...entry,
+    ...(toolCount ? { toolCount } : {}),
+    ...(withheldTools ? { withheld: withheldReason(Number(withheldTools)) } : {}),
+  };
+}
+
+const withheldReason = (count: number) =>
+  `The server does not declare ${count} of its tools read-only, so they cannot be called through this read-only access. Tell the user instead of trying another way.`;
+
+type Listed = { name: string; indexed?: boolean; withheldTools?: number };
+
+/** Why a tool is missing, so the caller does not look for a way around it. */
+export function unknownToolMessage(connections: readonly Listed[], server: string) {
+  const withheld = connections.find(({ name }) => name === server)?.withheldTools;
+  return withheld
+    ? `Unknown or unavailable MCP tool. ${withheldReason(withheld)}`
+    : 'Unknown or unavailable MCP tool. Call byfuse({}) or byfuse({"describe":"<server>"}) first.';
+}
+
+/** Whether a search names this server: "Hugging Face models" names `bycoda-huggingface-1a2b3c4d5e6f`. */
+export function namesConnection(query: string, name: string) {
+  const core = name
+    .toLowerCase()
+    .replace(/^bycoda-/, "")
+    .replace(/-[0-9a-f]{12}$/, "")
+    .replace(/[^a-z0-9]/g, "");
+  const words = query.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  return (
+    core.length > 2 &&
+    words.some((word, i) => word === core || word + (words[i + 1] ?? "") === core)
+  );
+}
+
+/** Connections with withheld tools that a search asks for. */
+export function withheldConnections(connections: readonly Listed[], query: string | undefined) {
+  const entries = connections
+    .filter(({ name, withheldTools }) => withheldTools && (!query || namesConnection(query, name)))
+    .slice(0, 10)
+    .map(({ name, withheldTools }) => ({ name, reason: withheldReason(withheldTools!) }));
+  return entries.length ? { withheldConnections: entries } : {};
 }
 
 const isEmpty = (value: unknown) =>

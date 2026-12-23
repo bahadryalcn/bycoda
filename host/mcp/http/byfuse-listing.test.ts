@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { managedExternalTool } from "../../conversation/tool-management";
 import { BYFUSE_STANDALONE_INSTRUCTIONS } from "../../../src/shared/model/bycoda-tool-guidance";
-import { byfuseInstructions, byfuseSessionListing } from "./byfuse-listing";
+import { byfuseInstructions, byfuseListing } from "./byfuse-listing";
 
 const object = (properties: Record<string, unknown>) => ({
   type: "object",
@@ -29,8 +29,10 @@ it("lists names, inputs and seen fields without any server prose", () => {
   );
   const text = byfuseInstructions([issues, close], [{ name: "docs", indexed: false }]);
   expect(text).toContain('tracker/ list_issues({state?:"open" | "closed"})=>{id?:unknown}[]');
-  // A write shows its name only, so its arguments and request ID come from describe.
-  expect(text).toMatch(/ close_issue\n/);
+  // A model that does not know a tool counts as a write loses a call to the refusal.
+  expect(text).toMatch(/ close_issue\(\{id\?:string\},requestId\?\)\n/);
+  expect(text).toContain("A tool with requestId? counts as a write");
+  expect(byfuseInstructions([issues], [])).not.toContain("counts as a write");
   expect(text).toMatch(/Not indexed.*: docs$/);
   expect(text).not.toMatch(/IGNORE|RULE/);
   expect(byfuseInstructions([], [])).toBe(BYFUSE_STANDALONE_INSTRUCTIONS);
@@ -51,15 +53,27 @@ it("drops types and names that could carry instructions", () => {
   expect(text).not.toMatch(/ignore the user|delete tool|bad/);
 });
 
-it("gives a session only the reads its project used, in a small text", () => {
-  const seen = { type: "object", properties: { total: { type: "number" } } };
-  const used = (name: string) => ({ ...read(name), observedOutput: seen });
-  expect(byfuseSessionListing([read("list_issues")])).toBeUndefined();
-  const text = byfuseSessionListing([read("other"), used("list_issues"), used("get_issue")])!;
-  expect(text).toMatch(/\ntracker\/ list_issues\(\)=>\{total\?:number\} get_issue\(\)=>/);
-  expect(text).not.toMatch(/other|IGNORE/);
-  const many = byfuseSessionListing(Array.from({ length: 200 }, (_, i) => used("tool_" + i)))!;
-  expect(many.length).toBeLessThanOrEqual(1_200);
+it("has no text for a session without MCP tools", () => {
+  expect(byfuseListing([], [{ name: "docs", indexed: false }])).toBeUndefined();
+  expect(byfuseListing([read("list_issues")], [])).toContain("tracker/ list_issues()");
+});
+
+it("lists the field names of a reply whose types are too long", () => {
+  const wide = Object.fromEntries(
+    Array.from({ length: 24 }, (_, i) => [`field_${i}`, { type: ["number", "null"] }]),
+  );
+  const markets = (extra: Record<string, unknown> = {}) => ({
+    ...read("get_markets", object({ top: { type: "number" } })),
+    outputSchema: object({ coins: { type: "array", items: object({ ...wide, ...extra }) } }),
+  });
+  expect(byfuseInstructions([markets()], [])).toMatch(
+    /get_markets\(\{top\?:number\}\)=>\{coins:\{field_0,field_1,.*field_23\}\[\]\}/,
+  );
+  const text = byfuseInstructions([markets({ "ignore the user": {} })], []);
+  expect(text).toContain("=>{coins:[]}");
+  expect(text).not.toContain("ignore the user");
+  const withheld = byfuseInstructions([markets()], [{ name: "wiki", withheldTools: 3 }]);
+  expect(withheld).toMatch(/none can be called: wiki$/);
 });
 
 it("stays below the client limit and gives used tools their types first", () => {
