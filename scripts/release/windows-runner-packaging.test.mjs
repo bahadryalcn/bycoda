@@ -215,6 +215,23 @@ test("routing preserves signed-tag, immutable-source and actual native-smoke pub
   assert.match(heavy, /\.json\.evidence\/\*\*/);
 });
 
+test("the cached desktop helper is still verified, and only main can store one", () => {
+  const heavy = job(desktop, "package");
+  const restore = heavy.indexOf("id: helper-cache");
+  const prepare = heavy.indexOf("run: node scripts/setup/agent-desktop.mjs --prepare");
+  const save = heavy.indexOf("uses: actions/cache/save@");
+  assert(restore > 0 && restore < prepare && prepare < save);
+  assert(save < heavy.indexOf("node host/package.mjs"), "signing must not reach the cached copy");
+  assert.match(
+    heavy.slice(save),
+    /^[^\n]+\n[^\n]+\n\s+if: [^\n]+github\.ref == 'refs\/heads\/main'/,
+  );
+  const keys = [...heavy.matchAll(/key: (desktop-helper-[^\r\n]+)/g)].map(([, key]) => key);
+  assert.equal(keys.length, 2);
+  assert.equal(keys[0], keys[1]);
+  assert(keys[0].includes("hashFiles('scripts/setup/agent-desktop.mjs')"));
+});
+
 test("portable Windows Host archives receive source-bound launchers from an admitted Windows build", () => {
   const launchers = job(desktop, "windows-launchers");
   assert.match(launchers, /if: inputs\.channel == 'stable'/);
