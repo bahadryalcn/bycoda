@@ -11,6 +11,14 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
 
 Splitting `GitExecPool` into two concurrent `worker_threads` on Windows caused unrelated long-lived children to inherit stdio pipe handles from simultaneously spawned short-lived children (`CreateProcessW` with `bInheritHandles=TRUE`), hanging `close` until timeout. Keep `GitExecPool` on one worker thread with lane-based capacity isolation instead of spawning child processes concurrently from multiple worker threads in the same Windows process.
 
+## Text that wraps differently on Linux
+
+A scroll test needed paragraphs to take fewer lines in a wider pane. Its text fit
+one line with the Windows fonts, but still wrapped with the wider Linux fallback
+font once the reading column got narrower, so it failed only in CI. Leave a clear
+margin when a check depends on line wrapping, and force `Verdana` locally to
+measure with the Linux widths.
+
 ## Remote capability polling transitions
 
 Subscribing `useEnvironmentCapabilities` or `useDelegatedMessageReceipts` to fire `loadRemoteCapabilities` on every `subscribeBackgroundPollingState` event re-triggered probes whenever a machine went unreachable. Track the previous suspended boolean and probe only on `true -> false` resumption transitions, and keep `remoteHealth` test mocks partial with `importOriginal`.

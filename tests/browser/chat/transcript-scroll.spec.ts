@@ -42,6 +42,9 @@ test("keeps the latest visible until the reader scrolls up", async ({ page }) =>
 
 test("widening the transcript while reading keeps the reader's place", async ({ page }) => {
   await page.goto("/tests/browser/chat/transcript.html");
+  // Small enough that a paragraph wraps in the narrow chat and fits one line in the wide one with
+  // the fonts of every system; the wide Linux fallback font wrapped it in both.
+  await page.addStyleTag({ content: "* { --transcript-text-size: 12px !important; }" });
   // A narrow chat beside an editor; closing the editor doubles its width below.
   await page.evaluate(() => {
     document.getElementById("root")!.style.width = "420px";
