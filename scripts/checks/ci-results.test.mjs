@@ -108,7 +108,7 @@ function passing(full = true, eventName = "push", ref = "") {
 const routineHost = [
   ...[1, 2, 3, 4].map((n) => `ubuntu-latest-${n}-of-4`),
   "macos-15-1-of-1",
-  ...[1, 2, 3].map((n) => `windows-latest-${n}-of-3`),
+  ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `windows-latest-${n}-of-8`),
 ];
 const fullHost = [
   ...[1, 2, 3, 4].map((n) => `ubuntu-latest-${n}-of-4`),
