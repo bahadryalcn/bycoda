@@ -22,7 +22,7 @@ for (const directory of downloads) {
     .map((entry) => entry.name);
   const web = artifacts.includes("web-test-results")
     ? ["web-test-results"]
-    : ["web-test-results-1", "web-test-results-2"];
+    : [1, 2, 3, 4].map((shard) => `web-test-results-${shard}`);
   const groups = {
     web,
     ...Object.fromEntries(

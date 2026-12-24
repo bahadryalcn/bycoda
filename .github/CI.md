@@ -129,9 +129,11 @@ Browser wait for it to succeed. Check requires Changes to pass even if all
 downstream evidence is available. Selected Python and Scripts jobs can still
 report diagnostics when preflight fails after selection.
 
-Web Vitest runs as two jobs. Both must publish exact-source test evidence.
-Shard 1 also runs typechecks, workspace boundaries, invariants, and the
-production web build and mount. The final Check requires its boot receipt.
+Web Vitest runs as four jobs. All must publish exact-source test evidence.
+Each shard also owns one slow static check, so none of them waits for another:
+shard 1 workspace boundaries and the production web build and mount, shard 2
+invariants, shard 3 application and package types, shard 4 the test type
+ratchet. The final Check requires shard 1's boot receipt.
 
 Host Linux runs the complete scope. macOS/Windows run
 `BYCODA_HOST_TEST_SCOPE=integration`: only unchanged, explicitly reviewed portable

@@ -68,14 +68,14 @@ function passing(full = true, eventName = "push", ref = "") {
           result: "success",
           files: [
             ...(contract.requiredFiles ?? []).map((file) => ({ path: file, bytes: 1 })),
-            ...(job === "web" && variant === "linux-1-of-2"
+            ...(job === "web" && variant === "linux-1-of-4"
               ? [{ path: "temp/test-results/web-ci/boot.json", bytes: 1 }]
               : []),
           ],
           ...(job === "web"
             ? {
                 webBoot:
-                  variant === "linux-1-of-2"
+                  variant === "linux-1-of-4"
                     ? {
                         boundary: "native-unavailable",
                         artifactDigest: "a".repeat(64),
@@ -269,19 +269,19 @@ test("the merge queue rejects a selector that marks a required suite irrelevant"
   assert.deepEqual(evaluateResults(input).errors, ["Merge queue requires full coverage: browser"]);
 });
 
-test("the aggregate requires both Web shards and the primary production mount report", () => {
+test("the aggregate requires every Web shard and the primary production mount report", () => {
   const input = passing(true, "pull_request");
   assert.equal(evaluateResults(input).success, true);
   input.evidence = input.evidence.filter(
-    (entry) => entry.job !== "web" || entry.variant !== "linux-2-of-2",
+    (entry) => entry.job !== "web" || entry.variant !== "linux-4-of-4",
   );
   const first = input.evidence.find((entry) => entry.job === "web");
   first.files = first.files.filter((file) => !file.path.endsWith("/boot.json"));
   const result = evaluateResults(input);
-  assert(result.errors.includes("Missing successful evidence: web/linux-2-of-2"));
+  assert(result.errors.includes("Missing successful evidence: web/linux-4-of-4"));
   assert(
     result.errors.includes(
-      "Missing required report: web/linux-1-of-2: temp/test-results/web-ci/boot.json",
+      "Missing required report: web/linux-1-of-4: temp/test-results/web-ci/boot.json",
     ),
   );
 });
@@ -527,7 +527,7 @@ test("web success requires a mounted/reloaded production entry with fresh exact 
     recordEvidence({
       ...identity,
       job: "web",
-      variant: "linux-1-of-2",
+      variant: "linux-1-of-4",
       result: "success",
       root,
       webReceipt: "boot.json",

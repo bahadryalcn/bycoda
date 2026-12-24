@@ -238,14 +238,16 @@ jobs:
           if-no-files-found: warn
 
   web:
-    name: Web (${{ matrix.shard }}/2)
+    name: Web (${{ matrix.shard }}/4)
     needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        # Each shard also owns one slow static check: 1 the production build and
+        # mount, 2 invariants, 3 application types, 4 test-file types.
+        shard: [1, 2, 3, 4]
     env:
       BYCODA_CI_TEST_BALANCE: "1"
     steps:
@@ -260,23 +262,23 @@ jobs:
         run: |
           pnpm run check:packages
       - name: Typecheck the portable workspace package
-        if: matrix.shard == 1
+        if: matrix.shard == 3
         run: pnpm run typecheck:packages
       - name: Check code invariants ratchet
         if: matrix.shard == 2
         run: pnpm run check:invariants
       - name: Typecheck the application
-        if: matrix.shard == 1
+        if: matrix.shard == 3
         run: pnpm exec tsrs --noEmit
       - name: Verify Web test shard coverage
-        if: matrix.shard == 1
-        run: node scripts/checks/check-web-test-shards.mjs 2
+        if: matrix.shard == 3
+        run: node scripts/checks/check-web-test-shards.mjs 4
       - name: Run Web unit test shard
         run: >-
-          pnpm test --shard=${{ matrix.shard }}/2
+          pnpm test --shard=${{ matrix.shard }}/4
           --reporter=default --reporter=json --outputFile.json=temp/test-results/web-ci/results.json
       - run: pnpm run check:types:tests
-        if: matrix.shard == 2
+        if: matrix.shard == 4
       - id: playwright
         name: Read pinned web boot browser version
         if: matrix.shard == 1
@@ -304,7 +306,7 @@ jobs:
       - name: Record web source and result
         if: always()
         run: >-
-          node scripts/checks/ci-results.mjs record --job web --variant linux-${{ matrix.shard }}-of-2
+          node scripts/checks/ci-results.mjs record --job web --variant linux-${{ matrix.shard }}-of-4
           --result ${{ job.status }} --directory temp/test-results/ci-evidence
           --require temp/test-results/web-ci/results.json
           ${{ matrix.shard == 1 && '--web-receipt temp/test-results/web-ci/boot.json' || '' }}
