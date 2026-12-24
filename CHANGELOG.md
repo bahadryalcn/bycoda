@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.91]
+
+### Added
+
+- When you ask a conversation to split work into separate sessions, it can name them, set their reasoning effort, place them in a sidebar folder, wait for them to finish, and receive a one-time notice when each started session completes its first turn.
+- The Host command line can list, start, message, inspect and wait on sessions (`bycoda-host session list|start|send|show|wait`), with `--wait` to print the reply and `--json` for scripts.
+
+### Changed
+
+- Conversations are calmer to read. Replies use a narrower column with slightly larger text on one surface, secondary text has more contrast, tables and code are quieter, and steps show their outcome first. New settings apply where you have not chosen your own; **Settings > Chat** still offers every reading surface and width.
+- When a reply is finished, short progress notes fold into the work line above it. Questions, lists and longer messages stay in the reply. The model name moved from that line to the end of the reply.
+- Sent images and files are arranged by how many there are, and the image viewer steps through all images of a message.
+- Subagent lists show the provider's icon and the model name in every row, also in narrow panes.
+- Reasoning effort is a capsule that fills and changes color with the level, instead of unlabeled bars. Click a level or drag to it; the line above names the level and says what it is for. Modes such as Ultra and Persistent have their own buttons. The model picker, Settings and the quick message window use the same capsule. The quick message window shows models and their settings side by side.
+- The model picker shows the strength and price of each model, lists recent models beside favorites and folds older ones away. Search finds models of every provider at once. The speed setting is named **Speed** everywhere.
+- A stopped reply offers **Continue** next to its status, and the changed files card shows the total with a **Review** button.
+- The voice assistant has one new look in every size: a wave of fine lines that follows the voice, on a calm background with one blue. **Settings > Voice assistant > Call appearance** still offers the orb, the face and the silhouette.
+
+### Fixed
+
+- A conversation that moves to another pane stays at the message you were reading, or at its end while you follow it. Before, it jumped to the first message.
+- Reasoning levels match what each provider offers. Pi and OMP models list only the levels they take, Hermes models have a Reasoning setting, and the Persistent level of Codex has a proper name.
+- Hermes models that run at a faster tier have a Speed setting, and Claude Haiku 4.5 has a switch that turns its thinking off.
+- The account choice stays in the model picker when the selected model has no other settings.
+- In the quick message window you can scroll to all model settings. Before, the reasoning level could stay out of reach below the window.
+- The End key and long arrow-key jumps in long lists always bring the chosen row into view.
+- A task given to a crew no longer stays running with a paused crew when you press Start again, move it in the queue, or edit it while the crew is starting. An edited task starts a new crew with the new text.
+- When a model gives ByFuse a wrong or shortened server name, a tool without its server, or arguments as text, the error names the right server or tool or the needed form. This helps small local models, and Antigravity conversations that run in different projects at the same time.
+- Opening a conversation that was not read recently no longer freezes the Host, and every connected window and phone with it, while its reader process starts.
+- Large session lists and conversations travel compressed to paired phones, so they open faster on mobile data and use less of it.
+
 ## [0.7.90]
 
 ### Added
