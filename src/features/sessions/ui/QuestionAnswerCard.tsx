@@ -3,7 +3,7 @@ import { copyMessage } from "../../../platform/tauri/clipboard";
 import { useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { CopyButton } from "../../../shared/ui/CopyButton";
-import { Check, CornerDownRight, FilePlusCorner, MessageSquare } from "../../../shared/ui/icons";
+import { Check, FilePlusCorner, MessageSquare } from "../../../shared/ui/icons";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import type { Block } from "../model/session";
@@ -58,12 +58,7 @@ export function QuestionAnswerCard({
       aria-label={t("Question and answer")}
       className={`min-w-0 font-sans ${embedded ? "" : "px-4"} pbs-1.5 pbe-5`}
     >
-      <div
-        {...surfaceAttributes(
-          { variant: "card", frame: "card", edge: "all", radius: "card" },
-          "flex min-w-0 max-w-[min(100%,40rem)] flex-col gap-2.5 px-3.5 py-3",
-        )}
-      >
+      <div className="flex min-w-0 max-w-full flex-col gap-1">
         <header className="flex min-w-0 items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-1.5">
             <MessageSquare
@@ -119,27 +114,18 @@ export function QuestionAnswerCard({
             const extra = answers.slice(1).filter(Boolean);
             const showAttachments = index === entries.length - 1 && !!block.attachments?.length;
             return (
-              <div key={index} className={`flex min-w-0 flex-col gap-2 ${index > 0 ? "pt-3" : ""}`}>
+              <div
+                key={index}
+                className={`flex min-w-0 flex-col gap-0.5 ${index > 0 ? "pt-3" : ""}`}
+              >
                 <section aria-label={t("AI question")} className="min-w-0">
                   <Text as="div" size="body" tone="secondary" leading="relaxed" className="min-w-0">
                     <UserMessageMarkdown text={prompt} cwd={cwd} onOpenFile={onOpenFile} />
                   </Text>
                 </section>
-                <section
-                  aria-label={t("Your answer")}
-                  {...surfaceAttributes(
-                    { variant: "inset", frame: "pane", edge: "inline-start", radius: "row" },
-                    "flex min-w-0 items-start gap-2 px-3 py-2",
-                  )}
-                >
-                  <CornerDownRight
-                    aria-hidden="true"
-                    tone="accent"
-                    className="mt-0.5 icon-sm shrink-0"
-                    strokeWidth={1.5}
-                  />
+                <section aria-label={t("Your answer")} className="min-w-0">
                   <div
-                    className="flex min-w-0 flex-1 flex-col gap-1"
+                    className="flex min-w-0 flex-col gap-1"
                     data-selectable-agent-response={block.id}
                   >
                     {primary ? (

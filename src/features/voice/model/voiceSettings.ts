@@ -18,6 +18,12 @@ import {
 } from "./voiceReplyPolicy";
 
 export type VoiceVisual = "mark" | "wave" | "dots" | "orb";
+/**
+ * What the call screen shows: the wave of lines, the particle orb, the orb that becomes a face
+ * while the assistant speaks, or a turning silhouette.
+ */
+export const VOICE_CALL_VISUALS = ["wave", "orb", "face", "silhouette"] as const;
+export type VoiceCallVisual = (typeof VOICE_CALL_VISUALS)[number];
 /** Who runs the conversation: local recognition + the session's provider, or a
  * cloud speech-to-speech model signed in through Grok Build or Codex. */
 export type VoiceMode = "local" | "grok" | "openai";
@@ -75,8 +81,8 @@ export type VoiceSettings = {
   allowBargeIn?: boolean;
   /** Opt-in: drop hesitations ("eee", "um") from the owner's recognized speech. */
   removeFillers?: boolean;
-  /** The call orb becomes a face while the assistant speaks. Missing means on. */
-  speakingFace?: boolean | "silhouette";
+  /** Missing means the wave. */
+  callVisual?: VoiceCallVisual;
   /** Opt-in: speak when the owner returns, then listen for a bounded window. Off by default. */
   returnCall?: boolean;
   /** Opt-in: a local listener opens Talk after the wake phrase; the sleep phrase closes it. */
@@ -296,8 +302,9 @@ export function normalizeVoiceSettings(value: VoiceSettings): VoiceSettings {
       : {}),
     ...(typeof value?.allowBargeIn === "boolean" ? { allowBargeIn: value.allowBargeIn } : {}),
     ...(value?.removeFillers === true ? { removeFillers: true } : {}),
-    ...(value?.speakingFace === false || value?.speakingFace === "silhouette"
-      ? { speakingFace: value.speakingFace }
+    ...(value?.callVisual !== "wave" &&
+    VOICE_CALL_VISUALS.includes(value?.callVisual as VoiceCallVisual)
+      ? { callVisual: value.callVisual }
       : {}),
     ...(value?.returnCall === true ? { returnCall: true } : {}),
     ...(value?.wakeEnabled === true ? { wakeEnabled: true } : {}),

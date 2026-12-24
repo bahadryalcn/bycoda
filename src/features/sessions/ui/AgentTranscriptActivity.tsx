@@ -23,6 +23,9 @@ import {
   ChatRun,
   ChatTool,
   ChatFailed,
+  Check,
+  Square,
+  X,
   Eye,
   Search,
   Terminal,
@@ -312,7 +315,7 @@ function ActivityPhaseGroup({
     const block = group[0];
     const turn = active ? nextArrivals.turns.get(block.id) : undefined;
     const render = (virtual?: TranscriptVirtualElement) => (
-      <PhaseStep virtual={virtual} live={active} turn={turn}>
+      <PhaseStep virtual={virtual} turn={turn}>
         {group.length > 1 ? (
           <SubagentStack
             blocks={group}
@@ -609,19 +612,16 @@ function createStepWaitGate(waitMs: number) {
 }
 
 /**
- * One step on a phase's rail. A step that lands while you watch makes room
- * first — what is below glides down, the rail runs into the gap and branches
- * off — and only then does the row fade in. One that lands behind others
+ * One step of a phase. A step that lands while you watch makes room first
+ * (what is below glides down) and only then does the row fade in. One that lands behind others
  * stays out of the layout until its turn. The grid and clipping that does
  * that come off once the row has settled, so nothing inside stays clipped.
  */
 function PhaseStep({
-  live,
   turn: arrival,
   children,
   virtual,
 }: {
-  live: boolean;
   /** Set only on the render a step arrives in; later renders drop it. */
   turn?: StepTurn;
   children: ReactNode;
@@ -643,7 +643,6 @@ function PhaseStep({
       {...virtual}
       className="zen-phase-step"
       style={turn ? ({ "--step-ms": `${Math.round(turn.pace)}ms` } as CSSProperties) : undefined}
-      data-live={live || undefined}
       data-waiting={stage === "waiting" || undefined}
       data-entering={stage === "entering" || undefined}
       onAnimationEnd={(e) => {
@@ -851,6 +850,7 @@ function ActivityInterjectionRow({ block }: { block: Block }) {
     <Disclosure
       variant="step"
       chevron="end"
+      className="transcript-step"
       open={open}
       onOpenChange={setOpen}
       summaryLabel={
@@ -859,7 +859,7 @@ function ActivityInterjectionRow({ block }: { block: Block }) {
       summary={label}
     >
       {open ? (
-        <div className="min-w-0 pb-2">
+        <div className="min-w-0 px-2 pb-2">
           <pre className={INTERJECTION_BODY}>{block.text}</pre>
         </div>
       ) : null}
@@ -887,7 +887,9 @@ export function ActivityThinkingRow({
 }) {
   const t = useT();
   const [open, setOpen] = useRetainedDisclosure<boolean>(`ActivityThinkingRow:${block.id}`, false);
-  const text = open ? t("Thinking…") : proseSummary(block.text) || t("Thinking…");
+  // A finished thought is past: only reasoning still streaming in reads as thinking.
+  const idle = block.streaming ? t("Thinking…") : t("Thought");
+  const text = open ? idle : proseSummary(block.text) || idle;
   // While reasoning streams in, the line itself carries the shared sweep. Brain, as on the
   // turn's activity line, so thinking wears one mark wherever it shows.
   const icon = bare ? null : (
@@ -924,6 +926,7 @@ export function ActivityThinkingRow({
     <Disclosure
       variant="step"
       chevron="end"
+      className="transcript-step"
       open={open}
       onOpenChange={setOpen}
       summaryLabel={open ? t("Hide thinking") : t("Show thinking: {p0}", { p0: text })}
@@ -935,7 +938,7 @@ export function ActivityThinkingRow({
       }
     >
       {open ? (
-        <div className={`min-w-0 pb-2 ${bare ? "" : "ps-5"}`}>
+        <div className={`min-w-0 pe-2 pb-2 ${bare ? "ps-2" : "transcript-step-body"}`}>
           <AgentMarkdown
             className="agent-reasoning"
             text={block.text}
@@ -990,6 +993,7 @@ function ActivityNoteRow({
     <Disclosure
       variant="step"
       chevron="end"
+      className="transcript-step"
       open={open}
       onOpenChange={setOpen}
       summaryLabel={open ? t("Hide the full note") : t("Agent said: {p0}", { p0: text })}
@@ -1003,7 +1007,7 @@ function ActivityNoteRow({
       }
     >
       {open ? (
-        <div className="min-w-0 pb-2">
+        <div className="min-w-0 transcript-step-body pe-2 pb-2">
           <AgentMarkdown text={block.text} cwd={cwd} onOpenFile={onOpenFile} />
         </div>
       ) : null}
@@ -1011,21 +1015,26 @@ function ActivityNoteRow({
   );
 }
 
-/** The verb of a file or search call, translated through literal keys. */
-function toolActionText(translate: ReturnType<typeof useT>, action: string): string {
+/** The verb of a file or search call: present while it runs, past once it is done. */
+function toolActionText(
+  translate: ReturnType<typeof useT>,
+  action: string,
+  working: boolean,
+): string {
   switch (action) {
     case "Read":
-      return translate("Read");
+      // "Read" itself names an access mode elsewhere, which other languages word differently.
+      return working ? translate("Reading") : translate("Read (done)");
     case "Find":
-      return translate("Find");
+      return working ? translate("Searching") : translate("Searched");
     case "Skill":
       return translate("Skill");
     case "List":
-      return translate("List");
+      return working ? translate("Listing") : translate("Listed");
     case "Edit":
-      return translate("Edit");
+      return working ? translate("Editing") : translate("Edited");
     case "Write":
-      return translate("Write");
+      return working ? translate("Editing") : translate("Wrote");
     default:
       return action;
   }
@@ -1137,7 +1146,6 @@ function ActivityToolRow({
       preview={block.tool?.preview}
       cwd={cwd}
       chip={bare}
-      failed={state === "rejected"}
       status={state}
       working={live && state === "pending" && !pending}
       onOpenFile={onOpenFile}
@@ -1151,10 +1159,16 @@ function ActivityToolRow({
       {wait ? (
         <WaitProviders runIds={wait.runIds} bare={bare} />
       ) : bare ? null : (
-        <ActivityToolIcon block={block} label={label} state={state} />
+        <ActivityToolIcon
+          block={block}
+          label={label}
+          state={state}
+          stopped={isStoppedBlock(block)}
+          waiting={pending}
+        />
       )}
       {summary}
-      {pending ? null : <ToolCallStatusIcon state={state} stopped={isStoppedBlock(block)} />}
+      {pending ? null : <ToolCallResult state={state} stopped={isStoppedBlock(block)} />}
       {hasResult && block.tool?.preview?.kind === "write" && !errorDetail ? (
         editCounts ? (
           <DiffStat
@@ -1196,7 +1210,7 @@ function ActivityToolRow({
           summary={rowContent}
         >
           {bodyMounted ? (
-            <div className={`min-w-0 pt-1 pb-2 ${bare ? "" : "ps-6"}`}>
+            <div className={`min-w-0 pt-1 pb-2 pe-2 ${bare ? "ps-2" : "transcript-step-body"}`}>
               {wait ? (
                 <WaitDetails block={block} seconds={wait.timeoutSeconds} />
               ) : (
@@ -1213,10 +1227,14 @@ function ActivityToolRow({
           summary={rowContent}
         />
       )}
-      {pending ? <ApprovalControls block={block} onApproval={onApproval} /> : null}
+      {pending ? (
+        <div className="px-2">
+          <ApprovalControls block={block} onApproval={onApproval} />
+        </div>
+      ) : null}
       {errorDetail && !errorOpen ? (
         <p
-          className={`m-0 line-clamp-2 min-w-0 break-words pt-0.5 pb-1.5 text-ui-caption text-(--ui-tone-danger-fg) ${bare ? "px-2" : "ps-6 pe-2"}`}
+          className={`m-0 line-clamp-2 min-w-0 break-words pb-1.5 font-mono text-ui-caption text-(--transcript-ink-chrome) ${bare ? "px-2" : "transcript-step-body pe-2"}`}
         >
           {errorSummaryLine(errorDetail)}
         </p>
@@ -1282,25 +1300,21 @@ function BycodaCallRow({
           {verb}
         </WorkingIndicator>
       ) : (
-        <span
-          className={`shrink-0 font-sans text-ui-body ${state === "rejected" ? "text-(--ui-tone-danger-fg)" : "text-(--transcript-ink-chrome)"}`}
-        >
+        <span className="shrink-0 font-sans text-ui-body text-(--transcript-ink-chrome)">
           {verb}
         </span>
       )}
-      <span
-        className={`flex min-w-0 max-w-full items-center gap-1 font-mono text-ui-secondary ${state === "rejected" ? "text-(--ui-tone-danger-fg)" : "text-(--transcript-ink-chrome)"}`}
-      >
+      <span className="flex min-w-0 flex-1 items-center gap-1 font-mono text-ui-secondary text-(--transcript-tool-ink)">
         <BycodaMark className="size-3.5" />
         <OverflowTooltip label={command}>
           <span className="min-w-0 truncate">{command}</span>
         </OverflowTooltip>
       </span>
-      <ToolCallStatusIcon state={state} stopped={isStoppedBlock(block)} />
+      <ToolCallResult state={state} stopped={isStoppedBlock(block)} />
     </span>
   );
   return (
-    <div data-bycoda-tool-call={call.action} className="min-w-0">
+    <div data-bycoda-tool-call={call.action} className="transcript-tool-row min-w-0">
       {hasResult ? (
         <Disclosure
           variant="step"
@@ -1331,7 +1345,7 @@ function BycodaCallRow({
           summary={summary}
         >
           {bodyMounted ? (
-            <div className="min-w-0 pt-1 pb-2">
+            <div className="min-w-0 px-2 pt-1 pb-2">
               <ToolInspectionPanel block={block} active={errorOpen} />
             </div>
           ) : null}
@@ -1340,11 +1354,15 @@ function BycodaCallRow({
         <Disclosure variant="step" collapsible={false} summary={summary} />
       )}
       {hasError && block.tool?.detail?.trim() ? (
-        <p className="m-0 line-clamp-2 min-w-0 break-words px-2 pt-0.5 pb-1.5 text-ui-caption text-(--ui-tone-danger-fg)">
+        <p className="m-0 line-clamp-2 min-w-0 break-words px-2 pb-1.5 font-mono text-ui-caption text-(--transcript-ink-chrome)">
           {errorSummaryLine(block.tool.detail)}
         </p>
       ) : null}
-      <ApprovalControls block={block} onApproval={onApproval} />
+      {pendingApproval ? (
+        <div className="px-2">
+          <ApprovalControls block={block} onApproval={onApproval} />
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -1406,21 +1424,34 @@ function WaitDetails({ block, seconds }: { block: Block; seconds?: number }) {
   );
 }
 
+/** A step's lead mark: how it ended once it is over, what it is while it runs or waits. */
 function ActivityToolIcon({
   block,
   label,
   state,
+  stopped,
+  waiting,
 }: {
   block: Block;
   label: string;
   state: ToolCallState;
+  stopped: boolean;
+  /** Waits on the reader's approval, so it has no outcome yet. */
+  waiting: boolean;
 }) {
   useLocale();
   const preview = block.tool?.preview;
   const kind = block.tool?.kind?.toLowerCase();
-  const toneClass =
-    state === "rejected" ? "text-(--ui-tone-danger-fg)" : "text-(--transcript-ink-chrome)";
-  const props = { className: `icon-sm shrink-0 ${toneClass}`, strokeWidth: 1.5 };
+  const props = {
+    className: "icon-sm shrink-0 text-(--transcript-ink-chrome)",
+    strokeWidth: 1.5,
+  };
+  if (!waiting) {
+    if (state === "rejected")
+      return <X {...props} className="icon-sm shrink-0 text-(--ui-tone-danger-fg)" />;
+    if (stopped) return <Square {...props} />;
+    if (state === "accepted") return <Check {...props} />;
+  }
   if (preview?.kind === "write" || isEditTool(kind, label, preview)) {
     return <ChatEdit {...props} />;
   }
@@ -1443,25 +1474,23 @@ function ActivityToolIcon({
   return <Wrench {...props} />;
 }
 
-/** Failure stays marked. Running and success do not get a trailing icon. */
-function ToolCallStatusIcon({
-  state,
-  stopped = false,
-}: {
-  state: ToolCallState;
-  stopped?: boolean;
-}) {
+/** How a call ended, in a word at the row's end. Running and success add nothing. */
+function ToolCallResult({ state, stopped = false }: { state: ToolCallState; stopped?: boolean }) {
   const t = useT();
   // A call cut short on purpose settles as accepted, so mark it instead of reading as done.
   if (stopped && state !== "rejected") {
     return (
       <span className="shrink-0 font-sans text-ui-caption text-(--transcript-ink-chrome)">
-        {t("Stopped")}
+        {t("Stopped by you")}
       </span>
     );
   }
   if (state === "rejected") {
-    return <ChatFailed className="icon-sm shrink-0 text-(--ui-tone-danger-fg)" />;
+    return (
+      <span className="shrink-0 font-sans text-ui-caption text-(--ui-tone-danger-fg)">
+        {t("Failed")}
+      </span>
+    );
   }
   return null;
 }
@@ -1540,18 +1569,12 @@ export function ToolCall({
   );
 }
 
-/** An MCP tool call: the tool in the chrome ink, its server a step back in the tool ink. */
-function McpCallText({
-  call,
-  failed = false,
-}: {
-  call: { tool: string; server: string };
-  failed?: boolean;
-}) {
+/** An MCP tool call: the tool in the value ink, its server a step back in the chrome ink. */
+function McpCallText({ call }: { call: { tool: string; server: string } }) {
   return (
     <>
-      <span className={failed ? undefined : "text-(--transcript-ink-chrome)"}>{call.tool}</span>{" "}
-      <span className={failed ? undefined : "text-(--transcript-tool-ink)"}>{call.server}</span>
+      <span className="text-(--transcript-tool-ink)">{call.tool}</span>{" "}
+      <span className="text-(--transcript-ink-chrome)">{call.server}</span>
     </>
   );
 }
@@ -1565,7 +1588,6 @@ function ToolCallSummary({
   onOpenDiff,
   interactive = true,
   chip = false,
-  failed = false,
   status = "accepted",
   working = false,
 }: {
@@ -1578,7 +1600,6 @@ function ToolCallSummary({
   interactive?: boolean;
   /** Sets the file off in a chip, for rows that lean on a rail for structure. */
   chip?: boolean;
-  failed?: boolean;
   status?: ToolCallState;
   /** The call is running in the live turn: its words carry the shared sweep. */
   working?: boolean;
@@ -1598,7 +1619,7 @@ function ToolCallSummary({
         <WorkingIndicator className="min-w-0 flex-1" text={{ size: "body" }} truncate glyph={false}>
           {action && target ? (
             <>
-              {toolActionText(t, action)}{" "}
+              {toolActionText(t, action, true)}{" "}
               <span className="font-mono text-ui-secondary">{target}</span>
             </>
           ) : (
@@ -1618,17 +1639,11 @@ function ToolCallSummary({
   }
   if (!action || !target) {
     const summary = mcp ? (
-      <span
-        className={`min-w-0 flex-1 truncate font-sans ${failed ? "text-(--ui-tone-danger-fg)" : ""}`}
-      >
-        <McpCallText call={mcp} failed={failed} />
+      <span className="min-w-0 flex-1 truncate font-sans">
+        <McpCallText call={mcp} />
       </span>
     ) : (
-      <span
-        className={`min-w-0 flex-1 truncate font-mono text-ui-secondary ${
-          failed ? "text-(--ui-tone-danger-fg)" : "text-(--transcript-tool-ink)"
-        }`}
-      >
+      <span className="min-w-0 flex-1 truncate font-mono text-ui-secondary text-(--transcript-tool-ink)">
         {label}
       </span>
     );
@@ -1642,19 +1657,18 @@ function ToolCallSummary({
     preview?.kind === "write" &&
     previewMatchesFile &&
     (preview.contentOnly || preview.lines?.some((line) => line.kind !== "context"));
-  // A settled step is quiet: action and value rest in the tool ink, the same ink a running
-  // line rests in under its sweep, and come up to the body ink while the row is hovered or focused.
-  const toolTone = failed ? "text-(--ui-tone-danger-fg)" : "text-(--transcript-tool-ink)";
+  // The verb is chrome; the file, query or command it acted on is what a reader scans for.
+  const toolTone = "text-(--transcript-tool-ink)";
 
   return (
     <span className="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-ui-secondary">
       {working ? (
         <WorkingIndicator className="shrink-0 font-sans" text={{ size: "body" }} glyph={false}>
-          {toolActionText(t, action)}
+          {toolActionText(t, action, true)}
         </WorkingIndicator>
       ) : (
-        <span className={`shrink-0 font-sans text-ui-body ${toolTone}`}>
-          {toolActionText(t, action)}
+        <span className="shrink-0 font-sans text-ui-body text-(--transcript-ink-chrome)">
+          {toolActionText(t, action, false)}
         </span>
       )}
       {isFile ? (
@@ -1678,7 +1692,6 @@ function ToolCallSummary({
             size="xs"
             controlHeight="content"
             padding={{ inline: "xs", block: "none" }}
-            tone={failed ? "danger" : undefined}
             className="-ms-1 w-auto min-w-0 max-w-full text-start"
             variant="item"
             type="button"
@@ -1769,7 +1782,15 @@ function ConnectedApprovalControls({
   const detail = approvalDetail(block);
   const mcp = mcpToolDisplay(detail);
   return (
-    <Surface ref={cardRef} as="div" variant="inset" padding="sm" className="mt-1.5 min-w-0">
+    <Surface
+      ref={cardRef}
+      as="div"
+      variant="card"
+      frame="card"
+      radius="card"
+      padding="sm"
+      className="mt-1.5 min-w-0"
+    >
       <ApprovalRequest
         title={mcp ? t("Allow {p0}?", { p0: mcp.tool }) : approvalTitle(block, t)}
         path={context.session.cwd}
@@ -1859,9 +1880,8 @@ export function HandoffDivider({
       : HARNESS_TITLE[meta.to];
 
   return (
-    <div className={`${gutter}py-5`}>
-      <div className="flex items-center gap-3">
-        <div className="min-w-4 flex-1 border-t border-(--transcript-inset-border)" />
+    <div className={`${gutter}py-2`}>
+      <div className="flex items-center justify-center">
         <div
           role={terminal ? "status" : "separator"}
           aria-label={
@@ -1891,7 +1911,6 @@ export function HandoffDivider({
             </>
           )}
         </div>
-        <div className="min-w-4 flex-1 border-t border-(--transcript-inset-border)" />
       </div>
     </div>
   );
@@ -1956,7 +1975,7 @@ export function InterjectionDivider({
         aria-label={t("Interjection: {p0}", { p0: label })}
         {...surfaceAttributes(
           { variant: "card", frame: "card", radius: "card" },
-          "min-w-0 border-s-2 border-s-(--ui-tone-warning-fg) px-3 py-2.5",
+          "min-w-0 px-3 py-2.5",
         )}
       >
         <div className="flex items-center gap-2 font-sans text-ui-caption text-(--transcript-ink-chrome)">

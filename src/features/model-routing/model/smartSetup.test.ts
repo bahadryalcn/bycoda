@@ -682,9 +682,9 @@ it("deduplicates effort-suffixed Antigravity models, respects Personal/Work/Shar
               name: "Gemini 4 Neon (High)",
             },
             {
-              id: "antigravity:gemini-4-hydrogen",
+              id: "antigravity:gemini-4-flash",
               harness: "antigravity",
-              name: "Gemini 4 Hydrogen",
+              name: "Gemini 4 Flash",
             },
             { id: "disabled", harness: "antigravity", name: "Disabled Model" },
           ]
@@ -698,7 +698,7 @@ it("deduplicates effort-suffixed Antigravity models, respects Personal/Work/Shar
   const found = setupCandidates(antigravitySource);
   expect(found.map((c) => c.target.model)).toEqual([
     "antigravity:gemini-4-neon",
-    "antigravity:gemini-4-hydrogen",
+    "antigravity:gemini-4-flash",
   ]);
   expect(found[0]?.account?.kind).toBe("personal");
   expect(found[0]?.target.providerAccountId).toBeUndefined();
@@ -728,6 +728,6 @@ it("deduplicates effort-suffixed Antigravity models, respects Personal/Work/Shar
   const next = applySmartSetup(base, found, plan, antigravitySource);
   expect(next.routing.entries.map((entry) => entry.model)).toEqual([
     "antigravity:gemini-4-neon",
-    "antigravity:gemini-4-hydrogen",
+    "antigravity:gemini-4-flash",
   ]);
 });

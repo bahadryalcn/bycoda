@@ -1,4 +1,3 @@
-import { Divider } from "../../../shared/ui/Divider";
 import { Text } from "../../../shared/ui/Text";
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
@@ -25,7 +24,7 @@ const MAX_EARLIER = 3;
 
 /**
  * Provider, account and model switches with no message between them, as one
- * divider row: the earlier states, an arrow, and the state now. The row reads
+ * centred line: the earlier states, an arrow, and the state now. The row reads
  * as one sentence to assistive tech.
  */
 export function ModelSwitchRow({ meta, embedded = false }: Props) {
@@ -46,11 +45,10 @@ export function ModelSwitchRow({ meta, embedded = false }: Props) {
 
   return (
     <div
-      className={`@container/switch min-w-0 py-3 font-sans ${embedded ? "" : "px-4"}`}
+      className={`@container/switch min-w-0 py-2 font-sans ${embedded ? "" : "px-4"}`}
       data-model-switch
     >
-      <div className="flex items-center gap-3">
-        <Divider decorative className="min-w-4 flex-1 self-center" />
+      <div className="flex items-center justify-center">
         <Text
           as="div"
           role="note"
@@ -83,7 +81,6 @@ export function ModelSwitchRow({ meta, embedded = false }: Props) {
           <SwitchState state={to} current effort={effort} />
           <StepNote step={to} note={note} />
         </Text>
-        <Divider decorative className="min-w-4 flex-1 self-center" />
       </div>
     </div>
   );

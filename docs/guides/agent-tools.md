@@ -429,7 +429,7 @@ For uncertain operations the assistant checks the original result before retryin
 
 A coding conversation can use **sessions.projects.list** to find visible,
 unlocked projects on the same Host. Pass a returned project ID to
-**sessions.list** or **sessions.read** to see its conversations. Other projects
+**sessions.list**, **sessions.read** or **sessions.wait** to follow its conversations. Other projects
 require a connected desktop and can become unavailable when you lock or hide them.
 
 Use **sessions.message** with the target conversation's ID to pass on a finding
@@ -440,14 +440,20 @@ as the other conversation has no more access and no other folders than the sende
 has more, or the text starts with a command, the app asks you. The message shows who wrote it,
 and the receiving agent is told that you did not. No reply is returned to the sender.
 
-A coding conversation can also start a new one with **sessions.start** to hand out
-independent work. Omit the project ID to start in the current project. The
-new conversation uses the starter's provider and model by default, never has more
-access than the starter, follows the project's workspace policy and appears in the sidebar
-like any other. Its first message names the conversation that started it. The starter can
-pick another provider and model from the ones you have enabled. The sidebar row and the
-conversation header show who started it, and the sender's transcript shows where each message
-went; both open the other conversation.
+A coding conversation can also start new conversations with **sessions.start** to split up
+independent work. You can ask, for example: "Split this work into separate sessions, keep
+them in one folder called Payment refactor, and tell me when all are done." The starter can
+set a title, reasoning effort and sidebar folder, pick another enabled provider and model,
+wait for up to 16 sessions with **sessions.wait**, or ask the Host for one completion notice
+when a started session finishes its first turn.
+
+Omit the project ID to start in the current project. Each new session starts without this
+chat's history, never has more access than the one that started it, and shares the checkout
+unless the project uses separate workspaces. It uses the starter's provider and model by
+default and appears in the sidebar like any other conversation. Its first message names the
+conversation that started it. The sidebar row and the conversation header show who started
+it, and the sender's transcript shows where each message went; both open the other
+conversation.
 
 **sessions.cancel** stops another conversation's exact running turn and requires your in-app
 approval; the agent first reads **sessions.configuration** for the run ID. A project-scoped
@@ -599,15 +605,15 @@ member when a Host provider works, and for Antigravity members through Nano Bana
 When Work concurrency is one, an active Work turn cannot start a delegated child while it holds the only slot. The child returns a failed result immediately; the caller can do the work itself or the owner can increase Work concurrency. An advisor requested after the parent turn has retired can still run.
 
 **Settings > Accounts and defaults > Defaults** holds provider, model, effort,
-permissions, auto-compact and Fast or Service tier choices for new conversations. Service
-tier lists every tier any of the provider's models offers, such as Codex Standard, Fast
-and Ultrafast. Fast is **Standard** or **Fast**. Every speed choice carries the same icon
+permissions, auto-compact and Speed choices for new conversations. Speed
+lists every tier any of the provider's models offers, such as Codex Standard, Fast
+and Ultrafast. Every speed choice carries the same icon
 wherever it appears (Settings, the model panel, the composer and mobile): footprints for
 Standard, a bolt for Fast, a rocket for Ultrafast and a turtle for Flex. Auto-compact is **On (Default)** or **Off**,
 with a window slider while it is on where the provider supports it. The slider reads
 **Default** while the provider decides the window; the row's reset returns to it. **Helpers and delegation** on the same page sets the
 advisor, image models, subagents and subagent max effort, in that order. Effort and
-Subagent max effort use the same stepped scale with an **Automatic** switch; choosing a
+Subagent max effort use the same effort capsule with an **Automatic** switch; choosing a
 level turns Automatic off. The advisor is a switch with its model beside it while it is
 on; a project follows the level above until it saves its own value, and the row's reset
 returns it.
@@ -687,7 +693,7 @@ provider (or use the arrow keys on the rail) to switch, so a drifting pointer
 never clears your search. Escape closes and returns
 focus to the composer or model button. Tab / Shift+Tab move through the provider
 rail, search, model actions and settings; arrow keys move within provider tabs,
-Settings/Agents tabs, effort bars and Automatic/Custom/Off. Custom opens a searchable
+Settings/Agents tabs, effort levels and Automatic/Custom/Off. Custom opens a searchable
 picker; Enter toggles its active choice, Done returns to the setting, and chip
 remove buttons and Add are reachable with Tab. It lists providers on the left, the
 provider's models in the middle and the selected model's options on the right, with

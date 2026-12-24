@@ -99,6 +99,7 @@ it("attributes synchronous spawn time to its tick even when a worse stall was ra
       recentStalls: 1,
       rpcCompleted: 0,
       syncSpawnMs: 503,
+      spawnedBy: expect.any(String),
     });
     spawn(600);
     spawn(520);
@@ -106,6 +107,38 @@ it("attributes synchronous spawn time to its tick even when a worse stall was ra
     expect(log.warn).toHaveBeenCalledTimes(1);
     expect(watch.takeStallPeak()).toEqual({ stallMaxMs: 1247, syncSpawnMs: 1120 });
     expect(watch.takeStallPeak()).toEqual({ stallMaxMs: 0 });
+  } finally {
+    watch.stop();
+  }
+});
+
+it("names the functions that started the slowest process, without its program or paths", async () => {
+  const { log, watch, tick, advance } = fixture();
+  const start = (ms: number) => {
+    const process = { spawnfile: "C:\\\\private\\\\tool.exe" };
+    channel("tracing:child_process.spawn:start").publish({ process });
+    advance(ms);
+    channel("tracing:child_process.spawn:end").publish({ process });
+  };
+  function startQuickProbe() {
+    start(20);
+  }
+  function startSlowHelper() {
+    start(600);
+  }
+  function openConversation() {
+    startSlowHelper();
+  }
+  try {
+    openConversation();
+    startQuickProbe();
+    await tick();
+    const [, fields] = log.warn.mock.calls[0] as [string, { spawnedBy: string }];
+    expect(fields.spawnedBy).toContain("startSlowHelper < openConversation");
+    expect(fields.spawnedBy).not.toMatch(/private|tool\.exe|[\\/]/);
+    // The next stall has no process start of its own.
+    await tick(11_000);
+    expect(log.warn.mock.calls.at(-1)![1]).not.toHaveProperty("spawnedBy");
   } finally {
     watch.stop();
   }

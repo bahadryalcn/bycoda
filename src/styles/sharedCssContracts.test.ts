@@ -25,13 +25,15 @@ it("truncates the drag badge subject on one line", () => {
   expect(css.match(/^\.pointer-drop-hint \{/gm)).toHaveLength(1);
 });
 
-it("keeps the selected sub-tab and effort bars visible in forced-colors", () => {
+it("keeps the selected sub-tab and effort tile visible in forced-colors", () => {
   const subTabs = read("src/shared/ui/SubTabs.module.css");
   expect(subTabs).toMatch(
     /@media \(forced-colors: active\)[\s\S]*aria-selected="true"[\s\S]*Highlight/,
   );
   const effort = read("src/shared/ui/EffortScale.module.css");
-  expect(effort).toMatch(/@media \(forced-colors: active\)[\s\S]*\.fill[\s\S]*CanvasText/);
+  expect(effort).toMatch(
+    /@media \(forced-colors: active\)[\s\S]*aria-checked="true"[\s\S]*Highlight/,
+  );
 });
 
 it("does not select settings rows through ids", () => {

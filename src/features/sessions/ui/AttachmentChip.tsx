@@ -17,6 +17,7 @@ import {
   formatAttachmentSize,
   isPastedTextAttachment,
 } from "../model/attachmentPresentation";
+import { AttachmentGalleryLightbox } from "./AttachmentGalleryLightbox";
 import { AttachmentIdentity } from "./AttachmentIdentity";
 import styles from "./AttachmentChip.module.css";
 import type { Attachment } from "../model/session";
@@ -44,6 +45,12 @@ type Props = {
   onInsertToken?: () => void;
   /** Sent user transcript image presentation; unset keeps compact composer chips. */
   transcriptImage?: "single" | "gallery";
+  /** Opens the message's gallery at this image instead of the chip's own viewer. */
+  onOpenImage?: () => void;
+  /** Images this last tile stands for, itself included; shown as "+N" over it. */
+  moreImages?: number;
+  /** A line of a file list instead of a card. */
+  fileRow?: boolean;
 };
 
 const knownImageDimensions = new Map<string, { width: number; height: number }>();
@@ -111,6 +118,9 @@ export function AttachmentChip({
   token,
   onInsertToken,
   transcriptImage,
+  onOpenImage,
+  moreImages,
+  fileRow = false,
 }: Props) {
   const t = useT();
   const presentation = attachmentPresentation(attachment);
@@ -278,10 +288,14 @@ export function AttachmentChip({
         {...contextMenu.trigger}
         {...actionContentScopeAttributes()}
         {...surfaceAttributes(
-          transcriptImageCard
-            ? { variant: "card", frame: "card", radius: "card" }
-            : { radius: pastedText ? "popup" : "card", variant: "attachment" },
-          `group ${styles.card} ${image ? styles.image : styles.file} ${draftFile ? styles.draftFile : ""}`,
+          transcriptImage === "gallery" && image
+            ? { variant: "inset" }
+            : transcriptImageCard
+              ? { variant: "card", frame: "card", radius: "card" }
+              : fileRow
+                ? { radius: "row" }
+                : { radius: pastedText ? "popup" : "card", variant: "attachment" },
+          `group ${styles.card} ${image ? styles.image : styles.file} ${draftFile ? styles.draftFile : ""} ${fileRow ? styles.fileRow : ""}`,
         )}
       >
         {image ? (
@@ -295,20 +309,36 @@ export function AttachmentChip({
               layout="media"
               iconOnly
               stretch
-              label={t("Open {p0} full screen", { p0: attachment.name })}
+              label={
+                moreImages
+                  ? t("{p0} more", { p0: moreImages })
+                  : t("Open {p0} full screen", { p0: attachment.name })
+              }
               variant="ghost"
               type="button"
-              tooltip={imageDetails}
+              tooltip={moreImages ? undefined : imageDetails}
               disabled={loading}
               loading={loading}
               aria-busy={loading}
               aria-haspopup="dialog"
               onClick={(event) => {
                 event.stopPropagation();
-                void show();
+                if (onOpenImage) onOpenImage();
+                else void show();
               }}
               className={styles.thumbnail}
             >
+              {moreImages ? (
+                <Text
+                  aria-hidden
+                  size="title"
+                  weight="medium"
+                  tone="primary"
+                  className="absolute inset-0 z-1 grid place-items-center"
+                >
+                  +{moreImages}
+                </Text>
+              ) : null}
               {imageSize ? (
                 <span className="flex size-full min-h-0 flex-col">
                   <span className="grid min-h-0 flex-1 place-items-center overflow-clip">
@@ -325,6 +355,8 @@ export function AttachmentChip({
                     {imageSize}
                   </Text>
                 </span>
+              ) : moreImages ? (
+                <span className="flex size-full opacity-30">{imageContent}</span>
               ) : (
                 imageContent
               )}
@@ -371,7 +403,7 @@ export function AttachmentChip({
             )}
           </>
         )}
-        {(!draft && ((token && onInsertToken) || saveCopy.canSave)) || onRemove ? (
+        {(!draft && !moreImages && ((token && onInsertToken) || saveCopy.canSave)) || onRemove ? (
           <div
             {...motionAttributes({ transition: "opacity" })}
             {...actionContentAttributes(
@@ -499,6 +531,57 @@ export function AttachmentChip({
   );
 }
 
+/** Tiles of a sent image mosaic; the rest open in the viewer from the last one. */
+const MAX_IMAGE_TILES = 6;
+/** From this many files on, a message lists them in one card. */
+const FILE_LIST_FROM = 4;
+const FILE_LIST_ROWS = 3;
+
+/** Four or more sent files: their count and size, the first rows, and the rest on demand. */
+function UserAttachmentFileList({
+  items,
+}: {
+  items: { file: Attachment; token: string | undefined }[];
+}) {
+  const t = useT();
+  const [expanded, setExpanded] = useState(false);
+  const visible = expanded ? items : items.slice(0, FILE_LIST_ROWS);
+  const size = formatAttachmentSize(items.reduce((sum, { file }) => sum + (file.size || 0), 0));
+  return (
+    <div
+      data-user-attachment-files="list"
+      {...surfaceAttributes({ frame: "card", edge: "all", radius: "card" }, styles.fileList)}
+    >
+      <Text as="div" size="caption" tone="secondary" className="px-2 py-1">
+        {[t("{p0} files", { p0: items.length }), size].filter(Boolean).join(" · ")}
+      </Text>
+      {visible.map(({ file, token }) => (
+        <AttachmentChip key={file.id} attachment={file} token={token} fileRow />
+      ))}
+      <Button
+        variant="item"
+        size="sm"
+        fullWidth
+        type="button"
+        padding={{ inline: "sm" }}
+        aria-expanded={expanded}
+        onClick={() => setExpanded((open) => !open)}
+        className="text-start"
+      >
+        {expanded
+          ? t("Show less")
+          : items.length - FILE_LIST_ROWS === 1
+            ? t("Show {p0} more file", { p0: 1 })
+            : t("Show {p0} more files", { p0: items.length - FILE_LIST_ROWS })}
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * What a sent message carries, laid out by how much there is: one image at its own shape, several
+ * as one mosaic of at most six tiles, up to three files as small cards and more as one list.
+ */
 export function UserAttachmentItems({
   files,
   tokens,
@@ -514,33 +597,49 @@ export function UserAttachmentItems({
   const fileItems = items.filter(({ file }) => !isTranscriptImageAttachment(file));
   const imageItems = items.filter(({ file }) => isTranscriptImageAttachment(file));
   const imageMode = imageItems.length === 1 ? "single" : "gallery";
+  const [opened, setOpened] = useState<number | null>(null);
+  const images = imageItems.map(({ file }) => file);
+  const tiles = imageItems.slice(0, MAX_IMAGE_TILES);
 
   return (
     <>
-      {fileItems.length ? (
-        <div
-          data-user-attachment-files=""
-          className="flex min-w-0 max-w-full flex-wrap justify-end gap-1.5"
-        >
-          {fileItems.map(({ file, token }) => (
-            <AttachmentChip key={file.id} attachment={file} token={token} />
-          ))}
-        </div>
-      ) : null}
       {imageItems.length ? (
         <div
           data-user-attachment-images={imageMode}
-          data-image-count={imageItems.length === 2 ? "2" : undefined}
+          data-image-count={imageMode === "gallery" ? tiles.length : undefined}
         >
-          {imageItems.map(({ file, token }) => (
+          {tiles.map(({ file, token }, index) => (
             <AttachmentChip
               key={file.id}
               attachment={file}
               token={token}
               transcriptImage={imageMode}
+              onOpenImage={imageMode === "gallery" ? () => setOpened(index) : undefined}
+              moreImages={
+                index === MAX_IMAGE_TILES - 1 && images.length > MAX_IMAGE_TILES
+                  ? images.length - index
+                  : undefined
+              }
             />
           ))}
         </div>
+      ) : null}
+      {fileItems.length >= FILE_LIST_FROM ? (
+        <UserAttachmentFileList items={fileItems} />
+      ) : fileItems.length ? (
+        <div data-user-attachment-files="">
+          {fileItems.map(({ file, token }) => (
+            <AttachmentChip key={file.id} attachment={file} token={token} />
+          ))}
+        </div>
+      ) : null}
+      {opened !== null && images[opened] ? (
+        <AttachmentGalleryLightbox
+          images={images}
+          index={opened}
+          onNavigate={setOpened}
+          onClose={() => setOpened(null)}
+        />
       ) : null}
     </>
   );

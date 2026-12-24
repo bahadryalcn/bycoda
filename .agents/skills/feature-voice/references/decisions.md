@@ -145,3 +145,42 @@ Source references identify the original card's provenance; they are not acceptan
   before releasing the next utterance. This replaces the recent-frame heuristic for
   Grok in D4. Late tool outcomes follow the same call across reconnects as context
   and never cause speech or another tool call by themselves.
+
+- 2026-12-24, owner request for every voice companion size (translated):
+
+  > Look at all the voice assistant screens, small, large, in the window and on top of
+  > the app, and bring them to one shared design. Give them a nicer, modern, stylish look.
+
+  Consequence: panel, full screen, compact pill and floating window share one header,
+  visual, control order and state colour. Change a shared part once in `ui/companion/`,
+  never in one size only.
+
+- 2026-12-24, owner request for the mobile call (translated):
+
+  > Fix the mobile side completely too, it looks entirely different there. It has to be
+  > fast and needs a better UI. I need to switch between earpiece and loudspeaker, and I
+  > want to keep talking when I put the app in the background.
+
+  Consequence: the mobile call follows the desktop's order (state in words, orb, one bar
+  of controls) and state colours. A started call keeps running in the background and
+  behind the app lock, and reconnects there. The voice level never renders React.
+
+- 2026-12-24, owner note on both redesigns (translated):
+
+  > It could look more professional and corporate, yet impressive, on both mobile and desktop.
+
+  Consequence: the call visual is one wave of fine lines instead of a particle orb, on a
+  neutral background. One blue covers every working state, red a failure and grey a quiet
+  call; shape and words tell listening, thinking and speaking apart. This replaces the
+  green reply colour and the coloured stage light. Only the open microphone is a filled
+  button; ending the call is a quiet red. `ui/companion/voiceWave.ts` and the mobile
+  `assistant-voice-wave.ts` keep the same shapes.
+
+- 2026-12-24, owner choice after seeing the wave (translated):
+
+  > Make this the default as an option. On the phone it is the only option; on desktop the
+  > previous ones can stay.
+
+  Consequence: `callVisual` picks the desktop call visual: wave (default), orb, face or
+  silhouette. The phone has the wave only and no setting. Every visual shares the state
+  colours and `ui/companion/voiceCallMotion.ts`.

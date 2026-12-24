@@ -7,7 +7,9 @@ import type {
 import { Button } from "../../../../shared/ui/Button";
 import { DropdownMenu, type DropdownMenuAction } from "../../../../shared/ui/DropdownMenu";
 import { LiveText } from "../../../../shared/ui/LiveText";
+import { effortDescription } from "../../../../shared/ui/effortDescription";
 import { Trash2, X } from "../../../../shared/ui/icons";
+import { catalogText } from "../../../sessions/public/catalogText";
 import { effortChoices } from "./orderBulk";
 
 function PickMenu({
@@ -85,7 +87,12 @@ export function OrderSelectionBar({
         label={t("Set effort…")}
         disabled={!efforts.length}
         disabledReason={t("The selected models have no effort setting.")}
-        items={efforts.map(({ value, label }) => ({ kind: "item", id: value, label }))}
+        items={efforts.map(({ value, label }) => ({
+          kind: "item",
+          id: value,
+          label: catalogText(t, label),
+          description: effortDescription(t, value),
+        }))}
         onPick={onEffort}
       />
       <PickMenu

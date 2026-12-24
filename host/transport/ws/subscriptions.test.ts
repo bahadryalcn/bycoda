@@ -70,6 +70,63 @@ async function expectSnapshots(events: SubscriptionEvent[], count: number) {
   await vi.waitFor(() => expect(snapshots(events)).toHaveLength(count));
 }
 
+it("reads a fresh snapshot when the transfer of the retained one is gone", async () => {
+  const held = new Set<string>();
+  let reads = 0;
+  const load = vi.fn(async () => {
+    const transferId = `transfer-${++reads}`;
+    held.add(transferId);
+    return { revision: 1, data: { $bulk: { transferId } } };
+  });
+  const { hub } = fixture({ load, renewTransfer: (id) => held.has(id) });
+  const transfer = (event: SubscriptionEvent) =>
+    (event.params as { data?: { $bulk: { transferId: string } } }).data?.$bulk.transferId;
+  const first = client("first");
+  subscribe(hub, first.owner, "list", target);
+  await expectSnapshots(first.events, 1);
+  hub.detach("first");
+
+  // The transfer still exists: the retained snapshot is sent again without a new read.
+  const second = client("second");
+  subscribe(hub, second.owner, "list", target);
+  await expectSnapshots(second.events, 1);
+  expect(transfer(snapshots(second.events)[0]!)).toBe("transfer-1");
+  expect(load).toHaveBeenCalledTimes(1);
+  hub.detach("second");
+
+  // Evicted or expired: its address would fail on every reopen until the target changed.
+  held.clear();
+  const third = client("third");
+  subscribe(hub, third.owner, "list", target);
+  await expectSnapshots(third.events, 1);
+  expect(transfer(snapshots(third.events)[0]!)).toBe("transfer-2");
+});
+
+it("resyncs a resuming consumer whose missed snapshot can no longer be downloaded", async () => {
+  let transferId = "transfer-1";
+  let live = "transfer-1";
+  const load = vi.fn(async () => ({ revision: 1, data: { $bulk: { transferId } } }));
+  const { hub } = fixture({ load, renewTransfer: (id) => id === live });
+  const first = client("first");
+  subscribe(hub, first.owner, "list", target);
+  await expectSnapshots(first.events, 1);
+  const seen = cursor(first.events[0]!);
+  hub.detach("first");
+  const other = client("other");
+  subscribe(hub, other.owner, "list", target);
+  await expectSnapshots(other.events, 1);
+  transferId = "transfer-2";
+  hub.invalidate();
+  await expectSnapshots(other.events, 2);
+  live = "none";
+  const resumed = client("resumed");
+  const opened = hub.open(resumed.owner, { subscriptionId: "list", target, cursor: seen });
+  opened.activate();
+  await vi.waitFor(() =>
+    expect(resumed.events.map((event) => event.params.kind)).toEqual(["resync-required"]),
+  );
+});
+
 it("pushes video until four unacknowledged chunks, then resumes from the last media cursor", async () => {
   const load = vi.fn(async (_target, _principal, _signal, context: HostStreamLoadContext) => ({
     revision: (context.revision ?? 0) + 10,

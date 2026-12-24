@@ -184,7 +184,7 @@ export function QuickModelSelector({
   return (
     <section
       aria-label={t("Model selector")}
-      className="flex min-h-0 flex-col"
+      className="flex min-h-0 flex-col overflow-y-auto overscroll-none"
       onKeyDown={(event) => {
         if (event.key === "Escape" && !isImeComposition(event.nativeEvent)) {
           event.preventDefault();
@@ -193,40 +193,48 @@ export function QuickModelSelector({
         }
       }}
     >
-      <ModelExtrasPanel
-        compact
-        harness={model.harness}
-        model={model.id}
-        accountId={accountId}
-        values={values}
-        onSettingsChange={onSettingsChange}
-      />
-      <Button variant="ghost" size="sm" onClick={resetSettings}>
-        <RotateCcw className="icon-md" />
-        {t("Reset to saved defaults")}
+      <Button
+        ref={modelRowRef}
+        variant="item"
+        fullWidth
+        expanded={showModels}
+        aria-label={t("Model")}
+        className="shrink-0"
+        onClick={() => {
+          setTab(model.harness);
+          setQuery("");
+          setActiveChoice(null);
+          setShowModels((value) => !value);
+        }}
+      >
+        <span>{t("Model")}</span>
+        <Text size="inherit" tone="inherit" truncate className="ms-auto">
+          {model.name}
+        </Text>
       </Button>
       {showModels ? (
-        <>
-          <Tabs value={visibleTab} onValueChange={selectTab} fill panels="none">
-            <TabList label={t("Providers")} className="shrink-0">
-              {tabs.map((id) => {
-                const title = id === "favorites" ? t("Favorites") : HARNESS_TITLE[id];
-                return (
-                  <Tab key={id} value={id} aria-label={title}>
-                    {id === "favorites" ? (
-                      <Star
-                        className="icon-md"
-                        fill={visibleTab === id ? "currentColor" : "none"}
-                      />
-                    ) : (
-                      <HarnessIcon harness={id} className="icon-md" />
-                    )}
-                  </Tab>
-                );
-              })}
-            </TabList>
-          </Tabs>
-          <div className="flex min-h-0">
+        <Tabs value={visibleTab} onValueChange={selectTab} fill panels="none">
+          <TabList label={t("Providers")} className="shrink-0">
+            {tabs.map((id) => {
+              const title = id === "favorites" ? t("Favorites") : HARNESS_TITLE[id];
+              return (
+                <Tab key={id} value={id} aria-label={title}>
+                  {id === "favorites" ? (
+                    <Star className="icon-md" fill={visibleTab === id ? "currentColor" : "none"} />
+                  ) : (
+                    <HarnessIcon harness={id} className="icon-md" />
+                  )}
+                </Tab>
+              );
+            })}
+          </TabList>
+        </Tabs>
+      ) : null}
+      {/* Side by side, so a model and its effort are each one press away without scrolling. The
+          whole selector still scrolls inside the capped window when the settings are taller. */}
+      <div className="flex shrink-0 flex-wrap items-start">
+        {showModels ? (
+          <div className="flex h-72 min-w-64 flex-1">
             <div className="flex min-h-0 min-w-0 flex-1 flex-col">
               <PopoverSearchHeader
                 {...list.searchProps}
@@ -256,7 +264,7 @@ export function QuickModelSelector({
               ) : null}
               {catalogLoading ? (
                 // The provider's catalog is still arriving: model-shaped rows hold the list's size.
-                <div className="h-60 min-h-0 overflow-hidden px-2 py-1">
+                <div className="min-h-0 flex-1 overflow-hidden px-2 py-1">
                   <SkeletonList
                     rows={6}
                     lines={1}
@@ -270,7 +278,7 @@ export function QuickModelSelector({
                   label={t("Models")}
                   controller={list}
                   query={query}
-                  className="h-60 min-h-0 overflow-y-auto overscroll-none"
+                  className="min-h-0 flex-1 overflow-y-auto overscroll-none"
                   emptyLabel={query ? t("No matches") : t("No favorite models")}
                   renderOptionActions={(option) => {
                     const item = models.find((item) => modelRowKey(item) === option.value)!;
@@ -299,26 +307,22 @@ export function QuickModelSelector({
               )}
             </div>
           </div>
-        </>
-      ) : null}
-      <Button
-        ref={modelRowRef}
-        variant="item"
-        fullWidth
-        expanded={showModels}
-        aria-label={t("Model")}
-        onClick={() => {
-          setTab(model.harness);
-          setQuery("");
-          setActiveChoice(null);
-          setShowModels((value) => !value);
-        }}
-      >
-        <span>{t("Model")}</span>
-        <Text size="inherit" tone="inherit" truncate className="ms-auto">
-          {model.name}
-        </Text>
-      </Button>
+        ) : null}
+        <div className="flex min-w-72 flex-1 flex-col">
+          <ModelExtrasPanel
+            compact
+            harness={model.harness}
+            model={model.id}
+            accountId={accountId}
+            values={values}
+            onSettingsChange={onSettingsChange}
+          />
+          <Button variant="ghost" size="sm" onClick={resetSettings}>
+            <RotateCcw className="icon-md" />
+            {t("Reset to saved defaults")}
+          </Button>
+        </div>
+      </div>
     </section>
   );
 }

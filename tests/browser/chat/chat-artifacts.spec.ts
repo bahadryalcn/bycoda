@@ -329,7 +329,9 @@ for (const { theme, width } of [...themeByWidth([800, 1280]), ...themeByWidth([8
       });
 
     await failure.click();
-    await expect(card).toHaveAttribute("data-surface-tone", "danger");
+    // Red stays on the step's mark and result; its output is a quiet inset.
+    await expect(card).toBeVisible();
+    await expect(card).not.toHaveAttribute("data-surface-tone", "danger");
     const output = card.locator("pre");
     await expect(output).toHaveText("Command result 1: readable-output-marker");
     const actions = card.getByRole("toolbar", { name: "Output actions" });
@@ -685,7 +687,9 @@ test("chat messages, attachment references and running work keep a readable hier
   const group = page.locator(".transcript-activity-group").last();
   const dock = page.getByRole("region", { name: "Turn activity", exact: true });
   await expect(bubble).toBeVisible();
-  await expect(turn.locator('[data-attachment-chip="image"]')).toHaveCount(7);
+  // Seven images keep six tiles; the last one stands for two.
+  await expect(turn.locator('[data-attachment-chip="image"]')).toHaveCount(6);
+  await expect(turn.getByRole("button", { name: "2 more", exact: true })).toBeVisible();
   await expect(page.locator(".agent-transcript")).not.toContainText(/working for/i);
   for (const theme of ["dark", "light"]) {
     await page.evaluate(
@@ -703,7 +707,7 @@ test("chat messages, attachment references and running work keep a readable hier
         .locator('[data-attachment-chip="image"]')
         .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().top));
       // The thumbnails wrap into rows instead of scrolling sideways; every card stays inside the rail.
-      expect(thumbnailTops.length).toBe(7);
+      expect(new Set(thumbnailTops.map(Math.round)).size).toBe(2);
       expect(await rail.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
       const card = rail.locator('[data-attachment-chip="image"]').first();
       // Compact image cards contain only a thumbnail. File identity remains on
@@ -716,12 +720,11 @@ test("chat messages, attachment references and running work keep a readable hier
       await page.mouse.move(0, 0);
       const cardBox = (await card.boundingBox())!;
       expect(cardBox.width).toBeGreaterThanOrEqual(108);
-      expect(cardBox.width / cardBox.height).toBeCloseTo(16 / 10, 1);
-      // clientHeight is integer-rounded while responsive grid tile heights can be fractional.
-      expect((await image.boundingBox())!.height).toBeCloseTo(
-        await card.evaluate((node) => node.clientHeight),
-        0,
-      );
+      expect(cardBox.height).toBeGreaterThanOrEqual(80);
+      // clientHeight is integer-rounded while responsive grid tile heights can be fractional, so
+      // a tile that ends on half a pixel differs by exactly 0.5.
+      const cardHeight = await card.evaluate((node) => node.clientHeight);
+      expect(Math.abs((await image.boundingBox())!.height - cardHeight)).toBeLessThanOrEqual(0.5);
       const railContent = await rail.evaluate((node) => {
         const style = getComputedStyle(node);
         return {
@@ -795,7 +798,7 @@ test("chat messages, attachment references and running work keep a readable hier
     }),
   ).toEqual({ inside: true, oneLine: true, ellipsis: true });
   const lastImage = turn.getByRole("button", {
-    name: "Open screenshot-7.png full screen",
+    name: "2 more",
     exact: true,
   });
   await lastImage.focus();

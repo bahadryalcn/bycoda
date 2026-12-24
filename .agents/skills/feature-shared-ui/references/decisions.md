@@ -169,7 +169,7 @@ The selected tool always shows the gliding plate across its whole segment.
 Follow-up, 2026-11-15, source: owner chat:
 
 Recorded decision: hairlines (pane and card borders, settings row dividers) stay faint
-(about 8-10% ink); the default chat width stays 56rem.
+(about 8-10% ink). The default chat width is recorded in the feature-sessions-sidebar decisions.
 
 ## Shell and workbench: owner reference conversation
 
@@ -318,3 +318,28 @@ Owner decision, 2026-12-11, source: owner UI review:
 Recorded decision: row-level `Saving…` indicators must render inline beside the toggle or control inside the row's control slot rather than inserting a second line below the row that shifts surrounding rows downward.
 
 Rule text: `.agents/skills/feature-shared-ui/references/decisions.md`, `src/features/group-lock/ui/GroupLockSettings.tsx`
+
+## Effort is a capsule that fills, changes color and can be dragged
+
+Owner decision, 2026-12-24, after rejecting plain bars, two versions of tiles and an open list:
+
+> böyle liste seçim istemiyorum görünüm ilr yapalım eskisi gibi ama daha iyi birşeyler
+
+> daha kolay olmalı tek seferde yapabilseler tek tuşla daha güzel olur
+
+> bunları slider gibi kaydırabilecekmiyim? dolan kapsül olsun rengide ona göre değişsin bence gradient filanda olabilir animasyonlu filan
+
+(translated: "I do not want a list choice like this; make it visual, like the old one but better",
+"it should be easier; it would be nicer if they could do it in one go, with one press" and "will I
+be able to slide these like a slider? Let it be the filling capsule, its color changing with it; I
+think it could have a gradient, animated and so on")
+
+Recorded decision: effort uses `EffortScale` (desktop) and `LevelCapsule` (phone app) in every
+place that offers it. One press or one drag chooses, and a drag stores one value when it ends. The
+fill is a gradient whose color belongs to the level (`effortHeat`), so High looks the same on every
+model. Modes such as Persistent and Ultra are separate buttons, never the top of the scale. The
+light on the fill moves only while the control is in use and respects reduced motion. Do not bring
+back a list, tiles or a menu. Every level and speed shown must be one the selected model really
+offers.
+
+Rule text: `src/shared/ui/EffortScale.tsx`, `docs/guides/models.md`

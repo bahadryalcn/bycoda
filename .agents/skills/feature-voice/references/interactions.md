@@ -39,7 +39,7 @@ and call. An error shows its sentence directly. Failed work never merges into ot
 newer entries never push failures out.
 
 Compact/full/floating controls retain Stop work, speaker mute, microphone and Finish,
-with turn-ending choice in the expanded dock (compact and floating menus only add Finish turn). Disconnect, speaker mute, silence and Stop work differ.
+with turn-ending choice in the expanded dock (compact menus add speaker mute and, in manual mode, Finish turn). Disconnect, speaker mute, silence and Stop work differ.
 Speaker mute cancels/prevents output-only briefings without replay. Opt-in Push to Talk
 needs live connection/paused mic: hold captures, release submits then pauses; Escape/blur
 cancel. Runtime end preserves pending transcripts.

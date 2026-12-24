@@ -193,6 +193,12 @@ const optionByText = (scope: Element, role: string, text: string) =>
     (item) => item.textContent?.trim() === text,
   )!;
 
+/** A model row by its name, whatever strength and price it also shows. */
+const optionByName = (name: string) =>
+  [...listbox().querySelectorAll<HTMLButtonElement>('[role="option"]')].find((item) =>
+    item.textContent?.trim().startsWith(name),
+  );
+
 const columnLabels = () =>
   [...container.querySelectorAll<HTMLElement>("[data-model-settings] [data-setting-id]")].map(
     (block) =>
@@ -514,11 +520,7 @@ describe("model panel", () => {
     expect(grokTab.className).not.toContain("transition");
     await movePointer(grokTab);
     expect(grokTab.getAttribute("aria-selected")).toBe("true");
-    expect(
-      [...listbox().querySelectorAll('[role="option"]')].some(
-        (option) => option.textContent === "Grok 4.6",
-      ),
-    ).toBe(true);
+    expect(optionByName("Grok 4.6")).toBeDefined();
     const selectedRow = listbox().querySelector(
       '[role="option"][aria-selected="true"]',
     )!.parentElement!;
@@ -588,7 +590,7 @@ describe("model panel", () => {
       container.querySelector<HTMLInputElement>('input[aria-label="Search models"]')!,
       "OpenAI",
     );
-    expect(groups()).toEqual(["OpenAI"]);
+    expect(groups()).toEqual(["OpenCode · OpenAI"]);
     expect(listbox().querySelectorAll('[role="option"]')).toHaveLength(2);
   });
 
@@ -621,7 +623,7 @@ describe("model panel", () => {
     );
     await render({ harness: "cursor", model: "cursor:auto" });
     await openPanel();
-    await click(providerTab("Favorites"));
+    await click(providerTab("Favorites and recent"));
     expect(
       [...listbox().querySelectorAll('[role="option"]')].map((option) =>
         option.getAttribute("aria-label"),
@@ -866,7 +868,7 @@ describe("model panel settings column", () => {
     const rail = providerTab("Cursor");
     await act(async () => rail.focus());
     await key(rail, "Home");
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("Favorites");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Favorites and recent");
     expect(help()).not.toContain("How long the model thinks");
   });
 
@@ -875,7 +877,7 @@ describe("model panel settings column", () => {
     const tabs = [...container.querySelectorAll('[data-model-settings] [role="tab"]')];
     expect(tabs.map((tab) => tab.textContent)).toEqual(["Settings", "Agents"]);
     // Reasoning leads; a dependent setting follows its parent.
-    expect(columnLabels()).toEqual(["Reasoning", "Fast", "Auto-compact", "Auto-compact window"]);
+    expect(columnLabels()).toEqual(["Reasoning", "Speed", "Auto-compact", "Auto-compact window"]);
     await click(tabs[1]);
     expect(columnLabels()).toEqual(["Advisor", "Image models", "Subagents", "Subagent max effort"]);
     const rows = [...container.querySelectorAll("[data-model-settings] [data-setting-id]")];
@@ -886,10 +888,11 @@ describe("model panel settings column", () => {
   it("chooses Standard or Fast and shows Fast in the trigger", async () => {
     const onSettingsChange = vi.fn();
     await openOrdered({}, onSettingsChange);
-    const field = selectTrigger(await settingBlock("fast"));
-    expect(field.textContent).toBe("Standard");
-    const choices = await openSelect(field);
+    const block = await settingBlock("fast");
+    const choices = [...block.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
     expect(choices.map((node) => node.textContent)).toEqual(["Standard", "Fast"]);
+    // Only a speed that trades something says what it costs.
+    expect(block.textContent).not.toContain("Normal speed and usage");
     const [standard, fast] = choices;
     // Every tier carries its own icon, so the rows line up and read apart.
     expect(
@@ -897,7 +900,7 @@ describe("model panel settings column", () => {
         node.querySelector("[data-speed-tier]")?.getAttribute("data-speed-tier"),
       ),
     ).toEqual(["standard", "fast"]);
-    expect(standard!.getAttribute("aria-selected")).toBe("true");
+    expect(standard!.getAttribute("aria-checked")).toBe("true");
     await click(fast!);
     expect(onSettingsChange).toHaveBeenCalledWith({ fast: "true" });
     expect(panel()).not.toBeNull();
@@ -1031,13 +1034,13 @@ describe("model panel settings column", () => {
     expect(change).toHaveBeenLastCalledWith("250000");
   });
 
-  it("marks the selected reasoning level and names it above the bars", async () => {
+  it("marks the selected reasoning level and says what it does", async () => {
     await openOrdered({ effort: "high" });
     const block = await settingBlock("effort");
     const checked = block.querySelectorAll('[role="radio"][aria-checked="true"]');
     expect(checked).toHaveLength(1);
     expect(checked[0].getAttribute("aria-label")).toBe("high");
-    expect(block.firstElementChild?.textContent).toContain("high");
+    expect(checked[0].textContent).toContain("For hard problems");
   });
 
   it("offers only the effort levels the subagent models support behind an Automatic switch", async () => {
@@ -1046,7 +1049,7 @@ describe("model panel settings column", () => {
     let block = await settingBlock("crossSubagentMaxEffort");
     expect(
       [...block.querySelectorAll('[role="radio"]')].map((el) => el.getAttribute("aria-label")),
-    ).toEqual(["Low", "Medium", "High", "Xhigh"]);
+    ).toEqual(["Low", "Medium", "High", "Extra High"]);
     const automatic = () => block.querySelector<HTMLButtonElement>('[role="switch"]')!;
     expect(automatic().getAttribute("aria-checked")).toBe("false");
     await click(automatic());
@@ -1064,7 +1067,7 @@ describe("model panel settings column", () => {
     // Leaving Automatic starts in the middle of the offered ceilings.
     await click(automatic());
     expect(change).toHaveBeenLastCalledWith({ crossSubagentMaxEffort: "medium" });
-    // A bar while Automatic is on sets that ceiling directly.
+    // A tile while Automatic is on sets that ceiling directly.
     await click(block.querySelectorAll<HTMLButtonElement>('[role="radio"]')[3]);
     expect(change).toHaveBeenLastCalledWith({ crossSubagentMaxEffort: "xhigh" });
   });
@@ -1075,7 +1078,7 @@ describe("model panel settings column", () => {
     expect(help()).not.toContain("Help");
     await act(async () => {
       container
-        .querySelector('[data-setting-id="fast"] button[aria-haspopup="listbox"]')!
+        .querySelector('[data-setting-id="fast"] [role="radio"]')!
         .dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
     });
     expect(help()).toContain("Same model, faster output");
@@ -1321,11 +1324,9 @@ describe("model panel accounts", () => {
     addClaudeAccounts(["work"]);
     const onChange = vi.fn();
     await openClaude(onChange);
-    expect(
-      [...listbox().querySelectorAll('[role="option"]')].map((option) =>
-        option.textContent?.trim(),
-      ),
-    ).toEqual(["Opus 5.5", "Sonnet 5"]);
+    expect(listbox().querySelectorAll('[role="option"]')).toHaveLength(2);
+    expect(optionByName("Opus 5.5")).toBeDefined();
+    expect(optionByName("Sonnet 5")).toBeDefined();
     expect(accountList()).toBeNull();
     await click(accountMenu()!);
     const radios = accountRows();

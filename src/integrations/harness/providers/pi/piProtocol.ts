@@ -8,6 +8,7 @@ import {
 } from "../../../../features/sessions/model/attachmentPrompt";
 import type { AgentModel, ModelSetting } from "../../../../features/sessions/model/models";
 import { isTaskListToolName } from "../../../../features/sessions/model/taskList";
+import { effortLabel } from "../../../../shared/model/host-contracts/delegation";
 import type { PiFlavor } from "./piFlavor";
 import { createPreviewFromTool, titleFromToolInput } from "../../core/preview";
 import { streamTextDelta } from "../../core/streamText";
@@ -819,7 +820,7 @@ export function modelsFromRpcData(flavor: PiFlavor, data: unknown): AgentModel[]
     const name = stringField(model, "name") || modelId;
     const contextWindow = numberField(model, "contextWindow");
     const settings = [
-      thinkingSetting(model.reasoning === true),
+      thinkingSetting(supportedThinkingLevels(flavor, model)),
       flavor.id === "omp" ? fastModeSetting() : undefined,
     ].filter((setting): setting is ModelSetting => setting != null);
     models.push({
@@ -834,17 +835,35 @@ export function modelsFromRpcData(flavor: PiFlavor, data: unknown): AgentModel[]
   return models.sort((left, right) => left.name.localeCompare(right.name));
 }
 
-export function thinkingSetting(reasoning: boolean): ModelSetting | undefined {
-  if (!reasoning) return undefined;
+/**
+ * The levels this model takes. OMP lists them on the model; Pi lists only exceptions: a level
+ * mapped to null is unavailable, and Extra High and Max need an entry of their own.
+ */
+function supportedThinkingLevels(
+  flavor: PiFlavor,
+  model: Record<string, unknown>,
+): readonly PiThinkingLevel[] {
+  if (model.reasoning !== true) return [];
+  if (flavor.id === "omp") {
+    const efforts = asRecord(model.thinking)?.efforts;
+    if (!Array.isArray(efforts)) return PI_THINKING_LEVELS;
+    return PI_THINKING_LEVELS.filter((level) => level === "off" || efforts.includes(level));
+  }
+  const map = asRecord(model.thinkingLevelMap);
+  return PI_THINKING_LEVELS.filter((level) => {
+    if (map?.[level] === null) return false;
+    return (level !== "xhigh" && level !== "max") || map?.[level] !== undefined;
+  });
+}
+
+function thinkingSetting(levels: readonly PiThinkingLevel[]): ModelSetting | undefined {
+  if (levels.length === 0) return undefined;
   return {
     id: "thinking",
     label: "Thinking",
     kind: "select",
-    value: "medium",
-    options: PI_THINKING_LEVELS.map((value) => ({
-      value,
-      label: thinkingLabel(value),
-    })),
+    value: levels.includes("medium") ? "medium" : levels[levels.length - 1]!,
+    options: levels.map((value) => ({ value, label: effortLabel(value) })),
   };
 }
 
@@ -864,12 +883,6 @@ export function fastModeSetting(): ModelSetting {
 
 export function isPiThinkingLevel(value: string | undefined): value is PiThinkingLevel {
   return !!value && (PI_THINKING_LEVELS as readonly string[]).includes(value);
-}
-
-function thinkingLabel(level: PiThinkingLevel): string {
-  if (level === "xhigh") return "Extra High";
-  if (level === "off") return "Off";
-  return level.slice(0, 1).toUpperCase() + level.slice(1);
 }
 
 function assistantMessageUsage(rec: Record<string, unknown>): Record<string, unknown> | null {

@@ -5,7 +5,8 @@ import {
   type PromptContentBlock,
 } from "../../../../features/sessions/model/attachmentPrompt";
 import { humanizeModelId } from "../../../../shared/model/modelNameFromId";
-import type { AgentModel } from "../../../../features/sessions/model/models";
+import { effortLabel } from "../../../../shared/model/host-contracts/delegation";
+import type { AgentModel, ModelSetting } from "../../../../features/sessions/model/models";
 import type { Attachment, RuntimeMode } from "../../../../features/sessions/model/session";
 
 export type HermesBackgroundDispatch = {
@@ -124,6 +125,69 @@ export function hermesBackgroundDispatch(params: unknown): HermesBackgroundDispa
   return null;
 }
 
+/**
+ * The session's reasoning selector. Hermes offers the same levels for every model and reports the
+ * one in force; `configId` is what `session/set_config_option` takes.
+ */
+export function hermesEffort(
+  result: unknown,
+): { configId: string; setting: ModelSetting } | undefined {
+  const options = asRecord(result)?.configOptions;
+  if (!Array.isArray(options)) return undefined;
+  const option = options.map(asRecord).find((item) => item?.category === "thought_level");
+  const configId = option?.id;
+  if (typeof configId !== "string" || !Array.isArray(option?.options)) return undefined;
+  const values = option.options.flatMap((item) => {
+    const value = asRecord(item)?.value;
+    return typeof value === "string" && value ? [value] : [];
+  });
+  if (values.length < 2) return undefined;
+  const current = String(option.currentValue ?? "");
+  return {
+    configId,
+    setting: {
+      id: "effort",
+      label: "Reasoning",
+      kind: "select",
+      value: values.includes(current) ? current : values[0]!,
+      options: values.map((value) => ({ value, label: effortLabel(value) })),
+    },
+  };
+}
+
+/** Hermes calls the everyday speed "normal"; every provider's setting stores it as "default". */
+const HERMES_STANDARD_TIER = "normal";
+
+/** The `session/set_config_option` parameters that select a stored service tier. */
+export function hermesTierOption(tier: string): { configId: string; value: string } {
+  return { configId: "service_tier", value: tier === "default" ? HERMES_STANDARD_TIER : tier };
+}
+
+/** The speeds Hermes offers for the session's current model; most models have none. */
+export function hermesTier(result: unknown): ModelSetting | undefined {
+  const raw = asRecord(result)?.configOptions;
+  if (!Array.isArray(raw)) return undefined;
+  const option = raw.map(asRecord).find((item) => item?.id === "service_tier");
+  if (!Array.isArray(option?.options)) return undefined;
+  const stored = (value: string) => (value === HERMES_STANDARD_TIER ? "default" : value);
+  const options = option.options.flatMap((item) => {
+    const row = asRecord(item);
+    const value = row?.value;
+    if (typeof value !== "string" || !value) return [];
+    const label = typeof row?.name === "string" && row.name ? row.name : value;
+    return [{ value: stored(value), label: stored(value) === "default" ? "Standard" : label }];
+  });
+  if (options.length < 2 || !options.some((item) => item.value === "default")) return undefined;
+  const current = stored(String(option.currentValue ?? ""));
+  return {
+    id: "serviceTier",
+    label: "Service tier",
+    kind: "select",
+    value: options.some((item) => item.value === current) ? current : "default",
+    options,
+  };
+}
+
 /** Read the standard ACP SessionModelState returned by Hermes session/new. */
 export function modelsFromHermesSession(result: unknown): AgentModel[] {
   const rec = asRecord(result);
@@ -132,6 +196,8 @@ export function modelsFromHermesSession(result: unknown): AgentModel[] {
   if (!Array.isArray(raw)) return [];
 
   const current = hermesCurrentModelId(result);
+  const effort = hermesEffort(result);
+  const tier = hermesTier(result);
   const seen = new Set<string>();
   const models: AgentModel[] = [];
   for (const item of raw) {
@@ -142,12 +208,18 @@ export function modelsFromHermesSession(result: unknown): AgentModel[] {
     ).trim();
     if (!nativeId || seen.has(nativeId)) continue;
     seen.add(nativeId);
+    // Speeds are reported for the current model only, so no other model claims them.
+    const settings = [
+      ...(effort ? [effort.setting] : []),
+      ...(tier && nativeId === current ? [tier] : []),
+    ];
     const name = String(model.name ?? model.title ?? humanizeModelId(nativeId)).trim();
     models.push({
       id: `hermes:${nativeId}`,
       harness: "hermes",
       name: name || displayName(nativeId),
       nativeId,
+      ...(settings.length ? { settings } : {}),
     });
   }
 

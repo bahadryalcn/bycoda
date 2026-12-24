@@ -74,6 +74,7 @@ import {
   Gauge as LucideGauge,
   ChartNoAxesCombined as LucideChartBreakoutSquare,
   GitBranch as LucideGitBranch,
+  Infinity as LucideInfinity,
   GitCommitVertical as LucideGitCommitVertical,
   GitCompare as LucideGitCompare,
   GitGraph as LucideGitGraph,
@@ -83,7 +84,6 @@ import {
   GitPullRequestDraft as LucideGitPullRequestDraft,
   GripVertical as LucideGripVertical,
   Globe as LucideGlobe,
-  Globe as LucideInternet,
   ImagePlus as LucideImagePlus,
   Home as LucideHome,
   Inbox as LucideInbox,
@@ -483,6 +483,7 @@ export const FolderTree = wrap(LucideFolderTree, "FolderTree");
 export const Gauge = wrap(LucideGauge, "Gauge");
 export const ChartBreakoutSquare = wrap(LucideChartBreakoutSquare, "ChartBreakoutSquare");
 export const GitBranch = wrap(LucideGitBranch, "GitBranch");
+export const InfinityLoop = wrap(LucideInfinity, "InfinityLoop");
 export const GitCommitVertical = wrap(LucideGitCommitVertical, "GitCommitVertical");
 export const GitCompare = wrap(LucideGitCompare, "GitCompare");
 export const GitGraph = wrap(LucideGitGraph, "GitGraph");
@@ -492,7 +493,6 @@ export const GitPullRequestClosed = wrap(LucideGitPullRequestClosed, "GitPullReq
 export const GitPullRequestDraft = wrap(LucideGitPullRequestDraft, "GitPullRequestDraft");
 export const GripVertical = wrap(LucideGripVertical, "GripVertical");
 export const Globe = wrap(LucideGlobe, "Globe");
-export const Internet = wrap(LucideInternet, "Internet");
 export const ImagePlus = wrap(LucideImagePlus, "ImagePlus");
 export const Inbox = wrap(LucideInbox, "Inbox");
 export const Bell = wrap(LucideBell, "Bell");

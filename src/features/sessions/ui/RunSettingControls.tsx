@@ -3,11 +3,13 @@ import { Button } from "../../../shared/ui/Button";
 import { Footprints, Rocket, RotateCcw, Turtle, Zap } from "../../../shared/ui/icons";
 import { Select } from "../../../shared/ui/Select";
 import { Slider } from "../../../shared/ui/Slider";
+import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { Text } from "../../../shared/ui/Text";
 import { catalogText } from "../model/catalogText";
 import type { ModelSetting } from "../model/models";
 import {
   autoCompactWindowRange,
+  isSpeedSetting,
   runSetting,
   runSettingValue,
   speedTier,
@@ -29,9 +31,32 @@ export function speedTierIcon(
 }
 
 /**
- * Auto-compact ("On (Default)" or "Off") and every speed tier ("Standard", "Fast", "Ultrafast"…,
- * each with its icon) as one choice list, the same wherever they are edited. Use it where
- * `isRunChoiceSetting` holds.
+ * What a speed choice trades, in one line. The exact multiplier differs per model and changes with
+ * the provider, so it is not named.
+ */
+export function speedDetail(
+  t: ReturnType<typeof useT>,
+  setting: ModelSetting,
+  value: string,
+): string | undefined {
+  switch (speedTier(setting, value)) {
+    case "slow":
+      return t("Slower replies, lower usage");
+    case "standard":
+      return t("Normal speed and usage");
+    case "fast":
+      return t("Faster replies, higher usage");
+    case "ultrafast":
+      return t("The fastest replies, for work that cannot wait");
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Auto-compact ("On (Default)" or "Off") as a choice list and every speed tier ("Standard",
+ * "Fast", "Ultrafast"…, each with its icon) as segments, or as the same choice list past three
+ * tiers, the same wherever they are edited. Use it where `isRunChoiceSetting` holds.
  */
 export function RunChoiceControl({
   setting,
@@ -48,12 +73,29 @@ export function RunChoiceControl({
   onChange: (value: string) => void;
 }) {
   const t = useT();
+  const choices = runSetting(setting).options;
+  if (isSpeedSetting(setting) && choices.length <= 3)
+    return (
+      // ui-drift-ignore: segmented-options -- at most three tiers; a longer list uses the Select below
+      <SegmentedControl
+        size="sm"
+        label={label}
+        value={value}
+        disabled={disabled}
+        options={choices.map((option) => ({
+          value: option.value,
+          label: catalogText(t, option.label),
+          icon: speedTierIcon(setting, option.value),
+        }))}
+        onValueChange={onChange}
+      />
+    );
   return (
     <Select
       hideLabel
       label={label}
       value={runSettingValue(setting, value)}
-      options={runSetting(setting).options.map((option) => ({
+      options={choices.map((option) => ({
         value: option.value,
         label: catalogText(t, option.label),
         icon: speedTierIcon(setting, option.value),

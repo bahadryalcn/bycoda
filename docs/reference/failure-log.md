@@ -963,3 +963,23 @@ Test immediate reattachment and late open replies with all slots occupied.
   buttons. Playwright reports a strict mode violation at once instead of retrying.
 - **Rule:** When a change removes duplicates that the locator matches, first wait with
   `toHaveCount(1)`, which retries, and then assert on the element.
+
+### A second Start paused the crew that the first one had just launched
+
+- **What happened:** `crew-lifecycle.test.ts` failed on slow Windows runners with the task
+  `running` and its run `paused` without an error. The second Start wrote the queued task, the
+  launcher read the new `updatedAt` as a changed task and stopped the crew, and the next pass
+  adopted the stopped run. Longer waits in the test only hid it.
+- **Rule:** After an awaited launch, compare what the launch depends on, not `updatedAt`. When a
+  launched execution is stopped, drop its identity so that it cannot be adopted again. A test
+  that stays stuck for its whole deadline is a product bug, not a slow runner.
+
+### WebKit and timing checks failed every scheduled run
+
+- **What happened:** Pull requests run Chromium only, so three WebKit assertions stayed red in the
+  scheduled run: a half-pixel tile height, a classic scrollbar's width and the harmless
+  `ResizeObserver loop` notice. `ledger-perf.test.ts` counted a one-time migration as scan time,
+  and `runtime.test.ts` counted unrelated settings reads as queue polling.
+- **Rule:** Allow for the scrollbar and for half pixels in layout checks, measure each phase of a
+  benchmark on its own, and match the statements that a polling check is about. Read the
+  scheduled run's failures; a green push does not cover them.

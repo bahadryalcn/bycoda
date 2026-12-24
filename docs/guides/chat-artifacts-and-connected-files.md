@@ -32,8 +32,11 @@ The finished image opens in the same frame. Select it for a full-screen preview,
 beside the image details. A failed or stopped generation shows its status in place.
 Press **Esc** to close the full-screen image preview and return to the conversation.
 
-Sent image attachments and consecutive generated images use up to three previews per row.
-Narrow panes wrap sooner. Local image paths written as inline code in an assistant reply
+A single sent image keeps its own shape. Two or more form one group of at most six tiles;
+**+N** on the last tile stands for the rest. Select any tile to open the viewer and use the
+arrow keys to step through every image of the message. Four or more sent files are one list
+that shows its first three rows until you choose to show more.
+Consecutive generated images use up to three previews per row. Narrow panes wrap sooner. Local image paths written as inline code in an assistant reply
 show a preview when the file can be read.
 On desktop, supported images in a connected conversation can also load inline and open in the
 image viewer. For paths outside a project, the owning Host must find the full absolute file

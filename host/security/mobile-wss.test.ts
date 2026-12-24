@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { createServer as createHttpServer } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { once } from "node:events";
+import { gunzipSync } from "node:zlib";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
@@ -157,7 +158,7 @@ async function fixture(maxSocketsPerDevice = 4, limits?: MobileWssOptions["limit
     path: string,
     options: { method?: string; headers?: Record<string, string>; ca?: string } = {},
   ) =>
-    new Promise<{ status: number; bytes: Buffer }>((done, reject) => {
+    new Promise<{ status: number; bytes: Buffer; encoding?: string }>((done, reject) => {
       const call = httpsRequest(
         {
           hostname: "127.0.0.1",
@@ -175,7 +176,11 @@ async function fixture(maxSocketsPerDevice = 4, limits?: MobileWssOptions["limit
           response.on("data", (chunk: Buffer) => chunks.push(chunk));
           response.on("error", reject);
           response.on("end", () =>
-            done({ status: response.statusCode!, bytes: Buffer.concat(chunks) }),
+            done({
+              status: response.statusCode!,
+              bytes: Buffer.concat(chunks),
+              encoding: response.headers["content-encoding"],
+            }),
           );
         },
       );
@@ -360,6 +365,22 @@ it("forwards bounded authenticated bulk bytes and preserves revocation checks", 
   expect(response.bytes.length).toBe(65536);
   input.revoked.value = true;
   expect((await input.request(path)).status).toBe(401);
+});
+
+it("passes a compressed bulk chunk to a phone that accepts gzip and plain bytes to one that does not", async () => {
+  const input = await fixture();
+  const lease = input.transfers.begin("paired.device", "fixture.resource");
+  const result = input.transfers.encode(lease, { payload: "x".repeat(70_000) }, 100) as {
+    $bulk: { transferId: string };
+  };
+  const path = `/ws-bulk/${result.$bulk.transferId}?offset=0`;
+  const plain = await input.request(path, { headers: { "Accept-Encoding": "br" } });
+  expect(plain.encoding).toBeUndefined();
+  const packed = await input.request(path, { headers: { "Accept-Encoding": "gzip" } });
+  expect(packed.status).toBe(200);
+  expect(packed.encoding).toBe("gzip");
+  expect(packed.bytes.length).toBeLessThan(1000);
+  expect(gunzipSync(packed.bytes).equals(plain.bytes)).toBe(true);
 });
 
 it("rejects arbitrary Host, Origin, routes, methods and credential URLs before reaching the Host", async () => {

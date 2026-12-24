@@ -228,7 +228,7 @@ job separately, even when several share a session. Only jobs visible in the call
 scope appear. On the phone, the minimized call shows the work count. Expand the
 call to see the job needing attention first. Tap **Jobs** to review or pause work.
 
-The call screen shows the orb, the spoken words and the call controls. The
+The call screen shows the voice wave, the spoken words and the call controls. The
 words you are saying are faded until they are final; only final words reach the
 assistant, tools and history. **Local** updates them about once a second while
 you speak, less often in long turns. With **OpenAI Realtime** or **Grok**, speech
@@ -249,9 +249,11 @@ closed; the mini view shows a warning button that opens it. A question or job re
 takes the panel's place until you answer it. Select the target under the assistant's
 name to change the scope or session.
 
-The orb has its own shape for each state and follows the sound: your microphone while
-you talk, the played reply while the assistant talks. While it speaks it becomes a face;
-turn off **Show a face while speaking** for moving bands instead. It is still while the
+The wave has its own shape for each state and follows the sound: your microphone while
+you talk, the played reply while the assistant talks. On the computer you can choose
+another look in **Settings > Voice assistant > Appearance > Call appearance**: **Orb**,
+**Face** (an orb that becomes a face while the assistant speaks) or **ASCII silhouette**.
+The phone always shows the wave. The visual is still while the
 microphone is off and after an error, and with reduced motion. A system voice that the
 app cannot measure gets a gentle default motion.
 
@@ -500,11 +502,10 @@ setup prevent the call. With the setting off, returning keeps the microphone clo
 
 ## Visual style and compact mode
 
-The expanded companion centers a particle orb, connection status, scope and round
-call controls. The orb scales down in a shorter panel. Blue light and particles
-respond to the microphone. While waiting for a reply, the particles orbit against
-violet and pink light. During playback they move in waves over teal light. The
-scene settles when the call stops and moves slowly while connected with the microphone muted.
+The expanded companion centers a wave of fine lines, connection status, scope and round
+call controls. The wave scales down in a shorter panel. Its lines grow with your voice.
+While waiting for a reply, one pulse runs along the wave, and during playback the lines
+swing with the reply. With the microphone muted it is a flat row of points.
 Reduced motion shows a still frame for each state. The latest spoken line stays centered
 when you leave full screen. **Conversation** opens the transcript and moves the status
 into a smaller row. **Settings > Voice assistant > Voice provider** explains where audio goes.
@@ -518,12 +519,18 @@ edge to return to automatic sizing.
 Choose **Settings > Voice assistant > Appearance > Visual style** to select
 **bycoda mark** (default), **Wave**, **Dots** or **Orb**. Each option has a live
 preview. The style applies to the launcher, the compact companion and the
-floating overlay; the expanded call view uses the particle orb. Changing
+floating overlay; the expanded call view follows **Call appearance**. Changing
 the style updates an open companion immediately and keeps the
 voice connection running. The choice is saved on this device.
 
-The expanded floating window uses the avatar and voice core from the in-app
-transcript view, along with its conversation bubbles. Drag its header to move it, or
+Every size of the companion shares one layout: the assistant and what it is working on
+at the top, the live visual, then one row of controls with the microphone in the middle.
+The background stays neutral and the visual has one colour: blue while the call is at work,
+red for a problem and grey while nothing is live or the microphone is off. Its shape and
+the status text say whether it listens, thinks or speaks.
+
+The expanded floating window uses the same call stage, controls and conversation
+bubbles as the in-app panel. Drag its header to move it, or
 focus the header and use arrow keys. Use **Compact voice companion** to shrink it.
 Returning to the app keeps the microphone and voice session running.
 
@@ -548,10 +555,10 @@ input-sensitive still indicator. The separate corner indicator tracks whether th
 target session's agent is working. The status text provides the accessible description.
 
 Choose **Compact voice companion** in the panel header to keep a small pill with
-the visual, session title, the latest spoken line (reply, your words or an error),
+the visual, the assistant's name, the session title, the latest spoken line (reply, your words or an error),
 microphone pause/resume, disconnect, **More voice options** and expand actions.
-Speaker mute is in **More voice options** and leaves the conversation
-connected; disconnect ends voice without stopping the coding session. The voice
+The floating pill has the same controls. Speaker mute is in **More voice options** and
+leaves the conversation connected; disconnect ends voice without stopping the coding session. The voice
 session keeps running, and the compact preference is saved with voice settings.
 Choose **Expand voice companion** to restore
 the full panel and its controls. Drag the pill's visual, or focus that move
@@ -580,8 +587,8 @@ The floating window follows the app theme and accent. Its expanded view uses
 the same call stage and shows the latest line. Open **Conversation** to see the
 full transcript. The window also shows the session title and offers
 **Start voice**, **Mute microphone** (a toggle: its pressed state is the mute), **Mute speaker** (a toggle), **Stop speaking**, **Disconnect voice** and
-compact/expand actions. Its close button (**Return voice companion to the app**)
-puts the companion back in bycoda and brings the app forward; voice keeps running.
+compact/expand actions. **Return voice companion to the app** (in **More voice options**
+when compact) puts the companion back in bycoda and brings the app forward; voice keeps running.
 Use **Disconnect voice** to end the conversation. Drag its visual or empty surface to move it;
 focus the visual and use arrow keys for keyboard movement. It stays inside the
 screen's work area. Choosing a session and Global/Project scope

@@ -1,7 +1,7 @@
-import { fork, type ChildProcess } from "node:child_process";
 import { fileURLToPath, URL as NodeURL } from "node:url";
 import { randomUUID } from "node:crypto";
 import { HostNotesAdmission, type HostNotesWorkerComparison } from "./host-notes-admission";
+import { spawnOffMainThread, type OffloadedChild } from "./execution/spawn-worker";
 import { isSessionReadErrorKind, SessionReadError } from "./domains/sessions/read-errors";
 
 export type SessionReadRequest = { kind: "host"; path: string; sessionId: string };
@@ -23,7 +23,7 @@ type Job = {
   finish: (error?: Error, value?: unknown) => void;
 };
 type Helper = {
-  child: ChildProcess;
+  child: OffloadedChild;
   exited: Promise<void>;
   job?: Job;
   failure?: Error;
@@ -50,10 +50,10 @@ export class SessionReadProcesses {
   private readonly helpers = new Set<Helper>();
   private closed = false;
   declare private readonly helper: NodeURL;
-  declare private readonly spawn: typeof fork;
+  declare private readonly spawn: typeof spawnOffMainThread;
   constructor(
     helper = new NodeURL("./session-read-helper.mjs", import.meta.url),
-    spawn: typeof fork = fork,
+    spawn: typeof spawnOffMainThread = spawnOffMainThread,
   ) {
     this.helper = helper;
     this.spawn = spawn;
@@ -188,7 +188,6 @@ export class SessionReadProcesses {
       active.job = job;
       job.helper = active;
       active.child.ref();
-      active.child.channel?.ref();
       try {
         active.child.send(job.input, (error) => {
           if (error && active.job === job) this.stop(active, error);
@@ -206,13 +205,14 @@ export class SessionReadProcesses {
     const environment = { ...process.env };
     delete environment.NODE_OPTIONS;
     delete environment.NODE_PATH;
-    const child = this.spawn(fileURLToPath(this.helper), [], {
-      execPath: process.execPath,
-      execArgv: [],
+    // Starting a process can block its thread for seconds on Windows, and every client waits.
+    const child = this.spawn(process.execPath, [fileURLToPath(this.helper)], {
       env: environment,
       windowsHide: true,
-      stdio: ["ignore", "ignore", "ignore", "ipc"],
-      serialization: "advanced",
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
+      ipc: true,
     });
     let resolveExit!: () => void;
     const exited = new Promise<void>((resolve) => {
@@ -270,7 +270,6 @@ export class SessionReadProcesses {
     if (helper.job || helper.failure || !this.helpers.has(helper)) return;
     clearTimeout(helper.idle);
     helper.child.unref();
-    helper.child.channel?.unref();
     helper.idle = setTimeout(() => this.stop(helper, aborted()), IDLE_MS);
     helper.idle.unref();
   }
@@ -281,7 +280,7 @@ export class SessionReadProcesses {
     clearTimeout(helper.idle);
     // Keep this slot and its job admission until the captured child exits.
     try {
-      if (helper.child.pid !== undefined) {
+      if (helper.child.launching || helper.child.pid !== undefined) {
         helper.child.ref();
         helper.child.kill("SIGKILL");
       }

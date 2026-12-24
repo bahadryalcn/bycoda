@@ -216,7 +216,7 @@ function checkCloudTarget({ canonical, root, cloudRoot }) {
   const isDefaultLocation = path.resolve(cloudRoot) === defaultCloudRoot;
   const updateCommand = isDefaultLocation
     ? "node ../bycoda-cloud/scripts/sync-contracts.mjs"
-    : `MONOCODE_DIR=${JSON.stringify(path.resolve(root))} node ${JSON.stringify(path.join(cloudRoot, "scripts", "sync-contracts.mjs"))}`;
+    : `BYCODA_DIR=${JSON.stringify(path.resolve(root))} node ${JSON.stringify(path.join(cloudRoot, "scripts", "sync-contracts.mjs"))}`;
   const present =
     fs.existsSync(cloudRoot) &&
     (fs.existsSync(destRoot) || fs.existsSync(path.join(cloudRoot, "package.json")));

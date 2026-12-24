@@ -267,3 +267,22 @@ Endpoints come from the desktop and live in the Host's memory only, and only thi
 computer's desktop manages sources. `machines.list` now serves these machines from the
 Host as `sshDevices`, and `devices.*` calls naming one are handled by this Host instead
 of being relayed to the desktop. Rooms, voice and device recording stay local.
+
+## Started conversations report once and join a folder (2026-12-24)
+
+Owner request, 2026-12-24, original Turkish:
+
+> claude a sesssionlar açarak taskları yönet bunları oturum listesinde tek bir klasör altında yap diyebilirmiyim mesela
+
+> biz neleri nasıl geliştirip nasıl daha iyi yönetebiliriz güzel bir planlama yap todo list oluştur ve [...] subagentlar ile bu işleri bitirt
+
+Recorded decision: this narrows the 2026-12-03 "Conversations message and start each
+other" decision that no result returns to the sender. `sessions.start` may opt in with
+`notifyOnCompletion: true` so the Host queues one completion notice to the starter when
+the new conversation's first turn ends (finished, failed or stopped). Later turns send
+nothing and `sessions.message` still returns no result, so there is still no loop.
+`sessions.start` also accepts `title`, `effort` and `folder`. Placing a just-created
+conversation in its requested sidebar folder through the desktop relay needs no owner
+approval, and placement failure never fails the start. `sessions.wait` adds an
+approval-free read for waiting on 1 to 16 sessions under the same visibility rules as
+`sessions.read`.

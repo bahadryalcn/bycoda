@@ -23,6 +23,7 @@ import {
 import {
   AUTOMATIC_SUBAGENTS,
   CROSS_SUBAGENT_MAX_EFFORT_KEY,
+  effortLabel,
   SUBAGENT_EFFORT_LEVELS,
   subagentEffortCeiling,
   CROSS_ADVISOR_KEY,
@@ -620,7 +621,7 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
         { value: "", label: "Automatic" },
         ...ceilingLevels(input, savedSubagents).map((value) => ({
           value,
-          label: value[0].toUpperCase() + value.slice(1),
+          label: effortLabel(value),
         })),
       ],
     },

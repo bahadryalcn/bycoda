@@ -84,7 +84,7 @@
   grid-row: stage;
   /* Use the panel's height limit without changing how its fixed side panel is positioned. */
   --voice-stage-height: min(var(--voice-panel-height, 100dvh), var(--voice-panel-max-height));
-  --voice-call-chrome-height: 160px;
+  --voice-call-chrome-height: 168px;
   --voice-core-stage-size: clamp(
     48px,
     calc(var(--voice-stage-height) - var(--voice-call-chrome-height)),
@@ -128,7 +128,7 @@
 }
 .body[data-call-stage][data-call-live] {
   /* The live dock also includes the turn-ending control. */
-  --voice-call-chrome-height: 204px;
+  --voice-call-chrome-height: 212px;
 }
 .panel:not([data-full-screen]):has(> .body[data-call-stage]) > section {
   grid-row: question;
@@ -233,6 +233,7 @@
 .panel[data-full-screen]:has(> .detailsDrawer:not([hidden])) > .actions {
   grid-area: 3 / 2;
 }
+
 .workDrawer > .liveWorkspace {
   flex: 1;
   container-type: inline-size;
@@ -262,6 +263,7 @@
   .panel[data-full-screen]:has(> :is(.workDrawer, .detailsDrawer):not([hidden])) > .actions {
     grid-area: 3 / 1;
   }
+
   .panel[data-full-screen] > .header {
     padding-inline: var(--space-2);
   }
@@ -326,10 +328,6 @@
 .heading {
   display: grid;
   flex: 1;
-  min-inline-size: 0;
-}
-.summary {
-  display: block;
   min-inline-size: 0;
 }
 .panel[data-compact] {

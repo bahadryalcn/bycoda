@@ -60,8 +60,12 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       .locator('[data-session-composer="docked"]')
       .evaluate((node) => node.getBoundingClientRect().width);
     const jumpRowWidth = await row.evaluate((node) => node.getBoundingClientRect().width);
-    expect(Math.abs(dockedWidth - transcriptWidth)).toBeLessThanOrEqual(1);
-    expect(Math.abs(jumpRowWidth - transcriptWidth)).toBeLessThanOrEqual(1);
+    // On a narrow pane a classic scrollbar (WebKit here) takes its width from the transcript only.
+    const scrollbar = await scroller.evaluate(
+      (node) => (node as HTMLElement).offsetWidth - node.clientWidth,
+    );
+    expect(Math.abs(dockedWidth - transcriptWidth)).toBeLessThanOrEqual(scrollbar + 1);
+    expect(Math.abs(jumpRowWidth - dockedWidth)).toBeLessThanOrEqual(1);
     const composer = (await box.boundingBox())!;
     expect(bottom).toBeGreaterThanOrEqual(composer.y + composer.height - 1);
     const button = (await jump.boundingBox())!;
@@ -471,7 +475,8 @@ for (const theme of ["light", "dark"] as const) {
     await expect(summary).toHaveAttribute("aria-expanded", "true");
     await scrollToAsReader(page, group);
     await expect(group.locator("[data-subagent-state]")).toHaveCount(7);
-    await expect(group.getByText("Running", { exact: true })).toHaveCount(0);
+    // Every row says its state in words, the running ones included.
+    await expect(group.getByText("Running", { exact: true })).toHaveCount(1);
     const completed = group.locator('[data-subagent-lifecycle="done"]');
     await expect(completed).toHaveCount(2);
     await expect(completed.getByText("Done", { exact: true })).toHaveCount(2);
@@ -651,6 +656,10 @@ const luminance = ({ r, g, b }: Rgba) => {
 // and icons, chips, code cards and guide lines (which carry their own ink and fill) are hidden,
 // the reply is captured once, and each captured pixel is compared, so the measure is the real
 // composite without repeating the 3200px screenshot per ink.
+/** The answer's own prose; notes folded into the work take the chrome ink. */
+const answerText = (reply: Locator) =>
+  reply.locator(".agent-markdown:not(.zen-fold-prose .agent-markdown) p").first();
+
 async function worstContrasts(page: Page, reply: Locator, inks: Rgba[]): Promise<number[]> {
   const style = await page.addStyleTag({
     content:
@@ -761,7 +770,7 @@ test.describe("ink order", () => {
       }) => {
         await open(page, { scene: "interleaved", theme, contrast: String(contrastValue) });
         const reply = interleavedReply(page);
-        const body = reply.locator(".agent-markdown p").first();
+        const body = answerText(reply);
         const chrome = reply.getByText("bun run check", { exact: true }).first();
         const action = reply.locator("[data-transcript-actions-row] button").first();
         const [bodyWorst, chromeWorst, actionWorst] = await worstContrasts(page, reply, [
@@ -782,7 +791,7 @@ test.describe("imghigh contrast", () => {
       test.slow();
       await open(page, { scene: "interleaved", theme, bg: "image", opacity: "0.65" });
       const reply = interleavedReply(page);
-      const body = reply.locator(".agent-markdown p").first();
+      const body = answerText(reply);
       const chrome = reply.getByText("bun run check", { exact: true }).first();
       const [bodyWorst, chromeWorst] = await worstContrasts(page, reply, [
         await inkOf(page, body),
@@ -798,7 +807,7 @@ test.describe("hover", () => {
     await open(page, { scene: "interleaved" });
     const reply = interleavedReply(page);
     const row = reply.getByText("bun run check", { exact: true }).first();
-    const body = reply.locator(".agent-markdown p").first();
+    const body = answerText(reply);
     const weightBefore = await row.evaluate((el) => getComputedStyle(el).fontWeight);
     await row.hover();
     const weightAfter = await row.evaluate((el) => getComputedStyle(el).fontWeight);
@@ -1010,7 +1019,7 @@ test.describe("surface modes", () => {
     }
   });
 
-  test("reduced transparency makes the reply opaque and drops the backdrop filter", async ({
+  test("reduced transparency makes the reading surface opaque and drops the backdrop filter", async ({
     page,
     browserName,
   }) => {
@@ -1020,11 +1029,12 @@ test.describe("surface modes", () => {
     await cdp.send("Emulation.setEmulatedMedia", {
       features: [{ name: "prefers-reduced-transparency", value: "reduce" }],
     });
-    const reply = interleavedReply(page);
-    await expect(reply).toHaveCSS("backdrop-filter", "none");
+    // The default surface is the column behind the replies.
+    const surface = page.locator("[data-transcript-content]");
+    await expect(surface).toHaveCSS("backdrop-filter", "none");
     const fill = await resolveColor(
       page,
-      await reply.evaluate((el) => getComputedStyle(el).backgroundColor),
+      await surface.evaluate((el) => getComputedStyle(el).backgroundColor),
     );
     expect(fill.a).toBe(255);
   });
@@ -1388,15 +1398,18 @@ test.describe("narrow subagent list responsive layout", () => {
             );
             const idRect = identity.getBoundingClientRect();
             const titleRect = title.getBoundingClientRect();
-            const stateRect = state.getBoundingClientRect();
+            // The state's mark leads the first line; its word and the time stand below the name.
+            const stateParts = [...state.children]
+              .slice(1)
+              .map((part) => part.getBoundingClientRect());
             const stopRect = stop?.getBoundingClientRect();
             return {
               name,
               titleWidth: titleRect.width,
               titleOverflowPx: titleLabel.scrollWidth - titleLabel.clientWidth,
               identityBottom: idRect.bottom,
-              stateTop: stateRect.top,
-              stateRight: stateRect.right,
+              stateTop: Math.min(...stateParts.map((part) => part.top)),
+              stateRight: Math.max(...stateParts.map((part) => part.right)),
               stateText: state.textContent?.trim() ?? "",
               hasStop: !!stop,
               stopRight: stopRect?.right ?? 0,

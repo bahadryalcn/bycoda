@@ -1,6 +1,6 @@
 import { tracingChannel } from "node:diagnostics_channel";
 import { once } from "node:events";
-import { afterAll, expect, it } from "vitest";
+import { afterAll, expect, it, vi } from "vitest";
 import { GitExecPool } from "../git/git-exec-pool";
 import { registerHostProcessExecution } from "../git/host-process-execution";
 import { closeSpawnWorker, spawnOffMainThread, type SpawnLikeChild } from "./spawn-worker";
@@ -139,4 +139,51 @@ it("resolves processSpawned and preserves kill semantics for long-running childr
   const closed = new Promise<void>((resolve) => child.once("close", () => resolve()));
   child.kill();
   await closed;
+});
+
+it("exchanges structured messages with an ipc child and reports its exit", async () => {
+  const child = spawnOffMainThread(
+    process.execPath,
+    ["-e", "process.on('message', (m) => process.send({ ...m, seen: true }));"],
+    { stdin: "ignore", stdout: "ignore", stderr: "ignore", ipc: true },
+  );
+  const sent = new Promise<Error | null>((resolve) =>
+    child.send({ id: "a", bytes: new Uint8Array([1, 2]), when: undefined }, resolve),
+  );
+  const [message] = await once(child as never, "message");
+  expect(await sent).toBeNull();
+  expect(message).toEqual({ id: "a", bytes: new Uint8Array([1, 2]), when: undefined, seen: true });
+  expect(child.pid).toBeGreaterThan(0);
+  const exited = once(child as never, "exit");
+  child.kill("SIGKILL");
+  await exited;
+  await vi.waitFor(() => expect(child.exitCode !== null || child.signalCode !== null).toBe(true));
+});
+
+it("retires an ipc child that is killed before the worker started it", async () => {
+  const child = spawnOffMainThread(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+    stdin: "ignore",
+    stdout: "ignore",
+    stderr: "ignore",
+    ipc: true,
+  });
+  expect(child.launching).toBe(true);
+  const closed = waitForClose(child);
+  child.kill("SIGKILL");
+  await closed;
+  expect(child.launching).toBe(false);
+});
+
+it("reports an exit for an ipc child whose worker went away", async () => {
+  const child = spawnOffMainThread(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+    stdin: "ignore",
+    stdout: "ignore",
+    stderr: "ignore",
+    ipc: true,
+  });
+  await child.processSpawned;
+  child.on("error", () => undefined);
+  const exited = once(child as never, "exit");
+  await closeSpawnWorker();
+  await exited;
 });

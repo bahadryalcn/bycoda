@@ -836,6 +836,12 @@ it("lets the owner open undeclared tools to read-only access until the server ad
   expect(after).toMatchObject({ readTools: ["ask"], check: before.check });
   expect(await ask("ask")).toContain("answer");
   expect(await ask("erase")).toContain("Unknown or unavailable MCP tool");
+  // A tool name alone gets the callable reference, and a withheld tool stays unnamed.
+  const bare = async (args: object) =>
+    (await s.hub(token, "byfuse", args, "/mcp/byfuse")).body.result.content[0].text as string;
+  expect(await bare({ call: "ask" })).toContain(`Available: ${name}/ask.`);
+  expect(await bare({ reads: { a: "ask" } })).toContain(`Available: ${name}/ask.`);
+  expect(await bare({ call: "erase" })).not.toContain("Available");
   await servers({
     action: "update",
     revision: after.managed.revision,
@@ -1583,6 +1589,7 @@ describe("MCP tool deadline chain", () => {
       "mcp.apply",
       "mcp.setEnabled",
       "servers.ssh.execute",
+      "sessions.wait",
       "tasks.delete",
       "tasks.notes.resolve",
       "tasks.transfer",

@@ -300,6 +300,10 @@ describe("HubExternalMcpTools", () => {
     });
     expect((await tools.list(allowed, {})).servers.map((s) => s.name)).toEqual(["other"]);
     await expect(tools.call(allowed, callInput("look"))).rejects.toThrow(/Unknown MCP server/);
+    // A close name is suggested, but never one the crew may not use.
+    const index = (name: string) => tools.managedCatalog(allowed, false, `external:${name}`);
+    await expect(index("bycoda-other-1c63d66c15fb")).rejects.toThrow('Did you mean "other"?');
+    await expect(index("bycoda-ann-1c63d66c15fb")).rejects.toThrow(/connection\. List/);
     await expect(tools.describe(allowed, { server: "ann" })).rejects.toThrow();
     expect(startCount(dir, "ann")).toBe(0);
     expect((await tools.list(ctx(), {})).servers).toHaveLength(2);

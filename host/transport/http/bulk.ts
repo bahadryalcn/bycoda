@@ -6,6 +6,8 @@ import {
 import { DEVICE_PROOF_REFUSAL_HEADERS, type DeviceProofGate } from "../../security/device-proof";
 import { createHash, randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
 import {
   BulkDescriptorSchema,
   BULK_HTTP_SPAN_BYTES,
@@ -40,6 +42,17 @@ type Entry = {
 };
 /** A transfer that served a chunk this recently is still being downloaded. */
 const DOWNLOAD_PIN_MS = 30_000;
+const gzipAsync = promisify(gzip);
+/** Below this a gzip header and one network packet leave nothing to gain. */
+const MIN_GZIP_BYTES = 1024;
+
+/** True when the client lists gzip and does not refuse it with `q=0`. */
+export function acceptsGzip(header: string | string[] | undefined): boolean {
+  return String(header ?? "")
+    .split(",")
+    .some((entry) => /^\s*gzip\s*(?:;\s*q=(?!0(?:\.0*)?\s*$)[0-9.]+\s*)?$/i.test(entry));
+}
+
 export class HostBulkError extends Error {
   constructor(
     readonly status: 404 | 409 | 413 | 429,
@@ -78,7 +91,9 @@ export class HostBulkTransfers {
   ) {
     this.now = options.now ?? Date.now;
     this.limits = {
-      maxTransfers: 8,
+      // One phone opens up to 32 project lists, a chat and its reads at once and downloads two at a
+      // time. A lower count evicted the ones still waiting; memory is bounded by `maxBytes`.
+      maxTransfers: 64,
       maxBytes: 128 * 1024 * 1024,
       maxSnapshotBytes: 32 * 1024 * 1024,
       maxLeases: WS_LIMITS.maxReadJobs + WS_LIMITS.maxControlJobs,
@@ -201,18 +216,25 @@ export class HostBulkTransfers {
         entry.dependencyKeys.every((key, index) => key === lease.dependencyKeys[index]) &&
         entry.descriptor.sha256 === sha256
       ) {
-        entry.touched = this.now();
         // A fresh request for the same content renews the idle window.
-        this.slide(entry);
+        this.renewEntry(entry);
         return { $bulk: entry.descriptor };
       }
     while (
       this.entries.size >= this.limits.maxTransfers ||
       this.bytes + bytes.length > this.limits.maxBytes
     ) {
+      // A transfer that was downloaded goes before one whose reader has not started.
       let oldest: Entry | undefined;
       for (const entry of this.entries.values())
-        if (!this.downloading(entry) && (!oldest || entry.touched < oldest.touched)) oldest = entry;
+        if (
+          !this.downloading(entry) &&
+          (!oldest ||
+            (!entry.finished === !oldest.finished
+              ? entry.touched < oldest.touched
+              : entry.finished))
+        )
+          oldest = entry;
       if (!oldest) {
         // Every entry is mid-download: evicting one would 404 its reader and force a
         // full resync, so exceed the slot count (not the byte budget) up to twice over.
@@ -254,15 +276,32 @@ export class HostBulkTransfers {
     return { $bulk: descriptor };
   }
 
+  /** Hands an existing transfer to another reader; false when it was evicted or expired. */
+  renew(transferId: string): boolean {
+    this.prune();
+    const entry = this.entries.get(transferId);
+    if (!entry || this.stopped) return false;
+    this.renewEntry(entry);
+    return true;
+  }
+  private renewEntry(entry: Entry): void {
+    entry.touched = this.now();
+    entry.finished = false;
+    this.slide(entry);
+  }
+
   chunk(principalId: string, transferId: string, offset: number): Buffer {
     const entry = this.lookup(principalId, transferId, offset);
     if (entry.authorities.length)
       throw new HostBulkError(409, "Transfer requires its retained authority.");
-    return this.copyChunk(entry, offset);
+    const chunk = this.copyChunk(entry, offset);
+    this.served(entry, offset, chunk.length);
+    return chunk;
   }
 
   /** The final check and write belong to this entry's original result, never a
-   * newer request or socket. No await separates the final lookup and body write. */
+   * newer request or socket. No await separates the final lookup and body write.
+   * `encode` (compression) awaits, so it runs before those last checks. */
   async writeAuthorizedChunk(
     principalId: string,
     transferId: string,
@@ -271,6 +310,7 @@ export class HostBulkTransfers {
     write: (chunk: Buffer) => unknown,
     alreadyAuthenticated = false,
     span?: number,
+    encode?: (chunk: Buffer) => Promise<Buffer>,
   ): Promise<void> {
     const entry = this.lookup(principalId, transferId, offset);
     if (this.chunkJobs >= this.limits.maxLeases)
@@ -283,16 +323,20 @@ export class HostBulkTransfers {
       for (const check of entry.authorities) {
         if (!(await check())) throw new HostBulkError(404, "Transfer is unavailable.");
       }
-      // The original check may await. Recheck the actual fetch principal afterward,
-      // then the original result (including its deadline) after that await too.
-      if (entry.authorities.length && !(await current()))
+      const chunk = this.copyChunk(entry, offset, span);
+      const encoding = encode && chunk.length >= MIN_GZIP_BYTES ? encode : undefined;
+      const body = encoding ? await encoding(chunk) : chunk;
+      // The original check and the encoding may await. Recheck the actual fetch principal
+      // afterward, then the original result (including its deadline) after that await too.
+      if ((entry.authorities.length || encoding) && !(await current()))
         throw new HostBulkError(404, "Transfer is unavailable.");
       for (const check of entry.authorities) {
         if (!(await check())) throw new HostBulkError(404, "Transfer is unavailable.");
       }
       if (this.lookup(principalId, transferId, offset) !== entry)
         throw new HostBulkError(404, "Transfer is unavailable.");
-      await write(this.copyChunk(entry, offset, span));
+      this.served(entry, offset, chunk.length);
+      await write(body);
     } finally {
       this.chunkJobs--;
       entry.users--;
@@ -329,10 +373,13 @@ export class HostBulkTransfers {
       Math.max(entry.deadline, this.now() + this.limits.ttlMs),
     );
   }
-  private copyChunk(entry: Entry, offset: number, span?: number): Buffer {
+  private served(entry: Entry, offset: number, length: number): void {
     entry.touched = this.now();
     entry.lastServed = entry.touched;
+    entry.finished = offset + length >= entry.bytes.length;
     this.slide(entry);
+  }
+  private copyChunk(entry: Entry, offset: number, span?: number): Buffer {
     // A client that asks for a span gets whole descriptor chunks up to the clamp; an older
     // client sends none and keeps one chunk per request.
     const unit = entry.descriptor.chunkBytes;
@@ -340,7 +387,6 @@ export class HostBulkTransfers {
       span === undefined
         ? unit
         : Math.max(unit, Math.floor(Math.min(span, BULK_HTTP_SPAN_BYTES) / unit) * unit);
-    entry.finished = offset + length >= entry.bytes.length;
     // Never expose the retained backing buffer to callers.
     return Buffer.from(entry.bytes.subarray(offset, offset + length));
   }
@@ -588,6 +634,12 @@ export function createHostBulkHandler(options: {
         response.writeHead(401).end();
         return true;
       }
+      const packed = { gzip: false };
+      const compress = async (chunk: Buffer) => {
+        const smaller = await gzipAsync(chunk, { level: 3 });
+        packed.gzip = smaller.length < chunk.length;
+        return packed.gzip ? smaller : chunk;
+      };
       await options.transfers.writeAuthorizedChunk(
         principal,
         match[1],
@@ -610,6 +662,7 @@ export function createHostBulkHandler(options: {
                 .writeHead(200, {
                   "Content-Type": "application/octet-stream",
                   "Content-Length": chunk.length,
+                  ...(packed.gzip ? { "Content-Encoding": "gzip" } : {}),
                 })
                 .end(chunk, () => done());
             } catch (error) {
@@ -618,6 +671,7 @@ export function createHostBulkHandler(options: {
           }),
         true,
         rawSpan === null ? undefined : Number(rawSpan),
+        acceptsGzip(request.headers["accept-encoding"]) ? compress : undefined,
       );
     } catch (error) {
       if (!response.destroyed) {

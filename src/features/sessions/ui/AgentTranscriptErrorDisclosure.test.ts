@@ -334,22 +334,22 @@ describe("tool output inspection", () => {
       {
         id: "read-ok",
         role: "tool",
-        text: "Read /G:/Projects/my_projects/monocode/README.md",
+        text: "Read /G:/Projects/my_projects/bycoda/README.md",
         tool: {
           kind: "read",
           status: "completed",
-          preview: { kind: "read", path: "/G:/Projects/my_projects/monocode/README.md" },
+          preview: { kind: "read", path: "/G:/Projects/my_projects/bycoda/README.md" },
         },
       },
       {
         id: "read-fail",
         role: "tool",
-        text: "Read /G:/Projects/my_projects/monocode/SPEC.md",
+        text: "Read /G:/Projects/my_projects/bycoda/SPEC.md",
         tool: {
           kind: "read",
           status: "failed",
           detail: "file does not exist",
-          preview: { kind: "read", path: "/G:/Projects/my_projects/monocode/SPEC.md" },
+          preview: { kind: "read", path: "/G:/Projects/my_projects/bycoda/SPEC.md" },
         },
       },
     ];
@@ -357,7 +357,7 @@ describe("tool output inspection", () => {
       root.render(
         createElement(AgentTranscript, {
           blocks,
-          cwd: "G:\\Projects\\my_projects\\monocode",
+          cwd: "G:\\Projects\\my_projects\\bycoda",
           busy: true,
         }),
       ),
@@ -366,11 +366,11 @@ describe("tool output inspection", () => {
       'summary[aria-label="Show error details for Read SPEC.md"]',
     );
     expect(failedSummary).not.toBeNull();
-    expect(container.textContent).not.toContain("/G:/Projects/my_projects/monocode");
+    expect(container.textContent).not.toContain("/G:/Projects/my_projects/bycoda");
 
     const errorLine = failedSummary?.closest(".transcript-tool-row")?.querySelector("p");
     expect(errorLine?.textContent).toBe("file does not exist");
-    expect(errorLine?.className).toContain("ps-6");
+    expect(errorLine?.className).toContain("transcript-step-body");
     expect(errorLine?.className).toContain("pb-1.5");
   });
 });

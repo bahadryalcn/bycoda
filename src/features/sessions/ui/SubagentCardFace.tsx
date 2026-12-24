@@ -69,7 +69,10 @@ export function SubagentCardFace({
   );
   return (
     <div
-      {...surfaceAttributes({ frame: "card", edge: "all", radius: "card" }, styles.card)}
+      {...surfaceAttributes(
+        { frame: "card", edge: "all", radius: "card" },
+        `${styles.card} font-sans`,
+      )}
       data-subagent-card
       data-subagent-lifecycle={lifecycle}
     >

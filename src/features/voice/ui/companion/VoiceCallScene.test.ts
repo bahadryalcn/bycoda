@@ -64,8 +64,10 @@ beforeEach(() => {
     beginPath() {},
     moveTo() {},
     fill() {},
-    arc(x: number, y: number) {
-      picture += `${x.toFixed(1)},${y.toFixed(1)};`;
+    fillRect() {},
+    getImageData: () => ({ data: [90, 140, 220, 255] }),
+    roundRect(x: number, y: number, _width: number, height: number) {
+      picture += `${x.toFixed(1)},${y.toFixed(1)},${height.toFixed(1)};`;
     },
   } as never);
   host = document.createElement("div");
@@ -82,9 +84,7 @@ afterEach(() => {
 
 const show = (props: Partial<ComponentProps<typeof VoiceCallScene>>) =>
   act(() =>
-    root.render(
-      createElement(VoiceCallScene, { part: "orb", state: "off", level, outputLevel, ...props }),
-    ),
+    root.render(createElement(VoiceCallScene, { state: "off", level, outputLevel, ...props })),
   );
 /** Runs a 120 Hz display for `seconds` and returns how often the canvas was painted. */
 function play(seconds: number) {
@@ -112,7 +112,7 @@ it("draws the error of a muted call and goes back to the muted shape", () => {
   }
 });
 
-it("paints the settled idle orb at 30 frames a second and a call at the full rate", () => {
+it("paints the settled idle wave at 30 frames a second and a call at the full rate", () => {
   show({ state: "listening" });
   expect(play(1)).toBeGreaterThan(100);
   show({ state: "off" });
@@ -139,7 +139,7 @@ it("asks for each frame when its paint is due, so a fast display sends no empty 
   expect(Math.max(...idle)).toBeGreaterThan(15);
 });
 
-it("stops while a drawer or a narrow window hides the orb", () => {
+it("stops while a drawer or a narrow window hides the wave", () => {
   show({ state: "listening" });
   expect(animating()).toBe(true);
   host.style.visibility = "hidden";
@@ -164,10 +164,10 @@ it("stops while a drawer or a narrow window hides the orb", () => {
 it("draws the desktop silhouette from paths and stops when muted", () => {
   const path = vi.fn(function Path2D(_data: string) {});
   vi.stubGlobal("Path2D", path);
-  show({ face: "silhouette", state: "assistant" });
+  show({ visual: "silhouette", state: "assistant" });
   expect(path).toHaveBeenCalled();
   expect(play(1)).toBeLessThanOrEqual(31);
-  show({ face: "silhouette", state: "muted" });
+  show({ visual: "silhouette", state: "muted" });
   play(1);
   expect(animating()).toBe(false);
 });

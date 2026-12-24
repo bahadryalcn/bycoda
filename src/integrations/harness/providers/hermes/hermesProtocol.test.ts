@@ -7,6 +7,7 @@ import {
   hermesSessionId,
   hermesStderrAuthError,
   hermesStartupError,
+  hermesTierOption,
   modelsFromHermesSession,
 } from "./hermesProtocol";
 
@@ -71,7 +72,70 @@ describe("Hermes ACP protocol", () => {
     });
   });
 
+  it("offers a service tier only on the model Hermes reports it for", () => {
+    const tier = {
+      category: "other",
+      id: "service_tier",
+      currentValue: "normal",
+      options: [
+        { value: "normal", name: "Normal" },
+        { value: "fast", name: "Fast" },
+        { value: "ultrafast", name: "Ultrafast" },
+      ],
+    };
+    const models = modelsFromHermesSession({
+      configOptions: [tier],
+      models: { currentModelId: "b", availableModels: [{ modelId: "a" }, { modelId: "b" }] },
+    });
+    expect(models.map((model) => [model.nativeId, model.settings])).toEqual([
+      [
+        "b",
+        [
+          {
+            id: "serviceTier",
+            label: "Service tier",
+            kind: "select",
+            value: "default",
+            options: [
+              { value: "default", label: "Standard" },
+              { value: "fast", label: "Fast" },
+              { value: "ultrafast", label: "Ultrafast" },
+            ],
+          },
+        ],
+      ],
+      ["a", undefined],
+    ]);
+    expect(hermesTierOption("default")).toEqual({ configId: "service_tier", value: "normal" });
+  });
+
   it("reads Hermes model state and puts its current model first", () => {
+    const effort = {
+      category: "thought_level",
+      id: "reasoning_effort",
+      currentValue: "medium",
+      options: [{ value: "none" }, { value: "medium" }, { value: "xhigh" }, { value: "ultra" }],
+    };
+    const withEffort = modelsFromHermesSession({
+      configOptions: [{ category: "model", id: "model", options: [] }, effort],
+      models: { availableModels: [{ modelId: "a" }, { modelId: "b" }] },
+    });
+    for (const model of withEffort)
+      expect(model.settings).toEqual([
+        {
+          id: "effort",
+          label: "Reasoning",
+          kind: "select",
+          value: "medium",
+          options: [
+            { value: "none", label: "None" },
+            { value: "medium", label: "Medium" },
+            { value: "xhigh", label: "Extra High" },
+            { value: "ultra", label: "Ultra" },
+          ],
+        },
+      ]);
+
     const setup = {
       sessionId: "hermes-session-1",
       models: {

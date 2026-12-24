@@ -422,11 +422,11 @@ it("keeps the turn clock in Sessions and in expanded Activity", async () => {
 });
 
 it("does not double-count a working session when Windows path casing or slashes differ", async () => {
-  props.cwd = "G:\\Projects\\my_projects\\monocode\\mobile";
+  props.cwd = "G:\\Projects\\my_projects\\bycoda\\mobile";
   props.sessions = [
     {
       id: "win-1",
-      cwd: "G:\\Projects\\my_projects\\monocode\\mobile",
+      cwd: "G:\\Projects\\my_projects\\bycoda\\mobile",
       title: "Mobile task",
       harness: "antigravity",
       model: "antigravity:neon",
@@ -438,7 +438,7 @@ it("does not double-count a working session when Windows path casing or slashes 
   props.openSessions = [
     {
       id: "win-1",
-      cwd: "g:/Projects/my_projects/monocode/mobile",
+      cwd: "g:/Projects/my_projects/bycoda/mobile",
       title: "Mobile task",
       harness: "antigravity",
       model: "antigravity:neon",

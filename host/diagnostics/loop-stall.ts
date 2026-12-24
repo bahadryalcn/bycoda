@@ -39,6 +39,27 @@ const FINISHED_REPORTED = 3;
 /** A finished call shorter than this cannot explain a stall. */
 const FINISHED_MIN_MS = 100;
 const METHOD_NAME_MAX = 64;
+/** A process start shorter than this cannot explain a stall, so its caller is not looked up. */
+const SLOW_SPAWN_MS = 100;
+const SPAWN_SITE_FRAMES = 25;
+
+/** The functions that started a process: names only, never the program, its arguments or paths. */
+function spawnSite(): string {
+  const limit = Error.stackTraceLimit;
+  Error.stackTraceLimit = SPAWN_SITE_FRAMES;
+  const stack = new Error().stack ?? "";
+  Error.stackTraceLimit = limit;
+  return (
+    stack
+      .split("\n")
+      .slice(1)
+      .filter((line) => !/[( ]node:/.test(line))
+      .map((line) => /^\s*at (?:async )?(?:new )?([\w$.<>]+) \(/.exec(line)?.[1])
+      .filter((name): name is string => !!name && name !== "spawnSite" && name !== "onSpawnEnd")
+      .slice(0, 4)
+      .join(" < ") || "unknown"
+  );
+}
 
 /**
  * Marks an RPC as in flight; call the returned function exactly once when it settles.
@@ -153,6 +174,8 @@ export function watchLoopStalls(options: {
   let maxLag = 0;
   let peakSpawnMs = 0;
   let spawnMs = 0;
+  /** The slowest process start since the last tick. */
+  let slowSpawn: { ms: number; site: string } | undefined;
   // Node brackets only the synchronous spawn call, not the child's lifetime.
   // Keep timings on this thread only. Never retain arguments, paths or environment.
   const spawns = tracingChannel("child_process.spawn");
@@ -161,16 +184,19 @@ export function watchLoopStalls(options: {
     const child = (event as { process?: object })?.process;
     if (child && typeof child === "object") starts.set(child, now());
   };
-  const onEnd = (event: unknown) => {
+  const onSpawnEnd = (event: unknown) => {
     const child = (event as { process?: object })?.process;
     if (!child) return;
     const start = starts.get(child);
     if (start === undefined) return;
     starts.delete(child);
-    spawnMs += elapsedSince(start, now());
+    const ms = elapsedSince(start, now());
+    spawnMs += ms;
+    // Still inside the synchronous spawn call, so the stack shows who asked for it.
+    if (ms >= SLOW_SPAWN_MS && ms > (slowSpawn?.ms ?? 0)) slowSpawn = { ms, site: spawnSite() };
   };
   spawns.start.subscribe(onStart);
-  spawns.end.subscribe(onEnd);
+  spawns.end.subscribe(onSpawnEnd);
   let recent: number[] = [];
   let lastProfile: number | undefined;
   let profiling = false;
@@ -200,6 +226,8 @@ export function watchLoopStalls(options: {
     const lag = elapsed - TICK_MS;
     const syncSpawnMs = Math.round(spawnMs);
     spawnMs = 0;
+    const spawnedBy = slowSpawn?.site;
+    slowSpawn = undefined;
     const settled = takeFinished();
     // The monotonic clock stands still while the machine sleeps (macOS/Linux), the wall clock
     // does not. On Windows both advance, so a pause past PAUSE_MS is logged and kept in the
@@ -245,6 +273,7 @@ export function watchLoopStalls(options: {
       options.log.warn("event loop stalled", {
         lagMs: Math.round(lag),
         ...(syncSpawnMs ? { syncSpawnMs } : {}),
+        ...(spawnedBy ? { spawnedBy } : {}),
         ...(lag >= PAUSE_MS ? { gapMs: Math.round(elapsed), cause: "uncertain" } : {}),
         recentStalls: recent.length,
         rpcCompleted: completedRpcs - completedBefore,
@@ -295,7 +324,7 @@ export function watchLoopStalls(options: {
     stop() {
       clearInterval(timer);
       spawns.start.unsubscribe(onStart);
-      spawns.end.unsubscribe(onEnd);
+      spawns.end.unsubscribe(onSpawnEnd);
     },
   };
 }

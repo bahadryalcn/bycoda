@@ -1547,6 +1547,8 @@ for (const [light, width] of [
     await page.evaluate(() => {
       const root = document.documentElement;
       root.classList.add("has-chat-background", "chat-background-effect-ready", "has-user-accent");
+      // Only this surface gives each reply its own fill; the default is one column.
+      root.setAttribute("data-transcript-surface", "reply");
       root.style.setProperty(
         "--chat-background-image",
         "radial-gradient(currentColor 1px, transparent 1px), linear-gradient(120deg, #234368, #284c46)",
@@ -1601,6 +1603,7 @@ for (const light of [true, false])
     await page.evaluate(() => {
       const root = document.documentElement;
       root.classList.add("has-chat-background");
+      root.setAttribute("data-transcript-surface", "reply");
       root.toggleAttribute("data-transcript-blur", true);
       root.style.setProperty("--appearance-transcript-surface-blur", "12px");
     });

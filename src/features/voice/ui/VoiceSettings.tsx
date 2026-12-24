@@ -11,7 +11,7 @@ import { audioDeviceChoices, useAudioDevices } from "./useAudioDevices";
 import { VoiceCloudKey } from "./VoiceCloudKey";
 import { VoiceSetupRow } from "./VoiceSetupRow";
 import { VoiceConversationStyle } from "./VoiceConversationStyle";
-import { VoiceSpeakingFaceRow, VoiceVisualStyleRow } from "./VoiceCompanionSettings";
+import { VoiceCallVisualRow, VoiceVisualStyleRow } from "./VoiceCompanionSettings";
 import { VoiceWakeRows } from "./VoiceWakeSettings";
 import { useVoiceSetup, type VoiceSetup } from "./useVoiceSetup";
 import { useLocalPreviewReady } from "./useLocalPreviewReady";
@@ -66,7 +66,7 @@ export function VoiceSettings({ onComputerUse }: { onComputerUse: () => void }) 
       {companion ? (
         <Group title={t("Appearance")}>
           <VoiceVisualStyleRow settings={settings} change={change} />
-          <VoiceSpeakingFaceRow settings={settings} change={change} />
+          <VoiceCallVisualRow settings={settings} change={change} />
         </Group>
       ) : null}
     </div>

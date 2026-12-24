@@ -48,6 +48,8 @@ describe("rememberScroll", () => {
       read: () => state,
       update: (patch: Partial<TranscriptUiState>) => Object.assign(state, patch),
       setDisclosure: () => {},
+      onMove: () => () => {},
+      moved: () => {},
     };
     const virtualization = new TranscriptVirtualization();
     const firstVisibleRow = vi.spyOn(virtualization, "firstVisibleRow");

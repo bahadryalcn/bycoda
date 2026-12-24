@@ -58,6 +58,9 @@ describe("inferAccountKind", () => {
 });
 
 it("profiles catalog ids with harness and vendor prefixes from the researched table", () => {
+  // A point release must match its own row, never the family's older one.
+  expect(modelProfile("claude", "claude-opus-5-6").intelligence).toBe(5);
+  expect(modelProfile("claude", "claude-opus-5").intelligence).toBe(4);
   expect(modelProfile("codex", "codex:gpt-6.1-sol")).toEqual({
     intelligence: 4,
     cost: 2,

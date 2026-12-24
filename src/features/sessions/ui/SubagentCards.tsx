@@ -476,6 +476,11 @@ function SubagentPanel({
             strip={strip}
             layout="card"
             recovery={report ? retry : null}
+            answer={
+              <Button variant="link" size="sm" type="button" onClick={openPanel}>
+                {t("Answer")}
+              </Button>
+            }
           />
         }
         description={description}

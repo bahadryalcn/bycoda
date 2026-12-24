@@ -41,7 +41,7 @@ function tool(id: string): Block {
   };
 }
 
-describe("assistant messages remain visible around folded work", () => {
+describe("assistant messages around folded work", () => {
   it("applies visibility changes to the open transcript without altering its source", () => {
     const blocks: Block[] = [
       { id: "user", role: "user", text: "Question" },
@@ -75,7 +75,7 @@ describe("assistant messages remain visible around folded work", () => {
       });
     }
   });
-  it.each([true, false])("keeps every message visible with collapsed tools (busy=%s)", (busy) => {
+  it("shows a progress note while the turn runs and folds it with the work once it settles", () => {
     const blocks: Block[] = [
       { id: "user", role: "user", text: "Keep me posted" },
       tool("t1"),
@@ -87,25 +87,22 @@ describe("assistant messages remain visible around folded work", () => {
         text: "The investigation is complete.",
       },
     ];
-    act(() => root.render(createElement(AgentTranscript, { blocks, busy })));
-
-    // A mid-turn message may answer the user or ask something of them, so it
-    // stays visible live and settled alike; only the calls fold.
+    act(() => root.render(createElement(AgentTranscript, { blocks, busy: true })));
     expect(container.textContent).toContain("Trying the other config.");
+    expect(container.querySelector(".zen-fold-prose")).toBeNull();
+
+    act(() => root.render(createElement(AgentTranscript, { blocks, busy: false })));
+    expect(container.textContent).not.toContain("Trying the other config.");
     expect(container.textContent).not.toContain("Inspect t1");
     expect(container.textContent).toContain("The investigation is complete.");
-    expect(container.querySelector(".zen-fold-prose")).toBeNull();
     const toggle = container.querySelector<HTMLElement>('summary[aria-label="Show the work"]')!;
     expect(toggle).not.toBeNull();
 
     act(() => toggle.click());
-
-    expect(container.querySelectorAll(".zen-fold-prose")).toHaveLength(0);
+    expect(container.querySelectorAll(".zen-fold-prose")).toHaveLength(1);
     expect(container.textContent?.match(/Trying the other config\./g)).toHaveLength(1);
     expect(container.textContent).toContain("Inspect t1");
     expect(container.textContent).toContain("Inspect t2");
-    act(() => toggle.click());
-    expect(container.textContent).toContain("Trying the other config.");
 
     // The answer renders the same markdown root, outside the demoted wrapper.
     const answer = Array.from(container.querySelectorAll(".agent-markdown")).find((el) =>
@@ -114,6 +111,22 @@ describe("assistant messages remain visible around folded work", () => {
     expect(answer).not.toBeUndefined();
     expect(answer?.closest(".zen-fold-prose")).toBeNull();
   });
+
+  // A question or a structured part-answer is meant for the reader, not a note on the work.
+  it.each(["Should I also change the API?", "Findings so far:\n\n- one\n- two"])(
+    "keeps a settled turn's message in the reply when it is more than a note: %s",
+    (text) => {
+      const blocks: Block[] = [
+        { id: "user", role: "user", text: "Keep me posted" },
+        tool("t1"),
+        { id: "note", role: "assistant", text },
+        tool("t2"),
+        { id: "answer", role: "assistant", text: "The investigation is complete." },
+      ];
+      act(() => root.render(createElement(AgentTranscript, { blocks, busy: false })));
+      expect(container.textContent).toContain(text.split("\n")[0]);
+    },
+  );
 
   it("retains earlier updates when more Codex messages and tools arrive", () => {
     vi.useFakeTimers({

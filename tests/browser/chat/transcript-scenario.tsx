@@ -10,6 +10,7 @@
 // approval=open leaves an approval of the first turn open.
 // scene=link-actions shows a full setup conversation with links and copyable values.
 // scene=files extends the setup conversation with playable media and file availability examples.
+// scene=attachments sends 1, 2, 3, 4, 5 and 8 images, then 2 and 6 files, and runs five subagents.
 // Add agents=1 to show a live turn with active, completed and exceptional subagent states.
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -859,20 +860,87 @@ const inlineCodeBlocks: Block[] = [
   { id: "inline-code-assistant", role: "assistant", text: inlineCodeMarkdown },
 ];
 
+/** A picture with its own shape and colour, so a crop, a gap or a wrong order shows at once. */
+const pictureUrl = (index: number, width: number, height: number) =>
+  `data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="hsl(${index * 47} 45% 45%)"/><text x="50%" y="55%" font-size="${height / 3}" text-anchor="middle" fill="white">${index + 1}</text></svg>`,
+  )}`;
+const sentPictures = (count: number) =>
+  Array.from({ length: count }, (_, index) => {
+    const [width, height] = index % 3 === 1 ? [600, 900] : [1200, 750];
+    return {
+      id: `picture-${count}-${index}`,
+      name: `picture-${index + 1}.png`,
+      kind: "image" as const,
+      mimeType: "image/png",
+      size: 48_000,
+      width,
+      height,
+      previewUrl: pictureUrl(index, width, height),
+    };
+  });
+const sentFiles = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({
+    id: `file-${count}-${index}`,
+    name: ["report.pdf", "notes-from-the-weekly-planning-call.md", "budget.xlsx"][index % 3]!,
+    path: `/fixture/${count}/${index}`,
+    kind: "file" as const,
+    mimeType: "application/octet-stream",
+    size: 120_000 * (index + 1),
+  }));
+const attachmentBlocks: Block[] = [
+  ...[
+    { id: "images-1", attachments: sentPictures(1) },
+    { id: "images-2", attachments: sentPictures(2) },
+    { id: "images-3", attachments: sentPictures(3) },
+    { id: "images-4", attachments: sentPictures(4) },
+    { id: "images-5", attachments: sentPictures(5) },
+    { id: "images-8", attachments: sentPictures(8) },
+    { id: "files-2", attachments: sentFiles(2) },
+    { id: "files-6", attachments: [...sentPictures(2), ...sentFiles(6)] },
+  ].flatMap(({ id, attachments }): Block[] => [
+    { id, role: "user", text: `Look at ${id}.`, startedAt: now, durationMs: 4000, attachments },
+    { id: `${id}-reply`, role: "assistant", text: "Read." },
+  ]),
+  { id: "agents-user", role: "user", text: "Check five areas.", startedAt: now, turnModel },
+  ...["Contrast", "Keyboard order", "Long file names in the list", "Motion", "Locales"].map(
+    (name, index): Block => ({
+      id: `agents-${index}`,
+      role: "tool",
+      text: name,
+      tool: {
+        callId: `agents-${index}`,
+        kind: "agent",
+        status: ["completed", "in_progress", "failed"][index % 3]!,
+        ...(index % 3 === 2 ? { detail: "The provider closed the connection." } : {}),
+      },
+      agentRun: {
+        name,
+        model: "claude:sonnet-5-5",
+        startedAt: now - minutes(4),
+        ...(index % 3 === 1 ? {} : { endedAt: now - minutes(1) }),
+        steps: Array.from({ length: 3 + index }, (_, step) => readStep(100 * index + step)),
+      },
+    }),
+  ),
+];
+
 const sceneBlocks = (
   scene === "interleaved"
     ? interleavedBlocks
-    : scene === "switch"
-      ? switchBlocks
-      : scene === "live-work"
-        ? liveWorkBlocks
-        : setupConversation
-          ? filesScene
-            ? [...linkActionBlocks, ...fileBlocks, ...(showAgentStates ? agentStateBlocks : [])]
-            : linkActionBlocks
-          : scene === "inline-code"
-            ? inlineCodeBlocks
-            : blocks
+    : scene === "attachments"
+      ? attachmentBlocks
+      : scene === "switch"
+        ? switchBlocks
+        : scene === "live-work"
+          ? liveWorkBlocks
+          : setupConversation
+            ? filesScene
+              ? [...linkActionBlocks, ...fileBlocks, ...(showAgentStates ? agentStateBlocks : [])]
+              : linkActionBlocks
+            : scene === "inline-code"
+              ? inlineCodeBlocks
+              : blocks
 ).map((block, index, all) =>
   streaming && index === all.length - 1 ? { ...block, streaming: true } : block,
 );

@@ -99,3 +99,31 @@
   flex-shrink: 0;
   margin-inline-end: 0.25rem;
 }
+
+.fileList {
+  display: flex;
+  inline-size: min(100%, 20rem);
+  min-inline-size: 0;
+  flex-direction: column;
+  padding: var(--ui-space-1);
+}
+/* A file as one line: icon, name, then type and size at the end. */
+.fileRow {
+  inline-size: 100%;
+  min-block-size: var(--ui-control-height-sm);
+}
+.fileRow .thumbnail {
+  flex: 1;
+  min-inline-size: 0;
+}
+.fileRow .fileBody {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto;
+  padding-inline: var(--ui-space-2);
+}
+.fileRow .fileIcon {
+  grid-row: auto;
+}
+.fileRow .name {
+  max-inline-size: 100%;
+}

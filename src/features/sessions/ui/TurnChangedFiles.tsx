@@ -3,10 +3,11 @@ import { useT } from "../../../shared/i18n";
 import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
 import { DiffStat } from "../../../shared/ui/DiffStat";
-import { MiddleTruncate } from "../../../shared/ui/MiddleTruncate";
+
 import { ScrollArea } from "../../../shared/ui/ScrollArea";
 import { Text } from "../../../shared/ui/Text";
-import { FileTypeIcon } from "../../files/public/FileTypeIcon";
+import { Tooltip } from "../../../shared/ui/Tooltip";
+import { surfaceAttributes } from "../../../shared/ui/Surface";
 import type { TurnChangedFile } from "../model/turnChangedFiles";
 
 /** Rows shown before the "Show more files" control; a longer list scrolls once expanded. */
@@ -23,8 +24,40 @@ export function TurnChangedFiles({
   const [expanded, setExpanded] = useState(false);
   const visibleFiles = expanded ? files : files.slice(0, COLLAPSED_FILES);
   const hiddenFileCount = files.length - visibleFiles.length;
+  const additions = files.reduce((sum, file) => sum + (file.counts?.additions ?? 0), 0);
+  const deletions = files.reduce((sum, file) => sum + (file.counts?.deletions ?? 0), 0);
+  // The diff view lists every changed file, so the first one that opens is the way in.
+  const firstPath = files.find((file) => file.openPath)?.openPath;
   return (
-    <div data-turn-changed-files className="min-w-0 max-w-full pb-2">
+    <div
+      data-turn-changed-files
+      {...surfaceAttributes(
+        { frame: "card", edge: "all", radius: "card" },
+        "my-2 min-w-0 max-w-full p-1",
+      )}
+    >
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 px-2 py-1">
+        <Text as="span" size="body" weight="medium" className="font-sans">
+          {files.length === 1
+            ? t("{p0} file changed", { p0: files.length })
+            : t("{p0} files changed", { p0: files.length })}
+        </Text>
+        {additions || deletions ? (
+          <DiffStat additions={additions} deletions={deletions} size="caption" />
+        ) : null}
+        {firstPath && onOpen ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            type="button"
+            aria-label={t("Review changes")}
+            className="ms-auto"
+            onClick={() => onOpen(firstPath)}
+          >
+            {t("Review")}
+          </Button>
+        ) : null}
+      </div>
       <ScrollArea
         as="ul"
         aria-label={t("Changed files")}
@@ -32,17 +65,22 @@ export function TurnChangedFiles({
       >
         {visibleFiles.map(({ key, path, openPath, counts, status }) => {
           const deleted = status === "deleted";
+          const nameAt = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1;
           const content = (
             <>
-              <span aria-hidden className="shrink-0">
-                <FileTypeIcon name={path.split(/[/\\]/).pop() ?? path} isDir={false} />
-              </span>
-              <MiddleTruncate
-                mode="path"
-                className={`min-w-0 flex-1 text-start font-mono${deleted ? " line-through opacity-70" : ""}`}
-              >
-                {path}
-              </MiddleTruncate>
+              <Tooltip label={path} wide>
+                <span
+                  className={`flex min-w-0 flex-1 text-start font-mono${deleted ? " line-through opacity-70" : ""}`}
+                >
+                  {/* The folders give way first, so the file's own name stays readable. */}
+                  <Text size="inherit" tone="muted" truncate className="min-w-0 shrink-1000">
+                    {path.slice(0, nameAt)}
+                  </Text>
+                  <Text size="inherit" tone="primary" truncate className="min-w-0">
+                    {path.slice(nameAt)}
+                  </Text>
+                </span>
+              </Tooltip>
               {status === "added" || deleted ? (
                 <Badge
                   size="xs"
@@ -63,7 +101,8 @@ export function TurnChangedFiles({
                 <Button
                   className="min-w-0 justify-start gap-2"
                   variant="item"
-                  size="xs"
+                  size="sm"
+                  padding={{ inline: "sm" }}
                   fullWidth
                   motion="none"
                   type="button"
@@ -72,7 +111,7 @@ export function TurnChangedFiles({
                   {content}
                 </Button>
               ) : (
-                <span className="flex min-w-0 items-center gap-2 px-1">{content}</span>
+                <span className="flex min-w-0 items-center gap-2 px-2 py-1">{content}</span>
               )}
             </Text>
           );
@@ -83,7 +122,8 @@ export function TurnChangedFiles({
         <Button
           fullWidth
           variant="item"
-          size="xs"
+          size="sm"
+          padding={{ inline: "sm" }}
           type="button"
           onClick={() => setExpanded((open) => !open)}
           className="w-full text-start"

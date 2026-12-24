@@ -65,6 +65,7 @@ const OWNER_WAIT_ACTIONS = new Set([
   "mcp.messages",
   "secrets.request",
   "servers.ssh.execute",
+  "sessions.wait",
   "tasks.delete",
   "tasks.notes.resolve",
   "tasks.transfer",

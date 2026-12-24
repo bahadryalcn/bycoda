@@ -23,9 +23,9 @@
     margin-inline-start: auto;
   }
 }
-/* A definite width: a shrink-wrapped column would squeeze the two end labels into each other. */
+/* A definite width, so every effort capsule has the same length. */
 .provider-effort {
-  inline-size: 17rem;
+  inline-size: 20rem;
   max-inline-size: 100%;
   min-inline-size: 0;
 }

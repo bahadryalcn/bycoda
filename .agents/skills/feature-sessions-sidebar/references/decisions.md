@@ -56,6 +56,33 @@ popup radius, max ~80%); agent text stays full width without a bubble. The "chat
 default. Rule text: `src/features/sessions/ui/AgentTranscript.tsx` (user message block),
 `src/shared/ui/MessageTimeline.tsx`.
 
+### Calm transcript
+
+Owner decision, 2026-12-24, after three previews, source: owner chat:
+
+> sütun olsun, diğerleri de evet, uygulamaya geç
+
+Recorded decision:
+
+- The reading surface defaults to Column, the chat width to 45rem and reply text to 15/14 of the
+  interface body. The settings stay; a saved choice wins.
+- Short plain progress notes (`isProgressNote`) stay visible while a turn runs and fold into its
+  work line once it settles. A question, a list, a table, code or a long message stays in the reply.
+- The work line names how long and what; the model lives in the reply's receipt, always visible.
+- Steps have no rails. The lead mark is the outcome, and red is only on a failed step's mark and
+  result.
+
+Earlier messages in the same chat set the counted layouts:
+
+> alt ajanlarda bazen kart bazen listeyi ben istedim sayısına göre gösteriyoruz. kart gösterimi kalsın
+
+> küçük resim işini eklerin sayısına göre düzenliyebilirsin. [...] Alt ajan liste gösteriminde ikon model adı yok gibi bunada bakmak gerekiyor
+
+Recorded decision: two, three, four and six subagents are cards and every other count is a list
+(`subagentGroupLayout.ts`). A list row always shows the provider icon and the model name, under the
+run's name when the pane is narrow. Sent images and files are laid out by their count
+(`UserAttachmentItems`).
+
 ## Project session list order
 
 Owner decision, 2026-11-07:

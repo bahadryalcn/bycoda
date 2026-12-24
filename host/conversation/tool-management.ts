@@ -358,6 +358,7 @@ CONVERSATION_ACTIONS.add("browser.chromeRead");
 CONVERSATION_ACTIONS.add("browser.download");
 CONVERSATION_ACTIONS.add("models.pool.list");
 CONVERSATION_ACTIONS.add("sessions.projects.list");
+CONVERSATION_ACTIONS.add("sessions.wait");
 for (const action of [
   "devices.open",
   "devices.control.status",
@@ -444,7 +445,7 @@ const READBACKS: Record<string, string[]> = {
   host: ["host.limits.status"],
   shell: ["shell.profiles"],
   attachments: ["attachments.list"],
-  sessions: ["sessions.read"],
+  sessions: ["sessions.read", "sessions.wait"],
   tools: [],
   skills: ["skills.search"],
   ui: ["ui.tools.status"],
@@ -815,7 +816,7 @@ function buildManagedToolCatalog(
         readback = ["liveStream.liveStatus"];
       if (action === "mcp.apply" || action === "mcp.setEnabled") readback = ["mcp.list"];
       if (action === "sessions.start" || action === "sessions.message")
-        readback = ["sessions.read"];
+        readback = ["sessions.read", "sessions.wait"];
       if (/^agents\.(delegate|consult|reply|cancel)$/.test(action))
         readback = ["agents.wait", "agents.list"];
       else if (action === "agents.send") readback = ["agents.list"];
@@ -1059,6 +1060,7 @@ const CORE_ACTIONS_BY_FAMILY: Readonly<Record<string, readonly string[]>> = {
   sessions: [
     "sessions.list",
     "sessions.read",
+    "sessions.wait",
     "sessions.start",
     "sessions.message",
     "sessions.cancel",

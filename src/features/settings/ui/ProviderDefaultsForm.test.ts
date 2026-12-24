@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { ProviderDefaultsForm } from "./ProviderDefaultsForm";
 import { setHarnessModels } from "../../sessions/public/models";
-it("keeps all real Claude effort labels outside the bars", async () => {
+it("names every real Claude effort level on its own row", async () => {
   const source = readFileSync("src/integrations/harness/providers/claude/claudeCatalog.ts", "utf8");
   const block = source.split("const EFFORT_WITH_XHIGH")[1].split("const EFFORT_OPUS_47")[0];
   const labels = Array.from(block.matchAll(/label: "([^"]+)"/g), (m) => m[1]).filter(
@@ -46,18 +46,16 @@ it("keeps all real Claude effort labels outside the bars", async () => {
         }),
       ),
     );
-    // The first scale is the model effort; Automatic is its switch, not a bar.
+    // The first scale is the model effort; Automatic is its switch, not a row.
     const cells = [
       ...node
         .querySelector(".provider-effort")!
         .querySelectorAll<HTMLButtonElement>('[role="radio"]'),
     ];
     expect(cells).toHaveLength(labels.length);
-    for (const cell of cells) {
-      expect(cell.textContent?.match(/[A-Za-zÀ-ž]/)).toBeNull();
-      expect(cell.getAttribute("aria-label")).toBeTruthy();
-    }
-    expect(node.querySelector(".provider-effort")?.textContent).toContain(options[6].label);
+    expect(cells.map((cell) => cell.getAttribute("aria-label"))).toEqual(
+      options.map((option) => option.label),
+    );
   } finally {
     await act(async () => root.unmount());
     node.remove();
@@ -97,7 +95,9 @@ it("leaves effort to Automatic with the level in effect shown muted, and clears 
     const scale = () => node.querySelector(".provider-effort")!;
     const automatic = () => scale().querySelector<HTMLButtonElement>('[role="switch"]')!;
     expect(automatic().getAttribute("aria-checked")).toBe("true");
-    expect(scale().querySelectorAll("[data-inherited]")).toHaveLength(2);
+    expect(
+      scale().querySelector('[role="radio"][data-inherited]')?.getAttribute("aria-label"),
+    ).toBe("medium");
     await render("high");
     expect(automatic().getAttribute("aria-checked")).toBe("false");
     await act(async () => automatic().click());

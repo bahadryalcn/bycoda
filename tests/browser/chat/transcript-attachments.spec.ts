@@ -3,7 +3,9 @@ import { scrollToAsReader } from "../support/readerScroll";
 import { themeByWidth } from "../support/uiLayoutAssertions";
 
 for (const { theme, width } of themeByWidth([800, 1280])) {
-  test(`chat images wrap after three in ${theme} at ${width}px`, async ({ page }, info) => {
+  test(`chat images are laid out by count and step in the viewer in ${theme} at ${width}px`, async ({
+    page,
+  }, info) => {
     await page.setViewportSize({ width, height: 850 });
     await page.emulateMedia({ reducedMotion: "reduce", colorScheme: theme });
     await page.goto("/tests/browser/chat/transcript.html?image-gallery");
@@ -18,17 +20,29 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
       page.getByRole("button", { name: /Open variation-\d+\.png full screen/ }),
     ]) {
       await expect(files).toHaveCount(4);
-      await expect(files.first().locator("img")).toHaveCSS("object-fit", "contain");
       const positions = await Promise.all((await files.all()).map((item) => item.boundingBox()));
-      expect(positions[0]!.y).toBeCloseTo(positions[2]!.y, 0);
-      expect(positions[3]!.y).toBeGreaterThan(positions[2]!.y);
-      expect(positions[0]!.x).toBeLessThan(positions[2]!.x);
       if (files === userGallery) {
-        expect(positions[0]!.x).toBeLessThan(positions[1]!.x);
-        expect(positions[1]!.x).toBeLessThan(positions[2]!.x);
-        expect(positions[3]!.x).toBeCloseTo(positions[2]!.x, 0);
+        // Four sent images fill a two by two mosaic, cropped to its cells.
+        await expect(files.first().locator("img")).toHaveCSS("object-fit", "cover");
+        expect(positions[0]!.y).toBeCloseTo(positions[1]!.y, 0);
+        expect(positions[2]!.y).toBeCloseTo(positions[3]!.y, 0);
+        expect(positions[2]!.y).toBeGreaterThan(positions[0]!.y);
+        expect(positions[0]!.x).toBeCloseTo(positions[2]!.x, 0);
+      } else {
+        await expect(files.first().locator("img")).toHaveCSS("object-fit", "contain");
+        expect(positions[0]!.y).toBeCloseTo(positions[2]!.y, 0);
+        expect(positions[3]!.y).toBeGreaterThan(positions[2]!.y);
+        expect(positions[0]!.x).toBeLessThan(positions[2]!.x);
       }
     }
+    // The viewer steps through every image of the message.
+    await userGallery.first().getByRole("button").first().click();
+    const viewer = page.getByRole("dialog");
+    const firstName = await viewer.getAttribute("aria-label");
+    await page.keyboard.press("ArrowRight");
+    await expect(viewer).not.toHaveAttribute("aria-label", firstName ?? "");
+    await page.keyboard.press("Escape");
+    await expect(viewer).toHaveCount(0);
     if (info.project.name === "chromium")
       await page.screenshot({
         path: `temp/verification/chat-image-gallery/${theme}-${width}.png`,
@@ -146,13 +160,15 @@ for (const { theme, width } of themeByWidth([390, 1000])) {
     const file = strip.locator('[data-attachment-chip="file"]');
     const image = strip.locator('[data-attachment-chip="image"]').first();
     await expect(file).toContainText("notes.txt");
-    await expect(strip.locator('[data-attachment-chip="image"]')).toHaveCount(7);
+    // Seven images keep six tiles; the last one stands for two.
+    await expect(strip.locator('[data-attachment-chip="image"]')).toHaveCount(6);
     const fileBox = await file.boundingBox();
     const imageBox = await image.boundingBox();
-    // File cards stay a compact content-width row above the responsive image gallery.
-    expect(fileBox!.height).toBe(64);
+    // File cards are a compact content-width row below the images.
+    expect(fileBox!.height).toBeGreaterThanOrEqual(44);
+    expect(fileBox!.height).toBeLessThanOrEqual(48);
     expect(imageBox!.width).toBeGreaterThan(88);
-    expect(imageBox!.y).toBeGreaterThanOrEqual(fileBox!.y + fileBox!.height - 1);
+    expect(fileBox!.y).toBeGreaterThanOrEqual(imageBox!.y + imageBox!.height - 1);
     expect(await strip.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
     expect(
       await file
@@ -206,8 +222,8 @@ for (const { theme, width } of themeByWidth([320, 360, 800, 1280])) {
       })
       .toBeCloseTo(1280 / 800, 1);
     const desktopBox = (await desktopCard.boundingBox())!;
-    expect(desktopBox.width).toBeGreaterThanOrEqual(width >= 800 ? 380 : 200);
-    expect(desktopBox.height).toBeLessThanOrEqual(322);
+    expect(desktopBox.width).toBeGreaterThanOrEqual(width >= 800 ? 300 : 200);
+    expect(desktopBox.height).toBeLessThanOrEqual(194);
 
     const portraitCard = page.locator('[data-attachment-name="mobile-portrait.png"]');
     await scrollToAsReader(page, portraitCard);
@@ -219,13 +235,13 @@ for (const { theme, width } of themeByWidth([320, 360, 800, 1280])) {
       })
       .toBeCloseTo(390 / 844, 1);
     const portraitBox = (await portraitCard.boundingBox())!;
-    expect(portraitBox.height).toBeLessThanOrEqual(322);
+    expect(portraitBox.height).toBeLessThanOrEqual(194);
 
     // Remote image reserves stable dimensions before load, then settles to its 16:9 aspect ratio.
     const remoteCard = page.locator('[data-attachment-name="remote-capture.png"]');
     await scrollToAsReader(page, remoteCard);
     const pendingRemoteBox = (await remoteCard.boundingBox())!;
-    expect(pendingRemoteBox.width).toBeGreaterThanOrEqual(180);
+    expect(pendingRemoteBox.width).toBeGreaterThanOrEqual(160);
     expect(pendingRemoteBox.height).toBeGreaterThanOrEqual(100);
     await page.evaluate(() => {
       (window as Window & { __resolveRemoteImage?: () => void }).__resolveRemoteImage?.();
@@ -249,7 +265,7 @@ for (const { theme, width } of themeByWidth([320, 360, 800, 1280])) {
     expect(beforeBox!.y).toBeCloseTo(afterBox!.y, 0);
     expect(beforeBox!.x).toBeLessThan(afterBox!.x);
 
-    // Mixed file + 4-image gallery keeps file readable and wraps images cleanly without overflow.
+    // Four images fill a two by two mosaic with the file under it, at every width.
     const mixedRow = page.locator('[data-prompt-anchor="mixed-gallery-user"]');
     await scrollToAsReader(page, mixedRow);
     const reportChip = mixedRow.locator('[data-attachment-chip="file"]');
@@ -259,18 +275,11 @@ for (const { theme, width } of themeByWidth([320, 360, 800, 1280])) {
     const mixedBoxes = await Promise.all(
       (await mixedImages.all()).map((item) => item.boundingBox()),
     );
-    expect(reportBox.height).toBe(64);
-    expect(mixedBoxes[0]!.y).toBeGreaterThanOrEqual(reportBox.y + reportBox.height - 1);
-    if (width >= 800) {
-      expect(mixedBoxes[0]!.y).toBeCloseTo(mixedBoxes[2]!.y, 0);
-      expect(mixedBoxes[3]!.y).toBeGreaterThan(mixedBoxes[2]!.y);
-      expect(mixedBoxes[0]!.x).toBeLessThan(mixedBoxes[1]!.x);
-      expect(mixedBoxes[1]!.x).toBeLessThan(mixedBoxes[2]!.x);
-      expect(mixedBoxes[3]!.x).toBeCloseTo(mixedBoxes[2]!.x, 0);
-    } else {
-      expect(mixedBoxes[0]!.y).toBeCloseTo(mixedBoxes[1]!.y, 0);
-      expect(mixedBoxes[2]!.y).toBeGreaterThan(mixedBoxes[1]!.y);
-    }
+    expect(reportBox.height).toBeGreaterThanOrEqual(44);
+    expect(reportBox.y).toBeGreaterThanOrEqual(mixedBoxes[3]!.y + mixedBoxes[3]!.height - 1);
+    expect(mixedBoxes[0]!.y).toBeCloseTo(mixedBoxes[1]!.y, 0);
+    expect(mixedBoxes[2]!.y).toBeGreaterThan(mixedBoxes[1]!.y);
+    expect(mixedBoxes[2]!.x).toBeCloseTo(mixedBoxes[0]!.x, 0);
 
     // No horizontal overflow anywhere in the transcript or attachment containers.
     const overflow = await page.evaluate(() => {

@@ -6,6 +6,7 @@ import { fork } from "node:child_process";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { expect, it, vi } from "vitest";
+import { spawnOffMainThread } from "../execution/spawn-worker";
 import { SessionReadProcesses } from "../session-read-process";
 import { SessionReadError } from "../domains/sessions/read-errors";
 
@@ -13,10 +14,10 @@ it("reuses the readonly helper after a size refusal", async () => {
   const directory = mkdtempSync(join(tmpdir(), "bycoda-read-budget-"));
   const path = join(directory, "host.db");
   const database = new DatabaseSync(path);
-  const spawn = vi.fn<typeof fork>(fork);
+  const spawn = vi.fn(spawnOffMainThread);
   const processes = new SessionReadProcesses(
     new URL("../session-read-helper.mjs", import.meta.url),
-    spawn as unknown as typeof fork,
+    spawn,
   );
   try {
     database.exec(`

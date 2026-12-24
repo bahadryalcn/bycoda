@@ -19,6 +19,7 @@ import {
   TRANSCRIPT_IMAGE_MIME_TYPES,
   TRANSCRIPT_IMAGE_PATH_PATTERN,
 } from "../attachments/transcript-image-http";
+import { acceptsGzip } from "../transport/http/bulk";
 import { ATTACHMENT_UPLOAD_PATH_PATTERN } from "../attachments/attachment-upload-http";
 import {
   MAX_REMOTE_ATTACHMENT_BYTES,
@@ -415,7 +416,9 @@ export function createMobileWssGateway(options: MobileWssOptions) {
           ? { "X-Bycoda-Mobile-Ingress": options.ingressSecret }
           : {}),
         ...ifNoneMatch,
-        "Accept-Encoding": "identity",
+        // JSON transfers are compressed for a phone that asks; the bytes pass through unread.
+        "Accept-Encoding":
+          isBulk && acceptsGzip(request.headers["accept-encoding"]) ? "gzip" : "identity",
       },
     });
     upstream.on("socket", track);
@@ -489,6 +492,9 @@ export function createMobileWssGateway(options: MobileWssOptions) {
           : {
               "Content-Type": "application/octet-stream",
               "Content-Length": length,
+              ...(reply.headers["content-encoding"] === "gzip"
+                ? { "Content-Encoding": "gzip" }
+                : {}),
               "Cache-Control": "no-store",
               "X-Content-Type-Options": "nosniff",
             },

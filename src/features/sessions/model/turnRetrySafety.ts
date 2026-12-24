@@ -39,6 +39,7 @@ const READ_ONLY_CONVERSATION_ACTIONS: ReadonlySet<string> = new Set([
   "sessions.list",
   "sessions.projects.list",
   "sessions.read",
+  "sessions.wait",
   "notes.list",
   "notes.read",
   "files.read",

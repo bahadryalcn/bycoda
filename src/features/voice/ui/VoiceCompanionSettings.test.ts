@@ -3,11 +3,7 @@ import { chooseSelect, selectTrigger } from "../../../shared/ui/Select.test-supp
 import { act, createElement, Fragment } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import {
-  VoiceMemoryRow,
-  VoiceSpeakingFaceRow,
-  VoiceVisualStyleRow,
-} from "./VoiceCompanionSettings";
+import { VoiceMemoryRow, VoiceCallVisualRow, VoiceVisualStyleRow } from "./VoiceCompanionSettings";
 import { loadVoiceSettings } from "../model/voiceSettings";
 import { loadVoiceMemory, saveVoiceMemory } from "../model/voiceMemory";
 vi.mock("./VoiceVisualizer", () => ({ VoiceVisualizer: () => null }));
@@ -31,7 +27,7 @@ it("links to the Room's memory notes, toggles local memory and chooses the visua
           null,
           createElement(VoiceMemoryRow, { assistantMemoryCount: 7 }),
           createElement(VoiceVisualStyleRow, { settings: loadVoiceSettings(), change }),
-          createElement(VoiceSpeakingFaceRow, { settings: loadVoiceSettings(), change }),
+          createElement(VoiceCallVisualRow, { settings: loadVoiceSettings(), change }),
         ),
       ),
     );
@@ -50,8 +46,10 @@ it("links to the Room's memory notes, toggles local memory and chooses the visua
     expect(loadVoiceMemory()).toEqual({ ...memory, enabled: false });
     await act(async () => button("Orb").click());
     expect(change).toHaveBeenCalledExactlyOnceWith({ visual: "orb" });
-    await chooseSelect(selectTrigger(host, "Speaking appearance"), "ASCII silhouette");
-    expect(change).toHaveBeenLastCalledWith({ speakingFace: "silhouette" });
+    const appearance = () => selectTrigger(host, "Call appearance");
+    expect(appearance().textContent).toContain("Wave");
+    await chooseSelect(appearance(), "Orb");
+    expect(change).toHaveBeenLastCalledWith({ callVisual: "orb" });
     await act(async () => root.render(createElement(VoiceMemoryRow, { assistantMemoryCount: 1 })));
     expect(button("1 note")).toBeTruthy();
   } finally {

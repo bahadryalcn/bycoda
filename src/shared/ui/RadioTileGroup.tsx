@@ -25,6 +25,8 @@ export interface RadioTileOption {
   id?: string;
   /** Accessible name when the content is a picture or a glyph. */
   ariaLabel?: string;
+  /** Id of the content part spoken after the name, for text that `ariaLabel` replaces. */
+  ariaDescribedBy?: string;
   /** Square icon action; ariaLabel supplies its accessible name. */
   iconOnly?: boolean;
   tooltip?: string;
@@ -119,6 +121,7 @@ export function RadioTileGroup({
             role="radio"
             aria-checked={on}
             aria-label={option.ariaLabel}
+            aria-describedby={option.ariaDescribedBy}
             {...(option.iconOnly
               ? { iconOnly: true, label: option.ariaLabel ?? option.tooltip ?? option.value }
               : { iconOnly: false })}

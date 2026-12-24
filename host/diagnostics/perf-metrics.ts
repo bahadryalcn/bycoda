@@ -590,6 +590,7 @@ const RPC_METHOD_NAMES: readonly string[] = [
   "sessions.desktopLive",
   "sessions.get",
   "sessions.list",
+  "sessions.wait",
   "sessions.operator.end",
   "sessions.operator.get",
   "sessions.operator.prepare",

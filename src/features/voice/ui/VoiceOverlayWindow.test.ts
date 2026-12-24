@@ -90,8 +90,8 @@ it("shares the expanded voice core and conversation while preserving header keyb
     ],
     transcript: "Do not duplicate this snapshot",
   });
-  expect(host.querySelector('[data-call-art="orb"][data-state="listening"]')).not.toBeNull();
-  expect(host.querySelector('[data-call-art="backdrop"]')).not.toBeNull();
+  expect(host.querySelector('[data-call-art="wave"][data-state="listening"]')).not.toBeNull();
+
   expect(host.querySelectorAll('[role="listitem"]')).toHaveLength(0);
   expect(host.textContent).toContain("Latest question");
   act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Conversation"]')?.click());
@@ -209,7 +209,7 @@ it("keeps a question answerable and says so when the answer cannot be delivered"
   vi.mocked(emitTo).mockResolvedValue(undefined);
 });
 
-it("keeps the compact pill to icon-only microphone, speaker and End plus one More menu", async () => {
+it("gives the floating pill the in-app pill's controls: microphone, End, More and Expand", async () => {
   const { saveVoiceSettings, loadVoiceSettings } = await import("../model/voiceSettings");
   saveVoiceSettings({ ...loadVoiceSettings(), compact: true });
   await act(async () => root.render(createElement(VoiceOverlayWindow, { owner: "main" })));
@@ -221,9 +221,9 @@ it("keeps the compact pill to icon-only microphone, speaker and End plus one Mor
   expect(names).toEqual([
     "Move voice window",
     "Mute microphone",
-    "Mute speaker",
     "Disconnect voice",
     "More voice options",
+    "Expand voice companion",
   ]);
   expect(header.textContent).not.toContain("End call");
 });
@@ -280,6 +280,9 @@ it("says what failed in the alert itself", async () => {
   const suspended = "Voice playback is suspended. Start voice again.";
   const alert = () => host.querySelector('[role="alert"]')!.textContent;
   await show({ error: suspended });
+  // The frame and the light name the failure; the window keeps the shared floating ground.
+  expect(host.querySelector("main")?.getAttribute("data-surface-variant")).toBe("floating");
+  expect(host.querySelector("main")?.getAttribute("data-surface-frame")).toBe("danger");
   expect(alert()).toContain(suspended);
   expect(alert()).not.toContain("Voice needs attention");
   expect(host.textContent).not.toContain("Details");

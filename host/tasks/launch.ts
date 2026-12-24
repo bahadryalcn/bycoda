@@ -34,7 +34,17 @@ import type { TaskContext } from "./context";
 import { withoutBackgroundOwner } from "../../src/shared/model/host-contracts/delegation";
 import { chooseExecutor } from "./executor-choice";
 import { crewResolution, workerResolution, workRole } from "./work-resolution";
+import { parseHostTask } from "./routing-input";
 
+/**
+ * Whether a queued task still asks for the crew that just launched. Pressing Start again or moving
+ * the task in the queue also writes it, and neither may stop a crew that already has its request.
+ */
+function sameCrewLaunch(latest: HostTask, launched: HostTask): boolean {
+  if (latest.crewExecutionId !== launched.crewExecutionId) return false;
+  const request = (task: HostTask) => ({ ...parseHostTask(task), position: undefined });
+  return isDeepStrictEqual(request(latest), request(launched));
+}
 export async function workingCopy(context: TaskContext, task: HostTask): Promise<HostTask> {
   const expected = await context.taskValue(task.id);
   const project = await context.store.project(task.projectId);
@@ -252,9 +262,16 @@ export async function launch(
         context.closing ||
         !latest ||
         latest.status !== "queued" ||
-        latest.updatedAt !== pending.updatedAt
+        !sameCrewLaunch(latest, pending)
       ) {
         await context.crewRunner.stop(pending);
+        // The stopped crew never resumes by itself, so the edited task starts a new one.
+        if (latest?.status === "queued" && latest.crewExecutionId === pending.crewExecutionId)
+          return await context.write({
+            ...latest,
+            crewExecutionId: undefined,
+            updatedAt: context.now(),
+          });
         return latest ?? task;
       }
       const started = {

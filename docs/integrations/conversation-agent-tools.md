@@ -63,8 +63,8 @@ Each operation still runs its own checks.
 
 `sessions.projects.list` takes optional `offset` and `limit` and returns
 `items: [{ projectId, name, cwd }]`, `total` and `nextOffset`. Coding sessions
-can pass one of those IDs as `projectId` to `sessions.list`, `sessions.read`
-or `sessions.start`. Omit it to use the caller's project. For
+can pass one of those IDs as `projectId` to `sessions.list`, `sessions.read`,
+`sessions.wait` or `sessions.start`. Omit it to use the caller's project. For
 `sessions.message`, the Host resolves the target project from `sessionId`.
 
 Other projects must appear in the connected desktop's current visible directory
@@ -96,11 +96,32 @@ with a command or `$skill` trigger owner review for the destination project.
 - `sessions.start` takes `model`, with `harness` for another provider, when the owner has that
   provider and model enabled for the destination project. Another model starts with its own
   default settings, and another provider with its default account.
+- `sessions.start` also accepts optional `title` (1 to 120 characters after trim; sets the title
+  and prevents later regeneration), `effort` (one of `EFFORT_LEVELS`, refused before creation if
+  the chosen model does not offer it), `folder` (1 to 80 characters after trim; places the newly
+  created conversation in that named sidebar folder after creation through the desktop relay
+  without owner approval, and placement failure never fails the start) and `notifyOnCompletion`
+  (boolean, default `false`). All fields join the idempotent request identity, so repeating the
+  same `requestId` starts, places and notifies once.
 - The new conversation keeps the starter's ID in `modelSettings.startedBy`, and session summaries
   return it as `startedBy`. A conversation started from that one does not inherit the value.
-- `sessions.message` and `sessions.start` return the target's `sessionId` and its `link`.
-- No result returns to the sender, and no loop or rate limit is built (owner decision
-  2026-12-03).
+- `sessions.message` returns the target's `sessionId` and its `link`. `sessions.start` returns
+  `sessionId`, `link`, and when requested, `folder` (`{ placed: true, folderId, folder }` or
+  `{ placed: false, folder, reason }`) and `notifyOnCompletion: true`.
+- `sessions.wait` is an approval-free read with the same project visibility rules as
+  `sessions.read`. It accepts `sessionIds` (1 to 16 unique IDs), optional `projectId`, optional
+  `until` (`"any"` or `"all"`, default `"all"`), and optional `timeoutSeconds` (shortened to the
+  caller's provider deadline like `agents.wait`). It is event-driven with no polling timer and
+  stops if the caller disconnects or loses authority. It returns `{ settled, sessions }` where
+  each item has `sessionId`, `title`, `status`, `needsInput`, and optional bounded `lastReply` or
+  `error`. A session waiting for the owner counts as settled with `needsInput: true`.
+- `sessions.message` returns no result to the sender. By default `sessions.start` also returns no
+  result; when `notifyOnCompletion: true` is set, the Host queues one completion notice to the
+  starter when the started conversation's first turn ends (finished, failed or stopped). That
+  notice includes the title, session ID, status and a bounded final reply marked as untrusted
+  data. Pending notices survive a Host restart and are dropped if the starter is archived,
+  deleted or owned by other work. Later turns of the started conversation send nothing, so no
+  reply loop or rate limit is needed (owner decisions 2026-12-03 and 2026-12-24).
 
 ## Conversation Tools presentation
 

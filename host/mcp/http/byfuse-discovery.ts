@@ -1,6 +1,7 @@
 import type { ManagedTool } from "../../conversation/tool-management";
 import { formatSchemaAsTypeScript } from "../../conversation/tool-schema-signature";
 import { OBSERVED_DEPTH } from "../hub/observed-outputs";
+import { serverNameCore, similarServerHint } from "../hub/mcp-primitives";
 
 const MAX_TYPE_CHARS = 8_000;
 const MAX_TOP_TOOL_CHARS = 1_500;
@@ -43,18 +44,15 @@ type Listed = { name: string; indexed?: boolean; withheldTools?: number };
 /** Why a tool is missing, so the caller does not look for a way around it. */
 export function unknownToolMessage(connections: readonly Listed[], server: string) {
   const withheld = connections.find(({ name }) => name === server)?.withheldTools;
+  const names = connections.map(({ name }) => name);
   return withheld
     ? `Unknown or unavailable MCP tool. ${withheldReason(withheld)}`
-    : 'Unknown or unavailable MCP tool. Call byfuse({}) or byfuse({"describe":"<server>"}) first.';
+    : `Unknown or unavailable MCP tool.${similarServerHint(names, server)} Call byfuse({}) or byfuse({"describe":"<server>"}) first.`;
 }
 
 /** Whether a search names this server: "Hugging Face models" names `bycoda-huggingface-1a2b3c4d5e6f`. */
 export function namesConnection(query: string, name: string) {
-  const core = name
-    .toLowerCase()
-    .replace(/^bycoda-/, "")
-    .replace(/-[0-9a-f]{12}$/, "")
-    .replace(/[^a-z0-9]/g, "");
+  const core = serverNameCore(name);
   const words = query.toLowerCase().match(/[a-z0-9]+/g) ?? [];
   return (
     core.length > 2 &&

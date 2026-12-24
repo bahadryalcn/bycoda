@@ -1,7 +1,7 @@
 /* File references in replies: a workspace file or folder named in prose, as a link or as inline
-   code. At rest it is text in the link tone beside its file-type icon (a link keeps the prose
-   face, inline code its own monospace): no border, no
-   fill, no padding, so a paragraph of paths stays a paragraph and the line height never changes.
+   code. In a conversation it is a quiet monospace chip in the text's own ink, with no icon; its
+   fill never changes the line height. Elsewhere, and with "Colored", it is text in the link tone
+   beside its file-type icon (a link keeps the prose face, inline code its own monospace).
    Hover underlines the name. "Colored" (Settings > Chat > File references) tints the ink by the
    kind of file: each kind reads a hue from --file-ref-hue-<kind>; the defaults below are the
    theme tones, and the setting overrides them on the root (applyAppearancePreferences) or on the
@@ -49,6 +49,20 @@
 .line-clamp-6 .file-ref-icon {
   margin-inline-end: var(--space-1);
   vertical-align: top;
+}
+:is(html, [data-transcript-preview]):not([data-file-refs="colored"])
+  :is([data-transcript-reply], .transcript-content)
+  .file-ref {
+  --file-ref-ink: var(--transcript-ink-body);
+  padding-inline: 0.375em;
+  background: var(--transcript-inset-fill);
+  font-family: var(--font-mono);
+  font-size: 0.8667em;
+}
+:is(html, [data-transcript-preview]):not([data-file-refs="colored"])
+  :is([data-transcript-reply], .transcript-content)
+  .file-ref-icon {
+  display: none;
 }
 :is(html, [data-transcript-preview])[data-file-refs="colored"] :is(a, code, span).file-ref {
   --file-ref-ink: color-mix(

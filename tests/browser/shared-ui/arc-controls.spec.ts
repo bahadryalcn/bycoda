@@ -37,6 +37,31 @@ test("coherence effort keeps context and long content readable", async ({ page }
   await expect(region.getByText("Reasoning effort", { exact: true })).toBeVisible();
 });
 
+test("effort is chosen by a drag along the capsule, in both reading directions", async ({
+  page,
+}) => {
+  for (const dir of ["ltr", "rtl"]) {
+    await page.goto(
+      `/tests/browser/shared-ui/arc-controls.html?view=coherence&data=demo&dir=${dir}`,
+    );
+    const effort = page.getByRole("radiogroup", { name: "Reasoning effort" });
+    const center = async (name: string) => {
+      const box = (await effort.getByRole("radio", { name, exact: true }).boundingBox())!;
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    };
+    const [low, high] = [await center("Low"), await center("High")];
+    await page.mouse.move(low.x, low.y);
+    await page.mouse.down();
+    // The pointer may leave the capsule; the drag still follows it.
+    await page.mouse.move(high.x, high.y + 80, { steps: 5 });
+    await expect(page.locator("[data-effort-readout]")).toContainText("High");
+    await page.mouse.up();
+    await expect(effort.getByRole("radio", { name: "High", exact: true })).toBeChecked();
+    await effort.getByRole("radio", { name: "Low", exact: true }).click();
+    await expect(effort.getByRole("radio", { name: "Low", exact: true })).toBeChecked();
+  }
+});
+
 test("coherence stress data retains keyboard choices, disabled state and contrast", async ({
   page,
 }) => {

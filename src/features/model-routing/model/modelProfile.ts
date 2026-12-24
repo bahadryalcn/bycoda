@@ -39,9 +39,13 @@ function costBucket(blended: number): ModelProfile["cost"] {
 
 const COST_FROM_INTELLIGENCE = { 1: 1, 2: 1, 3: 2, 4: 3, 5: 4 } as const;
 
-/** Researched catalog score to the 1-5 scale; the thresholds match the tier table's families. */
+/**
+ * Researched catalog score to the 1-5 scale; the thresholds match the tier table's families.
+ * They follow the Intelligence Index scale: its v5.1 rates the same families about three points
+ * lower than before, so move them together with the table.
+ */
 function scoreIntelligence(score: number): ModelProfile["intelligence"] {
-  return score >= 93 ? 5 : score >= 84 ? 4 : score >= 74 ? 3 : score >= 60 ? 2 : 1;
+  return score > 91 ? 5 : score >= 81 ? 4 : score >= 71 ? 3 : score >= 57 ? 2 : 1;
 }
 
 /**

@@ -11,6 +11,10 @@ test("presented session form creates the edited draft in the selected project", 
   await page.goto("/tests/browser/voice/voice-visual-styles.html?navigation&session-form");
   await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
   await page.getByRole("button", { name: "Start voice", exact: true }).click();
+  await expect(page.locator("section[data-voice-state]")).toHaveAttribute(
+    "data-voice-state",
+    "listening",
+  );
   await page.evaluate(() =>
     (window as Window & { fixtureVoice?: FixtureVoice }).fixtureVoice!.speech(
       "prepare project session",
@@ -62,6 +66,8 @@ for (const { theme, width } of [...workViewports, ...themeByWidth([1280, 800], "
     await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
     const panel = page.locator("section[data-voice-state]");
     await panel.getByRole("button", { name: "Start voice", exact: true }).click();
+    // Words spoken before the call is connected fail it.
+    await expect(panel).toHaveAttribute("data-voice-state", "listening");
     const speak = (value: string) =>
       page.evaluate((text) => {
         (window as Window & { fixtureVoice?: FixtureVoice }).fixtureVoice!.speech(text);
@@ -351,8 +357,8 @@ for (const { theme, width } of workViewports) {
     const transcript = panel.getByRole("list", { name: "Conversation" });
     await expect(transcript.getByText("What can I do in this project?")).toBeVisible();
     await expect(transcript.getByText("The fixture project is available.")).toBeVisible();
-    // The conversation opens beside the call, which keeps its orb and its controls.
-    await expect(panel.locator('canvas[data-call-art="orb"][data-size="stage"]')).toBeVisible();
+    // The conversation opens beside the call, which keeps its wave and its controls.
+    await expect(panel.locator('canvas[data-call-art="wave"][data-size="stage"]')).toBeVisible();
     const stageBox = (await panel.locator("[data-call-stage]").boundingBox())!;
     const detailsBox = (await panel.locator("[data-voice-details]").boundingBox())!;
     expect(
@@ -360,7 +366,6 @@ for (const { theme, width } of workViewports) {
         detailsBox.x + detailsBox.width <= stageBox.x ||
         detailsBox.y + detailsBox.height <= stageBox.y,
     ).toBe(true);
-    await expect(panel.locator('canvas[data-call-art="backdrop"]')).toBeVisible();
     await expect(panel.getByRole("button", { name: "Mute microphone", exact: true })).toBeVisible();
     await panel.screenshot({ path: join(directory, `${theme}-${width}.png`) });
   });
@@ -392,7 +397,6 @@ for (const { theme, width } of workViewports) {
     await speak("mini");
     await expect(panel).toHaveAttribute("data-compact", "true");
     await expect(panel).not.toHaveAttribute("data-full-screen");
-    await expect(panel.locator('canvas[data-call-art="backdrop"]')).toBeVisible();
     await expect(panel.getByRole("button", { name: "Mute microphone", exact: true })).toBeVisible();
     await panel.screenshot({ path: join(directory, `${theme}-${width}-mini.png`) });
     await speak("window");
@@ -416,7 +420,7 @@ for (const { theme, width } of workViewports) {
     await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}&global`);
     await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
     const panel = page.locator("section[data-voice-state]");
-    const orb = panel.locator('canvas[data-call-art="orb"]');
+    const wave = panel.locator('canvas[data-call-art="wave"]');
     const chat = panel.getByRole("button", { name: "Conversation", exact: true });
     const transcript = panel.getByRole("region", { name: "Voice details" });
     const results = panel.getByRole("region", { name: "Live results", exact: true });
@@ -433,19 +437,19 @@ for (const { theme, width } of workViewports) {
     await expect(panel).toHaveAttribute("data-full-screen", "true");
     await expect(results).toHaveCount(0);
     await expect(resultsToggle).toHaveCount(0);
-    await expect(orb).toHaveAttribute("data-state", "off");
-    expect((await orb.boundingBox())!.width).toBeGreaterThan(300);
+    await expect(wave).toHaveAttribute("data-state", "off");
+    expect((await wave.boundingBox())!.width).toBeGreaterThan(300);
     await capture("ready");
 
     const startBounds = (await start.boundingBox())!;
     await chat.click();
     await expect(chat).toHaveAttribute("aria-pressed", "true");
     await expect(transcript.getByText("No messages yet")).toBeVisible();
-    await expect(orb).toBeVisible();
+    await expect(wave).toBeVisible();
     // The details are at the left of the full screen, the call stays at their right.
     const drawerBounds = (await transcript.boundingBox())!;
     expect(drawerBounds.x).toBeLessThan(2);
-    expect((await orb.boundingBox())!.x).toBeGreaterThanOrEqual(
+    expect((await wave.boundingBox())!.x).toBeGreaterThanOrEqual(
       drawerBounds.x + drawerBounds.width - 1,
     );
     await transcript.getByRole("tab", { name: "Actions" }).click();
@@ -458,7 +462,7 @@ for (const { theme, width } of workViewports) {
     await expect(chat).toHaveAttribute("aria-pressed", "false");
 
     await start.click();
-    await expect(orb).toHaveAttribute("data-state", "listening");
+    await expect(wave).toHaveAttribute("data-state", "listening");
     await page.evaluate(() => {
       const voice = (window as Window & { fixtureVoice?: FixtureVoice }).fixtureVoice!;
       voice.speech("Show the test totals.");
@@ -574,36 +578,31 @@ test("fullscreen voice questions stay accessible with the conversation open on a
 });
 
 for (const { theme, width } of workViewports)
-  test(`call particles and light follow voice ${theme} ${width}`, async ({ page }) => {
+  test(`call wave follows voice ${theme} ${width}`, async ({ page }) => {
     await mkdir(captures, { recursive: true });
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}&global`);
     await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
     const panel = page.locator("section[data-voice-state]");
     await panel.getByRole("button", { name: "Full screen", exact: true }).click();
-    const orb = panel.locator('canvas[data-call-art="orb"]');
-    const light = panel.locator('canvas[data-call-art="backdrop"]');
-    const pixels = (part: typeof orb) =>
-      part.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+    const wave = panel.locator('canvas[data-call-art="wave"]');
+
+    const pixels = () => wave.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
     const capture = (state: string) =>
       panel.screenshot({ path: join(captures, `${theme}-${width}-call-${state}.png`) });
     const check = async (state: string, animated: boolean) => {
-      await expect(orb).toHaveAttribute("data-state", state);
-      await expect(light).toHaveAttribute("data-state", state);
-      await expect(orb).toHaveAttribute("data-animating", String(animated));
-      await expect(light).toHaveAttribute("data-animating", String(animated));
-      const before = [await pixels(orb), await pixels(light)];
-      if (animated) {
-        await expect.poll(() => pixels(orb)).not.toBe(before[0]);
-        await expect.poll(() => pixels(light)).not.toBe(before[1]);
-      }
+      await expect(wave).toHaveAttribute("data-state", state);
+
+      await expect(wave).toHaveAttribute("data-animating", String(animated));
+      const before = await pixels();
+      if (animated) await expect.poll(pixels).not.toBe(before);
       await capture(state === "assistant" && !animated ? "assistant-reduced" : state);
       return before;
     };
     // The idle scene keeps a slow drift so the panel never looks frozen.
     await check("off", true);
     await panel.getByRole("button", { name: "Start voice", exact: true }).click();
-    const listening = await check("listening", true);
+    await check("listening", true);
     await page.evaluate(() => {
       const voice = (window as any).fixtureVoice;
       voice.audioLevel.current = 0.9;
@@ -611,32 +610,29 @@ for (const { theme, width } of workViewports)
     });
     await check("user", true);
     await page.evaluate(() => (window as any).fixtureVoice.callbacks.state("transcribing"));
-    await expect(orb).toHaveAttribute("data-state", "thinking");
-    await expect(light).toHaveAttribute("data-state", "thinking");
+    await expect(wave).toHaveAttribute("data-state", "thinking");
+
     await page.evaluate(() => (window as any).fixtureVoice.callbacks.state("replying"));
-    const thinking = await check("thinking", true);
-    expect(thinking[1]).not.toBe(listening[1]);
+    await check("thinking", true);
     await page.evaluate(() => (window as any).fixtureVoice.callbacks.playback(true));
     // A realtime reply streams audio while its response is still open: audible speech wins.
-    await expect(orb).toHaveAttribute("data-state", "assistant");
+    await expect(wave).toHaveAttribute("data-state", "assistant");
     await page.evaluate(() => (window as any).fixtureVoice.callbacks.state("listening"));
-    const reply = await check("assistant", true);
-    expect(reply[1]).not.toBe(thinking[1]);
+    await check("assistant", true);
     await page.emulateMedia({ reducedMotion: "reduce" });
     const still = await check("assistant", false);
-    expect(await pixels(orb)).toBe(still[0]);
-    expect(await pixels(light)).toBe(still[1]);
+    expect(await pixels()).toBe(still);
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await panel.getByRole("button", { name: "Stop speaking", exact: true }).click();
     await page.evaluate(() => (window as any).fixtureVoice.callbacks.state("listening"));
     await expect(panel).not.toHaveAttribute("data-voice-state", "assistant");
     await panel.getByRole("button", { name: "Mute microphone", exact: true }).click();
     await expect(panel.getByText("Connected · Microphone off", { exact: true })).toBeVisible();
-    // With the microphone off the orb comes to rest and stops painting.
+    // With the microphone off the wave comes to rest and stops painting.
     await check("connected", false);
     await page.evaluate(() => (window as any).fixtureVoice.callbacks.playback(true));
     await expect(panel.getByText("Assistant speaking", { exact: true })).toBeVisible();
-    await expect(orb).toHaveAttribute("data-state", "assistant");
+    await expect(wave).toHaveAttribute("data-state", "assistant");
     await expect(
       panel.getByRole("button", { name: "Mute microphone", exact: true }),
     ).toHaveAttribute("aria-pressed", "true");
@@ -695,14 +691,14 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
     const panel = page.locator("section[data-voice-state]");
     const stage = panel.locator('[data-layout="stage"]');
-    const orb = stage.locator('canvas[data-call-art="orb"]');
+    const wave = stage.locator('canvas[data-call-art="wave"]');
     await expect(panel).toHaveAttribute("data-sized", "");
     const assertStage = async (action: string) => {
       const button = panel.getByRole("button", { name: action, exact: true });
       await expect(button).toBeVisible();
       await expect(stage).toBeInViewport({ ratio: 0.99 });
-      await expect(orb).toBeInViewport({ ratio: 0.99 });
-      expect((await orb.boundingBox())!.width).toBeGreaterThanOrEqual(height < 300 ? 84 : 220);
+      await expect(wave).toBeInViewport({ ratio: 0.99 });
+      expect((await wave.boundingBox())!.width).toBeGreaterThanOrEqual(height < 300 ? 84 : 220);
       const stageBounds = (await stage.boundingBox())!;
       const buttonBounds = (await button.boundingBox())!;
       expect(buttonBounds.y - (stageBounds.y + stageBounds.height)).toBeLessThan(40);
@@ -752,8 +748,8 @@ for (const { theme, width } of themeByWidth([1280, 800]))
       await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
       await page.getByRole("button", { name: "Start voice", exact: true }).click();
       await expect(page.locator("html")).toHaveAttribute("data-decorative-motion", "off");
-      const orb = page.locator('canvas[data-call-art="orb"]');
-      const frame = () => orb.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+      const wave = page.locator('canvas[data-call-art="wave"]');
+      const frame = () => wave.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
       const before = await frame();
       await expect.poll(frame).not.toBe(before);
       await page.screenshot({ path: join(output, `${theme}-${width}-listening.png`) });
@@ -776,8 +772,8 @@ for (const { theme, width } of themeByWidth([1280, 800]))
         await page.emulateMedia({ reducedMotion: "no-preference" });
       }
       await page.goto(`${base}voice-overlay.html?theme=${theme}&compact=0&high-refresh`);
-      // The expanded floating window draws the call stage, whose orb is a canvas.
-      const floating = page.locator('canvas[data-call-art="orb"]');
+      // The expanded floating window draws the call stage, whose wave is a canvas.
+      const floating = page.locator('canvas[data-call-art="wave"]');
       const floatingFrame = () =>
         floating.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
       const first = await floatingFrame();
@@ -935,7 +931,7 @@ for (const { theme, width } of themeByWidth([1280, 800]))
           (window as any).fixtureOverlay.nativeMenu()?.items.map((item: any) => item.id),
         ),
       )
-      .toEqual(["expand", "return"]);
+      .toEqual(["speaker", "return"]);
     await page.evaluate(() => (window as any).fixtureOverlay.pickNativeMenu("return"));
     await page.evaluate(() => (window as any).fixtureOverlay.emit({ manualTurnEnd: true }));
     await moreFloating.click();
@@ -1028,7 +1024,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
                 ? "thinking"
                 : state;
         await expect(
-          panel.locator(`canvas[data-call-art="orb"][data-state="${actualState}"]`),
+          panel.locator(`canvas[data-call-art="wave"][data-state="${actualState}"]`),
         ).toBeVisible();
         expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
         await panel.screenshot({
@@ -1114,7 +1110,7 @@ test("keyboard move, drag, no handle double click, viewport clamp, Escape and re
     })
     .toBe(true);
   await page.emulateMedia({ reducedMotion: "reduce" });
-  const core = panel.locator('canvas[data-call-art="orb"]');
+  const core = panel.locator('canvas[data-call-art="wave"]');
   const frame = () => core.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
   const still = await frame();
   await page.evaluate(

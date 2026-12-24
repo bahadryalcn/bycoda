@@ -74,7 +74,7 @@
 .avatar:empty::before {
   content: attr(data-initial);
 }
-.callOrb {
+.callArt {
   display: block;
   flex: none;
   inline-size: min(var(--voice-core-stage-size, 260px), 74%);
@@ -82,25 +82,13 @@
   aspect-ratio: 1;
   pointer-events: none;
 }
-.callBackdrop {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  inline-size: 100%;
-  block-size: 100%;
-  pointer-events: none;
-}
-@media (forced-colors: active) {
-  .callBackdrop {
-    visibility: hidden;
-  }
-}
-.callOrb[data-expanded] {
+
+.callArt[data-expanded] {
   inline-size: min(var(--voice-core-stage-size), 100%);
 }
-/* With an error: the orb scales down and the margin hands the freed height to the notice. Only
+/* With an error: the wave scales down and the margin hands the freed height to the notice. Only
    transform changes; the box keeps its size so the canvas is not resized. */
-.callOrb[data-size="small"] {
+.callArt[data-size="small"] {
   transform: scale(0.55);
   margin-block: calc(min(var(--voice-core-stage-size, 260px), 74%) * -0.225);
 }

@@ -6,6 +6,12 @@
   and survive closing the app.
 - `sessions.list` / `sessions.read` read other conversations in this project, a few
   exchanges per page; page older with `nextBefore`. They are read-only.
+- Use `sessions.start` with `folder` (and optional `title` or `effort`) when splitting
+  work into sibling sessions that belong together in the sidebar. Pass
+  `notifyOnCompletion: true` when you want one automatic notice after a started
+  session's first turn ends, so you can end your turn instead of polling. Use
+  `sessions.wait` instead of repeated `sessions.read` when you need to wait in the
+  current turn for one or more sessions to settle.
 - Owner-only UI: provider handoff, message queue edits, rewind to a checkpoint,
   compact, account switching.
 

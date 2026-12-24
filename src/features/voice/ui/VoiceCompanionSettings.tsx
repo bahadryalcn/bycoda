@@ -9,6 +9,7 @@ import { loadVoiceMemory, saveVoiceMemory, useVoiceMemory } from "../model/voice
 import {
   VOICE_SETTINGS_DEFAULTS,
   type VoiceSettings as Preferences,
+  type VoiceCallVisual,
   type VoiceVisual,
 } from "../model/voiceSettings";
 
@@ -44,8 +45,8 @@ export function VoiceMemoryRow({ assistantMemoryCount }: { assistantMemoryCount?
   );
 }
 
-/** Whether the orb on the call screen becomes a face while the assistant speaks. */
-export function VoiceSpeakingFaceRow({
+/** What the call screen shows, in every size but the pill. */
+export function VoiceCallVisualRow({
   settings,
   change,
 }: {
@@ -54,30 +55,23 @@ export function VoiceSpeakingFaceRow({
 }) {
   return (
     <Row
-      id="voice-speaking-face"
-      label={t("Speaking appearance")}
-      modified={settings.speakingFace !== undefined && settings.speakingFace !== true}
-      onReset={() => change({ speakingFace: true })}
+      id="voice-call-visual"
+      label={t("Call appearance")}
+      modified={settings.callVisual !== undefined && settings.callVisual !== "wave"}
+      onReset={() => change({ callVisual: "wave" })}
     >
       <Select
         hideLabel
-        label={t("Speaking appearance")}
-        value={
-          settings.speakingFace === false
-            ? "orb"
-            : settings.speakingFace === "silhouette"
-              ? "silhouette"
-              : "face"
-        }
-        id="voice-speaking-style"
+        label={t("Call appearance")}
+        value={settings.callVisual ?? "wave"}
+        id="voice-call-visual-choice"
         options={[
+          { value: "wave", label: t("Wave") },
           { value: "orb", label: t("Orb") },
           { value: "face", label: t("Face") },
           { value: "silhouette", label: t("ASCII silhouette") },
         ]}
-        onChange={(value) =>
-          change({ speakingFace: value === "silhouette" ? value : value === "face" })
-        }
+        onChange={(value) => change({ callVisual: value as VoiceCallVisual })}
       />
     </Row>
   );

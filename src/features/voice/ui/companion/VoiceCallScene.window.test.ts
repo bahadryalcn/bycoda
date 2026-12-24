@@ -65,12 +65,13 @@ beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, "getBoundingClientRect").mockReturnValue(
     new DOMRect(0, 0, 200, 200),
   );
-  // Every other drawing call (gradients included) answers with this same inert context.
+  // Every other drawing call answers with this same inert context.
   const context: object = new Proxy(
     {
       clearRect() {
         paints++;
       },
+      getImageData: () => ({ data: [90, 140, 220, 255] }),
     },
     {
       get: (target, key) =>
@@ -108,11 +109,9 @@ const nativeChange = () => act(() => native.listeners.forEach((listener) => list
 const visibility = () => act(() => void document.dispatchEvent(new Event("visibilitychange")));
 
 it("stops the paced call art loop while the window is minimized or hidden, and resumes it", () => {
-  act(() =>
-    root.render(createElement(VoiceCallScene, { part: "backdrop", state: "listening", level })),
-  );
+  act(() => root.render(createElement(VoiceCallScene, { state: "off", level })));
   expect(animating()).toBe(true);
-  // The backdrop paints at its slow rate, so a paced wait is pending on a timer between paints.
+  // The idle wave paints at its slow rate, so a paced wait is pending on a timer between paints.
   expect(play(1)).toBeGreaterThan(10);
   expect(vi.getTimerCount()).toBeGreaterThan(0);
 

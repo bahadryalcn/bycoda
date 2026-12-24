@@ -67,6 +67,15 @@ it.each([
   expect(loadVoiceSettings()).toMatchObject({ enabled: !enabled, dictationEnabled });
 });
 
+it("keeps a chosen call appearance and falls back to the wave", () => {
+  saveVoiceSettings({ ...loadVoiceSettings(), callVisual: "orb" });
+  expect(loadVoiceSettings().callVisual).toBe("orb");
+  saveVoiceSettings({ ...loadVoiceSettings(), callVisual: "wave" });
+  expect(loadVoiceSettings().callVisual).toBeUndefined();
+  localStorage.setItem("bycoda.voice", JSON.stringify({ callVisual: "sphere" }));
+  expect(loadVoiceSettings().callVisual).toBeUndefined();
+});
+
 it("defaults older settings to mark and expanded while preserving runtime configuration", () => {
   localStorage.setItem(
     "bycoda.voice",

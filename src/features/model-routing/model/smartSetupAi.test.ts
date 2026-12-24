@@ -96,7 +96,7 @@ it("sends every candidate with researched facts, the baseline, accounts and role
     [make("codex:gpt-6.1-sol", false, { id: "x", label: "Spare" }), make("mystery", true)],
     names,
   );
-  expect(prompt).toContain('"researchedScore":87');
+  expect(prompt).toContain('"researchedScore":84');
   expect(prompt).toContain('"usdPerMInput":2');
   expect(prompt).toContain('"profile":"estimated"');
   expect(prompt).toContain('"baselineOrder":[');

@@ -496,6 +496,8 @@ Large payloads use authenticated, environment/principal/resource-scoped bulk
 descriptors with SHA256, expiry and bounded chunks. A snapshot is at most 32 MiB;
 unsupported larger histories require an explicit alternate/rescue path rather
 than truncation. Clients validate bytes before domain parsing and cursor ACK.
+A chunk of 1 KiB or more is sent gzip-encoded when the client accepts it and it gets
+smaller; offsets, sizes and SHA256 always describe the unencoded bytes.
 
 Requests, authentication jobs, sockets, service work and outbound buffers are
 bounded. Ordinary reads and control operations have separate admission capacity.

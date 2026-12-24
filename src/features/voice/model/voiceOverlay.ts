@@ -1,5 +1,6 @@
 import type { VoiceVisualState } from "./voiceVisualState";
 import type { VoiceChoice } from "./voiceChoices";
+import type { VoiceCallVisual } from "./voiceSettings";
 import type { VoiceJobReviewState } from "./voiceJobs";
 import type { VoiceToolActivityEntry } from "./voiceToolActivity";
 
@@ -16,6 +17,9 @@ export type VoiceOverlayState = {
   visualState: VoiceVisualState;
   statusText: string;
   title: string;
+  /** The assistant's short name for the pill, and the scope voice acts in. */
+  name?: string;
+  scope?: string;
   chatTurns?: readonly {
     id: number;
     role: "owner" | "assistant";
@@ -29,7 +33,7 @@ export type VoiceOverlayState = {
   activity?: readonly VoiceToolActivityEntry[];
   /** An existing workspace approval, surfaced without copying its decision controls. */
   waitingApproval?: string;
-  face?: boolean | "silhouette";
+  callVisual?: VoiceCallVisual;
   canStart: boolean;
   transcript: string;
   message: string;

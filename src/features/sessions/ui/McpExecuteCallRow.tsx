@@ -1,6 +1,6 @@
 import { useFormat, useT } from "../../../shared/i18n";
 import { Disclosure } from "../../../shared/ui/Disclosure";
-import { ChatFailed, ChatNote, ChatPending } from "../../../shared/ui/icons";
+import { ChatPending, Check, Square, X } from "../../../shared/ui/icons";
 import { Progress } from "../../../shared/ui/Progress";
 import { Text } from "../../../shared/ui/Text";
 import { OverflowTooltip } from "../../../shared/ui/Tooltip";
@@ -82,20 +82,21 @@ export function McpExecuteCallRow({
         {t("Interrupted")}
       </Text>
     ) : call.phase === "failed" ? (
-      <ChatFailed className="icon-sm shrink-0" tone="danger" aria-hidden />
+      <Text size="caption" tone="danger" className="shrink-0">
+        {t("Failed")}
+      </Text>
     ) : null;
 
   const summary = (
     <span className="flex min-w-0 flex-1 items-center gap-1.5">
       {bare ? null : call.phase === "running" ? (
         <ChatPending className="icon-sm shrink-0" tone="secondary" strokeWidth={1.5} aria-hidden />
+      ) : call.phase === "failed" ? (
+        <X className="icon-sm shrink-0" tone="danger" strokeWidth={1.5} aria-hidden />
+      ) : call.phase === "completed" ? (
+        <Check className="icon-sm shrink-0" tone="secondary" strokeWidth={1.5} aria-hidden />
       ) : (
-        <ChatNote
-          className="icon-sm shrink-0"
-          tone={call.phase === "failed" ? "danger" : "secondary"}
-          strokeWidth={1.5}
-          aria-hidden
-        />
+        <Square className="icon-sm shrink-0" tone="secondary" strokeWidth={1.5} aria-hidden />
       )}
       {call.phase === "running" ? (
         live ? (
@@ -114,12 +115,7 @@ export function McpExecuteCallRow({
         )
       ) : (
         <OverflowTooltip label={label}>
-          <Text
-            size="body"
-            tone={call.phase === "failed" ? "danger" : "secondary"}
-            truncate
-            className="min-w-0 flex-1"
-          >
+          <Text size="body" tone="secondary" truncate className="min-w-0 flex-1">
             {label}
           </Text>
         </OverflowTooltip>
@@ -158,7 +154,7 @@ export function McpExecuteCallRow({
           summary={summary}
         >
           {open ? (
-            <div className={`min-w-0 pt-1 pb-2 ${bare ? "" : "ps-6"}`}>
+            <div className={`min-w-0 pt-1 pb-2 pe-2 ${bare ? "ps-2" : "transcript-step-body"}`}>
               <ToolInspectionPanel block={block} active={open} />
             </div>
           ) : null}
@@ -172,13 +168,13 @@ export function McpExecuteCallRow({
         />
       )}
       {progressCounts ? (
-        <div className={bare ? "pt-1" : "ps-6 pt-1"}>
+        <div className={`pt-1 pe-2 ${bare ? "ps-2" : "transcript-step-body"}`}>
           <Progress value={progressCounts.completed} max={progressCounts.total} label={label} />
         </div>
       ) : null}
       {hasError && call.error && !open ? (
-        <div className={`min-w-0 pt-0.5 pb-1.5 ${bare ? "px-2" : "ps-6 pe-2"}`}>
-          <Text as="p" size="caption" tone="danger" truncate>
+        <div className={`min-w-0 pb-1.5 pe-2 ${bare ? "ps-2" : "transcript-step-body"}`}>
+          <Text as="p" size="caption" tone="secondary" truncate className="font-mono">
             {mcpExecuteErrorLine(call.error)}
           </Text>
         </div>

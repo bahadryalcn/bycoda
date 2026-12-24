@@ -58,7 +58,7 @@ html [data-transcript-content],
 html [data-chat-column],
 html [data-session-composer="docked"],
 html [data-session-composer].max-w-4xl {
-  max-width: var(--appearance-chat-width, 56rem);
+  max-width: var(--appearance-chat-width, 45rem);
 }
 html .cm-editor .cm-content,
 html .cm-editor .cm-gutters,
@@ -4153,11 +4153,6 @@ header[data-tauri-drag-region] [data-tab-draggable="true"] [data-no-drag] * {
   font-size: 1.125rem;
 }
 
-:is([data-transcript-reply], .transcript-content) .agent-markdown [data-streamdown="heading-2"] {
-  padding-bottom: 0.25rem;
-  border-bottom: 1px solid var(--transcript-inset-border);
-}
-
 /* Streamdown sizes h3 at text-xl, above h2; keep a compact descending chat scale. */
 .agent-markdown [data-streamdown="heading-3"] {
   font-size: var(--ui-font-title);
@@ -4474,6 +4469,131 @@ html:not(.theme-light) .markdown-code-token,
 :is([data-transcript-reply], .transcript-content) .agent-markdown .markdown-code-shell,
 :is([data-transcript-reply], .transcript-content) .agent-markdown .markdown-table-shell {
   margin-block: 14px;
+}
+
+/* A reply's headings stay near its text size: weight and room above separate its parts, no rule. */
+:is([data-transcript-reply], .transcript-content) .agent-markdown [data-streamdown="heading-1"] {
+  font-size: calc(var(--transcript-text-size) * 1.2);
+}
+
+:is([data-transcript-reply], .transcript-content) .agent-markdown [data-streamdown="heading-2"] {
+  font-size: calc(var(--transcript-text-size) * 17 / 15);
+}
+
+:is([data-transcript-reply], .transcript-content) .agent-markdown [data-streamdown="heading-3"] {
+  font-size: var(--transcript-text-size);
+}
+
+:is([data-transcript-reply], .transcript-content)
+  .agent-markdown
+  :is(strong, [data-streamdown="strong"]) {
+  font-weight: 600;
+}
+
+/* A table is part of the text: rows on hairlines, no box or fill around them. */
+:is([data-transcript-reply], .transcript-content)
+  .agent-markdown
+  [data-streamdown="table-wrapper"] {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+:is([data-transcript-reply], .transcript-content)
+  .agent-markdown
+  :is([data-streamdown="table"], [data-streamdown="table-header"], [data-streamdown="table-body"]) {
+  background: transparent;
+}
+
+:is([data-transcript-reply], .transcript-content)
+  .agent-markdown
+  :is([data-streamdown="table-header-cell"], [data-streamdown="table-cell"]) {
+  padding: 8px 16px 8px 0;
+  font-size: var(--ui-font-body);
+}
+
+:is([data-transcript-reply], .transcript-content)
+  .agent-markdown
+  [data-streamdown="table-header-cell"] {
+  font-size: var(--ui-font-secondary);
+  font-weight: 500;
+  color: var(--transcript-ink-chrome);
+}
+
+:is([data-transcript-reply], .transcript-content)
+  .agent-markdown
+  :is([data-streamdown="table"], [data-streamdown="table-body"])
+  > :not(:last-child) {
+  border-color: var(--transcript-inset-border);
+}
+
+/* Code sits on a plain inset: the fill is its edge. */
+:is([data-transcript-reply], .transcript-content) .agent-markdown [data-streamdown="code-block"] {
+  border-color: transparent;
+}
+
+:is([data-transcript-reply], .transcript-content)
+  .agent-markdown
+  [data-streamdown="code-block-body"] {
+  border-top-color: transparent;
+}
+
+/* A few lines of code need no header row: the language and Copy share the first line's end.
+   The fold control takes the language's place while the block is hovered or focused. */
+.agent-markdown .markdown-code-shell[data-compact] [data-streamdown="code-block-header"],
+.agent-markdown
+  .markdown-code-shell[data-compact]
+  :is(.markdown-code-icon, .markdown-code-fallback-label) {
+  display: none;
+}
+
+.agent-markdown .markdown-code-shell[data-compact] [data-streamdown="code-block-body"] {
+  inline-size: auto;
+  min-block-size: 36px;
+  margin-inline-end: var(--markdown-code-actions-end);
+  padding: 9px 0 9px 14px;
+  scrollbar-gutter: auto;
+}
+
+.agent-markdown .markdown-code-language {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 10px;
+  inset-inline-end: 38px;
+  color: var(--transcript-ink-chrome);
+  font-size: var(--ui-font-caption);
+  line-height: 16px;
+}
+
+.agent-markdown .markdown-code-shell[data-compact]:has(> div > .markdown-code-run) {
+  --markdown-code-actions-end: 124px;
+}
+
+.agent-markdown
+  .markdown-code-shell[data-compact]:has(> div > .markdown-code-run)
+  .markdown-code-language {
+  inset-inline-end: 94px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .agent-markdown
+    .markdown-code-shell[data-compact]:not(:hover, :focus-within)
+    .markdown-code-toggle {
+    opacity: 0;
+  }
+
+  .agent-markdown
+    .markdown-code-shell[data-compact]:is(:hover, :focus-within)
+    .markdown-code-language {
+    opacity: 0;
+  }
+}
+
+/* Touch always shows the fold control, so the language gives way to it. */
+@media not ((hover: hover) and (pointer: fine)) {
+  .agent-markdown .markdown-code-shell[data-compact] .markdown-code-language {
+    display: none;
+  }
 }
 
 :is([data-transcript-reply], .transcript-content) .agent-markdown:not(.agent-reasoning) :is(p, li) {
@@ -5154,121 +5274,22 @@ html:not(.theme-light) .markdown-code-token,
 }
 
 /*
- * The rail: a spine down the group with a step branching off it on a curve,
- * drawn on the step itself so it follows however tall that step turns out to
- * be. The curve is a quarter circle, tangent to the spine at the top and to
- * the row at the bottom, so nothing turns a hard corner.
+ * Steps start under their group's title: the header sits on the prose edge and its steps one
+ * icon in, with no line drawn between them. The group is already pulled out by the step inset.
  */
 .zen-phase-step {
-  position: relative;
-  padding-left: 20px;
-  /*
-   * Opaque, not translucent: the curve leaves the spine on a tangent, so the
-   * two run along each other for a pixel or two. A translucent rail stacks
-   * there and lights up; the same colour painted twice does not.
-   */
-  --zen-rail: color-mix(in srgb, var(--color-content) 14%, var(--color-background-base));
+  padding-inline-start: calc(var(--ui-space-2) + var(--ui-icon-sm) + 6px);
 }
 
-.zen-phase-step::before,
-.zen-phase-step::after {
-  content: "";
-  position: absolute;
-  left: 6px;
+/* What a step opens starts under its label. */
+.transcript-step-body {
+  padding-inline-start: calc(var(--ui-space-2) + var(--ui-icon-sm) + 6px);
 }
 
-/*
- * A height, not top/bottom, so the spine can grow down past a step when the
- * next one lands under it.
- */
-.zen-phase-step::before {
-  top: 0;
-  height: 100%;
-  width: 1px;
-  background: var(--zen-rail);
-}
-
-/* The last step is where the spine leaves off, curve and all. */
-.zen-phase-step:last-child::before {
-  height: 7px;
-}
-
-.zen-phase-step::after {
-  top: 6px;
-  width: 8px;
-  height: 8px;
-  border-left: 1px solid var(--zen-rail);
-  border-bottom: 1px solid var(--zen-rail);
-  border-bottom-left-radius: 8px;
-}
-
-/*
- * Settled tool calls are chrome around the answer: their commands and paths
- * rest in the command ink (46%, dimmer than chrome) and come up to the body ink (never emphasis, never bolder)
- * while the row is hovered or focused.
- */
-.transcript-tool-row {
-  --transcript-tool-ink: var(--transcript-ink-command);
-}
-
-.transcript-tool-row:hover,
-.transcript-tool-row:focus-within {
-  --transcript-tool-ink: var(--transcript-ink-chrome-active);
-}
-
-/*
- * The connector: a line dropping out of the chevron and curving into the first
- * thing the fold holds, so opened work reads as hanging off that line rather
- * than running on from the answer below it. Same geometry as the phase rail:
- * the fold line's icon sits on the prose edge, so 6px is under the middle of
- * that 14px icon, and the curve is a quarter circle tangent to both. The rows
- * it holds start 20px in (`ps-5`), past the curve.
- */
-.zen-fold-drop,
-.zen-fold-rail {
-  position: relative;
-  --zen-rail: color-mix(in srgb, var(--color-content) 14%, var(--color-background-base));
-}
-
-/* Out of the chevron, down through the gap to the row below. */
-.zen-fold-drop::after {
-  content: "";
-  position: absolute;
-  left: 6px;
-  top: 22px;
-  bottom: -4px;
-  width: 1px;
-  background: var(--zen-rail);
-}
-
-/* The spine, carried by every row so it follows however tall they turn out. */
-.zen-fold-rail::before {
-  content: "";
-  position: absolute;
-  left: 6px;
-  top: 0;
-  bottom: 0;
-  width: 1px;
-  background: var(--zen-rail);
-}
-
-/* The last row is where the spine ends, at its final branch. */
-.zen-fold-tail::before {
-  bottom: auto;
-  height: 7px;
-}
-
-/* Every row branches off the spine on the same curve as an activity step. */
-.zen-fold-rail::after {
-  content: "";
-  position: absolute;
-  left: 6px;
-  top: 6px;
-  width: 8px;
-  height: 8px;
-  border-left: 1px solid var(--zen-rail);
-  border-bottom: 1px solid var(--zen-rail);
-  border-bottom-left-radius: 8px;
+/* A step's padding only holds its hover wash; pulled out by it, the mark stands on the prose edge. */
+.transcript-tool-row,
+.transcript-step {
+  margin-inline: calc(-1 * var(--ui-space-2));
 }
 
 /*
@@ -5281,9 +5302,17 @@ html:not(.theme-light) .markdown-code-token,
   margin-block-end: 0.5rem;
 }
 
+.zen-fold-prose {
+  padding-inline-start: calc(var(--ui-icon-sm) + 6px);
+}
+
+.zen-fold-prose .agent-markdown {
+  font-size: var(--ui-font-body);
+}
+
 .zen-fold-prose .agent-markdown p,
 .zen-fold-prose .agent-markdown li {
-  color: color-mix(in srgb, var(--color-content) 65%, transparent);
+  color: var(--transcript-ink-chrome);
 }
 
 .zen-fold-prose .agent-markdown {
@@ -5343,6 +5372,9 @@ html:not(.theme-light) .markdown-code-token,
 .zen-fold-window {
   --zen-fade-start: 0px;
   --zen-fade-end: 0px;
+  /* The scroller clips at its padding edge, so it makes room for the rows' hover wash. */
+  margin-inline: calc(-1 * var(--ui-space-2));
+  padding-inline: var(--ui-space-2);
   max-height: min(26rem, 55vh);
   overflow: auto;
   overscroll-behavior: contain;
@@ -5442,9 +5474,8 @@ html:not(.theme-light) .markdown-code-token,
 
 /*
  * A live step arrives in beats over its --step-ms: its slot opens and pushes
- * what is below down while the spine runs on past the step above into the
- * gap and the branch curves off it. Only once the branch is drawn does the
- * row rise into the room, revealed from the bottom up by a soft-edged mask. The next step in a burst
+ * what is below down, then the row rises into the room,
+ * revealed from the bottom up by a soft-edged mask. The next step in a burst
  * waits for the last beat. The slot clips while it opens, so the row's rise
  * never adds scrollable overflow to the pinned live window.
  */
@@ -5454,22 +5485,6 @@ html:not(.theme-light) .markdown-code-token,
   }
   to {
     grid-template-rows: 1fr;
-  }
-}
-
-@keyframes zen-rail-grow {
-  from {
-    transform: scaleY(0);
-  }
-}
-
-/* A wipe from the top-left traces the quarter curve in order. */
-@keyframes zen-branch-draw {
-  from {
-    clip-path: inset(0 100% 100% 0);
-  }
-  to {
-    clip-path: inset(0);
   }
 }
 
@@ -5493,42 +5508,15 @@ html:not(.theme-light) .markdown-code-token,
   }
 }
 
-/*
- * The step above lengthening its spine once it is no longer the last, at its
- * own pace: steps next to each other in a burst are paced alike.
- */
-.zen-phase-step[data-live]::before {
-  transition: clip-path calc(var(--step-ms, var(--motion-duration-reveal)) * 0.3)
-    var(--motion-ease-out);
-  clip-path: inset(0);
-}
-
-/*
- * A step queued behind others is out of the layout until its turn, and the
- * step above keeps the short spine of a last step until then too, so no rail
- * hangs into a gap that is not there yet.
- */
+/* A step queued behind others is out of the layout until its turn. */
 .zen-phase-step[data-waiting] {
   display: none;
-}
-
-.zen-phase-step:has(+ .zen-phase-step[data-waiting])::before {
-  clip-path: inset(0 0 calc(100% - 7px) 0);
 }
 
 .zen-phase-step[data-entering] {
   display: grid;
   overflow: clip;
   animation: zen-step-open calc(var(--step-ms) * 0.4) var(--motion-ease-standard) both;
-}
-
-.zen-phase-step[data-entering]:is(:last-child, :has(+ .zen-phase-step[data-waiting]))::before {
-  transform-origin: top;
-  animation: zen-rail-grow calc(var(--step-ms) * 0.15) ease-in-out calc(var(--step-ms) * 0.15) both;
-}
-
-.zen-phase-step[data-entering]::after {
-  animation: zen-branch-draw calc(var(--step-ms) * 0.2) ease-out calc(var(--step-ms) * 0.3) both;
 }
 
 .zen-phase-step[data-entering] > * {
@@ -5568,13 +5556,10 @@ html:not(.theme-light) .markdown-code-token,
 
 @media (prefers-reduced-motion: reduce) {
   .agent-markdown.word-fading [data-word-fade],
-  .zen-phase-step[data-entering],
-  .zen-phase-step[data-entering]::before,
-  .zen-phase-step[data-entering]::after {
+  .zen-phase-step[data-entering] {
     animation: none;
   }
 
-  .zen-phase-step[data-live]::before,
   .zen-phase-body {
     transition: none;
   }

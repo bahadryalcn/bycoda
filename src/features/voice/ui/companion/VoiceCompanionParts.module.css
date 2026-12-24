@@ -1,5 +1,5 @@
 /* Status line, chat transcript and footer controls of the companion panel. */
-/* The stage: the orb, a status row that never wraps and the words in flight. They keep their
+/* The stage: the wave, a status row that never wraps and the words in flight. They keep their
    place in every state, so connecting or speaking never moves a control. */
 .stage {
   display: grid;
@@ -156,12 +156,29 @@
   gap: var(--ui-space-2);
   min-inline-size: 0;
 }
+.turn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
+}
+/* One capsule holds the call buttons in every window size. */
 .callDock {
   display: flex;
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
   gap: var(--ui-space-2);
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  margin-inline: auto;
+  padding: var(--ui-space-1);
+}
+.pillHeading {
+  display: grid;
+  flex: 1;
   min-inline-size: 0;
 }
 .callDock > * {

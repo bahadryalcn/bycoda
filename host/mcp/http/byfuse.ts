@@ -192,6 +192,16 @@ function withAvailableReads(message: string, availableReads?: readonly string[])
   return listed ? `${message} Available: ${listed}.` : message;
 }
 
+/** The tool a request names without its server, so the error can offer the full reference. */
+export function byfuseBareTool(raw: unknown): string | undefined {
+  const { call, reads } = (raw ?? {}) as { call?: unknown; reads?: unknown };
+  const values = [call, ...(reads && typeof reads === "object" ? Object.values(reads) : [])];
+  return values.find(
+    (value): value is string =>
+      typeof value === "string" && !value.includes("/") && !value.startsWith("external:"),
+  );
+}
+
 // Name the field and the fix instead of echoing validator internals or the caller's value.
 function inputError(raw: unknown, issue: z.core.$ZodIssue, availableReads?: readonly string[]) {
   if (issue.code === "unrecognized_keys" && issue.path.length === 0) {
@@ -214,6 +224,11 @@ function inputError(raw: unknown, issue: z.core.$ZodIssue, availableReads?: read
     return 'Invalid resource. Pass "<server>" to list resources or "<server>/<uri>" (or "<server>@<uri>") to read one.';
   if (first === "prompt")
     return 'Invalid prompt. Pass "<server>" to list prompts or "<server>/<name>" to get one.';
+  if (
+    (first === "arguments" || first === "input") &&
+    typeof (raw as Record<string, unknown>)[first] === "string"
+  )
+    return `Invalid ${first}. Pass a JSON object, not a string.`;
   if (first !== "reads" || alias === undefined)
     return first && Object.hasOwn(byfuseInput.shape, first)
       ? `Invalid ${String(first)}.`

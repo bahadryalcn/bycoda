@@ -156,6 +156,7 @@ const shortActions = new Map(
     "sessions.create": "Create a conversation in the target project.",
     "sessions.follow": "Follow an existing conversation from the Room.",
     "sessions.stop": "Stop a running conversation.",
+    "sessions.wait": "Wait for conversations to finish or need input.",
     "sessions.submit": "Submit a message to a conversation.",
     "sessions.submit.status": "Check the original message submission.",
     "social.send.status": "Check a reviewed social operation from the Room.",

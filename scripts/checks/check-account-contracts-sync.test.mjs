@@ -37,7 +37,7 @@ function writeTree(base, files) {
 function createWorkspace(t, { withMobile = true, withCloud = true } = {}) {
   const parent = mkdtempSync(path.join(tmpdir(), "bycoda-contracts-sync-"));
   t.after(() => rmSync(parent, { recursive: true, force: true }));
-  const root = path.join(parent, "monocode");
+  const root = path.join(parent, "bycoda");
   const mobileRoot = path.join(root, "mobile");
   const cloudRoot = path.join(parent, "bycoda-cloud");
 
@@ -112,7 +112,7 @@ function createWorkspace(t, { withMobile = true, withCloud = true } = {}) {
       "packages/account-contracts/CONTRACT_SOURCE.json": `${JSON.stringify(
         {
           note: "Generated",
-          source: "monocode/packages/account-contracts",
+          source: "bycoda/packages/account-contracts",
           contractVersion: "0.12.0",
           overallSha256: desc.overall,
           files: desc.hashes,

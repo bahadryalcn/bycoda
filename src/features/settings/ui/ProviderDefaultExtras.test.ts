@@ -192,7 +192,9 @@ it("shows Fast as a keyboard-accessible choice and keeps explicit Off", () => {
       }),
     ),
   );
-  const speed = selectTrigger(container, "Fast");
+  const speed = container.querySelector<HTMLButtonElement>(
+    '[role="radiogroup"][aria-label="Speed"] [aria-checked="true"]',
+  )!;
   expect(speed.textContent).toContain("Standard");
   expect(speed.tabIndex).toBe(0);
   expect(change).not.toHaveBeenCalled();
@@ -462,7 +464,7 @@ it("offers one Automatic entry without redundant wand decoration in extras", () 
   }
 });
 
-it("turns Automatic off when a ceiling bar is chosen", () => {
+it("turns Automatic off when a ceiling tile is chosen", () => {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -495,7 +497,7 @@ it("turns Automatic off when a ceiling bar is chosen", () => {
   );
   const automatic = container.querySelector<HTMLButtonElement>('[role="switch"]')!;
   expect(automatic.getAttribute("aria-checked")).toBe("true");
-  const high = container.querySelector<HTMLButtonElement>('[role="radio"][aria-label="High"]')!;
+  const high = container.querySelectorAll<HTMLButtonElement>('[role="radio"]')[1]!;
   expect(high.disabled).toBe(false);
   act(() => high.click());
   expect(change).toHaveBeenLastCalledWith({ extras: { crossSubagentMaxEffort: "high" } });
@@ -656,24 +658,24 @@ const tiers = (...values: [string, string][]) => [
   },
 ];
 
-it("offers every service tier with its own name", async () => {
+it("offers up to three speeds side by side, each with its own name", async () => {
   const view = mount({
     extras: tiers(["default", "Standard"], ["priority", "Fast"], ["ultrafast", "Ultrafast"]),
   });
   try {
-    expect(view.container.textContent).toContain("Service tier");
-    const trigger = selectTrigger(view.container, "Service tier");
-    expect(trigger.textContent).toBe("Standard");
-    const choices = await openSelect(trigger);
-    expect(choices.map((choice) => choice.textContent)).toEqual(["Standard", "Fast", "Ultrafast"]);
-    await act(async () => choices[2]!.click());
+    // Every provider's speed setting has one name, whatever its catalog calls it.
+    expect(view.container.textContent).toContain("Speed");
+    expect(view.radios()).toEqual(["Standard", "Fast", "Ultrafast"]);
+    await act(async () =>
+      view.container.querySelectorAll<HTMLButtonElement>('[role="radio"]')[2]!.click(),
+    );
     expect(view.change).toHaveBeenLastCalledWith({ extras: { serviceTier: "ultrafast" } });
   } finally {
     view.done();
   }
 });
 
-it("offers every tier in the shared speed choice, each with its icon", () => {
+it("lists more than three speeds in a menu, each with its icon", () => {
   const view = mount({
     extras: tiers(
       ["default", "Standard"],
@@ -684,7 +686,7 @@ it("offers every tier in the shared speed choice, each with its icon", () => {
   });
   try {
     expect(view.radios()).toEqual([]);
-    const trigger = selectTrigger(view.container, "Service tier");
+    const trigger = selectTrigger(view.container, "Speed");
     act(() => trigger.click());
     const options = [...document.querySelectorAll('[role="option"]')];
     expect(options.map((node) => node.textContent?.trim())).toEqual([
@@ -756,18 +758,19 @@ it("starts Fast on Standard and stores Standard only over an inherited Fast", as
     ],
   });
   try {
-    const speed = () => selectTrigger(view.container, "Fast");
-    expect(speed().textContent).toBe("Standard");
-    const choices = await openSelect(speed());
-    expect(choices.map((choice) => choice.textContent)).toEqual(["Standard", "Fast"]);
-    await act(async () => choices[1]!.click());
+    const speeds = () => [...view.container.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+    const chosen = () =>
+      speeds().find((choice) => choice.getAttribute("aria-checked") === "true")?.textContent;
+    expect(chosen()).toBe("Standard");
+    expect(view.radios()).toEqual(["Standard", "Fast"]);
+    await act(async () => speeds()[1]!.click());
     expect(view.change).toHaveBeenLastCalledWith({ extras: { fast: "true" } });
     view.render({ scopeDefaults: { extras: { fast: "true" } } });
-    await chooseSelect(speed(), "Standard");
+    await act(async () => speeds()[0]!.click());
     expect(view.change).toHaveBeenLastCalledWith({ extras: {} });
     view.render({ inheritedDefaults: { extras: { fast: "true" } } });
-    expect(speed().textContent).toBe("Fast");
-    await chooseSelect(speed(), "Standard");
+    expect(chosen()).toBe("Fast");
+    await act(async () => speeds()[0]!.click());
     expect(view.change).toHaveBeenLastCalledWith({ extras: { fast: "false" } });
   } finally {
     view.done();

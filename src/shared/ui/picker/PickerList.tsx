@@ -234,9 +234,14 @@ export function PickerList({
   );
   const activeEntry = list.activeIndex >= 0 ? entryOfOption[list.activeIndex] : undefined;
   const activeOptionId = list.activeOptionId;
+  const activeMounted = win.items.some((item) => item.index === activeEntry);
+  const pendingReveal = useRef<string | null>(null);
 
   useLayoutEffect(() => {
+    pendingReveal.current = null;
     if (!activeOptionId) return;
+    const activeRow = () =>
+      root.current?.querySelector<HTMLElement>(`[id="${activeOptionId}"]`) ?? undefined;
     // An unmounted windowed row is brought into the window first; the virtualizer scrolls to its offset.
     if (windowed) {
       // Moving the window unmounts a focused row, and WebKit then resets the list's scroll.
@@ -247,14 +252,27 @@ export function PickerList({
         root.current?.contains(focused)
       )
         (list.inputRef?.current ?? root.current)?.focus({ preventScroll: true });
-      if (activeEntry !== undefined) win.scrollToEntry(activeEntry);
+      if (activeRow()) activeRow()?.scrollIntoView?.({ block: "nearest" });
+      else if (activeEntry !== undefined) {
+        pendingReveal.current = activeOptionId;
+        win.scrollToEntry(activeEntry);
+      }
       return;
     }
+    activeRow()?.scrollIntoView?.({ block: "nearest" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the window follows the active option identity and entry position.
+  }, [activeOptionId, windowed, activeEntry]);
+
+  // The jump above lands by estimated row heights. Once the row is mounted its real place is known,
+  // so finish the move there; a later scroll by the user never pulls it back.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- scrolls the DOM once the window has mounted the active row
+  useLayoutEffect(() => {
+    if (!activeMounted || !activeOptionId || pendingReveal.current !== activeOptionId) return;
+    pendingReveal.current = null;
     root.current
       ?.querySelector<HTMLElement>(`[id="${activeOptionId}"]`)
       ?.scrollIntoView?.({ block: "nearest" });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the window follows the active option identity and entry position.
-  }, [activeOptionId, windowed, activeEntry]);
+  }, [activeMounted, activeOptionId]);
 
   const row = (option: PickerOption, index: number) => {
     // The outermost row element is measured, so inline actions and descriptions size the window.
@@ -270,6 +288,11 @@ export function PickerList({
         ? t("Unavailable: {p0}", { p0: option.disabledReason })
         : option.description;
     const descriptionId = description != null ? `${list.optionId(index)}-description` : undefined;
+    // An explicit name hides the row's content, so its trailing facts are read as a description.
+    const trailingId =
+      option.accessibleLabel && option.trailing != null
+        ? `${list.optionId(index)}-trailing`
+        : undefined;
     const title =
       typeof option.title === "string" && query.trim() ? (
         <MatchText text={option.title} positions={matchPositions(option.title, query)} active />
@@ -291,7 +314,7 @@ export function PickerList({
         aria-disabled={unavailable || undefined}
         aria-label={option.accessibleLabel}
         aria-controls={option.popup?.expanded ? option.popup.listId : undefined}
-        aria-describedby={descriptionId}
+        aria-describedby={[descriptionId, trailingId].filter(Boolean).join(" ") || undefined}
         disabled={!inspectable}
         data-highlighted={highlighted || undefined}
         data-active={highlighted || undefined}
@@ -321,7 +344,15 @@ export function PickerList({
           description={description}
           descriptionId={descriptionId}
           meta={option.meta}
-          trailing={option.trailing}
+          trailing={
+            trailingId ? (
+              <span id={trailingId} className="contents">
+                {option.trailing}
+              </span>
+            ) : (
+              option.trailing
+            )
+          }
         />
       </ComboboxItem>
     );

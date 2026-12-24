@@ -8,16 +8,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { Button } from "../../../shared/ui/Button";
 import { Heading } from "../../../shared/ui/Heading";
 import { isMicrophoneBlocked, microphoneBlockedMessage } from "../model/microphoneAccess";
-import {
-  Minimize2,
-  Mic,
-  MicOff,
-  PhoneOff,
-  AppWindow,
-  TriangleAlert,
-  VolumeX,
-  Volume2,
-} from "../../../shared/ui/icons";
+import { AppWindow, Maximize2, Minus, TriangleAlert } from "../../../shared/ui/icons";
 import { listenWindowAsync } from "../../../platform/tauri/listenWindow";
 import { t, useLocale } from "../../../shared/i18n";
 import {
@@ -43,7 +34,8 @@ import {
 } from "../model/voiceSidePanel";
 import { VoiceOverlayMoreMenu } from "./VoiceOverlayMoreMenu";
 import { VoiceVisualizer } from "./VoiceVisualizer";
-import { VoiceCallScene } from "./companion/VoiceCallScene";
+import { VoicePillCall, VoicePillHeading } from "./companion/VoiceCallPill";
+
 import { VoiceCompanionControls } from "./companion/VoiceCompanionControls";
 import { VoiceCompanionStatus } from "./companion/VoiceCompanionStatus";
 import { callArtworkState } from "./companion/voiceCallArtwork";
@@ -255,18 +247,6 @@ export function VoiceOverlayWindow({ owner }: { owner: string }) {
     cancel: () => send("cancelPushToTalk"),
   });
   const speakerMuted = state?.speakerMuted ?? false;
-  const speakerButton = (
-    <Button
-      iconOnly
-      label={t("Mute speaker")}
-      pressed={speakerMuted}
-      disabled={!state}
-      disabledReason={t("Connecting voice…")}
-      onClick={() => send("toggleSpeaker")}
-    >
-      {speakerMuted ? <VolumeX className="icon-sm" /> : <Volume2 className="icon-sm" />}
-    </Button>
-  );
   const statusText = state?.statusText ?? t("Connecting voice…");
   const summary = state ? voiceSummaryLine(state) : statusText;
   const artwork = callArtworkState(status, state?.visualState ?? "connecting");
@@ -277,15 +257,10 @@ export function VoiceOverlayWindow({ owner }: { owner: string }) {
   const lastTurn = turns[turns.length - 1];
   const moveName = t("Move voice window");
   const moveHint = t("Use arrow keys to reposition.");
-  const canTalk = status === "idle" || status === "sleeping" || status === "ready";
   const startDisabledReason = state
     ? t("Select a workspace or session to start voice.")
     : t("Connecting voice…");
-  const micLabel = canTalk
-    ? status === "idle"
-      ? t("Start voice")
-      : t("Talk")
-    : t("Mute microphone");
+  const title = state?.title || t("Voice companion");
   // One close: the floating window returns to the app and voice keeps running,
   // matching the native close. Disconnect stays an explicit body action.
   const backLabel = t("Return voice companion to the app");
@@ -333,6 +308,7 @@ export function VoiceOverlayWindow({ owner }: { owner: string }) {
   const handle = (
     <Button
       iconOnly
+      shape="pill"
       variant="ghost"
       label={moveName}
       aria-description={moveHint}
@@ -364,7 +340,7 @@ export function VoiceOverlayWindow({ owner }: { owner: string }) {
         leading="inherit"
         {...surfaceAttributes(
           {
-            variant: state?.error ? "danger" : "floating",
+            variant: "floating",
             frame: state?.error ? "danger" : "pane",
             radius: compact ? "pill" : "panel",
           },
@@ -381,7 +357,6 @@ export function VoiceOverlayWindow({ owner }: { owner: string }) {
             .catch(() => undefined);
         }}
       >
-        <VoiceCallScene part="backdrop" state={artwork} level={level} outputLevel={outputLevel} />
         {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Native title bar supports dragging and arrow-key movement; nested buttons retain their own actions. */}
         <header
           className={styles.header}
@@ -404,6 +379,7 @@ export function VoiceOverlayWindow({ owner }: { owner: string }) {
           {state?.error && compact && (
             <Button
               iconOnly
+              shape="pill"
               variant="ghost"
               tone="danger"
               data-voice-error=""
@@ -413,39 +389,39 @@ export function VoiceOverlayWindow({ owner }: { owner: string }) {
               <TriangleAlert className="icon-sm" />
             </Button>
           )}
-          <Text as="div" size="inherit" tone="inherit" leading="snug" className={styles.heading}>
-            <OverflowTooltip label={state?.title}>
-              <Heading size="caption" level={1} truncate>
-                {state?.title ?? t("Voice companion")}
-              </Heading>
-            </OverflowTooltip>
-            {compact && (
-              <OverflowTooltip label={summary}>
-                <Text size="caption" tone="secondary" leading="inherit" truncate aria-hidden="true">
-                  {summary}
-                </Text>
+          {compact ? (
+            <VoicePillHeading
+              level={1}
+              name={state?.name || title}
+              scope={state?.scope}
+              summary={summary}
+            />
+          ) : (
+            <Text as="div" size="inherit" tone="inherit" leading="snug" className={styles.heading}>
+              <OverflowTooltip label={title}>
+                <Heading size="caption" leading="snug" level={1} truncate>
+                  {title}
+                </Heading>
               </OverflowTooltip>
-            )}
-          </Text>
+              {state?.scope ? (
+                <OverflowTooltip label={state.scope}>
+                  <Text size="caption" tone="secondary" leading="snug" truncate>
+                    {state.scope}
+                  </Text>
+                </OverflowTooltip>
+              ) : null}
+            </Text>
+          )}
           {compact && (
-            <Button
-              iconOnly
-              variant={canTalk || (status === "live" && !muted) ? "primary" : "secondary"}
-              tone={muted ? "danger" : undefined}
-              label={micLabel}
-              loading={status === "connecting" || status === "reconnecting"}
-              disabled={!state || (canTalk ? !state.canStart : status !== "live")}
-              disabledReason={canTalk && !state?.canStart ? startDisabledReason : undefined}
-              selected={status === "live" && muted}
-              pressed={canTalk ? undefined : muted}
-              onClick={() => send(canTalk ? "start" : "toggleMute")}
-            >
-              {muted || status === "ready" || status === "sleeping" ? (
-                <MicOff className="icon-sm" />
-              ) : (
-                <Mic className="icon-sm" />
-              )}
-            </Button>
+            <VoicePillCall
+              status={status}
+              muted={muted}
+              startDisabled={!state?.canStart}
+              startDisabledReason={startDisabledReason}
+              onStart={() => send("start")}
+              onToggleMute={() => send("toggleMute")}
+              onClose={() => send("disconnect")}
+            />
           )}
           {!compact && (
             <VoiceToolActivityPanel
@@ -455,39 +431,43 @@ export function VoiceOverlayWindow({ owner }: { owner: string }) {
               }}
             />
           )}
-          {compact && status !== "idle" && speakerButton}
-          {compact && status !== "idle" && (
-            <Button
-              iconOnly
-              tone="danger"
-              label={t("Disconnect voice")}
-              onClick={() => send("disconnect")}
-            >
-              <PhoneOff className="icon-sm" />
-            </Button>
-          )}
           {compact ? (
-            <VoiceOverlayMoreMenu
-              live={status === "live"}
-              manual={state?.manualTurnEnd === true}
-              muted={muted}
-              disabled={!state}
-              onFinish={() => send("finishTurn")}
-              onExpand={() => setCompact(false)}
-              onReturn={returnToApp}
-              onError={menuFailed}
-            />
+            <>
+              <VoiceOverlayMoreMenu
+                live={status === "live"}
+                manual={state?.manualTurnEnd === true}
+                muted={muted}
+                speakerMuted={speakerMuted}
+                disabled={!state}
+                onFinish={() => send("finishTurn")}
+                onToggleSpeaker={() => send("toggleSpeaker")}
+                onReturn={returnToApp}
+                onError={menuFailed}
+              />
+              <Button
+                iconOnly
+                shape="pill"
+                variant="ghost"
+                label={t("Expand voice companion")}
+                aria-expanded={false}
+                onClick={() => setCompact(false)}
+              >
+                <Maximize2 className="icon-sm" />
+              </Button>
+            </>
           ) : (
             <>
               <Button
                 iconOnly
+                shape="pill"
+                variant="ghost"
                 label={sizeLabel}
-                aria-expanded={!compact}
-                onClick={() => setCompact(!compact)}
+                aria-expanded
+                onClick={() => setCompact(true)}
               >
-                <Minimize2 className="icon-sm" />
+                <Minus className="icon-sm" />
               </Button>
-              <Button iconOnly label={backLabel} onClick={returnToApp}>
+              <Button iconOnly shape="pill" variant="ghost" label={backLabel} onClick={returnToApp}>
                 <AppWindow className="icon-sm" />
               </Button>
             </>
@@ -519,7 +499,7 @@ export function VoiceOverlayWindow({ owner }: { owner: string }) {
                 working={Boolean(state?.working)}
                 audioLevel={level}
                 outputLevel={outputLevel}
-                face={state?.face ?? true}
+                visual={state?.callVisual}
                 statusText={state?.error ? voiceErrorTitle(state.error) : statusText}
                 statusError={Boolean(state?.error)}
                 sessionStatusText={state?.workingStatus || t("Session working")}

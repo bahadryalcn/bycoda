@@ -654,6 +654,27 @@ SSH-installed hosts have a launcher at `~/.bycoda-host/bin/bycoda-host`; use it 
 
 On Windows, the launcher is `%USERPROFILE%\.bycoda-host\bin\bycoda-host.cmd`. The scheduled task is named `Bycoda Host-<user SID>`; `service uninstall` unregisters it and stops the host. Normal cancellation and shutdown stop the provider's process tree. A plain manual `start` is detached, but use `service install` for SSH-hosted Windows sessions so Task Scheduler owns the process independently of the SSH login.
 
+### Drive sessions from the terminal
+
+Use `bycoda-host` (or `node build/host/bycoda-host.mjs` in a checkout) to list, start, message, inspect and wait on sessions on the running Host:
+
+```sh
+bycoda-host session list [--project <id-or-path>] [--json]
+bycoda-host session start <prompt|-> [--project <id-or-path>] [--title <text>] [--harness <name>] [--model <id>] [--effort <level>] [--wait] [--json]
+bycoda-host session send <session-id> <message|-> [--wait] [--json]
+bycoda-host session show <session-id> [--messages <count>] [--json]
+bycoda-host session wait <session-id>... [--any] [--timeout <seconds>] [--json]
+```
+
+Without `--project`, the commands use the project that contains the current folder. Pass `-` to read the message from standard input. `session start` prints the new session ID. With `--wait`, `start` and `send` wait for the turn to settle and print the reply; `start` then writes the ID to standard error. A message to a busy session waits in its queue. `session wait` waits for all listed sessions by default, or for the first one to settle with `--any`. Pass `--json` for machine-readable output.
+
+Exit codes:
+
+- `0`: finished.
+- `1`: failed, stopped, or usage error.
+- `2`: waiting for your answer.
+- `3`: timed out.
+
 ## Release packaging
 
 `pnpm run host:package` builds a self-contained package for the current Windows/Mac/Linux architecture. `pnpm run host:package -- --all` builds all six archives, using pinned official Node binaries and checksums. Archives contain the host bundle, runtime, launcher, and licenses. `host/package.mjs` pins the runtime version. Cross-packaging Windows on Unix requires `zip` and `unzip`; native Windows packaging uses PowerShell.

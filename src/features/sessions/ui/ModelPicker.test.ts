@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { chooseSelect, selectTrigger } from "../../../shared/ui/Select.test-support";
 import { act, createElement, type CSSProperties, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -200,7 +199,15 @@ describe("model picker", () => {
         },
       ]),
     );
-    await chooseSelect(selectTrigger(container, "Service Tier"), "Ultrafast");
+    await act(async () =>
+      [
+        ...container.querySelectorAll<HTMLButtonElement>(
+          '[role="radiogroup"][aria-label="Speed"] [role="radio"]',
+        ),
+      ]
+        .find((choice) => choice.textContent === "Ultrafast")!
+        .click(),
+    );
     expect(onSettingsChange).toHaveBeenCalledWith({ serviceTier: "ultrafast" });
   });
 
@@ -456,11 +463,19 @@ describe("model picker", () => {
     expect(trigger.textContent).toContain("Claude Opus 5.5");
 
     await act(async () => trigger.click());
-    const options = [...container.querySelectorAll('[role="option"]')].map(
-      (option) => option.textContent,
-    );
-    expect(options).toContain("Claude Opus 5.5");
-    expect(options.indexOf("Claude Opus 5.5")).toBeLessThan(options.indexOf("Claude Opus 5"));
+    // Rows also carry strength and price after the name.
+    const at = (name: RegExp) =>
+      [...container.querySelectorAll('[role="option"]')].findIndex((option) =>
+        name.test(option.textContent ?? ""),
+      );
+    expect(at(/^Claude Opus 5\.5/)).toBeGreaterThanOrEqual(0);
+    // The release Opus 5.5 replaced waits under the fold.
+    expect(at(/^Claude Opus 5(?!\.)/)).toBe(-1);
+    const fold = [...container.querySelectorAll<HTMLElement>("*")].find(
+      (node) => !node.children.length && /^Older models \(\d+\)$/.test(node.textContent ?? ""),
+    )!;
+    await act(async () => fold.closest<HTMLElement>("button, [role]")!.click());
+    expect(at(/^Claude Opus 5(?!\.)/)).toBeGreaterThan(at(/^Claude Opus 5\.5/));
   });
 
   it("keeps the effort summary next to the model when settings are in Extras", async () => {
@@ -639,7 +654,7 @@ describe("model picker", () => {
     );
 
     const tier = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Service Tier: Standard"]',
+      'button[aria-label="Speed: Standard"]',
     )!;
     expect(tier).not.toBeNull();
     await act(async () => tier.click());
@@ -699,11 +714,13 @@ describe("model picker", () => {
       ),
     );
 
-    const fast = container.querySelector<HTMLButtonElement>('button[aria-label="Fast: Off"]')!;
+    const fast = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Speed: Standard"]',
+    )!;
     expect(fast).not.toBeNull();
     await act(async () => fast.click());
     const on = [...container.querySelectorAll<HTMLElement>('[role="option"]')].find((el) =>
-      el.textContent?.includes("On"),
+      el.textContent?.includes("Fast"),
     )!;
     await act(async () => on.click());
     expect(onSettingsChange).toHaveBeenCalledWith({
@@ -758,7 +775,13 @@ describe("model picker", () => {
     )!;
     expect(extras).not.toBeNull();
     expect(container.querySelector('[role="listbox"]')).toBeNull();
-    await chooseSelect(selectTrigger(extras, "Fast"), "Fast");
+    await act(async () =>
+      extras
+        .querySelectorAll<HTMLButtonElement>(
+          '[role="radiogroup"][aria-label="Speed"] [role="radio"]',
+        )[1]!
+        .click(),
+    );
     expect(onSettingsChange).toHaveBeenCalledWith(expect.objectContaining({ fast: "true" }));
     await act(async () =>
       extras.querySelector<HTMLButtonElement>('button[aria-label="Back"]')!.click(),

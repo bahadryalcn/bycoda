@@ -5,17 +5,18 @@ import { OverflowTooltip } from "../../../../shared/ui/Tooltip";
 import { Square } from "../../../../shared/ui/icons";
 import { t } from "../../../../shared/i18n";
 import { VoiceCallScene } from "./VoiceCallScene";
+import type { VoiceCallVisual } from "../../model/voiceSettings";
 import type { VoiceCallArtworkState } from "./voiceCallArtwork";
 import styles from "./VoiceCompanionParts.module.css";
 
-/** The call stage: the orb, the status line and the words in flight. */
+/** The call stage: the wave, the status line and the words in flight. */
 export function VoiceCompanionStatus({
   artwork,
   fullScreen,
   working,
   audioLevel,
   outputLevel,
-  face,
+  visual,
   statusText,
   sessionStatusText,
   yielding,
@@ -31,11 +32,10 @@ export function VoiceCompanionStatus({
   audioLevel: { readonly current: number };
   /** Loudness of what the speaker plays. */
   outputLevel?: { readonly current: number };
-  /** Whether the orb shows a face while the assistant speaks. */
-  face?: boolean | "silhouette";
+  visual?: VoiceCallVisual;
   statusText: string;
   sessionStatusText: string;
-  /** The idle orb makes room for an error notice beneath it. */
+  /** The idle wave makes room for an error notice beneath it. */
   yielding?: boolean;
   /** The latest spoken line, shown under the status. */
   caption: string;
@@ -43,7 +43,7 @@ export function VoiceCompanionStatus({
   captionPartial?: boolean;
   /** The status names a failure, so it wraps and is never cut off. */
   statusError?: boolean;
-  /** The open full-screen drawer, which can cover the orb. */
+  /** The open full-screen drawer, which can cover the wave. */
   drawer?: string;
   onStopWork?: () => void;
 }) {
@@ -52,11 +52,10 @@ export function VoiceCompanionStatus({
     <div className={styles.stage} data-layout="stage" data-full-call={fullScreen || undefined}>
       <div className={styles.status}>
         <VoiceCallScene
-          part="orb"
           state={artwork}
           level={audioLevel}
           outputLevel={outputLevel}
-          face={face}
+          visual={visual}
           expanded={fullScreen}
           size={yielding ? "small" : "stage"}
           drawer={drawer}

@@ -1359,6 +1359,23 @@ describe("parseCodexModelList", () => {
   });
 
   it("builds models with reasoning and service tier settings", () => {
+    const [astra] = parseCodexModelList([
+      {
+        model: "gpt-6.3-astra",
+        defaultReasoningEffort: "medium",
+        supportedReasoningEfforts: ["medium", "xhigh", "ultra", "persistent"].map((level) => ({
+          reasoningEffort: level,
+          description: "",
+        })),
+      },
+    ]);
+    expect(astra?.settings?.[0]?.options.map((option) => option.label)).toEqual([
+      "Medium",
+      "Extra High",
+      "Ultra",
+      "Persistent",
+    ]);
+
     const models = parseCodexModelList([
       {
         model: "gpt-5.6-luna",

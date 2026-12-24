@@ -116,7 +116,10 @@ it("stops polling SQLite on the 1s timer while the work queue is idle and wakes 
       clock += 1000;
       await vi.advanceTimersByTimeAsync(1000);
     }
-    expect(prepare).not.toHaveBeenCalled();
+    // The Host also reads its settings on its own schedule; only queue reads are polling.
+    expect(prepare.mock.calls.map(([sql]) => sql).filter((sql) => sql.includes("work_"))).toEqual(
+      [],
+    );
 
     // Submitting new work wakes the next 1s tick and dispatches without manual intervention.
     await runtime.work.submit({

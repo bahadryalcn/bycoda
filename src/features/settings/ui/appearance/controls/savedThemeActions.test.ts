@@ -240,7 +240,7 @@ describe("applyAppearanceSnapshot", () => {
     const captured = captureAppearanceSnapshot();
     expect(captured.preferences).toMatchObject({
       userMessageOpacity: 42,
-      transcriptSurface: "reply",
+      transcriptSurface: "column",
       transcriptSurfaceOpacity: 90,
       messageColor: "theme",
     });

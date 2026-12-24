@@ -750,6 +750,7 @@ describe("list_models catalog", () => {
             resolvedModel: "claude-haiku-4-5-20251001",
             displayName: "Haiku",
             description: "Haiku 4.5 · Fastest for quick answers",
+            supportsThinkingOff: true,
           },
           {
             value: "cc-update-required-1",
@@ -819,7 +820,10 @@ describe("list_models catalog", () => {
     expect(opus?.settings?.some((setting) => setting.id === "fast")).toBe(true);
 
     const haiku = models[3];
+    // It thinks by default and can be told not to; it has no effort levels.
+    expect(haiku?.settings?.find((setting) => setting.id === "thinking")?.value).toBe("true");
     expect(haiku?.settings?.map((setting) => setting.id)).toEqual([
+      "thinking",
       "advisor",
       "subagentModel",
       "subagentPolicy",

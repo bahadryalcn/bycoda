@@ -4,7 +4,7 @@ import { useT } from "../../../shared/i18n";
 import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
 import { Spinner } from "../../../shared/ui/Spinner";
-import { Check, RefreshCw, Settings } from "../../../shared/ui/icons";
+import { Check, Home, RefreshCw, Settings } from "../../../shared/ui/icons";
 import { Text } from "../../../shared/ui/Text";
 import { LimitAlertIcon } from "./ModelAccountIdentity";
 import { Popover } from "../../../shared/ui/Popover";
@@ -49,7 +49,7 @@ import {
   type AssistSessionUsage,
 } from "../../decision-assist/public/decisionAssist";
 
-const PANEL_WIDTH = 648;
+const PANEL_WIDTH = 760;
 const MODEL_LIST_WIDTH = 440;
 const PANEL_HEIGHT = 480;
 
@@ -75,6 +75,7 @@ export function ModelPanel({
   leading,
   accountHarness,
   accountId,
+  currentAccountId,
   accountUsage,
   accountListOpen,
   onAccountListOpen,
@@ -95,13 +96,15 @@ export function ModelPanel({
   browser: Omit<ModelBrowserProps, "header" | "leading" | "body" | "footer">;
   /** First list row, e.g. an inherit choice. */
   leading?: ReactNode;
-  /** Provider whose accounts the header offers; none on the mixed Favorites tab. */
+  /** Provider being browsed, when it has an account choice; none on the mixed first tab. */
   accountHarness?: HarnessId;
   accountId: string;
+  /** Account the selected model runs on; unset where the caller offers no account choice. */
+  currentAccountId?: string;
   accountUsage: ReturnType<typeof usePickerAccountUsage>;
   accountListOpen: boolean;
   onAccountListOpen: (open: boolean) => void;
-  onSelectAccount: (accountId: string) => void;
+  onSelectAccount: (harness: HarnessId, accountId: string) => void;
   conversationSettings?: ReactNode;
   /** Absent while an inherited choice has no model to configure. */
   settings?: ModelPanelSettings;
@@ -158,23 +161,36 @@ export function ModelPanel({
       row?.querySelector<HTMLElement>("button")
     )?.focus({ preventScroll: true });
   }, [editingSubagents]);
-  const shownAccounts = usePanelAccounts(accountHarness, accountUsage, accountId);
+  const browsedAccounts = usePanelAccounts(accountHarness, accountUsage, accountId);
+  const currentHarness = currentAccountId ? settings?.current.harness : undefined;
+  const currentAccounts = usePanelAccounts(currentHarness, accountUsage, currentAccountId);
+  // The selected model's account sits with its other settings. Another provider's account is
+  // chosen above that provider's models, before one of them is picked.
+  const accountInSettings =
+    currentHarness !== undefined && (!accountHarness || accountHarness === currentHarness);
+  const shownHarness = accountInSettings ? currentHarness : accountHarness;
+  const shownAccounts = accountInSettings ? currentAccounts : browsedAccounts;
+  const shownAccountId = accountInSettings ? currentAccountId! : accountId;
   const accountControl = accountSwitcherKind(shownAccounts.length);
-  const inlineAccounts = accountControl === "label" && shownAccounts[0].id !== accountId;
+  const inlineAccounts = accountControl === "label" && shownAccounts[0].id !== shownAccountId;
   const showAccountMenu = accountControl === "menu" || accountControl === "search";
   const listOpen = accountListOpen && showAccountMenu;
   const defaultMark = useDefaultMark(
     project,
     browser.tab,
-    accountHarness && shownAccounts.length > 1 ? accountId : undefined,
+    accountHarness && browsedAccounts.length > 1 ? accountId : undefined,
+    settings && {
+      model: settings.current,
+      accountId: currentAccounts.length > 1 ? currentAccountId : undefined,
+    },
   );
   const markedAccountId =
-    defaultMark && defaultMark.value.harness === accountHarness
+    defaultMark && defaultMark.value.harness === shownHarness
       ? defaultMark.value.accountId
       : undefined;
   const hostProfiles =
-    accountHarness && source.accounts
-      ? source.accounts[accountHarness as keyof ModelAccountCatalog]
+    shownHarness && source.accounts
+      ? source.accounts[shownHarness as keyof ModelAccountCatalog]
       : undefined;
   const resolvedMarkedAccountId =
     hostProfiles && markedAccountId === DEFAULT_PROVIDER_ACCOUNT_ID
@@ -196,19 +212,28 @@ export function ModelPanel({
 
   const pickAccount = (id: string) => {
     onAccountListOpen(false);
-    onSelectAccount(id);
+    if (shownHarness) onSelectAccount(shownHarness, id);
   };
   const accountList =
     inlineAccounts || listOpen ? (
       <ModelAccountList
         accounts={shownAccounts}
-        accountId={accountId}
+        accountId={shownAccountId}
         defaultAccountId={defaultAccountId}
         now={accountUsage.now}
         inline={inlineAccounts}
         onSelect={pickAccount}
       />
     ) : undefined;
+  const accountMenu = showAccountMenu ? (
+    <ModelAccountControl
+      accounts={shownAccounts}
+      accountId={shownAccountId}
+      defaultAccountId={defaultAccountId}
+      listOpen={listOpen}
+      onToggleList={() => onAccountListOpen(!listOpen)}
+    />
+  ) : null;
 
   return (
     <Popover
@@ -236,6 +261,7 @@ export function ModelPanel({
           <ModelBrowser
             {...browser}
             defaultMark={defaultMark?.mark}
+            holdPreview={listOpen}
             editor={
               subagents && settings ? (
                 <ModelSettingPicker
@@ -254,23 +280,17 @@ export function ModelPanel({
               ) : undefined
             }
             header={
-              <>
-                {showAccountMenu ? (
-                  <div className="flex shrink-0 justify-end px-3 py-1">
-                    <ModelAccountControl
-                      accounts={shownAccounts}
-                      accountId={accountId}
-                      defaultAccountId={defaultAccountId}
-                      listOpen={listOpen}
-                      onToggleList={() => onAccountListOpen(!listOpen)}
-                    />
-                  </div>
-                ) : null}
-                {inlineAccounts ? accountList : null}
-              </>
+              accountInSettings ? undefined : (
+                <>
+                  {accountMenu ? (
+                    <div className="flex shrink-0 justify-end px-3 py-1">{accountMenu}</div>
+                  ) : null}
+                  {inlineAccounts ? accountList : null}
+                </>
+              )
             }
             leading={leading}
-            body={listOpen ? accountList : undefined}
+            body={listOpen && !accountInSettings ? accountList : undefined}
           />
           {settings ? (
             <ModelSettingsColumn
@@ -283,6 +303,8 @@ export function ModelPanel({
               onExplain={setExplained}
               onEditSubagents={() => setEditingSubagents(true)}
               editingSubagents={!!subagents}
+              account={accountInSettings ? accountMenu : undefined}
+              accountList={accountInSettings ? accountList : undefined}
             />
           ) : null}
         </div>
@@ -291,6 +313,7 @@ export function ModelPanel({
       isRemoteSource ||
       accountUsage.hasUsageSource ||
       sendGuard ||
+      defaultMark?.pin ||
       (modelAssist && browser.models.length >= 2) ? (
         <ModelSettingHelp
           setting={explained}
@@ -385,8 +408,28 @@ export function ModelPanel({
             isRemoteSource ||
             accountUsage.hasUsageSource ||
             showProviderSettings ||
+            defaultMark?.pin ||
             (modelAssist && browser.models.length >= 2) ? (
-              <span className="flex shrink-0 items-center gap-0.5">
+              <span className="flex min-w-0 items-center gap-0.5">
+                {defaultMark?.pin ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    type="button"
+                    pressed={defaultMark.pin.pinned}
+                    data-model-pin-default
+                    className="min-w-0"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={defaultMark.pin.onToggle}
+                  >
+                    <Home className="icon-sm" strokeWidth={1.5} />
+                    <Text size="inherit" tone="inherit" truncate className="min-w-0">
+                      {defaultMark.pin.pinned
+                        ? t("Remove project default")
+                        : t("Make default for this project")}
+                    </Text>
+                  </Button>
+                ) : null}
                 {modelAssist && browser.models.length >= 2 ? (
                   <DecisionAssistTrigger<Record<string, AccountModelChoice>>
                     kind="model"
@@ -501,13 +544,21 @@ function readDefaultMark(project: string | undefined, local: boolean): string {
 
 /**
  * The project's default as rail, account and row marks. `accountId` is the account the browsed
- * provider's rows run on, when the panel offers a choice of accounts.
+ * provider's rows run on, when the panel offers a choice of accounts; `selected` is the model the
+ * footer offers to pin or unpin.
  */
 function useDefaultMark(
   project: string | undefined,
   tab: ModelBrowserProps["tab"],
   accountId: string | undefined,
-): { value: ModelDefault; mark: ModelDefaultMark } | undefined {
+  selected: { model: AgentModel; accountId?: string } | undefined,
+):
+  | {
+      value: ModelDefault;
+      mark: ModelDefaultMark;
+      pin?: { pinned: boolean; onToggle: () => void };
+    }
+  | undefined {
   const source = useModelSource();
   const local = source.accounts === undefined;
   const snapshot = useSyncExternalStore(
@@ -526,22 +577,29 @@ function useDefaultMark(
     .join(" › ");
   const viewedAccount = (item: AccountModelChoice) =>
     tab === "favorites" ? item.accountId : tab === item.harness ? accountId : undefined;
-  const onPin = (item: AgentModel) => {
-    const viewed = viewedAccount(item);
-    if (value.pinned && isModelDefault(value, item.harness, item.id, viewed)) {
-      clearProjectDefault(project);
-      return;
-    }
-    pinProjectDefault(project, item.harness, item.id, local ? viewed : undefined);
-  };
+  const pinned =
+    !!selected &&
+    value.pinned &&
+    isModelDefault(value, selected.model.harness, selected.model.id, selected.accountId);
   return {
     value,
+    pin: selected && {
+      pinned,
+      onToggle: () =>
+        pinned
+          ? clearProjectDefault(project)
+          : pinProjectDefault(
+              project,
+              selected.model.harness,
+              selected.model.id,
+              local ? selected.accountId : undefined,
+            ),
+    },
     mark: {
       harness,
       pinned: value.pinned,
       path,
       isDefault: (item) => isModelDefault(value, item.harness, item.id, viewedAccount(item)),
-      onPin,
     },
   };
 }

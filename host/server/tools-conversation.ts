@@ -39,7 +39,14 @@ import {
 } from "../conversation/conversation-external-mcp-tools";
 import { isSecretTool } from "../secrets/secret-schemas";
 import { isPullRequestTool } from "../pull-requests/pull-request-tools";
-import { isSessionStartTool, startSession } from "../conversation/conversation-session-start";
+import {
+  isSessionStartTool,
+  startSession,
+  placeStartedSession,
+} from "../conversation/conversation-session-start";
+import { modelEffortSetting } from "../../src/features/sessions/model/models";
+import { placeSessionInFolder } from "../sessions/session-folder-placement";
+import { waitForSessions } from "../sessions/session-wait";
 import { conversationVisibleProjects } from "../conversation/conversation-visible-projects";
 import { ownedByOtherWork } from "../sessions/session-owner";
 import { readDisabledModels } from "../providers/disabled-models";
@@ -308,6 +315,22 @@ export async function dispatchConversationTools(
           Number(args.offset ?? 0),
           Number(args.limit ?? 30),
         );
+      } else if (action === "sessions.wait") {
+        const target = typeof args.projectId === "string" ? args.projectId : projectId;
+        if (target === projectId && !(await dependencies.inHost(boundPrincipal.sessionId)))
+          throw new Error("Waiting requires a Host conversation.");
+        request.result = await waitForSessions(args, {
+          projectId: target,
+          provider: (await dependencies.featureMeta(boundPrincipal.sessionId)).session.harness,
+          session: dependencies.featureSession,
+          subscribe: (wake) => dependencies.engine.store.subscribeChanges(wake),
+          visible: () => visibleProjects.require(target),
+          authorized: scopedDeviceAuthorized,
+          signal: combineAbortSignals(
+            request.signal,
+            dependencies.conversationAccess.revocationSignal?.(request.token),
+          ),
+        });
       } else if (action === "sessions.list" || action === "sessions.read") {
         const { projectId: requestedProject, ...sessionArgs } = args;
         const targetProjectId = typeof requestedProject === "string" ? requestedProject : projectId;
@@ -455,51 +478,82 @@ export async function dispatchConversationTools(
           },
         );
       } else if (isSessionStartTool(action))
-        request.result = await startSession(
-          args,
-          boundPrincipal,
-          async () => !!(await dependencies.conversationAccess.principalForToken(request.token)),
-          {
-            session: dependencies.featureSession,
-            reachable: visibleProjects.require,
-            owned: (starter) => ownedByOtherWork(dependencies.engine.store, starter),
-            offered: async (harness, model) => {
-              // An unreadable provider list offers nothing here: this picks a model unasked.
-              const [off, disabled] = await Promise.all([
-                readDisabledProviders(dependencies.engine.store),
-                readDisabledModels(dependencies.engine.store),
-              ]);
-              if (off?.includes(harness)) return false;
-              // Asked only after the destination project passed its reachability check.
-              const catalog = applyDisabledModels(
-                await dependencies.models(
-                  typeof args.projectId === "string" ? args.projectId : projectId,
-                  true,
-                  false,
-                  { provider: harness, model },
-                ),
-                disabled,
-              );
-              return !!catalog.models[harness]?.some((candidate) => candidate.id === model);
-            },
-            assertAccount: (harness, providerAccountId) =>
-              assertHostProviderAccount(harness, providerAccountId),
-            checkQuota: (harness, model, providerAccountId) =>
-              dependencies.conversationDelegation.checkAccountQuota?.({
-                harness,
-                model,
-                ...(providerAccountId ? { providerAccountId } : {}),
-              }) ?? Promise.resolve(undefined),
-            create: (command, author) =>
-              dependencies.engine.withMessageAuthor(author, () =>
-                dependencies.engine.command(command),
-              ),
-            link: async (sessionId) => {
-              const locator = await dependencies.localSessionReference(sessionId);
-              return locator && buildLocalSessionLink(locator);
-            },
+        request.result = await startSession(args, boundPrincipal, scopedDeviceAuthorized, {
+          session: dependencies.featureSession,
+          effortSetting: async (harness, model, effort) => {
+            const catalog = await dependencies.models(
+              typeof args.projectId === "string" ? args.projectId : projectId,
+              true,
+              false,
+              { provider: harness, model },
+            );
+            const candidate = catalog.models[harness]?.find((item) => item.id === model);
+            const setting = candidate && modelEffortSetting(candidate);
+            return setting?.options.some((option) => option.value === effort)
+              ? setting.id
+              : undefined;
           },
-        );
+          place: (sessionId, folder, requestId) =>
+            placeStartedSession(dependencies.engine.store, sessionId, folder, async () => {
+              const target =
+                typeof args.projectId === "string"
+                  ? await visibleProjects.require(args.projectId)
+                  : undefined;
+              const starter = await dependencies.featureSession(boundPrincipal.sessionId);
+              return placeSessionInFolder(
+                { desktop: dependencies.conversationDesktop },
+                {
+                  sessionId,
+                  folder,
+                  requestId,
+                  // The desktop knows the caller by its working folder, which can be a worktree.
+                  cwd: sessionWorkCwd(starter.session),
+                  principal: boundPrincipal,
+                  ...(target
+                    ? { target: { projectId: String(args.projectId), cwd: target.cwd } }
+                    : {}),
+                  authorized: scopedDeviceAuthorized,
+                },
+              );
+            }),
+          reachable: visibleProjects.require,
+          owned: (starter) => ownedByOtherWork(dependencies.engine.store, starter),
+          offered: async (harness, model) => {
+            // An unreadable provider list offers nothing here: this picks a model unasked.
+            const [off, disabled] = await Promise.all([
+              readDisabledProviders(dependencies.engine.store),
+              readDisabledModels(dependencies.engine.store),
+            ]);
+            if (off?.includes(harness)) return false;
+            // Asked only after the destination project passed its reachability check.
+            const catalog = applyDisabledModels(
+              await dependencies.models(
+                typeof args.projectId === "string" ? args.projectId : projectId,
+                true,
+                false,
+                { provider: harness, model },
+              ),
+              disabled,
+            );
+            return !!catalog.models[harness]?.some((candidate) => candidate.id === model);
+          },
+          assertAccount: (harness, providerAccountId) =>
+            assertHostProviderAccount(harness, providerAccountId),
+          checkQuota: (harness, model, providerAccountId) =>
+            dependencies.conversationDelegation.checkAccountQuota?.({
+              harness,
+              model,
+              ...(providerAccountId ? { providerAccountId } : {}),
+            }) ?? Promise.resolve(undefined),
+          create: (command, author, conversationStart) =>
+            dependencies.engine.withMessageAuthor(author, () =>
+              dependencies.engine.command(command, undefined, { conversationStart }),
+            ),
+          link: async (sessionId) => {
+            const locator = await dependencies.localSessionReference(sessionId);
+            return locator && buildLocalSessionLink(locator);
+          },
+        });
       else if (
         isExternalMcpTool(action) ||
         isMcpSignInTool(action) ||

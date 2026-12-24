@@ -57,7 +57,7 @@ const MODELS: Record<(typeof ALL_PROVIDERS)[number], string[]> = {
 };
 
 const PROJECTS = [
-  "C:/dev/monocode",
+  "C:/dev/bycoda",
   "C:/dev/mobile",
   "C:/dev/bykit",
   "C:/dev/hukukai-platform",
@@ -344,6 +344,12 @@ describe("usage ledger performance & stress benchmark (all 11 providers, 365 day
         },
       ];
 
+      // The first run also migrates and prunes the 30,000 seeded events once. Time that on its own,
+      // so the bound on the file scan measures the scan.
+      const tMaintenance0 = performance.now();
+      await indexCliLogsIncremental(db, [], nowMs);
+      const maintenanceMs = performance.now() - tMaintenance0;
+
       const tCold0 = performance.now();
       const coldScan = await indexCliLogsIncremental(db, cliAccounts, nowMs);
       const coldScanMs = performance.now() - tCold0;
@@ -398,6 +404,7 @@ describe("usage ledger performance & stress benchmark (all 11 providers, 365 day
       expect(pruneMs).toBeLessThan(2_000);
       expect(maxWriteMs).toBeLessThan(500);
       expect(seedMs).toBeLessThan(15_000);
+      expect(maintenanceMs).toBeLessThan(15_000);
       expect(coldScanMs).toBeLessThan(5_000);
       expect(buckets365.series.length).toBeGreaterThan(5);
     } finally {

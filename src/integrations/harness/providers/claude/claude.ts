@@ -3145,8 +3145,9 @@ function launchOptions(
   const effortRaw = input.modelSettings?.effort;
   const context = input.modelSettings?.context;
   const settings: ClaudeCliSettings = {};
-  if (input.modelSettings?.thinking === "true") {
-    settings.alwaysThinkingEnabled = true;
+  const thinking = input.modelSettings?.thinking;
+  if (thinking === "true" || thinking === "false") {
+    settings.alwaysThinkingEnabled = thinking === "true";
   }
   if (input.modelSettings?.fast === "true") {
     settings.fastMode = true;

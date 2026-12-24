@@ -54,6 +54,7 @@ export const CONVERSATION_READ_ACTIONS: ReadonlySet<string> = new Set<string>([
   "sessions.list",
   "sessions.projects.list",
   "sessions.read",
+  "sessions.wait",
   "crews.list",
   "crews.active.list",
   "crews.get",

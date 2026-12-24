@@ -61,8 +61,8 @@ export function VoiceCompanionMoreMenu({
       <Button
         touchTarget="control"
         iconOnly
-        size={compact ? "sm" : undefined}
-        variant={compact ? "ghost" : undefined}
+        shape="pill"
+        variant="ghost"
         label={t("More voice options")}
         aria-haspopup="menu"
         aria-expanded={Boolean(anchor)}

@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
-import { fork, type ChildProcess } from "node:child_process";
+import type { OffloadedChild, spawnOffMainThread } from "./execution/spawn-worker";
+import { tracingChannel } from "node:diagnostics_channel";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -40,6 +41,10 @@ it("reads through the real source helper using Node's built-in type stripping", 
   );
   await store.close();
   const processes = new SessionReadProcesses();
+  // Starting the helper on the main thread froze every connected client for up to two seconds.
+  const spawns = tracingChannel("child_process.spawn");
+  const spawned = vi.fn();
+  spawns.start.subscribe(spawned);
   try {
     await expect(
       processes.read({ kind: "host", path, sessionId: "original" }, new AbortController().signal),
@@ -47,7 +52,9 @@ it("reads through the real source helper using Node's built-in type stripping", 
     await expect(
       processes.read({ kind: "host", path, sessionId: "absent" }, new AbortController().signal),
     ).resolves.toBeUndefined();
+    expect(spawned).not.toHaveBeenCalled();
   } finally {
+    spawns.start.unsubscribe(spawned);
     await processes.close();
     rmSync(directory, { recursive: true, force: true });
   }
@@ -77,12 +84,12 @@ function fixture(options: { sendError?: Error } = {}) {
       return true;
     });
     children.push(child);
-    return child as unknown as ChildProcess;
+    return child as unknown as OffloadedChild;
   });
   return {
     processes: new SessionReadProcesses(
       new URL("./session-read-helper.mjs", import.meta.url),
-      spawn as unknown as typeof fork,
+      spawn as unknown as typeof spawnOffMainThread,
     ),
     spawn,
     children,
@@ -117,10 +124,10 @@ it("holds dispatched cancellation until exact original child EXIT and sanitizes 
   const options = f.spawn.mock.calls[0] as unknown as [
     string,
     string[],
-    { windowsHide: boolean; execPath: string; env: NodeJS.ProcessEnv },
+    { windowsHide: boolean; env: NodeJS.ProcessEnv },
   ];
   expect(options[2].windowsHide).toBe(true);
-  expect(options[2].execPath).toBe(process.execPath);
+  expect(options[0]).toBe(process.execPath);
   expect(options[2].env.NODE_OPTIONS).toBeUndefined();
   original.emit("message", { id: original.input!.id, value: "late" });
   original.emit("close");

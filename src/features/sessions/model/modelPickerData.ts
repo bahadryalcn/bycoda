@@ -4,8 +4,9 @@ import {
   type ModelSetting,
   type ModelPickerTab,
 } from "./models";
-import type { HarnessId } from "./session";
+import { HARNESS_TITLE, type HarnessId } from "./session";
 import { offeredDelegationSetting } from "./claudeAdvisor";
+import { isSpeedSetting } from "./runSettingChoices";
 import {
   crossDelegationSettings,
   imageModelsSetting,
@@ -189,7 +190,8 @@ export function pillSettings(model: AgentModel): ModelSetting[] {
 
 /** One display name per setting meaning, whatever label the provider catalog uses. */
 export function settingLabel(setting: ModelSetting): string {
-  return REASONING_IDS.has(setting.id) ? "Reasoning" : setting.label;
+  if (REASONING_IDS.has(setting.id)) return "Reasoning";
+  return isSpeedSetting(setting) ? "Speed" : setting.label;
 }
 
 export function settingValue(setting: ModelSetting, values: Record<string, string>): string {
@@ -241,23 +243,42 @@ export function recentMenuModels(
   return models.slice(0, 6);
 }
 
-export function modelGroups(tab: ModelPickerTab, models: AgentModel[]): ModelGroup[] {
-  if (tab !== "opencode") {
-    return [
-      {
-        id: "models",
-        models: models.map((item, index) => ({ item, index })),
-      },
-    ];
-  }
-
+/**
+ * Headed groups of the model list. A search lists every provider, so each match sits under its
+ * provider; the first tab separates favorites from recently used models; OpenCode lists its
+ * upstream providers. Other tabs need no heading.
+ */
+export function modelGroups(
+  tab: ModelPickerTab,
+  models: AgentModel[],
+  {
+    searching = false,
+    favorites = [],
+  }: { searching?: boolean; favorites?: readonly string[] } = {},
+): ModelGroup[] {
+  const groupOf = (item: AgentModel): Omit<ModelGroup, "models"> => {
+    if (item.harness === "opencode" && (searching || tab === "opencode")) {
+      const upstream = item.provider ?? { id: "opencode", name: "OpenCode" };
+      const title = HARNESS_TITLE.opencode;
+      return {
+        id: `opencode:${upstream.id}`,
+        name: searching && upstream.name !== title ? `${title} · ${upstream.name}` : upstream.name,
+      };
+    }
+    if (searching) return { id: item.harness, name: HARNESS_TITLE[item.harness] };
+    if (tab === "favorites")
+      return favorites.includes(item.id)
+        ? { id: "favorites", name: "Favorites" }
+        : { id: "recent", name: "Recently used" };
+    return { id: "models" };
+  };
   const groups = new Map<string, ModelGroup>();
   models.forEach((item, index) => {
-    const provider = item.provider ?? { id: "opencode", name: "OpenCode" };
-    let group = groups.get(provider.id);
+    const { id, name } = groupOf(item);
+    let group = groups.get(id);
     if (!group) {
-      group = { id: provider.id, name: provider.name, models: [] };
-      groups.set(provider.id, group);
+      group = { id, name, models: [] };
+      groups.set(id, group);
     }
     group.models.push({ item, index });
   });

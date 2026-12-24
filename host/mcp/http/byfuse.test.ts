@@ -569,6 +569,9 @@ it("parses standalone search, describe, and auto-routed single call operations",
     cursor: "c1",
   });
   expect(() => parseByfuseRequest({ limit: 0 })).toThrow(/at least 1/);
+  expect(() => parseByfuseRequest({ call: "stripe/read", arguments: '{"id":1}' })).toThrow(
+    "Invalid arguments. Pass a JSON object, not a string.",
+  );
   expect(() => parseByfuseRequest({ max: "ms" })).toThrow(/Missing reads or call/);
   expect(() => parseByfuseRequest({ search: "stripe", call: "stripe/read" })).toThrow(
     /Choose one ByFuse operation/,

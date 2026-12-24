@@ -38,9 +38,16 @@ beforeEach(() => {
 function fixture() {
   let valid = true;
   let operation = 0;
+  let refreshes = 0;
+  const arrival = { after: 1, sessions: [] as SessionSummary[] };
   let sessions = summaries;
   const control = createProjectOrganizationControl({
     sessions: async () => sessions,
+    // The Host lists a conversation it created before this window has read it.
+    refreshSessions: async () => {
+      refreshes++;
+      if (refreshes >= arrival.after) sessions = [...sessions, ...arrival.sessions.splice(0)];
+    },
     renameSession: async (sessionId, title) => {
       sessions = sessions.map((session) =>
         session.id === sessionId ? { ...session, title } : session,
@@ -78,6 +85,7 @@ function fixture() {
     context,
     read,
     patch,
+    arrival,
     revoke: () => {
       valid = false;
     },
@@ -680,4 +688,30 @@ it("supports inline groupCreate styling and cross-project targetProjectCwd in a 
     })) as ProjectOrganizationStatus;
     expect(refused.state).toBe("failed");
   }
+});
+
+it("reads the Host's list again before it refuses a conversation it does not know", async () => {
+  const f = fixture();
+  const file = async (operationId: string, sessionId: string) =>
+    (await f.control(f.context, "organization.patch", {
+      expectedRevision: (await f.read()).revision,
+      operationId,
+      change: { kind: "folderCreate", name: "Audit", sessionIds: [sessionId] },
+    })) as ProjectOrganizationStatus;
+  // The first refresh joins one that began before the conversation existed.
+  f.arrival.after = 2;
+  f.arrival.sessions = [{ id: "new", cwd: "/alpha", title: "New" } as SessionSummary];
+  // The list changed under the review, so the change is refused as stale and nothing is saved.
+  expect(await file("stale", "new")).toMatchObject({
+    state: "failed",
+    message: "Desktop organization changed; review it again",
+  });
+  expect(loadSessionFolders("/alpha")).toEqual([]);
+  expect((await file("listed", "new")).snapshot?.folders).toEqual([
+    expect.objectContaining({ name: "Audit", sessionIds: ["new"] }),
+  ]);
+  expect(await file("gone", "deleted")).toMatchObject({
+    state: "failed",
+    message: "Conversation is not in this project",
+  });
 });

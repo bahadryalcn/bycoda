@@ -484,6 +484,24 @@ export function useTranscriptFollow({
     [],
   );
 
+  // A tab hidden with `display: none` keeps its offset; taking the scroller out of the page
+  // drops it. Puts the reader, or the end being followed, back where it was.
+  const restoreDropped = useStableCallback((el: HTMLElement) => {
+    const kept = scrollGeometry.current;
+    if (kept?.el !== el || Math.abs(el.scrollTop - kept.top) <= 1) return;
+    if (stickToBottom.current) {
+      pinToBottom(el);
+      rememberScroll(el);
+    } else
+      el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight - distanceFromBottom.current);
+  });
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- listens for the pool moving this transcript's DOM between panes
+  useLayoutEffect(() => {
+    if (!visible || !scrollerEl) return;
+    return retention?.onMove(() => restoreDropped(scrollerEl));
+  }, [restoreDropped, retention, scrollerEl, visible]);
+
   useLayoutEffect(() => {
     const opened = visible && !wasVisible.current;
     wasVisible.current = visible;
@@ -491,23 +509,15 @@ export function useTranscriptFollow({
     const el = scroller.current;
     if (!el) return;
     syncTranscriptViewport(el);
-    // A tab hidden with `display: none` keeps its offset; parking detaches the
-    // scroller, which drops it.
-    const kept = scrollGeometry.current;
-    const dropped = kept?.el === el && Math.abs(el.scrollTop - kept.top) > 1;
+
     // Only pin when the scroller looks empty after being hidden.
     if (el.scrollHeight <= el.clientHeight + NEAR_BOTTOM_PX) {
       stickToBottom.current = true;
       setShowJump(false);
       pinToBottom(el);
       publishReading(el);
-    } else if (dropped && stickToBottom.current) {
-      pinToBottom(el);
-      rememberScroll(el);
-    } else if (dropped) {
-      el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight - distanceFromBottom.current);
-    }
-  }, [publishReading, rememberScroll, visible, setShowJump]);
+    } else restoreDropped(el);
+  }, [publishReading, restoreDropped, visible, setShowJump]);
 
   // The one place that follows streamed content to the bottom. Observer
   // callbacks run after layout and before paint, so the pin lands in the same

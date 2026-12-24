@@ -187,6 +187,7 @@ import {
 } from "./providers/provider-activity-retirement";
 import { HostStore } from "./store";
 import { isSessionRunActivity } from "./sessions/session-run-activity";
+import { registerCompletionNotice } from "./sessions/session-completion-notice";
 import {
   BATCHED,
   drainPendingEvents,
@@ -2918,7 +2919,10 @@ export class HostEngine {
    * The requested checkout is looked up here too, for the same reason.
    * Failures and unparsable input are left for the command itself to raise in order.
    */
-  private async prepareCreationEarly(raw: unknown): Promise<EarlyCreation | undefined> {
+  private async prepareCreationEarly(
+    raw: unknown,
+    start?: import("./conversation/conversation-session-start").ConversationStart,
+  ): Promise<EarlyCreation | undefined> {
     if (!raw || typeof raw !== "object" || (raw as Record<string, unknown>).type !== "create")
       return undefined;
     let create: Extract<HostCommand, { type: "create" }>;
@@ -2931,7 +2935,9 @@ export class HostEngine {
         if (parsed.type !== "create" || (first.type !== "send" && first.type !== "draft"))
           return undefined;
         create = parsed;
-        signature = createHash("sha256").update(JSON.stringify({ create, first })).digest("hex");
+        signature = createHash("sha256")
+          .update(JSON.stringify({ create, first, start }))
+          .digest("hex");
       } else {
         const parsed = parseCommand(raw);
         if (parsed.type !== "create") return undefined;
@@ -3004,6 +3010,7 @@ export class HostEngine {
       ownerRow?: string;
       agentText?: true;
       early?: EarlyCreation;
+      conversationStart?: import("./conversation/conversation-session-start").ConversationStart;
     } = {},
   ): Promise<CommandReceipt> {
     raw = clientMessageCommand(raw);
@@ -3019,7 +3026,8 @@ export class HostEngine {
       "type" in raw &&
       (raw.type === "cancel" || raw.type === "stopItem");
     if (!stopping) this.store.db.assertWriteAdmission();
-    const early = options.early ?? (await this.prepareCreationEarly(raw));
+    const early =
+      options.early ?? (await this.prepareCreationEarly(raw, options.conversationStart));
     const operationKey =
       typeof raw === "object" && raw !== null && "sessionId" in raw
         ? String(raw.sessionId)
@@ -3053,7 +3061,7 @@ export class HostEngine {
           if (first.type !== "send" && first.type !== "draft")
             throw new Error("Invalid first turn");
           const signature = createHash("sha256")
-            .update(JSON.stringify({ create, first }))
+            .update(JSON.stringify({ create, first, start: options.conversationStart }))
             .digest("hex");
           const previous = await this.store.receipt(create.commandId, signature);
           if (previous) return previous;
@@ -3071,9 +3079,17 @@ export class HostEngine {
             const sent = await this.command(
               { ...first, sessionId: created.sessionId },
               undefined,
-              options.ownerClient ? { ownerClient: true, agentText: options.agentText } : {},
+              options.ownerClient
+                ? { ownerClient: true, agentText: options.agentText }
+                : { conversationStart: options.conversationStart },
             );
             const receipt = { ...sent, commandId: create.commandId };
+            if (options.conversationStart?.notifyOnCompletion)
+              await registerCompletionNotice(
+                this.store,
+                created.sessionId,
+                options.conversationStart.starter,
+              );
             await this.store.recordReceipt(signature, receipt);
             return receipt;
           }, "critical");
@@ -3986,7 +4002,7 @@ export class HostEngine {
               // opinion's request is not a title.
               const givenTitle = secondOpinion
                 ? SECOND_OPINION_TITLE
-                : handoffCard?.source?.title.trim();
+                : (options.conversationStart?.title ?? handoffCard?.source?.title.trim());
               const titleText =
                 command.type === "send"
                   ? command.text ||
@@ -4010,7 +4026,8 @@ export class HostEngine {
                   title:
                     firstTurn && placeholderTitle
                       ? givenTitle
-                        ? formatSessionTitle(value.session.harness, givenTitle)
+                        ? (options.conversationStart?.title ??
+                          formatSessionTitle(value.session.harness, givenTitle))
                         : titleFromPrompt(titleText, value.session.harness, attachments)
                       : value.session.title,
                   blocks: [

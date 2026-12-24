@@ -49,12 +49,9 @@ function useAboveViewportCompensation(
           knownHeights.delete(knownHeights.keys().next().value!);
       }
       const scroller = element.closest<HTMLElement>(".agent-transcript");
-      // A turn wholly above the view is already compensated by useTurnScrollAnchor.
+      // useTurnScrollAnchor holds the reader's place in every turn that is not virtualized.
       const turn = element.closest<HTMLElement>("[data-transcript-turn]");
-      const turnCompensated =
-        turn?.dataset.transcriptVirtualizedTurn !== "true" &&
-        turn != null &&
-        turn.getBoundingClientRect().bottom - delta <= (scroller?.getBoundingClientRect().top ?? 0);
+      const turnCompensated = turn != null && turn.dataset.transcriptVirtualizedTurn !== "true";
       if (
         delta !== 0 &&
         scroller &&

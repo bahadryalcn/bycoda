@@ -49,7 +49,14 @@ export function VoiceDetailsPanel({
               { value: "actions", label: t("Actions") },
             ]}
           />
-          <Button touchTarget="control" iconOnly label={t("Close")} onClick={onClose}>
+          <Button
+            touchTarget="control"
+            iconOnly
+            shape="pill"
+            variant="ghost"
+            label={t("Close")}
+            onClick={onClose}
+          >
             <X className="icon-sm" />
           </Button>
         </div>

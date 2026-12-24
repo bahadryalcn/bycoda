@@ -23,6 +23,12 @@ Favorites show the model and the account that picking it will use. The provider
 logo identifies the provider. When it has several accounts, the colored number
 matches the account chooser. The home icon marks the project's default, and the
 check marks the model selected for the current conversation.
+The same tab lists the models you used recently.
+
+Under a provider, each model shows its strength and its price per million input and
+output tokens where they are known. **Older models** folds away earlier generations.
+Search covers every provider at once, whichever tab is open.
+
 When a connected Host offers named accounts, the chooser lists those accounts.
 Conversations using the Host's built-in CLI profile keep using it until you select
 an account.
@@ -185,11 +191,20 @@ for the selected model and account. A turn already in progress uses the settings
 it started with. In a draft, explicitly chosen helpers carry over and inherited
 helper settings follow the selected provider.
 
-Effort uses ascending bars, from Faster to Deeper. The selected level appears above
-the scale; hover or focus a bar for its full label. Provider effort retains its
-Automatic or inherited choice.
+Effort is a capsule that fills from **Faster** to **Deeper** and changes color with the level.
+Click a level, drag along the capsule, or use the arrow keys. The line above names the level,
+says what it is for and marks the model's default; point at another level to read about it
+first. A drag saves once, when you let go. Modes such as Persistent and Ultra are separate
+buttons beside the capsule, because they change how the model works rather than how long it
+thinks. Only the levels and modes that the selected model offers are shown. Provider effort
+retains its Automatic or inherited choice. Settings, the quick message window and the phone
+app use the same capsule.
 
-The conversation model picker keeps the reasoning heading, current level and bars
+**Speed** lists the tiers the selected model offers: up to three as buttons, more as a
+menu. A model without tiers has no Speed row. Models that think but have no levels, such
+as Claude Haiku 4.5, have a **Thinking** switch instead.
+
+The conversation model picker keeps the reasoning heading and levels
 together while other options scroll. Narrow panels scroll their model and settings
 sections instead of shrinking either list away. Open Help for complete setting
 descriptions with the keyboard or touch; hovering is optional. A locked setting, such as
@@ -202,9 +217,9 @@ alongside their removal actions. Auto-compact window uses a slider in 50K-token 
 its first position restores Default. Codex starts at 50K, Claude Code at its native
 100K minimum; the provider's supported window remains the limit.
 
-Subagent max effort uses the same bars and has a separate **Automatic** switch. Automatic removes the
+Subagent max effort uses the same capsule and has a separate **Automatic** switch. Automatic removes the
 ceiling and leaves the child's own reasoning setting unchanged. The picker shows
-**No limit** while Automatic is on. Choosing a bar sets a manual ceiling. Manual
+**No limit** while Automatic is on. Choosing a level sets a manual ceiling. Manual
 ceilings run from Low through Ultra; None and Minimal are not ceiling choices. Old None/Minimal ceilings
 are treated as Low. Switching Automatic off restores the last manual choice while
 the control remains open (Low initially). Reset restores the inherited setting;

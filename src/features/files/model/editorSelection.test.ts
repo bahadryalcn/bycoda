@@ -85,7 +85,7 @@ describe("formatEditorSelectionReference", () => {
 describe("formatEditorSelectionCitation", () => {
   it("serializes a selected range as a file citation chip with start and end lines", () => {
     const serialized = formatEditorSelectionCitation({
-      path: "G:/Projects/monocode/BycodaComposerEditorModule.kt",
+      path: "G:/Projects/bycoda/BycodaComposerEditorModule.kt",
       startLine: 22,
       endLine: 24,
       text: 'Prop("theme") { view -> view.setTheme(value) }',
@@ -97,7 +97,7 @@ describe("formatEditorSelectionCitation", () => {
     expect(match).not.toBeNull();
     expect(JSON.parse(decodeURIComponent(match![1]))).toMatchObject({
       file: {
-        path: "G:/Projects/monocode/BycodaComposerEditorModule.kt",
+        path: "G:/Projects/bycoda/BycodaComposerEditorModule.kt",
         line: 22,
         endLine: 24,
         kind: "context",

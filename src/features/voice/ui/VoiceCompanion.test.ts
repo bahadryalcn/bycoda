@@ -1552,7 +1552,9 @@ it("floats outside the app while the session and microphone stay in this window"
     expect(overlay.host?.detached).toBe(true);
     expect(overlay.host?.state).toMatchObject({
       status: "live",
-      title: "Emir · Alpha",
+      title: "Emir",
+      name: "Emir",
+      scope: "Alpha",
       muted: false,
     });
     // Commands from the floating window act on the live session here.

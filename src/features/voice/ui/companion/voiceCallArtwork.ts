@@ -3,6 +3,9 @@ import type { VoiceCompanionStatus } from "./voiceCompanionTypes";
 
 export type VoiceCallArtworkState = VoiceVisualState | "reconnecting";
 
+/** Red, green and blue from 0 to 255. */
+export type VoiceCallRgb = readonly [number, number, number];
+
 export function callArtworkState(
   status: VoiceCompanionStatus,
   visualState: VoiceVisualState,
@@ -12,28 +15,24 @@ export function callArtworkState(
   return visualState;
 }
 
-export function paintCallBackdrop(
-  context: CanvasRenderingContext2D,
-  width: number,
-  height: number,
-  state: VoiceCallArtworkState,
-  time: number,
-  input: number,
-  expanded: boolean,
-  accent: string,
-) {
-  const waiting = state === "thinking" || state === "connecting" || state === "reconnecting";
-  const replying = state === "assistant";
-  const resting = state === "off" || state === "muted" || state === "error";
-  const pulse = waiting || replying ? (1 + Math.sin(time * (replying ? 2.6 : 1.6))) * 0.02 : 0;
-  const x = width * (0.5 + Math.sin(time * 0.53) * 0.027);
-  const y = height * (0.4 + Math.cos(time * 0.39) * 0.035);
-  const radius = Math.min(width, height) * (expanded ? 0.67 : 0.75);
-  const light = context.createRadialGradient(x, y, 0, x, y, radius);
-  light.addColorStop(0, accent);
-  light.addColorStop(1, "transparent");
-  context.globalAlpha = resting ? 0.08 : 0.16 + pulse + input * 0.055;
-  context.fillStyle = light;
-  context.fillRect(0, 0, width, height);
-  context.globalAlpha = 1;
+/**
+ * The colour of the call art, the same in every window size: one blue while the call works for the
+ * owner, danger for a failure and a muted ink while nothing is live. The shape of the wave and the
+ * status words say what it is doing. The accent is not used: by default it is a neutral grey that
+ * reads as muted.
+ */
+export function callArtworkTone(state: VoiceCallArtworkState) {
+  switch (state) {
+    case "off":
+    case "muted":
+    case "connected":
+      return "muted";
+    case "error":
+      return "danger";
+    default:
+      return "info";
+  }
 }
+
+export const callInk = ([red, green, blue]: VoiceCallRgb, alpha = 1) =>
+  `rgba(${Math.round(red)}, ${Math.round(green)}, ${Math.round(blue)}, ${alpha})`;

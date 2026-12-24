@@ -14,31 +14,28 @@ import { InlineMessage } from "../../../../shared/ui/InlineError";
 import { LiveText } from "../../../../shared/ui/LiveText";
 import { motionAttributes } from "../../../../shared/ui/Motion";
 import { useOverlay } from "../../../../shared/ui/overlay";
-import { SectionLabel } from "../../../../shared/ui/SectionLabel";
+import { Heading } from "../../../../shared/ui/Heading";
 import { SegmentedControl } from "../../../../shared/ui/SegmentedControl";
-import { OverflowTooltip, Tooltip } from "../../../../shared/ui/Tooltip";
 import {
   CheckList,
   Globe,
   Maximize2,
   MessageMultiple,
-  Mic,
-  MicOff,
   Minimize2,
   Minus,
   PanelRight,
   PanelRightClose,
-  Square,
   TriangleAlert,
   X,
 } from "../../../../shared/ui/icons";
 import { formatNumber, t } from "../../../../shared/i18n";
-import { truncateGraphemes } from "../../../../shared/lib/text/truncate";
 import type { VoiceToolActivityEntry } from "../../model/voiceToolActivity";
 import { VoiceActionsButton, VoiceToolActivityPanel } from "../VoiceToolActivityPanel";
 import { VoiceVisualizer } from "../VoiceVisualizer";
 import styles from "../VoiceCompanion.module.css";
-import { VoiceCallScene } from "./VoiceCallScene";
+import { VoicePillCall, VoicePillHeading } from "./VoiceCallPill";
+
+import type { VoiceCallVisual } from "../../model/voiceSettings";
 import { VoiceCompanionControls } from "./VoiceCompanionControls";
 import { VoiceCompanionMoreMenu } from "./VoiceCompanionMoreMenu";
 import { useVoiceDeviceContextMenu } from "./voiceDeviceMenus";
@@ -69,17 +66,16 @@ export type VoiceCompanionViewProps = {
   workPanelToggleRef?: RefObject<HTMLButtonElement | null>;
   onToggleFullScreen?: () => void;
   status: Status;
-  /** The drag handle: the orb in compact mode, the grip when expanded. */
+  /** The drag handle: the wave in compact mode, the grip when expanded. */
   handle: ReactNode;
   /** Pointer handlers that let the whole header, not only the handle, move the panel. */
   headerDrag?: HTMLAttributes<HTMLElement>;
   visualState: Parameters<typeof VoiceVisualizer>[0]["state"];
   working: boolean;
   audioLevel: { readonly current: number };
-  /** Loudness of what the speaker plays, for the orb while the assistant speaks. */
+  /** Loudness of what the speaker plays, for the wave while the assistant speaks. */
   outputLevel?: { readonly current: number };
-  /** Whether the orb shows a face while the assistant speaks. */
-  face?: boolean | "silhouette";
+  callVisual?: VoiceCallVisual;
   title: string;
   /** Assistant name and avatar for the stage; the name is empty before setup. */
   name: string;
@@ -145,20 +141,13 @@ export type VoiceCompanionViewProps = {
 };
 
 /**
- * The companion's panel content. Expanded: a header, the orb with the live words and the call
+ * The companion's panel content. Expanded: a header, the wave with the live words and the call
  * controls. The conversation and the actions open on request in a side panel, and open questions
  * get a panel of their own. Compact: a pill with the live line, mic, end and an overflow menu.
  */
 export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompanionViewProps) {
   const live = p.status === "live";
-  const canTalk = p.status === "idle" || p.status === "sleeping" || p.status === "ready";
   const microphoneMenu = useVoiceDeviceContextMenu("audioinput");
-  const connecting = p.status === "connecting" || p.status === "reconnecting";
-  const micLabel = canTalk
-    ? p.status === "idle"
-      ? t("Start voice")
-      : t("Talk")
-    : t("Mute microphone");
   const toggleLabel = p.compact
     ? t("Expand voice companion")
     : p.fullScreen
@@ -202,7 +191,8 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
         tooltip={p.compact ? t("Work") : undefined}
         startIcon={p.compact ? <CheckList className="icon-sm" /> : undefined}
         touchTarget="control"
-        variant="secondary"
+        shape="pill"
+        variant="ghost"
         aria-expanded={details?.tab === "actions" && !p.compact}
         aria-controls={p.fullScreen ? detailsId : undefined}
         onClick={() => {
@@ -281,20 +271,7 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
   ) : null;
   return (
     <>
-      <VoiceCallScene
-        part="backdrop"
-        state={artwork}
-        level={audioLevel}
-        outputLevel={p.outputLevel}
-        expanded={p.fullScreen}
-      />
-      <header
-        {...surfaceAttributes(
-          { frame: p.compact ? "none" : "pane", edge: "block-end" },
-          styles.header,
-        )}
-        {...p.headerDrag}
-      >
+      <header {...surfaceAttributes({ frame: "none" }, styles.header)} {...p.headerDrag}>
         {p.handle}
         {/* The expanded panel shows the error notice itself; the mark only stands in when compact. */}
         {p.error && p.compact ? (
@@ -303,6 +280,7 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
         {waiting && p.compact ? (
           <Button
             iconOnly
+            shape="pill"
             variant="ghost"
             tone="warning"
             data-voice-waiting=""
@@ -316,34 +294,18 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
           </Button>
         ) : null}
         {p.compact ? (
-          <Text as="div" size="inherit" tone="inherit" leading="snug" className={styles.heading}>
-            <Tooltip
-              asChild
-              label={p.targetTitle}
-              when={p.targetTitle && p.targetTitle !== p.scopeTitle ? "always" : "overflow"}
-            >
-              <SectionLabel as="h2" className={styles.title}>
-                <span>{p.name || p.title}</span> <span>{p.scopeTitle}</span>
-              </SectionLabel>
-            </Tooltip>
-            <OverflowTooltip label={p.summary}>
-              <Text
-                truncate
-                size="caption"
-                tone="secondary"
-                leading="inherit"
-                className={styles.summary}
-                aria-hidden="true"
-              >
-                {truncateGraphemes(p.summary, 96)}
-              </Text>
-            </OverflowTooltip>
-          </Text>
+          <VoicePillHeading
+            level={2}
+            name={p.name || p.title}
+            scope={p.scopeTitle}
+            tooltip={p.targetTitle !== p.scopeTitle ? p.targetTitle : undefined}
+            summary={p.summary}
+          />
         ) : (
           <Text as="div" size="inherit" tone="inherit" leading="snug" className={styles.heading}>
-            <SectionLabel as="h2" className={styles.title}>
+            <Heading size="caption" leading="snug" level={2} truncate>
               {p.title}
-            </SectionLabel>
+            </Heading>
             {!p.startDisabled && (scope || p.sessionPicker) ? (
               <VoiceTargetMenu
                 projectPath={p.projectPath}
@@ -366,42 +328,17 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
           <>
             {p.liveAgents}
             {workSummary}
-            <Button
-              touchTarget="control"
-              iconOnly
-              variant={canTalk || (live && !p.muted) ? "primary" : "secondary"}
-              tone={p.muted ? "danger" : undefined}
-              label={micLabel}
-              loading={connecting}
-              disabled={canTalk ? p.startDisabled : !live}
-              disabledReason={
-                canTalk && p.startDisabled
-                  ? t("Select a workspace or session to start voice.")
-                  : undefined
-              }
-              selected={live && p.muted}
-              pressed={canTalk ? undefined : p.muted}
-              onClick={() => (canTalk ? p.onStart() : p.onToggleMute())}
-              {...microphoneMenu.trigger}
-            >
-              {p.muted || p.status === "ready" || p.status === "sleeping" ? (
-                <MicOff className="icon-sm" />
-              ) : (
-                <Mic className="icon-sm" />
-              )}
-            </Button>
+            <VoicePillCall
+              status={p.status}
+              muted={p.muted}
+              startDisabled={p.startDisabled}
+              startDisabledReason={t("Select a workspace or session to start voice.")}
+              microphone={microphoneMenu.trigger}
+              onStart={p.onStart}
+              onToggleMute={p.onToggleMute}
+              onClose={p.onClose}
+            />
             {microphoneMenu.menu}
-            {p.status !== "idle" && (
-              <Button
-                touchTarget="control"
-                iconOnly
-                tone="danger"
-                label={t("Disconnect voice")}
-                onClick={p.onClose}
-              >
-                <Square className="icon-sm" />
-              </Button>
-            )}
             <VoiceCompanionMoreMenu
               compact
               live={live}
@@ -449,6 +386,8 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
                 ref={p.workPanelToggleRef}
                 touchTarget="control"
                 iconOnly
+                shape="pill"
+                variant="ghost"
                 label={p.workPanelLabel ?? t("Live results")}
                 aria-expanded={workPanelShown && !details}
                 aria-controls={workPanelId}
@@ -469,6 +408,8 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
               <Button
                 touchTarget="control"
                 iconOnly
+                shape="pill"
+                variant="ghost"
                 label={t("Compact voice companion")}
                 onClick={p.onToggleCompact}
               >
@@ -481,6 +422,8 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
           touchTarget="control"
           ref={toggleRef}
           iconOnly
+          shape="pill"
+          variant="ghost"
           label={toggleLabel}
           aria-expanded={p.compact || !p.onToggleFullScreen ? !p.compact : undefined}
           aria-pressed={!p.compact && p.onToggleFullScreen ? Boolean(p.fullScreen) : undefined}
@@ -496,6 +439,8 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
           <Button
             touchTarget="control"
             iconOnly
+            shape="pill"
+            variant="ghost"
             label={t("Close voice companion")}
             onClick={p.onDismiss}
           >
@@ -531,7 +476,7 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
               working={p.working}
               audioLevel={audioLevel}
               outputLevel={p.outputLevel}
-              face={p.face}
+              visual={p.callVisual}
               statusText={p.error ? voiceErrorTitle(p.error) : p.statusText}
               statusError={Boolean(p.error)}
               drawer={drawer}

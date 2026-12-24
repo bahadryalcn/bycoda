@@ -1,5 +1,5 @@
 import { Text } from "../../../shared/ui/Text";
-import { surfaceAttributes } from "../../../shared/ui/Surface";
+
 import { memo } from "react";
 import { useT } from "../../../shared/i18n";
 import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
@@ -50,10 +50,7 @@ export const ResumeTurnRow = memo(function ResumeTurnRow({
           as="p"
           size="caption"
           tone="secondary"
-          {...surfaceAttributes(
-            { frame: "pane", edge: "left" },
-            "ms-1.5 mt-1 ps-4 whitespace-pre-wrap break-words",
-          )}
+          className="mt-1 transcript-step-body pe-2 whitespace-pre-wrap break-words"
         >
           {block.text}
         </Text>

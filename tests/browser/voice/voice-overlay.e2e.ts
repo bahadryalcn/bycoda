@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type FrameLocator, type Locator, type Page } from "@playwright/test";
 import {
   PANE_MATRIX,
   expectLayoutContracts,
@@ -12,6 +12,9 @@ import {
 // always-on-top and dragging across applications need the desktop app.
 const captures = join(process.cwd(), "temp/verification/voice-overlay");
 
+/** Expand is on the pill itself, like in the app; the menu holds the rarer actions. */
+const expandPill = (scope: Page | FrameLocator) =>
+  scope.getByRole("button", { name: "Expand voice companion", exact: true }).click();
 async function selectOverlayMenuItem(page: Page, id: string, label: string) {
   await page.getByRole("button", { name: "More voice options", exact: true }).click();
   await expect
@@ -112,9 +115,9 @@ for (const theme of ["light"])
     expect(await inside()).toBe(true);
     await more.click();
     const menu = page.getByRole("menu", { name: "Synthetic turn ending menu", exact: true });
-    // The overflow holds actions only: the turn-ending choice lives on the expanded dock.
-    await expect(menu.getByRole("menuitemradio")).toHaveCount(0);
-    await expect(menu.getByRole("menuitem")).toHaveCount(2);
+    // The one switch is the speaker: the turn-ending choice lives on the expanded dock.
+    await expect(menu.getByRole("menuitemradio")).toHaveText(["Hoparlörü sustur"]);
+    await expect(menu.getByRole("menuitem")).toHaveCount(1);
     const finish = menu.getByRole("menuitem", { name: "Konuşmamı bitir", exact: true });
     await expect(finish).toHaveCount(0);
     await proof.screenshot({ path: join(output, `${theme}-800-tr-native-auto-menu.png`) });
@@ -126,8 +129,8 @@ for (const theme of ["light"])
     await expect(more).toHaveText("");
     expect(await inside()).toBe(true);
     await more.click();
-    await expect(menu.getByRole("menuitemradio")).toHaveCount(0);
-    await expect(menu.getByRole("menuitem")).toHaveCount(3);
+    await expect(menu.getByRole("menuitemradio")).toHaveText(["Hoparlörü sustur"]);
+    await expect(menu.getByRole("menuitem")).toHaveCount(2);
     await expect(finish).toBeEnabled();
     await proof.screenshot({ path: join(output, `${theme}-800-tr-native-manual-menu.png`) });
     const finishes = () =>
@@ -186,11 +189,9 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     await more.click();
     const menu = page.getByRole("menu", { name: "Synthetic turn ending menu", exact: true });
     const finish = menu.getByRole("menuitem", { name: "Finish turn", exact: true });
-    // Automatic turns: the overflow is Expand and Return only, with no turn-ending radios.
-    await expect(menu.getByRole("menuitemradio")).toHaveCount(0);
-    await expect(
-      menu.getByRole("menuitem", { name: "Expand voice companion", exact: true }),
-    ).toBeEnabled();
+    // Automatic turns: the overflow is the speaker switch and Return, with no turn-ending radios.
+    await expect(menu.getByRole("menuitemradio")).toHaveText(["Mute speaker"]);
+
     await expect(menu.getByRole("menuitem", { name: "Return to app", exact: true })).toBeEnabled();
     await expect(finish).toHaveCount(0);
     await expect(frame.getByRole("menu")).toHaveCount(0);
@@ -208,7 +209,7 @@ for (const { theme, width } of themeByWidth([1280, 800]))
       .locator("body")
       .evaluate(() => (window as any).fixtureOverlay.emit({ manualTurnEnd: true }));
     await more.click();
-    await expect(menu.getByRole("menuitemradio")).toHaveCount(0);
+    await expect(menu.getByRole("menuitemradio")).toHaveText(["Mute speaker"]);
     await expect(finish).toBeEnabled();
     await proof.screenshot({
       path: join(output, `${theme}-${width}-native-compact-manual-menu.png`),
@@ -225,8 +226,7 @@ for (const { theme, width } of themeByWidth([1280, 800]))
         async () => (await commands()).filter((command: string) => command === "finishTurn").length,
       )
       .toBe(1);
-    await more.click();
-    await menu.getByRole("menuitem", { name: "Expand voice companion", exact: true }).click();
+    await expandPill(frame);
     await expect(frame.locator("main")).not.toHaveAttribute("data-compact");
     // Expanded, the turn mode button is named after the current mode.
     await frame.getByRole("button", { name: "I'll finish when ready", exact: true }).click();
@@ -277,10 +277,8 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     await frame.getByRole("button", { name: "Dismiss", exact: true }).click();
     await expect(page.locator("[data-native-window-size]")).toHaveText("380 × 56 webview");
     await more.click();
-    await expect(menu.getByRole("menuitemradio")).toHaveCount(0);
-    await expect(
-      menu.getByRole("menuitem", { name: "Expand voice companion", exact: true }),
-    ).toBeEnabled();
+    await expect(menu.getByRole("menuitemradio")).toHaveText(["Mute speaker"]);
+    await expect(menu.getByRole("menuitem", { name: "Return to app", exact: true })).toBeEnabled();
     await proof.screenshot({ path: join(output, `${theme}-${width}-native-retry-menu.png`) });
     await frame
       .locator("body")
@@ -406,7 +404,7 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     );
     await page.setViewportSize({ width: compactSize.width, height: compactSize.height });
     await mirror.screenshot({ path: join(output, `${theme}-${width}-floating-compact.png`) });
-    await selectOverlayMenuItem(page, "expand", "Expand voice companion");
+    await expandPill(page);
     await expect(mirror).not.toHaveAttribute("data-compact");
     await page.setViewportSize({ width, height: 900 });
     await page.evaluate(() =>
@@ -804,7 +802,7 @@ for (const theme of ["light", "dark"]) {
     expect(sent).toContainEqual([{ kind: "AnyLabel", label: "main" }, "toggleMute"]);
     expect(sent).toContainEqual([{ kind: "AnyLabel", label: "main" }, "dock"]);
 
-    await selectOverlayMenuItem(page, "expand", "Expand voice companion");
+    await expandPill(page);
     await expect(panel).not.toHaveAttribute("data-compact");
     const fits = await page.evaluate(() =>
       (window as any).fixtureOverlay.calls.filter((call: any) => call.cmd === "voice_overlay_fit"),
@@ -813,9 +811,11 @@ for (const theme of ["light", "dark"]) {
     expect(height).toBeGreaterThan(120);
     await page.setViewportSize({ width: 380, height });
     await expect(panel.getByText("238 test", { exact: false }).first()).toBeVisible();
-    await expect(panel.locator('[data-call-art="orb"]')).toHaveAttribute("data-state", "assistant");
-    const backdrop = panel.locator('[data-call-art="backdrop"]');
-    await expect(backdrop).toBeVisible();
+    await expect(panel.locator('[data-call-art="wave"]')).toHaveAttribute(
+      "data-state",
+      "assistant",
+    );
+
     await expect(panel.getByRole("listitem")).toHaveCount(0);
     await expect(panel.locator("header button[aria-label^='Move voice']")).toHaveCount(0);
     await page.screenshot({ path: join(captures, `${theme}-expanded.png`) });
@@ -832,14 +832,15 @@ for (const theme of ["light", "dark"]) {
       });
     }
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await expect(backdrop).toHaveAttribute("data-animating", "false");
-    const backdropPixels = () =>
-      backdrop.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
-    const previousBackdrop = await backdropPixels();
+    const wave = panel.locator('canvas[data-call-art="wave"]');
+    await expect(wave).toHaveAttribute("data-animating", "false");
+    const wavePixels = () => wave.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+    const previousWave = await wavePixels();
+    // A theme change repaints the still wave at once.
     await page.evaluate(() =>
-      document.documentElement.style.setProperty("--user-accent-solid", "rgb(198, 56, 120)"),
+      document.documentElement.style.setProperty("--ui-tone-info-fg", "rgb(198, 56, 120)"),
     );
-    await expect.poll(backdropPixels).not.toBe(previousBackdrop);
+    await expect.poll(wavePixels).not.toBe(previousWave);
     await showConversation(panel);
     await expect(panel.getByText("Testler geçti mi")).toBeVisible();
     await expect(panel.getByRole("listitem")).toHaveCount(2);

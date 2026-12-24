@@ -36,6 +36,7 @@ import { createRegistryRuntime } from "./server/registry";
 import { createHeartbeatBudget } from "./server/heartbeat-budget";
 import { createSessionListRuntime } from "./server/session-list";
 import { createSessionQueueRuntime } from "./server/session-queue";
+import { sessionCompletionNotices } from "./sessions/session-completion-notice";
 import { createSessionServicesRuntime } from "./server/session-services";
 import { createSessionViewsRuntime } from "./server/session-views";
 import { createSessionsRuntime } from "./server/sessions";
@@ -407,6 +408,15 @@ export async function createHostServer(
   await bootPhase("runtime-session-queue", () =>
     createSessionQueueRuntime(dependencies, sessionQueueRuntime.publish),
   );
+  const deliverCompletion = await sessionCompletionNotices(
+    engine.store,
+    dependencies.sessionQueues,
+  );
+  const settleQueue = engine.onSettled;
+  engine.onSettled = async (id, outcome) => {
+    await deliverCompletion(id, outcome);
+    await settleQueue?.(id, outcome);
+  };
   const heartbeatBudget = createHeartbeatBudget();
   const sessionViewsRuntime = createSessionViewsRuntime(dependencies);
   const projectsRuntime = createProjectsRuntime(dependencies);

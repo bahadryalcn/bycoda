@@ -677,7 +677,7 @@ it("shows response actions, metrics, and completion time on the final reply of a
     "Second opinion",
     "Turn metrics",
   ]);
-  const completionTime = steeredTurn.querySelector("[data-transcript-actions-row] time");
+  const completionTime = steeredTurn.querySelector("[data-transcript-receipt] time");
   expect(completionTime?.getAttribute("datetime")).toBe(
     new Date(startedAt + durationMs).toISOString(),
   );
@@ -726,9 +726,9 @@ it("keeps intermediate steered reply actions while placing run metrics and times
   expect(finalRow).not.toBeNull();
   expect(finalRow!.querySelector('[aria-label="Copy response"]')).not.toBeNull();
   expect(await openMore(finalRow!)).toContain("Turn metrics");
-  expect(finalRow!.querySelector("time")?.getAttribute("datetime")).toBe(
-    new Date(startedAt + durationMs).toISOString(),
-  );
+  expect(
+    finalRow!.closest("[data-transcript-receipt]")!.querySelector("time")?.getAttribute("datetime"),
+  ).toBe(new Date(startedAt + durationMs).toISOString());
 });
 
 it("does not show response actions while a turn without durationMs is still live", async () => {

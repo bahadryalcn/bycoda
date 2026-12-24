@@ -68,8 +68,15 @@ it("renders the settled turn's file list below its footer and opens the diff or 
   expect(
     mount
       .querySelector("[data-turn-changed-files]")
-      ?.previousElementSibling?.hasAttribute("data-transcript-actions-row"),
+      ?.previousElementSibling?.hasAttribute("data-transcript-receipt"),
   ).toBe(true);
+  const card = mount.querySelector("[data-turn-changed-files]")!;
+  expect(card.textContent).toContain("1 file changed");
+  await act(async () =>
+    card.querySelector<HTMLElement>('button[aria-label="Review changes"]')!.click(),
+  );
+  expect(onOpenDiff).toHaveBeenCalledExactlyOnceWith("/repo/src/main.ts");
+  onOpenDiff.mockClear();
   const button = () => list()?.querySelector("button");
   expect(button()?.textContent).toContain("src/main.ts");
   expect(button()?.textContent).toContain("+3−2");

@@ -21,8 +21,9 @@ export function AdvisorBadge() {
 }
 
 /**
- * The identity of one delegated run, in the transcript and in the activity dock: the
- * provider across both lines, the name above its detail, and the run's state at the end.
+ * The identity of one delegated run, in the transcript and in the activity dock. The dock leads
+ * with the provider; a transcript list leads with the run's state and keeps the provider's icon
+ * beside the model name, in a column of its own or under the run's name when the list is narrow.
  * The name and detail give room back, so a run named with its whole brief keeps its state visible.
  */
 export function SubagentRowContent({
@@ -59,9 +60,13 @@ export function SubagentRowContent({
 }) {
   const detail = details.filter(Boolean).join(" · ");
   const nameClass = "min-w-0 text-start font-sans";
+  const list = layout === "list";
+  const marks = (
+    <SubagentMarks className={styles.mark} harness={harness} model={model} account={account} />
+  );
   return (
     <span className={styles.content} data-layout={layout}>
-      <SubagentMarks className={styles.mark} harness={harness} model={model} account={account} />
+      {list ? null : marks}
       <span className={styles.identity} data-subagent-identity>
         <span className={styles.titleLine} data-subagent-title>
           {active ? (
@@ -78,7 +83,7 @@ export function SubagentRowContent({
               size="body"
               weight="medium"
               truncate
-              tone={failed ? "danger" : "secondary"}
+              tone={failed ? (list ? "primary" : "danger") : "secondary"}
               {...motionAttributes({ transition: "colors", duration: "standard" })}
               {...actionContentAttributes(
                 { phase: "always", interactionTone: failed ? undefined : "neutral" },
@@ -95,8 +100,9 @@ export function SubagentRowContent({
             </Text>
           ) : null}
         </span>
-        {subtitle || detail ? (
+        {list || subtitle || detail ? (
           <span className={styles.meta}>
+            {list ? marks : null}
             {subtitle ? (
               <Text size="caption" tone="muted" truncate className="max-w-[55%] shrink-0">
                 {subtitle}

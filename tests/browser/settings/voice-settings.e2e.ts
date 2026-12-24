@@ -139,7 +139,7 @@ for (const { theme, width } of [
       await region.locator(`[data-setting-id="${id}"]`).scrollIntoViewIfNeeded();
       await capture(name);
     }
-    // Speaking appearance offers an Orb too; this is the last option of the visual style chooser.
+    // The last option of the visual style chooser.
     const style = region.locator('[data-setting-id="voice-visual-style"]');
     const picker = style.getByRole("button", { name: /^Visual style:/ });
     const collapsed = await picker.isVisible();

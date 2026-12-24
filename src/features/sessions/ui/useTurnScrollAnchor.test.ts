@@ -302,3 +302,65 @@ it("keeps existing resize subscriptions when a page replaces or reorders turns",
   expect(observed).toEqual([added]);
   expect(unobserved).toEqual([turn]);
 });
+
+it("puts the reader's row back when the turn on screen changes above it, but never undoes a jump", () => {
+  let report: ResizeObserverCallback = () => {};
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(callback: ResizeObserverCallback) {
+        report = callback;
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  // The turn starts at the top of the content; the row sits below `above` px of folding notes.
+  let above = 500;
+  let height = 2000;
+  const row = document.createElement("div");
+  turn.append(row);
+  vi.spyOn(host, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, 0, 500, 400));
+  vi.spyOn(turn, "getBoundingClientRect").mockImplementation(
+    () => new DOMRect(0, -host.scrollTop, 500, height),
+  );
+  vi.spyOn(row, "getBoundingClientRect").mockImplementation(
+    () => new DOMRect(0, above - host.scrollTop, 500, 100),
+  );
+  Object.defineProperty(host, "clientHeight", { configurable: true, value: 400 });
+  Object.defineProperty(host, "scrollHeight", { configurable: true, get: () => height });
+  host.scrollTop = 480;
+  const rows = { firstVisibleRow: () => row };
+  const Reader = () => {
+    useTurnScrollAnchor(host, true, { current: false }, () => {}, rows);
+    return null;
+  };
+  act(() => root.unmount());
+  root = createRoot(document.createElement("div"));
+  act(() => root.render(createElement(Reader)));
+  const resized = () =>
+    report(
+      [
+        {
+          target: turn,
+          contentRect: new DOMRect(0, 0, 500, height),
+          borderBoxSize: [{ inlineSize: 500, blockSize: height }],
+        } as unknown as ResizeObserverEntry,
+      ],
+      {} as ResizeObserver,
+    );
+  resized();
+
+  above = 300;
+  height = 1800;
+  resized();
+  expect(host.scrollTop).toBe(280);
+
+  // Something else moved the view in the same frame: that is where the reader wants to be.
+  host.scrollTop = 900;
+  above = 200;
+  height = 1700;
+  resized();
+  expect(host.scrollTop).toBe(900);
+});

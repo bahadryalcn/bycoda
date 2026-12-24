@@ -73,6 +73,7 @@ import {
   Replace,
   MoreHorizontal,
   ChartBreakoutSquare,
+  Square,
   X,
   Brain,
 } from "../../../shared/ui/icons";
@@ -149,6 +150,7 @@ import { TranscriptTurnCache } from "../model/transcriptTurnCache";
 import { ModelSwitchRow } from "./ModelSwitchRow";
 import { BranchOriginRow } from "./BranchOriginRow";
 import { TranscriptBranchContext, type TranscriptBranch } from "./transcriptBranchContext";
+import { TranscriptResumeContext } from "./transcriptResumeContext";
 import type { BranchBlockedReason } from "../model/conversationBranch";
 import {
   hasPendingApproval,
@@ -187,6 +189,7 @@ import { isPrWatchAuthor, PrWatchMessageRow } from "./PrWatchMessageRow";
 import {
   activityStillRunning,
   firstFoldableIndex,
+  failedWorkCount,
   foldableWork,
   foldedBlocks,
   initialThinkingIndex,
@@ -194,6 +197,7 @@ import {
   isQuestionAnswer,
   isAdvisorBlock,
   isActivityBlock,
+  isProgressNote,
   isProseBlock,
   hasTurnCopyText,
   needsApproval,
@@ -293,6 +297,8 @@ type Props = {
   onHandoff?: (target: ModelTarget, turn: Block[]) => void;
   /** Branching of this conversation; absent where it does not apply. */
   branch?: TranscriptBranch;
+  /** Continues the latest turn after the owner stopped it. */
+  onResumeStoppedTurn?: () => void;
   onEditLastTurn?: () => void;
   canRewindMessage?: (blockId: string) => boolean;
   onRewindMessage?: (block: Block, action: "edit" | "return") => void;
@@ -944,7 +950,9 @@ function VirtualizedTranscriptComponent(props: Props) {
             <TranscriptChoiceContext.Provider value={props.onPickChoice ?? props.onAddToChat}>
               <TranscriptBranchContext.Provider value={props.branch ?? null}>
                 <TranscriptReplyContext.Provider value={props.onReplyToAnswer ?? null}>
-                  <AgentTranscriptComponent {...props} />
+                  <TranscriptResumeContext.Provider value={props.onResumeStoppedTurn ?? null}>
+                    <AgentTranscriptComponent {...props} />
+                  </TranscriptResumeContext.Provider>
                 </TranscriptReplyContext.Provider>
               </TranscriptBranchContext.Provider>
             </TranscriptChoiceContext.Provider>
@@ -1221,8 +1229,9 @@ const Turn = memo(function Turn({
     folded.length > 0 && (!live || foldInDock) ? settledWorkSummaryLine(folded, t) : undefined;
   const settledDuration =
     !live && durationMs != null
-      ? formatWorkingDuration(t, format, durationMs, turnModelName, true)
+      ? formatWorkingDuration(t, format, durationMs, undefined, true)
       : undefined;
+  const failedCalls = live ? 0 : failedWorkCount(folded);
   const foldTitle: ReactNode = foldInDock ? (
     (workSummary ?? settledWorkSummaryLine(folded, t))
   ) : live ? (
@@ -1234,12 +1243,11 @@ const Turn = memo(function Turn({
       }
       background={backgroundTasks}
       backgroundAgents={backgroundAgents}
-      modelName={turnModelName}
     />
   ) : (
-    (workSummary ?? settledDuration ?? settledWorkSummaryLine(folded, t))
+    (settledDuration ?? workSummary ?? settledWorkSummaryLine(folded, t))
   );
-  const foldMeta = foldInDock ? turnModelName : workSummary ? settledDuration : undefined;
+  const foldMeta = !live && settledDuration ? workSummary : undefined;
   const showFoldLine =
     (live && (!statusElsewhere || waitingForApproval)) || durationMs != null || !!fold;
   // It sits where the work starts, from before there is any: the row
@@ -1352,10 +1360,10 @@ const Turn = memo(function Turn({
         />
       </div>
     );
-  // Delegated runs and the agent's own messages stay visible even when the work
-  // around them folds, live and settled alike: a message written mid-turn may
-  // answer the user or ask something of them, and nothing in the stream tells
-  // that apart from narration. Only the calls and reasoning fold away.
+  // Delegated runs stay visible when the work around them folds. So do the agent's own
+  // messages while the turn is live: one of them may answer the user or ask something. Once the
+  // turn settles, its short progress notes fold with the work they narrate; a longer or
+  // structured message, or one that asks something, stays in place.
   const foldEntries = fold
     ? items.slice(fold.start, fold.end + 1).map((entry, offset) => ({
         entry,
@@ -1363,7 +1371,10 @@ const Turn = memo(function Turn({
       }))
     : [];
   const staysVisible = ({ entry }: (typeof foldEntries)[number]) =>
-    entry.type === "subagents" || (entry.type === "block" && isProseBlock(entry.block));
+    entry.type === "subagents" ||
+    (entry.type === "block" &&
+      isProseBlock(entry.block) &&
+      !(settled && isProgressNote(entry.block)));
   const foldVisible = foldEntries.filter(staysVisible);
   const foldWork = foldEntries.filter((entry) => !staysVisible(entry));
   const foldLineRow = (
@@ -1371,6 +1382,7 @@ const Turn = memo(function Turn({
       <WorkFoldLine
         title={foldTitle}
         meta={foldMeta}
+        failed={failedCalls}
         harness={turnHarness}
         live={live}
         expandable={!!fold}
@@ -1394,14 +1406,13 @@ const Turn = memo(function Turn({
   const itemRow = (
     item: TurnItem,
     index: number,
-    rail = false,
-    tail = false,
+    inWork = false,
   ): TranscriptVirtualRow =>
     rowCache.row(
       turnItemKey(item),
       // List every value the row factory/renderItem reads here, or the row goes stale.
       [
-        item, index, rail, tail, pinnedItem(item, index), isCurrentItem(item) ? searchCurrent : null,
+        item, index, inWork, pinnedItem(item, index), isCurrentItem(item) ? searchCurrent : null,
         revealSearchText && isCurrentItem(item),
         cwd, live, activeTurnVisible, isLastTurn, settled,
         index === initialThinkingAt,
@@ -1422,8 +1433,8 @@ const Turn = memo(function Turn({
             data-transcript-search-current={isCurrentItem(item) || undefined}
             data-transcript-search-block={isCurrentItem(item) ? (searchCurrent ?? undefined) : undefined}
             className={
-              rail
-                ? `flow-root ${tail ? "pb-0 zen-fold-tail" : "pb-1"} ps-5 zen-fold-rail`
+              inWork && item.type === "block" && isProseBlock(item.block)
+                ? "zen-fold-prose flow-root pb-1"
                 : "flow-root pb-1"
             }
           >
@@ -1438,9 +1449,7 @@ const Turn = memo(function Turn({
     estimate: showFoldLine ? undefined : 0,
     render: () => foldLineRow,
   };
-  const workRows = foldWork.map(({ entry, index }, offset) =>
-    itemRow(entry, index, true, offset === foldWork.length - 1),
-  );
+  const workRows = foldWork.map(({ entry, index }) => itemRow(entry, index, true));
   const workNeedsAttention = foldWork.some(({ entry }) =>
     itemBlocks(entry).some(
       (block) =>
@@ -1527,14 +1536,14 @@ const Turn = memo(function Turn({
       {settled && !workOpen && foldedSearchSources.length ? (
         <TurnSearchSources sources={foldedSearchSources} />
       ) : null}
-      {showStoppedStatus ? <StoppedTurnStatus embedded /> : null}
+      {showStoppedStatus ? <StoppedTurnStatus embedded resumable={isLastTurn && settled} /> : null}
       {/* The accessory keeps the pane's props, which go stale once parked. */}
       {latestTurnAccessory ? latestTurnAccessory : null}
       {showTurnActions ? (
         <TurnDuration
           elapsedMs={receiptDurationMs ?? null}
           metrics={receiptMetrics}
-          labelHidden={showFoldLine || receiptDurationMs == null || !!runReceipt}
+          durationHidden={showFoldLine || receiptDurationMs == null || !!runReceipt}
           modelName={turnModelName}
           completedAt={
             receiptStartedAt != null && receiptDurationMs != null
@@ -1544,7 +1553,6 @@ const Turn = memo(function Turn({
           stopped={receiptBlock?.turnOutcome === "stopped"}
           turn={turn}
           onSaveNote={onSaveNote}
-          harness={turnHarness}
           fromHarness={turnHarness}
           fromModel={turnModel?.id}
           onSecondOpinion={onSecondOpinion ? (target) => onSecondOpinion(target, turn) : undefined}
@@ -1566,7 +1574,7 @@ const Turn = memo(function Turn({
       style={anchorPrompt && runId ? STEER_RESERVE : undefined}
       className={`transcript-turn flex min-w-0 flex-col${
         isLastTurn ? " transcript-turn-live" : ""
-      }${anchorPrompt && userBlock ? " transcript-turn-anchor" : ""}`}
+      }${!hasReply || continuedBySteer || turn.every((block) => block.modelSwitch) ? " transcript-turn-note" : ""}${anchorPrompt && userBlock ? " transcript-turn-anchor" : ""}`}
     >
       {promptRows.length > 0 ? (
         <TranscriptVirtualRows rows={promptRows} listId={`turn:${turnId}:prompt`} />
@@ -1575,18 +1583,30 @@ const Turn = memo(function Turn({
     </div>
   );
 }, sameTurn);
-function StoppedTurnStatus({ embedded }: { embedded?: boolean }) {
+/** The turn's stop, as a status row: it is not something the agent said. */
+function StoppedTurnStatus({
+  embedded,
+  resumable = false,
+}: {
+  embedded?: boolean;
+  /** The latest turn offers the same Continue as the composer. */
+  resumable?: boolean;
+}) {
   const t = useT();
+  const resume = useContext(TranscriptResumeContext);
   return (
-    <Text
-      as="p"
-      size="secondary"
-      tone="secondary"
-      weight="medium"
-      className={embedded ? "py-2 font-sans" : "px-4 py-2 font-sans"}
+    <div
+      data-stopped-turn
+      className={`flex min-w-0 flex-wrap items-center gap-2 py-1 font-sans text-(--transcript-ink-chrome) ${embedded ? "" : "px-4"}`}
     >
-      {t("Stopped by you")}
-    </Text>
+      <Square aria-hidden className="icon-sm shrink-0" strokeWidth={1.5} />
+      <span className="text-ui-body">{t("Stopped by you")}</span>
+      {resumable && resume ? (
+        <Button motion="none" size="xs" variant="secondary" type="button" onClick={resume}>
+          {t("Continue")}
+        </Button>
+      ) : null}
+    </div>
   );
 }
 
@@ -1641,14 +1661,12 @@ function LiveFoldTitle({
   waitingFor,
   background,
   backgroundAgents,
-  modelName,
 }: {
   startedAt?: number;
   paused: boolean;
   waitingFor?: "orchestrator" | "answers";
   background?: string[];
   backgroundAgents?: number;
-  modelName?: string;
 }) {
   const t = useT();
   const format = useFormat();
@@ -1673,8 +1691,8 @@ function LiveFoldTitle({
         ? t("Waiting for answers")
         : t("Waiting for approval")
     : background?.length
-      ? `${formatWorkingDuration(t, format, elapsedMs, modelName)} · ${t("{p0} running in background", { p0: background.length })}`
-      : formatWorkingDuration(t, format, elapsedMs, modelName);
+      ? `${formatWorkingDuration(t, format, elapsedMs)} · ${t("{p0} running in background", { p0: background.length })}`
+      : formatWorkingDuration(t, format, elapsedMs);
   const workLabel = (
     <WorkingIndicator className="min-w-0" text={{ size: "body" }} truncate glyph={false}>
       {text}
@@ -1814,9 +1832,8 @@ function branchBlockedText(t: ReturnType<typeof useT>, reason: BranchBlockedReas
 function TurnDuration({
   elapsedMs,
   metrics,
-  labelHidden = false,
+  durationHidden = false,
   modelName,
-  harness,
   completedAt,
   stopped = false,
   turn,
@@ -1829,9 +1846,8 @@ function TurnDuration({
   elapsedMs: number | null;
   metrics?: TurnMetrics;
   /** True when the fold line above already keeps the time for this turn. */
-  labelHidden?: boolean;
+  durationHidden?: boolean;
   modelName?: string;
-  harness?: HarnessId;
   completedAt?: number;
   stopped?: boolean;
   /** The turn's blocks; its text is only gathered when copy or save is used. */
@@ -1847,6 +1863,15 @@ function TurnDuration({
   const format = useFormat();
   const label =
     elapsedMs != null ? formatWorkingDuration(t, format, elapsedMs, modelName, true) : undefined;
+  // The receipt reads "model · how long · when"; the model lives here, not on the work line.
+  const receipt = [
+    modelName,
+    durationHidden || elapsedMs == null
+      ? undefined
+      : formatWorkingDuration(t, format, elapsedMs, undefined, true),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const hasOutput = hasTurnCopyText(turn);
   const getText = useCallback(() => turnCopyText(turn), [turn]);
   const branch = useContext(TranscriptBranchContext);
@@ -1941,26 +1966,41 @@ function TurnDuration({
   ];
   const hasMenu =
     (!!branch && hasOutput) || (!!fromHarness && (!!onHandoff || !!onSecondOpinion)) || showMetrics;
-  const dot = (
-    <span
-      aria-hidden
-      className="size-0.75 shrink-0 rounded-full border-[3px] border-(--ui-tone-neutral-border)"
-    />
+  const outcome = hasOutput ? null : stopped ||
+    turn.some((block) => block.role === "user" && block.turnOutcome === "stopped") ? (
+    <X className="icon-sm" strokeWidth={1.5} />
+  ) : turn.some(isTurnInterruptionNotice) ? null : (
+    <Check className="icon-sm" strokeWidth={1.5} />
   );
+  const hasReceipt = !!outcome || !!receipt || completedAt != null;
   return (
     <div
       ref={rowRef}
       aria-label={label}
-      data-transcript-actions-row
-      className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 pt-1 font-sans text-ui-body text-(--transcript-ink-chrome)"
+      data-transcript-receipt
+      className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-x-2 pt-1 font-sans text-ui-caption text-(--transcript-ink-faint)"
     >
-      <span className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
-        {hasOutput ? null : stopped ||
-          turn.some((block) => block.role === "user" && block.turnOutcome === "stopped") ? (
-          <X className="icon-sm" strokeWidth={1.5} />
-        ) : turn.some(isTurnInterruptionNotice) ? null : (
-          <Check className="icon-sm" strokeWidth={1.5} />
-        )}
+      {hasReceipt ? (
+        <span className="flex min-w-0 items-center gap-1.5">
+          {outcome}
+          {receipt ? (
+            <OverflowTooltip label={receipt}>
+              <span className="min-w-0 truncate tabular-nums">{receipt}</span>
+            </OverflowTooltip>
+          ) : null}
+          {completedAt != null ? (
+            <>
+              {receipt ? <span aria-hidden>·</span> : null}
+              <Timestamp value={completedAt} className="shrink-0 whitespace-nowrap tabular-nums" />
+            </>
+          ) : null}
+        </span>
+      ) : null}
+      <span
+        data-transcript-actions-row
+        // Without a receipt the first action's glyph, not its box, stands on the prose edge.
+        className={`flex min-w-0 max-w-full flex-wrap items-center gap-1 ${hasReceipt ? "" : "-ms-2"}`}
+      >
         <TurnOutputActions
           getText={hasOutput ? getText : undefined}
           onSave={onSaveNote}
@@ -1979,25 +2019,6 @@ function TurnDuration({
           }
         />
       </span>
-      {labelHidden || !label ? null : (
-        <span className="flex min-w-0 items-center gap-2.5">
-          <span className="flex min-w-0 items-center gap-1.5">
-            {harness ? <HarnessIcon harness={harness} className="size-3.5 shrink-0" /> : null}
-            <OverflowTooltip label={label}>
-              <span className="min-w-0 truncate text-(--transcript-ink-faint)">{label}</span>
-            </OverflowTooltip>
-          </span>
-        </span>
-      )}
-      {completedAt != null ? (
-        <span className="flex shrink-0 items-center gap-2">
-          {labelHidden || !label ? null : dot}
-          <Timestamp
-            value={completedAt}
-            className="shrink-0 whitespace-nowrap font-sans text-ui-caption tabular-nums text-(--transcript-ink-faint)"
-          />
-        </span>
-      ) : null}
     </div>
   );
 }
@@ -3044,6 +3065,7 @@ function turnItemKey(item: TurnItem): string {
 function WorkFoldLine({
   title,
   meta,
+  failed = 0,
   harness,
   live = false,
   expandable,
@@ -3051,8 +3073,10 @@ function WorkFoldLine({
   onToggle,
 }: {
   title: ReactNode;
-  /** The model that did the work, when the title does not already name it. */
+  /** What the work added up to, after how long it took. */
   meta?: string;
+  /** Failed calls inside the fold; the only part of the line that takes a colour. */
+  failed?: number;
   harness?: HarnessId;
   live?: boolean;
   expandable: boolean;
@@ -3071,28 +3095,35 @@ function WorkFoldLine({
   );
   // While the agent runs, the clock shimmers here rather than at the bottom,
   // which is now bare. Same face as the settled line, so settling never
-  // swaps the font under the reader. The model rides along as a quiet tag.
+  // swaps the font under the reader.
   const label = (
     <>
       {icon}
-      <span className="flex min-w-0 items-baseline gap-2">
-        {live ? (
-          <span className="flex min-w-0 font-sans text-ui-body">{title}</span>
-        ) : (
-          <span className="min-w-0 truncate font-sans text-ui-body">{title}</span>
-        )}
-        {meta ? <span className="shrink-0 font-sans text-ui-caption">{meta}</span> : null}
-      </span>
+      {live ? (
+        <span className="flex min-w-0 font-sans text-ui-body">{title}</span>
+      ) : (
+        <span className="min-w-0 truncate font-sans text-ui-body">
+          <span className="font-medium text-(--transcript-ink-body)">{title}</span>
+          {meta ? ` · ${meta}` : null}
+          {failed ? (
+            <>
+              {" · "}
+              <span className="text-(--ui-tone-danger-fg)" data-work-failures>
+                {t("{p0} failed", { p0: failed })}
+              </span>
+            </>
+          ) : null}
+        </span>
+      )}
     </>
   );
 
   // The same step row as an activity group header: the whole row is the trigger, the chevron
   // is always there while the work can open, and nothing draws a selected box around it.
   return (
-    <div className={`transcript-fold-line min-w-0${open ? " zen-fold-drop" : ""}`}>
+    <div className="transcript-fold-line min-w-0">
       {/* The step summary pads its hover wash; pulling the row out by that padding puts its
-          icon on the prose edge, like the activity groups under it. The connector is drawn
-          on the outer box, so it still drops from the icon's centre. */}
+          icon on the prose edge, like the activity groups under it. */}
       <div className="-mx-(--ui-space-2) min-w-0">
         {expandable ? (
           <Disclosure

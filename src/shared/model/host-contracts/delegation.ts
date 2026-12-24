@@ -75,6 +75,24 @@ export const DELEGATION_LIMITS = {
 /** Reasoning levels from least to most effort, across providers' spellings. */
 export const EFFORT_LEVELS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
 
+const EFFORT_LABELS: Record<string, string> = { xhigh: "Extra High", "extra-high": "Extra High" };
+
+/** English name of any level a provider reports, including ones the app has not seen before. */
+export function effortLabel(value: string): string {
+  const known = EFFORT_LABELS[value.toLowerCase()];
+  if (known) return known;
+  return value
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
+/** Modes that change how the model works instead of only how long it thinks. */
+export function isEffortMode(value: string): boolean {
+  return /^(?:ultra.*|persistent)$/i.test(value);
+}
+
 /** Ceilings are thinking levels; provider-specific disabled/minimal modes are not ceilings. */
 export const SUBAGENT_EFFORT_LEVELS = EFFORT_LEVELS.filter(
   (level) => level !== "none" && level !== "minimal",

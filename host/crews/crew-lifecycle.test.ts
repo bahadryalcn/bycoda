@@ -286,6 +286,78 @@ it("starts one independent coordinator on a retried owner launch", async () => {
   expect(f.worker.send).toHaveBeenCalledTimes(2);
 }, 90000);
 
+const crewTask = (projectId: string, prompt: string, status: "todo" | "queued" = "todo") => ({
+  id: "crew-task",
+  projectId,
+  title: "Crew task",
+  prompt,
+  harness: "codex" as const,
+  model: "codex:test",
+  modelSettings: {},
+  runtimeMode: "supervised" as const,
+  maxRunMinutes: 0,
+  isolate: false,
+  review: false,
+  executor: { kind: "crew" as const, crewDefinitionId: "crew" },
+  status,
+});
+
+/** Runs `during` after the coordinator launched and before the task records it. */
+function interruptCrewLaunch(tasks: HostTasks, during: () => Promise<unknown>) {
+  const runner = tasks.crewRunner!;
+  const start = runner.start.bind(runner);
+  return vi.spyOn(runner, "start").mockImplementationOnce(async (task) => {
+    const coordinator = await start(task);
+    await during();
+    return coordinator;
+  });
+}
+
+it("keeps the launched crew when the owner presses Start again during the launch", async () => {
+  const f = await setup();
+  await f.tasks.save(crewTask(f.project.id, "Deliver the page"));
+  const starts = interruptCrewLaunch(f.tasks, () => f.tasks.startTask("crew-task"));
+  await f.tasks.startTask("crew-task");
+  await vi.waitFor(async () => expect((await f.tasks.get("crew-task"))?.status).toBe("running"), {
+    timeout: 15000,
+  });
+  const task = (await f.tasks.get("crew-task"))!;
+  const runs = (await f.crews.list(f.project.id)).runs.filter((run) => run.id !== "run");
+  expect(runs).toMatchObject([{ id: task.crewExecutionId, status: "active" }]);
+  expect(starts).toHaveBeenCalledTimes(1);
+}, 90000);
+
+it("starts a new crew when the task is edited while its first crew launches", async () => {
+  const f = await setup();
+  await f.tasks.save(crewTask(f.project.id, "Deliver the page"));
+  let replaced: string | undefined;
+  interruptCrewLaunch(f.tasks, async () => {
+    replaced = (await f.tasks.get("crew-task"))!.crewExecutionId;
+    await f.tasks.save(crewTask(f.project.id, "Deliver the revised page", "queued"));
+  });
+  await f.tasks.startTask("crew-task");
+  await vi.waitFor(
+    async () => {
+      await f.tasks.tick();
+      expect((await f.tasks.get("crew-task"))?.status).toBe("running");
+    },
+    { timeout: 15000 },
+  );
+  const task = (await f.tasks.get("crew-task"))!;
+  expect(replaced).toBeTruthy();
+  expect(task.crewExecutionId).not.toBe(replaced);
+  const runs = new Map((await f.crews.list(f.project.id)).runs.map((run) => [run.id, run]));
+  expect(runs.get(replaced!)?.status).toBe("paused");
+  expect(runs.get(task.crewExecutionId!)?.status).toBe("active");
+  await vi.waitFor(
+    () =>
+      expect(
+        vi.mocked(f.worker.send).mock.calls.some(([input]) => input.text.includes("revised page")),
+      ).toBe(true),
+    { timeout: 15000 },
+  );
+}, 90000);
+
 it("lets an agent launch a separate coordinator and reuses host-wide crews in another project", async () => {
   const f = await setup();
   const run = await f.crews.startRun(

@@ -84,9 +84,9 @@ describe("user turn layout", () => {
         { id: "a", role: "assistant", text: "Partial reply" },
         { id: "stop", role: "system", text: "Stopped by you.", notice },
       ]);
-      const status = ">Stopped by you</p>";
-      expect(markup.match(/>Stopped by you<\/p>/g)).toHaveLength(1);
-      expect(markup.indexOf(status)).toBeGreaterThan(markup.indexOf("Partial reply"));
+      expect(markup.match(/data-stopped-turn/g)).toHaveLength(1);
+      expect(markup.match(/>Stopped by you</g)).toHaveLength(1);
+      expect(markup.indexOf("data-stopped-turn")).toBeGreaterThan(markup.indexOf("Partial reply"));
       expect(markup).not.toContain('data-tone="danger"');
     },
   );
@@ -97,8 +97,8 @@ describe("user turn layout", () => {
       { id: "steer", role: "user", text: "Refine", continuationOf: "u" },
       { id: "a", role: "assistant", text: "Partial reply" },
     ]);
-    expect(markup.match(/>Stopped by you<\/p>/g)).toHaveLength(1);
-    expect(markup.indexOf(">Stopped by you</p>")).toBeGreaterThan(markup.indexOf("Partial reply"));
+    expect(markup.match(/data-stopped-turn/g)).toHaveLength(1);
+    expect(markup.indexOf("data-stopped-turn")).toBeGreaterThan(markup.indexOf("Partial reply"));
     expect(markup).not.toContain('data-tone="danger"');
   });
 
@@ -155,10 +155,39 @@ describe("user turn layout", () => {
     ]);
     expect(mixed).toContain("data-user-attachment-files");
     expect(mixed).toContain('data-user-attachment-images="gallery"');
-    expect(mixed).not.toContain('data-image-count="2"');
-    expect(mixed.indexOf("data-user-attachment-files")).toBeLessThan(
+    expect(mixed).toContain('data-image-count="3"');
+    expect(mixed.indexOf("data-user-attachment-files")).toBeGreaterThan(
       mixed.indexOf('data-user-attachment-images="gallery"'),
     );
+
+    // Eight images keep six tiles; the last one says how many it stands for.
+    const many = render([
+      {
+        id: "u4",
+        role: "user",
+        text: "",
+        attachments: Array.from({ length: 8 }, (_, index) => makeImage(`many-${index}`)),
+      },
+    ]);
+    expect(many.match(/data-attachment-chip="image"/g)).toHaveLength(6);
+    expect(many).toContain('aria-label="3 more"');
+
+    // Four or more files become one list with its first three rows.
+    const files = render([
+      {
+        id: "u5",
+        role: "user",
+        text: "",
+        attachments: Array.from({ length: 6 }, (_, index) => ({
+          ...file,
+          id: `list-${index}`,
+          name: `list-${index}.pdf`,
+        })),
+      },
+    ]);
+    expect(files).toContain('data-user-attachment-files="list"');
+    expect(files.match(/data-attachment-chip="file"/g)).toHaveLength(3);
+    expect(files).toContain("Show 3 more files");
   });
 
   it("keeps user and assistant action rows on uniform sm controls, icon-sm glyphs, and caption timestamps", () => {
@@ -187,9 +216,9 @@ describe("user turn layout", () => {
 
     const times = [...markup.matchAll(/<time\b[^>]*class="([^"]*)"/g)].map((match) => match[1]);
     expect(times.length).toBe(2);
-    for (const cls of times) {
-      expect(cls).toContain("text-ui-caption");
-      expect(cls).toContain("tabular-nums");
-    }
+    for (const cls of times) expect(cls).toContain("tabular-nums");
+    expect(times[0]).toContain("text-ui-caption");
+    // The reply's time takes the receipt line's size.
+    expect(markup).toMatch(/data-transcript-receipt[^>]*text-ui-caption/);
   });
 });

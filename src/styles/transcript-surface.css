@@ -42,18 +42,21 @@
   --transcript-ink-chrome: color-mix(
     in srgb,
     var(--transcript-ink-body)
-      max(var(--appearance-transcript-chrome-ink, 61%), var(--transcript-chrome-ink-floor, 0%)),
+      max(var(--appearance-transcript-chrome-ink, 78%), var(--transcript-chrome-ink-floor, 0%)),
     var(--ui-tint-base)
   );
-  /* Machine work steps back further: command lines and faint metadata are shares of chrome. */
+  /* Machine work and receipts step back a little further, but stay readable text (about 5:1). */
   --transcript-ink-command: color-mix(
     in srgb,
-    var(--transcript-ink-chrome) 85%,
+    var(--transcript-ink-chrome) 96%,
     var(--ui-tint-base)
   );
-  --transcript-ink-faint: color-mix(in srgb, var(--transcript-ink-chrome) 63%, var(--ui-tint-base));
+  --transcript-ink-faint: color-mix(in srgb, var(--transcript-ink-chrome) 94%, var(--ui-tint-base));
   --transcript-ink-chrome-active: var(--transcript-ink-body);
-  --transcript-tool-ink: var(--transcript-ink-command);
+  /* What a step acted on (file, query, command): the part a reader scans for. */
+  --transcript-tool-ink: var(--transcript-ink-body);
+  /* Reply text: one step above the interface body. */
+  --transcript-text-size: calc(var(--ui-font-body) * 15 / 14);
 
   /* Resolved per scope mode below; consumers read only these. */
   --transcript-reply-fill: var(--transcript-surface-fill);
@@ -156,6 +159,19 @@ html[data-performance-no-blur] [data-transcript-preview] {
   -webkit-backdrop-filter: var(--transcript-reply-filter);
   backdrop-filter: var(--transcript-reply-filter);
   color: var(--transcript-ink-body);
+}
+
+/* The turn owns the room below it, so the prompt that follows reads as a new start. */
+.transcript-turn:not(.transcript-turn-live) {
+  padding-block-end: calc(var(--space-8) + var(--space-3));
+}
+/* A model switch, or a prompt nothing answered, is not a whole turn: the next one stays close. */
+.transcript-turn-note:not(.transcript-turn-live) {
+  padding-block-end: var(--space-4);
+}
+
+:is([data-transcript-reply], .transcript-content) .agent-markdown:not(.agent-reasoning) {
+  font-size: var(--transcript-text-size);
 }
 
 /* The live turn skips the filter while it streams so each frame does not re-sample the
@@ -295,7 +311,7 @@ html[data-performance-no-blur] [data-transcript-preview] {
   max-inline-size: 100%;
 }
 
-.user-message-attachments [data-user-attachment-files] {
+.user-message-attachments [data-user-attachment-files=""] {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -312,41 +328,49 @@ html[data-performance-no-blur] [data-transcript-preview] {
   min-inline-size: 0;
 }
 
+/* Several images are one rounded shape cut by hairline gaps; the count picks the cut. */
 .user-message-attachments [data-user-attachment-images="gallery"] {
-  container-type: inline-size;
   display: grid;
-  gap: var(--ui-space-2);
-  inline-size: min(100%, 32rem);
+  gap: 2px;
+  inline-size: min(100%, 20rem);
   min-inline-size: 0;
-  grid-template-columns: repeat(
-    auto-fit,
-    minmax(min(100%, max(6.75rem, calc((100% - 2 * var(--ui-space-2)) / 3))), 1fr)
-  );
-}
-
-/* Keep the last lone image aligned with the right edge of the user message without reversing order. */
-@container (min-width: 21.25rem) {
-  .user-message-attachments
-    [data-user-attachment-images="gallery"]:not([data-image-count="2"])
-    > [data-user-image-item]:nth-child(3n + 1):last-child {
-    grid-column: 3;
-  }
-}
-
-@container (min-width: 14rem) and (max-width: 21.249rem) {
-  .user-message-attachments
-    [data-user-attachment-images="gallery"]:not([data-image-count="2"])
-    > [data-user-image-item]:nth-child(2n + 1):last-child {
-    grid-column: 2;
-  }
+  overflow: clip;
+  border-radius: var(--ui-radius-popup);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(6rem, auto);
 }
 
 .user-message-attachments [data-user-attachment-images="gallery"][data-image-count="2"] {
-  inline-size: min(100%, 26rem);
-  grid-template-columns: repeat(
-    auto-fit,
-    minmax(min(100%, max(6.75rem, calc((100% - var(--ui-space-2)) / 2))), 1fr)
-  );
+  grid-auto-rows: minmax(12rem, auto);
+}
+
+.user-message-attachments [data-user-attachment-images="gallery"][data-image-count="3"] {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+}
+
+.user-message-attachments
+  [data-user-attachment-images="gallery"][data-image-count="3"]
+  > :first-child {
+  grid-row: span 2;
+}
+
+.user-message-attachments
+  [data-user-attachment-images="gallery"]:is([data-image-count="5"], [data-image-count="6"]) {
+  inline-size: min(100%, 22.5rem);
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-auto-rows: minmax(5.25rem, auto);
+}
+
+.user-message-attachments
+  [data-user-attachment-images="gallery"]:is([data-image-count="5"], [data-image-count="6"])
+  > * {
+  grid-column: span 2;
+}
+
+.user-message-attachments
+  [data-user-attachment-images="gallery"][data-image-count="5"]
+  > :nth-child(-n + 2) {
+  grid-column: span 3;
 }
 
 .user-message-attachments [data-user-image-item] {
@@ -363,23 +387,27 @@ html[data-performance-no-blur] [data-transcript-preview] {
     100%,
     28rem,
     var(--attachment-image-natural-width, 22rem),
-    calc(min(45dvh, 20rem) * var(--attachment-image-aspect, 16 / 10))
+    calc(min(45dvh, 12rem) * var(--attachment-image-aspect, 16 / 10))
   );
   min-inline-size: min(100%, 5.5rem);
   min-block-size: 4rem;
-  max-block-size: min(45dvh, 20rem);
+  max-block-size: min(45dvh, 12rem);
   aspect-ratio: var(--attachment-image-aspect, 16 / 10);
   block-size: auto;
 }
 
 .user-message-attachments [data-user-attachment-images="gallery"] [data-attachment-chip="image"] {
+  flex: 1;
   inline-size: 100%;
   block-size: auto;
-  aspect-ratio: 16 / 10;
 }
 
-.user-message-attachments [data-attachment-chip="image"] img {
+.user-message-attachments [data-user-attachment-images="single"] img {
   object-fit: contain;
+}
+
+.user-message-attachments [data-user-attachment-files=""] [data-attachment-chip="file"] {
+  min-block-size: 2.75rem;
 }
 
 .user-message-attachments [data-attachment-chip="image"] button:focus-visible {
@@ -454,14 +482,7 @@ html[data-performance-no-blur] [data-transcript-preview] {
     pointer-events: var(--transcript-actions-pointer, auto);
     transition: opacity var(--ui-motion-fast, 120ms) ease;
   }
-  /* Use the reply's bottom padding, keeping wrapped actions above the next prompt. */
-  :is(html, [data-transcript-preview]):not([data-transcript-actions="always"])
-    .transcript-turn:not(.transcript-turn-live)
-    [data-transcript-reply]
-    [data-transcript-actions-row] {
-    padding-block-start: 0;
-    margin-block-end: calc(-1 * var(--ui-space-2));
-  }
+
   [data-transcript-actions-row]:is(
     :focus-within,
     :has([aria-expanded="true"]),
@@ -470,8 +491,10 @@ html[data-performance-no-blur] [data-transcript-preview] {
     opacity: 1;
     pointer-events: auto;
   }
-  /* Keep actions in flow below the prompt, inert until revealed. */
+  /* Keep actions in flow below the prompt, inert until revealed. They reach into the gap above
+     the reply by their own padding, so hidden buttons do not push the reply away. */
   .user-message-actions {
+    margin-block-end: calc(-1 * var(--space-4));
     opacity: 0;
     pointer-events: none;
     transition: opacity var(--ui-motion-fast, 120ms) ease;
@@ -487,10 +510,4 @@ html[data-performance-no-blur] [data-transcript-preview] {
   .user-message-actions {
     transition: none;
   }
-}
-
-/* Model switch divider: its hairlines use the transcript inset border, like the handoff divider,
-   so they stay visible on the darker transcript ground where the pane border fades out. */
-[data-model-switch] {
-  --ui-pane-border: var(--transcript-inset-border);
 }

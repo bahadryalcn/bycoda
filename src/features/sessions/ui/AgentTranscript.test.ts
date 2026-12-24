@@ -155,11 +155,12 @@ describe("AgentTranscript collapsed work", () => {
       { id: "stopped", role: "user", text: "Do this", turnOutcome: "stopped" },
       { id: "reasoning", role: "reasoning", text: "Thinking…", streaming: false },
     ]);
-    expect(markup).toContain(">Stopped by you</p>");
+    expect(markup).toContain("data-stopped-turn");
+    expect(markup).toContain("Stopped by you");
     expect(markup).not.toContain("Thinking…");
   });
 
-  it("keeps the completed time beside actions when a turn has no BTW control", () => {
+  it("keeps the completed time in the receipt, before the actions", () => {
     const markup = render([
       {
         id: "user",
@@ -171,8 +172,9 @@ describe("AgentTranscript collapsed work", () => {
       { id: "answer", role: "assistant", text: "Done" },
     ]);
     expect(markup).toContain('aria-label="Worked for 2s"');
-    expect(markup).toContain("flex shrink-0 items-center gap-2");
-    expect(markup).not.toContain("ml-auto flex shrink-0 items-center gap-2");
+    const receipt = markup.slice(markup.indexOf("data-transcript-receipt"));
+    expect(receipt.indexOf("<time")).toBeGreaterThan(-1);
+    expect(receipt.indexOf("<time")).toBeLessThan(receipt.indexOf("data-transcript-actions-row"));
   });
 
   it("shows a /operator request without the command in its amber bubble", () => {
@@ -717,6 +719,8 @@ describe("AgentTranscript collapsed work", () => {
           value: {
             read: () => ({ disclosures: { "subagents:a1": false } }),
             setDisclosure: () => {},
+            onMove: () => () => {},
+            moved: () => {},
           } as never,
         },
         createElement(AgentTranscript, { blocks, busy: true }),
@@ -1004,10 +1008,7 @@ describe("AgentTranscript collapsed work", () => {
     expect(live).toContain("ping from #general");
   });
 
-  it("keeps a mid-turn message visible after the turn settles, folding only the work", () => {
-    // A message written between calls can be the reply to the user's prompt or
-    // a request of them ("don't touch the Mac for 5 minutes"): it must not hide
-    // behind the worked-for trail once the final answer lands.
+  it("folds a short progress note with the work once the turn settles, never while it runs", () => {
     const blocks: Block[] = [
       { id: "u1", role: "user", text: "Inspect LocalMedia.tsx" },
       tool("t0"),
@@ -1017,7 +1018,7 @@ describe("AgentTranscript collapsed work", () => {
     ];
     const settled = render(blocks, false);
     expect(settled).toContain("Final concise answer.");
-    expect(settled).toContain("Checking LocalMedia.tsx and Host handlers first.");
+    expect(settled).not.toContain("Checking LocalMedia.tsx and Host handlers first.");
     expect(settled).not.toContain("Inspect t1");
 
     const live = render(blocks, true);

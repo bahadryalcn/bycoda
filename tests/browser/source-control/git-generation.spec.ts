@@ -129,7 +129,7 @@ test("commit generation keeps model, effort and speed together beside the wand",
   await expect(panel).toBeVisible();
   const settings = panel.locator("[data-model-settings]");
   const accountMenu = panel.locator("[data-model-account-menu]");
-  const speed = settings.getByRole("button", { name: /^Fast: /u });
+  const speed = settings.getByRole("radiogroup", { name: "Speed", exact: true });
   await expect(speed).toBeVisible();
   await accountMenu.click();
   await panel.getByRole("radio", { name: /Work/ }).click();
@@ -144,12 +144,9 @@ test("commit generation keeps model, effort and speed together beside the wand",
   await expect(panel.getByRole("button", { name: "Provider settings" })).toHaveCount(0);
   await expect(settings.getByText(/Auto.compact|Context window|Advisor|Subagents/i)).toHaveCount(0);
   await settings.getByRole("radio", { name: "High", exact: true }).click();
-  await speed.click();
-  await page
-    .getByRole("listbox", { name: "Fast", exact: true })
-    .getByRole("option", { name: "Fast", exact: true })
-    .click();
-  await expect(speed).toHaveAccessibleName("Fast: Fast");
+  const fast = speed.getByRole("radio", { name: "Fast", exact: true });
+  await fast.click();
+  await expect(fast).toHaveAttribute("aria-checked", "true");
   await expect(draft).toHaveValue("Keep this commit draft");
   const evidence = "temp/verification/git-commit-controls";
   mkdirSync(evidence, { recursive: true });

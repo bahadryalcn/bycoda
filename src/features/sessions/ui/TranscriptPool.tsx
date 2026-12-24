@@ -36,10 +36,21 @@ type TranscriptCheckpoint = {
   read: () => TranscriptUiState;
   update: (patch: Partial<TranscriptUiState>) => void;
   setDisclosure: (key: string, value: boolean | null) => void;
+  /** Runs when the pool moves the mounted transcript, which makes the browser drop its offset. */
+  onMove: (listener: () => void) => () => void;
+  moved: () => void;
 };
 function createCheckpoint(): TranscriptCheckpoint {
   const state: TranscriptUiState = {};
+  const listeners = new Set<() => void>();
   return {
+    onMove: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    moved: () => {
+      for (const listener of listeners) listener();
+    },
     read: () => state,
     update: (patch) => {
       Object.assign(state, patch);
@@ -337,7 +348,11 @@ export class TranscriptPool {
     const mounted = visible || !!previous?.mounted || this.protectedIds.has(id);
     // Attach before the pane's passive effects run, so anything that looks
     // for the transcript in the pane already finds a revisited one.
-    if (container.parentElement !== host) host.appendChild(container);
+    if (container.parentElement !== host) {
+      host.appendChild(container);
+      // A chat that changes panes in one commit is never hidden in between, so no reveal follows.
+      checkpoint.moved();
+    }
     if (
       previous?.host === host &&
       previous.onMouseDown === onMouseDown &&

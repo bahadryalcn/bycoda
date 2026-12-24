@@ -69,7 +69,10 @@ test("shell counts stay compact and follow custom accents in both rail presentat
   page,
 }, testInfo) => {
   const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
+  // WebKit reports a layout that settles over two frames as a page error; the app ignores it too.
+  page.on("pageerror", (error) => {
+    if (!error.message.startsWith("ResizeObserver loop")) errors.push(error.message);
+  });
   for (const expanded of [false, true]) {
     for (const count of [1, 38, 120]) {
       await page.goto(

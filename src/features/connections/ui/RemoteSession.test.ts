@@ -2789,7 +2789,11 @@ it("keeps Host models selectable despite the desktop's local model settings", as
   await render();
   await openModels("Claude Code Sonnet");
   const options = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')];
-  expect(options.map((option) => option.textContent)).toEqual(["Sonnet", "Opus 4.6"]);
+  // A known model also shows its price after the name.
+  expect(options.map((option) => option.textContent?.replace(/\$.*$/, ""))).toEqual([
+    "Sonnet",
+    "Opus 4.6",
+  ]);
   await act(async () => options[1].click());
   await vi.waitFor(() =>
     expect(commands.at(-1)).toMatchObject({ type: "configure", model: hostOnly.id }),

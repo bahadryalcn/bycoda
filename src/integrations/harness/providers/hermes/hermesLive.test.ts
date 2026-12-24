@@ -339,6 +339,53 @@ describe("Hermes live ACP sequence", () => {
     await stopHermesSession("hermes-live-new");
   });
 
+  it("applies the chosen reasoning level and speed before the prompt", async () => {
+    const turn = sendHermesTurn({
+      sessionId: "hermes-live-effort",
+      cwd: "/repo",
+      model: "hermes:nous:hermes-4",
+      modelSettings: { effort: "xhigh", serviceTier: "fast" },
+      runtimeMode: "supervised",
+      text: "hello",
+      onEvent: () => undefined,
+    });
+    await initialize();
+    await waitFor(() => parse().some((message) => message.method === "session/new"), "session/new");
+    reply(parse().find((message) => message.method === "session/new")!.id, {
+      sessionId: "hermes-session-1",
+      models: { currentModelId: "nous:hermes-4" },
+      configOptions: [
+        {
+          id: "reasoning_effort",
+          category: "thought_level",
+          currentValue: "medium",
+          options: [{ value: "medium" }, { value: "xhigh" }],
+        },
+        {
+          id: "service_tier",
+          currentValue: "normal",
+          options: [{ value: "normal" }, { value: "fast" }],
+        },
+      ],
+    });
+    const configured = () =>
+      parse().filter((message) => message.method === "session/set_config_option");
+    for (const count of [1, 2]) {
+      await waitFor(() => configured().length === count, `config option ${count}`);
+      reply(configured()[count - 1]!.id, {});
+    }
+    for (const method of ["session/set_mode", "session/prompt"]) {
+      await waitFor(() => parse().some((message) => message.method === method), method);
+      reply(parse().find((message) => message.method === method)!.id, { stopReason: "end_turn" });
+    }
+    await turn;
+    expect(configured().map((message) => message.params)).toEqual([
+      { sessionId: "hermes-session-1", configId: "reasoning_effort", value: "xhigh" },
+      { sessionId: "hermes-session-1", configId: "service_tier", value: "fast" },
+    ]);
+    await stopHermesSession("hermes-live-effort");
+  });
+
   it("loads a bound Hermes session instead of creating a new one", async () => {
     bindHermesSession("hermes-live-load", "persisted-session", "/repo");
     const turn = sendHermesTurn({

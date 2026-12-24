@@ -431,12 +431,9 @@ describe("path relations", () => {
 
   it("strips file-URI leading slashes on Windows drive paths in displayPath", () => {
     expect(
-      displayPath(
-        "/G:/Projects/my_projects/monocode/SPEC.md",
-        "G:\\Projects\\my_projects\\monocode",
-      ),
+      displayPath("/G:/Projects/my_projects/bycoda/SPEC.md", "G:\\Projects\\my_projects\\bycoda"),
     ).toBe("SPEC.md");
-    expect(displayPath("/G:/other/SPEC.md", "G:\\Projects\\my_projects\\monocode")).toBe(
+    expect(displayPath("/G:/other/SPEC.md", "G:\\Projects\\my_projects\\bycoda")).toBe(
       "G:/other/SPEC.md",
     );
     expect(displayPath("remote://PC//G:/repo/README.md", "remote://PC/G:/repo")).toBe("README.md");

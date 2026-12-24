@@ -21,6 +21,12 @@ export type OffloadedSpawnOptions = {
   killTreeOnKill?: boolean;
   finishOnExit?: boolean;
   identity?: SpawnIdentity;
+  /**
+   * Adds a structured message channel to a Node child (`process.send` / `process.on("message")`).
+   * Such children live in a worker of their own: their large replies and the short commands of
+   * the serving worker must not wait for each other.
+   */
+  ipc?: boolean;
 };
 
 export type SpawnLikeChild = Pick<EventEmitter, "on" | "once"> & {
@@ -35,6 +41,14 @@ export type SpawnLikeChild = Pick<EventEmitter, "on" | "once"> & {
 export type OffloadedChild = SpawnLikeChild & {
   /** Settles after the worker has finished using the executable and its open descriptor. */
   readonly processSpawned: Promise<void>;
+  /** Until the worker reports the start. `pid` stays undefined when the start failed. */
+  readonly launching: boolean;
+  readonly pid: number | undefined;
+  /** With `ipc`. The callback reports whether the child's channel took the message. */
+  send(message: unknown, callback?: (error: Error | null) => void): void;
+  /** Whether this child keeps the calling thread alive. */
+  ref(): void;
+  unref(): void;
 };
 
 // One private channel per child. The serving Host embeds this in its existing command worker,
@@ -64,7 +78,9 @@ export const SPAWN_WORKER_SOURCE = `
       child = spawn(file, args, {
         cwd: options.cwd, env: options.env, shell: false,
         windowsHide: options.windowsHide ?? true, detached: options.detached ?? false,
-        stdio: [options.stdin ?? "pipe", options.stdout ?? "pipe", options.stderr === "ignore" ? "ignore" : "pipe"],
+        stdio: [options.stdin ?? "pipe", options.stdout ?? "pipe", options.stderr === "ignore" ? "ignore" : "pipe",
+          ...(options.ipc ? ["ipc"] : [])],
+        serialization: "advanced",
       });
     } catch (error) {
       port.postMessage({ type: "error", error: failure(error) });
@@ -72,7 +88,11 @@ export const SPAWN_WORKER_SOURCE = `
       port.close();
       return;
     }
-    port.postMessage({ type: "spawned" });
+    port.postMessage({ type: "spawned", pid: child.pid });
+    if (options.ipc) {
+      child.on("message", message => port.postMessage({ type: "message", message }));
+      child.once("disconnect", () => port.postMessage({ type: "disconnect" }));
+    }
     const kill = (signal = "SIGTERM", sync = false) => {
       if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
       if (process.platform === "win32" && options.killTreeOnKill) {
@@ -128,6 +148,11 @@ export const SPAWN_WORKER_SOURCE = `
     child.once("close", finish);
     port.on("message", message => {
       switch (message.type) {
+        case "send": {
+          const sent = error => port.postMessage({ type: "sent", error: error && failure(error) });
+          try { child.send(message.message, sent); } catch (error) { sent(error); }
+          break;
+        }
         case "write":
           child.stdin.write(message.bytes, error => port.postMessage({ type: "written", error: error && failure(error) }));
           break;
@@ -163,9 +188,10 @@ export function setSpawnWorker(getWorker?: () => Worker) {
   servingWorker = getWorker;
 }
 
-function processWorker() {
-  if (servingWorker) return servingWorker();
-  // Native build scripts and isolated tests run without the Host command pool.
+function processWorker(own?: boolean) {
+  if (servingWorker && !own) return servingWorker();
+  // Children with a message channel, native build scripts and isolated tests, which run
+  // without the Host command pool.
   if (standalone) return standalone;
   const worker = new Worker(SPAWN_WORKER_SOURCE, { eval: true, execArgv: [], env: SHARE_ENV });
   worker.on("error", () => {
@@ -194,7 +220,7 @@ export function spawnOffMainThread(
   args: readonly string[],
   options: OffloadedSpawnOptions = {},
 ): OffloadedChild {
-  const worker = processWorker();
+  const worker = processWorker(options.ipc);
   const { port1: port, port2 } = new MessageChannel();
   const cancelled = new Int32Array(new SharedArrayBuffer(4));
   let spawned!: () => void;
@@ -204,6 +230,8 @@ export function spawnOffMainThread(
   const child = new EventEmitter();
   let closed = false;
   let writeCallback: ((error?: Error | null) => void) | undefined;
+  // Replies keep the order of the messages.
+  const sendCallbacks: Array<((error: Error | null) => void) | undefined> = [];
   const stdin =
     options.stdin === "ignore"
       ? null
@@ -233,6 +261,18 @@ export function spawnOffMainThread(
     exitCode: null as number | null,
     signalCode: null as NodeJS.Signals | null,
     processSpawned,
+    launching: true as boolean,
+    pid: undefined as number | undefined,
+    send(message: unknown, callback?: (error: Error | null) => void) {
+      if (closed) {
+        callback?.(new Error("Child process is closed."));
+        return;
+      }
+      port.postMessage({ type: "send", message });
+      sendCallbacks.push(callback);
+    },
+    ref: () => port.ref(),
+    unref: () => port.unref(),
     kill(signal: NodeJS.Signals = "SIGTERM") {
       if (closed) return false;
       Atomics.store(cancelled, 0, 1);
@@ -243,11 +283,14 @@ export function spawnOffMainThread(
   const finish = (code: number | null, signal: NodeJS.Signals | null) => {
     if (closed) return;
     closed = true;
+    handle.launching = false;
     spawned();
     handle.exitCode = code;
     handle.signalCode = signal;
     writeCallback?.(new Error("Child process closed before write completed."));
     writeCallback = undefined;
+    for (const callback of sendCallbacks.splice(0))
+      callback?.(new Error("Child process closed before the message was sent."));
     stdin?.destroy();
     stdout?.end();
     stderr?.end();
@@ -258,9 +301,21 @@ export function spawnOffMainThread(
     const error = message.error && Object.assign(new Error(message.error.message), message.error);
     switch (message.type) {
       case "spawned":
+        handle.launching = false;
+        handle.pid = message.pid;
         spawned();
         break;
+      case "message":
+        child.emit("message", message.message);
+        break;
+      case "disconnect":
+        child.emit("disconnect");
+        break;
+      case "sent":
+        sendCallbacks.shift()?.(error ?? null);
+        break;
       case "error":
+        handle.launching = false;
         spawned();
         child.emit("error", error);
         break;
@@ -295,6 +350,8 @@ export function spawnOffMainThread(
     if (!closed) {
       spawned();
       child.emit("error", new Error("Host process worker exited"));
+      // The worker takes its children down with it; owners that wait for the exit must see one.
+      if (options.ipc) child.emit("exit", null, null);
       finish(null, null);
     }
   });

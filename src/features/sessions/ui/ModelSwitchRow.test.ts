@@ -37,7 +37,7 @@ const render = (meta: ModelSwitchMeta) =>
 const note = () => container.querySelector('[role="note"]')!;
 
 describe("ModelSwitchRow", () => {
-  it("is a divider with hairlines that reads as one sentence", () => {
+  it("is a quiet line without rules that reads as one sentence", () => {
     render({
       steps: [
         { harness: "claude", account: "work", model: "Opus 5.5", at: 1 },
@@ -47,7 +47,7 @@ describe("ModelSwitchRow", () => {
     expect(note().getAttribute("aria-label")).toBe(
       "Switched from Claude Code · work · Opus 5.5 to Codex · GPT-5.5. Summary goes with next message",
     );
-    expect(container.querySelectorAll("[data-orientation=horizontal]")).toHaveLength(2);
+    expect(container.querySelector("[data-orientation=horizontal]")).toBeNull();
     expect(container.querySelector("button, summary")).toBeNull();
   });
 

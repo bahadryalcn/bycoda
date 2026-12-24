@@ -8,6 +8,7 @@ import { applyProbedCatalog } from "../../core/catalogProbe";
 import { homeDir } from "../../../../platform/tauri/fs";
 import { defaultHarnessAccount } from "../../core/auth";
 import { PRODUCT_IDENTITY } from "../../../../shared/lib/productIdentity";
+import { effortLabel } from "../../../../shared/model/host-contracts/delegation";
 import {
   withAutoCompactSettings,
   type AgentModel,
@@ -34,17 +35,6 @@ export class CodexCatalogSignedOut extends Error {
     super("Codex CLI is not authenticated. Run `codex login` and try again.");
   }
 }
-
-const REASONING_LABELS: Record<string, string> = {
-  none: "None",
-  minimal: "Minimal",
-  low: "Low",
-  medium: "Medium",
-  high: "High",
-  xhigh: "Extra High",
-  max: "Max",
-  ultra: "Ultra",
-};
 
 let inflight: Promise<void> | null = null;
 
@@ -216,7 +206,7 @@ function parseModelSettings(rec: Record<string, unknown>): ModelSetting[] {
     if (typeof entry === "string") {
       effortOptions.push({
         value: entry,
-        label: REASONING_LABELS[entry] ?? entry,
+        label: effortLabel(entry),
       });
       continue;
     }
@@ -225,7 +215,7 @@ function parseModelSettings(rec: Record<string, unknown>): ModelSetting[] {
     if (!value) continue;
     effortOptions.push({
       value,
-      label: REASONING_LABELS[value] ?? stringField(row, "label") ?? value,
+      label: stringField(row, "label") ?? effortLabel(value),
     });
   }
   const defaultRaw = stringField(rec, "defaultReasoningEffort");

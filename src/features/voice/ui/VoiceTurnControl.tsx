@@ -67,6 +67,7 @@ export function VoiceTurnControl({
       {manual ? (
         <Button
           iconOnly
+          shape="pill"
           variant="secondary"
           label={t("Finish turn")}
           disabled={muted}
@@ -78,7 +79,9 @@ export function VoiceTurnControl({
       ) : null}
       <Button
         size="sm"
-        variant="secondary"
+        shape="pill"
+        variant="ghost"
+        textTone="secondary"
         aria-label={current}
         aria-haspopup="menu"
         expanded={Boolean(anchor)}

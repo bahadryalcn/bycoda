@@ -1,153 +1,346 @@
-/* Hallmark · scope: app · theme: bycoda existing system · signature: ordered reasoning scale */
-/* Critique: keep context and chosen value visible; selection and unavailable state differ. */
+/* One capsule for the levels, with the modes beside it. The visible capsule is a picture under
+   transparent radio buttons, so press, drag and keyboard share one place. */
 .scale {
+  --effort-size: var(--ui-control-height-lg);
+  --effort-mode-size: 3.75rem;
+  --effort-foot: 1.375rem;
+  --effort-radius: calc(var(--effort-size) * 0.32);
+  --effort-track: color-mix(in oklch, var(--color-content) 12%, transparent);
+  /* Effort warms up from calm to hot. The phone app keeps the same six stops in `effortStops`
+     (mobile/src/ui/tokens.ts). */
+  --effort-stop-0: var(--palette-hex94a3b8);
+  --effort-stop-1: var(--palette-hex14b8a6);
+  --effort-stop-2: var(--palette-hex3b82f6);
+  --effort-stop-3: var(--palette-hex8b5cf6);
+  --effort-stop-4: var(--palette-hexec4899);
+  --effort-stop-5: var(--palette-hexf97316);
+  --effort-ink: var(--palette-hexfff);
+  /* Modes work differently rather than deeper, so they show the whole range. */
+  --effort-mode-fill: linear-gradient(
+    115deg,
+    var(--effort-stop-1),
+    var(--effort-stop-2),
+    var(--effort-stop-3),
+    var(--effort-stop-4),
+    var(--effort-stop-5)
+  );
   inline-size: 100%;
   min-inline-size: 0;
 }
 .label {
   margin-block-end: var(--space-1);
 }
-.header {
+.head {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-1) var(--space-3);
+  min-block-size: var(--ui-control-height-xs);
   margin-block-end: var(--space-1);
 }
-/* The Automatic switch sits on the value's line; centre them so the track and text align. */
-.scale:has(> .header [role="switch"]) > .header {
-  align-items: center;
+.readout {
+  display: flex;
+  flex: 1 1 11rem;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-inline-size: 0;
 }
-.value {
-  margin-inline-start: auto;
-  text-align: end;
+.name {
+  flex-shrink: 0;
+  max-inline-size: 100%;
 }
-.bars {
+.about {
+  min-inline-size: 0;
+}
+
+.control {
+  position: relative;
+  touch-action: pan-y;
+  user-select: none;
+}
+.track {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  inline-size: calc(
+    100% - var(--effort-modes) * var(--effort-mode-size) - min(var(--effort-modes), 1) *
+      var(--space-2)
+  );
+  block-size: var(--effort-size);
+  border-radius: var(--effort-radius);
+  background: var(--effort-track);
+  transition:
+    --effort-from var(--motion-duration-reveal) var(--motion-ease-standard),
+    --effort-to var(--motion-duration-reveal) var(--motion-ease-standard);
+}
+.track[data-heat="0"] {
+  --effort-from: var(--effort-stop-0);
+  --effort-to: var(--effort-stop-0);
+}
+.track[data-heat="1"] {
+  --effort-from: var(--effort-stop-0);
+  --effort-to: var(--effort-stop-1);
+}
+.track[data-heat="2"] {
+  --effort-from: var(--effort-stop-1);
+  --effort-to: var(--effort-stop-2);
+}
+.track[data-heat="3"] {
+  --effort-from: var(--effort-stop-2);
+  --effort-to: var(--effort-stop-3);
+}
+.track[data-heat="4"] {
+  --effort-from: var(--effort-stop-3);
+  --effort-to: var(--effort-stop-4);
+}
+.track[data-heat="5"] {
+  --effort-from: var(--effort-stop-4);
+  --effort-to: var(--effort-stop-5);
+}
+.fill,
+.target {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  border-radius: inherit;
+  transition: inline-size var(--motion-duration-reveal) var(--motion-ease-standard);
+}
+.target {
+  inline-size: calc(100% * var(--effort-target));
+  background: var(--effort-track);
+}
+.fill {
+  inline-size: calc(100% * var(--effort-fill));
+  overflow: hidden;
+  background: linear-gradient(to right, var(--effort-from), var(--effort-to));
+}
+.fill:dir(rtl) {
+  background: linear-gradient(to left, var(--effort-from), var(--effort-to));
+}
+/* The grip stays whole when the capsule is dragged to its very start. */
+.track[data-heat] .fill {
+  min-inline-size: 1.125rem;
+}
+/* A chosen mode is not a place on the scale: the whole range glows faintly behind it. */
+.track[data-heat="mode"] .fill {
+  background: var(--effort-mode-fill);
+  opacity: 0.3;
+}
+.track[data-inherited] .fill {
+  opacity: 0.4;
+}
+.grip {
+  position: absolute;
+  inset-block: 28%;
+  inset-inline-end: 0.4375rem;
+  inline-size: 0.25rem;
+  border-radius: var(--ui-radius-xs);
+  background: var(--effort-ink);
+  transition: transform var(--motion-duration-standard) var(--motion-ease-standard);
+}
+.track[data-heat="mode"] .grip,
+.track:not([data-heat]) .grip {
+  display: none;
+}
+.control[data-dragging] .grip {
+  transform: scaleY(1.35);
+}
+/* Light runs through the fill while the control is in use, and rests otherwise. */
+.sheen {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  inline-size: 6rem;
+  opacity: 0;
+  background: linear-gradient(
+    100deg,
+    transparent,
+    color-mix(in srgb, var(--effort-ink) 42%, transparent),
+    transparent
+  );
+}
+.stops {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+.stops > span {
+  position: relative;
+  flex: 1 1 0;
+}
+.stops > span:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  inset-block: 34%;
+  inset-inline-end: -0.0625rem;
+  inline-size: 0.125rem;
+  background: color-mix(in oklch, var(--color-content) 26%, transparent);
+}
+.stops > span[data-edge]::after {
+  display: none;
+}
+.stops > span[data-under]::after {
+  background: color-mix(in srgb, var(--effort-ink) 45%, transparent);
+}
+.ends {
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline: 0;
   display: flex;
   align-items: flex-end;
-  gap: var(--space-1);
-  block-size: 3.25rem;
+  justify-content: space-between;
+  block-size: var(--effort-foot);
 }
-/* Keep every effort choice clickable when Automatic is on. In a settings row the
-   switch and end labels already give the scale its own header and footer. */
-@container settings-row (inline-size > 0px) {
-  .scale:has(> .header [role="switch"]) > .bars {
-    block-size: var(--ui-control-height);
-  }
-}
-button.bar {
-  flex: 1;
-  min-inline-size: 0;
-  min-block-size: 0;
-  block-size: 100%;
+
+.tiles {
+  position: relative;
   display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  align-items: center;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 0;
+  min-block-size: calc(var(--effort-size) + var(--effort-foot));
+  padding: 0;
+}
+/* The capsule and the mode icons show every state, so the buttons on top stay clear. */
+.scale .control .tiles :is(button.level, button.mode)[data-effort][role="radio"] {
+  min-block-size: 0;
   padding: 0;
   border: 0;
   background: none;
-  border-radius: var(--ui-radius-control) var(--ui-radius-control) 0 0;
+  box-shadow: none;
 }
-.fill {
-  display: block;
-  inline-size: 100%;
-  block-size: var(--effort-height);
-  border-radius: inherit;
-  background: var(--control-track);
-  transition: opacity 150ms ease;
+button.level {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  block-size: var(--effort-size);
+  border-radius: var(--effort-radius);
 }
-.bar[data-filled] > .fill {
-  background: var(--ui-effort-fill);
+button.mode {
+  flex: 0 0 var(--effort-mode-size);
+  inline-size: var(--effort-mode-size);
+  block-size: auto;
+  border-radius: var(--effort-radius);
+  color: var(--ui-text-secondary);
 }
-.bar[data-filled][data-ultra] > .fill {
-  background: var(--ui-effort-ultra-fill);
+button.level + button.mode {
+  margin-inline-start: var(--space-2);
 }
-/* An inherited level shows where the default lands without reading as a saved choice; while
-   Automatic is on every bar reads inactive yet stays choosable. */
-.bar[data-inherited] > .fill,
-.scale[data-automatic] .fill {
-  opacity: 0.5;
+button.mode[aria-checked="true"] {
+  color: var(--ui-text-primary);
 }
-button.bar[aria-checked="true"][data-button-selected] {
-  background: var(--ui-surface-selected);
+.modeFace {
+  display: grid;
+  justify-items: center;
+  grid-template-rows: var(--effort-size) var(--effort-foot);
+  inline-size: var(--effort-mode-size);
 }
-.bar:focus-visible {
+.modeIcon {
+  display: grid;
+  place-items: center;
+  inline-size: var(--effort-size);
+  block-size: var(--effort-size);
+  border-radius: var(--effort-radius);
+  color: var(--ui-text-primary);
+  background: var(--effort-track);
+}
+.modeName {
+  align-self: end;
+  max-inline-size: 100%;
+  font-weight: 400;
+}
+.mode[aria-checked="true"] .modeIcon {
+  color: var(--effort-ink);
+  background: var(--effort-mode-fill);
+}
+.mode[data-inherited] .modeIcon {
+  box-shadow: inset 0 0 0 var(--ui-focus-width) var(--effort-stop-3);
+}
+button.level:focus-visible,
+button.mode:focus-visible {
   outline: var(--ui-focus-width) solid var(--ui-focus-ring-color);
-  outline-offset: var(--ui-focus-offset);
+  outline-offset: calc(var(--ui-focus-width) * -1);
 }
-.bar:active > .fill {
-  opacity: 0.8;
-}
-.scale[data-disabled] .bar {
+.scale[data-disabled] .control {
   opacity: var(--ui-disabled-opacity);
 }
-.scale[data-disabled] .bar[data-filled] > .fill {
-  background: var(--ui-control-disabled-fg);
-}
-.ends {
-  display: flex;
-  justify-content: space-between;
-  padding-block-start: var(--space-1);
-}
+
 @media (hover: hover) and (pointer: fine) {
-  .bar:not(:disabled, [aria-checked="true"]):hover {
-    background: var(--ui-surface-hover);
+  .scale:not([data-disabled]) button.level {
+    cursor: grab;
   }
-  .scale[data-automatic] .bar:not(:disabled):hover > .fill {
-    opacity: 0.8;
+  .scale .control[data-dragging] button.level {
+    cursor: grabbing;
+  }
+  .mode:not(:disabled, [aria-checked="true"]):hover .modeIcon {
+    background: color-mix(in oklch, var(--color-content) 22%, transparent);
+  }
+}
+/* The fill stays under the pointer while it is dragged; its colour still blends. */
+.control[data-dragging] .fill {
+  transition: none;
+}
+@keyframes effort-sheen {
+  from {
+    transform: translateX(-6rem);
+  }
+  to {
+    transform: translateX(26rem);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .scale:not([data-disabled])
+    .control:is(:hover, [data-dragging], :has(:focus-visible))
+    .track:not([data-inherited])
+    .sheen {
+    opacity: 1;
+    animation: effort-sheen var(--motion-duration-scene) var(--motion-ease-linear) infinite;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .fill {
+  .track,
+  .fill,
+  .target,
+  .grip {
     transition: none;
   }
 }
 
-/* Forced colors replace the gradient/track fills and the selected tile background, so
-   every bar would disappear. Redraw them with system colours: an outlined bar is an
-   unfilled level, a Highlight bar a filled one, an outlined Highlight bar an inherited
-   level, and the chosen tile gets a Highlight frame;
-   other tiles reserve the same frame width in Canvas, so nothing shifts. Disabled bars
-   and the chosen frame use GrayText. */
+/* Forced colors drop the gradients, so the capsule is redrawn with system colours. */
 @media (forced-colors: active) {
-  button.bar {
-    border: var(--ui-focus-width) solid Canvas;
-  }
-  button.bar[aria-checked="true"] {
-    border-color: Highlight;
-  }
-  .fill {
+  .track,
+  .modeIcon {
     forced-color-adjust: none;
-    box-sizing: border-box;
     border: 1px solid CanvasText;
     background: Canvas;
   }
-  .bar[data-filled] > .fill,
-  .bar[data-filled][data-ultra] > .fill {
-    border-color: Highlight;
+  .modeIcon {
+    color: CanvasText;
+  }
+  .fill,
+  .fill:dir(rtl) {
     background: Highlight;
   }
-  .bar[data-filled][data-inherited] > .fill {
-    opacity: 1;
-    background: Canvas;
+  .track[data-heat="mode"] .fill,
+  .sheen {
+    display: none;
   }
-  .scale[data-automatic] .fill {
-    opacity: 1;
+  .grip {
+    background: HighlightText;
   }
-  .scale[data-disabled] .bar {
-    opacity: 1;
+  .stops > span:not(:last-child)::after {
+    background: CanvasText;
   }
-  .scale[data-disabled] .bar[aria-checked="true"] {
-    border-color: GrayText;
+  .ends {
+    color: CanvasText;
   }
-  .scale[data-disabled] .fill,
-  .scale[data-disabled] .bar[data-filled] > .fill {
-    border-color: GrayText;
-    background: Canvas;
+  .mode[aria-checked="true"] .modeIcon {
+    border-color: Highlight;
+    color: HighlightText;
+    background: Highlight;
   }
-  .scale[data-disabled] .bar[data-filled] > .fill {
-    background: GrayText;
+  button.level[aria-checked="true"] {
+    outline: var(--ui-focus-width) solid Highlight;
+    outline-offset: calc(var(--ui-focus-width) * -1);
   }
 }

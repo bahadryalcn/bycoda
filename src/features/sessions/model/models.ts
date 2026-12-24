@@ -1161,6 +1161,22 @@ export function saveLastModelChoice(harness: HarnessId, model: string) {
   }
 }
 
+/** Ids of the recently used models, newest first, whether or not they are still offered. */
+export function loadRecentModelIds(): string[] {
+  try {
+    const parsed: unknown = JSON.parse(
+      modelPreferenceStorage()?.getItem(RECENT_MODELS_KEY) ?? "[]",
+    );
+    if (!Array.isArray(parsed)) return [];
+    return parsed.flatMap((item: Partial<LastModelChoice> | null) =>
+      typeof item?.model === "string" ? [item.model] : [],
+    );
+  } catch (error) {
+    console.warn("Model preferences storage failed", error);
+    return [];
+  }
+}
+
 export function loadRecentModelChoices(): LastModelChoice[] {
   try {
     const raw = modelPreferenceStorage()?.getItem(RECENT_MODELS_KEY);

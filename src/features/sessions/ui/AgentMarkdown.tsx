@@ -800,8 +800,9 @@ function MarkdownCode({ children, className, node, onContextMenu, ...props }: Ma
     return <MermaidBlock code={textContent(children)} incomplete={incomplete} />;
   }
   const iconName = fence.fileName ?? (fence.language ? fileNameForLanguage(fence.language) : "");
-  const lineNumbers = !/\bnoLineNumbers\b/.test(meta);
   const code = textContent(children);
+  const lineNumbers =
+    !/\bnoLineNumbers\b/.test(meta) && countCodeLines(code) > COMPACT_CODE_LINE_LIMIT;
   if (!incomplete && !fence.filePath && /^html?$/i.test(fence.language) && code.trim()) {
     return (
       <HtmlFence
@@ -840,7 +841,7 @@ function MarkdownCode({ children, className, node, onContextMenu, ...props }: Ma
   const isPlaintextFallback = PLAINTEXT_FENCE_LANGUAGES.has(fence.language.toLowerCase());
 
   return (
-    <MarkdownCodeShell code={code} language={fence.language}>
+    <MarkdownCodeShell code={code} language={fence.language} compactable={!fence.filePath}>
       {iconName ? (
         <span className="markdown-code-icon" aria-hidden="true">
           <FileTypeIcon name={iconName} isDir={false} />
@@ -865,6 +866,8 @@ function MarkdownCode({ children, className, node, onContextMenu, ...props }: Ma
   );
 }
 
+/** Up to this many lines a block shows neither line numbers nor a header row. */
+const COMPACT_CODE_LINE_LIMIT = 3;
 const RESIZABLE_CODE_LINE_LIMIT = 10;
 const LONG_CODE_LINE_LIMIT = 28;
 
@@ -881,10 +884,13 @@ function countCodeLines(code: string): number {
 function MarkdownCodeShell({
   code,
   language,
+  compactable = false,
   children,
 }: {
   code: string;
   language: string;
+  /** A short block may drop its header row; one that names a file keeps it. */
+  compactable?: boolean;
   children: ReactNode;
 }) {
   const t = useT();
@@ -895,6 +901,7 @@ function MarkdownCodeShell({
   const isLong = totalLines > LONG_CODE_LINE_LIMIT;
   const clamped = !collapsed && isLong && !expanded;
   const resizable = !collapsed && !clamped && totalLines > RESIZABLE_CODE_LINE_LIMIT;
+  const compact = compactable && !collapsed && totalLines <= COMPACT_CODE_LINE_LIMIT;
   const label = collapsed ? t("Expand code block") : t("Collapse code block");
   // Only a collapsed block shows its summary; a streaming one would otherwise
   // split every line on every frame for nothing.
@@ -910,6 +917,7 @@ function MarkdownCodeShell({
       className="markdown-code-shell markdown-code-resizable"
       data-collapsed={collapsed}
       data-clamped={clamped ? "true" : undefined}
+      data-compact={compact ? "" : undefined}
       data-resizable={resizable ? "true" : undefined}
       data-code-identity={codeSourceFingerprint(language, code)}
       dir="ltr"
@@ -982,6 +990,7 @@ function MarkdownCodeShell({
           </span>
         </Button>
       ) : null}
+      {compact && language ? <span className="markdown-code-language">{language}</span> : null}
       <div id={contentId}>{children}</div>
       {!collapsed && isLong ? (
         <div className="markdown-code-expand-bar">

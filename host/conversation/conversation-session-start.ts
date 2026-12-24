@@ -7,7 +7,9 @@ import {
   type SessionMessageAuthor,
 } from "../../src/features/sessions/model/session";
 import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
-import { STARTED_BY_KEY } from "../../src/shared/model/host-contracts/delegation";
+import { EFFORT_LEVELS, STARTED_BY_KEY } from "../../src/shared/model/host-contracts/delegation";
+import type { FolderPlacement } from "../sessions/session-folder-placement";
+import type { HostStore } from "../store";
 import {
   SessionProviderSchema,
   SessionRuntimeModeSchema,
@@ -16,6 +18,10 @@ import { ownSettings } from "../sessions/session-owner";
 
 const schema = z.strictObject({
   requestId: z.string().min(1).max(200),
+  title: z.string().trim().min(1).max(120).optional(),
+  folder: z.string().trim().min(1).max(80).optional(),
+  notifyOnCompletion: z.boolean().optional(),
+  effort: z.enum(EFFORT_LEVELS).optional(),
   projectId: z.string().min(1).max(300).optional(),
   prompt: z
     .string()
@@ -36,7 +42,7 @@ export const isSessionStartTool = (action: string): action is SessionStartTool =
   Object.hasOwn(SESSION_START_TOOLS, action);
 export const describeSessionStartTool = (action: string): string | undefined =>
   action === "sessions.start"
-    ? "Start a new conversation and send prompt as its first message. It runs under its project's workspace policy. Omit projectId to use this project, or choose one from sessions.projects.list. It starts with no transcript, so write a complete brief. Without model it uses this conversation's provider and model; model (with harness for another provider) picks one listed by providers.status, and optional providerAccountId selects a registered account for that harness. runtimeMode may lower its access. Use sessions.read for progress or sessions.message to follow up. Keep requestId when retrying."
+    ? "Start a conversation with a complete brief. Optional title, folder, effort and projectId (sessions.projects.list). Inherits model and access unless you choose an enabled model, harness, providerAccountId or lower runtimeMode. Set notifyOnCompletion and end your turn for one report, or use sessions.wait, never both. Do not poll sessions.read. Reuse requestId on retry."
     : undefined;
 
 type CreateCommand = {
@@ -70,11 +76,67 @@ export type SessionStartPorts = {
     providerAccountId?: string,
   ): Promise<string | undefined>;
   /** Creates the conversation and sends its first message as one accepted command. */
-  create(command: CreateCommand, author: SessionMessageAuthor): Promise<{ sessionId: string }>;
+  effortSetting?(
+    harness: CreateCommand["harness"],
+    model: string,
+    effort: string,
+  ): Promise<string | undefined>;
+  place?(sessionId: string, folder: string, requestId: string): Promise<FolderPlacement>;
+  create(
+    command: CreateCommand,
+    author: SessionMessageAuthor,
+    start: ConversationStart,
+  ): Promise<{ sessionId: string }>;
   link(sessionId: string): Promise<string | undefined>;
 };
 
+export type ConversationStart = Pick<
+  z.infer<typeof schema>,
+  "title" | "folder" | "effort" | "notifyOnCompletion"
+> & { starter: string };
 const rank = (mode: unknown) => RUNTIME_MODES.indexOf(mode as RuntimeMode);
+
+const placements = new WeakMap<HostStore, Map<string, Promise<FolderPlacement>>>();
+
+/** Share concurrent retries. The desktop call must run outside the database scope. */
+export async function placeStartedSession(
+  store: HostStore,
+  id: string,
+  folder: string,
+  place: () => Promise<FolderPlacement>,
+) {
+  const active = placements.get(store) ?? new Map<string, Promise<FolderPlacement>>();
+  placements.set(store, active);
+  const running = active.get(id);
+  if (running) return running;
+  const result = (async () => {
+    await store.db.exec(
+      "CREATE TABLE IF NOT EXISTS session_folder_results (session_id TEXT PRIMARY KEY, result TEXT NOT NULL)",
+    );
+    const row = await store.db
+      .prepare("SELECT result FROM session_folder_results WHERE session_id=?")
+      .get(id);
+    if (row) return JSON.parse(String(row.result)) as FolderPlacement;
+    let value: FolderPlacement;
+    try {
+      value = await place();
+    } catch {
+      value = { placed: false, folder, reason: "Folder placement failed." };
+    }
+    // A failure is not kept: a retried start may find the desktop reachable again.
+    if (value.placed)
+      await store.db
+        .prepare("INSERT INTO session_folder_results VALUES (?, ?)")
+        .run(id, JSON.stringify(value));
+    return value;
+  })();
+  active.set(id, result);
+  try {
+    return await result;
+  } finally {
+    active.delete(id);
+  }
+}
 
 /**
  * A coding session starts another conversation without asking the owner (owner decision
@@ -117,6 +179,9 @@ export async function startSession(
     throw new Error("Name the model to use on another provider.");
   const model = input.model ?? session.model;
   const own = harness === session.harness && model === session.model;
+  const { title, effort, folder, notifyOnCompletion } = input;
+  const key = effort && (await ports.effortSetting?.(harness, model, effort));
+  if (effort && !key) throw new Error("This model does not offer the requested effort.");
   if (!own && !(await ports.offered(harness, model)))
     throw new Error(
       "That model is not one the owner enabled. Read providers.status for the enabled ones.",
@@ -155,6 +220,7 @@ export async function startSession(
       // Effort and the like are per model: another model starts with its defaults.
       modelSettings: {
         ...(own ? ownSettings(session.modelSettings) : {}),
+        ...(key && effort ? { [key]: effort } : {}),
         [STARTED_BY_KEY]: principal.sessionId,
       },
       runtimeMode,
@@ -167,8 +233,20 @@ export async function startSession(
       reason: "kickoff",
       operationId: input.requestId,
     },
+    { starter: principal.sessionId, title, effort, folder, notifyOnCompletion },
   );
+  let placement: FolderPlacement | undefined;
+  if (folder) {
+    try {
+      if (!ports.place) throw new Error("Folder placement unavailable.");
+      placement = await ports.place(created.sessionId, folder, commandId);
+    } catch {
+      placement = { placed: false, folder, reason: "Folder placement failed." };
+    }
+  }
   return {
+    ...(placement ? { folder: placement } : {}),
+    ...(notifyOnCompletion ? { notifyOnCompletion: true as const } : {}),
     delivery: "started" as const,
     sessionId: created.sessionId,
     link: await ports.link(created.sessionId),

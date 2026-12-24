@@ -32,6 +32,14 @@ it("says why tools are missing and recognizes a server a search names", () => {
   expect(withheldConnections([wiki], "github issues")).toEqual({});
   expect(unknownToolMessage([wiki], wiki.name)).toContain("does not declare 3 of its tools");
   expect(unknownToolMessage([wiki], "other")).toContain("byfuse({})");
+  const names = ["bycoda-huggingface-1c63d66c15fb", "bycoda-aws-01e0fd0b3df7"];
+  const listed = names.map((name) => ({ name }));
+  // A short name, and the name the same server has in another project.
+  for (const server of ["huggingface", "bycoda-huggingface-a431e811a096"])
+    expect(unknownToolMessage(listed, server)).toContain(`Did you mean "${names[0]}"?`);
+  // The server is right, so only the tool is unknown.
+  expect(unknownToolMessage(listed, names[0])).not.toContain("Did you mean");
+  expect(unknownToolMessage(listed, "stripe")).not.toContain("Did you mean");
   expect(namesConnection("Hugging Face models", "bycoda-huggingface-e43bc469ddde")).toBe(true);
   expect(namesConnection("laws and regions", "bycoda-aws-05bc5a397fa3")).toBe(false);
 });

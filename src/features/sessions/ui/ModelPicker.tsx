@@ -28,6 +28,7 @@ import {
   getPickerVisibilitySnapshot,
   loadFavoriteModels,
   loadRecentModelChoices,
+  loadRecentModelIds,
   saveFavoriteModels,
   subscribeModels,
   subscribePickerVisibility,
@@ -45,6 +46,7 @@ import {
 import { useModelSource } from "./modelSource";
 import {
   visibleModelsAtSnapshot,
+  olderLast,
   modelAccountIdentityIn,
   menuSettingsAtRevision,
   modelEnabledAtRevision,
@@ -304,6 +306,10 @@ export function ModelPicker({
   const accountListOpenRef = useRef(false);
   const [query, setQuery] = useState("");
   const [favorites, setFavorites] = useState(loadFavoriteModels);
+  // Read once per open, so a pick does not reorder the list under the pointer.
+  const [recents, setRecents] = useState<string[]>([]);
+  // Superseded models stay folded until the owner opens them, unless one of them is in use.
+  const [olderToggled, setOlderToggled] = useState<Partial<Record<ModelPickerTab, boolean>>>({});
   const favoritesRef = useRef(favorites);
   useLayoutEffect(() => {
     favoritesRef.current = favorites;
@@ -633,13 +639,15 @@ export function ModelPicker({
   }, [recentMenu, pickerHarnesses, source, catalogVersion]);
   const recentOpen = recentMenu != null && recentModels.length > 0;
 
-  const visibleModels = useMemo(
+  const searching = query.trim().length > 0;
+  const listedModels = useMemo(
     () =>
       visibleModelsAtSnapshot(
         {
           source,
           tab: visibleTab,
           favorites,
+          recents,
           harnesses: pickerHarnesses,
           query,
           hideSettings,
@@ -654,6 +662,7 @@ export function ModelPicker({
       source,
       catalogVersion,
       favorites,
+      recents,
       pickerHarnesses,
       query,
       visibleTab,
@@ -671,10 +680,24 @@ export function ModelPicker({
   const markedChoiceKey = inheritSelected
     ? ""
     : hideSettings ||
-        (visibleTab === "favorites" &&
-          visibleModels.some((item) => modelChoiceKey(item) === currentChoiceKey))
+        ((visibleTab === "favorites" || searching) &&
+          listedModels.some((item) => modelChoiceKey(item) === currentChoiceKey))
       ? currentChoiceKey
       : modelChoiceKey({ ...current, accountId: undefined });
+  const folding =
+    hideSettings || searching || visibleTab === "favorites" ? undefined : olderLast(listedModels);
+  const olderCount = folding ? folding.models.length - folding.olderFrom : 0;
+  const olderOpen =
+    folding !== undefined &&
+    (olderToggled[visibleTab] ??
+      folding.models
+        .slice(folding.olderFrom)
+        .some((item) => modelChoiceKey(item) === markedChoiceKey));
+  const visibleModels = !folding
+    ? listedModels
+    : olderOpen
+      ? folding.models
+      : folding.models.slice(0, folding.olderFrom);
   const currentModelIndex = visibleModels.findIndex(
     (item) => modelChoiceKey(item) === markedChoiceKey,
   );
@@ -721,6 +744,8 @@ export function ModelPicker({
     setQuery("");
     setActiveModelKey(null);
     setFavorites(loadFavoriteModels());
+    setRecents(loadRecentModelIds());
+    setOlderToggled({});
     setSendGuardActive(Boolean(options?.sendGuard));
     setInitialSettingsTab(options?.settingsTab);
   };
@@ -913,10 +938,10 @@ export function ModelPicker({
 
   // Choosing an account on the current provider switches the current model to it; on another
   // provider it waits for the model picked there. Scoped settings can pin the current default.
-  const selectAccount = (id: string) => {
-    if (visibleTab === "favorites" || limitReason(visibleTab, id)) return;
-    setTabAccounts((previous) => ({ ...previous, [visibleTab]: id }));
-    if (visibleTab === current.harness && settingsEnabled && id !== currentAccountId)
+  const selectAccount = (target: HarnessId, id: string) => {
+    if (limitReason(target, id)) return;
+    setTabAccounts((previous) => ({ ...previous, [target]: id }));
+    if (target === current.harness && settingsEnabled && id !== currentAccountId)
       onChange(current.harness, current.id, id);
   };
 
@@ -1220,6 +1245,17 @@ export function ModelPicker({
             railLimitReasons,
             onToggleFavorite: toggleFavorite,
             railAccounts,
+            showFacts: true,
+            older:
+              folding && olderCount > 0
+                ? {
+                    count: olderCount,
+                    from: folding.olderFrom,
+                    open: olderOpen,
+                    onToggle: () =>
+                      setOlderToggled((previous) => ({ ...previous, [visibleTab]: !olderOpen })),
+                  }
+                : undefined,
           }}
 
           // Inherit resets model authority; it is a separate action above the value list.
@@ -1254,6 +1290,7 @@ export function ModelPicker({
           }
           accountHarness={accountChoices && visibleTab !== "favorites" ? visibleTab : undefined}
           accountId={browsedAccountId}
+          currentAccountId={accountChoices ? currentAccountId : undefined}
           accountUsage={accountUsage}
           accountListOpen={accountListOpen}
           onAccountListOpen={setAccountListOpen}
@@ -1435,7 +1472,7 @@ function SelectPill({
   return (
     <>
       {[setting, ...(additionalSettings ?? [])]
-        .map((item) => (item.kind === "toggle" ? item : runSetting(item)))
+        .map((item) => runSetting(item))
         .map((item) => (
           <SearchableSelect
             hideLabel

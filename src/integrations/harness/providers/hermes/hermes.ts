@@ -65,9 +65,12 @@ import {
   hermesAuthHelp,
   hermesBackgroundDispatch,
   hermesCurrentModelId,
+  hermesEffort,
   hermesModeId,
   hermesPromptBlocks,
   hermesSessionId,
+  hermesTier,
+  hermesTierOption,
   hermesStderrAuthError,
   hermesStartupError,
   type HermesBackgroundDispatch,
@@ -124,6 +127,12 @@ type Live = {
   cwd: string;
   modelId: string;
   modeId: string;
+  /** Reasoning level in force; empty when unknown, e.g. after a model switch. */
+  effort: string;
+  /** The session's reasoning selector, when this Hermes version has one. */
+  effortControl: ReturnType<typeof hermesEffort>;
+  /** Service tier in force; a session that offers none runs at the standard one. */
+  tier: string;
   muteUpdates: boolean;
   cancelled: boolean;
   exitError?: Error;
@@ -208,6 +217,8 @@ export async function sendHermesTurn(input: SendTurnInput): Promise<void> {
         live.muteUpdates = false;
         try {
           await applyModelSelection(live, input, acp);
+          if (!live.cancelled) await applyEffort(live, input, acp);
+          if (!live.cancelled) await applyTier(live, input, acp);
           if (!live.cancelled) await applyRuntimeMode(live, input.runtimeMode, live.planning, acp);
           if (!live.cancelled) await prompt(live, input, acp);
         } catch (error) {
@@ -541,6 +552,7 @@ async function ensureStartedLive(input: HarnessSessionInput): Promise<Live> {
 
     if (startingByThread.get(input.sessionId) !== startup)
       throw new Error("Provider startup cancelled");
+    const effortControl = hermesEffort(setup);
     const live: Live = {
       operation: input.operationContext?.operation,
       handle,
@@ -551,6 +563,9 @@ async function ensureStartedLive(input: HarnessSessionInput): Promise<Live> {
       cwd: input.cwd,
       modelId: hermesCurrentModelId(setup) ?? "",
       modeId: "",
+      effort: effortControl?.setting.value ?? "",
+      effortControl,
+      tier: hermesTier(setup)?.value ?? "default",
       muteUpdates: didLoad,
       cancelled: false,
       runtimeMode: input.runtimeMode,
@@ -589,11 +604,58 @@ async function applyModelSelection(
       CONTROL_TIMEOUT_MS,
     );
     live.modelId = modelId;
+    live.effort = "";
   } catch (error) {
     if (!(error instanceof JsonRpcResponseError)) throw error;
     live.onEvent({
       type: "status",
       text: t("Hermes could not apply the selected model; continuing with its current setting."),
+    });
+  }
+}
+
+async function applyEffort(
+  live: Live,
+  input: HarnessSessionInput,
+  acp: AcpWriterView,
+): Promise<void> {
+  const effort = input.modelSettings?.effort;
+  const control = live.effortControl;
+  if (!effort || !control || effort === live.effort) return;
+  if (!control.setting.options.some((option) => option.value === effort)) return;
+  try {
+    await acp.request(
+      "session/set_config_option",
+      { sessionId: live.acpSessionId, configId: control.configId, value: effort },
+      CONTROL_TIMEOUT_MS,
+    );
+    live.effort = effort;
+  } catch (error) {
+    if (!(error instanceof JsonRpcResponseError)) throw error;
+    live.onEvent({
+      type: "status",
+      text: t(
+        "Hermes could not apply the selected reasoning; continuing with its current setting.",
+      ),
+    });
+  }
+}
+
+async function applyTier(live: Live, input: HarnessSessionInput, acp: AcpWriterView) {
+  const tier = input.modelSettings?.serviceTier;
+  if (!tier || tier === live.tier) return;
+  try {
+    await acp.request(
+      "session/set_config_option",
+      { sessionId: live.acpSessionId, ...hermesTierOption(tier) },
+      CONTROL_TIMEOUT_MS,
+    );
+    live.tier = tier;
+  } catch (error) {
+    if (!(error instanceof JsonRpcResponseError)) throw error;
+    live.onEvent({
+      type: "status",
+      text: t("Hermes could not apply the selected speed; continuing with its current setting."),
     });
   }
 }

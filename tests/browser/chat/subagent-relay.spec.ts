@@ -122,7 +122,7 @@ for (const theme of ["light", "dark"])
       ).toHaveCount(10);
       await expect(
         page.getByTestId("retained-cards").getByText("Running", { exact: true }),
-      ).toHaveCount(0);
+      ).toHaveCount(10);
       await expect(
         page.getByTestId("retained-cards").getByText("Interrupted", { exact: true }),
       ).toHaveCount(0);
@@ -815,7 +815,7 @@ for (const theme of ["light", "dark"])
           if (count === "1") {
             // A lone run is one step row: its mark on the prose edge, one line tall, no frame.
             const mark = await list
-              .locator("[data-subagent-provider] > :first-child")
+              .locator("[data-subagent-state] > :first-child")
               .evaluate((node) => Math.round(node.getBoundingClientRect().left));
             const prose = await page
               .getByText("The runs are underway", { exact: false })

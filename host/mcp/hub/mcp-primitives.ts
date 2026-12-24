@@ -47,6 +47,25 @@ export function untrustedRepoServerMessage(serverName: string): string {
   return `Repository MCP server "${serverName}" comes from a project configuration file and requires owner import in Bycoda Settings > MCP (or an interactive Bycoda session) before read-only access.`;
 }
 
+/** The part of a server name a person would say: `bycoda-huggingface-1a2b3c4d5e6f` is `huggingface`. */
+export const serverNameCore = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/^bycoda-/, "")
+    .replace(/-[0-9a-f]{12}$/, "")
+    .replace(/[^a-z0-9]/g, "");
+
+/**
+ * Names the server a caller meant by a short name or by its name in another project. A suggestion
+ * only: resolving it silently could call a server the caller did not choose.
+ */
+export function similarServerHint(names: readonly string[], server: string): string {
+  const core = serverNameCore(server);
+  if (!core || names.includes(server)) return "";
+  const similar = names.filter((name) => serverNameCore(name) === core).slice(0, 3);
+  return similar.length ? ` Did you mean ${similar.map((name) => `"${name}"`).join(" or ")}?` : "";
+}
+
 export function summarizePeekPrimitives(
   peek: Pick<HubPeek, "resources" | "resourceTemplates" | "prompts"> | undefined,
 ): McpServerPrimitivesSummary {

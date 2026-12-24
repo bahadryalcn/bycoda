@@ -1,4 +1,5 @@
 import { withRoomPrivacyMutation } from "../../group-lock/public/roomPrivacy";
+import { refreshLocalHostSessions } from "../../connections/public/localHost";
 import {
   getSession,
   listSessionsByProject,
@@ -133,6 +134,8 @@ export type ProjectOrganizationStatus = {
 type Change = Record<string, unknown> & { kind: string };
 type Deps = {
   sessions: (cwd: string) => Promise<SessionSummary[]>;
+  /** Re-reads the Host's conversation list, which names a conversation created a moment ago. */
+  refreshSessions: () => Promise<void>;
   renameSession: (sessionId: string, title: string, cwd: string) => Promise<void>;
   pinSession: (sessionId: string, pinned: boolean, cwd: string) => Promise<void>;
   hash: (value: string) => Promise<string>;
@@ -140,6 +143,7 @@ type Deps = {
 };
 const defaults: Deps = {
   sessions: listSessionsByProject,
+  refreshSessions: refreshLocalHostSessions,
   renameSession: async (sessionId, title, cwd) => {
     const session = await getSession(sessionId);
     if (!session || pathKey(session.cwd) !== pathKey(cwd))
@@ -191,6 +195,12 @@ const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
 const id = (value: unknown): value is string =>
   typeof value === "string" && value.length > 0 && value.length <= 200 && !/[\0\r\n]/.test(value);
+/** Conversations one change, or the changes of one batch, name. Validated later, per change. */
+const namedSessions = (change: Record<string, unknown>): string[] =>
+  [change, ...(Array.isArray(change.changes) ? change.changes.filter(record) : [])].flatMap(
+    (step) =>
+      [step.sessionId, ...(Array.isArray(step.sessionIds) ? step.sessionIds : [])].filter(id),
+  );
 const name = (value: unknown, empty = false): string => {
   if (
     typeof value !== "string" ||
@@ -939,11 +949,18 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
     };
     receipts.set(input.operationId, receipt);
     try {
-      const initial = await capture(context);
+      const change = input.change as Change;
+      let initial = await capture(context);
+      // A conversation the Host created a moment ago may not be listed here yet. The first refresh
+      // can join one that began before it existed; the second cannot.
+      for (let refresh = 0; refresh < 2; refresh++) {
+        if (namedSessions(change).every((sessionId) => initial.ownIds.has(sessionId))) break;
+        await deps.refreshSessions().catch(() => undefined);
+        initial = await capture(context);
+      }
       if (initial.snapshot.revision !== input.expectedRevision)
         throw new Error("Desktop organization changed; review it again");
       const initialPrivacy = initial.privacy;
-      const change = input.change as Change;
       const makeAssertCurrent = (stepCurrent: Captured) => async () => {
         if (context.authorize && !(await context.authorize()))
           throw new Error("Organization authority revoked");

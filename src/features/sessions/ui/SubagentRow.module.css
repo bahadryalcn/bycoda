@@ -26,10 +26,6 @@
   max-inline-size: 55%;
 }
 
-.content[data-layout="list"] .meta {
-  max-inline-size: 42%;
-}
-
 .mark {
   grid-area: mark;
   position: relative;
@@ -198,9 +194,24 @@
   padding: 0;
 }
 
+/* State mark, name, provider and model, state word, then time and steps. */
 .content[data-layout="list"] {
-  grid-template-columns: 1rem minmax(0, 1fr) 7.5rem 12.75rem;
-  grid-template-areas: "mark identity state meta";
+  grid-template-columns: 1rem minmax(0, 1fr) 6rem 11.5rem;
+  grid-template-areas: "lead identity state meta";
+}
+
+.content[data-layout="list"] .identity {
+  display: grid;
+  grid-template-columns: minmax(0, 13fr) minmax(0, 10fr);
+  align-items: center;
+}
+
+.content[data-layout="list"] .meta {
+  align-items: center;
+}
+
+.content[data-layout="list"] .mark {
+  flex: none;
 }
 
 @container subagent-list (inline-size >= 30rem) {
@@ -211,6 +222,14 @@
 
 .statusParts {
   display: contents;
+}
+
+.listMark {
+  grid-area: lead;
+  display: flex;
+  min-block-size: 1lh;
+  align-items: center;
+  justify-content: center;
 }
 
 .listState {
@@ -230,57 +249,27 @@
   inline-size: var(--ui-control-height-sm);
 }
 
-/* Below about 576px of list width the columns tighten and the detail moves under the name. */
+/* Too narrow for the name and its model side by side: the model goes under the name. */
 @container subagent-list (inline-size < 36rem) {
   .content[data-layout="list"] {
-    grid-template-columns: 1rem minmax(0, 1fr) 7.75rem 9.5rem;
-  }
-
-  /* Too narrow for the name and its detail side by side: the detail goes under the name. */
-  .content[data-layout="list"] .identity {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0;
-  }
-
-  .content[data-layout="list"] .meta {
-    max-inline-size: none;
-  }
-}
-
-/* Narrow panes put the name and model across the full row and stack state, elapsed time and
-   step count onto a second line below, so similar task names stay distinguishable. */
-@container subagent-list (inline-size < 30rem) {
-  .content[data-layout="list"] {
-    grid-template-columns: 1rem minmax(0, 1fr);
-    grid-template-areas:
-      "mark identity"
-      ". status";
-    align-items: start;
-    row-gap: var(--space-1);
+    grid-template-columns: 1rem minmax(0, 1fr) 6rem 9.5rem;
     padding-block: var(--space-1);
   }
 
-  .content[data-layout="list"] .mark {
-    margin-block-start: calc((1lh - 1rem) / 2);
+  .content[data-layout="list"] .identity {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
   }
+}
 
-  .content[data-layout="list"] .statusParts {
-    grid-area: status;
-    display: flex;
-    min-inline-size: 0;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    column-gap: var(--space-2);
-    row-gap: var(--space-1);
-  }
-
-  .content[data-layout="list"] .listMeta {
-    text-align: start;
-  }
-
-  .content[data-layout="list"] .listState {
-    justify-content: flex-start;
+/* Narrow panes put the name and model across the full row and the state, elapsed time and
+   step count onto a line below, so similar task names stay distinguishable. */
+@container subagent-list (inline-size < 30rem) {
+  .content[data-layout="list"] {
+    grid-template-columns: 1rem auto minmax(0, 1fr);
+    grid-template-areas:
+      "lead identity identity"
+      ". state meta";
+    align-items: start;
   }
 }

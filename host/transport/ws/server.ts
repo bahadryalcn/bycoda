@@ -135,6 +135,8 @@ export type HostWebSocketOptions = {
 
 type Peer = {
   mobileClient?: boolean;
+  /** Announced in `connection.hello`; absent on a socket that closed before it. */
+  clientKind?: "desktop" | "mobile" | "web";
   legacyMobileWork?: boolean;
   socket: WebSocket;
   principal: HostWsPrincipal;
@@ -304,6 +306,9 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
     // Every close names its cause and abandoned work; a normal shutdown or replacement is info.
     resultLog[code === 1001 && peer.inflight.size === 0 ? "info" : "warn"]("connection closed", {
       peer: peer.id.slice(0, 8),
+      // Which kind of app and which paired device: reconnect loops are otherwise anonymous.
+      client: peer.clientKind ?? "unknown",
+      device: peer.principal.id.slice(0, 8),
       code,
       reason,
       ready: peer.ready,
@@ -454,6 +459,7 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
       }
       peer.initializing = true;
       const hello = ConnectionHelloParamsSchema.parse(request.params);
+      peer.clientKind = hello.clientKind;
       peer.mobileClient = hello.clientKind === "mobile";
       peer.legacyMobileWork = peer.mobileClient && !hello.workAttachments;
       if (hello.environmentId !== options.environmentId) {

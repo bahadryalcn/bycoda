@@ -134,7 +134,7 @@ it("shows the latest spoken line below the call status", () => {
   expect(host.textContent).toContain("Latest spoken line");
 });
 
-it("shrinks the stage orb to the small size while it yields room to an error", () => {
+it("shrinks the stage wave to the small size while it yields room to an error", () => {
   const props = {
     artwork: "muted" as const,
     working: false,
@@ -147,7 +147,7 @@ it("shrinks the stage orb to the small size while it yields room to an error", (
     onStopWork: () => {},
   };
   act(() => root.render(createElement(VoiceCompanionStatus, { ...props, yielding: true })));
-  expect(host.querySelector('[data-call-art="orb"]')?.getAttribute("data-size")).toBe("small");
+  expect(host.querySelector('[data-call-art="wave"]')?.getAttribute("data-size")).toBe("small");
   act(() => root.render(createElement(VoiceCompanionStatus, props)));
-  expect(host.querySelector('[data-call-art="orb"]')?.getAttribute("data-size")).toBe("stage");
+  expect(host.querySelector('[data-call-art="wave"]')?.getAttribute("data-size")).toBe("stage");
 });

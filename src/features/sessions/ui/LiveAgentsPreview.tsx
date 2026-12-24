@@ -23,7 +23,7 @@ import {
   CircleAlert,
   CircleX,
   Clock,
-  Internet,
+  Globe,
   MessageSquare,
   Pause,
   RotateCcw,
@@ -302,7 +302,7 @@ function LiveAgentCard({
           className="icon-xs shrink-0"
           active={state === "working"}
         />
-        {remote ? <Internet aria-hidden className="icon-xs shrink-0" strokeWidth={1.5} /> : null}
+        {remote ? <Globe aria-hidden className="icon-xs shrink-0" strokeWidth={1.5} /> : null}
         <Text
           size="inherit"
           tone="inherit"

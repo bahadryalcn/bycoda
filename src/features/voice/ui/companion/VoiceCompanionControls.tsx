@@ -1,25 +1,19 @@
 import type { Ref } from "react";
 import { Button } from "../../../../shared/ui/Button";
-import {
-  MessageSquare,
-  Mic,
-  MicOff,
-  Hand,
-  PhoneOff,
-  Volume2,
-  VolumeX,
-  X,
-} from "../../../../shared/ui/icons";
+import { MessageSquare, Mic, MicOff, Hand, Volume2, VolumeX, X } from "../../../../shared/ui/icons";
+import { surfaceAttributes } from "../../../../shared/ui/Surface";
 import { t } from "../../../../shared/i18n";
 import { VoiceTurnControl } from "../VoiceTurnControl";
 import type { VoiceCompanionStatus } from "./voiceCompanionTypes";
+import { VoiceEndButton } from "./VoiceCallPill";
 import { useVoiceDeviceContextMenu } from "./voiceDeviceMenus";
 import styles from "./VoiceCompanionParts.module.css";
 
 /**
- * The expanded footer: a centred, phone-style dock of round buttons. While live, the turn-ending
- * choice sits above conversation, mic, silence, speaker and the red disconnect. Every icon has the
- * same accessible name as its tooltip. Right-click on the mic or speaker picks its device.
+ * The expanded footer, the same in the panel, the full screen and the floating window: one
+ * capsule of round buttons with the microphone in the middle. Only the open microphone is filled;
+ * disconnect is a quiet red. While live, the turn-ending choice sits quietly above it. Right-click on
+ * the mic or speaker picks its device.
  */
 export function VoiceCompanionControls({
   status,
@@ -71,12 +65,15 @@ export function VoiceCompanionControls({
   const outputMenu = useVoiceDeviceContextMenu("audiooutput");
   const canTalk = status === "idle" || status === "sleeping" || status === "ready";
   const connecting = status === "connecting" || status === "reconnecting";
+  const tray = surfaceAttributes({ tone: "neutral", radius: "pill" }, styles.callDock);
   const chat = onToggleChat && (
     <Button
       ref={chatToggleRef}
       iconOnly
       shape="pill"
       size="lg"
+      variant="ghost"
+      textTone="secondary"
       label={t("Conversation")}
       aria-controls={chatPanelId}
       className={chatHidden ? "invisible" : undefined}
@@ -89,10 +86,12 @@ export function VoiceCompanionControls({
   const connectingLabel = status === "reconnecting" ? t("Stop") : t("Cancel");
   if (connecting)
     return (
-      <div className={styles.callDock}>
+      <div {...tray}>
         <Button
           shape="pill"
           size="lg"
+          variant="ghost"
+          textTone="secondary"
           label={connectingLabel}
           startIcon={<X className="icon-sm" />}
           onClick={onClose}
@@ -103,7 +102,7 @@ export function VoiceCompanionControls({
     );
   if (canTalk)
     return (
-      <div className={styles.callDock}>
+      <div {...tray}>
         {chat}
         <Button
           variant="primary"
@@ -119,24 +118,13 @@ export function VoiceCompanionControls({
         >
           {reconnect ? t("Reconnect") : status === "idle" ? t("Start voice") : t("Talk")}
         </Button>
-        {status !== "idle" && (
-          <Button
-            iconOnly
-            shape="pill"
-            size="lg"
-            tone="danger"
-            label={t("Disconnect voice")}
-            onClick={onClose}
-          >
-            <PhoneOff className="icon-sm" />
-          </Button>
-        )}
+        {status !== "idle" && <VoiceEndButton size="lg" onClose={onClose} />}
       </div>
     );
   return (
     <div className={styles.callFooter}>
       {status === "live" && (
-        <div className={styles.callDock}>
+        <div className={styles.turn}>
           <VoiceTurnControl
             menuSurface={menuSurface}
             onMenuError={onMenuError}
@@ -147,31 +135,14 @@ export function VoiceCompanionControls({
           />
         </div>
       )}
-      <div className={styles.callDock}>
+      <div {...tray}>
         {chat}
         <Button
           iconOnly
           shape="pill"
           size="lg"
-          label={t("Mute microphone")}
-          variant={muted ? "secondary" : "primary"}
-          tone={muted ? "danger" : undefined}
-          disabled={status !== "live"}
-          disabledReason={t("Voice is not connected yet.")}
-          pressed={muted}
-          onClick={onToggleMute}
-          {...(menuSurface !== "native" ? microphoneMenu.trigger : undefined)}
-        >
-          {muted ? <MicOff className="icon-sm" /> : <Mic className="icon-sm" />}
-        </Button>
-        {menuSurface !== "native" && microphoneMenu.menu}
-        <Button iconOnly shape="pill" size="lg" label={t("Stop speaking")} onClick={onSilence}>
-          <Hand className="icon-sm" />
-        </Button>
-        <Button
-          iconOnly
-          shape="pill"
-          size="lg"
+          variant="ghost"
+          textTone="secondary"
           label={t("Mute speaker")}
           pressed={speakerMuted}
           onClick={onToggleSpeaker}
@@ -184,12 +155,30 @@ export function VoiceCompanionControls({
           iconOnly
           shape="pill"
           size="lg"
-          tone="danger"
-          label={t("Disconnect voice")}
-          onClick={onClose}
+          label={t("Mute microphone")}
+          variant={muted ? "secondary" : "primary"}
+
+          disabled={status !== "live"}
+          disabledReason={t("Voice is not connected yet.")}
+          pressed={muted}
+          onClick={onToggleMute}
+          {...(menuSurface !== "native" ? microphoneMenu.trigger : undefined)}
         >
-          <PhoneOff className="icon-sm" />
+          {muted ? <MicOff className="icon-sm" /> : <Mic className="icon-sm" />}
         </Button>
+        {menuSurface !== "native" && microphoneMenu.menu}
+        <Button
+          iconOnly
+          shape="pill"
+          size="lg"
+          variant="ghost"
+          textTone="secondary"
+          label={t("Stop speaking")}
+          onClick={onSilence}
+        >
+          <Hand className="icon-sm" />
+        </Button>
+        <VoiceEndButton size="lg" onClose={onClose} />
       </div>
     </div>
   );

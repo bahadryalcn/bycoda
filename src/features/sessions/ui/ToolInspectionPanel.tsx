@@ -305,13 +305,12 @@ export function ToolInspectionPanel({
   ];
 
   const hasSectionHeadings = presentation.length > 1;
-  const hasError = sections.some((section) => section.error) || mcpExecute?.phase === "failed";
+
   return (
     <Surface
       ref={surface}
-      variant="card"
-      frame={hasError ? "danger" : "card"}
-      tone={hasError ? "danger" : undefined}
+      variant="inset"
+      radius="card"
       padding="none"
       data-tool-inspection
       className="flex min-w-0 flex-col gap-2 overflow-clip"
@@ -407,7 +406,7 @@ export function ToolInspectionPanel({
                 tabIndex={0}
                 size="caption"
                 density="comfortable"
-                tone={section.error ? "danger" : "secondary"}
+                tone="secondary"
                 wrap={wrap}
                 {...surfaceAttributes(
                   { focusRing: "inset" },

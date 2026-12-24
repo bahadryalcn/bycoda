@@ -73,8 +73,8 @@ const row = (name: string) =>
   [...panel().querySelectorAll<HTMLButtonElement>('[role="option"]')].find((option) =>
     option.textContent?.includes(name),
   )!.parentElement!;
-const pinButton = (name: string) =>
-  row(name).querySelector<HTMLButtonElement>("[data-model-pin-default]")!;
+/** The footer action that makes the selected model the project's default, or removes it. */
+const pinButton = () => panel().querySelector<HTMLButtonElement>("[data-model-pin-default]")!;
 const providerTab = (prefix: string) =>
   [...panel().querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((tab) =>
     tab.getAttribute("aria-label")?.startsWith(prefix),
@@ -114,7 +114,7 @@ describe("model panel defaults", () => {
     expect(menu.textContent).not.toContain("Default model");
     expect(row("Opus 5.5").querySelector("[data-model-default]")).not.toBeNull();
     expect(row("Sonnet 5").querySelector("[data-model-default]")).toBeNull();
-    expect(pinButton("Opus 5.5").getAttribute("aria-pressed")).toBe("true");
+    expect(pinButton().textContent).toBe("Make default for this project");
   });
 
   it("points at the default's account from another account", async () => {
@@ -149,17 +149,18 @@ describe("model panel defaults", () => {
     expect(providerTab("Codex").querySelector("[data-model-account-number]")).toBeNull();
   });
 
-  it("pins the browsed account and model for the project, and unpins it again", async () => {
+  it("pins the selected account and model for the project, and unpins it again", async () => {
     setDefaultProviderAccount("claude", "account-work");
     await open({ project: PROJECT, accountId: "account-lab" });
-    await click(pinButton("Sonnet 5"));
+    await click(pinButton());
     expect(loadProjectProviderSettings(PROJECT)).toMatchObject({
       defaultHarness: "claude",
       defaultModel: "claude:sonnet-5",
       defaultAccount: "account-lab",
     });
     expect(row("Sonnet 5").querySelector("[data-model-default]")).not.toBeNull();
-    await click(pinButton("Sonnet 5"));
+    expect(pinButton().textContent).toBe("Remove project default");
+    await click(pinButton());
     expect(loadProjectProviderSettings(PROJECT)).toEqual({});
   });
 

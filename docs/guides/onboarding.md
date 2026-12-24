@@ -174,7 +174,7 @@ update actions in the detail header. Settings search opens the relevant part.
   provider's path control to configure its executable; missing providers offer
   **Set up**. Custom ACP providers use **Add provider**.
 - **Settings > Models > Chats** sets the provider, model, effort and permissions
-  for new conversations. **Helpers and delegation** on the same page holds advisor, image model and subagent defaults. Effort uses a stepped scale with the selected label beside it.
+  for new conversations. **Helpers and delegation** on the same page holds advisor, image model and subagent defaults. Click or drag the effort capsule to choose a level.
   Use the apply bar to choose provider scope and several save
   destinations, then save. See [provider defaults](agent-tools.md#cross-provider-advisor-and-subagents)
   for inheritance, skipped fields and retrying failed destinations.

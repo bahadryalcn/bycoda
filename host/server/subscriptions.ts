@@ -157,6 +157,7 @@ export function createSubscriptionsRuntime(
   // Sender state of project list streams opened with `delta`, per principal and project.
   const projectDeltas = new ProjectDeltaEncoder();
   const subscriptionHub = new HostSubscriptionHub({
+    renewTransfer: (transferId) => bulkTransfers.renew(transferId),
     environmentId: dependencies.engine.store.environmentId,
     load: async (target, principalId, signal, context) =>
       await dependencies.engine.store.db.outsideScope(async () => {

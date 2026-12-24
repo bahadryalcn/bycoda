@@ -338,6 +338,8 @@ it("validates sessions.start models with progressive provider-targeted catalog r
         model: "claude:opus-4-6",
         providerAccountId: "claude-work",
       }),
+      undefined,
+      { conversationStart: expect.objectContaining({ starter: expect.any(String) }) },
     );
 
     // Disabled model is rejected even when listed.

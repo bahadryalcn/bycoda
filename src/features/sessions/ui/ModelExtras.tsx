@@ -29,7 +29,12 @@ import {
 import { catalogText } from "../model/catalogText";
 import { defaultAutoCompactWindow } from "../model/autoCompact";
 import { settingControlKind } from "../model/modelPanelData";
-import { isRunChoiceSetting, runSetting, runSettingValue } from "../model/runSettingChoices";
+import {
+  isRunChoiceSetting,
+  isSpeedSetting,
+  runSetting,
+  runSettingValue,
+} from "../model/runSettingChoices";
 import { AutoCompactWindowSlider, RunChoiceControl } from "./RunSettingControls";
 import { isDelegationSetting, isMultiSetting } from "../model/crossDelegation";
 import { isReservedDelegationKey } from "../../../shared/model/host-contracts/delegation";
@@ -38,6 +43,7 @@ import { HARNESSES, HARNESS_TITLE, type HarnessId } from "../model/session";
 import { useModelSource, type ModelSource } from "./modelSource";
 import { AdvisorControl } from "./AdvisorControl";
 import { DelegationSelectionControl } from "./DelegationSelectionControl";
+import { EffortLevels } from "./EffortLevels";
 import { usePickerAccountUsage } from "./ModelAccountSwitcher";
 import { subscribeProviderAccounts } from "../../providers/public/providerAccounts";
 import { getAllRateLimits, subscribeRateLimits } from "../../providers/public/rateLimitsCache";
@@ -126,8 +132,10 @@ function useModelExtras(
       !isInactive(s.id),
   );
   const changed = active.length;
-  // Same groups and order as the picker menu: delegation, then Context, then Fast and Reasoning.
-  const grouped = groupSettings(settings);
+  // The model's own effort and speed lead, as in the model panel; helpers and context follow.
+  const grouped = groupSettings(settings).sort(
+    (a, b) => Number(b.id === "model") - Number(a.id === "model"),
+  );
   const groups: Array<{ id: SettingGroupId; title?: string; settings: ModelSetting[] }> =
     grouped.length > 1 || (grouped[0] && grouped[0].id !== "model")
       ? grouped.map((group) => ({ ...group, title: SETTING_GROUP_TITLE[group.id] }))
@@ -210,6 +218,20 @@ export function ModelExtrasPanel({
       if (settings[setting.id] === values[setting.id]) onSettingsChange(settings, setting.id);
       else onSettingsChange(settings);
     };
+    if (settingControlKind(setting) === "effort")
+      return (
+        <div key={setting.id} className="py-1">
+          <EffortLevels
+            showLabel
+            setting={setting}
+            labels={setting.options.map((option) => catalogText(t, option.label))}
+            value={value}
+            label={label}
+            disabled={disabled || inactive}
+            onChoose={update}
+          />
+        </div>
+      );
     return (
       <div
         key={setting.id}
@@ -222,7 +244,7 @@ export function ModelExtrasPanel({
           <Text
             size="inherit"
             tone={inactive ? "secondary" : "inherit"}
-            className="flex min-w-0 flex-1 items-center gap-1"
+            className="flex min-w-24 flex-1 items-center gap-1"
           >
             <Text as="span" size="caption" tone="inherit" className="min-w-0 break-words">
               {label}
@@ -357,7 +379,8 @@ export function ModelExtrasPanel({
       <div className="space-y-3 px-3 pt-2 pb-3">
         {groups.map((group) => (
           <section key={group.id}>
-            {group.title && (
+            {/* The quick window names the model right above these settings. */}
+            {group.title && !(compact && group.id === "model") && (
               <SectionLabel className="mb-1">{catalogText(t, group.title)}</SectionLabel>
             )}
             <div className="space-y-0.5">
@@ -492,7 +515,8 @@ export function TogglePill({
 }) {
   const t = useT();
   const on = settingValue(setting, values) === "true";
-  const label = catalogText(t, settingLabel(setting));
+  // One press turns the faster tier on, so the pill names that tier instead of the setting.
+  const label = catalogText(t, isSpeedSetting(setting) ? "Fast" : settingLabel(setting));
   return (
     <Button
       variant="chip"

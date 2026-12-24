@@ -1,5 +1,5 @@
+import { CountBadge } from "../../../shared/ui/CountBadge";
 import { Spinner } from "../../../shared/ui/Spinner";
-import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text, type TextTone } from "../../../shared/ui/Text";
 import { useEffect, useState, type MouseEvent, type Ref } from "react";
 import { Button } from "../../../shared/ui/Button";
@@ -77,29 +77,13 @@ export function VoiceActionsButton({
       {...button}
       touchTarget={touchTarget}
       iconOnly
+      shape="pill"
       variant="ghost"
-      className={styles.trigger}
+      badge={count ? <CountBadge count={count} tone={running ? "accent" : undefined} /> : undefined}
       data-running={running || undefined}
       label={count ? `${label} (${count})` : label}
     >
       {running ? <Spinner size="sm" /> : <Wrench className="icon-sm" />}
-      {count ? (
-        <Text
-          as="span"
-          size="caption"
-          leading="tight"
-          tone="inherit"
-          {...surfaceAttributes(
-            running
-              ? { radius: "pill", tone: "info", toneFill: "solid" }
-              : { radius: "pill", tone: "neutral", toneFill: "solid" },
-            styles.count,
-          )}
-          aria-hidden="true"
-        >
-          {count > 99 ? "99+" : count}
-        </Text>
-      ) : null}
     </Button>
   );
 }

@@ -55,7 +55,19 @@ export type HostStreamConsumer = {
  */
 export type HostStreamSend = boolean | "slow";
 type Event = Omit<SubscriptionEvent["params"], "subscriptionId">;
-type Retained = { event: Event; bytes: number; at: number };
+type Retained = {
+  event: Event;
+  bytes: number;
+  at: number;
+  /** The bulk transfer this event points to; the event itself carries no content then. */
+  transferId?: string;
+};
+/** Reads the transfer out of a serialized `{ "$bulk": … }` payload; inline payloads have none. */
+function bulkTransferId(serialized: string): string | undefined {
+  if (!serialized.startsWith('{"$bulk":')) return undefined;
+  const { $bulk } = JSON.parse(serialized) as { $bulk?: { transferId?: unknown } };
+  return typeof $bulk?.transferId === "string" ? $bulk.transferId : undefined;
+}
 // One physical load. `held` is its logical read slot. An abandoned load keeps
 // running, but it gives the slot back at abort and only counts toward the hard cap.
 type Read = { connectionId: string; held: boolean; abandoned: boolean; settled: boolean };
@@ -177,6 +189,11 @@ export class HostSubscriptionHub {
           number
         >
       >;
+      /**
+       * Keeps the bulk transfer a retained event points to for its next reader; false when it is gone.
+       * Transfers live shorter than events, and a dead address failed again on every reopen.
+       */
+      renewTransfer?: (transferId: string) => boolean;
       maxConcurrentReads?: number;
       maxConcurrentReadsPerConnection?: number;
       /** Test seam: the first retry delay and the invalidation coalescing window. */
@@ -399,7 +416,12 @@ export class HostSubscriptionHub {
     } else {
       if (cursor) this.deliver(stream, consumer, this.event(stream, "resync-required"));
       const last = stream.events.at(-1);
-      if (last?.event.kind === "snapshot" && !stream.dirty && !stream.reading)
+      if (
+        last?.event.kind === "snapshot" &&
+        !stream.dirty &&
+        !stream.reading &&
+        this.downloadable(last)
+      )
         this.deliver(stream, consumer, last.event);
       else {
         stream.forceSnapshot = true;
@@ -419,6 +441,13 @@ export class HostSubscriptionHub {
     };
   }
 
+  private downloadable(retained: Retained): boolean {
+    return (
+      retained.transferId === undefined ||
+      this.options.renewTransfer?.(retained.transferId) !== false
+    );
+  }
+
   // Sends retained events after the consumer's cursor while its window has room.
   // A full window waits for the next acknowledgement; a cursor that retention has
   // passed (or a window that cannot hold even one event) still needs a resync.
@@ -427,7 +456,7 @@ export class HostSubscriptionHub {
       if (!consumer.active || this.stopped) return;
       const sequence = retained.event.cursor.sequence;
       if (sequence <= consumer.sent) continue;
-      if (sequence !== consumer.sent + 1) break;
+      if (sequence !== consumer.sent + 1 || !this.downloadable(retained)) break;
       if (!this.deliver(stream, consumer, retained.event, true)) return;
     }
     if (!consumer.active || this.stopped) return;
@@ -774,6 +803,7 @@ export class HostSubscriptionHub {
         event: metadata,
         bytes: readNormalizedJsonWire(eventCapture).byteLength,
         at: this.now(),
+        transferId: bulkTransferId(text),
       };
       stream.events.push(retained);
       stream.bytes += retained.bytes;

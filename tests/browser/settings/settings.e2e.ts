@@ -29,9 +29,8 @@ for (const { theme, width } of themeByWidth([1280])) {
     const studio = page.getByRole("dialog", { name: "Generate with AI", exact: true });
     await studio.locator("[data-model-picker-presentation]").click();
     const picker = page.locator("[data-model-panel]");
-    const tier = picker.getByRole("button", { name: /^Service tier:/ });
-    await tier.click();
-    const ultrafast = page.getByRole("option", { name: "Ultrafast", exact: true });
+    const speed = picker.getByRole("radiogroup", { name: "Speed", exact: true });
+    const ultrafast = speed.getByRole("radio", { name: "Ultrafast", exact: true });
     await expect(ultrafast).toBeVisible();
     await page.screenshot({
       path: info.outputPath(`appearance-model-speed-${theme}-${width}.png`),
@@ -40,15 +39,13 @@ for (const { theme, width } of themeByWidth([1280])) {
     await expect(picker.locator("[data-setting-id]")).toHaveCount(1);
     await expect(picker.getByRole("tab", { name: "Agents" })).toHaveCount(0);
     await ultrafast.click();
-    await expect(tier).toHaveText("Ultrafast");
+    await expect(ultrafast).toHaveAttribute("aria-checked", "true");
     await expect(studio.locator("[data-model-picker-presentation]")).toContainText("Ultrafast");
 
     await picker.getByRole("option", { name: /GPT-6\.2-Astra/i }).click();
     await expect(picker.locator('[data-setting-id="serviceTier"]')).toBeVisible();
-    await tier.click();
-    await expect(page.getByRole("option", { name: "Fast", exact: true })).toBeVisible();
+    await expect(speed.getByRole("radio", { name: "Fast", exact: true })).toBeVisible();
     await expect(ultrafast).toHaveCount(0);
-    await page.keyboard.press("Escape");
     await picker.getByRole("option", { name: /without speed/i }).click();
     await expect(picker.locator("[data-model-settings]")).toHaveCount(0);
   });
@@ -709,7 +706,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await neutral.click();
     await expect(page.locator("html")).toHaveAttribute("data-chat-message-color", "neutral");
     await expect(preview).toHaveAttribute("data-chat-message-color", "neutral");
-    await expect(preview).toHaveAttribute("data-transcript-surface", "reply");
+    await expect(preview).toHaveAttribute("data-transcript-surface", "column");
     await expect(reply).toHaveAttribute("aria-valuenow", "0");
     await expect(user).toHaveAttribute("aria-valuenow", "100");
     await page.reload();

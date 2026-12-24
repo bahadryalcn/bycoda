@@ -129,7 +129,7 @@ function textSettings(
   const allowedTools = webFetchRules(webLookup);
   const effort = modelSettings?.effort?.trim() || undefined;
   const context = modelSettings?.context?.trim() || undefined;
-  const thinking = modelSettings?.thinking === "true";
+  const thinking = modelSettings?.thinking;
   const fast = modelSettings?.fast === "true";
   const readOnly = intent === "plan";
   const nativeLimit = nativeReadOnly(modelSettings);
@@ -139,7 +139,8 @@ function textSettings(
   const settings: ClaudeCliSettings = {};
   if (maxOutputTokens !== undefined)
     settings.env = { CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(maxOutputTokens) };
-  if (thinking) settings.alwaysThinkingEnabled = true;
+  if (thinking === "true" || thinking === "false")
+    settings.alwaysThinkingEnabled = thinking === "true";
   if (fast) settings.fastMode = true;
   if (isClaudeUltracodeEffort(effort)) settings.ultracode = true;
   return {

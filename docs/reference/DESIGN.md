@@ -333,10 +333,15 @@ The product has exactly two conversation layouts; do not invent a third per scre
   the bottom; Enter sends, Shift+Enter breaks a line. Voice and send are separate
   controls that never overlap.
 - Transcript layout: agent and coding sessions. A bounded reading column (default
-  56rem, the user's width preference wins); the user's prompt is a quiet borderless
-  bubble on the right, agent output is full-width text on the left. Tool and command
-  steps are single-line summaries with details on demand; active work and approvals
-  always visible.
+  45rem with one surface behind the whole column, the user's width and surface preferences
+  win); the user's prompt is a quiet borderless
+  bubble on the right, agent output is full-width text on the left, one step (15/14) above
+  the interface body. Tool and command steps are single-line summaries with details on
+  demand, led by their outcome mark and drawn without rails; active work and approvals
+  always visible. When a turn settles, its short progress notes fold with the work, while
+  questions and structured messages stay in the reply. What a message carries is laid out by
+  count: one image keeps its shape, more form one mosaic of at most six tiles, and four or
+  more files form one list. Red marks only the failed step's icon and result.
 
 Both keep drafts, attachments, selection and scroll position; both use the shared
 composer owner for text entry.

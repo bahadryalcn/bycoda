@@ -1,12 +1,13 @@
-import { PickerList, usePickerList } from "../../../shared/ui/picker";
+import { PickerList, usePickerList, type PickerOption } from "../../../shared/ui/picker";
 import { InlineAction } from "../../../shared/ui/ActionHost";
 import { Tab, TabList, Tabs } from "../../../shared/ui/Tabs";
 import { PopoverSearchHeader } from "../../../shared/ui/PopoverSearchHeader";
 import { useLocale, useT } from "../../../shared/i18n";
-import { Home, Star } from "../../../shared/ui/icons";
+import { ChevronDown, ChevronRight, Home, Star } from "../../../shared/ui/icons";
 import { StatusDot } from "../../../shared/ui/StatusDot";
 import { Text } from "../../../shared/ui/Text";
-import { useEffect, useId, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { ModelFactsHeading, ModelRowFacts } from "../../model-routing/public/modelFacts";
 import { type AgentModel, type ModelPickerTab } from "../model/models";
 import { harnessUnavailableHint } from "../../../integrations/harness/core/availability";
 import { useModelSource } from "./modelSource";
@@ -25,8 +26,10 @@ import {
   type AccountModelChoice,
 } from "../model/accountModelChoices";
 
-// Each model row mounts favorite and default actions; bound that work for medium catalogs too.
+// Each model row mounts a favorite action; bound that work for medium catalogs too.
 const MODEL_WINDOW_THRESHOLD = 24;
+/** Value of the row that folds superseded models; model rows use JSON keys, so it never collides. */
+const OLDER_ROW = "older-models";
 
 /** Where new conversations start, marked on the rail and the rows. */
 export type ModelDefaultMark = {
@@ -36,8 +39,6 @@ export type ModelDefaultMark = {
   pinned: boolean;
   /** Provider › account › model, for the rail tooltip. */
   path: string;
-  /** Pins a row as the project's default, or unpins the pinned one. */
-  onPin: (item: AgentModel) => void;
 };
 
 export type ModelBrowserProps = {
@@ -58,6 +59,12 @@ export type ModelBrowserProps = {
   /** Exhausted-account reason per provider tab, for the rail icon and single-line list header. */
   railLimitReasons?: Partial<Record<HarnessId, string>>;
   onToggleFavorite: (id: string) => void;
+  /** Superseded models at the end of the list, folded behind one row. */
+  older?: { count: number; from: number; open: boolean; onToggle: () => void };
+  /** Show each model's strength and list price. */
+  showFacts?: boolean;
+  /** An open control beside the list must survive pointer drift across the rail. */
+  holdPreview?: boolean;
   defaultMark?: ModelDefaultMark;
   railAccounts?: Partial<Record<HarnessId, ModelAccountIdentity | undefined>>;
   /** Between the search field and the list, e.g. the provider title and account control. */
@@ -91,6 +98,9 @@ export function ModelBrowser({
   modelLimitReason,
   railLimitReasons,
   onToggleFavorite,
+  older,
+  showFacts = false,
+  holdPreview = false,
   defaultMark,
   header,
   leading,
@@ -100,11 +110,12 @@ export function ModelBrowser({
   const t = useT();
   const listId = useId();
   const source = useModelSource();
-  const groups = modelGroups(tab, models);
+  const searching = query.trim().length > 0;
+  const [olderActive, setOlderActive] = useState(false);
   // A passing pointer previews a provider only while it cannot discard anything: a typed
   // search or the open account list must survive pointer drift across the rail. Click and
   // keyboard activation still switch providers on purpose.
-  const previewOnHover = query.length === 0 && body == null;
+  const previewOnHover = query.length === 0 && body == null && !holdPreview;
 
   // Popover measures its initially hidden frame during layout. Focus only
   // after that measurement, when the browser can focus the visible input.
@@ -120,56 +131,102 @@ export function ModelBrowser({
   const indexByKey = new Map(keys.map((key, index) => [key, index]));
   const favoriteIds = new Set(favorites);
   // On a single provider tab, show the limit status once in a quiet header instead of repeating it on every row.
-  const tabLimitReason = tab !== "favorites" ? railLimitReasons?.[tab] : undefined;
-  const options = groups.flatMap((group) =>
-    group.models.map(({ item, index }) => {
-      const account = item as AccountModelChoice;
-      const reason = modelLimitReason?.(account);
-      const available = source.available(item.harness);
-      const inlineReason = tabLimitReason && reason === tabLimitReason ? undefined : reason;
-      const description = [
-        account.accountNumber !== undefined ? account.accountLabel : undefined,
-        inlineReason,
+  const tabLimitReason = tab !== "favorites" && !searching ? railLimitReasons?.[tab] : undefined;
+  const mixedProviders = tab === "favorites" || searching;
+  const groupName = (group: { id: string; name?: string }) =>
+    group.id === "favorites"
+      ? t("Favorites")
+      : group.id === "recent"
+        ? t("Recently used")
+        : group.name;
+  const rows = (from: number, to: number): PickerOption[] =>
+    modelGroups(tab, models.slice(from, to), { searching, favorites }).flatMap((group) =>
+      group.models.map(({ item, index: position }) => {
+        const index = from + position;
+        const account = item as AccountModelChoice;
+        const reason = modelLimitReason?.(account);
+        const available = source.available(item.harness);
+        const inlineReason = tabLimitReason && reason === tabLimitReason ? undefined : reason;
+        const description = [
+          account.accountNumber !== undefined ? account.accountLabel : undefined,
+          inlineReason,
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        return {
+          value: keys[index]!,
+          title: modelChoiceBaseName(item as AccountModelChoice),
+          accessibleLabel:
+            mixedProviders || (item as AccountModelChoice).accountNumber !== undefined || reason
+              ? [
+                  modelChoiceBaseName(item as AccountModelChoice),
+                  item.provider?.name ?? HARNESS_TITLE[item.harness],
+                  (item as AccountModelChoice).accountNumber !== undefined
+                    ? (item as AccountModelChoice).accountLabel
+                    : undefined,
+                  reason,
+                ]
+                  .filter(Boolean)
+                  .join(", ")
+              : modelChoiceBaseName(item as AccountModelChoice),
+          icon: <HarnessIcon harness={item.harness} className="icon-sm" />,
+          description: description ? (
+            <span className="inline-flex min-w-0 max-w-full items-center gap-1">
+              <ModelAccountNumber account={account} />
+              <Text size="inherit" tone="inherit" wrap="anywhere">
+                {description}
+              </Text>
+            </span>
+          ) : undefined,
+          trailing:
+            showFacts || defaultMark?.isDefault(item) ? (
+              <span className="flex items-center gap-2">
+                {defaultMark?.isDefault(item) ? (
+                  <Home
+                    className="icon-sm"
+                    data-model-default
+                    aria-label={t("Default for this project")}
+                  />
+                ) : null}
+                {showFacts ? (
+                  // Beside the rail of a phone-wide panel the facts would leave no room for names.
+                  <span className="contents @max-[26rem]/model-panel:hidden">
+                    <ModelRowFacts harness={item.harness} model={item.aliasTarget ?? item.id} />
+                  </span>
+                ) : null}
+              </span>
+            ) : undefined,
+          group: groupName(group),
+          disabled: !available || !!reason,
+          disabledReason: !available && !reason ? harnessUnavailableHint(item.harness) : undefined,
+        };
+      }),
+    );
+  const options: PickerOption[] = older
+    ? [
+        ...rows(0, older.from),
+        {
+          value: OLDER_ROW,
+          title: t("Older models ({p0})", { p0: older.count }),
+          icon: older.open ? (
+            <ChevronDown className="icon-sm" />
+          ) : (
+            <ChevronRight className="icon-sm rtl:rotate-180" />
+          ),
+          onAction: older.onToggle,
+        },
+        ...rows(older.from, models.length),
       ]
-        .filter(Boolean)
-        .join(" · ");
-      return {
-        value: keys[index]!,
-        title: modelChoiceBaseName(item as AccountModelChoice),
-        accessibleLabel:
-          tab === "favorites" || (item as AccountModelChoice).accountNumber !== undefined || reason
-            ? [
-                modelChoiceBaseName(item as AccountModelChoice),
-                item.provider?.name ?? HARNESS_TITLE[item.harness],
-                (item as AccountModelChoice).accountNumber !== undefined
-                  ? (item as AccountModelChoice).accountLabel
-                  : undefined,
-                reason,
-              ]
-                .filter(Boolean)
-                .join(", ")
-            : undefined,
-        icon: <HarnessIcon harness={item.harness} className="icon-sm" />,
-        description: description ? (
-          <span className="inline-flex min-w-0 max-w-full items-center gap-1">
-            <ModelAccountNumber account={account} />
-            <Text size="inherit" tone="inherit" wrap="anywhere">
-              {description}
-            </Text>
-          </span>
-        ) : undefined,
-        group: group.name,
-        disabled: !available || !!reason,
-        disabledReason: !available && !reason ? harnessUnavailableHint(item.harness) : undefined,
-      };
-    }),
-  );
+    : rows(0, models.length);
   const list = usePickerList({
     id: listId,
     options,
     value: currentId,
-    activeValue: keys[active] ?? null,
-    onActiveValueChange: (value) => onActive(value == null ? -1 : (indexByKey.get(value) ?? -1)),
+    activeValue: older && olderActive ? OLDER_ROW : (keys[active] ?? null),
+    onActiveValueChange: (value) => {
+      setOlderActive(value === OLDER_ROW);
+      if (value !== OLDER_ROW) onActive(value == null ? -1 : (indexByKey.get(value) ?? -1));
+    },
     onChange: (value) => {
       const index = indexByKey.get(value);
       if (index !== undefined) onPick(models[index]!);
@@ -195,7 +252,7 @@ export function ModelBrowser({
         >
           <ProviderTabButton
             value="favorites"
-            title={t("Favorites")}
+            title={t("Favorites and recent")}
             onSelect={() => onSelectTab("favorites")}
             selected={tab === "favorites"}
             previewOnHover={previewOnHover}
@@ -288,6 +345,11 @@ export function ModelBrowser({
                 <>
                   {body}
                   {leading}
+                  {showFacts && models.length > 0 && !body ? (
+                    <div className="flex justify-end ps-3 pe-12 pt-1.5 @max-[26rem]/model-panel:hidden">
+                      <ModelFactsHeading />
+                    </div>
+                  ) : null}
                 </>
               }
               label={t("Models")}
@@ -296,23 +358,35 @@ export function ModelBrowser({
               windowed={models.length > MODEL_WINDOW_THRESHOLD}
               selectionIndicator="start"
               emptyLabel={
-                tab === "favorites" && !query.trim()
-                  ? t("No favorite models")
-                  : tab !== "favorites" && !source.available(tab)
-                    ? harnessUnavailableHint(tab)
-                    : tab === "codex" && !query.trim()
-                      ? t("Loading Codex models…")
-                      : t("No matching models")
+                searching
+                  ? t("No matching models")
+                  : tab === "favorites"
+                    ? t("No favorite or recent models")
+                    : !source.available(tab)
+                      ? harnessUnavailableHint(tab)
+                      : tab === "codex"
+                        ? t("Loading Codex models…")
+                        : t("No matching models")
               }
               renderOptionActions={(option) => {
-                const item = models[indexByKey.get(option.value)!]!;
+                const item = models[indexByKey.get(option.value) ?? -1];
+                if (!item) return null;
+                const favorited = favoriteIds.has(item.id);
                 return (
-                  <ModelActions
-                    item={item}
-                    favorited={favoriteIds.has(item.id)}
-                    defaultMark={defaultMark}
-                    onToggleFavorite={() => onToggleFavorite(item.id)}
-                  />
+                  <InlineAction
+                    className="shrink-0"
+                    reveal={favorited ? "always" : "interaction"}
+                    label={favorited ? t("Remove from favorites") : t("Add to favorites")}
+                    type="button"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => onToggleFavorite(item.id)}
+                  >
+                    <Star
+                      className="icon-sm"
+                      strokeWidth={1.5}
+                      fill={favorited ? "currentColor" : "none"}
+                    />
+                  </InlineAction>
                 );
               }}
             />
@@ -321,52 +395,6 @@ export function ModelBrowser({
         )}
       </div>
     </div>
-  );
-}
-
-/** Model persistence actions stay siblings of the shared option button. */
-function ModelActions({
-  item,
-  favorited,
-  defaultMark,
-  onToggleFavorite,
-}: {
-  item: AgentModel;
-  favorited: boolean;
-  defaultMark?: ModelDefaultMark;
-  onToggleFavorite: () => void;
-}) {
-  const t = useT();
-  const isDefault = defaultMark?.isDefault(item) === true;
-  const pinned = isDefault && defaultMark?.pinned === true;
-  return (
-    <>
-      {defaultMark ? (
-        <InlineAction
-          className="shrink-0"
-          data-model-pin-default
-          data-model-default={isDefault || undefined}
-          reveal={isDefault ? "always" : "interaction"}
-          label={pinned ? t("Remove project default") : t("Make default for this project")}
-          aria-pressed={pinned}
-          type="button"
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() => defaultMark.onPin(item)}
-        >
-          <Home className="icon-sm" tone={pinned ? "accent" : undefined} />
-        </InlineAction>
-      ) : null}
-      <InlineAction
-        className="shrink-0"
-        reveal={favorited ? "always" : "interaction"}
-        label={favorited ? t("Remove from favorites") : t("Add to favorites")}
-        type="button"
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={onToggleFavorite}
-      >
-        <Star className="icon-sm" strokeWidth={1.5} fill={favorited ? "currentColor" : "none"} />
-      </InlineAction>
-    </>
   );
 }
 

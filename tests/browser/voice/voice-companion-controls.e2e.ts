@@ -69,7 +69,7 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     // The phone-style call screen drops the input meter: the voice core paints the level.
     await page.evaluate(() => ((window as any).fixtureVoice.audioLevel.current = 0));
     await expect(panel.getByRole("meter", { name: "Input" })).toHaveCount(0);
-    await expect(panel.locator('canvas[data-call-art="orb"]')).toBeVisible();
+    await expect(panel.locator('canvas[data-call-art="wave"]')).toBeVisible();
     await capture("full-silent");
     await page.evaluate(() => ((window as any).fixtureVoice.audioLevel.current = 0.8));
     await capture("full-hearing");
@@ -117,7 +117,8 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     await page.goto(`/tests/browser/voice/voice-native-menu.html?theme=${theme}&compact=1&manual`);
     const frame = page.frameLocator('iframe[title="Synthetic native voice window"]');
     const proof = page.locator("[data-native-menu-proof]");
-    await expect(frame.getByRole("button", { name: "Mute speaker", exact: true })).toBeVisible();
+    // The same controls as the in-app pill: the speaker switch is in the More menu.
+    await expect(frame.getByRole("button", { name: "Mute speaker", exact: true })).toHaveCount(0);
     expect(
       await frame.locator("main").evaluate((node) => node.scrollWidth <= window.innerWidth),
     ).toBe(true);
@@ -127,8 +128,7 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     await floatingMore.click();
     await expect(nativeMenu).toBeVisible();
     await proof.screenshot({ path: join(output, `${theme}-${width}-floating-menu.png`) });
-    await page.getByRole("button", { name: "Dismiss synthetic menu", exact: true }).click();
-    await frame.getByRole("button", { name: "Mute speaker", exact: true }).click();
+    await nativeMenu.getByText("Mute speaker", { exact: true }).click();
     expect(
       await frame
         .locator("body")
@@ -138,8 +138,7 @@ for (const { theme, width } of themeByWidth([1280, 800]))
           ),
         ),
     ).toBe(true);
-    await floatingMore.click();
-    await nativeMenu.getByRole("menuitem", { name: "Expand voice companion", exact: true }).click();
+    await frame.getByRole("button", { name: "Expand voice companion", exact: true }).click();
     await expect(frame.locator("main")).not.toHaveAttribute("data-compact");
     await proof.screenshot({ path: join(output, `${theme}-${width}-floating-full.png`) });
     await frame.locator("body").evaluate(() =>

@@ -129,10 +129,12 @@ for (const [theme, width] of [
       "Fixture model 37",
     );
     await expect(prompt).toHaveValue("A retained native composer draft");
-    const reasoning = selector.getByRole("combobox", { name: "Reasoning", exact: true });
-    await reasoning.selectOption({ label: "High" });
-    await expect(reasoning.locator("option:checked")).toHaveText("High");
-    await reasoning.press("Escape");
+    const high = selector
+      .getByRole("radiogroup", { name: "Reasoning", exact: true })
+      .getByRole("radio", { name: "High", exact: true });
+    await high.click();
+    await expect(high).toHaveAttribute("aria-checked", "true");
+    await high.press("Escape");
     await expect(prompt).toBeFocused();
     await page.getByRole("button", { name: "Permissions", exact: true }).click();
     await page.getByRole("listbox", { name: "Permissions", exact: true }).press("Escape");

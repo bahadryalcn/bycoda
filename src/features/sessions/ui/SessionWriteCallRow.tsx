@@ -113,7 +113,7 @@ export function SessionWriteCallRow({
           summary={summary}
         >
           {open ? (
-            <div className={`min-w-0 pt-1 pb-2 ${bare ? "" : "ps-6"}`}>
+            <div className={`min-w-0 pt-1 pb-2 pe-2 ${bare ? "ps-2" : "transcript-step-body"}`}>
               <ToolInspectionPanel block={block} />
             </div>
           ) : null}

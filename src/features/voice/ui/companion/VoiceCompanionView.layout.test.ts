@@ -85,10 +85,10 @@ const waitingAction: VoiceCompanionViewProps["toolActivities"][number] = {
   state: "waiting-owner",
 };
 
-it("keeps the busy orb, backdrop and status through consecutive tools", async () => {
+it("keeps the busy wave and status through consecutive tools", async () => {
   const view = await render({ status: "live", visualState: "thinking", statusText: "Working…" });
-  const orb = view.querySelector('[data-call-art="orb"]')!;
-  const backdrop = view.querySelector('[data-call-art="backdrop"]')!;
+  const wave = view.querySelector('[data-call-art="wave"]')!;
+
   const status = [...view.querySelectorAll('[role="status"]')].find(
     (node) => node.textContent === "Working…",
   )!;
@@ -97,8 +97,8 @@ it("keeps the busy orb, backdrop and status through consecutive tools", async ()
   const second = { ...first, id: "b", name: "workspace.sessions.open", target: "Another session" };
   for (const toolActivities of [[first], [], [second], []]) {
     await view.update({ toolActivities });
-    expect(orb.getAttribute("data-state")).toBe("thinking");
-    expect(backdrop.getAttribute("data-state")).toBe("thinking");
+    expect(wave.getAttribute("data-state")).toBe("thinking");
+
     expect(status.textContent).toBe("Working…");
     expect(view.contains(status)).toBe(true);
   }

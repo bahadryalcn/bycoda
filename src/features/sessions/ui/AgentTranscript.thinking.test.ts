@@ -54,7 +54,7 @@ it("shows a localized generic heading when reasoning is open and restores its co
     const button = container.querySelector("summary")!;
     expect(button.textContent).toContain("First paragraph.");
     await act(async () => button.click());
-    expect(button.textContent).toContain(t("Thinking…"));
+    expect(button.textContent).toContain(t("Thought"));
     expect(button.textContent).not.toContain("First paragraph.");
     expect(container.textContent?.match(/First paragraph\./g)).toHaveLength(1);
     await act(async () => button.click());

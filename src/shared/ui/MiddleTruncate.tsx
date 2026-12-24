@@ -17,6 +17,7 @@ export type MiddleTruncateProps = Omit<ComponentPropsWithoutRef<"span">, "childr
   mode?: MiddleTruncateMode;
   /** Maximum number of characters kept visible at the end. Defaults to 28 for a path segment and 10 for text. */
   tail?: number;
+
   /** Full-value hint on clipping. Pass `false` when the parent already provides one. */
   title?: string | false;
 };
@@ -101,6 +102,7 @@ export const MiddleTruncate = memo(function MiddleTruncate({
   children,
   mode = "auto",
   tail,
+
   title,
   size,
   tone,

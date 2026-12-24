@@ -117,6 +117,42 @@ test("finishing an anchored reply brings the latest turn back to the composer ed
   await expect.poll(bottomGap).toBeLessThan(48);
 });
 
+test("folding the notes of a finished turn keeps the line a reader is on", async ({ page }) => {
+  await page.goto("/tests/browser/chat/transcript.html?streaming&notes");
+  await page.waitForFunction(() => "appendFixtureStream" in window);
+  await page.evaluate(() => {
+    const paragraphs = Array.from({ length: 40 }, (_, index) => `Answer paragraph ${index}.`);
+    (window as unknown as { appendFixtureStream: (text: string) => void }).appendFixtureStream(
+      `\n\n${paragraphs.join("\n\n")}`,
+    );
+  });
+  const scroller = page.locator(".agent-transcript");
+  // Older turns load after the first paint and move the scroller themselves.
+  await expect(scroller.locator(".transcript-turn")).toHaveCount(20, { timeout: 30_000 });
+  await expect(scroller.getByText("Checking part 1 of the work.")).toBeVisible();
+  await expect(scroller.getByText("Answer paragraph 39.")).toBeVisible();
+  await scroller.hover();
+  await page.mouse.wheel(0, -300);
+  const top = () =>
+    scroller
+      .getByText("Answer paragraph 25.", { exact: true })
+      .evaluate((node) => node.getBoundingClientRect().top);
+  await expect
+    .poll(async () => {
+      const first = await top();
+      await page.waitForTimeout(200);
+      return first === (await top());
+    })
+    .toBe(true);
+  const before = await top();
+  await page.evaluate(() =>
+    (window as unknown as { finishFixtureStream: () => void }).finishFixtureStream(),
+  );
+  await expect(scroller.getByText("Checking part 1 of the work.")).toHaveCount(0);
+
+  await expect.poll(async () => Math.abs((await top()) - before)).toBeLessThanOrEqual(2);
+});
+
 test("thinking releases the prompt reserve and follows the real latest row", async ({
   page,
   browserName,
@@ -371,4 +407,49 @@ test("revisiting a parked transcript keeps the reader's place in history", async
   expect(Math.abs((await distanceFromBottom()) - reading)).toBeLessThanOrEqual(2);
   await page.waitForTimeout(500);
   expect(Math.abs((await distanceFromBottom()) - reading)).toBeLessThanOrEqual(2);
+});
+
+for (const [name, panes] of [
+  ["moving a chat straight to another pane", ["second"]],
+  ["closing a chat and opening it again", [null, "second"]],
+] as const)
+  test(`${name} keeps the reader's place in history`, async ({ page }) => {
+    await page.goto("/tests/browser/chat/transcript.html?pooled");
+    const scroller = page.locator(".agent-transcript");
+    const distanceFromBottom = () =>
+      scroller.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
+    await expect(scroller.locator(".transcript-turn")).toHaveCount(20, { timeout: 30_000 });
+    await scroller.hover();
+    for (let tick = 0; tick < 12; tick++) await page.mouse.wheel(0, -160);
+    await expect.poll(distanceFromBottom).toBeGreaterThan(1000);
+    await page.waitForTimeout(300);
+    const reading = await distanceFromBottom();
+    for (const pane of panes) {
+      await page.evaluate(
+        (value) =>
+          (
+            window as unknown as { showTranscriptIn: (pane: string | null) => void }
+          ).showTranscriptIn(value),
+        pane,
+      );
+      await expect(scroller).toHaveCount(pane ? 1 : 0);
+    }
+    await expect(page.locator("[data-fixture-pane='second'] .agent-transcript")).toHaveCount(1);
+    await page.waitForTimeout(300);
+    expect(Math.abs((await distanceFromBottom()) - reading)).toBeLessThanOrEqual(2);
+  });
+
+test("moving a chat to another pane keeps following its end", async ({ page }) => {
+  await page.goto("/tests/browser/chat/transcript.html?pooled");
+  const scroller = page.locator(".agent-transcript");
+  const distanceFromBottom = () =>
+    scroller.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
+  await expect(scroller.locator(".transcript-turn")).toHaveCount(20, { timeout: 30_000 });
+  await expect.poll(distanceFromBottom).toBeLessThanOrEqual(1);
+  await page.evaluate(() =>
+    (window as unknown as { showTranscriptIn: (pane: string) => void }).showTranscriptIn("second"),
+  );
+  await expect(page.locator("[data-fixture-pane='second'] .agent-transcript")).toHaveCount(1);
+  await page.waitForTimeout(300);
+  expect(await distanceFromBottom()).toBeLessThanOrEqual(1);
 });

@@ -28,6 +28,10 @@ function setup(runtimeMode = "auto") {
     session: vi.fn(async () => sender),
     reachable: vi.fn(async (_id: string) => {}),
     owned: vi.fn(async () => false),
+    effortSetting: vi.fn(async (_provider: string, _model: string, effort: string) =>
+      effort === "high" ? "reasoningEffort" : undefined,
+    ),
+    place: vi.fn<NonNullable<SessionStartPorts["place"]>>(),
     offered: vi.fn(async (_harness: string, model: string) => model === "claude:fast"),
     assertAccount: vi.fn<NonNullable<SessionStartPorts["assertAccount"]>>(
       async (harness, accountId) => {
@@ -53,6 +57,26 @@ function setup(runtimeMode = "auto") {
 it("offers the action to coding sessions as a write", () => {
   const tool = sessionConversationToolCatalog().find((entry) => entry.action === "sessions.start");
   expect(tool?.annotations?.readOnlyHint).toBe(false);
+});
+
+it("refuses unavailable effort before creation and uses the model's setting key", async () => {
+  const { ports, start } = setup();
+  await expect(start({ effort: "low" })).rejects.toThrow("effort");
+  expect(ports.create).not.toHaveBeenCalled();
+  await start({ effort: "high", harness: "claude", model: "claude:fast" });
+  expect(ports.create.mock.calls[0]![0].modelSettings).toEqual({
+    reasoningEffort: "high",
+    startedBy: "sender",
+  });
+});
+
+it("returns the conversation even when desktop placement throws", async () => {
+  const { ports, start } = setup();
+  ports.place.mockRejectedValue(new Error("offline"));
+  await expect(start({ folder: "  Cart  " })).resolves.toMatchObject({
+    sessionId: "new",
+    folder: { placed: false, folder: "Cart" },
+  });
 });
 
 it("starts a conversation with the starter's model and access, and names the starter", async () => {

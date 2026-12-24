@@ -1260,6 +1260,32 @@ function isFoldableItem(item: TurnItem, keepRunning = false): boolean {
   return isProseBlock(item.block) || isQuestionAnswer(item.block);
 }
 
+const PROGRESS_NOTE_LIMIT = 300;
+/** Structure or media a reader may be looking for: headings, lists, quotes, tables, code, images. */
+const STRUCTURED_PROSE = /^\s*(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|>|\|)|```|!\[/m;
+
+/**
+ * True for a short, plain paragraph the agent wrote on the way ("Trying the other config.").
+ * Anything that asks a question, carries structure or runs longer may be an answer in itself, and
+ * nothing in the stream says which, so it does not count as a progress note.
+ */
+export function isProgressNote(block: Block): boolean {
+  if (!isProseBlock(block)) return false;
+  const text = block.text.trim();
+  return (
+    text.length <= PROGRESS_NOTE_LIMIT &&
+    !/\n\s*\n/.test(text) &&
+    !/[?？؟]/u.test(text) &&
+    !STRUCTURED_PROSE.test(text)
+  );
+}
+
+/** Calls in a run of work that ended in an error. */
+export function failedWorkCount(steps: readonly Block[]): number {
+  return steps.filter((block) => block.role === "tool" && toolCallState(block) === "rejected")
+    .length;
+}
+
 function isQuestionTool(block: Block): boolean {
   return block.tool?.kind?.toLowerCase() === "askuserquestion";
 }

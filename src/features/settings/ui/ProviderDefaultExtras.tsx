@@ -20,6 +20,7 @@ import { mergeProviderExtras } from "../../sessions/public/providerSessionDefaul
 import {
   AutoCompactWindowSlider,
   isRunChoiceSetting,
+  isSpeedSetting,
   runSettingValue,
   RunChoiceControl,
 } from "../../sessions/public/RunSettingControls";
@@ -115,7 +116,7 @@ function ExtraRow({
     effortCeiling &&
     decodeSubagentSelection(effectiveValues[CROSS_SUBAGENTS_KEY] ?? AUTOMATIC_SUBAGENTS).length ===
       0;
-  const label = modelSettingText(setting.label);
+  const label = modelSettingText(isSpeedSetting(setting) ? "Speed" : setting.label);
   const fieldLabel = t("{p0} default {p1}", { p0: HARNESS_TITLE[harness], p1: label });
   /** Store `next` for each key (`undefined` removes it), keeping the other saved extras. */
   const write = (changes: Record<string, string | undefined>) => {
@@ -276,7 +277,7 @@ function ExtraRow({
       resetLabel={resetLabel}
       feedback={feedback}
       controlWidth={
-        // The effort bars need the wide column, or their end labels run into each other.
+        // The effort rows need the wide column to keep a name and its description on one line.
         setting.id === CROSS_SUBAGENTS_KEY || setting.id === IMAGE_MODELS_KEY
           ? "fill"
           : delegation ||

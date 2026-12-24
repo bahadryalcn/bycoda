@@ -1,8 +1,14 @@
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { AgentTranscript } from "../../../src/features/sessions/ui/AgentTranscript";
 import { TranscriptSkillGroups } from "../../../src/features/sessions/ui/SkillTokenText";
 import { ActivityDock } from "../../../src/features/sessions/ui/ActivityDock";
+import {
+  PooledTranscript,
+  TranscriptPool,
+  TranscriptPoolOutlet,
+} from "../../../src/features/sessions/ui/TranscriptPool";
 import { SubagentSheet } from "../../../src/features/sessions/ui/SubagentSheet";
 import { ComposerNoticeStack } from "../../../src/features/sessions/ui/ComposerNoticeStack";
 import { newSession, type Block } from "../../../src/features/sessions/model/session";
@@ -300,13 +306,14 @@ function Fixture() {
         setSteers((value) => [...value, { id, role: "assistant", text }]),
       finishFixtureStream: () => setRunning(false),
       savedFixtureNotes: [] as string[],
+      // The app's pool moves the node and hides or shows the transcript in one commit.
       parkTranscript: () => {
         host.remove();
-        setParked(true);
+        flushSync(() => setParked(true));
       },
       showTranscript: () => {
         root.appendChild(host);
-        setParked(false);
+        flushSync(() => setParked(false));
       },
     });
   }, []);
@@ -323,6 +330,22 @@ function Fixture() {
                 startedAt,
                 durationMs: running ? undefined : 1200,
               },
+              // `notes`: the running turn writes progress notes between its calls.
+              ...(params.has("notes")
+                ? Array.from({ length: 6 }, (_, index): Block[] => [
+                    {
+                      id: `stream-note-${index}`,
+                      role: "assistant",
+                      text: `Checking part ${index + 1} of the work.`,
+                    },
+                    {
+                      id: `stream-call-${index}`,
+                      role: "tool",
+                      text: `Run check ${index + 1}`,
+                      tool: { kind: "shell", status: "completed" },
+                    },
+                  ]).flat()
+                : []),
               ...(streamText
                 ? [{ id: "stream-reply", role: "assistant" as const, text: streamText }]
                 : []),
@@ -437,6 +460,27 @@ function Fixture() {
     </div>
   ) : (
     transcript
+  );
+}
+
+/** The app's own path: the pool lends one mounted transcript to whichever pane shows the chat. */
+function PooledFixture() {
+  const [pool] = useState(() => new TranscriptPool());
+  const [pane, setPane] = useState<string | null>("first");
+  useEffect(() => {
+    Object.assign(window, { showTranscriptIn: setPane });
+  }, []);
+  return (
+    <div className="h-full">
+      {pane ? (
+        <div key={pane} data-fixture-pane={pane} className="h-full">
+          <PooledTranscript pool={pool} sessionId="pooled">
+            <AgentTranscript blocks={blocks} />
+          </PooledTranscript>
+        </div>
+      ) : null}
+      <TranscriptPoolOutlet pool={pool} />
+    </div>
   );
 }
 
@@ -777,6 +821,8 @@ createRoot(host).render(
     <ChatLayoutFixture />
   ) : new URLSearchParams(location.search).has("skill-group") ? (
     <SkillGroupFixture />
+  ) : new URLSearchParams(location.search).has("pooled") ? (
+    <PooledFixture />
   ) : (
     <Fixture />
   ),

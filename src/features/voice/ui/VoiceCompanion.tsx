@@ -5199,8 +5199,10 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       status,
       visualState,
       statusText,
-      title: `${identity.title} · ${scopeTitle}`,
-      face: settings.speakingFace ?? true,
+      title: identity.title,
+      name: identity.name || identity.title,
+      scope: scopeTitle,
+      callVisual: settings.callVisual,
       chatTurns,
       choice: bodyVisible ? choice : null,
       jobReview: jobReviewVisible ? jobReview : null,
@@ -5316,6 +5318,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     <Button
       touchTarget="control"
       iconOnly
+      shape="pill"
       variant="ghost"
       label={moveName}
       aria-description={moveHint}
@@ -5413,7 +5416,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         working={Boolean(target?.busy)}
         audioLevel={audioLevel}
         outputLevel={outputLevel}
-        face={settings.speakingFace ?? true}
+        callVisual={settings.callVisual}
         title={identity.title}
         name={identity.name}
         scopeTitle={scopeTitle}

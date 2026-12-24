@@ -7,11 +7,13 @@ import {
   activityStillRunning,
   buildActivityPhases,
   editVerb,
+  failedWorkCount,
   firstFoldableIndex,
   foldableWork,
   foldedBlocks,
   groupTurnItems,
   isAdvisorBlock,
+  isProgressNote,
   groupTurns,
   groupTurnsStable,
   hasTurnCopyText,
@@ -1693,6 +1695,42 @@ it("hides an unanswered advisor call once a later advisor call runs in the same 
   expect(groupTurnItems([skipped], { settled: true })).toMatchObject([
     { type: "block", block: { id: "adv-1" } },
   ]);
+});
+
+describe("isProgressNote", () => {
+  const said = (text: string): Block => ({ id: "n", role: "assistant", text });
+  it("folds only a short plain line about the work", () => {
+    expect(isProgressNote(said("Checking the host handlers first."))).toBe(true);
+  });
+  it.each([
+    ["a question", "Should I also change the API?"],
+    ["a question in Arabic", "هل أغيّر الواجهة؟"],
+    ["two paragraphs", "First part.\n\nSecond part."],
+    ["a list", "- one\n- two"],
+    ["a heading", "## Findings"],
+    ["code", "```ts\nrun();\n```"],
+    ["a table", "| a | b |\n| - | - |"],
+    ["a long text", "word ".repeat(80)],
+  ])("keeps %s in the reply", (_name, text) => {
+    expect(isProgressNote(said(text))).toBe(false);
+  });
+});
+
+it("counts only failed calls as failed work", () => {
+  const call = (id: string, status: string): Block => ({
+    id,
+    role: "tool",
+    text: id,
+    tool: { kind: "shell", status },
+  });
+  expect(
+    failedWorkCount([
+      call("ok", "completed"),
+      call("bad", "failed"),
+      call("live", "in_progress"),
+      { id: "said", role: "assistant", text: "failed" },
+    ]),
+  ).toBe(1);
 });
 
 it("splits an MCP tool id into readable tool and server words", () => {

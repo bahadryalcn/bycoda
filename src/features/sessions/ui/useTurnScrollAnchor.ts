@@ -27,7 +27,8 @@ function unchangedClassList(record: MutationRecord) {
 /**
  * Hold the reader's place when loaded turns above the viewport change height
  * (images, expanded work or Markdown). Native scroll anchoring is disabled;
- * compensate only the changed turns that were wholly above the reader.
+ * compensate the changed turns that were wholly above the reader. A change inside the turn on
+ * screen (a finished turn folding its notes) puts the reader's first visible row back.
  *
  * A width change (a pane beside the chat opening or closing) reflows every turn, and when
  * the content gets shorter the browser clamps the offset, which already moves the view.
@@ -57,7 +58,10 @@ export function useTurnScrollAnchor(
     let settleUntil = 0;
     let settleFrame = 0;
     const locate = () => {
-      if (stickToBottom.current || !el.clientHeight) {
+      // The follow state updates after this runs, so the scroll that leaves the end still reads
+      // as following. Only a view that is at the end has no place to keep.
+      const atEnd = el.scrollHeight - el.clientHeight - el.scrollTop < 1;
+      if ((stickToBottom.current && atEnd) || !el.clientHeight) {
         place = null;
         return;
       }
@@ -90,6 +94,21 @@ export function useTurnScrollAnchor(
       if (Math.abs(delta) < 0.5) return;
       el.scrollTop += delta;
       onAdjust(el);
+    };
+    // The turn on screen changed height. Rows below the reader's row move nothing; rows above it
+    // move it, so put it back. An offset someone else already changed is a jump, not a reflow.
+    const holdPlace = () => {
+      if (!place?.node.isConnected || stickToBottom.current) return false;
+      if (el.scrollTop !== place.top && !scrollClampedToBottom(el, place.top)) return false;
+      const delta =
+        place.node.getBoundingClientRect().top - el.getBoundingClientRect().top - place.offset;
+      if (Math.abs(delta) >= 0.5) {
+        el.scrollTop += delta;
+        onAdjust(el);
+      }
+      // The next change can come before this correction's scroll event.
+      place.top = el.scrollTop;
+      return true;
     };
     const endSettle = () => {
       if (!settleUntil) return;
@@ -147,6 +166,7 @@ export function useTurnScrollAnchor(
       const viewportTop = el.getBoundingClientRect().top;
       let shift = 0;
       let precedingDelta = 0;
+      let onScreen = false;
       const remeasure = new Set<Element>();
       const scroller = entries.find((entry) => entry.target === el);
       if (scroller) {
@@ -188,15 +208,16 @@ export function useTurnScrollAnchor(
           (entry.target as HTMLElement).dataset.transcriptVirtualizedTurn === "true"
         )
           continue;
-        // Only turns that sat wholly above the view. A turn the reader is
-        // looking at grows downward from where they are reading.
         const top = entry.target.getBoundingClientRect().top - precedingDelta;
         if (top + previous <= viewportTop) shift += height - previous;
+        else if (top < viewportTop && height !== previous) onScreen = true;
         precedingDelta += height - previous;
       }
       // While a width change settles, putting the reader's row back covers every turn above it.
       if (settleUntil) restorePlace();
-      else if (shift) {
+      else if (onScreen && holdPlace()) {
+        // The row is back where it was, which also covers the turns above it.
+      } else if (shift) {
         el.scrollTop += shift;
         onAdjust(el);
       }

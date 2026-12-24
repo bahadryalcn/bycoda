@@ -110,13 +110,13 @@ export const APPEARANCE_DEFAULTS = {
   controlDensity: "comfortable",
   chatWidth: "comfortable",
   userMessageOpacity: 42,
-  transcriptSurface: "reply",
+  transcriptSurface: "column",
   transcriptSurfaceOpacity: 90,
   transcriptSurfaceBlur: 0,
   transcriptBodyInk: 92,
   transcriptLetterSpacing: 0,
   transcriptLineSpacing: 0,
-  transcriptChromeInk: 61,
+  transcriptChromeInk: 78,
   transcriptCards: "inset",
   transcriptActions: "hover",
   messageColor: "theme",
@@ -306,7 +306,7 @@ export function normalizeAppearancePreferences(
       value.userMessageOpacity,
       APPEARANCE_DEFAULTS.userMessageOpacity,
     ),
-    transcriptSurface: oneOf(TRANSCRIPT_SURFACES, value.transcriptSurface, "reply"),
+    transcriptSurface: oneOf(TRANSCRIPT_SURFACES, value.transcriptSurface, "column"),
     transcriptSurfaceOpacity: inRange(
       "transcriptSurfaceOpacity",
       value.transcriptSurfaceOpacity,
@@ -316,7 +316,7 @@ export function normalizeAppearancePreferences(
     transcriptBodyInk: inRange("transcriptBodyInk", value.transcriptBodyInk, 92),
     transcriptLetterSpacing: inRange("transcriptLetterSpacing", value.transcriptLetterSpacing, 0),
     transcriptLineSpacing: inRange("transcriptLineSpacing", value.transcriptLineSpacing, 0),
-    transcriptChromeInk: inRange("transcriptChromeInk", value.transcriptChromeInk, 61),
+    transcriptChromeInk: inRange("transcriptChromeInk", value.transcriptChromeInk, 78),
     transcriptCards: oneOf(TRANSCRIPT_CARDS, value.transcriptCards, "inset"),
     transcriptActions: oneOf(TRANSCRIPT_ACTIONS, value.transcriptActions, "hover"),
     transcriptFileRefs: oneOf(FILE_REF_STYLES, value.transcriptFileRefs, "plain"),
@@ -543,7 +543,7 @@ export function applyAppearancePreferences(value: AppearancePreferences) {
   else root.style.setProperty("--appearance-layer-strength", String(value.surfaceContrast / 100));
   root.style.setProperty(
     "--appearance-chat-width",
-    value.chatWidth === "full" ? "100%" : value.chatWidth === "wide" ? "76rem" : "56rem",
+    value.chatWidth === "full" ? "100%" : value.chatWidth === "wide" ? "76rem" : "45rem",
   );
   root.classList.toggle("appearance-word-wrap", value.wordWrap);
   root.toggleAttribute("data-stripe-projects", value.stripedProjects);

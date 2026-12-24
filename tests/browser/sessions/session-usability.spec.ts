@@ -657,7 +657,8 @@ for (const { light, width } of LIGHT_BY_WIDTH)
     await row.locator("summary").click();
     const text = row.getByText("Continue the retained draft.");
     await expect(text).toBeVisible();
-    await expect(text).toHaveCSS("padding-inline-start", "16px");
+    // The opened text starts under the step's label, past its icon.
+    await expect(text).toHaveCSS("padding-inline-start", "28px");
     await row.screenshot({ path: info.outputPath(`resume-${light}-${width}.png`) });
   });
 for (const { light, width } of LIGHT_BY_WIDTH)

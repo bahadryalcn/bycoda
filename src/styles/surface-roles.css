@@ -1,12 +1,17 @@
 /* Semantic recipes shared by error-bearing panels and floating surfaces.
    Refer to existing surface roles so themes and workspace preferences remain authoritative. */
+/* Two animatable colours, so an effort fill blends from one level's gradient to the next. */
+@property --effort-from {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --effort-to {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
 html {
-  --ui-effort-fill: linear-gradient(to top, var(--ui-tone-info-solid), var(--ui-tone-accent-solid));
-  --ui-effort-ultra-fill: linear-gradient(
-    to top,
-    var(--ui-tone-warning-solid),
-    var(--ui-tone-accent-solid)
-  );
   --ui-radius-xs: 0.125rem;
   --ui-radius-sm: 0.25rem;
   /* Tone fills are translucent now, so mix the tone ink into an opaque surface directly. */

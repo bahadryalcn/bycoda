@@ -230,18 +230,18 @@ it("renders no status dot beside the status line", async () => {
   expect(view.querySelector('[data-appearance="solid"][data-tone]')).toBeNull();
 });
 
-it("shrinks the idle orb for a notice and keeps it large beside work rows, live or empty", async () => {
+it("shrinks the idle wave for a notice and keeps it large beside work rows, live or empty", async () => {
   const orbSize = (view: Element) =>
-    view.querySelector('[data-call-art="orb"]')?.getAttribute("data-size");
+    view.querySelector('[data-call-art="wave"]')?.getAttribute("data-size");
   const work = createElement("div", null, "Work rows");
   expect(orbSize(await renderView({ error: "socket hang up" }))).toBe("small");
   await act(async () => root!.unmount());
   element!.remove();
-  // Work rows are in the side panel, so they take no room from the orb.
+  // Work rows are in the side panel, so they take no room from the wave.
   expect(orbSize(await renderView({ voiceWork: work, hasWork: true }))).toBe("stage");
   await act(async () => root!.unmount());
   element!.remove();
-  // A work list element with no visible entries is empty: the orb stays large.
+  // A work list element with no visible entries is empty: the wave stays large.
   expect(orbSize(await renderView({ voiceWork: work, hasWork: false }))).toBe("stage");
   await act(async () => root!.unmount());
   element!.remove();

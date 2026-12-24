@@ -168,6 +168,12 @@ async function main() {
   pair --name <device>  Issue a device credential (shown once); --proof-key <x> binds it to a client key; --replaces-key <x> retires the credential of that key once the new one is in use
   devices               List paired devices
   revoke <device-id>    Revoke a device credential
+  session list          List a project's conversations; --project <path|id> --json
+  session start <prompt|->    Start a conversation and print its id; --project --title --harness --model --effort --wait --json
+  session send <session-id> <text|->    Send a message, queued if a turn runs; --wait --json
+  session show <session-id>   Print recent messages; --messages <n> --json
+  session wait <session-id...>    Wait for replies; --any --timeout <seconds> --json
+                        Waiting exits 0 finished, 1 failed or stopped, 2 needs your answer, 3 timeout
   compact-events        Report superseded command output in the event log; --apply removes it (stopped Host only)
   native-admission-preview-enroll   Review native installation key enrollment
   native-admission-enroll           Apply reviewed enrollment
@@ -1052,6 +1058,18 @@ async function entry() {
   if (command === "runtime-logs-mcp") {
     const { runMcpProxy } = await import("./mcp/mcp-proxy");
     await runMcpProxy("runtime-logs");
+    return;
+  }
+  if (command === "session") {
+    const { runSessionCommand } = await import("./session-cli/command");
+    process.exitCode = await runSessionCommand({
+      args: args.slice(1),
+      directory,
+      cwd: process.cwd(),
+      readStdin: readStdinText,
+      stdout: (line) => process.stdout.write(`${line}\n`),
+      stderr: (line) => process.stderr.write(`${line}\n`),
+    });
     return;
   }
   if (command === "social-mcp") {

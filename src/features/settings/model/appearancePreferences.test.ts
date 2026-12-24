@@ -31,7 +31,7 @@ describe("appearance preferences", () => {
   it("defaults, bounds and applies chat message appearance independently", () => {
     expect(normalizeAppearancePreferences({})).toMatchObject({
       userMessageOpacity: 42,
-      transcriptSurface: "reply",
+      transcriptSurface: "column",
       transcriptSurfaceOpacity: 90,
       messageColor: "theme",
     });
@@ -58,14 +58,14 @@ describe("appearance preferences", () => {
     const root = document.documentElement;
     expect(root.dataset.chatMessageColor).toBe("neutral");
     expect(root.hasAttribute("data-chat-user-surface-off")).toBe(true);
-    expect(root.dataset.transcriptSurface).toBe("reply");
+    expect(root.dataset.transcriptSurface).toBe("column");
     expect(root.style.getPropertyValue("--appearance-transcript-surface-opacity")).toBe("100%");
     expect(root.hasAttribute("data-chat-assistant-surface-off")).toBe(false);
   });
 
   it("migrates a stored assistant opacity into the reading surface opacity", () => {
     const migrated = normalizeAppearancePreferences({ assistantMessageOpacity: 60 } as never);
-    expect(migrated).toMatchObject({ transcriptSurface: "reply", transcriptSurfaceOpacity: 60 });
+    expect(migrated).toMatchObject({ transcriptSurface: "column", transcriptSurfaceOpacity: 60 });
     expect(migrated).not.toHaveProperty("assistantMessageOpacity");
   });
 
@@ -88,7 +88,7 @@ describe("appearance preferences", () => {
 
   it("ignores a malformed legacy value and bounds or defaults every transcript field", () => {
     expect(normalizeAppearancePreferences({ assistantMessageOpacity: "x" } as never)).toMatchObject(
-      { transcriptSurface: "reply", transcriptSurfaceOpacity: 90 },
+      { transcriptSurface: "column", transcriptSurfaceOpacity: 90 },
     );
     expect(
       normalizeAppearancePreferences({
@@ -102,7 +102,7 @@ describe("appearance preferences", () => {
         transcriptActions: "hover",
       } as never),
     ).toMatchObject({
-      transcriptSurface: "reply",
+      transcriptSurface: "column",
       transcriptSurfaceBlur: 24,
       transcriptBodyInk: 80,
       transcriptLetterSpacing: -3,
@@ -290,11 +290,11 @@ describe("appearance preferences", () => {
       contrast: 75,
     });
   });
-  it("applies a 56rem comfortable reading column by default", () => {
+  it("applies a 45rem comfortable reading column by default", () => {
     expect(APPEARANCE_DEFAULTS.chatWidth).toBe("comfortable");
     applyAppearancePreferences({ ...APPEARANCE_DEFAULTS });
     expect(document.documentElement.style.getPropertyValue("--appearance-chat-width")).toBe(
-      "56rem",
+      "45rem",
     );
   });
   it("bounds surface contrast and applies it as a layer-strength multiplier", () => {

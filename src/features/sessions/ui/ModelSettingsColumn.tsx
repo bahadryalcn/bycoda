@@ -1,4 +1,4 @@
-import { EffortScale, type EffortScaleAutomatic } from "../../../shared/ui/EffortScale";
+import { EffortLevels } from "./EffortLevels";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import {
@@ -28,7 +28,6 @@ import {
   type DelegationOption,
 } from "../model/crossDelegation";
 import {
-  ascendingEffortOptions,
   settingControlKind,
   settingGridColumns,
   splitPanelSettings,
@@ -37,8 +36,13 @@ import { catalogText } from "../model/catalogText";
 import { settingLabel, settingValue } from "../model/modelPickerData";
 import type { AgentModel, ModelSetting } from "../model/models";
 import { defaultAutoCompactWindow } from "../model/autoCompact";
-import { isRunChoiceSetting, runSetting } from "../model/runSettingChoices";
-import { AutoCompactWindowSlider, RunChoiceControl } from "./RunSettingControls";
+import {
+  isRunChoiceSetting,
+  isSpeedSetting,
+  runSetting,
+  speedTier,
+} from "../model/runSettingChoices";
+import { AutoCompactWindowSlider, RunChoiceControl, speedDetail } from "./RunSettingControls";
 import { HARNESS_TITLE } from "../model/session";
 import { DelegationOptionIcon } from "./DelegationSettings";
 import { SubagentModeControl } from "./SubagentModeControl";
@@ -52,8 +56,6 @@ import {
   decodeAdvisor,
   subagentEffortCeiling,
 } from "../../../shared/model/host-contracts/delegation";
-
-const isUltraEffort = (value: string) => /^ultra/i.test(value);
 
 type PanelTab = "settings" | "agents";
 
@@ -135,7 +137,7 @@ export function ModelSettingHelp({
           ))}
         </InfoPopover>
       ) : null}
-      {trailing ? <span className="ms-auto flex shrink-0">{trailing}</span> : null}
+      {trailing ? <span className="ms-auto flex min-w-0">{trailing}</span> : null}
     </div>
   );
 }
@@ -160,8 +162,14 @@ export function ModelSettingsColumn({
   activeTab,
   onTabChange,
   agentsAlert,
+  account,
+  accountList,
 }: {
   conversationSettings?: ReactNode;
+  /** Account control of the selected model, when its provider offers a choice. */
+  account?: ReactNode;
+  /** The open account list, below the model's name. */
+  accountList?: ReactNode;
   /**
    * Leaves out the Agents tab and its settings (advisor, subagents, subagent effort, image
    * models), for callers whose changes would be discarded.
@@ -188,7 +196,7 @@ export function ModelSettingsColumn({
   const t = useT();
   const split = splitPanelSettings(settings);
   const model = split.model;
-  const hasSettings = model.length > 0 || !!conversationSettings;
+  const hasSettings = model.length > 0 || !!conversationSettings || !!account || !!accountList;
   const agents = hideAgentSettings ? [] : split.agents;
   const [uncontrolledTab, setUncontrolledTab] = useState<PanelTab>("settings");
   const tab = activeTab ?? uncontrolledTab;
@@ -221,10 +229,13 @@ export function ModelSettingsColumn({
     onExplain(next);
   };
   const picking = shown.find((setting) => setting.id === pickingId);
-  const pinned = shown.filter(
-    (setting) => shownTab === "settings" && settingControlKind(setting) === "effort",
-  );
-  const scrolling = shown.filter((setting) => !pinned.includes(setting));
+  // Says so plainly instead of leaving out a row the owner looks for.
+  const fixedReasoning =
+    shownTab === "settings" &&
+    shown.length > 0 &&
+    !current.settings?.some(
+      (setting) => settingControlKind(setting) === "effort" || setting.id === "thinking",
+    );
   // The reason hint wraps every row, so a row that unlocks keeps its mounted state.
   const renderSetting = (setting: ModelSetting) => {
     const lockedSetting = locked(setting);
@@ -311,38 +322,44 @@ export function ModelSettingsColumn({
           onClose={() => setPickingId(null)}
         />
       ) : (
-        <>
-          {pinned.length ? (
-            <div
-              {...surfaceAttributes(
-                { variant: "inset", frame: "pane" },
-                "mx-2 mt-2 shrink-0 px-2 pb-1.5",
-              )}
-              onMouseOver={explain}
-              onMouseLeave={() => setExplained(focusedSetting.current)}
-            >
-              {pinned.map(renderSetting)}
+        <div
+          className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-none px-2 pt-2 pb-2.5"
+          onMouseOver={explain}
+          onMouseLeave={() => setExplained(focusedSetting.current)}
+        >
+          {shownTab === "settings" ? (
+            // The rail names the provider, so one line holds the model and its account.
+            <div className="flex min-h-8 items-center gap-2 ps-1.5" data-model-summary>
+              <Text as="span" weight="semibold" truncate className="min-w-0 flex-1">
+                {current.name}
+              </Text>
+              {account ? <div className="flex max-w-[60%] min-w-0">{account}</div> : null}
             </div>
           ) : null}
-          <div
-            className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-none px-2 pt-2 pb-2.5"
-            onMouseOver={explain}
-            onMouseLeave={() => setExplained(focusedSetting.current)}
-          >
-            {shown.length === 0 && !(shownTab === "settings" && conversationSettings) ? (
-              <p className="px-1.5 py-2 ui-caption-text">
-                {t("{p0} has no extra options.", {
-                  p0: HARNESS_TITLE[current.harness],
-                })}
-              </p>
-            ) : (
-              scrolling.map(renderSetting)
-            )}
-            {shownTab === "settings" && conversationSettings ? (
-              <div className="px-1.5 pt-2">{conversationSettings}</div>
-            ) : null}
-          </div>
-        </>
+          {shownTab === "settings" ? accountList : null}
+          {fixedReasoning ? (
+            <div className="flex min-h-8 items-center justify-between gap-2 px-1.5 py-1">
+              <Text as="span" size="caption" weight="medium" tone="inherit">
+                {t("Reasoning")}
+              </Text>
+              <Text as="span" size="caption" tone="secondary">
+                {t("Not adjustable")}
+              </Text>
+            </div>
+          ) : null}
+          {shown.length === 0 && !(shownTab === "settings" && conversationSettings) ? (
+            <p className="px-1.5 py-2 ui-caption-text">
+              {t("{p0} has no extra options.", {
+                p0: HARNESS_TITLE[current.harness],
+              })}
+            </p>
+          ) : (
+            shown.map(renderSetting)
+          )}
+          {shownTab === "settings" && conversationSettings ? (
+            <div className="px-1.5 pt-2">{conversationSettings}</div>
+          ) : null}
+        </div>
       )}
     </div>
   );
@@ -429,6 +446,29 @@ function SettingRow({
   }
 
   if (isRunChoiceSetting(setting)) {
+    if (isSpeedSetting(setting)) {
+      const detail = speedDetail(t, setting, value);
+      return (
+        <div data-setting-id={setting.id} className="flex flex-col px-1.5 py-1">
+          <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+            {name}
+            <RunChoiceControl
+              setting={setting}
+              label={label}
+              value={value}
+              disabled={disabled}
+              onChange={onChoose}
+            />
+          </div>
+          {detail && speedTier(setting, value) !== "standard" ? (
+            <Text as="span" size="caption" tone="secondary" wrap="anywhere">
+              {detail}
+            </Text>
+          ) : null}
+          {hiddenHelp}
+        </div>
+      );
+    }
     return (
       <div data-setting-id={setting.id} className={row}>
         {name}
@@ -468,28 +508,18 @@ function SettingRow({
           ? surfaceAttributes({ variant: "inset", frame: "pane" }, "px-2 pb-1.5")
           : { className: "pb-1" })}
       >
-        {heading(
-          isCeiling ? null : (
-            <Text
-              as="span"
-              size="caption"
-              weight="medium"
-              tone={isUltraEffort(value) ? "warning" : "inherit"}
-            >
-              {valueLabel}
-            </Text>
-          ),
-        )}
-        <EffortBars
-          setting={setting}
-          labels={labels}
-          value={value}
-          label={label}
-          describedBy={describedBy}
-          disabled={disabled}
-          automatic={isCeiling ? { on: !value, onChange: () => onChoose("") } : undefined}
-          onChoose={onChoose}
-        />
+        {heading(null)}
+        <div className="px-1.5">
+          <EffortLevels
+            setting={setting}
+            labels={labels}
+            value={value}
+            label={label}
+            describedBy={describedBy}
+            disabled={disabled}
+            onChoose={onChoose}
+          />
+        </div>
         {hiddenHelp}
       </div>
     );
@@ -894,50 +924,5 @@ function PickButton({
     >
       {children}
     </Button>
-  );
-}
-
-/**
- * Reasoning as bars that rise with the level; the chosen level is named above them and every
- * bar names itself on hover. Levels past Max are the costly "ultra" zone and turn warm.
- */
-function EffortBars({
-  setting,
-  labels,
-  value,
-  label,
-  describedBy,
-  disabled,
-  automatic,
-  onChoose,
-}: {
-  setting: ModelSetting;
-  labels: string[];
-  value: string;
-  label: string;
-  describedBy?: string;
-  disabled: boolean;
-  /** The subagent ceiling: Automatic sets no limit. */
-  automatic?: EffortScaleAutomatic;
-  onChoose: (value: string) => void;
-}) {
-  const levels = ascendingEffortOptions(
-    setting.options
-      .map((option, index) => ({ value: option.value, label: labels[index] }))
-      .filter((option) => setting.id !== CROSS_SUBAGENT_MAX_EFFORT_KEY || Boolean(option.value)),
-  );
-  return (
-    <EffortScale
-      options={levels}
-      value={value}
-      label={label}
-      describedBy={describedBy}
-      disabled={disabled}
-      keepFocus
-      showLabel={false}
-      showValue={automatic !== undefined}
-      automatic={automatic}
-      onValueChange={onChoose}
-    />
   );
 }

@@ -9,6 +9,7 @@ import { collectMcpList, collectMcpTools } from "./tool-pages";
 import {
   coercePromptArguments,
   normalizeResourceReadResult,
+  similarServerHint,
   summarizePeekPrimitives,
   untrustedRepoServerMessage,
   type McpServerPrimitivesSummary,
@@ -819,7 +820,10 @@ export class HubExternalMcpTools implements ExternalMcpTools {
     );
     if (indexId && !available.some((entry) => entry.id === indexId))
       throw new Error(
-        "Unknown MCP connection. List connections with byfuse({}) or conversation_tools_search.",
+        `Unknown MCP connection.${similarServerHint(
+          available.map(({ name }) => name),
+          indexId.replace(/^external:/, ""),
+        )} List connections with byfuse({}) or conversation_tools_search.`,
       );
     return {
       tools: available.flatMap((entry) => entry.tools),
@@ -1517,7 +1521,10 @@ export class HubExternalMcpTools implements ExternalMcpTools {
   private async find(ctx: ExternalMcpContext, name: string) {
     const { defs, cwd } = await this.visible(ctx);
     const def = defs.find((item) => item.name === name);
-    if (!def) throw new Error("Unknown MCP server.");
+    if (!def) {
+      const names = defs.map((item) => item.name);
+      throw new Error(`Unknown MCP server.${similarServerHint(names, name)}`);
+    }
     return { def, cwd };
   }
 

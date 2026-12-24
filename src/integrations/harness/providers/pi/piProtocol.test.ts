@@ -482,6 +482,27 @@ describe("tools and models", () => {
     expect(models[1]?.settings).toBeUndefined();
   });
 
+  it("offers only the thinking levels each Pi or OMP model takes", () => {
+    const levels = (flavor: typeof PI_FLAVOR, extra: object) =>
+      modelsFromRpcData(flavor, {
+        models: [{ id: "m", name: "M", provider: "p", reasoning: true, ...extra }],
+      })[0]
+        ?.settings?.find((setting) => setting.id === "thinking")
+        ?.options.map((option) => option.value);
+
+    expect(levels(OMP_FLAVOR, { thinking: { efforts: ["low", "medium", "high", "max"] } })).toEqual(
+      ["off", "low", "medium", "high", "max"],
+    );
+    expect(levels(PI_FLAVOR, {})).toEqual(["off", "minimal", "low", "medium", "high"]);
+    expect(levels(PI_FLAVOR, { thinkingLevelMap: { minimal: null, xhigh: "xhigh" } })).toEqual([
+      "off",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+    ]);
+  });
+
   it("hides Copilot's internal and legacy snapshot models", () => {
     const ids = [
       "gpt-4o",

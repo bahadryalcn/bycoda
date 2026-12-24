@@ -28,6 +28,7 @@ import { VoiceSettings } from "../../../src/features/voice/ui/VoiceSettings";
 import {
   loadVoiceSettings,
   saveVoiceSettings,
+  type VoiceCallVisual,
   type VoiceVisual,
 } from "../../../src/features/voice/model/voiceSettings";
 import { fixtureVoice } from "./voice-visual-styles-mocks";
@@ -75,6 +76,7 @@ saveVoiceSettings({
   ...loadVoiceSettings(),
   enabled: true,
   visual: (params.get("visual") || "mark") as VoiceVisual,
+  callVisual: (params.get("call-visual") || undefined) as VoiceCallVisual | undefined,
   compact: false,
 });
 // Persona setup appears on first launch; scenarios opt in with ?first-run.

@@ -8,6 +8,7 @@ import { applyProbedCatalog } from "../../core/catalogProbe";
 import { homeDir } from "../../../../platform/tauri/fs";
 import { defaultHarnessAccount } from "../../core/auth";
 import { withClaudeAdvisor } from "../../../../features/sessions/model/claudeAdvisor";
+import { effortLabel } from "../../../../shared/model/host-contracts/delegation";
 import {
   hasLiveCatalog,
   type AgentModel,
@@ -103,11 +104,12 @@ const FAST_MODE: ModelSetting = {
   ],
 };
 
+/** Claude Code thinks unless told not to, so On is what a model without this choice already does. */
 const THINKING: ModelSetting = {
   id: "thinking",
   label: "Thinking",
   kind: "toggle",
-  value: "false",
+  value: "true",
   options: [
     { value: "true", label: "On" },
     { value: "false", label: "Off" },
@@ -233,14 +235,6 @@ const PROBE_ID = "bycoda-claude-probe";
 const LIST_MODELS_REQUEST_ID = "bycoda_list_models";
 const INIT_REQUEST_ID = "bycoda_init";
 const DISCOVERY_TIMEOUT_MS = 15_000;
-
-const EFFORT_LABELS: Record<string, string> = {
-  low: "Low",
-  medium: "Medium",
-  high: "High",
-  xhigh: "Extra High",
-  max: "Max",
-};
 
 let inflight: Promise<void> | null = null;
 const probeRetryAt = new Map<string, number>();
@@ -457,7 +451,7 @@ function settingsFromListRow(rec: Record<string, unknown>, context1m: boolean): 
   const levels = advertisedEffortLevels(rec);
   if (rec.supportsEffort === true || levels.length > 0) {
     settings.push(effortSetting(levels));
-  } else if (rec.supportsAdaptiveThinking === true) {
+  } else if (rec.supportsAdaptiveThinking === true || rec.supportsThinkingOff === true) {
     settings.push(THINKING);
   }
   if (rec.supportsFastMode === true) settings.push(FAST_MODE);
@@ -472,10 +466,9 @@ function advertisedEffortLevels(rec: Record<string, unknown>): string[] {
 }
 
 function effortSetting(levels: string[]): ModelSetting {
-  const known = levels.filter((level) => EFFORT_LABELS[level]);
-  const options = (known.length > 0 ? known : ["low", "medium", "high", "max"]).map((value) => ({
+  const options = (levels.length > 0 ? levels : ["low", "medium", "high", "max"]).map((value) => ({
     value,
-    label: EFFORT_LABELS[value] ?? value,
+    label: effortLabel(value),
   }));
   if (options.some((option) => option.value === "xhigh")) {
     options.push({ value: "ultracode", label: "Ultracode" });

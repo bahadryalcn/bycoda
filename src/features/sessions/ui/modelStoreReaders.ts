@@ -71,11 +71,47 @@ export function newestFirst<T extends { name: string }>(models: T[]): T[] {
     .map(({ item }) => item);
 }
 
+/**
+ * A provider's list with superseded releases last: a model is older when the same family (its
+ * name without the version) also has a newer one. `olderFrom` is where they start.
+ */
+export function olderLast<T extends { name: string; provider?: { id: string } }>(
+  models: T[],
+): { models: T[]; olderFrom: number } {
+  const familyOf = (item: T) =>
+    `${item.provider?.id ?? ""}\0${item.name
+      .replace(/\d+(?:\.\d+)*/, "")
+      .replace(/[\s-]+/g, " ")
+      .trim()
+      .toLowerCase()}`;
+  const compare = (a: number[], b: number[]) => {
+    for (let i = 0; i < Math.max(a.length, b.length); i++) {
+      const diff = (a[i] ?? 0) - (b[i] ?? 0);
+      if (diff) return diff;
+    }
+    return 0;
+  };
+  const newest = new Map<string, number[]>();
+  for (const item of models) {
+    const version = nameVersion(item.name);
+    const best = newest.get(familyOf(item));
+    if (version && (!best || compare(version, best) > 0)) newest.set(familyOf(item), version);
+  }
+  const isOlder = (item: T) => {
+    const version = nameVersion(item.name);
+    const best = newest.get(familyOf(item));
+    return !!version && !!best && compare(version, best) < 0;
+  };
+  const current = models.filter((item) => !isOlder(item));
+  return { models: [...current, ...models.filter(isOlder)], olderFrom: current.length };
+}
+
 export function visibleModelsAtSnapshot(
   {
     source,
     tab,
     favorites,
+    recents,
     harnesses,
     query,
     hideSettings,
@@ -85,6 +121,8 @@ export function visibleModelsAtSnapshot(
     source: ModelSource;
     tab: ModelPickerTab;
     favorites: string[];
+    /** Recently used model ids, newest first; listed after the favorites. */
+    recents: string[];
     harnesses: HarnessId[];
     query: string;
     hideSettings: boolean;
@@ -96,9 +134,19 @@ export function visibleModelsAtSnapshot(
 ) {
   const needle = query.trim().toLowerCase();
   const accounts = JSON.parse(accountsSnapshot) as ModelAccountCatalog;
-  const pool =
-    tab === "favorites"
-      ? favorites
+  const offered = (harness: HarnessId) =>
+    newestFirst(
+      source
+        .modelsFor(harness)
+        .filter((item) => modelEnabledAtRevision(source, item.id, _catalogVersion)),
+    );
+  // A search covers every provider, the browsed one first.
+  const pool = needle
+    ? [...harnesses]
+        .sort((a, b) => Number(b === tab) - Number(a === tab))
+        .flatMap((harness) => offered(harness))
+    : tab === "favorites"
+      ? [...new Set([...favorites, ...recents])]
           .map((id) => source.find(id))
           .filter(
             (item): item is AgentModel =>
@@ -106,17 +154,13 @@ export function visibleModelsAtSnapshot(
               harnesses.includes(item.harness) &&
               modelEnabledAtRevision(source, item.id, _catalogVersion),
           )
-      : newestFirst(
-          source
-            .modelsFor(tab)
-            .filter((item) => modelEnabledAtRevision(source, item.id, _catalogVersion)),
-        );
+      : offered(tab);
   // The panel lists each model once; the beside-picker flyout has one row per account.
   const choices = hideSettings
     ? accountModelChoices(pool, accountChoices, source.accounts, (model) =>
         accountFor?.(model.harness),
       )
-    : tab === "favorites" && accountChoices
+    : (needle || tab === "favorites") && accountChoices
       ? pool.map((model) => {
           const account = modelAccountIdentityIn(
             model.harness,

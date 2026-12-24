@@ -110,10 +110,10 @@ it("shows computer and folder path under every project and renders keyboard foot
     root.render(
       createElement(NewSessionProjectDialog, {
         projects: [
-          { path: "G:\\Projects\\my_projects\\monocode", openedAt: 2 },
+          { path: "G:\\Projects\\my_projects\\bycoda", openedAt: 2 },
           { path: "G:\\Projects\\my_projects\\bykit", openedAt: 1 },
         ],
-        currentProject: "G:\\Projects\\my_projects\\monocode",
+        currentProject: "G:\\Projects\\my_projects\\bycoda",
         onPick: vi.fn(),
         onClose: vi.fn(),
       }),
@@ -121,7 +121,7 @@ it("shows computer and folder path under every project and renders keyboard foot
   );
   const options = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
   expect(options[1]?.textContent).toContain(
-    "Current · This computer · G:\\Projects\\my_projects\\monocode",
+    "Current · This computer · G:\\Projects\\my_projects\\bycoda",
   );
   expect(options[2]?.textContent).toContain("This computer · G:\\Projects\\my_projects\\bykit");
   expect(document.body.textContent).toContain("Navigate");

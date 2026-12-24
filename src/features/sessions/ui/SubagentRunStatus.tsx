@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { useT } from "../../../shared/i18n";
-import { StatusBadge } from "../../../shared/ui/Badge";
-import { CircleHelp } from "../../../shared/ui/icons";
+import { Check, CircleHelp } from "../../../shared/ui/icons";
 import { StepStrip } from "../../../shared/ui/StepStrip";
 import { Text, type TextTone } from "../../../shared/ui/Text";
 import type { DockAgentStatus } from "../model/activityDock";
@@ -56,8 +55,9 @@ function StepCount({ strip, status }: { strip: SubagentStepStrip; status: DockAg
 }
 
 /**
- * A run's state, clock and recent steps, on the row's trailing side. `list` lays the state and
- * the elapsed time and steps into the columns of the row list; `card` is the card's last line.
+ * A run's state, clock and recent steps, on the row's trailing side. `list` lays the state's mark
+ * and word and the elapsed time and steps into the columns of the row list; `card` is the card's
+ * last line. A finished run stays quiet: a tick and its word, no colour.
  * A run has no known total, so there is no progress bar: its mark says where it stands.
  */
 export function SubagentRunStatus({
@@ -68,6 +68,7 @@ export function SubagentRunStatus({
   strip,
   layout = "row",
   recovery,
+  answer,
 }: {
   status: DockAgentStatus;
   needsInput: boolean;
@@ -75,41 +76,42 @@ export function SubagentRunStatus({
   endedAt?: number;
   strip: SubagentStepStrip;
   layout?: "row" | "list" | "card";
+  /** Takes the state's place on a card, such as Retry on a failed one. */
   recovery?: ReactNode;
+  /** Takes the time's place on a card that waits for the user. */
+  answer?: ReactNode;
 }) {
   const t = useT();
   const waiting = status === "running" && needsInput;
-  const showLabel =
-    waiting ||
-    (status === "running" && layout === "card") ||
-    (status !== "running" && status !== "done");
+  const showLabel = layout !== "row" || waiting || (status !== "running" && status !== "done");
   const label = waiting
     ? t("Needs input")
     : status === "stopped"
       ? t("Stopped")
       : lifecycleLabel(status, t);
-  const state =
-    status === "done" && layout !== "row" ? (
-      <StatusBadge status="done" size="xs" />
-    ) : (
-      <span className="inline-flex min-w-0 items-center gap-1">
-        {waiting ? (
-          <CircleHelp className="icon-xs shrink-0" tone="feature" />
-        ) : (
-          <AgentStatusDot status={status} />
-        )}
-        {showLabel ? (
-          <Text
-            size="caption"
-            weight="medium"
-            tone={waiting ? "feature" : STATUS_TONE[status]}
-            truncate
-          >
-            {label}
-          </Text>
-        ) : null}
-      </span>
-    );
+  const mark = waiting ? (
+    <CircleHelp className="icon-xs shrink-0" tone="feature" />
+  ) : status === "done" && layout !== "row" ? (
+    <Check className="icon-xs shrink-0" tone="muted" />
+  ) : (
+    <AgentStatusDot status={status} />
+  );
+  const word = showLabel ? (
+    <Text
+      size="caption"
+      weight={status === "done" ? "regular" : "medium"}
+      tone={waiting ? "feature" : STATUS_TONE[status]}
+      truncate
+    >
+      {label}
+    </Text>
+  ) : null;
+  const state = (
+    <span className="inline-flex min-w-0 items-center gap-1">
+      {mark}
+      {word}
+    </span>
+  );
   const clock = <AgentClock startedAt={startedAt} endedAt={endedAt} live={status === "running"} />;
   if (layout !== "row") {
     const timed = startedAt !== undefined && (endedAt !== undefined || status === "running");
@@ -125,7 +127,8 @@ export function SubagentRunStatus({
       <span className={styles.statusParts} data-subagent-state data-subagent-lifecycle={status}>
         {layout === "list" ? (
           <>
-            <span className={styles.listState}>{state}</span>
+            <span className={styles.listMark}>{mark}</span>
+            <span className={styles.listState}>{word}</span>
             <Text size="caption" tone="muted" className={`${styles.listMeta} tabular-nums`}>
               {metrics}
             </Text>
@@ -133,15 +136,19 @@ export function SubagentRunStatus({
         ) : (
           <span className={styles.cardState}>
             {recovery ? <span className="relative z-2 min-w-0">{recovery}</span> : state}
-            <Text
-              size="caption"
-              tone="muted"
-              truncate
-              className="ms-auto tabular-nums"
-              data-subagent-metrics
-            >
-              {metrics}
-            </Text>
+            {waiting && answer ? (
+              <span className="relative z-2 ms-auto">{answer}</span>
+            ) : (
+              <Text
+                size="caption"
+                tone="muted"
+                truncate
+                className="ms-auto tabular-nums"
+                data-subagent-metrics
+              >
+                {metrics}
+              </Text>
+            )}
           </span>
         )}
       </span>

@@ -148,11 +148,13 @@ it("offers only the provider catalog options and removes unsupported settings fr
   );
   act(() => container.querySelector<HTMLButtonElement>('[aria-label="Extras"]')!.click());
   expect(container.querySelector('[aria-label="Advisor"]')).not.toBeNull();
-  const select = container.querySelector<HTMLSelectElement>('[aria-label="Reasoning"]')!;
-  act(() => {
-    select.value = "high";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  act(() =>
+    container
+      .querySelectorAll<HTMLButtonElement>(
+        '[role="radiogroup"][aria-label="Reasoning"] [role="radio"]',
+      )[1]!
+      .click(),
+  );
   expect(onChange).toHaveBeenLastCalledWith({
     reasoningEffort: "high",
     autoCompactWindow: "default",

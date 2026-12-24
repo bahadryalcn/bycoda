@@ -25,7 +25,7 @@ Any JSX under `src/app` or `src/features`, and any change in `src/shared/ui/`. F
 - Quiet default: border, fill, colour, badge or second line only for state (working, needs input, error, selected, non-default safety mode). A new shared component, variant, prop or token needs three call sites in two features and an equal deletion.
 - Dialogs: `Modal`/`Sheet` pad their body; `padding="none"` only for full-bleed content (padded lists, editors, previews, master–detail panes).
 - Forms: `Select` shows its label like `TextField`; `hideLabel` only in toolbars and compact filters, where an associated group label or accessible name identifies the control.
-- `SegmentedControl` owns short exclusive choices; `EffortScale` owns effort and subagent ceiling bars.
+- `SegmentedControl` owns short exclusive choices; `EffortScale` owns the effort and subagent ceiling capsule.
 - Raw tags in the catalog's Replaces column (`details`, `label`, `table`, `role=tab`, …) and deprecated components are banned outside `src/shared/ui`.
 - Actions use `Button` (or ActionHost inline actions); no screen-specific button styling.
 - Unseen motion stops: `src/shared/lib/observeVisible.ts`.

@@ -1,7 +1,8 @@
 import { normalizeJsonWire, readNormalizedJsonWire } from "../normalized-wire";
 import { afterEach, expect, it } from "vitest";
 import { createHash } from "node:crypto";
-import { createServer } from "node:http";
+import { createServer, get, type IncomingHttpHeaders } from "node:http";
+import { gunzipSync } from "node:zlib";
 import type { AddressInfo } from "node:net";
 import { BulkDescriptorSchema, type JsonValue } from "../../../src/shared/model/host-contracts";
 import { createHostBulkHandler, HostBulkTransfers } from "./bulk";
@@ -54,6 +55,48 @@ it("reconstructs immutable UTF-8 JSON through exact bounded chunks and a content
   expect(createHash("sha256").update(result).digest("hex")).toBe(descriptor.sha256);
   pool.chunk("owner", descriptor.transferId, 0).fill(0);
   expect(pool.chunk("owner", descriptor.transferId, 0).toString()).toContain("text");
+});
+
+it("keeps every transfer of a phone that opens all its project lists at once", () => {
+  const { pool, retain, advance } = fixture();
+  // Thirty-two project streams plus a chat and its reads; the phone downloads two at a time.
+  const waiting = Array.from({ length: 40 }, (_, index) => {
+    advance(1);
+    return retain("phone", `project:p${index}`, { text: `${index}`.repeat(40) });
+  });
+  for (const descriptor of waiting)
+    expect(pool.chunk("phone", descriptor.transferId, 0).length).toBeGreaterThan(0);
+});
+
+it("renews a transfer that is handed out again and reports one that is gone", () => {
+  const { pool, retain, advance } = fixture({ maxTransfers: 2, ttlMs: 100 });
+  const again = retain("owner", "one", { text: "a".repeat(20) });
+  for (let offset = 0; offset < again.totalBytes; offset += again.chunkBytes)
+    pool.chunk("owner", again.transferId, offset);
+  advance(90);
+  const other = retain("owner", "two", { text: "b".repeat(20) });
+  advance(1);
+  expect(pool.renew(again.transferId)).toBe(true);
+  advance(50);
+  // Neither its first idle window nor its finished first download takes it from the new reader.
+  retain("owner", "three", { text: "c".repeat(20) });
+  expect(pool.chunk("owner", again.transferId, 0).length).toBeGreaterThan(0);
+  expect(pool.renew(other.transferId)).toBe(false);
+  advance(200);
+  expect(pool.renew(again.transferId)).toBe(false);
+});
+
+it("evicts a downloaded transfer before one that is still waiting for its reader", () => {
+  const { pool, retain, advance } = fixture({ maxTransfers: 2 });
+  const waiting = retain("owner", "one", { text: "a".repeat(20) });
+  advance(1);
+  const downloaded = retain("owner", "two", { text: "b".repeat(20) });
+  for (let offset = 0; offset < downloaded.totalBytes; offset += downloaded.chunkBytes)
+    pool.chunk("owner", downloaded.transferId, offset);
+  advance(1);
+  retain("owner", "three", { text: "c".repeat(20) });
+  expect(pool.chunk("owner", waiting.transferId, 0).length).toBeGreaterThan(0);
+  expect(() => pool.chunk("owner", downloaded.transferId, 0)).toThrow("unavailable");
 });
 
 it("isolates device scope and rejects foreign/unaligned offsets without revealing content", () => {
@@ -231,6 +274,93 @@ it("serves a span of whole chunks, clamped, and one chunk without a span", async
   expect(await size("offset=8&span=64")).toBe(409);
   expect(await size("offset=0&span=0")).toBe(400);
   expect(await size("offset=0&span=64&span=64")).toBe(400);
+});
+
+/** One raw request, so the encoded bytes and headers stay visible. */
+function rawGet(url: string, headers: Record<string, string>) {
+  return new Promise<{ status: number; headers: IncomingHttpHeaders; body: Buffer }>(
+    (resolve, reject) => {
+      get(url, { headers }, (reply) => {
+        const parts: Buffer[] = [];
+        reply.on("data", (part: Buffer) => parts.push(part));
+        reply.on("end", () =>
+          resolve({
+            status: reply.statusCode!,
+            headers: reply.headers,
+            body: Buffer.concat(parts),
+          }),
+        );
+        reply.on("error", reject);
+      }).on("error", reject);
+    },
+  );
+}
+
+it("compresses a chunk only for a client that accepts gzip and only when it gets smaller", async () => {
+  const { pool, retain } = fixture({ chunkBytes: 8192 });
+  const text = retain("owner", "session", { text: "private-data".repeat(2050) });
+  let allowed = true;
+  const handler = createHostBulkHandler({ transfers: pool, authenticate: async () => "owner" });
+  const lease = pool.begin("owner", "guarded");
+  pool.retainAuthority(lease, async () => allowed);
+  const guarded = BulkDescriptorSchema.parse(
+    (pool.encode(lease, { text: "guarded".repeat(3000) }, 1) as Record<string, unknown>).$bulk,
+  );
+  const server = createServer((request, response) => void handler(request, response));
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  cleanups.push(async () => {
+    server.closeAllConnections();
+    await new Promise<void>((done) => server.close(() => done()));
+  });
+  const read = (id: string, encoding?: string, offset = 0) =>
+    rawGet(
+      `http://127.0.0.1:${(server.address() as AddressInfo).port}/ws-bulk/${id}?offset=${offset}&span=16384`,
+      {
+        Authorization: `Bearer ${"A".repeat(43)}`,
+        ...(encoding ? { "Accept-Encoding": encoding } : {}),
+      },
+    );
+  const plain = await read(text.transferId);
+  expect(plain.headers["content-encoding"]).toBeUndefined();
+  expect(plain.body.length).toBe(16_384);
+  const packed = await read(text.transferId, "gzip, deflate, br");
+  expect(packed.headers["content-encoding"]).toBe("gzip");
+  expect(packed.headers["content-length"]).toBe(String(packed.body.length));
+  expect(packed.body.length).toBeLessThan(2000);
+  expect(gunzipSync(packed.body).equals(plain.body)).toBe(true);
+  for (const refused of ["identity", "gzip;q=0", "x-gzipped", "br"])
+    expect((await read(text.transferId, refused)).headers["content-encoding"]).toBeUndefined();
+  // The last bytes are too few to gain anything.
+  const last = Math.floor((text.totalBytes - 1) / 8192) * 8192;
+  expect(text.totalBytes - last).toBeLessThan(100);
+  const tail = await read(text.transferId, "gzip", last);
+  expect(tail.headers["content-encoding"]).toBeUndefined();
+  expect(tail.body.length).toBe(text.totalBytes - last);
+  expect((await read(guarded.transferId, "gzip")).status).toBe(200);
+  allowed = false;
+  expect((await read(guarded.transferId, "gzip")).status).toBe(404);
+});
+
+it("refuses a chunk whose transfer was withdrawn while it was being compressed", async () => {
+  const { pool, retain } = fixture({ chunkBytes: 8192 });
+  const descriptor = retain("owner", "session", { text: "private-data".repeat(3000) });
+  const written: Buffer[] = [];
+  await expect(
+    pool.writeAuthorizedChunk(
+      "owner",
+      descriptor.transferId,
+      0,
+      async () => true,
+      (chunk) => written.push(chunk),
+      true,
+      undefined,
+      async (chunk) => {
+        pool.invalidate("session");
+        return chunk;
+      },
+    ),
+  ).rejects.toMatchObject({ status: 404 });
+  expect(written).toEqual([]);
 });
 
 it("keeps guarded copies distinct across original authorities and blocks expiry during an awaited authorization", async () => {

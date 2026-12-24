@@ -169,7 +169,7 @@ test("checks staged Rust formatting with rustfmt and locales when locale inputs 
 test("checks staged account-contracts against present sibling copies and allows absent ones", (t) => {
   const parent = mkdtempSync(join(tmpdir(), "bycoda-staged-contracts-"));
   t.after(() => rmSync(parent, { recursive: true, force: true }));
-  const root = join(parent, "monocode");
+  const root = join(parent, "bycoda");
   const cloudRoot = join(parent, "bycoda-cloud");
   mkdirSync(join(root, "packages/account-contracts/src"), { recursive: true });
   const git = (...args) =>

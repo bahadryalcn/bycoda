@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { chooseSelect, selectTrigger } from "../../../shared/ui/Select.test-support";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -101,11 +100,12 @@ it("browses one provider at a time and selects a model without closing settings"
 });
 
 it("updates effort inline and closes with Escape", () => {
-  const reasoning = container.querySelector<HTMLSelectElement>('[aria-label="Reasoning"]')!;
-  act(() => {
-    reasoning.value = "high";
-    reasoning.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  const reasoning = container.querySelector<HTMLElement>('[aria-label="Reasoning"]')!;
+  act(() =>
+    [...reasoning.querySelectorAll<HTMLButtonElement>('[role="radio"]')]
+      .find((level) => level.getAttribute("aria-label") === "High")!
+      .click(),
+  );
   expect(onSettingsChange).toHaveBeenCalledWith({
     ...defaultModelSettings(resolveModel("claude", claude.id)),
     effort: "high",
@@ -149,10 +149,13 @@ it("shows saved favorites across provider tabs", () => {
   expect(container.querySelector('[role="listbox"]')?.textContent).toContain("No favorite models");
 });
 
-it("turns fast mode on from the Standard / Fast choice", async () => {
-  const fast = selectTrigger(container, "Fast");
-  expect(fast.textContent).toBe("Standard");
-  await chooseSelect(fast, "Fast");
+const speed = () =>
+  container.querySelector<HTMLElement>('[role="radiogroup"][aria-label="Speed"]')!;
+const chosenSpeed = () => speed().querySelector('[aria-checked="true"]')?.textContent;
+
+it("turns fast mode on from the Standard / Fast choice", () => {
+  expect(chosenSpeed()).toBe("Standard");
+  act(() => speed().querySelectorAll<HTMLButtonElement>('[role="radio"]')[1]!.click());
   expect(onSettingsChange).toHaveBeenCalledWith({
     ...defaultModelSettings(resolveModel("claude", claude.id)),
     effort: "low",
@@ -174,7 +177,7 @@ it("resets reasoning and fast mode to saved user defaults", () => {
       }),
     ),
   );
-  expect(selectTrigger(container, "Fast").textContent).toBe("Fast");
+  expect(chosenSpeed()).toBe("Fast");
   act(() =>
     [...container.querySelectorAll<HTMLButtonElement>("button")]
       .find((button) => button.textContent === "Reset to saved defaults")!

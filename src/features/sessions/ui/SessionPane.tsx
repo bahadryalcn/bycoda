@@ -2708,6 +2708,18 @@ const LocalSessionPane = memo(function LocalSessionPane({
                           : undefined
                       }
                       branch={branch}
+                      onResumeStoppedTurn={
+                        showOwnerComposer &&
+                        !composerDisabled &&
+                        !sendBlockedReason &&
+                        !sendRefusedReason &&
+                        !session.busy &&
+                        ownerStopped &&
+                        session.providerSessionId &&
+                        !session.editingQueuedMessageId
+                          ? resumeStoppedTurn
+                          : undefined
+                      }
                       onJumpToBottomChange={setShowJumpToBottom}
                       onReadingChange={setReadingHistory}
                       onJumpToBottomReady={onJumpToBottomReady}

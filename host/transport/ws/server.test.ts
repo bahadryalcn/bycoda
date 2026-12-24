@@ -594,7 +594,7 @@ describe("WebSocket read admission and safe disclosure", () => {
     client.socket.close(4000, "test closed");
     await vi.waitFor(() =>
       expect(stderr.mock.calls.map(([line]) => String(line)).join("")).toMatch(
-        /\[host\.ws\] connection closed .*code=4000 reason="?peer closed: test closed.*pending=1 methods="?projects\.list@\d+ms/,
+        /\[host\.ws\] connection closed .*client=desktop device=\S+ code=4000 reason="?peer closed: test closed.*pending=1 methods="?projects\.list@\d+ms/,
       ),
     );
     stderr.mockRestore();

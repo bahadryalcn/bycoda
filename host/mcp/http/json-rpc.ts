@@ -26,7 +26,7 @@ import {
 import { quotaAllowsAgentAction } from "../../delegation/service";
 import { withDelegateModelRequirement } from "../../delegation/tools";
 import { RequestAuthorizationError } from "../../store-db";
-import { byfuseTool, parseByfuseRequest } from "./byfuse";
+import { byfuseBareTool, byfuseTool, parseByfuseRequest } from "./byfuse";
 import { ByfuseReuse } from "./byfuse-reuse";
 import {
   compactByfuseDiscovery,
@@ -436,7 +436,20 @@ export class McpJsonRpc {
               projectId,
             );
           } else if (name === BYFUSE && (projectReader || externalHubReader)) {
-            const parsed = parseByfuseRequest(raw);
+            const bareTool = byfuseBareTool(raw);
+            const matching = bareTool
+              ? await this.scope.hubCatalog(identities, undefined, true).catch(() => undefined)
+              : undefined;
+            const parsed = parseByfuseRequest(
+              raw,
+              projectReader && !matching?.byfuseAllowed
+                ? undefined
+                : matching?.tools.flatMap(({ external }) =>
+                    external && external.tool === bareTool
+                      ? [`${external.server}/${external.tool}`]
+                      : [],
+                  ),
+            );
             if (parsed.kind === "search") {
               let { tools, connections, untrustedConnections, projectId, byfuseAllowed } =
                 await this.scope.hubCatalog(identities, undefined, true);

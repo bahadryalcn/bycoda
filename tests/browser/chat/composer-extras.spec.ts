@@ -270,6 +270,8 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await page.screenshot({
       path: `temp/verification/2026-11-13-ui-coherence/models/agents-${theme}-${width}.png`,
     });
+    // The account sits with the selected model's other settings.
+    await panel.locator("[data-model-settings] [role=tab]").first().click();
     await panel.locator("[data-model-account-menu]").click();
     const accounts = panel.locator("[data-model-account-list]");
     await expect(accounts).toBeVisible();
@@ -354,6 +356,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
         await page.screenshot({
           path: `temp/verification/usage-limit-recovery/models-${theme}-${width}.png`,
         });
+        await panel.getByRole("option", { name: /^Older models/ }).click();
         await panel.getByRole("option", { name: /^Claude Opus 4\.7$/ }).click();
       }
       await expect(panel).toHaveCount(0);
@@ -1739,6 +1742,8 @@ test("model picker names and selects accounts and session shows its active agent
   await work.click();
   await expect(account).toHaveCount(0);
   await expect(menu).toHaveAccessibleName(/Account: work/);
+  // The strength and price beside a name are its description, not part of the name.
+  await expect(opus).toHaveAccessibleDescription(/4 of 5.*\$4 \/ \$20/);
   await opus.click();
   await expect(panel).toBeVisible();
   await expect(main).toContainText("Opus 5.5");
@@ -1913,26 +1918,22 @@ test("chat edits model settings from one panel at narrow and wide sizes", async 
 
   await page.getByRole("button", { name: "codex", exact: true }).click();
   await openPanel();
-  // The panel reads top-down: Reasoning leads, then Service tier.
+  // The panel reads top-down: Reasoning leads, then Speed.
   expect(
     await settingsColumn
       .locator('[data-setting-id] [role="radiogroup"]')
       .evaluateAll((groups) => groups.map((group) => group.getAttribute("aria-label"))),
-  ).toEqual(["Reasoning"]);
-  // Service tier is a short fixed list shown as a Select in the panel.
-  const tier = (value: string) =>
-    settingsColumn.getByRole("button", { name: `Service tier: ${value}`, exact: true });
+  ).toEqual(["Reasoning", "Speed"]);
+  // Up to three speeds show side by side, so a pick needs no menu.
+  const tier = (value: string) => option("Speed", value);
   const chooseTier = async (from: string, to: string) => {
-    await tier(from).click();
-    await page
-      .getByRole("listbox", { name: "Service tier", exact: true })
-      .getByRole("option", { name: to, exact: true })
-      .click();
+    await expect(tier(from)).toHaveAttribute("aria-checked", "true");
+    await tier(to).click();
     await expect(panel).toBeVisible();
-    await expect(tier(to)).toBeVisible();
+    await expect(tier(to)).toHaveAttribute("aria-checked", "true");
   };
   await expect(option("Reasoning", "Medium")).toHaveAttribute("aria-checked", "true");
-  await expect(tier("Standard")).toBeVisible();
+  await expect(tier("Standard")).toHaveAttribute("aria-checked", "true");
   // Claude-only rows stay off Codex; the cross-provider delegation rows live on the Agents tab.
   await expect(setting("Subagent model policy")).toHaveCount(0);
   await expect(setting("Advisor")).toHaveCount(0);
@@ -2096,7 +2097,7 @@ test("independent scalar model settings preserve the draft caret and sibling val
   expect(await draft.evaluate((node) => [node.selectionStart, node.selectionEnd])).toEqual([3, 8]);
   await expect(page.getByTestId("scalar-settings")).toContainText('"reasoningEffort":"high"');
   const tier = page.getByRole("button", {
-    name: "Service tier: Standard",
+    name: "Speed: Standard",
     exact: true,
   });
   await tier.click();
@@ -2331,7 +2332,6 @@ for (const status of ["ready", "signed-out", "draft"]) {
     const trigger = page.locator("[data-composer-model-controls] button[aria-haspopup]").first();
     await trigger.click();
     const panel = page.getByRole("dialog", { name: "Model and settings", exact: true });
-    await expect(panel.getByText("Claude Code", { exact: true })).toHaveCount(0);
     const menu = panel.locator("[data-model-account-menu]");
     const label =
       status === "ready"
