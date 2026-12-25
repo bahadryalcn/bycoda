@@ -143,6 +143,8 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          # The affected-test selection compares the merge commit with its base.
+          fetch-depth: 2
           persist-credentials: false
       - name: Verify isolated Windows admission and persistent cache roots
         if: runner.environment == 'self-hosted'
@@ -154,6 +156,12 @@ jobs:
       - name: Verify Host test shard coverage
         if: matrix.shard == 1
         run: node scripts/checks/check-host-test-shards.mjs ${{ matrix.shard-count }}
+      - name: Select the tests this pull request can affect (every other event runs all)
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          node scripts/checks/affected-tests.mjs host HEAD^1 temp/affected-tests.json
+          echo "BYCODA_AFFECTED_TESTS=temp/affected-tests.json" >> "$GITHUB_ENV"
       - name: Resolve this shard's runtime requirements
         id: host-environment
         run: node scripts/checks/host-test-environment.mjs ${{ matrix.shard }} ${{ matrix.shard-count }}
@@ -250,6 +258,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          fetch-depth: 2
           persist-credentials: false
       - uses: ./.github/actions/setup-deps
         with:
@@ -270,6 +279,11 @@ jobs:
       - name: Verify Web test shard coverage
         if: matrix.shard == 3
         run: node scripts/checks/check-web-test-shards.mjs 4
+      - name: Select the tests this pull request can affect (every other event runs all)
+        if: github.event_name == 'pull_request'
+        run: |
+          node scripts/checks/affected-tests.mjs web HEAD^1 temp/affected-tests.json
+          echo "BYCODA_AFFECTED_TESTS=temp/affected-tests.json" >> "$GITHUB_ENV"
       - name: Run Web unit test shard
         run: >-
           pnpm test --shard=${{ matrix.shard }}/4

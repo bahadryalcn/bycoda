@@ -188,6 +188,12 @@ discovery; inspect that delta rather than silently refreshing the baseline.
 
 ## Required smoke and full CI collection
 
+Pull requests run only the Web and Host test files that the change can affect. To see the
+selection of a branch, run
+`node scripts/checks/affected-tests.mjs web origin/main temp/affected-web.json`, or `host`.
+A test that reads a repository file must quote its path or locate it with `import.meta.url`,
+`import.meta.dirname` or `process.cwd()`. Any other way hides the dependency until `main`.
+
 Pull requests require the classified Chromium smoke. Main pushes and manual CI
 runs execute the full collection instead: fourteen Chromium and four WebKit partitions,
 with at most fourteen full-browser VMs running together. A push classifies its diff

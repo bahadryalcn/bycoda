@@ -38,6 +38,15 @@ Merge-queue, nightly `schedule`, `release/**` and manual runs retain full cross-
 covers transitive Host imports (including tests) and Rust embeds. Native and
 RPM also run for inventoried native inputs. Mobile has its own CI.
 
+On a pull request, the Web and Host shards run only the test files that the change can
+affect. `scripts/checks/affected-tests.mjs` selects them from the quoted paths and imports
+of every source file. Tests that find repository files at run time always run. Shared
+configuration, tooling under `scripts/`, an unknown input or an unavailable base selects
+every file. All shards, type checks and evidence stay required. Pushes to `main`, release
+branches, the schedule and manual runs never use the selection and run every file, so
+`main` finds a dependency that the selection missed. To run every test for a branch, start
+CI manually on it.
+
 The Scripts job runs `pnpm eval:check` and `pnpm eval:offline:bun`. Check
 requires the resulting JUnit XML report. The offline evals use isolated modules
 and randomized test order, and the reported seed can reproduce that order.
