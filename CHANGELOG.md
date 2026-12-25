@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A long conversation no longer slows down its whole computer while it runs. Steering, commands and renames inside a running turn save only what changed instead of the full conversation, so other conversations open and sync without waiting.
 - A conversation that waits for its subagent sessions no longer reports that it finished. One notification comes when the last of them is done.
 - A conversation summary that waits for another try no longer stops waiting when the computer sleeps at the wrong moment.
+- A message is no longer refused with **Host persistence is unavailable** when a terminal command uses the same computer's data for a moment.
 - Opening a conversation from another computer no longer shows a yellow **Loading conversation…** line above the message box or a second **Loading…** in the branch picker. Send waits quietly, and pressing Enter early says why; the yellow line is only for problems that need you.
 - Deleting a conversation on a busy computer no longer looks like it failed. The deletion is confirmed as soon as it is done, and deleting it again after a lost connection succeeds.
 - An open conversation that was deleted on its computer says so. Before, it could keep waiting for the Host to answer, with **Continue** and Send turned off.

@@ -269,6 +269,8 @@ export class StoreDatabase {
   private terminating = false;
   private critical = new AsyncLocalStorage<boolean>();
   private recovering = new AsyncLocalStorage<boolean>();
+  /** The scope running brief-wait work; work it leaves behind runs in other scopes. */
+  private briefWait = new AsyncLocalStorage<Owner | undefined>();
   private health: PersistenceHealth = { state: "ready" };
   private ioFailures = 0;
   private busyFailures = 0;
@@ -287,6 +289,7 @@ export class StoreDatabase {
       write: boolean;
       sentAt: number;
       commit: boolean;
+      briefWait: boolean;
     }
   >();
 
@@ -349,7 +352,9 @@ export class StoreDatabase {
           const health = storageFailure(error);
           // A busy, full or I/O failure of a read changes nothing on disk, so it only fails
           // that read. Writes stay blocked only after a failed write; corruption always blocks.
-          if (health && (request.write || health.state === "recovery-required"))
+          // Background work that gave up on a lock early says nothing about other writes.
+          const gaveUp = request.briefWait && health?.reason === "busy";
+          if (health && !gaveUp && (request.write || health.state === "recovery-required"))
             this.setHealth(health);
         } finally {
           // The request left `pending`; whatever bookkeeping throws, its caller must hear back.
@@ -467,6 +472,10 @@ export class StoreDatabase {
   assertCriticalScope(): void {
     if (!this.critical.getStore())
       throw new Error("Accepted intent requires a critical storage transaction.");
+  }
+  /** Runs work whose lock wait is short on purpose: giving up fails only this work. */
+  withBriefWait<T>(work: () => Promise<T>): Promise<T> {
+    return this.briefWait.run(this.owners.getStore(), work);
   }
   /** Serialized FULL selection precedes BEGIN; no implicit upgrade inside a transaction. */
   durableScope<T>(work: () => T | Promise<T>): Promise<T> {
@@ -1066,6 +1075,7 @@ export class StoreDatabase {
         write: false,
         sentAt: performance.now(),
         commit: false,
+        briefWait: false,
       });
       try {
         this.worker.postMessage({ id, owner: "", method, params: [] });
@@ -1157,6 +1167,7 @@ export class StoreDatabase {
         write: writes,
         sentAt: performance.now(),
         commit: method === "exec" && /^\s*COMMIT\s*;?\s*$/i.test(sql ?? ""),
+        briefWait: this.briefWait.getStore() === owner,
       });
       try {
         this.worker.postMessage({ id, owner: owner.id, method, sql, params: workerParams(params) });
