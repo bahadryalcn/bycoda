@@ -40,7 +40,7 @@ export function VoiceCompanionRecovery({
       {error === notSaved || historyNotice === notSaved ? (
         <Button onClick={onSaveConversation}>{t("Save conversation")}</Button>
       ) : historyNotice === historyFailed ? (
-        <InlineError live="polite" retry={{ onRetry: onRetryHistory }}>
+        <InlineError live="polite" className="self-center" retry={{ onRetry: onRetryHistory }}>
           {historyNotice}
         </InlineError>
       ) : null}

@@ -16,6 +16,7 @@ import { motionAttributes } from "../../../../shared/ui/Motion";
 import { useOverlay } from "../../../../shared/ui/overlay";
 import { Heading } from "../../../../shared/ui/Heading";
 import { SegmentedControl } from "../../../../shared/ui/SegmentedControl";
+import { WindowChromeInset } from "../../../../shared/ui/PaneHeader";
 import {
   CheckList,
   Globe,
@@ -272,6 +273,8 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
   return (
     <>
       <header {...surfaceAttributes({ frame: "none" }, styles.header)} {...p.headerDrag}>
+        {/* Full screen covers the title bar, so this header sits under the macOS window buttons. */}
+        <WindowChromeInset active={Boolean(p.fullScreen)} />
         {p.handle}
         {/* The expanded panel shows the error notice itself; the mark only stands in when compact. */}
         {p.error && p.compact ? (
