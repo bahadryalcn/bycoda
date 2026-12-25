@@ -356,10 +356,10 @@ scrolling under reader control.
 - **What happened:** Shutdown removed `running.json` before the database closed. A single ownership check during that interval reported a failed stop.
 - **Rule:** After an accepted stop, wait within the existing deadline for both the original record and the directory lease to be released before unloading the service. A replacement or unreadable record cannot confirm shutdown.
 
-### A file test in the macOS temporary folder hits the link check first
+### A file test in the runner's temporary folder hits the link check first
 
-- **What happened:** `tmpdir()` on macOS is behind the `/var` link. A computer-use test expected `EEXIST`, but the file command refused the redirected folder before it reached the disk. Windows and Linux passed.
-- **Rule:** Resolve the temporary folder with `realpath` when a test passes its path to code that refuses links.
+- **What happened:** `tmpdir()` on macOS is behind the `/var` link, and on the Windows runner it holds a short `RUNNER~1` name. A computer-use test expected `EEXIST`, but the file command refused the redirected folder before it reached the disk. Linux and a local Windows computer passed.
+- **Rule:** Resolve the temporary folder with the native `realpath` when a test passes its path to code that refuses links.
 
 ### A deadline passes between the scan and the next wake
 

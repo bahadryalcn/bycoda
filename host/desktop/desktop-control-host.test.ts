@@ -334,7 +334,7 @@ it("keeps a refusal that happened before any effect as not delivered", async () 
     },
   });
   const grant = () => true;
-  // The macOS temporary folder is behind a link, which file commands refuse before anything else.
+  // File commands refuse a linked (macOS) or short-named (Windows CI) temporary folder first.
   const folder = join(realpathSync.native(dirname(f.binary)), "exists");
   mkdirSync(folder);
   const mkdir = { op: "files.manage", requestId: "m", action: "mkdir", path: folder };
