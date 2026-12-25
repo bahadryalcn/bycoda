@@ -17,8 +17,10 @@ it("sends due posts while a slow publishing pass runs, and never runs two passes
     await s.call<SocialJob[]>("campaigns.schedule", { id: (await s.campaign([account])).id });
   await post();
   await s.enable();
-  const first = s.social.tick();
-  await vi.waitFor(() => expect(s.send).toHaveBeenCalledTimes(1));
+  // A tick that comes before the first one ended its dispatch is skipped, so wait for that end.
+  let first!: Promise<void>;
+  await new Promise<void>((dispatched) => (first = s.social.tick(dispatched)));
+  expect(s.send).toHaveBeenCalledTimes(1);
   s.clock.value += 60_000;
   await post();
   const second = s.social.tick();

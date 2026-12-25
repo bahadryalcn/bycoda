@@ -366,6 +366,11 @@ scrolling under reader control.
 - **What happened:** A summary retry was looked up with "later than now" after the pass had finished. A deadline that passed in between belonged to neither, so the thread never woke. A slow runner showed it as a missing second call.
 - **Rule:** Look up the next deadline from the clock reading the last scan used, not from a new one. Read a rare timing failure as a possible lost wake before widening the test's timeout.
 
+### A second tick arrived while the first one still held dispatch
+
+- **What happened:** `publishing-tick.test.ts` started the next tick as soon as the first post was sent. On a slow runner the first tick had not released dispatch yet, so the next one was skipped and its post was never sent.
+- **Rule:** Wait for the tick's `dispatched` callback, not for an effect in the middle of it.
+
 ### A best-effort write blocked every other write
 
 - **What happened:** `command.test.ts` failed on different runners with "Host persistence is unavailable". Saving a device's last-seen time waits 200 ms for the lock. When a terminal command held it longer, that small failure put the whole database in the blocked state for three seconds.
