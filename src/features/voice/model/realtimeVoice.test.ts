@@ -8,7 +8,11 @@ import {
 } from "./voiceOutputDevice";
 import { MICROPHONE_KEPT_NOTICE } from "./microphoneSwap";
 import { VOICE_MICROPHONE_STEP_MS } from "./voiceConnectionStep";
-import { VOICE_TOOL_TIMEOUT_MS, type VoiceToolWait } from "./voiceRuntimeDeadline";
+import {
+  setVoiceApprovalPort,
+  VOICE_TOOL_TIMEOUT_MS,
+  type VoiceToolWait,
+} from "./voiceRuntimeDeadline";
 import { stopMicrophone } from "./microphoneAccess";
 
 const localPreview = vi.hoisted(() => ({
@@ -749,6 +753,63 @@ it.each(["present_choices", "give_jobs"])(
     voice.close();
   },
 );
+
+it("says once that a tool waits for approval, and drops the line if the answer came first", async () => {
+  vi.useFakeTimers();
+  const listeners = new Set<() => void>();
+  let pending = "";
+  setVoiceApprovalPort({
+    pending: (id) => id === pending,
+    subscribe: (listener) => (listeners.add(listener), () => listeners.delete(listener)),
+  });
+  const show = (id: string) => {
+    pending = id;
+    for (const listener of listeners) listener();
+  };
+  try {
+    let answer!: (value: unknown) => void;
+    const events = {
+      ...callbacks(),
+      tool: vi.fn(() => new Promise<unknown>((resolve) => (answer = resolve))),
+    };
+    const voice = await connectedWithFakeTimers(events),
+      socket = sockets[0];
+    const notices = () =>
+      socket
+        .sent()
+        .filter((event) => JSON.stringify(event).includes("waits for the owner's approval"));
+    const call = (response: string, requestId: string) => {
+      socket.emit({ type: "response.created", response: { id: response } });
+      socket.emit({
+        type: "response.function_call_arguments.done",
+        response_id: response,
+        call_id: requestId,
+        name: "app_tool_call",
+        arguments: JSON.stringify({ requestId, action: "mail.send", input: {} }),
+      });
+    };
+    acceptInput(socket, "Gönder");
+    call("r1", "mail-1");
+    // The reply is still running, so the line waits; the answer then makes it untrue.
+    show("mail-1");
+    expect(notices()).toHaveLength(0);
+    answer({ status: "done" });
+    await vi.advanceTimersByTimeAsync(0);
+    show("");
+    socket.emit({ type: "response.done", response: { id: "r1", output: [] } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(notices()).toHaveLength(0);
+    call("r2", "mail-2");
+    socket.emit({ type: "response.done", response: { id: "r2", output: [] } });
+    show("mail-2");
+    show("mail-2");
+    await vi.advanceTimersByTimeAsync(VOICE_TOOL_TIMEOUT_MS * 2);
+    expect(notices()).toHaveLength(1);
+    voice.close();
+  } finally {
+    setVoiceApprovalPort(undefined);
+  }
+});
 
 it("does not suspend an ordinary tool deadline even if its handler requests owner waiting", async () => {
   vi.useFakeTimers();

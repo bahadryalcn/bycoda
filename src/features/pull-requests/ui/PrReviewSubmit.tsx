@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useFormat, useT, type t as appT } from "../../../shared/i18n";
 import { openUrlSafely } from "../../../shared/lib/openUrlSafely";
 import {
@@ -9,9 +9,11 @@ import {
 } from "../../../shared/model/host-contracts/pull-requests";
 import { Button } from "../../../shared/ui/Button";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
+import { CountBadge } from "../../../shared/ui/CountBadge";
+import { Heading } from "../../../shared/ui/Heading";
+import { Eye } from "../../../shared/ui/icons";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
-import { SectionLabel } from "../../../shared/ui/SectionLabel";
-import { surfaceAttributes } from "../../../shared/ui/Surface";
+import { Popover } from "../../../shared/ui/Popover";
 import { Text } from "../../../shared/ui/Text";
 import { TextareaField } from "../../../shared/ui/TextareaField";
 import { toast } from "../../../shared/ui/ToastRegion";
@@ -38,9 +40,10 @@ export function reviewBlocker(
 }
 
 /**
- * Comment, Approve or Request changes on the head the panel shows, with the review comments
- * written on lines in the Code tab. The Host refuses the review when new commits arrived; a
- * failed review keeps the text and the draft.
+ * The header's Review button, on every tab, and the form it opens: Comment, Approve or Request
+ * changes on the head the panel shows, with the review comments written on lines in the Code tab
+ * (counted on the button). The Host refuses the review when new commits arrived; closing the form
+ * or a failed review keeps the text and the draft.
  */
 export function PrReviewSubmit({ cwd, detail }: { cwd: string; detail: PullRequestDetail }) {
   const t = useT();
@@ -52,6 +55,8 @@ export function PrReviewSubmit({ cwd, detail }: { cwd: string; detail: PullReque
   const [typed, setTyped] = useState<string | null>(null);
   const [sending, setSending] = useState<ReviewVerdict | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   if (!canReview) return null;
 
   const draft = review.draft;
@@ -81,6 +86,11 @@ export function PrReviewSubmit({ cwd, detail }: { cwd: string; detail: PullReque
     });
   };
 
+  const close = () => {
+    keepBody();
+    setOpen(false);
+  };
+
   const submit = async (verdict: ReviewVerdict) => {
     if (sending) return;
     setSending(verdict);
@@ -97,6 +107,7 @@ export function PrReviewSubmit({ cwd, detail }: { cwd: string; detail: PullReque
       // The Host discards the stored draft with a sent review.
       queryClient.setQueryData(pullRequestKeys.part(cwd, "draft", detail.ref), null);
       setTyped(null);
+      setOpen(false);
       toast.show({
         tone: "success",
         message: t("Review submitted"),
@@ -106,6 +117,8 @@ export function PrReviewSubmit({ cwd, detail }: { cwd: string; detail: PullReque
       });
     } catch (cause) {
       setError(pullRequestErrorMessage(cause, t));
+      // A form closed while sending comes back with the reason and the kept text.
+      setOpen(true);
     } finally {
       setSending(null);
       // Reviewers, the review decision and the conversation changed, or the head moved.
@@ -155,56 +168,85 @@ export function PrReviewSubmit({ cwd, detail }: { cwd: string; detail: PullReque
     } as const;
   };
 
+  const pendingComments = lineComments.length + staleComments;
   return (
-    <section
-      aria-label={t("Review")}
-      {...surfaceAttributes({ frame: "pane", edge: "top" }, "flex min-w-0 flex-col gap-2 pt-4")}
-      data-pr-review
-    >
-      <SectionLabel as="h2">{t("Review")}</SectionLabel>
-      <TextareaField
-        hideLabel
-        label={t("Review comment")}
-        placeholder={t("Leave a comment…")}
-        autosize
-        minRows={3}
-        maxRows={12}
-        value={body}
-        onChange={(event) => setTyped(event.target.value)}
-        onBlur={keepBody}
-        className="w-full"
-      />
-      {lineComments.length > 0 ? (
-        <Text size="caption" tone="secondary" className="tabular-nums">
-          {t("Comments on lines: {p0}", { p0: formatNumber(lineComments.length) })}
-        </Text>
-      ) : null}
-      {review.query.isError ? (
-        <InlineError
-          details={pullRequestErrorMessage(review.query.error, t)}
-          retry={{ onRetry: () => void review.query.refetch() }}
+    <>
+      <Button
+        ref={trigger}
+        variant="secondary"
+        type="button"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        loading={!!sending && !open}
+        startIcon={<Eye className="icon-sm" strokeWidth={1.5} />}
+        data-pr-review-open
+        onClick={() => (open ? close() : setOpen(true))}
+      >
+        {t("Review")}
+        {pendingComments > 0 ? <CountBadge count={pendingComments} /> : null}
+      </Button>
+      {open ? (
+        <Popover
+          anchor={trigger}
+          align="end"
+          width={440}
+          kind="dialog"
+          variant="panel"
+          flow="scroll"
+          initialFocus="textarea"
+          aria-label={t("Review changes")}
+          className="flex min-w-0 flex-col gap-2"
+          data-pr-review
+          onDismiss={close}
         >
-          {t("Could not load the review draft.")}
-        </InlineError>
+          <Heading size="section" level={2}>
+            {t("Review changes")}
+          </Heading>
+          <TextareaField
+            hideLabel
+            label={t("Review comment")}
+            placeholder={t("Leave a comment…")}
+            autosize
+            minRows={4}
+            maxRows={12}
+            value={body}
+            onChange={(event) => setTyped(event.target.value)}
+            onBlur={keepBody}
+            className="w-full"
+          />
+          {lineComments.length > 0 ? (
+            <Text size="caption" tone="secondary" className="tabular-nums">
+              {t("Comments on lines: {p0}", { p0: formatNumber(lineComments.length) })}
+            </Text>
+          ) : null}
+          {review.query.isError ? (
+            <InlineError
+              details={pullRequestErrorMessage(review.query.error, t)}
+              retry={{ onRetry: () => void review.query.refetch() }}
+            >
+              {t("Could not load the review draft.")}
+            </InlineError>
+          ) : null}
+          {blocked && staleComments > 0 ? (
+            <InlineMessage tone="warning">{blocked}</InlineMessage>
+          ) : null}
+          {error ? (
+            <InlineError details={error}>{t("Could not submit the review.")}</InlineError>
+          ) : null}
+          <div className="flex flex-wrap justify-end gap-1.5">
+            <Button size="sm" variant="secondary" {...action("comment")}>
+              {t("Comment")}
+            </Button>
+            <Button size="sm" variant="secondary" {...action("request-changes")}>
+              {t("Request changes")}
+            </Button>
+            <Button size="sm" variant="primary" {...action("approve")}>
+              {t("Approve")}
+            </Button>
+          </div>
+          {dialog}
+        </Popover>
       ) : null}
-      {blocked && staleComments > 0 ? (
-        <InlineMessage tone="warning">{blocked}</InlineMessage>
-      ) : null}
-      {error ? (
-        <InlineError details={error}>{t("Could not submit the review.")}</InlineError>
-      ) : null}
-      <div className="flex flex-wrap justify-end gap-1.5">
-        <Button size="sm" variant="secondary" {...action("comment")}>
-          {t("Comment")}
-        </Button>
-        <Button size="sm" variant="secondary" {...action("request-changes")}>
-          {t("Request changes")}
-        </Button>
-        <Button size="sm" variant="primary" {...action("approve")}>
-          {t("Approve")}
-        </Button>
-      </div>
-      {dialog}
-    </section>
+    </>
   );
 }

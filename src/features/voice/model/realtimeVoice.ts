@@ -62,6 +62,8 @@ export type VoicePlaybackReceipt = {
   responseId?: string;
 };
 const MAX_TOOL_OUTPUT = 48_000;
+const OWNER_WAIT_STATUS =
+  "The requested action now waits for the owner's approval on this computer's screen. Say so once in one short sentence. Nothing has been done yet.";
 
 export type VoiceEvent = {
   type: string;
@@ -1998,11 +2000,28 @@ export class RealtimeVoice {
       this.lifetime.signal,
       undefined,
       name === "app_tool_call" && typeof args.requestId === "string" ? args.requestId : undefined,
+      () => this.speak(OWNER_WAIT_STATUS),
     )
       .catch((error: unknown) => {
         const text = errorText(error);
-        // The Host names a code only for a failure that changed nothing (it never reached the
-        // effect, or the action only reads), so that failure is safe to report and retry.
+        const detail = error && typeof error === "object" ? (error as Record<string, unknown>) : {};
+        const wire =
+          /^(?:Host rejected request:\s*)?\[voice:([A-Z0-9_]+):(none|unknown|applied)\]\s*/u.exec(
+            text,
+          );
+        const effect = detail.effect ?? wire?.[2];
+        if (effect !== undefined || detail.next !== undefined || detail.fix !== undefined) {
+          const definitive = effect === "none";
+          return {
+            status: definitive ? "failed" : "uncertain",
+            requestId: args.requestId,
+            code: detail.code ?? wire?.[1],
+            effect: effect ?? "unknown",
+            next: definitive ? detail.next : "check_status",
+            fix: definitive ? detail.fix : "Read the operation status. Do not resend.",
+            error: text.slice(wire?.[0].length ?? 0),
+          };
+        }
         const match = HOST_FAILURE_CODE.exec(text);
         return match
           ? {
@@ -2021,6 +2040,8 @@ export class RealtimeVoice {
       .then((output) => {
         this.pendingCalls--;
         if (ownerWait) this.ownerWaitCalls--;
+        // The answer came before the notice was spoken, so it is no longer true.
+        this.updates = this.updates.filter((update) => update !== OWNER_WAIT_STATUS);
         if (this.closed) {
           this.toolResultsDropped++;
           this.diagnose({

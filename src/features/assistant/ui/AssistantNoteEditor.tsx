@@ -12,6 +12,7 @@ import {
   NoteMarkdownEditor,
   NoteMarkdownToolbar,
   NoteEditablePreview,
+  type NoteDocumentHandle,
   NoteEditorPane,
   useNoteEditorMode,
   type NoteEditorViewRef,
@@ -48,8 +49,7 @@ export function NoteEditor({
   const [problem, setProblem] = useState<RemoteErrorView | null>(null);
   const [previewEditing, setPreviewEditing] = useState(false);
   const editorViewRef = useRef<NoteEditorViewRef["current"]>(null);
-  const previewViewRef = useRef<NoteEditorViewRef["current"]>(null);
-  const previewRangeRef = useRef<{ from: number; to: number } | null>(null);
+  const documentRef = useRef<NoteDocumentHandle | null>(null);
   const { detailRef, narrow, visibleMode, setMode, toolbarTarget, setToolbarTarget } =
     useNoteEditorMode(`assistant:${environmentId}:${draft.id}`, previewEditing);
   const locked = pending || Boolean(draft.intent);
@@ -193,13 +193,13 @@ export function NoteEditor({
             </TabList>
             <div inert={locked}>
               <NoteMarkdownToolbar
-                viewRef={
-                  visibleMode === "preview" ||
-                  (visibleMode === "split" && previewEditing && toolbarTarget === "preview")
-                    ? previewViewRef
-                    : editorViewRef
+                viewRef={editorViewRef}
+                documentRef={
+                  visibleMode === "split" && previewEditing && toolbarTarget === "preview"
+                    ? documentRef
+                    : undefined
                 }
-                editing={visibleMode !== "preview" || previewEditing}
+                editing={visibleMode !== "preview"}
               />
             </div>
           </div>
@@ -234,8 +234,7 @@ export function NoteEditor({
                 <NoteEditablePreview
                   value={body}
                   readOnly={locked}
-                  viewRef={previewViewRef}
-                  rangeRef={previewRangeRef}
+                  documentRef={documentRef}
                   onEditingChange={setPreviewEditing}
                   onFocus={() => setToolbarTarget("preview")}
                   onChange={updateBody}

@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { EditorView } from "@codemirror/view";
 import { t, useLocale } from "../../../shared/i18n";
+import { requestAddToChat } from "../../sessions/public/quoteDraft";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Tabs, TabList, Tab, TabPanel } from "../../../shared/ui/Tabs";
 import type { NoteInputOwner } from "../notesInputOwners";
@@ -52,8 +53,6 @@ export function SessionNoteDocument({
     documentEditing,
   );
   const editorViewRef = useRef<EditorView | null>(null);
-  const previewViewRef = useRef<EditorView | null>(null);
-  const previewRangeRef = useRef<{ from: number; to: number } | null>(null);
 
   // The Document editor uses DOM selection; Source owns a CodeMirror selection.
   selectionRef.current = () => {
@@ -78,8 +77,6 @@ export function SessionNoteDocument({
     onFocused();
   }, [autoFocus, detailRef, onFocused, readOnly, visibleMode]);
 
-  const toolbarView: MutableRefObject<EditorView | null> =
-    visibleMode === "preview" ? previewViewRef : editorViewRef;
   return (
     <div ref={detailRef} className="session-note-document" onBlur={onBlur}>
       <Tabs
@@ -92,10 +89,7 @@ export function SessionNoteDocument({
             <Tab value="preview">{t("Document")}</Tab>
             <Tab value="source">{t("Source")}</Tab>
           </TabList>
-          <NoteMarkdownToolbar
-            viewRef={toolbarView}
-            editing={visibleMode !== "preview" || documentEditing}
-          />
+          <NoteMarkdownToolbar viewRef={editorViewRef} editing={visibleMode !== "preview"} />
         </div>
         <TabPanel
           tabIndex={undefined}
@@ -134,13 +128,12 @@ export function SessionNoteDocument({
                 readOnly={readOnly}
                 value={body}
                 cwd={cwd}
-                viewRef={previewViewRef}
-                rangeRef={previewRangeRef}
                 onEditingChange={setPreviewEditing}
                 onFocus={() => setToolbarTarget("preview")}
                 onChange={onChange}
                 onRejectedInput={onRejectedInput}
                 onSave={onSave}
+                onAddToChat={requestAddToChat}
               />
             </NoteEditorPane>
           </div>

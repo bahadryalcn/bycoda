@@ -1,8 +1,9 @@
 # MCP connections
 
-**ByFuse MCP Hub** manages connections, discovers tools and runs plans and workflows on the Bycoda Host.
-For example, ByFuse can group issues by project and return just the counts to the model.
-Look for ByFuse MCP Hub in session activity to inspect a run or stop it.
+**ByWire** connects agents to MCP servers. It keeps the connections and their credentials on the
+Bycoda Host, and gives every agent one tool, `bywire`, to find, call and combine them.
+For example, ByWire can group issues by project and return just the counts to the model.
+Look for ByWire in session activity to inspect a run or stop it.
 
 ## Integrations managed by Bycoda
 
@@ -15,43 +16,29 @@ The remote desktop must be running. A missing or offline desktop leaves the mana
 list empty. Local accounts stay on this computer. Refresh checks the selected Host
 again. Older remote builds may report only work-item providers.
 
-With the desktop open, a parent project session with Inbox access can discover these
-connections with `mcp.list` and inspect their types with `mcp.types`. Use the following
-source in `mcp.execute` or a workflow read step. Change the request ID for a fresh read.
-For managed `bycoda:*` reads, `mcp.types`, sources and programs default to the
-`items` array. A program receives the rows directly, so use `mcp.issues({}).length`.
+With the desktop open, a parent project session with Inbox access reads these connections
+with `bywire`, like any other server. This call lists open work:
 
 ```json
-{
-  "sources": [
-    {
-      "server": "bycoda:github",
-      "tool": "list",
-      "arguments": { "state": "open" },
-      "requestId": "issues1"
-    }
-  ]
-}
+{ "call": "bycoda:github/list", "arguments": { "state": "open" } }
 ```
+
+Add `groupBy`, `select`, `limit` or `code` to count, filter or join instead of reading the
+rows, for example `{"call":"bycoda:github/list","groupBy":"kind"}`.
 
 GitHub, GitLab, Azure DevOps, Jira and Linear support project Inbox reads under
 `bycoda:github`, `bycoda:gitlab`, `bycoda:azuredevops`, `bycoda:jira` and `bycoda:linear`.
-When the session also permits Inbox comments, a workflow write step can call
-`comment` with a previously listed `item` and a `body`. The desktop asks the owner
+When the session also permits Inbox comments, a call to `comment` takes a previously
+listed `item`, a `body` and a `requestId`. The desktop asks the owner
 to review the target and text even in Full access. Keep the original request ID
 when checking an uncertain result. A new ID could post a second comment.
-`mcp.execute` remains read-only.
+Queries never write.
 
-For a small list, call `mcp.tools.call` directly with the managed server, tool
-`list`, arguments and a request ID. The first page fits 20 items and 24 KB of
-row data. If `hasMore` is true, repeat the same server, tool, arguments and
-request ID in a source for `mcp.execute`. Set `cachedOnly: true` and use
-`nextOffset` as the plan's `offset`. The Host
-uses the original Inbox receipt. For a count alone, use `limit: 0` and read
-`total`. Use `select` to keep private fields out of model context.
+A single call returns the first page: up to 20 items and 24 KB of row data. A query reads
+every row. Use `select` to keep private fields out of model context.
 
-Email, Slack, Discord and Teams expose `status` in plans with empty arguments and
-path `items`. Only the provider and connection flag are returned.
+Email, Slack, Discord and Teams expose `status` with empty arguments.
+Only the provider and connection flag are returned.
 
 Use `mcp.messages` in a parent project session for private reads. Each request needs
 separate desktop approval, including in Full access. Start with
@@ -70,7 +57,7 @@ last loaded row and keep that result available with Retry.
 On the desktop, choose **Global** and **This computer**, then **Add ByShoot** to register
 the local `byshoot-cli mcp` command. If ByShoot is already listed, **Open ByShoot** shows
 its details. For a custom installation, use **Add server** with the JSON from ByShoot.
-The **Bycoda MCP Hub** button in ByShoot opens these settings. Capture permissions stay
+The **Bycoda ByWire** button in ByShoot opens these settings. Capture permissions stay
 under your control in ByShoot.
 
 Choose **Add server** to register an HTTP (**URL**), local (**Command**) or **JSON** server directly
@@ -82,9 +69,9 @@ performs a single-flight refresh and transparently retries the request once befo
 again. If a browser callback cannot reach the local loopback listener, open **Paste callback URL**
 inside the server details to finish sign-in manually.
 
-When OAuth sign-in completes or Hub server configuration changes, idle Claude and Codex sessions
+When OAuth sign-in completes or ByWire server configuration changes, idle Claude and Codex sessions
 automatically reconnect on the next turn while preserving conversation history. ACP agents
-receive Hub servers through the Host `ext-mcp` stdio proxy; see
+receive ByWire servers through the Host `ext-mcp` stdio proxy; see
 [Providers and delegated conversations](#providers-and-delegated-conversations).
 
 Each connection shows permission, verified readiness and activity separately.
@@ -92,7 +79,7 @@ Configured or signed in does not mean verified ready. Current successful connect
 health can confirm readiness; a failed refresh clears the old health observation.
 Activity stays unknown where the provider does not expose a live operation feed.
 Opening this page reads connection status and imports new definitions into the selected Host.
-The Hub inventory read does not start servers.
+Reading the list does not start servers.
 Choose **Test connection** in the server details to initialize that server on the
 selected Host and read its tools. The details show the check time, the searchable
 tool list or a recovery step. The test uses that project's effective credentials.
@@ -105,12 +92,12 @@ An unseen group is **Unverified**. The view does not probe tools or start server
 The Host scans global and project MCP configurations, including Claude Code, Claude Desktop (global), Codex,
 OpenCode, Cursor, Grok, Gemini CLI, Antigravity, Hermes, Pi and Oh My Pi. It imports
 supported settings into its encrypted vault. Source edits and removals are reported in
-Settings. The Hub keeps the saved connection: open the server and choose **Update from
+Settings. ByWire keeps the saved connection: open the server and choose **Update from
 source** to take the file's new settings, or **Remove** once no provider file declares it.
 Import leaves provider files intact.
 
-The Hub serves every server it can reach itself: local (stdio) servers, and remote servers
-with headers, saved credentials or a bycoda sign-in. Sessions reach these through the Hub,
+ByWire serves every server it can reach itself: local (stdio) servers, and remote servers
+with headers, saved credentials or a bycoda sign-in. Sessions reach these through ByWire,
 so their launch details and credentials stay on the Host. A remote server bycoda has no
 sign-in or credentials for is a **Provider connection**: each provider connects with its own
 sign-in. Sign in under **Use in bycoda** to use it from every provider.
@@ -146,23 +133,23 @@ A session can also ask for the sign-in itself; see [Sign-in requests from sessio
 
 **Session startup** below the list applies to new sessions on the selected computer.
 **Start MCP servers** chooses **When needed** or **With every session** for
-eligible servers. In on-demand mode, one `bycoda-conversation` connection lets a
-tool-capable session discover, describe and call servers on its owning Host.
+eligible servers. In on-demand mode, the `bywire` tool lets a session find, describe and
+call servers on its owning Host. A server started with the session has its own tools there.
 Listing the inventory starts no servers. Describing an uncached server can start
 it. To start just one server with every session, open it and turn on
-**Start with every session**. This applies to every server the Hub serves, local or remote.
+**Start with every session**. This applies to every server ByWire serves, local or remote.
 
-Claude Code, Codex and OpenCode use the Hub startup configuration for eligible
+Claude Code, Codex and OpenCode use the ByWire startup configuration for eligible
 servers. OpenCode v2 uses a private ACP process for conversations with session
 tool grants. A conversation that acquires grants after using the shared service
 must reopen its original provider session through private ACP.
-Other providers also receive Hub servers; see
+Other providers also receive ByWire servers; see
 [Providers and delegated conversations](#providers-and-delegated-conversations).
 Pi's native MCP discovery is disabled for bycoda's live Pi process.
 Settings identifies providers that may still load native copies of imported servers.
 
-The chat's `/mcp` picker shows its Host's Hub inventory alongside provider
-configuration. A Hub selection adds the server's Host name to the message context.
+The chat's `/mcp` picker shows its Host's ByWire inventory alongside provider
+configuration. A ByWire selection adds the server's Host name to the message context.
 The Host still resolves the project and checks session permissions at call time.
 
 The session hint previews only connections available on demand, without starting
@@ -210,12 +197,12 @@ provider and scope, shown as a tag next to its name: **Global** applies to every
 project for that provider, **Project** is saved in the selected project's provider
 configuration, and **Local project** applies only to the selected project in your
 personal Claude configuration. Filters can narrow the list by provider and scope.
-**Add server** defaults to **bycoda Hub** on the selected computer. Add a Global
-server for that computer or a Project server for the selected project. The Hub
+**Add server** defaults to **ByWire** on the selected computer. Add a Global
+server for that computer or a Project server for the selected project. ByWire
 publishes the entry to bycoda-managed Claude Code, Codex and OpenCode sessions.
-Open a Hub server to edit, disable or remove its definition. A project definition
+Open a ByWire server to edit, disable or remove its definition. A project definition
 for the same server takes precedence over the Global one for that project.
-Global Hub credentials apply on that computer. Project credentials can override
+Global ByWire credentials apply on that computer. Project credentials can override
 them. Choose a provider in the add form when you need its own configuration file.
 In Project view you
 can also choose the scope. Claude Code starts with **Local project** in this view.
@@ -237,7 +224,7 @@ shared with the project. These credentials apply to bycoda sessions for the sele
 project on that computer. Start a new session after setting, replacing or removing
 credentials. Saving replaces all previously saved values for that server in the
 project. Removing them restores the server's default authentication for new sessions.
-Sessions reach a server with saved credentials through the Hub, so the values stay on
+Sessions reach a server with saved credentials through ByWire, so the values stay on
 the Host.
 
 Use a file's **Enabled** switch in the detail panel to enable or disable a server for
@@ -312,13 +299,17 @@ other outgoing MCP service. Clients that support MCP OAuth need only the address
 [OAuth clients](#oauth-clients). Manual tokens keep working for clients without OAuth.
 
 Incoming tokens retain their project, tool groups, access modes and expiry.
-Select **MCP servers** to grant read access to the project's Hub. Register the
-local `/mcp` endpoint (or `/mcp/byfuse` — and `host.mjs byfuse-mcp` over stdio — when connecting a client solely to the standalone **ByFuse** MCP Hub gateway without Bycoda workspace tools) with any compatible Streamable HTTP client. The grant
-lets the client discover, describe, call and fuse read-only Hub tools, resources and prompts. Servers declared only in a repository configuration file (such as `.mcp.json`) require importing into bycoda Hub in Settings > MCP before external read-only tokens can run them. Hub writes use a
+Select **MCP servers** to grant read access to the project's servers. Register the
+local `/mcp` endpoint with any compatible Streamable HTTP client. The client gets the
+`bywire` tool, which finds, describes, calls and combines read-only tools, resources and
+prompts. A token without other tool groups offers `bywire` alone. `/mcp/bywire`, or
+`host.mjs bywire-mcp` over stdio, always does.
+Servers declared only in a repository configuration file (such as `.mcp.json`) require importing in
+Settings > MCP before external read-only tokens can run them. Writes use a
 bycoda session and its owner approval rules. Existing tokens retain their scopes.
 The older local `bycoda-control` adapter is a gateway client. Its provider entry
 remains visible for the external Codex installation. The Host omits it from
-startup and session Hub discovery to prevent the gateway from loading itself.
+startup and session ByWire discovery to prevent the gateway from loading itself.
 
 The Host checks expiry again after project validation before issuing a token, and rechecks
 revocation and expiry before returning access. Invalid stored grants do not authorize
@@ -329,7 +320,7 @@ MCP operation errors can be dismissed using the close control beside the message
 
 ## Tool approvals
 
-Hub tool calls follow the conversation's permission mode. The same rules apply whether
+MCP tool calls follow the conversation's permission mode. The same rules apply whether
 a session calls a server through the gateway, through a wired server or from an MCP App:
 
 - **Full access** never asks, neither in bycoda nor in the provider.
@@ -354,16 +345,17 @@ desktop can show the prompt.
 
 ## Providers and delegated conversations
 
-Every provider can use the Hub's servers. Claude Code, Codex and OpenCode load them from
-the Hub startup configuration. Cursor, Grok, Hermes, Antigravity and other ACP agents
-receive each server the Hub hosts for the session through the Host `ext-mcp` proxy,
+Every provider can use ByWire's servers. Claude Code, Codex and OpenCode load them from
+the ByWire startup configuration. Cursor, Grok, Hermes, Antigravity and other ACP agents
+receive each server ByWire hosts for the session through the Host `ext-mcp` proxy,
 except a server the agent already loads from its own configuration. Pi and Oh My Pi have
-no MCP connection: they reach Hub servers through the Host CLI when the session hint
+no MCP connection: they reach ByWire servers through the Host CLI when the session hint
 lists it.
 
-Delegated conversations receive Hub servers too, limited to the servers their parent's
-running session loaded and to the crew allowlist. Advisors and chat-only subagents see
-and call only trusted read-only tools. A delegated conversation cannot sign in or change
+Delegated conversations receive ByWire servers too, limited to the servers their parent's
+running session loaded and to the crew allowlist. They reach on-demand servers with `bywire`,
+except the services connected in Settings > Integrations, which stay with the parent.
+Advisors and chat-only subagents see and call only trusted read-only tools. A delegated conversation cannot sign in or change
 MCP connections, never runs MCP calls in a more permissive mode than its parent, and
 does not reuse approvals you gave the parent.
 
@@ -421,7 +413,7 @@ clients have lower request limits. Turning the switch off refuses their next req
 
 ## Memory limit
 
-Each local server process the Hub runs may use up to 2 GiB of memory, counted across its
+Each local server process ByWire runs may use up to 2 GiB of memory, counted across its
 whole process tree, so a server started through `npx`, `uvx` or a Windows `cmd` launcher
 is measured together with the processes it starts. Windows counts each process's private
 memory and Linux its proportional share, so memory the processes share is counted once;
@@ -432,7 +424,7 @@ details in Settings show **Stopped for using** the measured amount, the limit an
 
 ## Interactive tool cards
 
-Tools connected through the Hub can show interactive MCP App cards in chat on the
+Tools connected through ByWire can show interactive MCP App cards in chat on the
 desktop and the phone when they provide a self-contained HTML view. A view can:
 
 - call tools of its own server that are offered to apps. These calls follow

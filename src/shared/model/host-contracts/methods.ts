@@ -1,3 +1,22 @@
+import {
+  personalAccountsRequestSchema,
+  personalAccountsResponseSchema,
+  personalAccountSchema,
+  personalAccountInputSchema,
+  personalMailSchema,
+  personalOAuthStatusSchema,
+} from "./personal-accounts";
+import {
+  SmartHomeEverydayRequestSchema,
+  SmartHomeEverydayResultSchema,
+  SmartHomeEverydayEntitySchema,
+  SmartHomeConnectionStatusSchema,
+  SmartHomeRemoveResultSchema,
+  SmartHomeSaveRequestSchema,
+  SmartHomeTestRequestSchema,
+  SmartHomeTestResultSchema,
+} from "./smart-home";
+import { WEB_RESEARCH_RPC_SCHEMAS } from "./web-research";
 import { nativeRuntimeLogMethods } from "./native-runtime-log-methods";
 import {
   GITHUB_WORK_ITEMS,
@@ -424,7 +443,107 @@ const voiceOperation = (method: VoiceMethod): HostRpcMethodDefinition => ({
   responseTimeoutMs:
     method === "voice.local.start" ? 90_000 : method.endsWith(".transcribe") ? 60_000 : 30_000,
 });
+const connectionOperation = (
+  params: z.ZodType,
+  result: z.ZodType,
+  requiredCapability: string,
+): HostRpcMethodDefinition => ({
+  ...control(params, result),
+  requiredCapability,
+  responseTimeoutMs: 60_000,
+});
+// Portable wire shapes. Service boundaries apply the full provider, URL, time zone,
+// email and UUID checks, which cannot be expressed by the shared wire subset.
+const research = WEB_RESEARCH_RPC_SCHEMAS["webResearch.status"];
+const fingerprint = z.string().min(64).max(64);
+const [listMarks, setMark] = SmartHomeEverydayRequestSchema.options;
+const [listed, marked] = SmartHomeEverydayResultSchema.options;
+const markedEntity = SmartHomeEverydayEntitySchema.extend({ fingerprint });
+const everydayParams = z.union([
+  listMarks,
+  setMark.extend({ fingerprint: fingerprint.optional() }),
+]);
+const everydayResult = z.union([
+  listed.extend({ entities: z.array(markedEntity).max(1000) }),
+  marked.extend({ entity: markedEntity.optional() }),
+]);
+const homeAddress = z.string().min(1).max(2048);
+const wireId = z.string().min(36).max(36);
+const zone = z.string().min(1).max(80);
+const mailHost = z.string().max(253);
+const wireAccount = z.strictObject({
+  ...personalAccountInputSchema.shape,
+  address: z.string().max(254),
+  timeZone: zone,
+  appPassword: z.string().min(1).max(4096).optional(),
+  mail: personalMailSchema
+    .extend({
+      imapHost: mailHost,
+      smtpHost: mailHost,
+      archive: z.string().min(1).max(128).optional(),
+    })
+    .optional(),
+  calendar: z
+    .union([
+      z.strictObject({ kind: z.literal("ics"), url: z.string().max(4096) }),
+      z.strictObject({ kind: z.literal("caldav") }),
+    ])
+    .optional(),
+});
+const [start, poll, cancel, list, add, test, remove] = personalAccountsRequestSchema.options;
+const personalParams = z.union([
+  start.extend({ timeZone: zone }),
+  poll.extend({ id: wireId }),
+  cancel.extend({ id: wireId }),
+  list,
+  add.extend({ account: wireAccount }),
+  test.extend({ id: wireId }),
+  remove.extend({ id: wireId }),
+]);
+const [started, snapshot] = personalAccountsResponseSchema.options;
+const personalResult = z.union([
+  started.extend({ oauth: started.shape.oauth.extend({ id: wireId, url: z.string() }) }),
+  snapshot.extend({
+    accounts: z.array(personalAccountSchema.extend({ id: wireId, address: z.string() })),
+    oauth: personalOAuthStatusSchema.extend({ id: wireId }).optional(),
+  }),
+]);
 export const HOST_RPC_METHODS = Object.freeze({
+  "personal.accounts": connectionOperation(personalParams, personalResult, "personal.accounts.v1"),
+  "smartHome.status": connectionOperation(
+    z.strictObject({}),
+    SmartHomeConnectionStatusSchema,
+    "smartHome.v1",
+  ),
+  "smartHome.everyday": connectionOperation(everydayParams, everydayResult, "smartHome.v1"),
+  "smartHome.save": connectionOperation(
+    SmartHomeSaveRequestSchema.extend({ baseUrl: homeAddress, token: homeAddress.optional() }),
+    SmartHomeConnectionStatusSchema,
+    "smartHome.v1",
+  ),
+  "smartHome.test": connectionOperation(
+    SmartHomeTestRequestSchema.extend({
+      baseUrl: homeAddress.optional(),
+      token: homeAddress.optional(),
+    }),
+    SmartHomeTestResultSchema,
+    "smartHome.v1",
+  ),
+  "smartHome.remove": connectionOperation(
+    z.strictObject({}),
+    SmartHomeRemoveResultSchema,
+    "smartHome.v1",
+  ),
+  "webResearch.status": connectionOperation(
+    research.params,
+    research.result.extend({
+      order: z
+        .array(z.enum(["openai", "xai"]))
+        .min(2)
+        .max(2),
+    }),
+    "webResearch.v1",
+  ),
   "voice.local.start": voiceOperation("voice.local.start"),
   "voice.local.transcribe": voiceOperation("voice.local.transcribe"),
   "voice.cloud.transcribe": voiceOperation("voice.cloud.transcribe"),

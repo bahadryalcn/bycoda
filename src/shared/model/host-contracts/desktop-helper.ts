@@ -23,5 +23,23 @@ export const DesktopHelperResponseSchema = z.strictObject({
     })
     .optional(),
 });
+
+/**
+ * True when `selected` is the same bundled helper inside an earlier versioned runtime folder
+ * (`…/runtime/<version>…/…`). An update removes that folder, so the old path no longer exists.
+ * A folder there that is not named after a release holds a helper the owner chose.
+ */
+export function isEarlierBundledHelper(selected: string, verified: string) {
+  const parts = (path: string) => path.replace(/\\/g, "/").toLowerCase().split("/");
+  const a = parts(selected),
+    b = parts(verified);
+  const runtime = b.lastIndexOf("runtime");
+  if (runtime < 0 || a.length !== b.length || a[runtime + 1] === b[runtime + 1]) return false;
+  if (
+    ![a, b].every((path) => /^\d+\.\d+\.\d+-(?:win32|darwin|linux)-/.test(path[runtime + 1] ?? ""))
+  )
+    return false;
+  return a.every((part, index) => index === runtime + 1 || part === b[index]);
+}
 export type DesktopHelperRequest = z.infer<typeof DesktopHelperRequestSchema>;
 export type DesktopHelperResponse = z.infer<typeof DesktopHelperResponseSchema>;

@@ -10,7 +10,11 @@ import { firstRangeRect, isRectVisible, type SelectionGeometry } from "../model/
 
 function responseIdForNode(node: Node | null, root: HTMLElement): string | null {
   const element = node instanceof Element ? node : node?.parentElement;
-  const response = element?.closest<HTMLElement>(`[${SELECTABLE_AGENT_RESPONSE_ATTR}]`);
+  // An editor with its own selection toolbar marks itself `data-own-selection-actions`: being the
+  // nearer match without a response id, it keeps a second toolbar from opening over the first.
+  const response = element?.closest<HTMLElement>(
+    `[${SELECTABLE_AGENT_RESPONSE_ATTR}], [data-own-selection-actions]`,
+  );
   if (!response || !root.contains(response)) return null;
   return response.getAttribute(SELECTABLE_AGENT_RESPONSE_ATTR);
 }

@@ -7,6 +7,7 @@ import { message } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
 import type { DownloadEvent, Update } from "@tauri-apps/plugin-updater";
 import { checkForAppUpdate } from "../../features/settings/model/updateChannel";
+import { approveHostUpdates } from "../../features/connections/model/machineUpdates";
 import { announceUpdateAvailable } from "../../features/settings/model/sounds";
 import { IS_WIN } from "../../platform/tauri/platform";
 import { listenWindowAsync } from "../../platform/tauri/listenWindow";
@@ -366,6 +367,8 @@ async function restart(
   onProgress?: (snapshot: UpdaterSnapshot) => void,
 ): Promise<UpdaterSnapshot> {
   try {
+    // The owner confirmed this update; the Hosts follow it without asking again.
+    await approveHostUpdates(update.version);
     await restartIntoUpdate();
   } catch (err) {
     if (IS_WIN) return installFailed(err, restartPending, onProgress);

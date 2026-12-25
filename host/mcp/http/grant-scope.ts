@@ -56,6 +56,16 @@ function staticMcpCatalog(group: McpGroup, codingSession: boolean) {
   return entries;
 }
 
+/**
+ * The target of a `bywire` call to a built-in connection. It is not in the catalog of a session,
+ * which reaches MCP servers through `bywire` only.
+ */
+export const managedCallTarget = () =>
+  createManagedToolCatalog(
+    "conversation",
+    staticMcpCatalog("conversation", true).filter(({ action }) => action === "mcp.tools.call"),
+  )[0]!;
+
 /** Discovery metadata is not execution authority or live domain readiness. */
 export function managedMcpCatalog(grant?: McpGrant, codingSession = false): ManagedTool[] {
   return MCP_GROUPS.flatMap((group) =>
@@ -270,12 +280,13 @@ export class McpGrantScope {
     const projectId = principal?.projectId ?? grant?.projectId ?? roleSession?.projectId;
     // Advisors and other reviewer children see read tools only, like an external read grant.
     const readOnly = !!grant || role === "advisor" || !!delegation?.readOnly;
-    if (
-      includeExternal &&
-      projectId &&
-      ((sessionId && crewToolAllowed(profile, "mcp.tools.call")) ||
-        grant?.scopes.hub?.includes("read"))
-    ) {
+    const bywireAllowed =
+      !!projectId &&
+      !!(
+        (session && crewToolAllowed(profile, "mcp.tools.call")) ||
+        grant?.scopes.hub?.includes("read")
+      );
+    if (includeExternal && projectId && bywireAllowed) {
       const launch = principal ? sessionHubLaunch(principal) : undefined;
       context = {
         projectId,
@@ -301,25 +312,16 @@ export class McpGrantScope {
       ? await hubGatewayTools(this.options.hub).managedCatalog(context, readOnly, indexId)
       : { tools: [], connections: [] };
     if (indexId && !context)
-      throw new Error(
-        "Unknown MCP connection. List connections with byfuse({}) or conversation_tools_search.",
-      );
-    const byfuseAllowed =
-      !!session &&
-      !!sessionId &&
-      !!principal?.projectId &&
-      !grant &&
-      !delegation &&
-      role === "owner" &&
-      catalog.some((entry) => entry.id === "conversation:mcp.execute");
+      throw new Error("Unknown MCP connection. List connections with bywire({}).");
     return {
-      tools: [...catalog, ...external.tools],
+      tools: catalog,
+      externalTools: external.tools,
       connections: external.connections,
       ...("untrustedConnections" in external && external.untrustedConnections
         ? { untrustedConnections: external.untrustedConnections }
         : {}),
       projectId,
-      byfuseAllowed,
+      bywireAllowed,
     };
   }
 

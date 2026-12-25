@@ -10,11 +10,14 @@ it("uses supported dimensions for rotate and custom resize, without resizing whi
   document.body.append(container);
   const root = createRoot(container);
   const onResize = vi.fn();
+  const onFit = vi.fn();
   const render = (disabled: boolean, width = 1280, height = 720) =>
     act(async () =>
       root.render(
         createElement(BrowserViewportControls, {
           viewport: { width, height },
+          fitted: false,
+          onFit,
           disabled,
           disabledReason: "View only",
           onResize,

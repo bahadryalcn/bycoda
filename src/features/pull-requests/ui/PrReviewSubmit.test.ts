@@ -60,8 +60,10 @@ describe("PrReviewSubmit", () => {
   let container: HTMLDivElement;
   let root: Root;
   const client = createAppQueryClient();
-  const render = (value = detail()) =>
-    act(async () =>
+  const trigger = () => document.querySelector<HTMLButtonElement>("[data-pr-review-open]")!;
+  /** Renders the header button and opens its form. */
+  const render = async (value = detail()) => {
+    await act(async () =>
       root.render(
         createElement(
           QueryClientProvider,
@@ -70,13 +72,15 @@ describe("PrReviewSubmit", () => {
         ),
       ),
     );
+    await act(async () => trigger().click());
+  };
   const button = (verdict: string) =>
-    container.querySelector<HTMLButtonElement>(`[data-pr-review-verdict="${verdict}"]`)!;
+    document.querySelector<HTMLButtonElement>(`[data-pr-review-verdict="${verdict}"]`)!;
   const unavailable = (verdict: string) =>
     button(verdict).disabled || button(verdict).getAttribute("aria-disabled") === "true";
   const type = (text: string) =>
     act(async () => {
-      const field = container.querySelector("textarea")!;
+      const field = document.querySelector("textarea")!;
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
         field,
         text,
@@ -115,7 +119,7 @@ describe("PrReviewSubmit", () => {
     };
     answer(draft, () => ({ reviewId: "r1" }));
     await render();
-    await vi.waitFor(() => expect(container.textContent).toContain("Comments on lines: 1"));
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Comments on lines: 1"));
     expect(unavailable("request-changes")).toBe(true);
     expect(unavailable("approve")).toBe(false);
 
@@ -139,7 +143,30 @@ describe("PrReviewSubmit", () => {
     await vi.waitFor(() =>
       expect(client.getQueryData(pullRequestKeys.part("/repo", "draft", REF))).toBeNull(),
     );
-    expect(container.querySelector("textarea")!.value).toBe("");
+    // A sent review closes the form and leaves no text behind.
+    expect(document.querySelector("[data-pr-review]")).toBeNull();
+    await act(async () => trigger().click());
+    expect(document.querySelector("textarea")!.value).toBe("");
+  });
+
+  it("keeps the typed text when the form closes, and counts line comments on the button", async () => {
+    answer({ ref: REF, headSha: HEAD, body: "", updatedAt: 1, comments: [COMMENT] }, () => ({
+      reviewId: "r1",
+    }));
+    await render();
+    await vi.waitFor(() => expect(trigger().textContent).toContain("1"));
+    await type("Half a thought");
+    await act(async () => trigger().click());
+    expect(document.querySelector("[data-pr-review]")).toBeNull();
+    await vi.waitFor(() =>
+      expect(mocks.request).toHaveBeenCalledWith(
+        "/repo",
+        "pullRequests.review.draft.set",
+        expect.objectContaining({ body: "Half a thought", comments: [COMMENT] }),
+      ),
+    );
+    await act(async () => trigger().click());
+    expect(document.querySelector("textarea")!.value).toBe("Half a thought");
   });
 
   it("keeps the text and the draft when the review fails", async () => {
@@ -154,12 +181,14 @@ describe("PrReviewSubmit", () => {
       throw new Error("PULL_REQUEST_HEAD_MOVED: New commits arrived.");
     });
     await render();
-    await vi.waitFor(() => expect(container.textContent).toContain("Comments on lines: 1"));
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Comments on lines: 1"));
     await type("Ship it");
     await act(async () => button("approve").click());
 
-    await vi.waitFor(() => expect(container.textContent).toContain("Could not submit the review."));
-    expect(container.querySelector("textarea")!.value).toBe("Ship it");
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain("Could not submit the review."),
+    );
+    expect(document.querySelector("textarea")!.value).toBe("Ship it");
     expect(
       client.getQueryData<ReviewDraft>(pullRequestKeys.part("/repo", "draft", REF))?.comments,
     ).toEqual([COMMENT]);
@@ -208,7 +237,7 @@ describe("PrReviewSubmit", () => {
     );
     await render();
     await vi.waitFor(() =>
-      expect(container.textContent).toContain(
+      expect(document.body.textContent).toContain(
         "Re-apply or discard the review comments from before the last push on the Code tab.",
       ),
     );

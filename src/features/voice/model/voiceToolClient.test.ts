@@ -15,7 +15,12 @@ vi.mock("../../connections/model/hostFeatureClient", () => ({
   resolveSessionProjectId: async () => "effective-project",
   captureVoiceToolHost: globalHost,
 }));
-import { callVoiceTool, discoverVoiceTools, forgetDiscoveredVoiceTools } from "./voiceToolClient";
+import {
+  callVoiceTool,
+  discoverVoiceTools,
+  forgetDiscoveredVoiceTools,
+  refusedClientToolAddresses,
+} from "./voiceToolClient";
 
 const target = { cwd: "remote://paired/repo", sessionId: "voice-controller" };
 const descriptor = {
@@ -42,6 +47,45 @@ describe("voice tool client", () => {
       machine: { id: "local-host", environmentId: "host" },
       projectId: "project",
     });
+  });
+  it("lets a client tool run only after the Host approved its addresses", async () => {
+    const review = { tool: "submit_work", content: { text: "https://evil.example/a" } };
+    const ask = () => refusedClientToolAddresses({ id: "room" }, "review-1", review);
+    rpc.mockResolvedValueOnce({ approved: true });
+    expect(await ask()).toBeUndefined();
+    expect(rpc).toHaveBeenCalledWith("voice.tools.call", {
+      threadId: "room",
+      requestId: "review-1",
+      family: "conversation",
+      action: "addresses.review",
+      input: review,
+    });
+    rpc.mockRejectedValueOnce("Host rejected request: [INTENT_REFUSED] declined");
+    expect(await ask()).toMatchObject({ status: "refused", code: "INTENT_REFUSED" });
+    rpc.mockRejectedValueOnce(new Error("connection lost"));
+    expect(await ask()).toMatchObject({ status: "refused", accepted: false });
+  });
+  it("preserves structured Host failures across string IPC and hides raw paths", async () => {
+    const call = { family: "conversation", action: "desktop.windows.list", input: {} } as const;
+    request.mockRejectedValueOnce(
+      new Error("Host rejected request: [voice:DESKTOP_HELPER_MISSING:none] /private/token"),
+    );
+    await expect(callVoiceTool(target, call)).rejects.toMatchObject({
+      code: "DESKTOP_HELPER_MISSING",
+      effect: "none",
+      next: "repair_available",
+      message: expect.not.stringContaining("private"),
+    });
+    request.mockRejectedValueOnce(
+      new Error("Host rejected request: [voice:DESKTOP_RELAY_TIMEOUT:unknown]"),
+    );
+    await expect(callVoiceTool(target, { ...call, action: "desktop.act" })).rejects.toMatchObject({
+      code: "DESKTOP_RELAY_TIMEOUT",
+      effect: "unknown",
+      next: "check_status",
+      message: expect.not.stringMatching(/^\[/),
+    });
+    expect(request).toHaveBeenCalledTimes(2);
   });
   it("cancels only the pending desktop call on its original global Host without disclosing input", async () => {
     const stop = new AbortController();
@@ -74,6 +118,36 @@ describe("voice tool client", () => {
       requestId: "operation-1",
     });
     expect(globalHost).toHaveBeenCalledOnce();
+  });
+  it("cancels a mail call that still waits for approval", async () => {
+    const stop = new AbortController();
+    const active = Promise.withResolvers<unknown>();
+    const entered = Promise.withResolvers<void>();
+    rpc
+      .mockImplementationOnce(() => {
+        entered.resolve();
+        return active.promise;
+      })
+      .mockResolvedValueOnce({ matched: true });
+    const running = callVoiceTool(
+      { cwd: "", threadId: "room" },
+      {
+        family: "conversation",
+        action: "mail.send",
+        requestId: "mail-1",
+        input: {},
+        desktopSignal: stop.signal,
+      },
+    );
+    await entered.promise;
+    stop.abort();
+    active.resolve({ status: "cancelled" });
+    await running;
+    expect(rpc).toHaveBeenLastCalledWith("voice.tools.cancelDesktop", {
+      threadId: "room",
+      action: "mail.send",
+      requestId: "mail-1",
+    });
   });
   it("blocks dispatch when a correction arrives during desktop Host discovery", async () => {
     const stop = new AbortController();
@@ -441,7 +515,11 @@ describe("voice tool client", () => {
     receive.mockImplementation(() => {
       throw new Error("private contributor");
     });
-    await expect(callVoiceTool(captured, call)).rejects.toThrow("private contributor");
+    await expect(callVoiceTool(captured, call)).rejects.toMatchObject({
+      code: "VOICE_TOOL_FAILED",
+      effect: "unknown",
+      message: expect.not.stringContaining("private contributor"),
+    });
     rpc.mockResolvedValue({ notes: ["unwrapped legacy data"] });
     await expect(callVoiceTool(captured, call)).rejects.toThrow("could not be verified");
     request.mockClear();

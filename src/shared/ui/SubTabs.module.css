@@ -1,5 +1,5 @@
-/* Secondary navigation: the shared Tabs strip, one step lighter. Text only, no fill at rest,
-   a hairline underline on the selected tab. Unlayered so it wins over the Button `tab` look. */
+/* Secondary navigation: the shared Tabs strip, one step lighter. Text only, no fill at rest.
+   The selected tab keeps the Button `tab` fill, so it needs that control's corners too. */
 .list {
   gap: var(--space-1);
 }
@@ -14,7 +14,7 @@
   min-block-size: var(--ui-control-height-xs);
   block-size: var(--ui-control-height-xs);
   padding-inline: var(--space-2);
-  border-radius: 0;
+  border-radius: var(--ui-radius-control);
   background: transparent;
   color: var(--ui-text-secondary);
   font-size: var(--ui-font-caption);

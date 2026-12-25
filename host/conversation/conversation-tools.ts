@@ -1,3 +1,17 @@
+import {
+  personalToolCatalog,
+  personalToolDescription,
+  type PersonalAction,
+} from "../personal/tools";
+import {
+  SMART_HOME_CONVERSATION_TOOLS,
+  describeSmartHomeConversationTool,
+} from "../smart-home/smart-home-tools";
+import {
+  WEB_RESEARCH_CONVERSATION_TOOLS,
+  describeWebResearchConversationTool,
+} from "../web-research/web-research-tools";
+import { diagnosisTools, diagnosisDescription } from "../voice/diagnosis/tools";
 import { bycodaToolGuidance } from "../../src/shared/model/bycoda-tool-guidance";
 import { AUTOMATION_EVENTS } from "../../src/shared/model/host-contracts/automations";
 import { DEVICE_PERMISSIONS } from "../../src/shared/model/host-contracts/native-devices";
@@ -251,7 +265,16 @@ const object = (properties: Record<string, unknown>, required: string[] = []) =>
   required,
   additionalProperties: false,
 });
+const assistantTools = {
+  ...personalToolCatalog,
+  ...SMART_HOME_CONVERSATION_TOOLS,
+  ...WEB_RESEARCH_CONVERSATION_TOOLS,
+  ...diagnosisTools,
+};
+export const isAssistantServiceAction = (action: string) => Object.hasOwn(assistantTools, action);
+
 export const CONVERSATION_TOOLS = {
+  ...assistantTools,
   ...AGENT_TOOL_SCHEMAS,
   ...LIVE_STREAM_CONVERSATION_TOOLS,
   "browser.operation.status": ROOM_BROWSER_STATUS_SCHEMA,
@@ -1376,6 +1399,7 @@ export type ConversationTool = keyof typeof CONVERSATION_TOOLS;
 /** These schemas are for the authenticated Room dispatcher only. A coding
  * session must not discover or invoke a Room receipt or manufacture its owner. */
 const ROOM_ONLY_ACTIONS = new Set<string>([
+  ...Object.keys(assistantTools),
   ...Object.keys(ROOM_WORKSPACE_TOOLS),
   ...Object.keys(ROOM_SESSION_TOOLS),
   ...Object.keys(ROOM_NOTEBOOK_TOOLS),
@@ -1573,7 +1597,17 @@ function conversationToolDescription(action: string) {
     return "Room only: review and send one saved social draft for the exact account and optional project. Supply matching explicit project target. The Native owner must approve the complete canonical recipient/content/media and current policy. Approval queues one operation; inspect social.send.status with the original request ID. Unknown delivery is never resent.";
   if (action === "social.send.status")
     return "Room only: inspect the original reviewed social operation and current canonical job state for its exact account/project, without resending it. operationId is the original proposal requestId. Requires current source permissions.";
+  if (Object.hasOwn(personalToolCatalog, action))
+    return (
+      personalToolDescription(action as PersonalAction) +
+      (action === "mail.send" || action === "mail.reply"
+        ? " Attachments use folderId/relative-path from files.roots."
+        : "")
+    );
+  if (Object.hasOwn(diagnosisTools, action)) return diagnosisDescription(action);
   const extension =
+    describeWebResearchConversationTool(action) ??
+    describeSmartHomeConversationTool(action) ??
     describeRoomSessionTool(action) ??
     describeRoomWorkspaceTool(action) ??
     describeRoomNotebookTool(action) ??
@@ -1820,8 +1854,9 @@ function codingSessionToolDescription(action: string) {
   return conversationToolDescription(action);
 }
 
-export function conversationToolCatalog(codingSession = false) {
+export function conversationToolCatalog(codingSession = false, assistant = false) {
   return Object.entries(CONVERSATION_TOOLS)
+    .filter(([action]) => (assistant && !codingSession) || !isAssistantServiceAction(action))
     .filter(
       ([action]) =>
         codingSession || (action !== "sessions.projects.list" && action !== "sessions.wait"),

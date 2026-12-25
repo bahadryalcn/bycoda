@@ -24,6 +24,7 @@ import {
   type McpSharing,
 } from "../model/mcp";
 import { confirmInApp } from "../../../shared/model/appConfirm";
+import { BYWIRE_LABEL } from "../../../shared/model/bycoda-tool-guidance";
 import { mcpEntryLabel, type McpCatalogEntry, type McpEntryStatus } from "../model/mcpCatalog";
 import type { McpServerRow } from "../model/mcpSettingsCache";
 import type { McpHub } from "../hooks/useMcpHub";
@@ -64,7 +65,7 @@ export function statusLabel(status: McpEntryStatus): string {
 /** Where the Host found a server, in the owner's words. */
 export function sourceLabel(source: string): string {
   if (source === "bycoda" || source === "bycoda-project")
-    return `bycoda Hub · ${scopeLabel(source === "bycoda" ? "user" : "project")}`;
+    return `${BYWIRE_LABEL} · ${scopeLabel(source === "bycoda" ? "user" : "project")}`;
   if (source === "claude-plugin") return t("Claude plugin");
   if (source === "claude-account") return t("Claude account");
   if (source === "codex-account") return t("Codex account");
@@ -140,7 +141,7 @@ export type McpRowActions = {
   refresh: () => Promise<void>;
 };
 
-/** Clean per-server detail sheet focused on Bycoda Hub settings, OAuth, credentials and testing. */
+/** Clean per-server detail sheet focused on server settings, OAuth, credentials and testing. */
 export function McpServerDetail({
   entry,
   status,
@@ -189,7 +190,7 @@ export function McpServerDetail({
   const hubLockedReason =
     staleReason ??
     (hub.loading?.corrupt
-      ? t("Hub settings could not be read.")
+      ? t("ByWire settings could not be read.")
       : managed?.enabled === false
         ? t("Enable this server first.")
         : hub.saving || hub.busy || hub.signingIn
@@ -350,6 +351,9 @@ export function McpServerDetail({
 
   // Only fall back to legacy per-provider file cards when the Host Hub does not know this server.
   const showLegacyProviderCards = !hubEntry && entry.configs.length > 0;
+  const repeatsOff =
+    status === "off" &&
+    (showLegacyProviderCards || (managed && manageServer && !hubEntry?.gatewayClient));
 
   return (
     <>
@@ -363,7 +367,7 @@ export function McpServerDetail({
           transport.toUpperCase(),
           stale
             ? t("Unavailable")
-            : repeatsSignIn || status === "configured"
+            : repeatsSignIn || repeatsOff || status === "configured"
               ? undefined
               : statusLabel(status),
         ]

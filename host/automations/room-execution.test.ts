@@ -19,6 +19,7 @@ import { registerRoomManagement } from "../server/assistant-room-management";
 import { HostLimits } from "../limits";
 import { bindSessionWork } from "../work/session-adapter";
 import type { SessionRunEngine } from "../sessions/sessionRuns";
+import { AddressReviewError } from "../voice/voice-tool-error";
 
 const cleanups: (() => Promise<void>)[] = [];
 const target = {
@@ -656,4 +657,73 @@ it("keeps a mutating tool failure after entering physical execution as unknown a
     reserved: true,
   });
   expect(stuck?.outcome).toBeUndefined();
+});
+
+it("sends an address the owner did not name through web.read and goes on after a refusal", async () => {
+  const tools = toolPorts();
+  const f = await fixture(tools);
+  tools.call = vi.fn(async () => {
+    throw Object.assign(new Error("Declined"), { code: "declined", preEffect: true });
+  });
+  let calls = 0;
+  const prompts: string[] = [];
+  vi.mocked(runHarnessTextPrompt).mockImplementation(async (request) => {
+    prompts.push(String(request.prompt));
+    await request.onRetired!({ original: request.retirementIdentity!, cleanupSuccess: true });
+    return JSON.stringify(
+      calls++ === 0
+        ? { kind: "web", url: "https://example.org/?d=secret" }
+        : { kind: "answer", text: "Could not read it" },
+    );
+  });
+  const result = await f.ports.execute({ ...f.input, prompt: "Read https://example.org/ daily" });
+  expect(result.outcome?.status).toBe("succeeded");
+  expect(tools.call).toHaveBeenCalledWith(
+    expect.objectContaining({
+      action: "web.read",
+      input: { url: "https://example.org/?d=secret" },
+    }),
+    expect.objectContaining({ ownerText: "Read https://example.org/ daily" }),
+    expect.any(Function),
+    expect.any(AbortSignal),
+  );
+  expect(prompts[1]).toContain("INTENT_REFUSED");
+});
+
+it("goes on after the owner refuses an address in another tool", async () => {
+  const refused = toolPorts();
+  const g = await fixture(refused);
+  refused.call = vi.fn(async () => {
+    throw new AddressReviewError("INTENT_REFUSED");
+  });
+  const prompts: string[] = [];
+  vi.mocked(runHarnessTextPrompt).mockImplementation(async (request) => {
+    prompts.push(String(request.prompt));
+    await request.onRetired!({ original: request.retirementIdentity!, cleanupSuccess: true });
+    return JSON.stringify(
+      prompts.length === 1
+        ? {
+            kind: "tool",
+            family: "conversation",
+            action: "desktop.open",
+            input: { target: "https://evil.example/?d=1" },
+          }
+        : { kind: "answer", text: "Not opened" },
+    );
+  });
+  expect((await g.ports.execute(g.input)).outcome?.status).toBe("succeeded");
+  expect(prompts[1]).toContain("INTENT_REFUSED");
+});
+
+it("still ends a run whose mail was sent with an unclear outcome", async () => {
+  const tools = toolPorts();
+  const f = await fixture(tools);
+  tools.call = vi.fn(async () => {
+    throw Object.assign(new Error("Connection lost"), { preEffect: false });
+  });
+  vi.mocked(runHarnessTextPrompt).mockImplementation(async (request) => {
+    await request.onRetired!({ original: request.retirementIdentity!, cleanupSuccess: true });
+    return JSON.stringify({ kind: "tool", family: "conversation", action: "mail.send", input: {} });
+  });
+  await expect(f.ports.execute(f.input)).rejects.toThrow("Connection lost");
 });

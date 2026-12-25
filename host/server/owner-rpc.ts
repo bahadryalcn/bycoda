@@ -48,6 +48,7 @@ import { handleDecisionModelsRpc } from "./rpc-decision-models";
 import { handleLiveStreamRpc } from "./rpc-live-stream";
 import { handleStudioRpc, STUDIO_OWNER_RPC_METHODS } from "./rpc-studio";
 import { handleSecretsOwnerRpc, handleSecretInputRpc } from "./rpc-secrets";
+import { handleConnectionsRpc } from "./rpc-connections";
 import { handleVoiceRpc } from "./rpc-voice";
 import { handlePushRpc } from "./rpc-push";
 import { handleWorkspacesRpc } from "./rpc-workspaces";
@@ -248,7 +249,10 @@ export function rpcFailureFields(
         ? WORKSPACE_COMMANDS.find((command) => command === request.params.command)
         : undefined,
     id: correlationId(request.input.id),
-    commandId: correlationId(request.params.commandId),
+    commandId:
+      handlers[String(request.input.method)] === handleConnectionsRpc
+        ? undefined
+        : correlationId(request.params.commandId),
     error: error instanceof Error ? error.name : "UnknownError",
     code:
       typeof detail.code === "string" || typeof detail.code === "number" ? detail.code : undefined,
@@ -347,6 +351,7 @@ type Dependencies = Pick<
   | "localVoice"
   | "voiceSetup"
   | "voiceCallSettings"
+  | "connections"
   | "voiceRelays"
   | "pushDevices"
   | "pushNotifications"
@@ -651,6 +656,13 @@ const handlers: Record<
   "environment.describe": handleEnvironmentRpc,
   "environment.persistence.status": handleEnvironmentRpc,
   "environment.persistence.recover": handleEnvironmentRpc,
+  "personal.accounts": handleConnectionsRpc,
+  "webResearch.status": handleConnectionsRpc,
+  "smartHome.status": handleConnectionsRpc,
+  "smartHome.everyday": handleConnectionsRpc,
+  "smartHome.save": handleConnectionsRpc,
+  "smartHome.test": handleConnectionsRpc,
+  "smartHome.remove": handleConnectionsRpc,
   "voice.clientSecret": handleVoiceRpc,
   "push.register": handlePushRpc,
   "push.unregister": handlePushRpc,
@@ -994,6 +1006,7 @@ export async function dispatchOwnerRpc(
       throw new Error("Desktop heartbeat requires a desktop credential.");
     dependencies.approvals.noteDesktop(request.tokenHash);
   }
+  const diagnosticParams = handler === handleConnectionsRpc ? {} : request.params;
   const startedAt = performance.now();
   const trace = currentRequestTrace();
   if (trace) trace.handlerStartedAt = startedAt;
@@ -1014,7 +1027,7 @@ export async function dispatchOwnerRpc(
     const fields = {
       ...rpcFailureFields(error, request),
       ms: Math.round(failedAt - startedAt),
-      ...tracedSlowFields(trace, String(method), request.params, failedAt),
+      ...tracedSlowFields(trace, String(method), diagnosticParams, failedAt),
     };
     // A refusal made before execution is a normal answer to the caller, not a Host failure.
     if (error instanceof ProviderBinaryUnavailableError && method === HARNESS_COMMAND_METHOD)
@@ -1026,7 +1039,7 @@ export async function dispatchOwnerRpc(
   const finishedAt = performance.now();
   if (trace) trace.handlerEndedAt = finishedAt;
   const ms = Math.round(finishedAt - startedAt);
-  const traced = tracedSlowFields(trace, String(method), request.params, finishedAt);
+  const traced = tracedSlowFields(trace, String(method), diagnosticParams, finishedAt);
   if (traced || ms >= slowRpcThresholdMs(String(method), request.params))
     rpcLog.warn("slow call", { method: String(method), ms, ...traced });
 }

@@ -401,6 +401,19 @@ describe("DecisionModelsSettings found on this computer", () => {
     expect(mocks.add).not.toHaveBeenCalled();
   });
 
+  it("retries failed discovery only through Scan again", async () => {
+    const { mocks } = await renderSettings({
+      scan: async () => {
+        throw new Error("offline");
+      },
+    });
+    expect(bodyText()).toContain("This did not work. Try again.");
+    expect(buttonByText("Retry")).toBeUndefined();
+    clickButton("Scan again");
+    await settleDecisionUi();
+    expect(mocks.scan).toHaveBeenCalledTimes(2);
+  });
+
   it("scans once on first open when nothing is cached", async () => {
     const { mocks } = await renderSettings({ found: [] });
 

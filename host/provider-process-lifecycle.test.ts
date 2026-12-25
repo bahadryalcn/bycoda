@@ -50,6 +50,37 @@ it("waits for actual close after a matching private proof arrives first", async 
   expect(drained).toBe(true);
 });
 
+it("ends a stopping Host's drain although a program the provider started keeps its pipes", async () => {
+  // Without this the drain only ended at the 45 s shutdown deadline, on every update.
+  const provider = spawn(
+    process.execPath,
+    [
+      "-e",
+      `const left = require("node:child_process").spawn(process.execPath,
+         ["-e", "setTimeout(() => {}, 60000)"],
+         { detached: true, windowsHide: true, stdio: ["ignore", "inherit", "inherit"] });
+       left.unref();
+       process.stdout.write(String(left.pid), () => process.exit(0));`,
+    ],
+    { stdio: "pipe", windowsHide: true },
+  );
+  const lifecycle = new ProviderProcessLifecycle();
+  lifecycle.register("left-behind", provider);
+  let output = "";
+  provider.stdout.on("data", (chunk) => (output += String(chunk)));
+  await new Promise<void>((resolve) => provider.once("exit", () => resolve()));
+  try {
+    expect(lifecycle.pendingSessions()).toEqual(["left-behind"]);
+    lifecycle.prepareShutdown();
+    await lifecycle.drainAll();
+    expect(lifecycle.pendingSessions()).toEqual([]);
+    // The program itself is not the Host's to end.
+    expect(process.kill(Number(output), 0)).toBe(true);
+  } finally {
+    process.kill(Number(output));
+  }
+});
+
 it("does not issue a late OS retirement request after the original real child already closed", async () => {
   const child = spawn(process.execPath, ["-e", "process.exit(0)"], {
     stdio: "pipe",

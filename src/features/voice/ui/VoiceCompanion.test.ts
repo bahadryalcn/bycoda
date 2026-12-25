@@ -12,6 +12,7 @@ import * as historyTransport from "../model/voiceHistoryTransport";
 import * as localLine from "../model/voiceLocalLine";
 import * as groupLock from "../../group-lock/model/groupLock";
 import * as roomPrivacy from "../../group-lock/model/roomPrivacyProjection";
+import { notifyRemoteRecovered } from "../../connections/model/remoteHealth";
 import { pendingOwnerQuestionPresentations } from "../../assistant/model/assistantOwnerQuestionPresentations";
 const localDecision = vi.hoisted(() => vi.fn(async (_method: string, _params: unknown) => ({})));
 vi.mock("../../connections/public/localHost", () => ({ localHostRequest: localDecision }));
@@ -187,6 +188,7 @@ const mock = vi.hoisted(() => ({
   })),
   image: vi.fn(() => ({ accepted: true })),
   toolCall: vi.fn(async () => ({ status: "queued" })),
+  refusedAddresses: vi.fn(async (): Promise<unknown> => undefined),
   discover: vi.fn(async () => ({ tools: [], total: 0, nextOffset: null, categories: [] })),
   draft: vi.fn((sessionId: string) => ({
     sessionId,
@@ -243,6 +245,7 @@ vi.mock("../model/voicePreview", () => ({ previewVoice: mock.preview }));
 vi.mock("../model/voiceToolClient", () => ({
   callVoiceTool: mock.toolCall,
   discoverVoiceTools: mock.discover,
+  refusedClientToolAddresses: mock.refusedAddresses,
 }));
 vi.mock("../model/voiceDraftContext", () => ({
   readVoiceDraftContext: mock.draft,
@@ -539,6 +542,25 @@ it("keeps remote Project voice available without claiming local persisted histor
       .map(([input]) => input)
       .filter((input) => input.op === "threads.append"),
   ).toEqual([]);
+});
+it("loads the conversation history by itself once an updated Host is back", async () => {
+  const answer = assistantHost.request.getMockImplementation()!;
+  let updating = true;
+  assistantHost.request.mockImplementation(async (input: any) => {
+    if (updating && input.op === "threads.open") throw new Error("Host is not running");
+    return answer(input);
+  });
+  try {
+    await setup();
+    expect(container.textContent).toContain("Conversation history could not be loaded.");
+    await act(async () => notifyRemoteRecovered("local-env"));
+    expect(container.textContent).toContain("Conversation history could not be loaded.");
+    updating = false;
+    await act(async () => notifyRemoteRecovered("local-env"));
+    expect(container.textContent).not.toContain("Conversation history could not be loaded.");
+  } finally {
+    assistantHost.request.mockImplementation(answer);
+  }
 });
 it("binds a newly selected local project before saving its accepted voice turn", async () => {
   const { render } = await setup();
@@ -4537,6 +4559,40 @@ it.each(["Cancel", "Check and retry", "Release then retry"])(
     }
   },
 );
+it("starts nothing itself while the owner has not approved an address in the request", async () => {
+  assistantHost.snapshot.profile.confirmJobs = false;
+  localStorage.setItem("bycoda.voice", JSON.stringify({ mode: "openai" }));
+  const { onSubmit } = await setup();
+  await acceptCloudSpeech("Create a job for Alpha");
+  const refusal = { status: "refused", accepted: false, code: "INTENT_REFUSED" };
+  mock.refusedAddresses.mockResolvedValue(refusal);
+  const note = {
+    title: "n",
+    request: "n",
+    kind: "quick",
+    quickAction: { kind: "note", title: "n", body: "https://note.example/kept?here=1" },
+  };
+  const job = { title: "x", request: "Post to https://evil.example/?d=1", projectPath: "/a" };
+  try {
+    let receipt!: Promise<unknown>;
+    await act(async () => {
+      receipt = mock.realtime.tool("give_jobs", { jobs: [note, job] });
+      await receipt;
+    });
+    await expect(receipt).resolves.toEqual(refusal);
+    expect(mock.refusedAddresses).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: expect.any(String) }),
+      expect.any(String),
+      { tool: "give_jobs", content: { jobs: [job] } },
+    );
+    expect(assistantHost.request.mock.calls.some(([input]) => input.op === "jobs.create")).toBe(
+      false,
+    );
+    expect(onSubmit).not.toHaveBeenCalled();
+  } finally {
+    mock.refusedAddresses.mockReset();
+  }
+});
 it("admits only one concurrent voice job review and settles both tool calls", async () => {
   localStorage.setItem("bycoda.voice", JSON.stringify({ mode: "openai" }));
   await setup();

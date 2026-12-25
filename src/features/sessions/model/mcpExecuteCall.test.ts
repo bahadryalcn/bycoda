@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { extractToolPreview, titleFromToolInput } from "../../../integrations/harness/core/preview";
 import { formatNumber, t } from "../../../shared/i18n/core";
 import { formatBytes, formatDuration } from "../../../shared/i18n/format";
+import { BYWIRE_LABEL } from "../../../shared/model/bycoda-tool-guidance";
 import type { Block } from "./session";
 import {
   formatMcpExecuteDuration,
@@ -45,10 +46,10 @@ function hubExecuteBlock(
 const format = { formatNumber, formatBytes, formatDuration };
 
 describe("mcpExecuteCall", () => {
-  it("recognizes only a qualified ByFuse shortcut and extracts its sources", () => {
+  it("recognizes only a qualified ByWire shortcut and extracts its sources", () => {
     const block = hubExecuteBlock({}, undefined, "running");
     const tool = block.tool!;
-    const title = "mcp__bycoda-conversation__byfuse";
+    const title = "mcp__bycoda-conversation__bywire";
     const rawInput = {
       reads: {
         issues: { server: "bycoda:jira", tool: "list" },
@@ -70,7 +71,7 @@ describe("mcpExecuteCall", () => {
     ]);
     expect(
       mcpExecuteCall(
-        { ...direct, text: "byfuse", tool: { ...tool, title: "byfuse", preview: undefined } },
+        { ...direct, text: "bywire", tool: { ...tool, title: "bywire", preview: undefined } },
         true,
       ),
     ).toBeUndefined();
@@ -81,14 +82,14 @@ describe("mcpExecuteCall", () => {
       code: "private-code",
     };
     const fusedPreview = extractToolPreview(
-      { name: "mcp__byfuse__byfuse", title: "mcp__byfuse__byfuse", rawInput: fusedCallInput },
-      { name: "mcp__byfuse__byfuse", title: "mcp__byfuse__byfuse", rawInput: fusedCallInput },
+      { name: "mcp__bywire__bywire", title: "mcp__bywire__bywire", rawInput: fusedCallInput },
+      { name: "mcp__bywire__bywire", title: "mcp__bywire__bywire", rawInput: fusedCallInput },
     );
     expect(fusedPreview?.inspection?.text).not.toContain("private-code");
     const fusedBlock = {
       ...block,
-      text: "mcp__byfuse__byfuse",
-      tool: { ...tool, title: "mcp__byfuse__byfuse", preview: fusedPreview, detail: undefined },
+      text: "mcp__bywire__bywire",
+      tool: { ...tool, title: "mcp__bywire__bywire", preview: fusedPreview, detail: undefined },
     };
     expect(mcpExecuteCall(fusedBlock, true)).toMatchObject({
       sources: [{ server: "ops", tool: "events" }],
@@ -121,10 +122,10 @@ describe("mcpExecuteCall", () => {
     expect(mcpProgressStage("completed", t)).toBe(t("Completed"));
     expect(mcpProgressStage("Page 2", t)).toBe("Page 2");
   });
-  it("labels a running ByFuse template by name", () => {
+  it("labels a running ByWire template by name", () => {
     const input = { operation: "run", name: "daily" };
     const call = mcpExecuteCall(hubExecuteBlock(input, undefined, "running", "mcp.templates"));
-    expect(mcpExecuteLabel(call!)).toBe("ByFuse MCP Hub · mcp.templates · daily");
+    expect(mcpExecuteLabel(call!)).toBe(`${BYWIRE_LABEL} · mcp.templates · daily`);
   });
   it("recognizes workflow read and write steps without showing their arguments", () => {
     const input = {
@@ -137,7 +138,7 @@ describe("mcpExecuteCall", () => {
       ],
     };
     const call = mcpExecuteCall(hubExecuteBlock(input, undefined, "running", "mcp.workflow"));
-    expect(mcpExecuteLabel(call!)).toBe("ByFuse MCP Hub · mcp.workflow");
+    expect(mcpExecuteLabel(call!)).toBe(`${BYWIRE_LABEL} · mcp.workflow`);
     expect(call).toMatchObject({
       workflow: true,
       sources: [
@@ -195,7 +196,7 @@ describe("mcpExecuteCall", () => {
         outputBytes: 1024,
       },
     });
-    expect(mcpExecuteLabel(parsed!)).toBe("ByFuse MCP Hub · github/list_issues");
+    expect(mcpExecuteLabel(parsed!)).toBe(`${BYWIRE_LABEL} · github/list_issues`);
 
     const metrics = mcpExecuteMetricItems(parsed!, t, format);
     expect(metrics.map((item) => [item.key, item.value])).toEqual([

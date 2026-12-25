@@ -299,9 +299,9 @@ describe("desktop conversation tool authority", () => {
     );
     const locked = fixture();
     locked.presence.mockResolvedValue({ supported: true, locked: true, ownerPresent: false });
-    await expect(locked.call("desktop.windows.list", { app: "Chrome" }, thread)).rejects.toThrow(
-      "locked or unknown",
-    );
+    await expect(
+      locked.call("desktop.windows.list", { app: "Chrome" }, thread),
+    ).rejects.toMatchObject({ code: "SCREEN_LOCKED", preEffect: true });
     const option = fixture();
     await expect(option.call("desktop.windows.list", { app: "-flag" }, thread)).rejects.toThrow(
       "plain",
@@ -647,13 +647,13 @@ describe("desktop conversation tool authority", () => {
     expect(f.approved.mock.calls[0][0].principal).toEqual(thread);
   });
   it.each([
-    { supported: false, locked: false, ownerPresent: false },
-    { supported: true, locked: true, ownerPresent: false },
-  ])("rejects locked/unsupported presence before approval or input", async (presence) => {
+    [{ supported: false, locked: true, ownerPresent: false }, "PRESENCE_UNKNOWN"],
+    [{ supported: true, locked: true, ownerPresent: false }, "SCREEN_LOCKED"],
+  ] as const)("rejects %o before approval or input as %s", async (presence, code) => {
     const f = fixture();
     await f.observe();
     f.presence.mockResolvedValue(presence);
-    await expect(f.call("desktop.act", act)).rejects.toThrow("locked or unknown");
+    await expect(f.call("desktop.act", act)).rejects.toMatchObject({ code, preEffect: true });
     expect(f.approved).not.toHaveBeenCalled();
     expect(f.request).toHaveBeenCalledTimes(1);
   });
@@ -740,7 +740,7 @@ describe("desktop conversation tool authority", () => {
     expect(await f.request.mock.calls[2][4]!()).toBe(true);
     f.presence.mockResolvedValue({ supported: true, locked: true, ownerPresent: false });
     const locked = f.call("desktop.clipboard", { requestId: "d", action: "get" }, thread);
-    await expect(locked).rejects.toThrow("locked or unknown");
+    await expect(locked).rejects.toMatchObject({ code: "SCREEN_LOCKED", preEffect: true });
   });
   it("ask mode asks for headed input and clipboard and needs presence for them", async () => {
     const f = fixture();
@@ -783,9 +783,9 @@ describe("desktop conversation tool authority", () => {
         await f.call("desktop.act", input, thread);
         expect(f.approved).not.toHaveBeenCalled();
         f.presence.mockResolvedValue({ supported: true, locked: true, ownerPresent: false });
-        await expect(f.call("desktop.act", { ...input, requestId: "h2" }, thread)).rejects.toThrow(
-          "locked or unknown",
-        );
+        await expect(
+          f.call("desktop.act", { ...input, requestId: "h2" }, thread),
+        ).rejects.toMatchObject({ code: "SCREEN_LOCKED" });
       },
     );
     it("scroll follows the headless gate: asked in ask mode only, approval names direction and amount", async () => {
@@ -998,13 +998,15 @@ describe("desktop conversation tool authority", () => {
       await expect(
         ask.call("desktop.system", { action: "set-volume", level: 50 }, thread),
       ).rejects.toThrow("requestId");
-      await expect(
-        ask.call(
-          "desktop.system",
-          { requestId: "bad-sys", action: "set-volume", muted: true },
-          thread,
-        ),
-      ).rejects.toThrow("level");
+      for (const bad of [
+        { action: "set-volume", muted: true },
+        { action: "set-wifi" },
+        { action: "restart", level: 1 },
+      ])
+        await expect(
+          ask.call("desktop.system", { requestId: "bad-sys", ...bad }, thread),
+        ).rejects.toThrow("System " + bad.action);
+      expect(ask.approved).toHaveBeenCalledTimes(5);
       await expect(
         ask.call(
           "desktop.pointer",

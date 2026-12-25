@@ -1,3 +1,5 @@
+import { dirname } from "node:path";
+import { version } from "../../package.json";
 import type { QueuedMessage } from "../../src/features/sessions/model/session";
 import {
   canSteerQueuedHeadIntoBackground,
@@ -11,7 +13,9 @@ import { createStoppedProbe, waitsForOwner } from "../sessions/queue-ready";
 import { reconcileSteerClaims, steerBlockReader } from "../sessions/steer-reconcile";
 import { assertSubagentTarget } from "../sessions/subagent-message";
 import { refuseRelayResend } from "../sessions/relay-resend";
-import { createUsageLimitFailover } from "../sessions/usage-limit-failover";
+import { resumeAfterUpdate } from "../sessions/update-resume";
+import { currentChatTarget } from "../providers/current-target";
+import { createUsageLimitFailover, isOrdinaryChat } from "../sessions/usage-limit-failover";
 import { readUsageLimits } from "../usage/limits-report";
 import type { ServerBindings } from "./bindings";
 import { hostUsageLimitsDeps } from "./usage-limits-deps";
@@ -44,6 +48,9 @@ export async function createSessionQueueRuntime(
     },
     get queueDrainer() {
       return queueDrainer;
+    },
+    get resumeUpdatedTurns() {
+      return resumeUpdatedTurns;
     },
   });
 
@@ -153,28 +160,32 @@ export async function createSessionQueueRuntime(
     Date.now,
     false,
   );
+  /** Everything that runs a conversation for the owner and handles its own interruptions. */
+  const workRecords = async (id: string): Promise<unknown[]> => {
+    const [crew, tasks, epics, stewards, automations] = await Promise.all([
+      crewManagedSession(dependencies.engine.store, id),
+      dependencies.tasks.list(),
+      dependencies.epics.list(),
+      dependencies.stewards.list(),
+      dependencies.automations.list(),
+    ]);
+    const runs = await Promise.all(
+      automations.map((automation) => dependencies.automations.runs(automation.id)),
+    );
+    return [...(crew ? [{ sessionId: id }] : []), ...tasks, ...epics, ...stewards, ...runs.flat()];
+  };
+  const resumeUpdatedTurns = () =>
+    resumeAfterUpdate({
+      dataDir: dirname(dependencies.engine.store.attachmentDir),
+      version,
+      engine: dependencies.engine,
+      queues: dependencies.sessionQueues,
+      isOrdinaryChat: (value) => isOrdinaryChat(value, { workRecords }),
+    });
   const usageLimitFailover = createUsageLimitFailover({
     engine: dependencies.engine,
     withWriters: (_id, run) => run(),
-    workRecords: async (id) => {
-      const [crew, tasks, epics, stewards, automations] = await Promise.all([
-        crewManagedSession(dependencies.engine.store, id),
-        dependencies.tasks.list(),
-        dependencies.epics.list(),
-        dependencies.stewards.list(),
-        dependencies.automations.list(),
-      ]);
-      const runs = await Promise.all(
-        automations.map((automation) => dependencies.automations.runs(automation.id)),
-      );
-      return [
-        ...(crew ? [{ sessionId: id }] : []),
-        ...tasks,
-        ...epics,
-        ...stewards,
-        ...runs.flat(),
-      ];
-    },
+    workRecords,
     accounts: () => hostProviderAccounts(),
     limits: (target) =>
       readUsageLimits(hostUsageLimitsDeps(dependencies.engine.store.environmentId), target),
@@ -201,6 +212,8 @@ export async function createSessionQueueRuntime(
       reason: "Host restarted. This turn was interrupted; inspect its work before continuing.",
     });
   dependencies.engine.onUnblocked = () => queueDrainer.kickWaiting();
+  dependencies.engine.currentTarget = (value) =>
+    currentChatTarget(dependencies.engine.store, () => dependencies.models(), value);
   // The engine promotes steer rows from this queue; an owner edit or removal wakes it too.
   dependencies.engine.steerQueue = dependencies.sessionQueues;
   const drainerKick = dependencies.sessionQueues.onChange;
@@ -213,5 +226,6 @@ export async function createSessionQueueRuntime(
     usageLimits,
     usageLimited,
     queueDrainer,
+    resumeUpdatedTurns,
   };
 }

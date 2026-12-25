@@ -18,6 +18,8 @@ it.each([
   "64:ff9b::a00:1",
   "2002:7f00:1::",
   "2001:db8::1",
+  "3fff::1",
+  "168.63.129.16",
   "224.0.0.1",
 ])("blocks reserved address %s", (address) => {
   expect(isPublicAddress(address)).toBe(false);

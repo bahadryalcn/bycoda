@@ -39092,22 +39092,29 @@
                   "scroll",
                   "type",
                   "paste",
-                  "press"
+                  "press",
+                  "write"
                 ],
                 "type": "string"
               },
               "amount": { "maximum": 50, "minimum": 1, "type": "integer" },
               "app": { "type": "string" },
               "direction": { "enum": ["up", "down", "left", "right"], "type": "string" },
+              "expectedTitle": { "maxLength": 2048, "minLength": 1, "type": "string" },
               "keys": { "type": "string" },
               "monitor": { "maximum": 16, "minimum": 0, "type": "integer" },
               "op": { "const": "pointer", "type": "string" },
+              "pid": { "exclusiveMinimum": 0, "maximum": 9007199254740991, "type": "integer" },
               "requestId": { "type": "string" },
               "target": { "enum": ["window", "screen"], "type": "string" },
               "text": { "type": "string" },
               "toX": { "maximum": 1, "minimum": 0, "type": "number" },
               "toY": { "maximum": 1, "minimum": 0, "type": "number" },
               "windowId": { "type": "string" },
+              "writeMode": {
+                "enum": ["insert-at-caret", "append", "replace-all"],
+                "type": "string"
+              },
               "x": { "maximum": 1, "minimum": 0, "type": "number" },
               "y": { "maximum": 1, "minimum": 0, "type": "number" }
             },
@@ -39211,9 +39218,22 @@
             "additionalProperties": false,
             "properties": {
               "action": {
-                "enum": ["status", "set-volume", "set-mute", "set-brightness"],
+                "enum": [
+                  "status",
+                  "set-volume",
+                  "set-mute",
+                  "set-brightness",
+                  "set-wifi",
+                  "set-bluetooth",
+                  "lock",
+                  "sleep",
+                  "sign-out",
+                  "restart",
+                  "shut-down"
+                ],
                 "type": "string"
               },
+              "enabled": { "type": "boolean" },
               "level": { "maximum": 100, "minimum": 0, "type": "integer" },
               "muted": { "type": "boolean" },
               "op": { "const": "system", "type": "string" },
@@ -39745,6 +39765,7 @@
             "additionalProperties": false,
             "properties": {
               "batteryPercent": { "maximum": 100, "minimum": 0, "type": "integer" },
+              "bluetoothEnabled": { "type": "boolean" },
               "brightnessPercent": { "maximum": 100, "minimum": 0, "type": "integer" },
               "charging": { "type": "boolean" },
               "cpuLoadPercent": { "maximum": 100, "minimum": 0, "type": "number" },
@@ -39757,7 +39778,8 @@
               "memoryUsedPercent": { "maximum": 100, "minimum": 0, "type": "number" },
               "monitorsCount": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
               "muted": { "type": "boolean" },
-              "volumePercent": { "maximum": 100, "minimum": 0, "type": "integer" }
+              "volumePercent": { "maximum": 100, "minimum": 0, "type": "integer" },
+              "wifiEnabled": { "type": "boolean" }
             },
             "type": "object"
           },
@@ -58191,6 +58213,246 @@
       "retry": "safe-query",
       "scope": "device"
     },
+    "personal.accounts": {
+      "admissionTimeoutMs": 5000,
+      "cancellation": "wait-only",
+      "controlTypes": [],
+      "cost": "control",
+      "kind": "control",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "accountId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "op": { "const": "oauth.start", "type": "string" },
+              "provider": { "enum": ["google", "microsoft"], "type": "string" },
+              "services": {
+                "items": { "enum": ["mail", "calendar"], "type": "string" },
+                "maxItems": 2,
+                "minItems": 1,
+                "type": "array"
+              },
+              "timeZone": { "maxLength": 80, "minLength": 1, "type": "string" }
+            },
+            "required": ["op", "provider", "services", "timeZone"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "id": { "maxLength": 36, "minLength": 36, "type": "string" },
+              "op": { "const": "oauth.status", "type": "string" }
+            },
+            "required": ["op", "id"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "id": { "maxLength": 36, "minLength": 36, "type": "string" },
+              "op": { "const": "oauth.cancel", "type": "string" }
+            },
+            "required": ["op", "id"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": { "op": { "const": "list", "type": "string" } },
+            "required": ["op"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "account": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": { "maxLength": 254, "type": "string" },
+                  "appPassword": { "maxLength": 4096, "minLength": 1, "type": "string" },
+                  "calendar": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": { "const": "ics", "type": "string" },
+                          "url": { "maxLength": 4096, "type": "string" }
+                        },
+                        "required": ["kind", "url"],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": { "kind": { "const": "caldav", "type": "string" } },
+                        "required": ["kind"],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "mail": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "archive": { "maxLength": 128, "minLength": 1, "type": "string" },
+                      "imapHost": { "maxLength": 253, "type": "string" },
+                      "imapPort": { "maximum": 65535, "minimum": 1, "type": "integer" },
+                      "smtpHost": { "maxLength": 253, "type": "string" },
+                      "smtpPort": { "maximum": 65535, "minimum": 1, "type": "integer" },
+                      "smtpSecurity": { "enum": ["tls", "starttls"], "type": "string" }
+                    },
+                    "required": ["imapHost", "imapPort", "smtpHost", "smtpPort", "smtpSecurity"],
+                    "type": "object"
+                  },
+                  "provider": {
+                    "enum": ["gmail", "icloud", "outlook", "microsoft365", "yahoo", "custom"],
+                    "type": "string"
+                  },
+                  "timeZone": { "maxLength": 80, "minLength": 1, "type": "string" }
+                },
+                "required": ["address", "provider", "timeZone"],
+                "type": "object"
+              },
+              "op": { "const": "add", "type": "string" }
+            },
+            "required": ["op", "account"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "id": { "maxLength": 36, "minLength": 36, "type": "string" },
+              "op": { "const": "test", "type": "string" }
+            },
+            "required": ["op", "id"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "id": { "maxLength": 36, "minLength": 36, "type": "string" },
+              "op": { "const": "remove", "type": "string" }
+            },
+            "required": ["op", "id"],
+            "type": "object"
+          }
+        ]
+      },
+      "requiredCapability": "personal.accounts.v1",
+      "responseTimeoutMs": 60000,
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "accounts": { "not": {} },
+              "failure": { "not": {} },
+              "oauth": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": { "not": {} },
+                  "id": { "maxLength": 36, "minLength": 36, "type": "string" },
+                  "service": { "enum": ["mail", "calendar"], "type": "string" },
+                  "state": { "const": "pending", "type": "string" },
+                  "url": { "type": "string" },
+                  "userCode": { "type": "string" }
+                },
+                "required": ["id", "state", "url"],
+                "type": "object"
+              },
+              "signIn": { "not": {} },
+              "tested": { "not": {} }
+            },
+            "required": ["oauth"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "accounts": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "address": { "type": "string" },
+                    "browserSignIn": { "type": "boolean" },
+                    "calendar": { "enum": ["ics", "caldav"], "type": "string" },
+                    "credentialSaved": { "type": "boolean" },
+                    "id": { "maxLength": 36, "minLength": 36, "type": "string" },
+                    "mail": { "type": "boolean" },
+                    "needsSignIn": { "type": "boolean" },
+                    "provider": {
+                      "enum": ["gmail", "icloud", "outlook", "microsoft365", "yahoo", "custom"],
+                      "type": "string"
+                    },
+                    "timeZone": { "type": "string" }
+                  },
+                  "required": ["id", "address", "provider", "mail", "timeZone", "credentialSaved"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "failure": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "enum": [
+                      "app_password_required",
+                      "oauth_required",
+                      "wrong_credentials",
+                      "imap_disabled",
+                      "unavailable",
+                      "discovery_failed",
+                      "sign_in_expired",
+                      "consent_missing",
+                      "admin_consent_required",
+                      "not_supported"
+                    ],
+                    "type": "string"
+                  },
+                  "stage": { "enum": ["mail_read", "mail_send", "calendar"], "type": "string" }
+                },
+                "required": ["stage", "code"],
+                "type": "object"
+              },
+              "oauth": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": { "type": "string" },
+                  "id": { "maxLength": 36, "minLength": 36, "type": "string" },
+                  "service": { "enum": ["mail", "calendar"], "type": "string" },
+                  "state": {
+                    "enum": ["pending", "connected", "failed", "expired"],
+                    "type": "string"
+                  },
+                  "url": { "format": "uri", "type": "string" },
+                  "userCode": { "type": "string" }
+                },
+                "required": ["id", "state"],
+                "type": "object"
+              },
+              "signIn": {
+                "additionalProperties": false,
+                "properties": {
+                  "google": { "type": "boolean" },
+                  "microsoft": { "type": "boolean" }
+                },
+                "required": ["google", "microsoft"],
+                "type": "object"
+              },
+              "tested": { "type": "boolean" }
+            },
+            "required": ["accounts", "signIn"],
+            "type": "object"
+          }
+        ]
+      },
+      "retry": "never",
+      "scope": "device"
+    },
     "projects.browse": {
       "admissionTimeoutMs": 5000,
       "cancellation": "query",
@@ -72776,6 +73038,373 @@
         "type": "object"
       },
       "retry": "safe-query",
+      "scope": "device"
+    },
+    "smartHome.everyday": {
+      "admissionTimeoutMs": 5000,
+      "cancellation": "wait-only",
+      "controlTypes": [],
+      "cost": "control",
+      "kind": "control",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": { "op": { "const": "list", "type": "string" } },
+            "required": ["op"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "entityId": { "maxLength": 255, "minLength": 3, "type": "string" },
+              "everyday": { "type": "boolean" },
+              "fingerprint": { "maxLength": 64, "minLength": 64, "type": "string" },
+              "op": { "const": "set", "type": "string" }
+            },
+            "required": ["op", "entityId", "everyday"],
+            "type": "object"
+          }
+        ]
+      },
+      "requiredCapability": "smartHome.v1",
+      "responseTimeoutMs": 60000,
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "areasAvailable": { "type": "boolean" },
+              "entities": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "area": { "maxLength": 120, "type": "string" },
+                    "blockedReason": {
+                      "enum": [
+                        "barrier_cue",
+                        "sensitive_member",
+                        "unknown_members",
+                        "areas_unavailable"
+                      ],
+                      "type": "string"
+                    },
+                    "changed": { "type": "boolean" },
+                    "domain": {
+                      "enum": [
+                        "light",
+                        "switch",
+                        "fan",
+                        "climate",
+                        "cover",
+                        "media_player",
+                        "scene",
+                        "script",
+                        "vacuum",
+                        "lock",
+                        "alarm_control_panel",
+                        "input_boolean"
+                      ],
+                      "type": "string"
+                    },
+                    "entityId": { "maxLength": 255, "minLength": 3, "type": "string" },
+                    "fingerprint": { "maxLength": 64, "minLength": 64, "type": "string" },
+                    "marked": { "type": "boolean" },
+                    "members": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "entityId": { "maxLength": 255, "minLength": 3, "type": "string" },
+                          "name": { "maxLength": 200, "type": "string" }
+                        },
+                        "required": ["entityId", "name"],
+                        "type": "object"
+                      },
+                      "maxItems": 250,
+                      "type": "array"
+                    },
+                    "name": { "maxLength": 200, "type": "string" }
+                  },
+                  "required": ["entityId", "domain", "name", "marked", "changed", "fingerprint"],
+                  "type": "object"
+                },
+                "maxItems": 1000,
+                "type": "array"
+              },
+              "op": { "const": "list", "type": "string" },
+              "truncated": { "type": "boolean" }
+            },
+            "required": ["op", "entities", "truncated", "areasAvailable"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "entity": {
+                "additionalProperties": false,
+                "properties": {
+                  "area": { "maxLength": 120, "type": "string" },
+                  "blockedReason": {
+                    "enum": [
+                      "barrier_cue",
+                      "sensitive_member",
+                      "unknown_members",
+                      "areas_unavailable"
+                    ],
+                    "type": "string"
+                  },
+                  "changed": { "type": "boolean" },
+                  "domain": {
+                    "enum": [
+                      "light",
+                      "switch",
+                      "fan",
+                      "climate",
+                      "cover",
+                      "media_player",
+                      "scene",
+                      "script",
+                      "vacuum",
+                      "lock",
+                      "alarm_control_panel",
+                      "input_boolean"
+                    ],
+                    "type": "string"
+                  },
+                  "entityId": { "maxLength": 255, "minLength": 3, "type": "string" },
+                  "fingerprint": { "maxLength": 64, "minLength": 64, "type": "string" },
+                  "marked": { "type": "boolean" },
+                  "members": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "entityId": { "maxLength": 255, "minLength": 3, "type": "string" },
+                        "name": { "maxLength": 200, "type": "string" }
+                      },
+                      "required": ["entityId", "name"],
+                      "type": "object"
+                    },
+                    "maxItems": 250,
+                    "type": "array"
+                  },
+                  "name": { "maxLength": 200, "type": "string" }
+                },
+                "required": ["entityId", "domain", "name", "marked", "changed", "fingerprint"],
+                "type": "object"
+              },
+              "ok": { "type": "boolean" },
+              "op": { "const": "set", "type": "string" },
+              "reason": {
+                "enum": [
+                  "barrier_cue",
+                  "sensitive_member",
+                  "unknown_members",
+                  "areas_unavailable",
+                  "not_found",
+                  "not_needed",
+                  "changed",
+                  "too_many"
+                ],
+                "type": "string"
+              }
+            },
+            "required": ["op", "ok"],
+            "type": "object"
+          }
+        ]
+      },
+      "retry": "never",
+      "scope": "device"
+    },
+    "smartHome.remove": {
+      "admissionTimeoutMs": 5000,
+      "cancellation": "wait-only",
+      "controlTypes": [],
+      "cost": "control",
+      "kind": "control",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "requiredCapability": "smartHome.v1",
+      "responseTimeoutMs": 60000,
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "removed": { "type": "boolean" },
+          "status": {
+            "additionalProperties": false,
+            "properties": {
+              "baseUrl": { "maxLength": 2048, "type": "string" },
+              "configured": { "type": "boolean" },
+              "isPrivateAddress": { "type": "boolean" },
+              "origin": { "maxLength": 512, "type": "string" },
+              "permissionMode": { "enum": ["ask", "full"], "type": "string" },
+              "tokenSaved": { "type": "boolean" },
+              "updatedAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+              "version": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+              "warningMessage": { "maxLength": 500, "type": "string" },
+              "warnings": {
+                "items": { "enum": ["insecure_public_http"], "type": "string" },
+                "maxItems": 8,
+                "type": "array"
+              }
+            },
+            "required": ["configured", "tokenSaved", "permissionMode", "warnings", "version"],
+            "type": "object"
+          }
+        },
+        "required": ["removed", "status"],
+        "type": "object"
+      },
+      "retry": "never",
+      "scope": "device"
+    },
+    "smartHome.save": {
+      "admissionTimeoutMs": 5000,
+      "cancellation": "wait-only",
+      "controlTypes": [],
+      "cost": "control",
+      "kind": "control",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "baseUrl": { "maxLength": 2048, "minLength": 1, "type": "string" },
+          "permissionMode": { "enum": ["ask", "full"], "type": "string" },
+          "token": { "maxLength": 2048, "minLength": 1, "type": "string" },
+          "verify": { "type": "boolean" }
+        },
+        "required": ["baseUrl"],
+        "type": "object"
+      },
+      "requiredCapability": "smartHome.v1",
+      "responseTimeoutMs": 60000,
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "baseUrl": { "maxLength": 2048, "type": "string" },
+          "configured": { "type": "boolean" },
+          "isPrivateAddress": { "type": "boolean" },
+          "origin": { "maxLength": 512, "type": "string" },
+          "permissionMode": { "enum": ["ask", "full"], "type": "string" },
+          "tokenSaved": { "type": "boolean" },
+          "updatedAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+          "version": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+          "warningMessage": { "maxLength": 500, "type": "string" },
+          "warnings": {
+            "items": { "enum": ["insecure_public_http"], "type": "string" },
+            "maxItems": 8,
+            "type": "array"
+          }
+        },
+        "required": ["configured", "tokenSaved", "permissionMode", "warnings", "version"],
+        "type": "object"
+      },
+      "retry": "never",
+      "scope": "device"
+    },
+    "smartHome.status": {
+      "admissionTimeoutMs": 5000,
+      "cancellation": "wait-only",
+      "controlTypes": [],
+      "cost": "control",
+      "kind": "control",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "requiredCapability": "smartHome.v1",
+      "responseTimeoutMs": 60000,
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "baseUrl": { "maxLength": 2048, "type": "string" },
+          "configured": { "type": "boolean" },
+          "isPrivateAddress": { "type": "boolean" },
+          "origin": { "maxLength": 512, "type": "string" },
+          "permissionMode": { "enum": ["ask", "full"], "type": "string" },
+          "tokenSaved": { "type": "boolean" },
+          "updatedAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+          "version": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+          "warningMessage": { "maxLength": 500, "type": "string" },
+          "warnings": {
+            "items": { "enum": ["insecure_public_http"], "type": "string" },
+            "maxItems": 8,
+            "type": "array"
+          }
+        },
+        "required": ["configured", "tokenSaved", "permissionMode", "warnings", "version"],
+        "type": "object"
+      },
+      "retry": "never",
+      "scope": "device"
+    },
+    "smartHome.test": {
+      "admissionTimeoutMs": 5000,
+      "cancellation": "wait-only",
+      "controlTypes": [],
+      "cost": "control",
+      "kind": "control",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "baseUrl": { "maxLength": 2048, "minLength": 1, "type": "string" },
+          "token": { "maxLength": 2048, "minLength": 1, "type": "string" }
+        },
+        "type": "object"
+      },
+      "requiredCapability": "smartHome.v1",
+      "responseTimeoutMs": 60000,
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "areasAvailable": { "type": "boolean" },
+          "authenticated": { "type": "boolean" },
+          "baseUrl": { "maxLength": 2048, "type": "string" },
+          "errorCode": {
+            "enum": [
+              "not_configured",
+              "invalid_url",
+              "unauthorized",
+              "offline",
+              "redirect_rejected",
+              "timeout",
+              "invalid_response",
+              "http_error"
+            ],
+            "type": "string"
+          },
+          "haState": { "maxLength": 64, "type": "string" },
+          "haVersion": { "maxLength": 100, "type": "string" },
+          "latencyMs": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+          "locationName": { "maxLength": 200, "type": "string" },
+          "message": { "maxLength": 500, "type": "string" },
+          "ok": { "type": "boolean" },
+          "origin": { "maxLength": 512, "type": "string" },
+          "reachable": { "type": "boolean" },
+          "warningMessage": { "maxLength": 500, "type": "string" },
+          "warnings": {
+            "items": { "enum": ["insecure_public_http"], "type": "string" },
+            "maxItems": 8,
+            "type": "array"
+          }
+        },
+        "required": ["ok", "reachable", "authenticated", "warnings"],
+        "type": "object"
+      },
+      "retry": "never",
       "scope": "device"
     },
     "sprints.archive": {
@@ -97743,6 +98372,82 @@
       "retry": "never",
       "scope": "device"
     },
+    "webResearch.status": {
+      "admissionTimeoutMs": 5000,
+      "cancellation": "wait-only",
+      "controlTypes": [],
+      "cost": "control",
+      "kind": "control",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "requiredCapability": "webResearch.v1",
+      "responseTimeoutMs": 60000,
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "configured": { "type": "boolean" },
+          "issues": {
+            "additionalProperties": false,
+            "properties": {
+              "openai": {
+                "enum": [
+                  "not_signed_in",
+                  "sign_in_expired",
+                  "missing_permission",
+                  "auth_rejected",
+                  "quota",
+                  "rate_limited",
+                  "timeout",
+                  "network",
+                  "refusal",
+                  "malformed",
+                  "http_error"
+                ],
+                "type": "string"
+              },
+              "xai": {
+                "enum": [
+                  "not_signed_in",
+                  "sign_in_expired",
+                  "missing_permission",
+                  "auth_rejected",
+                  "quota",
+                  "rate_limited",
+                  "timeout",
+                  "network",
+                  "refusal",
+                  "malformed",
+                  "http_error"
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "order": {
+            "items": { "enum": ["openai", "xai"], "type": "string" },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "providers": {
+            "additionalProperties": false,
+            "properties": { "openai": { "type": "boolean" }, "xai": { "type": "boolean" } },
+            "required": ["openai", "xai"],
+            "type": "object"
+          }
+        },
+        "required": ["providers", "configured", "order"],
+        "type": "object"
+      },
+      "retry": "never",
+      "scope": "device"
+    },
     "work.compose": {
       "admissionTimeoutMs": 5000,
       "cancellation": "wait-only",
@@ -102357,6 +103062,267 @@
               "type": "string"
             },
             "jsonrpc": { "const": "2.0", "type": "string" },
+            "method": { "const": "personal.accounts", "type": "string" },
+            "params": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "accountId": {
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                      "type": "string"
+                    },
+                    "op": { "const": "oauth.start", "type": "string" },
+                    "provider": { "enum": ["google", "microsoft"], "type": "string" },
+                    "services": {
+                      "items": { "enum": ["mail", "calendar"], "type": "string" },
+                      "maxItems": 2,
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "timeZone": { "maxLength": 80, "minLength": 1, "type": "string" }
+                  },
+                  "required": ["op", "provider", "services", "timeZone"],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": { "maxLength": 36, "minLength": 36, "type": "string" },
+                    "op": { "const": "oauth.status", "type": "string" }
+                  },
+                  "required": ["op", "id"],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": { "maxLength": 36, "minLength": 36, "type": "string" },
+                    "op": { "const": "oauth.cancel", "type": "string" }
+                  },
+                  "required": ["op", "id"],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": { "op": { "const": "list", "type": "string" } },
+                  "required": ["op"],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "account": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "address": { "maxLength": 254, "type": "string" },
+                        "appPassword": { "maxLength": 4096, "minLength": 1, "type": "string" },
+                        "calendar": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "kind": { "const": "ics", "type": "string" },
+                                "url": { "maxLength": 4096, "type": "string" }
+                              },
+                              "required": ["kind", "url"],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": { "kind": { "const": "caldav", "type": "string" } },
+                              "required": ["kind"],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "mail": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "archive": { "maxLength": 128, "minLength": 1, "type": "string" },
+                            "imapHost": { "maxLength": 253, "type": "string" },
+                            "imapPort": { "maximum": 65535, "minimum": 1, "type": "integer" },
+                            "smtpHost": { "maxLength": 253, "type": "string" },
+                            "smtpPort": { "maximum": 65535, "minimum": 1, "type": "integer" },
+                            "smtpSecurity": { "enum": ["tls", "starttls"], "type": "string" }
+                          },
+                          "required": [
+                            "imapHost",
+                            "imapPort",
+                            "smtpHost",
+                            "smtpPort",
+                            "smtpSecurity"
+                          ],
+                          "type": "object"
+                        },
+                        "provider": {
+                          "enum": ["gmail", "icloud", "outlook", "microsoft365", "yahoo", "custom"],
+                          "type": "string"
+                        },
+                        "timeZone": { "maxLength": 80, "minLength": 1, "type": "string" }
+                      },
+                      "required": ["address", "provider", "timeZone"],
+                      "type": "object"
+                    },
+                    "op": { "const": "add", "type": "string" }
+                  },
+                  "required": ["op", "account"],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": { "maxLength": 36, "minLength": 36, "type": "string" },
+                    "op": { "const": "test", "type": "string" }
+                  },
+                  "required": ["op", "id"],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": { "maxLength": 36, "minLength": 36, "type": "string" },
+                    "op": { "const": "remove", "type": "string" }
+                  },
+                  "required": ["op", "id"],
+                  "type": "object"
+                }
+              ]
+            }
+          },
+          "required": ["jsonrpc", "id", "method", "params"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "jsonrpc": { "const": "2.0", "type": "string" },
+            "method": { "const": "smartHome.status", "type": "string" },
+            "params": { "additionalProperties": false, "properties": {}, "type": "object" }
+          },
+          "required": ["jsonrpc", "id", "method", "params"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "jsonrpc": { "const": "2.0", "type": "string" },
+            "method": { "const": "smartHome.everyday", "type": "string" },
+            "params": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": { "op": { "const": "list", "type": "string" } },
+                  "required": ["op"],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "entityId": { "maxLength": 255, "minLength": 3, "type": "string" },
+                    "everyday": { "type": "boolean" },
+                    "fingerprint": { "maxLength": 64, "minLength": 64, "type": "string" },
+                    "op": { "const": "set", "type": "string" }
+                  },
+                  "required": ["op", "entityId", "everyday"],
+                  "type": "object"
+                }
+              ]
+            }
+          },
+          "required": ["jsonrpc", "id", "method", "params"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "jsonrpc": { "const": "2.0", "type": "string" },
+            "method": { "const": "smartHome.save", "type": "string" },
+            "params": {
+              "additionalProperties": false,
+              "properties": {
+                "baseUrl": { "maxLength": 2048, "minLength": 1, "type": "string" },
+                "permissionMode": { "enum": ["ask", "full"], "type": "string" },
+                "token": { "maxLength": 2048, "minLength": 1, "type": "string" },
+                "verify": { "type": "boolean" }
+              },
+              "required": ["baseUrl"],
+              "type": "object"
+            }
+          },
+          "required": ["jsonrpc", "id", "method", "params"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "jsonrpc": { "const": "2.0", "type": "string" },
+            "method": { "const": "smartHome.test", "type": "string" },
+            "params": {
+              "additionalProperties": false,
+              "properties": {
+                "baseUrl": { "maxLength": 2048, "minLength": 1, "type": "string" },
+                "token": { "maxLength": 2048, "minLength": 1, "type": "string" }
+              },
+              "type": "object"
+            }
+          },
+          "required": ["jsonrpc", "id", "method", "params"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "jsonrpc": { "const": "2.0", "type": "string" },
+            "method": { "const": "smartHome.remove", "type": "string" },
+            "params": { "additionalProperties": false, "properties": {}, "type": "object" }
+          },
+          "required": ["jsonrpc", "id", "method", "params"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "jsonrpc": { "const": "2.0", "type": "string" },
+            "method": { "const": "webResearch.status", "type": "string" },
+            "params": { "additionalProperties": false, "properties": {}, "type": "object" }
+          },
+          "required": ["jsonrpc", "id", "method", "params"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "jsonrpc": { "const": "2.0", "type": "string" },
             "method": { "const": "voice.local.start", "type": "string" },
             "params": {
               "additionalProperties": false,
@@ -104448,22 +105414,33 @@
                         "scroll",
                         "type",
                         "paste",
-                        "press"
+                        "press",
+                        "write"
                       ],
                       "type": "string"
                     },
                     "amount": { "maximum": 50, "minimum": 1, "type": "integer" },
                     "app": { "type": "string" },
                     "direction": { "enum": ["up", "down", "left", "right"], "type": "string" },
+                    "expectedTitle": { "maxLength": 2048, "minLength": 1, "type": "string" },
                     "keys": { "type": "string" },
                     "monitor": { "maximum": 16, "minimum": 0, "type": "integer" },
                     "op": { "const": "pointer", "type": "string" },
+                    "pid": {
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991,
+                      "type": "integer"
+                    },
                     "requestId": { "type": "string" },
                     "target": { "enum": ["window", "screen"], "type": "string" },
                     "text": { "type": "string" },
                     "toX": { "maximum": 1, "minimum": 0, "type": "number" },
                     "toY": { "maximum": 1, "minimum": 0, "type": "number" },
                     "windowId": { "type": "string" },
+                    "writeMode": {
+                      "enum": ["insert-at-caret", "append", "replace-all"],
+                      "type": "string"
+                    },
                     "x": { "maximum": 1, "minimum": 0, "type": "number" },
                     "y": { "maximum": 1, "minimum": 0, "type": "number" }
                   },
@@ -104567,9 +105544,22 @@
                   "additionalProperties": false,
                   "properties": {
                     "action": {
-                      "enum": ["status", "set-volume", "set-mute", "set-brightness"],
+                      "enum": [
+                        "status",
+                        "set-volume",
+                        "set-mute",
+                        "set-brightness",
+                        "set-wifi",
+                        "set-bluetooth",
+                        "lock",
+                        "sleep",
+                        "sign-out",
+                        "restart",
+                        "shut-down"
+                      ],
                       "type": "string"
                     },
+                    "enabled": { "type": "boolean" },
                     "level": { "maximum": 100, "minimum": 0, "type": "integer" },
                     "muted": { "type": "boolean" },
                     "op": { "const": "system", "type": "string" },
@@ -135094,5 +136084,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "d124b77f2de9ec52826bb6068857af562fd0cfd2bba90b0a3f96775ee05c8ca8"
+  "schemaHash": "00f214070c1484e23a023698c351c9d113e422891cdd0dd176dfa72393db1e5b"
 }

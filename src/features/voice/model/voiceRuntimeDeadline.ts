@@ -1,3 +1,5 @@
+import { clientToolAddresses } from "./voiceClientToolAddresses";
+
 /** Bound the wait, not the effect. Expiry never proves cancellation or permits replay. */
 export const VOICE_TOOL_TIMEOUT_MS = 35_000;
 /** Everything the Host does for one call, privacy captures included, ends before the client gives up. */
@@ -6,6 +8,7 @@ export type VoiceToolWait = { waitForOwner(): void };
 export const voiceToolWaitsForOwner = (name: string, args: Record<string, unknown>) =>
   name === "present_choices" ||
   name === "give_jobs" ||
+  !!clientToolAddresses(name, args) ||
   (name === "app_tool_call" &&
     args.family === "workspace" &&
     args.action === "workspace.sessions.create" &&
@@ -29,11 +32,14 @@ export function voiceRuntimeDeadline<T>(
   signal: AbortSignal,
   timeoutMs = VOICE_TOOL_TIMEOUT_MS,
   approvalRequestId?: string,
+  /** Called once, when the operation first waits for an owner approval. */
+  onOwnerWait?: () => void,
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let ownerWaiting = false;
+    let announced = false;
     const port = approvalRequestId ? approvalPort : undefined;
     const stopWatching = port?.subscribe(() => sync());
     const expire = () =>
@@ -50,6 +56,10 @@ export function voiceRuntimeDeadline<T>(
       if (approvalRequestId && port?.pending(approvalRequestId)) {
         if (timer !== undefined) clearTimeout(timer);
         timer = undefined;
+        if (!announced) {
+          announced = true;
+          onOwnerWait?.();
+        }
       } else if (timer === undefined) timer = setTimeout(expire, timeoutMs);
     };
     const finish = (complete: () => void) => {

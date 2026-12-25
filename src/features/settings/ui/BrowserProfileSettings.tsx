@@ -124,14 +124,7 @@ export function BrowserProfileSettings() {
   if (!isTauri()) {
     return (
       <Group title={t("Browser behavior")} layout="full">
-        <Row
-          id="browser-downloads"
-          label={t("Allow browser downloads")}
-          descriptionVisible
-          description={t(
-            "Allow the integrated browser to download generated media and files safely. Turn off to block all browser downloads.",
-          )}
-        >
+        <Row id="browser-downloads" label={t("Allow browser downloads")}>
           <Toggle label={t("Allow browser downloads")} on={true} disabled onChange={() => {}} />
         </Row>
       </Group>
@@ -474,14 +467,7 @@ export function BrowserProfileSettings() {
               onChange={saveAgentScripts}
             />
           </Row>
-          <Row
-            id="browser-downloads"
-            label={t("Allow browser downloads")}
-            descriptionVisible
-            description={t(
-              "Allow the integrated browser to download generated media and files safely. Turn off to block all browser downloads.",
-            )}
-          >
+          <Row id="browser-downloads" label={t("Allow browser downloads")}>
             {savingIndicator("setBrowserDownloads")}
             <Toggle
               label={t("Allow browser downloads")}

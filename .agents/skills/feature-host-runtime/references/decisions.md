@@ -44,6 +44,14 @@ upgraded without a second prompt. The desktop asks it to stop only if still idle
 Host decides that itself, so work started meanwhile keeps it running and the prompt
 appears as before. An unreadable activity also keeps the prompt.
 
+> çalışan iş varsa durdurmalı ve güncelleme sonrası otomatik devam ettirmeli (2026-12-25)
+
+Confirming an app update is also the owner's confirmation to replace a busy local Host
+with that release, and to update the Hosts of enabled SSH computers. It covers only the
+confirmed version. An update the owner did not confirm keeps the prompt above. The Host
+itself continues the ordinary conversations it stopped, once, when the owner's
+auto-continue setting is on; tasks, crews and automations keep their own recovery.
+
 ## Local Host lifecycle with the desktop app
 
 Apply when changing when the local Host starts, stops or switches between app-owned and

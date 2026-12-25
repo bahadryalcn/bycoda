@@ -125,7 +125,7 @@ export async function managedServers(
         : [
             {
               name,
-              byfuseRead: `${name}/${tool.name}`,
+              bywireRead: `${name}/${tool.name}`,
               summary,
               managedBy: "Bycoda",
               toolCount: withMessages ? 1 + MANAGED_MESSAGE_TOOLS.length : 1,

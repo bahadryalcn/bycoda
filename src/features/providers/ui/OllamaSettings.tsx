@@ -203,7 +203,10 @@ export function OllamaSettings({ opencodeAvailable }: { opencodeAvailable: boole
   const feedback = (() => {
     if (loadError)
       return (
-        <InlineError details={loadError} retry={{ onRetry: () => void load() }}>
+        <InlineError
+          details={loadError}
+          retry={status?.runtime === "missing" ? undefined : { onRetry: load }}
+        >
           {t("Could not load Ollama.")}
         </InlineError>
       );

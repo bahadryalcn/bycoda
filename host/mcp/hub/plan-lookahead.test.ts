@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { byfuseCall } from "../http/byfuse";
+import { bywireCall } from "../http/bywire";
 import { executePlan, type PlanSource } from "./execution-plan";
 
 const rows = Array.from({ length: 30 }, (_, i) => ({ id: "r" + i, active: i % 3 === 0 }));
@@ -9,7 +9,7 @@ async function run(code: string, fail?: string) {
   let peak = 0;
   const asked: string[] = [];
   const data = await executePlan(
-    byfuseCall({ reads: { list: "s/list", get: "s/get" }, code }).input,
+    bywireCall({ reads: { list: "s/list", get: "s/get" }, code }).input,
     async () => ({}),
     async (source: PlanSource) => {
       const id = source.arguments.id as string | undefined;

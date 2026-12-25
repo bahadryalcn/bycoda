@@ -4,6 +4,7 @@ import { startForegroundPolling } from "../../../shared/lib/foregroundPolling";
 import { replaceEqualDeep } from "@tanstack/react-query";
 import { localHostIdentity } from "./localHostState";
 import { notifyRemoteRecovered } from "./remoteHealth";
+import { isNewerVersion } from "./versionOrder";
 
 export type BundledHostStatus = {
   state: string;
@@ -97,22 +98,6 @@ export function bundledHostWaitsForSessions(status: BundledHostStatus | null) {
   return status?.state === "deferred" && status.reason === "waiting-for-sessions";
 }
 
-function versionParts(version: string): number[] | null {
-  const parts = version.trim().split(/[-+]/)[0]!.split(".").map(Number);
-  return parts.every((part) => Number.isInteger(part) && part >= 0) ? parts : null;
-}
-
-function isNewerBundledVersion(candidate: string, current: string): boolean {
-  const a = versionParts(candidate);
-  const b = versionParts(current);
-  if (!a || !b) return false;
-  for (let index = 0; index < Math.max(a.length, b.length); index++) {
-    const difference = (a[index] ?? 0) - (b[index] ?? 0);
-    if (difference !== 0) return difference > 0;
-  }
-  return false;
-}
-
 /**
  * True while the bundled-Host updater is actively checking or applying an upgrade
  * (or first install) that will replace the local Host. False for same-version repairs,
@@ -121,5 +106,5 @@ function isNewerBundledVersion(candidate: string, current: string): boolean {
 export function isBundledHostUpgradeActive(status: BundledHostStatus | null): boolean {
   if (!status || (status.state !== "checking" && status.state !== "installing")) return false;
   if (!status.installed || !status.bundled) return true;
-  return isNewerBundledVersion(status.bundled, status.installed);
+  return isNewerVersion(status.bundled, status.installed);
 }

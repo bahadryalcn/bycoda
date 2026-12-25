@@ -74,3 +74,11 @@ Recorded decision: build the whole approved list: moving posts and a fuller cale
 ## Social is on the phone again
 
 Owner decision, 2026-12-25, part of the list above. It replaces the earlier decision that Social is desktop-only: the phone app shows Social posts and lets the owner approve, move, cancel and retry them. Posts are written on the computer.
+
+## A given permission is not asked for again
+
+Owner decision, 2026-12-25, source: owner chat about the sending control in Social settings (translated):
+
+> "Everything has to be able to proceed automatically. It does not need to ask for approval; if permission was given for everything, it is given."
+
+Recorded decision: turning on sending, an autonomous level, an automatic reply rule or a follow-up rule is itself the permission, so no dialog asks again. Settings show one switch for all sending on this computer; it is off when the Host is stopped or sending was never allowed. The Host still requires its explicit `confirm` values, so only an owner action can grant these. Deleting and the stops, limits, opt-outs and working hours are unchanged.

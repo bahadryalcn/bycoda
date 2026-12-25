@@ -60,6 +60,7 @@ import { AlwaysOnChecklist } from "./settings/AlwaysOnChecklist";
 import { openModelsSettings } from "../../settings/public/modelsSettingsLink";
 import { openSettingsSection } from "../../settings/public/settingsLink";
 import { AssistantFoldersSettings } from "./settings/folders/AssistantFoldersSettings";
+import { AssistantConnectionsSettings } from "./settings/connections/AssistantConnectionsSettings";
 import settingsStyles from "./AssistantSettings.module.css";
 import { AssistantAccessExceptions } from "./settings/AssistantAccessExceptions";
 import {
@@ -785,9 +786,6 @@ export function AssistantSettings({
                     summary={t("Customize access")}
                     variant="row"
                     chevron="end"
-                    summaryActions={
-                      access === "custom" ? <Text tone="secondary">{t("Custom")}</Text> : undefined
-                    }
                     open={customAccessOpen}
                     onOpenChange={setCustomAccessOpen}
                   >
@@ -868,6 +866,15 @@ export function AssistantSettings({
                       showPermissionControls={!accessState}
                     />
                   </Group>
+                  <AssistantConnectionsSettings
+                    environmentId={consentEnvironment}
+                    onOpenProviders={() =>
+                      requestLeave(() => {
+                        onClose();
+                        openSettingsSection("providers");
+                      })
+                    }
+                  />
                   <Group
                     title={t("Manual session supervision")}
                     action={

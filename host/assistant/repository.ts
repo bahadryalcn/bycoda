@@ -13,6 +13,9 @@ const PROJECT_JOB = "json_extract(value,'$.kind') IS NOT 'quick'";
 const EPIC_ID = "json_extract(value,'$.goalId')";
 const SCHEDULED_JOB = `(${ACTIVE_JOB} OR (${PROJECT_JOB} AND json_type(value,'$.tokensComplete')='false'))`;
 
+/** Starts the idempotency key of a message the phone voice relay sent for the owner. */
+export const VOICE_RELAY_MESSAGE_KEY = "voice-relay:";
+
 export const assistantTables = [
   "profile",
   "memory",
@@ -197,6 +200,16 @@ export class AssistantRepository {
       )
       .all(threadId, before ?? null, before ?? null, limit);
     return rows.map((row) => JSON.parse(row.value) as T).reverse();
+  }
+  /** The owner's own words, newest first. The phone voice relay words its requests with a model. */
+  async ownerMessageTexts(threadId: string, limit = 200): Promise<string[]> {
+    const relayed = `${threadId}:${VOICE_RELAY_MESSAGE_KEY}`;
+    const rows = await this.store.db
+      .prepare(
+        "SELECT json_extract(value,'$.text') AS text FROM assistant_messages WHERE deleted_at IS NULL AND json_extract(value,'$.threadId')=? AND json_extract(value,'$.role')='user' AND json_extract(value,'$.ownerQuestionId') IS NULL AND substr(COALESCE(request_key,''),1,?)<>? ORDER BY json_extract(value,'$.createdAt') DESC,rowid DESC LIMIT ?",
+      )
+      .all(threadId, relayed.length, relayed, limit);
+    return rows.map((row) => String(row.text));
   }
   async searchMessages<T>(
     query: string,

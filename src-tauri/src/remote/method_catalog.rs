@@ -54,6 +54,13 @@ pub(super) fn supported_remote_method(method: &str) -> bool {
     matches!(
         method,
         "social.request"
+            | "personal.accounts"
+            | "smartHome.status"
+            | "smartHome.save"
+            | "smartHome.test"
+            | "smartHome.remove"
+            | "smartHome.everyday"
+            | "webResearch.status"
             | "modelRouting.catalogFacts"
             | "modelRouting.get"
             | "modelRouting.resolve"
@@ -615,7 +622,14 @@ pub(super) fn supported_remote_method(method: &str) -> bool {
 pub(super) fn local_host_only_method(method: &str) -> bool {
     matches!(
         method,
-        "harness.command"
+        "personal.accounts"
+            | "smartHome.status"
+            | "smartHome.save"
+            | "smartHome.test"
+            | "smartHome.remove"
+            | "smartHome.everyday"
+            | "webResearch.status"
+            | "harness.command"
             | "assistantDrafts.backups.list"
             | "assistantDrafts.backups.read"
             | "assistantDrafts.backups.save"
@@ -686,7 +700,14 @@ mod tests {
         supported_remote_method,
     };
 
-    const LOCAL_HOST_ONLY: [&str; 32] = [
+    const LOCAL_HOST_ONLY: [&str; 39] = [
+        "personal.accounts",
+        "smartHome.status",
+        "smartHome.save",
+        "smartHome.test",
+        "smartHome.remove",
+        "smartHome.everyday",
+        "webResearch.status",
         "harness.command",
         "assistantDrafts.backups.list",
         "assistantDrafts.backups.read",
@@ -728,7 +749,11 @@ mod tests {
             assert!(!local_host_method_allowed(method, false), "{method}");
             assert!(local_host_method_allowed(method, true), "{method}");
         }
-        for method in ["harness.command.anything", "sessionReminders.takeDue"] {
+        for method in [
+            "harness.command.anything",
+            "sessionReminders.takeDue",
+            "smartHome.anything",
+        ] {
             assert!(!supported_remote_method(method), "{method}");
         }
     }

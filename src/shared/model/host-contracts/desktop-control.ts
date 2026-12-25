@@ -71,6 +71,7 @@ export const DESKTOP_POINTER_ACTIONS = [
   "type",
   "paste",
   "press",
+  "write",
 ] as const;
 export type DesktopPointerAction = (typeof DESKTOP_POINTER_ACTIONS)[number];
 export const DESKTOP_SYSTEM_ACTIONS = [
@@ -78,6 +79,13 @@ export const DESKTOP_SYSTEM_ACTIONS = [
   "set-volume",
   "set-mute",
   "set-brightness",
+  "set-wifi",
+  "set-bluetooth",
+  "lock",
+  "sleep",
+  "sign-out",
+  "restart",
+  "shut-down",
 ] as const;
 export type DesktopSystemAction = (typeof DESKTOP_SYSTEM_ACTIONS)[number];
 /** These system shortcuts are unavailable even with a physical-input grant. `platform` is the
@@ -166,6 +174,10 @@ function requestSchema(bounded: boolean) {
       amount: z.number().int().min(1).max(50).optional(),
       text: plain(10000).optional(),
       keys: text(100).optional(),
+      /** write only: the exact document window and how the text enters it. */
+      pid: z.number().int().positive().optional(),
+      expectedTitle: z.string().min(1).max(2048).optional(),
+      writeMode: z.enum(["insert-at-caret", "append", "replace-all"]).optional(),
     }),
     z.strictObject({
       op: z.literal("open"),
@@ -218,6 +230,7 @@ function requestSchema(bounded: boolean) {
       action: z.enum(DESKTOP_SYSTEM_ACTIONS),
       level: z.number().int().min(0).max(100).optional(),
       muted: z.boolean().optional(),
+      enabled: z.boolean().optional(),
     }),
     z.strictObject({
       op: z.literal("waitFor"),
@@ -547,6 +560,8 @@ export const DesktopControlResponseSchema = z.strictObject({
       volumePercent: z.number().int().min(0).max(100).optional(),
       muted: z.boolean().optional(),
       brightnessPercent: z.number().int().min(0).max(100).optional(),
+      wifiEnabled: z.boolean().optional(),
+      bluetoothEnabled: z.boolean().optional(),
       batteryPercent: z.number().int().min(0).max(100).optional(),
       charging: z.boolean().optional(),
       cpuLoadPercent: z.number().min(0).max(100).optional(),

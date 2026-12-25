@@ -12,7 +12,7 @@ mod assistant_background_effect;
 #[path = "assistant/assistant_notification_owner.rs"]
 mod assistant_notification_owner;
 mod management_actions;
-pub(crate) use management_actions::MANAGEMENT_APPROVAL_ACTIONS;
+pub(crate) use management_actions::{always_asks_owner, MANAGEMENT_APPROVAL_ACTIONS};
 mod owner_approval;
 #[path = "privacy_account_capture.rs"]
 mod privacy_account_capture;
@@ -674,6 +674,12 @@ struct DesktopPointerApproval {
     text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     keys: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pid: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    expected_title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    write_mode: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -706,6 +712,8 @@ struct DesktopSystemApproval {
     level: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     muted: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    enabled: Option<bool>,
 }
 
 /// Reading the text of a whole monitor; `wait_ms` repeats the read until the query shows.
@@ -817,11 +825,21 @@ fn escape_approval_direction(value: &str) -> String {
     value
         .chars()
         .map(|ch| match ch {
-            '\u{061c}'
-            | '\u{200e}'
-            | '\u{200f}'
-            | '\u{202a}'..='\u{202e}'
-            | '\u{2066}'..='\u{2069}' => format!("\\u{:04x}", ch as u32),
+            // Direction controls and characters that render as nothing.
+            '\u{00ad}'
+            | '\u{034f}'
+            | '\u{061c}'
+            | '\u{115f}'
+            | '\u{1160}'
+            | '\u{180e}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}'
+            | '\u{3164}'
+            | '\u{feff}'
+            | '\u{ffa0}'
+            | '\u{fff9}'..='\u{fffb}' => format!("\\u{:04x}", ch as u32),
+            '\u{e0000}'..='\u{e007f}' => format!("\\u{{{:x}}}", ch as u32),
             _ => ch.to_string(),
         })
         .collect()
@@ -1048,6 +1066,12 @@ fn management_consequence(action: &str) -> &'static str {
         "This starts broadcasting the active OBS scene to the destination configured in OBS. It can disclose video and audio outside bycoda."
     } else if action == "liveStream.goLive" {
         "This starts a public broadcast of the listed OBS scene to every listed Social account at once. It can disclose video and audio outside bycoda. Approval applies to this operation only."
+    } else if matches!(action, "mail.send" | "mail.reply") {
+        "This sends the reviewed message, with the listed recipients and attachments, from your own mail account. It cannot be recalled; an uncertain result is never retried."
+    } else if action == "web.read" {
+        "This opens or sends the addresses above, which neither you nor a search named. An address itself can carry private information, such as text from your mail, to that site. Approve it only if you recognize it."
+    } else if action == "home.control" {
+        "This changes a real device in your home. Check the device name and the effect above."
     } else if action.starts_with("terminals.") {
         "This controls a Host pipe shell. Its launch directory is not a sandbox; accepted input may continue running after Room closes. Command completion is not observed."
     } else {
@@ -1356,6 +1380,13 @@ fn desktop_action_approval(request: &Value, now: u64) -> Result<DesktopActionApp
                 && operation.to_y.as_deref().is_some_and(valid_coord);
             let no_to_xy = operation.to_x.is_none() && operation.to_y.is_none();
             let no_scroll = operation.direction.is_none() && operation.amount.is_none();
+            if operation.action != "write"
+                && (operation.pid.is_some()
+                    || operation.expected_title.is_some()
+                    || operation.write_mode.is_some())
+            {
+                return Err("Desktop pointer settings do not match the reviewed action".into());
+            }
             let action_ok = match operation.action.as_str() {
                 "click" | "double-click" | "right-click" | "middle-click" | "move" => {
                     has_xy
@@ -1411,6 +1442,26 @@ fn desktop_action_approval(request: &Value, now: u64) -> Result<DesktopActionApp
                             .as_deref()
                             .is_some_and(|keys| plain(keys, 100))
                 }
+                "write" => {
+                    operation.target == "window"
+                        && no_xy
+                        && no_to_xy
+                        && no_scroll
+                        && operation.keys.is_none()
+                        && operation.pid.is_some_and(|pid| pid > 0)
+                        && operation
+                            .expected_title
+                            .as_deref()
+                            .is_some_and(|title| !title.is_empty() && title.chars().count() <= 2048)
+                        && operation.write_mode.as_deref().is_some_and(|mode| {
+                            matches!(mode, "insert-at-caret" | "append" | "replace-all")
+                        })
+                        && operation.text.as_ref().is_some_and(|text| {
+                            !text.is_empty()
+                                && text.chars().count() <= 10000
+                                && !text.contains('\0')
+                        })
+                }
                 _ => return Err("Unsupported desktop pointer action approval".into()),
             };
             if !action_ok {
@@ -1457,9 +1508,25 @@ fn desktop_action_approval(request: &Value, now: u64) -> Result<DesktopActionApp
             }
             let action_ok = match operation.action.as_str() {
                 "set-volume" | "set-brightness" => {
-                    operation.level.is_some_and(|level| level <= 100) && operation.muted.is_none()
+                    operation.level.is_some_and(|level| level <= 100)
+                        && operation.muted.is_none()
+                        && operation.enabled.is_none()
                 }
-                "set-mute" => operation.muted.is_some() && operation.level.is_none(),
+                "set-mute" => {
+                    operation.muted.is_some()
+                        && operation.level.is_none()
+                        && operation.enabled.is_none()
+                }
+                "set-wifi" | "set-bluetooth" => {
+                    operation.enabled.is_some()
+                        && operation.level.is_none()
+                        && operation.muted.is_none()
+                }
+                "lock" | "sleep" | "sign-out" | "restart" | "shut-down" => {
+                    operation.enabled.is_none()
+                        && operation.level.is_none()
+                        && operation.muted.is_none()
+                }
                 _ => return Err("Unsupported desktop system action approval".into()),
             };
             if !action_ok {
@@ -1664,10 +1731,13 @@ fn desktop_action_approval(request: &Value, now: u64) -> Result<DesktopActionApp
       DesktopApprovalOperation::Pointer(operation) => {
         let target_details = if operation.target == "window" {
             format!(
-                "Target: {}\nApplication: {}\nWindow: {}",
+                "Target: {}\nApplication: {}\nWindow: {}{}",
                 literal(&operation.target),
                 literal(operation.app.as_deref().unwrap_or("")),
                 literal(operation.window_id.as_deref().unwrap_or("")),
+                operation
+                    .pid
+                    .map_or(String::new(), |pid| format!("\nProcess: {pid}")),
             )
         } else {
             format!(
@@ -1707,6 +1777,18 @@ fn desktop_action_approval(request: &Value, now: u64) -> Result<DesktopActionApp
         if let Some(keys) = operation.keys.as_deref() {
             details.push_str(&format!("\nKeys (JSON literal): {}", literal(keys)));
         }
+        if let Some(title) = operation.expected_title.as_deref() {
+            details.push_str(&format!("\nDocument window: {}", literal(title)));
+        }
+        if let Some(mode) = operation.write_mode.as_deref() {
+            details.push_str(match mode {
+                "replace-all" => {
+                    "\nWrite: REPLACE ALL. Everything now in the document is deleted first."
+                }
+                "append" => "\nWrite: Add at the end of the document.",
+                _ => "\nWrite: Insert at the cursor.",
+            });
+        }
         if let Some(text) = operation.text.as_deref() {
             details.push_str(&format!("\nText (JSON literal): {}", literal(text)));
         }
@@ -1741,6 +1823,19 @@ fn desktop_action_approval(request: &Value, now: u64) -> Result<DesktopActionApp
                     if muted { "Mute" } else { "Unmute" },
                 )
             }
+            "set-wifi" if operation.enabled == Some(true) => {
+                "\nWi-Fi: On\nConsequence: Turn Wi-Fi on.".to_string()
+            }
+            "set-wifi" => "\nWi-Fi: Off\nConsequence: Turn Wi-Fi off. This can cut the assistant's own connection and remote access.".to_string(),
+            "set-bluetooth" if operation.enabled == Some(true) => {
+                "\nBluetooth: On\nConsequence: Turn Bluetooth on.".to_string()
+            }
+            "set-bluetooth" => "\nBluetooth: Off\nConsequence: Turn Bluetooth off. Wireless keyboards, mice and headsets will disconnect.".to_string(),
+            "lock" => "\nConsequence: Lock the screen.".to_string(),
+            "sleep" => "\nConsequence: Put the computer to sleep. Running work and remote access pause.".to_string(),
+            "sign-out" => "\nConsequence: Sign out. Apps are asked to close and are not forced; unsaved work may be lost.".to_string(),
+            "restart" => "\nConsequence: Restart the computer. Apps are asked to close and are not forced; unsaved work may be lost.".to_string(),
+            "shut-down" => "\nConsequence: Shut down the computer. Apps are asked to close and are not forced; unsaved work may be lost.".to_string(),
             _ => String::new(),
         };
         format!(
@@ -2419,6 +2514,13 @@ mod tests {
     #[test]
     fn desktop_approval_displays_directional_text_as_a_visible_json_escape() {
         let mut request = desktop_approval_fixture();
+        for (hidden, shown) in [
+            ("a\u{200b}b", "a\\u200bb"),
+            ("a\u{feff}b", "a\\ufeffb"),
+            ("a\u{e0041}b", "a\\u{e0041}b"),
+        ] {
+            assert_eq!(escape_approval_direction(hidden), shown);
+        }
         request["input"]["operation"]["text"] = json!("review \u{202e}exact\u{202c} text");
         let operation: DesktopApprovalOperation =
             serde_json::from_value(request["input"]["operation"].clone()).unwrap();
@@ -2602,6 +2704,10 @@ mod tests {
                     "Text (JSON literal): \"placed text\"",
                 ],
             ),
+            (
+                r#"{"kind":"pointer","requestId":"p-9","target":"window","app":"Word","windowId":"42","action":"write","text":"Hi","pid":7,"expectedTitle":"Report","writeMode":"replace-all"}"#,
+                vec!["write", "Process: 7", "Document window: \"Report\"", "REPLACE ALL"],
+            ),
         ] {
             let operation: Value = serde_json::from_str(canonical).unwrap();
             let serialized_canonical = serde_json::to_string(
@@ -2655,6 +2761,10 @@ mod tests {
             json!({"kind":"pointer","requestId":"p","target":"screen","action":"paste","amount":3,"text":"hi"}),
             json!({"kind":"pointer","requestId":"p","target":"screen","action":"paste","keys":"Ctrl+V","text":"hi"}),
             json!({"kind":"pointer","requestId":"p","target":"screen","action":"press"}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"write","text":"Hi","pid":7,"expectedTitle":"Report","writeMode":"append"}),
+            json!({"kind":"pointer","requestId":"p","target":"window","app":"Word","windowId":"42","action":"write","text":"Hi","expectedTitle":"Report","writeMode":"append"}),
+            json!({"kind":"pointer","requestId":"p","target":"window","app":"Word","windowId":"42","action":"write","text":"Hi","pid":7,"expectedTitle":"Report","writeMode":"erase"}),
+            json!({"kind":"pointer","requestId":"p","target":"window","app":"Word","windowId":"42","action":"type","text":"Hi","pid":7}),
             json!({"kind":"pointer","requestId":"p","target":"screen","action":"press","keys":"Ctrl\nS"}),
             json!({"kind":"pointer","requestId":"p","target":"screen","action":"press","keys":"Enter","text":"extra"}),
             json!({"kind":"pointer","requestId":"p","target":"screen","action":"click","x":"0.5000","y":"0.5000","keys":Value::Null}),
@@ -2768,6 +2878,14 @@ mod tests {
                 r#"{"kind":"system","requestId":"sys-5","action":"set-mute","muted":false}"#,
                 vec!["set-mute", "Muted: false", "Unmute system audio."],
             ),
+            (
+                r#"{"kind":"system","requestId":"sys-6","action":"set-wifi","enabled":false}"#,
+                vec!["set-wifi", "Wi-Fi: Off", "own connection"],
+            ),
+            (
+                r#"{"kind":"system","requestId":"sys-7","action":"shut-down"}"#,
+                vec!["shut-down", "Shut down the computer", "unsaved work"],
+            ),
         ] {
             let operation: Value = serde_json::from_str(canonical).unwrap();
             let serialized_canonical = serde_json::to_string(
@@ -2820,7 +2938,11 @@ mod tests {
             json!({"kind":"system","requestId":"s","action":"set-mute","muted":true,"level":50}),
             json!({"kind":"system","requestId":"s","action":"set-mute","level":0}),
             json!({"kind":"system","requestId":"s","action":"set-mute","muted":Value::Null}),
-            json!({"kind":"system","requestId":"s","action":"sleep"}),
+            json!({"kind":"system","requestId":"s","action":"hibernate"}),
+            json!({"kind":"system","requestId":"s","action":"sleep","level":10}),
+            json!({"kind":"system","requestId":"s","action":"shut-down","enabled":true}),
+            json!({"kind":"system","requestId":"s","action":"set-wifi"}),
+            json!({"kind":"system","requestId":"s","action":"set-volume","level":50,"enabled":true}),
             json!({"kind":"system","requestId":"","action":"set-mute","muted":true}),
             json!({"kind":"system","requestId":"s","action":"set-mute","muted":true,"approved":true}),
         ] {

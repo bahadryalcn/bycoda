@@ -37,6 +37,7 @@ import { z } from "zod";
 import type { HostStore } from "../store";
 import { desktopOperationAuditId, type DesktopOperationAudit } from "./desktop-control-audit";
 import {
+  desktopAlwaysAsks,
   isDesktopAppAllowed,
   isPlainDesktopAppName,
   normalizeDesktopConfiguration,
@@ -45,6 +46,9 @@ import {
 import { resolveWindowsAppPath } from "./desktop-app-paths";
 import { manageByPilotFile } from "./bypilot-files";
 import { DesktopNotDelivered } from "./desktop-not-delivered";
+import { APPEND_POSITION_UNCONFIRMED } from "./rich-text/write";
+import { VoiceToolError } from "../voice/voice-tool-error";
+import { isEarlierBundledHelper } from "../../src/shared/model/host-contracts/desktop-helper";
 import {
   AGENT_DESKTOP_PROTOCOL,
   AGENT_DESKTOP_UPSTREAM_REF,
@@ -118,6 +122,8 @@ type ResolvedDesktop = DesktopControlConfiguration & { useChatGpt?: boolean };
 function snapshotHelper({ driver, binaryPath, binarySha256, useChatGpt }: ResolvedDesktop) {
   return { driver, binaryPath, binarySha256, useChatGpt };
 }
+const stoppedBefore = () =>
+  new VoiceToolError("DESKTOP_STOPPED", "A newer Stop cancelled this desktop request.", true);
 type Snapshot = {
   id: string;
   app: string;
@@ -154,6 +160,8 @@ export class HostDesktopControl {
   private active?: AbortController;
   private currentAction?: { app: string; action: string };
   private halted = false;
+  /** The owner pressed Stop, which also turns the switch off: Stop is the cause to report. */
+  private stopRequested = false;
   private stopGeneration = 0;
   private readonly requestAuthorities = new AsyncLocalStorage<() => boolean | Promise<boolean>>();
   private readonly physicalAuthorities = new AsyncLocalStorage<() => boolean | Promise<boolean>>();
@@ -375,6 +383,7 @@ export class HostDesktopControl {
       this.owner(principal);
       this.stopGeneration++;
       this.halted = true;
+      this.stopRequested = true;
       this.active?.abort();
       this.cuaClient.close();
       this.statusChanged();
@@ -394,9 +403,18 @@ export class HostDesktopControl {
       if (this.closing) throw new Error("Desktop control is closing.");
       await this.authorize(principal);
       if (generation !== this.stopGeneration && input.op !== "stop" && input.op !== "status")
-        throw new Error("A newer Stop cancelled this desktop request.");
+        throw stoppedBefore();
       const response = await this.dispatch(input, principal, generation);
-      await this.authorize(principal);
+      try {
+        await this.authorize(principal);
+      } catch (error) {
+        if (!(error instanceof VoiceToolError) || !response.operation) throw error;
+        // The screen locked during the effect, as a lock request makes it: the caller keeps its
+        // receipt and nothing else.
+        if (error.code === "SCREEN_LOCKED" || error.code === "PRESENCE_UNKNOWN")
+          return { operation: response.operation };
+        throw new VoiceToolError(error.code, error.message, false);
+      }
       if (generation !== this.stopGeneration && input.op !== "stop" && input.op !== "status") {
         if (
           [
@@ -412,7 +430,11 @@ export class HostDesktopControl {
           response.operation
         )
           return { operation: response.operation };
-        throw new Error("A newer Stop cancelled this desktop request.");
+        throw new VoiceToolError(
+          "DESKTOP_STOPPED",
+          "A newer Stop cancelled this desktop request.",
+          false,
+        );
       }
       if (response.clipboard && !(await this.sensitiveAuthorities.getStore()?.()))
         return { operation: response.operation };
@@ -434,7 +456,7 @@ export class HostDesktopControl {
   async actReceipt(
     input: Extract<
       DesktopControlRequest,
-      { op: "act" | "files.manage" | "pointer" | "open" | "window" }
+      { op: "act" | "files.manage" | "pointer" | "open" | "window" | "system" }
     >,
     principal: DesktopControlPrincipal,
     authorized: () => boolean | Promise<boolean>,
@@ -482,6 +504,19 @@ export class HostDesktopControl {
         enabled: false,
       };
     return config;
+  }
+  /** An update removes the runtime folder a bundled helper was chosen from. Use the same helper
+   * from the running version instead of failing until the owner reopens settings. */
+  private async currentHelper(config: DesktopControlConfiguration) {
+    if (!config.binaryPath || !this.ports.prepared) return config;
+    const missing = await stat(config.binaryPath).then(
+      () => false,
+      (error: NodeJS.ErrnoException) => error.code === "ENOENT",
+    );
+    if (!missing) return config;
+    const helper = await this.ports.prepared(config.driver).catch(() => undefined);
+    if (!helper || !isEarlierBundledHelper(config.binaryPath, helper.binaryPath)) return config;
+    return { ...config, binaryPath: helper.binaryPath, binarySha256: helper.binarySha256 };
   }
   private get nativeOnly() {
     return this.platform === "darwin" || this.platform === "linux";
@@ -538,10 +573,25 @@ export class HostDesktopControl {
       !isAbsolute(configuration.binaryPath) ||
       !/^[a-f0-9]{64}$/i.test(configuration.binarySha256)
     )
-      throw new Error("A verified native desktop helper is not configured.");
-    const details = await stat(configuration.binaryPath);
+      throw new VoiceToolError(
+        "DESKTOP_HELPER_CHANGED",
+        "A verified native desktop helper is not configured.",
+        true,
+      );
+    const details = await stat(configuration.binaryPath).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+      throw new VoiceToolError(
+        "DESKTOP_HELPER_MISSING",
+        "The configured desktop helper file is missing.",
+        true,
+      );
+    });
     if (!details.isFile() || details.size > 100 * 1024 * 1024)
-      throw new Error("The desktop helper is not a supported native binary.");
+      throw new VoiceToolError(
+        "DESKTOP_HELPER_CHANGED",
+        "The desktop helper is not a supported native binary.",
+        true,
+      );
     // Rehash only when the file identity changes; a rewrite always moves ctime.
     const identity = JSON.stringify([
       configuration.binaryPath,
@@ -559,26 +609,57 @@ export class HostDesktopControl {
             .digest("hex");
     this.verifiedBinaries.set(configuration.driver, { identity, digest });
     if (digest !== configuration.binarySha256.toLowerCase())
-      throw new Error(
+      throw new VoiceToolError(
+        "DESKTOP_HELPER_CHECKSUM",
         "The desktop helper's checksum changed. Verify its installation before enabling it.",
+        true,
       );
     return configuration.binaryPath;
+  }
+  private unavailable(configuration: DesktopControlConfiguration) {
+    if (this.stopRequested)
+      return new VoiceToolError("DESKTOP_STOPPED", "Computer use was stopped.", true);
+    if (!configuration.enabled)
+      return new VoiceToolError("DESKTOP_DISABLED", "Computer use is off.", true);
+    return this.halted
+      ? new VoiceToolError("DESKTOP_STOPPED", "Computer use was stopped.", true)
+      : undefined;
+  }
+  /** With computer use off no app is approved, so the switch is the cause to name. */
+  private appNotApproved(configuration: DesktopControlConfiguration) {
+    return (
+      this.unavailable(configuration) ??
+      new VoiceToolError(
+        "APP_NOT_APPROVED",
+        "The owner has not approved this app for computer use.",
+        true,
+      )
+    );
   }
   private async available(
     configuration: DesktopControlConfiguration,
     principal: DesktopControlPrincipal,
   ) {
-    if (this.halted || !configuration.enabled)
-      throw new Error("Desktop control is stopped or disabled.");
+    const unavailable = this.unavailable(configuration);
+    if (unavailable) throw unavailable;
     await this.authorize(principal);
     const presence = await this.ports.presence?.();
-    if (!presence?.supported || presence.locked)
-      throw new Error(
-        "Desktop presence is locked or unknown; no observation or input was dispatched.",
+    if (!presence?.supported)
+      throw new VoiceToolError(
+        "PRESENCE_UNKNOWN",
+        "An unlocked desktop could not be confirmed; no observation or input was dispatched.",
+        true,
+      );
+    if (presence.locked)
+      throw new VoiceToolError(
+        "SCREEN_LOCKED",
+        "The screen is locked; no observation or input was dispatched.",
+        true,
       );
     await this.binary(configuration);
     voiceDesktopSignal()?.throwIfAborted();
-    if (this.halted || this.closing) throw new Error("Desktop control was stopped.");
+    if (this.halted) throw new VoiceToolError("DESKTOP_STOPPED", "Computer use was stopped.", true);
+    if (this.closing) throw new Error("Desktop control is closing.");
   }
   private async invoke(
     configuration: DesktopControlConfiguration,
@@ -650,12 +731,43 @@ export class HostDesktopControl {
       }
     }
   }
-  private requireData(envelope: Envelope) {
+  /** Names a macOS grant as the cause of a failed observation only when the probe reports it
+   * denied; a generic helper refusal proves nothing about permissions. */
+  private async permissionDenied(
+    configuration: DesktopControlConfiguration,
+    grant: "accessibility" | "screenRecording",
+  ) {
+    if (this.platform !== "darwin") return undefined;
+    const report = await this.permissions.read(
+      configuration.binaryPath,
+      configuration.binarySha256,
+    );
+    if (report[grant] !== "denied") return undefined;
+    return grant === "accessibility"
+      ? new VoiceToolError("ACCESSIBILITY_DENIED", "macOS denied Accessibility.", true)
+      : new VoiceToolError("SCREEN_RECORDING_DENIED", "macOS denied Screen Recording.", true);
+  }
+  /** A ByPilot screen read, with a denied Screen Recording grant named as its cause. */
+  private async screenRead<T>(configuration: DesktopControlConfiguration, read: () => Promise<T>) {
+    try {
+      return await read();
+    } catch (error) {
+      throw (await this.permissionDenied(configuration, "screenRecording")) ?? error;
+    }
+  }
+  private async requireData(
+    configuration: DesktopControlConfiguration,
+    envelope: Envelope,
+    grant: "accessibility" | "screenRecording" = "accessibility",
+  ) {
     if (!envelope.ok || !envelope.data)
-      throw new Error(
-        envelope.error?.code === "target-elevated"
-          ? envelope.error.message
-          : `Desktop helper refused observation (${envelope.error?.code ?? "unknown"}).`,
+      throw (
+        (await this.permissionDenied(configuration, grant)) ??
+        new Error(
+          envelope.error?.code === "target-elevated"
+            ? envelope.error.message
+            : `Desktop helper refused observation (${envelope.error?.code ?? "unknown"}).`,
+        )
       );
     return z.record(z.string(), z.unknown()).parse(envelope.data);
   }
@@ -670,7 +782,11 @@ export class HostDesktopControl {
       ["list-windows", `--app=${app}`, "--timeout-ms", "5000"],
       principal,
     );
-    if (!envelope.ok) throw new Error("Desktop window inventory is unavailable.");
+    if (!envelope.ok)
+      throw (
+        (await this.permissionDenied(configuration, "accessibility")) ??
+        new Error("Desktop window inventory is unavailable.")
+      );
     const windows = z
       .array(
         z.object({
@@ -709,12 +825,20 @@ export class HostDesktopControl {
         (window) => window.id === windowId && window.pid === pid,
       )
     )
-      throw new Error("The selected desktop window is unavailable or changed.");
+      throw new VoiceToolError(
+        "WINDOW_GONE",
+        "The selected desktop window is unavailable or changed.",
+        true,
+      );
     if (
       configuration.driver !== "cua-driver" &&
       (await this.appProcess(configuration, app, principal)) !== pid
     )
-      throw new Error("The selected desktop application process changed.");
+      throw new VoiceToolError(
+        "WINDOW_GONE",
+        "The selected desktop application process changed.",
+        true,
+      );
   }
   private async appProcess(
     configuration: DesktopControlConfiguration,
@@ -723,15 +847,20 @@ export class HostDesktopControl {
     windowId?: string,
   ) {
     if (!isDesktopAppAllowed(configuration, app, this.platform))
-      throw new Error("The owner has not approved this app for computer use.");
+      throw this.appNotApproved(configuration);
     if (windowId && configuration.driver === "cua-driver") {
       const windows = await this.windows(configuration, app, principal);
       const matches = windows.filter((window) => window.id === windowId);
       if (matches.length !== 1)
-        throw new Error("The selected desktop window is unavailable or ambiguous.");
+        throw new VoiceToolError(
+          "WINDOW_GONE",
+          "The selected desktop window is unavailable or ambiguous.",
+          true,
+        );
       return matches[0].pid;
     }
-    const data = this.requireData(
+    const data = await this.requireData(
+      configuration,
       await this.invoke(configuration, ["list-apps", "--app", app], principal),
     );
     const apps = z
@@ -757,7 +886,8 @@ export class HostDesktopControl {
         .some((window) => sameDesktopApp(window.app_name, app, this.platform));
     }
     // A failed inventory throws: the caller refuses instead of launching a second copy.
-    const data = this.requireData(
+    const data = await this.requireData(
+      configuration,
       await this.invoke(configuration, ["list-apps", "--app", app], principal),
     );
     return z
@@ -781,7 +911,7 @@ export class HostDesktopControl {
         !isPlainDesktopAppName(input.app) ||
         !isDesktopAppAllowed(configuration, input.app, this.platform)
       )
-        throw new Error("The owner has not approved this app for computer use.");
+        throw this.appNotApproved(configuration);
     } else {
       if ((input.action === "set") !== (input.text !== undefined) || input.text?.includes("\0"))
         throw new Error("Clipboard text must match the selected plain-text command.");
@@ -985,7 +1115,7 @@ export class HostDesktopControl {
             : "desktop";
     if (input.op === "window" || (input.op === "pointer" && input.app)) {
       if (!isPlainDesktopAppName(app) || !isDesktopAppAllowed(configuration, app, this.platform))
-        throw new Error("The owner has not approved this app for computer use.");
+        throw this.appNotApproved(configuration);
     }
     if (!configuration.allowPhysicalInput || !(await this.physicalAuthorities.getStore()?.())) {
       return {
@@ -999,6 +1129,9 @@ export class HostDesktopControl {
         },
       };
     }
+    // The conversation gate asks first; this keeps any other caller from skipping it.
+    if (desktopAlwaysAsks(input) && !(await this.sensitiveAuthorities.getStore()?.()))
+      throw new Error("This system change always needs the owner's exact approval.");
     await this.available(configuration, principal);
     const action: DesktopOperationAudit["action"] =
       input.op === "files.manage"
@@ -1007,8 +1140,8 @@ export class HostDesktopControl {
           ? (`${input.action}-window` as DesktopOperationAudit["action"])
           : input.op === "pointer"
             ? input.action
-            : input.op === "system"
-              ? (input.action as DesktopOperationAudit["action"])
+            : input.op === "system" && input.action !== "status"
+              ? input.action
               : "open";
     const startedAt = this.now();
     let operation: DesktopControlOperation = {
@@ -1073,7 +1206,19 @@ export class HostDesktopControl {
       const physicalAuthorized = this.physicalAuthorities.getStore();
       if (!(await physicalAuthorized?.()) || controller.signal.aborted)
         throw new Error("Physical input approval expired before dispatch.");
-      const authority = { signal: controller.signal };
+      const sensitiveAuthorized = this.sensitiveAuthorities.getStore();
+      // Engines call this again right before the native step.
+      const authority = {
+        signal: controller.signal,
+        authorize: async () => {
+          await this.available(configuration, principal);
+          return (
+            !!(await physicalAuthorized?.()) &&
+            (!desktopAlwaysAsks(input) || !!(await sensitiveAuthorized?.())) &&
+            !controller.signal.aborted
+          );
+        },
+      };
       dispatched = true;
       const result =
         input.op === "files.manage"
@@ -1113,14 +1258,11 @@ export class HostDesktopControl {
                     amount: input.amount,
                     text: input.text,
                     keys: input.keys,
+                    pid: input.pid,
+                    expectedTitle: input.expectedTitle,
+                    writeMode: input.writeMode,
                   },
-                  {
-                    ...authority,
-                    authorize: async () => {
-                      await this.available(configuration, principal);
-                      return !!(await physicalAuthorized?.()) && !controller.signal.aborted;
-                    },
-                  },
+                  authority,
                 )
               : input.op === "system"
                 ? await (async () => {
@@ -1129,18 +1271,27 @@ export class HostDesktopControl {
                         "ByPilot system controls are unavailable on this Host.",
                       );
                     return this.byPilot.systemAction(
-                      { action: input.action, level: input.level, muted: input.muted },
+                      {
+                        action: input.action,
+                        level: input.level,
+                        muted: input.muted,
+                        enabled: input.enabled,
+                      },
                       authority,
                     );
                   })()
                 : await this.byPilot.openTarget({ target: input.target }, authority);
+      // A failure that does not say whether anything was sent proves nothing.
       const delivery =
         result.delivery ??
-        (result.ok
-          ? result.verified
-            ? "delivered_verified"
-            : "delivered_unverified"
-          : "not_delivered");
+        (result.ok ? (result.verified ? "delivered_verified" : "delivered_unverified") : "unknown");
+      // Kept in the receipt, so a retry tells the assistant the same.
+      const errorMessage =
+        result.code === APPEND_POSITION_UNCONFIRMED.code
+          ? APPEND_POSITION_UNCONFIRMED.message
+          : result.ok
+            ? undefined
+            : result.message;
       operation = {
         requestId,
         state: "settled",
@@ -1148,18 +1299,24 @@ export class HostDesktopControl {
         elapsedMs: Math.max(0, Math.round(this.now() - startedAt)),
         delivery,
         retry:
-          delivery === "not_delivered" &&
-          !["owner_cancelled", "owner_takeover", "approval_expired", "target_changed"].includes(
-            result.code ?? "",
-          )
-            ? "safe"
-            : "unsafe",
+          delivery === "unknown"
+            ? "unknown"
+            : delivery === "not_delivered" &&
+                ![
+                  "owner_cancelled",
+                  "owner_takeover",
+                  "approval_expired",
+                  "target_changed",
+                ].includes(result.code ?? "")
+              ? "safe"
+              : "unsafe",
         ...(result.code ? { errorCode: result.code } : {}),
-        ...(result.message && !result.ok ? { errorMessage: result.message } : {}),
+        ...(errorMessage ? { errorMessage } : {}),
       };
       await persist();
       return {
         operation,
+        ...("system" in result && result.system ? { system: result.system } : {}),
         ...("dataJson" in result && typeof result.dataJson === "string"
           ? { dataJson: result.dataJson }
           : {}),
@@ -1173,13 +1330,18 @@ export class HostDesktopControl {
           operation = { ...operation, errorMessage };
         else {
           const stopped = controller.signal.aborted;
+          const cause = error instanceof DesktopNotDelivered ? error.cause : error;
           operation = {
             requestId,
             state: "settled",
             ok: false,
             delivery: "not_delivered",
             retry: stopped ? "unsafe" : "safe",
-            errorCode: stopped ? "owner_cancelled" : "refused_before_dispatch",
+            errorCode: stopped
+              ? "owner_cancelled"
+              : cause instanceof VoiceToolError
+                ? cause.code
+                : "refused_before_dispatch",
             errorMessage,
           };
           await persist();
@@ -1242,7 +1404,10 @@ export class HostDesktopControl {
       "10000",
       ...(input.windowId ? [`--window-id=${input.windowId}`] : []),
     ];
-    const data = this.requireData(await this.invoke(configuration, args, principal));
+    const data = await this.requireData(
+      configuration,
+      await this.invoke(configuration, args, principal),
+    );
     const observed = observedSnapshotSchema.parse(data);
     if (
       !sameDesktopApp(observed.app, input.app, this.platform) ||
@@ -1276,7 +1441,7 @@ export class HostDesktopControl {
     principal: DesktopControlPrincipal,
     generation: number,
   ): Promise<DesktopControlResponse> {
-    const saved = await this.configuration();
+    const saved = await this.currentHelper(await this.configuration());
     let configuration: ResolvedDesktop = saved;
     const inspect = input.op === "status" && principal.kind === "owner";
     const pinned = "snapshotId" in input ? this.snapshots.get(input.snapshotId) : undefined;
@@ -1420,6 +1585,7 @@ export class HostDesktopControl {
         this.cuaClient.close();
         await this.clearHelperState();
         this.halted = !next.enabled || generation !== this.stopGeneration;
+        this.stopRequested = generation !== this.stopGeneration;
         return { configuration: next };
       }
       case "stop":
@@ -1460,6 +1626,7 @@ export class HostDesktopControl {
           "critical",
         );
         this.halted = generation !== this.stopGeneration;
+        this.stopRequested = this.halted;
         return { ok: true, configuration: await this.configuration() };
       case "windows.list": {
         if (!input.app) {
@@ -1477,7 +1644,7 @@ export class HostDesktopControl {
         }
         if (configuration.driver === "cua-driver") {
           if (!isDesktopAppAllowed(configuration, input.app, this.platform))
-            throw new Error("The owner has not approved this app for computer use.");
+            throw this.appNotApproved(configuration);
           return { windows: await this.windows(configuration, input.app, principal) };
         }
         const pid = await this.appProcess(configuration, input.app, principal);
@@ -1506,16 +1673,19 @@ export class HostDesktopControl {
             !isPlainDesktopAppName(input.app) ||
             !isDesktopAppAllowed(configuration, input.app, this.platform)
           )
-            throw new Error("The owner has not approved this app for computer use.");
+            throw this.appNotApproved(configuration);
         }
         if (scope === "screen") await this.approvedScreenRead();
-        const ocr = await this.byPilot.ocrScreen({
-          scope,
-          app: input.app,
-          windowId: input.windowId,
-          monitor: input.monitor,
-          query: input.query,
-        });
+        const { ocrScreen } = this.byPilot;
+        const ocr = await this.screenRead(configuration, () =>
+          ocrScreen.call(this.byPilot, {
+            scope,
+            app: input.app,
+            windowId: input.windowId,
+            monitor: input.monitor,
+            query: input.query,
+          }),
+        );
         return { ocr };
       }
       case "apps.list": {
@@ -1571,14 +1741,14 @@ export class HostDesktopControl {
             !isPlainDesktopAppName(input.app) ||
             !isDesktopAppAllowed(configuration, input.app, this.platform)
           )
-            throw new Error("The owner has not approved this app for computer use.");
+            throw this.appNotApproved(configuration);
         }
         const startedAt = this.now();
         const deadline = startedAt + input.timeoutMs;
         const titleNeedle = input.title?.trim().toLowerCase();
         for (;;) {
           if (this.closing || this.halted || generation !== this.stopGeneration)
-            throw new Error("A newer Stop cancelled this desktop request.");
+            throw stoppedBefore();
           await this.available(configuration, principal);
           if (input.kind === "window") {
             const all = await this.byPilot.listWindows();
@@ -1605,13 +1775,15 @@ export class HostDesktopControl {
           } else {
             const scope = input.scope ?? "screen";
             if (scope === "screen") await this.approvedScreenRead();
-            const ocr = await this.byPilot.ocrScreen!({
-              scope,
-              app: input.app,
-              windowId: input.windowId,
-              monitor: input.monitor,
-              query: input.query,
-            });
+            const ocr = await this.screenRead(configuration, () =>
+              this.byPilot.ocrScreen!({
+                scope,
+                app: input.app,
+                windowId: input.windowId,
+                monitor: input.monitor,
+                query: input.query,
+              }),
+            );
             if (ocr.matches.length > 0) {
               return {
                 waitResult: {
@@ -1644,7 +1816,9 @@ export class HostDesktopControl {
           if (!this.supportsByPilot)
             throw new Error("Full-screen capture requires Windows or macOS.");
           await this.available(configuration, principal);
-          const capture = await this.byPilot.captureScreen({ monitor: input.monitor });
+          const capture = await this.screenRead(configuration, () =>
+            this.byPilot.captureScreen({ monitor: input.monitor }),
+          );
           return {
             screenshot: {
               app: "screen",
@@ -1663,12 +1837,14 @@ export class HostDesktopControl {
           throw new Error("Window screenshot requires app and windowId.");
         const pid = await this.appProcess(configuration, input.app, principal, input.windowId);
         await this.window(configuration, input.app, input.windowId, principal, pid);
-        const data = this.requireData(
+        const data = await this.requireData(
+          configuration,
           await this.invoke(
             configuration,
             ["screenshot", `--app=${input.app}`, `--window-id=${input.windowId}`],
             principal,
           ),
+          "screenRecording",
         );
         const image = parseScreenshotImage(data);
         await this.window(configuration, input.app, input.windowId, principal, pid);
@@ -1686,7 +1862,8 @@ export class HostDesktopControl {
       case "find": {
         const pid = await this.appProcess(configuration, input.app, principal, input.windowId);
         await this.window(configuration, input.app, input.windowId, principal, pid);
-        const data = this.requireData(
+        const data = await this.requireData(
+          configuration,
           await this.invoke(
             configuration,
             [
@@ -1745,7 +1922,8 @@ export class HostDesktopControl {
           "A current desktop ref from this caller is required for waiting.",
         );
         await this.window(configuration, snapshot.app, snapshot.windowId, principal, snapshot.pid);
-        const data = this.requireData(
+        const data = await this.requireData(
+          configuration,
           await this.invoke(
             configuration,
             [

@@ -21,8 +21,11 @@ and takes effect when bycoda is open and signed in there.
 
 ## Work from both computers
 
-Before an app update, the confirmation lists machines with running sessions
-and shows which machine restarts. A Host update checks only the selected Host.
+Before an app update, the confirmation lists every computer that updates along, with its
+running sessions. While they update, the button beside **Settings** counts the finished
+computers and opens the same list with each one's state. A computer that could not be
+updated stays there with the reason and **Try again**. A Host update checks only the
+selected Host.
 On this computer, the app reads the running session count directly from the local Host.
 Desktop activity appears immediately,
 and each Host's count appears as its check completes. Alternate routes to one
@@ -31,11 +34,22 @@ update confirmation warns that work could be interrupted. Counts refresh while
 the confirmation stays open. The app checks for releases every five minutes while
 the update feed is reachable and backs off after failures.
 
-An app update installs only on this computer. Every conversation runs on a Host,
-so work continues while its Host remains running. A Host update
-interrupts sessions and shells on that Host. History is retained, but interrupted
-work may need resuming. Other computers are not silently updated, and cancelling
-the confirmation does not start an installation.
+Confirming an app update approves one version for everything that works together:
+the app, the Host on this computer, and the Host on every enabled computer connected
+over SSH. No second confirmation follows, even while sessions are running. After the
+app reopens, it updates the SSH computers one after another. A computer that is
+off or unreachable is updated when it returns, and one whose Host is already on this
+version or newer is left alone. Setup that needs a password or a host key decision
+is not answered for you: the list names the computer, and **Update Host** in
+**Settings → Connections** finishes it. The desktop app on another computer, and
+computers paired without SSH, are updated there. Cancelling the confirmation starts
+nothing.
+
+A Host update pauses the sessions on that Host and ends its running shells. History is
+retained. With **Automatically continue interrupted turns** on, the updated Host
+continues the conversations it stopped by itself, even when none of them is open in the
+app. It does so once, and only within 30 minutes of the stop. Queued messages follow in
+order. Updating from a version without this behavior leaves that to the open app.
 
 Open the same conversation through its owning Host on either computer. Ordinary
 messages can steer a Host-owned active turn. A turn running in the desktop app
@@ -720,7 +734,7 @@ alternate image is used.
 
 Each tagged release publishes `bycoda-host-{darwin,linux}-{arm64,x64}.tar.gz`, `bycoda-host-win32-{arm64,x64}.zip`, and their `.sha256` files alongside the desktop installers, and its desktop builds are configured with that release's download address (`BYCODA_HOST_RELEASE_URL`). SSH setup installs the matching version under `~/.bycoda-host/runtime`.
 
-**The host on this computer** ships inside the Windows and macOS installers. On start, an installed release app installs that host if this computer has none, and upgrades it when the bundled version is newer, using the same verified installer as SSH setup. It never downgrades, waits while the host has running sessions or another update is being installed, and treats an unreadable host database as busy. A waiting or failed update is shown in Settings → Connections and retried while the app is open. Nothing is shown while the running host is already the build that ships with this app, even if its install record still awaits a repair.
+**The host on this computer** ships inside the Windows and macOS installers. On start, an installed release app installs that host if this computer has none, and upgrades it when the bundled version is newer, using the same verified installer as SSH setup. It never downgrades, waits while the host has running sessions, unless you confirmed the app update to this version, or while another update is being installed, and treats an unreadable host database as busy. A waiting or failed update is shown in Settings → Connections and retried while the app is open. Nothing is shown while the running host is already the build that ships with this app, even if its install record still awaits a repair.
 
 If the desktop could not verify the saved conversations during a Host restart, **Retry** checks them again before reloading the saved tabs.
 

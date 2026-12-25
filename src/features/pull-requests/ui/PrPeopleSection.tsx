@@ -100,7 +100,7 @@ export function PrPeopleSection({ cwd, detail }: { cwd: string; detail: PullRequ
   const editable = detail.viewer.canUpdate;
   return (
     <div
-      className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-4 gap-y-1.5"
+      className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-1"
       data-pr-people
     >
       <MetadataRow

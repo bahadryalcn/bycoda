@@ -42,14 +42,12 @@ it("keeps the last activity warning and marks it stale after an unsuccessful ref
     ])
     .mockRejectedValueOnce(new Error("unavailable"));
   await act(async () => root.render(createElement(UpdateImpact, { target: "app" })));
-  // One affected machine is a single notice, not a table.
-  expect(container.querySelector("table")).toBeNull();
-  expect(container.textContent).toContain("Sessions that may be interrupted: 2.");
+  expect(container.textContent).toContain("3 running");
   await act(async () => vi.advanceTimersByTimeAsync(10_000));
   expect(container.textContent).toContain(
     "Could not refresh machine activity. Showing the last known activity.",
   );
-  expect(container.textContent).toContain("Sessions that may be interrupted: 2.");
+  expect(container.textContent).toContain("3 running");
 });
 
 it("shows activity as unknown, not stale, when the first refresh fails", async () => {
@@ -99,13 +97,13 @@ it("shows local desktop work immediately and updates it without waiting for Host
   ]);
   vi.mocked(readUpdateImpact).mockReturnValue(new Promise(() => {}));
   await act(async () => root.render(createElement(UpdateImpact, { target: "app" })));
-  expect(container.textContent).toContain("Sessions that may be interrupted: 1.");
+  expect(container.textContent).toContain("1 running");
   const listener = vi.mocked(subscribeSessionCommits).mock.lastCall?.[0];
   await act(async () => {
     vi.mocked(getSessions).mockReturnValue([{ ...local, busy: false }]);
     listener?.([local], getSessions(), false);
   });
-  expect(container.textContent).not.toContain("may be interrupted");
+  expect(container.textContent).toBe("");
 });
 
 it("keeps loading activity uncertain and releases polling when the preview closes", async () => {
@@ -138,8 +136,7 @@ it("keeps an idle app update compact even if an unaffected Host is unreachable",
     },
   ]);
   await act(async () => root.render(createElement(UpdateImpact, { target: "app" })));
-  expect(container.querySelector("table")).toBeNull();
-  expect(container.textContent).not.toContain("may be interrupted");
+  expect(container.textContent).toBe("");
 });
 
 it("shows work on another machine without counting it as interrupted by this app restart", async () => {
@@ -156,8 +153,8 @@ it("shows work on another machine without counting it as interrupted by this app
   ]);
   await act(async () => root.render(createElement(UpdateImpact, { target: "app" })));
   expect(container.textContent).toContain("Studio Mac");
-  expect(container.textContent).not.toContain("may be interrupted");
-  expect(container.textContent).not.toContain("may stop");
+  expect(container.textContent).toContain("No update on this machine");
+  expect(container.textContent).not.toContain("Sessions pause");
 });
 
 it("does not attribute unknown activity on an unaffected Host to a Host-only update", async () => {
@@ -176,4 +173,33 @@ it("does not attribute unknown activity on an unaffected Host to a Host-only upd
   expect(container.textContent).not.toContain("Offline PC");
   expect(container.textContent).toContain("Sessions that may be interrupted: 1.");
   expect(container.textContent).not.toContain("Unverified activity may also be interrupted.");
+});
+
+it("counts and names the other computers an app update also updates", async () => {
+  vi.mocked(readUpdateImpact).mockResolvedValue([
+    { id: "local", name: "Work PC", local: true, affected: true, running: 1, desktopRunning: 0 },
+    {
+      id: "remote",
+      name: "Studio Mac",
+      local: false,
+      affected: true,
+      running: 2,
+      desktopRunning: 0,
+    },
+    {
+      id: "offline",
+      name: "Offline PC",
+      local: false,
+      affected: true,
+      running: null,
+      desktopRunning: null,
+    },
+  ]);
+  await act(async () => root.render(createElement(UpdateImpact, { target: "app" })));
+  expect([...container.querySelectorAll("li")].map((row) => row.textContent)).toEqual([
+    "This computer1 running",
+    "Offline PCUpdates when it is back",
+    "Studio Mac2 running",
+  ]);
+  expect(container.textContent).toContain("continue on their own afterwards");
 });

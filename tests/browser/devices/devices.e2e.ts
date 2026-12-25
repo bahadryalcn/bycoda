@@ -121,7 +121,8 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       (window as any).hostToolFixture.deviceCaptureFailure = true;
     });
     await page.getByRole("button", { name: "Capture", exact: true }).click();
-    await expect(page.getByText(/Last frame · Not live/)).toBeVisible();
+    const mark = page.getByRole("img", { name: "Last frame · Not live", exact: true });
+    await expect(mark).toBeVisible();
     await expect(image(page)).toBeVisible();
     await capture(page, `${theme}-${width}-capture-recovery`);
     await page.evaluate(() => {
@@ -151,7 +152,9 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await expectReadableTextError(page);
     await capture(page, `${theme}-${width}-text-validation`);
     await ready(page, `&theme=${theme}&deviceState=busy`);
-    await expect(page.getByText("Device control held by another controller")).toBeVisible();
+    await expect(
+      page.getByRole("img", { name: "Device control held by another controller", exact: true }),
+    ).toBeVisible();
     await expect(control(page)).toBeDisabled();
     await capture(page, `${theme}-${width}-other-controller`);
     expect(await actions(page)).toHaveLength(0);
@@ -165,7 +168,9 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
 test("competing controller and expired control never dispatch input", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 800 });
   await ready(page, "&deviceState=busy");
-  await expect(page.getByText("Device control held by another controller")).toBeVisible();
+  await expect(
+    page.getByRole("img", { name: "Device control held by another controller", exact: true }),
+  ).toBeVisible();
   await expect(control(page)).toBeDisabled();
   await capture(page, "busy-controller");
   expect(await actions(page)).toHaveLength(0);

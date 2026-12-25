@@ -86,6 +86,46 @@ describe("desktop.open opens only types that are not run", () => {
     });
   });
 
+  it.each([
+    [
+      "mailto:a@example.com?subject=Toplantı notu",
+      "mailto:a@example.com?subject=Toplant%C4%B1%20notu",
+    ],
+    ["tel:+90 (555) 123-45-67", "tel:+90(555)123-45-67"],
+    ["FaceTime:person@example.com", "facetime:person@example.com"],
+    ["zoommtg://zoom.us/join?confno=123&pwd=abc", "zoommtg://zoom.us/join?confno=123&pwd=abc"],
+    ["spotify:track:4uLU6hMCjMI75M1A2tKUQC", "spotify:track:4uLU6hMCjMI75M1A2tKUQC"],
+    // A raw quote would end the app's quoted command-line argument on Windows.
+    ['slack://open" --flag \\x', "slack://open%22%20--flag%20%5Cx"],
+  ])("hands the app link %s over as %s", async (target, link) => {
+    await expect(validateOpenTarget(target)).resolves.toEqual({ kind: "app", target: link });
+    await expect(validateMacOpenTarget(target)).resolves.toEqual({ kind: "app", target: link });
+  });
+
+  it.each([
+    "file:///etc/passwd",
+    "javascript:alert(1)",
+    "data:text/html,x",
+    "ms-msdt:/id",
+    "search-ms:query=x",
+    "ms-settings:network",
+    "ms-appinstaller:?source=https://example.com",
+    "shell:startup",
+    "vscode://file/x",
+    "constructor:x",
+    "unknown-app:x",
+    "mailto:a@example.com?attach=/etc/passwd",
+    "mailto:a@example.com?subject=x&%61ttachment=C:/x",
+    "tel:*21*5551234%23",
+    "tel:",
+    "facetime:https://example.com",
+    "zoommtg://evil.example/join?u=zoom.us",
+    "zoommtg://zoom.us.evil.example/join",
+  ])("refuses the link %s", async (target) => {
+    await expect(validateOpenTarget(target)).rejects.toThrow();
+    await expect(validateMacOpenTarget(target)).rejects.toThrow();
+  });
+
   it("opens real folders and documents on disk", async () => {
     const root = await mkdtemp(join(tmpdir(), "bypilot-open-"));
     try {

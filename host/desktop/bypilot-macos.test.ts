@@ -687,7 +687,7 @@ describe("ByPilotMacosWorker", () => {
       expect(file).toBe("/usr/bin/open");
       expect(args[0]).toBe("--");
       if (args[1].includes("fail")) {
-        throw new Error("LSOpenURLsWithRole failed");
+        throw Object.assign(new Error("LSOpenURLsWithRole failed"), { code: 1 });
       }
       return { stdout: "" };
     });
@@ -1296,6 +1296,8 @@ describe("ByPilotMacosWorker extended capabilities", () => {
       }
       if (file === "/usr/bin/osascript" && args[0] === "-l") {
         const payload = parsePayloadFromCall(options);
+        if (payload.op === "brightness")
+          return { stdout: JSON.stringify({ ok: true, brightnessPercent: 55 }) };
         expect(payload).toEqual({ op: "listMonitors" });
         return {
           stdout: JSON.stringify({
@@ -1329,18 +1331,6 @@ describe("ByPilotMacosWorker extended capabilities", () => {
     );
     expect(exec).not.toHaveBeenCalled();
 
-    // set-brightness returns clean unsupported response without shelling out
-    const brightnessRes = await pilot.systemAction({ action: "set-brightness", level: 70 });
-    expect(brightnessRes).toEqual({
-      ok: false,
-      verified: false,
-      delivery: "not_delivered",
-      code: "brightness_unsupported",
-      message:
-        "Programmatic display brightness requires a supported built-in display utility on macOS.",
-    });
-    expect(exec).not.toHaveBeenCalled();
-
     // status
     const statusRes = await pilot.systemAction({ action: "status" });
     expect(statusRes.ok).toBe(true);
@@ -1352,6 +1342,7 @@ describe("ByPilotMacosWorker extended capabilities", () => {
       batteryPercent: 87,
       charging: true,
       monitorsCount: 1,
+      brightnessPercent: 55,
     });
     expect(statusRes.system?.memoryTotalBytes).toBeGreaterThan(0);
     expect(statusRes.system?.memoryUsedPercent).toBeGreaterThanOrEqual(0);

@@ -26,7 +26,7 @@ it("records a finished voice tool log the way the Host http path does", () => {
   recordVoiceToolLog(log, { code: "VOICE_TOOL_INVALID_PARAMS", error: "VoiceToolError" }, false);
   expect(lastVoiceToolFailure("conversation", "tasks.get", "p1")).toBe("VOICE_TOOL_INVALID_PARAMS");
   recordVoiceToolLog({ ...log, outcome: "error" }, { error: "TypeError" }, true);
-  expect(lastVoiceToolFailure("conversation", "tasks.get", "p1")).toBe("VOICE_TOOL_INVALID_PARAMS");
+  expect(lastVoiceToolFailure("conversation", "tasks.get", "p1")).toBe("CONNECTION_LOST");
   recordVoiceToolLog({ ...log, outcome: "response" }, undefined, false);
   expect(lastVoiceToolFailure("conversation", "tasks.get", "p1")).toBeUndefined();
   recordVoiceToolLog({ ...log, action: null }, undefined, false);

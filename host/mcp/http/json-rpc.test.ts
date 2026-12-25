@@ -10,8 +10,9 @@ import {
   type ManagedTool,
 } from "../../conversation/tool-management";
 import { DELEGATION_PARENT_KEY } from "../../../src/shared/model/host-contracts/delegation";
+import { KEYLESS_CALL } from "../hub/call-ledger";
 import { executionPlanSchema } from "../hub/execution-plan";
-import { byfuseTool } from "./byfuse";
+import { bywireTool } from "./bywire";
 import { McpJsonRpc } from "./json-rpc";
 import type { McpAdmission, McpReject } from "./request-gate";
 
@@ -110,7 +111,7 @@ function makeHarness(options?: {
   tools?: ManagedTool[];
   delegateModelCount?: () => Promise<number>;
 }) {
-  const tools = options?.tools ?? makeTools();
+  const all = options?.tools ?? makeTools();
   const identity = vi.fn(async () => ({
     principal:
       options && "principal" in options
@@ -118,12 +119,14 @@ function makeHarness(options?: {
         : { kind: "session", sessionId: "s1", projectId: "p1" },
     ...(options?.grant ? { grant: options.grant } : {}),
   }));
-  const hubCatalog = vi.fn(async () => ({
-    tools,
+  const catalog = {
+    tools: all.filter((tool) => !tool.external),
+    externalTools: all.filter((tool) => tool.external),
     connections: [] as { id: string; name: string; indexed: boolean; toolCount: number }[],
     projectId: "p1",
-    byfuseAllowed: true,
-  }));
+    bywireAllowed: true,
+  };
+  const hubCatalog = vi.fn(async () => catalog);
   const dispatch = vi.fn(
     async (
       _s: unknown,
@@ -181,10 +184,23 @@ function makeHarness(options?: {
       raw: response.body,
     };
   };
-  return { rpc, call, hubCatalog, dispatch };
+  const run = async (name: string, args: Record<string, unknown> = {}) =>
+    (
+      await call({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name, arguments: args },
+      })
+    ).body.result;
+  return { rpc, call, run, catalog, hubCatalog, dispatch };
 }
 
-describe("McpJsonRpc transform offset continuation and session cancellation", () => {
+const childSettings = {
+  [DELEGATION_PARENT_KEY]: JSON.stringify({ parentSessionId: "parent" }),
+};
+
+describe("McpJsonRpc tool routing and session cancellation", () => {
   it("answers initialize without the listing when the MCP inventory is too slow", async () => {
     const h = makeHarness();
     h.hubCatalog.mockImplementation(() => new Promise(() => {}));
@@ -199,7 +215,7 @@ describe("McpJsonRpc transform offset continuation and session cancellation", ()
     }
   });
 
-  it("routes ByFuse to the authorized plan without external discovery", async () => {
+  it("routes ByWire to the authorized plan without external discovery", async () => {
     const h = makeHarness();
     const reads = { orders: { server: "demo", tool: "look", path: "items" } };
     const run = (args: object) =>
@@ -207,7 +223,7 @@ describe("McpJsonRpc transform offset continuation and session cancellation", ()
         jsonrpc: "2.0",
         id: 1,
         method: "tools/call",
-        params: { name: "byfuse", arguments: args },
+        params: { name: "bywire", arguments: args },
       });
     await run({ reads, groupBy: "kind" });
     expect(h.hubCatalog).toHaveBeenCalledWith(expect.anything(), undefined, false);
@@ -234,7 +250,7 @@ describe("McpJsonRpc transform offset continuation and session cancellation", ()
       }),
       true,
       expect.anything(),
-      "byfuse",
+      "bywire",
     );
     for (const args of [
       {
@@ -257,76 +273,99 @@ describe("McpJsonRpc transform offset continuation and session cancellation", ()
     });
   });
 
-  it("keeps live tools/list clean of dynamic Reads bloat and marks byfuseRead on connection describe only when permitted", async () => {
+  it("offers bywire to every caller that may use MCP servers", async () => {
+    const list = async (h: ReturnType<typeof makeHarness>) =>
+      (await h.call({ jsonrpc: "2.0", id: 1, method: "tools/list" })).body.result.tools;
     const parent = makeHarness();
-    parent.hubCatalog.mockResolvedValue({
-      tools: makeTools(),
-      connections: [{ id: "external:demo", name: "demo", indexed: true, toolCount: 2 }],
-      projectId: "p1",
-      byfuseAllowed: true,
-    });
-    const listed = await parent.call({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    const offered = [...hubCoreTools(), bywireTool];
+    expect(await list(parent)).toEqual(offered);
     expect(parent.hubCatalog).toHaveBeenCalledWith(expect.any(Map), undefined, false);
-    expect(listed.body.result.tools).toEqual([...hubCoreTools(), byfuseTool]);
+    expect(await list(makeHarness({ modelSettings: childSettings }))).toEqual(offered);
+    const grant = { id: "g1", projectId: "p1", scopes: { hub: ["read"] } };
+    expect(await list(makeHarness({ principal: undefined, grant }))).toEqual(offered);
 
-    const indexed = await parent.call({
-      jsonrpc: "2.0",
-      id: 2,
-      method: "tools/call",
-      params: { name: HUB_DESCRIBE, arguments: { ids: ["external:demo"] } },
-    });
-    const externalTools = indexed.body.result.structuredContent.data.tools as Array<{
-      id: string;
-      byfuseRead?: string;
-    }>;
-    expect(externalTools.find((tool) => tool.id === "external:demo:look")?.byfuseRead).toBe(
-      "demo/look",
+    const restricted = makeHarness();
+    restricted.catalog.bywireAllowed = false;
+    expect(await list(restricted)).toEqual(hubCoreTools());
+    expect((await restricted.run("bywire", { call: "demo/look" })).content[0].text).toContain(
+      "unavailable in this session",
     );
-    expect(externalTools.find((tool) => tool.id === "external:demo:save")).not.toHaveProperty(
-      "byfuseRead",
-    );
-
-    const noCachedReads = makeHarness({
-      tools: makeTools().filter((tool) => tool.id !== "external:demo:look"),
-    });
-    const plainList = await noCachedReads.call({ jsonrpc: "2.0", id: 3, method: "tools/list" });
-    expect(plainList.body.result.tools).toEqual([...hubCoreTools(), byfuseTool]);
-
-    const crewRestricted = makeHarness();
-    crewRestricted.hubCatalog.mockResolvedValue({
-      tools: makeTools(),
-      connections: [{ id: "external:demo", name: "demo", indexed: true, toolCount: 2 }],
-      projectId: "p1",
-      byfuseAllowed: false,
-    });
-    expect(
-      (await crewRestricted.call({ jsonrpc: "2.0", id: 4, method: "tools/list" })).body.result
-        .tools,
-    ).toEqual(hubCoreTools());
-    const restrictedDescribe = await crewRestricted.call({
-      jsonrpc: "2.0",
-      id: 5,
-      method: "tools/call",
-      params: { name: HUB_DESCRIBE, arguments: { ids: ["external:demo"] } },
-    });
-    expect(restrictedDescribe.raw).not.toContain("byfuseRead");
+    expect(restricted.dispatch).not.toHaveBeenCalled();
   });
 
-  it("requires an outer requestId for external writes and leaves read IDs optional", async () => {
+  it("answers an MCP server's ID in a bycoda tool with the bywire call that works", async () => {
     const h = makeHarness();
-    const run = (id: string, requestId?: string) =>
-      h.call({
-        jsonrpc: "2.0",
-        id: 12,
-        method: "tools/call",
-        params: { name: HUB_CALL, arguments: { id, input: { requestId: "domain-id" }, requestId } },
-      });
-    const missing = await run("external:demo:save");
-    expect(missing.body.result.content[0].text).toContain("requestId");
+    const text = async (name: string, args: Record<string, unknown>) => {
+      const result = await h.run(name, args);
+      expect(result.isError).toBe(true);
+      return result.content[0].text as string;
+    };
+    expect(await text(HUB_DESCRIBE, { ids: ["external:demo"] })).toContain(
+      'bywire({"describe":"demo"})',
+    );
+    expect(await text(HUB_DESCRIBE, { id: "external:demo:look" })).toContain(
+      'bywire({"describe":"demo/look"})',
+    );
+    expect(await text(HUB_CALL, { id: "external:demo:save", input: { a: 1 } })).toContain(
+      'bywire({"call":"demo/save","arguments":{}})',
+    );
+    expect(await text(HUB_SEARCH, { group: "external", query: "look" })).toContain("bywire(");
+    expect(h.hubCatalog).not.toHaveBeenCalled();
     expect(h.dispatch).not.toHaveBeenCalled();
-    await run("external:demo:save", "save-1");
-    await run("external:demo:look");
+  });
+
+  it("points a general search to the MCP tools and servers that fit it", async () => {
+    const h = makeHarness();
+    h.catalog.connections = [
+      { id: "external:demo", name: "demo", indexed: true, toolCount: 2 },
+      { id: "external:stripe", name: "stripe", indexed: false, toolCount: 0 },
+    ];
+    const search = async (args: Record<string, unknown>) =>
+      (await h.run(HUB_SEARCH, args)).structuredContent.data;
+    const found = await search({ query: "look" });
+    expect(found.bywire).toEqual({ call: ["demo/look"] });
+    expect(JSON.stringify(found)).not.toContain("external:");
+    expect((await search({ query: "stripe invoices" })).bywire).toEqual({ describe: ["stripe"] });
+    expect((await search({})).bywire).toEqual({ describe: ["demo", "stripe"] });
+    // A request inside bycoda's own catalog reads no MCP inventory.
+    h.hubCatalog.mockClear();
+    for (const args of [{ query: "conversation:mcp.execute" }, { group: "conversation" }])
+      expect(await search(args)).not.toHaveProperty("bywire");
+    for (const call of h.hubCatalog.mock.calls)
+      expect(call).toEqual([expect.any(Map), undefined, false]);
+
+    h.catalog.bywireAllowed = false;
+    expect(await search({ query: "look" })).not.toHaveProperty("bywire");
+  });
+
+  it("runs a child's reads and queries and keeps built-in connections with the parent", async () => {
+    const h = makeHarness({ modelSettings: childSettings });
+    expect((await h.run("bywire", { call: "demo/look" })).isError).not.toBe(true);
+    await h.run("bywire", { call: "demo/look", groupBy: "kind" });
+    expect(h.dispatch.mock.calls.map((call) => (call[5] as ManagedTool).id)).toEqual([
+      "external:demo:look",
+      "conversation:mcp.execute",
+    ]);
+    const managed = await h.run("bywire", { call: "bycoda:github/list" });
+    expect(managed.content[0].text).toContain("require a parent project session");
     expect(h.dispatch).toHaveBeenCalledTimes(2);
+  });
+
+  it("marks a write without a requestId for the repeat guard and leaves reads alone", async () => {
+    const h = makeHarness();
+    const sent = async (args: Record<string, unknown>) => {
+      await h.run("bywire", args);
+      return h.dispatch.mock.calls.at(-1)?.[6];
+    };
+    expect(await sent({ call: "demo/save", arguments: { requestId: "domain-id" } })).toEqual({
+      id: "external:demo:save",
+      input: { requestId: "domain-id" },
+      requestId: expect.stringContaining(KEYLESS_CALL),
+    });
+    expect(await sent({ call: "demo/save", requestId: "save-1" })).toMatchObject({
+      requestId: "save-1",
+    });
+    expect(await sent({ call: "demo/look" })).not.toHaveProperty("requestId");
   });
 
   it("requires a model only for multi-model delegation without changing the shared catalog", async () => {
@@ -417,7 +456,7 @@ describe("McpJsonRpc transform offset continuation and session cancellation", ()
     // Delegated child sessions cannot call managed integrations and must not receive those hints.
     const child = makeHarness({
       tools: planTools,
-      modelSettings: { [DELEGATION_PARENT_KEY]: JSON.stringify({ parentSessionId: "parent" }) },
+      modelSettings: childSettings,
     });
     const childSearch = await child.call({
       jsonrpc: "2.0",
@@ -479,8 +518,6 @@ describe("McpJsonRpc transform offset continuation and session cancellation", ()
     expect((await describe({ id: "connection:demo" })).isError).toBe(true);
     expect((await describe({ id, ids: [id] })).isError).toBe(true);
     expect(h.hubCatalog).toHaveBeenCalledWith(expect.any(Map), undefined, false);
-    await describe({ ids: [id, "external:demo:look"] });
-    expect(h.hubCatalog).toHaveBeenLastCalledWith(expect.any(Map), undefined, true);
     expect(h.dispatch).not.toHaveBeenCalled();
   });
 
@@ -543,9 +580,6 @@ describe("McpJsonRpc transform offset continuation and session cancellation", ()
       { names: [id], ids: [id] },
       { id, names: [id] },
       { id, ids: [id] },
-      { names: ["external:private-value"] },
-      { names: [id, "external:private-value:tool"] },
-      { id: "external:private-value" },
       { names: ["private-value"] },
     ]) {
       const result = await h.call({
@@ -560,113 +594,6 @@ describe("McpJsonRpc transform offset continuation and session cancellation", ()
     }
     expect(h.hubCatalog).not.toHaveBeenCalled();
     expect(h.dispatch).not.toHaveBeenCalled();
-  });
-
-  it("rejects transform offset continuation missing requestId with a clear error before dispatch", async () => {
-    const h = makeHarness();
-    const res = await h.call({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: {
-        name: HUB_CALL,
-        arguments: {
-          id: "external:demo:look",
-          input: {},
-          transform: "rows => rows",
-          offset: 20,
-        },
-      },
-    });
-    expect(res.status).toBe(200);
-    expect(res.body.result?.isError).toBe(true);
-    const text = String(res.body.result?.content?.[0]?.text ?? "");
-    expect(text).toMatch(/offset/i);
-    expect(text).toContain("requestId");
-    expect(h.hubCatalog).not.toHaveBeenCalled();
-    expect(h.dispatch).not.toHaveBeenCalled();
-
-    const emptyId = await h.call({
-      jsonrpc: "2.0",
-      id: 11,
-      method: "tools/call",
-      params: {
-        name: HUB_CALL,
-        arguments: {
-          id: "external:demo:look",
-          input: {},
-          transform: "rows => rows",
-          offset: 20,
-          requestId: "",
-        },
-      },
-    });
-    expect(emptyId.status).toBe(200);
-    expect(emptyId.body.result?.isError).toBe(true);
-    expect(String(emptyId.body.result?.content?.[0]?.text ?? "")).toContain("requestId");
-    expect(h.hubCatalog).not.toHaveBeenCalled();
-    expect(h.dispatch).not.toHaveBeenCalled();
-  });
-
-  it("dispatches transform offset continuation with cachedOnly and the caller requestId", async () => {
-    const h = makeHarness();
-    const res = await h.call({
-      jsonrpc: "2.0",
-      id: 2,
-      method: "tools/call",
-      params: {
-        name: HUB_CALL,
-        arguments: {
-          id: "external:demo:look",
-          input: { limit: 50 },
-          transform: "rows => rows",
-          offset: 20,
-          requestId: "prev-read-1",
-        },
-      },
-    });
-    expect(res.status).toBe(200);
-    expect(res.body.result?.isError).not.toBe(true);
-    expect(h.dispatch).toHaveBeenCalledTimes(1);
-    const dispatchedCall = h.dispatch.mock.calls[0]?.[6] as {
-      id: string;
-      input: {
-        sources: Array<{ requestId: string }>;
-        offset?: number;
-        cachedOnly?: boolean;
-      };
-    };
-    expect(dispatchedCall.id).toBe("conversation:mcp.execute");
-    expect(dispatchedCall.input.cachedOnly).toBe(true);
-    expect(dispatchedCall.input.offset).toBe(20);
-    expect(dispatchedCall.input.sources[0]?.requestId).toBe("prev-read-1");
-  });
-
-  it("keeps initial transform with offset 0 non-cachedOnly even without requestId", async () => {
-    const h = makeHarness();
-    const res = await h.call({
-      jsonrpc: "2.0",
-      id: 3,
-      method: "tools/call",
-      params: {
-        name: HUB_CALL,
-        arguments: {
-          id: "external:demo:look",
-          input: {},
-          transform: "rows => rows",
-          offset: 0,
-        },
-      },
-    });
-    expect(res.status).toBe(200);
-    expect(res.body.result?.isError).not.toBe(true);
-    expect(h.dispatch).toHaveBeenCalledTimes(1);
-    const dispatchedCall = h.dispatch.mock.calls[0]?.[6] as {
-      input: { sources: Array<{ requestId: string }>; offset?: number; cachedOnly?: boolean };
-    };
-    expect(dispatchedCall.input.cachedOnly).toBe(false);
-    expect(dispatchedCall.input.offset).toBe(0);
-    expect(dispatchedCall.input.sources[0]?.requestId).toBeTruthy();
   });
 
   it("treats trimmed Mcp-Session-Id values consistently and blank headers as headerless", async () => {
@@ -691,8 +618,8 @@ describe("McpJsonRpc transform offset continuation and session cancellation", ()
       id: "req-1",
       method: "tools/call",
       params: {
-        name: HUB_CALL,
-        arguments: { id: "external:demo:look", input: {} },
+        name: "bywire",
+        arguments: { call: "demo/look" },
       },
     };
     const cancelBody = {

@@ -17,6 +17,7 @@ import {
   validateConversationTool,
   validateSessionConversationTool,
 } from "./conversation-tools";
+import { BYWIRE } from "../../src/shared/model/bycoda-tool-guidance";
 import { HUB_CALL } from "./tool-management";
 
 const principal = { kind: "session" as const, projectId: "p", sessionId: "s", provider: "codex" };
@@ -619,6 +620,12 @@ describe("Conversation Tools boundary", () => {
         return;
       }
       let result;
+      if (value.params.name === BYWIRE) {
+        const text = JSON.stringify({ query: value.params.arguments });
+        result = { content: [{ type: "text", text }] };
+        response.end(JSON.stringify({ jsonrpc: "2.0", id: value.id, result }));
+        return;
+      }
       try {
         expect(value).toMatchObject({
           method: "tools/call",
@@ -698,6 +705,10 @@ describe("Conversation Tools boundary", () => {
       );
       expect(denied.code).toBe(1);
       expect(JSON.parse(denied.stdout).error).toContain("protected");
+      // Agents without MCP support reach MCP servers only through this command.
+      const query = { call: "store/list", arguments: { page: 1 } };
+      const queried = await run(["conversation", BYWIRE, "--input", "-"], JSON.stringify(query));
+      expect(JSON.parse(queried.stdout)).toEqual({ ok: true, result: { query } });
       expect(handled).toEqual(Array(2).fill({ action: "tasks.get", input: { taskId: "task" } }));
     } finally {
       server.closeAllConnections();

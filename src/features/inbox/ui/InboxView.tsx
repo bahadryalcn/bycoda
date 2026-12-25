@@ -25,11 +25,14 @@ import { FilterTrigger } from "../../../shared/ui/FilterTrigger";
 import { Button } from "../../../shared/ui/Button";
 import "./InboxView.css";
 import { ButtonGroup } from "../../../shared/ui/ButtonGroup";
-import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { FailureState } from "../../../shared/ui/FailureState";
 import { PaneHeader } from "../../../shared/ui/PaneHeader";
-import { InboxGithubListControls, type InboxListLayout } from "./InboxGithubListControls";
+import {
+  InboxGithubKindRow,
+  InboxListViewMenu,
+  type InboxListLayout,
+} from "./InboxGithubListControls";
 import { Sash } from "../../../shared/ui/Sash";
 import { useQueryVisible } from "../../../shared/hooks/useQueryVisible";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
@@ -46,7 +49,6 @@ import { useLinkedTarget, useLinkedTargetItem } from "../hooks/useLinkedTarget";
 import { visibleInboxItems } from "../model/inboxVisibleItems";
 import { shouldHandleGlobalEscape } from "../../../shared/ui/overlay";
 import {
-  ChevronsUpDown,
   ChevronLeft,
   CheckCheck,
   Inbox,
@@ -348,8 +350,6 @@ export function InboxView({
       ? { ...saved, hiddenKinds: saved.hiddenKinds.filter((kind) => kind !== "pr") }
       : saved;
   });
-  const sortButtonRef = useRef<HTMLButtonElement>(null);
-  const [sortMenuOpen, setSortMenuOpen] = useState(false);
   const [prSort, setPrSort] = useRetainedState(`${viewStateKey}:pr-sort`, "updated");
   const codeScopes = useCodeHostScopes(source, refresh);
   const [connectMenuOpen, setConnectMenuOpen] = useState(false);
@@ -819,6 +819,7 @@ export function InboxView({
                   id: "issues",
                   label: t("Issues"),
                   count: scopedItems.filter((item) => item.kind === "issue").length,
+                  selected: githubKind === "issue" && quick !== "unread",
                   open: () => changeKind("issue"),
                 },
               ]
@@ -827,6 +828,7 @@ export function InboxView({
             id: "pulls",
             label: t("Pull requests"),
             count: scopedItems.filter((item) => item.kind === "pr").length,
+            selected: githubKind !== "issue" && quick !== "unread",
             open: () => (githubKind ? changeKind("pr") : changeQuick("all")),
           },
           ...(unreadReady
@@ -835,6 +837,7 @@ export function InboxView({
                   id: "unread",
                   label: t("Unread"),
                   count: groups.unread.length,
+                  selected: quick === "unread",
                   open: () => changeQuick("unread"),
                 },
               ]
@@ -1001,19 +1004,10 @@ export function InboxView({
         "inbox-list-panel relative flex h-full min-h-0 shrink-0 flex-col py-2",
       )}
     >
-      {sourceRow(listReady ? scopedItems.length : undefined)}
-      {sourceAvailable && source === "github" ? (
-        <InboxGithubListControls
-          kind={githubKind}
-          layout={listLayout}
-          onLayoutChange={setListLayout}
-          splitView={splitView}
-          onSplitViewChange={(value) => {
-            setSplitView(value);
-            setDetailOpen(false);
-          }}
-          onKindChange={changeKind}
-        />
+      {/* Issues and pull requests are counted apart above; their sum would match neither list. */}
+      {sourceRow(listReady && !githubKind ? scopedItems.length : undefined)}
+      {sourceAvailable && githubKind ? (
+        <InboxGithubKindRow kind={githubKind} onKindChange={changeKind} actions={toolbarActions} />
       ) : null}
       {sourceAvailable && isGithubSource ? (
         <InboxTriageTabs
@@ -1034,9 +1028,7 @@ export function InboxView({
                   value={searchInput}
                   onChange={(event) => setSearchInput(event.target.value)}
                   placeholder={
-                    githubKind === "pr" || pullRequestsOnly
-                      ? t("Filter loaded items")
-                      : t("Filter issues")
+                    githubKind === "pr" || pullRequestsOnly ? t("Filter") : t("Filter issues")
                   }
                   aria-label={t("Filter loaded items")}
                   spellCheck={false}
@@ -1044,53 +1036,28 @@ export function InboxView({
                 />
               </SearchInputGroup>
               {pullRequestsOnly || githubKind ? (
-                <>
-                  <Button
-                    iconOnly
-                    ref={sortButtonRef}
-                    label={githubKind === "issue" ? t("Sort") : t("Sort pull requests")}
-                    variant="ghost"
-                    type="button"
-                    aria-haspopup="menu"
-                    aria-expanded={sortMenuOpen}
-                    onClick={() => setSortMenuOpen((open) => !open)}
-                  >
-                    <ChevronsUpDown className="icon-sm" strokeWidth={1.5} />
-                  </Button>
-                  {sortMenuOpen ? (
-                    <DropdownMenu
-                      anchor={sortButtonRef}
-                      label={githubKind === "issue" ? t("Sort") : t("Sort pull requests")}
-                      returnFocusRef={sortButtonRef}
-                      onClose={() => setSortMenuOpen(false)}
-                      items={[
-                        {
-                          kind: "item",
-                          id: "updated",
-                          label: t("Recently updated"),
-                          checked: prSort !== "title",
-                          selectionRole: "radio",
-                        },
-                        {
-                          kind: "item",
-                          id: "title",
-                          label: t("Title"),
-                          checked: prSort === "title",
-                          selectionRole: "radio",
-                        },
-                      ]}
-                      onPick={(id) => {
-                        setPrSort(id);
-                        setSortMenuOpen(false);
-                      }}
-                    />
-                  ) : null}
-                </>
+                <InboxListViewMenu
+                  sort={prSort}
+                  onSortChange={setPrSort}
+                  github={
+                    source === "github"
+                      ? {
+                          layout: listLayout,
+                          onLayoutChange: setListLayout,
+                          splitView,
+                          onSplitViewChange: (value) => {
+                            setSplitView(value);
+                            setDetailOpen(false);
+                          },
+                        }
+                      : undefined
+                  }
+                />
               ) : null}
               {filterTrigger}
             </div>
           ) : null}
-          {toolbarActions}
+          {githubKind && sourceAvailable ? null : toolbarActions}
         </div>
       )}
       {readStatusError ? (

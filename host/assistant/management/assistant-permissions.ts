@@ -30,6 +30,10 @@ export function assistantCriticalApprovalRequired(
     operation.action === "workspace.sessions.create" && operation.input?.submit === true
       ? "workspace.sessions.submit"
       : operation.action;
+  // web.read asks only for an address the owner did not give, so standing consent never answers it.
+  if (action === "web.read") return true;
+  if (typeof action === "string" && /^(mail|calendar|home)\./.test(action))
+    return !roomOperationReadOnly({ family: "conversation", action });
   const exclusions = assistantCriticalExclusions(profile);
   // Work that starts spending (now, or any plan) asks under spend, as native review does; a later
   // or repeating task does not, like `tasks.create`. A missing draft asks.
@@ -107,6 +111,11 @@ export function assistantCriticalApprovalRequired(
   return exclusion !== undefined && exclusions.includes(exclusion);
 }
 
+/** One mail, calendar, home or web call, including the time the owner takes to approve it. */
+export const ASSISTANT_SERVICE_LIMIT_MS = 240_000;
+/** The owner's time to answer about an address, before the call itself starts. */
+export const ADDRESS_REVIEW_LIMIT_MS = 115_000;
+
 /** Restriction only. Existing visibility, owner approval and execution gates still apply. */
 export function assistantProjectMutationAllowed(
   profile: Policy,
@@ -158,6 +167,7 @@ export function assistantRoomMutationAllowed(profile: Policy, call: RoomManageme
   if (!assistantProjectMutationAllowed(profile, call.projectId ? [call.projectId] : []))
     return false;
   if (profile.permissionLevel !== "projects") return true;
+  if (/^(mail|calendar|home)\./.test(call.action) || call.action === "tools.repair") return false;
   // Creating a note is project-scoped work. The notebook is Host-global and keyed by id, so
   // updating or deleting an existing note stays an owner decision.
   if (

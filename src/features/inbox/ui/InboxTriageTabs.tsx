@@ -19,6 +19,7 @@ export function InboxTriageTabs({
       value={value}
       onValueChange={onChange}
       scroll="auto"
+      className="mx-2"
       items={[
         { value: "all", label: t("All"), count: groups.all.length },
         {

@@ -947,7 +947,7 @@ function McpConnections({
                         <span className={styles.rowActions}>
                           {trailingText &&
                             (!toggle ||
-                              status === "off" ||
+                              (status === "off" && (signIn || (signingIn && hub.cancelSignIn))) ||
                               status === "failed" ||
                               status === "expired") && (
                               <Text as="span" size="caption" tone="secondary">

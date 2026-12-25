@@ -253,18 +253,29 @@ pub(super) fn call(
         check()?;
         let approved = match standing {
             Some(approved) => approved,
-            None => crate::control::owner_approval::ask_conversation_detailed(
-                app,
-                request,
-                crate::control::owner_approval::Prompt {
-                    title: "bycoda — Application operation approval",
-                    message: &(message),
-                    confirm: "Approve this exact operation",
-                    cancel: "Cancel",
-                },
-                details,
-                || taken.check(),
-            )?,
+            None => {
+                // Stop, a closed voice session or a cancelled request ends the wait on the Host.
+                // Ask it about once a second, so the dialog closes with it.
+                let last_check = std::cell::Cell::new(std::time::Instant::now());
+                crate::control::owner_approval::ask_conversation_detailed(
+                    app,
+                    request,
+                    crate::control::owner_approval::Prompt {
+                        title: "bycoda — Application operation approval",
+                        message: &(message),
+                        confirm: "Approve this exact operation",
+                        cancel: "Cancel",
+                    },
+                    details,
+                    || {
+                        if last_check.get().elapsed() >= std::time::Duration::from_secs(1) {
+                            check()?;
+                            last_check.set(std::time::Instant::now());
+                        }
+                        taken.check()
+                    },
+                )?
+            }
         };
         check()?;
         let current_standing = crate::assistant_standing_consent::decision(app, request, issuer)?;

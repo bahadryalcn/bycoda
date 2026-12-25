@@ -28,19 +28,14 @@ import {
   type DefaultsTarget,
   type ProviderDefaultsChange,
 } from "../model/providerDefaultsDraft";
-import {
-  effectiveDefaultProvider,
-  ownTargetAccount,
-  withDefaultProvider,
-} from "../model/defaultChoice";
+import { effectiveDefaultProvider, ownTargetAccount } from "../model/defaultChoice";
 import { globalModelFor, storedProjectModel } from "../model/providerDefaultsSave";
 import * as defaultsScope from "./providerDefaultsScope";
 import { ProviderDefaultsForm } from "./ProviderDefaultsForm";
+import { MemberHelpersRow } from "./MemberHelpersRow";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { StatusDot } from "../../../shared/ui/StatusDot";
 import { Text } from "../../../shared/ui/Text";
-import { Badge } from "../../../shared/ui/Badge";
-import { Button } from "../../../shared/ui/Button";
 import { Row } from "../../../shared/ui/settings";
 import type { ModelRoutingDelegation } from "../../../shared/model/host-contracts/model-routing";
 import {
@@ -225,19 +220,6 @@ export function ProviderDefaultsPanel({
           onChange={(value) => providerControl.onChange(value as HarnessId)}
         />
       </div>
-      {/* Ties these settings to the card above: the provider new chats start with is marked,
-          any other one offers to become it. */}
-      {section === "delegation" ? null : isDefault ? (
-        <Badge size="xs">{t("Default")}</Badge>
-      ) : (
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => onDraftChange(withDefaultProvider(draft, targets ?? [target], harness))}
-        >
-          {t("Make default")}
-        </Button>
-      )}
       {target.kind === "global" ? (
         <defaultsScope.AccountDefaultsScope
           harness={harness}
@@ -277,6 +259,7 @@ export function ProviderDefaultsPanel({
           )
         }
         helpers={helpers}
+        helperNote={several || accountId ? null : <MemberHelpersRow target={target} />}
         choiceAbove={choiceAbove}
         selectedModel={selectedModel}
         inheritedDefaults={inherited}

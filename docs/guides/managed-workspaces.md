@@ -151,7 +151,7 @@ Expand **Details** for the exact folder, branch, workspace ID and owner. Review 
 directory actions keep their existing ownership checks. **Workspace policy** holds
 creation defaults, pinning, retention and storage limits; expand only the settings
 you need. The storage summary stays visible even when policy settings are closed.
-**Refresh storage** rereads usage without discarding unsaved policy changes.
+Refreshing worktrees rereads storage usage without discarding unsaved policy changes.
 
 New managed directories require known usage within the directory budget and enough
 free disk space. **Unknown** is not zero: an unreadable folder or an unrecognized

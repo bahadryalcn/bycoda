@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { EDGE_SCENES } from "../../model/themeRanges";
 import { createCodeShadowScene } from "./codeShadow";
 import { createEdgeScene } from "./edgeScenes";
+import { createMaskScene } from "./mask";
 import { createNeuralTreeScene } from "./neuralTree";
 import { createSilhouetteScene } from "./silhouette";
 import { createStillnessScene } from "./stillness";
@@ -36,6 +37,7 @@ const scenes = [
   ["silhouette", createSilhouetteScene],
   ["code shadow", createCodeShadowScene],
   ["stillness", createStillnessScene],
+  ["mask", createMaskScene],
   ["neural tree", createNeuralTreeScene],
   ["thought weaver", createThoughtWeaverScene],
   ...EDGE_SCENES.map(
@@ -62,7 +64,7 @@ describe.each(scenes)("%s conversation response", (name, createScene) => {
     scene.draw(first.context, 0.12, 0.1, { presence: 1 });
     scene.draw(later.context, 0.42, 0.1, { presence: 1 });
     // These figures hold still on purpose: only light and dot size travel.
-    const still = name === "silhouette" || name === "stillness";
+    const still = ["silhouette", "stillness", "mask"].includes(name);
     const moving = ["fillText", "arc", "moveTo", "lineTo", "bezierCurveTo"];
     if (still) moving.push("globalAlpha", "fillRect");
     const geometry = (calls: unknown[][]) =>
@@ -84,11 +86,11 @@ describe.each(scenes)("%s conversation response", (name, createScene) => {
 });
 
 describe.each([
-  // Half width, top and bottom of a zone well inside the body in a 1280 x 800 pane.
-  ["silhouette", createSilhouetteScene, [100, 170, 780]],
-  ["code shadow", createCodeShadowScene, [50, 130, 780]],
-  ["stillness", createStillnessScene, [28, 165, 650]],
-] as const)("%s figure", (_name, createScene, [halfWidth, top, bottom]) => {
+  ["silhouette", createSilhouetteScene],
+  ["code shadow", createCodeShadowScene],
+  ["stillness", createStillnessScene],
+  ["mask", createMaskScene],
+] as const)("%s figure", (_name, createScene) => {
   /** Total opacity of everything painted, whatever kind of mark the scene uses. */
   const ink = (calls: unknown[][]) => {
     let alpha = 1;
@@ -124,8 +126,16 @@ describe.each([
     expect(ink(faint.calls)).toBeGreaterThan(0);
     expect(ink(faint.calls)).toBeLessThan(ink(full.calls) * 0.6);
   });
+});
 
-  it("keeps the figure featureless: marks surround the body and never fill it", () => {
+it.each([
+  // Half width, top and bottom of a zone well inside the body in a 1280 x 800 pane.
+  ["silhouette", createSilhouetteScene, [100, 170, 780]],
+  ["code shadow", createCodeShadowScene, [50, 130, 780]],
+  ["stillness", createStillnessScene, [28, 165, 650]],
+] as const)(
+  "keeps the %s featureless: marks surround the body and never fill it",
+  (_name, createScene, [halfWidth, top, bottom]) => {
     const scene = createScene(palette);
     scene.resize(1280, 800);
     for (const time of [0, 3, 11]) {
@@ -141,5 +151,32 @@ describe.each([
       expect(marks.filter((m) => within(m, 0, 400)).length).toBeGreaterThan(10);
       expect(marks.filter((m) => within(m, 880, 1280)).length).toBeGreaterThan(10);
     }
+  },
+);
+
+it("lights the mask from alternating sides without moving a dot", () => {
+  const scene = createMaskScene(palette);
+  scene.resize(1280, 800);
+  const at = (time: number) => {
+    const { context, calls } = recordingContext();
+    scene.draw(context, time, 0.1, { presence: 1 });
+    return calls
+      .filter(([name]) => name === "fillRect")
+      .map(([, x, y, size]) => {
+        const side = size as number;
+        return { x: (x as number) + side / 2, y: (y as number) + side / 2, side };
+      });
+  };
+  const [left, right] = [at(0), at(9)];
+  expect(right).toHaveLength(left.length);
+  right.forEach((dot, i) => {
+    expect(dot.x).toBeCloseTo(left[i]!.x);
+    expect(dot.y).toBeCloseTo(left[i]!.y);
   });
+  const cheek = (dots: typeof left, sign: number) =>
+    dots
+      .filter(({ x, y }) => Math.abs(x - 640 - sign * 100) < 40 && y > 400 && y < 460)
+      .reduce((sum, { side }) => sum + side, 0);
+  expect(cheek(left, -1)).toBeGreaterThan(cheek(left, 1) * 1.2);
+  expect(cheek(right, 1)).toBeGreaterThan(cheek(right, -1) * 1.2);
 });

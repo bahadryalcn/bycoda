@@ -864,6 +864,17 @@ ACP turn or stream step, reset at the next turn, and test a partial final update
   decisions about repeating failed actions to the user. Use fake timers in tests
   that assert the manual-capture state before the next live refresh.
 
+### Live views treated silence and new input as a lost picture
+
+- **What happened:** The Devices panel restarted its video when no picture followed
+  an input within 500 ms, although an unchanged screen sends none. It then showed
+  **Last frame** over still captures that took up to six seconds. The Browser panel
+  dropped frames whose `navigationId` was older than the latest input, and the Host
+  read frames that it could not send, so a page could stay on an old picture.
+- **Rule:** Ask the source whether it has a newer picture before restarting a quiet
+  stream. Match live frames by document, not by input state. Never advance past a
+  frame that was not shown or sent.
+
 ### A Host update left an open conversation on a project alias
 
 - **What happened:** The local index listed the same conversation from two

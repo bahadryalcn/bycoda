@@ -1,0 +1,294 @@
+{
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "codeMode": "0.5.9",
+  "rounds": 3,
+  "initial": {
+    "scores": [
+      {
+        "task": "simple",
+        "mode": "raw",
+        "correct": 3,
+        "ms": 2204,
+        "output": 70,
+        "input": 7150,
+        "bytes": 147,
+        "schema": 232,
+        "calls": 1,
+        "reads": 1,
+        "errors": 0
+      },
+      {
+        "task": "simple",
+        "mode": "cf",
+        "correct": 3,
+        "ms": 3668,
+        "output": 333,
+        "input": 7911,
+        "bytes": 69,
+        "schema": 946,
+        "calls": 1,
+        "reads": 1,
+        "errors": 0
+      },
+      {
+        "task": "simple",
+        "mode": "bywire",
+        "correct": 3,
+        "ms": 6705,
+        "output": 626,
+        "input": 13508,
+        "bytes": 436,
+        "schema": 1694,
+        "calls": 2,
+        "reads": 2,
+        "errors": 1
+      },
+      {
+        "task": "medium",
+        "mode": "raw",
+        "correct": 3,
+        "ms": 16239,
+        "output": 1441,
+        "input": 44107,
+        "bytes": 14127,
+        "schema": 221,
+        "calls": 4,
+        "reads": 4,
+        "errors": 0
+      },
+      {
+        "task": "medium",
+        "mode": "cf",
+        "correct": 3,
+        "ms": 3487,
+        "output": 280,
+        "input": 7850,
+        "bytes": 64,
+        "schema": 930,
+        "calls": 1,
+        "reads": 4,
+        "errors": 0
+      },
+      {
+        "task": "medium",
+        "mode": "bywire",
+        "correct": 3,
+        "ms": 2720,
+        "output": 150,
+        "input": 8436,
+        "bytes": 146,
+        "schema": 1694,
+        "calls": 1,
+        "reads": 4,
+        "errors": 0
+      },
+      {
+        "task": "complex",
+        "mode": "raw",
+        "correct": 3,
+        "ms": 5330,
+        "output": 581,
+        "input": 10617,
+        "bytes": 6521,
+        "schema": 491,
+        "calls": 2,
+        "reads": 2,
+        "errors": 0
+      },
+      {
+        "task": "complex",
+        "mode": "cf",
+        "correct": 3,
+        "ms": 4611,
+        "output": 582,
+        "input": 8721,
+        "bytes": 178,
+        "schema": 1242,
+        "calls": 1,
+        "reads": 2,
+        "errors": 0
+      },
+      {
+        "task": "complex",
+        "mode": "bywire",
+        "correct": 3,
+        "ms": 4608,
+        "output": 384,
+        "input": 8829,
+        "bytes": 204,
+        "schema": 1694,
+        "calls": 1,
+        "reads": 2,
+        "errors": 0
+      }
+    ],
+    "gates": [
+      {
+        "task": "simple",
+        "pass": false,
+        "pairedWins": 0,
+        "wallPct": 82.8,
+        "outputPct": 88
+      },
+      {
+        "task": "medium",
+        "pass": true,
+        "pairedWins": 3,
+        "wallPct": -22,
+        "outputPct": -46.4
+      },
+      {
+        "task": "complex",
+        "pass": true,
+        "pairedWins": 1,
+        "wallPct": -0.1,
+        "outputPct": -34
+      }
+    ]
+  },
+  "revised": {
+    "scores": [
+      {
+        "task": "simple",
+        "mode": "raw",
+        "correct": 3,
+        "ms": 2438,
+        "output": 72,
+        "input": 7150,
+        "bytes": 147,
+        "schema": 232,
+        "calls": 1,
+        "reads": 1,
+        "errors": 0
+      },
+      {
+        "task": "simple",
+        "mode": "cf",
+        "correct": 3,
+        "ms": 3901,
+        "output": 309,
+        "input": 7892,
+        "bytes": 69,
+        "schema": 946,
+        "calls": 1,
+        "reads": 1,
+        "errors": 0
+      },
+      {
+        "task": "simple",
+        "mode": "bywire",
+        "correct": 3,
+        "ms": 4015,
+        "output": 356,
+        "input": 8580,
+        "bytes": 178,
+        "schema": 1763,
+        "calls": 1,
+        "reads": 1,
+        "errors": 0
+      },
+      {
+        "task": "medium",
+        "mode": "raw",
+        "correct": 3,
+        "ms": 17359,
+        "output": 1628,
+        "input": 44385,
+        "bytes": 14127,
+        "schema": 221,
+        "calls": 4,
+        "reads": 4,
+        "errors": 0
+      },
+      {
+        "task": "medium",
+        "mode": "cf",
+        "correct": 3,
+        "ms": 3700,
+        "output": 304,
+        "input": 7874,
+        "bytes": 64,
+        "schema": 930,
+        "calls": 1,
+        "reads": 4,
+        "errors": 0
+      },
+      {
+        "task": "medium",
+        "mode": "bywire",
+        "correct": 3,
+        "ms": 3335,
+        "output": 207,
+        "input": 8527,
+        "bytes": 146,
+        "schema": 1763,
+        "calls": 1,
+        "reads": 4,
+        "errors": 1
+      },
+      {
+        "task": "complex",
+        "mode": "raw",
+        "correct": 3,
+        "ms": 6786,
+        "output": 691,
+        "input": 10615,
+        "bytes": 6521,
+        "schema": 491,
+        "calls": 2,
+        "reads": 2,
+        "errors": 0
+      },
+      {
+        "task": "complex",
+        "mode": "cf",
+        "correct": 3,
+        "ms": 4961,
+        "output": 513,
+        "input": 8641,
+        "bytes": 132,
+        "schema": 1242,
+        "calls": 1,
+        "reads": 2,
+        "errors": 0
+      },
+      {
+        "task": "complex",
+        "mode": "bywire",
+        "correct": 3,
+        "ms": 4238,
+        "output": 328,
+        "input": 8882,
+        "bytes": 204,
+        "schema": 1763,
+        "calls": 1,
+        "reads": 2,
+        "errors": 0
+      }
+    ],
+    "gates": [
+      {
+        "task": "simple",
+        "pass": false,
+        "pairedWins": 0,
+        "wallPct": 2.9,
+        "outputPct": 15.2
+      },
+      {
+        "task": "medium",
+        "pass": true,
+        "pairedWins": 2,
+        "wallPct": -9.9,
+        "outputPct": -31.9
+      },
+      {
+        "task": "complex",
+        "pass": true,
+        "pairedWins": 3,
+        "wallPct": -14.6,
+        "outputPct": -36.1
+      }
+    ]
+  }
+}

@@ -270,6 +270,9 @@ it("retains the last decoded picture while video reconnects and still capture is
   expect(
     container.querySelector(".device-panel-preview-control img")?.getAttribute("src"),
   ).toContain("cGlj");
+  // A short reconnect stays quiet; only a longer one is reported.
+  expect(container.querySelector(".device-panel-frame-state")).toBeNull();
+  await advance(4000);
   expect(container.querySelector(".device-panel-frame-state")).not.toBeNull();
 });
 
@@ -373,37 +376,60 @@ it("recovers when compressed video keeps arriving but the decoder stops producin
     await act(async () =>
       subscriptions[0]!.chunk(chunk({ cursor: 22 + keyBytes.length * index, base64: keyPicture })),
     );
-    await advance(200);
+    await advance(800);
   }
   expect(decode).toHaveBeenCalledTimes(3);
   expect(subscriptions[0]!.close).toHaveBeenCalledOnce();
   expect(container.querySelector("canvas.device-panel-live")).toBeNull();
 });
 
-it("recovers a silent video after a press without repeating the input", async () => {
+it("keeps live video when a press changes nothing on the screen", async () => {
   const { subscribe, subscriptions } = pushStream();
-  const api = { ...makeApi(undefined), subscribeStream: subscribe };
+  // The Host's answer for a screen without a newer picture: the same cursor and no data.
+  const stream = vi
+    .fn<NonNullable<DevicePanelApi["stream"]>>()
+    .mockImplementation(async (_, cursor) => chunk({ cursor }));
+  const api = { ...makeApi(stream), subscribeStream: subscribe };
+  await act(async () => root.render(createElement(DevicePanel, { api })));
+  await act(async () =>
+    subscriptions[0]!.chunk(chunk({ cursor: 22, reset: true, base64: keyPicture })),
+  );
+  const captures = vi.mocked(api.capture).mock.calls.length;
+  const preview = container.querySelector(".device-panel-preview-control")!;
+  for (let press = 1; press <= 5; press++) {
+    await act(async () =>
+      preview.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+    );
+    await advance(1500);
+    expect(api.action).toHaveBeenCalledTimes(press);
+    expect(container.querySelector("canvas.device-panel-live")).not.toBeNull();
+    expect(container.querySelector(".device-panel-frame-state")).toBeNull();
+  }
+  expect(subscribe).toHaveBeenCalledOnce();
+  expect(api.capture).toHaveBeenCalledTimes(captures);
+});
+
+it("recovers a subscription that missed the picture after a press without repeating the input", async () => {
+  const { subscribe, subscriptions } = pushStream();
+  const stream = vi
+    .fn<NonNullable<DevicePanelApi["stream"]>>()
+    .mockResolvedValue(chunk({ cursor: 44, base64: keyPicture }));
+  const api = { ...makeApi(stream), subscribeStream: subscribe };
   await act(async () => root.render(createElement(DevicePanel, { api })));
   const key = chunk({ cursor: 22, reset: true, base64: keyPicture });
   await act(async () => subscriptions[0]!.chunk(key));
-  const captures = vi.mocked(api.capture).mock.calls.length;
-  await advance(7000);
-  expect(api.capture).toHaveBeenCalledTimes(captures);
   const preview = container.querySelector(".device-panel-preview-control")!;
   await act(async () =>
     preview.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
   );
-  await advance(650);
+  await advance(1100);
   expect(subscriptions[0]!.close).toHaveBeenCalledOnce();
-  expect(container.querySelector("canvas.device-panel-live")).toBeNull();
-  expect(vi.mocked(api.capture).mock.calls.length).toBeGreaterThan(captures);
-  await advance(600);
   await act(async () => subscriptions[1]!.chunk(key));
   expect(container.querySelector("canvas.device-panel-live")).not.toBeNull();
   expect(api.action).toHaveBeenCalledOnce();
 });
 
-it("replaces a stuck polling read after input and ignores the late picture", async () => {
+it("replaces a stuck polling read and ignores the late picture", async () => {
   let finish!: (value: DeviceStreamChunk) => void;
   const key = chunk({ cursor: 22, reset: true, base64: keyPicture });
   const stream = vi
@@ -420,7 +446,9 @@ it("replaces a stuck polling read after input and ignores the late picture", asy
   await act(async () => root.render(createElement(DevicePanel, { api })));
   await settle();
   await act(async () => button("Home").click());
-  await advance(650);
+  await advance(1000);
+  expect(container.querySelector("canvas.device-panel-live")).not.toBeNull();
+  await advance(4900);
   expect(container.querySelector("canvas.device-panel-live")).toBeNull();
   await advance(600);
   expect(stream.mock.calls[2]).toEqual([device.id, undefined]);
@@ -443,7 +471,7 @@ it("checks a quiet subscription against the recorder before reconnecting", async
   await advance(6100);
   expect(stream).toHaveBeenCalledWith(device.id, 22);
   expect(subscribe).toHaveBeenCalledOnce();
-  await advance(6100);
+  await advance(6600);
   expect(subscriptions[0]!.close).toHaveBeenCalledOnce();
   await advance(600);
   expect(subscribe).toHaveBeenCalledTimes(2);
@@ -609,7 +637,7 @@ it("retries a transient stream failure from a fresh key picture and returns to v
   expect(container.querySelector("canvas.device-panel-live")).not.toBeNull();
 });
 
-it("gives up after the retry cap and keeps still captures", async () => {
+it("slows down after the quick retries and keeps still captures meanwhile", async () => {
   const stream = vi.fn<NonNullable<DevicePanelApi["stream"]>>().mockRejectedValue(transient());
   const api = makeApi(stream);
   await act(async () => root.render(createElement(DevicePanel, { api })));
@@ -619,6 +647,8 @@ it("gives up after the retry cap and keeps still captures", async () => {
   expect(stream.mock.calls.every(([, cursor]) => cursor === undefined)).toBe(true);
   await advance(10_000);
   expect(stream).toHaveBeenCalledTimes(4);
+  await advance(6000);
+  expect(stream).toHaveBeenCalledTimes(5);
   expect(container.querySelector("canvas.device-panel-live")).toBeNull();
   const captures = vi.mocked(api.capture).mock.calls.length;
   await advance(2000);

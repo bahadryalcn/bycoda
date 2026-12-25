@@ -31,6 +31,7 @@ await build({
     { in: "host/storage/snapshot-worker.mjs", out: "snapshot-worker" },
     { in: "host/providers/antigravity-usage-worker.mjs", out: "antigravity-usage-worker" },
     { in: "host/social/audience/audience-sheet-worker.mjs", out: "audience-sheet-worker" },
+    { in: "host/personal/untrusted/personal-worker.mjs", out: "personal-worker" },
     { in: "host/session-read-helper.mjs", out: "session-read-helper" },
     // Uploaded to SSH device hosts: the same device code, served over one ssh stdio session.
     { in: "host/devices/ssh/device-runner-entry.ts", out: "device-runner" },

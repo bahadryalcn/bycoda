@@ -30,8 +30,9 @@ test("update impact previews show active work and preserve cancel focus", async 
         await expect(dialog).toBeVisible();
         await expect(page.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
         if (kind === "idle") {
-          await expect(dialog.getByRole("table")).toHaveCount(0);
+          await expect(dialog.getByRole("listitem")).toHaveCount(0);
           await expect(dialog).not.toContainText("may be interrupted");
+          await expect(dialog).not.toContainText("Sessions pause");
         } else if (kind === "loading" || kind === "error") {
           await expect(dialog).toContainText(
             kind === "error"
@@ -41,15 +42,17 @@ test("update impact previews show active work and preserve cancel focus", async 
           if (kind === "error")
             await expect(dialog).toContainText("Unverified activity may also be interrupted.");
           else await expect(dialog).not.toContainText("may be interrupted");
+        } else if (kind === "app") {
+          const rows = dialog.getByRole("listitem");
+          await expect(rows).toHaveCount(3);
+          await expect(rows.nth(0)).toContainText("3 running");
+          await expect(rows.nth(1)).toContainText("Updates when it is back");
+          await expect(rows.nth(2)).toContainText("2 running");
+          await expect(dialog).toContainText("continue on their own afterwards");
+          await expect(dialog).not.toContainText("may be interrupted");
         } else {
-          await expect(dialog).toContainText("This computer");
-          await expect(dialog).toContainText("Studio Mac");
-          await expect(dialog).not.toContainText("Offline laptop");
           await expect(dialog).toContainText(
-            kind === "app" ? "This app restarts" : "Host restarts",
-          );
-          await expect(dialog).toContainText(
-            `Sessions that may be interrupted: ${kind === "app" ? 1 : kind === "host" ? 3 : 2}.`,
+            `Sessions that may be interrupted: ${kind === "host" ? 3 : 2}.`,
           );
           await expect(dialog).not.toContainText("Unverified activity may also be interrupted.");
         }
@@ -63,6 +66,54 @@ test("update impact previews show active work and preserve cancel focus", async 
 });
 
 test.beforeEach(async ({ page }) => {
+  await stubNative(page);
+});
+
+test("the footer follows the computers of an update and offers another try", async ({ page }) => {
+  const capture = "temp/verification/update-with-machines";
+  mkdirSync(capture, { recursive: true });
+  for (const state of ["running", "failed", "sign-in"]) {
+    for (const theme of ["light", "dark"]) {
+      for (const width of [1280, 800]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto(`${route}?account&machines=${state}`);
+        await page.evaluate(
+          (light) => document.documentElement.classList.toggle("theme-light", light),
+          theme === "light",
+        );
+        const action = page.getByRole("button", {
+          name: state === "running" ? "Updating computers 1/3" : "Update failed",
+        });
+        await expect(action).toBeVisible();
+        await page.screenshot({ path: `${capture}/footer-${state}-${theme}-${width}.png` });
+        await action.click();
+        const dialog = page.getByRole("dialog");
+        const rows = dialog.getByRole("listitem");
+        await expect(rows).toHaveCount(4);
+        await expect(rows.nth(1)).toContainText("Updated");
+        await expect(rows.nth(3)).toContainText("Updates when it is back");
+        if (state === "running") await expect(rows.nth(2)).toContainText("Updating…");
+        else {
+          await expect(dialog).toContainText("Build server was not updated");
+          await expect(rows.nth(2)).toContainText(state === "failed" ? "Failed" : "Needs sign-in");
+          await expect(
+            dialog.getByRole("button", {
+              name: state === "failed" ? "Try again" : "Open Connections",
+            }),
+          ).toBeVisible();
+        }
+        await page.screenshot({ path: `${capture}/dialog-${state}-${theme}-${width}.png` });
+        if (state !== "running") {
+          await dialog.getByRole("button", { name: "Dismiss" }).click();
+          await expect(dialog).toHaveCount(0);
+          await expect(action).toHaveCount(0);
+        }
+      }
+    }
+  }
+});
+
+async function stubNative(page: Page) {
   await page.addInitScript(
     ({ currentVersion, availableVersion }) => {
       localStorage.setItem("bycoda.language", "en");
@@ -126,7 +177,7 @@ test.beforeEach(async ({ page }) => {
     { currentVersion: appVersion, availableVersion: nextVersion },
   );
   await page.emulateMedia({ reducedMotion: "reduce" });
-});
+}
 
 async function paint(locator: Locator) {
   return locator.evaluate((element) => {

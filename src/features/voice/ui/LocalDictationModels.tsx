@@ -231,6 +231,7 @@ export function LocalDictationModels({
             label={t("Model")}
             value={selectedModel?.installed ? selectedModel.path : ""}
             disabled={busy}
+            disabledReason={t("Wait for the current operation to finish")}
             options={[
               { value: "", label: t("Automatic") },
               ...models
@@ -305,7 +306,6 @@ export function LocalDictationModels({
               <LocalDictationModelRow
                 key={model.id}
                 model={model}
-                selected={settings.dictationLocalModelPath === model.path}
                 busy={busy}
                 working={job.state === "working" && !pending && job.id === model.id}
                 pendingAction={pendingHere}
@@ -327,7 +327,6 @@ export function LocalDictationModels({
                   .join(" · ")}
                 cancelState={cancelState}
                 onDownload={() => void action("download", model)}
-                onSelect={() => change({ dictationLocalModelPath: model.path })}
                 onTest={() => void action("test", model)}
                 onDelete={() => void requestDelete(model)}
                 onCancel={() => void cancel()}

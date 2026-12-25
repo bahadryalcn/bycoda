@@ -109,12 +109,16 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     ).toBeVisible();
     await expect(page.locator(".device-panel-stage[data-rail] .device-panel-canvas")).toHaveCSS(
       "padding-inline-end",
-      "64px",
+      "48px",
     );
     const groups = page.locator(".device-panel-rail > .device-panel-group");
     await expect(groups).toHaveCount(5);
     expect(await groups.nth(1).evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("1px");
     await page.screenshot({ path: testInfo.outputPath("rail.png"), animations: "disabled" });
+    const stageHeight = () =>
+      page.locator(".device-panel-stage").evaluate((node) => node.clientHeight);
+    const height = await stageHeight();
+    expect(height).toBe(await page.locator(".device-panel").evaluate((node) => node.clientHeight));
     await page.evaluate(() => {
       (
         window as unknown as { hostToolFixture: { deviceCaptureFailure: boolean } }
@@ -123,8 +127,9 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     await page.getByRole("button", { name: "Capture", exact: true }).click();
     const error = page.locator(".device-panel-error");
     await expect(error).toBeVisible();
-    // The strip keeps its height in the panel; the Alert inside owns the look.
     await expect(error.getByRole("alert")).toBeVisible();
+    // A failure floats over the screen instead of making it smaller.
+    expect(await stageHeight()).toBe(height);
     await page.screenshot({ path: testInfo.outputPath("error.png"), animations: "disabled" });
     expect(
       await page.locator(".device-panel").evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
@@ -231,8 +236,6 @@ test("frozen-frame drawing supports all tools and history without sending device
   await page.setViewportSize({ width: 480, height: 980 });
   await ready(page);
   await page.getByRole("button", { name: "Mark device screen", exact: true }).click();
-  await expect(page.getByText(/^Marking · Frozen frame( · .+)?$/)).toBeVisible();
-  const frozenAt = await page.locator(".device-panel-frame-state").getAttribute("title");
   const image = page.getByRole("img", { name: "Current device screen", exact: true });
   const source = await image.getAttribute("src");
   const marks = page.locator(".image-annotation-canvas-marks > *");
@@ -250,7 +253,8 @@ test("frozen-frame drawing supports all tools and history without sending device
   await expect(marks).toHaveCount(3);
   await page.getByRole("button", { name: "Redo annotation", exact: true }).click();
   await expect(marks).toHaveCount(4);
-  expect(await page.locator(".device-panel-frame-state").getAttribute("title")).toBe(frozenAt);
+  // The frozen picture is the user's own choice, so no mark or text covers it.
+  await expect(page.locator(".device-panel-frame-state")).toHaveCount(0);
   await expect(image).toHaveAttribute("src", source!);
   expect(
     await page.evaluate(() =>

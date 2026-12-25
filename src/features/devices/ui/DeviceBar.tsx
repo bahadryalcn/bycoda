@@ -4,15 +4,13 @@ import { Button } from "../../../shared/ui/Button";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { RefreshCw } from "../../../shared/ui/icons";
 import { PaneHeader } from "../../../shared/ui/PaneHeader";
-import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
-import { kindLabel, platformLabel, platformVersionLabel, stateLabel } from "../model/deviceLabels";
 import type { DeviceSummary } from "../types";
-import { DevicePlatformIcon } from "./DevicePlatformIcon";
+import { DevicePicker } from "./DevicePicker";
 
 /**
- * The panel's one header row: the device picker (platform glyph, green while the device
- * runs), then refresh and any trailing action. Device facts live in the picker rows and
- * the trigger's tooltip, not as text beside it.
+ * The header row while no device is chosen: the picker (or why there is none), then refresh and
+ * any trailing action. A chosen device has no header; its rail carries the picker, so the whole
+ * pane is left to the screen.
  */
 export function DeviceBar({
   devices,
@@ -40,7 +38,6 @@ export function DeviceBar({
   children?: ReactNode;
 }) {
   useLocale();
-  const device = devices.find((item) => item.id === selected);
   const textOwnsLoading = !devices.length && loading;
   const refreshBusyDisabled = refreshDisabled || (refreshing && textOwnsLoading);
   return (
@@ -67,32 +64,12 @@ export function DeviceBar({
     >
       {devices.length ? (
         <div className="device-panel-choice">
-          <SearchableSelect
-            hideLabel
-            tooltip={device ? [hostLabel, device.id].filter(Boolean).join(", ") : undefined}
-            label={t("Selected device")}
-            value={selected}
+          <DevicePicker
+            devices={devices}
+            selected={selected}
+            hostLabel={hostLabel}
             disabled={disabled}
-            placeholder={t("Select a device")}
-            searchPlaceholder={t("Search devices by name or ID")}
-            emptyLabel={t("No matching devices")}
-            onChange={(id) => {
-              if (id !== selected) onSelect(id, !!devices.find((item) => item.id === id)?.booted);
-            }}
-            options={devices.map((item) => ({
-              value: item.id,
-              label: item.name,
-              icon: (
-                <DevicePlatformIcon
-                  platform={item.platform}
-                  active={item.booted}
-                  label={`${platformLabel(item.platform)}, ${stateLabel(item)}`}
-                />
-              ),
-              description: `${platformVersionLabel(item)}, ${kindLabel(item)}`,
-              meta: stateLabel(item),
-              keywords: `${item.id} ${kindLabel(item)} ${item.version}`,
-            }))}
+            onSelect={onSelect}
           />
         </div>
       ) : (

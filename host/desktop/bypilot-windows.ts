@@ -6,15 +6,24 @@ import { SHARE_ENV, Worker } from "node:worker_threads";
 import { z } from "zod";
 import { requestAdminClick, type ClickAuthority } from "./bypilot-admin-click";
 import { voiceDesktopSignal, withInputPermit } from "./desktop-voice-interruption";
-import { beforeDispatch } from "./desktop-not-delivered";
+import { beforeDispatch, confirmAuthority, type DesktopAuthority } from "./desktop-not-delivered";
 import { validateOpenTarget } from "./bypilot-open-target";
+import { WINDOWS_DOCUMENT_WRITE } from "./rich-text/windows";
+import { assertWriteInput, type writeModes } from "./rich-text/write";
 import { searchByPilotFiles, type ByPilotSearchResult } from "./bypilot-file-search";
+import {
+  systemFailure,
+  validateSystemInput,
+  type ByPilotSystemInput,
+  type ByPilotSystemResult,
+  type ByPilotSystemStatus,
+} from "./system/system-control";
+import { WINDOWS_POWER_CSHARP, WINDOWS_RADIO_SCRIPT } from "./system/windows-system-controls";
 import { withTimeout } from "../../src/shared/lib/withTimeout";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 import {
   DESKTOP_POINTER_ACTIONS,
   DESKTOP_SNAP_POSITIONS,
-  DESKTOP_SYSTEM_ACTIONS,
   DESKTOP_WINDOW_ACTIONS,
   isForbiddenDesktopShortcut,
   type DesktopPointerAction,
@@ -91,6 +100,8 @@ export type ByPilotPointerInput = {
   amount?: number;
   text?: string;
   keys?: string;
+  expectedTitle?: string;
+  writeMode?: (typeof writeModes)[number];
 };
 
 export type ByPilotOpenInput = {
@@ -165,31 +176,7 @@ export type ByPilotMonitor = {
   workArea: ByPilotBounds;
 };
 
-export type ByPilotSystemStatus = {
-  volumePercent?: number;
-  muted?: boolean;
-  brightnessPercent?: number;
-  batteryPercent?: number;
-  charging?: boolean;
-  cpuLoadPercent?: number;
-  memoryUsedPercent?: number;
-  memoryTotalBytes?: number;
-  memoryAvailableBytes?: number;
-  monitorsCount?: number;
-};
-
-export type ByPilotSystemInput = {
-  action: "status" | "set-volume" | "set-mute" | "set-brightness";
-  level?: number;
-  muted?: boolean;
-};
-
-export type ByPilotSystemResult = ByPilotActionResult & {
-  system?: ByPilotSystemStatus;
-};
-
-/** The owner's Stop for one dispatching call. */
-export type ByPilotAuthority = { signal?: AbortSignal };
+export type ByPilotAuthority = DesktopAuthority;
 
 export type ByPilotWorkerRequest =
   | { op: "listWindows"; app?: string }
@@ -214,6 +201,7 @@ export type ByPilotWorkerRequest =
   | { op: "listApps"; input: { query?: string; limit: number } }
   | { op: "findFiles"; input: { query: string; folder?: string; limit: number } }
   | { op: "listMonitors" }
+  | { op: "prepareSystem"; input: ByPilotSystemInput }
   | { op: "systemAction"; input: ByPilotSystemInput };
 
 export type ByPilotExecutor = (
@@ -252,7 +240,6 @@ const SCROLL_DIRECTIONS = new Set<ByPilotScrollDirection>(["up", "down", "left",
 const WINDOW_ACTION_SET = new Set<string>(DESKTOP_WINDOW_ACTIONS);
 const SNAP_POSITION_SET = new Set<string>(DESKTOP_SNAP_POSITIONS);
 const POINTER_ACTION_SET = new Set<string>(DESKTOP_POINTER_ACTIONS);
-const SYSTEM_ACTION_SET = new Set<string>(DESKTOP_SYSTEM_ACTIONS);
 
 const KEY_ALIASES: Record<string, string> = {
   ctrl: "ctrl",
@@ -758,6 +745,9 @@ function validatePointerInput(
       const parsedKeys = parseByPilotKeys(input.keys);
       return { ...input, parsedKeys };
     }
+    case "write":
+      assertWriteInput(input);
+      return input;
   }
 }
 
@@ -857,36 +847,6 @@ async function validateFindFilesInput(
   return folder ? { query, folder, limit } : { query, limit };
 }
 
-function validateSystemInput(input: ByPilotSystemInput): ByPilotSystemInput {
-  if (!SYSTEM_ACTION_SET.has(input.action)) {
-    throw new Error(`Unsupported system action: ${String(input.action)}`);
-  }
-  switch (input.action) {
-    case "status":
-      if (input.level !== undefined || input.muted !== undefined) {
-        throw new Error("status action does not accept level or muted arguments.");
-      }
-      return { action: "status" };
-    case "set-volume":
-    case "set-brightness":
-      if (input.muted !== undefined) {
-        throw new Error(`${input.action} does not accept muted.`);
-      }
-      return {
-        action: input.action,
-        level: assertIntRange(input.level, "level", 0, 100),
-      };
-    case "set-mute":
-      if (input.level !== undefined) {
-        throw new Error("set-mute does not accept level.");
-      }
-      if (typeof input.muted !== "boolean") {
-        throw new Error("set-mute requires a boolean muted value.");
-      }
-      return { action: "set-mute", muted: input.muted };
-  }
-}
-
 /** Escapes non-ASCII characters as \uXXXX so stdin JSON is 100% ASCII-safe on any codepage. */
 function serializeAsciiJson(value: unknown): string {
   return JSON.stringify(value).replace(/[\u0080-\uffff]/g, (ch) => {
@@ -907,6 +867,9 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
+#if DOCUMENT_WRITE
+using System.Windows.Automation;
+#endif
 
 public static class BycodaByPilot {
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
@@ -2209,7 +2172,17 @@ public static class BycodaByPilot {
     }
   }
 
-  public static object SetSystemVolume(int level) {
+  private static object Stopped() {
+    return new { ok = false, verified = false, delivery = "not_delivered", code = "owner_takeover", message = "The change was stopped before it was sent." };
+  }
+  private static object AudioFailed(bool attempted) {
+    return attempted
+      ? new { ok = false, verified = false, delivery = "delivered_unverified", code = "audio_unconfirmed", message = "Windows did not confirm the audio change." }
+      : new { ok = false, verified = false, delivery = "not_delivered", code = "audio_unavailable", message = "No default audio output device is available." };
+  }
+
+  public static object SetSystemVolume(int level, string permit) {
+    bool attempted = false;
     int target = Math.Max(0, Math.Min(100, level));
     IMMDeviceEnumerator en = null;
     IMMDevice dev = null;
@@ -2225,6 +2198,8 @@ public static class BycodaByPilot {
       }
       var vol = (IAudioEndpointVolume)volObj;
       Guid ctx = Guid.Empty;
+      if (InputStopped(permit)) return Stopped();
+      attempted = true;
       int hr = vol.SetMasterVolumeLevelScalar(target / 100.0f, ref ctx);
       if (hr != 0) {
         return new { ok = false, verified = false, delivery = "not_delivered", code = "set_volume_failed", message = "Could not change system volume." };
@@ -2244,7 +2219,7 @@ public static class BycodaByPilot {
         system = new { volumePercent = actualPercent, muted = actualMuted }
       };
     } catch {
-      return new { ok = false, verified = false, delivery = "not_delivered", code = "audio_unavailable", message = "No default audio output device is available." };
+      return AudioFailed(attempted);
     } finally {
       if (volObj != null) Marshal.ReleaseComObject(volObj);
       if (dev != null) Marshal.ReleaseComObject(dev);
@@ -2252,7 +2227,8 @@ public static class BycodaByPilot {
     }
   }
 
-  public static object SetSystemMute(bool muted) {
+  public static object SetSystemMute(bool muted, string permit) {
+    bool attempted = false;
     IMMDeviceEnumerator en = null;
     IMMDevice dev = null;
     object volObj = null;
@@ -2267,6 +2243,8 @@ public static class BycodaByPilot {
       }
       var vol = (IAudioEndpointVolume)volObj;
       Guid ctx = Guid.Empty;
+      if (InputStopped(permit)) return Stopped();
+      attempted = true;
       int hr = vol.SetMute(muted, ref ctx);
       if (hr != 0) {
         return new { ok = false, verified = false, delivery = "not_delivered", code = "set_mute_failed", message = "Could not change system mute state." };
@@ -2288,7 +2266,7 @@ public static class BycodaByPilot {
         system = new { volumePercent = actualPercent, muted = readOk ? actualMuted : muted }
       };
     } catch {
-      return new { ok = false, verified = false, delivery = "not_delivered", code = "audio_unavailable", message = "No default audio output device is available." };
+      return AudioFailed(attempted);
     } finally {
       if (volObj != null) Marshal.ReleaseComObject(volObj);
       if (dev != null) Marshal.ReleaseComObject(dev);
@@ -2350,6 +2328,8 @@ public static class BycodaByPilot {
     IntPtr res = ShellExecuteW(IntPtr.Zero, "open", target, null, null, 1);
     long code = res.ToInt64();
     bool ok = code > 32;
+    // 28 to 30: the app was reached but its answer timed out, failed or was busy.
+    if (code >= 28 && code <= 30) return new { ok = false, verified = false, delivery = "delivered_unverified", code = "open_unconfirmed", message = "Windows did not confirm that the target opened." };
     return new {
       ok = ok,
       verified = ok,
@@ -2358,6 +2338,9 @@ public static class BycodaByPilot {
       message = ok ? null : ("ShellExecuteW failed with code " + code.ToString(CultureInfo.InvariantCulture) + ".")
     };
   }
+#if DOCUMENT_WRITE
+${WINDOWS_DOCUMENT_WRITE}
+#endif
 }
 `;
 
@@ -2369,17 +2352,30 @@ $ErrorActionPreference='Stop'
 $srcB64 = [Console]::In.ReadLine()
 if ([string]::IsNullOrWhiteSpace($srcB64)) { exit 1 }
 $src = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($srcB64))
-Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition $src
+# Only document writing needs UI Automation: without it every other action still compiles.
+$script:documentWrite = $false
+try {
+  Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+  $wpf = Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'WPF'
+  Add-Type -ReferencedAssemblies System.Drawing, "$wpf\WindowsBase.dll", "$wpf\UIAutomationClient.dll", "$wpf\UIAutomationTypes.dll" -TypeDefinition ('#define DOCUMENT_WRITE' + [Environment]::NewLine + $src)
+  $script:documentWrite = $true
+} catch {
+  Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition $src
+}
 [BycodaByPilot]::InitDpi()
 $script:winRtReady = $false
 $script:asTaskGeneric = $null
-function Ensure-WinRtOcr {
-  if ($script:winRtReady) { return }
+function Ensure-WinRt {
+  if ($null -ne $script:asTaskGeneric) { return }
   Add-Type -AssemblyName System.Runtime.WindowsRuntime
   $asyncOpName = 'IAsyncOperation' + [char]96 + '1'
   $script:asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
     $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq $asyncOpName
   })[0]
+}
+function Ensure-WinRtOcr {
+  if ($script:winRtReady) { return }
+  Ensure-WinRt
   $null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType=WindowsRuntime]
   $null = [Windows.Media.Ocr.OcrResult, Windows.Foundation, ContentType=WindowsRuntime]
   $null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Foundation, ContentType=WindowsRuntime]
@@ -2400,6 +2396,7 @@ function Clamp-Unit([double]$v) {
   if ($v -gt 1.0) { return 1.0 }
   return [Math]::Round($v, 6)
 }
+${WINDOWS_RADIO_SCRIPT}
 while ($null -ne ($line = [Console]::In.ReadLine())) {
   if ([string]::IsNullOrWhiteSpace($line)) { continue }
   try {
@@ -2446,9 +2443,23 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       $amtVal = if ($null -ne $inp.amount) { [int]$inp.amount } else { 3 }
       $txtVal = if ($null -ne $inp.text) { [string]$inp.text } else { '' }
       $keysVal = if ($null -ne $inp.parsedKeys) { [string[]]@($inp.parsedKeys) } else { [string[]]@() }
-      $res = [BycodaByPilot]::PointerAction([string]$inp.target, $widVal, $pidVal, $appVal, $monVal, [string]$inp.action, $hasCoords, $nx, $ny, $hasTo, $tx, $ty, $dirVal, $amtVal, $txtVal, $keysVal, [string]$req.inputPermit)
+      if ($inp.action -eq 'write' -and -not $script:documentWrite) {
+        $res = @{ ok = $false; verified = $false; delivery = 'not_delivered'; code = 'document_write_unavailable'; message = 'Windows UI Automation is unavailable, so the document could not be checked.' }
+      } elseif ($inp.action -eq 'write') {
+        $res = [BycodaByPilot]::WriteDocument($widVal, $pidVal, $appVal, [string]$inp.expectedTitle, [string]$inp.writeMode, $txtVal, [string]$req.inputPermit)
+      } else {
+        $res = [BycodaByPilot]::PointerAction([string]$inp.target, $widVal, $pidVal, $appVal, $monVal, [string]$inp.action, $hasCoords, $nx, $ny, $hasTo, $tx, $ty, $dirVal, $amtVal, $txtVal, $keysVal, [string]$req.inputPermit)
+      }
     } elseif ($op -eq 'openTarget') {
-      $res = [BycodaByPilot]::OpenTarget([string]$req.target)
+      # Without a handler Windows offers its store and still reports success.
+      $scheme = if ([string]$req.target -match '^([A-Za-z][A-Za-z0-9+.-]+):') { $Matches[1] } else { '' }
+      $handler = if ($scheme) { [Microsoft.Win32.Registry]::ClassesRoot.OpenSubKey($scheme) } else { $null }
+      if ($scheme -and $null -eq $handler) {
+        $res = @{ ok = $false; verified = $false; delivery = 'not_delivered'; code = 'app_link_unhandled'; message = "No installed app opens $scheme links." }
+      } else {
+        $res = [BycodaByPilot]::OpenTarget([string]$req.target)
+      }
+      if ($null -ne $handler) { $handler.Close() }
     } elseif ($op -eq 'listMonitors') {
       $mons = [BycodaByPilot]::ListMonitors()
       $res = @{ ok = $true; monitors = @($mons) }
@@ -2694,6 +2705,16 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
           $res = @{ ok = $false; code = 'ocr_unavailable'; message = 'Windows OCR is unavailable on this machine.' }
         }
       }
+    } elseif ($op -eq 'prepareSystem') {
+      # The slow part of a change. The Host checks its approval again before it sends the change.
+      $script:readyRadios = $null; $script:readyBrightness = $null
+      $act = [string]$req.input.action
+      if ($act -eq 'set-wifi') { $script:readyRadios = @{ kind = 'WiFi'; items = @(Get-Radios 'WiFi') } }
+      elseif ($act -eq 'set-bluetooth') { $script:readyRadios = @{ kind = 'Bluetooth'; items = @(Get-Radios 'Bluetooth') } }
+      elseif ($act -eq 'set-brightness') {
+        try { $script:readyBrightness = Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods -ErrorAction Stop | Select-Object -First 1 } catch { }
+      }
+      $res = @{ ok = $true }
     } elseif ($op -eq 'systemAction') {
       $inp = $req.input
       $act = [string]$inp.action
@@ -2708,6 +2729,8 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
           volumePercent = $st.volumePercent
           muted = $st.muted
           brightnessPercent = $brightness
+          wifiEnabled = Read-Radio 'WiFi'
+          bluetoothEnabled = Read-Radio 'Bluetooth'
           batteryPercent = $st.batteryPercent
           charging = $st.charging
           cpuLoadPercent = $st.cpuLoadPercent
@@ -2718,16 +2741,22 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         }
         $res = @{ ok = $true; verified = $true; delivery = 'delivered_verified'; system = $sys }
       } elseif ($act -eq 'set-volume') {
-        $res = [BycodaByPilot]::SetSystemVolume([int]$inp.level)
+        $res = [BycodaByPilot]::SetSystemVolume([int]$inp.level, [string]$req.inputPermit)
       } elseif ($act -eq 'set-mute') {
-        $res = [BycodaByPilot]::SetSystemMute([bool]$inp.muted)
+        $res = [BycodaByPilot]::SetSystemMute([bool]$inp.muted, [string]$req.inputPermit)
       } elseif ($act -eq 'set-brightness') {
+        $attempted = $false
         try {
-          $bm = Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods -ErrorAction Stop | Select-Object -First 1
+          $bm = $script:readyBrightness
+          $script:readyBrightness = $null
+          if ($null -eq $bm) { $bm = Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods -ErrorAction Stop | Select-Object -First 1 }
           if ($null -eq $bm) {
             $res = @{ ok = $false; verified = $false; delivery = 'not_delivered'; code = 'brightness_unsupported'; message = 'Display brightness control is not supported on this monitor.' }
+          } elseif (Test-Stopped) {
+            $res = $script:stopped
           } else {
             $lvl = [byte]$inp.level
+            $attempted = $true
             $null = Invoke-CimMethod -InputObject $bm -MethodName WmiSetBrightness -Arguments @{ Timeout = [uint32]1; Brightness = $lvl } -ErrorAction Stop
             $actual = $null
             try {
@@ -2743,10 +2772,18 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
             }
           }
         } catch {
-          $res = @{ ok = $false; verified = $false; delivery = 'not_delivered'; code = 'brightness_unsupported'; message = 'Display brightness control is not supported on this monitor.' }
+          $res = if ($attempted) {
+            @{ ok = $false; verified = $false; delivery = 'delivered_unverified'; code = 'brightness_unconfirmed'; message = 'Windows did not confirm the brightness change.' }
+          } else {
+            @{ ok = $false; verified = $false; delivery = 'not_delivered'; code = 'brightness_unsupported'; message = 'Display brightness control is not supported on this monitor.' }
+          }
         }
+      } elseif ($act -eq 'set-wifi') {
+        $res = Set-Radio 'WiFi' 'wifi' ([bool]$inp.enabled)
+      } elseif ($act -eq 'set-bluetooth') {
+        $res = Set-Radio 'Bluetooth' 'bluetooth' ([bool]$inp.enabled)
       } else {
-        $res = @{ ok = $false; verified = $false; delivery = 'not_delivered'; code = 'unknown_action'; message = "Unsupported system action: $act" }
+        $res = [BycodaPower]::Run($act, [string]$req.inputPermit)
       }
     } else {
       $res = @{ ok = $false; verified = $false; code = 'unknown_op'; message = "Unknown operation: $op" }
@@ -3015,6 +3052,8 @@ const SystemStatusSchema = z.object({
   volumePercent: z.number().int().min(0).max(100).nullable().optional(),
   muted: z.boolean().nullable().optional(),
   brightnessPercent: z.number().int().min(0).max(100).nullable().optional(),
+  wifiEnabled: z.boolean().nullable().optional(),
+  bluetoothEnabled: z.boolean().nullable().optional(),
   batteryPercent: z.number().int().min(0).max(100).nullable().optional(),
   charging: z.boolean().nullable().optional(),
   cpuLoadPercent: z.number().min(0).max(100).nullable().optional(),
@@ -3030,7 +3069,10 @@ const SystemActionResponseSchema = ActionResultSchema.extend({
 
 const MAX_LINE_BYTES = 16 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 15_000;
-const BOOTSTRAP_CSHARP_B64 = Buffer.from(WINDOWS_BYPILOT_CSHARP, "utf8").toString("base64");
+const BOOTSTRAP_CSHARP_B64 = Buffer.from(
+  WINDOWS_BYPILOT_CSHARP + WINDOWS_POWER_CSHARP,
+  "utf8",
+).toString("base64");
 
 function normalizeActionResult(raw: unknown): ByPilotActionResult {
   const parsed = ActionResultSchema.parse(raw);
@@ -3049,6 +3091,8 @@ function normalizeSystemStatus(raw: z.infer<typeof SystemStatusSchema>): ByPilot
   if (typeof raw.volumePercent === "number") status.volumePercent = raw.volumePercent;
   if (typeof raw.muted === "boolean") status.muted = raw.muted;
   if (typeof raw.brightnessPercent === "number") status.brightnessPercent = raw.brightnessPercent;
+  if (typeof raw.wifiEnabled === "boolean") status.wifiEnabled = raw.wifiEnabled;
+  if (typeof raw.bluetoothEnabled === "boolean") status.bluetoothEnabled = raw.bluetoothEnabled;
   if (typeof raw.batteryPercent === "number") status.batteryPercent = raw.batteryPercent;
   if (typeof raw.charging === "boolean") status.charging = raw.charging;
   if (typeof raw.cpuLoadPercent === "number") status.cpuLoadPercent = raw.cpuLoadPercent;
@@ -3105,7 +3149,7 @@ export class ByPilotWindowsWorker {
     authority?: ByPilotAuthority,
   ): Promise<ByPilotActionResult> {
     const validated = await beforeDispatch(() => validateWindowActionInput(input));
-    const raw = await this.dispatch({ op: "windowAction", input: validated }, authority?.signal);
+    const raw = await this.dispatch({ op: "windowAction", input: validated }, authority);
     return normalizeActionResult(raw);
   }
 
@@ -3137,7 +3181,7 @@ export class ByPilotWindowsWorker {
     authority?: ClickAuthority,
   ): Promise<ByPilotActionResult> {
     const validated = await beforeDispatch(() => validatePointerInput(input));
-    const raw = await this.dispatch({ op: "pointerAction", input: validated }, authority?.signal);
+    const raw = await this.dispatch({ op: "pointerAction", input: validated }, authority);
     const result = normalizeActionResult(raw);
     if (authority && this.platform === "win32" && result.code === "target-elevated") {
       return (await requestAdminClick(validated, raw, authority)) ?? result;
@@ -3150,11 +3194,12 @@ export class ByPilotWindowsWorker {
     authority?: ByPilotAuthority,
   ): Promise<ByPilotActionResult> {
     const validated = await beforeDispatch(() => validateOpenTarget(input.target, this.statPath));
-    const raw = await this.dispatch(
-      { op: "openTarget", target: validated.target },
-      authority?.signal,
-    );
-    return normalizeActionResult(raw);
+    const raw = await this.dispatch({ op: "openTarget", target: validated.target }, authority);
+    const result = normalizeActionResult(raw);
+    // The app decides what to do with its link; only the hand-off is known.
+    return validated.kind === "app" && result.ok
+      ? { ...result, verified: false, delivery: "delivered_unverified" }
+      : result;
   }
 
   async ocrScreen(input: ByPilotOcrInput = {}): Promise<ByPilotOcrResult> {
@@ -3286,7 +3331,21 @@ export class ByPilotWindowsWorker {
     authority?: ByPilotAuthority,
   ): Promise<ByPilotSystemResult> {
     const validated = await beforeDispatch(() => validateSystemInput(input));
-    const raw = await this.dispatch({ op: "systemAction", input: validated }, authority?.signal);
+    if (authority?.authorize && validated.action !== "status") {
+      // Starting the worker and finding the device can take seconds. Doing that first leaves
+      // nothing slow between the last approval check and the change.
+      const ready = ActionResultSchema.parse(
+        await beforeDispatch(() =>
+          this.enqueue({ op: "prepareSystem", input: validated }, authority),
+        ),
+      );
+      if (!ready.ok)
+        return systemFailure(
+          ready.code ?? "system_unavailable",
+          ready.message ?? "Windows could not prepare the change.",
+        );
+    }
+    const raw = await this.dispatch({ op: "systemAction", input: validated }, authority);
     const parsed = SystemActionResponseSchema.parse(raw);
     const result: ByPilotSystemResult = {
       ok: parsed.ok,
@@ -3315,7 +3374,7 @@ export class ByPilotWindowsWorker {
     if (child && child.exitCode === null) child.kill();
   }
 
-  private dispatch(request: ByPilotWorkerRequest, signal?: AbortSignal): Promise<unknown> {
+  private dispatch(request: ByPilotWorkerRequest, authority?: ByPilotAuthority): Promise<unknown> {
     if (
       request.op === "pointerAction" ||
       request.op === "windowAction" ||
@@ -3323,15 +3382,20 @@ export class ByPilotWindowsWorker {
       (request.op === "systemAction" && request.input.action !== "status")
     ) {
       return withInputPermit(
-        (inputPermit) => this.enqueue(inputPermit ? { ...request, inputPermit } : request),
-        signal,
+        (inputPermit) =>
+          this.enqueue(inputPermit ? { ...request, inputPermit } : request, authority),
+        authority?.signal,
       );
     }
     return this.enqueue(request);
   }
 
-  private enqueue(request: ByPilotWorkerRequest & { inputPermit?: string }): Promise<unknown> {
+  private async enqueue(
+    request: ByPilotWorkerRequest & { inputPermit?: string },
+    authority?: ByPilotAuthority,
+  ): Promise<unknown> {
     if (this.executor) {
+      if (authority) await confirmAuthority(authority);
       return this.executor(request, this.timeoutMs);
     }
     if (this.platform !== "win32") {
@@ -3340,7 +3404,9 @@ export class ByPilotWindowsWorker {
     const line = serializeAsciiJson(request);
     const interrupt = voiceDesktopSignal();
     const start = async () => {
-      interrupt?.throwIfAborted();
+      // Checked again here: the request may have waited behind another one.
+      await beforeDispatch(() => interrupt?.throwIfAborted());
+      if (authority) await confirmAuthority(authority);
       return this.queryJson(line);
     };
     const next = (this.inflight ? this.inflight.then(start, start) : start()).finally(() => {

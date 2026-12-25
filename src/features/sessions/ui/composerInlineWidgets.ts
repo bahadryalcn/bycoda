@@ -17,6 +17,7 @@ import { createInlineScan, updateInlineScan, type InlineScan } from "./composerI
 import { composerMarkdownDecorations, composerMarkdownMarkAt } from "./ComposerMarkdown";
 import styles from "../../../shared/ui/DraftToken.module.css";
 import { textAttributes } from "../../../shared/ui/Text";
+import { isPointerPress } from "./useReturnToText";
 
 const namespace = "http://www.w3.org/2000/svg";
 const iconPaths = {
@@ -88,11 +89,30 @@ const { className: mentionClassName, "data-tone": mentionTone } = textAttributes
 
 type WidgetActions = {
   onInlineAttachments(ids: ReadonlySet<string>): void;
-  open(reference: InlineReference, anchor: HTMLElement): void;
+  /** `pointer` is false for a keyboard press. */
+  open(reference: InlineReference, anchor: HTMLElement, pointer: boolean): void;
   remove(id: string): void;
-  menu(reference: InlineReference, anchor: HTMLElement): void;
+  menu(reference: InlineReference, anchor: HTMLElement, pointer: boolean): void;
   openLabel(reference: InlineReference): string;
 };
+
+/**
+ * A key that writes or pastes text belongs to the draft, also while a chip has the focus. The
+ * editor takes the focus and the browser then sends the key's input to it.
+ */
+function typeIntoDraft(event: KeyboardEvent, view: EditorView) {
+  if (event.defaultPrevented || view.state.readOnly) return;
+  const command = event.ctrlKey || event.metaKey;
+  // AltGr reports Ctrl and Alt together, and it writes characters such as "@".
+  const altGraph = event.getModifierState("AltGraph");
+  const text =
+    event.key.length === 1
+      ? // Space presses a focused button.
+        event.key !== " " && (altGraph || !command)
+      : event.key === "Dead" || event.key === "Process";
+  const paste = command && !event.altKey && event.key.toLowerCase() === "v";
+  if (text || paste) view.focus();
+}
 
 class ReferenceWidget extends WidgetType {
   constructor(
@@ -130,7 +150,7 @@ class ReferenceWidget extends WidgetType {
       chip.type = "button";
       chip.setAttribute("aria-label", actions.openLabel(ref));
       if (ref.kind !== "file") chip.setAttribute("aria-haspopup", "dialog");
-      chip.addEventListener("click", () => actions.open(ref, chip));
+      chip.addEventListener("click", (event) => actions.open(ref, chip, isPointerPress(event)));
       if (ref.kind === "attachment")
         chip.addEventListener("keydown", (event) => {
           if (event.key === "Delete" || event.key === "Backspace") {
@@ -143,13 +163,15 @@ class ReferenceWidget extends WidgetType {
         chip.addEventListener("contextmenu", (event) => {
           event.preventDefault();
           event.stopPropagation();
-          actions.menu(ref, chip);
+          actions.menu(ref, chip, isPointerPress(event));
         });
     } else if (chip instanceof HTMLAnchorElement) {
       chip.href = ref.value;
       chip.setAttribute("aria-label", ref.value);
       chip.addEventListener("click", (event) => {
         event.preventDefault();
+        // The link opens elsewhere, so the draft keeps the caret.
+        if (isPointerPress(event)) view.focus();
         void openExternal(ref.value).catch((error: unknown) =>
           console.error("Failed to open composer link:", error),
         );
@@ -162,6 +184,9 @@ class ReferenceWidget extends WidgetType {
         view.focus();
       });
     }
+    const target: HTMLElement = chip;
+    if (target.tagName !== "SPAN")
+      target.addEventListener("keydown", (event) => typeIntoDraft(event, view));
     const label = document.createElement("span");
     label.textContent = ref.label;
     chip.append(icon(document, mark), label);

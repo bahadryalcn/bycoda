@@ -133,18 +133,15 @@ test("Access keeps computer controls visible and folds individual grants and hel
   expect((await requests(page)).filter((r) => r.input.op === "configure")).toEqual([]);
 });
 
-test("turning off edits the draft while emergency stop acts immediately", async ({ page }) => {
+test("turning off stops computer use immediately, without Save", async ({ page }) => {
   const dialog = await openSettings(page, "&desktop-enabled");
   const toggle = dialog.getByRole("switch", { name: tr("Enable computer use"), exact: true });
-  const stop = dialog.getByRole("button", { name: tr("Stop computer use"), exact: true });
   await expect(toggle).toBeChecked();
   await toggle.click();
   await expect(toggle).not.toBeChecked();
-  expect(await page.evaluate(() => (window as any).__desktopFixtureConfiguration.enabled)).toBe(
-    true,
-  );
-  await stop.click();
-  await expect(dialog.getByText(tr("Stopped"), { exact: true })).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__desktopFixtureConfiguration.enabled))
+    .toBe(false);
   const writes = (await requests(page)).filter(
     (r) => r.method === "desktop.request" && r.input.op !== "status",
   );
@@ -169,24 +166,17 @@ for (const state of ["disabled", "enabled-idle", "active", "stopped", "unavailab
       .locator("section")
       .and(dialog.getByRole("region", { name: tr("Computer use"), exact: true }));
     const toggle = computer.getByRole("switch", { name: tr("Enable computer use"), exact: true });
-    const stop = computer.getByRole("button", { name: tr("Stop computer use"), exact: true });
     const unavailable = state === "unavailable";
     if (unavailable) {
       // A failed status read leaves no stale state: the error shows and no control is offered.
       await expectStatusUnavailable(page, computer);
       await expect(toggle).toHaveCount(0);
-      await expect(stop).toHaveCount(0);
     } else {
       const enabled = state === "enabled-idle" || state === "active";
       await expect(toggle).toHaveAttribute("aria-checked", String(enabled));
-      await expect(computer.getByText(tr("Stopped"), { exact: true })).toHaveCount(
-        state === "stopped" ? 1 : 0,
-      );
       await expect(computer.getByText(tr("Running"), { exact: true })).toHaveCount(
         state === "active" ? 1 : 0,
       );
-      // Emergency stop is offered only while computer use is on.
-      await expect(stop).toHaveCount(enabled ? 1 : 0);
       if (state === "disabled") {
         await page.evaluate(() => {
           (window as any).__desktopStatusFailure = true;

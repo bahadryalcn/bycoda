@@ -73,7 +73,6 @@ it("shows the single native helper without reordering on a Mac or Linux Host", a
   });
   await render();
   expect(container.textContent).toContain("agent-desktop");
-  expect(container.textContent).toContain("Off");
   expect(container.textContent).not.toContain("ChatGPT Computer Use");
   expect(container.textContent).not.toContain("Cua Driver");
   expect(container.textContent).not.toContain("ByPilot");
@@ -194,7 +193,7 @@ it("shows ByPilot screen guidance readiness on Windows Hosts", async () => {
     [{ enabled: true, stopped: false, capabilities: { ready: true, providers } }, "Ready"],
     [{ enabled: true, stopped: false, capabilities: { ready: false, providers } }, "Unavailable"],
     [{ enabled: false, stopped: false, capabilities: { ready: false, providers } }, "Off"],
-    [{ enabled: false, stopped: true, capabilities: { ready: false, providers } }, "Stopped"],
+    [{ enabled: false, stopped: true, capabilities: { ready: false, providers } }, "Off"],
   ] as const) {
     await act(() => root.unmount());
     root = createRoot(container);
@@ -221,9 +220,9 @@ it("keeps the known computer status visible during a re-entry read", async () =>
   mock.request.mockReturnValueOnce(new Promise(() => {}));
   await render();
   expect(container.textContent).toContain("Running");
-  expect(container.textContent).toContain("Stop computer use");
+  expect(switchState()).toBe("true");
 });
-it("keeps the switch and emergency Stop when embedded in the assistant settings", async () => {
+it("keeps the switch and hides the mode when embedded in the assistant settings", async () => {
   mock.request.mockResolvedValue({
     ...state,
     configuration: { ...config, enabled: true, permissionMode: "full", allowPhysicalInput: true },
@@ -238,10 +237,8 @@ it("keeps the switch and emergency Stop when embedded in the assistant settings"
   expect(container.textContent).toContain("Enable computer use");
   expect(container.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("true");
   // The assistant access settings own the mode, so the embedded view neither shows nor warns about it.
-  expect(container.textContent).not.toContain("Full access asks nothing");
-  expect(container.querySelector('[aria-label="Permission"]')).toBeNull();
+  expect(container.textContent).not.toContain("Full access");
   expect(container.textContent).toContain("Helper");
-  expect(container.textContent).toContain("Stop computer use");
   await act(async () => accessRef.current!("ask"));
   await act(async () => saveRef.current!());
   expect(mock.request).toHaveBeenCalledWith(
@@ -264,7 +261,7 @@ async function click(label: string) {
 it("lists approved apps outside full access and saves the mode with the version", async () => {
   await render();
   expect(container.textContent).not.toContain("Approved apps");
-  expect(container.textContent).not.toContain("Full access asks nothing");
+  expect(container.textContent).not.toContain("Full access");
   await act(() => root.unmount());
   root = createRoot(container);
   mock.request.mockReset().mockResolvedValue({
@@ -284,7 +281,7 @@ it("lists approved apps outside full access and saves the mode with the version"
     configuration: { ...config, permissionMode: "full", allowedApps: ["Chrome"], version: 4 },
   });
   await render();
-  expect(container.textContent).toContain("Full access asks nothing");
+  expect(container.textContent).toContain("Full access");
   expect(container.textContent).not.toContain("Approved apps");
   await act(async () =>
     container.querySelector<HTMLButtonElement>('[aria-label="Allow physical input"]')!.click(),
@@ -313,15 +310,14 @@ it("distinguishes a verified helper from the saved permission and an ongoing ope
   await render();
   expect(container.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("false");
   expect(container.textContent).not.toContain("Running");
-  expect(container.textContent).not.toContain("Stop computer use");
   mock.request.mockResolvedValueOnce({
     ...state,
     status: { ...state.status, installed: true, verified: true, enabled: true, active: true },
   });
   await click("Refresh");
-  expect(container.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("false");
+  // Another window turned it on: the switch must show it, because it is also the way to stop it.
+  expect(switchState()).toBe("true");
   expect(container.textContent).toContain("Running");
-  expect(container.textContent).toContain("Stop computer use");
 });
 it("clears stale status after a failed refresh", async () => {
   mock.request.mockResolvedValueOnce({
@@ -333,7 +329,7 @@ it("clears stale status after a failed refresh", async () => {
   mock.request.mockRejectedValueOnce(new Error("Status failed"));
   await click("Refresh");
   expect(container.textContent).not.toContain("Running");
-  expect(container.textContent).not.toContain("Stop computer use");
+  expect(switchState()).toBe("false");
   expect(container.textContent).toContain("Desktop control could not complete this.");
 });
 async function flush() {
@@ -342,24 +338,25 @@ async function flush() {
   });
 }
 const configures = () => mock.request.mock.calls.filter(([input]) => input.op === "configure");
-it("turns computer use off at once, without the Save button", async () => {
+it.each([false, true])("turns computer use off at once (assistant settings: %s)", async (shell) => {
   const on = { ...config, enabled: true, binaryPath: "/verified/helper.exe", version: 5 };
   mock.request.mockImplementation(async (input) =>
-    input.op === "configure"
+    input.op === "stop"
       ? { ...state, configuration: { ...on, enabled: false, version: 6 } }
       : { ...state, configuration: on },
   );
   mock.helper.mockResolvedValue({ phase: "ready", helper });
-  await render();
+  const saveRef = { current: null as null | (() => Promise<void>) };
+  await act(async () =>
+    root.render(createElement(DesktopControlSettings, shell ? { saveRef } : {})),
+  );
   await flush();
   await act(async () => container.querySelector<HTMLButtonElement>('[role="switch"]')!.click());
   await flush();
-  expect(configures()).toHaveLength(1);
-  expect(configures()[0][0]).toMatchObject({
-    expectedVersion: 5,
-    configuration: { enabled: false },
-  });
-  expect(container.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("false");
+  expect(mock.request.mock.calls.map(([input]) => input.op)).toEqual(["status", "stop"]);
+  expect(switchState()).toBe("false");
+  // One control: nothing else on the page stops or resumes.
+  expect(container.textContent).not.toMatch(/Stop computer use|Resume|Stopped/);
 });
 it("turns computer use on at once when the verified helper is already applied", async () => {
   mock.request.mockImplementation(async (input) =>
@@ -378,7 +375,7 @@ it("turns computer use on at once when the verified helper is already applied", 
 it("puts the switch back and says why when the immediate change is refused", async () => {
   const on = { ...config, enabled: true, binaryPath: "/verified/helper.exe", version: 5 };
   mock.request.mockImplementation(async (input) => {
-    if (input.op === "configure") throw new Error("refused");
+    if (input.op === "stop") throw new Error("refused");
     return { ...state, configuration: on };
   });
   mock.helper.mockResolvedValue({ phase: "ready", helper });
@@ -470,14 +467,12 @@ it("does not hold the settings dialog open while the helper prepares on the Host
   expect(container.textContent).toContain("Preparing…");
   expect(report).toHaveBeenLastCalledWith(expect.objectContaining({ dirty: true, pending: false }));
 });
-it("keeps emergency Stop available while a save that turns computer use on is pending", async () => {
+it("can turn off while a save that turns computer use on is pending", async () => {
   mock.request.mockResolvedValueOnce({
     ...state,
     status: { ...state.status, installed: true, verified: true },
   });
   await render();
-  // Nothing is on yet, so there is nothing to stop until the owner switches it on.
-  expect(container.textContent).not.toContain("Stop computer use");
   await act(async () => container.querySelector<HTMLButtonElement>('[role="switch"]')!.click());
   let resolve!: (value: unknown) => void;
   mock.request.mockImplementation((input) =>
@@ -488,10 +483,11 @@ it("keeps emergency Stop available while a save that turns computer use on is pe
       : Promise.resolve(state),
   );
   await click("Save computer controls");
-  await click("Stop computer use");
+  await click("Enable computer use");
   expect(mock.request.mock.calls.map(([input]) => input.op)).toContain("stop");
-  expect(container.textContent).toContain("Stopped");
+  expect(switchState()).toBe("false");
   await act(async () => resolve(state));
+  expect(switchState()).toBe("false");
 });
 it("ignores an accepted save response arriving after Stop and retains the Stop version and unsaved owner options", async () => {
   const enabled = { ...config, enabled: true, version: 1 };
@@ -513,12 +509,11 @@ it("ignores an accepted save response arriving after Stop and retains the Stop v
       : Promise.resolve({ ...state, configuration: { ...config, version: 2 } }),
   );
   await click("Save computer controls");
-  await click("Stop computer use");
+  await click("Enable computer use");
   await act(async () => resolve({ ...state, configuration: enabled }));
   const switches = container.querySelectorAll('[role="switch"]');
   expect(switches[0].getAttribute("aria-checked")).toBe("false");
   expect(switches[1].getAttribute("aria-checked")).toBe("true");
-  expect(container.textContent).toContain("Stopped");
   mock.request.mockResolvedValue({ ...state, configuration: { ...config, version: 3 } });
   await click("Save computer controls");
   expect(
@@ -546,15 +541,15 @@ it("does not let a save's older fallback status erase the newer Stop receipt", a
   );
   await act(async () => container.querySelector<HTMLButtonElement>('[role="switch"]')!.click());
   await click("Save computer controls");
-  await click("Stop computer use");
+  await click("Enable computer use");
   await act(async () =>
     resolve({
       ...state,
       status: { ...state.status, installed: true, verified: true, enabled: true, active: true },
     }),
   );
-  expect(container.textContent).toContain("Stopped");
-  expect(container.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("false");
+  expect(container.textContent).not.toContain("Running");
+  expect(switchState()).toBe("false");
 });
 it("refreshes status without overwriting an unsaved enable choice or adopting another writer's configuration version", async () => {
   await render();
@@ -637,26 +632,26 @@ const badgeText = () =>
   [...container.querySelectorAll("span")]
     .filter((node) => !node.children.length)
     .map((node) => node.textContent)
-    .filter((text) =>
-      ["Running", "Stopped", "Turns on when saved", "Turns off when saved"].includes(text ?? ""),
-    );
+    .filter((text) => ["Running", "Stopped", "Turns on when saved"].includes(text ?? ""));
 const switchState = () => container.querySelector('[role="switch"]')?.getAttribute("aria-checked");
-it("shows the switch off with no Stop while computer use is off, and Stop once it is switched on for the shell save", async () => {
+it("shows only the switch while off, and says when the shell save will turn it on", async () => {
   mock.helper.mockResolvedValue({ phase: "ready", helper });
   const saveRef = { current: null as null | (() => Promise<void>) };
   await act(async () => root.render(createElement(DesktopControlSettings, { saveRef })));
   // The switch itself says off; no badge repeats it.
   expect(switchState()).toBe("false");
   expect(badgeText()).toEqual([]);
-  expect(container.textContent).not.toContain("Stop computer use");
   await act(async () => container.querySelector<HTMLButtonElement>('[role="switch"]')!.click());
   await flush();
   expect(switchState()).toBe("true");
   expect(badgeText()).toEqual(["Turns on when saved"]);
   expect(mock.request.mock.calls.map(([input]) => input.op)).toEqual(["status"]);
-  expect(container.textContent).toContain("Stop computer use");
+  // Nothing reached the Host yet, so switching back is only a draft edit.
+  await act(async () => container.querySelector<HTMLButtonElement>('[role="switch"]')!.click());
+  expect(switchState()).toBe("false");
+  expect(mock.request.mock.calls.map(([input]) => input.op)).toEqual(["status"]);
 });
-it("separates an idle switch-on from Running, each with Stop", async () => {
+it("separates an idle switch-on from Running", async () => {
   const enabled = { ...config, enabled: true, version: 1 };
   mock.helper.mockResolvedValue({ phase: "ready", helper });
   mock.request.mockResolvedValue({
@@ -668,8 +663,6 @@ it("separates an idle switch-on from Running, each with Stop", async () => {
   await flush();
   expect(switchState()).toBe("true");
   expect(badgeText()).toEqual([]);
-  expect(container.textContent).toContain("Stop computer use");
-  expect(container.textContent).not.toContain("Resume");
   await act(() => root.unmount());
   root = createRoot(container);
   mock.request.mockResolvedValue({
@@ -681,15 +674,24 @@ it("separates an idle switch-on from Running, each with Stop", async () => {
   await flush();
   expect(switchState()).toBe("true");
   expect(badgeText()).toEqual(["Running"]);
-  expect(container.textContent).toContain("Stop computer use");
 });
-it("offers Resume after a stop and resumes through the existing request", async () => {
-  mock.request.mockResolvedValue({
-    ...state,
-    status: { ...state.status, stopped: true },
-  });
+it("turns on again with the switch after an emergency stop", async () => {
+  const stopped = { ...config, binaryPath: "/verified/helper.exe", version: 7 };
+  mock.helper.mockResolvedValue({ phase: "ready", helper });
+  mock.request.mockImplementation(async (input) =>
+    input.op === "configure"
+      ? { ...state, configuration: { ...stopped, enabled: true, version: 8 } }
+      : { ...state, configuration: stopped, status: { ...state.status, stopped: true } },
+  );
   await render();
-  expect(badgeText()).toEqual(["Stopped"]);
-  await click("Resume");
-  expect(mock.request.mock.calls.map(([input]) => input.op)).toContain("resume");
+  await flush();
+  expect(switchState()).toBe("false");
+  expect(badgeText()).toEqual([]);
+  await click("Enable computer use");
+  await flush();
+  expect(configures()[0][0]).toMatchObject({
+    expectedVersion: 7,
+    configuration: { enabled: true },
+  });
+  expect(switchState()).toBe("true");
 });

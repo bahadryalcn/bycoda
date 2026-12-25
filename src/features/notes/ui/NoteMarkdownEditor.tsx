@@ -46,6 +46,7 @@ import { filesFromClipboard } from "../../sessions/model/attachments";
 import { schemeExtensions } from "../../files/editor/editorChrome";
 import { editorSearch, openReplacePanel } from "../../files/editor/editorSearch";
 import { markdownEdit, type MarkdownCommand } from "../markdownCommands";
+import type { NoteDocumentRef } from "./NoteEditablePreview";
 import type {
   NativeInputObserver,
   NativeInputRegistration,
@@ -582,12 +583,16 @@ const TOOLBAR: {
 
 export function NoteMarkdownToolbar({
   viewRef,
+  documentRef,
   editing,
   imageBusy = false,
   onInsertImage,
 }: {
+  /** The Source editor: formatting and find act on it. */
   viewRef: NoteEditorViewRef;
-  /** Formatting acts on the visible source or active document range. */
+  /** Set while Split's Document pane is the one being edited: formatting then acts there. */
+  documentRef?: NoteDocumentRef;
+  /** Off in Document mode, whose selection toolbar and block menu own formatting. */
   editing: boolean;
   imageBusy?: boolean;
   onInsertImage?: () => void;
@@ -605,7 +610,12 @@ export function NoteMarkdownToolbar({
       id: command,
       label,
       icon: <Icon className="icon-sm" />,
-      onSelect: () => run((view) => runMarkdownCommand(view, command)),
+      // The document has no inline form for a link's address.
+      disabled: documentRef !== undefined && command === "link",
+      onSelect: () =>
+        documentRef
+          ? documentRef.current?.run(command)
+          : run((view) => runMarkdownCommand(view, command)),
     })),
     ...(editing
       ? [

@@ -43,6 +43,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { bridgeQueryEvents } from "../../../shared/lib/queryClient";
 import { projectDisplayNameFrom, useProjectLabels } from "../../projects/model/projectNames";
 import { ToolHeader } from "../../../app/shell/ToolNavigation";
+import { requestAddToChat } from "../../sessions/public/quoteDraft";
 import { SurfaceSelection } from "../../sessions/ui/SurfaceSelection";
 import { t, useLocale } from "../../../shared/i18n";
 import { Plus, Search, File, SlidersHorizontal } from "../../../shared/ui/icons";
@@ -96,7 +97,7 @@ import { IS_MAC } from "../../../platform/tauri/platform";
 import { looksLikeProject, type RecentProject } from "../../projects/model/recents";
 import { openReplacePanel } from "../../files/editor/editorSearch";
 import { NoteMarkdownEditor, NoteMarkdownToolbar } from "./NoteMarkdownEditor";
-import { NoteEditablePreview } from "./NoteEditablePreview";
+import { NoteEditablePreview, type NoteDocumentHandle } from "./NoteEditablePreview";
 import { NoteSaveStatus, noteSaveState } from "./NoteSaveStatus";
 import { NoteQuickTagFilters } from "./NoteQuickTagFilters";
 import { NoteChatAction } from "./NoteChatAction";
@@ -1802,8 +1803,7 @@ function NoteEditor({
   const titleFieldRef = useRef<HTMLInputElement>(null);
   const finalizeRef = useRef<{ title: string } | null>(null);
   const editorViewRef = useRef<EditorView | null>(null);
-  const previewViewRef = useRef<EditorView | null>(null);
-  const previewRangeRef = useRef<{ from: number; to: number } | null>(null);
+  const documentRef = useRef<NoteDocumentHandle | null>(null);
   const [saving, setSaving] = useState(false);
   const [recovering, setRecovering] = useState(false);
   const recoveringRef = useRef(false);
@@ -1834,8 +1834,7 @@ function NoteEditor({
       modeRef,
       toolbarTargetRef,
       editorViewRef,
-      previewViewRef,
-      previewRangeRef,
+      documentRef,
       onInserted: (value) => {
         editNote({ body: value });
         setSaveError(null);
@@ -1848,7 +1847,6 @@ function NoteEditor({
   useNoteInputState(inputOwner, "library-state", {
     mode: visibleMode,
     previewEditing,
-    previewRange: previewRangeRef.current,
     saving,
     recovering,
     imageBusy,
@@ -2079,8 +2077,7 @@ function NoteEditor({
       editorViewRef.current.focus();
       return;
     }
-    // No source editor to receive focus: commit here and keep focus on the title.
-    commitTitle();
+    documentRef.current?.focus();
   };
 
   const onEditorShortcut = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -2102,7 +2099,6 @@ function NoteEditor({
     });
   };
 
-  const editing = visibleMode !== "preview" || previewEditing;
   const dirty =
     title !== note.title ||
     body !== note.body ||
@@ -2219,7 +2215,7 @@ function NoteEditor({
                 recents={recents}
                 mode="move"
                 railCwd={activeCwd}
-                buttonClassName="px-1.5"
+                buttonClassName="px-2.5"
                 onSelectProject={(path) => {
                   if (!inputOwner.allowed()) return;
                   const change = { path };
@@ -2316,16 +2312,13 @@ function NoteEditor({
               {narrow ? null : <Tab value="split">{t("Split")}</Tab>}
             </TabList>
             <NoteMarkdownToolbar
-              viewRef={
-                visibleMode === "preview"
-                  ? previewViewRef
-                  : visibleMode === "source"
-                    ? editorViewRef
-                    : previewEditing && toolbarTarget === "preview"
-                      ? previewViewRef
-                      : editorViewRef
+              viewRef={editorViewRef}
+              documentRef={
+                visibleMode === "split" && previewEditing && toolbarTarget === "preview"
+                  ? documentRef
+                  : undefined
               }
-              editing={editing}
+              editing={visibleMode !== "preview"}
               imageBusy={imageBusy}
               onInsertImage={() => void insertImage()}
             />
@@ -2385,8 +2378,8 @@ function NoteEditor({
                   canMutate={inputOwner.allowed}
                   value={body}
                   cwd={sourceCwd}
-                  viewRef={previewViewRef}
-                  rangeRef={previewRangeRef}
+                  documentRef={documentRef}
+                  autoFocus={blank && visibleMode === "preview"}
                   onEditingChange={setPreviewEditing}
                   onFocus={() => setToolbarTarget("preview")}
                   onChange={(next) => {
@@ -2395,6 +2388,7 @@ function NoteEditor({
                   }}
                   onSave={() => void saveNow()}
                   onPasteImages={pasteImages}
+                  onAddToChat={requestAddToChat}
                 />
               </NoteEditorPane>
             </div>

@@ -310,7 +310,6 @@ export function DecisionModelsSettings({
                   scanError={model.scanError}
                   incomplete={model.scanIncomplete}
                   busy={busy}
-                  onScan={() => void actions.scan().catch(() => undefined)}
                   onAdd={addCandidate}
                 />
               </Group>

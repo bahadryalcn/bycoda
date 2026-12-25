@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { compactByfuseResult } from "./byfuse-result";
-import { compactByfuseCall } from "./byfuse-call-result";
-import type { ByfuseParsedRequest } from "./byfuse";
-import { BYFUSE_RESOURCE_TOOL_PREFIX } from "../../../src/shared/model/bycoda-tool-guidance";
+import { compactBywireResult } from "./bywire-result";
+import { compactBywireCall } from "./bywire-call-result";
+import type { BywireParsedRequest } from "./bywire";
+import { BYWIRE_RESOURCE_TOOL_PREFIX } from "../../../src/shared/model/bycoda-tool-guidance";
 import { mcpOperationId } from "../../../src/shared/model/host-contracts/mcp-apps";
 import type { Server } from "node:http";
 import { Readable, Writable } from "node:stream";
@@ -10,7 +10,7 @@ import { HOST_PROTOCOL_VERSION } from "../../../src/features/connections/model/p
 import { sessionConversationPage } from "../../../src/features/agent-app/model/sessionConversation";
 import type { Session } from "../../../src/features/sessions/model/session";
 import { localSessionLinkFields } from "../../../src/features/sessions/model/localSessionReference";
-import { hubCallArguments, type ManagedTool } from "../../conversation/tool-management";
+import type { HubCall, ManagedTool } from "../../conversation/tool-management";
 import {
   validateConversationTool,
   runConversationMcp,
@@ -93,10 +93,10 @@ export class McpToolCalls {
     token: string,
     grant: McpGrant | undefined,
     target: ManagedTool,
-    call: ReturnType<typeof hubCallArguments>,
+    call: HubCall,
     codingSession = false,
     signal?: AbortSignal,
-    presentation?: "byfuse",
+    presentation?: "bywire",
   ): Promise<unknown> {
     if (signal?.aborted) throw abortError(signal);
     const { input, requestId, timeoutSeconds } = call;
@@ -169,7 +169,7 @@ export class McpToolCalls {
             );
         // Keep the trust envelope intact for both text and structured MCP clients.
         if (
-          presentation === "byfuse" &&
+          presentation === "bywire" &&
           (action === "mcp.execute" || action === "mcp.tools.call") &&
           result &&
           typeof result === "object" &&
@@ -181,8 +181,8 @@ export class McpToolCalls {
             ...result,
             data:
               action === "mcp.execute"
-                ? compactByfuseResult(result.data)
-                : compactByfuseCall(result.data),
+                ? compactBywireResult(result.data)
+                : compactBywireCall(result.data),
           };
         return result;
       },
@@ -332,8 +332,8 @@ export class McpToolCalls {
     return body.result;
   }
 
-  /** Runs a read-only ByFuse execution plan for an external `hub:read` grant against external Hub tools only. */
-  async externalByfusePlan(
+  /** Runs a read-only ByWire execution plan for an external `hub:read` grant against external Hub tools only. */
+  async externalBywirePlan(
     grant: McpGrant,
     token: string,
     planInput: Record<string, unknown>,
@@ -365,7 +365,7 @@ export class McpToolCalls {
           if (!(await authorized())) throw new RequestAuthorizationError();
           if (managedProvider(server))
             throw new Error("Managed integrations require a bycoda session.");
-          if (tool.startsWith(BYFUSE_RESOURCE_TOOL_PREFIX)) {
+          if (tool.startsWith(BYWIRE_RESOURCE_TOOL_PREFIX)) {
             if ((await tools.serverAccess(context, server)) !== "read")
               throw new Error(untrustedRepoServerMessage(server));
             return { server, name: tool, description: "", access: "read" as const, signature: "" };
@@ -388,10 +388,10 @@ export class McpToolCalls {
           if (!(await authorized())) throw new RequestAuthorizationError();
           if (managedProvider(server))
             throw new Error("Managed integrations require a bycoda session.");
-          if (tool.startsWith(BYFUSE_RESOURCE_TOOL_PREFIX)) {
+          if (tool.startsWith(BYWIRE_RESOURCE_TOOL_PREFIX)) {
             return await tools.readResource(context, {
               server,
-              uri: tool.slice(BYFUSE_RESOURCE_TOOL_PREFIX.length),
+              uri: tool.slice(BYWIRE_RESOURCE_TOOL_PREFIX.length),
               readOnly: true,
               forPlan: true,
               ...(analysis ? { analysis } : {}),
@@ -423,18 +423,18 @@ export class McpToolCalls {
       const response = formatExternalMcpResult({
         untrusted: true,
         source: "mcp-server",
-        data: compactByfuseResult(result),
+        data: compactBywireResult(result),
       });
       if (!response) throw new Error("Invalid MCP tool response.");
       return response;
     });
   }
 
-  /** Runs a ByFuse MCP resource or prompt request for either an external `hub:read` grant or a Bycoda session. */
-  async byfusePrimitive(
+  /** Runs a ByWire MCP resource or prompt request for either an external `hub:read` grant or a Bycoda session. */
+  async bywirePrimitive(
     grant: McpGrant | undefined,
     token: string,
-    request: Extract<ByfuseParsedRequest, { kind: "resource" | "prompt" }>,
+    request: Extract<BywireParsedRequest, { kind: "resource" | "prompt" }>,
     signal?: AbortSignal,
   ): Promise<unknown> {
     if (signal?.aborted) throw abortError(signal);

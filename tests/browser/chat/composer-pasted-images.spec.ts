@@ -38,7 +38,10 @@ async function openComposer(page: Page, theme: string, width: number, seedRefere
           if (command === "plugin:event|listen") return 1;
           if (command === "plugin:event|unlisten" || command === "session_set_draft") return null;
           // Images are saved before they join the draft; an isolated path stands in.
-          if (command === "write_attachment") return `C:/isolated-fixture/${++saved}.png`;
+          if (command === "write_attachment") {
+            await (window as { savingFile?: Promise<void> }).savingFile;
+            return `C:/isolated-fixture/${++saved}.png`;
+          }
           throw new Error(`No native host in composer fixture: ${command}`);
         },
       },
@@ -243,3 +246,134 @@ test("an unavailable plain attachment reference survives paste", async ({ page }
     });
   }
 }
+
+/** Pastes into whatever has the focus, the way a browser does. */
+async function pasteInto(page: Page, content: { text?: string; file?: [string, string] }) {
+  await page.evaluate(({ text, file }) => {
+    const data = new DataTransfer();
+    if (text) data.setData("text/plain", text);
+    if (file) data.items.add(new File([new Uint8Array(2000).fill(37)], file[0], { type: file[1] }));
+    document.activeElement!.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+    );
+  }, content);
+}
+
+/** Holds the next file saves until the returned function runs. */
+async function holdSaves(page: Page) {
+  await page.evaluate(() => {
+    const held = Promise.withResolvers<void>();
+    Object.assign(window, { savingFile: held.promise, finishSaving: held.resolve });
+  });
+  return () => page.evaluate(() => (window as unknown as { finishSaving(): void }).finishSaving());
+}
+
+const PDF: [string, string] = ["report.pdf", "application/pdf"];
+const LINK = "https://example.com/one";
+
+test.describe("typing after a paste", () => {
+  test("goes to the text after a file chip's preview or menu closes", async ({ page }) => {
+    await openComposer(page, "dark", 1280, false);
+    const draft = page.locator("textarea").first();
+    await pasteInto(page, { file: PDF });
+    const chip = page.locator("[data-inline-reference=attachment]");
+    await chip.click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.keyboard.type("one");
+    await expect(draft).toHaveValue(/\] one$/);
+
+    await chip.click({ button: "right" });
+    await expect(page.getByRole("menu")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await page.keyboard.type("two");
+    await expect(draft).toHaveValue(/\] onetwo$/);
+
+    await page.getByRole("button", { name: "Open report.pdf full screen" }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.keyboard.type("three");
+    await expect(draft).toHaveValue(/\] onetwothree$/);
+  });
+
+  test("goes to the text after a link chip is clicked", async ({ page }) => {
+    await openComposer(page, "dark", 1280, false);
+    await pasteInto(page, { text: LINK });
+    await page.locator("[data-inline-reference=url]").click();
+    await page.keyboard.type("go");
+    await expect(page.locator("textarea").first()).toHaveValue(`${LINK} go`);
+  });
+
+  test("goes to the text from a chip that the keyboard opened", async ({ page }) => {
+    await openComposer(page, "dark", 1280, false);
+    await pasteInto(page, { file: PDF });
+    const chip = page.locator("[data-inline-reference=attachment]");
+    await chip.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(chip).toBeFocused();
+    await page.keyboard.type("go");
+    await expect(page.locator("textarea").first()).toHaveValue(/\] go$/);
+  });
+
+  test("adds one space after a reference", async ({ page }) => {
+    await openComposer(page, "dark", 1280, false);
+    const draft = page.locator("textarea").first();
+    await pasteInto(page, { text: LINK });
+    await page.keyboard.type(" and ");
+    await expect(draft).toHaveValue(`${LINK} and `);
+    await pasteInto(page, { file: PDF });
+    await expect(draft).toHaveValue(/\] $/);
+    await page.keyboard.type(" then  two");
+    await expect(draft).toHaveValue(/[^ ]\] then {2}two$/);
+  });
+
+  test("stays in view in a tall draft", async ({ page }) => {
+    const field = await openComposer(page, "dark", 1280, false);
+    await field.fill(Array.from({ length: 14 }, (_, index) => `line ${index}`).join("\n") + "\n");
+    await pasteInto(page, { file: PDF });
+    const scroller = page.locator(".cm-scroller");
+    await expect(page.locator("[data-inline-reference=attachment]")).toBeInViewport();
+    await expect
+      .poll(() => scroller.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
+      .toBeLessThan(16);
+  });
+});
+
+test.describe("a pasted file that is still saved", () => {
+  test("says so, and lands where it was pasted", async ({ page }) => {
+    await openComposer(page, "dark", 1280, false);
+    const draft = page.locator("textarea").first();
+    await page.keyboard.type("see ");
+    const finish = await holdSaves(page);
+    await pasteInto(page, { file: PDF });
+    await expect(page.getByText("Adding attachment…")).toBeVisible();
+    await page.keyboard.type("hello");
+    await page.keyboard.press("ArrowLeft");
+    await finish();
+    await expect(draft).toHaveValue(/^see \[[^\]]+\] hello$/);
+    await expect(page.getByText("Adding attachment…")).toHaveCount(0);
+    await page.keyboard.type("X");
+    await expect(draft).toHaveValue(/ hellXo$/);
+  });
+
+  test("leaves the focus in a field the owner moved to", async ({ page }) => {
+    await openComposer(page, "dark", 1280, false);
+    await page.evaluate(() => {
+      const other = document.createElement("input");
+      other.id = "other-field";
+      document.body.append(other);
+    });
+    const finish = await holdSaves(page);
+    await pasteInto(page, { file: PDF });
+    await page.locator("#other-field").focus();
+    await finish();
+    await expect(page.locator("textarea").first()).toHaveValue(/report\.pdf/);
+    await page.keyboard.type("name");
+    await expect(page.locator("#other-field")).toHaveValue("name");
+  });
+});

@@ -4716,7 +4716,9 @@ html:not(.theme-light) .markdown-code-token,
   content: attr(data-placeholder);
   color: var(--ui-text-muted);
   pointer-events: none;
-  display: block;
+  /* Takes no height, so the caret of the empty first line sits on the placeholder's own line. */
+  float: inline-start;
+  block-size: 0;
 }
 
 .markdown-wysiwyg > :first-child {
@@ -4889,6 +4891,11 @@ html:not(.theme-light) .markdown-code-token,
   display: flex;
   align-items: baseline;
   gap: 0.5rem;
+}
+
+.markdown-wysiwyg li[data-checked] > input {
+  /* A checkbox has no text baseline; this centers it on the line. */
+  translate: 0 0.125em;
 }
 
 .markdown-wysiwyg li[data-checked="true"] {

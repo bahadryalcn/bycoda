@@ -2205,20 +2205,20 @@ test("inbox auto-refresh follows the Host setting after the owner turns it on", 
   expect(await requests(page, "inbox.settings")).toEqual([{ autoRefresh: true }]);
 });
 
-test("account detail lists what a disconnected account cannot do and sending stays gated", async ({
+test("sending turns on with one switch and account detail lists what a disconnected account cannot do", async ({
   page,
 }) => {
   await openSocial(page);
   await sections(page).getByRole("tab", { name: "Hesaplar ve Ayarlar" }).click();
-  const sending = page.getByRole("group", { name: "Onaylı gönderimler" });
-  const enable = sending.getByRole("button", { name: "Etkinleştir" });
-  await expect(enable).toBeEnabled();
-  // Enabling asks for confirmation first; cancelling sends nothing to the Host.
-  await enable.click();
-  const confirm = page.getByRole("dialog", { name: "Onaylı gönderimler açılsın mı?" });
-  await expect(confirm.getByRole("button", { name: "Onaylı gönderimleri aç" })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(confirm).toBeHidden();
+  const sending = page.getByRole("switch", { name: "Tüm gönderimler" });
+  await expect(sending).not.toBeChecked();
+  expect(await requests(page, "execution.enable")).toEqual([]);
+  // The switch is the permission: no dialog asks again.
+  await sending.click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect
+    .poll(() => requests(page, "execution.enable"))
+    .toEqual([{ confirm: "ENABLE_EXTERNAL_SENDS" }]);
 
   await page.getByRole("button", { name: /Demo account/ }).click();
   const detail = page.getByRole("dialog", { name: "Demo account" });
@@ -2231,8 +2231,6 @@ test("account detail lists what a disconnected account cannot do and sending sta
   await expect(detail.getByRole("button", { name: "Tarayıcıda bağla", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(detail).toBeHidden();
-  // The confirmation was dismissed; nothing was sent to the Host.
-  expect(await requests(page, "execution.enable")).toEqual([]);
 });
 
 test("media field lists attached images and video and removes each item explicitly", async ({

@@ -61,6 +61,13 @@ const button = (label: string) =>
     (element) => (element.getAttribute("aria-label") ?? element.textContent) === label,
   )!;
 const click = (label: string) => act(async () => button(label).click());
+const picker = () =>
+  container.querySelector<HTMLButtonElement>('button[aria-label^="Selected device:"]')!;
+/** While a device shows, refresh sits in the device list the rail opens. */
+const refreshDevices = async () => {
+  await act(async () => picker().click());
+  await click("Refresh devices");
+};
 function restore() {
   const scope = { cwd: "/repo", sessionId: crypto.randomUUID(), targetValue: "project" };
   restoreToolsDraftTransfer(scope.cwd, scope.sessionId, scope.targetValue, {
@@ -129,7 +136,7 @@ it("retains the restored target and frame through pending and failed status, the
   await act(async () => vi.advanceTimersByTimeAsync(3000));
   await click("Try again");
   expect(retained()!.selected).toBe(second.id);
-  expect(container.textContent).toContain("Second phone");
+  expect(picker().getAttribute("aria-label")).toContain("Second phone");
   expect(api.claimControl).not.toHaveBeenCalled();
 });
 
@@ -198,7 +205,7 @@ it("keeps a transient opening discovery failure quiet and retries automatically"
   expect(container.textContent).not.toContain("The device connection is unavailable");
   await act(async () => vi.advanceTimersByTimeAsync(2000));
   expect(api.list).toHaveBeenCalledTimes(2);
-  expect(container.textContent).toContain("First phone");
+  expect(picker().getAttribute("aria-label")).toContain("First phone");
   expect(container.querySelector('[role="alert"]')).toBeNull();
   expect(container.textContent).not.toContain("The device connection is unavailable");
 });
@@ -218,11 +225,11 @@ it.each(["partial", "transport"])(
       vi.mocked(api.list).mockRejectedValueOnce(
         new Error("RPC_HOST_UNAVAILABLE: host connection closed"),
       );
-    await click("Refresh devices");
+    await refreshDevices();
     expect(container.querySelector('[role="alert"]')).toBeNull();
     await act(async () => vi.advanceTimersByTimeAsync(3000));
     expect(api.list).toHaveBeenCalledTimes(3);
-    expect(container.textContent).toContain("First phone");
+    expect(picker().getAttribute("aria-label")).toContain("First phone");
     expect(container.querySelector('[role="alert"]')).toBeNull();
   },
 );

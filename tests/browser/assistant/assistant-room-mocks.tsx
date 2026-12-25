@@ -1,5 +1,6 @@
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { applyRecordsDataset } from "./records-redesign-data";
+import { connectionsFixtureReply } from "./connections-fixture";
 import type {
   AssistantSnapshot,
   AssistantMessage,
@@ -52,6 +53,8 @@ if (
     }
     if (command === "plugin:event|listen") return 1;
     if (command === "plugin:event|unlisten") return null;
+    // Connections sign-in: nothing opens outside this page.
+    if (command === "plugin:opener|open_url") return null;
     throw new Error(`Unsupported Work Assistant native fixture operation: ${command}`);
   });
 }
@@ -857,6 +860,8 @@ export async function hostToolRequest(
   if (realControls)
     ((window as any).__setupRequests ??= []).push(structuredClone({ method: _method, input }));
   if (_method === "environment.describe") return { environmentId: "fixture-local-host" };
+  const connection = connectionsFixtureReply(_method, input);
+  if (connection !== undefined) return connection;
   if (_method === "epics.list")
     return briefingFixture
       ? [

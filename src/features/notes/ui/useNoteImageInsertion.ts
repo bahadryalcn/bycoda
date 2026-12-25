@@ -27,6 +27,7 @@ import {
 } from "../noteImages";
 import { draftInputOwner, type Draft } from "../noteDrafts";
 import { noteInputWorkError, type NoteInputWork } from "../notesInputOwners";
+import type { NoteDocumentHandle } from "./NoteEditablePreview";
 
 type NoteInputOwner = ReturnType<typeof draftInputOwner>;
 type InsertionRange = { start: number; end: number };
@@ -66,8 +67,7 @@ export function useNoteImageInsertion({
   modeRef,
   toolbarTargetRef,
   editorViewRef,
-  previewViewRef,
-  previewRangeRef,
+  documentRef,
   onInserted,
   onError,
 }: {
@@ -78,8 +78,7 @@ export function useNoteImageInsertion({
   modeRef: RefObject<string>;
   toolbarTargetRef: RefObject<"source" | "preview">;
   editorViewRef: RefObject<EditorView | null>;
-  previewViewRef: RefObject<EditorView | null>;
-  previewRangeRef: RefObject<{ from: number; to: number } | null>;
+  documentRef: RefObject<NoteDocumentHandle | null>;
   /** Applies the new body inside the insertion's input work. */
   onInserted: (body: string) => void;
   onError: (message: string) => void;
@@ -116,22 +115,20 @@ export function useNoteImageInsertion({
 
   const insertionRange = useCallback((): InsertionRange => {
     if (
-      (modeRef.current === "preview" ||
-        (modeRef.current === "split" && toolbarTargetRef.current === "preview")) &&
-      previewRangeRef.current &&
-      previewViewRef.current
+      modeRef.current === "preview" ||
+      (modeRef.current === "split" && toolbarTargetRef.current === "preview")
     ) {
-      const { from, to } = previewViewRef.current.state.selection.main;
-      return { start: previewRangeRef.current.from + from, end: previewRangeRef.current.from + to };
+      const offset = documentRef.current?.insertionOffset() ?? bodyRef.current.length;
+      return { start: offset, end: offset };
     }
     const view = editorViewRef.current;
-    if (!view || modeRef.current === "preview") {
+    if (!view) {
       const end = bodyRef.current.length;
       return { start: end, end };
     }
     const { from, to } = view.state.selection.main;
     return { start: from, end: to };
-  }, [bodyRef, editorViewRef, modeRef, previewRangeRef, previewViewRef, toolbarTargetRef]);
+  }, [bodyRef, documentRef, editorViewRef, modeRef, toolbarTargetRef]);
 
   const addDroppedImages = useCallback(
     async (load: (work: NoteInputWork) => Promise<NoteImageAsset[]>, range: InsertionRange) => {

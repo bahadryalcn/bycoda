@@ -118,6 +118,7 @@ export async function createLifecycleRuntime(
     | "engine"
     | "managed"
     | "queueDrainer"
+    | "resumeUpdatedTurns"
     | "crews"
     | "pullRequestWatches"
     | "pullRequests"
@@ -161,6 +162,7 @@ export async function createLifecycleRuntime(
     | "attachmentUploadGrants"
     | "browserRuntime"
     | "localVoice"
+    | "connections"
     | "voiceRelays"
     | "decisionModels"
     | "roomFiles"
@@ -260,6 +262,11 @@ export async function createLifecycleRuntime(
         }),
         step("retention", () => dependencies.managed.retention.start()),
         step("queue-drainer", () => dependencies.queueDrainer.start()),
+        step("update-resume", async () => {
+          const resumed = await dependencies.resumeUpdatedTurns();
+          if (resumed.length)
+            lifecycleLog.info("continued conversations after an update", { count: resumed.length });
+        }),
         step("crews", () => dependencies.crews.start()),
         step("pull-request-watches", () => dependencies.pullRequestWatches.start()),
         step("pull-requests", () => dependencies.pullRequests.start()),
@@ -358,6 +365,7 @@ export async function createLifecycleRuntime(
       drain("retention", () => dependencies.managed.retention.stop());
       drain("queueDrainer", async () => await dependencies.queueDrainer.close());
       drain("localVoice", () => dependencies.localVoice.close());
+      drain("connections", () => dependencies.connections?.close());
       drain("voiceRelays", () => dependencies.voiceRelays.close());
       drain("decisionModels", () => dependencies.decisionModels.close());
       drain("assistant", () => dependencies.assistant.close());

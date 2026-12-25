@@ -4,7 +4,8 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const mock = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("./desktopControlClient", () => ({ desktopHelperRequest: mock.request }));
-import { DesktopHelperSetup, isEarlierBundledHelper } from "./DesktopHelperSetup";
+import { isEarlierBundledHelper } from "../../shared/model/host-contracts/desktop-helper";
+import { DesktopHelperSetup } from "./DesktopHelperSetup";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: ReturnType<typeof createRoot>, container: HTMLDivElement;
 const helper = {
@@ -110,6 +111,12 @@ it("replaces a bundled helper path left behind by an earlier runtime version", a
   const use = await render({ autoPrepare: true, selectedPath: stale });
   expect(use).toHaveBeenCalledExactlyOnceWith(bundled);
   expect(isEarlierBundledHelper(bundled.binaryPath, bundled.binaryPath)).toBe(false);
+  expect(
+    isEarlierBundledHelper(
+      "/host/runtime/1.2.3-custom/helper",
+      "/host/runtime/0.7.92-win32-x64/helper",
+    ),
+  ).toBe(false);
   expect(isEarlierBundledHelper(String.raw`C:\custom\agent-desktop.exe`, bundled.binaryPath)).toBe(
     false,
   );

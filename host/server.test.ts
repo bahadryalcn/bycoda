@@ -3697,7 +3697,7 @@ describe("shared queued messages", () => {
       await vi.waitFor(async () => {
         const { session } = await s.store.session(sessionId);
         expect(session.blocks.map((block) => block.text)).toContain(
-          "No model in the model order has quota left. Waiting for the usage limit to reset.",
+          "The model order is empty. Waiting for the usage limit to reset.",
         );
       });
       expect(s.send).toHaveBeenCalledOnce();

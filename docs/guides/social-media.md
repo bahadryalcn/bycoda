@@ -197,8 +197,8 @@ save your own, every day at 09:00, 13:00 and 18:00 counts. **Accounts & Settings
 In **Inbox > Automations**, a follow-up rule comments on your own post, or reposts it, once
 it reaches a number of views, likes or another metric within 1 to 30 days of publishing. Reposts
 work with X (paid API), Threads and Bluesky. A rule needs an account with official metrics and a
-project allowed to publish and comment. It is off when you save it; turning it on asks you to
-confirm, because it then sends without further approval. Editing it turns it off again. A rule
+project allowed to publish and comment. It is off when you save it; once you turn it on it
+sends without asking again. Editing it turns it off again. A rule
 acts once per post and at most three times a day, and your stops and the sending switch still
 apply.
 

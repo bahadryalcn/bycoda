@@ -107,7 +107,7 @@ it("restores the device draft without dispatching input", async () => {
   await act(async () => root.render(createElement(DevicePanel, { api, transferScope: scope })));
   await openOptions();
   expect(api.action).not.toHaveBeenCalled();
-  expect(container.textContent).toContain("Android emulator");
+  expect(devicePicker().getAttribute("aria-label")).toContain("Android emulator");
 });
 it("holds transfer while a device action is in flight", async () => {
   const scope = { cwd: "/repo", sessionId: "device-pending", targetValue: "project" };
@@ -153,6 +153,11 @@ const showDetails = async () => {
   if (trigger) await act(async () => trigger.click());
 };
 const clickButton = async (name: string) => act(async () => button(name).click());
+/** While a device shows, refresh sits in the device list the rail opens. */
+const refreshDevices = async () => {
+  await act(async () => devicePicker().click());
+  await clickButton("Refresh devices");
+};
 const menuRow = (text: string) =>
   [...document.body.querySelectorAll<HTMLElement>("[role^=menuitem]")].find(
     (node) => node.textContent?.trim() === text,
@@ -261,7 +266,7 @@ it("shows a stopped emulator's facts and boots it only from its named Start acti
   expect(devicePicker().querySelector("svg[aria-label]")?.getAttribute("aria-label")).toBe(
     "Android, Stopped",
   );
-  expect(container.querySelector(".device-panel-bar")?.textContent).not.toContain("Emulator");
+  expect(container.querySelector(".device-panel-bar")).toBeNull();
   expect(api.boot).not.toHaveBeenCalled();
   // The button names the action; no sentence repeats it.
   expect(container.textContent).not.toContain("Start this emulator");
@@ -269,7 +274,7 @@ it("shows a stopped emulator's facts and boots it only from its named Start acti
   expect(api.boot).toHaveBeenCalledWith("emulator");
 });
 
-it("shows a readable capture time beside a paused frame", async () => {
+it("shows no words over a paused frame", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-10-28T10:00:30Z"));
   const api = makeApi();
@@ -280,9 +285,8 @@ it("shows a readable capture time beside a paused frame", async () => {
   });
   await act(async () => root.render(createElement(DevicePanel, { api })));
   await act(async () => button("Live view").click());
-  const chip = container.querySelector(".device-panel-frame-state")!;
-  expect(chip.textContent).toContain("Paused");
-  expect(chip.textContent).toContain("Captured");
+  expect(container.querySelector("img")).not.toBeNull();
+  expect(container.querySelector(".device-panel-frame-state")).toBeNull();
 });
 
 it.each([undefined, null, 16])(
@@ -350,12 +354,11 @@ it("starts the next slow live capture shortly after completion without overlappi
   expect(api.capture).toHaveBeenCalledTimes(1);
   await act(async () => vi.advanceTimersByTimeAsync(1));
   expect(api.capture).toHaveBeenCalledTimes(2);
-  await act(async () => vi.advanceTimersByTimeAsync(2000));
+  await act(async () => vi.advanceTimersByTimeAsync(10_000));
   expect(api.capture).toHaveBeenCalledTimes(2);
   expect(container.querySelector("img")?.src).toContain("retained");
   const state = container.querySelector(".device-panel-frame-state")!;
   expect(state.textContent).toContain("Last frame · Refreshing");
-  expect(state.textContent).toContain("Captured");
   expect(state.textContent).not.toContain("now");
 });
 
@@ -596,7 +599,7 @@ it("requires explicit connection for an installed runtime before following a pho
   await act(async () => button("Connect devices").click());
   expect(api.start).toHaveBeenCalledOnce();
   expect(api.list).toHaveBeenCalledOnce();
-  expect(devicePicker().textContent).toContain("Galaxy S24");
+  expect(devicePicker().getAttribute("aria-label")).toContain("Galaxy S24");
   expect(api.setup).not.toHaveBeenCalled();
   expect(api.capture).toHaveBeenCalledWith("phone");
   expect(api.action).not.toHaveBeenCalled();
@@ -615,7 +618,7 @@ it("requires explicit setup when the runtime is not installed", async () => {
   await act(async () => button("Set up and connect").click());
   expect(api.setup).toHaveBeenCalledWith(false);
   expect(api.start).toHaveBeenCalledOnce();
-  expect(devicePicker().textContent).toContain(device.name);
+  expect(devicePicker().getAttribute("aria-label")).toContain(device.name);
 });
 
 it("keeps discovery retry available when the running host finds no devices", async () => {
@@ -624,7 +627,7 @@ it("keeps discovery retry available when the running host finds no devices", asy
   await act(async () => root.render(createElement(DevicePanel, { api })));
   expect(button("Refresh devices").disabled).toBe(false);
   await act(async () => button("Refresh devices").click());
-  expect(devicePicker().textContent).toContain(device.name);
+  expect(devicePicker().getAttribute("aria-label")).toContain(device.name);
 });
 
 it("reports the host state as unknown until discovery itself succeeds", async () => {
@@ -633,11 +636,11 @@ it("reports the host state as unknown until discovery itself succeeds", async ()
   await openSetup();
   expect(setupSummary()).toContain("Device host running");
   vi.mocked(api.list).mockRejectedValueOnce(new Error("Discovery refresh failed"));
-  await clickButton("Refresh devices");
+  await refreshDevices();
   expect(setupSummary()).toContain("Device host status unknown");
   await clickButton("Capture");
   expect(setupSummary()).toContain("Device host status unknown");
-  await clickButton("Refresh devices");
+  await refreshDevices();
   expect(setupSummary()).toContain("Device host running");
 });
 
@@ -670,7 +673,7 @@ it("shows capture progress in its button and identifies capture failure without 
   expect(api.capture).toHaveBeenCalledTimes(2); // initial live frame plus one explicit capture
   expect(captureButton.getAttribute("aria-busy")).toBe("true");
   expect(document.activeElement).toBe(captureButton);
-  expect(button("Refresh devices").hasAttribute("aria-busy")).toBe(false);
+  expect(devicePicker().hasAttribute("aria-busy")).toBe(false);
   await act(async () => reject(new Error("Device screenshot exceeds 4 MiB")));
   await showDetails();
   expect(document.body.textContent).toContain("Device screenshot exceeds 4 MiB");
@@ -753,9 +756,9 @@ it("replaces a disconnected selection and clears a stale discovery error on refr
   await act(async () => vi.advanceTimersByTimeAsync(3000));
   await showDetails();
   expect(document.body.textContent).toContain("temporary discovery warning");
-  await act(async () => button("Refresh devices").click());
+  await refreshDevices();
   expect(container.querySelector('[role="alert"]')).toBeNull();
-  expect(devicePicker().textContent).toContain("Connected phone");
+  expect(devicePicker().getAttribute("aria-label")).toContain("Connected phone");
   expect(api.capture).toHaveBeenLastCalledWith("new-phone");
 });
 
@@ -836,7 +839,7 @@ it("loads devices from an already-running host and offers status retry", async (
   expect(api.status).toHaveBeenCalledTimes(3);
   await act(async () => finish(status));
   expect(api.list).toHaveBeenCalledOnce();
-  expect(devicePicker().textContent).toContain("Android emulator");
+  expect(devicePicker().getAttribute("aria-label")).toContain("Android emulator");
 });
 
 it("ignores capture completion from a previous host and blocks device switching during capture", async () => {
@@ -1030,7 +1033,7 @@ it("preserves a new discovery warning when refresh replaces a device with an old
     devices: [{ ...device, id: "replacement", booted: false }],
     errors: ["Discovery incomplete"],
   });
-  await act(async () => button("Refresh devices").click());
+  await refreshDevices();
   await act(async () => vi.advanceTimersByTimeAsync(2999));
   expect(container.querySelector('[role="alert"]')).toBeNull();
   await act(async () => vi.advanceTimersByTimeAsync(1));
@@ -1090,7 +1093,7 @@ it("freezes the source frame while marking and never turns annotation gestures i
   await act(async () =>
     finishCapture({ mime: "image/png", base64: "later-live-frame", capturedAt: "later" }),
   );
-  expect(container.textContent).toContain("Marking · Frozen frame");
+  expect(container.querySelector(".device-panel-frame-state")).toBeNull();
   expect(button("Home").matches(':disabled, [aria-disabled="true"]')).toBe(true);
   expect(button("Capture").matches(':disabled, [aria-disabled="true"]')).toBe(true);
   expect(button("Device text input").matches(':disabled, [aria-disabled="true"]')).toBe(true);

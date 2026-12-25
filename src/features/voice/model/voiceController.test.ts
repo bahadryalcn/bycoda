@@ -843,3 +843,26 @@ it("binds an optional workspace projectPath to the project only outside Global s
     "another project",
   );
 });
+
+it("keeps a mail call waiting through new speech and ends it on Stop or close", async () => {
+  const f = setup();
+  f.ports.getThreadId = () => "thread";
+  f.controller.captureTurn();
+  mock.call.mockResolvedValue({ status: "done" });
+  const send = (requestId: string) =>
+    f.controller.execute("app_tool_call", {
+      family: "conversation",
+      action: "mail.send",
+      input: {},
+      requestId,
+    });
+  await send("mail-1");
+  const signal = mock.call.mock.calls[0][1].desktopSignal;
+  f.controller.captureTurn();
+  expect(signal.aborted).toBe(false);
+  f.controller.interruptDesktop();
+  expect(signal.aborted).toBe(true);
+  // A later request in the same session is not cancelled in advance.
+  await send("mail-2");
+  expect(mock.call.mock.calls[1][1].desktopSignal.aborted).toBe(false);
+});

@@ -690,6 +690,7 @@ pub fn run() {
             bundled_host::local_host_bundle_status,
             bundled_host::local_host_update_activity,
             bundled_host::local_host_bundle_update,
+            bundled_host::local_host_approve_release,
             handoff_history::handoff_history_save,
             handoff_history::handoff_history_read,
             remote::remote_disconnect,

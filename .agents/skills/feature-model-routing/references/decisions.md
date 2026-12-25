@@ -85,3 +85,15 @@ Owner decision, 2026-11-24, answering whether Host-run chats should also switch 
 (Gloss: yes, let's add it.)
 
 Recorded decision: the Host applies its own saved `usageLimitFailover` to ordinary conversations it runs, once per limit reported by a live turn. Work sessions (tasks, epics, crews, stewards, automations, Assistant, delegated children) and Native conversations the desktop still writes never switch. Account and order choices respect the project's work or personal scope, and an unreadable quota is not headroom. The note, switch and Continue commit together, so a refused send leaves the chat on the limited target with its notice.
+
+## A turned-off model or removed account is replaced, not refused
+
+Owner decision, 2026-12-25, on saved helpers and conversations that name a model or account that is gone:
+
+> model order ile istemiyorum ama mesela haiku 4.5 bitmiş kapatmışız artık bunlar en güncel haline gelsin
+>
+> bazen hespalar da değişiyor bulamıyor filan bunlarıda düzeltmek gerekiyor
+
+(Gloss: not through the model order; when a model is finished or turned off, what uses it should become the current one. Accounts also change or cannot be found; fix that too.)
+
+Recorded decision: `src/shared/model/currentTarget.ts` holds the one rule. A model that is off or gone becomes the newest enabled one of its family, else of its strength, on the same provider; an enabled older version stays. A removed account becomes the conversation's, then the project's, then the default account of the project's scope, and never one of the other scope. The Host applies it before a turn and at each helper start, never during a turn, and writes one note in the conversation. Background work keeps the target its run recorded. Without a replacement the old refusal stays. The usage-limit setting is separate and unchanged.

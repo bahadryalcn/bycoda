@@ -20,6 +20,7 @@ it("keeps an unknown remote policy read-only and exposes its path in a nonmodal 
           closePreview: createRef<HTMLButtonElement>(),
           policyTarget: null,
           policyKnown: false,
+          policyInMachines: false,
           off: null,
           policySaving: false,
           onToggle: vi.fn(),

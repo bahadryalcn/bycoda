@@ -22,8 +22,8 @@ const modeOf = (value: string | undefined): RuntimeMode =>
 /**
  * Providers whose own reviewer sees every Hub-gated call in the mode their process was launched
  * with. Claude Code's auto mode runs its classifier on any tool call that would otherwise need
- * permission, and no bycoda launch pre-allows a wired `mcp__<server>__*` tool or
- * `conversation_tools_call` (bridgedLaunch.ts allows only the search tools). Codex `auto_review`
+ * permission, and no bycoda launch pre-allows a wired `mcp__<server>__*` tool or `bywire`
+ * (bridgedLaunch.ts allows only the search tools). Codex `auto_review`
  * and Grok `autoMode` are not listed: nothing shows yet that their reviewers see MCP calls.
  */
 const VERIFIED_REVIEWERS: Readonly<Record<string, readonly RuntimeMode[]>> = { claude: ["auto"] };

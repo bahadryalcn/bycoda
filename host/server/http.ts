@@ -29,7 +29,7 @@ import { HostDbClosingError } from "../storage/store-read-pool";
 import { RequestAuthorizationError } from "../store-db";
 import { serializedResponse } from "../sync/sync-transfer";
 import { HostVoiceToolDisclosure } from "../voice/voice-tool-disclosure";
-import { voiceToolFailure as definitiveVoiceToolFailure } from "../voice/voice-tool-error";
+import { voiceToolWireFailure } from "../voice/voice-tool-error";
 import { recordVoiceToolLog } from "../voice/voice-tool-last-error";
 import { roomOperationReadOnly } from "../assistant/management/assistant-permissions";
 import type { ServerBindings } from "./bindings";
@@ -168,6 +168,7 @@ export function createHttpRuntime(
     | "localVoice"
     | "voiceSetup"
     | "voiceCallSettings"
+    | "connections"
     | "voiceRelays"
     | "pushDevices"
     | "pushNotifications"
@@ -270,6 +271,7 @@ export function createHttpRuntime(
         return;
       }
       if (await dependencies.mcpHttp.handle(request, response, server, hostStop.signal)) return;
+      if (dependencies.connections?.oauthCallback(request, response)) return;
       if (await dependencies.socialTransport.http(request, response)) return;
       if (dependencies.webControl?.handle(request, response)) return;
       if (request.url === "/lifecycle" && dependencies.lifecycle) {
@@ -953,15 +955,17 @@ export function createHttpRuntime(
         }
         const internal = isInternalFailure(error);
         const voiceFailure = voiceToolLog
-          ? definitiveVoiceToolFailure(
+          ? voiceToolWireFailure(
               error,
               !!voiceToolLog.action &&
                 roomOperationReadOnly({
                   family: voiceToolLog.family ?? "conversation",
                   action: voiceToolLog.action,
                 }),
+              voiceToolLog.action ?? "",
             )
           : undefined;
+        if (voiceFailure) voiceToolFailure = { ...voiceToolFailure, code: voiceFailure.code };
         if (!response.destroyed && !response.headersSent)
           response
             .writeHead(

@@ -15,6 +15,7 @@ import { Button } from "../../../src/shared/ui/Button";
 import { ButtonGroup } from "../../../src/shared/ui/ButtonGroup";
 import { ConfirmDialog } from "../../../src/shared/ui/ConfirmDialog";
 import { UpdateImpactDetails } from "../../../src/features/connections/ui/UpdateImpact";
+import { setMachineUpdates } from "../../../src/features/connections/model/machineUpdates";
 import {
   Clock,
   FolderTree,
@@ -36,6 +37,22 @@ if (params.has("downloading"))
     availableVersion: appVersion.replace(/\d+$/, (patch) => String(Number(patch) + 1)),
     progress: 42,
   });
+
+const machineState = params.get("machines");
+if (machineState)
+  setMachineUpdates([
+    { environmentId: "studio", name: "Studio Mac", state: "updated" },
+    machineState !== "running"
+      ? {
+          environmentId: "build",
+          name: "Build server",
+          state: "failed",
+          error: "Host installer exited with code 1: disk quota exceeded",
+          needsSignIn: machineState === "sign-in",
+        }
+      : { environmentId: "build", name: "Build server", state: "updating" },
+    { environmentId: "laptop", name: "Office laptop", state: "offline" },
+  ]);
 
 const railTools = [
   { id: "servers", label: "Servers", icon: <PanelLeft className="icon-sm" /> },
@@ -137,7 +154,7 @@ function UpdateImpactFixture() {
                         id: "remote",
                         name: "Studio Mac",
                         local: false,
-                        affected: kind === "ssh",
+                        affected: kind === "ssh" || kind === "app",
                         running: kind === "idle" || withNotes ? 0 : 2,
                         desktopRunning: 0,
                       },
@@ -145,7 +162,7 @@ function UpdateImpactFixture() {
                         id: "offline",
                         name: "Offline laptop",
                         local: false,
-                        affected: false,
+                        affected: kind === "app",
                         running: null,
                         desktopRunning: null,
                       },

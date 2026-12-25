@@ -111,6 +111,7 @@ export function validateCommonArtifact(candidate, artifact) {
     "build/host/snapshot-worker.mjs",
     "build/host/antigravity-usage-worker.mjs",
     "build/host/audience-sheet-worker.mjs",
+    "build/host/personal-worker.mjs",
     "build/host/plan-worker.mjs",
     "build/host/workspace-cleanup-worker.mjs",
   ])

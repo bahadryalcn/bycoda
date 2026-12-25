@@ -10,6 +10,13 @@ type Stream = {
 };
 type Identity = { documentId: string; navigationId: string; width: number; height: number };
 
+/** First pause before reopening a dropped stream; it doubles up to the limit until a frame paints. */
+const REOPEN_MS = 250;
+const REOPEN_LIMIT_MS = 15_000;
+/** Pause before a frame whose page state is still loading is read again; it doubles to the limit. */
+const UNREADY_MS = 50;
+const UNREADY_LIMIT_MS = 500;
+
 const subscribeVisibility = (notify: () => void) => {
   document.addEventListener("visibilitychange", notify);
   return () => document.removeEventListener("visibilitychange", notify);
@@ -69,7 +76,7 @@ export function useBrowserFrameStream({
     let stream: Stream | undefined;
     let firstPaint = true;
     let retry: ReturnType<typeof setTimeout> | undefined;
-    let hadStream = false;
+    let drops = 0;
     const clear = () => {
       const viewer = stream;
       stream = undefined;
@@ -82,12 +89,18 @@ export function useBrowserFrameStream({
         return;
       }
       let after = 0;
+      let unready = 0;
       while (!stopped) {
         const result = parseBrowserFrame(await stream.read(after));
         if (stopped || !result) continue;
-        after = result.sequence;
-        if (!canvas.current || !(await latest.current.prepare(result.identity)) || stopped)
+        // The page may never repaint, so a frame that cannot show yet is read again, not dropped.
+        if (!canvas.current || !(await latest.current.prepare(result.identity))) {
+          const pause = Math.min(UNREADY_LIMIT_MS, UNREADY_MS * 2 ** unready++);
+          await new Promise((resolve) => setTimeout(resolve, pause));
           continue;
+        }
+        unready = 0;
+        if (stopped) continue;
         const bitmap = await createImageBitmap(result.jpeg);
         try {
           const node = canvas.current;
@@ -101,9 +114,10 @@ export function useBrowserFrameStream({
           context.drawImage(bitmap, 0, 0);
           node.hidden = false;
           latest.current.painted(result.identity);
+          after = result.sequence;
           if (firstPaint) {
             firstPaint = false;
-            hadStream = true;
+            drops = 0;
             setActive(true);
           }
         } finally {
@@ -117,7 +131,7 @@ export function useBrowserFrameStream({
         if (stopped) return;
         firstPaint = true;
         setActive(false);
-        if (hadStream) retry = setTimeout(start, 3000);
+        retry = setTimeout(start, Math.min(REOPEN_LIMIT_MS, REOPEN_MS * 2 ** drops++));
       });
     };
     start();

@@ -14,6 +14,13 @@ export function voiceProgressText(transcript: string, language?: string) {
   return isTurkish(transcript, language) ? "Hâlâ üzerindeyim…" : "Working on it…";
 }
 
+/** Spoken once while a tool waits for the owner's approval on the screen. */
+export function voiceOwnerWaitText(transcript: string, language?: string) {
+  return isTurkish(transcript, language)
+    ? "Ekranda onayını bekliyorum."
+    : "I'm waiting for your approval on the screen.";
+}
+
 /** One short, plain reason: no stack frames, no line breaks, at most 200 characters. */
 export function voiceErrorReason(error: unknown) {
   const raw = error instanceof Error ? error.message : typeof error === "string" ? error : "";

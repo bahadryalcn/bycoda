@@ -12,7 +12,8 @@ A task is tracked work with its own execution and status. An Epic groups related
 Search in English regardless of the user's language. Keep IDs unchanged.
 Use `conversation_tools_search` with `{}` for available families, `family` for
 action summaries, or `query` for an intent or exact tool ID. Use the returned
-Hub ID and schema with `conversation_tools_call`. For missing credentials use
+ID and schema with `conversation_tools_call`. Use `bywire` for every MCP server.
+For missing credentials use
 `conversation:secrets.request` if available. Never ask for passwords in chat.
 
 The owner adds projects, groups and machines, changes Settings and signs in to providers. Handoff and rewind are owner actions in the conversation UI. The owner can review task plans and work from the project board.

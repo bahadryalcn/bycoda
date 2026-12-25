@@ -4,9 +4,17 @@ import {
   type NativeLibraryProof,
 } from "../native/assistant-native-library-proof";
 import { z } from "zod";
+import { isAssistantServiceAction } from "../../conversation/conversation-tools";
+import { AddressReviewError, voiceToolFailure } from "../../voice/voice-tool-error";
 import { voiceToolCatalog } from "../../voice/voice-tools";
 import { assistantTextLimits, AssistantTextPreflightError } from "../core/assistant-text-budget";
 import { roomManagementInput, roomManagementToolAllowed } from "./assistant-management-dispatch";
+import {
+  ADDRESS_REVIEW_LIMIT_MS,
+  ASSISTANT_SERVICE_LIMIT_MS,
+  roomOperationReadOnly,
+} from "./assistant-permissions";
+import { outboundAddresses } from "../../../src/shared/model/outboundAddresses";
 import { truncateGraphemes } from "../../../src/shared/lib/text/truncate";
 
 export type RoomManagementCall = {
@@ -21,10 +29,16 @@ export type RoomManagementCall = {
 export type RoomManagementAdmission = {
   /** Optional history progress only. Never grants or prolongs a disclosure permit. */
   onSourceVerified?: () => void;
+  estimatedWakeTokens?: number;
   environmentId: string;
   deviceHash: string;
   authorized: () => Promise<boolean>;
   signal?: AbortSignal;
+  /** Nobody listens: every mail, calendar and home change asks the owner, whatever the profile. */
+  unattended?: {
+    /** The owner's instruction. Its web addresses count as given by the owner. */
+    ownerText: string;
+  };
 };
 export type RoomAccountProof = { accountId: string; version: string };
 export type RoomProjectProof = { projectId: string; cwd: string };
@@ -69,7 +83,8 @@ export type RoomManagementTurnState = {
   retrySafe?: boolean;
   calls: {
     call: RoomManagementCall;
-    status: "pending" | "completed" | "unknown";
+    /** `refused` proves that nothing happened, such as a mail the owner declined. */
+    status: "pending" | "completed" | "refused" | "unknown";
     createdAt: number;
     contributorAccounts?: RoomAccountProof[];
     contributorProjects?: RoomProjectProof[];
@@ -514,14 +529,52 @@ export async function runRoomManagementTurn(
       await ports.save(state);
       if (call.projectId) visible.add(call.projectId);
       await check();
-      const result = await bounded(
-        ports.tool(call, admission),
+      const service = call.family === "conversation" && isAssistantServiceAction(call.action);
+      // The owner may first be asked about an address in the call.
+      const reviewMs = outboundAddresses(call).length ? ADDRESS_REVIEW_LIMIT_MS : 0;
+      const outcome = await bounded(
+        ports
+          .tool(call, {
+            ...admission,
+            estimatedWakeTokens: Math.ceil(Buffer.byteLength(prompt, "utf8") / 4),
+          })
+          .then(
+            (result) => ({ result, refusal: undefined }),
+            (error: unknown) => {
+              const details =
+                service || error instanceof AddressReviewError
+                  ? voiceToolFailure(error, roomOperationReadOnly(call), call.action)
+                  : undefined;
+              if (!details) throw error;
+              return { result: undefined, refusal: details };
+            },
+          ),
         [input.signal, input.admission.signal],
-        120_000,
+        // The service ends itself at its own limit; this only catches one that does not.
+        service ? ASSISTANT_SERVICE_LIMIT_MS + 5_000 : 120_000 + reviewMs,
         `Room tool outcome is uncertain after its deadline. Inspect original request ${requestId}.`,
         () => authority.abort(),
       );
       await check();
+      if (outcome.refusal) {
+        // Nothing was changed, so the assistant explains it and the conversation goes on.
+        record.status = "refused";
+        observations.push({
+          requestId,
+          source: {
+            environmentId: input.admission.environmentId,
+            threadId: call.threadId,
+            ...(call.projectId ? { projectId: call.projectId } : {}),
+            family: call.family,
+            action: call.action,
+          },
+          value: { status: "refused", ...outcome.refusal },
+        });
+        state.phase = "model-pending";
+        await ports.save(state);
+        continue;
+      }
+      const { result } = outcome;
       if (
         result.source.environmentId !== input.admission.environmentId ||
         result.source.threadId !== call.threadId ||

@@ -1,3 +1,6 @@
+import { isAssistantServiceAction } from "../conversation/conversation-tools";
+import { callAssistantService } from "./assistant-service-tools";
+import { reviewCallAddresses } from "./assistant-address-review";
 import {
   assistantModelPoolSource,
   callModelPoolTool,
@@ -91,6 +94,9 @@ type Ports = Pick<
 export function registerRoomManagement(
   dependencies: Pick<
     ServerBindings,
+    | "connections"
+    | "desktopControl"
+    | "desktopHelper"
     | "engine"
     | "conversationDesktop"
     | "liveStream"
@@ -99,6 +105,7 @@ export function registerRoomManagement(
     | "social"
     | "assistantPorts"
     | "assistant"
+    | "featureMeta"
     | "visibilityAdmission"
     | "withNativeObservationScope"
     | "nativeObservationGeneration"
@@ -168,6 +175,24 @@ export function registerRoomManagement(
         );
       };
       const value = await dependencies.engine.store.db.withAuthorization(authorized, async () => {
+        if (call.family === "conversation" && isAssistantServiceAction(call.action)) {
+          if (!call.projectId)
+            return callAssistantService(dependencies, call, admission, authorized);
+          return dependencies.withRoomProjectScope(call, authorized, (valid, source) =>
+            callAssistantService(
+              dependencies,
+              call,
+              admission,
+              async () => valid() && (await authorized()) && valid(),
+              source.projectCwd,
+            ),
+          );
+        }
+        await reviewCallAddresses(dependencies, call, {
+          authorized,
+          signal: admission.signal,
+          ownerText: admission.unattended?.ownerText,
+        });
         if (
           call.family === "conversation" &&
           ["remote.grants.list", "remote.call", "remote.result"].includes(call.action)

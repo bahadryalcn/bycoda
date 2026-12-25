@@ -931,6 +931,7 @@ export function SkillsPage({
     : null;
   const shownOn = previewMachine?.environmentId ?? "local";
   const showMachines = machines.length > 0 && detailTab === "machines";
+  const shownList = lists.find((list) => (list.machine?.environmentId ?? "local") === shownOn);
   return (
     <Text
       as="div"
@@ -1139,9 +1140,11 @@ export function SkillsPage({
             cwd={cwd}
             closePreview={closePreview}
             policyTarget={policyTarget}
-            policyKnown={
-              !!lists.find((list) => (list.machine?.environmentId ?? "local") === shownOn)
-                ?.policyKnown
+            policyKnown={!!shownList?.policyKnown}
+            policyInMachines={
+              showMachines &&
+              !!shownList &&
+              copyOn(shownList, previewSkill)?.path === previewSkill.path
             }
             off={isOff(shownCopy)}
             policySaving={policySaving}

@@ -5,6 +5,7 @@ import { OutputBlock } from "../../shared/ui/OutputBlock";
 import { Text } from "../../shared/ui/Text";
 import { NumberField } from "../../shared/ui/NumberField";
 import { DeviceBar } from "./ui/DeviceBar";
+import { DevicePicker } from "./ui/DevicePicker";
 import { DeviceSetupPanel } from "./ui/DeviceSetupPanel";
 import { DeviceConnectState, DeviceWaitingState } from "./ui/DeviceStageStates";
 import { DeviceFrameImage } from "./ui/DeviceFrameImage";
@@ -12,7 +13,6 @@ import { DeviceFrameState } from "./ui/DeviceFrameState";
 import { DeviceOptionsMenu } from "./ui/DeviceOptionsMenu";
 import { DeviceRail, type DeviceAppliedSettings } from "./ui/DeviceRail";
 import { saveFileCopy } from "../../platform/tauri/fs";
-import { shouldHandleGlobalEscape } from "../../shared/ui/overlay";
 import { framePng, screenshotName } from "./model/screenshot";
 import { DeviceInspector } from "./ui/DeviceInspector";
 import { isTransientTransportError, presentRemoteError } from "../connections/public/remoteFailure";
@@ -52,14 +52,7 @@ import {
   rasterizeImageAnnotations,
   type ImageAnnotationDocument,
 } from "../../shared/ui/ImageAnnotationCanvas";
-import {
-  AiIdea,
-  Check,
-  MessageSquarePlus,
-  MoreHorizontal,
-  RotateCcw,
-  Trash2,
-} from "../../shared/ui/icons";
+import { Check, MessageSquarePlus, MoreHorizontal, RotateCcw, Trash2 } from "../../shared/ui/icons";
 import "./DevicePanel.css";
 import { hitTestDeviceNodes } from "./deviceInspector";
 import {
@@ -270,14 +263,9 @@ function DevicePanelSurface({
   );
   const [zoom, setZoom] = useState(saved?.zoom ?? toolPreferences.devicePreviewScale.load());
   const [deviceFrame, setDeviceFrame] = useState(() => toolPreferences.deviceFrame.load());
-  const [fillPanel, setFillPanel] = useState(() => toolPreferences.deviceFillPanel.load());
   const changeDeviceFrame = (on: boolean) => {
     setDeviceFrame(on);
     toolPreferences.deviceFrame.save(on);
-  };
-  const changeFillPanel = (on: boolean) => {
-    setFillPanel(on);
-    toolPreferences.deviceFillPanel.save(on);
   };
   // What this panel last applied per device; the Host does not report these settings back.
   const [appliedSettings, setAppliedSettings] = useState<Record<string, DeviceAppliedSettings>>({});
@@ -828,7 +816,8 @@ function DevicePanelSurface({
         setInspection(undefined);
         setSelectedNode("");
         if (command.type === "fold" || command.type === "rotate") {
-          setFrameStale(true);
+          // Live video keeps showing the real screen while it turns; only a still goes stale.
+          if (!streaming) setFrameStale(true);
           setImageSize({ width: 0, height: 0 });
         }
         liveStream.expectFrame(selected);
@@ -1593,23 +1582,25 @@ function DevicePanelSurface({
         }[surface],
       )
     : "";
-  // Fill mode needs the rail to exit it, so it applies only while a device is shown.
-  const filling = fillPanel && !!device;
-  const panelRef = useRef<HTMLElement>(null);
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- window key listener: Escape inside this panel leaves fill mode once no overlay or control has claimed it
-  useEffect(() => {
-    if (!filling) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!shouldHandleGlobalEscape(event)) return;
-      if (!(event.target instanceof Node) || !panelRef.current?.contains(event.target)) return;
-      event.preventDefault();
-      setFillPanel(false);
-      toolPreferences.deviceFillPanel.save(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [filling]);
-  // In the device bar before a device is chosen, then at the end of the screen's control rail.
+  // A completed action explains its own unreadable screen, so the failure is not shown twice.
+  const actionScreenError = actionCompleted && shownErrorOperation === "capture";
+  const errorBanner = shownError && !discoveryShownCentrally && status && !actionScreenError && (
+    <div className="device-panel-error">
+      <ErrorNotice
+        variant="banner"
+        detail={shownError}
+        title={
+          readableDeviceError(shownError) ??
+          (discoveryError
+            ? t("Could not load devices")
+            : shownErrorOperation === "capture"
+              ? t("Device screen unavailable")
+              : t("Device action failed"))
+        }
+      />
+    </div>
+  );
+  // In the header before a device is chosen, then at the end of the screen's control rail.
   const optionsButton = (side: "bottom" | "left") => (
     <Button
       variant="ghost"
@@ -1628,27 +1619,8 @@ function DevicePanelSurface({
       className="host-tool-panel device-panel bycoda-arc"
       aria-label={t("Devices")}
       aria-busy={busy || loadingDevices || discoveryFailure.pending}
-      data-device-fill={filling || undefined}
-      ref={panelRef}
     >
-      {shownError && !discoveryShownCentrally && status && (
-        <div className="device-panel-error">
-          <ErrorNotice
-            variant="banner"
-            detail={shownError}
-            title={
-              readableDeviceError(shownError) ??
-              (discoveryError
-                ? t("Could not load devices")
-                : actionCompleted
-                  ? t("Action completed; screen unavailable")
-                  : shownErrorOperation === "capture"
-                    ? t("Device screen unavailable")
-                    : t("Device action failed"))
-            }
-          />
-        </div>
-      )}
+      {!status?.running && errorBanner}
       {!status && !shownError && operation !== "status" && (
         <LoadingText size="caption" leading="inherit" inset="panel">
           {t("Checking device support…")}
@@ -1695,7 +1667,7 @@ function DevicePanelSurface({
       )}
       {status?.running && (
         <>
-          {!filling && (
+          {!device && (
             <DeviceBar
               devices={devices}
               selected={selected}
@@ -1708,53 +1680,9 @@ function DevicePanelSurface({
               onSelect={selectDevice}
               onRefresh={refreshDevices}
             >
-              {device && onAddImage && (shownFrame || liveStream.picture) ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  iconOnly
-                  label={t("Add screenshot to chat for review")}
-                  loading={operation === "addImage"}
-                  disabled={unavailable("addImage")}
-                  disabledReason={t("Wait for the current operation to finish")}
-                  onClick={() => addImage("review")}
-                >
-                  <AiIdea className="icon-sm" strokeWidth={1.5} aria-hidden />
-                </Button>
-              ) : null}
-              {!device && optionsButton("bottom")}
+              {optionsButton("bottom")}
             </DeviceBar>
           )}
-          <DeviceNotices
-            actionCompleted={!!actionCompleted}
-            refreshFrame={{
-              pending: operation === "capture",
-              disabled: unavailable("capture", canViewDevice && !annotating),
-              onClick: refreshFrame,
-            }}
-            setupControl={
-              control && !status.agentInstalled
-                ? {
-                    pending: operation === "setupControl",
-                    disabled: unavailable("setupControl", sdkAvailable),
-                    onClick: () => void execute("setupControl", () => api.setup(true), setStatus),
-                  }
-                : undefined
-            }
-            notice={
-              deviceNotice && {
-                error: deviceNotice.error,
-                display: readableDeviceError(deviceNotice.text) ?? deviceNotice.text,
-                onDismiss: () => setDeviceNotice(undefined),
-              }
-            }
-            reason={
-              toolbarReason ||
-              (!control && controlError) ||
-              (occupied ? t("Device control held by another controller") : undefined)
-            }
-          />
           <div
             {...surfaceAttributes({ variant: "canvas" }, "device-panel-stage")}
             data-rail={device ? true : undefined}
@@ -1769,6 +1697,46 @@ function DevicePanelSurface({
                 aria-label={t("Working on the host…")}
               />
             ) : null}
+            <div
+              {...surfaceAttributes(
+                {
+                  variant: "floating",
+                  frame: "pane",
+                  edge: "all",
+                  radius: "popup",
+                  elevation: "floating",
+                },
+                "device-panel-overlay",
+              )}
+            >
+              {errorBanner}
+              <DeviceNotices
+                actionCompleted={!!actionCompleted}
+                actionError={actionScreenError ? shownError : undefined}
+                refreshFrame={{
+                  pending: operation === "capture",
+                  disabled: unavailable("capture", canViewDevice && !annotating),
+                  onClick: refreshFrame,
+                }}
+                setupControl={
+                  control && !status.agentInstalled
+                    ? {
+                        pending: operation === "setupControl",
+                        disabled: unavailable("setupControl", sdkAvailable),
+                        onClick: () =>
+                          void execute("setupControl", () => api.setup(true), setStatus),
+                      }
+                    : undefined
+                }
+                notice={
+                  deviceNotice && {
+                    error: deviceNotice.error,
+                    display: readableDeviceError(deviceNotice.text) ?? deviceNotice.text,
+                    onDismiss: () => setDeviceNotice(undefined),
+                  }
+                }
+              />
+            </div>
             <div className="device-panel-viewport">
               <div
                 className="device-panel-canvas [width:var(--layout-width)] [height:var(--layout-height)]"
@@ -2157,6 +2125,20 @@ function DevicePanelSurface({
             {device && (
               <DeviceRail
                 key={device.id}
+                picker={
+                  <DevicePicker
+                    devices={devices}
+                    selected={selected}
+                    hostLabel={hostLabel}
+                    disabled={busy || loadingDevices}
+                    onSelect={selectDevice}
+                    rail={{
+                      refreshing: operation === "refresh" || loadingDevices,
+                      refreshDisabled: unavailable("refresh", !loadingDevices),
+                      onRefresh: refreshDevices,
+                    }}
+                  />
+                }
                 platform={device.platform}
                 operation={operation}
                 controlUnavailable={(name) => unavailable(name, canControlDevice && !annotating)}
@@ -2224,6 +2206,16 @@ function DevicePanelSurface({
                       }
                     : undefined
                 }
+                review={
+                  onAddImage && (shownFrame || liveStream.picture)
+                    ? {
+                        loading: operation === "addImage",
+                        disabled: unavailable("addImage"),
+                        disabledReason: t("Wait for the current operation to finish"),
+                        onClick: () => addImage("review"),
+                      }
+                    : undefined
+                }
                 capture={{
                   loading: operation === "capture",
                   disabled: unavailable("capture", canViewDevice && !annotating),
@@ -2253,26 +2245,25 @@ function DevicePanelSurface({
                 }}
                 more={optionsButton("left")}
                 frame={deviceFrame}
-                fill={fillPanel}
                 zoom={zoom}
                 onFrame={changeDeviceFrame}
-                onFill={changeFillPanel}
                 onZoom={setZoom}
               />
             )}
-            {frame && (
-              <DeviceFrameState
-                frame={frame}
-                shownFrame={shownFrame}
-                live={live}
-                streaming={streaming}
-                visible={visible}
-                annotating={annotating}
-                frameStale={frameStale && !captureFailure.pending}
-                captureFailed={explicitCaptureFailed || !!captureFailure.visibleError}
-                connectionUnavailable={!!toolbarReason}
-              />
-            )}
+            <DeviceFrameState
+              frame={frame}
+              live={live}
+              streaming={streaming}
+              visible={visible}
+              annotating={annotating}
+              frameStale={frameStale && !captureFailure.pending}
+              captureFailed={explicitCaptureFailed || !!captureFailure.visibleError}
+              reason={
+                toolbarReason ||
+                (!control && controlError) ||
+                (occupied ? t("Device control held by another controller") : undefined)
+              }
+            />
             {annotating && draft && (
               <div
                 {...surfaceAttributes(

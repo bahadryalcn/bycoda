@@ -12,6 +12,13 @@ export const BROWSER_VIEWPORT_PRESETS = [
   { id: "phone", label: "Phone", width: 390, height: 844 },
 ] as const;
 
+export type BrowserViewport = { width: number; height: number };
+
+export const sameBrowserViewport = (
+  left: BrowserViewport | undefined,
+  right: BrowserViewport | undefined,
+): boolean => !!left && left.width === right?.width && left.height === right.height;
+
 export const validBrowserViewportDimension = (value: unknown, maximum: number): value is number =>
   typeof value === "number" &&
   Number.isInteger(value) &&

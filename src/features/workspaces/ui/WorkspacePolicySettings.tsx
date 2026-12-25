@@ -609,14 +609,7 @@ export function WorkspacePolicySettings({
         </SettingsFeedback>
       )}
       {stageNotice("storage", t("Workspace storage"), !!storage)}
-      {storage && (
-        <WorkspaceStorageSummary
-          storage={storage}
-          busy={!!stageBusy.storage}
-          disabled={loading || saving || removing}
-          onRefresh={() => void runStage("storage", epoch.current)}
-        />
-      )}
+      {storage && <WorkspaceStorageSummary storage={storage} />}
       {stageNotice("policy", t("Workspace policy"), !!policy)}
       {/* No wrapper: the editor's Group and Rows carry the settings-search anchors. */}
       {draft && policy && (

@@ -157,3 +157,14 @@ Global voice and Global Assistant Room can use Inbox without naming a project. N
 uses the pinned visible workspace projects and saved Jira filters. A discovered record or board
 snapshot supplies the project for a follow-up. Account checks, visibility checks, exact approvals
 and operation receipts also apply in Global scope.
+
+## 2026-12-25
+
+> The voice assistant should be able to do all of it. (translated)
+
+Voice and the Assistant Room own mail, calendar, home and web search tools; coding sessions, crews,
+chief supervision and MCP clients never receive them. Credentials enter only through the owner's
+settings. Sending mail, deleting or sharing events, access devices, unmarked switches, Wi-Fi off and
+sign-out, restart or shut-down always ask the owner, also in Full access. The desktop app refuses to
+answer mail, calendar and home approvals from a standing grant. Still closed: credentials by voice,
+self-approval, passing the lock screen, force push and paid media generation.

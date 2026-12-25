@@ -42,6 +42,16 @@ describe("prChecksPillText", () => {
     });
   });
 
+  it("does not call cancelled checks failures", () => {
+    const failing = checks({ state: "failing", failed: 2, passed: 20 });
+    expect(prChecksPillText(failing, t, String, 2)).toEqual({
+      status: "warning",
+      text: "2 cancelled",
+      label: "2 checks cancelled",
+    });
+    expect(prChecksPillText(failing, t, String, 1)?.text).toBe("1 failed");
+  });
+
   it("reads a settled run as passed of total", () => {
     expect(prChecksPillText(checks({}), t)).toEqual({
       status: "done",

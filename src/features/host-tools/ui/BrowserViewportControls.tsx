@@ -5,6 +5,7 @@ import {
   BROWSER_VIEWPORT_MIN,
   BROWSER_VIEWPORT_PRESETS,
   validBrowserViewportDimension,
+  type BrowserViewport,
 } from "../../../shared/lib/browserViewport";
 import { t } from "../../../shared/i18n/technical";
 import { browserViewportPresetName } from "../model/browserViewportPresetName";
@@ -13,7 +14,7 @@ import { Select } from "../../../shared/ui/Select";
 import { TextField } from "../../../shared/ui/TextField";
 import { RotateCcw } from "../../../shared/ui/icons";
 
-type Viewport = { width: number; height: number };
+const FIT = "fit";
 const presets = BROWSER_VIEWPORT_PRESETS.map((preset) => ({
   ...preset,
   value: `${preset.width}x${preset.height}`,
@@ -26,14 +27,18 @@ const presetName = (value: string) => {
 /** Explicit page resizing; the owner keys this editor by Host dimensions to reset its draft. */
 export function BrowserViewportControls({
   viewport,
+  fitted,
+  onFit,
   disabled,
   disabledReason,
   onResize,
 }: {
-  viewport: Viewport;
+  viewport: BrowserViewport;
+  fitted: boolean;
+  onFit: () => void;
   disabled: boolean;
   disabledReason?: string;
-  onResize: (viewport: Viewport) => void;
+  onResize: (viewport: BrowserViewport) => void;
 }) {
   const [width, setWidth] = useState(String(viewport.width));
   const [height, setHeight] = useState(String(viewport.height));
@@ -53,9 +58,10 @@ export function BrowserViewportControls({
     <section className="host-browser-viewport-content" aria-label={t("Browser viewport")}>
       <Select
         label={t("Preset")}
-        value={value}
+        value={fitted ? FIT : value}
         disabled={disabled}
         options={[
+          { value: FIT, label: t("Fit to panel") },
           ...presets.map((preset) => ({
             value: preset.value,
             label: `${presetName(preset.value)} (${preset.width} × ${preset.height})`,
@@ -66,8 +72,10 @@ export function BrowserViewportControls({
         ]}
         description={disabled ? disabledReason : undefined}
         onValueChange={(selected) => {
+          if (disabled) return;
+          if (selected === FIT) return onFit();
           const preset = presets.find((item) => item.value === selected);
-          if (!disabled && preset) onResize({ width: preset.width, height: preset.height });
+          if (preset) onResize({ width: preset.width, height: preset.height });
         }}
       />
       <form
