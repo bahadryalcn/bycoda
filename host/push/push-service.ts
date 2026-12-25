@@ -132,7 +132,7 @@ type Dependencies = {
   canonicalProjectId?: (projectId: string) => Promise<string>;
   /**
    * Whether the owner's desktop shows this project now. A project in a locked group, or one whose
-   * state is unknown because no desktop is open, answers false and its session title stays out of a push.
+   * state is unknown because no desktop is open, answers false and its names stay out of a push.
    */
   projectVisible?: (projectId: string) => Promise<boolean>;
   /** Native-authorized configured Telegram channel; runs even when no phone is paired. */
@@ -372,8 +372,21 @@ export class PushNotifications {
     this.backlog.clear();
     for (const { recipient, waiting } of plan)
       if (waiting.length > 0) this.backlog.set(recipient.deviceHash, retainNewest(waiting));
+    // Asked at send time, so a project locked while its event waited in a backlog stays unnamed.
+    const visible = new Set<string>();
+    await Promise.all(
+      [...new Set(plan.flatMap(({ sending }) => sending.map((event) => event.projectId)))].map(
+        async (projectId) => {
+          if (await this.projectNamed(projectId)) visible.add(projectId);
+        },
+      ),
+    );
     const entries = plan.flatMap(({ recipient, sending }) =>
-      sending.map((event) => ({ recipient, event, message: this.message(recipient, event) })),
+      sending.map((event) => ({
+        recipient,
+        event,
+        message: this.message(recipient, event, visible.has(event.projectId)),
+      })),
     );
     // Only what Expo certainly did not take returns to the queue (throttled, never sent): accepted or
     // unknown-outcome pushes are never sent twice, and the retry window starts at the first refusal.
@@ -602,7 +615,7 @@ export class PushNotifications {
       reminders.slice(0, MAX_PER_TICK).map(async (item) => ({
         ...item,
         projectId: resolveProject ? await resolveProject(item.projectId) : item.projectId,
-        named: (await this.deps.projectVisible?.(item.projectId).catch(() => false)) === true,
+        named: await this.projectNamed(item.projectId),
       })),
     );
     const messages = recipients.flatMap((recipient) =>
@@ -715,17 +728,24 @@ export class PushNotifications {
     return undefined;
   }
 
-  private message(recipient: PushRecipient, event: PushEvent): ExpoPushMessage {
+  /** Fails closed: a project whose lock state cannot be read is not named. */
+  private async projectNamed(projectId: string): Promise<boolean> {
+    return (await this.deps.projectVisible?.(projectId).catch(() => false)) === true;
+  }
+
+  private message(recipient: PushRecipient, event: PushEvent, named = false): ExpoPushMessage {
     const inputText =
       event.inputKind === "approval"
         ? recipient.texts.sessionApproval
         : event.inputKind === "question"
           ? recipient.texts.question
           : undefined;
+    const status = inputText ?? recipient.texts[event.kind];
     return {
       to: recipient.pushToken,
-      title: recipient.title,
-      body: inputText ?? recipient.texts[event.kind],
+      title:
+        named && event.projectName ? `${event.projectName} · ${recipient.title}` : recipient.title,
+      body: named && event.sessionTitle ? `${event.sessionTitle}\n${status}` : status,
       data: {
         kind: event.kind,
         ...(event.inputKind ? { inputKind: event.inputKind } : {}),
