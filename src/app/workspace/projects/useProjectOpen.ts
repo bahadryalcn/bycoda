@@ -39,6 +39,8 @@ import {
 } from "../../../features/connections/model/machineFolderPick";
 import { addProjectToMachine } from "../../../features/connections/model/addProjectToMachine";
 import { openSyncedProjectRemotely } from "../../../features/sync/model/syncRemoteProjects";
+import { t } from "../../../shared/i18n";
+import { toast } from "../../../shared/ui/ToastRegion";
 import type { TabActivation } from "../tabs/useTabActivation";
 
 export interface ProjectOpenDeps {
@@ -272,8 +274,10 @@ export function useProjectOpen({
       }
       // Its machine is saved here but did not answer: the row stays and can be
       // clicked again. With no such machine there is nothing to open.
-      else if (remote.status === "failed")
+      else if (remote.status === "failed") {
         console.warn("[sync] could not open", name, remote.error);
+        toast.show({ tone: "danger", message: t("Could not open the folder.") });
+      }
     },
     [onSelectProject, promptAddedProjectNames],
   );

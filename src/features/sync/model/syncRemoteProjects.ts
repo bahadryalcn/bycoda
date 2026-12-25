@@ -21,6 +21,7 @@ import {
   projectIdForPath,
   remoteOnlyProjects,
   setKnownHostEnvironments,
+  syncedProject,
   syncedProjectGroupId,
   syncStorageError,
   type RemoteOnlyProject,
@@ -363,7 +364,7 @@ export type OpenSyncedProjectResult =
 export async function openSyncedProjectRemotely(
   projectId: string,
 ): Promise<OpenSyncedProjectResult> {
-  const project = remoteOnlyProjects().find((entry) => entry.projectId === projectId);
+  const project = syncedProject(projectId);
   const match = project ? remoteOpenMatch(project) : undefined;
   if (!match) return { status: "unavailable" };
   try {
