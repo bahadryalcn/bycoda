@@ -192,7 +192,7 @@ test("Git generation exposes advisor controls in a narrow panel and keeps the dr
   await page.goto("/tests/browser/source-control/git-generation.html");
   await expect(page.getByText("Main model", { exact: true })).toHaveCount(0);
   // Advisor and subagent settings live in the one model panel (no separate Extras entry).
-  const modelButton = page.getByRole("button", { name: /Claude Haiku 4.5/ });
+  const modelButton = page.getByRole("button", { name: /Claude Haiku/ });
   const panel = page.getByRole("dialog", { name: "Model and settings", exact: true });
   const setting = (name: string) =>
     panel
@@ -246,11 +246,11 @@ test("Git generation exposes advisor controls in a narrow panel and keeps the dr
   await expect(advisorGroup).toContainText("Claude Opus 5.5");
   await expect(panel.locator("[data-model-settings]")).toHaveCSS("color-scheme", "dark");
   // Subagent rows name Claude models without the provider prefix their icon already shows.
-  await delegate("Subagents", /^Haiku 4\.5\b/);
+  await delegate("Subagents", /^Haiku\b/);
   await expect.poll(saved).toEqual({
-    model: "claude:haiku-4.5",
+    model: "claude:haiku",
     advisor: "claude:opus-5-5",
-    subagents: ["claude:haiku-4.5"],
+    subagents: ["claude:haiku"],
   });
   await expect(page.getByRole("textbox", { name: "Commit message" })).toHaveValue(
     "Keep this commit draft",
@@ -321,7 +321,7 @@ test("Git generation exposes advisor controls in a narrow panel and keeps the dr
     path: testInfo.outputPath("git-generation-narrow.png"),
   });
   // Put the saved Haiku pick back after the mode toggles above.
-  await delegate("Subagents", /^Haiku 4\.5\b/);
+  await delegate("Subagents", /^Haiku\b/);
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await page.screenshot({
@@ -330,8 +330,8 @@ test("Git generation exposes advisor controls in a narrow panel and keeps the dr
   await page.reload();
   // The saved choice survives a reload.
   await expect.poll(saved).toEqual({
-    model: "claude:haiku-4.5",
+    model: "claude:haiku",
     advisor: "claude:opus-5-5",
-    subagents: ["claude:haiku-4.5"],
+    subagents: ["claude:haiku"],
   });
 });

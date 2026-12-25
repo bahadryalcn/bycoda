@@ -13,6 +13,8 @@ import { pathKey, projectKey } from "../../../src/shared/lib/paths";
 import { LastSessionsRows } from "../../../src/app/shell/LastSessionsSection";
 import { Sidebar } from "../../../src/app/shell/Sidebar";
 import { setWorktreeFocus } from "../../../src/features/source-control/model/worktreeFocus";
+// Routes commands for remote projects to their machine, as the app does at startup.
+import "../../../src/features/connections/model/remoteCommands";
 import { remoteMachineFor } from "../../../src/features/connections/model/connections";
 import { rememberRemoteProject } from "../../../src/features/connections/model/remoteProjects";
 import { projectlessMachineProject } from "../../../src/features/connections/model/sessionMachineTarget";
@@ -155,7 +157,6 @@ if (
     },
     { shouldMockEvents: true },
   );
-  await import("../../../src/features/connections/model/remoteCommands");
   await remoteMachineFor(local ? "fixture-local" : "fixture-office");
 }
 if (params.has("global-settle")) {

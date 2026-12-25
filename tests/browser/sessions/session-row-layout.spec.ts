@@ -276,7 +276,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     );
     await expect(project.locator("[data-truncate]").first()).toHaveText("bycoda");
     // The machine is marked by the connection dot on the logo; the server icon moved to the tooltip.
-    await expect(project.getByRole("img", { name: "Not connected" })).toBeVisible();
+    await expect(project.getByRole("img", { name: "Connected", exact: true })).toBeVisible();
     const session = page.locator('[data-session-card="row-multi"]');
     // All sessions opens ungrouped, so the row leads with its project line.
     await expect(
@@ -296,7 +296,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await expect(tooltip.getByText("bycoda", { exact: true })).toBeVisible();
     await expect(tooltip.getByText("Office Mac", { exact: true })).toBeVisible();
     await expect(tooltip.getByText("/fixture/bycoda", { exact: true })).toBeVisible();
-    await expect(tooltip.getByText("Not connected", { exact: true })).toBeVisible();
+    await expect(tooltip.getByText("Connected", { exact: true })).toBeVisible();
     await expect(tooltip.getByText("Working", { exact: true })).toBeVisible();
     await expect(tooltip.locator("svg.lucide-server")).toBeVisible();
     await expect(project).toHaveAttribute("aria-describedby", (await tooltip.getAttribute("id"))!);

@@ -1893,11 +1893,11 @@ test("chat edits model settings from one panel at narrow and wide sizes", async 
   };
   await delegate("Advisor", /^Claude Opus 5\.5\b/);
   await expect(advisor).toContainText("Claude Opus 5.5");
-  await delegate("Subagents", /^Haiku 4\.5\b/);
+  await delegate("Subagents", /^Haiku\b/);
   await expect(page.getByTestId("choice")).toContainText('"model":"claude:sonnet-5"');
   await expect
     .poll(delegation)
-    .toEqual({ advisor: "claude:opus-5-5", subagents: ["claude:haiku-4.5"] });
+    .toEqual({ advisor: "claude:opus-5-5", subagents: ["claude:haiku"] });
   await expect(panel).toBeInViewport();
   await page.screenshot({
     path: testInfo.outputPath("chat-model-settings-320px.png"),

@@ -1464,7 +1464,8 @@ test("opens references from the real session composer in both themes and widths"
       await file.click();
       await expect(page.getByRole("dialog").getByText("context", { exact: true })).toBeVisible();
       await page.keyboard.press("Escape");
-      await expect(file).toBeFocused();
+      // A mouse click hands the keyboard back to the text, so typing works at once.
+      await expect(references).toBeFocused();
       await expect(input).toHaveValue(draft);
       await page.mouse.move(0, 0);
       await page.locator("[data-composer]").screenshot({

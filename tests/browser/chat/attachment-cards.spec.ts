@@ -592,7 +592,8 @@ test("real Composer shows pasted files in cards and inline and renumbers removal
       await menu.getByRole("menuitem", { name: "Copy image" }).click();
       await expect(page.locator("html")).toHaveAttribute("data-copied-image", "2x2");
       await page.keyboard.press("Escape");
-      await expect(remainingImage).toBeFocused();
+      // A mouse click hands the keyboard back to the text, so typing works at once.
+      await expect(editor).toBeFocused();
 
       // Clear empties the text and the cards together; undo restores both.
       const restored = await draft.inputValue();
