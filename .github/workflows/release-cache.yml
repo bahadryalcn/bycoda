@@ -57,7 +57,9 @@ jobs:
         include:
           - platform: windows-latest
             args: --config src-tauri/tauri.fork.conf.json
-          - platform: macos-latest
+          # The cache key ends in this label, so it must equal the runner that
+          # desktop-package.yml packages on; any other label is never restored.
+          - platform: macos-15
             args: --target aarch64-apple-darwin --config src-tauri/tauri.fork.macos.conf.json
     runs-on: ${{ matrix.platform == 'windows-latest' && fromJSON(needs.windows-route.outputs.windows_runs_on) || matrix.platform }}
     concurrency:
@@ -76,7 +78,7 @@ jobs:
           -Mode Verify -Purpose package -ExportEnvironment
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin' || '' }}
+          targets: ${{ matrix.platform == 'macos-15' && 'aarch64-apple-darwin' || '' }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: matrix.platform != 'windows-latest' || needs.windows-route.outputs.windows_self_hosted != 'true'
         id: cache

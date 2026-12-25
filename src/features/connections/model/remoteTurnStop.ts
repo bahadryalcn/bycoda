@@ -32,6 +32,8 @@ const holds = new Map<symbol, string>();
 const listeners = new Set<() => void>();
 
 export function resetRemoteStopsForTests(): void {
+  // End each wait too: its timer would otherwise read the Host in the middle of a later test.
+  for (const attempt of attempts.values()) attempt.finish();
   attempts.clear();
   holds.clear();
   notify();
