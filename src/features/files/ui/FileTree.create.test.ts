@@ -20,6 +20,7 @@ import {
   resetRemoteHealth,
 } from "../../connections/model/remoteHealth";
 import { setMachineEnabled } from "../../connections/model/machineEnabled";
+import { saveRemoteAutoReconnect } from "../../settings/model/settings";
 import { adoptRemoteMachineInventory } from "../../connections/model/connections";
 
 const { directories, created, gate } = vi.hoisted(() => ({
@@ -44,10 +45,7 @@ vi.mock("@tauri-apps/api/core", () => ({
       ]);
       return path;
     }
-    // Automatic recovery dials the test's machine; any other error would count as its answer.
-    throw new Error(
-      command.startsWith("remote_") ? "Machine is unreachable" : `Unexpected command: ${command}`,
-    );
+    throw new Error(`Unexpected command: ${command}`);
   }),
 }));
 vi.mock("@tauri-apps/api/webview", () => ({
@@ -386,7 +384,12 @@ describe("Explorer create availability", () => {
     props = { ...props, cwd: remote };
     await act(async () => root.render(createElement(FileTree, props)));
   };
-  afterEach(() => resetRemoteHealth());
+  // The tests report the machine's health by hand; a real dial would race with them.
+  beforeEach(() => saveRemoteAutoReconnect(false));
+  afterEach(() => {
+    resetRemoteHealth();
+    saveRemoteAutoReconnect(true);
+  });
 
   it("keeps the loaded tree, dimmed with the reconnect notice, while the machine is offline", async () => {
     const reads = vi.fn(async () => [] as FsEntry[]);
