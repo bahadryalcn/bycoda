@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.92]
+
 ### Added
 
 - Social: move planned posts on the calendar by dragging them or with **Change time**, see drafts and program posts there, and duplicate a post. A notice says when upcoming posts need this computer to be on.
