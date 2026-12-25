@@ -72,23 +72,7 @@ jobs:
         env:
           WINDOWS_SELF_HOSTED_OPT_IN: ${{ vars.BYCODA_WINDOWS_SELF_HOSTED }}
         run: node scripts/checks/windows-runner-policy.mjs --scope ci
-      - uses: ./.github/actions/setup-deps
-        if: steps.detect.outputs.web == 'true'
-        with:
-          node-version: "26.13.1"
-      - name: Verify shared Host contracts and headless boundaries
-        if: steps.detect.outputs.web == 'true'
-        run: |
-          node scripts/checks/check-host-contracts.mjs
-          node scripts/checks/check-host-runtime-boundaries.mjs
-          node scripts/checks/check-host-headless-boundaries.mjs
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        if: steps.detect.outputs.native == 'true' || steps.detect.outputs.rpm == 'true'
-        with:
-          components: rustfmt
-      - name: Check Rust formatting once before native builds
-        if: steps.detect.outputs.native == 'true' || steps.detect.outputs.rpm == 'true'
-        run: cargo fmt --all --check
+      # Every other job waits for this one. Checks belong in repository-hygiene.
 
   repository-hygiene:
     runs-on: ubuntu-24.04
@@ -103,9 +87,22 @@ jobs:
           node-version: "26.13.1"
       - run: node scripts/checks/check-repository-hygiene.mjs
       - run: node --test .github/scripts/issue-labels.test.cjs
+      - name: Verify shared Host contracts and headless boundaries
+        run: |
+          node scripts/checks/check-host-contracts.mjs
+          node scripts/checks/check-host-runtime-boundaries.mjs
+          node scripts/checks/check-host-headless-boundaries.mjs
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        if: "!cancelled()"
+        with:
+          components: rustfmt
+      - name: Check Rust formatting
+        if: "!cancelled()"
+        run: cargo fmt --all --check
       - name: Repository quality gates (format, lint baseline, locales, feature skills, theme colors, UI drift, code structure, UI catalog)
         # Run every gate and fail once at the end, so one push reports all of them
         # instead of hiding later failures behind the first one.
+        if: "!cancelled()"
         run: |
           status=0
           for gate in format:check lint:baseline check:locales check:feature-skills check:colors check:ui-drift check:ui-vocabulary check:structure check:ui-catalog; do
