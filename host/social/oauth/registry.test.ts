@@ -20,6 +20,7 @@ describe("social OAuth platform registry", () => {
     expect(enabledOAuthPlatform("reddit")?.platform).toBe("reddit");
     expect(enabledOAuthPlatform("whatsapp")).toBeUndefined();
     expect(enabledOAuthPlatform("telegram")).toBeUndefined();
+    expect(enabledOAuthPlatform("bluesky")).toBeUndefined();
   });
 
   it("defines a refresh hook for every OAuth platform and none for token platforms", () => {
@@ -32,6 +33,8 @@ describe("social OAuth platform registry", () => {
       "tiktok",
       "snapchat",
       "reddit",
+      "threads",
+      "pinterest",
     ] as const)
       expect(OAUTH_PLATFORMS[platform]?.refresh, platform).toBeTypeOf("function");
     for (const platform of TOKEN_PLATFORMS)

@@ -96,7 +96,9 @@ it("shows the member's identity, task and status, and opens the child", () => {
   expect(text).toContain("@reviewer");
   expect(text).toContain("Review the parser");
   const open = container.querySelector<HTMLButtonElement>('button[aria-label^="Open Reviewer"]');
-  expect(open?.getAttribute("aria-description")).toBe("Running");
+  // The logo stands for the provider on screen; assistive tech hears its name.
+  expect(open?.getAttribute("aria-description")).toBe("Running, Codex");
+  expect(text).not.toContain("Codex");
   act(() => open?.click());
   expect(fake.open).toHaveBeenCalledWith("parent-1", "child-1");
 });
@@ -169,7 +171,7 @@ it("stops a running member and offers no Stop once it is done", () => {
   render(child(false));
   expect(container.querySelector('button[aria-label^="Stop"]')).toBeNull();
   const open = container.querySelector('button[aria-label^="Open Reviewer"]');
-  expect(open?.getAttribute("aria-description")).toBe("Done");
+  expect(open?.getAttribute("aria-description")).toBe("Done, Codex");
 });
 
 it("shows a failed child's error with a Retry that sends the same task, and marks a received result", () => {

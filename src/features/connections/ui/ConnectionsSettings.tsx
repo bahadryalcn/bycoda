@@ -1,176 +1,146 @@
+import { invoke } from "@tauri-apps/api/core";
+import { useContext, useEffect, useRef, useState } from "react";
+import { t, useLocale } from "../../../shared/i18n";
+import { errorText } from "../../../shared/lib/errors";
+import { observeResize } from "../../../shared/lib/observeResize";
+import { wallClockNow } from "../../../shared/lib/time/wallClock";
+import { confirmInApp } from "../../../shared/model/appConfirm";
 import { Alert } from "../../../shared/ui/Alert";
-import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
 import { Divider } from "../../../shared/ui/Divider";
-import { t, useLocale } from "../../../shared/i18n";
-import { buildIdentity } from "../../../shared/model/build-info";
-import { invoke } from "@tauri-apps/api/core";
+import { EmptyState } from "../../../shared/ui/EmptyState";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Modal } from "../../../shared/ui/Modal";
-import { Surface } from "../../../shared/ui/Surface";
-import "./connections-settings.css";
-import { SshSetupPromptForm } from "./SshSetupPromptForm";
-import { SshSetupProgress } from "./SshSetupProgress";
-import { useConnectionRequestInbox } from "./useConnectionRequestInbox";
-import { useSshSetupJob } from "./useSshSetupJob";
-import { sshSetupSuccessNotice } from "../model/hostLifecycleMode";
-import { useMachineProbes } from "./useMachineProbes";
-import { RemoteOutboxNotice } from "./RemoteOutboxNotice";
-import { LocalHostUpdateNotice } from "./LocalHostUpdateNotice";
-import { RemoteDataStatus } from "./RemoteDataStatus";
-import {
-  EMPTY_SSH_DRAFT,
-  MachineForm,
-  sshAddressTitle,
-  type MachineMethod,
-  type SshAddressField,
-  type SshDraft,
-} from "./MachineForm";
-import type { SshAddPlan } from "../model/machineCandidates";
 import { SearchInput } from "../../../shared/ui/SearchInput";
-import { UpdateImpact } from "./UpdateImpact";
-import { confirmInApp } from "../../../shared/model/appConfirm";
-import { RemoveMachineDialog } from "./RemoveMachineDialog";
-import { useCopyFeedback } from "../../../shared/hooks/useCopyFeedback";
-import { copyText } from "../../../platform/tauri/clipboard";
-import { errorText } from "../../../shared/lib/errors";
-import { sanitizeConnectionError } from "../model/remoteConnection";
-import { useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+import { Surface } from "../../../shared/ui/Surface";
 import { Tab, TabList, TabPanel, Tabs } from "../../../shared/ui/Tabs";
-import {
-  RemoteReconnectGroup,
-  RevealedSetting,
-} from "../../settings/public/ConnectionRecoverySettings";
-import { LocalHostModeSwitch } from "./LocalHostModeSwitch";
+import { Text } from "../../../shared/ui/Text";
 import { Plus } from "../../../shared/ui/icons";
-import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
+import { RevealedSetting, settingDomId } from "../../../shared/ui/settings";
+import { isSignedIn, useAccountState } from "../../account";
+import { syncNow } from "../../sync/model/syncClient";
 import {
-  connectMachine,
   refreshRemoteMachines,
   remoteRequest,
   updateMachine,
   useRemoteMachines,
 } from "../model/connections";
+import { devicesSummary, type DeviceAction } from "../model/deviceStatus";
+import { sshSetupSuccessNotice } from "../model/hostLifecycleMode";
+import type { SshAddPlan } from "../model/machineCandidates";
 import {
   draftFromMachine,
   editImpact,
   hostnameSuggestion,
   parseMachineDraft,
 } from "../model/machineEdit";
-import { syncNow } from "../../sync/model/syncClient";
-import { removeMachine } from "../model/removeMachine";
-import { notifyRemoteRecovered, recordRemoteConnection } from "../model/remoteHealth";
+import {
+  buildNetworkMesh,
+  type MeshNode,
+  type MeshPhoneNode,
+  type MeshShareNode,
+} from "../model/networkMesh";
+import { revokeStaleDuplicateDevices } from "../model/pairedDevices";
 import type { RemoteMachine } from "../model/protocol";
-import { isSignedIn, useAccountState } from "../../account";
-import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
-import { StatusDot } from "../../../shared/ui/StatusDot";
+import { sanitizeConnectionError } from "../model/remoteConnection";
+import { notifyRemoteRecovered, recordRemoteConnection } from "../model/remoteHealth";
+import { reconnectRemoteMachine } from "../model/remoteReconnect";
+import { removeMachine } from "../model/removeMachine";
+import { ComputerDevices, deviceSettingId } from "./ComputerDevices";
+import { LocalHostUpdateNotice } from "./LocalHostUpdateNotice";
 import {
-  ConnectSchemePairingError,
-  createLocalConnectScheme,
-  redeemConnectScheme,
-  type ConnectSchemeFeedback,
-} from "../model/connectSchemePairing";
-import { connectionProblem } from "../model/connectionReason";
-import type { ConnectSchemePayload } from "../model/connectScheme";
-import { loadDisabledMachines, subscribeDisabledMachines } from "../model/machineEnabled";
-import { machineStatus, reconnectingEndsIn } from "../model/machineSummary";
-import { buildNetworkMesh, type MeshPhoneNode, type MeshShareNode } from "../model/networkMesh";
-import { revokePairedDevice } from "../model/pairedDevices";
-import { isPairingRefused } from "../model/remoteConnection";
-import { readRemoteConnection, subscribeChanges } from "../model/remoteHealth";
-import { isReconnecting, subscribeReconnecting } from "../model/remoteReconnect";
-import {
-  loadRemoteAutoReconnect,
-  subscribeRemoteAutoReconnect,
-} from "../../settings/public/settings";
-import { useNetworkMeshData } from "./useNetworkMeshData";
+  EMPTY_SSH_DRAFT,
+  MachineForm,
+  sshAddressTitle,
+  type SshAddressField,
+  type SshDraft,
+} from "./MachineForm";
+import { RemoteDataStatus } from "./RemoteDataStatus";
+import { RemoteOutboxNotice } from "./RemoteOutboxNotice";
+import { RemoveMachineDialog } from "./RemoveMachineDialog";
+import { SshSetupProgress } from "./SshSetupProgress";
+import { SshSetupPromptForm } from "./SshSetupPromptForm";
+import { useTunnelDrafts } from "./TunnelStartForm";
+import { UpdateImpact } from "./UpdateImpact";
 import { NetworkAdvancedSection } from "./network/NetworkAdvancedSection";
 import { NetworkListView } from "./network/NetworkListView";
-import { NetworkMeshCanvas } from "./network/NetworkMeshCanvas";
+import { MapLegend, NetworkMeshCanvas } from "./network/NetworkMeshCanvas";
 import { NetworkNodeInspector } from "./network/NetworkNodeInspector";
+import { ShareLinkDialog } from "./network/ShareLinkDialog";
 import { UnifiedConnectModal, type UnifiedConnectTab } from "./network/UnifiedConnectModal";
-import type { TunnelOverview } from "../../../integrations/external-tunnels";
-import { externalTunnelApi, readTunnelOverview } from "../model/externalTunnelController";
-import { ComputerDevices } from "./ComputerDevices";
+import { useAddDeviceDraft } from "./network/useAddDeviceDraft";
+import { useComputerHealth } from "./useComputerHealth";
+import { useConnectionRequestInbox } from "./useConnectionRequestInbox";
+import { useMachineProbes } from "./useMachineProbes";
+import { useNetworkMeshData } from "./useNetworkMeshData";
 import { entryKey } from "./usePairedDevices";
-import { useTunnelDrafts } from "./TunnelStartForm";
-import type { TunnelSession } from "./useTunnelSession";
-import { isLocalSyncMachine } from "../model/localSync";
-import "./network/network-view.css";
+import { useSshSetupJob } from "./useSshSetupJob";
+import "./connections-settings.css";
 
-function networkTab(id: string | null) {
-  if (id === "remote-auto-reconnect" || id === "remote-media") return "connection";
-  if (id === "connections-phone" || id === "connections-sharing") return "access";
-  return "network";
-}
+type PageTab = "devices" | "access";
+
+/** The settings that search can lead to and that are on the Access tab. */
+const ACCESS_SETTINGS = new Set([
+  "remote-auto-reconnect",
+  "connections-phone",
+  "connections-sharing",
+]);
+const tabOf = (settingId: string | null): PageTab =>
+  settingId && ACCESS_SETTINGS.has(settingId) ? "access" : "devices";
+
+/** Below this width the map's text gets too small, so its devices are listed instead. */
+const MAP_MIN_WIDTH = 620;
+/** From this many devices on, finding one takes a filter. */
+const FILTER_FROM = 9;
+/** Relative times ("Active 5 minutes ago") are written again this often. */
+const CLOCK_MS = 30_000;
 
 export function ConnectionsSettings({ revealRequest = 0 }: { revealRequest?: number } = {}) {
   useLocale();
   const revealed = useContext(RevealedSetting);
   const [selection, setSelection] = useState(() => ({
-    tab: networkTab(revealed),
+    tab: tabOf(revealed),
     revealed,
     revealRequest,
+    /** A device row on the Access tab that a phone's details led to. */
+    device: undefined as string | undefined,
   }));
-  const selectTab = (tab: string) => setSelection({ tab, revealed, revealRequest });
+  const selectTab = (tab: PageTab, device?: string) =>
+    setSelection({ tab, revealed, revealRequest, device });
   if (selection.revealed !== revealed || selection.revealRequest !== revealRequest) {
-    selectTab(networkTab(revealed));
+    selectTab(tabOf(revealed));
   }
+  const { device: revealedDevice } = selection;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Moves the view and the keyboard to the device row the owner asked for, once its tab shows.
+  useEffect(() => {
+    if (!revealedDevice) return;
+    const row = document.getElementById(settingDomId(revealedDevice));
+    row?.scrollIntoView?.({ block: "center" });
+    row?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+  }, [revealedDevice]);
+
   const { machines, loaded, loading, error: loadError, refresh } = useRemoteMachines();
   const [query, setQuery] = useState("");
-  const [view, setView] = useState("flow");
   const [kind, setKind] = useState("all");
+  const [showUnused, setShowUnused] = useState(false);
   const [selected, setSelected] = useState<string | null>();
-  const [connect, setConnect] = useState<{ tab: UnifiedConnectTab; machineId?: string }>();
+  const [connect, setConnect] = useState<UnifiedConnectTab>();
+  const [sharing, setSharing] = useState(false);
+  const addDraft = useAddDeviceDraft();
+  const shareDraftFor = useTunnelDrafts();
   const account = useAccountState();
   const mesh = useNetworkMeshData(
     machines,
     true,
     isSignedIn(account) ? account.context.user.id : null,
   );
-  const disabledSnapshot = useSyncExternalStore(subscribeDisabledMachines, () =>
-    JSON.stringify(loadDisabledMachines()),
-  );
-  const disabledMachines = new Set<string>(JSON.parse(disabledSnapshot));
-  useSyncExternalStore(subscribeChanges, () =>
-    JSON.stringify(machines.map((machine) => readRemoteConnection(machine.environmentId))),
-  );
-  const reconnectingSnapshot = useSyncExternalStore(subscribeReconnecting, () =>
-    JSON.stringify(
-      machines
-        .filter((machine) => isReconnecting(machine.environmentId))
-        .map((machine) => machine.id),
-    ),
-  );
-  const reconnectingMachines = new Set<string>(JSON.parse(reconnectingSnapshot));
-  const autoReconnect = useSyncExternalStore(subscribeRemoteAutoReconnect, loadRemoteAutoReconnect);
-  const [scheme, setScheme] = useState<
-    Awaited<ReturnType<typeof createLocalConnectScheme>> & { environmentId: string }
-  >();
-  const [schemeError, setSchemeError] = useState<ConnectSchemeFeedback>();
-  const [pairError, setPairError] = useState<ConnectSchemeFeedback>();
-  const [schemePending, setSchemePending] = useState(false);
-  const [pairPending, setPairPending] = useState(false);
-  const schemeOperation = useRef(false);
-  const connectCopy = useCopyFeedback();
-  const [shareAction, setShareAction] = useState<{ id: string; kind: "start" | "stop" }>();
-  const shareOperation = useRef(false);
-  const cleanupOperation = useRef(false);
-  const shareDraftFor = useTunnelDrafts();
-  const [tunnelAction, setTunnelAction] = useState<{ machineId: string; action: string }>();
-  // The machine whose definition the form edits; none when it adds one.
+  const [changingShare, setChangingShare] = useState<string>();
+  const [cleaning, setCleaning] = useState(false);
   const [editing, setEditing] = useState<RemoteMachine>();
-  const adding = Boolean(connect || editing);
-  const [addDraft, setAddDraft] = useState<SshDraft>(EMPTY_SSH_DRAFT);
   const [editDraft, setEditDraft] = useState<SshDraft>(EMPTY_SSH_DRAFT);
   const [addressField, setAddressField] = useState<SshAddressField>();
-  const draft = editing ? editDraft : addDraft;
-  const submittedAddDraft = useRef<SshDraft | undefined>(undefined);
-  const patchDraft = (patch: Partial<SshDraft>) =>
-    (editing ? setEditDraft : setAddDraft)((current) => ({
-      ...current,
-      ...patch,
-    }));
   const [connectionName, setConnectionName] = useState("");
   // The job Stop was pressed for; the card shows "Stopping…" until that job ends.
   const [stoppingJob, setStoppingJob] = useState<string>();
@@ -179,30 +149,41 @@ export function ConnectionsSettings({ revealRequest = 0 }: { revealRequest?: num
   const setActionError = (reason: unknown) => setError(sanitizeConnectionError(errorText(reason)));
   const [retryMachine, setRetryMachine] = useState<RemoteMachine>();
   const [notice, setNotice] = useState("");
-  const { status, setStatus, needsUpdate, versions } = useMachineProbes(machines, busy);
+  const { status, setStatus, versions } = useMachineProbes(machines, busy);
   const [updatingMachine, setUpdatingMachine] = useState<string>();
   const [removing, setRemoving] = useState<string>();
   const [revoking, setRevoking] = useState(false);
   const [removeMode, setRemoveMode] = useState<"revoke" | "local">("local");
-  // The URL drafts live here so they survive switching method and closing the form.
-  const [method, setMethod] = useState<MachineMethod>("ssh");
-  const [url, setUrl] = useState("http://127.0.0.1:3776");
-  const [token, setToken] = useState("");
   const submitting = useRef(false);
   // The running connection follows an edit, so its outcome is worded for one.
   const afterEdit = useRef(false);
+  // The computer the running job adds, kept so a failure can offer the same values again.
+  const adding = useRef<SshAddPlan | undefined>(undefined);
+
+  /** An address that did not become a computer goes back to the dialog it was typed in. */
+  const failAdd = (plan: SshAddPlan, reason: string) => {
+    addDraft.failSsh(plan, reason);
+    setConnect("computer");
+  };
   const { jobId, job, alive, progress, attach, clearSnapshot, cancel, respond } = useSshSetupJob({
     onDone: (next) => {
+      const plan = adding.current;
+      const stopped = stoppingJob !== undefined;
       submitting.current = false;
+      adding.current = undefined;
+      setStoppingJob(undefined);
       setBusy(false);
-      if (next.error) {
-        // The machine refused this computer while reconnecting: its row says so and offers Pair
+      if (next.error && plan) {
+        if (stopped) addDraft.failSsh(plan, "");
+        else failAdd(plan, next.error);
+      } else if (next.error) {
+        // The machine refused this computer while reconnecting: its details say so and offer Pair
         // again, which is why no banner repeats it (`errorShownOnRow`).
         if (retryMachine && /\[RPC_AUTHORIZATION\]/.test(next.error))
           recordRemoteConnection(retryMachine.environmentId, next.error);
         setError(
           afterEdit.current
-            ? `${t("The new address is saved. Edit it again, or choose Reconnect to retry.")}
+            ? `${t("The new address is saved, but the connection failed.")}
 
 ${next.error}`
             : next.error,
@@ -210,59 +191,46 @@ ${next.error}`
       } else if (next.machine) {
         setConnect(undefined);
         setEditing(undefined);
-        const submitted = submittedAddDraft.current;
-        if (submitted)
-          setAddDraft((current) => (current === submitted ? EMPTY_SSH_DRAFT : current));
+        if (plan) addDraft.clear();
+        setSelected(`computer:${next.machine.id}`);
         setNotice(
           sshSetupSuccessNotice(
             afterEdit.current
-              ? t("{p0} is connected through its new address.", {
-                  p0: next.machine.name,
-                })
+              ? t("{p0} is connected through its new address.", { p0: next.machine.name })
               : updatingMachine
-                ? t("{p0} was updated and reconnected.", {
-                    p0: next.machine.name,
-                  })
+                ? t("{p0} was updated and reconnected.", { p0: next.machine.name })
                 : t("{p0} is connected.", { p0: next.machine.name }),
             next,
             next.machine.name,
           ),
         );
         setUpdatingMachine(undefined);
-        setStatus((current) => ({
-          ...current,
-          [next.machine!.id]: "connected",
-        }));
+        setStatus((current) => ({ ...current, [next.machine!.id]: "connected" }));
         refreshRemoteMachines();
         // Views that were waiting on this machine reload now.
         notifyRemoteRecovered(next.machine.environmentId);
       }
       afterEdit.current = false;
-      submittedAddDraft.current = undefined;
     },
     onFailed: (reason) => {
-      setError(sanitizeConnectionError(errorText(reason)));
+      const plan = adding.current;
       submitting.current = false;
+      adding.current = undefined;
+      setStoppingJob(undefined);
       setBusy(false);
-      submittedAddDraft.current = undefined;
+      if (plan) failAdd(plan, errorText(reason));
+      else setActionError(reason);
     },
     onError: setError,
   });
-  // Only an edit carries the Host port; adding installs on the default one.
-  const sshFields = (withHostPort: boolean) => ({
-    name: draft.name,
-    target: draft.target,
-    port: draft.port,
-    alternate: draft.alternate,
-    ...(withHostPort ? { remotePort: draft.remotePort } : {}),
-  });
+  /** Runs one SSH job: it adds the computer of `plan`, or connects a saved one again. */
   const begin = async (
-    machine?: RemoteMachine,
-    upgrade = false,
-    edited = false,
-    plan?: SshAddPlan,
+    job: { plan: SshAddPlan } | { machine: RemoteMachine; upgrade?: boolean; edited?: boolean },
   ) => {
     if (submitting.current) return;
+    const plan = "plan" in job ? job.plan : undefined;
+    const machine = "machine" in job ? job.machine : undefined;
+    const upgrade = "machine" in job && job.upgrade === true;
     if (upgrade && machine) {
       submitting.current = true;
       try {
@@ -278,45 +246,33 @@ ${next.error}`
         submitting.current = false;
       }
     }
-    // A found machine brings its own address, so the form is skipped.
-    const fields = plan
-      ? {
-          name: plan.name,
-          target: plan.target,
-          port: plan.port ? String(plan.port) : "",
-          alternate: plan.alternate ?? "",
-        }
-      : sshFields(false);
-    const parsed = machine ? undefined : parseMachineDraft(fields);
-    if (parsed && !parsed.ok) return setError(parsed.error);
     submitting.current = true;
-    submittedAddDraft.current = machine || plan ? undefined : addDraft;
-    afterEdit.current = edited;
+    adding.current = plan;
+    afterEdit.current = "machine" in job && job.edited === true;
     setBusy(true);
     setError("");
     setNotice("");
     clearSnapshot();
-    setConnectionName(machine?.name ?? (fields.name.trim() || fields.target.trim()));
+    setConnectionName(machine?.name ?? (plan?.name || plan?.target) ?? "");
     if (machine) setSelected(`computer:${machine.id}`);
     setRemoving(undefined);
-    // The connection shows its progress and prompts on the page, so the add dialog closes;
-    // a typed address keeps its draft until the connection succeeds.
+    // The connection shows its progress and prompts on the page, so the dialogs close.
     setConnect(undefined);
     setEditing(undefined);
     setRetryMachine(machine);
     setUpdatingMachine(upgrade ? machine?.id : undefined);
     try {
-      const id = machine
-        ? await invoke<string>("remote_ssh_reconnect", {
-            machineId: machine.id,
-            ...(upgrade ? { upgrade: true } : {}),
+      const id = plan
+        ? await invoke<string>("remote_ssh_begin", {
+            target: plan.target,
+            name: plan.name,
+            port: plan.port ?? null,
+            alternate: plan.alternate ?? null,
+            ...(plan.environmentId ? { expectedEnvironmentId: plan.environmentId } : {}),
           })
-        : await invoke<string>("remote_ssh_begin", {
-            target: fields.target.trim(),
-            name: fields.name.trim(),
-            port: fields.port ? Number(fields.port) : null,
-            alternate: parsed?.ok ? parsed.value.alternate : null,
-            ...(plan?.environmentId ? { expectedEnvironmentId: plan.environmentId } : {}),
+        : await invoke<string>("remote_ssh_reconnect", {
+            machineId: machine!.id,
+            ...(upgrade ? { upgrade: true } : {}),
           });
       if (!alive.current) {
         await cancel(id);
@@ -326,46 +282,17 @@ ${next.error}`
     } catch (reason) {
       submitting.current = false;
       afterEdit.current = false;
-      if (alive.current) {
-        setError(sanitizeConnectionError(errorText(reason)));
-        setBusy(false);
-      }
+      adding.current = undefined;
+      if (!alive.current) return;
+      setBusy(false);
+      if (plan) failAdd(plan, errorText(reason));
+      else setActionError(reason);
     }
-  };
-  // A machine that refused this computer's credential is set up again over its saved SSH
-  // address; the finished setup takes over the saved entry instead of adding a duplicate.
-  const pairAgain = (machine: RemoteMachine) => {
-    if (!machine.ssh) return;
-    void begin(undefined, false, false, {
-      target: machine.ssh.target,
-      alternate: machine.ssh.alternate ?? null,
-      name: machine.name,
-      port: machine.ssh.port ?? null,
-    });
-  };
-  const connectUrl = () => {
-    if (busy) return;
-    setBusy(true);
-    setError("");
-    setNotice("");
-    setRetryMachine(undefined);
-    void connectMachine("", url, token)
-      .then((machine) => {
-        setToken("");
-        setConnect(undefined);
-        setNotice(t("{p0} is connected.", { p0: machine.name }));
-      })
-      .catch((reason) => setError(sanitizeConnectionError(errorText(reason))))
-      .finally(() => setBusy(false));
   };
   const startEdit = (machine: RemoteMachine, field?: SshAddressField) => {
     setEditing(machine);
     setAddressField(field);
-    setEditDraft({
-      remotePort: "",
-      alternate: "",
-      ...draftFromMachine(machine),
-    });
+    setEditDraft({ remotePort: "", alternate: "", ...draftFromMachine(machine) });
     setConnect(undefined);
     setError("");
     setNotice("");
@@ -378,12 +305,9 @@ ${next.error}`
     setAddressField(undefined);
     setEditDraft(EMPTY_SSH_DRAFT);
   };
-  const startAdd = (tab: UnifiedConnectTab = "computer", machineId?: string) => {
+  const startAdd = (tab: UnifiedConnectTab = "computer") => {
     closeForm();
-    // A reopened form starts on SSH again; the URL and token drafts are kept.
-    setMethod("ssh");
-    setPairError(undefined);
-    setConnect({ tab, machineId });
+    setConnect(tab);
     clearSnapshot();
     setError("");
     setNotice("");
@@ -391,10 +315,10 @@ ${next.error}`
   };
   // Saving is the user's own action, so it connects even when automatic
   // reconnecting is off. The connection runs as a setup job, the same one
-  // Reconnect uses, which is where a new host key or password is answered.
+  // Sign in uses, which is where a new host key or password is answered.
   const save = async () => {
     if (!editing || busy) return;
-    const parsed = parseMachineDraft(sshFields(true));
+    const parsed = parseMachineDraft(editDraft);
     if (!parsed.ok) return setError(parsed.error);
     const impact = editImpact(editing, parsed.value);
     if (!impact.changed) return closeForm();
@@ -404,11 +328,11 @@ ${next.error}`
       const saved = await updateMachine(editing, parsed.value, impact.reconnect);
       closeForm();
       setBusy(false);
-      if (impact.reconnect) await begin(saved, false, true);
+      if (impact.reconnect) await begin({ machine: saved, edited: true });
       else setNotice(t("{p0} was renamed.", { p0: saved.name }));
     } catch (reason) {
       setBusy(false);
-      setError(sanitizeConnectionError(errorText(reason)));
+      setActionError(reason);
     }
   };
   useConnectionRequestInbox({
@@ -416,18 +340,35 @@ ${next.error}`
     busy,
     // Other views send "add a machine" here; the add dialog opens on the found computers.
     onAdd: () => {
-      selectTab("network");
+      selectTab("devices");
       startAdd();
     },
     onEdit: (machine) => {
-      selectTab("network");
+      selectTab("devices");
       startEdit(machine);
     },
     onReconnect: (machine) => {
-      selectTab("network");
-      void begin(machine);
+      selectTab("devices");
+      void begin({ machine });
     },
   });
+  /** The step a computer waits for, from its details. */
+  const resolve = (machine: RemoteMachine, action: DeviceAction) => {
+    if (action !== "pair-again") return void begin({ machine, upgrade: action === "update" });
+    // A computer that refused this one's credential is set up again over its saved SSH address;
+    // the finished setup takes over the saved entry instead of adding a duplicate.
+    if (!machine.ssh) return startAdd();
+    void begin({
+      plan: {
+        target: machine.ssh.target,
+        alternate: machine.ssh.alternate ?? null,
+        name: machine.name,
+        port: machine.ssh.port ?? null,
+        // Another computer that answers at this address now is refused.
+        environmentId: machine.environmentId,
+      },
+    });
+  };
   const remove = async (machine: RemoteMachine, revoke: boolean) => {
     setError("");
     setNotice("");
@@ -462,308 +403,10 @@ ${next.error}`
             ),
       );
     } catch (reason) {
-      setError(sanitizeConnectionError(errorText(reason)));
+      setActionError(reason);
     } finally {
       if (alive.current) setRevoking(false);
     }
-  };
-  // A failure is "reason" + blank line + "cause": the reason is the body, the cause waits behind Details.
-  const [errorReason = "", ...errorRest] = error.split("\n\n");
-  const errorParts = { reason: errorReason, cause: errorRest.join("\n\n").trim() };
-  // A refused credential is the machine row's message, with its Pair again action; no banner repeats it.
-  const errorShownOnRow = Boolean(retryMachine) && /\[RPC_AUTHORIZATION\]/.test(error);
-  const removingMachine = removing
-    ? machines.find((machine) => machine.id === removing)
-    : undefined;
-  const parsedDraft = parseMachineDraft(sshFields(Boolean(editing)));
-  const saveLabel =
-    editing && parsedDraft.ok && !editImpact(editing, parsedDraft.value).reconnect
-      ? "Save"
-      : "Save and reconnect";
-  const machineForm = adding ? (
-    <MachineForm
-      editing={editing}
-      addressField={editing ? addressField : undefined}
-      method={method}
-      onMethodChange={setMethod}
-      draft={draft}
-      onDraftChange={patchDraft}
-      suggestion={hostnameSuggestion(draft.target, editing?.name ?? "")}
-      url={url}
-      onUrlChange={setUrl}
-      token={token}
-      onTokenChange={setToken}
-      busy={busy}
-      error={error}
-      saveLabel={saveLabel}
-      onSubmit={() => {
-        if (editing) void save();
-        else if (method === "url") connectUrl();
-        else void begin();
-      }}
-      onCancel={closeForm}
-    />
-  ) : null;
-  const enabledByMachineId = Object.fromEntries(
-    machines.map((machine) => [machine.id, !disabledMachines.has(machine.environmentId)]),
-  );
-  const [now, setNow] = useState(Date.now);
-  const nextGraceEndsIn = machines.reduce<number | undefined>((soonest, machine) => {
-    const endsIn = reconnectingEndsIn(readRemoteConnection(machine.environmentId), now);
-    if (endsIn === undefined) return soonest;
-    return soonest === undefined ? endsIn : Math.min(soonest, endsIn);
-  }, undefined);
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Wakes the Network view when a machine's reconnecting grace ends so its status transitions cleanly to Offline.
-  useEffect(() => {
-    if (nextGraceEndsIn === undefined) return;
-    const timer = setTimeout(() => setNow(Date.now()), nextGraceEndsIn + 50);
-    return () => clearTimeout(timer);
-  }, [nextGraceEndsIn]);
-  const statusByMachineId = Object.fromEntries(
-    machines.map((machine) => [
-      machine.id,
-      machineStatus({
-        enabled: enabledByMachineId[machine.id],
-        connection: readRemoteConnection(machine.environmentId),
-        reconnecting: reconnectingMachines.has(machine.id),
-        autoReconnect,
-        probed: status[machine.id],
-        now,
-      }),
-    ]),
-  );
-  const graph = buildNetworkMesh({ machines, ...mesh, enabledByMachineId, statusByMachineId });
-  const local = graph.computers.find((node) => node.isLocal);
-  const currentScheme =
-    scheme && local && scheme.environmentId === local.machine.environmentId ? scheme : undefined;
-  const needle = query.trim().toLowerCase();
-  const matches = (nodeKind: string, values: (string | null | undefined)[]) =>
-    (kind === "all" || kind === nodeKind) &&
-    (!needle || values.some((value) => value?.toLowerCase().includes(needle)));
-  const computers = graph.computers.filter((node) =>
-    matches("computer", [
-      node.name,
-      node.machine.endpoint,
-      node.machine.ssh?.target,
-      node.machine.ssh?.alternate,
-      ...node.routes.map((route) => route.address),
-    ]),
-  );
-  const phones = graph.phones.filter((node) =>
-    matches("phone", [node.name, ...node.hostLinks.map((link) => link.machineName)]),
-  );
-  const shares = graph.shares.filter((node) =>
-    matches("share", [node.title, node.machineName, node.providerLabel, node.publicUrl]),
-  );
-  const nodes = [...computers, ...phones, ...shares];
-  const nodeIds = new Set(nodes.map((node) => node.id));
-  const visibleGraph = {
-    ...graph,
-    computers,
-    phones,
-    shares,
-    nodesById: Object.fromEntries(nodes.map((node) => [node.id, node])),
-    edges: graph.edges.filter((edge) => nodeIds.has(edge.fromId) && nodeIds.has(edge.toId)),
-  };
-  const selectedNode =
-    selected === null
-      ? undefined
-      : (nodes.find((node) => node.id === selected) ??
-        computers.find((node) => !node.isLocal) ??
-        nodes[0]);
-  const selectedMachine = selectedNode?.kind === "computer" ? selectedNode.machine : undefined;
-  const selectedVersion = selectedMachine ? versions[selectedMachine.id] : undefined;
-  const selectedHealth = selectedMachine
-    ? readRemoteConnection(selectedMachine.environmentId)
-    : undefined;
-  const canPairAgain = Boolean(
-    selectedMachine?.ssh && selectedHealth && isPairingRefused(selectedHealth),
-  );
-  const connectionNotice =
-    selectedNode?.kind === "computer" && !selectedNode.isLocal && !canPairAgain
-      ? selectedNode.status === "connected" && status[selectedNode.machine.id] === "provider"
-        ? t("Install a supported provider on the host.")
-        : selectedNode.status === "offline" || selectedNode.status === "reconnecting"
-          ? selectedHealth?.error
-          : undefined
-      : undefined;
-  const filtered = Boolean(needle) || kind !== "all";
-  const resetFilter = () => {
-    setQuery("");
-    setKind("all");
-  };
-  const createScheme = async () => {
-    if (!local || schemeOperation.current) return null;
-    schemeOperation.current = true;
-    setSchemePending(true);
-    setSchemeError(undefined);
-    try {
-      let overview: TunnelOverview | undefined;
-      try {
-        const latest = await externalTunnelApi(local.machine).status(true);
-        overview = readTunnelOverview(latest, local.machine.environmentId);
-      } catch {
-        // Tunnel status may be unavailable offline or on Hosts without tunnels;
-        // desktop.access.status can still provide direct LAN / Tailscale routes.
-      }
-      const created = await createLocalConnectScheme(local.machine, overview);
-      setScheme({ ...created, environmentId: local.machine.environmentId });
-      return created;
-    } catch (reason) {
-      setSchemeError(
-        reason instanceof ConnectSchemePairingError
-          ? { title: reason.message }
-          : connectionProblem(t("Could not create a connect link."), reason),
-      );
-      throw reason;
-    } finally {
-      schemeOperation.current = false;
-      setSchemePending(false);
-    }
-  };
-  const generateScheme = () => createScheme().catch(() => undefined);
-  const copyConnectLink = () => {
-    if (!local) {
-      startAdd();
-      return;
-    }
-    if (schemeOperation.current || connectCopy.pending) return;
-    setError("");
-    setNotice("");
-    void connectCopy.copyAsync(async () => {
-      try {
-        const created = await createScheme();
-        if (!created) return;
-        await copyText(created.url);
-      } catch (reason) {
-        setActionError(reason);
-        throw reason;
-      }
-    });
-  };
-  const pairScheme = async (payload: ConnectSchemePayload) => {
-    if (schemeOperation.current || busy) return;
-    schemeOperation.current = true;
-    setPairPending(true);
-    setPairError(undefined);
-    try {
-      const connected = await redeemConnectScheme(payload, {
-        localEnvironmentId: local?.machine.environmentId,
-        deviceName: local?.name ?? t("This computer"),
-      });
-      closeForm();
-      setSelected(`computer:${connected.id}`);
-      setNotice(t("{p0} is connected.", { p0: connected.name }));
-    } catch (reason) {
-      setPairError(
-        reason instanceof ConnectSchemePairingError
-          ? { title: reason.message }
-          : connectionProblem(t("Could not connect with this link."), reason),
-      );
-    } finally {
-      schemeOperation.current = false;
-      setPairPending(false);
-    }
-  };
-  const cleanupDuplicates = async (phone: MeshPhoneNode) => {
-    if (cleanupOperation.current) return;
-    const duplicates = phone.hostLinks.flatMap((link) => {
-      const machine = machines.find((entry) => entry.id === link.machineId);
-      return machine && link.canRevoke
-        ? link.duplicateDevices.map((device) => ({ machine, device }))
-        : [];
-    });
-    if (!duplicates.length) return;
-    cleanupOperation.current = true;
-    try {
-      const approved = await confirmInApp({
-        title: t("Revoke duplicate phone access?"),
-        message: t("Revoke {p0} duplicate credentials: {p1}", {
-          p0: duplicates.length,
-          p1: duplicates
-            .map(({ machine, device }) => `${device.name} (${machine.name})`)
-            .join(", "),
-        }),
-        confirmLabel: t("Revoke"),
-        tone: "danger",
-      });
-      if (!approved || !alive.current) return;
-      setError("");
-      setNotice("");
-      let revoked = 0;
-      for (const { machine, device } of duplicates) {
-        try {
-          await revokePairedDevice(machine, device);
-          revoked++;
-        } catch {
-          // Keep processing the approved credentials if one Host rejects a revocation.
-        }
-      }
-      const failed = duplicates.length - revoked;
-      await mesh.refreshPairedAfterChange();
-      if (failed) {
-        setError(
-          t("Revoked {p0} duplicate credentials. {p1} could not be revoked.", {
-            p0: revoked,
-            p1: failed,
-          }),
-        );
-      } else {
-        setNotice(t("Revoked {p0} duplicate credentials.", { p0: duplicates.length }));
-      }
-    } finally {
-      cleanupOperation.current = false;
-    }
-  };
-  const changeShare = async (share: MeshShareNode, action: "start" | "stop") => {
-    if (shareOperation.current) return;
-    shareOperation.current = true;
-    setShareAction({ id: share.id, kind: action });
-    setError("");
-    setNotice("");
-    try {
-      const ok =
-        action === "stop"
-          ? await mesh.tunnelActions.stop(share.machineId, share.tunnel.id)
-          : await mesh.tunnelActions.start(share.machineId, {
-              provider: share.tunnel.provider,
-              target: share.tunnel.target,
-              ...(share.targetKind === "dev-server" ? { localUrl: share.tunnel.localUrl } : {}),
-            });
-      if (!ok) setError(t("Could not change this share. Check the computer and try again."));
-    } finally {
-      shareOperation.current = false;
-      setShareAction(undefined);
-    }
-  };
-  const shareSessionFor = (machine: RemoteMachine): TunnelSession => {
-    const { statesByMachineId, start, stop, credential, stopAutomatic } = mesh.tunnelActions;
-    const state = statesByMachineId[machine.id] ?? ({ phase: "loading", pending: false } as const);
-    return {
-      state,
-      overview: state.overview,
-      ready: state.phase === "ready" && !state.pending,
-      action: tunnelAction?.machineId === machine.id ? tunnelAction.action : null,
-      remoteName: isLocalSyncMachine(machine) ? undefined : machine.name,
-      controller: {
-        start: (input) => start(machine.id, input),
-        stop: (id) => stop(machine.id, id),
-        credential: (token) => credential(machine.id, token),
-        stopAutomatic: () => stopAutomatic(machine.id),
-        refresh: async () => {
-          await mesh.refreshTunnels(machine.id);
-        },
-      },
-      run: async (action, work) => {
-        if (state.pending) return false;
-        setTunnelAction({ machineId: machine.id, action });
-        try {
-          return await work();
-        } finally {
-          setTunnelAction(undefined);
-        }
-      },
-    };
   };
   const startRemove = (machine: RemoteMachine) => {
     closeForm();
@@ -773,43 +416,180 @@ ${next.error}`
     setRemoveMode("local");
     setRemoving(machine.id);
   };
-  const pairPhone = (machine: RemoteMachine) => startAdd("phone", machine.id);
-  const deviceChanged = () => void mesh.refreshPairedAfterChange().catch(() => undefined);
-  const localLanHost = (() => {
-    const endpoint = mesh.localAccess.lan?.endpoint;
-    if (!endpoint) return undefined;
-    try {
-      return new URL(endpoint).hostname;
-    } catch {
-      return endpoint;
-    }
-  })();
-  const firstPhoneWithDuplicates = graph.phones.find((phone) =>
-    phone.hostLinks.some((link) => link.duplicateDevices.length > 0),
+
+  const [now, setNow] = useState(wallClockNow);
+  const graph = buildNetworkMesh({
+    machines,
+    now,
+    healthByMachineId: useComputerHealth(machines, status, versions),
+    routesByMachineId: mesh.routesByMachineId,
+    localName: mesh.localName,
+    phoneAccess: mesh.phoneAccess,
+    tunnelsByMachineId: mesh.tunnelsByMachineId,
+    pairedEntries: mesh.pairedEntries,
+  });
+  const nextChangeAt = [...graph.computers, ...graph.phones].reduce(
+    (soonest, { status: { changesAt } }) => Math.min(soonest, changesAt ?? Infinity),
+    Infinity,
   );
-  const actionDisabledReason =
-    busy || revoking ? t("Wait for the current action to finish.") : undefined;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Moves the page's clock on, at once when a status is about to change by time alone, so its words stay true.
+  useEffect(() => {
+    const wait = Math.min(CLOCK_MS, Math.max(0, nextChangeAt - wallClockNow()) + 50);
+    const timer = setTimeout(() => setNow(wallClockNow()), wait);
+    return () => clearTimeout(timer);
+  }, [now, nextChangeAt]);
+
+  const allNodes: MeshNode[] = [...graph.computers, ...graph.phones, ...graph.shares];
+  const localMachine = graph.computers.find((node) => node.isLocal)?.machine;
+  // A shared link that was just started has no id here yet; the newest one of its computer is it.
+  const selectedId = selected?.startsWith("newest-share:")
+    ? graph.shares
+        .filter((share) => `newest-share:${share.machineId}` === selected)
+        .sort((a, b) => b.tunnel.startedAt - a.tunnel.startedAt)[0]?.id
+    : selected === undefined
+      ? graph.computers.find((node) => !node.isLocal)?.id
+      : selected;
+  const selectedNode = allNodes.find((node) => node.id === selectedId);
+  const selectedMachineId = selectedNode?.kind === "computer" ? selectedNode.machine.id : undefined;
+
+  const needle = query.trim().toLowerCase();
+  const filtered = Boolean(needle) || kind !== "all";
+  const isUnused = (node: MeshNode) => node.kind !== "computer" && node.unused;
+  const unusedCount = allNodes.filter(isUnused).length;
+  const searchText = (node: MeshNode): (string | null | undefined)[] =>
+    node.kind === "computer"
+      ? [
+          node.name,
+          node.machine.endpoint,
+          ...(node.routes?.routes.map((route) => route.address) ?? []),
+        ]
+      : node.kind === "phone"
+        ? [node.name, ...node.hostLinks.map((link) => link.machineName)]
+        : [node.title, node.machineName, node.publicUrl];
+  const shows = (node: MeshNode) =>
+    filtered
+      ? (kind === "all" || kind === node.kind) &&
+        (!needle || searchText(node).some((value) => value?.toLowerCase().includes(needle)))
+      : showUnused || !isUnused(node) || node.id === selectedNode?.id;
+  const shownIds = new Set(allNodes.filter(shows).map((node) => node.id));
+  const visible = {
+    computers: graph.computers.filter(shows),
+    phones: graph.phones.filter(shows),
+    shares: graph.shares.filter(shows),
+    edges: graph.edges.filter((edge) => shownIds.has(edge.fromId) && shownIds.has(edge.toId)),
+  };
+  const canFilter =
+    filtered || (showUnused ? allNodes.length : allNodes.length - unusedCount) >= FILTER_FROM;
+
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Follows the panel's width through the shared ResizeObserver; a hidden tab has none and keeps the last view.
+  useEffect(() => {
+    const el = panelRef.current;
+    if (!el) return;
+    return observeResize(el, ({ contentRect: { width } }) => {
+      if (width) setNarrow(width < MAP_MIN_WIDTH);
+    });
+  }, []);
+
+  const staleKeys = graph.phones.flatMap((phone) =>
+    phone.hostLinks.flatMap((link) => {
+      const machine = machines.find((entry) => entry.id === link.machineId);
+      return machine && link.canRevoke && link.duplicateDevices.length
+        ? [{ machine, devices: link.duplicateDevices }]
+        : [];
+    }),
+  );
+  const staleCount = staleKeys.reduce((sum, { devices }) => sum + devices.length, 0);
+  const cleanStaleKeys = async () => {
+    const approved = await confirmInApp({
+      title: t("Remove old phone access?"),
+      message: t("These phones paired again and use a newer key. The old keys stop working: {p0}", {
+        p0: staleKeys
+          .map(({ machine, devices }) => `${devices[0]!.name} (${machine.name})`)
+          .join(", "),
+      }),
+      confirmLabel: t("Remove"),
+      tone: "danger",
+    });
+    if (!approved || !alive.current) return;
+    setCleaning(true);
+    setError("");
+    setNotice("");
+    try {
+      let failed = 0;
+      for (const { machine, devices } of staleKeys)
+        failed += (await revokeStaleDuplicateDevices(machine, devices)).failed.length;
+      await mesh.refreshPairedAfterChange();
+      if (failed) setError(t("Some old phone access could not be removed. Try again."));
+      else setNotice(t("Old phone access was removed."));
+    } finally {
+      if (alive.current) setCleaning(false);
+    }
+  };
+  const changeShare = async (share: MeshShareNode, action: "start" | "stop") => {
+    if (changingShare) return;
+    setChangingShare(share.id);
+    setError("");
+    setNotice("");
+    try {
+      const { start, stop } = mesh.tunnelActions;
+      const { id, provider, target, localUrl } = share.tunnel;
+      const ok =
+        action === "stop"
+          ? await stop(share.machineId, id)
+          : await start(share.machineId, {
+              provider,
+              target,
+              ...(target === "dev-server" ? { localUrl } : {}),
+            });
+      if (!ok) setError(t("Could not change this share. Check the computer and try again."));
+      else if (action === "start") setSelected(`newest-share:${share.machineId}`);
+    } finally {
+      setChangingShare(undefined);
+    }
+  };
+  const showSharedLink = async (machine: RemoteMachine) => {
+    setSharing(false);
+    selectTab("devices");
+    await mesh.refreshTunnels(machine.id);
+    if (alive.current) setSelected(`newest-share:${machine.id}`);
+  };
+  const manageAccess = (phone?: MeshPhoneNode) => {
+    // The computer whose list can be changed from here, if there is one.
+    const link = phone?.hostLinks.find((entry) => entry.canRevoke) ?? phone?.hostLinks[0];
+    selectTab("access", link && deviceSettingId(link.machineId, link.device.id));
+  };
+  const deviceChanged = () => void mesh.refreshPairedAfterChange().catch(() => undefined);
+
+  // A failure is "reason" + blank line + "cause": the reason is the body, the cause waits behind Details.
+  const [errorReason = "", ...errorRest] = error.split("\n\n");
+  // A refused credential is shown in the computer's details, with Pair again; no banner repeats it.
+  const errorShownOnRow = Boolean(retryMachine) && /\[RPC_AUTHORIZATION\]/.test(error);
+  const removingMachine = removing
+    ? machines.find((machine) => machine.id === removing)
+    : undefined;
+  const parsedDraft = editing ? parseMachineDraft(editDraft) : undefined;
+  const waiting = busy || revoking;
+  const waitingReason = waiting ? t("Wait for the current action to finish.") : undefined;
   return (
     <div
       id="setting-remote-machines"
       data-setting-id="remote-machines"
-      className="connections-settings flex flex-col gap-4"
+      className="flex w-full min-w-0 flex-col gap-4"
     >
       <RemoteOutboxNotice />
       <LocalHostUpdateNotice />
-      {firstPhoneWithDuplicates && graph.summary.duplicateCredentialCount > 0 ? (
+      {staleCount > 0 ? (
         <Alert
           tone="warning"
           action={{
-            label: t("Clean up stale keys ({p0})", {
-              p0: graph.summary.duplicateCredentialCount,
-            }),
-            onClick: () => void cleanupDuplicates(firstPhoneWithDuplicates).catch(setActionError),
+            label: t("Remove old access"),
+            disabled: cleaning,
+            onClick: () => void cleanStaleKeys().catch(setActionError),
           }}
         >
-          {t(
-            "Older duplicate credentials were found on your network. Clean them up to keep only the active key.",
-          )}
+          {t("Phones that paired again left old access behind.")}
         </Alert>
       ) : null}
       {loadError ? (
@@ -829,7 +609,7 @@ ${next.error}`
             setStoppingJob(jobId);
             void cancel(jobId).catch((reason) => {
               setStoppingJob(undefined);
-              setError(sanitizeConnectionError(errorText(reason)));
+              setActionError(reason);
             });
           }}
           prompt={
@@ -839,15 +619,18 @@ ${next.error}`
           }
         />
       )}
-      {error && !adding && !removing && !errorShownOnRow ? (
+      {error && !connect && !editing && !removing && !errorShownOnRow ? (
         <ErrorNotice
           variant="banner"
           title={!busy && retryMachine ? retryMachine.name : undefined}
-          message={errorParts.reason}
-          detail={errorParts.cause}
+          message={errorReason}
+          detail={errorRest.join("\n\n").trim()}
           action={
             !busy && retryMachine
-              ? { label: t("Retry connection"), onClick: () => void begin(retryMachine) }
+              ? {
+                  label: t("Retry connection"),
+                  onClick: () => void begin({ machine: retryMachine }),
+                }
               : undefined
           }
           secondaryAction={
@@ -862,221 +645,169 @@ ${next.error}`
           {notice}
         </Alert>
       )}
-      <Tabs value={selection.tab} onValueChange={selectTab}>
-        <TabList label={t("Devices & sharing")} scroll="wrap">
-          <Tab value="network">{t("Network")}</Tab>
-          <Tab value="connection">{t("Connection")}</Tab>
+      <Tabs
+        value={selection.tab}
+        onValueChange={(tab) => {
+          selectTab(tab as PageTab);
+          // What was switched under Access may change what the devices can do.
+          if (tab === "devices" && localMachine)
+            void mesh.refreshTunnels(localMachine.id).catch(setActionError);
+        }}
+      >
+        <TabList label={t("Devices & sharing")}>
+          <Tab value="devices">{t("Devices")}</Tab>
           <Tab value="access">{t("Access")}</Tab>
         </TabList>
-        <TabPanel value="network" keepMounted>
-          <div className="flex min-w-0 flex-col gap-3 pt-3">
+        <TabPanel value="devices" keepMounted>
+          <div ref={panelRef} className="flex min-w-0 flex-col gap-3 pt-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-3">
-                <SegmentedControl
-                  size="sm"
-                  label={t("Network view")}
-                  value={view}
-                  onValueChange={setView}
-                  options={[
-                    { value: "flow", label: t("Flow") },
-                    { value: "list", label: t("List") },
-                  ]}
-                />
-                <div className="network-status-bar">
-                  <div className="network-status-items">
-                    <Badge
-                      size="sm"
-                      appearance="subtle"
-                      tone={mesh.localAccess.lan?.state === "ready" ? "success" : "neutral"}
-                      icon={
-                        <StatusDot
-                          tone={mesh.localAccess.lan?.state === "ready" ? "success" : "muted"}
-                          hollow={mesh.localAccess.lan?.state !== "ready"}
-                        />
-                      }
-                    >
-                      {localLanHost && mesh.localAccess.lan?.state === "ready"
-                        ? t("LAN {p0}", { p0: localLanHost })
-                        : mesh.localAccess.lan
-                          ? t("LAN unavailable")
-                          : t("LAN")}
-                    </Badge>
-                    <Badge
-                      size="sm"
-                      appearance="subtle"
-                      tone={mesh.localAccess.tailscale?.state === "ready" ? "success" : "neutral"}
-                      icon={
-                        <StatusDot
-                          tone={mesh.localAccess.tailscale?.state === "ready" ? "success" : "muted"}
-                          hollow={mesh.localAccess.tailscale?.state !== "ready"}
-                        />
-                      }
-                    >
-                      {mesh.localAccess.tailscale
-                        ? mesh.localAccess.tailscale.state === "ready"
-                          ? t("Tailscale ready")
-                          : t("Tailscale unavailable")
-                        : t("Tailscale")}
-                    </Badge>
-                  </div>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  stableWidth
-                  loading={schemePending || connectCopy.pending}
-                  success={connectCopy.copied}
-                  successLabel={t("Copied")}
-                  disabled={busy || revoking}
-                  disabledReason={actionDisabledReason}
-                  onClick={copyConnectLink}
-                >
-                  {t("Copy connect link")}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={busy || revoking}
-                  disabledReason={actionDisabledReason}
-                  onClick={() => startAdd("share")}
-                >
-                  {t("Share a link")}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  disabled={busy || revoking}
-                  disabledReason={actionDisabledReason}
-                  aria-haspopup="dialog"
-                  onClick={() => startAdd()}
-                >
-                  <Plus aria-hidden className="icon-sm" />
-                  {t("Connect")}
-                </Button>
-              </div>
+              <Text as="p" size="secondary" className="min-w-0 flex-[1_1_16rem]">
+                {loaded
+                  ? devicesSummary(
+                      graph.computers,
+                      graph.phones.filter((phone) => !phone.unused),
+                    )
+                  : null}
+              </Text>
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={waiting}
+                disabledReason={waitingReason}
+                aria-haspopup="dialog"
+                startIcon={<Plus aria-hidden className="icon-sm" />}
+                onClick={() => startAdd()}
+              >
+                {t("Add device")}
+              </Button>
             </div>
             <Surface variant="card" padding="none">
-              <div className="network-workspace">
-                <div className="network-toolbar">
-                  <div className="network-toolbar-search">
-                    <SearchInput
-                      standalone
-                      appearance="field"
-                      value={query}
-                      onChange={(event) => setQuery(event.target.value)}
-                      placeholder={t("Filter mesh…")}
-                      aria-label={t("Filter mesh…")}
+              {canFilter ? (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                    <div className="w-60 max-w-full">
+                      <SearchInput
+                        standalone
+                        appearance="field"
+                        value={query}
+                        onChange={(event) => setQuery(event.target.value)}
+                        placeholder={t("Find a device")}
+                        aria-label={t("Find a device")}
+                      />
+                    </div>
+                    <SegmentedControl
+                      label={t("Show")}
+                      value={kind}
+                      onValueChange={setKind}
+                      options={[
+                        { value: "all", label: t("All") },
+                        { value: "computer", label: t("Computers") },
+                        { value: "phone", label: t("Phones") },
+                        { value: "share", label: t("Shared links") },
+                      ]}
                     />
                   </div>
-                  <SegmentedControl
-                    label={t("Filter by connection type")}
-                    value={kind}
-                    onValueChange={setKind}
-                    options={[
-                      {
-                        value: "all",
-                        label: t("All"),
-                        accessory:
-                          graph.summary.computerCount +
-                          graph.summary.phoneCount +
-                          graph.summary.totalShareCount,
-                      },
-                      {
-                        value: "computer",
-                        label: t("Computers"),
-                        accessory: graph.summary.computerCount,
-                      },
-                      { value: "phone", label: t("Phones"), accessory: graph.summary.phoneCount },
-                      {
-                        value: "share",
-                        label: t("Shared"),
-                        accessory: graph.summary.totalShareCount,
-                      },
-                    ]}
-                  />
+                  <Divider />
+                </>
+              ) : null}
+              {!loaded && loading ? (
+                <div className="p-4">
+                  <LoadingText />
                 </div>
-                <Divider />
-                {!loaded && loading ? (
-                  <div className="p-4">
-                    <LoadingText />
-                  </div>
-                ) : view === "flow" && (!filtered || nodes.length) ? (
-                  <NetworkMeshCanvas
-                    graph={visibleGraph}
-                    selectedNodeId={selectedNode?.id ?? null}
-                    onSelectNode={setSelected}
-                    showAllShares={kind === "share"}
+              ) : !shownIds.size ? (
+                filtered ? (
+                  <EmptyState
+                    size="inline"
+                    kind="filtered"
+                    description={t("No matches")}
+                    onReset={() => {
+                      setQuery("");
+                      setKind("all");
+                    }}
                   />
                 ) : (
-                  <NetworkListView
-                    graph={visibleGraph}
-                    selectedNodeId={selectedNode?.id ?? null}
-                    onSelectNode={setSelected}
-                    busy={busy || revoking}
-                    onPairPhone={pairPhone}
-                    onCleanupPhoneDuplicates={cleanupDuplicates}
-                    onStopShare={(share) => void changeShare(share, "stop").catch(setActionError)}
-                    stoppingShareId={shareAction?.kind === "stop" ? shareAction.id : undefined}
-                    filtered={filtered}
-                    onResetFilter={resetFilter}
+                  <EmptyState
+                    context="panel"
+                    kind="empty"
+                    illustration={false}
+                    title={t("No devices yet")}
                   />
-                )}
-                {selectedNode ? (
-                  <NetworkNodeInspector
-                    key={selectedNode.id}
-                    node={selectedNode}
-                    machines={machines}
-                    onClose={() => setSelected(null)}
-                    busy={busy || revoking}
-                    localConnectScheme={currentScheme}
-                    localConnectSchemeLoading={schemePending}
-                    localConnectSchemeError={schemeError}
-                    onGenerateConnectScheme={() => void generateScheme().catch(setActionError)}
-                    onPairPhone={pairPhone}
-                    version={
-                      selectedVersion === buildIdentity?.buildId ? undefined : selectedVersion
-                    }
-                    needsUpdate={selectedMachine && needsUpdate[selectedMachine.id]}
-                    canPairAgain={canPairAgain}
-                    connectionNotice={connectionNotice}
-                    canReconnect={selectedMachine && status[selectedMachine.id] === "offline"}
-                    onSyncNow={(machine) => void syncNow(machine.id).catch(setActionError)}
-                    onReconnect={(machine) => void begin(machine).catch(setActionError)}
-                    onPairAgain={pairAgain}
-                    onUpdateHost={(machine) => void begin(machine, true).catch(setActionError)}
-                    onEditMachine={startEdit}
-                    onRemoveMachine={startRemove}
-                    onCleanupPhoneDuplicates={cleanupDuplicates}
-                    onDevicesChanged={deviceChanged}
-                    onStopShare={(share) => void changeShare(share, "stop").catch(setActionError)}
-                    onStartShare={(share) => void changeShare(share, "start").catch(setActionError)}
-                    stoppingShareId={shareAction?.kind === "stop" ? shareAction.id : undefined}
-                    startingShareId={shareAction?.kind === "start" ? shareAction.id : undefined}
-                  />
-                ) : null}
-              </div>
+                )
+              ) : narrow ? (
+                <NetworkListView
+                  graph={visible}
+                  selectedNodeId={selectedNode?.id ?? null}
+                  onSelectNode={setSelected}
+                />
+              ) : (
+                <NetworkMeshCanvas
+                  graph={visible}
+                  selectedNodeId={selectedNode?.id ?? null}
+                  onSelectNode={setSelected}
+                />
+              )}
+              {shownIds.size && (!narrow || unusedCount) ? (
+                <div className="flex min-h-9 flex-wrap items-center justify-between gap-2 px-3 py-1">
+                  {narrow ? <span /> : <MapLegend graph={visible} />}
+                  {unusedCount && !filtered ? (
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      aria-expanded={showUnused}
+                      onClick={() => setShowUnused((shown) => !shown)}
+                    >
+                      {showUnused
+                        ? t("Hide what is not in use")
+                        : t("Show {p0} not in use", { p0: unusedCount })}
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+              {selectedNode ? (
+                <NetworkNodeInspector
+                  key={selectedNode.id}
+                  node={selectedNode}
+                  onClose={() => setSelected(null)}
+                  busy={waiting}
+                  onTryNow={async (machine) => {
+                    const result = await reconnectRemoteMachine(machine.environmentId, {
+                      signIn: true,
+                    });
+                    return result.ok ? undefined : result.error;
+                  }}
+                  onResolve={resolve}
+                  onSyncNow={(machine) => void syncNow(machine.id).catch(setActionError)}
+                  onEditMachine={startEdit}
+                  onRemoveMachine={startRemove}
+                  onManageAccess={manageAccess}
+                  onChangeShare={(share, action) =>
+                    void changeShare(share, action).catch(setActionError)
+                  }
+                  changingShareId={changingShare}
+                />
+              ) : null}
             </Surface>
           </div>
         </TabPanel>
-        <TabPanel value="connection" keepMounted>
-          <RemoteReconnectGroup leading={local ? <LocalHostModeSwitch variant="row" /> : null} />
-        </TabPanel>
         <TabPanel value="access" keepMounted>
-          <NetworkAdvancedSection
-            active={selection.tab === "access"}
-            localMachine={local?.machine}
-            managedDevices={machines.map((machine) => (
-              <ComputerDevices
-                key={entryKey(machine)}
-                machine={machine}
-                entry={mesh.pairedEntries[entryKey(machine)]}
-                onChanged={deviceChanged}
-                onRetry={() => void mesh.retryPaired().catch(setActionError)}
+          <RevealedSetting.Provider value={revealedDevice ?? revealed}>
+            <div className="pt-3">
+              <NetworkAdvancedSection
+                active={selection.tab === "access"}
+                localMachine={localMachine}
+                managedDevices={machines.map((machine) => (
+                  <ComputerDevices
+                    key={entryKey(machine)}
+                    machine={machine}
+                    entry={mesh.pairedEntries[entryKey(machine)]}
+                    onChanged={deviceChanged}
+                    onRetry={() => void mesh.retryPaired().catch(setActionError)}
+                  />
+                ))}
+                onShare={machines.length ? () => setSharing(true) : undefined}
               />
-            ))}
-          />
+            </div>
+          </RevealedSetting.Provider>
         </TabPanel>
       </Tabs>
       {editing ? (
@@ -1090,7 +821,22 @@ ${next.error}`
           closeDisabled={busy}
           onClose={closeForm}
         >
-          {machineForm}
+          <MachineForm
+            editing={editing}
+            addressField={addressField}
+            draft={editDraft}
+            onDraftChange={(patch) => setEditDraft((current) => ({ ...current, ...patch }))}
+            suggestion={hostnameSuggestion(editDraft.target, editing.name)}
+            busy={busy}
+            error={error}
+            saveLabel={
+              parsedDraft?.ok && !editImpact(editing, parsedDraft.value).reconnect
+                ? "Save"
+                : "Save and reconnect"
+            }
+            onSubmit={() => void save()}
+            onCancel={closeForm}
+          />
         </Modal>
       ) : null}
       {removingMachine ? (
@@ -1107,34 +853,32 @@ ${next.error}`
           onConfirm={(revoke) => void remove(removingMachine, revoke)}
         />
       ) : null}
+      {sharing ? (
+        <ShareLinkDialog
+          computers={graph.computers}
+          draftFor={(machine) => shareDraftFor(entryKey(machine))}
+          onClose={() => setSharing(false)}
+          onStarted={(machine) => void showSharedLink(machine).catch(setActionError)}
+        />
+      ) : null}
       {connect && !editing ? (
         <UnifiedConnectModal
           machines={machines}
-          busy={busy || revoking}
-          initialTab={connect.tab}
-          initialMachineId={connect.machineId}
+          draft={addDraft}
+          initialTab={connect}
+          // Only a computer the owner picked; otherwise a phone pairs with this one.
+          initialMachineId={selected ? selectedMachineId : undefined}
+          busy={waiting}
           onClose={closeForm}
-          onPairConnectScheme={pairScheme}
-          pairingConnectScheme={pairPending}
-          pairConnectSchemeError={pairError}
-          localConnectScheme={currentScheme}
-          localConnectSchemeLoading={schemePending}
-          localConnectSchemeError={schemeError}
-          onGenerateConnectScheme={
-            local ? () => void generateScheme().catch(setActionError) : undefined
-          }
-          onAddDiscovered={(plan) =>
-            void begin(undefined, false, false, plan).catch(setActionError)
-          }
-          onPairedDiscovered={() => {
+          onAddSsh={(plan) => void begin({ plan })}
+          onAdded={(machine) => {
             closeForm();
+            addDraft.clear();
+            setSelected(`computer:${machine.id}`);
+            setNotice(t("{p0} is connected.", { p0: machine.name }));
             refresh();
           }}
-          machineForm={machineForm}
-          defaultManualOpen={Boolean(addDraft.target.trim()) || method === "url"}
           onPhonePaired={deviceChanged}
-          shareDraftFor={(machine) => shareDraftFor(entryKey(machine))}
-          shareSessionFor={shareSessionFor}
         />
       ) : null}
     </div>

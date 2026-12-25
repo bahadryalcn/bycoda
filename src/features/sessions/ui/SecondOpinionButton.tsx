@@ -248,7 +248,7 @@ export function useModelTargetMenu({
             kind: "item",
             id: `${idPrefix}${harness}`,
             label: HARNESS_TITLE[harness],
-            icon: <HarnessIcon harness={harness} size="sm" />,
+            icon: <HarnessIcon harness={harness} />,
             disabled: !isHarnessAvailable(harness) && probed,
             submenu: list.length
               ? list.map((model): DropdownMenuAction => {

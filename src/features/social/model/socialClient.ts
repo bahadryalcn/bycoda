@@ -1,5 +1,10 @@
 import { t } from "../../../shared/i18n";
-import { documentSizeProblem, imageSizeProblem, videoSizeProblem } from "./socialUploadLimits";
+import {
+  clipSourceSizeProblem,
+  documentSizeProblem,
+  imageSizeProblem,
+  videoSizeProblem,
+} from "./socialUploadLimits";
 import {
   INSTAGRAM_DIRECT_MEDIA_LIMITS,
   type InstagramDirectMediaKind,
@@ -83,12 +88,12 @@ const NO_REQUEST_ID_ACTIONS = new Set<string>([
   "programs.media-preview",
   "programs.preview-schedule",
   ...SOCIAL_READ_ACTIONS,
-  // X.
-  "x.handoff",
-  "x.insights",
-  "x.spaces",
-  "x.lists",
 ]);
+
+/** `VIDEO_DISK_FULL` in host/social/social-media.ts. */
+const HOST_DISK_FULL = "The Host does not have enough free disk space for this video.";
+const diskFull = () =>
+  new Error(t("The Host does not have enough free disk space for this video."));
 
 const UPLOAD_CHUNK_BYTES = 1024 * 1024;
 /** Waits before re-sending a video chunk after a dropped link; one entry per retry. */
@@ -127,7 +132,11 @@ export function socialClient(machineId: string) {
     file: File,
     instagram?: { threadId: string; kind: InstagramDirectMediaKind },
     progress?: (percent: number) => void,
-    youtubeAccountId?: string,
+    {
+      youtubeAccountId,
+      clipSource,
+      signal,
+    }: { youtubeAccountId?: string; clipSource?: true; signal?: AbortSignal } = {},
   ) => {
     const upload = (params: Record<string, unknown>) =>
       remoteRequest<{ uploadId: string; offset?: number; window?: number }>(
@@ -147,7 +156,9 @@ export function socialClient(machineId: string) {
       mode: "begin",
       size: file.size,
       ...(youtubeAccountId ? { youtubeAccountId } : {}),
+      ...(clipSource ? { clipSource } : {}),
     }).catch((error: unknown) => {
+      if (classifyRemoteError(error).message === HOST_DISK_FULL) throw diskFull();
       if (youtubeAccountId) {
         // YouTube staging can reject a connection that changed after file selection.
         const { message } = classifyRemoteError(error);
@@ -176,7 +187,11 @@ export function socialClient(machineId: string) {
           const delay = UPLOAD_RETRY_DELAYS_MS[attempt];
           if (delay === undefined || !isTransientTransportError(error)) throw error;
           verify = true;
-          await new Promise((resolve) => setTimeout(resolve, delay));
+          await new Promise<unknown>((resolve) => {
+            setTimeout(resolve, delay);
+            signal?.addEventListener("abort", resolve, { once: true });
+          });
+          signal?.throwIfAborted();
         }
       }
     };
@@ -209,15 +224,18 @@ export function socialClient(machineId: string) {
       for (let offset = 0; offset < file.size && !failure; offset += UPLOAD_CHUNK_BYTES) {
         while (inflight.size >= window) await Promise.race(inflight);
         if (failure) break;
+        signal?.throwIfAborted();
         const task = send(offset).finally(() => inflight.delete(task));
         inflight.add(task);
       }
       await Promise.all(inflight);
       if (failure) throw failure.error;
+      signal?.throwIfAborted();
       return await upload({ mode: "finish", uploadId });
     } catch (error) {
       await Promise.all(inflight);
       await upload({ mode: "cancel", uploadId }).catch(() => {});
+      if (classifyRemoteError(error).message === HOST_DISK_FULL) throw diskFull();
       throw error;
     }
   };
@@ -434,6 +452,10 @@ export function socialClient(machineId: string) {
         accountId,
         ...(reviewId ? { reviewId } : {}),
       }),
+    blueskyConnect: (
+      accountId: string,
+      bluesky: { handle: string; appPassword: string; service?: string },
+    ) => remoteRequest(machineId, "social.token.connect", { accountId, bluesky }),
     tokenInspect: (accountId: string, target: string) =>
       remoteRequest<import("./social").SocialTelegramChannelReview>(
         machineId,
@@ -818,7 +840,17 @@ export function socialClient(machineId: string) {
     ) => {
       const problem = videoSizeProblem(file, youtubeAccountId);
       if (problem) throw new Error(problem);
-      return uploadChunks(file, undefined, progress, youtubeAccountId);
+      return uploadChunks(file, undefined, progress, { youtubeAccountId });
+    },
+    /** A long video to cut clips from. It cannot be attached to a post. Aborting deletes the sent part. */
+    uploadClipSource: async (
+      file: File,
+      progress?: (percent: number) => void,
+      signal?: AbortSignal,
+    ) => {
+      const problem = clipSourceSizeProblem(file);
+      if (problem) throw new Error(problem);
+      return uploadChunks(file, undefined, progress, { clipSource: true, signal });
     },
     // Instagram Direct uses the same owner-scoped upload transport.
     uploadInstagramAttachment: async (

@@ -12,12 +12,18 @@ import { CircleAlert, CodeBlock, Maximize2, PanelRight, X } from "../../../share
 import { useT } from "../../../shared/i18n";
 import { SCHEME_CHANGE_EVENT } from "../../settings/public/appearance";
 import {
-  INLINE_VISUAL_THEME_TOKENS,
+  inlineVisualFillsFrame,
   sandboxedInlineVisual,
   type InlineVisual as InlineVisualValue,
+  type InlineVisualScheme,
   type InlineVisualSource,
   type InlineVisualTheme,
 } from "../model/inlineVisual";
+import {
+  readInlineVisualScheme,
+  settledInlineVisualHeight,
+  settleInlineVisualHeight,
+} from "../model/inlineVisualViewer";
 import { useInlineVisualSource } from "../hooks/useInlineVisualSource";
 import { createInlineVisualFrameHost, moveInlineVisualFrameHost } from "./inlineVisualFrameHost";
 import { McpAppCard } from "./McpAppCard";
@@ -25,25 +31,13 @@ import { TranscriptChoiceContext } from "./TranscriptChoiceContext";
 
 type View = "inline" | "panel" | "expanded";
 
-function readTheme(): InlineVisualTheme {
-  const style = getComputedStyle(document.documentElement);
-  const theme: InlineVisualTheme = {};
-  for (const [name, token] of Object.entries(INLINE_VISUAL_THEME_TOKENS))
-    theme[name as keyof InlineVisualTheme] = style.getPropertyValue(token).trim() || undefined;
-  return theme;
-}
-const readScheme = () => ({
-  dark: !document.documentElement.classList.contains("theme-light"),
-  theme: readTheme(),
-});
-
 /** Keep open visuals in sync with the viewer's scheme and custom palette. */
 export function useInlineVisualScheme() {
-  const [scheme, setScheme] = useState(readScheme);
+  const [scheme, setScheme] = useState(readInlineVisualScheme);
   // Accent and tint previews update root styles independently of a scheme switch.
   useEffect(() => {
     const update = () => {
-      const next = readScheme();
+      const next = readInlineVisualScheme();
       setScheme((current) =>
         current.dark === next.dark &&
         Object.entries(next.theme).every(
@@ -69,6 +63,9 @@ export function InlineVisual({ snapshot }: { snapshot: InlineVisualValue }) {
   const t = useT();
   const resolved = useInlineVisualSource(snapshot);
   const scheme = useInlineVisualScheme();
+  const visualKey = snapshot.version === 2 ? snapshot.id : snapshot.html;
+  // Loading and failed cards take the height the page had before, so nothing around them moves.
+  const height = settledInlineVisualHeight(visualKey) ?? snapshot.height;
   if (resolved.state === "ready") {
     const { source } = resolved;
     if (source.app) {
@@ -84,7 +81,9 @@ export function InlineVisual({ snapshot }: { snapshot: InlineVisualValue }) {
         />
       );
     }
-    return <InlineVisualFrame valid={source} scheme={scheme} />;
+    return (
+      <InlineVisualFrame key={visualKey} visualKey={visualKey} valid={source} scheme={scheme} />
+    );
   }
   if (resolved.state === "error")
     return (
@@ -94,7 +93,7 @@ export function InlineVisual({ snapshot }: { snapshot: InlineVisualValue }) {
         variant="card"
         padding="none"
         aria-label={snapshot.title}
-        style={{ "--inline-visual-height": `${snapshot.height}px` } as React.CSSProperties}
+        style={{ "--inline-visual-height": `${height}px` } as React.CSSProperties}
         className="my-2 h-(--inline-visual-height) min-w-0 overflow-hidden font-sans"
         data-inline-visual-error
       >
@@ -127,7 +126,7 @@ export function InlineVisual({ snapshot }: { snapshot: InlineVisualValue }) {
       padding="none"
       aria-label={snapshot.title}
       aria-busy
-      style={{ "--inline-visual-height": `${snapshot.height}px` } as React.CSSProperties}
+      style={{ "--inline-visual-height": `${height}px` } as React.CSSProperties}
       className="my-2 min-w-0 overflow-hidden h-(--inline-visual-height)"
     >
       <SurfaceLoading />
@@ -136,17 +135,27 @@ export function InlineVisual({ snapshot }: { snapshot: InlineVisualValue }) {
 }
 
 function InlineVisualFrame({
+  visualKey,
   valid,
   scheme,
 }: {
+  visualKey: string;
   valid: InlineVisualSource;
-  scheme: ReturnType<typeof readScheme>;
+  scheme: InlineVisualScheme;
 }) {
   const t = useT();
   const onPickChoice = useContext(TranscriptChoiceContext);
   const [view, setView] = useState<View>("inline");
   const [sourceOpen, setSourceOpen] = useState(false);
   const [expandedToolbar, setExpandedToolbar] = useState<HTMLDivElement | null>(null);
+  // The declared height is the agent's estimate for its own width and font. The card follows the
+  // page instead, unless the page takes its height from the card.
+  const [height, setHeight] = useState(() => settledInlineVisualHeight(visualKey) ?? valid.height);
+  const [followsPage] = useState(() => !inlineVisualFillsFrame(valid.html));
+  const fit = (needed: number) => {
+    // A panel or dialog has another width, so what the page needs there says nothing here.
+    if (view === "inline" && followsPage) setHeight(settleInlineVisualHeight(visualKey, needed));
+  };
   // One host element holds the preview for the card's whole life; the views only provide the slot
   // it sits in. The card slot stays mounted in every view, so the host always has a place to
   // wait in while a panel or dialog is torn down, and the card keeps its transcript height.
@@ -252,13 +261,14 @@ function InlineVisualFrame({
           sourceVisible={sourceOpen}
           originalSource={valid.html}
           onPickChoice={onPickChoice}
+          onContentHeight={fit}
         />,
         host,
       )}
       {/* Same height in every view, so opening a panel or dialog never shifts the transcript. */}
       <div
         className="relative h-(--inline-visual-height)"
-        style={{ "--inline-visual-height": `${valid.height}px` } as React.CSSProperties}
+        style={{ "--inline-visual-height": `${height}px` } as React.CSSProperties}
       >
         <div ref={setInlineSlot} className="h-full min-h-0" />
         {view !== "inline" ? (

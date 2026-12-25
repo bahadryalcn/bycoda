@@ -6,14 +6,10 @@ import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { ModalActions, ModalFooter } from "../../../shared/ui/Modal";
 import { NumberField } from "../../../shared/ui/NumberField";
-import { PasswordField } from "../../../shared/ui/PasswordField";
-import { RadioGroup } from "../../../shared/ui/RadioGroup";
 import { TextField } from "../../../shared/ui/TextField";
 import { t } from "../../../shared/i18n";
-import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
 import type { RemoteMachine } from "../model/protocol";
 
-export type MachineMethod = "ssh" | "url";
 export type SshAddressField = "target" | "alternate";
 
 export function sshAddressTitle(field: SshAddressField, hasBackup: boolean): string {
@@ -24,7 +20,7 @@ export function sshAddressTitle(field: SshAddressField, hasBackup: boolean): str
       : t("Add backup address");
 }
 
-/** The SSH fields of the add and edit form. Port fields stay strings while typing. */
+/** The SSH fields of the edit form. Port fields stay strings while typing. */
 export interface SshDraft {
   name: string;
   target: string;
@@ -41,7 +37,7 @@ export const EMPTY_SSH_DRAFT: SshDraft = {
   alternate: "",
 };
 
-function SshHelp({ editing }: { editing: boolean }) {
+function SshHelp() {
   return (
     <InfoPopover label={t("Connection help")} width={360}>
       <p>
@@ -50,40 +46,22 @@ function SshHelp({ editing }: { editing: boolean }) {
         {t(") or an alias from")} <Code>{"~/.ssh/config"}</Code>
         {t(". Then the address does not need editing when the IP changes.")}
       </p>
-      {editing ? (
-        <p>
-          {t(
-            "Saving a new address closes the current connection and connects to it. If this computer has not connected to that address before, SSH asks you here whether to trust its host key. The machine's projects, sessions and history stay linked to it. If the address turns out to be another machine, the change stays saved so you can fix it; nothing is installed there.",
-          )}
-        </p>
-      ) : (
-        <p>
-          {PRODUCT_IDENTITY.displayName}
-          {t(
-            " installs and starts its background host, then connects securely. Your SSH keys and config are used automatically. Enable SSH on the host and sign in to Codex or Claude Code there. On Windows and Mac, keep the host’s desktop account signed in and the machine awake. Locking the desktop is fine.",
-          )}{" "}
-          {t(
-            "On Linux, setup installs a systemd user service and turns on lingering for your account (",
-          )}
-          <Code>{"loginctl enable-linger"}</Code>
-          {t(
-            "), so the host and your other user services keep running after you log out. The host keeps running until you stop it on that machine; removing it here only disconnects this desktop.",
-          )}
-        </p>
-      )}
+      <p>
+        {t(
+          "Saving a new address closes the current connection and connects to it. If this computer has not connected to that address before, SSH asks you here whether to trust its host key. The machine's projects, sessions and history stay linked to it. If the address turns out to be another machine, the change stays saved so you can fix it; nothing is installed there.",
+        )}
+      </p>
     </InfoPopover>
   );
 }
 
 function SshFields({
   draft,
-  editing,
   busy,
   suggestion,
   onChange,
 }: {
   draft: SshDraft;
-  editing: boolean;
   busy: boolean;
   suggestion: string | undefined;
   onChange: (patch: Partial<SshDraft>) => void;
@@ -128,18 +106,16 @@ function SshFields({
         label={t("Name (optional)")}
         fieldClassName="min-w-0 flex-1"
       />
-      {editing ? (
-        <NumberField
-          disabled={busy}
-          min={1}
-          max={65535}
-          name="hostPort"
-          value={draft.remotePort}
-          onChange={(event) => onChange({ remotePort: event.target.value })}
-          label={t("Host port")}
-          fieldClassName="min-w-0 flex-1"
-        />
-      ) : null}
+      <NumberField
+        disabled={busy}
+        min={1}
+        max={65535}
+        name="hostPort"
+        value={draft.remotePort}
+        onChange={(event) => onChange({ remotePort: event.target.value })}
+        label={t("Host port")}
+        fieldClassName="min-w-0 flex-1"
+      />
       <Disclosure
         size="sm"
         textSize="caption"
@@ -174,37 +150,24 @@ function SshFields({
   );
 }
 
-/** Add or edit one machine. Editing is SSH only; adding offers SSH or an existing host URL.
- * The parent owns every draft so switching method or closing the form keeps them. */
+/** Edits a saved SSH computer. The parent owns the draft, so closing the form keeps it. */
 export function MachineForm({
   editing,
   addressField,
-  method,
-  onMethodChange,
   draft,
   onDraftChange,
   suggestion,
-  url,
-  onUrlChange,
-  token,
-  onTokenChange,
   busy,
   error,
   saveLabel,
   onSubmit,
   onCancel,
 }: {
-  editing?: RemoteMachine;
+  editing: RemoteMachine;
   addressField?: SshAddressField;
-  method: MachineMethod;
-  onMethodChange: (method: MachineMethod) => void;
   draft: SshDraft;
   onDraftChange: (patch: Partial<SshDraft>) => void;
   suggestion: string | undefined;
-  url: string;
-  onUrlChange: (url: string) => void;
-  token: string;
-  onTokenChange: (token: string) => void;
   busy: boolean;
   error: string;
   saveLabel: "Save" | "Save and reconnect";
@@ -215,44 +178,13 @@ export function MachineForm({
   // A failure is "reason" + blank line + "cause": the cause waits behind Details.
   const [errorReason = "", ...errorRest] = error.split("\n\n");
   const errorCause = errorRest.join("\n\n").trim();
-  const ssh = Boolean(editing) || method === "ssh";
   const title = addressField
-    ? sshAddressTitle(addressField, Boolean(editing?.ssh?.alternate))
-    : editing
-      ? t("Edit {p0}", { p0: editing.name })
-      : t("Add a computer");
+    ? sshAddressTitle(addressField, Boolean(editing.ssh?.alternate))
+    : t("Edit {p0}", { p0: editing.name });
   const editAction = saveLabel === "Save" ? t("Save") : t("Save and reconnect");
-  const actions = (
-    <ModalActions inline={!editing}>
-      <Button stableWidth type="button" disabled={busy} onClick={onCancel} variant="ghost">
-        {t("Cancel")}
-      </Button>
-      <Button
-        loading={busy}
-        loadingLabel={editing ? t("Saving…") : t("Connecting…")}
-        disabled={busy || (ssh ? !draft.target.trim() : !url.trim() || !token)}
-        disabledReason={
-          busy
-            ? undefined
-            : ssh && !draft.target.trim()
-              ? t("Enter an SSH target")
-              : !ssh && !url.trim()
-                ? t("Enter the Host URL")
-                : !ssh && !token
-                  ? t("Enter the device token")
-                  : undefined
-        }
-        variant="primary"
-        type="submit"
-        form={formId}
-      >
-        {editing ? editAction : t("Connect")}
-      </Button>
-    </ModalActions>
-  );
   return (
     <form
-      key={editing?.id ?? "new-machine"}
+      key={editing.id}
       id={formId}
       aria-label={title}
       className="flex flex-col gap-4"
@@ -261,26 +193,9 @@ export function MachineForm({
         onSubmit();
       }}
     >
-      {!editing ? (
-        <div className="flex items-center justify-between gap-3">
-          {/* In a dialog the method choice already says SSH; its help ends the row, apart from the toggle. */}
-          <RadioGroup
-            variant="inline"
-            label={t("Connection method")}
-            disabled={busy}
-            value={method}
-            onValueChange={(next) => onMethodChange(next === "url" ? "url" : "ssh")}
-            options={[
-              { value: "ssh", label: t("SSH") },
-              { value: "url", label: t("Host URL") },
-            ]}
-          />
-          {ssh ? <SshHelp editing={false} /> : null}
-        </div>
-      ) : null}
-      {editing && !addressField ? (
+      {!addressField ? (
         <div className="flex justify-end">
-          <SshHelp editing />
+          <SshHelp />
         </div>
       ) : null}
       {addressField ? (
@@ -296,7 +211,7 @@ export function MachineForm({
             autoComplete="off"
             spellCheck={false}
           />
-          {addressField === "alternate" && editing?.ssh?.alternate && draft.alternate ? (
+          {addressField === "alternate" && editing.ssh?.alternate && draft.alternate ? (
             <Button
               type="button"
               variant="ghost"
@@ -308,39 +223,28 @@ export function MachineForm({
             </Button>
           ) : null}
         </div>
-      ) : ssh ? (
-        <SshFields
-          draft={draft}
-          editing={Boolean(editing)}
-          busy={busy}
-          suggestion={suggestion}
-          onChange={onDraftChange}
-        />
       ) : (
-        <>
-          <TextField
-            required
-            disabled={busy}
-            type="url"
-            autoComplete="url"
-            spellCheck={false}
-            value={url}
-            onChange={(event) => onUrlChange(event.target.value)}
-            label={t("Host URL")}
-            fieldClassName="min-w-0 flex-1"
-          />
-          <PasswordField
-            label={t("Device token")}
-            required
-            disabled={busy}
-            autoComplete="off"
-            value={token}
-            onChange={(event) => onTokenChange(event.target.value)}
-          />
-        </>
+        <SshFields draft={draft} busy={busy} suggestion={suggestion} onChange={onDraftChange} />
       )}
       {error && <ErrorNotice variant="banner" message={errorReason} detail={errorCause} />}
-      {editing ? <ModalFooter>{actions}</ModalFooter> : actions}
+      <ModalFooter>
+        <ModalActions>
+          <Button stableWidth type="button" disabled={busy} onClick={onCancel} variant="ghost">
+            {t("Cancel")}
+          </Button>
+          <Button
+            loading={busy}
+            loadingLabel={t("Saving…")}
+            disabled={busy || !draft.target.trim()}
+            disabledReason={!busy && !draft.target.trim() ? t("Enter an SSH target") : undefined}
+            variant="primary"
+            type="submit"
+            form={formId}
+          >
+            {editAction}
+          </Button>
+        </ModalActions>
+      </ModalFooter>
     </form>
   );
 }

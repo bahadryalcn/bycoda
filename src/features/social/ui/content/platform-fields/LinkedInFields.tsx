@@ -1,7 +1,6 @@
 import { t } from "../../../../../shared/i18n";
 import { FieldGroup } from "../../../../../shared/ui/FieldGroup";
 import { Select } from "../../../../../shared/ui/Select";
-import { surfaceAttributes } from "../../../../../shared/ui/Surface";
 import { TextField } from "../../../../../shared/ui/TextField";
 import type { LinkedInPostFormat } from "../../../model/social";
 import type { PlatformFieldProps } from "./PlatformFields";
@@ -19,12 +18,7 @@ export function LinkedInFields({ value, disabled, onChange }: PlatformFieldProps
   const format = value.linkedinFormat;
   const change = (linkedinFormat?: LinkedInPostFormat) => onChange({ ...value, linkedinFormat });
   return (
-    <FieldGroup
-      legend="LinkedIn"
-      hideLegend
-      {...surfaceAttributes({ frame: "pane", edge: "block-start" }, "content-platform")}
-      disabled={disabled}
-    >
+    <FieldGroup legend="LinkedIn" hideLegend disabled={disabled}>
       <Select
         label={t("Post format")}
         value={format?.kind ?? "post"}

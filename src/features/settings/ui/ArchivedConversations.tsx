@@ -209,7 +209,7 @@ export function ArchivedConversations({
                 return (
                   <ActionHost {...surfaceAttributes({ radius: "none" }, "settings-collection-row")}>
                     <div className="flex min-w-0 flex-1 basis-48 items-center gap-2">
-                      <HarnessIcon harness={session.harness} className="icon-sm shrink-0" />
+                      <HarnessIcon harness={session.harness} />
                       <Button
                         className="min-w-0 flex-1"
                         align="start"

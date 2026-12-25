@@ -93,7 +93,6 @@ export type ApprovePairDeps = {
   environmentId: string;
   createPairingCode: () => Promise<PairingCodeSource>;
   randomBytes?: PairRandomBytes;
-  now?: () => number;
 };
 
 /** Owner said Allow: create the pairing, seal it to the phone key and hand it to the mailbox. */
@@ -101,8 +100,6 @@ export async function approvePairRequest(
   request: PendingPairRequest,
   deps: ApprovePairDeps,
 ): Promise<void> {
-  if (Date.parse(request.expiresAt) <= (deps.now ?? Date.now)())
-    throw new Error("This request has expired.");
   const source = await deps.createPairingCode();
   try {
     const sealed = await sealPairTicket(
@@ -121,24 +118,42 @@ export async function approvePairRequest(
 export type PairRequestHandlerDeps = {
   api: Pick<AccountClient, "denyPairRequest">;
   /**
-   * Shows the request and resolves true on Allow (after running `approve`, which may reject and
-   * keep the dialog open) or false on Deny or dismissal.
+   * Shows the request until `endsAt` and resolves true on Allow (after running `approve`, which may
+   * reject and keep the dialog open) or false on Deny, dismissal or when the time is up.
    */
-  ask: (request: PendingPairRequest, approve: () => Promise<void>) => Promise<boolean>;
+  ask: (
+    request: PendingPairRequest,
+    approve: () => Promise<void>,
+    endsAt: number,
+  ) => Promise<boolean>;
   approve: (request: PendingPairRequest) => Promise<void>;
   onError?: (error: unknown) => void;
+  now?: () => number;
 };
+
+/**
+ * When a request ends on this computer's clock. The account's times count while the clocks agree;
+ * otherwise the request's own lifetime runs from when it was first seen here.
+ */
+function pairRequestEndsAt(request: PendingPairRequest, now: number): number {
+  const created = Date.parse(request.createdAt);
+  const expires = Date.parse(request.expiresAt);
+  const clocksAgree = now >= created - 30_000 && now < expires;
+  return clocksAgree ? expires : now + (expires - created);
+}
 
 /** Ids remembered so a request that is still listed is asked once; the oldest are forgotten. */
 export const PAIR_SEEN_LIMIT = 100;
 
 /**
- * Asks about one request at a time, each request once; a Deny or dismissal tells the service.
+ * Asks about one request at a time, each request once; a Deny or dismissal tells the service. A
+ * request whose time is up is dropped, so it never holds back the next one.
  * `dispose()` ends it: queued requests are not asked, an answer that arrives later is dropped
  * (no deny, no approve), so a re-run effect or unmount leaves nothing pending.
  */
 export function createPairRequestHandler(deps: PairRequestHandlerDeps) {
   const seen = new Set<string>();
+  const now = deps.now ?? Date.now;
   let chain: Promise<void> = Promise.resolve();
   let disposed = false;
   const handle = (requests: PendingPairRequest[]): void => {
@@ -147,14 +162,20 @@ export function createPairRequestHandler(deps: PairRequestHandlerDeps) {
       if (seen.has(request.id)) continue;
       seen.add(request.id);
       if (seen.size > PAIR_SEEN_LIMIT) seen.delete(seen.values().next().value as string);
+      const endsAt = pairRequestEndsAt(request, now());
       chain = chain.then(async () => {
-        if (disposed) return;
+        if (disposed || now() >= endsAt) return;
         try {
-          const allowed = await deps.ask(request, async () => {
-            if (disposed) throw new Error("This request is no longer being handled.");
-            await deps.approve(request);
-          });
-          if (!allowed && !disposed) await deps.api.denyPairRequest({ params: { id: request.id } });
+          const allowed = await deps.ask(
+            request,
+            async () => {
+              if (disposed) throw new Error("This request is no longer being handled.");
+              await deps.approve(request);
+            },
+            endsAt,
+          );
+          if (!allowed && !disposed && now() < endsAt)
+            await deps.api.denyPairRequest({ params: { id: request.id } });
         } catch (error) {
           if (!disposed) deps.onError?.(error);
         }

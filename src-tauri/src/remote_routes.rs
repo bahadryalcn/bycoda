@@ -15,6 +15,8 @@
 //! earlier routes: the new tunnel signs in completely before it replaces the
 //! running one, and an address that stays silent or fails is checked less often.
 
+use crate::remote::host_proof::Unproven;
+use crate::remote::own_networks::OwnNetworks;
 use crate::remote::RemoteConnections;
 use crate::remote_ssh::{LaterRoute, SshTarget, Tunnel};
 use serde::{Deserialize, Serialize};
@@ -24,7 +26,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use tauri::Manager;
 
@@ -66,6 +68,11 @@ struct Entry {
     account_endpoints: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     paired_endpoints: Vec<String>,
+    /// Those of `paired_endpoints` the Host named but that have not answered with
+    /// its identity yet, such as its home address while this computer is away.
+    /// They are tried like the others and shown only once they answered.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    unproven_endpoints: Vec<String>,
     /// What the Host last reported, so an unchanged report costs nothing.
     #[serde(default)]
     reported: Vec<String>,
@@ -263,13 +270,40 @@ pub(crate) fn route_uses_pin(origin: &str) -> bool {
         .is_some_and(|url| matches!(url.host(), Some(url::Host::Ipv4(ip)) if ip.is_private() || is_tailscale_ip(ip)))
 }
 
+fn origin_ip(origin: &str) -> Option<Ipv4Addr> {
+    match url::Url::parse(origin).ok()?.host()? {
+        url::Host::Ipv4(ip) => Some(ip),
+        _ => None,
+    }
+}
+
 pub(crate) fn route_rank(origin: &str) -> u8 {
-    let url = url::Url::parse(origin).ok();
-    match url.as_ref().and_then(url::Url::host) {
-        Some(url::Host::Ipv4(ip)) if ip.is_private() => 0,
-        Some(url::Host::Ipv4(ip)) if is_tailscale_ip(ip) => 1,
+    match origin_ip(origin) {
+        Some(ip) if ip.is_private() => 0,
+        Some(ip) if is_tailscale_ip(ip) => 1,
         _ => 2,
     }
+}
+
+/// Whether the route is a home-network address of a network we are not on. It is
+/// tried last: another computer may hold that address where we are now.
+pub(crate) fn is_foreign_lan(origin: &str) -> bool {
+    origin_ip(origin).is_some_and(|ip| {
+        OwnNetworks::current().is_some_and(|networks| networks.is_foreign_lan(ip))
+    })
+}
+
+/// `route_rank`, with home addresses of other networks after everything else.
+pub(crate) fn sort_origins<T>(origins: &mut [T], origin: impl Fn(&T) -> &str) {
+    let own = OwnNetworks::current();
+    origins.sort_by_key(|value| {
+        let origin = origin(value);
+        let foreign = own
+            .as_ref()
+            .zip(origin_ip(origin))
+            .is_some_and(|(own, ip)| own.is_foreign_lan(ip));
+        (foreign, route_rank(origin))
+    });
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -294,7 +328,7 @@ pub(crate) fn account_endpoints(environment_id: &str) -> Vec<String> {
                         endpoints.push(tunnel);
                     }
                 }
-                endpoints.sort_by_key(|endpoint| route_rank(endpoint));
+                sort_origins(&mut endpoints, |endpoint| endpoint);
                 endpoints
             })
             .unwrap_or_default()
@@ -313,18 +347,118 @@ pub(crate) fn account_route_requires_proof(environment_id: &str, endpoint: &str)
     })
 }
 
-/// Only routes authenticated with the credential just saved for this environment.
+#[cfg(test)]
 pub(crate) fn replace_paired_endpoints(environment_id: &str, routes: Vec<String>) {
     with_store(|store| {
         let entry = store
             .machines
             .entry(format!("account:{environment_id}"))
             .or_default();
-        if entry.paired_endpoints != routes {
+        if entry.paired_endpoints != routes || !entry.unproven_endpoints.is_empty() {
             entry.paired_endpoints = routes;
+            entry.unproven_endpoints.clear();
             persist(store);
         }
     });
+}
+
+/// One direct route of a Host and whether it already answered with its identity.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FoundEndpoint {
+    pub endpoint: String,
+    pub proven: bool,
+}
+
+/// Adds the routes a pairing or the Host itself named. They replace the known
+/// routes of the same kind (a new home address replaces the old one); a kind
+/// that `found` does not have keeps its routes, so a second way in never costs
+/// the first. With `new_authority` every known pinned route goes: they were
+/// proven against a certificate the Host no longer uses.
+pub(crate) fn merge_paired_endpoints(
+    environment_id: &str,
+    found: &[FoundEndpoint],
+    new_authority: bool,
+) {
+    let kinds: Vec<u8> = found
+        .iter()
+        .map(|route| route_rank(&route.endpoint))
+        .collect();
+    edit_paired(environment_id, |entry| {
+        entry.paired_endpoints.retain(|known| {
+            !kinds.contains(&route_rank(known)) && !(new_authority && route_uses_pin(known))
+        });
+        for route in found {
+            if !entry.paired_endpoints.contains(&route.endpoint) {
+                entry.paired_endpoints.push(route.endpoint.clone());
+            }
+            let was_unproven = entry.unproven_endpoints.contains(&route.endpoint);
+            if route.proven {
+                entry
+                    .unproven_endpoints
+                    .retain(|known| known != &route.endpoint);
+            } else if !was_unproven {
+                entry.unproven_endpoints.push(route.endpoint.clone());
+            }
+        }
+    });
+}
+
+/// Drops the routes to the Host's own listener: it says that listener is off.
+pub(crate) fn forget_direct_endpoints(environment_id: &str) {
+    edit_paired(environment_id, |entry| {
+        entry
+            .paired_endpoints
+            .retain(|known| !route_uses_pin(known));
+    });
+    if account_in_use(environment_id).is_some_and(|endpoint| route_uses_pin(&endpoint)) {
+        note_account_route(environment_id, None);
+    }
+}
+
+pub(crate) fn mark_endpoint_proven(environment_id: &str, endpoint: &str) {
+    edit_paired(environment_id, |entry| {
+        entry.unproven_endpoints.retain(|known| known != endpoint);
+    });
+}
+
+fn edit_paired(environment_id: &str, edit: impl FnOnce(&mut Entry)) {
+    with_store(|store| {
+        let key = format!("account:{environment_id}");
+        let mut entry = store.machines.get(&key).cloned().unwrap_or_default();
+        let before = (
+            entry.paired_endpoints.clone(),
+            entry.unproven_endpoints.clone(),
+        );
+        edit(&mut entry);
+        let Entry {
+            paired_endpoints,
+            unproven_endpoints,
+            ..
+        } = &mut entry;
+        unproven_endpoints.retain(|unproven| paired_endpoints.contains(unproven));
+        if before != (paired_endpoints.clone(), unproven_endpoints.clone()) {
+            store.machines.insert(key, entry);
+            persist(store);
+        }
+    });
+}
+
+/// The routes to the Host's own listener, best first.
+pub(crate) fn direct_endpoints(environment_id: &str) -> Vec<String> {
+    account_endpoints(environment_id)
+        .into_iter()
+        .filter(|endpoint| route_uses_pin(endpoint))
+        .collect()
+}
+
+fn unproven_endpoints(environment_id: &str) -> Vec<String> {
+    with_store(|store| {
+        store
+            .machines
+            .get(&format!("account:{environment_id}"))
+            .map(|entry| entry.unproven_endpoints.clone())
+            .unwrap_or_default()
+    })
 }
 
 /// Called only after credential-free possession proof and saved-route fencing.
@@ -452,17 +586,130 @@ pub(crate) fn forget_account_identity(environment_id: &str, endpoint: &str) {
     }
 }
 
+/// One proof being made. Requests that meet it wait for its result instead of asking
+/// the Host for another: it answers only so many of these a minute.
+struct Proving {
+    origin: String,
+    environment_id: String,
+    credential: [u8; 32],
+    deadline: Instant,
+    result: Mutex<Option<Result<(), Unproven>>>,
+    done: Condvar,
+}
+
+static PROVING: Mutex<Vec<Arc<Proving>>> = Mutex::new(Vec::new());
+
+enum Turn {
+    Proven,
+    Join(Arc<Proving>),
+    Lead(Lead),
+}
+
+/// Ends the shared proof however its maker returns, a panic included.
+struct Lead(Arc<Proving>);
+
+impl Lead {
+    fn finish(&self, result: Result<(), Unproven>) {
+        *self.0.result.lock().unwrap_or_else(PoisonError::into_inner) = Some(result);
+    }
+}
+
+impl Drop for Lead {
+    fn drop(&mut self) {
+        PROVING
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|proving| !Arc::ptr_eq(proving, &self.0));
+        self.0
+            .result
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert_with(|| Err("Account route identity could not be verified".into()));
+        self.0.done.notify_all();
+    }
+}
+
+impl Proving {
+    /// The shared result, or `None` once `deadline` passed without one.
+    fn wait(&self, deadline: Instant) -> Option<Result<(), Unproven>> {
+        let result = self.result.lock().unwrap_or_else(PoisonError::into_inner);
+        self.done
+            .wait_timeout_while(
+                result,
+                deadline.saturating_duration_since(Instant::now()),
+                |result| result.is_none(),
+            )
+            .unwrap_or_else(PoisonError::into_inner)
+            .0
+            .clone()
+    }
+}
+
+/// Reuses a fresh proof, joins the one being made for the same route, machine and
+/// credential, or makes the caller the one that makes it.
+fn proof_turn(
+    origin: &str,
+    environment_id: &str,
+    credential: &[u8; 32],
+    deadline: Instant,
+) -> Turn {
+    let mut proving = PROVING.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(running) = proving.iter().find(|running| {
+        running.origin == origin
+            && running.environment_id == environment_id
+            && running.credential == *credential
+    }) {
+        return Turn::Join(running.clone());
+    }
+    // Under the same lock: a proof is remembered before it leaves the list.
+    if with_proofs(|cache| {
+        cache.is_fresh(
+            origin,
+            environment_id,
+            credential,
+            Instant::now(),
+            std::time::SystemTime::now(),
+        )
+    })
+    .unwrap_or(false)
+    {
+        return Turn::Proven;
+    }
+    let lead = Arc::new(Proving {
+        origin: origin.to_owned(),
+        environment_id: environment_id.to_owned(),
+        credential: *credential,
+        deadline,
+        result: Mutex::new(None),
+        done: Condvar::new(),
+    });
+    proving.push(lead.clone());
+    Turn::Lead(Lead(lead))
+}
+
+/// How many requests wait for the proof being made for this route.
+#[cfg(test)]
+fn joined_proofs(origin: &str) -> usize {
+    PROVING
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|running| running.origin == origin)
+        .map_or(0, |running| Arc::strong_count(running) - 2)
+}
+
 /// Proves that `endpoint` is this machine's Host: the public descriptor names
 /// `environment_id` and the Host shows possession of `token`. A completed proof
 /// is reused for `PROOF_FRESH_FOR` for the same route, machine and credential
-/// only; a failed one is never kept. `budget` bounds all requests made here, and
-/// the proof requests use the shared pooled agent with its TLS validation.
+/// only; a failed one is never kept. Requests that arrive while one is being made
+/// share its result. `budget` bounds the whole call, and the proof requests use the
+/// shared pooled agent with its TLS validation.
 pub(crate) fn verify_account_endpoint(
     endpoint: &str,
     environment_id: &str,
     token: &str,
     budget: Duration,
-) -> Result<(), String> {
+) -> Result<(), Unproven> {
     let origin = account_tunnel(endpoint).ok_or("Invalid account tunnel route")?;
     verify_account_endpoint_with_pin(&origin, environment_id, token, budget, None)
 }
@@ -473,7 +720,7 @@ pub(crate) fn verify_account_endpoint_with_pin(
     token: &str,
     budget: Duration,
     ca_pin: Option<&str>,
-) -> Result<(), String> {
+) -> Result<(), Unproven> {
     let origin = crate::remote::endpoint(endpoint)?;
     crate::remote::validate_route_pin(&origin, ca_pin)?;
     let mut credential = credential_digest(token);
@@ -483,20 +730,46 @@ pub(crate) fn verify_account_endpoint_with_pin(
         hash.update(crate::remote::pinned_tls::parse_ca_pin(pin)?);
         credential = hash.finalize().into();
     }
-    if with_proofs(|cache| {
-        cache.is_fresh(
-            &origin,
-            environment_id,
-            &credential,
-            Instant::now(),
-            std::time::SystemTime::now(),
-        )
-    })
-    .unwrap_or(false)
-    {
-        return Ok(());
-    }
     let deadline = Instant::now() + budget;
+    loop {
+        let running = match proof_turn(&origin, environment_id, &credential, deadline) {
+            Turn::Proven => return Ok(()),
+            Turn::Join(running) => running,
+            Turn::Lead(lead) => {
+                let result = prove_route(&origin, environment_id, token, deadline, ca_pin);
+                if result.is_ok() {
+                    with_proofs(|cache| {
+                        cache.remember(
+                            &origin,
+                            environment_id,
+                            credential,
+                            Instant::now(),
+                            std::time::SystemTime::now(),
+                        )
+                    });
+                }
+                lead.finish(result.clone());
+                return result;
+            }
+        };
+        match running.wait(deadline) {
+            // It ran out of its own, shorter time: this caller has some left.
+            Some(Err(Unproven::Unavailable(_)))
+                if running.deadline < deadline && Instant::now() >= running.deadline => {}
+            Some(result) => return result,
+            None => return Err("Account route identity could not be verified in time".into()),
+        }
+    }
+}
+
+/// Asks the Host behind `origin` who it is and to show that it holds `token`.
+fn prove_route(
+    origin: &str,
+    environment_id: &str,
+    token: &str,
+    deadline: Instant,
+    ca_pin: Option<&str>,
+) -> Result<(), Unproven> {
     let remaining = |cap: Duration| {
         deadline
             .checked_duration_since(Instant::now())
@@ -511,27 +784,19 @@ pub(crate) fn verify_account_endpoint_with_pin(
         .map_err(|_| "Account route identity could not be verified")?;
     let descriptor: Value = serde_json::from_reader(response.into_reader().take(4096))
         .map_err(|_| "Invalid account route identity")?;
-    if descriptor.get("environmentId").and_then(Value::as_str) != Some(environment_id) {
-        return Err("Host identity changed".into());
+    match descriptor.get("environmentId").and_then(Value::as_str) {
+        Some(answered) if answered == environment_id => {}
+        Some(_) => return Err(Unproven::Identity("Host identity changed".into())),
+        None => return Err("Invalid account route identity".into()),
     }
     crate::remote::host_proof::verify_with_pin(
-        &origin,
+        origin,
         environment_id,
         token,
         "device",
         remaining(PROOF_REQUEST_TIMEOUT)?,
         ca_pin,
-    )?;
-    with_proofs(|cache| {
-        cache.remember(
-            &origin,
-            environment_id,
-            credential,
-            Instant::now(),
-            std::time::SystemTime::now(),
-        )
-    });
-    Ok(())
+    )
 }
 
 pub(crate) fn retire_account_endpoint(environment_id: &str, endpoint: &str) {
@@ -585,6 +850,63 @@ fn key(target: &SshTarget) -> String {
     )
 }
 
+/// What is stored for a machine that is still saved: `(SSH target, environment)`.
+pub(crate) type SavedMachine = (Option<SshTarget>, String);
+
+/// Forgets what was learned about machines that are no longer saved, or no
+/// longer saved under that address, so an address never returns to a later one.
+pub(crate) fn forget_unsaved(saved: &[SavedMachine]) {
+    with_store(|store| {
+        let before = store.machines.len();
+        retain_saved(&mut store.machines, saved);
+        if store.machines.len() != before {
+            persist(store);
+        }
+    });
+    ACCOUNT_IN_USE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .retain(|(id, _)| saved.iter().any(|(_, known)| known == id));
+    SAVED_PROBED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .retain(|(id, _, _)| saved.iter().any(|(_, known)| known == id));
+}
+
+fn retain_saved(machines: &mut HashMap<String, Entry>, saved: &[SavedMachine]) {
+    let known: HashSet<String> = saved
+        .iter()
+        .flat_map(|(target, environment_id)| {
+            target
+                .as_ref()
+                .map(key)
+                .into_iter()
+                .chain([format!("account:{environment_id}")])
+        })
+        .collect();
+    machines.retain(|key, _| known.contains(key));
+}
+
+/// Keeps an address that was replaced as the saved or other one as one more way
+/// in, until the Host next reports which addresses it really has.
+pub(crate) fn keep_address(target: &SshTarget, address: &str, port: Option<u16>) {
+    with_store(|store| {
+        let entry = store.machines.entry(key(target)).or_default();
+        if entry
+            .routes
+            .iter()
+            .any(|route| host_of(&route.target) == host_of(address))
+        {
+            return;
+        }
+        entry.routes.push(LearnedRoute {
+            target: address.to_string(),
+            port,
+        });
+        persist(store);
+    });
+}
+
 /// The addresses this machine's Host taught, in the order it reported them.
 pub fn learned(target: &SshTarget) -> Vec<LearnedRoute> {
     with_store(|store| {
@@ -606,11 +928,23 @@ fn address_kind(host: &str) -> Option<Prefer> {
     }
 }
 
+/// The kind of address a dial leads to. An ssh-config alias has the kind of the
+/// address ssh last resolved it to, and none before that.
+fn dial_kind(dial: &SshTarget) -> Option<Prefer> {
+    address_kind(&host_of(&dial.target))
+        .or_else(|| address_kind(&crate::remote_ssh::last_resolved_host(dial)?))
+}
+
+fn is_foreign_host(own: Option<&OwnNetworks>, host: &str) -> bool {
+    own.zip(host.parse::<Ipv4Addr>().ok())
+        .is_some_and(|(own, ip)| own.is_foreign_lan(ip))
+}
+
 /// Applies the owner's choices to `candidates` (saved address first): drops
 /// turned-off addresses the Host reported (never the saved or other address,
 /// which the owner edits instead), and moves the preferred kind of
-/// address to the front, keeping the order within each group. A saved ssh-config
-/// alias has no known kind and keeps its place among the others.
+/// address to the front, keeping the order within each group. Home addresses of
+/// a network this computer is not on now come last, whatever the owner prefers.
 pub fn arrange(target: &SshTarget, candidates: Vec<SshTarget>) -> Vec<SshTarget> {
     let other = target.alternate.as_deref().map(host_of);
     let (disabled, prefer) = with_store(|store| {
@@ -630,9 +964,13 @@ pub fn arrange(target: &SshTarget, candidates: Vec<SshTarget>) -> Vec<SshTarget>
         })
         .map(|(_, dial)| dial)
         .collect();
-    if !prefer.is_saved() {
-        kept.sort_by_key(|dial| address_kind(&host_of(&dial.target)) != Some(prefer));
-    }
+    let own = OwnNetworks::current();
+    kept.sort_by_key(|dial| {
+        (
+            is_foreign_host(own.as_ref(), &host_of(&dial.target)),
+            !prefer.is_saved() && dial_kind(dial) != Some(prefer),
+        )
+    });
     kept
 }
 
@@ -946,6 +1284,28 @@ fn is_held_back(key: &str) -> bool {
 }
 
 /// `steps` failures more: a silent address costs one, a failed sign-in more.
+/// Lets every held-back address of the machines and environments `known` picks be
+/// tried at once: they were silent on the network this computer just left.
+pub(crate) fn forget_waits(known: impl Fn(&str) -> bool) {
+    with_held_back(|held| {
+        held.retain(|key, _| !known(key.split('\u{0}').next().unwrap_or_default()));
+    });
+    SAVED_PROBED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .retain(|(id, _, _)| !known(id));
+}
+
+#[cfg(test)]
+pub(crate) fn hold_back_for_test(id: &str, address: &str) {
+    hold_back(format!("{id}\u{0}{address}"), 5);
+}
+
+#[cfg(test)]
+pub(crate) fn held_back_for_test(id: &str, address: &str) -> bool {
+    is_held_back(&format!("{id}\u{0}{address}"))
+}
+
 fn hold_back(key: String, steps: u32) {
     with_held_back(|held| {
         let failures = held.get(&key).map_or(0, |(failures, _)| *failures) + steps;
@@ -1040,9 +1400,8 @@ fn prune_held_back(has_machine: impl Fn(&str) -> bool) {
 /// address than its machine prefers tries the preferred ones, and moves to the
 /// best that signs in. Each machine is checked on its own worker, at most
 /// `BETTER_ROUTE_WORKERS` at once, so one slow machine does not hold up the rest.
-/// Requests on the old tunnel then reconnect over the new one.
-// shortcut: held-back addresses wait out their time even after a network
-// change; forget them on a network-change signal once the desktop has one.
+/// Requests on the old tunnel then reconnect over the new one. A network change
+/// ends every held-back wait (`forget_waits`).
 pub fn watch_better_routes(app: tauri::AppHandle) {
     let checking: Checking = Arc::new(Mutex::new(HashSet::new()));
     std::thread::spawn(move || loop {
@@ -1077,13 +1436,20 @@ pub fn watch_better_routes(app: tauri::AppHandle) {
 pub struct RouteView {
     address: String,
     /// `tailscale`, `lan`, `tunnel` (a Quick Tunnel from the account), or `name`
-    /// for an ssh-config alias or host name.
+    /// for a host name. An ssh-config alias has the kind of the address it leads to.
     kind: &'static str,
-    /// `saved`, `other` (the saved other address), `reported` by the Host or
-    /// `account` (learned from the signed-in account).
+    /// `saved`, `other` (the saved other address), `reported` by the Host,
+    /// `direct` (the Host's own listener, reached without SSH) or `account`
+    /// (learned from the signed-in account).
     source: &'static str,
     /// Turned on; the saved address always is.
     enabled: bool,
+    /// The address `address` leads to, when that is another one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    resolved: Option<String>,
+    /// For a home-network address: whether this computer is on that network now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    on_this_network: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -1092,33 +1458,101 @@ pub struct MachineRoutes {
     /// Every address in the order a dial tries them now, turned-off ones last.
     routes: Vec<RouteView>,
     prefer: Prefer,
-    /// The address the running tunnel dialed; absent while it is down.
+    /// The address in use; absent while the machine is not connected.
     active: Option<String>,
+    /// Whether Tailscale is connected on this computer.
+    tailscale_here: bool,
 }
 
-fn route_view(target: &str, source: &'static str, enabled: bool) -> RouteView {
+/// `resolved` is the address ssh or DNS gave for a name.
+fn route_view(
+    target: &str,
+    source: &'static str,
+    enabled: bool,
+    resolved: Option<String>,
+    own: Option<&OwnNetworks>,
+) -> RouteView {
     let address = host_of(target);
+    let resolved = resolved.filter(|resolved| *resolved != address);
+    let leads_to = resolved.as_deref().unwrap_or(&address);
+    let kind = match address_kind(leads_to) {
+        Some(Prefer::Tailscale) => "tailscale",
+        Some(_) => "lan",
+        None if leads_to.ends_with(".ts.net") => "tailscale",
+        None => "name",
+    };
     RouteView {
-        kind: match address_kind(&address) {
-            Some(Prefer::Tailscale) => "tailscale",
-            Some(_) => "lan",
-            None => "name",
-        },
+        on_this_network: (kind == "lan")
+            .then(|| Some(own?.contains(leads_to.parse().ok()?)))
+            .flatten(),
+        kind,
         address,
         source,
         enabled,
+        resolved,
     }
+}
+
+/// How long the route list waits for ssh and DNS to resolve its names.
+const RESOLVE_WAIT: Duration = Duration::from_secs(3);
+
+/// What each address leads to, looked up at once: the ssh config first, then DNS.
+/// An address that is one already, or is not resolved in time, stays `None`.
+fn resolve_addresses(dials: &[SshTarget]) -> Vec<Option<String>> {
+    let (send, receive) = std::sync::mpsc::channel();
+    let mut waiting = 0;
+    for (index, dial) in dials.iter().enumerate() {
+        if host_of(&dial.target).parse::<std::net::IpAddr>().is_ok() {
+            continue;
+        }
+        waiting += 1;
+        let (dial, send) = (dial.clone(), send.clone());
+        std::thread::spawn(move || {
+            use std::net::ToSocketAddrs;
+            let host = crate::remote_ssh::last_resolved_host(&dial).or_else(|| {
+                crate::remote_ssh::ssh_config_dump(&dial)?;
+                crate::remote_ssh::last_resolved_host(&dial)
+            });
+            let found = host.map(|host| {
+                if host.parse::<std::net::IpAddr>().is_ok() {
+                    return host;
+                }
+                (host.as_str(), 22)
+                    .to_socket_addrs()
+                    .ok()
+                    .and_then(|mut found| found.find(std::net::SocketAddr::is_ipv4))
+                    .map_or(host.clone(), |found| found.ip().to_string())
+            });
+            let _ = send.send((index, found));
+        });
+    }
+    let mut resolved = vec![None; dials.len()];
+    let deadline = Instant::now() + RESOLVE_WAIT;
+    while waiting > 0 {
+        let Ok((index, found)) =
+            receive.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        else {
+            break;
+        };
+        resolved[index] = found;
+        waiting -= 1;
+    }
+    resolved
 }
 
 /// Every address in a fixed order that does not move when one is turned on or
 /// off: the saved one, its other address, then the reported ones, with the
-/// preferred kind first. Turning a switch never moves another under the pointer.
+/// preferred kind first and home addresses of other networks last. Turning a
+/// switch never moves another under the pointer. `resolved` holds what the
+/// names among them lead to.
 fn route_list(
     saved: &str,
     other: Option<&str>,
     reported: &[String],
     disabled: &[String],
     prefer: Prefer,
+    resolved: &HashMap<String, String>,
+    own: Option<&OwnNetworks>,
 ) -> Vec<RouteView> {
     let mut hosts: Vec<(String, &'static str)> = vec![(saved.to_string(), "saved")];
     let others = other
@@ -1134,39 +1568,77 @@ fn route_list(
         .into_iter()
         .map(|(host, source)| {
             let enabled = source != "reported" || !disabled.contains(&host);
-            route_view(&host, source, enabled)
+            let resolved = resolved.get(&host).cloned();
+            route_view(&host, source, enabled, resolved, own)
         })
         .collect();
-    if !prefer.is_saved() {
-        routes.sort_by_key(|route| address_kind(&route.address) != Some(prefer));
-    }
+    let preferred = match prefer {
+        Prefer::Saved => None,
+        Prefer::Lan => Some("lan"),
+        Prefer::Tailscale => Some("tailscale"),
+    };
+    routes.sort_by_key(|route| {
+        (
+            route.on_this_network == Some(false),
+            preferred.is_some_and(|preferred| route.kind != preferred),
+        )
+    });
     routes
 }
 
-/// Quick Tunnel addresses learned from the account, after the dialed ones. The
-/// tunnel the latest answer came over is the one in use.
-fn tunnel_views(environment_id: &str) -> (Vec<RouteView>, Option<String>) {
+/// How a route without SSH is shown. On an SSH machine the Host's own listener
+/// is named with its port, which tells it from the SSH route to that address.
+fn shown_address(endpoint: &str, beside_ssh: bool) -> Option<String> {
+    let url = url::Url::parse(endpoint).ok()?;
+    let host = url.host_str()?;
+    Some(
+        match url
+            .port()
+            .filter(|_| beside_ssh && route_uses_pin(endpoint))
+        {
+            Some(port) => format!("{host}:{port}"),
+            None => host.to_string(),
+        },
+    )
+}
+
+/// The routes that need no SSH, after the dialed ones: the Host's own listener
+/// (once it answered with its identity) and Quick Tunnel or proxy addresses. The
+/// route the latest answer came over is the one in use.
+fn tunnel_views(
+    environment_id: &str,
+    beside_ssh: bool,
+    own: Option<&OwnNetworks>,
+) -> (Vec<RouteView>, Option<String>) {
     let in_use = account_in_use(environment_id);
+    let unproven = unproven_endpoints(environment_id);
     let views = account_endpoints(environment_id)
         .into_iter()
+        .filter(|endpoint| !unproven.contains(endpoint))
         .filter_map(|endpoint| {
-            let host = url::Url::parse(&endpoint).ok()?.host_str()?.to_string();
+            let address = shown_address(&endpoint, beside_ssh)?;
+            if let Some(ip) = origin_ip(&endpoint).filter(|_| route_uses_pin(&endpoint)) {
+                let view = route_view(&ip.to_string(), "direct", true, None, own);
+                return Some(RouteView { address, ..view });
+            }
             Some(RouteView {
-                address: host,
-                kind: match route_rank(&endpoint) {
-                    0 => "lan",
-                    1 => "tailscale",
-                    _ => "tunnel",
+                kind: if address.ends_with(".ts.net") {
+                    "tailscale"
+                } else {
+                    "tunnel"
                 },
+                address,
                 source: "account",
                 enabled: true,
+                resolved: None,
+                on_this_network: None,
             })
         })
         .collect();
-    let active = in_use
-        .and_then(|origin| url::Url::parse(&origin).ok())
-        .and_then(|url| url.host_str().map(str::to_string));
-    (views, active)
+    (
+        views,
+        in_use.and_then(|origin| shown_address(&origin, beside_ssh)),
+    )
 }
 
 fn machine_routes(
@@ -1175,6 +1647,7 @@ fn machine_routes(
     environment_id: Option<&str>,
     state: &RemoteConnections,
 ) -> MachineRoutes {
+    let own = OwnNetworks::current();
     let (mut routes, prefer, mut active) = match target {
         Some(target) => {
             let (disabled, prefer) = with_store(|store| {
@@ -1189,6 +1662,19 @@ fn machine_routes(
                 .map(|route| host_of(&route.target))
                 .collect();
             let other = target.alternate.as_deref().map(host_of);
+            let names: Vec<SshTarget> = std::iter::once(&target.target)
+                .chain(target.alternate.iter())
+                .map(|name| SshTarget {
+                    target: name.trim().to_string(),
+                    alternate: None,
+                    ..target.clone()
+                })
+                .collect();
+            let resolved: HashMap<String, String> = names
+                .iter()
+                .zip(resolve_addresses(&names))
+                .filter_map(|(name, resolved)| Some((host_of(&name.target), resolved?)))
+                .collect();
             (
                 route_list(
                     &host_of(&target.target),
@@ -1196,6 +1682,8 @@ fn machine_routes(
                     &reported,
                     &disabled,
                     prefer,
+                    &resolved,
+                    own.as_ref(),
                 ),
                 prefer,
                 state
@@ -1207,7 +1695,7 @@ fn machine_routes(
         None => (Vec::new(), Prefer::default(), None),
     };
     if let Some(environment_id) = environment_id {
-        let (tunnels, in_use) = tunnel_views(environment_id);
+        let (tunnels, in_use) = tunnel_views(environment_id, target.is_some(), own.as_ref());
         routes.extend(tunnels);
         if in_use.is_some() {
             active = in_use;
@@ -1217,6 +1705,7 @@ fn machine_routes(
         routes,
         prefer,
         active,
+        tailscale_here: own.is_some_and(|own| own.has_tailscale()),
     }
 }
 
@@ -1330,7 +1819,8 @@ pub async fn remote_machine_route_settings(
         entry.prefer = prefer;
         persist(store);
     });
-    remote_machine_routes(app, machine_id, Some(target), None).await
+    let environment_id = crate::remote::saved_environment(&app, &machine_id);
+    remote_machine_routes(app, machine_id, Some(target), environment_id).await
 }
 
 /// The port a `connection-info` result reports (the script's last line).
@@ -1356,7 +1846,10 @@ pub(crate) fn teach(target: &SshTarget, routes: Vec<LearnedRoute>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::remote::host_proof::tests::{fake_host, Answer};
+    use crate::remote::own_networks::tests::{networks_of, with_networks};
     use serde_json::json;
+    use std::sync::atomic::Ordering;
 
     fn proof_at(cache: &mut ProofCache, token: &str, now: Instant, wall: std::time::SystemTime) {
         cache.remember(
@@ -1471,6 +1964,42 @@ mod tests {
         }
         assert_eq!(cache.0.len(), MAX_PROOFS);
         assert!(!is_fresh(&mut cache, origin, "env-a", "bulk-0", now, wall));
+    }
+
+    #[test]
+    fn requests_that_arrive_together_share_one_proof() {
+        const REQUESTS: usize = 8;
+        let (environment_id, token) = ("shared-proof-env", "shared-proof-token");
+        for answer in [Answer::Genuine, Answer::RateLimited] {
+            let held = std::sync::atomic::AtomicBool::new(true);
+            let host = fake_host(environment_id, token, answer, move |origin| {
+                // The first answer waits until the others wait for it.
+                let end = Instant::now() + Duration::from_secs(30);
+                while held.load(Ordering::SeqCst)
+                    && joined_proofs(origin) < REQUESTS - 1
+                    && Instant::now() < end
+                {
+                    std::thread::yield_now();
+                }
+                held.store(false, Ordering::SeqCst);
+            });
+            let budget = Duration::from_secs(60);
+            let ask = || {
+                verify_account_endpoint_with_pin(&host.origin, environment_id, token, budget, None)
+            };
+            let results: Vec<_> = std::thread::scope(|scope| {
+                let asked: Vec<_> = (0..REQUESTS).map(|_| scope.spawn(ask)).collect();
+                asked.into_iter().map(|one| one.join().unwrap()).collect()
+            });
+            assert_eq!(host.asked.load(Ordering::SeqCst), 1, "{answer:?}");
+            for result in results {
+                assert_eq!(result.is_ok(), answer == Answer::Genuine, "{result:?}");
+            }
+            // A failed proof is shared, never kept.
+            assert_eq!(ask().is_ok(), answer == Answer::Genuine);
+            let asked_again = usize::from(answer != Answer::Genuine);
+            assert_eq!(host.asked.load(Ordering::SeqCst), 1 + asked_again);
+        }
     }
 
     /// Offline: a fresh proof answers without a request, a spent budget fails closed
@@ -1787,14 +2316,164 @@ mod tests {
 
     #[test]
     fn routes_are_shown_as_tailscale_home_network_or_name() {
-        let tailnet = route_view("me@100.97.82.0", "saved", true);
+        let own = networks_of(&[("192.168.2.7", "255.255.255.0")]);
+        let route_view = |target: &str, source, resolved: Option<&str>| {
+            super::route_view(
+                target,
+                source,
+                true,
+                resolved.map(str::to_string),
+                Some(&own),
+            )
+        };
+        let tailnet = route_view("me@100.97.82.0", "saved", None);
         assert_eq!(
             (tailnet.address.as_str(), tailnet.kind),
             ("100.97.82.0", "tailscale")
         );
-        let lan = route_view("me@192.168.2.145", "other", true);
+        assert_eq!(tailnet.on_this_network, None);
+        let lan = route_view("me@192.168.2.145", "other", None);
         assert_eq!((lan.address.as_str(), lan.kind), ("192.168.2.145", "lan"));
-        assert_eq!(route_view("macbook", "saved", true).kind, "name");
+        assert_eq!(lan.on_this_network, Some(true));
+        let elsewhere = route_view("me@192.168.1.145", "other", None);
+        assert_eq!(elsewhere.on_this_network, Some(false));
+        assert_eq!(route_view("macbook", "saved", None).kind, "name");
+        // A name has the kind of what it leads to.
+        let alias = route_view("macbook", "saved", Some("100.97.82.0"));
+        assert_eq!(
+            (alias.address.as_str(), alias.kind),
+            ("macbook", "tailscale")
+        );
+        assert_eq!(alias.resolved.as_deref(), Some("100.97.82.0"));
+        assert_eq!(
+            route_view("macbook", "saved", Some("mac.tail.ts.net")).kind,
+            "tailscale"
+        );
+        assert_eq!(
+            route_view("me@100.97.82.0", "saved", Some("100.97.82.0")).resolved,
+            None
+        );
+    }
+
+    #[test]
+    fn a_lan_address_outside_our_networks_ranks_last_and_is_not_called_home() {
+        let saved = target("me@192.168.50.145");
+        with_store(|store| {
+            store.machines.entry(key(&saved)).or_default().prefer = Prefer::Lan;
+        });
+        let candidates = || vec![dial("me@192.168.50.145"), dial("me@100.97.82.0")];
+        let away: &[(&str, &str)] = &[("10.0.0.7", "255.255.255.0")];
+        with_networks(away, || {
+            assert_eq!(
+                hosts(&arrange(&saved, candidates())),
+                ["100.97.82.0", "192.168.50.145"]
+            );
+            let mut origins = ["https://192.168.50.145:3778", "https://100.97.82.0:3778"];
+            sort_origins(&mut origins, |origin| origin);
+            assert_eq!(origins[0], "https://100.97.82.0:3778");
+            assert!(is_foreign_lan("https://192.168.50.145:3778"));
+        });
+        with_networks(&[("192.168.50.7", "255.255.255.0")], || {
+            assert_eq!(
+                hosts(&arrange(&saved, candidates())),
+                ["192.168.50.145", "100.97.82.0"]
+            );
+        });
+        let own = networks_of(away);
+        let list = route_list(
+            "192.168.50.145",
+            Some("100.97.82.0"),
+            &[],
+            &[],
+            Prefer::Lan,
+            &HashMap::new(),
+            Some(&own),
+        );
+        assert_eq!(list[1].address, "192.168.50.145");
+        assert_eq!(list[1].on_this_network, Some(false));
+    }
+
+    #[test]
+    fn a_direct_route_is_shown_once_it_answered_and_named_apart_from_ssh() {
+        let environment = "direct-view-env";
+        let endpoint = "https://192.168.2.145:3778";
+        merge_paired_endpoints(
+            environment,
+            &[FoundEndpoint {
+                endpoint: endpoint.into(),
+                proven: false,
+            }],
+            false,
+        );
+        assert_eq!(direct_endpoints(environment), [endpoint]);
+        assert!(tunnel_views(environment, true, None).0.is_empty());
+        mark_endpoint_proven(environment, endpoint);
+        note_account_route(environment, Some(endpoint));
+        let (views, active) = tunnel_views(environment, true, None);
+        assert_eq!(
+            (views[0].address.as_str(), views[0].kind, views[0].source),
+            ("192.168.2.145:3778", "lan", "direct")
+        );
+        assert_eq!(active.as_deref(), Some("192.168.2.145:3778"));
+        assert_eq!(
+            tunnel_views(environment, false, None).0[0].address,
+            "192.168.2.145"
+        );
+        forget_direct_endpoints(environment);
+        assert!(direct_endpoints(environment).is_empty());
+        assert_eq!(account_in_use(environment), None);
+    }
+
+    #[test]
+    fn found_endpoints_replace_their_own_kind_and_keep_the_others() {
+        let environment = "merge-endpoints-env";
+        let found = |endpoint: &str| FoundEndpoint {
+            endpoint: endpoint.into(),
+            proven: true,
+        };
+        merge_paired_endpoints(
+            environment,
+            &[
+                found("https://192.168.2.145:3778"),
+                found("https://100.97.82.0:3778"),
+                found("https://box.example"),
+            ],
+            false,
+        );
+        merge_paired_endpoints(environment, &[found("https://192.168.2.99:3778")], false);
+        assert_eq!(
+            account_endpoints(environment),
+            [
+                "https://192.168.2.99:3778",
+                "https://100.97.82.0:3778",
+                "https://box.example"
+            ]
+        );
+        // A new certificate authority proves nothing about the old pinned routes.
+        merge_paired_endpoints(environment, &[found("https://192.168.2.99:3778")], true);
+        assert_eq!(
+            account_endpoints(environment),
+            ["https://192.168.2.99:3778", "https://box.example"]
+        );
+    }
+
+    #[test]
+    fn removal_and_an_edited_address_forget_the_old_entries() {
+        let entry = Entry::default;
+        let mut machines = HashMap::from([
+            (key(&target("me@kept")), entry()),
+            (key(&target("me@old-address")), entry()),
+            (key(&target("me@removed")), entry()),
+            ("account:env-kept".to_string(), entry()),
+            ("account:env-removed".to_string(), entry()),
+        ]);
+        retain_saved(
+            &mut machines,
+            &[(Some(target("me@kept")), "env-kept".into())],
+        );
+        let mut left: Vec<_> = machines.into_keys().collect();
+        left.sort();
+        assert_eq!(left, ["account:env-kept", "me@kept#2222"]);
     }
 
     fn dial(value: &str) -> SshTarget {
@@ -1862,7 +2541,7 @@ mod tests {
     fn account_tunnels_are_listed_as_tunnel_routes_and_the_answering_one_is_in_use() {
         let environment = "tunnel-view-env";
         learn_account_endpoint(environment, "https://abc-123.trycloudflare.com".into());
-        let (views, active) = tunnel_views(environment);
+        let (views, active) = tunnel_views(environment, false, None);
         assert_eq!(active, None);
         assert_eq!(views.len(), 1);
         assert_eq!(
@@ -1871,11 +2550,11 @@ mod tests {
         );
         note_account_route(environment, Some("https://abc-123.trycloudflare.com"));
         assert_eq!(
-            tunnel_views(environment).1.as_deref(),
+            tunnel_views(environment, false, None).1.as_deref(),
             Some("abc-123.trycloudflare.com")
         );
         note_account_route(environment, None);
-        assert_eq!(tunnel_views(environment).1, None);
+        assert_eq!(tunnel_views(environment, false, None).1, None);
     }
 
     #[test]
@@ -1888,6 +2567,8 @@ mod tests {
                 &reported,
                 disabled,
                 prefer,
+                &HashMap::new(),
+                None,
             )
             .iter()
             .map(|route| (route.address.clone(), route.enabled))

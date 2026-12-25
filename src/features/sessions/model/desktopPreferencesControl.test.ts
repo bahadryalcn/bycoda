@@ -292,7 +292,7 @@ it("reads and patches chat appearance only through a current, approved review", 
       change: { kind: "chatMessages", value },
     })) as DesktopPreferencesStatus;
   expect(original.application.chatMessages).toEqual({
-    userMessageOpacity: 42,
+    userMessageOpacity: 0,
     assistantMessageOpacity: 90,
     messageColor: "theme",
   });
@@ -306,7 +306,7 @@ it("reads and patches chat appearance only through a current, approved review", 
   const result = await patch("allowed", { assistantMessageOpacity: 70, messageColor: "neutral" });
   expect(result.state).toBe("applied");
   expect(result.snapshot?.application.chatMessages).toEqual({
-    userMessageOpacity: 42,
+    userMessageOpacity: 0,
     assistantMessageOpacity: 70,
     messageColor: "neutral",
   });

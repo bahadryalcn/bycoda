@@ -761,3 +761,71 @@ it("runs rows => code on one call as a program with its arguments and timeout", 
   expect(data.rows).toEqual([{ value: 49 }]);
   expect(seen).toMatchObject([{ arguments: { cursor: "all" }, timeoutSeconds: 5 }]);
 });
+
+const answer = async (request: Record<string, unknown>) =>
+  (
+    await executePlan(
+      byfuseCall(request).input,
+      async () => ({ inputSchema: { type: "object", properties: {} } }),
+      async () => ({
+        text: "",
+        structuredContent: {
+          items: [
+            { id: 1, name: "ax" },
+            { id: 2, name: "bb" },
+          ],
+        },
+        isError: false,
+        truncated: false,
+        omittedParts: 0,
+      }),
+    )
+  ).rows;
+
+it("tells rows code from the method form by the syntax tree", async () => {
+  expect(await answer({ call: "mongo/find", code: "rows => rows.find(r => r.id === 2)" })).toEqual([
+    { id: 2, name: "bb" },
+  ]);
+  expect(
+    await answer({
+      call: "s/search",
+      code: "rows => rows.filter(r => r.name.search('b') >= 0).length",
+    }),
+  ).toEqual([{ value: 1 }]);
+  expect(await answer({ call: "s/filter", code: "r => r.filter(x => x.id > 1).length" })).toEqual([
+    { value: 1 },
+  ]);
+  for (const code of ["m => m.find().length", "m => m.find({}).length"])
+    expect(await answer({ call: "s/find", code })).toEqual([{ value: 2 }]);
+  expect(await answer({ call: "s/list", code: "m => m.list().length" })).toEqual([{ value: 2 }]);
+});
+
+it("accepts trailing semicolons and comments and keeps the caller's line numbers", async () => {
+  for (const code of ["rows => rows.length;", "rows => rows.length; // done\n;\n"]) {
+    expect(await answer({ call: "s/list", code })).toEqual([{ value: 2 }]);
+    expect(
+      await answer({ reads: { a: "s/list" }, code: code.replace("rows.", "rows.a().") }),
+    ).toEqual([{ value: 2 }]);
+  }
+  expect(await answer({ call: "s/list", code: "(rows => rows.length);" })).toEqual([{ value: 2 }]);
+  await expect(answer({ call: "s/list", code: "rows => rows.nope;" })).rejects.toThrow(
+    "program:1:",
+  );
+  await expect(
+    answer({ call: "s/list", code: "rows => {\n  return rows.nope;\n};" }),
+  ).rejects.toThrow("program:2:");
+});
+
+it("names the caller's own field when its form is wrong", () => {
+  for (const [field, value, form] of [
+    ["select", [], "1 to 16 field names"],
+    ["select", ["a b"], "1 to 16 field names"],
+    ["groupBy", "a b", "one field name"],
+    ["sortBy", "a b", "one field name"],
+    ["max", "a b", "one field name"],
+    ["requestId", "my id", "letters, digits"],
+  ] as const)
+    expect(() => byfuseCall({ call: "s/list", [field]: value })).toThrow(
+      new RegExp(`Invalid ${field}\\..*${form}`),
+    );
+});

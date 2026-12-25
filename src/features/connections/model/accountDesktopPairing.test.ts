@@ -3,21 +3,23 @@ import type { DesktopPairOutcome } from "../../account";
 import { startAccountDesktopPair, type AccountPairPlan } from "./accountDesktopPairing";
 import type { RemoteMachine } from "./protocol";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => false }));
 
 const PLAN: AccountPairPlan = {
   deviceId: "target-1",
   environmentId: "env-1",
   name: "Studio PC",
-  routes: ["https://studio.tailnet.ts.net"],
 };
 const MACHINE = { id: "m1", name: "Studio PC", environmentId: "env-1" } as RemoteMachine;
+const caPin = `sha256/${"A".repeat(43)}=`;
 
 const ticketJson = (over: Record<string, unknown> = {}) =>
   JSON.stringify({
     kind: "bycoda.mobile-pairing",
     version: 1,
-    endpoint: "https://studio.tailnet.ts.net",
+    endpoint: "https://192.168.1.10:3778",
+    routes: [{ endpoint: "https://100.64.1.2:3778" }],
+    caPin,
     environmentId: "env-1",
     name: "Studio PC",
     ticket: "T".repeat(43),
@@ -45,42 +47,44 @@ function flow(outcome: DesktopPairOutcome, redeem = vi.fn(async (_input: unknown
 }
 
 describe("startAccountDesktopPair", () => {
-  it("never redeems after cancellation during claim generation", async () => {
-    let release!: (bytes: Uint8Array) => void;
+  it("never redeems an answer that arrives after cancellation", async () => {
+    let answer!: (outcome: DesktopPairOutcome) => void;
     const redeem = vi.fn(async () => MACHINE);
     const started = await startAccountDesktopPair(PLAN, {
       request: async () => ({
         code: "123456",
         expiresAt: "",
         cancel: vi.fn(),
-        outcome: Promise.resolve({ state: "sealed", ticketJson: ticketJson() }),
+        outcome: new Promise((resolve) => (answer = resolve)),
       }),
-      randomBytes: () =>
-        new Promise((resolve) => {
-          release = resolve;
-        }),
       redeem,
       deviceName: "Laptop",
     });
     started.cancel();
-    release(new Uint8Array(32));
+    answer({ state: "sealed", ticketJson: ticketJson() });
     await expect(started.result).resolves.toEqual({ state: "cancelled" });
     expect(redeem).not.toHaveBeenCalled();
   });
-  it("redeems the opened ticket over the published routes and returns the saved machine", async () => {
-    const f = flow({ state: "sealed", ticketJson: ticketJson() });
+  it("redeems over the private addresses and pin the answer carries, whatever the clocks say", async () => {
+    const expiresAt = new Date(Date.now() - 5 * 60_000).toISOString();
+    const f = flow({ state: "sealed", ticketJson: ticketJson({ expiresAt }) });
     const started = await f.start();
     expect(started.code).toBe("123456");
     await expect(started.result).resolves.toEqual({ state: "connected", machine: MACHINE });
     expect(f.redeem).toHaveBeenCalledWith(
-      expect.objectContaining({
+      {
+        v: 1,
         name: "Studio PC",
         environmentId: "env-1",
-        routes: PLAN.routes,
+        routes: [
+          { url: "https://192.168.1.10:3778", kind: "lan" },
+          { url: "https://100.64.1.2:3778", kind: "tailscale" },
+        ],
         ticket: "T".repeat(43),
-        deviceName: "Laptop",
-        claimId: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
-      }),
+        expiresAt,
+        caPin,
+      },
+      { deviceName: "Laptop" },
     );
   });
 
@@ -96,28 +100,37 @@ describe("startAccountDesktopPair", () => {
     for (const json of [
       ticketJson({ environmentId: "env-2" }),
       "not json",
-      ticketJson({ endpoint: "http://evil.example" }),
+      ticketJson({ ticket: "short" }),
     ]) {
       const f = flow({ state: "sealed", ticketJson: json });
-      await expect((await f.start()).result).resolves.toEqual({
-        state: "failed",
-        reason: "ticket",
-      });
+      await expect((await f.start()).result).resolves.toEqual({ state: "invalid" });
       expect(f.redeem).not.toHaveBeenCalled();
     }
   });
 
-  it("reports a failed redemption as a connection problem", async () => {
+  it("says the other computer is outdated when its answer has only phone addresses", async () => {
+    const f = flow({
+      state: "sealed",
+      ticketJson: ticketJson({
+        endpoint: "http://192.168.1.10:3777",
+        lanKey: "ab".repeat(32),
+        routes: undefined,
+        caPin: undefined,
+      }),
+    });
+    await expect((await f.start()).result).resolves.toEqual({ state: "outdated" });
+    expect(f.redeem).not.toHaveBeenCalled();
+  });
+
+  it("keeps the reason of a failed redemption", async () => {
+    const reason = new Error("different computer");
     const f = flow(
       { state: "sealed", ticketJson: ticketJson() },
       vi.fn(async () => {
-        throw new Error("different computer");
+        throw reason;
       }),
     );
-    await expect((await f.start()).result).resolves.toEqual({
-      state: "failed",
-      reason: "connection",
-    });
+    await expect((await f.start()).result).resolves.toEqual({ state: "failed", reason });
   });
 
   it("exposes cancel", async () => {

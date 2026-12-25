@@ -89,6 +89,7 @@ query PullRequestCore($owner: String!, $name: String!, $number: Int!, $headRef: 
     mergeCommitAllowed
     squashMergeAllowed
     rebaseMergeAllowed
+    viewerDefaultMergeMethod
     autoMergeAllowed
     viewerPermission
     pullRequest(number: $number) {

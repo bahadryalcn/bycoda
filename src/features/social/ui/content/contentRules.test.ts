@@ -234,7 +234,8 @@ describe("Snapchat publication formats", () => {
     });
     expect(variant.snapchat).not.toHaveProperty("sourceText");
     expect(
-      draftFromCampaign({ variants: [variant] } as SocialCampaign).platform[snapchat.id]?.snapchat,
+      draftFromCampaign({ projectIds: ["p1"], variants: [variant] } as unknown as SocialCampaign)
+        .platform[snapchat.id]?.snapchat,
     ).toMatchObject({
       target: "saved_story",
       savedStorySources: variant.snapchat?.savedStorySources,
@@ -395,7 +396,12 @@ describe("YouTube and Reddit", () => {
       title: "Release notes",
       kind: "link",
     });
-    const reopened = draftFromCampaign({ id: "c1", name: "Release", variants } as SocialCampaign);
+    const reopened = draftFromCampaign({
+      id: "c1",
+      name: "Release",
+      projectIds: ["p1"],
+      variants,
+    } as SocialCampaign);
     expect(reopened.platform.r1?.reddit).toEqual({
       subreddit: "u_bycoda",
       title: "Release notes",
@@ -507,7 +513,7 @@ describe("draftProblems", () => {
     const past = draftProblems(input({ when: "later", scheduledAt: "2020-01-01T10:00" }, [x]));
     expect(past.map((p) => p.text)).toContain("Pick a time in the future.");
     const repeat = draftProblems(
-      input({ repeat: { enabled: true, minMinutes: 300, maxMinutes: 120, totalPosts: 3 } }, [x]),
+      input({ repeat: { every: "custom", minMinutes: 300, maxMinutes: 120, totalPosts: 3 } }, [x]),
     );
     expect(repeat.map((p) => p.text)).toContain(
       "Repeat: the longest interval must be at least the shortest.",

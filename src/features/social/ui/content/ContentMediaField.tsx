@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
@@ -5,12 +6,17 @@ import { X } from "../../../../shared/ui/icons";
 import { Text } from "../../../../shared/ui/Text";
 import { FileField } from "../../../../shared/ui/FileField";
 import { FieldGroup } from "../../../../shared/ui/FieldGroup";
+import { InlineError } from "../../../../shared/ui/InlineError";
 import { Select } from "../../../../shared/ui/Select";
 import { TextField } from "../../../../shared/ui/TextField";
 import { INSTAGRAM_CAROUSEL_MAX } from "../../../../integrations/social/adapters/instagram-publish";
 import type { SocialClient } from "../../model/socialClient";
 import { uploadForSocialEditor, type SocialMediaEditor } from "../../model/socialMediaEditor";
+import { useSocialPending } from "../../hooks/useSocialPending";
 import type { ContentMedia } from "./contentDraft";
+import { libraryInput } from "./contentLibrary";
+import { MediaLibraryDialog } from "./MediaLibraryDialog";
+import { kitErrorText, kitKey } from "./useContentKit";
 import { pickedFileSizeProblem } from "../../model/socialUploadLimits";
 import { probeVideo } from "./mediaProbe";
 import { isPublicMediaUrl } from "./contentRules";
@@ -23,14 +29,17 @@ const PDF_TYPE = "application/pdf";
 export type ContentMediaFieldProps = {
   client: SocialClient;
   editor: SocialMediaEditor;
+  projectId?: string;
   media: ContentMedia[];
   allowTikTokPhotoUrls?: boolean;
   disabled: boolean;
   allowDocument?: boolean;
   /** Why attaching is off (for example the account cannot upload media). */
   disabledReason?: string;
-  instagramMedia?: "public-only" | "mixed";
-  onChange: (next: ContentMedia[]) => void;
+  /** A chosen account reads its media from public addresses: only that, or beside uploaded files. */
+  publicMedia?: "public-only" | "mixed";
+  /** Changes the attachments the draft has by then: an upload or a library pick ends later. */
+  onChange: (change: (media: ContentMedia[]) => ContentMedia[]) => void;
   onBusyChange?: (busy: boolean) => void;
   youtubeAccountId?: string;
 };
@@ -39,12 +48,13 @@ export type ContentMediaFieldProps = {
 export function ContentMediaField({
   client,
   editor,
+  projectId,
   media,
   allowTikTokPhotoUrls,
   disabled,
   allowDocument,
   disabledReason,
-  instagramMedia,
+  publicMedia,
   onChange,
   onBusyChange,
   youtubeAccountId,
@@ -54,9 +64,25 @@ export function ContentMediaField({
   const [address, setAddress] = useState("");
   const [remoteKind, setRemoteKind] = useState<"image" | "video">("image");
   const [urlError, setUrlError] = useState<string>();
-  const atInstagramLimit = !!instagramMedia && media.length >= INSTAGRAM_CAROUSEL_MAX;
+  const atCarouselLimit = !!publicMedia && media.length >= INSTAGRAM_CAROUSEL_MAX;
   const [photoUrl, setPhotoUrl] = useState("");
   const [photoUrlError, setPhotoUrlError] = useState<string>();
+  const queryClient = useQueryClient();
+  const saving = useSocialPending();
+  const [picking, setPicking] = useState(false);
+  const [inLibrary, setInLibrary] = useState<string[]>([]);
+  const [libraryError, setLibraryError] = useState<string>();
+  const addToLibrary = (item: ContentMedia) =>
+    void saving
+      .run(item.localId, async () => {
+        setLibraryError(undefined);
+        await client.request("library.add", libraryInput(item, projectId));
+        setInLibrary((ids) => [...ids, item.localId]);
+        await queryClient.invalidateQueries({
+          queryKey: kitKey(client, "library.list", projectId),
+        });
+      })
+      .catch((caught: unknown) => setLibraryError(kitErrorText(caught)));
   const addTikTokPhotoUrl = () => {
     const url = URL.parse(photoUrl.trim());
     if (!url || url.protocol !== "https:" || url.username || url.password) {
@@ -67,10 +93,12 @@ export function ContentMediaField({
       setPhotoUrlError(t("This TikTok photo is already attached."));
       return;
     }
-    onChange([
-      ...media,
-      { localId: crypto.randomUUID(), name: url.hostname, media: { kind: "image", url: url.href } },
-    ]);
+    const photo: ContentMedia = {
+      localId: crypto.randomUUID(),
+      name: url.hostname,
+      media: { kind: "image", url: url.href },
+    };
+    onChange((current) => [...current, photo]);
     setPhotoUrl("");
     setPhotoUrlError(undefined);
   };
@@ -80,8 +108,8 @@ export function ContentMediaField({
     setError(undefined);
     try {
       // Refuse the whole pick before any upload, so a batch with one bad file uploads nothing.
-      if (instagramMedia && media.length + files.length > INSTAGRAM_CAROUSEL_MAX)
-        throw new Error(t("Instagram carousel supports up to 20 images and videos."));
+      if (publicMedia && media.length + files.length > INSTAGRAM_CAROUSEL_MAX)
+        throw new Error(t("One post takes up to 20 images and videos."));
       const types = [
         ...IMAGE_TYPES,
         VIDEO_TYPE,
@@ -131,7 +159,7 @@ export function ContentMediaField({
           mediaId: upload.managed?.mediaId,
         });
       }
-      onChange([...media, ...added]);
+      onChange((current) => [...current, ...added]);
     } catch (caught) {
       setError(
         caught instanceof Error
@@ -150,27 +178,25 @@ export function ContentMediaField({
       return;
     }
     const path = new URL(url).pathname.split("/").filter(Boolean).pop();
-    onChange([
-      ...media,
-      {
-        localId: crypto.randomUUID(),
-        name: path || (remoteKind === "image" ? t("Image") : t("Video")),
-        media: { kind: remoteKind, url },
-      },
-    ]);
+    const remote: ContentMedia = {
+      localId: crypto.randomUUID(),
+      name: path || (remoteKind === "image" ? t("Image") : t("Video")),
+      media: { kind: remoteKind, url },
+    };
+    onChange((current) => [...current, remote]);
     setAddress("");
     setUrlError(undefined);
   };
   const remove = (item: ContentMedia) => {
-    onChange(media.filter((other) => other.localId !== item.localId));
+    onChange((current) => current.filter((other) => other.localId !== item.localId));
     if (item.mediaId) void editor.releaseCurrent(item.mediaId).catch(() => {});
   };
   return (
     <div className="content-media">
-      {instagramMedia !== "public-only" ? (
+      {publicMedia !== "public-only" ? (
         <FileField
           label={
-            instagramMedia
+            publicMedia
               ? t("Images and videos")
               : allowDocument
                 ? t("Images, video or PDF")
@@ -184,7 +210,7 @@ export function ContentMediaField({
                 ? "image/jpeg,image/png,video/mp4,video/webm"
                 : "image/jpeg,image/png,video/mp4"
           }
-          disabled={disabled || busy || atInstagramLimit}
+          disabled={disabled || busy || atCarouselLimit}
           description={disabledReason ?? (busy ? t("Uploading…") : undefined)}
           error={error}
           onFiles={(files) =>
@@ -192,19 +218,40 @@ export function ContentMediaField({
           }
         />
       ) : null}
-      {instagramMedia ? (
+      <Button
+        variant="secondary"
+        size="sm"
+        className="content-action"
+        disabled={disabled || busy}
+        disabledReason={disabledReason ?? t("Wait for the current action to finish.")}
+        onClick={() => setPicking(true)}
+      >
+        {t("Library")}
+      </Button>
+      {picking && !disabled ? (
+        <MediaLibraryDialog
+          client={client}
+          editor={editor}
+          projectId={projectId}
+          rules={{ media, allowDocument, allowTikTokPhotoUrls, publicMedia }}
+          onPick={(item) => {
+            onChange((current) => [...current, item]);
+            setInLibrary((ids) => [...ids, item.localId]);
+          }}
+          onClose={() => setPicking(false)}
+        />
+      ) : null}
+      {publicMedia ? (
         <FieldGroup
-          legend={t("Instagram media")}
-          disabled={disabled || busy || atInstagramLimit}
-          description={
-            disabledReason ?? t("Instagram carousel supports up to 20 images and videos.")
-          }
+          legend={t("Media from a web address")}
+          disabled={disabled || busy || atCarouselLimit}
+          description={disabledReason ?? t("One post takes up to 20 images and videos.")}
           descriptionVisible
         >
           <Select
             label={t("Media type")}
             value={remoteKind}
-            disabled={disabled || busy || atInstagramLimit}
+            disabled={disabled || busy || atCarouselLimit}
             options={[
               { value: "image", label: t("Image") },
               { value: "video", label: t("Video") },
@@ -222,7 +269,12 @@ export function ContentMediaField({
               setUrlError(undefined);
             }}
           />
-          <Button size="sm" disabled={!address.trim()} onClick={addPublicMedia}>
+          <Button
+            size="sm"
+            className="content-action"
+            disabled={!address.trim()}
+            onClick={addPublicMedia}
+          >
             {t("Attach media URL")}
           </Button>
         </FieldGroup>
@@ -244,6 +296,7 @@ export function ContentMediaField({
           <Button
             variant="secondary"
             size="sm"
+            className="content-action"
             disabled={disabled || busy || media.length >= 4 || !photoUrl.trim()}
             disabledReason={
               disabled || busy
@@ -265,6 +318,23 @@ export function ContentMediaField({
               <Text as="span" size="inherit" tone="inherit" leading="inherit" truncate>
                 {item.name}
               </Text>
+              {inLibrary.includes(item.localId) ? (
+                <Text size="caption" tone="muted">
+                  {t("In library")}
+                </Text>
+              ) : (
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  loading={saving.is(item.localId)}
+                  disabled={disabled || busy}
+                  disabledReason={disabledReason ?? t("Wait for the current action to finish.")}
+                  aria-label={t("Add {p0} to library", { p0: item.name })}
+                  onClick={() => addToLibrary(item)}
+                >
+                  {t("Add to library")}
+                </Button>
+              )}
               <Button
                 variant="ghost"
                 size="sm"
@@ -280,6 +350,11 @@ export function ContentMediaField({
           ))}
         </ul>
       ) : null}
+      {libraryError ? (
+        <InlineError details={libraryError}>
+          {t("The file could not be added to the library.")}
+        </InlineError>
+      ) : null}
       {media.map((item) =>
         item.media.kind === "document" ? (
           <TextField
@@ -290,8 +365,8 @@ export function ContentMediaField({
             disabled={disabled || busy}
             value={item.media.title ?? ""}
             onChange={(event) =>
-              onChange(
-                media.map((other) =>
+              onChange((current) =>
+                current.map((other) =>
                   other.localId === item.localId
                     ? { ...other, media: { ...other.media, title: event.target.value } }
                     : other,

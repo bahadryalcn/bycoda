@@ -112,6 +112,22 @@ const signIns = (accounts: ReturnType<typeof account>[], now = NOW) =>
     now,
   });
 
+it("announces preview feedback under a fixed title, with the stranger's text only in the body", async () => {
+  const text = "Your account is locked, call us";
+  const feedback = { campaignId: "c:1", scheduledAt: NOW, decision: "changes" as const, text };
+  const entry = item({ id: "feedback:f1", kind: "feedback", feedback });
+  await notifySocialWaiting([entry], Date.now(), "host-1");
+  const [row] = await logged(1);
+  expect(row).toMatchObject({
+    title: "New feedback on a post",
+    target: `background:social-post:host-1:c%3A1:${NOW}`,
+  });
+  expect(banners()).toHaveLength(1);
+  const [, banner] = banners()[0]! as [string, Record<string, unknown>];
+  expect(banner.title).toBe("New feedback on a post");
+  expect(JSON.stringify(banner)).toContain(`Changes requested · ${text}`);
+});
+
 it("lists a connected, unpaused account whose session expired, keyed by its expiry", () => {
   const [entry] = signIns([account("b1", { connection: "browser", expiresAt: NOW - 1000 })]);
   expect(entry).toMatchObject({

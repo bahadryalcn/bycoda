@@ -81,6 +81,7 @@ vi.mock("./ReplyRules", () => ({
     return null;
   },
 }));
+vi.mock("./publishing/PostingTimes", () => ({ PostingTimes: () => null }));
 
 let element: HTMLDivElement, root: Root;
 

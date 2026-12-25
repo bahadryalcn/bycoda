@@ -32,11 +32,13 @@ import {
   formatPostMetricsSummary,
   parseAnalyticsTarget,
   rangeLabel,
-  type AnalyticsPostRow,
   type AnalyticsRange,
 } from "./analyticsModel";
 import { LivePlatformMetricsSection } from "./LivePlatformMetricsSection";
+import { StoredMetricsSection } from "./StoredMetricsSection";
+import { withStoredMetrics, type StoredPostRow } from "./storedMetricsModel";
 import { usePlatformMetrics } from "./usePlatformMetrics";
+import { useStoredMetrics } from "./useStoredMetrics";
 
 /** Unified Social Analytics: delivery KPIs, daily trend, platform breakdown, insights and post table. */
 export function AnalyticsScreen({
@@ -138,6 +140,15 @@ export function AnalyticsScreen({
     disabled: shellState.unreachable || !hostOnline,
   });
 
+  const stored = useStoredMetrics({
+    client,
+    projectId,
+    accountId: effectiveAccountId,
+    range,
+    now,
+    active: active && !shellState.unreachable,
+  });
+
   const kpis = computeAnalyticsKpis({
     accounts,
     jobs,
@@ -158,15 +169,21 @@ export function AnalyticsScreen({
     range,
     now,
   });
-  const postRows = buildPostRows({
-    campaigns,
+  const postRows = withStoredMetrics({
+    rows: buildPostRows({
+      campaigns,
+      jobs,
+      campaignStates: snapshot?.campaignStates,
+      accounts,
+      accountId: effectiveAccountId,
+      range,
+      now,
+      byPostId: platformMetrics.data.byPostId,
+    }),
     jobs,
-    campaignStates: snapshot?.campaignStates,
-    accounts,
     accountId: effectiveAccountId,
-    range,
-    now,
-    byPostId: platformMetrics.data.byPostId,
+    samples: stored.history.data?.samples ?? [],
+    liveByPostId: platformMetrics.data.byPostId,
   });
 
   const scopedAccounts = effectiveAccountId
@@ -214,7 +231,7 @@ export function AnalyticsScreen({
   const deliveryMeterTone =
     kpis.deliveryRate !== null && kpis.deliveryRate < 0.7 ? "warning" : "success";
 
-  const columns: DataColumn<AnalyticsPostRow>[] = [
+  const columns: DataColumn<StoredPostRow>[] = [
     {
       key: "name",
       label: t("Post"),
@@ -273,9 +290,21 @@ export function AnalyticsScreen({
           ? formatPostMetricsSummary(row.metrics, (value) => formatCompactCount(value, locale))
           : "";
         return summary ? (
-          <Text size="caption" tone="secondary">
-            {summary}
-          </Text>
+          // In a narrow table the summary wraps, so the post keeps a readable width.
+          <div className="flex min-w-0 flex-col gap-(--space-1) @max-4xl:w-30 @max-4xl:whitespace-normal">
+            <Text size="caption" tone="secondary">
+              {summary}
+            </Text>
+            {row.storedAt ? (
+              <Timestamp
+                size="caption"
+                tone="muted"
+                value={row.storedAt}
+                format="relative"
+                prefix={t("Stored")}
+              />
+            ) : null}
+          </div>
         ) : (
           <Text size="caption" tone="muted">
             {"—"}
@@ -312,7 +341,10 @@ export function AnalyticsScreen({
     },
   ];
 
-  const triggerRefresh = () => setRefreshTick((value) => value + 1);
+  const triggerRefresh = () => {
+    setRefreshTick((value) => value + 1);
+    stored.refresh();
+  };
 
   return (
     <div className="flex min-w-0 flex-col gap-(--space-5)">
@@ -511,6 +543,8 @@ export function AnalyticsScreen({
                   </div>
                 </Surface>
               </div>
+
+              <StoredMetricsSection stored={stored} jobs={jobs} accountId={effectiveAccountId} />
 
               {hasInsights ? (
                 <section

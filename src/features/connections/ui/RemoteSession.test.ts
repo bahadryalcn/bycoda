@@ -1215,9 +1215,7 @@ it.each(["codex", "cursor"] as const)(
       '[data-title-tab-id="remote-tab"] [data-harness-status="idle"]',
     );
     const expected = document.createElement("div");
-    expected.innerHTML = renderToStaticMarkup(
-      createElement(HarnessIcon, { harness, className: "size-3.5 shrink-0" }),
-    );
+    expected.innerHTML = renderToStaticMarkup(createElement(HarnessIcon, { harness }));
     expect(icon?.firstElementChild?.isEqualNode(expected.firstElementChild)).toBe(true);
   },
 );
@@ -3644,7 +3642,26 @@ it("does not show a stale saved transcript preview as busy while offline", async
   await vi.waitFor(() =>
     expect(remoteOverrides.sendRefusedReason).toContain("saved transcript preview"),
   );
+  // The owner has to reconnect: this does not end by itself.
+  expect(remoteOverrides.sendWaiting).toBe(false);
   expect(remoteOverrides.session?.busy).toBe(false);
+});
+
+it("marks a saved preview that is being refreshed as a wait, not as a problem", async () => {
+  lazyHistorySupported = true;
+  openExistingChat();
+  tailReadDelay = new Promise<void>(() => {});
+  const cached = {
+    ...host!,
+    history: { revision: host!.revision, totalBlocks: 4, before: 3 },
+    session: { ...host!.session, blocks: [host!.session.blocks.at(-1)!] },
+  };
+  vi.mocked(readRemotePageCache).mockResolvedValue(cached as unknown as RemotePageSnapshot);
+  await renderRemoteProbe();
+  await vi.waitFor(() =>
+    expect(remoteOverrides.sendRefusedReason).toContain("Loading conversation"),
+  );
+  expect(remoteOverrides.sendWaiting).toBe(true);
 });
 
 it("reports an explicit error instead of silently ignoring Stop on a running turn while offline", async () => {
@@ -5920,6 +5937,34 @@ it("releases transcript demand and stops polling when the host deletes a session
     }),
   ).toHaveLength(sessionDemands);
 });
+
+it.each([
+  { deletedIds: ["host-session"], reason: "This conversation was deleted on the host." },
+  { deletedIds: [], reason: "Queued messages could not be read, so sending is held." },
+])(
+  "explains a queue the host does not know with $deletedIds confirmed deleted",
+  async ({ deletedIds, reason }) => {
+    sharedQueueSupported = true;
+    openExistingChat();
+    await renderRemoteProbe();
+    await vi.waitFor(() => expect(remoteOverrides.sendBlockedReason).toBeUndefined());
+    const original = vi.mocked(invoke).getMockImplementation()!;
+    const asked: unknown[] = [];
+    vi.mocked(invoke).mockImplementation(async (command, input) => {
+      const { method, params } = (input ?? {}) as { method?: string; params?: unknown };
+      if (command === "remote_request" && method === "sessions.deletedIds") {
+        asked.push(params);
+        return deletedIds;
+      }
+      if (command === "remote_request" && method === "sessions.queue.get")
+        throw new Error("Host rejected request: Session not found on this machine");
+      return original(command, input);
+    });
+    await act(async () => notifyRemoteRecovered("env"));
+    await vi.waitFor(() => expect(asked).toContainEqual({ sessionIds: ["host-session"] }));
+    await vi.waitFor(() => expect(remoteOverrides.sendBlockedReason).toContain(reason));
+  },
+);
 
 function startPollingClock() {
   vi.useFakeTimers({

@@ -512,6 +512,7 @@ pub fn run() {
                 remote_routes::init(&directory);
             }
             remote_routes::watch_better_routes(app.handle().clone());
+            remote::network_watch::watch(app.handle().clone());
             remote_files::sweep_in_background(app.handle().clone());
             file_access::init(app.handle())?;
             package_smoke::prepare(app.handle())?;
@@ -719,7 +720,6 @@ pub fn run() {
             remote_routes::remote_machine_routes,
             remote::account_routes::remote_learn_account_routes,
             remote::account_routes::remote_set_disabled_machines,
-            remote::account_pairing::remote_pair_account,
             remote::account_pairing::remote_pair_connect,
             remote_routes::remote_machine_route_settings,
             remote_routes::remote_machine_route_check,
@@ -861,6 +861,10 @@ pub fn run() {
             messaging::commands::idle::messaging_stop_watch,
             messaging::commands::messaging_list_threads,
             messaging::commands::messaging_thread_messages,
+            messaging::commands::messaging_account_actions,
+            messaging::commands::messaging_mark_read,
+            messaging::commands::messaging_archive_threads,
+            messaging::commands::messaging_unarchive_threads,
             messaging::commands::messaging_reply,
             messaging::commands::messaging_send_mail,
             messaging::commands::messaging_microsoft_device_start,

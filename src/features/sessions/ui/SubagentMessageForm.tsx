@@ -25,6 +25,7 @@ type SubagentChatComposerProps = {
   | "remoteFeatures"
   | "sendBlockedReason"
   | "sendRefusedReason"
+  | "sendWaiting"
   | "sendHeldReason"
   | "onSubmit"
   | "onStop"

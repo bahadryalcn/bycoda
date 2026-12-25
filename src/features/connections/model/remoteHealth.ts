@@ -11,14 +11,18 @@ import {
   isLocalRefusal,
   isNoActiveSshTunnelError,
   isTimeoutFailure,
+  NO_ACTIVE_TUNNEL,
   unreachablePollDelay,
   type RemoteFailure,
 } from "./remoteFailure";
+import { localHostIdentity } from "./localHostState";
+import { isRecoveryRunning } from "./reconnectAttempts";
 import {
   blocksSending,
   INITIAL_CONNECTION,
   isPairingRefused,
   reduceConnection,
+  shouldAutoRetry,
   type RemoteConnectionEvent,
   type RemoteConnectionState,
 } from "./remoteConnection";
@@ -65,15 +69,35 @@ const environmentOf = (cwd: string) => parseRemotePath(cwd)?.environmentId;
 const keyFor = (environmentId: string, source: string) => `${environmentId}\n${source}`;
 const emit = () => changeListeners.forEach((listener) => listener());
 
+/** The state after `event`. A blocked admission outlives what polls and views report, but a
+ * `fresh` attempt asked the machine anew: what it found replaces the block, so a machine that
+ * went away afterwards is dialed again like any other. */
+function nextConnection(
+  previous: RemoteConnectionState,
+  event: RemoteConnectionEvent,
+  fresh: boolean,
+): RemoteConnectionState {
+  if (!fresh || previous.status !== "connection-blocked" || event.type !== "failure")
+    return reduceConnection(previous, event);
+  const open: RemoteConnectionState = { ...INITIAL_CONNECTION, lastSeen: previous.lastSeen };
+  const next = reduceConnection(open, event);
+  // It learned nothing, or only that the machine answers, which it did while blocked too.
+  return next === open || next.status === "connected" ? previous : next;
+}
+
 /** Applies one event to a machine's connection state. Listeners hear about it
  * only when what the user sees changed, not for every successful poll. */
-export function applyRemoteConnection(environmentId: string, event: RemoteConnectionEvent): void {
-  // Any answer, or a failure that is not a busy/timeout one, ends a run of timeouts. A local
-  // refusal of a turned-off machine is no answer, so it leaves the run as it was.
+export function applyRemoteConnection(
+  environmentId: string,
+  event: RemoteConnectionEvent,
+  fresh = false,
+): void {
+  // Any answer, or a failure that is not a busy/timeout one, ends a run of timeouts. A request
+  // refused on this computer is no answer, so it leaves the run as it was.
   if (
     event.type !== "failure" ||
     !(
-      ["temporary", "disabled"].includes(classifyRemoteError(event.error).kind) ||
+      ["temporary", "disabled", "unsupported"].includes(classifyRemoteError(event.error).kind) ||
       isLocalRefusal(event.error)
     )
   )
@@ -91,7 +115,7 @@ export function applyRemoteConnection(environmentId: string, event: RemoteConnec
     tunnelChanged = tunnelDown.delete(environmentId);
   }
   const previous = connections.get(environmentId) ?? INITIAL_CONNECTION;
-  const next = reduceConnection(previous, event);
+  const next = nextConnection(previous, event, fresh);
   if (next === previous) {
     if (tunnelChanged) emit();
     return;
@@ -110,11 +134,12 @@ export function applyRemoteConnection(environmentId: string, event: RemoteConnec
 
 /** Records one outcome of a request to a machine, from a view that has no cwd.
  * `startedAt` (`monotonicNow()` when the request began) lets a timeout count toward
- * the unreachable run; a timeout reported without it is never counted. */
+ * the unreachable run; a timeout reported without it is never counted. `fresh` marks the
+ * outcome of a reconnect attempt, which may replace a blocked admission. */
 export function recordRemoteConnection(
   environmentId: string,
   error?: unknown,
-  options?: { startedAt?: number },
+  options?: { startedAt?: number; fresh?: boolean },
 ): void {
   if (error !== undefined && remoteErrorText(error) === SUPERSEDED_CONNECTION) return;
   if (error !== undefined && isTimeoutFailure(error)) {
@@ -131,17 +156,22 @@ export function recordRemoteConnection(
     const count = (run?.count ?? 0) + 1;
     timeouts.set(environmentId, { count, resolvedAt: monotonicNow() });
     if (count < TIMEOUTS_BEFORE_UNREACHABLE) return;
-    return applyRemoteConnection(environmentId, {
-      type: "failure",
-      error: `Machine is unreachable: ${count} requests in a row timed out.`,
-      at: Date.now(),
-    });
+    return applyRemoteConnection(
+      environmentId,
+      {
+        type: "failure",
+        error: `Machine is unreachable: ${count} requests in a row timed out.`,
+        at: Date.now(),
+      },
+      options?.fresh,
+    );
   }
   applyRemoteConnection(
     environmentId,
     error === undefined
       ? { type: "ok", at: Date.now() }
       : { type: "failure", error, at: Date.now() },
+    options?.fresh,
   );
 }
 
@@ -227,9 +257,11 @@ export function reportRemoteConnection(cwd: string, source: string, error?: unkn
   // Timeouts are counted where the request runs (`recordRemoteConnection` with its start
   // time), not again here when the view reports the same error.
   if (error !== undefined && classifyRemoteError(error).kind === "temporary") return;
-  // A request refused because the machine is turned off here is neither an outage nor an answer,
-  // so it is not passed on as the success that `reportRemoteLoad` would read from `undefined`.
-  if (error !== undefined && classifyRemoteError(error).kind === "disabled") return;
+  // A request refused on this computer (the machine is turned off here, or the command is not
+  // offered for other machines) is neither an outage nor an answer, so it is not passed on as the
+  // success that `reportRemoteLoad` would read from `undefined`.
+  if (error !== undefined && ["disabled", "unsupported"].includes(classifyRemoteError(error).kind))
+    return;
   if (error !== undefined && isLocalRefusal(error)) return;
   reportRemoteLoad(
     cwd,
@@ -273,9 +305,10 @@ export function resetRemoteConnection(environmentId: string): void {
 }
 
 /** Errors the host itself returned: the machine answered, so it is reachable. A
- * `temporary` error (busy, timed out) proves nothing about the way in. */
+ * `temporary` error (busy, timed out) proves nothing about the way in, and an `unsupported` one is
+ * this app's own refusal. */
 const answered = (failure: RemoteFailure) =>
-  failure.kind === "other" || failure.kind === "outdated" || failure.kind === "unsupported";
+  failure.kind === "other" || failure.kind === "outdated";
 
 function recover(environmentId: string): void {
   for (const [key, failure] of Array.from(failures))
@@ -285,14 +318,42 @@ function recover(environmentId: string): void {
   recoveredListeners.forEach((listener) => listener(environmentId));
 }
 
+/** Whether this computer may dial a machine without the user asking: there is a network,
+ * automatic reconnecting is on, and the owner neither turned the machine off nor stopped its
+ * recovery. */
+export function isAutomaticDialAllowed(environmentId: string): boolean {
+  return (
+    !(typeof navigator !== "undefined" && navigator.onLine === false) &&
+    isMachineEnabled(environmentId) &&
+    loadRemoteAutoReconnect() &&
+    readRemoteLifecycle(environmentId).paused !== true
+  );
+}
+
+/**
+ * Whether automatic recovery (`remoteReconnect`) alone asks this machine for now: it is down, so
+ * a read joins the running reconnect or fails on this computer instead of making a native call that
+ * is refused. Only while recovery really dials it: a machine that waits for the owner (a sign-in, a
+ * host key, pairing) or that recovery may not dial is asked natively without a dial, because an
+ * answer, after the owner fixed it in another window, is then the only way to learn of it. This
+ * computer's own Host is left out: asking it is cheap, and its restart takes less time than the
+ * retry waits.
+ */
+export function isLeftToRecovery(environmentId: string): boolean {
+  if (!isRecoveryRunning() || localHostIdentity()?.environmentId === environmentId) return false;
+  const { status } = readRemoteConnection(environmentId);
+  return blocksSending(status) && shouldAutoRetry(status) && isAutomaticDialAllowed(environmentId);
+}
+
 /**
  * Whether background pollers should pause for this environment until an explicit
  * reconnect, user-initiated request, setting change or recovery restores it.
  *
  * True when the machine is turned off here, or when it is in a sending-blocked outage
  * that background `allowConnect: false` polling cannot or must not recover: automatic
- * reconnecting is disabled, recovery is paused, native transport already confirmed the
- * SSH tunnel is down (`tunnel-exit` or `AUTO_RECONNECT_OFF`), or pairing/identity failed.
+ * recovery owns it, automatic reconnecting is disabled, recovery is paused, native transport
+ * already confirmed the SSH tunnel is down (`tunnel-exit` or `AUTO_RECONNECT_OFF`), or
+ * pairing/identity failed.
  */
 export function isBackgroundPollingSuspended(environmentId: string | undefined): boolean {
   if (!environmentId) return false;
@@ -300,6 +361,7 @@ export function isBackgroundPollingSuspended(environmentId: string | undefined):
   const status = readRemoteConnection(environmentId).status;
   if (!blocksSending(status)) return false;
   return (
+    isLeftToRecovery(environmentId) ||
     !loadRemoteAutoReconnect() ||
     readRemoteLifecycle(environmentId).paused === true ||
     tunnelDown.has(environmentId) ||
@@ -318,8 +380,7 @@ export function backgroundPollingSuspendedReason(
   if (!isBackgroundPollingSuspended(environmentId)) return undefined;
   if (environmentId && !isMachineEnabled(environmentId)) return "Machine connection is disabled.";
   return (
-    (environmentId ? readRemoteConnection(environmentId).error : undefined) ??
-    "Machine is unreachable. No active SSH tunnel."
+    (environmentId ? readRemoteConnection(environmentId).error : undefined) ?? NO_ACTIVE_TUNNEL
   );
 }
 

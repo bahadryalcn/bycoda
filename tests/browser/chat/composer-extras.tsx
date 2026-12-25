@@ -31,6 +31,7 @@ import { registerHarness } from "../../../src/integrations/harness/core/registry
 import { applyHarnessEvent } from "../../../src/integrations/harness/core/apply";
 import { EmptySession } from "../../../src/features/sessions/ui/EmptySession";
 import { applyThemePreference } from "../../../src/features/settings/model/appearance";
+import { saveCrewSceneEnabled } from "../../../src/features/settings/model/settings";
 import { WorkingIndicator } from "../../../src/shared/ui/WorkingIndicator";
 import { WorkspaceFooter } from "../../../src/app/workspace/layout/WorkspaceFooter";
 import { UsageFooter } from "../../../src/app/shell/UsageFooter";
@@ -129,6 +130,7 @@ if (new URLSearchParams(location.search).has("no-attachments"))
 const welcome = new URLSearchParams(location.search).has("welcome");
 const projectless = welcome && new URLSearchParams(location.search).has("no-project");
 const withCrew = new URLSearchParams(location.search).has("crew");
+if (withCrew) saveCrewSceneEnabled(true);
 const withFooter = new URLSearchParams(location.search).has("footer");
 const footerQuota = new URLSearchParams(location.search).has("footer-quota");
 const providerFailure = new URLSearchParams(location.search).has("provider-failure");

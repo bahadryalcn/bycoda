@@ -152,7 +152,6 @@ export function usePairedDevices(
 
   return {
     entries: snapshot.accountId === accountId ? snapshot.entries : {},
-    scope,
     retry: () => read(false),
     // A successful pairing or revoke must supersede a read started before the change.
     refreshAfterChange: () => read(false, true),

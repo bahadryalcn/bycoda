@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AiAction } from "../../../src/features/social/model/autonomy";
 import type { SocialJob } from "../../../src/features/social/model/social";
+import { SOCIAL_READ_ACTIONS } from "../../../src/features/social/model/socialActions";
 import { sanitizeSocialError } from "../core/social-helpers";
 import type { SocialAudienceStore } from "../store/social-audience-store";
 import type { SocialPrincipal } from "../social";
@@ -8,17 +9,20 @@ import type { SocialPrincipal } from "../social";
 const READ_ACTION =
   /\.(list|get|read|page|status|search|history|preview|stats|summary|report|timeline|features|unified|export|replyOptions|matchSuggestions|settings\.get|preview-schedule|archive-status)$|^(snapshot|workspace\.snapshot|capabilities\.get|policy\.get|accounts\.list|programs\.features|media\.status)$/;
 
-/** Names that do not change state. Everything else is a write and is recorded for AI principals. */
+const SHARED_READ_ACTIONS: ReadonlySet<string> = new Set(SOCIAL_READ_ACTIONS);
+
+/**
+ * Names that do not change state. Everything else is a write and is recorded for AI principals.
+ * ai-actions-log.test.ts compares the answer with the `readOnly` flag of every registered action.
+ */
 export function isWriteAction(action: string): boolean {
-  if (action === "instagram.insights" || action === "instagram.mentions") return false;
+  if (SHARED_READ_ACTIONS.has(action)) return false;
   if (
     ["linkedin.analytics", "linkedin.accounts.setupStatus", "linkedin.creator.handoff"].includes(
       action,
     )
   )
     return false;
-  // Facebook Live comment pagination is read-only.
-  if (action === "facebook.live.comments") return false;
   return !READ_ACTION.test(action);
 }
 

@@ -2,7 +2,7 @@ import { useFormat, useT } from "../../../shared/i18n";
 import { DEFAULT_PROVIDER_ACCOUNT_ID } from "../../providers/public/providerAccounts";
 import type { DockAgent } from "../model/activityDock";
 import { modelNameBesideIcon } from "../model/modelDisplayName";
-import type { HarnessId } from "../model/session";
+import { HARNESS_TITLE, type HarnessId } from "../model/session";
 import { useSession } from "../model/sessionsStore";
 import { delegationParentOf } from "../model/delegatedAgents";
 import { AdvisorBadge, SubagentRowContent } from "./SubagentRowContent";
@@ -22,10 +22,16 @@ export function DockAgentCard({
   const t = useT();
   const { formatElapsed } = useFormat();
   const child = useSession(agent.sessionId);
-  const { account, effort } = useSubagentRunIdentity(
+  const { account: knownAccount, effort } = useSubagentRunIdentity(
     child ?? { harness: provider, providerAccountId: agent.providerAccountId },
     child?.model,
   );
+  // A remote Host can name an account this machine does not know; its id then stands in the tooltip.
+  const account =
+    knownAccount ??
+    (agent.providerAccountId && agent.providerAccountId !== DEFAULT_PROVIDER_ACCOUNT_ID
+      ? { accountLabel: agent.providerAccountId }
+      : undefined);
   const builtInAdvisor = agent.kind === "advisor";
   const advisor = builtInAdvisor || (!!child && delegationParentOf(child)?.kind === "advisor");
   const elapsed =
@@ -45,13 +51,14 @@ export function DockAgentCard({
       details={[
         agent.round && agent.round > 1 ? t("Round {p0}", { p0: agent.round }) : undefined,
         builtInAdvisor && agent.status === "done" && agent.advice ? t("Consulted") : undefined,
-        agent.model ? modelNameBesideIcon(agent.model) : advisor ? undefined : t("Subagent"),
-        // Show an account label only when multiple accounts exist or a remote Host names a non-default one.
-        account
-          ? account.accountLabel
-          : agent.providerAccountId && agent.providerAccountId !== DEFAULT_PROVIDER_ACCOUNT_ID
-            ? agent.providerAccountId
-            : undefined,
+        // The logo stands for the provider and account; only a run without a model spells it out.
+        agent.model
+          ? modelNameBesideIcon(agent.model)
+          : advisor
+            ? undefined
+            : provider
+              ? HARNESS_TITLE[provider]
+              : t("Subagent"),
         effort,
         elapsed,
         agent.nested ? t("Subagents: {p0}", { p0: agent.nested }) : undefined,

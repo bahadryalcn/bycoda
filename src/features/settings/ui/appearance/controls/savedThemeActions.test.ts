@@ -119,7 +119,7 @@ describe("applyAppearanceSnapshot", () => {
       creation: { kind: "motion", prompt: "Sweep" },
       look: normalizeAppearanceSnapshot({
         working,
-        live: { scene: "silk", intensity: 0.45 },
+        live: { scene: "silk", intensity: 0.45, color: "theme" },
         motion: { tabAnimations: true },
       }),
     });
@@ -239,8 +239,8 @@ describe("applyAppearanceSnapshot", () => {
     const { appearance, fns } = mockAppearance();
     const captured = captureAppearanceSnapshot();
     expect(captured.preferences).toMatchObject({
-      userMessageOpacity: 42,
-      transcriptSurface: "column",
+      userMessageOpacity: 0,
+      transcriptSurface: "off",
       transcriptSurfaceOpacity: 90,
       messageColor: "theme",
     });
@@ -248,7 +248,7 @@ describe("applyAppearanceSnapshot", () => {
       preferences: {
         ...APPEARANCE_DEFAULTS,
         userMessageOpacity: 80,
-        transcriptSurface: "off",
+        transcriptSurface: "column",
         transcriptSurfaceOpacity: 0,
         messageColor: "neutral",
       },
@@ -256,7 +256,7 @@ describe("applyAppearanceSnapshot", () => {
     expect(fns.onPreferences).toHaveBeenCalledWith(
       expect.objectContaining({
         userMessageOpacity: 80,
-        transcriptSurface: "off",
+        transcriptSurface: "column",
         transcriptSurfaceOpacity: 0,
         messageColor: "neutral",
       }),

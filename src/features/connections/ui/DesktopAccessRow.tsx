@@ -13,11 +13,11 @@ import {
 import type { RemoteMachine } from "../model/protocol";
 
 /**
- * Private desktop-to-desktop TLS listener on this computer's LAN and Tailscale IPv4 addresses.
+ * Whether the owner's other computers may connect here, over the home network and Tailscale.
  * Gracefully hides itself on older Hosts that do not implement `desktop.access.v1`.
  */
 export function DesktopAccessRow({ machine, active }: { machine: RemoteMachine; active: boolean }) {
-  const label = t("Direct computer access (LAN & Tailscale)");
+  const label = t("Allow my computers to connect");
   const [status, setStatus] = useState<DesktopAccessStatus>();
   const [unsupported, setUnsupported] = useState(false);
   const [readError, setReadError] = useState(false);
@@ -82,24 +82,12 @@ export function DesktopAccessRow({ machine, active }: { machine: RemoteMachine; 
   };
 
   const on = status?.enabled === true;
-  const readyEndpoints =
-    status?.state === "ready"
-      ? [
-          status.lan ? t("LAN {p0}", { p0: status.lan.endpoint }) : null,
-          status.tailscale ? t("Tailscale {p0}", { p0: status.tailscale.endpoint }) : null,
-        ].filter((entry): entry is string => Boolean(entry))
-      : [];
-
   const feedback = error ? (
-    <InlineError details={error}>{t("Could not change direct computer access.")}</InlineError>
+    <InlineError details={error}>{t("Could not change computer access.")}</InlineError>
   ) : readError ? (
     <InlineError retry={{ onRetry: () => setRevision((value) => value + 1) }}>
       {t("Status unavailable")}
     </InlineError>
-  ) : readyEndpoints.length > 0 ? (
-    <InlineMessage tone="neutral" live="off">
-      {readyEndpoints.join(" · ")}
-    </InlineMessage>
   ) : status?.state === "unavailable" && status.reason ? (
     <InlineMessage tone="neutral" live="off">
       {status.reason}
@@ -110,8 +98,16 @@ export function DesktopAccessRow({ machine, active }: { machine: RemoteMachine; 
     <Row
       label={label}
       info={t(
-        "Other computers on your local network or Tailscale network can find and connect directly over encrypted TLS without SSH or the public internet.",
+        "Your other computers reach this one over your home network or Tailscale, encrypted. Away from home, both computers need Tailscale on. It is never open to the public internet.",
       )}
+      description={
+        status?.state !== "ready"
+          ? undefined
+          : status.tailscale
+            ? t("Works at home and away")
+            : t("Works at home only")
+      }
+      descriptionVisible
       feedback={feedback}
     >
       <span className="connections-inline-status" aria-hidden={!pending || undefined}>

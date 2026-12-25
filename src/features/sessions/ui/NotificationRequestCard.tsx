@@ -136,7 +136,7 @@ export function NotificationRequestCard({
       >
         <span className="notification-request-source flex min-w-0 items-center gap-2">
           <NotificationProjectLabel cwd={session.cwd} />
-          <HarnessIcon harness={session.harness} className="size-3.5 shrink-0" />
+          <HarnessIcon harness={session.harness} />
           {occurredAt != null ? <Timestamp value={occurredAt} format="relative" /> : null}
         </span>
         {notice.kind === "question" ? (

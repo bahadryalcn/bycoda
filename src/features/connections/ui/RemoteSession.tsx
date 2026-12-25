@@ -399,6 +399,8 @@ export type RemoteSessionOverrides = Partial<SessionPaneProps> & {
   interruptedTurn: boolean;
   sendBlockedReason?: string;
   sendRefusedReason?: string;
+  /** The refusal above ends by itself (loading, a retried read). */
+  sendWaiting?: boolean;
   /** A message is on its way to the Host; the Send button shows progress under this name. */
   sendingLabel?: string;
   draftUnconfirmed?: boolean;
@@ -1173,6 +1175,8 @@ function ConnectedRemoteSession({
   // Reads the app asked this tab for: its machine lists a different state. They belong to one
   // session and outlive a restart of the effect below; only an accepted read answers them.
   const statusReads = useRef({ key: "", requested: 0, answered: 0 });
+  // Asks the Host whether a conversation it no longer knows was deleted.
+  const confirmDeletion = useRef<() => void>(() => {});
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Owns the Host session stream subscription, polling timers and transcript sync while mounted.
   useEffect(() => {
@@ -1206,6 +1210,28 @@ function ConnectedRemoteSession({
     // may have been replaced.
     let described = false;
     const verifiedProjects = new Set([project.projectId]);
+    const markDeleted = () => {
+      sessionStream.invalidate();
+      deletedOnHost = true;
+      bindingGen.markDeleted(bindingKey);
+      clearTimeout(timer);
+      if (contentRetryTimer) clearTimeout(contentRetryTimer);
+      unsubscribeChannel?.();
+      unsubscribeChannel = undefined;
+      historyPageRequest.current = null;
+      setRemoteHistoryLoading(false);
+      setRemoteDeleted(true);
+    };
+    confirmDeletion.current = () => {
+      if (!sessionId || stale()) return;
+      // A failed or older Host's answer proves nothing: the pane keeps waiting as before.
+      ownerRequest<unknown>("sessions.deletedIds", { sessionIds: [sessionId] }).then(
+        (ids) => {
+          if (!stale() && Array.isArray(ids) && ids.includes(sessionId)) markDeleted();
+        },
+        () => undefined,
+      );
+    };
     // The only place that schedules the next read after one ended, also when it ended early.
     const scheduleRead = (active: boolean) => {
       clearTimeout(timer);
@@ -1287,16 +1313,7 @@ function ConnectedRemoteSession({
                 !!sessionStream.current &&
                 hint.sourceEpoch !== sessionStream.current.sourceEpoch;
               if (hint?.deleted) {
-                sessionStream.invalidate();
-                deletedOnHost = true;
-                bindingGen.markDeleted(bindingKey);
-                clearTimeout(timer);
-                if (contentRetryTimer) clearTimeout(contentRetryTimer);
-                unsubscribeChannel?.();
-                unsubscribeChannel = undefined;
-                historyPageRequest.current = null;
-                setRemoteHistoryLoading(false);
-                setRemoteDeleted(true);
+                markDeleted();
                 return;
               }
               if (changes.reset || sourceChanged) {
@@ -1623,6 +1640,7 @@ function ConnectedRemoteSession({
           return;
         failed++;
         sessionStream.flush();
+        if (isQueueRecordPending(remoteErrorText(reason))) confirmDeletion.current();
 
         // One timeout or busy reply proves nothing: the shared connection state ignores it,
         // so keep the last data and online status. Going offline on a blip would make the
@@ -1700,6 +1718,7 @@ function ConnectedRemoteSession({
       sessionStream.flush();
       disposed = true;
       wake.current = () => {};
+      confirmDeletion.current = () => {};
       clearTimeout(timer);
       if (contentRetryTimer) clearTimeout(contentRetryTimer);
       unsubscribeChannel?.();
@@ -5283,6 +5302,11 @@ function ConnectedRemoteSession({
   // A busy host (deadline, overload) or a conversation whose Host record is not written yet
   // is read again quietly first; only a lasting failure is shown. Sending stays held meanwhile.
   const queueRecordPending = isQueueRecordPending(queue.error);
+  // The same refusal means "not written yet" for a new conversation and "gone" for a deleted one.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Asks the Host which of the two a refused queue read means.
+  useEffect(() => {
+    if (queueRecordPending) confirmDeletion.current();
+  }, [queueRecordPending, sessionId]);
   const { pending: queueRetrying, visibleError: queueProblem } = useGracedFailure({
     error: queue.error,
     retry: queue.retryRead,
@@ -6350,27 +6374,36 @@ function ConnectedRemoteSession({
       : t("Sending…");
   // What `submit` refuses for every new message, whatever it holds. A message that only has
   // to wait for the connection is not here: it is saved and sent after the reconnect.
-  const hostRefusal =
+  // `waiting` ends by itself, so the composer does not warn about it.
+  const hostHold: { reason: string; waiting?: boolean } | undefined =
     projectless && descriptor && !descriptor.capabilities.includes(PROJECTLESS_SESSIONS_CAPABILITY)
-      ? t("This host cannot start sessions without a project. Update it and try again.")
+      ? { reason: t("This host cannot start sessions without a project. Update it and try again.") }
       : deletedNotice
-        ? deletedNotice
+        ? { reason: deletedNotice }
         : pageCacheOnly
           ? // Opening from the saved preview while the host answers is loading, not a problem.
             blocksSending(connection.status)
-            ? t("Showing a saved transcript preview. Reconnect to confirm the host before sending.")
-            : t("Loading conversation…")
+            ? {
+                reason: t(
+                  "Showing a saved transcript preview. Reconnect to confirm the host before sending.",
+                ),
+              }
+            : { reason: t("Loading conversation…"), waiting: true }
           : queue.error
             ? queueRetrying
-              ? t(
-                  "Waiting for the bycoda Host to coordinate the queued messages. They send as soon as it answers.",
-                )
-              : t("Could not load queued messages.")
+              ? {
+                  reason: t(
+                    "Queued messages could not be read, so sending is held. Your message is kept.",
+                  ),
+                  waiting: true,
+                }
+              : { reason: t("Could not load queued messages.") }
             : connectionRefusal
-              ? connectionRefusal
+              ? { reason: connectionRefusal }
               : snapshot?.historyLoading
-                ? t("Loading earlier messages…")
+                ? { reason: t("Loading earlier messages…"), waiting: true }
                 : undefined;
+  const hostRefusal = hostHold?.reason;
   // Only a new turn needs the replay: other actions that reach the host stay available.
   const sendRefusedReason =
     hostRefusal ??
@@ -6428,6 +6461,7 @@ function ConnectedRemoteSession({
     draftUnconfirmed: !!unconfirmed?.draft,
     fileEnvironmentId: machine.environmentId,
     sendRefusedReason,
+    sendWaiting: !!hostHold?.waiting,
     sendBlockedReason:
       hostRefusal ?? (outboxIssues.length ? t("An unfinished request needs recovery.") : undefined),
     allowedModelHarnesses:

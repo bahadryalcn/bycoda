@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { sessionTurnStatus } from "../../sessions/model/sessionIssue";
 import type { Session } from "../../sessions";
+import { delegationParentOf, isDelegatedChildOf } from "../../sessions/public/liveSubagents";
 import {
   subscribeUnseenFinished,
   unseenFinishedSnapshot,
@@ -45,11 +46,23 @@ export function useAttentionNotifications(
   useEffect(() => {
     const previous = phases.current;
     const next = new Map<string, SessionPhase>();
+    const runningChildrenByParent = new Map<string, Session[]>();
+    for (const session of sessions) {
+      if (!(session.busy || session.continuingElsewhere)) continue;
+      const parentId = delegationParentOf(session)?.parentSessionId;
+      if (!parentId) continue;
+      const list = runningChildrenByParent.get(parentId);
+      if (list) list.push(session);
+      else runningChildrenByParent.set(parentId, [session]);
+    }
     for (const session of sessions) {
       const issue = sessionTurnStatus(session);
       if (issue && issue !== "stopped")
         void announceSessionIssue(session, issue, session.id === activeSessionId);
-      const phase = sessionPhase(session);
+      const delegatedRunning = (runningChildrenByParent.get(session.id) ?? []).some((child) =>
+        isDelegatedChildOf(child, session),
+      );
+      const phase = sessionPhase(session, delegatedRunning);
       next.set(session.id, phase);
       if (
         !issue &&

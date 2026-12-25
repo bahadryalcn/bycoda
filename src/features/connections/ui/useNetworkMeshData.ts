@@ -10,8 +10,9 @@ import {
 import { isLocalSyncMachine } from "../model/localSync";
 import { isMachineEnabled } from "../model/machineEnabled";
 import type { MachineRoutes } from "../model/machineRoutes";
-import type { MeshLocalAccess } from "../model/networkMesh";
+import { readPhoneAccess } from "../model/phoneAccess";
 import { phonePairingApi } from "../model/phonePairingApi";
+import type { PhoneAccess } from "../model/phonePairingTypes";
 import type { RemoteMachine } from "../model/protocol";
 import { blocksSending } from "../model/remoteConnection";
 import { readRemoteConnection } from "../model/remoteHealth";
@@ -20,7 +21,10 @@ import { PAIRED_DEVICES_REFRESH_MS, usePairedDevices } from "./usePairedDevices"
 type MeshSnapshot = {
   scope: string;
   routesByMachineId: Record<string, MachineRoutes>;
-  localAccess: MeshLocalAccess;
+  /** This computer's own name, as its Host knows it. */
+  localName?: string;
+  /** What this computer's phone listeners reported last. */
+  phoneAccess?: PhoneAccess;
   tunnelStates: Record<string, TunnelPanelState>;
 };
 
@@ -31,7 +35,7 @@ type MeshReadSession = {
 };
 
 function emptySnapshot(scope: string): MeshSnapshot {
-  return { scope, routesByMachineId: {}, localAccess: {}, tunnelStates: {} };
+  return { scope, routesByMachineId: {}, tunnelStates: {} };
 }
 
 function available(machine: RemoteMachine) {
@@ -74,7 +78,7 @@ export function useNetworkMeshData(
       ]),
     );
     const routeReads = new Map<string, Promise<void>>();
-    let accessRead: Promise<void> | undefined;
+    let phoneAccessRead: Promise<void> | undefined;
     let disposed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -116,25 +120,25 @@ export function useNetworkMeshData(
       return request;
     };
 
-    const readAccess = (machine: RemoteMachine) => {
-      if (accessRead) return accessRead;
-      accessRead = Promise.allSettled([
-        phonePairingApi.access(machine, "lan"),
-        phonePairingApi.access(machine, "tailscale"),
-      ])
-        .then(([lan, tailscale]) => {
-          publish((previous) => ({
-            ...previous,
-            localAccess: {
-              ...(lan.status === "fulfilled" ? { lan: lan.value } : {}),
-              ...(tailscale.status === "fulfilled" ? { tailscale: tailscale.value } : {}),
-            },
-          }));
-        })
+    /** Their status carries this computer's name too. */
+    const readLocalPhoneAccess = (machine: RemoteMachine) => {
+      phoneAccessRead ??= readPhoneAccess(phonePairingApi, machine)
+        .then(
+          (phoneAccess) =>
+            publish((previous) => ({
+              ...previous,
+              phoneAccess,
+              localName:
+                phoneAccess.lan?.machineName ||
+                phoneAccess.tailscale?.machineName ||
+                previous.localName,
+            })),
+          () => undefined,
+        )
         .finally(() => {
-          accessRead = undefined;
+          phoneAccessRead = undefined;
         });
-      return accessRead;
+      return phoneAccessRead;
     };
 
     const refresh = async (fresh: boolean, machineId?: string) => {
@@ -149,7 +153,7 @@ export function useNetworkMeshData(
           if (fresh || available(machine)) {
             const controller = controllers.get(machine.id);
             if (controller) work.push(controller.refresh(fresh));
-            if (machine === local) work.push(readAccess(machine));
+            if (machine === local) work.push(readLocalPhoneAccess(machine));
           }
           return work;
         }),
@@ -194,25 +198,18 @@ export function useNetworkMeshData(
 
   return {
     routesByMachineId: current.routesByMachineId,
-    localAccess: current.localAccess,
+    localName: current.localName,
+    phoneAccess: current.phoneAccess,
     tunnelsByMachineId,
     pairedEntries: paired.entries,
-    pairedScope: paired.scope,
     retryPaired: paired.retry,
     refreshPairedAfterChange: paired.refreshAfterChange,
     refreshTunnels: async (machineId?: string) => currentSession()?.refresh(true, machineId),
     tunnelActions: {
-      statesByMachineId: current.tunnelStates,
       start: (machineId: string, input: TunnelStart) =>
         runTunnelAction(machineId, (controller) => controller.start(input)),
       stop: (machineId: string, tunnelId: string) =>
         runTunnelAction(machineId, (controller) => controller.stop(tunnelId)),
-      credential: (machineId: string, token: string) =>
-        runTunnelAction(machineId, (controller) => controller.credential(token)),
-      setPhonesOverPublic: (machineId: string, enabled: boolean) =>
-        runTunnelAction(machineId, (controller) => controller.setPhonesOverPublic(enabled)),
-      stopAutomatic: (machineId: string) =>
-        runTunnelAction(machineId, (controller) => controller.stopAutomatic()),
     },
   };
 }

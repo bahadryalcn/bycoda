@@ -54,6 +54,8 @@ export const ConnectionHelloParamsSchema = z.strictObject({
   clientId: IdentifierSchema,
   clientKind: z.enum(["desktop", "mobile", "web"]),
   workAttachments: z.literal(true).optional(),
+  /** This phone reads automations that run on post events. */
+  postEvents: z.literal(true).optional(),
 });
 export type ConnectionHelloParams = z.infer<typeof ConnectionHelloParamsSchema>;
 export const ConnectionHelloResultSchema = z.strictObject({

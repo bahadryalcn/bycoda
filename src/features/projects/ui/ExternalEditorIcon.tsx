@@ -4,7 +4,7 @@ import { HarnessIcon } from "../../../shared/ui/identity";
 import { CodeBlock } from "../../../shared/ui/icons";
 
 export function ExternalEditorIcon({ id }: { id: string }) {
-  if (id === "cursor") return <HarnessIcon harness="cursor" size="md" />;
+  if (id === "cursor") return <HarnessIcon harness="cursor" />;
   if (id === "vscode" || id === "vscode-insiders")
     return (
       <svg

@@ -185,6 +185,20 @@ function makeHarness(options?: {
 }
 
 describe("McpJsonRpc transform offset continuation and session cancellation", () => {
+  it("answers initialize without the listing when the MCP inventory is too slow", async () => {
+    const h = makeHarness();
+    h.hubCatalog.mockImplementation(() => new Promise(() => {}));
+    vi.useFakeTimers();
+    try {
+      const pending = h.call({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+      // The stdio proxy reports a failed server after 5 seconds.
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect((await pending).body.result.serverInfo.name).toBe("bycoda-conversation");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("routes ByFuse to the authorized plan without external discovery", async () => {
     const h = makeHarness();
     const reads = { orders: { server: "demo", tool: "look", path: "items" } };
@@ -210,6 +224,7 @@ describe("McpJsonRpc transform offset continuation and session cancellation", ()
             {
               ...reads.orders,
               arguments: {},
+              collectCursor: true,
               stream: true,
               countBy: "kind",
               requestId: expect.any(String),

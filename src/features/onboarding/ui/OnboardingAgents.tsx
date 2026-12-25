@@ -318,7 +318,7 @@ export function OnboardingAgents({
             return (
               <div className="onboarding-agent" key={provider}>
                 <div className="onboarding-agent-identity">
-                  <HarnessIcon harness={provider} className="size-5 shrink-0" />
+                  <HarnessIcon harness={provider} size="header" />
                   <div>
                     <Text
                       as="strong"

@@ -58,7 +58,7 @@ export function AccountGroupHeader({
           }}
         />
       ) : null}
-      <HarnessIcon harness={harness} size="sm" />
+      <HarnessIcon harness={harness} size="header" />
       <Text size="secondary" weight="medium" truncate className="min-w-0">
         {label}
       </Text>

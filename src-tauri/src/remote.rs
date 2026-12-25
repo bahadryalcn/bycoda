@@ -19,6 +19,9 @@ pub(crate) mod account_routes;
 pub(crate) mod browser_frames;
 mod credential_store;
 pub(crate) mod device_proof;
+mod direct_routes;
+pub(crate) mod network_watch;
+pub(crate) mod own_networks;
 mod proof_binding;
 pub(crate) use proof_binding::PairingKey;
 pub(crate) mod host_proof;
@@ -53,6 +56,8 @@ pub mod folder_access;
 
 /// Sent to every window when a machine's SSH process ends on its own.
 const TUNNEL_EXIT_EVENT: &str = "remote://tunnel-exit";
+/// The credential of a machine was saved again. See `remoteReconnect.ts`.
+const MACHINE_PAIRED_EVENT: &str = "remote-machine-paired";
 const HOST_CONNECTION_EVENT: &str = "host-connection-event";
 
 struct WsCapability {
@@ -81,19 +86,22 @@ impl RemoteConnections {
     /// Has the renderer told when a machine's SSH tunnel drops.
     pub fn emit_tunnel_exits(&self, app: AppHandle) {
         self.tunnels.set_exit_sink(Arc::new(move |exit| {
-            folder_access::stop_environment(&exit.environment_id);
             if let Some(state) = app.try_state::<RemoteConnections>() {
-                state.ws.invalidate_environment(&exit.environment_id);
-                state
-                    .native_service_ws
-                    .invalidate_environment(&exit.environment_id);
-                state.dev_listeners.stop_environment(&exit.environment_id);
-                state
-                    .native_device_ws
-                    .invalidate_environment(&exit.environment_id);
+                state.connection_lost(&app, exit);
             }
-            let _ = app.emit(TUNNEL_EXIT_EVENT, exit);
         }));
+    }
+    /// A machine's connection ended by itself: retires what ran over it and tells
+    /// every window.
+    fn connection_lost(&self, app: &AppHandle, exit: remote_ssh::TunnelExit) {
+        folder_access::stop_environment(&exit.environment_id);
+        self.ws.invalidate_environment(&exit.environment_id);
+        self.native_service_ws
+            .invalidate_environment(&exit.environment_id);
+        self.dev_listeners.stop_environment(&exit.environment_id);
+        self.native_device_ws
+            .invalidate_environment(&exit.environment_id);
+        let _ = app.emit(TUNNEL_EXIT_EVENT, exit);
     }
     pub fn shutdown(&self) {
         self.ws.shutdown();
@@ -114,11 +122,17 @@ impl RemoteConnections {
         self.ws.detach(&window_requests::owner(label));
     }
 
-    pub(crate) fn invalidate_ws(&self, machine_id: &str) {
+    /// Ends the sockets of a machine whose route changed. The Host is still the
+    /// same one, so what it supports stays known.
+    fn retire_sockets(&self, machine_id: &str) {
         self.ws.invalidate_machine(machine_id);
         self.native_service_ws.invalidate_machine(machine_id);
         self.dev_listeners.stop_machine(machine_id);
         self.native_device_ws.invalidate_machine(machine_id);
+    }
+
+    pub(crate) fn invalidate_ws(&self, machine_id: &str) {
+        self.retire_sockets(machine_id);
         self.ws_capabilities
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -247,13 +261,16 @@ impl StoredMachine {
 }
 
 /// A response belongs to the exact saved route and credential it started with.
-/// Renaming a machine is harmless; replacing/removing its route is not.
+/// Renaming a machine is harmless; replacing/removing its route is not. An SSH
+/// machine that only just learned its Host's certificate pin gained a second way
+/// in; the request that ran meanwhile did not use it.
 fn same_request_route(started: &StoredMachine, current: &StoredMachine) -> bool {
+    let learned_pin = started.ssh.is_some() && started.tls_ca_pin.is_none();
     started.id == current.id
         && started.environment_id == current.environment_id
         && started.endpoint == current.endpoint
         && started.token == current.token
-        && started.tls_ca_pin == current.tls_ca_pin
+        && (learned_pin || started.tls_ca_pin == current.tls_ca_pin)
         && serde_json::to_value(&started.ssh).ok() == serde_json::to_value(&current.ssh).ok()
 }
 
@@ -265,7 +282,11 @@ fn ws_fingerprint(machine: &StoredMachine) -> String {
         machine.endpoint,
         machine.token,
         machine.ssh,
-        machine.tls_ca_pin
+        // Learned over the SSH route, so learning it does not end that route.
+        machine
+            .tls_ca_pin
+            .as_ref()
+            .filter(|_| machine.ssh.is_none())
     ]))
     .expect("serializable native route");
     format!("{:x}", Sha256::digest(bytes))
@@ -890,8 +911,7 @@ fn rpc_timed(
     params: Value,
     timeout: std::time::Duration,
 ) -> Result<Value, String> {
-    const UNVERIFIED: &str =
-        "Machine is unreachable. Account route identity could not be verified.";
+    use account_routes::UNVERIFIED;
     let origin = self::endpoint(endpoint)?;
     validate_route_pin(&origin, ca_pin)?;
     let started = std::time::Instant::now();
@@ -1400,7 +1420,19 @@ fn machine_rpc_for_consumer(
     if machine.token.is_empty() {
         return Err(authorization_failure(method, 401, None));
     }
-    account_routes::with_routes(machine, method, |account_endpoint| {
+    direct_routes::select(state, machine, allow_connect);
+    let direct = direct_routes::in_use(machine);
+    // Sockets of a direct route that failed would otherwise wait for their own timeout. They end
+    // before the next route is asked, so the answer that one gives keeps its own.
+    let retired = std::cell::Cell::new(false);
+    let retire_lost_route = || {
+        if direct.is_some() && !retired.get() && direct_routes::in_use(machine) != direct {
+            retired.set(true);
+            state.retire_sockets(&machine.id);
+        }
+    };
+    let response = account_routes::with_routes(machine, method, |account_endpoint| {
+        retire_lost_route();
         with_refused_tunnel_retry(
             allow_connect && machine.ssh.is_some() && account_endpoint.is_none(),
             || {
@@ -1524,7 +1556,9 @@ fn machine_rpc_for_consumer(
                 response
             },
         )
-    })
+    });
+    retire_lost_route();
+    response
 }
 
 /// Only a failure that proves the request never reached the Host may be sent again
@@ -1823,7 +1857,7 @@ fn connect_host(
     let id = existing
         .map(|m| m.id.clone())
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    let machine = StoredMachine {
+    let mut machine = StoredMachine {
         id: id.clone(),
         name,
         local_host: local_host
@@ -1837,17 +1871,134 @@ fn connect_host(
             None
         },
         proof_seed: key.map(|key| key.encoded_seed()),
-        tls_ca_pin: match mode {
-            ConnectMode::Direct(pin) => pin,
+        tls_ca_pin: match &mode {
+            ConnectMode::Direct(pin) => pin.clone(),
             _ => route.ca_pin,
         },
     };
+    let kept = existing
+        .filter(|_| !local_host)
+        .map(|old| merge_paired_host(&mut machine, old, matches!(mode, ConnectMode::Direct(_))));
     machines.retain(|m| m.id != id);
     machines.push(machine.clone());
     write(&path, &machines)?;
+    if let Some(kept) = kept {
+        kept.keep(&machine);
+    }
     state.invalidate_ws(&machine.id);
     state.observe_ws_capability(&machine, &descriptor);
+    drop(_guard);
+    announce_paired(&app, &machine.environment_id);
     Ok(machine.public())
+}
+
+/// Tells every window that a machine's credential was saved again: one that had marked
+/// it refused, for the old credential, has no other way to learn that it may ask again.
+fn announce_paired(app: &AppHandle, environment_id: &str) {
+    // ast-grep-ignore: rust-emit-broadcast -- every window keeps its own connection state, so each must hear it
+    let _ = app.emit(
+        MACHINE_PAIRED_EVENT,
+        json!({ "environmentId": environment_id }),
+    );
+}
+
+/// The ways to a known machine that its new saved record has no field for. They
+/// stay known as learned routes.
+#[derive(Debug, Default, PartialEq)]
+struct KeptRoutes {
+    /// SSH addresses, each with its port.
+    addresses: Vec<(String, Option<u16>)>,
+    /// The saved address of a machine that had no SSH.
+    endpoint: Option<String>,
+    /// The Host now uses another certificate authority than the one pinned.
+    new_authority: bool,
+}
+
+impl KeptRoutes {
+    fn keep(self, machine: &StoredMachine) {
+        if let Some(target) = &machine.ssh {
+            for (address, port) in &self.addresses {
+                crate::remote_routes::keep_address(target, address, *port);
+            }
+        }
+        let environment_id = &machine.environment_id;
+        let (tunnel, endpoint) = match self.endpoint {
+            Some(endpoint) if crate::remote_routes::account_tunnel(&endpoint).is_some() => {
+                (Some(endpoint), None)
+            }
+            endpoint => (None, endpoint),
+        };
+        if let Some(tunnel) = tunnel {
+            // The account's own hint is newer than an address saved at pairing.
+            if !crate::remote_routes::account_endpoints(environment_id)
+                .iter()
+                .any(|known| crate::remote_routes::account_tunnel(known).is_some())
+            {
+                crate::remote_routes::learn_account_endpoint(environment_id, tunnel);
+            }
+        }
+        let found: Vec<_> = endpoint
+            .into_iter()
+            .map(|endpoint| crate::remote_routes::FoundEndpoint {
+                endpoint,
+                proven: true,
+            })
+            .collect();
+        crate::remote_routes::merge_paired_endpoints(environment_id, &found, self.new_authority);
+    }
+}
+
+/// A saved address that another record can keep using: its own, over TLS, and not
+/// pinned to a certificate the Host replaced.
+fn reusable_endpoint(old: &StoredMachine, new_authority: bool) -> Option<String> {
+    (old.ssh.is_none()
+        && old.endpoint.starts_with("https://")
+        && !(new_authority && crate::remote_routes::route_uses_pin(&old.endpoint)))
+    .then(|| old.endpoint.clone())
+}
+
+/// A known machine paired again without SSH: a direct pairing of an SSH machine
+/// adds a way in and never takes SSH away, and what the new pairing does not
+/// supply stays as it was.
+fn merge_paired_host(machine: &mut StoredMachine, old: &StoredMachine, direct: bool) -> KeptRoutes {
+    let new_authority = machine
+        .tls_ca_pin
+        .as_ref()
+        .zip(old.tls_ca_pin.as_ref())
+        .is_some_and(|(new, known)| new != known);
+    if machine.tls_ca_pin.is_none() {
+        machine.tls_ca_pin = old.tls_ca_pin.clone();
+    }
+    if direct && old.ssh.is_some() {
+        machine.ssh = old.ssh.clone();
+        machine.endpoint = old.endpoint.clone();
+    }
+    KeptRoutes {
+        addresses: Vec::new(),
+        endpoint: reusable_endpoint(old, new_authority)
+            .filter(|endpoint| *endpoint != machine.endpoint),
+        new_authority,
+    }
+}
+
+/// Forgets what was learned about machines and addresses that are no longer saved.
+fn forget_unsaved_routes(machines: &[StoredMachine]) {
+    let saved: Vec<_> = machines
+        .iter()
+        .map(|machine| (machine.ssh.clone(), machine.environment_id.clone()))
+        .collect();
+    crate::remote_routes::forget_unsaved(&saved);
+}
+
+/// The environment a saved machine belongs to.
+pub(crate) fn saved_environment(app: &AppHandle, machine_id: &str) -> Option<String> {
+    let state = app.state::<RemoteConnections>();
+    let _guard = state.store.lock().ok()?;
+    read_shared(&store_path(app).ok()?)
+        .ok()?
+        .iter()
+        .find(|machine| machine.id == machine_id)
+        .map(|machine| machine.environment_id.clone())
 }
 
 /// What an edit changes in a saved SSH machine: its label and where to dial.
@@ -1939,6 +2090,7 @@ pub fn remote_machine_update(
         remote_port,
     )?;
     write(&path, &machines)?;
+    forget_unsaved_routes(&machines);
     // Only the old tunnel leaves the registry under the store lock. Ending its
     // ssh can wait seconds, so that happens after the lock is released.
     let retired = (before != machine.ssh).then(|| {
@@ -2187,6 +2339,7 @@ pub(crate) fn replace_local_pairing(
     state.invalidate_ws(&machine.id);
     state.observe_ws_capability(&machine, &descriptor);
     drop(_guard);
+    announce_paired(app, &environment_id);
     if let Some((previous_token, previous_seed)) = previous {
         // The replaced credential may be bound too; its key left the store with it.
         let _previous_signing = previous_seed
@@ -2212,6 +2365,7 @@ pub async fn remote_disconnect(app: AppHandle, machine_id: String) -> Result<(),
             .map_err(|_| "Connection store is locked")?;
         let path = store_path(&app)?;
         disconnect_saved_machine(&state, &path, &machine_id)?;
+        forget_unsaved_routes(&read_shared(&path)?);
         // Only the old tunnel leaves the registry under the store lock. Ending its
         // ssh can wait seconds, so that happens after the lock is released.
         let retired = state.tunnels.detach(&machine_id);
@@ -2332,6 +2486,7 @@ fn remote_request_blocking(
     }
     if fresh == Some(true) && machine.ssh.is_some() {
         state.tunnels.forget_failure(&machine.id);
+        direct_routes::forget_failures(|id| id == machine.environment_id);
     }
     // Background polling must respect the owner's automatic reconnect setting.
     let allow = fresh == Some(true) || allow_connect != Some(false);
@@ -2423,6 +2578,7 @@ fn remote_request_blocking(
     }
     if method == "environment.describe" {
         proof_binding::upgrade(app, state, &machine, &result);
+        direct_routes::learn(app, &machine, &result);
     }
     Ok(result)
 }
@@ -3074,14 +3230,20 @@ pub(crate) use transport_health::local_host_refusing;
 /// A machine set up again: it keeps its id, so its projects and sessions stay
 /// linked. Added anew from another address (its Tailscale one, say), it keeps
 /// the address it had and takes the new one as its other address, rather
-/// than losing the first; it keeps its name unless a new one was given.
+/// than losing the first; it keeps its name unless a new one was given. An
+/// address there is no room for, and the way in of a machine that had no SSH
+/// until now, are returned to be kept as learned routes.
 fn merge_known_machine(
     machine: &mut StoredMachine,
     old: &StoredMachine,
     adding: bool,
     named: bool,
-) {
+) -> KeptRoutes {
     machine.id = old.id.clone();
+    // SSH reports no certificate; the one its direct routes are pinned to stays.
+    if machine.tls_ca_pin.is_none() {
+        machine.tls_ca_pin = old.tls_ca_pin.clone();
+    }
     // The same credential keeps the key it was bound to while the job ran.
     if machine.token == old.token && machine.proof_seed.is_none() {
         machine.proof_seed = old.proof_seed.clone();
@@ -3091,23 +3253,50 @@ fn merge_known_machine(
     if let (Some(new), Some(previous)) = (machine.ssh.as_mut(), old.ssh.as_ref()) {
         new.identity_file = previous.identity_file.clone();
     }
+    let mut kept = KeptRoutes::default();
     if !adding {
-        return;
-    }
-    let (Some(new), Some(previous)) = (machine.ssh.as_mut(), old.ssh.as_ref()) else {
-        return;
-    };
-    if new.target != previous.target {
-        let added = std::mem::replace(&mut new.target, previous.target.clone());
-        new.alternate = Some(added);
-        new.port = previous.port.or(new.port);
-        machine.endpoint = format!("ssh://{}", new.target);
-    } else {
-        new.alternate = new.alternate.clone().or_else(|| previous.alternate.clone());
+        return kept;
     }
     if !named {
         machine.name = old.name.clone();
     }
+    let (Some(new), Some(previous)) = (machine.ssh.as_mut(), old.ssh.as_ref()) else {
+        kept.endpoint = reusable_endpoint(old, false);
+        return kept;
+    };
+    let mut others = Vec::new();
+    if new.target != previous.target {
+        let added = std::mem::replace(&mut new.target, previous.target.clone());
+        // The saved other address keeps its place; a third one is learned.
+        others.extend(
+            previous
+                .alternate
+                .clone()
+                .map(|other| (other, previous.port)),
+        );
+        others.push((added, new.port));
+        others.extend(new.alternate.take().map(|other| (other, new.port)));
+        new.port = previous.port.or(new.port);
+        machine.endpoint = format!("ssh://{}", new.target);
+    } else {
+        others.extend(new.alternate.take().map(|other| (other, new.port)));
+        others.extend(
+            previous
+                .alternate
+                .clone()
+                .map(|other| (other, previous.port)),
+        );
+    }
+    let mut known = vec![new.target.clone()];
+    others.retain(|(other, _)| {
+        let first = !known.contains(other);
+        known.push(other.clone());
+        first
+    });
+    let mut others = others.into_iter();
+    new.alternate = others.next().map(|(other, _)| other);
+    kept.addresses = others.collect();
+    kept
 }
 
 /// A saved SSH machine at the same address as `new` that now answers as

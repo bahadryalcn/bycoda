@@ -85,6 +85,7 @@ const PRESETS: Record<"default" | "glass" | "plain" | "contrast", PresetFields> 
   default: PRESET_BASE,
   glass: {
     ...PRESET_BASE,
+    userMessageOpacity: 42,
     transcriptSurface: "column",
     transcriptSurfaceOpacity: 55,
     transcriptSurfaceBlur: 12,
@@ -92,6 +93,8 @@ const PRESETS: Record<"default" | "glass" | "plain" | "contrast", PresetFields> 
   plain: { ...PRESET_BASE, transcriptSurface: "off", transcriptCards: "outline" },
   contrast: {
     ...PRESET_BASE,
+    userMessageOpacity: 42,
+    transcriptSurface: "column",
     transcriptBodyInk: 100,
     transcriptChromeInk: 90,
     transcriptCards: "solid",

@@ -44,6 +44,7 @@ import {
 } from "./desktop-control-permission";
 import { resolveWindowsAppPath } from "./desktop-app-paths";
 import { manageByPilotFile } from "./bypilot-files";
+import { DesktopNotDelivered } from "./desktop-not-delivered";
 import {
   AGENT_DESKTOP_PROTOCOL,
   AGENT_DESKTOP_UPSTREAM_REF,
@@ -755,19 +756,14 @@ export class HostDesktopControl {
         .parse(result.data)
         .some((window) => sameDesktopApp(window.app_name, app, this.platform));
     }
-    try {
-      const data = this.requireData(
-        await this.invoke(configuration, ["list-apps", "--app", app], principal),
-      );
-      return (
-        z
-          .array(z.object({ name: z.string() }))
-          .parse(data.apps)
-          .filter((item) => sameDesktopApp(item.name, app, this.platform)).length === 1
-      );
-    } catch {
-      return false;
-    }
+    // A failed inventory throws: the caller refuses instead of launching a second copy.
+    const data = this.requireData(
+      await this.invoke(configuration, ["list-apps", "--app", app], principal),
+    );
+    return z
+      .array(z.object({ name: z.string() }))
+      .parse(data.apps)
+      .some((item) => sameDesktopApp(item.name, app, this.platform));
   }
   /** Journal one non-ref operation before any effect. Sensitive results remain
    * volatile: a retry returns only the durable receipt, never clipboard bytes. */
@@ -866,7 +862,7 @@ export class HostDesktopControl {
             },
           };
         } else if (running) {
-          windowReused = configuration.driver === "cua-driver";
+          windowReused = true;
           envelope = {
             version: AGENT_DESKTOP_PROTOCOL,
             ok: true,
@@ -950,6 +946,13 @@ export class HostDesktopControl {
           if (sameDesktopApp(snapshot.app, input.app, this.platform)) this.snapshots.delete(id);
       this.scheduleAuditDrain();
     }
+  }
+  /** Text of a whole monitor covers every app on it: in ask mode only a caller holding the
+   * owner's exact approval gets it. Checked right before each capture. */
+  private async approvedScreenRead() {
+    const { permissionMode } = await this.configuration();
+    if (permissionMode !== "full" && !(await this.sensitiveAuthorities.getStore()?.()))
+      throw new Error("Reading the whole screen needs the owner's exact approval.");
   }
   private get supportsByPilot() {
     return this.platform === "win32" || this.platform === "darwin";
@@ -1048,11 +1051,30 @@ export class HostDesktopControl {
     this.active = controller;
     this.currentAction = { app, action };
     this.statusChanged();
+    const persist = () =>
+      this.store.db.runRecoveryBookkeeping(() =>
+        this.store.transaction(async () => {
+          const row = await this.store.db
+            .prepare("SELECT value FROM desktop_control_receipts WHERE id=?")
+            .get(receiptId);
+          const latest = row ? (JSON.parse(row.value) as Receipt) : receipt;
+          latest.operation = operation;
+          latest.audits ??= [];
+          latest.audits.push({ event: audit(operation), delivered: false });
+          latest.auditPending = true;
+          await this.store.db
+            .prepare("UPDATE desktop_control_receipts SET value=? WHERE id=?")
+            .run(JSON.stringify(latest), receiptId);
+        }, "critical"),
+      );
+    let dispatched = false;
     try {
       await this.available(configuration, principal);
       const physicalAuthorized = this.physicalAuthorities.getStore();
       if (!(await physicalAuthorized?.()) || controller.signal.aborted)
         throw new Error("Physical input approval expired before dispatch.");
+      const authority = { signal: controller.signal };
+      dispatched = true;
       const result =
         input.op === "files.manage"
           ? await manageByPilotFile(input, async () => {
@@ -1061,17 +1083,20 @@ export class HostDesktopControl {
                 throw new Error("File operation stopped or authorization expired.");
             })
           : input.op === "window"
-            ? await this.byPilot.windowAction({
-                windowId: input.windowId,
-                app: input.app,
-                action: input.action,
-                position: input.position,
-                monitor: input.monitor,
-                x: input.x,
-                y: input.y,
-                width: input.width,
-                height: input.height,
-              })
+            ? await this.byPilot.windowAction(
+                {
+                  windowId: input.windowId,
+                  app: input.app,
+                  action: input.action,
+                  position: input.position,
+                  monitor: input.monitor,
+                  x: input.x,
+                  y: input.y,
+                  width: input.width,
+                  height: input.height,
+                },
+                authority,
+              )
             : input.op === "pointer"
               ? await this.byPilot.pointerAction(
                   {
@@ -1090,7 +1115,7 @@ export class HostDesktopControl {
                     keys: input.keys,
                   },
                   {
-                    signal: controller.signal,
+                    ...authority,
                     authorize: async () => {
                       await this.available(configuration, principal);
                       return !!(await physicalAuthorized?.()) && !controller.signal.aborted;
@@ -1100,14 +1125,15 @@ export class HostDesktopControl {
               : input.op === "system"
                 ? await (async () => {
                     if (!this.byPilot.systemAction)
-                      throw new Error("ByPilot system controls are unavailable on this Host.");
-                    return this.byPilot.systemAction({
-                      action: input.action,
-                      level: input.level,
-                      muted: input.muted,
-                    });
+                      throw new DesktopNotDelivered(
+                        "ByPilot system controls are unavailable on this Host.",
+                      );
+                    return this.byPilot.systemAction(
+                      { action: input.action, level: input.level, muted: input.muted },
+                      authority,
+                    );
                   })()
-                : await this.byPilot.openTarget({ target: input.target });
+                : await this.byPilot.openTarget({ target: input.target }, authority);
       const delivery =
         result.delivery ??
         (result.ok
@@ -1131,21 +1157,7 @@ export class HostDesktopControl {
         ...(result.code ? { errorCode: result.code } : {}),
         ...(result.message && !result.ok ? { errorMessage: result.message } : {}),
       };
-      await this.store.db.runRecoveryBookkeeping(() =>
-        this.store.transaction(async () => {
-          const row = await this.store.db
-            .prepare("SELECT value FROM desktop_control_receipts WHERE id=?")
-            .get(receiptId);
-          const latest = row ? (JSON.parse(row.value) as Receipt) : receipt;
-          latest.operation = operation;
-          latest.audits ??= [];
-          latest.audits.push({ event: audit(operation), delivered: false });
-          latest.auditPending = true;
-          await this.store.db
-            .prepare("UPDATE desktop_control_receipts SET value=? WHERE id=?")
-            .run(JSON.stringify(latest), receiptId);
-        }, "critical"),
-      );
+      await persist();
       return {
         operation,
         ...("dataJson" in result && typeof result.dataJson === "string"
@@ -1155,11 +1167,23 @@ export class HostDesktopControl {
       };
     } catch (error) {
       if (operation.state === "unknown") {
-        operation = {
-          ...operation,
-          errorMessage:
-            error instanceof Error ? error.message.slice(0, 300) : "ByPilot action failed.",
-        };
+        const errorMessage =
+          error instanceof Error ? error.message.slice(0, 300) : "ByPilot action failed.";
+        if (dispatched && !(error instanceof DesktopNotDelivered))
+          operation = { ...operation, errorMessage };
+        else {
+          const stopped = controller.signal.aborted;
+          operation = {
+            requestId,
+            state: "settled",
+            ok: false,
+            delivery: "not_delivered",
+            retry: stopped ? "unsafe" : "safe",
+            errorCode: stopped ? "owner_cancelled" : "refused_before_dispatch",
+            errorMessage,
+          };
+          await persist();
+        }
       }
       return { operation };
     } finally {
@@ -1484,6 +1508,7 @@ export class HostDesktopControl {
           )
             throw new Error("The owner has not approved this app for computer use.");
         }
+        if (scope === "screen") await this.approvedScreenRead();
         const ocr = await this.byPilot.ocrScreen({
           scope,
           app: input.app,
@@ -1579,6 +1604,7 @@ export class HostDesktopControl {
             }
           } else {
             const scope = input.scope ?? "screen";
+            if (scope === "screen") await this.approvedScreenRead();
             const ocr = await this.byPilot.ocrScreen!({
               scope,
               app: input.app,
@@ -1808,7 +1834,7 @@ export class HostDesktopControl {
             ))
         )
           return rejectInput("physical_input_not_granted");
-        validateDesktopAct(input, snapshot.refs);
+        validateDesktopAct(input, snapshot.refs, this.platform);
         await this.available(configuration, principal);
         let operation: DesktopControlOperation = {
           requestId: input.requestId,

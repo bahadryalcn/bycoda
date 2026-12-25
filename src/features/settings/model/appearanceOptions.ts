@@ -117,7 +117,7 @@ export const appearanceOptions = {
   },
   panelBlur: { ...ranges.glassBlur, reset: null },
   panelOpacity: { ...ranges.glassOpacity, reset: null },
-  live: { scene: choices.liveScene, intensity: ranges.liveIntensity },
+  live: { scene: choices.liveScene, intensity: ranges.liveIntensity, color: choices.tintSource },
   image: {
     scope: choices.chatBackgroundScope,
     emptyOpacity: ranges.chatBackgroundOpacity,

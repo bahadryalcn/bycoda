@@ -12,7 +12,19 @@ import antigravity from "../../../assets/providers/antigravity.svg";
 import acp from "../../../assets/providers/acp.svg";
 // Type-only: the harness id union is owned by the sessions model; no runtime dependency on features.
 import type { HarnessId } from "../../../features/sessions/model/session";
-import { identityClassName, type IdentitySize } from "./identitySize";
+
+/**
+ * The only sizes a provider mark is drawn at, by role: `avatar` 14px inside a round Avatar, `row` 16px
+ * beside text in any row, menu or trigger, `header` 20px in a header or rail, `hero` 36px on sign-in.
+ */
+export type HarnessIconSize = "avatar" | "row" | "header" | "hero";
+
+const SIZE_CLASS: Record<HarnessIconSize, string> = {
+  avatar: "icon-sm shrink-0",
+  row: "icon-md shrink-0",
+  header: "icon-lg shrink-0",
+  hero: "size-9 shrink-0",
+};
 
 export const HARNESS_ICONS: Record<HarnessId, string> = {
   claude,
@@ -42,7 +54,7 @@ export const MONOCHROME_HARNESSES = new Set<HarnessId>([
 function MonoIcon({
   className,
   children,
-  viewBox = "-4 -4 37 37",
+  viewBox = "-0.6 -0.6 30.21 30.21",
 }: {
   className: string;
   children: ReactNode;
@@ -55,18 +67,19 @@ function MonoIcon({
   );
 }
 
-/** Provider mark of a harness. Prefer `size`; a bare `className` still sets the box as before. */
+/**
+ * Provider mark of a harness. Every logo's view box is cropped to its artwork, so all of them fill
+ * the same share of the box. There is no `className`: a screen picks a role, never a pixel size, and
+ * wraps the mark when it needs placement.
+ */
 export function HarnessIcon({
   harness,
-  size,
-  className: classNameProp,
+  size = "row",
 }: {
   harness: HarnessId;
-  /** Shared icon scale (icon-xs/sm/md/lg); `className` then only adds. */
-  size?: IdentitySize;
-  className?: string;
+  size?: HarnessIconSize;
 }) {
-  const className = identityClassName(size, classNameProp, "icon-sm shrink-0");
+  const className = SIZE_CLASS[size];
   if (harness === "cursor") {
     return (
       <MonoIcon className={className}>
@@ -87,7 +100,7 @@ export function HarnessIcon({
   if (harness === "acp") {
     return (
       <svg
-        viewBox="0 0 32 32"
+        viewBox="1.31 0.31 29.38 29.38"
         fill="none"
         stroke="currentColor"
         strokeWidth="2.2"
@@ -110,7 +123,7 @@ export function HarnessIcon({
     return (
       <span aria-hidden className={`inline-flex items-center justify-center ${className}`}>
         <span
-          className="block size-[72%] bg-current"
+          className="block size-full bg-current"
           style={{
             maskImage: maskUrl,
             maskPosition: "center",
@@ -127,7 +140,7 @@ export function HarnessIcon({
   }
   if (harness === "grok") {
     return (
-      <MonoIcon className={className} viewBox="0 0 35 33">
+      <MonoIcon className={className} viewBox="-0.33 -0.86 34.72 34.72">
         <path d="M13.2371 21.0407L24.3186 12.8506C24.8619 12.4491 25.6384 12.6057 25.8973 13.2294C27.2597 16.5185 26.651 20.4712 23.9403 23.1851C21.2297 25.8989 17.4581 26.4941 14.0108 25.1386L10.2449 26.8843C15.6463 30.5806 22.2053 29.6665 26.304 25.5601C29.5551 22.3051 30.562 17.8683 29.6205 13.8673L29.629 13.8758C28.2637 7.99809 29.9647 5.64871 33.449 0.844576C33.5314 0.730667 33.6139 0.616757 33.6964 0.5L29.1113 5.09055V5.07631L13.2343 21.0436" />
         <path d="M10.9503 23.0313C7.07343 19.3235 7.74185 13.5853 11.0498 10.2763C13.4959 7.82722 17.5036 6.82767 21.0021 8.2971L24.7595 6.55998C24.0826 6.07017 23.215 5.54334 22.2195 5.17313C17.7198 3.31926 12.3326 4.24192 8.67479 7.90126C5.15635 11.4239 4.0499 16.8403 5.94992 21.4622C7.36924 24.9165 5.04257 27.3598 2.69884 29.826C1.86829 30.7002 1.0349 31.5745 0.36364 32.5L10.9474 23.0341" />
       </MonoIcon>
@@ -142,7 +155,7 @@ export function HarnessIcon({
   }
   if (harness === "pi") {
     return (
-      <MonoIcon className={className}>
+      <MonoIcon className={className} viewBox="0.44 0.44 28.13 28.13">
         <path
           fillRule="evenodd"
           d="M1 1H22V14.4997H14.9998V21.2499H8.0002V28H1V1ZM8.0002 7.75014V14.4997H14.9998V7.75014H8.0002Z"

@@ -37,3 +37,19 @@ inline/panel/full transitions using existing stable container mechanisms" (trans
   platform WebViews natively before claiming state survives there.
 - CSS-only retention (a fixed-position frame under the Sheet or Modal) was rejected: the
   overlays are body portals with their own stacking, so the frame cannot sit above their glass.
+
+## Visuals that belong to the conversation
+
+2026-12-25, owner on why inline previews looked worse than a reference: "start, fix all of it"
+(translated).
+
+- Mockups follow the same ground rule as charts: the page has no background of its own. A mocked
+  screen stands in `.screen`, which carries the project's ground, colors, font and radius.
+- `visuals.preview` measures what the rules ask for (own background, text below 12px, frame-sized
+  height) and returns `issues`, because written rules alone were not followed.
+- The preview uses the viewer's mode and palette, so the agent judges what the owner sees.
+- The card follows the page's height. Pages with `vh`, a full-height body or `innerHeight` keep the
+  declared height, since following them would grow the card without end.
+- MCP App cards follow the same look, owner: "fix the MCP app cards too" (translated). No frame
+  around them; the title row stays, because it names the server the content comes from. The card's
+  height is the app's reported height plus that row, and only inline reports count.

@@ -206,6 +206,8 @@ test("keybinding rows keep command and key on one line at 1024px", async ({ page
 test("a wide row preview keeps its height when the row stacks at 800px", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 900 });
   await page.emulateMedia({ reducedMotion: "reduce" });
+  // The preview shows only while the crew is on, and it is off by default.
+  await page.addInitScript(() => localStorage.setItem("bycoda.crewSceneEnabled", "1"));
   await page.goto("/tests/browser/settings/settings.html?section=appearance&theme=dark&lang=en");
   await page.getByRole("tab", { name: "Motion", exact: true }).click();
   const slot = page.locator("#setting-crew-theme > .settings-row-feedback");

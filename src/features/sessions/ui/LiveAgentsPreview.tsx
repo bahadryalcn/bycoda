@@ -282,7 +282,7 @@ function LiveAgentCard({
       onClick={() => onSelect?.(agent.id)}
     >
       <span className="flex min-w-0 flex-1 items-center gap-1.5" data-live-agent-title>
-        <HarnessIcon harness={agent.harness} className="icon-sm shrink-0" />
+        <HarnessIcon harness={agent.harness} />
         <OverflowTooltip label={agent.title}>
           <Text size="secondary" tone="inherit" leading="snug" truncate className="min-w-0 flex-1">
             {agent.title}
@@ -293,7 +293,7 @@ function LiveAgentCard({
         size="caption"
         tone="secondary"
         leading="tight"
-        className="flex min-w-0 items-center gap-1.5 ps-[calc(var(--ui-icon-sm)+0.375rem)]"
+        className="flex min-w-0 items-center gap-1.5 ps-[calc(var(--ui-icon-md)+0.375rem)]"
         data-live-agent-details
       >
         <ProjectMascot

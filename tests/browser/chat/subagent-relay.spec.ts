@@ -37,6 +37,49 @@ for (const width of [900, 440, 320]) {
   });
 }
 
+for (const theme of ["light", "dark"])
+  for (const width of [900, 460, 320])
+    test(`run header keeps two lines beside its logo ${theme} ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 520 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(`/tests/browser/chat/subagent-relay.html?state-line&theme=${theme}`);
+      const running = page.locator('[data-state-line-specimen="running"]');
+      await expect(running.locator("[data-subagent-model]")).toHaveText("Sonnet 5.6 Medium");
+      for (const id of ["running", "back", "stop-failed", "interrupted", "failed", "no-model"]) {
+        const geometry = await page
+          .locator(`[data-state-line-specimen="${id}"]`)
+          .evaluate((node) => {
+            const box = (selector: string) => node.querySelector(selector)!.getBoundingClientRect();
+            const [logo, model, status, actions] = [
+              "[data-provider-mark]",
+              "[data-subagent-run-identity]",
+              "[data-subagent-status]",
+              "[data-specimen-actions]",
+            ].map(box);
+            return {
+              oneRow: actions.top < status.bottom && actions.left >= status.right,
+              twoLines: status.top >= model.bottom - 1 && status.bottom - model.top <= 44,
+              besideLogo: logo.right <= model.left && Math.abs(model.left - status.left) < 1,
+              fits: node.scrollWidth <= node.clientWidth,
+            };
+          });
+        expect(geometry, id).toMatchObject({ twoLines: true, besideLogo: true, fits: true });
+        // Only a Back button or a spelled-out failure moves the actions down at 320.
+        if (width >= 460 || !["back", "stop-failed"].includes(id))
+          expect(geometry.oneRow, id).toBe(true);
+      }
+      await running.locator("[data-provider-mark]").hover();
+      await expect(page.getByRole("tooltip")).toHaveText(
+        "Claude Code (Personal) · Sonnet 5.6 · Medium",
+      );
+      await page.mouse.move(0, 0);
+      await expect(page.getByRole("tooltip")).toHaveCount(0);
+      await page.screenshot({
+        animations: "disabled",
+        path: `temp/verification/subagent-header/header-${theme}-${width}.png`,
+      });
+    });
+
 for (const width of [710, 390]) {
   test(`subagent transcript layout at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 600 });

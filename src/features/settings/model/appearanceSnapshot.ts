@@ -40,7 +40,10 @@ import {
 } from "./interactionTint";
 import {
   loadLiveBackground,
+  LIVE_BACKGROUND_COLOR_DEFAULT,
+  loadLiveBackgroundColor,
   loadLiveBackgroundIntensity,
+  type LiveBackgroundColor,
   type LiveBackground,
 } from "./liveBackground";
 import { loadScrollbarStyle, normalizeScrollbarStyle, type ScrollbarStyle } from "./scrollbarStyle";
@@ -104,7 +107,7 @@ export type AppearanceSnapshot = {
   panelBlur?: number | null;
   /** Panel and menu opacity in percent (100 is solid); `null` follows the theme. Absent in looks saved earlier. */
   panelOpacity?: number | null;
-  live?: { scene: LiveBackground; intensity: number };
+  live?: { scene: LiveBackground; intensity: number; color: LiveBackgroundColor };
   image?: {
     scope: ChatBackgroundScope;
     emptyOpacity: number;
@@ -159,6 +162,7 @@ export function captureAppearanceSnapshot(): AppearanceSnapshot {
     live: {
       scene: loadLiveBackground(),
       intensity: loadLiveBackgroundIntensity(),
+      color: loadLiveBackgroundColor(),
     },
     image: {
       scope: loadChatBackgroundScope(),
@@ -264,6 +268,11 @@ export function normalizeAppearanceSnapshot(input: unknown): AppearanceSnapshot 
     whole<NonNullable<AppearanceSnapshot["live"]>>(raw.live, (live) => ({
       scene: choice(APPEARANCE_CHOICES.liveScene, live.scene),
       intensity: number(live.intensity, APPEARANCE_RANGES.liveIntensity),
+      // Looks saved before scenes had a color used the accent.
+      color:
+        live.color === undefined
+          ? LIVE_BACKGROUND_COLOR_DEFAULT
+          : choice(APPEARANCE_CHOICES.tintSource, live.color),
     })),
   );
   put(

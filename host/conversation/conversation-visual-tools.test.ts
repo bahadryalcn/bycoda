@@ -64,17 +64,24 @@ it("reads current background through authenticated desktop without requiring wor
   const options = {
     readBackground: async (request: Record<string, unknown>) => {
       requests.push(request);
-      return { kind: "html", html: "part" };
+      return { kind: "html", html: "part", visualScheme: { dark: true, theme: {} } };
     },
   };
   expect(validateConversationTool("visuals.background", input)).toBeUndefined();
-  expect(
-    await callVisualConversationTool(root(), "visuals.background", input, allow, options),
-  ).toMatchObject({
+  const reply = await callVisualConversationTool(
+    root(),
+    "visuals.background",
+    input,
+    allow,
+    options,
+  );
+  expect(reply).toMatchObject({
     kind: "html",
     html: "part",
     threeCapabilities: expect.arrayContaining(["CircleGeometry", "PointLight"]),
   });
+  // The palette is for the preview renderer, not for the agent's context.
+  expect(reply).not.toHaveProperty("visualScheme");
   expect(requests).toEqual([input]);
   await expect(
     callVisualConversationTool(root(), "visuals.background", input, () => false, options),
@@ -266,6 +273,45 @@ it("publishes an immutable workspace snapshot and preview does not publish", asy
     title: "Chart",
   });
 });
+
+it("previews in the viewer's mode and palette, and with the app default when no window answers", async () => {
+  const input = {
+    title: "Ground",
+    html: `<output></output><script>document.querySelector('output').textContent=getComputedStyle(document.body).backgroundColor</script>`,
+  };
+  const browser = {
+    load: () =>
+      import("@playwright/test") as unknown as ReturnType<
+        import("../browser/shared-browser").BrowserLoader
+      >,
+    status: async () => ({ installed: true, installing: false }),
+    setup: async () => undefined,
+  };
+  const preview = (readTheme: () => Promise<unknown>, appearance?: string) =>
+    callVisualConversationTool(
+      root(),
+      "visuals.preview",
+      { ...input, ...(appearance ? { appearance } : {}) },
+      allow,
+      { browser, readTheme },
+    );
+  const viewer = async () => ({ dark: false, theme: { "--background": "rgb(250, 240, 230)" } });
+  expect(await preview(viewer)).toMatchObject({
+    appearance: "light",
+    palette: "viewer",
+    text: "rgb(250, 240, 230)",
+  });
+  // The viewer's light colors say nothing about the dark mode the agent asked for.
+  expect(await preview(viewer, "dark")).toMatchObject({
+    appearance: "dark",
+    palette: "app default",
+  });
+  expect(
+    await preview(async () => {
+      throw new Error("Desktop is not connected.");
+    }),
+  ).toMatchObject({ appearance: "dark", palette: "app default" });
+}, 30000);
 
 it("keeps workspace and authenticated session authority over file publication", async () => {
   const cwd = root(),

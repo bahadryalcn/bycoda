@@ -5,11 +5,18 @@ import { socialContentSnapshotKey, socialQueryScope } from "../../model/socialQu
 import { appendSocialWorkspacePage, socialRows } from "../../model/socialWorkspace";
 import type { SocialCampaign, SocialJob, SocialSnapshot } from "../../model/social";
 import type { SocialProgram } from "../../model/socialProgram";
+import type { CalendarWindowInput, CalendarWindowResult } from "../../model/publishingKit";
 import { useFirstPageRefresh } from "../../hooks/useFirstPageRefresh";
 import { refreshContentPages, type ContentPage, type Offsets } from "./contentRefresh";
+import { nextSlotsKey } from "./useContentKit";
 
 /** Automatic refresh of the content list, programs and scheduled window while the screen is active. */
 const CONTENT_REFRESH_MS = 30_000;
+/** The posts of the coming days only feed a count, so they are read less often. */
+const UPCOMING_REFRESH_MS = 5 * 60_000;
+
+/** A Host from before `calendar.window` rejects the method by name; the calendar then shows jobs only. */
+const isUnsupported = (error: unknown) => String(error).includes("Unsupported social operation");
 
 /** Advance each bounded collection independently; exhausted collections keep their last page. */
 export function nextContentOffsets(snapshot?: SocialSnapshot): Offsets | undefined {
@@ -75,13 +82,15 @@ export async function loadScheduledJobs(
 
 /**
  * Campaigns and jobs reach the list view through bounded offset pages, newest first. The calendar views pass
- * the visible `range` instead and read the jobs scheduled in it. Hidden screens stop polling.
+ * the visible `range` instead and read the jobs scheduled in it, plus the drafts and program posts without
+ * a job. `upcoming` reads the jobs of another window for a summary. Hidden screens stop polling.
  */
 export function useContentData(
   client: SocialClient,
   projectId: string | undefined,
   active: boolean,
   range?: ScheduledRange,
+  upcoming?: ScheduledRange,
 ) {
   const cache = useQueryClient();
   const scope = [...socialQueryScope(client), "content"] as const;
@@ -126,13 +135,42 @@ export function useContentData(
     staleTime: 10_000,
     refetchInterval: active ? CONTENT_REFRESH_MS : false,
   });
+  const scheduledKey = (window?: ScheduledRange) => [
+    ...scope,
+    "scheduled",
+    projectId ?? "",
+    window?.from ?? 0,
+    window?.to ?? 0,
+  ];
   const scheduled = useQuery({
-    queryKey: [...scope, "scheduled", projectId ?? "", range?.from ?? 0, range?.to ?? 0],
+    queryKey: scheduledKey(range),
     queryFn: () => loadScheduledJobs(client, projectId, range!),
     enabled: active && !!range,
     staleTime: 10_000,
     refetchInterval: active ? CONTENT_REFRESH_MS : false,
     refetchOnMount: "always",
+  });
+  const upcomingJobs = useQuery({
+    queryKey: scheduledKey(upcoming),
+    queryFn: () => loadScheduledJobs(client, projectId, upcoming!),
+    enabled: active && !!upcoming,
+    staleTime: UPCOMING_REFRESH_MS,
+    refetchInterval: active ? UPCOMING_REFRESH_MS : false,
+  });
+  const planned = useQuery({
+    queryKey: [...scope, "planned", projectId ?? "", range?.from ?? 0, range?.to ?? 0],
+    queryFn: () => {
+      const input: CalendarWindowInput = {
+        ...(projectId ? { projectId } : {}),
+        from: range!.from,
+        to: range!.to,
+      };
+      return client.request<CalendarWindowResult>("calendar.window", input);
+    },
+    enabled: active && !!range,
+    staleTime: 10_000,
+    refetchInterval: (query) =>
+      active && !isUnsupported(query.state.error) ? CONTENT_REFRESH_MS : false,
   });
   let combined: SocialSnapshot | undefined;
   for (const page of snapshot.data?.pages ?? []) {
@@ -164,6 +202,14 @@ export function useContentData(
     programsError: programs.error ?? undefined,
     scheduledError: scheduled.error ?? undefined,
     scheduledUnavailable: !!range && !scheduled.data && scheduled.isError,
+    /** Jobs scheduled in `upcoming`; undefined until they have loaded. */
+    upcomingJobs: upcomingJobs.data?.jobs,
+    /** Saved posts and program posts of the `range` that have no job yet. */
+    plannedDrafts: planned.data?.drafts ?? [],
+    plannedOccurrences: planned.data?.occurrences ?? [],
+    plannedLoading: !!range && planned.isPending,
+    plannedError: isUnsupported(planned.error) ? undefined : (planned.error ?? undefined),
+    plannedUnsupported: isUnsupported(planned.error),
     retrySnapshot: () => {
       void snapshot
         .refetch()
@@ -181,20 +227,27 @@ export function useContentData(
     retryScheduled: () => {
       void scheduled.refetch().catch(() => undefined);
     },
+    retryPlanned: () => {
+      void planned.refetch().catch(() => undefined);
+    },
     hasMore: snapshot.hasNextPage,
     loadingMore: snapshot.isFetchingNextPage,
     moreError: snapshot.isFetchNextPageError ? snapshot.error?.message : undefined,
     loadMore,
-    refetch: () => {
+    /** Settles when the visible posts have been read again; read failures show through the errors above. */
+    refetch: async () => {
       // Observers follow selection changes; a delayed save must invalidate its original keys.
-      void cache.invalidateQueries({ queryKey: snapshotKey, exact: true }).catch(() => undefined);
-      void cache
-        .invalidateQueries({ queryKey: [...scope, "programs", projectId ?? ""], exact: true })
-        .catch(() => undefined);
-      // Every range already visited for the project, not only the current one.
-      void cache
-        .invalidateQueries({ queryKey: [...scope, "scheduled", projectId ?? ""] })
-        .catch(() => undefined);
+      await Promise.allSettled([
+        cache.invalidateQueries({ queryKey: snapshotKey, exact: true }),
+        cache.invalidateQueries({
+          queryKey: [...scope, "programs", projectId ?? ""],
+          exact: true,
+        }),
+        // Every range already visited for the project, not only the current one.
+        cache.invalidateQueries({ queryKey: [...scope, "scheduled", projectId ?? ""] }),
+        cache.invalidateQueries({ queryKey: [...scope, "planned", projectId ?? ""] }),
+        cache.invalidateQueries({ queryKey: nextSlotsKey(client) }),
+      ]);
     },
   };
 }

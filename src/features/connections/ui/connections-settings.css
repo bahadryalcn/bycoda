@@ -1,16 +1,4 @@
-.connections-settings {
-  inline-size: 100%;
-  min-inline-size: 0;
-}
-
-.connection-sync {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--ui-space-1) var(--ui-space-2);
-  margin-block-start: var(--ui-space-1);
-}
-
+/* The place of a row's spinner, kept while it is idle so the switch beside it never moves. */
 .connections-inline-status {
   display: inline-flex;
   align-items: center;
@@ -18,20 +6,4 @@
   flex: none;
   inline-size: var(--ui-icon-md, 1rem);
   block-size: var(--ui-icon-md, 1rem);
-}
-
-.connections-connect-link {
-  display: flex;
-  align-items: center;
-  gap: var(--ui-space-2);
-  min-inline-size: 0;
-  max-inline-size: 38rem;
-}
-
-.connections-connect-link > :not(:first-child) {
-  flex-shrink: 0;
-}
-
-.network-inspector-identity > .connection-sync {
-  margin-block-start: 0;
 }

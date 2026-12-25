@@ -120,7 +120,7 @@ export const NEW_THREAD_BACKGROUND_EFFECT_DESCRIPTIONS: Record<NewThreadBackgrou
   };
 
 /** Follows the operating system's light or dark mode until the user picks one. */
-export const THEME_PREFERENCE_DEFAULT: ThemePreference = "system";
+export const THEME_PREFERENCE_DEFAULT: ThemePreference = "dark";
 
 export const ACCENT_COLOR_DEFAULT = themePalette.hexA3ACB8;
 

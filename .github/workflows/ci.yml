@@ -699,11 +699,11 @@ jobs:
     timeout-minutes: 75
     strategy:
       fail-fast: false
-      max-parallel: 12
+      max-parallel: 14
       matrix:
         # Rows of { project, shard, count } from browserMatrix in
         # scripts/checks/ci-results.mjs, which also tells Check what to expect:
-        # Chromium 8 shards on routine main pushes; Chromium 8 + WebKit 4 on
+        # Chromium 14 shards on routine main pushes; Chromium 14 + WebKit 4 on
         # release branches, merge queue, nightly schedule and manual runs.
         include: ${{ fromJSON(needs.changes.outputs.browser_matrix) }}
     env:

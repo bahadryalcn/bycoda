@@ -121,6 +121,28 @@ describe("program schedule V2", () => {
     expect(first).toBe(at("2026-11-01T05:30:00Z"));
     expect(followingProgramSlot(s, first, "x", 1)).toBe(at("2026-11-02T06:30:00Z"));
   });
+  it("posts monthly at one local time and uses the last day of a shorter month", () => {
+    const monthly = {
+      ...defaultProgram().schedule,
+      mode: "times" as const,
+      timeZone: "Europe/Berlin",
+      days: [1, 2, 3, 4, 5, 6, 7],
+      monthDay: 31,
+      times: ["09:00"],
+      startsAt: at("2026-12-31T08:00:00Z"),
+    };
+    expect(previewProgramSchedule(parseProgramSchedule(monthly), 5)).toEqual(
+      [
+        "2026-12-31T08:00:00Z",
+        "2027-01-31T08:00:00Z",
+        "2027-02-28T08:00:00Z",
+        "2027-03-31T07:00:00Z",
+        "2027-04-30T07:00:00Z",
+      ].map(at),
+    );
+    for (const patch of [{ monthDay: 32 }, { mode: "interval" }, { days: [1] }])
+      expect(() => parseProgramSchedule({ ...monthly, ...patch })).toThrow("monthly schedule");
+  });
   it("assigns overnight windows to the starting weekday and uses stable intervals", () => {
     const s = {
       ...defaultProgram().schedule,

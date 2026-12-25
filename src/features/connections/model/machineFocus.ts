@@ -1,11 +1,11 @@
 /** Machines the user is working in right now: the machine of an open remote project or of a
- * machine settings view. A machine that is down and not focused is checked rarely and retried
- * quietly; it never raises a notice outside its own session. */
+ * machine settings view. Every machine that is down keeps being redialed (`remoteReconnect`); focus
+ * only makes its next attempt immediate, and lets one that waits for a sign-in be re-checked. */
 
 const counts = new Map<string, number>();
 const listeners = new Set<(environmentId: string) => void>();
 
-/** Down and unfocused: one quiet check this often. */
+/** Down and unfocused: pollers ask this rarely on their own; recovery wakes them when it answers. */
 export const UNFOCUSED_OFFLINE_CHECK_MS = 5 * 60_000;
 
 export const isMachineFocused = (environmentId: string) => (counts.get(environmentId) ?? 0) > 0;

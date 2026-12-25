@@ -229,7 +229,14 @@ export type MobileMessageOperation =
       bcc?: string[];
       subject: string;
       body: string;
-    });
+    })
+  | (MessageAccount & { action: "message-mark-read"; threads: MessageThreadTarget[] })
+  | (MessageAccount & { action: "message-archive"; threads: MessageThreadTarget[] })
+  | (MessageAccount & { action: "message-unarchive"; undo: string });
+/** A conversation the owner changes, up to the newest message shown (`through`, in ms). */
+export type MessageThreadTarget = { threadId: string; through: number };
+/** Most conversations one owner action may change. */
+export const MAX_MESSAGE_ACTION_THREADS = 50;
 export type RemoteMessageOperation = MobileMessageOperation | ManagedMessageOperation;
 
 export const MANAGED_MESSAGE_MAX_LIMIT = 50;
@@ -309,6 +316,27 @@ export function parseMessageOperation(input: Record<string, unknown>): MobileMes
       subject: cleanSubject,
       body,
     };
+  }
+  if (action === "message-mark-read" || action === "message-archive") {
+    const { threads } = input;
+    if (!Array.isArray(threads) || !threads.length || threads.length > MAX_MESSAGE_ACTION_THREADS)
+      throw new Error("Invalid conversation selection.");
+    return {
+      action,
+      accountId,
+      accountRevision,
+      threads: threads.map((entry: unknown) => {
+        const { threadId: id, through } = (entry ?? {}) as Record<string, unknown>;
+        if (!valid(id, 2048) || !Number.isSafeInteger(through) || Number(through) < 1)
+          throw new Error("Invalid conversation selection.");
+        return { threadId: id, through: Number(through) };
+      }),
+    };
+  }
+  if (action === "message-unarchive") {
+    const { undo } = input;
+    if (!valid(undo, 100)) throw new Error("This archive can no longer be undone.");
+    return { action, accountId, accountRevision, undo };
   }
   if (!valid(threadId, 2048)) throw new Error("Invalid conversation.");
   if (action === "message-page" && (before == null || valid(before, 2048)))
@@ -455,6 +483,9 @@ export function inboxOperationWrites(operation: DesktopInboxJob["operation"]): b
   return (
     operation.action === "message-reply" ||
     operation.action === "message-send" ||
+    operation.action === "message-mark-read" ||
+    operation.action === "message-archive" ||
+    operation.action === "message-unarchive" ||
     operation.action === "comment" ||
     operation.action === "jira-comment-images" ||
     operation.action === "pr-action" ||

@@ -11,9 +11,13 @@ import {
   byfuseServerTarget,
 } from "../../../src/shared/model/bycoda-tool-guidance";
 import { assertDepth, canonicalJson } from "../hub/plan-arguments";
+import { callsAlias, trimCode } from "../hub/plan-code";
 
 const PATH = "[\\w-]+(?:\\.[\\w-]+){0,7}";
-const field = z.string().regex(new RegExp(`^${PATH}$`));
+const field = z
+  .string()
+  .max(128)
+  .regex(new RegExp(`^${PATH}$`));
 
 const readValueSchema = z.union([
   z
@@ -65,13 +69,16 @@ export const byfuseInput = z.strictObject({
   arguments: z.record(z.string(), z.unknown()).optional(),
   max: field.optional(),
   min: field.optional(),
-  groupBy: z.string().optional(),
-  select: z.array(z.string()).optional(),
-  sortBy: z.string().optional(),
+  groupBy: field.optional(),
+  select: z.array(field).min(1).max(16).optional(),
+  sortBy: field.optional(),
   descending: z.boolean().optional(),
   limit: z.number().int().min(0).max(100).optional(),
   code: z.string().optional(),
-  requestId: z.string().optional(),
+  requestId: z
+    .string()
+    .regex(/^[a-zA-Z0-9_-]{1,100}$/)
+    .optional(),
   timeoutSeconds: z.number().int().min(1).max(110).optional(),
   cursor: z.string().max(200).optional(),
   offset: z.number().int().optional(),
@@ -229,6 +236,11 @@ function inputError(raw: unknown, issue: z.core.$ZodIssue, availableReads?: read
     typeof (raw as Record<string, unknown>)[first] === "string"
   )
     return `Invalid ${first}. Pass a JSON object, not a string.`;
+  if (first === "select")
+    return 'Invalid select. Pass 1 to 16 field names such as ["id","owner.name"].';
+  if (first === "groupBy" || first === "sortBy" || first === "max" || first === "min")
+    return `Invalid ${first}. Pass one field name such as "status" or "owner.name".`;
+  if (first === "requestId") return 'Invalid requestId. Use 1 to 100 letters, digits, "_" or "-".';
   if (first !== "reads" || alias === undefined)
     return first && Object.hasOwn(byfuseInput.shape, first)
       ? `Invalid ${String(first)}.`
@@ -355,11 +367,13 @@ function buildPlanFromReads(
     throw new Error(
       "Wrap the code in a sync arrow: m=>{const rows=m.a({});return rows.length}. Use your read alias in place of a.",
     );
+  const own = code === undefined ? undefined : trimCode(code);
   // `rows => ...` on a single call runs as a program over that one read.
   const programCode =
-    singleCallTransform && code !== undefined
-      ? `m => (\n${code}\n)(m.${Object.keys(reads)[0]}())`
-      : code;
+    singleCallTransform && own !== undefined
+      ? // Nothing before the code, so its line numbers stay.
+        `m => (${own}\n)(m.${Object.keys(reads)[0]}())`
+      : own;
   if (code !== undefined && args && Object.keys(args).length) {
     if (sources.length !== 1)
       throw new Error(
@@ -386,6 +400,7 @@ function buildPlanFromReads(
               arguments: sourceArguments,
               requestId: id,
               ...(timeoutSeconds !== undefined ? { timeoutSeconds } : {}),
+              collectCursor: true,
               stream: true,
               countBy: groupBy,
             },
@@ -477,7 +492,7 @@ export function parseByfuseRequest(
     if (split) {
       if (!target.uri)
         throw new Error('Query operators on resource require a URI: "<server>/<uri>".');
-      const usesAliasMethod = data.code !== undefined && /\.resource\s*\(/.test(data.code);
+      const usesAliasMethod = data.code !== undefined && callsAlias(data.code, "resource");
       return {
         kind: "plan",
         plan: buildPlanFromReads(
@@ -519,8 +534,7 @@ export function parseByfuseRequest(
     const ref = byfuseReference(data.call!)!;
     if (byfuseHasPlanOperators(raw)) {
       const alias = /^[a-z][a-zA-Z0-9]{0,31}$/.test(ref.tool) ? ref.tool : "read";
-      const usesAliasMethod =
-        data.code !== undefined && new RegExp(`\\.${alias}\\s*\\(`).test(data.code);
+      const usesAliasMethod = data.code !== undefined && callsAlias(data.code, alias);
       return {
         kind: "plan",
         plan: buildPlanFromReads(

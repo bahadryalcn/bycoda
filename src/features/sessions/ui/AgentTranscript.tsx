@@ -3085,9 +3085,9 @@ function WorkFoldLine({
 }) {
   const t = useT();
   const icon = (
-    <span className="relative flex size-3.5 shrink-0 items-center justify-center">
+    <span className="flex icon-md shrink-0 items-center justify-center">
       {harness ? (
-        <HarnessIcon harness={harness} className="size-3.5 shrink-0" />
+        <HarnessIcon harness={harness} />
       ) : (
         <ChatWork className="icon-sm shrink-0" strokeWidth={1.5} />
       )}

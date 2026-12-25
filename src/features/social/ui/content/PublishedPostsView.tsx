@@ -55,7 +55,8 @@ function buildPublishedEntries(
   const campaignsById = new Map(snapshot.campaigns.map((campaign) => [campaign.id, campaign]));
   const jobsByCampaign = new Map<string, SocialJob[]>();
   for (const job of snapshot.jobs) {
-    if (job.kind !== "publish" || job.status !== "succeeded" || !job.campaignId) continue;
+    if (job.kind !== "publish" || job.followUp || job.status !== "succeeded" || !job.campaignId)
+      continue;
     const list = jobsByCampaign.get(job.campaignId);
     if (list) list.push(job);
     else jobsByCampaign.set(job.campaignId, [job]);

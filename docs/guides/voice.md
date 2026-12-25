@@ -1374,8 +1374,9 @@ Other actions normally return a fresh snapshot. Beyond clicking and typing,
 `desktop.act` can press key chords (such as Ctrl+S), scroll an element by direction and
 amount, hover, drag one element onto another and bring the window to the front. Key
 chords, hover, drag and window focus need the physical-input grant; scroll runs
-headless. All of them pass the same permission mode, presence and Stop checks. Alt+F4,
-Win+L and held keys stay blocked. Physical input depends on the local session,
+headless. All of them pass the same permission mode, presence and Stop checks. Held keys
+stay blocked, as do Alt+F4 and Win+L on Windows and lock screen and log out on macOS.
+Physical input depends on the local session,
 OS permissions and driver support described under [Controlling apps by voice](#controlling-apps-by-voice).
 On Windows an app is named by its executable (Chrome is `chrome`, Edge is
 `msedge`; case and `.exe` do not matter). Launch finds installed apps through their
@@ -1400,6 +1401,11 @@ checks, Stop control and operation receipts:
   Read visible text and normalized bounding boxes on a window or full monitor screen using
   native OS OCR (Windows WinRT OCR or macOS Vision) with no extra setup, and click a matched
   text target directly, even with voice providers that do not support vision.
+  Reading a window needs only that app's approval. Reading a **whole monitor** takes in
+  every app, notification and private detail visible on it, so in **Ask every time** a
+  dialog says so and asks before each read; waiting for on-screen text on a whole monitor
+  asks once for the whole wait. **Full access** does not ask. A screenshot of a whole
+  monitor is not covered by this question.
   Name the document when several windows of one app are open. For repeated controls
   you can say “Click the second Save button.” ByPilot counts from top to bottom, then
   left to right. If OCR misses a button, the assistant can use a unique accessible
@@ -1419,14 +1425,19 @@ checks, Stop control and operation receipts:
   seconds; window actions re-verify the foreground window and process identity against the
   Host inventory before acting. On Windows, paste preserves non-text clipboard data by
   typing single-line text directly. If a paste needs line breaks or tabs and the clipboard
-  cannot be restored safely, ByPilot leaves it alone and reports the limitation.
+  cannot be restored safely, ByPilot leaves it alone and reports the limitation. Clicks,
+  drags, scrolling, typing and pasting are reported as sent but not confirmed, because
+  nothing reads the result back. If the target window lost focus or is covered, nothing is posted.
 - **Desktop discovery, system controls and waiting (`desktop.apps.list`, `desktop.files.find`,
   `desktop.monitors.list`, `desktop.system`, `desktop.waitFor`, `desktop.open`):** List
   installed apps, search local files, inspect connected monitors, check or adjust system
   volume, mute and display brightness (`status`, `set-volume`, `set-mute`, `set-brightness`),
   wait for a window or on-screen text to appear (`desktop.waitFor`), and open `https://` /
-  `http://` links or existing local folders and documents in the default OS application
-  without running executables or scripts.
+  `http://` links, folders and files in the default OS application. Only documents,
+  images, audio, video, archives, data and plain-text files open this way. Programs,
+  scripts, shortcuts, installers, web pages and files without an extension (and on macOS
+  files marked executable or app bundles) are refused: start an app with
+  `desktop.launch`, or read a file with `desktop.files.manage`.
 - **Documents and reports.** For example, ask “Find the last three invoices in my
   Downloads folder and save their amounts and total in a new Excel workbook.”
   `desktop.files.find` reports incomplete searches. A narrower folder can help
@@ -1436,7 +1447,10 @@ checks, Stop control and operation receipts:
   saved workbook and never overwrites an existing destination. It also creates
   text documents and folders, copies, moves or renames individual documents and
   packs selected files into a ZIP archive. Document transfers and ZIP input are
-  limited to 32 MiB per operation. These actions use the Computer use input gate.
+  limited to 32 MiB per operation. A renamed or moved file keeps its modified time and
+  permissions; a move to another drive or volume copies the file, which does not carry
+  extended attributes or alternate data streams. These actions use the Computer use input
+  gate.
 - **Routines.** Ask “Put my report on the left of monitor two, then focus my notes.”
   `desktop.workflow` checks each result before continuing. It can also watch a
   window for a title or text change, wait for a label, or transfer a unique visible
@@ -1459,7 +1473,8 @@ checks, Stop control and operation receipts:
   cannot operate the Windows approval screen.
 - **Stopping input.** A spoken correction interrupts the active voice action on
   that device. Actions already delivered can still have effects. The Computer use
-  Stop command cancels pending approval. Escape or moving the mouse
+  Stop command cancels pending approval and stops pointer, window, open and system
+  actions that are running, releasing held buttons and keys. Escape or moving the mouse
   interrupts an active drag. Inspect the result before repeating a partially delivered action.
 
 macOS and Linux use **agent-desktop**. Windows also offers a choice of drivers in
@@ -1488,8 +1503,8 @@ and **Computer use** settings show which one is in force. There is no app list t
 assistant wants to use an app, a dialog asks whether to allow that app. If you allow
 it, the app joins **Approved apps** in the settings and the assistant continues; remove
 it there to be asked again. **Ask every time** (the default) also shows the native
-approval dialog for every action, launch and clipboard use, whether you are present or
-away. **Full access** covers every app, clipboard and physical input without a bycoda
+approval dialog for every action, launch, clipboard use and whole-monitor text read,
+whether you are present or away. **Full access** covers every app, clipboard and physical input without a bycoda
 approval dialog, even while you are away. Windows approval for an administrator click
 still requires you to be present. For a clear spoken request, the
 assistant uses the effective permission directly and verifies the result in the

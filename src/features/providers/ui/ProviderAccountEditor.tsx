@@ -128,7 +128,7 @@ export function ProviderAccountEditor({
       }}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <HarnessIcon harness={editor.provider} className="icon-md shrink-0" />
+        <HarnessIcon harness={editor.provider} size="header" />
         <Text size="caption" tone="secondary">
           {HARNESS_TITLE[editor.provider]}
         </Text>

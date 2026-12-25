@@ -280,11 +280,12 @@ pub(super) fn start_ssh_job(
                 .map_err(|_| "Connection store is locked")?;
             let path = store_path(&app)?;
             let mut machines = read(&path)?;
+            let mut kept = None;
             if let Some(old) = machines
                 .iter()
                 .find(|m| m.environment_id == machine.environment_id)
             {
-                merge_known_machine(&mut machine, old, adding, named);
+                kept = Some(merge_known_machine(&mut machine, old, adding, named));
                 if let Some(ssh) = &machine.ssh {
                     tunnel.retarget(ssh.clone());
                 }
@@ -303,6 +304,12 @@ pub(super) fn start_ssh_job(
             machines.retain(|m| m.id != machine.id);
             machines.push(machine.clone());
             write(&path, &machines)?;
+            if let Some(kept) = kept {
+                kept.keep(&machine);
+            }
+            forget_unsaved_routes(&machines);
+            // The new tunnel is the way in now, whatever answered before.
+            crate::remote_routes::note_account_route(&machine.environment_id, None);
             state.invalidate_ws(&machine.id);
             retired.push(
                 state
@@ -311,6 +318,7 @@ pub(super) fn start_ssh_job(
             );
             drop(_guard);
             drop(retired);
+            announce_paired(&app, &machine.environment_id);
             Ok(machine.public())
         });
         // The shared sign-in ends with the job; the handed-over tunnel has its own session.

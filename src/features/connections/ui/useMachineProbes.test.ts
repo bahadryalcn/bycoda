@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { remoteRequest } from "../model/connections";
 import {
+  applyRemoteConnection,
   notifyRemoteRecovered,
   recordRemoteConnection,
   resetRemoteHealth,
@@ -64,7 +65,6 @@ it("pauses probes while hidden and preserves unchanged result references on retu
     await setHidden(false);
     expect(request).toHaveBeenCalledTimes(2);
     expect(result.status).toBe(first.status);
-    expect(result.needsUpdate).toBe(first.needsUpdate);
     expect(result.versions).toBe(first.versions);
   } finally {
     await act(async () => root.unmount());
@@ -129,6 +129,54 @@ it("stops probing a machine whose background polling is suspended and probes aga
     await act(async () => root.unmount());
     visibility.mockRestore();
     saveRemoteAutoReconnect(true);
+    resetRemoteHealth();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("drops Connected at once when the tunnel dies or is dialed again, before any check runs", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  resetRemoteHealth();
+  const visibility = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  const request = vi.mocked(remoteRequest);
+  request.mockReset();
+  request.mockImplementation(async () => {
+    recordRemoteConnection("environment");
+    return descriptor;
+  });
+  const root = createRoot(document.createElement("div"));
+  let result!: ReturnType<typeof useMachineProbes>;
+  function Probe() {
+    result = useMachineProbes(machines, false);
+    return null;
+  }
+  try {
+    await act(async () => root.render(createElement(Probe)));
+    expect(result.status.machine).toBe("connected");
+    await act(async () =>
+      applyRemoteConnection("environment", {
+        type: "tunnel-exit",
+        exitCode: 255,
+        stderr: "",
+        at: Date.now(),
+      }),
+    );
+    expect(result.status.machine).toBe("offline");
+
+    await act(async () => notifyRemoteRecovered("environment"));
+    expect(result.status.machine).toBe("connected");
+    const connecting = "Machine is unreachable right now: a connection attempt is in progress.";
+    request.mockImplementation(async () => {
+      recordRemoteConnection("environment", connecting);
+      throw connecting;
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    expect(result.status.machine).toBeUndefined();
+  } finally {
+    await act(async () => root.unmount());
+    visibility.mockRestore();
     resetRemoteHealth();
     vi.useRealTimers();
     vi.unstubAllGlobals();

@@ -28,7 +28,7 @@ afterEach(() => noteDisplayRefreshRate(null));
 it("keeps a generated preset's live scene and lets it move on a fast display", async () => {
   noteDisplayRefreshRate(240);
   const draft = await preset({ background: { liveScene: "silk", liveIntensity: 40 } });
-  expect(draft.look.live).toEqual({ scene: "silk", intensity: 0.4 });
+  expect(draft.look.live).toEqual({ scene: "silk", intensity: 0.4, color: "accent" });
   expect(draft.look.motion).toBeUndefined();
   expect(designLook("motion", draft.look).live?.scene).toBe("silk");
 });

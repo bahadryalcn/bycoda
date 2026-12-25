@@ -13,6 +13,7 @@ vi.mock("./AccountPermissions", () => ({ AccountPermissions: () => null }));
 vi.mock("./AutonomySettings", () => ({ AutonomySettings: () => null }));
 vi.mock("./BrowserSettings", () => ({ BrowserSettings: () => null }));
 vi.mock("./ReplyRules", () => ({ ReplyRules: () => null }));
+vi.mock("./publishing/PostingTimes", () => ({ PostingTimes: () => null }));
 vi.mock("./platform/InstagramAccountTools", () => ({
   InstagramAccountTools: () => null,
 }));

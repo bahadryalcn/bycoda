@@ -8,17 +8,15 @@ import { HarnessIcon, MONOCHROME_HARNESSES } from "./HarnessIcon";
 it.each([...MONOCHROME_HARNESSES])(
   "renders %s without an img so it follows the text colour",
   (harness) => {
-    const html = renderToStaticMarkup(createElement(HarnessIcon, { harness, size: "md" }));
+    const html = renderToStaticMarkup(createElement(HarnessIcon, { harness }));
     expect(html).not.toContain("<img");
   },
 );
 
 it("renders acp as an inline svg and quotes the masked hermes url so data URIs never break", () => {
-  const acpHtml = renderToStaticMarkup(createElement(HarnessIcon, { harness: "acp", size: "md" }));
+  const acpHtml = renderToStaticMarkup(createElement(HarnessIcon, { harness: "acp" }));
   expect(acpHtml).toContain("<svg");
   expect(acpHtml).not.toContain("mask-image");
-  const hermesHtml = renderToStaticMarkup(
-    createElement(HarnessIcon, { harness: "hermes", size: "md" }),
-  );
+  const hermesHtml = renderToStaticMarkup(createElement(HarnessIcon, { harness: "hermes" }));
   expect(hermesHtml).toMatch(/mask-image:url\(&quot;[^&]+&quot;\)/);
 });

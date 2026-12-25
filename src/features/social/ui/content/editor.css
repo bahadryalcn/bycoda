@@ -1,0 +1,131 @@
+.content-editor-body {
+  container: content-editor / inline-size;
+}
+.content-editor-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(18rem, 1fr);
+  align-items: start;
+  gap: 1.5rem;
+  min-width: 0;
+}
+.content-editor-main,
+.content-preview-names,
+.content-library,
+.content-preview-link {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.content-editor-main,
+.content-library {
+  gap: 1rem;
+}
+.content-library {
+  gap: 0.75rem;
+}
+.content-editor-columns > .content-previews {
+  position: sticky;
+  inset-block-start: 0;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+}
+.content-editor-columns .content-preview {
+  flex: 0 0 auto;
+}
+.content-preview-names {
+  flex: 1 1 auto;
+}
+.content-preview-comment {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.content-thumb {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  inline-size: 100%;
+  aspect-ratio: 1;
+  min-width: 0;
+}
+.content-thumb > img {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+.content-preview-media {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.25rem;
+}
+.content-preview-media[data-count="1"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.content-preview-media[data-count="1"] > .content-preview-thumb {
+  aspect-ratio: 16 / 10;
+}
+.content-set,
+.content-slots,
+.content-suggestion-actions,
+.content-library-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.content-set {
+  align-items: flex-end;
+}
+.content-library-search {
+  flex: 1 1 12rem;
+}
+/* A text button in a stacked form keeps its own width. */
+.content-action {
+  align-self: flex-start;
+  justify-self: start;
+}
+/* The AI tools share one line until one of them has something to show. */
+.content-ai-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.content-ai-tools > .content-ai:has(> :nth-child(2)) {
+  flex: 1 1 100%;
+}
+.content-ai-tools:empty {
+  display: none;
+}
+.content-excluded {
+  margin: 0;
+  padding: 0;
+}
+.content-library-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.content-library-item {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.25rem;
+  inline-size: 100%;
+}
+@container content-editor (max-width: 52rem) {
+  .content-editor-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .content-editor-columns > .content-previews {
+    position: static;
+  }
+}

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SocialClient } from "../../model/socialClient";
 import type { SocialSnapshot, SocialWorkspaceQuery } from "../../model/social";
 import { nextContentOffsets, useContentData, type ScheduledRange } from "./useContentData";
+import { nextSlotsKey } from "./useContentKit";
 
 let root: Root;
 let cache: QueryClient;
@@ -154,13 +155,24 @@ it("refreshes the original project after a delayed save, without refreshing the 
   const savedInOriginalProject = state.refetch;
   render(client, "p2");
   await settle();
-  act(() => savedInOriginalProject());
+  await act(() => savedInOriginalProject());
   await settle();
   expect(sectionSnapshot).toHaveBeenCalledTimes(2);
   render(client);
   await settle();
   expect(sectionSnapshot).toHaveBeenCalledTimes(3);
   expect(sectionSnapshot).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: "p1" }));
+});
+
+it("reads the next open slots again after a post was scheduled, moved or cancelled", async () => {
+  const sectionSnapshot = vi.fn(async () => ({ snapshot: page(0, 0, 1, 1) }));
+  const client = { sectionSnapshot, request: vi.fn(async () => []) } as unknown as SocialClient;
+  const slots = [...nextSlotsKey(client), "p1", ["x1"]];
+  render(client);
+  await settle();
+  cache.setQueryData(slots, []);
+  await act(async () => state.refetch());
+  expect(cache.getQueryState(slots)?.isInvalidated).toBe(true);
 });
 
 /** One page of the jobs scheduled in a range: `total` rows in schedule order, `id` s0, s1, … */
@@ -284,8 +296,33 @@ it("shows the range error with the screen's retry, and a refetch reloads every v
   act(() => state.retryScheduled());
   await settle();
   expect(state.scheduledError).toBeUndefined();
-  act(() => state.refetch());
+  await act(() => state.refetch());
   await settle();
   expect(state.error).toBeUndefined();
   expect(state.scheduledJobs.map((job) => job.id)).toEqual(["s0"]);
+});
+
+it("reads the drafts and program posts of the visible range, and names a Host without them", async () => {
+  const planned = { drafts: [{ id: "d1" }], occurrences: [{ programId: "pr1", at: 1_500 }] };
+  const request = vi.fn(async (action: string): Promise<unknown> =>
+    action === "calendar.window" ? planned : [],
+  );
+  const sectionSnapshot = vi.fn(async () => ({ snapshot: rangePage({}, 1) }));
+  const client = { sectionSnapshot, request } as unknown as SocialClient;
+  render(client, "p1", true, range);
+  await settle();
+  expect(request).toHaveBeenCalledWith("calendar.window", { projectId: "p1", ...range });
+  expect(state.plannedDrafts.map((item) => item.id)).toEqual(["d1"]);
+  expect(state.plannedOccurrences).toHaveLength(1);
+  expect(state.plannedUnsupported).toBe(false);
+
+  request.mockImplementation(async (action) => {
+    if (action === "calendar.window") throw new Error("Unsupported social operation.");
+    return [];
+  });
+  render(client, "p2", true, range);
+  await settle();
+  expect(state.plannedUnsupported).toBe(true);
+  expect(state.plannedError).toBeUndefined();
+  expect(state.scheduledJobs).toHaveLength(1);
 });

@@ -205,7 +205,7 @@ pub(super) fn call(
             Ok(())
         };
         return desktop_approval_decision(&approval, check, || {
-            crate::control::owner_approval::ask_conversation(
+            crate::control::owner_approval::ask_conversation_detailed(
                 app,
                 request,
                 crate::control::owner_approval::Prompt {
@@ -214,6 +214,7 @@ pub(super) fn call(
                     confirm: approval.confirm,
                     cancel: "Cancel",
                 },
+                approval.details.clone(),
                 || taken.check(),
             )
             .unwrap_or(false)

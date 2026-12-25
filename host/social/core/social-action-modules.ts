@@ -1,5 +1,6 @@
 import { accountRequestActions } from "../accounts/account-request-actions";
 import { snapchatActions } from "../accounts/snapchat-actions";
+import { pinterestActions } from "../accounts/pinterest-actions";
 import { aiActions } from "../ai/ai-actions";
 import { audienceActions } from "../audience/audience-actions";
 import { autonomyActions } from "../autonomy/autonomy-actions";
@@ -19,6 +20,13 @@ import { facebookPageActions } from "./facebook-page-actions";
 import { facebookLiveActions } from "../facebook-live/actions";
 import { facebookManagementActions } from "./facebook-management-actions";
 import { ownerPublishedPostActions } from "./published-post-actions";
+import { clipActions } from "../clips/clip-actions";
+import { boostActions } from "../publishing/boosts";
+import { campaignActions } from "../publishing/campaign-actions";
+import { feedActions } from "../publishing/feeds";
+import { publishingKitActions } from "../publishing/kit-actions";
+import { metricActions } from "../publishing/metrics";
+import { previewLinkActions } from "../publishing/preview-links";
 
 /** Every registry action module. Phase 4 adds an action by editing its own module, not this list. */
 export const SOCIAL_ACTION_MODULES: SocialActionModule[] = [
@@ -39,6 +47,7 @@ export const SOCIAL_ACTION_MODULES: SocialActionModule[] = [
   tiktokActions,
   // Snapchat
   snapchatActions,
+  pinterestActions,
   linkedinActions,
   // Facebook Page actions
   facebookPageActions,
@@ -47,4 +56,12 @@ export const SOCIAL_ACTION_MODULES: SocialActionModule[] = [
   ownerPublishedPostActions,
   instagramModerationRequests,
   instagramManagementRequests,
+  // Publishing kit
+  publishingKitActions,
+  campaignActions,
+  feedActions,
+  metricActions,
+  boostActions,
+  previewLinkActions,
+  clipActions,
 ];

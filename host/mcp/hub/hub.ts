@@ -45,6 +45,8 @@ type Rpc = Record<string, any>;
 export const EXTERNAL_MCP_WAIT_MS = 1_000;
 /** A served publication is refreshed in the background once it is this old. */
 export const PUBLICATION_REFRESH_MS = 30_000;
+/** Old listing caches are cleared this long after the Host starts serving. */
+export const CACHE_PRUNE_DELAY_MS = 60_000;
 
 export type HubOptions = {
   /** Host data directory; caches live in `<dataDir>/mcp-hub/`. */
@@ -688,7 +690,7 @@ export class McpHub {
   releaseProbe(scopeKey: string): void {
     for (const [key, child] of this.children) {
       if (child.scopeKey !== scopeKey) continue;
-      child.stop();
+      child.retire();
       this.children.delete(key);
       // Out of the map but maybe still in its stop grace period, which shutdown must wait for.
       this.released.add(child);
@@ -755,7 +757,7 @@ export class McpHub {
       memoryLimitBytes: this.memory.limitBytes,
       memoryStops: this.memory.stops().map(({ child, rssBytes, at }) => ({
         name: child.name,
-        scope: scopeOf(child),
+        scope: child.scopeKind,
         rssBytes,
         at,
       })),
@@ -774,7 +776,7 @@ export class McpHub {
         const pid = child.proc?.pid;
         return {
           name: child.name,
-          scope: scopeOf(child),
+          scope: child.scopeKind,
           pid,
           rssBytes: this.memory.rssOf(pid),
           pending: child.pendingCount,
@@ -986,8 +988,18 @@ export class McpHub {
 
   /** Runs the first discovery off the request path so the first describe finds it warm. */
   warm(port: number): void {
+    this.pruneCachesLater();
     this.warmOrigin = `http://127.0.0.1:${port}`;
     this.externalMcp(`${this.warmOrigin}/mcp/conversation`).catch(() => undefined);
+  }
+
+  private pruneTimer?: NodeJS.Timeout;
+
+  /** Once per Host start, well after it, and never on a request. */
+  private pruneCachesLater(): void {
+    this.pruneTimer ??= setTimeout(() => {
+      this.cacheStore.prune(new Set(this.cacheMemo.keys())).catch(() => undefined);
+    }, CACHE_PRUNE_DELAY_MS).unref();
   }
 
   /** Pre-warms a project's publication off the request path once the Host port is known. */
@@ -1003,6 +1015,7 @@ export class McpHub {
   /** Resolves once every server has exited or had its process tree killed. */
   async shutdown(): Promise<void> {
     this.closing = true;
+    clearTimeout(this.pruneTimer);
     for (const reset of this.connectionResets) reset();
     // Waiters must not spawn after shutdown.
     this.capacity.close();
@@ -1036,13 +1049,6 @@ function launchKey(
     .digest("hex")
     .slice(0, 10);
 }
-
-const scopeOf = (child: McpChild) =>
-  child.scopeKey === "shared"
-    ? "shared"
-    : child.scopeKey.startsWith("project:")
-      ? "project"
-      : "session";
 
 const effectiveLaunchCwd = (def: InventoryDefinition, cwd?: string) =>
   def.cwd ?? (sharingOf(def) !== "shared" && cwd ? cwd : homedir());

@@ -27,7 +27,10 @@ export type RemoteFailure = { kind: RemoteFailureKind; message: string };
 const UNREACHABLE =
   /RPC_HOST_UNAVAILABLE|RPC_CONNECTION_INTERRUPTED|RPC_DNS|RPC_PROXY|Machine is unreachable|Host is not running on the machine|SSH connection failed|SSH timed out|Could not start OpenSSH|Machine is no longer connected|machine isn.t connected on this computer|Connect this project.s machine|Connection ?(reset|aborted)|ConnectionReset|ConnectionAborted|ConnectionRefused|TimedOut|forcibly closed|os error 10(053|054|060)|Broken pipe/i;
 /** The native SSH slot refused the request before sending anything: another dial is in progress. */
-const MACHINE_CONNECTING = "Machine is unreachable right now: a connection attempt is in progress.";
+export const MACHINE_CONNECTING =
+  "Machine is unreachable right now: a connection attempt is in progress.";
+/** What a read gets on this computer when no reconnect runs; the same words as the native refusal. */
+export const NO_ACTIVE_TUNNEL = "Machine is unreachable. No active SSH tunnel.";
 /** `remote_ssh.rs` refused to start a missing SSH tunnel for a passive background request (`allowConnect: false`).
  * Matches both the current wording and the legacy `AUTO_RECONNECT_OFF` wording. */
 const NO_ACTIVE_SSH_TUNNEL =
@@ -177,7 +180,7 @@ export function classifyRemoteError(error: unknown): RemoteFailure {
   }
   if (SUPERSEDED.test(text) || LOCAL_TIMEOUT.test(text)) return { kind: "temporary", message };
   // The native SSH slot has a dial in progress; no remote operation or failed dial occurred.
-  if (message === MACHINE_CONNECTING) return { kind: "temporary", message };
+  if (isMachineConnectingRefusal(error)) return { kind: "temporary", message };
   if (isLocalHostUpdating(error)) return { kind: "temporary", message };
   if (UNREACHABLE.test(text)) return { kind: "unreachable", message };
   if (TEMPORARY.test(text)) return { kind: "temporary", message };
@@ -418,7 +421,9 @@ function isLocalHostUpdating(error: unknown): boolean {
 /** Exactly the native refusal of a request that met a dial in progress. It proves the request was
  * never sent, so an idempotent read may ask again; no other failure qualifies. */
 export function isMachineConnectingRefusal(error: unknown): boolean {
-  return remoteErrorText(error).replace(/^Error: /, "") === MACHINE_CONNECTING;
+  return (
+    remoteErrorText(error).replace(/^(?:Error: )?(?:RPC_WS_SSH:\s*)?/, "") === MACHINE_CONNECTING
+  );
 }
 
 /** True for machine-level connection failures and native SSH-dial-in-progress refusals. */

@@ -90,6 +90,7 @@ import {
   activityPhaseTitle,
   activityStillRunning,
   buildActivityPhases,
+  currentWorkKind,
   isIncompleteTool,
   isSubagentBlock,
   isThinkingBlock,
@@ -206,8 +207,8 @@ export function ActivityPhases({
  */
 
 /**
- * One phase: a header the whole group hangs off, and the steps under it on a
- * rail. The group stays folded, live or settled, until you open it: the header
+ * One phase: a header the whole group hangs off, and the steps under it. The
+ * group stays folded, live or settled, until you open it: the header
  * already says what is running, and the steps are detail most turns never need.
  * A step still waiting on you keeps the group open regardless.
  * An opened group stays a short scrolling window — pinned to the newest step
@@ -254,7 +255,7 @@ function ActivityPhaseGroup({
     setWasRevealed(revealed);
     if (!revealed && override !== true) setOverride(true);
   }
-  const open = waiting || revealed || (override ?? (active || inWorkFold));
+  const open = waiting || revealed || (override ?? inWorkFold);
   // An opened group stays a short scrolling window until the reader asks for all of it,
   // whether live or settled, so long tool trails never stretch the outer transcript.
   // Inside a turn fold that window is the fold's, so the group shows no Show more control.
@@ -286,6 +287,8 @@ function ActivityPhaseGroup({
   const nextArrivals = advanceStepArrivals(arrivals, stepGroups, phase.steps, active && open);
   if (nextArrivals !== arrivals) setArrivals(nextArrivals);
   const title = activityPhaseTitle(phase, active);
+  // While live the icon belongs to the call the title names; settled, to most of the work.
+  const kind = (active && !phase.headline && currentWorkKind(phase.steps)) || phase.kind;
   const bycodaPhase = !!bycodaWorkSummary(phase.steps, active, t);
   // Opening a group on purpose is also how you read the line that titled it,
   // whole. A group that only a waiting step opened was not opened to read, and
@@ -304,6 +307,8 @@ function ActivityPhaseGroup({
         block={phase.steps[0]}
         cwd={cwd}
         live={active}
+        // Output being read stays in view when the next call turns this row into a group.
+        onInspect={(reading) => setOverride(reading || null)}
         onApproval={onApproval}
         onOpenFile={onOpenFile}
         onOpenDiff={onOpenDiff}
@@ -435,7 +440,7 @@ function ActivityPhaseGroup({
   if (inert) {
     return (
       <div className="flex min-w-0 items-center gap-1.5 py-1">
-        <ActivityPhaseIcon kind={phase.kind} />
+        <ActivityPhaseIcon kind={kind} />
         <OverflowTooltip label={title}>
           {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a note cut at the pane width must stay reachable by keyboard to open its full-text tooltip */}
           <span className="flex min-w-0 flex-1" tabIndex={0}>
@@ -475,7 +480,7 @@ function ActivityPhaseGroup({
               {bycodaPhase ? (
                 <BycodaMark className="size-3.5" />
               ) : (
-                <ActivityPhaseIcon kind={phase.kind} />
+                <ActivityPhaseIcon kind={kind} />
               )}
             </span>
             {titledLabel}
@@ -699,6 +704,7 @@ export function ActivityRow({
   block,
   cwd,
   live = false,
+  onInspect,
   onApproval,
   onOpenFile,
   onOpenDiff,
@@ -706,6 +712,8 @@ export function ActivityRow({
   block: Block;
   cwd?: string;
   live?: boolean;
+  /** The reader opened or closed this call's output. */
+  onInspect?: (open: boolean) => void;
   onApproval?: (requestId: number, decision: ApprovalDecision) => void;
   onOpenFile?: (path: string) => void;
   onOpenDiff?: (path: string) => void;
@@ -742,6 +750,7 @@ export function ActivityRow({
       block={block}
       cwd={cwd}
       live={live}
+      onInspect={onInspect}
       onApproval={onApproval}
       onOpenFile={onOpenFile}
       onOpenDiff={onOpenDiff}
@@ -1077,6 +1086,7 @@ function ActivityToolRow({
   cwd,
   live = false,
   bare = false,
+  onInspect,
   onApproval,
   onOpenFile,
   onOpenDiff,
@@ -1085,6 +1095,7 @@ function ActivityToolRow({
   cwd?: string;
   live?: boolean;
   bare?: boolean;
+  onInspect?: (open: boolean) => void;
   onApproval?: (requestId: number, decision: ApprovalDecision) => void;
   onOpenFile?: (path: string) => void;
   onOpenDiff?: (path: string) => void;
@@ -1195,7 +1206,10 @@ function ActivityToolRow({
           variant="step"
           chevron="end"
           open={errorOpen}
-          onOpenChange={setErrorOpen}
+          onOpenChange={(next) => {
+            setErrorOpen(next);
+            onInspect?.(next);
+          }}
           summaryLabel={
             errorOpen
               ? errorDetail
@@ -1896,7 +1910,7 @@ export function HandoffDivider({
           {preparing ? (
             <>
               {/* The target's mark holds still; the sweep on the label is the only motion. */}
-              <HarnessIcon harness={meta.to} className="size-3.5 shrink-0" />
+              <HarnessIcon harness={meta.to} />
               <WorkingIndicator glyph={false}>{label}</WorkingIndicator>
             </>
           ) : terminal ? (
@@ -1906,7 +1920,7 @@ export function HandoffDivider({
             </>
           ) : (
             <>
-              <HarnessIcon harness={meta.to} className="size-3.5 shrink-0" />
+              <HarnessIcon harness={meta.to} />
               <span>{label}</span>
             </>
           )}

@@ -1,11 +1,13 @@
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { stat } from "node:fs/promises";
-import { extname, isAbsolute, join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { SHARE_ENV, Worker } from "node:worker_threads";
 import { z } from "zod";
 import { requestAdminClick, type ClickAuthority } from "./bypilot-admin-click";
-import { voiceDesktopSignal, withVoiceInputPermit } from "./desktop-voice-interruption";
+import { voiceDesktopSignal, withInputPermit } from "./desktop-voice-interruption";
+import { beforeDispatch } from "./desktop-not-delivered";
+import { validateOpenTarget } from "./bypilot-open-target";
 import { searchByPilotFiles, type ByPilotSearchResult } from "./bypilot-file-search";
 import { withTimeout } from "../../src/shared/lib/withTimeout";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
@@ -186,6 +188,9 @@ export type ByPilotSystemResult = ByPilotActionResult & {
   system?: ByPilotSystemStatus;
 };
 
+/** The owner's Stop for one dispatching call. */
+export type ByPilotAuthority = { signal?: AbortSignal };
+
 export type ByPilotWorkerRequest =
   | { op: "listWindows"; app?: string }
   | { op: "windowAction"; input: ByPilotWindowActionInput }
@@ -229,7 +234,9 @@ export type ByPilotSpawn = (binary: string, args: string[]) => ByPilotChild;
 export type ByPilotStatFn = (path: string) => Promise<{
   isFile(): boolean;
   isDirectory(): boolean;
+  mode?: number;
 }>;
+export { validateOpenTarget };
 
 export type ByPilotWindowsOptions = {
   executor?: ByPilotExecutor;
@@ -390,33 +397,6 @@ const KEY_ALIASES: Record<string, string> = {
   "`": "backquote",
 };
 
-const FORBIDDEN_OPEN_EXTENSIONS = new Set([
-  ".exe",
-  ".bat",
-  ".cmd",
-  ".ps1",
-  ".psm1",
-  ".psd1",
-  ".vbs",
-  ".vbe",
-  ".js",
-  ".jse",
-  ".wsf",
-  ".wsh",
-  ".msi",
-  ".msp",
-  ".scr",
-  ".com",
-  ".pif",
-  ".hta",
-  ".cpl",
-  ".msc",
-  ".reg",
-  ".lnk",
-  ".jar",
-  ".appref-ms",
-]);
-
 function hasControlChars(value: string): boolean {
   for (let i = 0; i < value.length; i++) {
     const code = value.charCodeAt(i);
@@ -557,15 +537,15 @@ export function filterAppsList(
 
 /**
  * Parses and canonicalizes a ByPilot keyboard shortcut combo.
- * Rejects unknown keys, invalid multi-key chords, and forbidden system chords (Alt+F4, Win+L).
+ * Rejects unknown keys, invalid multi-key chords, and the platform's forbidden system chords.
  */
-export function parseByPilotKeys(combo: string): string[] {
+export function parseByPilotKeys(combo: string, platform: NodeJS.Platform = "win32"): string[] {
   if (typeof combo !== "string") throw new Error("Key combination must be a string.");
   const trimmed = combo.normalize("NFKC").trim();
   if (trimmed.length === 0 || trimmed.length > 100 || hasControlChars(trimmed)) {
     throw new Error("Key combination is empty or contains invalid characters.");
   }
-  if (isForbiddenDesktopShortcut(trimmed)) {
+  if (isForbiddenDesktopShortcut(trimmed, platform)) {
     throw new Error("That system shortcut is forbidden for desktop automation.");
   }
   const rawParts = trimmed.split("+").map((part) => part.trim().toLowerCase());
@@ -599,7 +579,7 @@ export function parseByPilotKeys(combo: string): string[] {
   if (result.length === 0) {
     throw new Error("Key combination is empty.");
   }
-  if (isForbiddenDesktopShortcut(result.join("+"))) {
+  if (isForbiddenDesktopShortcut(result.join("+"), platform)) {
     throw new Error("That system shortcut is forbidden for desktop automation.");
   }
   return result;
@@ -643,61 +623,6 @@ export function computeSnapBounds(
       };
     }
   }
-}
-
-/**
- * Validates a target for desktop.open: allows http/https URLs or existing absolute
- * local paths that are not executable scripts or binaries.
- */
-export async function validateOpenTarget(
-  target: string,
-  statPath: ByPilotStatFn = stat,
-): Promise<{ kind: "url" | "path"; target: string }> {
-  if (typeof target !== "string") throw new Error("Target must be a string.");
-  const trimmed = target.trim();
-  if (trimmed.length === 0) throw new Error("Target must not be empty.");
-  if (trimmed.length > 2048) throw new Error("Target exceeds maximum length of 2048 characters.");
-  if (trimmed.includes("\0") || hasControlChars(trimmed)) {
-    throw new Error("Target contains forbidden control characters.");
-  }
-
-  const isWindowsDrive = /^[a-zA-Z]:[\\/]/.test(trimmed);
-  const isUncPath = trimmed.startsWith("\\\\");
-  const hasScheme = !isWindowsDrive && !isUncPath && /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed);
-
-  if (hasScheme) {
-    let parsed: URL;
-    try {
-      parsed = new URL(trimmed);
-    } catch {
-      throw new Error("Target is not a valid URL.");
-    }
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      throw new Error(`Unsupported URL scheme: ${parsed.protocol}`);
-    }
-    return { kind: "url", target: parsed.toString() };
-  }
-
-  if (!isWindowsDrive && !isUncPath && !isAbsolute(trimmed)) {
-    throw new Error("Local open target must be an absolute path.");
-  }
-
-  const extension = extname(trimmed).toLowerCase();
-  if (extension && FORBIDDEN_OPEN_EXTENSIONS.has(extension)) {
-    throw new Error(`Opening executable or script files (${extension}) is not allowed.`);
-  }
-
-  let info: { isFile(): boolean; isDirectory(): boolean };
-  try {
-    info = await statPath(trimmed);
-  } catch {
-    throw new Error("Target path does not exist or cannot be accessed.");
-  }
-  if (!info.isFile() && !info.isDirectory()) {
-    throw new Error("Target path must be a regular file or directory.");
-  }
-
-  return { kind: "path", target: trimmed };
 }
 
 function validateWindowActionInput(input: ByPilotWindowActionInput): ByPilotWindowActionInput {
@@ -1998,7 +1923,8 @@ public static class BycodaByPilot {
         PhysicalToAbsolute(ex, ey, out endAx, out endAy);
         released = SendMouse(0x0004u | 0x8000u | 0x4000u, endAx, endAy, 0);
         if (!released) return new { ok = false, verified = false, delivery = "delivered_unverified", code = "partial_input", message = "Drag release was blocked by Windows." };
-        return new { ok = true, verified = true, delivery = "delivered_verified", code = (string)null, message = (string)null };
+        // Windows accepted the drag; nothing reads what it did.
+        return new { ok = true, verified = false, delivery = "delivered_unverified", code = (string)null, message = (string)null };
       } finally {
         if (!released) SendMouse(0x0004u, 0, 0, 0);
       }
@@ -2011,7 +1937,7 @@ public static class BycodaByPilot {
       uint flags = (direction == "left" || direction == "right") ? 0x1000u : 0x0800u;
       int signedDelta = (direction == "down" || direction == "left") ? -delta : delta;
       bool ok = SendMouse(flags, 0, 0, unchecked((uint)signedDelta));
-      return new { ok = ok, verified = ok, delivery = ok ? "delivered_verified" : "not_delivered", code = ok ? null : "input_blocked", message = ok ? null : "Scroll input was blocked." };
+      return new { ok = ok, verified = false, delivery = ok ? "delivered_unverified" : "not_delivered", code = ok ? null : "input_blocked", message = ok ? null : "Scroll input was blocked." };
     }
     string prevText = null;
     uint originalSequence = 0;
@@ -2062,7 +1988,8 @@ public static class BycodaByPilot {
           }
         }
       }
-      return new { ok = true, verified = true, delivery = "delivered_verified", code = (string)null, message = (string)null };
+      // Windows accepted the keys; nothing reads the text back.
+      return new { ok = true, verified = false, delivery = "delivered_unverified", code = (string)null, message = (string)null };
     }
     if (action == "paste") {
       if (InputStopped(inputPermit)) return new { ok = false, verified = false, delivery = hasCoords ? "delivered_unverified" : "not_delivered", code = "owner_takeover", message = "Paste was interrupted." };
@@ -3173,9 +3100,12 @@ export class ByPilotWindowsWorker {
     return parsed.windows ?? [];
   }
 
-  async windowAction(input: ByPilotWindowActionInput): Promise<ByPilotActionResult> {
-    const validated = validateWindowActionInput(input);
-    const raw = await this.dispatch({ op: "windowAction", input: validated });
+  async windowAction(
+    input: ByPilotWindowActionInput,
+    authority?: ByPilotAuthority,
+  ): Promise<ByPilotActionResult> {
+    const validated = await beforeDispatch(() => validateWindowActionInput(input));
+    const raw = await this.dispatch({ op: "windowAction", input: validated }, authority?.signal);
     return normalizeActionResult(raw);
   }
 
@@ -3206,7 +3136,7 @@ export class ByPilotWindowsWorker {
     input: ByPilotPointerInput,
     authority?: ClickAuthority,
   ): Promise<ByPilotActionResult> {
-    const validated = validatePointerInput(input);
+    const validated = await beforeDispatch(() => validatePointerInput(input));
     const raw = await this.dispatch({ op: "pointerAction", input: validated }, authority?.signal);
     const result = normalizeActionResult(raw);
     if (authority && this.platform === "win32" && result.code === "target-elevated") {
@@ -3215,9 +3145,15 @@ export class ByPilotWindowsWorker {
     return result;
   }
 
-  async openTarget(input: ByPilotOpenInput): Promise<ByPilotActionResult> {
-    const validated = await validateOpenTarget(input.target, this.statPath);
-    const raw = await this.dispatch({ op: "openTarget", target: validated.target });
+  async openTarget(
+    input: ByPilotOpenInput,
+    authority?: ByPilotAuthority,
+  ): Promise<ByPilotActionResult> {
+    const validated = await beforeDispatch(() => validateOpenTarget(input.target, this.statPath));
+    const raw = await this.dispatch(
+      { op: "openTarget", target: validated.target },
+      authority?.signal,
+    );
     return normalizeActionResult(raw);
   }
 
@@ -3345,9 +3281,12 @@ export class ByPilotWindowsWorker {
       : { monitors };
   }
 
-  async systemAction(input: ByPilotSystemInput): Promise<ByPilotSystemResult> {
-    const validated = validateSystemInput(input);
-    const raw = await this.dispatch({ op: "systemAction", input: validated });
+  async systemAction(
+    input: ByPilotSystemInput,
+    authority?: ByPilotAuthority,
+  ): Promise<ByPilotSystemResult> {
+    const validated = await beforeDispatch(() => validateSystemInput(input));
+    const raw = await this.dispatch({ op: "systemAction", input: validated }, authority?.signal);
     const parsed = SystemActionResponseSchema.parse(raw);
     const result: ByPilotSystemResult = {
       ok: parsed.ok,
@@ -3383,7 +3322,7 @@ export class ByPilotWindowsWorker {
       request.op === "openTarget" ||
       (request.op === "systemAction" && request.input.action !== "status")
     ) {
-      return withVoiceInputPermit(
+      return withInputPermit(
         (inputPermit) => this.enqueue(inputPermit ? { ...request, inputPermit } : request),
         signal,
       );

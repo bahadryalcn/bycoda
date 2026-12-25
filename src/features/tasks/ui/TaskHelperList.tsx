@@ -34,7 +34,7 @@ export function TaskHelperList({ helpers }: { helpers: readonly TaskHelper[] }) 
           data-task-helper={helper.status}
           className="flex min-w-0 items-center gap-2"
         >
-          <HarnessIcon harness={helper.harness as HarnessId} className="icon-sm shrink-0" />
+          <HarnessIcon harness={helper.harness as HarnessId} />
           <Text as="span" size="secondary" truncate className="min-w-0 shrink">
             {helper.title}
           </Text>

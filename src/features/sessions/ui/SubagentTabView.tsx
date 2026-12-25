@@ -13,13 +13,7 @@ import { ScrollArea } from "../../../shared/ui/ScrollArea";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { WorkingIndicator } from "../../../shared/ui/WorkingIndicator";
-import {
-  ArrowLeft,
-  Bot,
-  CornerDownRight,
-  MessageSquarePlus,
-  Square,
-} from "../../../shared/ui/icons";
+import { ArrowLeft, Bot, CornerDownRight, MessageSquarePlus } from "../../../shared/ui/icons";
 import {
   DelegatedSessionRequests,
   useDelegatedMessageReceipts,
@@ -66,6 +60,7 @@ import { CopyTranscriptButton, SubagentTrail, subagentQuoteText } from "./Subage
 import { SubagentTabActionsContext } from "./SubagentTabActionsContext";
 import { TranscriptToolPaths } from "./TranscriptToolPaths";
 import { useStopRequests } from "./useStopRequests";
+import { SubagentStopButton } from "./SubagentStopButton";
 import { useSubagentRelay } from "./useSubagentRelay";
 import styles from "./SubagentTabView.module.css";
 
@@ -97,9 +92,8 @@ export function SubagentTabIcon({ subagent }: { subagent: SubagentTabTarget }) {
       : ("done" as const);
   });
   if (status === "running") return <WorkingIndicator size="xs" />;
-  if (subagent.harness)
-    return <HarnessIcon harness={subagent.harness} className="icon-sm shrink-0" />;
-  return <Bot className="icon-sm shrink-0" aria-hidden />;
+  if (subagent.harness) return <HarnessIcon harness={subagent.harness} />;
+  return <Bot className="icon-md shrink-0" aria-hidden />;
 }
 
 /**
@@ -394,10 +388,7 @@ function SubagentTabViewContent({
     quoteText || !isAdvisor || canShowInTranscript || (onStop && running),
   );
   const headerActions = hasHeaderActions ? (
-    <div
-      data-subagent-header-actions
-      className="ms-auto flex shrink-0 items-center gap-1 @max-[36rem]/subagent-tab-header:order-1"
-    >
+    <div data-subagent-header-actions className="ms-auto flex shrink-0 items-center gap-1">
       {quoteText ? (
         <Button
           iconOnly
@@ -433,25 +424,12 @@ function SubagentTabViewContent({
         </Button>
       ) : null}
       {onStop && running ? (
-        <Button
-          size="sm"
-          variant="ghost"
-          type="button"
-          collapseLabel="container"
-          stableWidth={false}
-          loading={stopping}
-          startIcon={<Square className="icon-sm" aria-hidden />}
-          tooltip={
-            stops.failed.has(stopKey)
-              ? t("Could not stop it. Try again.")
-              : agentRole === "advisor"
-                ? t("Stop")
-                : t("Stop this subagent")
-          }
-          onClick={() => stops.request(stopKey, onStop)}
-        >
-          {stops.failed.has(stopKey) ? t("Could not stop. Retry") : t("Stop")}
-        </Button>
+        <SubagentStopButton
+          label={agentRole === "advisor" ? t("Stop") : t("Stop this subagent")}
+          stopping={stopping}
+          failed={stops.failed.has(stopKey)}
+          onStop={() => stops.request(stopKey, onStop)}
+        />
       ) : null}
     </div>
   ) : null;
@@ -459,10 +437,10 @@ function SubagentTabViewContent({
   return (
     <TranscriptToolPaths.Provider value={toolPaths}>
       <div data-subagent-tab className="flex h-full min-h-0 min-w-0 flex-col font-sans">
-        <header {...surfaceAttributes({ frame: "pane", edge: "bottom" }, styles.header)}>
+        <header {...surfaceAttributes({ frame: "pane", edge: "bottom" }, "shrink-0")}>
           <div
             data-chat-column
-            className="mx-auto flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2 @max-[36rem]/subagent-tab-header:px-3"
+            className="mx-auto flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2"
           >
             <Heading size="item" level={2} className="sr-only">
               {name}
@@ -481,13 +459,14 @@ function SubagentTabViewContent({
                 busy={child ? running : !!parent?.busy}
                 steps={steps}
                 model={subagentModel}
-                harness={runProvider ?? target.harness}
+                harness={
+                  runProvider ?? target.harness ?? (subagentModel ? undefined : parent?.harness)
+                }
                 account={runAccount}
                 effort={runEffort}
                 needsInput={needsInput}
                 leading={backButton}
                 actions={headerActions}
-                className="w-full flex-auto @max-[36rem]/subagent-tab-header:gap-x-2 @max-[36rem]/subagent-tab-header:gap-y-1"
               />
             )}
           </div>

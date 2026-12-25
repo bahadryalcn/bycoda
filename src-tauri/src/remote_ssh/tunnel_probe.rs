@@ -64,14 +64,14 @@ pub(super) fn sleep_gap(
 }
 
 /// Compares consecutive ticks of one watcher.
-pub(super) struct WakeClock {
+pub(crate) struct WakeClock {
     monotonic: Instant,
     wall: SystemTime,
     interval: Duration,
 }
 
 impl WakeClock {
-    pub(super) fn new(interval: Duration) -> Self {
+    pub(crate) fn new(interval: Duration) -> Self {
         Self {
             monotonic: Instant::now(),
             wall: SystemTime::now(),
@@ -80,7 +80,7 @@ impl WakeClock {
     }
 
     /// Call once per tick; returns the sleep gap if the computer just woke.
-    pub(super) fn tick(&mut self) -> Option<Duration> {
+    pub(crate) fn tick(&mut self) -> Option<Duration> {
         let (monotonic, wall) = (Instant::now(), SystemTime::now());
         let gap = sleep_gap(
             monotonic.duration_since(self.monotonic),

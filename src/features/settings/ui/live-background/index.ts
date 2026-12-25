@@ -2,10 +2,12 @@ import type { LiveBackground } from "../../model/liveBackground";
 import { createAsciiMaskScene } from "./asciiMask";
 import { createAmbientFallbackScene } from "./ambientFallback";
 import { createCodeRainScene } from "./codeRain";
+import { createCodeShadowScene } from "./codeShadow";
 import { createDotGridScene } from "./dotGrid";
 import { createEdgeScene } from "./edgeScenes";
 import { createNeuralTreeScene } from "./neuralTree";
-import { createCodeVisageScene, createLatentFaceScene, createSereneFaceScene } from "./latentFace";
+import { createSilhouetteScene } from "./silhouette";
+import { createStillnessScene } from "./stillness";
 import { createThoughtWeaverScene } from "./thoughtWeaver";
 import type { LiveBackgroundPalette, LiveBackgroundScene } from "./types";
 
@@ -26,11 +28,11 @@ export function createLiveBackgroundScene(
     case "neural-tree":
       return createNeuralTreeScene(palette);
     case "latent-face":
-      return createLatentFaceScene(palette);
+      return createSilhouetteScene(palette);
     case "code-visage":
-      return createCodeVisageScene(palette);
+      return createCodeShadowScene(palette);
     case "serene-face":
-      return createSereneFaceScene(palette);
+      return createStillnessScene(palette);
     case "thought-weaver":
       return createThoughtWeaverScene(palette);
     case "ascii-mask":

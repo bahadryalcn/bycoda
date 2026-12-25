@@ -112,6 +112,7 @@ export const SOCIAL_TOOLS = [
   "snapchat.profile.create.request",
   "snapchat.profile.update.request",
   "snapchat.content.delete.request",
+  "pinterest.boards.list",
   // LinkedIn
   "linkedin.analytics",
   "linkedin.accounts.setupStatus",
@@ -133,6 +134,18 @@ export const SOCIAL_TOOLS = [
   "instagram.management.request",
   "instagram.earnings.read",
   "facebook.management.execute",
+  // Publishing kit
+  "slots.list",
+  "slots.next",
+  "sets.list",
+  "signatures.list",
+  "library.list",
+  "feeds.list",
+  "metrics.history",
+  "metrics.bestTimes",
+  "calendar.window",
+  "clips.list",
+  "clips.get",
 ] as const;
 export type SocialTool = (typeof SOCIAL_TOOLS)[number];
 export function socialToolName(tool: SocialTool): string {

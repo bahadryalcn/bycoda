@@ -7,6 +7,16 @@ Entry format: owner quote with date and source, the recorded decision, and a fin
 `Rule text: <file>` naming the DESIGN.md, ui-design-system.md or check rule edited in the same
 change. A decision that reverses a rule is not recorded until that rule text is updated.
 
+## One provider logo standard
+
+Owner decision, 2026-12-25, source: owner chat:
+
+> provider ikon gösterimlerinin bir standartı olması gerekiyor
+
+Recorded decision: provider logos are drawn at four role sizes (`avatar` 14, `row` 16, `header` 20, `hero` 36) through `HarnessIcon`, which takes no `className`; a screen wraps it for placement. `Button startIcon` and `Badge` icon slots resize a bare svg, so use `ProviderMark` there. `ProviderMark` owns the account number: beside a `row` logo, on the lower corner of a `header` one. Beside a model name the logo replaces the provider name, which stays available to screen readers or in the tooltip.
+
+Rule text: `docs/reference/DESIGN.md`, "Give content and state distinct identities".
+
 ## Crisp typography, 1.5 icon stroke, and grayscale rendering
 
 Owner decision, 2026-12-11, source: owner chat:

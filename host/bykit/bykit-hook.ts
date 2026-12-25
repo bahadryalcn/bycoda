@@ -65,10 +65,14 @@ export function formatBykitHookCommand(
   return `'${escaped}' hook ${agent}`;
 }
 
-async function defaultVersionProbe(binaryPath: string): Promise<string | undefined> {
+/** Runs `<binary> --version`; undefined when it cannot run or misses the deadline. */
+export async function probeBykitVersion(
+  binaryPath: string,
+  timeout = LOOKUP_DEADLINE_MS,
+): Promise<string | undefined> {
   try {
     const { stdout, stderr } = await execFileAsync(binaryPath, ["--version"], {
-      timeout: LOOKUP_DEADLINE_MS,
+      timeout,
       maxBuffer: 64 * 1024,
       windowsHide: true,
       encoding: "utf8",
@@ -191,7 +195,7 @@ export async function resolveVerifiedBykitBinary(
   if (!enabled) return undefined;
 
   const now = options?.now ?? Date.now;
-  const probe = options?.probeVersion ?? defaultVersionProbe;
+  const probe = options?.probeVersion ?? probeBykitVersion;
 
   const active = (options?.bundledPath ?? bundledBykitPath)();
   let binaryPath: string | undefined;

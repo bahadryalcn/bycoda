@@ -38,13 +38,16 @@ import {
   type NewThreadBackgroundEffect,
 } from "../../../model/appearance";
 import {
+  LIVE_BACKGROUND_COLOR_DEFAULT,
   LIVE_BACKGROUND_DEFAULT,
   LIVE_BACKGROUND_INTENSITY_DEFAULT,
   LIVE_BACKGROUND_INTENSITY_MAX,
   LIVE_BACKGROUND_INTENSITY_MIN,
   liveBackgroundLabel,
   saveLiveBackground,
+  saveLiveBackgroundColor,
   saveLiveBackgroundIntensity,
+  useLiveBackgroundColor,
   useLiveBackground,
   useLiveBackgroundIntensity,
   type LiveBackground,
@@ -77,6 +80,7 @@ export function BackgroundSection({ appearance }: { appearance: AppearanceSettin
   const background = useSyncExternalStore(subscribeWorkspaceBackground, loadWorkspaceBackground);
   const effect = useLiveBackground();
   const intensity = useLiveBackgroundIntensity();
+  const liveColor = useLiveBackgroundColor();
   const [lastScene, setLastScene] = useState<LiveBackground>("threads");
   if (effect !== "none" && lastScene !== effect) setLastScene(effect);
   // Live art covers the window, so glass cannot show behind it.
@@ -202,12 +206,14 @@ export function BackgroundSection({ appearance }: { appearance: AppearanceSettin
                 action={<DesignStudioButton kind="scene" label={t("Create scene")} />}
                 modified={
                   effect !== LIVE_BACKGROUND_DEFAULT ||
-                  intensity !== LIVE_BACKGROUND_INTENSITY_DEFAULT
+                  intensity !== LIVE_BACKGROUND_INTENSITY_DEFAULT ||
+                  liveColor !== LIVE_BACKGROUND_COLOR_DEFAULT
                 }
                 resetLabel={t("Reset live background")}
                 onReset={() => {
                   saveLiveBackground(LIVE_BACKGROUND_DEFAULT);
                   saveLiveBackgroundIntensity(LIVE_BACKGROUND_INTENSITY_DEFAULT);
+                  saveLiveBackgroundColor(LIVE_BACKGROUND_COLOR_DEFAULT);
                 }}
               >
                 <SceneStrip
@@ -215,6 +221,23 @@ export function BackgroundSection({ appearance }: { appearance: AppearanceSettin
                   onChange={saveLiveBackground}
                   label={t("Live background scene")}
                 />
+                <Row
+                  label={t("Color")}
+                  dependsOn={effect !== "none"}
+                  disabledReason={t("Choose a scene first.")}
+                >
+                  <Segmented
+                    label={t("Live background color")}
+                    value={liveColor}
+                    options={[
+                      { value: "neutral", label: t("Neutral") },
+                      { value: "theme", label: t("Theme") },
+                      { value: "accent", label: t("Accent") },
+                    ]}
+                    onChange={saveLiveBackgroundColor}
+                    disabled={effect === "none"}
+                  />
+                </Row>
                 <Row
                   label={t("Visibility")}
                   info={t("How strongly the scene shows through.")}

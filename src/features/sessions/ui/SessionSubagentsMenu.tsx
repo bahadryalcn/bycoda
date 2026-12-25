@@ -6,7 +6,7 @@ import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { ChevronRight } from "../../../shared/ui/icons";
 import { groupDockAgents, type DockAgent } from "../model/activityDock";
-import type { HarnessId } from "../model/session";
+import { HARNESS_TITLE, type HarnessId } from "../model/session";
 import { AgentStatusDot } from "./AgentStatusDot";
 import { DockAgentCard } from "./DockAgentCard";
 import { SubagentAvatarStack } from "./SubagentAvatarStack";
@@ -52,7 +52,9 @@ export function SessionSubagentsMenu({
   const renderRow = (agent: DockAgent) => {
     const provider = agent.harness ?? harness;
     const statusWord = lifecycleLabel(agent.status, t);
-    const summary = [agent.name, agent.model, statusWord].filter(Boolean).join(", ");
+    const summary = [agent.name, agent.model, provider && HARNESS_TITLE[provider], statusWord]
+      .filter(Boolean)
+      .join(", ");
     return (
       <div
         key={agent.blockId}

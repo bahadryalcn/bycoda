@@ -587,6 +587,10 @@ fn kind_system<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Erro
     deserialize_kind(d, "system")
 }
 
+fn kind_ocr<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    deserialize_kind(d, "ocr")
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct DesktopLaunchApprovalOperation {
@@ -704,6 +708,20 @@ struct DesktopSystemApproval {
     muted: Option<bool>,
 }
 
+/// Reading the text of a whole monitor; `wait_ms` repeats the read until the query shows.
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DesktopOcrApproval {
+    #[serde(deserialize_with = "kind_ocr")]
+    kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    monitor: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    query: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    wait_ms: Option<u32>,
+}
+
 /// Untagged retains the original ref-action byte order/hash without adding a
 /// discriminator. New targets have explicit kinds and no fabricated refs.
 #[derive(Deserialize, Serialize)]
@@ -718,6 +736,7 @@ enum DesktopApprovalOperation {
     Open(DesktopOpenApproval),
     Files(DesktopFileApproval),
     System(DesktopSystemApproval),
+    Ocr(DesktopOcrApproval),
 }
 
 #[derive(Deserialize)]
@@ -733,6 +752,8 @@ struct DesktopActionApproval {
     operation_hash: String,
     message: String,
     confirm: &'static str,
+    /// `{"presentation":"text"}` when the message is a question in plain words.
+    details: Value,
 }
 
 enum DesktopApprovalSubject {
@@ -1445,6 +1466,19 @@ fn desktop_action_approval(request: &Value, now: u64) -> Result<DesktopActionApp
                 return Err("Desktop system settings do not match the reviewed action".into());
             }
         }
+        DesktopApprovalOperation::Ocr(operation) => {
+            if operation.kind != "ocr"
+                || operation.monitor.is_some_and(|monitor| monitor > 16)
+                || operation.query.as_deref().is_some_and(|query| {
+                    query.chars().count() > 200 || query.chars().any(char::is_control)
+                })
+                || operation
+                    .wait_ms
+                    .is_some_and(|wait| !(100..=15_000).contains(&wait))
+            {
+                return Err("Invalid exact desktop screen read".into());
+            }
+        }
         DesktopApprovalOperation::Ref(operation) => {
             for (value, max) in [
                 (&operation.request_id, 200),
@@ -1714,10 +1748,24 @@ fn desktop_action_approval(request: &Value, now: u64) -> Result<DesktopActionApp
             literal(&environment_id), subject_context, project, literal(&operation.action), details, literal(&operation.request_id), input.operation_hash,
         )
       }
+      // The window translates the first two paragraphs (`ownerApprovalNotice`).
+      DesktopApprovalOperation::Ocr(operation) => format!(
+        "Read the text of everything visible on the monitor?\n\nText from every app, notification and private detail visible there will be read and passed to the agent. Approval applies to this request only.\n\nHost: {}\n{}\nProject: {}\nMonitor: {}\nSearch (JSON literal): {}\nWait: {}\n\nOperation SHA-256: {}",
+        literal(&environment_id), subject_context, project,
+        operation.monitor.map_or("the one with the window in front".to_string(), |monitor| monitor.to_string()),
+        operation.query.as_ref().map(|query| literal(query)).unwrap_or_else(|| "(none)".into()),
+        operation.wait_ms.map_or("one read".to_string(), |wait| format!("read repeatedly for up to {wait} ms")),
+        input.operation_hash,
+      ),
     };
     let confirm = match operation {
         DesktopApprovalOperation::App(_) => "Allow this application",
+        DesktopApprovalOperation::Ocr(_) => "Allow this read",
         _ => "Approve this exact action",
+    };
+    let details = match operation {
+        DesktopApprovalOperation::Ocr(_) => json!({ "presentation": "text" }),
+        _ => Value::Null,
     };
     Ok(DesktopActionApproval {
         relay_id,
@@ -1725,6 +1773,7 @@ fn desktop_action_approval(request: &Value, now: u64) -> Result<DesktopActionApp
         operation_hash: input.operation_hash,
         message,
         confirm,
+        details,
     })
 }
 
@@ -2337,6 +2386,35 @@ mod tests {
             denied["operationHash"],
             desktop_approval_fixture()["input"]["operationHash"]
         );
+    }
+    #[test]
+    fn desktop_approval_asks_in_plain_words_before_a_whole_screen_is_read() {
+        let mut request = desktop_approval_fixture();
+        request["input"] = json!({"operation":{"kind":"ocr","monitor":1,"query":"Save","waitMs":2000},
+            "operationHash":"bb7fc23c8a35115f43ce37600e64149f1c9c25c05e002ed83bc6ab996a623f3d"});
+        let operation: DesktopApprovalOperation =
+            serde_json::from_value(request["input"]["operation"].clone()).unwrap();
+        // The Host hashes the same bytes.
+        assert_eq!(
+            serde_json::to_string(&operation).unwrap(),
+            r#"{"kind":"ocr","monitor":1,"query":"Save","waitMs":2000}"#
+        );
+        let approval = desktop_action_approval(&request, 10).unwrap();
+        assert!(approval
+            .message
+            .starts_with("Read the text of everything visible on the monitor?\n\n"));
+        assert_eq!(approval.confirm, "Allow this read");
+        assert_eq!(approval.details, json!({ "presentation": "text" }));
+        for (field, value) in [
+            ("monitor", json!(17)),
+            ("query", json!("a\nb")),
+            ("waitMs", json!(60_000)),
+            ("app", json!("Editor")),
+        ] {
+            let mut invalid = request.clone();
+            invalid["input"]["operation"][field] = value;
+            assert!(desktop_action_approval(&invalid, 10).is_err(), "{field}");
+        }
     }
     #[test]
     fn desktop_approval_displays_directional_text_as_a_visible_json_escape() {

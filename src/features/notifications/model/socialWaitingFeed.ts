@@ -2,7 +2,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { isLocalSyncMachine } from "../../connections/public/localSync";
 import type { RemoteMachine } from "../../connections/public/protocol";
 import { hostProjectCwd, machineProjects } from "../../automations/public/hostMachines";
-import { accountNeedsSignIn, socialClient } from "../../social/public/waiting";
+import {
+  accountNeedsSignIn,
+  socialClient,
+  type UnreadPreviewFeedback,
+} from "../../social/public/waiting";
 import { buildSocialWaiting, type SocialWaitingItem } from "./socialWaiting";
 
 /** The computer Social runs on: the authority Host when one is set, otherwise this computer. */
@@ -65,14 +69,14 @@ async function readAccounts(
 
 /**
  * What waits for the owner on one Host: pending project account requests and browser tasks
- * that need a person, plus accounts whose sign-in is due. An unavailable context read leaves
+ * that need a person, unread answers to preview links, plus accounts whose sign-in is due. An unavailable context read leaves
  * the result unknown so the caller can retry without treating project-scoped work as public.
  */
 export async function readSocialWaiting(
   machine: RemoteMachine,
 ): Promise<SocialWaitingItem[] | undefined> {
   const client = socialClient(machine.id);
-  const [requests, humans] = await Promise.all([
+  const [requests, humans, feedback] = await Promise.all([
     client.accountRequests.list().then(
       (result) => result.items,
       () => undefined,
@@ -81,6 +85,8 @@ export async function readSocialWaiting(
       (result) => result.items,
       () => undefined,
     ),
+    // A Host without this read has no feedback to announce.
+    client.request<UnreadPreviewFeedback[]>("previewLinks.unread", {}).catch(() => []),
   ]);
   if (!requests && !humans) return undefined;
   const accounts = await readAccounts(machine.id, client, !!humans?.length);
@@ -88,12 +94,13 @@ export async function readSocialWaiting(
   const now = Date.now();
   // Projects only name the paths of items. With no list item and no sign-in due, nothing needs them.
   const signInDue = accounts.some((account) => accountNeedsSignIn(account, now));
-  if (!requests?.length && !humans?.length && !signInDue) return [];
+  if (!requests?.length && !humans?.length && !feedback.length && !signInDue) return [];
   const projects = await machineProjects(machine).catch(() => undefined);
   if (!projects) return;
   return buildSocialWaiting({
     requests: requests ?? [],
     humans: humans ?? [],
+    feedback,
     accounts,
     pathOfProject: new Map(
       projects.map((project) => [project.id, hostProjectCwd(machine, project)]),

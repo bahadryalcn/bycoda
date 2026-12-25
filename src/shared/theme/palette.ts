@@ -644,3 +644,9 @@ export const themePalette = {
   hex116329: "#116329",
   hex6e7781: "#6e7781",
 } as const;
+
+/** Paint for alpha masks (`destination-out`): only its opacity counts, never its color. */
+export const maskInk = (alpha: number | string = 1): string => `rgb(0 0 0 / ${alpha})`;
+
+/** The content color without the theme's hue: it keeps only the token's lightness. */
+export const neutralContentInk = "hsl(0 0% var(--content-lightness))";

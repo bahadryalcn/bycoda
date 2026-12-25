@@ -53,6 +53,8 @@ export type MobilePairingStore = {
     options?: { readAllFiles?: boolean },
   ) => { id: string; token: string } | Promise<{ id: string; token: string }>;
   transaction?<T>(action: () => T | Promise<T>): T | Promise<T>;
+  /** A redemption completed and its device is stored. */
+  onPaired?: () => void;
 };
 
 type Pairing = {
@@ -129,8 +131,11 @@ export class MobilePairing {
     if (this.closed) throw new MobilePairingError(INVALID_TICKET);
     const name = deviceName(input.name, "My phone");
     this.creationRate(issuerHash);
+    const kind = input.kind === "desktop" ? "desktop" : "phone";
+    // One pending code per kind: a connect link must not kill the phone QR on screen.
     for (const entry of this.pairings.values()) {
-      if (entry.issuerHash === issuerHash && entry.state === "pending") this.cancelEntry(entry);
+      if (entry.issuerHash === issuerHash && entry.kind === kind && entry.state === "pending")
+        this.cancelEntry(entry);
     }
     for (const entry of this.pairings.values()) {
       if (this.pairings.size < MAX_PAIRINGS) break;
@@ -160,7 +165,7 @@ export class MobilePairing {
       expiresAt,
       state: "pending",
       suggestedName: name,
-      kind: input.kind === "desktop" ? "desktop" : "phone",
+      kind,
       ...(input.readAllFiles !== undefined ? { readAllFiles: input.readAllFiles } : {}),
       expiryTimer,
     };
@@ -216,7 +221,7 @@ export class MobilePairing {
         : await this.claim(captured, viaTunnel);
     });
     this.redemptionTail = result.then(
-      () => {},
+      () => this.store.onPaired?.(),
       () => {},
     );
     return result;

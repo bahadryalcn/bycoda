@@ -148,11 +148,13 @@ export function mcpAppRefFromResult(detail: string | undefined): InlineVisualRef
 
 /** Visual-facing theme variables and the app token each one reads. */
 export const INLINE_VISUAL_THEME_TOKENS = {
-  "--background": "--ui-chat-canvas",
+  // The ground the chat pane paints, so a visual has no edge against the conversation.
+  "--background": "--ui-chat-pane-canvas",
   "--foreground": "--color-content",
   "--muted": "--ui-fill-muted",
   "--muted-foreground": "--ui-text-muted",
-  "--card": "--ui-surface-raised",
+  // The same quiet tint as the transcript's own tables and code, not the raised gray slab.
+  "--card": "--transcript-card-fill",
   "--card-foreground": "--color-content",
   "--popover": "--ui-surface-floating",
   "--popover-foreground": "--color-content",
@@ -200,18 +202,61 @@ const FALLBACK_SHARED: InlineVisualTheme = {
 const safeThemeValue = (value: string | undefined) =>
   value && value.length <= 400 && !/[<>{};\\]/.test(value) ? value.trim() : undefined;
 
+const THEME_NAMES = Object.keys(INLINE_VISUAL_THEME_TOKENS) as (keyof InlineVisualTheme)[];
+
+/** One theme value as the page receives it: the viewer's, or the app default without one. */
+export function inlineVisualThemeValue(
+  name: keyof InlineVisualTheme,
+  dark: boolean,
+  theme: InlineVisualTheme = {},
+): string | undefined {
+  return (
+    safeThemeValue(theme[name]) ??
+    FALLBACK_SHARED[name] ??
+    FALLBACK_THEME[dark ? "dark" : "light"][name]
+  );
+}
+
+/** The mode and palette a visual is shown with. */
+export type InlineVisualScheme = { dark: boolean; theme: InlineVisualTheme };
+
+/** The palette a desktop reports for its open window; an unreadable one counts as no answer. */
+export function inlineVisualScheme(value: unknown): InlineVisualScheme | undefined {
+  if (!value || typeof value !== "object") return;
+  const { dark, theme } = value as Record<string, unknown>;
+  if (typeof dark !== "boolean" || !theme || typeof theme !== "object") return;
+  const colors: InlineVisualTheme = {};
+  for (const name of THEME_NAMES) {
+    const color = (theme as Record<string, unknown>)[name];
+    if (typeof color === "string") colors[name] = color;
+  }
+  return safeThemeValue(colors["--background"]) ? { dark, theme: colors } : undefined;
+}
+
 /** Base sheet: theme variables plus defaults the visual may override. */
 export function inlineVisualBaseCss(dark: boolean, theme: InlineVisualTheme = {}): string {
-  const fallback = {
-    ...FALLBACK_SHARED,
-    ...FALLBACK_THEME[dark ? "dark" : "light"],
-  };
-  const value = (name: keyof InlineVisualTheme) => safeThemeValue(theme[name]) ?? fallback[name];
-  const variables = (Object.keys(INLINE_VISUAL_THEME_TOKENS) as (keyof InlineVisualTheme)[])
-    .map((name) => `${name}:${value(name)}`)
-    .join(";");
+  const value = (name: keyof InlineVisualTheme) => inlineVisualThemeValue(name, dark, theme);
+  const variables = THEME_NAMES.map((name) => `${name}:${value(name)}`).join(";");
   // Body defaults use resolved values; the variables above stay available to the page.
-  return `:root{${variables};color-scheme:${dark ? "dark" : "light"}}html{padding:0.5rem}html,body{margin:0}body{background:${value("--background")};color:${value("--foreground")};font-family:${value("--font-sans")};font-size:0.8125rem;line-height:1.5}`;
+  // Browsers give controls their own font, so without the last rule a button falls back to Arial.
+  return `:root{${variables};color-scheme:${dark ? "dark" : "light"}}html{padding:0.5rem}html,body{margin:0}body{background:${value("--background")};color:${value("--foreground")};font-family:${value("--font-sans")};font-size:0.875rem;line-height:1.5}:where(button,input,select,textarea){font:inherit}`;
+}
+
+const FRAME_SIZED = [
+  /\d(?:[dsl]?v(?:h|b|min|max))\b/i,
+  /(?:^|[\s,}>;])(?:html|body)\b[^{}<>]*\{[^{}]*\bheight\s*:\s*100%/i,
+  /<(?:html|body)\b[^>]*\bheight\s*:\s*100%/i,
+  /\binnerHeight\b|\bdocumentElement\.clientHeight\b/,
+];
+
+/**
+ * True when the page takes its height from the frame (viewport units, a full-height body, a canvas
+ * sized to the window). A frame that followed such a page would grow it again on every step.
+ */
+export function inlineVisualFillsFrame(html: string): boolean {
+  // Encoded image data can spell anything, so it never counts as page code.
+  const code = html.replace(/data:[^"')\s]+/g, "");
+  return FRAME_SIZED.some((pattern) => pattern.test(code));
 }
 
 /** A stricter policy than file previews: self-contained content cannot contact a host. */

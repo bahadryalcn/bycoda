@@ -1967,7 +1967,7 @@ test("the eight sections render and switch by click and keyboard", async ({ page
     /^Gelen kutusu(\d+)?$/,
     "Analiz",
     "Hedef kitle",
-    "Google AI",
+    "Studio",
     "Canlı yayın",
     /^Hesaplar ve Ayarlar(\d+)?$/,
   ]);
@@ -2077,6 +2077,98 @@ test("a new post states why it cannot be saved or published yet", async ({ page 
   await editor.getByRole("button", { name: "Kapat" }).click();
   await expect(editor).toBeHidden();
   expect(await requests(page, "campaigns.create")).toEqual([]);
+});
+
+/** The filled publishing fixture in English, on a Wednesday so the week holds past and later days. */
+async function openPublishing(page: Page) {
+  // The whole week fits: a page that scrolls during a drag puts another post under the pointer.
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.clock.setFixedTime(new Date(2026, 11, 23, 10, 30));
+  await page.addInitScript(() => localStorage.setItem("bycoda.language", "en"));
+  await page.goto("/tests/browser/social/social.html?publishing");
+  await page.getByRole("tab", { name: "Content", exact: true }).click();
+  const day = (index: number) => page.locator(".content-day").nth(index);
+  const post = (index: number) =>
+    day(index).locator(".content-chip-host").filter({ hasText: "Friday tip" });
+  await expect(post(4)).toBeVisible();
+  // The plan and the offline notice arrive after the posts and move them down.
+  await expect(page.locator(".content-chip-host").filter({ hasText: "Paused" })).toBeVisible();
+  await expect(page.getByText(/go out only while this computer is on/)).toBeVisible();
+  return { day, post };
+}
+
+test("dragging a queued post to another day moves it and keeps its time", async ({ page }) => {
+  const { day, post } = await openPublishing(page);
+  await post(4).dragTo(day(6));
+  await expect(post(6)).toBeVisible();
+  await expect(post(4)).toHaveCount(0);
+  await expect(page.getByText(/^Moved to/)).toBeVisible();
+  expect(await requests(page, "campaigns.reschedule")).toEqual([
+    expect.objectContaining({
+      campaignId: "post-single",
+      scheduledAt: new Date(2026, 11, 27, 9, 0).getTime(),
+    }),
+  ]);
+});
+
+test("the same move works from the post's menu with the keyboard only", async ({ page }) => {
+  const { post } = await openPublishing(page);
+  await post(4).locator(".content-entry").focus();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: /^Actions for Friday tip/ })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menuitem", { name: "Change time" })).toBeVisible();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  const time = page.getByRole("button", { name: "Publish time" });
+  await expect(time).toBeFocused();
+  await page.keyboard.press("Enter");
+  const typed = page.getByRole("textbox", { name: "Date and time" });
+  await typed.focus();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("12/27/2026 09:00");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Apply" }).press("Enter");
+  await page
+    .getByRole("dialog", { name: "Change time" })
+    .getByRole("button", { name: "Change time" })
+    .press("Enter");
+  await expect(post(6)).toBeVisible();
+  await expect(post(4)).toHaveCount(0);
+  expect(await requests(page, "campaigns.reschedule")).toEqual([
+    expect.objectContaining({
+      campaignId: "post-single",
+      scheduledAt: new Date(2026, 11, 27, 9, 0).getTime(),
+    }),
+  ]);
+});
+
+test("a channel's own text stays when the shared text changes later", async ({ page }) => {
+  await openPublishing(page);
+  await page.getByRole("button", { name: "New post", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "New post" });
+  await editor.getByRole("checkbox", { name: "Demo Labs", exact: true }).check();
+  await editor.getByRole("checkbox", { name: "Demo Labs Kundenbetreuung" }).check();
+  const text = editor.getByRole("textbox", { name: "Post", exact: true });
+  await text.fill("Shared text");
+  await editor.getByRole("tab", { name: /^Demo Labs$/ }).click();
+  await editor.getByRole("button", { name: "Edit for this channel" }).click();
+  await text.fill("Only for X");
+  await editor.getByRole("tab", { name: "All channels" }).click();
+  await expect(text).toHaveValue("Shared text");
+  await text.fill("Shared text, second version");
+  await editor.getByRole("tab", { name: /^Demo Labs Own text$/ }).click();
+  await expect(text).toHaveValue("Only for X");
+  await editor.getByRole("button", { name: "Save draft" }).click();
+  await expect(editor).toBeHidden();
+  expect(await requests(page, "campaigns.create")).toEqual([
+    expect.objectContaining({
+      variants: [
+        expect.objectContaining({ accountId: "p-x", text: "Only for X" }),
+        expect.objectContaining({ accountId: "p-facebook", text: "Shared text, second version" }),
+      ],
+    }),
+  ]);
 });
 
 test("a new audience list is created by name and selected in the sidebar", async ({ page }) => {

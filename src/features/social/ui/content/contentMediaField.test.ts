@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,20 +19,27 @@ const uploadVideo = vi.fn();
 const mediaClaim = vi.fn(async (..._args: unknown[]) => ({ revision: 2 }));
 const mediaInspect = vi.fn(async (..._args: unknown[]) => ({ managed: true, revision: 2 }));
 const onChange = vi.fn();
+/** What the open post holds by the time a change is applied; an upload can finish much later. */
+let current: ContentMedia[] = [];
 
 const client = { upload, uploadVideo, mediaClaim, mediaInspect } as unknown as SocialClient;
 
 function render(patch: Partial<ContentMediaFieldProps> = {}) {
+  current = patch.media ?? [];
   act(() =>
     root.render(
-      createElement(ContentMediaField, {
-        client,
-        editor: new SocialMediaEditor(client),
-        media: [],
-        disabled: false,
-        onChange,
-        ...patch,
-      }),
+      createElement(
+        QueryClientProvider,
+        { client: new QueryClient() },
+        createElement(ContentMediaField, {
+          client,
+          editor: new SocialMediaEditor(client),
+          media: [],
+          disabled: false,
+          onChange: (change) => onChange(change(current)),
+          ...patch,
+        }),
+      ),
     ),
   );
 }
@@ -96,7 +104,7 @@ describe("Instagram public media", () => {
   }
 
   it("attaches a public HTTPS asset with no local upload", () => {
-    render({ instagramMedia: "public-only" });
+    render({ publicMedia: "public-only" });
     expect(fileInput()).toBeNull();
     attach("https://cdn.example.com/cover.jpg");
     expect(onChange).toHaveBeenCalledWith([
@@ -109,7 +117,7 @@ describe("Instagram public media", () => {
   });
 
   it("rejects an address with credentials without losing the typed value", () => {
-    render({ instagramMedia: "public-only" });
+    render({ publicMedia: "public-only" });
     attach("https://user:pass@cdn.example.com/cover.jpg");
     expect(text()).toContain("Enter a public HTTPS media URL without credentials.");
     expect(element.querySelector<HTMLInputElement>('input[type="url"]')?.value).toContain(
@@ -143,6 +151,21 @@ describe("attaching files", () => {
     expect(next.map((item) => item.localId)).toEqual(["old", "u1"]);
     expect(next[1]).toMatchObject({ name: "a.png", media: { kind: "image", uploadId: "u1" } });
     expect(probeVideo).not.toHaveBeenCalled();
+  });
+
+  it("keeps media that reached the post while the upload was running", async () => {
+    let finish!: (value: { uploadId: string }) => void;
+    upload.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    render({ media: [saved("old")] });
+    choose(png());
+    await flush();
+    current = [saved("meanwhile")];
+    finish({ uploadId: "u1" });
+    await flush();
+    expect((onChange.mock.calls[0]![0] as ContentMedia[]).map((item) => item.localId)).toEqual([
+      "meanwhile",
+      "u1",
+    ]);
   });
 
   it("attaches several images in the order they were chosen, in one change", async () => {

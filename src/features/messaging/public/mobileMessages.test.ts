@@ -135,6 +135,59 @@ it("sends a new email via messaging_send_mail and preserves sanitized emailConte
   });
 });
 
+it("lists the account's owner actions and keeps the list when they are unknown", async () => {
+  const actions = { markRead: true, archive: false, undoArchive: false };
+  const list = parseMessageOperation({ action: "message-list", ...target });
+  const thread = { id: "C1", accountId: "a", provider: "slack", unread: true };
+  invoke.mockResolvedValueOnce([thread]).mockResolvedValueOnce(actions);
+  expect(await runMobileMessage(list, "id", invoke)).toMatchObject({
+    actions,
+    threads: [{ id: "C1", unread: true }],
+  });
+  // Listing asks what is possible and changes nothing.
+  expect(invoke.mock.calls.map(([command]) => command)).toEqual([
+    "messaging_list_accounts",
+    "messaging_list_threads",
+    "messaging_account_actions",
+  ]);
+  invoke
+    .mockResolvedValueOnce([{ ...account, connected: true }])
+    .mockResolvedValueOnce([thread])
+    .mockRejectedValueOnce(new Error("Unknown command"));
+  const plain = await runMobileMessage(list, "id", invoke);
+  expect(plain).toMatchObject({ threads: [{ id: "C1" }] });
+  expect(plain).not.toHaveProperty("actions");
+});
+
+it("changes only the conversations the owner named, up to the message they saw", async () => {
+  const threads = [{ threadId: "C1", through: 5 }];
+  const scope = { accountId: "a", accountRevision: 2 };
+  invoke.mockResolvedValueOnce(["C1"]);
+  const read = parseMessageOperation({
+    action: "message-mark-read",
+    ...scope,
+    threads: [{ ...threads[0], extra: "drop" }],
+  });
+  expect(await runMobileMessage(read, "id", invoke)).toEqual({ threadIds: ["C1"] });
+  expect(invoke).toHaveBeenLastCalledWith("messaging_mark_read", { ...scope, threads });
+
+  invoke
+    .mockResolvedValueOnce([{ ...account, connected: true }])
+    .mockResolvedValueOnce({ threadIds: ["C1"], undo: "u" });
+  const archive = parseMessageOperation({ action: "message-archive", ...scope, threads });
+  expect(await runMobileMessage(archive, "id", invoke)).toEqual({ threadIds: ["C1"], undo: "u" });
+
+  invoke.mockResolvedValueOnce([{ ...account, connected: true }]).mockResolvedValueOnce(null);
+  const undo = parseMessageOperation({ action: "message-unarchive", ...scope, undo: "u" });
+  await runMobileMessage(undo, "id", invoke);
+  expect(invoke).toHaveBeenLastCalledWith("messaging_unarchive_threads", { ...scope, undo: "u" });
+
+  for (const invalid of [[], [{ threadId: "C1" }], [{ threadId: "C1", through: 0 }], [null]])
+    expect(() =>
+      parseMessageOperation({ action: "message-archive", ...scope, threads: invalid }),
+    ).toThrow(/selection/);
+});
+
 it("routes read-only managed message operations for discord/teams without exposing them to mobile", async () => {
   invoke.mockReset().mockResolvedValueOnce([
     { ...account, connected: true },

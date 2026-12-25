@@ -61,7 +61,8 @@
   flex: 0 0 auto;
   align-items: center;
 }
-.icon svg {
+/* A provider mark keeps its own role size; every other glyph follows the badge text. */
+.icon svg:not([data-provider-mark] *) {
   inline-size: 1em;
   block-size: 1em;
 }

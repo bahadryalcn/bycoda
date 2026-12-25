@@ -238,9 +238,6 @@
   min-inline-size: 0;
   gap: 12px;
 }
-.onboarding-agent-identity > svg {
-  flex: none;
-}
 .onboarding-agent-identity > div {
   flex: 1;
   min-inline-size: 0;

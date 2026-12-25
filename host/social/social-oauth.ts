@@ -5,7 +5,6 @@ import type {
   SocialPlatform,
 } from "../../src/features/social/model/social";
 import { platformRequirements } from "../../src/integrations/social/capabilities";
-import { SocialHttp } from "../../src/integrations/social/adapter";
 import {
   SOCIAL_PLATFORMS,
   SOCIAL_API_ACCOUNT_TYPES,
@@ -15,6 +14,7 @@ import {
 import type { SocialCredential } from "./social-credentials";
 import type { SocialPrincipal, SocialService } from "./social";
 import { OAUTH_PLATFORMS, enabledOAuthPlatform } from "./oauth/registry";
+import { hostSocialHttp, refreshBlueskySession } from "./token-connections/bluesky";
 import type {
   OAuthCandidate,
   OAuthRuntime,
@@ -91,11 +91,18 @@ export class SocialOAuth {
       config: this.configs[platform],
       fetcher: this.fetcher,
       now: this.now,
-      http: new SocialHttp(this.fetcher, this.now),
+      http: hostSocialHttp(this.fetcher, this.now),
     };
   }
 
   async refresh(account: SocialAccount, credential: SocialCredential): Promise<SocialCredential> {
+    if (account.platform === "bluesky")
+      return await refreshBlueskySession(
+        hostSocialHttp(this.fetcher, this.now),
+        account,
+        credential,
+        this.now(),
+      );
     const definition = enabledOAuthPlatform(account.platform);
     if (!definition?.refresh) throw new Error("This connection requires owner reconnection.");
     return await definition.refresh(this.runtime(account.platform), account, credential);

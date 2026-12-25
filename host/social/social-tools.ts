@@ -212,6 +212,7 @@ export const SOCIAL_TOOL_SCHEMAS: Record<SocialTool, Record<string, unknown>> = 
               ),
             },
             link: string(),
+            firstComment: string(),
             scheduledAt: { type: "number" },
             factIds: strings(),
             // X publishing options used by the same reviewed campaign workflow as desktop.
@@ -356,6 +357,15 @@ export const SOCIAL_TOOL_SCHEMAS: Record<SocialTool, Record<string, unknown>> = 
                 flairId: string(),
               },
               [],
+            ),
+            // One image or MP4 video per Pin. The post text is the description.
+            pinterest: object(
+              {
+                boardId: string(),
+                boardName: { type: "string", maxLength: 200 },
+                title: { type: "string", maxLength: 100 },
+              },
+              ["boardId"],
             ),
             // Facebook Page publishing metadata. Host time controls dispatch; this time belongs to Meta.
             facebook: {
@@ -688,6 +698,7 @@ export const SOCIAL_TOOL_SCHEMAS: Record<SocialTool, Record<string, unknown>> = 
   "x.lists": object({ accountId: string(), listId: string(), cursor: string() }, ["accountId"]),
   // TikTok account operations.
   "tiktok.profile.read": object({ accountId: string() }, ["accountId"]),
+  "pinterest.boards.list": object({ accountId: string() }, ["accountId"]),
   "tiktok.analytics.read": object({ accountId: string() }, ["accountId"]),
   "tiktok.earnings.read": object({ accountId: string() }, ["accountId"]),
   "tiktok.audience.list": object(
@@ -766,6 +777,46 @@ export const SOCIAL_TOOL_SCHEMAS: Record<SocialTool, Record<string, unknown>> = 
     ["accountId", "operation", "details"],
   ),
   "facebook.management.execute": object({ accountId: string(), id: string() }, ["accountId", "id"]),
+  // Publishing kit
+  "slots.list": object({ accountIds: strings() }, []),
+  "slots.next": object(
+    {
+      accountIds: { ...strings(), minItems: 1, maxItems: 30 },
+      after: { type: "number" },
+      count: { type: "integer", minimum: 1, maximum: 20 },
+    },
+    ["accountIds"],
+  ),
+  "sets.list": object({ projectId: string() }, []),
+  "signatures.list": object({ projectId: string() }, []),
+  "library.list": object(
+    {
+      projectId: string(),
+      kind: { enum: ["image", "video", "document", "audio"] },
+      query: string(),
+      cursor: string(),
+      limit: { type: "integer", minimum: 1, maximum: 100 },
+    },
+    [],
+  ),
+  "feeds.list": object({ projectId: string() }, []),
+  "metrics.history": object(
+    {
+      projectId: string(),
+      accountId: string(),
+      jobId: string(),
+      from: { type: "number" },
+      to: { type: "number" },
+    },
+    ["from", "to"],
+  ),
+  "metrics.bestTimes": object({ accountId: string() }, ["accountId"]),
+  "calendar.window": object(
+    { projectId: string(), from: { type: "number" }, to: { type: "number" } },
+    ["from", "to"],
+  ),
+  "clips.list": object({ projectId: string() }, []),
+  "clips.get": byId(),
 };
 function pageLimit() {
   return { type: "integer", minimum: 1, maximum: 200 };
@@ -796,6 +847,7 @@ export const SOCIAL_READ_TOOLS: readonly SocialTool[] = [
   "snapchat.earnings.get",
   "snapchat.monetization.get",
   "policy.get",
+  "pinterest.boards.list",
   "accounts.list",
   "capabilities.get",
   "campaigns.preview",
@@ -855,6 +907,18 @@ export const SOCIAL_READ_TOOLS: readonly SocialTool[] = [
   "facebook.posts.list",
   "facebook.live.list",
   "facebook.live.comments",
+  // Publishing kit
+  "slots.list",
+  "slots.next",
+  "sets.list",
+  "signatures.list",
+  "library.list",
+  "feeds.list",
+  "metrics.history",
+  "metrics.bestTimes",
+  "calendar.window",
+  "clips.list",
+  "clips.get",
 ];
 const socialReads = new Set<string>(SOCIAL_READ_TOOLS);
 const SOCIAL_REQUEST_ID_PATTERN = "^[A-Za-z0-9._:-]+$";
@@ -933,6 +997,8 @@ const TOOL_NOTES: Partial<Record<SocialTool, string>> = {
   "snapchat.chat.draft":
     " Draft a text message to an exact existing Snapchat friend. Use a member browser account. Sending uses messages.send and checks the friend's identity, suppression and account autonomy.",
   // LinkedIn.
+  "pinterest.boards.list":
+    " Reads the boards of a Pinterest account. Every Pin needs one: pass its ID as pinterest.boardId in campaigns.create, and choose the board with the owner when it is not clear.",
   "linkedin.management.prepare":
     " Returns the exact change and a review ID. Ask the owner to load that ID in the LinkedIn account and confirm. This tool submits no provider change.",
   "linkedin.analytics":
@@ -958,6 +1024,26 @@ const TOOL_NOTES: Partial<Record<SocialTool, string>> = {
     " Applies an existing Facebook request by ID. Post edits and reversible comment moderation run under the account's autonomous policy or after the owner selects Approve for chat. A submitted or review result must be checked before another send.",
   "accounts.request":
     " Use when this project's social work needs a platform account the project does not have (check accounts.list first). It only asks the owner to create or sign in an account; it creates nothing on any platform, and the owner approves it in Social Command. Never retry a pending request.",
+  // Publishing kit
+  "slots.list":
+    " Reads the weekly posting times of each account in its own time zone. Days are ISO weekdays, Monday is 1.",
+  "slots.next":
+    " Finds free posting times, in Unix milliseconds, for scheduledAt in campaigns.create. shared is false when the accounts have no common time and the first account's time is used. It reserves nothing.",
+  "sets.list":
+    " Reads saved choices of accounts with their post options. Use one when the owner names a set.",
+  "signatures.list":
+    " Reads saved endings for posts. Add the text of a signature with autoAdd to new posts of its project unless the owner declines.",
+  "library.list":
+    " Reads the media library, newest first. Pass an item's media unchanged in campaigns.create.",
+  "feeds.list": " Reads the RSS and Atom feeds that create drafts. A feed never publishes.",
+  "metrics.history":
+    " Reads stored metric samples of published posts between two Unix millisecond times. Missing metrics are absent, not zero.",
+  "metrics.bestTimes":
+    " Reads the weekdays and hours when this account's posts did better than its average. When enough is false there are too few measured posts to say.",
+  "calendar.window":
+    " Reads saved drafts and planned program posts between two Unix millisecond times. Queued and published posts come from jobs.status.",
+  "clips.list": " Reads the clip jobs that cut short clips from longer videos.",
+  "clips.get": " Reads the progress and results of one clip job.",
 };
 export function socialToolCatalog() {
   return SOCIAL_TOOLS.map((action) => {

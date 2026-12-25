@@ -47,6 +47,11 @@ export const SOCIAL_READ_ACTIONS = [
   "browser.settings.get",
   "browser.recipeSuggestions.list",
   "accounts.requests.list",
+  // X.
+  "x.handoff",
+  "x.insights",
+  "x.spaces",
+  "x.lists",
   // Instagram
   "instagram.insights",
   "instagram.mentions",
@@ -70,6 +75,7 @@ export const SOCIAL_READ_ACTIONS = [
   "snapchat.earnings.get",
   "snapchat.monetization.get",
   "snapchat.review.list",
+  "pinterest.boards.list",
   // Facebook Page reads
   "facebook.page.read",
   "facebook.mentions.list",
@@ -83,6 +89,23 @@ export const SOCIAL_READ_ACTIONS = [
   "telegram.posts.published",
   "instagram.comments.requests.list",
   "instagram.management.list",
+  // Publishing kit
+  "slots.list",
+  "slots.next",
+  "sets.list",
+  "signatures.list",
+  "library.list",
+  "feeds.list",
+  "feeds.preview",
+  "metrics.history",
+  "metrics.bestTimes",
+  "boosts.list",
+  "calendar.window",
+  "previewLinks.list",
+  "previewLinks.feedback",
+  "previewLinks.unread",
+  "clips.list",
+  "clips.get",
 ] as const;
 export type SocialReadAction = (typeof SOCIAL_READ_ACTIONS)[number];
 

@@ -129,7 +129,7 @@ export function DefaultChoiceGroup({
             options={options.map((id) => ({
               value: id,
               label: HARNESS_TITLE[id],
-              icon: <HarnessIcon harness={id} className="icon-sm" />,
+              icon: <HarnessIcon harness={id} />,
             }))}
             onChange={(value) =>
               onDraftChange(withDefaultProvider(draft, targets, value as HarnessId))

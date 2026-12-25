@@ -84,6 +84,8 @@ export function createMobileRuntime(
         options,
       ),
     transaction: async (action) => await dependencies.engine.store.transaction(action),
+    // A first paired phone puts phone access in use; open the Tailscale route right away.
+    onPaired: () => void mobileTailnet.refresh().catch(() => {}),
   });
   const mobileIngressSecret = `${randomUUID()}${randomUUID()}`;
   // One gate and one replay cache for every device-credential entry point of this Host.
@@ -123,6 +125,17 @@ export function createMobileRuntime(
     undefined,
     tlsOptions,
     "tailscale",
+    // Phone access in use opens this listener without a separate choice (a saved off wins).
+    // Host fixtures under Vitest must not bind real network interfaces.
+    process.env.VITEST
+      ? undefined
+      : () =>
+          mobileLan.usedByPhones(
+            async () =>
+              !!(await dependencies.engine.store.db
+                .prepare("SELECT id FROM devices WHERE kind='phone' AND management<>2 LIMIT 1")
+                .get()),
+          ),
   );
   // Desktop-to-desktop TLS on private addresses, terminated here and relayed to the tunnel
   // ingress, so credentials, device proof and the phone policy match a public tunnel.
@@ -160,8 +173,8 @@ export function createMobileRuntime(
       },
     );
   const proofRoutes = createMobileRoutes({
-    lan: () => mobileLan.status(),
-    tailnet: () => mobileTailnet.status(),
+    lan: () => mobileLan.status({ includeNetworkHint: false }),
+    tailnet: () => mobileTailnet.status({ includeNetworkHint: false }),
   });
   async function mcpBridgeMetadata(scope: "conversation" | "runtime-logs" | "social") {
     const address = dependencies.server.address();

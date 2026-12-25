@@ -1,4 +1,3 @@
-import { surfaceAttributes } from "../../../../../shared/ui/Surface";
 import { t } from "../../../../../shared/i18n";
 import { FieldGroup } from "../../../../../shared/ui/FieldGroup";
 import { TextField } from "../../../../../shared/ui/TextField";
@@ -9,12 +8,7 @@ import { REDDIT_TITLE_LIMIT } from "../../../../../integrations/social/adapters/
 export function RedditFields({ account, value, disabled, onChange }: PlatformFieldProps) {
   const options = value.reddit ?? { subreddit: "", flair: "" };
   return (
-    <FieldGroup
-      legend={t("Reddit")}
-      hideLegend
-      {...surfaceAttributes({ frame: "pane", edge: "block-start" }, "content-platform")}
-      disabled={disabled}
-    >
+    <FieldGroup legend={t("Reddit")} hideLegend disabled={disabled}>
       <TextField
         label={t("Title")}
         required

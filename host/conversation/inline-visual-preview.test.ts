@@ -2,7 +2,11 @@ import { expect, it, vi } from "vitest";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { HostDomainRefusalError } from "../domains/context";
+import type { BrowserLoader } from "../browser/shared-browser";
 import { previewInlineVisual } from "./inline-visual-preview";
+
+/** The real module; the Host types only the part of it that the shared browser uses. */
+const playwright = (() => import("@playwright/test")) as unknown as BrowserLoader;
 
 it("returns a real screenshot while keeping script interaction inside an opaque offline sandbox", async () => {
   const html = `<h1 id="title">Loading</h1><script>(async()=>{let parentAccess='denied';try{void parent.document.body;parentAccess='EXPOSED'}catch{}let network='denied';try{await fetch('https://example.invalid/probe');network='EXPOSED'}catch{}document.querySelector('#title').textContent=JSON.stringify({script:'ran',parent:parentAccess,network,native:typeof window.__TAURI_INTERNALS__})})();</script><iframe src="https://example.invalid/frame"></iframe>`;
@@ -10,7 +14,7 @@ it("returns a real screenshot while keeping script interaction inside an opaque 
     { title: "Sandbox preview", html, height: 360 },
     { width: 728, dark: true },
     () => true,
-    () => import("@playwright/test"),
+    playwright,
   );
   expect(result.text).toContain('"script":"ran"');
   expect(result.text).toContain('"parent":"denied"');
@@ -47,10 +51,35 @@ it("rechecks revocation before launch and after rendering without publishing an 
       { title: "Denied", html: "<h1>Test</h1>", height: 160 },
       { width: 728, dark: true },
       () => ++checks === 1,
-      () => import("@playwright/test"),
+      playwright,
     ),
   ).rejects.toThrow("revoked");
 });
+
+it("draws with the viewer's palette and names what would read badly in the conversation", async () => {
+  const preview = (html: string) =>
+    previewInlineVisual(
+      { title: "Criteria", html, height: 360 },
+      { width: 728, dark: true, theme: { "--background": "rgb(0, 0, 0)", "--card": "#131415" } },
+      () => true,
+      playwright,
+    );
+  const heavy = await preview(
+    `<style>body{background:#f6f8f7;color:#0f172a}p{font-size:11px}</style><p>Every label on this page is small</p>`,
+  );
+  expect(heavy.issues).toEqual([
+    expect.stringContaining("rgb(246, 248, 247)"),
+    expect.stringMatching(/^100% of the text is smaller than 12px \(smallest 11px\)/),
+  ]);
+  expect(heavy.next).toContain("Fix the issues");
+
+  const calm = await preview(
+    `<style>.card{background:var(--card)}small{font-size:11px}</style><div class="card"><p>Body text at the base size, with enough words to matter</p><small>v2</small></div><button>Save</button><output></output><script>document.querySelector('output').textContent=getComputedStyle(document.querySelector('.card')).backgroundColor+' '+(getComputedStyle(document.querySelector('button')).fontFamily===getComputedStyle(document.body).fontFamily)</script>`,
+  );
+  expect(calm).not.toHaveProperty("issues");
+  expect(calm.text).toContain("rgb(19, 20, 21) true");
+  expect(calm.next).toContain(`height ${calm.contentHeight}`);
+}, 30000);
 
 it("reports unavailable optional runtime without installing or broadening permissions", async () => {
   await expect(
@@ -123,7 +152,7 @@ function fakeBrowserLoader() {
   const frame = {
     parentFrame: () => ({}),
     waitForLoadState: async () => undefined,
-    evaluate: async () => 180,
+    evaluate: async () => ({ height: 180, characters: 0, smallCharacters: 0, smallest: 0 }),
     locator: () => ({ innerText: async () => "ready" }),
   };
   const page = {

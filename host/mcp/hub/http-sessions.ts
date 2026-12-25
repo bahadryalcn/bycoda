@@ -4,6 +4,7 @@ type Send = (
   params: Record<string, unknown>,
   signal: AbortSignal,
   callerSignal?: AbortSignal,
+  onSend?: () => void,
 ) => Promise<Result>;
 
 export type McpHttpConnection = { send: Send; close: () => Promise<void> };
@@ -44,9 +45,9 @@ export class McpHttpSessions {
     clearTimeout(entry.idle);
     entry.active++;
     const leased = entry;
-    const send = async (method: string, params: Record<string, unknown>) => {
+    const send = async (method: string, params: Record<string, unknown>, onSend?: () => void) => {
       try {
-        return await leased.connection.send(method, params, signal, callerSignal);
+        return await leased.connection.send(method, params, signal, callerSignal, onSend);
       } catch (error) {
         this.retire(key, leased);
         throw error;

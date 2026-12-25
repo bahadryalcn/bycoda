@@ -9,7 +9,10 @@ import {
   LIVE_BACKGROUND_INTENSITY_MIN,
   LIVE_BACKGROUND_KEY,
   loadLiveBackground,
+  LIVE_BACKGROUND_COLOR_KEY,
+  loadLiveBackgroundColor,
   loadLiveBackgroundIntensity,
+  saveLiveBackgroundColor,
   saveLiveBackground,
   saveLiveBackgroundIntensity,
   keepLegacyDefault,
@@ -19,16 +22,16 @@ import {
 afterEach(() => localStorage.clear());
 
 describe("live background preference", () => {
-  it("keeps a fresh install still after onboarding and a restart", () => {
+  it("keeps the default on a fresh install after onboarding and a restart", () => {
     keepLegacyDefault(); // First run of a fresh install: no onboarding or projects yet.
     localStorage.setItem("bycoda.onboarding.v1", "complete");
     localStorage.setItem("bycoda.recentProjects", "[]");
     keepLegacyDefault(); // The next start.
     expect(localStorage.getItem(LIVE_BACKGROUND_KEY)).toBeNull();
-    expect(loadLiveBackground()).toBe("none");
+    expect(loadLiveBackground()).toBe("dot-grid");
   });
 
-  it("keeps the old scene once for an install from before the still default", () => {
+  it("keeps the old scene once for an install from before scenes had a separate default", () => {
     localStorage.setItem("bycoda.onboarding.v1", "complete");
     keepLegacyDefault();
     expect(loadLiveBackground()).toBe("latent-face");
@@ -37,8 +40,8 @@ describe("live background preference", () => {
     expect(loadLiveBackground()).toBe("none");
   });
 
-  it("defaults to no animation and rejects unknown stored values", () => {
-    expect(LIVE_BACKGROUND_DEFAULT).toBe("none");
+  it("defaults to the dot grid and rejects unknown stored values", () => {
+    expect(LIVE_BACKGROUND_DEFAULT).toBe("dot-grid");
     expect(loadLiveBackground()).toBe(LIVE_BACKGROUND_DEFAULT);
     localStorage.setItem(LIVE_BACKGROUND_KEY, "fireworks");
     expect(loadLiveBackground()).toBe(LIVE_BACKGROUND_DEFAULT);
@@ -80,6 +83,13 @@ describe("live background preference", () => {
     "meteor",
     "tide",
     "eclipse",
+    "skyline",
+    "peaks",
+    "pines",
+    "flock",
+    "crosses",
+    "halftone",
+    "facets",
   ] as const)("persists %s and notifies open panes once", (effect) => {
     const listener = vi.fn();
     window.addEventListener(LIVE_BACKGROUND_CHANGE_EVENT, listener);
@@ -126,9 +136,23 @@ describe("live background preference", () => {
   it("does not allow retired or unknown scene IDs to be saved as new selections", () => {
     for (const value of ["scanner", "gradient-ascii", "unknown"]) {
       saveLiveBackground(value as LiveBackground);
-      expect(localStorage.getItem(LIVE_BACKGROUND_KEY)).toBe("none");
-      expect(loadLiveBackground()).toBe("none");
+      expect(localStorage.getItem(LIVE_BACKGROUND_KEY)).toBe(LIVE_BACKGROUND_DEFAULT);
+      expect(loadLiveBackground()).toBe(LIVE_BACKGROUND_DEFAULT);
     }
+  });
+
+  it("saves each scene color, notifies open panes and falls back on unknown values", () => {
+    expect(loadLiveBackgroundColor()).toBe("accent");
+    const listener = vi.fn();
+    window.addEventListener(LIVE_BACKGROUND_CHANGE_EVENT, listener);
+    for (const color of ["neutral", "theme", "accent"] as const) {
+      saveLiveBackgroundColor(color);
+      expect(loadLiveBackgroundColor()).toBe(color);
+    }
+    window.removeEventListener(LIVE_BACKGROUND_CHANGE_EVENT, listener);
+    expect(listener).toHaveBeenCalledTimes(3);
+    localStorage.setItem(LIVE_BACKGROUND_COLOR_KEY, "plaid");
+    expect(loadLiveBackgroundColor()).toBe("accent");
   });
 
   it("clamps intensity and falls back on malformed values", () => {

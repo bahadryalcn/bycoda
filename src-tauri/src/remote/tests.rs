@@ -2233,6 +2233,89 @@ fn reconnecting_a_machine_keeps_its_identity_and_latest_saved_key() {
 }
 
 #[test]
+fn a_third_address_joins_the_two_already_saved() {
+    let mut old = saved("a", "me@home");
+    old.ssh.as_mut().unwrap().alternate = Some("me@tailnet".into());
+    let mut added = saved("fresh-id", "me@office");
+    let kept = merge_known_machine(&mut added, &old, true, false);
+    let ssh = added.ssh.unwrap();
+    assert_eq!(ssh.target, "me@home");
+    assert_eq!(ssh.alternate.as_deref(), Some("me@tailnet"));
+    assert_eq!(kept.addresses, [("me@office".to_string(), None)]);
+}
+
+const PIN: &str = "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+const OTHER_PIN: &str = "sha256/AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+
+fn paired(id: &str, endpoint: &str, pin: Option<&str>) -> StoredMachine {
+    StoredMachine {
+        endpoint: endpoint.into(),
+        ssh: None,
+        tls_ca_pin: pin.map(str::to_owned),
+        ..saved(id, "unused")
+    }
+}
+
+#[test]
+fn ssh_after_link_keeps_the_pin_the_name_and_the_direct_address() {
+    let old = StoredMachine {
+        name: "Studio".into(),
+        ..paired("a", "https://192.168.1.10:3778", Some(PIN))
+    };
+    let mut added = saved("fresh-id", "me@100.64.0.20");
+    let kept = merge_known_machine(&mut added, &old, true, false);
+    assert_eq!(added.id, "a");
+    assert_eq!(added.name, "Studio");
+    assert_eq!(added.tls_ca_pin.as_deref(), Some(PIN));
+    assert_eq!(added.ssh.unwrap().target, "me@100.64.0.20");
+    assert_eq!(kept.endpoint.as_deref(), Some("https://192.168.1.10:3778"));
+}
+
+#[test]
+fn link_after_ssh_keeps_ssh() {
+    let old = saved("a", "me@home");
+    let mut added = paired("a", "https://192.168.1.10:3778", Some(PIN));
+    let kept = merge_paired_host(&mut added, &old, true);
+    assert_eq!(added.ssh, old.ssh);
+    assert_eq!(added.endpoint, "ssh://me@home");
+    assert_eq!(added.tls_ca_pin.as_deref(), Some(PIN));
+    assert_eq!(kept, KeptRoutes::default());
+}
+
+#[test]
+fn a_second_link_keeps_the_first_address_unless_its_certificate_was_replaced() {
+    let old = paired("a", "https://192.168.1.10:3778", Some(PIN));
+    // A public link brings no pin of its own.
+    let mut public = paired("a", "https://box.example", None);
+    let kept = merge_paired_host(&mut public, &old, true);
+    assert_eq!(public.tls_ca_pin.as_deref(), Some(PIN));
+    assert_eq!(kept.endpoint.as_deref(), Some("https://192.168.1.10:3778"));
+    let mut reinstalled = paired("a", "https://100.64.0.20:3778", Some(OTHER_PIN));
+    let kept = merge_paired_host(&mut reinstalled, &old, true);
+    assert_eq!(reinstalled.tls_ca_pin.as_deref(), Some(OTHER_PIN));
+    assert_eq!(kept.endpoint, None);
+    assert!(kept.new_authority);
+}
+
+#[test]
+fn learning_a_pin_does_not_end_the_ssh_route_it_was_learned_over() {
+    let started = saved("a", "me@home");
+    let mut learned = started.clone();
+    learned.tls_ca_pin = Some(PIN.into());
+    assert!(same_request_route(&started, &learned));
+    assert_eq!(ws_fingerprint(&started), ws_fingerprint(&learned));
+    // A replaced pin, or any change of a pinned machine without SSH, is another route.
+    let mut replaced = learned.clone();
+    replaced.tls_ca_pin = Some(OTHER_PIN.into());
+    assert!(!same_request_route(&learned, &replaced));
+    let direct = paired("b", "https://192.168.1.10:3778", None);
+    let mut pinned = direct.clone();
+    pinned.tls_ca_pin = Some(PIN.into());
+    assert!(!same_request_route(&direct, &pinned));
+    assert_ne!(ws_fingerprint(&direct), ws_fingerprint(&pinned));
+}
+
+#[test]
 fn adding_with_an_explicit_alternate_keeps_it() {
     let old = saved("a", "me@home");
     let mut added = saved("fresh-id", "me@home");

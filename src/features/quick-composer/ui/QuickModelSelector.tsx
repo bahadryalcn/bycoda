@@ -162,7 +162,7 @@ export function QuickModelSelector({
       return {
         value: modelRowKey(item),
         title: item.name,
-        icon: <HarnessIcon harness={item.harness} className="icon-sm" />,
+        icon: <HarnessIcon harness={item.harness} />,
         meta: item.provider?.name,
         description:
           reason && (visibleTab === "favorites" || reason !== tabLimitReason) ? reason : undefined,
@@ -222,7 +222,7 @@ export function QuickModelSelector({
                   {id === "favorites" ? (
                     <Star className="icon-md" fill={visibleTab === id ? "currentColor" : "none"} />
                   ) : (
-                    <HarnessIcon harness={id} className="icon-md" />
+                    <HarnessIcon harness={id} />
                   )}
                 </Tab>
               );

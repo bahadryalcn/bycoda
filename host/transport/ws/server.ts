@@ -9,6 +9,7 @@ import {
 } from "../normalized-wire";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { DesktopControlResponseSchema } from "../../../src/shared/model/host-contracts/desktop-control";
+import { POST_AUTOMATION_EVENTS } from "../../../src/shared/model/host-contracts/automations";
 import { legacyWorkResult } from "../../attachments/work-attachments";
 import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
@@ -138,6 +139,8 @@ type Peer = {
   /** Announced in `connection.hello`; absent on a socket that closed before it. */
   clientKind?: "desktop" | "mobile" | "web";
   legacyMobileWork?: boolean;
+  /** A phone whose parser rejects a list holding an automation that runs on a post event. */
+  withoutPostEvents?: boolean;
   socket: WebSocket;
   principal: HostWsPrincipal;
   id: string;
@@ -225,6 +228,15 @@ function retiredSocketFor(
 class ResultTooLarge extends Error {}
 
 /** Classifies by type only, so no error text or request content can reach the log. */
+/** `automations.list` for a phone that cannot read an automation that runs on a post event. */
+function withoutPostEventAutomations(rows: unknown): unknown {
+  if (!Array.isArray(rows)) return rows;
+  const readable = rows.filter((row: { trigger?: { event?: unknown } } | null) =>
+    POST_AUTOMATION_EVENTS.every((event) => row?.trigger?.event !== event),
+  );
+  return readable.length === rows.length ? rows : readable;
+}
+
 function requestOutcome(error: unknown, signal: AbortSignal, closed: boolean): RequestOutcome {
   if (closed) return "disconnected";
   if (signal.reason instanceof RequestExpired) return "deadline";
@@ -462,6 +474,7 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
       peer.clientKind = hello.clientKind;
       peer.mobileClient = hello.clientKind === "mobile";
       peer.legacyMobileWork = peer.mobileClient && !hello.workAttachments;
+      peer.withoutPostEvents = peer.mobileClient && !hello.postEvents;
       if (hello.environmentId !== options.environmentId) {
         failure(
           peer,
@@ -706,6 +719,11 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
             const wire = readNormalizedJsonWire(capture).wire;
             const legacy = legacyWorkResult(wire);
             if (legacy !== wire) capture = normalizeJsonField(legacy, "result");
+          }
+          if (peer.withoutPostEvents && request.method === "automations.list") {
+            const wire = readNormalizedJsonWire(capture).wire;
+            const readable = withoutPostEventAutomations(wire);
+            if (readable !== wire) capture = normalizeJsonField(readable, "result");
           }
           // Installed mobile clients strictly parse the original desktop.control.v1 shape.
           if (peer.mobileClient && request.method === "desktop.request") {

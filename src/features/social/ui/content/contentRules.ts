@@ -1,9 +1,26 @@
 import { t } from "../../../../shared/i18n";
+import { graphemeLength } from "../../../../shared/lib/text/truncate";
 import {
   REDDIT_PROFILE_TARGET,
   REDDIT_TITLE_LIMIT,
 } from "../../../../integrations/social/adapters/reddit-rules";
-import { xPostWeight } from "../../../../integrations/social/publishingFormats";
+import {
+  blueskyContentIssue,
+  BLUESKY_TEXT_LIMIT,
+} from "../../../../integrations/social/adapters/bluesky";
+import {
+  pinterestContentIssue,
+  PINTEREST_DESCRIPTION_LIMIT,
+} from "../../../../integrations/social/adapters/pinterest";
+import {
+  threadsContentIssue,
+  THREADS_TEXT_LIMIT,
+} from "../../../../integrations/social/adapters/threads";
+import {
+  publicMediaAccount,
+  threadsTextLength,
+  xPostWeight,
+} from "../../../../integrations/social/publishingFormats";
 import { xPostExtrasIssue, X_POST_WEIGHT_LIMIT } from "../../../../integrations/social/x-publish";
 import {
   INSTAGRAM_CAROUSEL_MAX,
@@ -14,6 +31,16 @@ import {
 import { browserContentIssue } from "../../../../integrations/social/browserCapabilities";
 import { snapchatContentIssue } from "../../../../integrations/social/snapchat";
 import { facebookScheduleTime } from "../../../../integrations/social/adapters/facebook-schedule";
+import {
+  FIRST_COMMENT_CLOSED,
+  FIRST_COMMENT_LENGTH,
+  FIRST_COMMENT_RECONNECT,
+  FIRST_COMMENT_STORY,
+  FIRST_COMMENT_UNSUPPORTED,
+  FIRST_COMMENT_X_LENGTH,
+  FIRST_COMMENT_X_PRODUCT,
+  firstCommentIssue,
+} from "../../../../integrations/social/first-comment";
 import {
   SOCIAL_PLATFORM_NAMES,
   type CampaignVariant,
@@ -28,7 +55,11 @@ import { DEFAULT_SOCIAL_POLICIES, effectiveSocialPolicy } from "../../model/soci
 import { socialCharacterCount, socialLimit } from "../../model/socialLimits";
 import { capabilityReasonText } from "../common/capabilityText";
 import {
+  accountText,
+  altTextAccount,
+  hasWrittenText,
   mediaOf,
+  repeats,
   scheduledMs,
   withUtm,
   xPostExtras,
@@ -39,6 +70,7 @@ import {
   type MediaProbe,
   type PlatformDraft,
 } from "./contentDraft";
+import { REPEAT_MAX_MINUTES } from "./contentRepeat";
 
 /** Limits carried over from the retired X and Meta composers. The Host validates again. */
 export const X_IMAGE_MAX = 4;
@@ -60,7 +92,7 @@ export type RuleInput = {
   draft: ContentDraft;
   projectId?: string;
   accounts: SocialAccount[];
-  snapshot?: Pick<SocialSnapshot, "capabilities" | "policies">;
+  snapshot?: Pick<SocialSnapshot, "capabilities" | "policies" | "publicMediaUploads">;
   creator?: Partial<Record<string, TikTokCreatorInfo>>;
   now: number;
 };
@@ -87,6 +119,17 @@ function isTelegramChannelBot(account: SocialAccount): boolean {
 /** Platforms whose API adapters enforce a caption limit counted in UTF-16 units, link included. */
 const API_CAPTION_PLATFORMS: ReadonlySet<string> = new Set(["tiktok", "instagram", "linkedin"]);
 
+/** API-only platforms: their own text limit and the check their adapter runs before sending. */
+const API_ONLY_PLATFORMS = {
+  threads: { limit: THREADS_TEXT_LIMIT, issue: threadsContentIssue },
+  bluesky: { limit: BLUESKY_TEXT_LIMIT, issue: blueskyContentIssue },
+  pinterest: { limit: PINTEREST_DESCRIPTION_LIMIT, issue: pinterestContentIssue },
+} as const;
+const apiOnlyPlatform = ({ platform }: Pick<SocialAccount, "platform">) =>
+  platform in API_ONLY_PLATFORMS
+    ? API_ONLY_PLATFORMS[platform as keyof typeof API_ONLY_PLATFORMS]
+    : undefined;
+
 /** Character limit for one variant: the configured limit, tightened by the platform's own rules. */
 export function characterLimit(
   account: SocialAccount,
@@ -112,7 +155,8 @@ export function characterLimit(
   if (isTelegramChannelBot(account))
     return Math.min(configured ?? Infinity, shape.hasMedia ? 1024 : 4096);
   if (account.platform === "x") return Math.min(configured ?? Infinity, X_POST_WEIGHT_LIMIT);
-  return configured;
+  const own = apiOnlyPlatform(account)?.limit;
+  return own === undefined ? configured : Math.min(configured ?? Infinity, own);
 }
 
 /** Platform count: text plus link. Telegram channel bot posts, API Facebook Reels and API TikTok, Instagram and LinkedIn captions count UTF-16 units. */
@@ -120,10 +164,15 @@ export function characterCount(
   account: SocialAccount,
   text: string,
   link?: string,
-  shape: { reel?: boolean } = {},
+  shape: { reel?: boolean; hasMedia?: boolean } = {},
 ): number {
   const content = [text, link].filter(Boolean).join("\n");
   if (account.platform === "x") return xPostWeight(content);
+  if (account.platform === "threads") return threadsTextLength(content);
+  // Without media, Bluesky shows the link as a card, which takes no characters.
+  if (account.platform === "bluesky") return graphemeLength(shape.hasMedia ? content : text);
+  // A Pin has its own link field.
+  if (account.platform === "pinterest") return text.length;
   const utf16 =
     isTelegramChannelBot(account) ||
     (account.platform === "facebook" && account.connection !== "browser" && shape.reel) ||
@@ -177,8 +226,39 @@ function instagramPayload(options: InstagramDraft | undefined, media: ContentMed
   };
 }
 
-function isInstagramStory(account: SocialAccount, draft: ContentDraft): boolean {
+/** The shared attachments with one account's own alternative texts; blank text removes one. */
+function withAltText(options: PlatformDraft | undefined, media: ContentMedia[]): SocialMedia[] {
+  return media.map((item) => {
+    const { alt, ...asset } = item.media;
+    const own = (options?.altText?.[item.localId] ?? alt)?.trim();
+    return own ? { ...asset, alt: own } : asset;
+  });
+}
+
+function pinterestPayload(options: PlatformDraft["pinterest"]): CampaignVariant["pinterest"] {
+  const title = options?.title?.trim();
+  if (!options || (!options.boardId && !title)) return undefined;
+  return {
+    boardId: options.boardId,
+    ...(options.boardName ? { boardName: options.boardName } : {}),
+    ...(title ? { title } : {}),
+  };
+}
+
+export function isInstagramStory(account: SocialAccount, draft: ContentDraft): boolean {
   return usesInstagramApi(account) && draft.platform[account.id]?.instagram?.format === "story";
+}
+
+/**
+ * Accounts whose own text a save drops: next to other accounts a Story is stored without text, so
+ * the editor says it before the post is saved.
+ */
+export function unsavedStoryTexts(draft: ContentDraft, accounts: SocialAccount[]): SocialAccount[] {
+  if (accounts.every((account) => isInstagramStory(account, draft))) return [];
+  return accounts.filter((account) => {
+    const own = draft.overrides[account.id]?.text;
+    return isInstagramStory(account, draft) && !!own?.trim() && own !== draft.text;
+  });
 }
 
 /** A reopened saved post whose variants never stored the video's size or length: unknown, not unreadable. */
@@ -277,6 +357,7 @@ export function reelProblems(options: FacebookDraft | undefined, media: ContentM
 function facebookProblems(
   options: FacebookDraft | undefined,
   draft: ContentDraft,
+  text: string,
   now: number,
 ): string[] {
   const target = options?.target ?? "feed";
@@ -286,7 +367,7 @@ function facebookProblems(
   if (target === "story") {
     if (draft.media.length !== 1 || !attachment || attachment.media.kind === "document")
       problems.push(t("Attach one photo or video for a Facebook Story."));
-    if (draft.text.trim() || draft.link.trim())
+    if (text || draft.link.trim())
       problems.push(t("Facebook Stories accept only the attached photo or video."));
     const probe = attachment?.probe;
     if (
@@ -316,7 +397,7 @@ function facebookProblems(
   if (options?.scheduledPublishAt && (target === "feed" || target === "video")) {
     const scheduled = new Date(options.scheduledPublishAt).getTime();
     const dispatchAt = Math.max(now, scheduledMs(draft) ?? now);
-    if (draft.repeat.enabled)
+    if (repeats(draft))
       problems.push(t("Facebook scheduling is supported for one-off campaigns only."));
     else if (facebookScheduleTime(scheduled, dispatchAt) === undefined)
       problems.push(t("Facebook scheduling requires 10 minutes to 75 days after dispatch."));
@@ -411,12 +492,18 @@ export function redditProblems(options: PlatformDraft["reddit"]): string[] {
   return [];
 }
 
+/** The projects the post belongs to: those of the saved post, else the one it is written in. */
+const postProjects = (input: {
+  projectId?: string;
+  draft?: Pick<ContentDraft, "projectIds">;
+}): string[] => input.draft?.projectIds ?? (input.projectId ? [input.projectId] : []);
+
 /** Whether an account can be chosen for this post, with the plain reason when it cannot. */
 export function accountAvailability(
   account: SocialAccount,
-  input: Pick<RuleInput, "projectId" | "snapshot">,
+  input: Pick<RuleInput, "projectId" | "snapshot"> & { draft?: Pick<ContentDraft, "projectIds"> },
 ): { disabled: boolean; reason?: string } {
-  if (input.projectId && !account.grants[input.projectId]?.includes("draft"))
+  if (postProjects(input).some((id) => !account.grants[id]?.includes("draft")))
     return {
       disabled: true,
       reason: t("No access to this project. Grant it in Accounts & Settings."),
@@ -438,7 +525,15 @@ export function draftProblems(input: RuleInput): Problem[] {
   const problems: Problem[] = [];
   if (!input.projectId) problems.push({ text: t("Choose a project first.") });
   const accounts = selectedAccounts(draft, input.accounts);
-  if (!hasPostContent(draft, accounts))
+  const repeating = repeats(draft);
+  const variants = contentVariants(input);
+  const hasContent = (account: SocialAccount, index: number) =>
+    !!variants[index]!.media.length || accountHasContent(draft, account);
+  // An account whose own text is blank is reported under that account, not as an unwritten post.
+  const blankOverride = (account: SocialAccount, index: number) =>
+    !!draft.overrides[account.id] && !hasContent(account, index);
+  const written = accounts.length ? accounts.every(hasContent) : hasPostContent(draft, accounts);
+  if (!written && !accounts.some(blankOverride))
     problems.push({ text: t("Write the post or attach media.") });
   if (!draft.accountIds.length) problems.push({ text: t("Choose at least one account.") });
   const link = draft.link.trim();
@@ -449,13 +544,20 @@ export function draftProblems(input: RuleInput): Problem[] {
     if (!Number.isFinite(at)) problems.push({ text: t("Pick a valid time.") });
     else if (at! <= now) problems.push({ text: t("Pick a time in the future.") });
   }
-  if (draft.repeat.enabled) {
-    const { minMinutes, maxMinutes, totalPosts } = draft.repeat;
-    if (!(minMinutes >= 1 && maxMinutes >= minMinutes))
+  if (repeating) {
+    const { every, minMinutes, maxMinutes, totalPosts } = draft.repeat;
+    if (every === "custom" && !(minMinutes >= 1 && maxMinutes >= minMinutes))
       problems.push({ text: t("Repeat: the longest interval must be at least the shortest.") });
+    else if (every === "custom" && maxMinutes > REPEAT_MAX_MINUTES)
+      problems.push({ text: t("Repeat: the longest interval can be at most 7 days.") });
     if (!(totalPosts >= 1)) problems.push({ text: t("Repeat: enter how many posts to make.") });
     if (accounts.filter((account) => account.platform === "youtube").length > 1)
       problems.push({ text: t("Choose one YouTube account per repeating program.") });
+    // A program holds one text for all its accounts and no comments, so neither may be dropped.
+    if (accounts.some((account) => draft.overrides[account.id]))
+      problems.push({ text: t("A repeating post uses the shared text on every channel.") });
+    if (draft.firstComment.trim())
+      problems.push({ text: t("A repeating post cannot add a first comment.") });
   }
   // A chosen account that is missing from the snapshot would be dropped from the variants silently.
   for (const id of draft.accountIds) {
@@ -465,94 +567,113 @@ export function draftProblems(input: RuleInput): Problem[] {
         accountId: id,
       });
   }
-  const hasCaptionTarget = accounts.some((account) => !isInstagramStory(account, draft));
-  for (const account of accounts) {
+  for (const [index, account] of accounts.entries()) {
     const name = accountLabel(account);
     const add = (text: string) =>
       problems.push({ text: `${name}: ${text}`, accountId: account.id });
+    // The checks read what this account will publish; the fields may show another account's values.
+    const variant = variants[index]!;
+    const { text: body, link: ownLink } = variant;
+    const media = variantMedia(draft, variant);
     const availability = accountAvailability(account, input);
     if (availability.disabled) add(availability.reason!);
-    else if (input.projectId && !account.grants[input.projectId]?.includes("publish"))
+    else if (postProjects(input).some((id) => !account.grants[id]?.includes("publish")))
       problems.push({
         text: `${name}: ${t("Grant publishing permission for this project in Accounts first.")}`,
         accountId: account.id,
         fix: "accounts",
       });
-    const limit = characterLimit(account, input.snapshot?.policies, {
-      reel: draft.platform[account.id]?.facebook?.target === "reel",
-      hasMedia: draft.media.length > 0,
-      tiktokPhoto: draft.platform[account.id]?.tiktok?.mediaType === "photo",
-    });
+    if (blankOverride(account, index)) add(t("Write the post or attach media."));
+    const commentProblem = firstCommentProblem(account, variant, input.snapshot?.policies);
+    if (commentProblem) add(commentProblem);
     const platform = draft.platform[account.id];
+    const shape = { reel: platform?.facebook?.target === "reel", hasMedia: media.length > 0 };
+    const limit = characterLimit(account, input.snapshot?.policies, {
+      ...shape,
+      tiktokPhoto: platform?.tiktok?.mediaType === "photo",
+    });
     const story = isInstagramStory(account, draft);
-    const count = story
-      ? 0
-      : characterCount(account, draft.text.trim(), withUtm(link, draft.utm), {
-          reel: draft.platform[account.id]?.facebook?.target === "reel",
-        });
+    const count = story ? 0 : characterCount(account, body, ownLink, shape);
     if (limit !== undefined && count > limit)
       add(t("Content for this account can be at most {p0} characters.", { p0: limit }));
     if (usesInstagramApi(account)) {
       if (
-        draft.media.length < 1 ||
-        draft.media.length > INSTAGRAM_CAROUSEL_MAX ||
-        draft.media.some((item) => item.media.kind === "document")
+        media.length < 1 ||
+        media.length > INSTAGRAM_CAROUSEL_MAX ||
+        media.some((item) => item.media.kind === "document")
       )
         add(t("Attach between one and 20 Instagram images or videos."));
-      if (
-        draft.media.some(
-          ({ media }) => !media.url || !isPublicMediaUrl(media.url) || media.uploadId,
-        )
-      )
-        add(t("Instagram API publishing requires public HTTPS media URLs."));
-      if (
-        platform?.instagram?.userTags?.some(
-          (tag) => !draft.media.some((item) => item.localId === tag.localMediaId),
-        )
-      )
+      if (variant.media.some(({ url, uploadId }) => !uploadId && !(url && isPublicMediaUrl(url))))
+        add(t("These accounts need a public HTTPS media address, not an uploaded file."));
+      const instagram = variant.instagram ?? {};
+      if (instagram.userTags?.some((tag) => !variant.media[tag.mediaIndex ?? 0]))
         add(t("Choose an attachment for every Instagram tag."));
-      const payload = instagramPayload(platform?.instagram, draft.media);
-      if (
-        draft.repeat.enabled &&
-        (Object.keys(payload.instagram).length || payload.media.some((item) => item.alt))
-      )
+      if (repeating && (Object.keys(instagram).length || variant.media.some((item) => item.alt)))
         add(t("Instagram Stories, tags, alt text and publishing options require a one-time post."));
-      // A caption belongs to the other selected targets. For Stories alone, ask the owner to clear it.
-      const caption =
-        story && hasCaptionTarget ? "" : [draft.text, link].filter(Boolean).join("\n");
+      // Next to other targets a Story has no caption. For Stories alone, ask the owner to clear it.
+      const caption = [body, ownLink].filter(Boolean).join("\n");
       const issue =
-        instagramStoryAccountIssue(payload.instagram, account.instagramAccountType) ??
-        instagramPublishOptionsIssue(payload.instagram, payload.media, caption);
+        instagramStoryAccountIssue(instagram, account.instagramAccountType) ??
+        instagramPublishOptionsIssue(instagram, variant.media, caption);
       if (issue) add(issue);
     } else {
-      for (const text of mediaProblems(account.platform, draft.media)) add(text);
+      for (const text of mediaProblems(account.platform, media)) add(text);
       if (
         account.platform === "instagram" &&
-        draft.media.some(({ media }) => !media.uploadId || media.url)
+        variant.media.some(({ url, uploadId }) => !uploadId || url)
       )
         add(t("Instagram browser publishing requires files uploaded from this device."));
     }
+    const apiOnly = apiOnlyPlatform(account);
+    const publicUploads = input.snapshot?.publicMediaUploads === true;
+    const unreachable =
+      !publicUploads && publicMediaAccount(account) && variant.media.some((item) => item.uploadId);
+    if (unreachable)
+      add(
+        t(
+          "To publish uploaded files on Instagram or Threads, set {p0} to this Host's public HTTPS address, or attach media from a web address.",
+          { p0: "BYCODA_SOCIAL_PUBLIC_MEDIA_BASE_URL" },
+        ),
+      );
+    if (apiOnly) {
+      // Missing or too long text is already reported above, so it is not checked a second time.
+      const measurable = hasContent(account, index) && !(limit !== undefined && count > limit);
+      const issue = apiOnly.issue(
+        {
+          kind: "publish",
+          payload: {
+            text: measurable ? body : "-",
+            media: variant.media,
+            link: measurable ? ownLink : undefined,
+            pinterest: variant.pinterest,
+          },
+        },
+        // A file without a public address is already reported above.
+        publicUploads || unreachable,
+      );
+      if (issue) add(connectionIssueText(issue));
+      if (account.platform === "pinterest" && repeating) add(t("Turn off repeat for Pins."));
+    }
     if (account.platform === "x") {
-      const x = xPostExtras(platform?.x);
+      const { x } = variant;
       if (x) {
-        const xIssue = xPostExtrasIssue(x, draft.media.length);
+        const xIssue = xPostExtrasIssue(x, media.length);
         if (xIssue) add(xExtrasIssueText(xIssue));
         if (account.connection === "browser") add(t("Open X to publish these options manually."));
         else if (x.quotePostId && account.xApiProduct !== "enterprise")
           add(t("X quote posts require Enterprise API access."));
-        if (draft.repeat.enabled) add(t("Schedule this X format as a single campaign."));
+        if (repeating) add(t("Schedule this X format as a single campaign."));
       }
     }
-    if (draft.media.some((item) => item.media.kind === "document")) {
+    if (media.some((item) => item.media.kind === "document")) {
       if (account.platform !== "linkedin") add(t("PDF documents require a LinkedIn account."));
-      else if (draft.media.length !== 1) add(t("Attach one PDF document by itself."));
-      else if (!draft.media[0]?.media.title?.trim()) add(t("Enter a document title."));
+      else if (media.length !== 1) add(t("Attach one PDF document by itself."));
+      else if (!media[0]?.media.title?.trim()) add(t("Enter a document title."));
     }
     if (account.platform === "linkedin") {
       const format = platform?.linkedinFormat;
-      if (format && draft.repeat.enabled)
-        add(t("Turn off repeat for LinkedIn polls and article links."));
-      if (format && (link || (format.kind === "poll" && draft.media.length)))
+      if (format && repeating) add(t("Turn off repeat for LinkedIn polls and article links."));
+      if (format && (ownLink || (format.kind === "poll" && media.length)))
         add(t("Remove attachments and the separate link for this LinkedIn format."));
       if (format?.kind === "poll") {
         const options = format.options.map((option) => option.trim()).filter(Boolean);
@@ -567,48 +688,54 @@ export function draftProblems(input: RuleInput): Problem[] {
         if (!isHttpUrl(format.source) || !format.source.trim().startsWith("https://"))
           add(t("Enter a link that starts with https://."));
         if (!format.title.trim()) add(t("Enter a title."));
-        if (draft.media.length > 1 || draft.media.some((item) => item.media.kind !== "image"))
+        if (media.length > 1 || media.some((item) => item.media.kind !== "image"))
           add(t("Attach one image for the article thumbnail."));
       }
     }
     if (
-      draft.media.some((item) => item.youtubeApiOnly) &&
+      media.some((item) => item.youtubeApiOnly) &&
       (account.platform !== "youtube" || account.connection === "browser")
     )
       add(t("Large videos require a YouTube API connection."));
     if (account.platform === "facebook")
-      for (const text of facebookProblems(platform?.facebook, draft, now)) add(text);
+      for (const text of facebookProblems(
+        platform?.facebook,
+        { ...draft, media, link: ownLink ?? "" },
+        body,
+        now,
+      ))
+        add(text);
     if (account.platform === "tiktok")
       for (const text of tiktokProblems(
         platform?.tiktok,
-        draft.media,
+        media,
         input.creator?.[account.id],
         account.connection ?? "oauth",
       ))
         add(text);
     if (account.platform === "youtube")
-      for (const text of youtubeProblems(platform?.youtube, videoProbe(draft.media))) add(text);
+      for (const text of youtubeProblems(platform?.youtube, videoProbe(media))) add(text);
     if (account.platform === "youtube" && account.connection !== "browser") {
-      const description = [draft.text.trim(), withUtm(link, draft.utm)].filter(Boolean).join("\n");
+      const description = [body, ownLink].filter(Boolean).join("\n");
       for (const text of youtubeDescriptionProblems(description)) add(text);
     }
     if (account.platform === "reddit") {
       for (const text of redditProblems(platform?.reddit)) add(text);
-      if (draft.repeat.enabled) add(t("Turn off repeat for Reddit posts."));
-      if (draft.media.length) add(t("Reddit posts accept text or links without attachments."));
-      if (link && draft.text.trim()) add(t("Clear the separate link for a Reddit text post."));
+      if (repeating) add(t("Turn off repeat for Reddit posts."));
+      if (media.length) add(t("Reddit posts accept text or links without attachments."));
+      if (ownLink && body) add(t("Clear the separate link for a Reddit text post."));
     }
     if (account.platform === "snapchat") {
-      const snapchat = snapchatOptions(draft, account.id);
+      const { snapchat } = variant;
       if (!snapchat) add(t("Choose a Snapchat publishing format."));
       else {
         const job = {
           kind: "publish" as const,
           payload: {
             snapchat,
-            text: draft.text.trim(),
-            media: mediaOf(draft.media),
-            link: withUtm(link, draft.utm) || undefined,
+            text: body,
+            media: variant.media,
+            link: ownLink,
           },
         };
         const issue =
@@ -623,7 +750,7 @@ export function draftProblems(input: RuleInput): Problem[] {
 }
 
 /**
- * Owner-readable text for a Snapchat or browser capability check. The integration layer returns
+ * Owner-readable text for a platform or browser content check. The integration layer returns
  * English sentences; the ones with a catalog entry are translated, the rest show as written.
  */
 function connectionIssueText(issue: string): string {
@@ -638,6 +765,24 @@ function connectionIssueText(issue: string): string {
       return t("Snapchat API Spotlight requires one owner-uploaded MP4 video.");
     case "Snapchat Spotlight descriptions must fit 160 characters.":
       return t("Snapchat Spotlight descriptions must fit 160 characters.");
+    case "Threads accepts images and videos only.":
+      return t("Threads accepts images and videos only.");
+    case "Threads reads images and videos from public HTTPS addresses.":
+      return t("Threads reads images and videos from public HTTPS addresses.");
+    case "Threads accepts up to 5 links in one post.":
+      return t("Threads accepts up to 5 links in one post.");
+    case "Bluesky accepts images or one MP4 video.":
+      return t("Bluesky accepts images or one MP4 video.");
+    case "Bluesky needs uploaded files, not media addresses.":
+      return t("Bluesky needs uploaded files, not media addresses.");
+    case "Bluesky accepts up to four images or one MP4 video, without mixing them.":
+      return t("Bluesky accepts up to four images or one MP4 video, without mixing them.");
+    case "Choose a Pinterest board.":
+      return t("Choose a Pinterest board.");
+    case "A Pin needs one image or one MP4 video.":
+      return t("A Pin needs one image or one MP4 video.");
+    case "Pinterest needs an uploaded file, not a media address.":
+      return t("Pinterest needs an uploaded file, not a media address.");
     default:
       return issue;
   }
@@ -669,19 +814,21 @@ export function selectedAccounts(draft: ContentDraft, accounts: SocialAccount[])
     .filter((account): account is SocialAccount => account !== undefined);
 }
 
-export function hasPostContent(draft: ContentDraft, accounts: SocialAccount[]): boolean {
+/** Whether one account has something to publish: text, media, or a format that needs neither. */
+function accountHasContent(draft: ContentDraft, account: SocialAccount): boolean {
   return (
-    !!draft.text.trim() ||
     !!draft.media.length ||
-    (accounts.length > 0 &&
-      accounts.every(
-        (account) =>
-          (account.platform === "linkedin" &&
-            account.connection === "oauth" &&
-            !!draft.platform[account.id]?.linkedinFormat) ||
-          (account.platform === "reddit" && !!draft.platform[account.id]?.reddit?.title?.trim()),
-      ))
+    hasWrittenText(draft, account.id) ||
+    (account.platform === "linkedin" &&
+      account.connection === "oauth" &&
+      !!draft.platform[account.id]?.linkedinFormat) ||
+    (account.platform === "reddit" && !!draft.platform[account.id]?.reddit?.title?.trim())
   );
+}
+
+export function hasPostContent(draft: ContentDraft, accounts: SocialAccount[]): boolean {
+  if (!accounts.length) return !!draft.media.length || hasWrittenText(draft);
+  return accounts.every((account) => accountHasContent(draft, account));
 }
 
 /** The Host variants for a valid draft. Call only when `draftProblems` returned nothing. */
@@ -690,6 +837,7 @@ export function buildVariants(input: RuleInput): CampaignVariant[] {
   const scheduled = scheduledMs(draft);
   const at = scheduled !== undefined && Number.isFinite(scheduled) ? scheduled : now;
   const link = withUtm(draft.link, draft.utm) || undefined;
+  const comment = draft.firstComment.trim();
   const media = mediaOf(draft.media);
   const probe = videoProbe(draft.media);
   const selected = selectedAccounts(draft, input.accounts);
@@ -698,7 +846,7 @@ export function buildVariants(input: RuleInput): CampaignVariant[] {
     const platform = draft.platform[account.id];
     const variant: CampaignVariant = {
       accountId: account.id,
-      text: draft.text.trim(),
+      text: accountText(draft, account.id).trim(),
       media,
       ...(link ? { link } : {}),
       scheduledAt: at,
@@ -718,6 +866,11 @@ export function buildVariants(input: RuleInput): CampaignVariant[] {
       };
     }
     if (account.platform === "snapchat") variant.snapchat = snapchatOptions(draft, account.id);
+    if (altTextAccount(account)) variant.media = withAltText(platform, draft.media);
+    if (account.platform === "pinterest") {
+      const pinterest = pinterestPayload(platform?.pinterest);
+      if (pinterest) variant.pinterest = pinterest;
+    }
     // Spread the saved options first so fields without a form control (category, publish time,
     // TikTok mode and photo fields) survive an edit; the normalized fields below then override.
     if (account.platform === "youtube" && platform?.youtube) {
@@ -793,7 +946,93 @@ export function buildVariants(input: RuleInput): CampaignVariant[] {
     const target = platform?.facebook?.target;
     if (account.platform === "facebook" && native && (target === "feed" || target === "video"))
       variant.facebook = { target, scheduledPublishAt: new Date(native).getTime() };
+    if (comment && !firstCommentExclusion(account, variant)) variant.firstComment = comment;
     return variant;
+  });
+}
+
+/**
+ * Why this account gets no first comment, or undefined when it does. A comment that is only too
+ * long is not left out: it blocks publishing, so the owner shortens it.
+ */
+export function firstCommentExclusion(
+  account: SocialAccount,
+  variant: CampaignVariant,
+): string | undefined {
+  const issue = firstCommentIssue(account, { ...variant, firstComment: "-" });
+  return issue && firstCommentIssueText(issue);
+}
+
+function firstCommentIssueText(issue: string): string {
+  switch (issue) {
+    case FIRST_COMMENT_UNSUPPORTED:
+      return t("This platform or connection cannot comment on its own posts.");
+    case FIRST_COMMENT_RECONNECT:
+      return t("Reconnect this account with permission to comment on its own posts.");
+    case FIRST_COMMENT_X_PRODUCT:
+      return t("Enable a paid X API product to add a first comment.");
+    case FIRST_COMMENT_STORY:
+      return t("Stories cannot have a first comment.");
+    case FIRST_COMMENT_CLOSED:
+      return t("Comments are off for this post, so it cannot have a first comment.");
+    case FIRST_COMMENT_X_LENGTH:
+      return t("The first comment is longer than X allows.");
+    case FIRST_COMMENT_LENGTH:
+      return t("The first comment is longer than this platform allows.");
+    default:
+      return issue;
+  }
+}
+
+/** The length rules of a first comment on an account that will add it. */
+function firstCommentProblem(
+  account: SocialAccount,
+  variant: CampaignVariant,
+  policies: SocialPolicies | undefined,
+): string | undefined {
+  if (!variant.firstComment) return undefined;
+  const issue = firstCommentIssue(account, variant);
+  if (issue) return firstCommentIssueText(issue);
+  const limit = socialLimit(
+    effectiveSocialPolicy(policies ?? DEFAULT_SOCIAL_POLICIES, account.platform),
+    "comment",
+  );
+  return limit !== undefined && socialCharacterCount(variant.firstComment) > limit
+    ? t("The first comment can be at most {p0} characters.", { p0: limit })
+    : undefined;
+}
+
+/**
+ * What each selected account will publish. The previews and the checks read these, so they show
+ * the same content that is saved. A repeating program holds one shared content for all accounts.
+ */
+export function contentVariants(input: RuleInput): CampaignVariant[] {
+  return repeats(input.draft) ? buildVariants(input) : buildDraftVariants(input, false);
+}
+
+const videoSize = (options: MediaProbe | undefined): MediaProbe => ({
+  durationSeconds: options?.durationSeconds || undefined,
+  width: options?.width || undefined,
+  height: options?.height || undefined,
+});
+
+/**
+ * The attachments one account publishes. A saved post can hold other files for it than the shared
+ * ones; their size and length are known only as far as the account's own options stored them.
+ */
+function variantMedia(draft: ContentDraft, variant: CampaignVariant): ContentMedia[] {
+  const identity = ({ uploadId, url }: SocialMedia) => uploadId ?? url;
+  const reel = variant.facebook?.target === "reel" ? variant.facebook : undefined;
+  const stored = reel ?? variant.snapchat ?? variant.tiktok;
+  return variant.media.map((media, index) => {
+    const shared = draft.media.find((item) => identity(item.media) === identity(media));
+    if (shared) return { ...shared, media };
+    return {
+      localId: `own-${index}`,
+      name: media.title ?? media.url ?? media.kind,
+      media,
+      ...(media.kind === "video" ? { probe: { ...videoSize(stored), restored: true } } : {}),
+    };
   });
 }
 
@@ -809,7 +1048,7 @@ export function buildDraftVariants(input: RuleInput, preserveSchedule = true): C
   const sameLink =
     draft.link === fields.link && Object.values(draft.utm).every((part) => !part.trim());
   const sameTime = draft.when === fields.when && draft.scheduledAt === fields.scheduledAt;
-  const sameText = draft.text === fields.text;
+  const sameComment = draft.firstComment === fields.firstComment;
   const sameFacts = same(draft.factIds, fields.factIds);
   const existing = new Map(originals.map((variant) => [variant.accountId, variant]));
 
@@ -826,12 +1065,16 @@ export function buildDraftVariants(input: RuleInput, preserveSchedule = true): C
         next.reddit = { ...original.reddit, kind: variant.reddit.kind };
       }
     }
+    const sameText =
+      accountText(draft, variant.accountId) === accountText(fields, variant.accountId);
     next.text =
       sameText && previousOptions?.instagram?.format === currentOptions?.instagram?.format
         ? original.text
         : variant.text;
     next.media =
-      sameMedia && same(previousOptions?.instagram?.altText, currentOptions?.instagram?.altText)
+      sameMedia &&
+      same(previousOptions?.instagram?.altText, currentOptions?.instagram?.altText) &&
+      same(previousOptions?.altText, currentOptions?.altText)
         ? original.media
         : variant.media;
     next.scheduledAt = sameTime && preserveSchedule ? original.scheduledAt : variant.scheduledAt;
@@ -842,6 +1085,14 @@ export function buildDraftVariants(input: RuleInput, preserveSchedule = true): C
         : variant.link;
     if (link === undefined) delete next.link;
     else next.link = link;
+    // A changed format can start or end comment support, so the comment follows the new format.
+    const comment = !sameComment
+      ? variant.firstComment
+      : same(previousOptions, currentOptions)
+        ? original.firstComment
+        : variant.firstComment && (original.firstComment ?? variant.firstComment);
+    if (comment === undefined) delete next.firstComment;
+    else next.firstComment = comment;
     return next;
   });
 }
@@ -860,5 +1111,5 @@ export function isScheduledDraft(draft: ContentDraft): boolean {
 
 /** Button label for the single publish action. */
 export function publishLabel(draft: ContentDraft): string {
-  return isScheduledDraft(draft) ? t("Schedule") : t("Publish");
+  return isScheduledDraft(draft) ? t("Schedule post") : t("Publish");
 }

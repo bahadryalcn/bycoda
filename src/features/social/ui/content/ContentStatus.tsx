@@ -46,7 +46,11 @@ export function contentStateLabel(state: ContentState): string {
   }
 }
 
-/** The state as a named dot for calendar chips; the word is its accessible name. */
-export function ContentStateDot({ state }: { state: ContentState }) {
-  return <SocialStatusDot tone={contentStateTone(state)} label={contentStateLabel(state)} />;
+/** The state as a named dot; the word is its accessible name. A `late` scheduled post says so. */
+export function ContentStateDot({ state, late = false }: { state: ContentState; late?: boolean }) {
+  return late && state === "queued" ? (
+    <SocialStatusDot tone="warning" label={t("Late")} />
+  ) : (
+    <SocialStatusDot tone={contentStateTone(state)} label={contentStateLabel(state)} />
+  );
 }

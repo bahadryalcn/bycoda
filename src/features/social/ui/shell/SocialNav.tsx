@@ -37,7 +37,7 @@ export function screenLabel(screen: SocialScreenId): string {
     case "audience":
       return t("Audience");
     case "studio":
-      return t("Google AI");
+      return t("Studio");
     case "live":
       return t("Live streaming");
     case "accounts":

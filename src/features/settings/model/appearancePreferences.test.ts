@@ -30,8 +30,8 @@ describe("appearance preferences", () => {
 
   it("defaults, bounds and applies chat message appearance independently", () => {
     expect(normalizeAppearancePreferences({})).toMatchObject({
-      userMessageOpacity: 42,
-      transcriptSurface: "column",
+      userMessageOpacity: 0,
+      transcriptSurface: "off",
       transcriptSurfaceOpacity: 90,
       messageColor: "theme",
     });
@@ -58,7 +58,7 @@ describe("appearance preferences", () => {
     const root = document.documentElement;
     expect(root.dataset.chatMessageColor).toBe("neutral");
     expect(root.hasAttribute("data-chat-user-surface-off")).toBe(true);
-    expect(root.dataset.transcriptSurface).toBe("column");
+    expect(root.dataset.transcriptSurface).toBe("off");
     expect(root.style.getPropertyValue("--appearance-transcript-surface-opacity")).toBe("100%");
     expect(root.hasAttribute("data-chat-assistant-surface-off")).toBe(false);
   });
@@ -88,7 +88,7 @@ describe("appearance preferences", () => {
 
   it("ignores a malformed legacy value and bounds or defaults every transcript field", () => {
     expect(normalizeAppearancePreferences({ assistantMessageOpacity: "x" } as never)).toMatchObject(
-      { transcriptSurface: "column", transcriptSurfaceOpacity: 90 },
+      { transcriptSurface: "off", transcriptSurfaceOpacity: 90 },
     );
     expect(
       normalizeAppearancePreferences({
@@ -102,7 +102,7 @@ describe("appearance preferences", () => {
         transcriptActions: "hover",
       } as never),
     ).toMatchObject({
-      transcriptSurface: "column",
+      transcriptSurface: "off",
       transcriptSurfaceBlur: 24,
       transcriptBodyInk: 80,
       transcriptLetterSpacing: -3,
@@ -290,11 +290,16 @@ describe("appearance preferences", () => {
       contrast: 75,
     });
   });
-  it("applies a 45rem comfortable reading column by default", () => {
+  it("defaults to the pure canvas and keeps a saved Tinted choice", () => {
+    expect(loadAppearancePreferences().canvasBackground).toBe("pure");
+    saveAppearancePreferences({ ...APPEARANCE_DEFAULTS, canvasBackground: "tinted" });
+    expect(loadAppearancePreferences().canvasBackground).toBe("tinted");
+  });
+  it("applies a 52rem comfortable reading column by default", () => {
     expect(APPEARANCE_DEFAULTS.chatWidth).toBe("comfortable");
     applyAppearancePreferences({ ...APPEARANCE_DEFAULTS });
     expect(document.documentElement.style.getPropertyValue("--appearance-chat-width")).toBe(
-      "45rem",
+      "52rem",
     );
   });
   it("bounds surface contrast and applies it as a layer-strength multiplier", () => {

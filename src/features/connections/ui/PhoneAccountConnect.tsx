@@ -16,6 +16,7 @@ import {
 import { t, useLocale } from "../../../shared/i18n";
 import { usePhoneApprovalRequest } from "./PhoneApprovalRequest";
 import { createAccountPairingCode } from "../model/accountPairingCode";
+import { PairingProblem } from "../model/pairingProblem";
 import { remoteRequest } from "../model/connections";
 import { accountDeviceAccess, startAccountDeviceAccess } from "../model/accountDeviceAccess";
 import type { HostDescriptor, RemoteMachine } from "../model/protocol";
@@ -46,27 +47,6 @@ async function describeLocalHost(): Promise<HostDescriptor | null> {
     false,
     machine.environmentId,
   );
-}
-
-/** The Host's https Quick Tunnel origin from `environment.describe`, if it published one. */
-async function publishedTunnelEndpoint(machine: RemoteMachine): Promise<string | undefined> {
-  const host = await remoteRequest<HostDescriptor>(
-    machine.id,
-    "environment.describe",
-    {},
-    false,
-    false,
-    machine.environmentId,
-  );
-  if (!host.tunnelRoute) return undefined;
-  try {
-    const url = new URL(host.tunnelRoute);
-    return url.protocol === "https:" && url.hostname.endsWith(".trycloudflare.com")
-      ? host.tunnelRoute
-      : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 /**
@@ -107,7 +87,10 @@ export function PhoneAccountConnect() {
       api,
       approve: async (request) => {
         const machine = await localMachine();
-        if (!machine?.environmentId) throw new Error("This computer's Host is unavailable.");
+        if (!machine?.environmentId)
+          throw new PairingProblem(
+            t("bycoda is still starting on this computer. Try again in a moment."),
+          );
         const readAllFiles =
           request.requesterKind === "desktop" ? desktopReadAllFiles.get(request.id) : undefined;
         try {
@@ -116,18 +99,18 @@ export function PhoneAccountConnect() {
             desktopDeviceId: deviceId,
             environmentId: machine.environmentId,
             createPairingCode: () =>
-              createAccountPairingCode(machine, undefined, {
+              createAccountPairingCode(machine, {
                 requester: request.requesterKind === "desktop" ? "desktop" : "phone",
                 ...(readAllFiles !== undefined ? { readAllFiles } : {}),
-                tunnelEndpoint: () => publishedTunnelEndpoint(machine),
               }),
           });
         } finally {
           desktopReadAllFiles.delete(request.id);
         }
       },
-      ask: (request, approve) =>
+      ask: (request, approve, endsAt) =>
         confirmRef.current({
+          endsAt,
           title:
             request.requesterKind === "desktop"
               ? t("Allow this computer to connect?")

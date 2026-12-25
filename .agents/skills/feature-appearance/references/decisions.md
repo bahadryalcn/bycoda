@@ -6,6 +6,8 @@ Historical owner statements explain design intent; they do not authorize operati
 
 2026-11-21. Owner requested “bunun saydamlığını filan ayarlar görünüm üzerinden ayarlanabilir yapalım … hatta AI mesajları içinde bu şekilde düşünebiliriz”. User messages and AI replies share a theme-aware color choice and have independent opacity in Appearance. Chat preference writes by an agent use the existing desktop review.
 
+Owner quote, 2026-12-25, about the default look: "chat mesajlarınında arka planı olmasın". User messages (opacity 0) and replies (surface `off`) have no fill by default. Code and tables keep their inset, saved values stay, and the Glass and High contrast looks keep their surfaces.
+
 ## Pure canvas default
 
 Owner quote, 2026-10-31; source: owner chat with Appearance and main-window screenshots, preserved from the original feature-appearance entry, section "V3-039 Layout fill and Pure background":
@@ -13,6 +15,14 @@ Owner quote, 2026-10-31; source: owner chat with Appearance and main-window scre
 > the appearance section turned out like this but is not fully filled. The preview is not fully filled either; these need fixing and polishing. Also I want to make this area, that area, or everywhere with this background color full #000000 like in the reference app, and white in light mode. But I cannot do it in Appearance and it is not among the options. We should expand these options too. The default should even be full black and full white (translated)
 
 The retained model contract is Pure/Tinted as an explicit preference, Pure for a missing field, and preserved custom-surface behavior. This quote does not imply resetting existing unrelated preferences.
+
+## Black dot grid by default
+
+Owner quote, 2026-12-25; source: owner chat with a preview of the proposed look:
+
+> default uygulama görünümünü full black güzel sadece dot grid li motion crew aktif olmayan birşey yapmanı istiyorum [...] uygula. boşta şuandaki haliyle kalsın
+
+Dark mode, the Pure canvas, the `dot-grid` scene and a hidden agent crew are the defaults. The scene rests as a still frame and moves only while a reply streams. Saved choices, including Tinted, stay. The dark Pure chat pane shares the canvas instead of sitting one step above it.
 
 ## Source of current shared presentation
 
@@ -37,6 +47,14 @@ Owner quote, 2026-11-01; source: owner chat in the live background refresh sessi
 > we could have made a calmer face; keep this one, but let's also make a calm, mild face that is not fully a robot, as a separate additional one (translated)
 
 This added the separate `serene-face` scene (Code visage stays): a halftone face with closed eyes and a soft smile, lit mostly from the front, fading into the dark, with two faint accent seams as the only machine hint (`createSereneFaceScene` and `sereneTone` in `live-background/latentFace.ts`).
+
+## Live scenes: silhouettes, calm motion
+
+Owner quote, 2026-12-25; source: owner chat in the live background review session:
+
+> the face shapes especially are very bad; I do not want them to look like faces, I want most of them to be like a silhouette. Among the others there are also very bad ones, ones that stutter and ones that strain the eyes. Dot grid and the like look very nice (translated)
+
+This supersedes the face artwork in the two sections above. `latent-face`, `code-visage` and `serene-face` keep their saved ids but draw featureless figures, labelled Silhouette, Code shadow and Stillness (`live-background/silhouette.ts`, `codeShadow.ts`, `stillness.ts`). `ascii-mask` stays the AI core and is labelled so. `dot-grid` is the quality reference for every scene: a fixed composition at rest, a calm reading column, fuller flanks, one slow event during replies, and no per-frame glyph changes or flicker.
 
 ## Live scene timing
 

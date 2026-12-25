@@ -97,6 +97,21 @@ describe("parseByPilotKeys", () => {
     expect(() => parseByPilotKeys(combo)).toThrow(/forbidden/i);
   });
 
+  it.each(["cmd+l", "Command+L", "cmd+shift+l", "option+f4"])(
+    "allows the ordinary macOS shortcut %s",
+    (combo) => {
+      expect(() => parseByPilotKeys(combo, "darwin")).not.toThrow();
+    },
+  );
+
+  it.each(["ctrl+cmd+q", "Control+Command+Q", "cmd+shift+q", "shift+option+cmd+q"])(
+    "blocks locking or logging out of macOS: %s",
+    (combo) => {
+      expect(() => parseByPilotKeys(combo, "darwin")).toThrow(/forbidden/i);
+      expect(() => parseByPilotKeys("cmd+q", "darwin")).not.toThrow();
+    },
+  );
+
   it.each(["", "   ", "ctrl+", "+a", "a+b", "f0", "f25", "ctrl+unknownkey", "ctrl+\n"])(
     "rejects invalid key combination: %j",
     (combo) => {
@@ -146,9 +161,7 @@ describe("validateOpenTarget", () => {
     "C:\\temp\\legacy.com",
     "C:\\temp\\shortcut.pif",
   ])("rejects executable or script path: %s", async (target) => {
-    await expect(validateOpenTarget(target, existingFileStat)).rejects.toThrow(
-      /executable or script/i,
-    );
+    await expect(validateOpenTarget(target, existingFileStat)).rejects.toThrow(/desktop\.launch/);
   });
 
   it("accepts an existing folder on disk and an existing document path", async () => {

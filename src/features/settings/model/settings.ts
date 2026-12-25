@@ -588,7 +588,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   },
   {
     id: "remote-media",
-    section: "connections",
+    section: "chat",
     get label() {
       return t("Remote media");
     },
@@ -640,15 +640,15 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     id: "remote-auto-reconnect",
     section: "connections",
     get label() {
-      return t("Automatically reconnect to machines");
+      return t("Reconnect automatically");
     },
-    keywords: "ssh remote retry reconnect drop offline background",
+    keywords: "automatically reconnect ssh remote retry drop offline background",
   },
   {
     id: "connections-phone",
     section: "connections",
     get label() {
-      return t("Phone");
+      return t("Allow my phones to connect");
     },
     keywords: "phone mobile pairing qr code wifi tailscale telefon mobil eşleştirme",
   },
@@ -656,7 +656,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     id: "connections-sharing",
     section: "connections",
     get label() {
-      return t("Sharing");
+      return t("Share a link");
     },
     keywords: "sharing tunnel tunnels cloudflare ngrok public url port paylaşım tünel",
   },
@@ -1615,7 +1615,7 @@ function settingsControlLabels(): Record<string, readonly string[]> {
     "streaming-text-mode": [t("Paced (default)"), t("Immediate with adaptive fade")],
     "crew-growth": [t("Color with context"), t("Grow with context")],
     "chat-background": [t("Empty only"), t("All sessions")],
-    "live-background": [t("Neural tree"), t("Latent face"), t("Thought weaver"), t("ASCII mask")],
+    "live-background": [t("Neural tree"), t("Silhouette"), t("Thought weaver"), t("AI core")],
     "format-on-save": [t("Editor"), t("Advanced editor settings")],
     "diff-view": [t("Editor"), t("Unified"), t("Code review")],
     "models-delegation": [
@@ -2293,7 +2293,7 @@ export const subscribeMinimizeToTray = (onChange: () => void) =>
 
 const CREW_SCENE_ENABLED_KEY = "bycoda.crewSceneEnabled";
 
-export const CREW_SCENE_ENABLED_DEFAULT = true;
+export const CREW_SCENE_ENABLED_DEFAULT = false;
 
 /** Fired on `window` when the crew scene setting flips. */
 export const CREW_SCENE_ENABLED_CHANGE_EVENT = "bycoda:crew-scene-enabled-change";

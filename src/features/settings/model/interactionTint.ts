@@ -20,6 +20,9 @@ export const INTERACTION_TINT_DEFAULT: InteractionTint = {
   strength: 100,
 };
 export const INTERACTION_TINT_KEY = "bycoda.interactionTint.v1";
+/** The theme hue as a tint. Mid lightness keeps it visible; the near-white content tone would
+ * mix back to gray. */
+export const THEME_TINT = "hsl(var(--theme-hue) max(var(--theme-saturation), 40%) 60%)";
 /** Percent of the tint each state mixes in at strength 100%. Mirrors `--ui-surface-*` in src/styles/index.css. */
 export const INTERACTION_STEP_PERCENT = {
   dark: { hover: 4, selected: 8, pressed: 10 },
@@ -78,10 +81,7 @@ export function applyInteractionTint(value: InteractionTint): void {
     return;
   }
   let tint =
-    record.source === "theme"
-      ? // Mid lightness keeps the hue visible; the near-white content tone would mix back to gray.
-        "hsl(var(--theme-hue) max(var(--theme-saturation), 40%) 60%)"
-      : "var(--user-accent-color, var(--color-content))";
+    record.source === "theme" ? THEME_TINT : "var(--user-accent-color, var(--color-content))";
   if (record.source === "custom" && record.customColor) {
     tint = record.customColor;
     // shortcut: cap extreme luminance at 0.8; upgrade to measured theme/text contrast when rendered surface colors are available.

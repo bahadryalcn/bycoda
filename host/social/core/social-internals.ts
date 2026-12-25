@@ -5,6 +5,9 @@ export type SocialServiceInternals = Pick<
   SocialService,
   | "access"
   | "adapterFor"
+  | "accounts"
+  | "approvalSignature"
+  | "approved"
   | "assertLength"
   | "audience"
   | "audit"
@@ -23,6 +26,7 @@ export type SocialServiceInternals = Pick<
   | "optOut"
   | "owner"
   | "policy"
+  | "programs"
   | "project"
   | "put"
   | "recordWhatsAppDelivery"
