@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The file editor no longer underlines valid code for a moment when a busy computer has not finished reading the file.
+- A task you stop while its check is finishing stays stopped instead of moving to review.
 
 ## [0.7.93]
 

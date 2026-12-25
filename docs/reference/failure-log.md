@@ -506,6 +506,14 @@ scrolling under reader control.
 - **Rule:** Finish the parse in a fixture before asserting on its tree. Cover
   partial trees with a fake clock, never with real time.
 
+### A verification that was finishing overwrote a Stop
+
+- **What happened:** The verification read its task, then wrote the review state in a
+  separate step. A Stop between the two was lost. Its older test also failed when the
+  verification finished before the Stop reached the task.
+- **Rule:** Recheck the stored status in the same transaction as a final task write.
+  Hold the job in the test until the competing Stop has settled.
+
 ### UI and rendering changes reached `main` without their browser specs
 
 - **What happened:** The plus button, inline media, advisor labels and the
