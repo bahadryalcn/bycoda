@@ -1274,8 +1274,10 @@ test("compact browser keeps preview and keyboard controls usable at all panel wi
       await expect(page.getByRole("radio", { name: "Actual size", exact: true })).toBeEnabled();
       await page.getByRole("radio", { name: "Actual size", exact: true }).click();
       await page.keyboard.press("Escape");
-      const actualFrame = await panel.locator(".host-browser-frame").boundingBox();
-      expect(actualFrame!.width).toBeGreaterThanOrEqual(1279);
+      // The frame takes the chosen size once the page has been resized.
+      await expect
+        .poll(async () => (await panel.locator(".host-browser-frame").boundingBox())?.width)
+        .toBeGreaterThanOrEqual(1279);
       const scrollablePreview = panel.locator(".host-browser-preview");
       if (width < 1280) {
         expect(
