@@ -7,6 +7,8 @@ import type {
   SocialMedia,
   BaseSocialOperation as SocialOperation,
   SocialPermission,
+  PinterestBoard,
+  PinterestPublishOptions,
 } from "../../features/social/model/social";
 import type { CaptureSource, CollectedPerson } from "./audience-types";
 // LinkedIn operations.
@@ -21,9 +23,12 @@ import { META_RATE_LIMIT_CODES } from "./meta-codes";
 import type { InstagramInsightInput, InstagramInsightResult } from "./adapters/instagram-insights";
 import type { CommentAction } from "./adapters/meta-extended";
 import type { YouTubeUploadAccess } from "./youtube-upload";
+import { BLUESKY_ERRORS, BLUESKY_VIDEO_SERVICE, blueskyServiceOrigin } from "./bluesky-service";
 
 export type {
   Capability,
+  PinterestBoard,
+  PinterestPublishOptions,
   SocialAccount,
   SocialJob,
   SocialMedia,
@@ -35,6 +40,8 @@ export type {
 const WHATSAPP_RATE_LIMIT_CODES: readonly number[] = [80007, 130429, 131056];
 /** Outside the 24-hour customer window; only an approved template may start the conversation. Unverified code. */
 const WHATSAPP_WINDOW_CLOSED_CODE = 131047;
+export const PINTEREST_TRIAL_ACCESS =
+  "This Pinterest app has Trial access, which cannot create public Pins. Request Standard access for the app in the Pinterest developer portal.";
 
 /**
  * Standard error codes. Contract names: NOT_SUPPORTED=unsupported, AUTH_EXPIRED=expired,
@@ -52,7 +59,13 @@ export type SocialErrorCode =
   | "rejected";
 
 /** Non-secret context for a human step. Never put tokens, cookies or raw provider payloads here. */
-export type SocialErrorDetail = { url?: string; screenshotId?: string; reasonCode?: string };
+export type SocialErrorDetail = {
+  url?: string;
+  screenshotId?: string;
+  reasonCode?: string;
+  /** Fixed adapter text shown instead of the general message. Never text from the platform. */
+  reason?: string;
+};
 
 export class SocialPlatformError extends Error {
   constructor(
@@ -61,18 +74,19 @@ export class SocialPlatformError extends Error {
     public readonly detail?: SocialErrorDetail,
   ) {
     super(
-      {
-        expired: "OAuth token expired or revoked. Reconnect the account.",
-        denied: "Platform permissions or account role do not allow this operation.",
-        rate_limit: "Platform rate limit reached.",
-        processing:
-          "Platform accepted the media and is processing it. Awaiting publication confirmation.",
-        unsupported: "This content or operation is unsupported by the platform adapter.",
-        comments_disabled: "Comments are disabled on the target YouTube video.",
-        needs_human: "Human verification is required in the browser. The job is waiting for you.",
-        unknown: "Platform outcome is uncertain. Review before another send.",
-        rejected: "Platform rejected the request. Check content and account access.",
-      }[code],
+      detail?.reason ??
+        {
+          expired: "OAuth token expired or revoked. Reconnect the account.",
+          denied: "Platform permissions or account role do not allow this operation.",
+          rate_limit: "Platform rate limit reached.",
+          processing:
+            "Platform accepted the media and is processing it. Awaiting publication confirmation.",
+          unsupported: "This content or operation is unsupported by the platform adapter.",
+          comments_disabled: "Comments are disabled on the target YouTube video.",
+          needs_human: "Human verification is required in the browser. The job is waiting for you.",
+          unknown: "Platform outcome is uncertain. Review before another send.",
+          rejected: "Platform rejected the request. Check content and account access.",
+        }[code],
     );
   }
 }
@@ -143,6 +157,12 @@ export interface SocialAdapter {
     account: SocialAccount,
     token: string,
   ): Promise<import("../../features/social/model/social").TikTokCreatorInfo>;
+  /** One page of the account's Pinterest boards, for the board picker. */
+  pinterestBoards?(
+    account: SocialAccount,
+    token: string,
+    cursor?: string,
+  ): Promise<{ boards: PinterestBoard[]; next?: string }>;
   /**
    * True while an owner browser window (sign-in or workflow) holds the account. The service then
    * leaves a due job queued without claiming it, so the wait spends no retry attempt.
@@ -158,6 +178,13 @@ export interface SocialAdapter {
     beforeSubmit?: () => Promise<void>,
     // YouTube uses a disk reader and Host-only resumable session custody.
     youtubeUpload?: YouTubeUploadAccess,
+  ): Promise<SocialSendResult>;
+  /** Reposts the account's own post. Absent where the platform has no repost operation. */
+  repostOwnPost?(
+    account: SocialAccount,
+    token: string,
+    postId: string,
+    beforeSubmit: () => Promise<void>,
   ): Promise<SocialSendResult>;
   poll(
     account: SocialAccount,
@@ -205,7 +232,16 @@ export interface SocialAdapter {
     token: string,
     postIds: string[],
   ): Promise<
-    Record<string, { views?: number; likes?: number; comments?: number; shares?: number }>
+    Record<
+      string,
+      {
+        views?: number;
+        impressions?: number;
+        likes?: number;
+        comments?: number;
+        shares?: number;
+      }
+    >
   >;
   // Instagram Login account, media and moderation operations.
   instagramInsights?(
@@ -303,6 +339,8 @@ export class SocialHttp {
   constructor(
     private readonly fetcher: typeof fetch = fetch,
     private readonly now = Date.now,
+    /** For servers the owner names (a Bluesky account host). The Host passes a public-only fetch. */
+    private readonly publicFetcher: typeof fetch = fetcher,
   ) {}
   // TikTok: the upload URL is validated by transferTikTokVideo and carries its own credential.
   async tiktokUploadChunk(
@@ -401,6 +439,8 @@ export class SocialHttp {
         "open.tiktokapis.com",
         "businessapi.snapchat.com",
         "oauth.reddit.com",
+        "graph.threads.com",
+        "api.pinterest.com",
         // YouTube channel reports.
         "youtubeanalytics.googleapis.com",
       ].includes(parsed.hostname) ||
@@ -485,6 +525,15 @@ export class SocialHttp {
             url: "https://www.youtube.com/features",
           });
       }
+      if (parsed.hostname === "api.pinterest.com") {
+        const error = await response.json().catch(() => undefined);
+        // 29: the app still has Trial access, which cannot create Pins in production.
+        if (Number(error?.code) === 29)
+          throw new SocialPlatformError("denied", undefined, {
+            reasonCode: "pinterest.trial_access",
+            reason: PINTEREST_TRIAL_ACCESS,
+          });
+      }
       throw new SocialPlatformError("denied");
     }
     if (response.status === 429)
@@ -494,9 +543,12 @@ export class SocialHttp {
       if (parsed.hostname === "businessapi.snapchat.com")
         snapchatResponseError(await response.json().catch(() => undefined));
       if (
-        ["graph.instagram.com", "graph.facebook.com", "graph-video.facebook.com"].includes(
-          parsed.hostname,
-        )
+        [
+          "graph.instagram.com",
+          "graph.facebook.com",
+          "graph-video.facebook.com",
+          "graph.threads.com",
+        ].includes(parsed.hostname)
       ) {
         // Meta frequently returns auth/permission errors as HTTP 400. Inspect
         // numeric codes only; never expose its error message or trace payload.
@@ -569,6 +621,113 @@ export class SocialHttp {
       headers: { "Content-Type": "application/json", ...headers },
       body: JSON.stringify(value),
     });
+  }
+  /** One AT Protocol call to the server that holds the account, or to Bluesky's video service. */
+  async atproto(
+    origin: string,
+    method: string,
+    token: string | undefined,
+    options: {
+      query?: Record<string, string> | [string, string][];
+      json?: unknown;
+      bytes?: Uint8Array;
+      mime?: string;
+      post?: true;
+      /** Error answers whose body still carries the wanted value. */
+      accept?: (value: Record<string, any>) => boolean;
+    } = {},
+  ): Promise<Record<string, any>> {
+    const base = blueskyServiceOrigin(origin);
+    if (!base || !/^[a-z][A-Za-z0-9.-]{3,120}$/.test(method))
+      throw new SocialPlatformError("denied");
+    const query = new URLSearchParams(options.query).toString();
+    const body =
+      options.bytes !== undefined
+        ? new Uint8Array(options.bytes)
+        : options.json !== undefined
+          ? JSON.stringify(options.json)
+          : undefined;
+    let response: Response;
+    try {
+      response = await this.publicFetcher(`${base}/xrpc/${method}${query ? `?${query}` : ""}`, {
+        method: body !== undefined || options.post ? "POST" : "GET",
+        headers: {
+          Accept: "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(body !== undefined ? { "Content-Type": options.mime ?? "application/json" } : {}),
+        },
+        body,
+        redirect: "error",
+        signal: AbortSignal.timeout(requestTimeout(body)),
+      });
+    } catch {
+      throw new SocialPlatformError("unknown");
+    }
+    const value = (await response.json().catch(() => undefined)) as Record<string, any> | undefined;
+    if (response.ok) {
+      if (!value || typeof value !== "object") throw new SocialPlatformError("unknown");
+      return value;
+    }
+    if (value && options.accept?.(value)) return value;
+    if (response.status === 429) {
+      const reset = Number(response.headers.get("ratelimit-reset")) * 1000;
+      throw new SocialPlatformError(
+        "rate_limit",
+        reset > this.now() ? reset : retryAfter(response.headers, this.now()),
+      );
+    }
+    // Only documented error names are read; the message is never kept or shown.
+    const reasonCode = BLUESKY_ERRORS[String(value?.error)];
+    const refusedToken =
+      reasonCode === "bluesky.token_expired" || (response.status === 401 && !!token);
+    // The video service answers 401 for its own refusals (daily limit, unconfirmed e-mail) and only
+    // sees a token for one upload, so its answer says nothing about the account session.
+    if (refusedToken)
+      throw new SocialPlatformError(base === BLUESKY_VIDEO_SERVICE ? "rejected" : "expired");
+    if (response.status >= 500) throw new SocialPlatformError("unknown");
+    throw new SocialPlatformError(
+      reasonCode === "bluesky.account_blocked" || response.status === 403 ? "denied" : "rejected",
+      undefined,
+      reasonCode ? { reasonCode } : undefined,
+    );
+  }
+  /** Pinterest gives every video its own signed form; the file goes to that fixed storage host. */
+  async uploadPinterestVideo(
+    uploadUrl: unknown,
+    parameters: unknown,
+    bytes: Uint8Array,
+  ): Promise<void> {
+    const parsed = typeof uploadUrl === "string" ? URL.parse(uploadUrl) : null;
+    if (
+      !parsed ||
+      parsed.protocol !== "https:" ||
+      !/^pinterest-media-upload\.s3[a-z0-9.-]*\.amazonaws\.com$/.test(parsed.hostname) ||
+      parsed.port ||
+      parsed.username ||
+      parsed.password ||
+      !parameters ||
+      typeof parameters !== "object" ||
+      Array.isArray(parameters) ||
+      Object.keys(parameters).length > 40
+    )
+      throw new SocialPlatformError("denied");
+    const form = new FormData();
+    for (const [key, value] of Object.entries(parameters)) form.set(key, String(value));
+    form.set("file", new Blob([new Uint8Array(bytes)], { type: "video/mp4" }), "video.mp4");
+    let response: Response;
+    try {
+      response = await this.fetcher(parsed.href, {
+        method: "POST",
+        body: form,
+        redirect: "error",
+        signal: AbortSignal.timeout(requestTimeout(form)),
+      });
+    } catch {
+      throw new SocialPlatformError("unknown");
+    }
+    await response.body?.cancel().catch(() => {});
+    if (!response.ok)
+      throw new SocialPlatformError(response.status >= 500 ? "unknown" : "rejected");
   }
   /** Upload URL is used only in this host-side call and never returned or checkpointed. */
   async uploadYouTubeVideo(token: string, metadata: unknown, bytes: Uint8Array) {

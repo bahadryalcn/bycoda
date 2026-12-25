@@ -4,16 +4,10 @@ import {
   readPhonePairingCreated,
   readPhonePairingStatus,
 } from "./phonePairingContract";
-import { publicPhoneAccess } from "./publicPhoneAccess";
-import { externalTunnelApi, readTunnelOverview } from "./externalTunnelController";
 import type { PhonePairingApi } from "./phonePairingTypes";
 
 export const phonePairingApi: PhonePairingApi = {
   async access(machine, mode = "lan") {
-    if (mode === "public")
-      return publicPhoneAccess(
-        readTunnelOverview(await externalTunnelApi(machine).status(true), machine.environmentId),
-      );
     const status = readMobileAccessStatus(
       await remoteRequest(machine.id, "mobile.access.status", { mode }, true, true),
     );

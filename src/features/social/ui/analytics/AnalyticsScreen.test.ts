@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -57,8 +58,10 @@ const FIXED_NOW = Date.UTC(2026, 11, 18, 12, 0, 0);
 
 let element: HTMLDivElement;
 let root: Root;
+let queryClient: QueryClient;
 
 beforeEach(() => {
+  queryClient = new QueryClient();
   vi.spyOn(Date, "now").mockReturnValue(FIXED_NOW);
   element = document.createElement("div");
   document.body.append(element);
@@ -68,6 +71,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   element.remove();
+  queryClient.clear();
   vi.restoreAllMocks();
 });
 
@@ -174,14 +178,18 @@ function renderScreen(
   const client = overrides.client ?? makeClient(snapshotFn, summaryFn);
   act(() =>
     root.render(
-      createElement(AnalyticsScreen, {
-        client,
-        machineId: "m1",
-        shellState: { hostOnline: true, unreachable: false, aiStopped: false },
-        active: true,
-        onNavigate,
-        ...overrides,
-      }),
+      createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        createElement(AnalyticsScreen, {
+          client,
+          machineId: "m1",
+          shellState: { hostOnline: true, unreachable: false, aiStopped: false },
+          active: true,
+          onNavigate,
+          ...overrides,
+        }),
+      ),
     ),
   );
   return { onNavigate, client };

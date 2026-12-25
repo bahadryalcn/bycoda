@@ -27,6 +27,27 @@ it("tints the fill of a series that asks for an area, and leaves other series al
   expect(html.match(/data-tint/g)).toHaveLength(1);
 });
 
+it("labels the axis of whole-number data without repeating a rounded value", () => {
+  const ticks = (values: number[]) => {
+    const labels: number[] = [];
+    renderToStaticMarkup(
+      createElement(LineChart, {
+        label: "Posts",
+        data: values.map((x, index) => ({ key: `${index}`, label: `${index}`, values: { x } })),
+        series: [{ key: "x", label: "X" }],
+        formatTick: (value) => {
+          labels.push(value);
+          return String(Math.round(value));
+        },
+      }),
+    );
+    return labels;
+  };
+  expect(ticks([0, 2, 1])).toEqual([0, 1, 2]);
+  expect(ticks([0, 9])).toEqual([0, 5, 10]);
+  expect(ticks([0, 1.5])).toEqual([0, 0.5, 1, 1.5]);
+});
+
 it("draws one coloured bar per series and category when stacked", () => {
   const html = renderToStaticMarkup(
     createElement(BarChart, {

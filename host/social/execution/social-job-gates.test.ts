@@ -7,12 +7,15 @@ import {
   approvalJobFields,
   assertJobAuthority,
   draftAutonomy,
+  dropExpiredPreparation,
   holdExhaustedRetry,
   releaseAwaitingApproval,
+  resetAttempts,
   RETRY_ATTEMPT_LIMIT,
   RETRY_WINDOW_MS,
   retryExhausted,
   sendWithFallback,
+  submittedToPlatform,
 } from "./social-job-gates";
 
 const HOUR = 60 * 60 * 1000;
@@ -48,6 +51,61 @@ describe("retryExhausted (B03, D10)", () => {
     expect(retryExhausted(job({ attempts: RETRY_ATTEMPT_LIMIT }), HOUR)).toBe(true);
     expect(retryExhausted(job({ attempts: 1, createdAt: 0 }), RETRY_WINDOW_MS)).toBe(true);
     expect(retryExhausted(job({ attempts: 1, createdAt: 0 }), RETRY_WINDOW_MS - 1)).toBe(false);
+  });
+
+  it("does not count the wait of a post that was scheduled days ahead", () => {
+    const later = 10 * RETRY_WINDOW_MS;
+    expect(retryExhausted(job({ createdAt: 0, firstAttemptAt: later }), later + HOUR)).toBe(false);
+  });
+});
+
+describe("preparation of an earlier attempt", () => {
+  const base = { actorId: "a", signature: "s" };
+  const submitted: [string, NonNullable<SocialJob["preparation"]>][] = [
+    ["an X thread post", { xThread: { postIds: ["1"], submitting: false } }],
+    ["an X post without an answer", { xThread: { postIds: [], submitting: true } }],
+    [
+      "an Instagram publish call",
+      { metaMedia: { ...base, platform: "instagram", startedAt: 0, instagramSubmitted: true } },
+    ],
+    [
+      "a Facebook post",
+      { metaMedia: { ...base, platform: "facebook", startedAt: 0, publishedId: "1" } },
+    ],
+    ["a LinkedIn post", { linkedinMedia: { ...base, images: [], publishedId: "1" } }],
+    ["a Threads publish call", { threadsMedia: { ...base, startedAt: 0, submitted: true } }],
+    ["a Bluesky record key", { blueskyPost: { ...base, rkey: "3l" } }],
+    ["a Pin", { pinterestPin: { ...base, submitted: true } }],
+    ["a TikTok publication", { tiktokPublishId: "1" }],
+    ["a YouTube upload session", { youtubeUploadPending: true }],
+  ];
+  it.each(submitted)("keeps %s whatever happens to the job", (_name, preparation) => {
+    const held = job({ status: "queued", preparation });
+    expect(submittedToPlatform(held)).toBe(true);
+    dropExpiredPreparation(held, 100 * HOUR);
+    resetAttempts(held);
+    expect(held.preparation).toEqual(preparation);
+  });
+
+  it("drops uploads only once they expired, and always when the job starts over", () => {
+    const container: SocialJob["preparation"] = {
+      containerId: "c1",
+      metaMedia: { ...base, platform: "instagram", startedAt: 0 },
+    };
+    const video = { xVideo: { id: "1", expiresAt: 2 * HOUR }, mediaIds: ["1"] };
+    const waiting = job({ status: "queued", preparation: container });
+    dropExpiredPreparation(waiting, 23 * HOUR);
+    expect(waiting.preparation).toEqual(container);
+    dropExpiredPreparation(waiting, 24 * HOUR);
+    expect(waiting.preparation).toBeUndefined();
+    const x = job({ status: "queued", preparation: video });
+    dropExpiredPreparation(x, 2 * HOUR);
+    expect(x.preparation).toBeUndefined();
+    const fresh = job({ status: "queued", preparation: video, error: "Busy", firstAttemptAt: 5 });
+    resetAttempts(fresh);
+    expect(fresh).toMatchObject({ attempts: 0 });
+    for (const field of ["preparation", "error", "firstAttemptAt"])
+      expect(fresh).not.toHaveProperty(field);
   });
 });
 

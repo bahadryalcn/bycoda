@@ -1,7 +1,8 @@
 import { redactDiagnosticText } from "@bycoda/account-contracts";
-import { useEffect, useState, type ComponentProps } from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
 import type { InstagramInsightResult } from "../../../../integrations/social/adapters/instagram-insights";
 import { openExternal } from "../../../../platform/tauri/openExternal";
+import { useMinuteNow } from "../../../../shared/hooks/useMinuteNow";
 import { formatNumber, t } from "../../../../shared/i18n";
 import { Badge } from "../../../../shared/ui/Badge";
 import { BadgeList, type BadgeListItem } from "../../../../shared/ui/BadgeList";
@@ -9,13 +10,22 @@ import { Button } from "../../../../shared/ui/Button";
 import { useConfirm } from "../../../../shared/ui/ConfirmDialog";
 import { CopyButton } from "../../../../shared/ui/CopyButton";
 import { DescriptionItem, DescriptionList } from "../../../../shared/ui/DescriptionList";
+import { DropdownMenu, type DropdownMenuItem } from "../../../../shared/ui/DropdownMenu";
 import { Heading } from "../../../../shared/ui/Heading";
 import {
   ArrowLeft,
+  Check,
+  Clock,
+  Copy,
   ExternalLink,
+  Eye,
+  MoreHorizontal,
+  Plus,
   RefreshCw,
   RotateCcw,
   Sparkles,
+  TriangleAlert,
+  X,
 } from "../../../../shared/ui/icons";
 import { ImageLightbox } from "../../../../shared/ui/ImageLightbox";
 import { InlineError } from "../../../../shared/ui/InlineError";
@@ -37,11 +47,17 @@ import type {
 import type { SocialClient } from "../../model/socialClient";
 import { PlatformMark } from "../common/PlatformIcon";
 import type { SocialShellState } from "../shell/screens";
+import { isCurrentJob } from "./calendarModel";
 import { draftFromCampaign } from "./contentDraft";
 import { postHasLockingJob } from "./contentGate";
 import { campaignState, latestPublishJobs } from "./ContentList";
-import { ContentStateDot, contentStateLabel, type ContentState } from "./ContentStatus";
+import { ContentStateDot, type ContentState } from "./ContentStatus";
+import { DeliveryState } from "./DeliveryState";
+import { InspectorFirstComment } from "./InspectorFirstComment";
+import { InspectorTargets, type InspectorTarget } from "./InspectorTargets";
 import { PlatformPreviews } from "./PlatformPreviews";
+import { isLate } from "./postDelivery";
+import { SharePreviewDialog } from "./SharePreviewDialog";
 
 type PostTimelineEvent = ComponentProps<typeof Timeline>["events"][number];
 
@@ -59,6 +75,12 @@ export type PostInspectorProps = {
   canEditProject: boolean;
   onBack: () => void;
   onEdit: (campaign: SocialCampaign) => void;
+  /** Opens a copy as a new post. */
+  onDuplicate?: (campaign: SocialCampaign) => void;
+  /** Absent when no part of the post can still move. */
+  onChangeTime?: () => void;
+  /** Why a post that is still waiting keeps its time. */
+  fixedTimeReason?: string;
   onChanged: () => void;
 };
 
@@ -314,6 +336,12 @@ function jobOutcomeEvent(job: SocialJob, actor: string): PostTimelineEvent | und
   }
 }
 
+function toneIcon(tone: PostTimelineEvent["tone"]) {
+  if (tone === "success") return <Check className="icon-xs" aria-hidden />;
+  if (tone === "danger") return <TriangleAlert className="icon-xs" aria-hidden />;
+  return <Clock className="icon-xs" aria-hidden />;
+}
+
 function buildHistoryEvents(
   campaign: SocialCampaign,
   campaignJobs: SocialJob[],
@@ -328,6 +356,7 @@ function buildHistoryEvents(
       title: t("Post created"),
       meta: campaign.name,
       tone: "neutral",
+      icon: <Plus className="icon-xs" aria-hidden />,
     });
   }
   for (const job of campaignJobs) {
@@ -375,9 +404,10 @@ function buildHistoryEvents(
       title: item.summary || item.action,
       meta: item.reason ? redactDiagnosticText(item.reason) : undefined,
       tone,
+      icon: <Sparkles className="icon-xs" aria-hidden />,
     });
   }
-  return events;
+  return events.map((event) => ({ icon: toneIcon(event.tone), ...event }));
 }
 
 /** Full-width 2-column post inspector with channel previews, delivery receipts and audit timeline. */
@@ -395,9 +425,16 @@ export function PostInspector({
   canEditProject,
   onBack,
   onEdit,
+  onDuplicate,
+  onChangeTime,
+  fixedTimeReason,
   onChanged,
 }: PostInspectorProps) {
   const confirmation = useConfirm();
+  const now = useMinuteNow();
+  const [sharing, setSharing] = useState(false);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [selectedKey, setSelectedKey] = useState("");
   const [lightbox, setLightbox] = useState<{ tab: string; index: number }>();
   const [busyAction, setBusyAction] = useState<"retry" | "cancel">();
@@ -430,22 +467,28 @@ export function PostInspector({
 
   const accountsById = new Map(accounts.map((account) => [account.id, account]));
   const campaignJobs = jobs.filter(
-    (job) => job.kind === "publish" && job.campaignId === campaign.id,
+    (job) => job.kind === "publish" && !job.followUp && job.campaignId === campaign.id,
   );
-  const targetRows = campaign.variants.map((variant, index) => {
+  // A failed or cancelled job of an earlier revision is history: the Host no longer sends it.
+  const liveJobs = campaignJobs.filter(
+    (job) => (job.status !== "failed" && job.status !== "cancelled") || isCurrentJob(campaign, job),
+  );
+  const edited = !liveJobs.length && campaignJobs.length > 0;
+  const targetRows = campaign.variants.map((variant, index): InspectorTarget => {
     const account = accountsById.get(variant.accountId);
-    const job = newestJobForAccount(campaignJobs, variant.accountId);
+    const job = newestJobForAccount(liveJobs, variant.accountId);
     const state: ContentState = job
       ? job.status === "review" && job.reviewReason === "needs_human"
         ? "needs_human"
         : job.status
-      : campaignState(campaign, undefined, hostState);
+      : campaignState(campaign, undefined, edited ? undefined : hostState);
     return {
       key: `${variant.accountId}:${index}`,
       variant,
       account,
       job,
       state,
+      late: isLate(campaign, job, now),
     };
   });
 
@@ -453,9 +496,10 @@ export function PostInspector({
   const overallState = overallCampaignState(
     campaign,
     targetRows.map((row) => row.state),
-    campaignJobs,
-    hostState,
+    liveJobs,
+    edited ? undefined : hostState,
   );
+  const anyLate = targetRows.some((row) => row.late);
 
   const locked = postHasLockingJob(campaign.id, campaignJobs, hostState, hostLock);
   const editDisabledReason = locked
@@ -464,8 +508,8 @@ export function PostInspector({
       ? t("Choose a project first.")
       : undefined;
 
-  const failedJobs = campaignJobs.filter((job) => job.status === "failed");
-  const queuedJobs = campaignJobs.filter((job) => job.status === "queued");
+  const failedJobs = liveJobs.filter((job) => job.status === "failed");
+  const queuedJobs = liveJobs.filter((job) => job.status === "queued");
   const offline = !shellState.hostOnline || shellState.unreachable;
   const offlineReason = t("Wait until this computer is online.");
 
@@ -527,7 +571,7 @@ export function PostInspector({
     icon: (
       <span className="inline-flex min-w-0 items-center gap-1">
         {row.account ? <PlatformMark platform={row.account.platform} size="xs" /> : null}
-        <ContentStateDot state={row.state} />
+        <ContentStateDot state={row.state} late={row.late} />
       </span>
     ),
   }));
@@ -545,7 +589,11 @@ export function PostInspector({
     activeLightboxIndex !== undefined ? selectedImages[activeLightboxIndex] : undefined;
 
   const previewDraft = selectedVariant
-    ? draftFromCampaign({ ...campaign, variants: [selectedVariant] }, accounts)
+    ? {
+        ...draftFromCampaign({ ...campaign, variants: [selectedVariant] }, accounts),
+        // The first comment has its own card with its delivery state.
+        firstComment: "",
+      }
     : undefined;
 
   const projectLabel =
@@ -631,6 +679,44 @@ export function PostInspector({
 
   const historyEvents = buildHistoryEvents(campaign, campaignJobs, accountsById, matchingAiActions);
 
+  const menuItems: DropdownMenuItem[] = [
+    ...(onDuplicate
+      ? [
+          {
+            kind: "item" as const,
+            id: "duplicate",
+            label: t("Duplicate"),
+            icon: <Copy className="icon-sm" aria-hidden />,
+          },
+        ]
+      : []),
+    {
+      kind: "item",
+      id: "share",
+      label: t("Share preview"),
+      icon: <Eye className="icon-sm" aria-hidden />,
+    },
+    ...(queuedJobs.length > 0
+      ? [
+          { kind: "sep" as const },
+          {
+            kind: "item" as const,
+            id: "cancel",
+            label: t("Cancel post"),
+            icon: <X className="icon-sm" aria-hidden />,
+            danger: true,
+            disabled: offline || busyAction !== undefined,
+            disabledReason: offline ? offlineReason : t("Working…"),
+          },
+        ]
+      : []),
+  ];
+  const pickMenu = (id: string) => {
+    if (id === "duplicate") onDuplicate?.(campaign);
+    else if (id === "share") setSharing(true);
+    else if (id === "cancel") void cancelQueued().catch(() => undefined);
+  };
+
   return (
     <div className="content-inspector">
       <header className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-3">
@@ -638,7 +724,7 @@ export function PostInspector({
           <Button
             variant="ghost"
             size="sm"
-            startIcon={<ArrowLeft className="icon-sm" aria-hidden />}
+            startIcon={<ArrowLeft className="icon-sm rtl:-scale-x-100" aria-hidden />}
             onClick={onBack}
           >
             {t("Back")}
@@ -648,10 +734,7 @@ export function PostInspector({
               {campaign.name}
             </Heading>
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-              <ContentStateDot state={overallState} />
-              <Text size="caption" tone="secondary">
-                {contentStateLabel(overallState)}
-              </Text>
+              <DeliveryState state={overallState} late={anyLate} size="caption" />
               {author === "ai" ? (
                 <Badge size="xs" tone="accent" icon={<Sparkles className="icon-xs" aria-hidden />}>
                   {t("by AI")}
@@ -670,16 +753,6 @@ export function PostInspector({
           </div>
         </div>
         <div className="ms-auto flex min-w-0 flex-wrap items-center gap-2">
-          <CopyButton size="sm" label={t("Copy ID")} text={campaign.id} />
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={Boolean(editDisabledReason)}
-            disabledReason={editDisabledReason}
-            onClick={() => onEdit(campaign)}
-          >
-            {t("Edit post")}
-          </Button>
           {failedJobs.length > 0 ? (
             <Button
               variant="secondary"
@@ -693,18 +766,48 @@ export function PostInspector({
               {t("Retry")}
             </Button>
           ) : null}
-          {queuedJobs.length > 0 ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={Boolean(editDisabledReason)}
+            disabledReason={editDisabledReason}
+            onClick={() => onEdit(campaign)}
+          >
+            {t("Edit post")}
+          </Button>
+          {onChangeTime || fixedTimeReason ? (
             <Button
               variant="secondary"
-              tone="danger"
               size="sm"
-              loading={busyAction === "cancel"}
-              disabled={offline || busyAction !== undefined}
-              disabledReason={offline ? offlineReason : t("Working…")}
-              onClick={() => void cancelQueued().catch(() => undefined)}
+              disabled={offline || !onChangeTime}
+              disabledReason={fixedTimeReason ?? offlineReason}
+              onClick={onChangeTime}
             >
-              {t("Cancel")}
+              {t("Change time")}
             </Button>
+          ) : null}
+          <Button
+            ref={menuTrigger}
+            variant="ghost"
+            size="sm"
+            iconOnly
+            label={t("More actions")}
+            loading={busyAction === "cancel"}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            <MoreHorizontal className="icon-sm" aria-hidden />
+          </Button>
+          {menuOpen ? (
+            <DropdownMenu
+              anchor={menuTrigger}
+              label={t("More actions")}
+              items={menuItems}
+              returnFocusRef={menuTrigger}
+              onPick={pickMenu}
+              onClose={() => setMenuOpen(false)}
+            />
           ) : null}
         </div>
       </header>
@@ -733,7 +836,8 @@ export function PostInspector({
             <InlineError
               details={redactDiagnosticText(selectedJob.error)}
               retry={
-                selectedJob.status === "failed" && !offline
+                // With one failure the header's Retry already means this channel.
+                selectedJob.status === "failed" && failedJobs.length > 1 && !offline
                   ? { label: t("Retry"), onRetry: () => void retryJobs([selectedJob]) }
                   : undefined
               }
@@ -746,6 +850,7 @@ export function PostInspector({
             <PlatformPreviews
               accounts={[selectedAccount]}
               draft={previewDraft}
+              at={selectedJob?.dispatchedAt ?? scheduledAt}
               policies={policies}
               problems={[]}
             />
@@ -775,6 +880,17 @@ export function PostInspector({
                 {t("Open link")}
               </Button>
             </Surface>
+          ) : null}
+
+          {selectedVariant?.firstComment ? (
+            <InspectorFirstComment
+              client={client}
+              text={selectedVariant.firstComment}
+              parent={selectedJob}
+              jobs={jobs}
+              offline={offline}
+              onChanged={onChanged}
+            />
           ) : null}
 
           {selectedImages.length > 0 && activeTarget ? (
@@ -813,49 +929,7 @@ export function PostInspector({
         </div>
 
         <aside className="flex min-w-0 flex-col gap-3">
-          <Surface variant="card" padding="md" as="section" className="flex min-w-0 flex-col gap-2">
-            <SectionLabel as="h3">{t("Targets & delivery")}</SectionLabel>
-            <DescriptionList size="sm">
-              {targetRows.map((row) => (
-                <DescriptionItem
-                  key={row.key}
-                  term={
-                    <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
-                      {row.account ? (
-                        <PlatformMark platform={row.account.platform} size="xs" />
-                      ) : null}
-                      <span>{row.account?.name ?? row.variant.accountId}</span>
-                    </span>
-                  }
-                >
-                  <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
-                    <ContentStateDot state={row.state} />
-                    <Text size="secondary" tone="secondary">
-                      {contentStateLabel(row.state)}
-                    </Text>
-                    {row.job?.delivery ? (
-                      <Badge
-                        size="xs"
-                        tone={row.job.delivery.status === "failed" ? "danger" : "success"}
-                      >
-                        {row.job.delivery.status}
-                      </Badge>
-                    ) : null}
-                    {isHttpUrl(row.job?.url) ? (
-                      <Button
-                        variant="link"
-                        size="xs"
-                        endIcon={<ExternalLink className="icon-xs" aria-hidden />}
-                        onClick={() => void openExternal(row.job!.url!).catch(() => undefined)}
-                      >
-                        {t("Open post")}
-                      </Button>
-                    ) : null}
-                  </span>
-                </DescriptionItem>
-              ))}
-            </DescriptionList>
-          </Surface>
+          <InspectorTargets targets={targetRows} />
 
           {metricsTargets.length > 0 ? (
             <Surface
@@ -920,7 +994,12 @@ export function PostInspector({
             <SectionLabel as="h3">{t("Details")}</SectionLabel>
             <DescriptionList size="sm">
               <DescriptionItem term={t("Campaign ID")} monospace truncate>
-                {campaign.id}
+                <span className="flex min-w-0 items-center gap-1">
+                  <Text size="inherit" leading="inherit" truncate>
+                    {campaign.id}
+                  </Text>
+                  <CopyButton iconOnly size="xs" label={t("Copy ID")} text={campaign.id} />
+                </span>
               </DescriptionItem>
               <DescriptionItem term={t("Project")} truncate>
                 {projectLabel}
@@ -931,20 +1010,19 @@ export function PostInspector({
               <DescriptionItem term={t("Revision")}>{String(campaign.revision)}</DescriptionItem>
               <DescriptionItem term={t("Scheduled")}>
                 {scheduledAt ? (
-                  <Timestamp value={scheduledAt} size="secondary" />
+                  <Timestamp value={scheduledAt} size="caption" />
                 ) : (
                   t("Not scheduled")
                 )}
               </DescriptionItem>
               {campaign.createdAt ? (
                 <DescriptionItem term={t("Created")}>
-                  <Timestamp value={campaign.createdAt} size="secondary" />
+                  <Timestamp value={campaign.createdAt} size="caption" />
                 </DescriptionItem>
               ) : null}
               <DescriptionItem term={t("Status")}>
                 <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
-                  <ContentStateDot state={overallState} />
-                  <span>{contentStateLabel(overallState)}</span>
+                  <DeliveryState state={overallState} late={anyLate} size="caption" />
                 </span>
               </DescriptionItem>
               {tagBadges.length > 0 ? (
@@ -986,6 +1064,14 @@ export function PostInspector({
         />
       ) : null}
 
+      {sharing ? (
+        <SharePreviewDialog
+          client={client}
+          campaign={campaign}
+          offlineReason={offline ? offlineReason : undefined}
+          onClose={() => setSharing(false)}
+        />
+      ) : null}
       {confirmation.dialog}
     </div>
   );

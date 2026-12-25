@@ -29,6 +29,8 @@ vi.mock("./useContentData", () => ({
     scheduledJobs: [],
     scheduledCampaigns: [],
     scheduledLoading: false,
+    plannedDrafts: [],
+    plannedOccurrences: [],
     ...state.data,
   }),
 }));
@@ -155,6 +157,31 @@ describe("opening the editor", () => {
       text: "Hello",
       accountIds: ["x1"],
     });
+  });
+
+  it("keeps a resumed post in its own project after the post left the loaded page", () => {
+    const projects = [
+      { id: "p1", name: "One" },
+      { id: "p2", name: "Two" },
+    ];
+    const own = { ...campaign, projectIds: ["p2"] };
+    const everywhere = props({ projectId: undefined, projects } as Partial<SocialScreenProps>);
+    state.data = {
+      snapshot: { ...snapshot(), campaigns: [own] },
+      programs: [],
+      loading: false,
+      refetch,
+    };
+    render(everywhere);
+    openSavedPost();
+    expect(editor.props!.projectId).toBe("p2");
+    typeInEditor("Edited");
+    act(() => editor.props!.onClose());
+    state.data = { ...state.data, snapshot: { ...snapshot(), campaigns: [] } };
+    render(everywhere);
+    act(() => buttonWith("Resume draft")!.click());
+    expect(draft()).toMatchObject({ campaignId: "c1", projectIds: ["p2"] });
+    expect(editor.props!.projectId).toBe("p2");
   });
 });
 
@@ -305,7 +332,7 @@ it("retains separate project drafts and binds delayed completion to its original
   expect(editorOpen()).toBe(false);
   act(() => buttonWith("New post")!.click());
   typeInEditor("Project two");
-  act(() => original.onSaved({ campaignId: "saved-p1", revision: 1 }));
+  act(() => original.onSaved({ campaignId: "saved-p1", revision: 1, projectIds: ["p1"] }));
   expect(draft().text).toBe("Project two");
   act(() => original.onDone("draft"));
   expect(editorOpen()).toBe(true);

@@ -479,14 +479,14 @@ describe("crew scene enabled setting", () => {
     localStorage.removeItem(CREW_SCENE_KEY);
   });
 
-  it("defaults to on", () => {
-    expect(CREW_SCENE_ENABLED_DEFAULT).toBe(true);
-    expect(loadCrewSceneEnabled()).toBe(true);
+  it("defaults to off", () => {
+    expect(CREW_SCENE_ENABLED_DEFAULT).toBe(false);
+    expect(loadCrewSceneEnabled()).toBe(false);
   });
 
   it("does not inherit the removed games preference", () => {
-    localStorage.setItem("bycoda.gridArcadeEnabled", "0");
-    expect(loadCrewSceneEnabled()).toBe(true);
+    localStorage.setItem("bycoda.gridArcadeEnabled", "1");
+    expect(loadCrewSceneEnabled()).toBe(false);
     localStorage.removeItem("bycoda.gridArcadeEnabled");
   });
 
@@ -973,7 +973,7 @@ describe("settings navigation", () => {
   });
 
   it.each([
-    ["general", "remote-media", "connections"],
+    ["general", "remote-media", "chat"],
     ["general", "performance-trace", "policies"],
     ["general", "getting-started", "policies"],
     ["general", "import-history", "chat"],

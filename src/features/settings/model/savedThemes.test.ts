@@ -2,7 +2,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { captureAppearanceSnapshot, normalizeAppearanceSnapshot } from "./appearanceSnapshot";
 import { saveInteractionTint } from "./interactionTint";
-import { saveLiveBackground, saveLiveBackgroundIntensity } from "./liveBackground";
+import {
+  saveLiveBackground,
+  saveLiveBackgroundColor,
+  saveLiveBackgroundIntensity,
+} from "./liveBackground";
 import {
   addSavedTheme,
   dropImageReference,
@@ -29,13 +33,14 @@ describe("appearance snapshot", () => {
   it("survives a JSON round trip unchanged", () => {
     saveLiveBackground("silk");
     saveLiveBackgroundIntensity(0.5);
+    saveLiveBackgroundColor("neutral");
     saveCrewTheme("matrix");
     saveScrollbarStyle({ ...captureAppearanceSnapshot().scrollbar!, size: "large" });
     saveWorkingIndicator({ ...captureAppearanceSnapshot().working!, style: "steady" });
     saveInteractionTint({ ...captureAppearanceSnapshot().tint!, source: "accent" });
     const look = captureAppearanceSnapshot();
     expect(normalizeAppearanceSnapshot(JSON.parse(JSON.stringify(look)))).toEqual(look);
-    expect(look.live).toEqual({ scene: "silk", intensity: 0.5 });
+    expect(look.live).toEqual({ scene: "silk", intensity: 0.5, color: "neutral" });
     expect(look.motion?.crewTheme).toBe("matrix");
     expect(look.scrollbar?.size).toBe("large");
     expect(look.working?.style).toBe("steady");
@@ -60,7 +65,8 @@ describe("appearance snapshot", () => {
     expect(look.accent).toBeUndefined();
     expect(look.diffPalette).toBe("high-contrast");
     expect(look.glass).toBeUndefined();
-    expect(look.live).toEqual({ scene: "silk", intensity: 0.4 });
+    // Looks saved before scenes had a color used the accent.
+    expect(look.live).toEqual({ scene: "silk", intensity: 0.4, color: "accent" });
     expect(look.image).toBeUndefined();
     expect(look.motion).toBeUndefined();
   });

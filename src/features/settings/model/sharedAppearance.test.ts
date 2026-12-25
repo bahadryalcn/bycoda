@@ -138,6 +138,7 @@ function fullSnapshot(): AppearanceSnapshot {
     live: {
       scene: "soft-aurora",
       intensity: 0.45,
+      color: "theme",
     },
     image: {
       scope: "all",
@@ -271,7 +272,7 @@ describe("toSharedAppearancePayload", () => {
       ],
       strength: 62,
     });
-    expect(payload.live).toEqual({ scene: "soft-aurora", intensity: 0.45 });
+    expect(payload.live).toEqual({ scene: "soft-aurora", intensity: 0.45, color: "theme" });
     expect(payload.panelBlur).toBe(14);
   });
 
@@ -280,6 +281,7 @@ describe("toSharedAppearancePayload", () => {
     snapshot.live = {
       scene: "custom-html-scene" as unknown as NonNullable<AppearanceSnapshot["live"]>["scene"],
       intensity: 0.5,
+      color: "accent",
     };
     snapshot.preferences = normalizeAppearancePreferences({
       ...snapshot.preferences,

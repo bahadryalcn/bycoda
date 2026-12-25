@@ -62,3 +62,15 @@ Owner decision, 2026-11-19, source: owner chat about Live streaming (translated)
 > "I have 50 Mbit upload. We also need to be able to stream to all of them at the same time"
 
 Recorded decision: Social go-live takes several accounts at once (`accountIds`, 1 to 6). YouTube, Facebook, LinkedIn and X use the main OBS canvas; TikTok and Instagram use the Aitum Vertical canvas (OBS plugin, output 0). When a canvas has more than one destination, the Host runs a local ffmpeg relay that copies that canvas to every destination, so one failing platform does not stop the others. One owner approval covers the full account list. No reader for the old single-account broadcast journal.
+
+## Publishing workflow
+
+Owner instruction, 2026-12-25, source: owner chat about a list of scheduling features (translated):
+
+> "detail and build all of it with subagents"
+
+Recorded decision: build the whole approved list: moving posts and a fuller calendar, per-channel text and AI adaptation, first comments, posting times and best times, account sets, signatures, a media library, feeds, monthly repeats, follow-up rules, preview links with feedback, stored metrics, clips, Threads, Bluesky and Pinterest, and Social posts on the phone.
+
+## Social is on the phone again
+
+Owner decision, 2026-12-25, part of the list above. It replaces the earlier decision that Social is desktop-only: the phone app shows Social posts and lets the owner approve, move, cancel and retry them. Posts are written on the computer.

@@ -31,7 +31,7 @@ export function PiUsage({
         }
       >
         <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-          <HarnessIcon harness="pi" className="icon-sm shrink-0" />
+          <HarnessIcon harness="pi" />
         </span>
       </Tooltip>
     );

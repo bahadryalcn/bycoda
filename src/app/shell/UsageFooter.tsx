@@ -530,7 +530,7 @@ export function UsageFooter({
               tooltip={HARNESS_TITLE[entry.provider]}
               onClick={() => setOpenProvider(entry.provider)}
             >
-              <HarnessIcon harness={entry.provider} className="icon-sm shrink-0" />
+              <HarnessIcon harness={entry.provider} />
               {disconnected ? (
                 <StatusDot tone="warning" appearance="solid" />
               ) : hasWindows ? (
@@ -846,7 +846,7 @@ function SessionChip({
     if (single) return null;
     return (
       <span className="inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap">
-        <HarnessIcon harness={session.harness} className="icon-sm shrink-0" />
+        <HarnessIcon harness={session.harness} />
         <span>{HARNESS_LABEL[session.harness]}</span>
       </span>
     );
@@ -866,7 +866,7 @@ function SessionChip({
         aria-haspopup="dialog"
         onClick={() => setOpen((value) => !value)}
       >
-        <HarnessIcon harness={session.harness} className="icon-sm shrink-0" />
+        <HarnessIcon harness={session.harness} />
         {single ? (
           <StatusDot tone="warning" appearance="solid" />
         ) : (

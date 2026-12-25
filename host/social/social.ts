@@ -16,6 +16,7 @@ import { instagramDirectHandle, instagramPrivateReplyTarget } from "./inbox/inst
 import type { YouTubeRuntime } from "./youtube/youtube-runtime";
 import type {
   AutonomousRequest,
+  OwnPostFollowUp,
   SocialIngestOptions,
   SocialServiceApi,
 } from "./core/social-service-api";
@@ -35,6 +36,7 @@ import {
   url,
 } from "./core/social-helpers";
 import { checkEligibility } from "./execution/social-eligibility";
+import { PUBLISHED_AT_SQL } from "./execution/public-time";
 import {
   AutonomyDeferred,
   assertAiWritable,
@@ -55,9 +57,30 @@ import {
   publishIsAutonomous,
   releaseAwaitingApproval,
   holdExhaustedRetry,
+  dropExpiredPreparation,
+  resetAttempts,
   sendWithFallback,
+  submittedToPlatform,
 } from "./execution/social-job-gates";
-import { enabledOAuthPlatform } from "./oauth/registry";
+import {
+  assertFollowUpAuthority,
+  enqueueOwnPostFollowUp,
+  firstCommentKey,
+  followUpHeld,
+  recordPublishOutcome,
+  reportPublicPosts,
+  repostOwnPost,
+} from "./execution/own-post-follow-up";
+import { readCalendarWindow, rescheduleCampaign } from "./publishing/campaign-schedule";
+import { runPublishingBackground } from "./publishing/publishing-background";
+import { firstCommentIssue } from "../../src/integrations/social/first-comment";
+import type {
+  CalendarWindowInput,
+  CalendarWindowResult,
+  CampaignRescheduleInput,
+  CampaignRescheduleResult,
+} from "../../src/features/social/model/publishingKit";
+import { renewsConnection } from "./oauth/registry";
 import { FACEBOOK_PRIVATE_REPLY_WINDOW_MS } from "../../src/integrations/social/adapters/facebook-engagement";
 import { isPermanentRefreshFailure } from "./oauth/refresh-error";
 import { readInboxSettings } from "./inbox/inbox-settings";
@@ -151,7 +174,12 @@ import {
   facebookNativeScheduleAt,
   facebookScheduleTime,
 } from "../../src/integrations/social/adapters/facebook-schedule";
-import { validatePublishingText } from "../../src/integrations/social/publishingFormats";
+import {
+  publicMediaAccount,
+  validatePublishingText,
+} from "../../src/integrations/social/publishingFormats";
+import { blueskyServiceOrigin } from "../../src/integrations/social/bluesky-service";
+import { parsePinterestPublishOptions } from "../../src/integrations/social/adapters/pinterest";
 import { xPostExtrasIssue, type XPostExtras } from "../../src/integrations/social/x-publish";
 import { parseLinkedInPostFormat } from "./linkedin/linkedin-format-input";
 import { parseTikTokOptions } from "../../src/integrations/social/tiktok";
@@ -160,7 +188,11 @@ import {
   parseInstagramPublishOptions,
 } from "../../src/integrations/social/adapters/instagram-publish";
 import type { SocialCredentialStore, SocialCredential } from "./social-credentials";
-import { SOCIAL_BUFFERED_VIDEO_BYTES, SocialVideoUploads } from "./social-media";
+import {
+  assertPublishableVideos,
+  SOCIAL_BUFFERED_VIDEO_BYTES,
+  SocialVideoUploads,
+} from "./social-media";
 import { youtubeDiskUpload } from "./youtube/youtube-upload-source";
 import { mergeDelivery, type WhatsAppReceipt } from "./social-delivery";
 import {
@@ -290,9 +322,12 @@ const SOCIAL_READ_ACTIONS = new Set([
 /** Failed OAuth refreshes back off exponentially from the base to the cap per account. */
 const SOCIAL_REFRESH_RETRY_MS = 30_000;
 const SOCIAL_REFRESH_RETRY_MAX_MS = 15 * 60_000;
-/** Instagram and Facebook have no refresh token: their refresh hook renews the access token itself. */
+/** These platforms have no refresh token: their refresh hook renews the access token itself. */
 const renewsAccessToken = (platform: SocialAccount["platform"]) =>
-  platform === "instagram" || platform === "facebook";
+  platform === "instagram" || platform === "facebook" || platform === "threads";
+/** Platforms added with an official API that accept media without any text. */
+const mediaOnlyPlatform = ({ platform }: Pick<SocialAccount, "platform">) =>
+  platform === "threads" || platform === "bluesky" || platform === "pinterest";
 /**
  * How long before expiry a refresh starts. A refresh token outlives its access token, so a minute
  * is enough; an access token can only renew itself while valid, so those platforms renew a week
@@ -308,6 +343,10 @@ const SOCIAL_AUDIT_PRUNE_IDLE_MS = 60 * 60_000;
 const SOCIAL_AUDIT_PRUNE_BATCH = 500;
 /** Per-account refresh failure state (social_settings `refreshState:<id>`); holds no token. */
 type SocialRefreshState = { failures: number; nextRefreshAt: number; permanent?: true };
+/** `contentSupport` for what this Host can deliver now. */
+const contentIssue = (account: SocialAccount, job: Pick<SocialJob, "payload" | "kind">) =>
+  contentSupport(account, job, instagramLocalMediaAvailable());
+
 export class SocialService implements SocialServiceApi {
   snapchatBrowserProfile?: SocialServiceApi["snapchatBrowserProfile"];
   private readonly mediaCustody: SocialMediaCustody;
@@ -632,6 +671,7 @@ export class SocialService implements SocialServiceApi {
   private generationPending?: Promise<boolean>;
   /** The running outreach tick. One at a time: ticks must never overlap on the same enrollments or quotas. */
   private outreachPending?: Promise<void>;
+  private publishingPending?: Promise<void>;
   /** Background poll failures per account. In memory on purpose: a Host restart polls again at once. */
   private readonly pollBackoff = new Map<
     string,
@@ -703,6 +743,7 @@ export class SocialService implements SocialServiceApi {
       CREATE TABLE IF NOT EXISTS social_approvals (entity_id TEXT PRIMARY KEY, signature TEXT NOT NULL, approved_at INTEGER NOT NULL, actor_id TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS social_locks (account_id TEXT PRIMARY KEY, job_id TEXT NOT NULL, executor_id TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS social_receipts (key TEXT PRIMARY KEY, signature TEXT NOT NULL, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS social_held_posts (job_id TEXT PRIMARY KEY, at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS social_assistant_voice_leases (thread_id TEXT NOT NULL, generation_key TEXT NOT NULL, account_id TEXT NOT NULL, version TEXT NOT NULL, device_hash TEXT NOT NULL, PRIMARY KEY(thread_id,generation_key,account_id));
       CREATE TABLE IF NOT EXISTS social_assistant_revocations (account_id TEXT PRIMARY KEY, permissions TEXT);
       CREATE INDEX IF NOT EXISTS social_assistant_voice_leases_account ON social_assistant_voice_leases(account_id);`);
@@ -757,8 +798,12 @@ export class SocialService implements SocialServiceApi {
                 "instagram",
                 "linkedinFormat",
                 "reddit",
+                "firstComment",
+                "pinterest",
               ]);
               const account = await this.get<SocialAccount>("account", variant.accountId);
+              if (variant.firstComment !== undefined)
+                await this.parseFirstComment(account, variant, variant.firstComment);
               await this.assertLength(
                 account,
                 "content",
@@ -773,36 +818,29 @@ export class SocialService implements SocialServiceApi {
                 ) &&
                 !(account.platform === "snapchat" && variant.snapchat?.target === "story") &&
                 !(account.platform === "instagram" && variant.media.length > 0) &&
-                !(account.platform === "facebook" && variant.media.length > 0)
+                !(account.platform === "facebook" && variant.media.length > 0) &&
+                !(mediaOnlyPlatform(account) && variant.media.length > 0)
               )
                 throw new Error("Enter campaign text.");
-              this.parseMedia(
-                variant.media,
-                account.platform === "instagram" && account.connection !== "browser",
-              );
+              this.parseMedia(variant.media, publicMediaAccount(account));
               if (facebookNativeScheduleAt(variant.facebook) !== undefined)
                 throw new Error("Facebook scheduling is supported for one-off campaigns only.");
               if (variant.link) url(variant.link, "link");
               validatePublishingText(account, variant);
-              const unsupported = contentSupport(account, { kind: "publish", payload: variant });
+              const unsupported = contentIssue(account, { kind: "publish", payload: variant });
               if (unsupported && !partial) throw new Error(unsupported);
             },
+            validateVideos: async (account, media) =>
+              await assertPublishableVideos(this.directory, account, media),
             prepareMedia: async (variant) => {
-              const account = await this.get<SocialAccount>("account", variant.accountId);
-              const needsUrl = account.connection !== "browser" && account.platform === "instagram";
+              // A public address is made when the post is sent; an older one here would expire.
               return {
                 ...variant,
-                media: await mapAsync(variant.media, async (media) => {
-                  if (media.kind !== "image" || !media.uploadId) return media;
-                  if (needsUrl)
-                    return {
-                      kind: "image",
-                      uploadId: media.uploadId,
-                      url: await this.publicMediaUrl(media.uploadId),
-                      alt: media.alt,
-                    };
-                  return { kind: "image", uploadId: media.uploadId, alt: media.alt };
-                }),
+                media: variant.media.map((media) =>
+                  media.kind === "image" && media.uploadId
+                    ? { kind: "image", uploadId: media.uploadId, alt: media.alt }
+                    : media,
+                ),
               };
             },
             enqueue: async (program, occurrence, target) => {
@@ -852,7 +890,7 @@ export class SocialService implements SocialServiceApi {
             accountQueued: async (accountId) =>
               !!(await this.store.db
                 .prepare(
-                  "SELECT 1 FROM social_jobs WHERE account_id=? AND status IN ('queued','running') LIMIT 1",
+                  "SELECT 1 FROM social_jobs WHERE account_id=? AND status IN ('queued','running') AND json_extract(value,'$.followUp') IS NULL LIMIT 1",
                 )
                 .get(accountId)),
             dispatchTimes: async (programId, accountId, since) => ({
@@ -1297,6 +1335,8 @@ export class SocialService implements SocialServiceApi {
         .prepare("SELECT id FROM social_jobs_cold WHERE dedupe_key=? AND id!=?")
         .get(job.dedupeKey, job.id);
       if (collision) throw new Error("Social job dedupe identity already exists.");
+      const previous =
+        job.kind === "publish" ? await this.jobArchive.firstJob("id=?", [job.id]) : undefined;
       await this.store.db.prepare("DELETE FROM social_jobs_cold WHERE id=?").run(job.id);
       await this.store.db
         .prepare(
@@ -1310,9 +1350,58 @@ export class SocialService implements SocialServiceApi {
           job.scheduledAt,
           JSON.stringify(job),
         );
+      // The platform result is stored whatever happens to the follow-up work.
+      await recordPublishOutcome(this, job, previous).catch((error: unknown) =>
+        console.error("Social follow-up of a post failed:", sanitizeSocialError(error)),
+      );
     });
     this.wake();
     return job;
+  }
+  async publishedJobs(input: {
+    since: number;
+    accountId?: string;
+    limit: number;
+  }): Promise<SocialJob[]> {
+    const rows = await this.store.db
+      .prepare(
+        `SELECT value FROM social_jobs_all WHERE ${input.accountId === undefined ? "" : "account_id=? AND "}status='succeeded' AND json_extract(value,'$.kind')='publish' AND json_extract(value,'$.platformId') IS NOT NULL AND ${PUBLISHED_AT_SQL} BETWEEN ? AND ? ORDER BY ${PUBLISHED_AT_SQL} DESC,id DESC LIMIT ?`,
+      )
+      .all(
+        ...(input.accountId === undefined ? [] : [input.accountId]),
+        input.since,
+        this.now(),
+        Math.max(1, Math.min(1000, Math.floor(input.limit))),
+      );
+    return rows.map((row) => JSON.parse(String(row.value)) as SocialJob);
+  }
+  async pendingPostTimes(input: {
+    accountId: string;
+    from: number;
+    to: number;
+  }): Promise<number[]> {
+    // Unfinished jobs are never archived, so the hot table and its account index are enough.
+    const rows = await this.store.db
+      .prepare(
+        "SELECT scheduled_at FROM social_jobs WHERE account_id=? AND status IN ('queued','running','review') AND json_extract(value,'$.kind')='publish' AND (status!='review' OR json_extract(value,'$.reviewReason')='awaiting_approval') AND scheduled_at BETWEEN ? AND ?",
+      )
+      .all(input.accountId, input.from, input.to);
+    return rows.map((row) => Number(row.scheduled_at));
+  }
+  async enqueueOwnPostFollowUp(input: OwnPostFollowUp): Promise<SocialJob> {
+    return await enqueueOwnPostFollowUp(this, input);
+  }
+  async rescheduleCampaign(
+    p: SocialPrincipal,
+    input: CampaignRescheduleInput,
+  ): Promise<CampaignRescheduleResult> {
+    return await rescheduleCampaign(this, p, input);
+  }
+  async calendarWindow(
+    p: SocialPrincipal,
+    input: CalendarWindowInput,
+  ): Promise<CalendarWindowResult> {
+    return await readCalendarWindow(this, p, input);
   }
   private async applyDelivery(job: SocialJob): Promise<void> {
     if (!job.platformId || !job.payload.recipientId) return;
@@ -1906,8 +1995,9 @@ export class SocialService implements SocialServiceApi {
       )
         throw new Error("Social identity fields are assigned by the host.");
       // Reads run again on every call, so they never store a receipt holding a copy of their result.
+      const registered = this.actions.get(action);
       const key =
-        requestId && !SOCIAL_READ_ACTIONS.has(action) && !this.actions.get(action)?.readOnly
+        requestId && !SOCIAL_READ_ACTIONS.has(action) && !registered?.readOnly
           ? `${principal.actorId}:${str(requestId, "request ID", 200)}`
           : undefined;
       const signature = hash(JSON.stringify([action, input]));
@@ -1918,7 +2008,10 @@ export class SocialService implements SocialServiceApi {
         if (receipt) {
           if (receipt.signature !== signature)
             throw new Error("Request ID was already used with another operation.");
-          const result: unknown = JSON.parse(String(receipt.value));
+          const kept: unknown = JSON.parse(String(receipt.value));
+          const result = registered?.receipt
+            ? await registered.receipt.restore(this.audience, kept)
+            : kept;
           await this.receiptAccess(principal, result);
           await this.audit(principal, action, operationId, accountId, "success", result);
           if (principal.assistantAccountId) {
@@ -1946,13 +2039,15 @@ export class SocialService implements SocialServiceApi {
       // The owner reading its own Host is not an audit event. The notification poller
       // read two lists every 4 s, adding ~1,800 never-pruned rows (and a DB write) an hour.
       // Agent, session and peer reads stay audited.
-      if (!(principal.kind === "owner" && this.actions.get(action)?.readOnly))
+      if (!(principal.kind === "owner" && registered?.readOnly))
         await this.audit(principal, action, operationId, accountId, "success", result);
       await recordAiWrite(this.audience, principal, action, accountId, input, this.now());
-      if (key)
+      if (key) {
+        const kept = registered?.receipt ? registered.receipt.keep(result) : result;
         await this.store.db
           .prepare("INSERT OR IGNORE INTO social_receipts VALUES (?,?,?)")
-          .run(key, signature, JSON.stringify(result ?? null));
+          .run(key, signature, JSON.stringify(kept ?? null));
+      }
       if (principal.assistantAccountId) await this.validate(principal);
       return result;
     } catch (error) {
@@ -2332,7 +2427,7 @@ export class SocialService implements SocialServiceApi {
                 facebookScheduleTime(facebookAt, Math.max(this.now(), variant.scheduledAt)) ===
                   undefined
                   ? "Facebook scheduling requires 10 minutes to 75 days after dispatch."
-                  : contentSupport(account, {
+                  : contentIssue(account, {
                       kind: "publish",
                       payload: variant,
                     }),
@@ -2653,16 +2748,7 @@ export class SocialService implements SocialServiceApi {
       case "jobs.cancel": {
         const job = await this.job(str(input.id, "job"));
         await this.jobAccess(p, job);
-        if (
-          job.status === "running" ||
-          job.preparation?.tiktokPublishId ||
-          job.preparation?.youtubeVideoId ||
-          job.preparation?.snapchatMedia?.submittedAt !== undefined ||
-          job.preparation?.youtubeUploadPending ||
-          job.preparation?.snapchatMedia?.spotlightId ||
-          job.preparation?.facebookReel?.stage === "submitted" ||
-          job.preparation?.facebookMedia?.stage === "submitted"
-        )
+        if (submittedToPlatform(job))
           throw new Error(
             "A dispatched send cannot be recalled. Stop the account to prevent later sends.",
           );
@@ -2687,7 +2773,7 @@ export class SocialService implements SocialServiceApi {
         job.status = "queued";
         job.scheduledAt = this.now();
         delete job.dispatchedAt;
-        delete job.error;
+        resetAttempts(job);
         return await this.writeJob(job);
       }
       case "inbox.sync":
@@ -2958,6 +3044,7 @@ export class SocialService implements SocialServiceApi {
       ),
       policies: await this.policies(),
       aiStopped: (await this.setting("ai.stopped")) === "true",
+      publicMediaUploads: instagramLocalMediaAvailable(),
     };
   }
   async workspaceSnapshot(
@@ -3018,6 +3105,7 @@ export class SocialService implements SocialServiceApi {
         "since",
         "scheduledFrom",
         "scheduledTo",
+        "firstCommentOf",
       ]);
       const normalized: Record<string, string | number> = {};
       for (const [key, value] of Object.entries(raw)) {
@@ -3042,6 +3130,8 @@ export class SocialService implements SocialServiceApi {
         )
           throw new Error("Invalid scheduled range.");
       }
+      if (normalized.firstCommentOf !== undefined && collection !== "jobs")
+        throw new Error("Only jobs can be filtered by post.");
       filters[collection] = normalized;
     }
     const revision = (await this.store.db
@@ -3147,6 +3237,10 @@ export class SocialService implements SocialServiceApi {
         clauses.push(`${alias}.scheduled_at>=? AND ${alias}.scheduled_at<?`);
         values.push(filter.scheduledFrom, filter.scheduledTo!);
       }
+      if (collection === "jobs" && filter?.firstCommentOf) {
+        clauses.push(`${alias}.dedupe_key=?`);
+        values.push(firstCommentKey(String(filter.firstCommentOf)));
+      }
       if (filter?.status && collection !== "campaigns") {
         clauses.push(`json_extract(${alias}.value,'$.status')=?`);
         values.push(filter.status);
@@ -3220,6 +3314,7 @@ export class SocialService implements SocialServiceApi {
       stopped: (await this.setting("stopped")) === "true",
       pollingEnabled: (await readInboxSettings(this)).autoRefresh,
       aiStopped: (await this.setting("ai.stopped")) === "true",
+      publicMediaUploads: instagramLocalMediaAvailable(),
       accounts: scope.accounts,
       capabilities,
       policies: await this.policies(),
@@ -3800,8 +3895,9 @@ export class SocialService implements SocialServiceApi {
       if (variant.media.length) this.capability(account, "media");
       if (facebookNativeScheduleAt(variant.facebook) !== undefined)
         throw new Error("Facebook scheduling is supported for one-off campaigns only.");
-      const unsupported = contentSupport(account, { kind: "publish", payload: variant });
+      const unsupported = contentIssue(account, { kind: "publish", payload: variant });
       if (unsupported) throw new Error(unsupported);
+      this.assertFirstComment(account, variant, campaign.projectIds);
     }
   }
   private async activatePublishingPlan(
@@ -3962,6 +4058,7 @@ export class SocialService implements SocialServiceApi {
             ...(variant.x ? { x: variant.x } : {}),
             linkedinFormat: variant.linkedinFormat,
             ...(variant.reddit ? { reddit: variant.reddit } : {}),
+            ...(variant.pinterest ? { pinterest: variant.pinterest } : {}),
           },
           ...approvalJobFields(automated, this.now()),
           attempts: 0,
@@ -4011,6 +4108,8 @@ export class SocialService implements SocialServiceApi {
         "x",
         "linkedinFormat",
         "reddit",
+        "firstComment",
+        "pinterest",
       ]);
       const accountId = str(value.accountId, "account");
       const account = await this.access(p, accountId, "draft");
@@ -4122,7 +4221,8 @@ export class SocialService implements SocialServiceApi {
         };
       }
       const instagramApi = account.platform === "instagram" && account.connection !== "browser";
-      const media = this.parseMedia(value.media ?? [], instagramApi);
+      const media = this.parseMedia(value.media ?? [], publicMediaAccount(account));
+      await assertPublishableVideos(this.directory, account, media);
       let instagram: CampaignVariant["instagram"];
       if (value.instagram !== undefined) {
         if (!instagramApi) throw new Error("Instagram options require an Instagram API account.");
@@ -4170,6 +4270,17 @@ export class SocialService implements SocialServiceApi {
           ...(flairId ? { flairId } : {}),
         };
       }
+      let pinterest: CampaignVariant["pinterest"];
+      if (value.pinterest !== undefined) {
+        if (account.platform !== "pinterest")
+          throw new Error("Pinterest options require a Pinterest account.");
+        pinterest = parsePinterestPublishOptions(value.pinterest);
+      }
+      const firstComment = await this.parseFirstComment(
+        account,
+        { youtube, tiktok, facebook, instagram },
+        value.firstComment,
+      );
       const telegramChannelMedia =
         account.platform === "telegram" &&
         account.accountType === "channel" &&
@@ -4190,11 +4301,16 @@ export class SocialService implements SocialServiceApi {
             media.length > 0 &&
             typeof value.text === "string" &&
             !value.text.trim()) ||
+          (mediaOnlyPlatform(account) &&
+            media.length > 0 &&
+            typeof value.text === "string" &&
+            !value.text.trim()) ||
           (telegramChannelMedia && typeof value.text === "string" && !value.text.trim())
             ? ""
             : str(value.text, "campaign text"),
         media,
         ...(value.link ? { link: url(value.link, "link") } : {}),
+        ...(firstComment === undefined ? {} : { firstComment }),
         scheduledAt: finite(value.scheduledAt ?? this.now(), "publish time"),
         factIds,
         ...(youtube ? { youtube } : {}),
@@ -4205,6 +4321,7 @@ export class SocialService implements SocialServiceApi {
         ...(x ? { x } : {}),
         ...(linkedinFormat ? { linkedinFormat } : {}),
         ...(reddit ? { reddit } : {}),
+        ...(pinterest ? { pinterest } : {}),
       };
     });
     if (new Set(variants.map((variant) => variant.accountId)).size !== variants.length)
@@ -4235,14 +4352,41 @@ export class SocialService implements SocialServiceApi {
     };
     return await this.put("campaign", campaign.id, campaign);
   }
+  /** The trimmed first comment; blank text means none. Refuses what this account cannot post. */
+  private async parseFirstComment(
+    account: SocialAccount,
+    options: Omit<Parameters<typeof firstCommentIssue>[1], "firstComment">,
+    raw: unknown,
+  ): Promise<string | undefined> {
+    if (raw === undefined || raw === null || raw === "") return undefined;
+    if (typeof raw !== "string") throw new Error("Invalid first comment.");
+    if (!raw.trim()) return undefined;
+    const firstComment = str(raw, "first comment");
+    const issue = firstCommentIssue(account, { ...options, firstComment });
+    if (issue) throw new Error(issue);
+    await this.assertLength(account, "comment", firstComment);
+    return firstComment;
+  }
+  /** A first comment is sent only where the post's projects may also comment. */
+  private assertFirstComment(
+    account: SocialAccount,
+    variant: CampaignVariant,
+    projectIds: string[],
+  ): void {
+    if (variant.firstComment === undefined) return;
+    const issue = firstCommentIssue(account, variant);
+    if (issue) throw new Error(issue);
+    if (projectIds.some((id) => !account.grants[id]?.includes("comment")))
+      throw new Error("Every campaign project needs comment permission for the first comment.");
+  }
   private parseMedia(
     raw: unknown,
-    instagramApi = false,
+    publicMedia = false,
     instagramDm = false,
   ): CampaignVariant["media"] {
-    if (!Array.isArray(raw) || raw.length > (instagramApi ? INSTAGRAM_CAROUSEL_MAX : 4))
+    if (!Array.isArray(raw) || raw.length > (publicMedia ? INSTAGRAM_CAROUSEL_MAX : 4))
       throw new Error(
-        instagramApi
+        publicMedia
           ? `Use at most ${INSTAGRAM_CAROUSEL_MAX} media assets.`
           : "Use at most four media assets.",
       );
@@ -4268,7 +4412,7 @@ export class SocialService implements SocialServiceApi {
       };
     });
   }
-  private approvalSignature(value: SocialCampaign | SocialDraft): string {
+  approvalSignature(value: SocialCampaign | SocialDraft): string {
     // Pausing controls dispatch; it does not change the owner-approved content.
     return hash(JSON.stringify("variants" in value ? { ...value, paused: false } : value));
   }
@@ -4279,8 +4423,9 @@ export class SocialService implements SocialServiceApi {
       )
       .run(id, this.approvalSignature(value), this.now(), p.actorId);
     await releaseAwaitingApproval(this, "variants" in value ? "campaignId" : "draftId", id);
+    if ("variants" in value) await releaseAwaitingApproval(this, "followUp.source.campaignId", id);
   }
-  private async approved(id: string, value: SocialCampaign | SocialDraft): Promise<boolean> {
+  async approved(id: string, value: SocialCampaign | SocialDraft): Promise<boolean> {
     return (
       (
         await this.store.db
@@ -4336,11 +4481,12 @@ export class SocialService implements SocialServiceApi {
           facebookScheduleTime(nativeAt, Math.max(this.now(), variant.scheduledAt)) === undefined)
       )
         throw new Error("Facebook scheduling requires 10 minutes to 75 days after dispatch.");
-      const unsupported = contentSupport(account, {
+      const unsupported = contentIssue(account, {
         kind: "publish",
         payload: variant,
       });
       if (unsupported) throw new Error(unsupported);
+      this.assertFirstComment(account, variant, campaign.projectIds);
     }
     return await this.transaction(async () => {
       if (
@@ -4376,6 +4522,7 @@ export class SocialService implements SocialServiceApi {
             ...(variant.x ? { x: variant.x } : {}),
             linkedinFormat: variant.linkedinFormat,
             ...(variant.reddit ? { reddit: variant.reddit } : {}),
+            ...(variant.pinterest ? { pinterest: variant.pinterest } : {}),
           },
           ...approvalJobFields(decision, variant.scheduledAt),
           attempts: 0,
@@ -4459,7 +4606,7 @@ export class SocialService implements SocialServiceApi {
     const replyText = media.length && input.text === "" ? "" : str(input.text, "draft text");
     if (media.length) {
       this.capability(draftAccount, "message.reply");
-      const issue = contentSupport(draftAccount, {
+      const issue = contentIssue(draftAccount, {
         kind,
         payload: { text: replyText, media, recipientId: contact.platformId },
       });
@@ -4642,7 +4789,7 @@ export class SocialService implements SocialServiceApi {
       const media = effectiveMedia;
       if (media.length)
         this.capability(account, account.platform === "instagram" ? "message.reply" : "media");
-      const issue = contentSupport(account, {
+      const issue = contentIssue(account, {
         kind: draft.kind,
         payload: {
           text,
@@ -4791,7 +4938,7 @@ export class SocialService implements SocialServiceApi {
     };
     if (payload.media.length || draft.instagramPrivateReply)
       this.capability(account, account.platform === "instagram" ? "message.reply" : "media");
-    const unsupported = contentSupport(account, { kind, payload });
+    const unsupported = contentIssue(account, { kind, payload });
     if (unsupported) throw new Error(unsupported);
     if (
       !(await authorized()) ||
@@ -5177,12 +5324,9 @@ export class SocialService implements SocialServiceApi {
       connection?: SocialAccount["connection"];
       telegramBotId?: string;
       instagramAccountType?: SocialAccount["instagramAccountType"];
+      serviceUrl?: string;
     },
-    credential: {
-      accessToken: string;
-      refreshToken?: string;
-      expiresAt?: number;
-    },
+    credential: SocialCredential,
     beforeCommit?: () => Promise<void>,
   ): Promise<SocialAccount> {
     return this.operation(async () => {
@@ -5191,6 +5335,14 @@ export class SocialService implements SocialServiceApi {
       const epoch = await this.setting(`connectionEpoch:${accountId}`);
       return await this.changeCredentials(accountId, async () => {
         let account = await this.get<SocialAccount>("account", accountId);
+        if (
+          account.platform === "bluesky"
+            ? identity.connection !== "token" ||
+              blueskyServiceOrigin(identity.serviceUrl) !== identity.serviceUrl ||
+              identity.serviceUrl === undefined
+            : identity.serviceUrl !== undefined
+        )
+          throw new Error("Invalid Bluesky account server.");
         const validateInstagramType = () => {
           if (
             identity.instagramAccountType !== undefined &&
@@ -5273,6 +5425,7 @@ export class SocialService implements SocialServiceApi {
             else account.instagramAccountType = identity.instagramAccountType;
             if (identity.telegramBotId !== undefined)
               account.telegramBotId = identity.telegramBotId;
+            if (identity.serviceUrl !== undefined) account.serviceUrl = identity.serviceUrl;
             account.connected = true;
             // Reconnecting is the explicit repair for a rejected or backed-off refresh.
             await this.clearRefreshState(account.id);
@@ -5513,7 +5666,7 @@ export class SocialService implements SocialServiceApi {
         return this.videoUploads.call(
           `instagram:${hash(JSON.stringify([p.actorId, threadId, kind]))}`,
           input,
-          false,
+          "post",
           {
             registerAttachment: (id, bytes) =>
               this.instagramMedia.register(p.actorId, id, kind, bytes),
@@ -5521,7 +5674,8 @@ export class SocialService implements SocialServiceApi {
         );
       }
       // Finished videos join media custody, so the same claims and retention sweep apply.
-      return this.videoUploads.call(p.actorId, input, youtubeApi, {
+      const purpose = youtubeApi ? "youtube" : input.clipSource === true ? "clip-source" : "post";
+      return this.videoUploads.call(p.actorId, input, purpose, {
         registerVideo: (id, staged, size, sha256) =>
           this.mediaCustody.registerStagedUpload(
             { accountId: `owner:${p.actorId}` },
@@ -5577,7 +5731,7 @@ export class SocialService implements SocialServiceApi {
         account.connection === "browser" ||
         (!credential.refreshToken && !renewsItself) ||
         account.executorId !== this.store.environmentId ||
-        !enabledOAuthPlatform(account.platform)?.refresh
+        !renewsConnection(account.platform)
       )
         return credential;
       const failed = await this.refreshState(accountId);
@@ -5881,7 +6035,8 @@ export class SocialService implements SocialServiceApi {
         this.credentialChanges.size ||
         this.pollingPending.size ||
         this.generationPending ||
-        this.outreachPending
+        this.outreachPending ||
+        this.publishingPending
       ) {
         await Promise.allSettled([
           ...this.activeTicks,
@@ -5890,6 +6045,7 @@ export class SocialService implements SocialServiceApi {
           ...this.pollingPending.values(),
           ...(this.generationPending ? [this.generationPending] : []),
           ...(this.outreachPending ? [this.outreachPending] : []),
+          ...(this.publishingPending ? [this.publishingPending] : []),
         ]);
       }
       if (this.programsValue)
@@ -5956,6 +6112,13 @@ export class SocialService implements SocialServiceApi {
       // A host that never used social media has nothing to refresh, generate,
       // poll or send: skip the scans this tick would otherwise repeat.
       if (unused) return;
+      // Not a send: a post the platform publishes by itself is reported while sending is stopped.
+      await reportPublicPosts(this).catch((error) =>
+        console.error(
+          "Social publication events failed; retrying later:",
+          sanitizeSocialError(error),
+        ),
+      );
       if ((await this.setting("stopped")) === "true") return;
       const accounts = await this.list<SocialAccount>("account");
       // Credential rotation remains a preflight barrier: dispatch must not race
@@ -5969,7 +6132,7 @@ export class SocialService implements SocialServiceApi {
             account.executorId === this.store.environmentId &&
             account.expiresAt !== undefined &&
             account.expiresAt <= this.now() + refreshLeadMs(renewsAccessToken(account.platform)) &&
-            enabledOAuthPlatform(account.platform)?.refresh !== undefined,
+            renewsConnection(account.platform),
         );
         // Accounts whose refresh already failed never hold the barrier: a rejected grant waits
         // for the owner to reconnect, a backed-off one retries beside the tick when its delay ends.
@@ -6016,6 +6179,28 @@ export class SocialService implements SocialServiceApi {
             if (this.outreachPending === pending) this.outreachPending = undefined;
           });
         this.outreachPending = pending;
+        background.push(pending);
+      }
+      // Feeds, measurements and follow-up rules read other services: like outreach they run beside
+      // dispatch, and a later tick skips them while this pass is still running.
+      if (!this.publishingPending) {
+        const pending = runPublishingBackground({
+          service: this,
+          store: this.audience,
+          now: () => this.now(),
+          executorId: this.store.environmentId,
+          current: () => !this.disposing && epoch === this.backgroundEpoch,
+        })
+          .catch((error) =>
+            console.error(
+              "Social publishing pass failed; retrying later:",
+              sanitizeSocialError(error),
+            ),
+          )
+          .finally(() => {
+            if (this.publishingPending === pending) this.publishingPending = undefined;
+          });
+        this.publishingPending = pending;
         background.push(pending);
       }
       if (this.disposing || epoch !== this.backgroundEpoch) return;
@@ -6136,6 +6321,7 @@ export class SocialService implements SocialServiceApi {
       return false;
     if (job.campaignId && (await this.get<SocialCampaign>("campaign", job.campaignId)).paused)
       return false;
+    if (job.followUp && (await followUpHeld(this, job))) return false;
     if (job.programId && job.occurrenceId) {
       try {
         await this.programs.canDispatch(
@@ -6167,7 +6353,8 @@ export class SocialService implements SocialServiceApi {
     if (await holdExhaustedRetry(this, job)) return false;
     const claimed = await this.transaction(async () => {
       const current = await this.job(id);
-      if (current.status !== "queued") return false;
+      // The post may have been moved to a later time after this pass read it as due.
+      if (current.status !== "queued" || current.scheduledAt > this.now()) return false;
       if (
         !Number(
           (
@@ -6178,8 +6365,10 @@ export class SocialService implements SocialServiceApi {
         )
       )
         return false;
+      dropExpiredPreparation(current, this.now());
       current.status = "running";
       current.attempts++;
+      current.firstAttemptAt ??= this.now();
       await this.writeJob(current);
       job = current;
       return true;
@@ -6253,7 +6442,7 @@ export class SocialService implements SocialServiceApi {
               ? "message.reply"
               : "media",
           );
-        const mediaIssue = contentSupport(currentAccount, job);
+        const mediaIssue = contentIssue(currentAccount, job);
         if (mediaIssue) throw new Error(mediaIssue);
         const replyThread = job.draftId
           ? (await this.get<SocialDraft>("draft", job.draftId)).threadId
@@ -6419,6 +6608,8 @@ export class SocialService implements SocialServiceApi {
             !draft.projectId,
             job.payload.facebookPrivateReply,
           );
+        } else if (job.followUp) {
+          await assertFollowUpAuthority(this, job, currentAccount);
         } else {
           this.capability(currentAccount, "publish");
           if (currentAccount.platform === "instagram")
@@ -6449,6 +6640,18 @@ export class SocialService implements SocialServiceApi {
           },
         };
       }
+      if (job.kind === "publish" && publicMediaAccount(account)) {
+        // Never stored: the address expires, and each attempt gets its own.
+        providerJob = {
+          ...job,
+          payload: {
+            ...job.payload,
+            media: await mapAsync(job.payload.media, async (item) =>
+              item.uploadId ? { ...item, url: await this.publicMediaUrl(item.uploadId) } : item,
+            ),
+          },
+        };
+      }
       await check(); // Credential and attachment lookup yielded; opt-out/stop can have arrived meanwhile.
       await this.transaction(async () => {
         if (!isDeepStrictEqual(await this.job(id), job))
@@ -6463,22 +6666,24 @@ export class SocialService implements SocialServiceApi {
         this.adapterFor(account),
         this.browserAdapter,
         async (adapter, target) =>
-          await adapter.send(
-            target,
-            providerJob,
-            credential.accessToken,
-            async (mediaId) => await this.readMedia(mediaId),
-            async (state) => {
-              job.preparation = state;
-              await this.writeJob(job);
-            },
-            check,
-            target.platform === "youtube" &&
-              target.connection !== "browser" &&
-              job.kind === "publish"
-              ? youtubeDiskUpload(this.directory, this.credentials, target, job)
-              : undefined,
-          ),
+          job.followUp?.action === "repost"
+            ? await repostOwnPost(adapter, target, job, credential.accessToken, check)
+            : await adapter.send(
+                target,
+                providerJob,
+                credential.accessToken,
+                async (mediaId) => await this.readMedia(mediaId),
+                async (state) => {
+                  job.preparation = state;
+                  await this.writeJob(job);
+                },
+                check,
+                target.platform === "youtube" &&
+                  target.connection !== "browser" &&
+                  job.kind === "publish"
+                  ? youtubeDiskUpload(this.directory, this.credentials, target, job)
+                  : undefined,
+              ),
       );
       if (!result.platformId) throw new SocialPlatformError("unknown");
       job.status = "succeeded";
@@ -6538,6 +6743,7 @@ export class SocialService implements SocialServiceApi {
         job.status = "queued";
         job.scheduledAt = error.at;
         job.attempts = Math.max(0, job.attempts - 1);
+        if (!job.attempts) delete job.firstAttemptAt;
         job.error = error.message;
       } else if (job.status === "succeeded") {
         job.error = "Published; local interaction-history update requires review.";
@@ -6555,16 +6761,7 @@ export class SocialService implements SocialServiceApi {
         if (error.code === "rate_limit" || error.code === "processing") {
           if (!(await holdExhaustedRetry(this, job))) job.status = "queued";
           job.scheduledAt = error.retryAt ?? this.now() + 60000;
-          if (
-            !job.preparation?.tiktokPublishId &&
-            !job.preparation?.youtubeVideoId &&
-            job.preparation?.snapchatMedia?.submittedAt === undefined &&
-            !job.preparation?.youtubeUploadPending &&
-            !job.preparation?.snapchatMedia?.spotlightId &&
-            job.preparation?.facebookReel?.stage !== "submitted" &&
-            job.preparation?.facebookMedia?.stage !== "submitted"
-          )
-            delete job.dispatchedAt;
+          if (!submittedToPlatform(job)) delete job.dispatchedAt;
           await this.setSetting(`rate:${account.id}`, String(job.scheduledAt));
         } else if (error.code === "unknown" && job.dispatchedAt) {
           const result = await this.adapterFor(account)

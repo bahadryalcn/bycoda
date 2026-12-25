@@ -102,6 +102,62 @@ export function unwrapShellCommand(command: string): string {
   return current;
 }
 
+/** Tools whose first word names the action: `git status`, `pnpm test`. */
+const SUBCOMMAND_BINS = new Set([
+  "bun",
+  "bykit",
+  "cargo",
+  "deno",
+  "docker",
+  "dotnet",
+  "gh",
+  "git",
+  "go",
+  "kubectl",
+  "npm",
+  "pnpm",
+  "uv",
+  "yarn",
+]);
+const COMMAND_PREFIXES = new Set(["env", "nohup", "sudo", "time"]);
+const SHELL_KEYWORDS = new Set(["case", "for", "function", "if", "select", "until", "while"]);
+const BARE_WORD = /^[a-z][\w:.-]{0,39}$/i;
+
+/**
+ * The short name of what a command runs, such as "cat", "git status" or "npm run dev". Setup like
+ * `cd` is skipped. Undefined for shell control flow and for text that does not read as a command.
+ */
+export function shellCommandName(command: string): string | undefined {
+  const text = unwrapShellCommand(command).slice(0, MAX_COMMAND_CHARS);
+  let setup: string | undefined;
+  for (const chain of splitTopLevel(text, chainSep)) {
+    const [stage] = splitTopLevel(chain, pipeSep);
+    const argv = stage ? tokenize(stage)?.map(({ value }) => value) : undefined;
+    if (!argv) return setup;
+    if (argv.length === 0) continue;
+    const name = argvName(argv);
+    if (!name) return setup;
+    if (!NOISE_BINS.has(name)) return name;
+    setup ??= name;
+  }
+  return setup;
+}
+
+function argvName(argv: string[]): string | undefined {
+  const at = argv.findIndex((token) => !/^\w+=/.test(token) && !COMMAND_PREFIXES.has(token));
+  const typed = argv[at]?.replace(/\\/g, "/").split("/").pop();
+  // A capitalized word starts a description ("Start the app"), unless it is a cmdlet.
+  if (!typed || !BARE_WORD.test(typed) || /^[A-Z][a-z]*$/.test(typed)) return undefined;
+  const bin = typed.replace(/\.exe$/i, "");
+  if (SHELL_KEYWORDS.has(bin)) return undefined;
+  const [action, target] = argv.slice(at + 1);
+  if (!SUBCOMMAND_BINS.has(bin) || !action || !BARE_WORD.test(action)) return bin;
+  if (action === "exec" || action === "dlx") return argvName(argv.slice(at + 2)) ?? bin;
+  return action === "run" && target && BARE_WORD.test(target)
+    ? `${bin} run ${target}`
+    : `${bin} ${action}`;
+}
+
 const SHELL_WRAPPERS = [
   {
     executables: new Set(["sh", "bash", "zsh", "dash", "ksh"]),

@@ -27,6 +27,34 @@ it("requires explicit confirmation for paired replies and never forwards extra r
   expect(request).toHaveBeenCalledWith("phone", "send", operation, undefined);
 });
 
+it("changes read and archive state only with the owner's explicit confirmation", async () => {
+  const request = vi.fn();
+  const scope = { accountId: "a", accountRevision: 2 };
+  const threads = [{ threadId: "t", through: 5 }];
+  for (const operation of [
+    { action: "message-mark-read", ...scope, threads },
+    { action: "message-archive", ...scope, threads },
+    { action: "message-unarchive", ...scope, undo: "token" },
+  ]) {
+    const call = (confirm?: string) =>
+      handleInboxRpc(
+        { providerInbox: { request } } as unknown as Parameters<typeof handleInboxRpc>[0],
+        {
+          input: { method: "inbox.provider.request" },
+          tokenHash: "phone",
+          domainContext: {},
+          params: { ...operation, requestId: "state", confirm },
+        } as unknown as Parameters<typeof handleInboxRpc>[1],
+      );
+    request.mockClear();
+    await expect(call()).rejects.toThrow(/explicit owner/);
+    await expect(call("SEND_MESSAGE_REPLY")).rejects.toThrow(/explicit owner/);
+    expect(request).not.toHaveBeenCalled();
+    await call("CHANGE_MESSAGE_STATE");
+    expect(request).toHaveBeenCalledWith("phone", "state", operation, undefined);
+  }
+});
+
 it("forwards managed flag only for providers discovery and validates scope and type", async () => {
   const request = vi.fn(async () => ({ id: "job-1", state: "queued" }));
   const projects = vi.fn(async () => [{ id: "proj-1", cwd: "/work/repo" }]);

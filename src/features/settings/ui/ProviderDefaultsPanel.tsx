@@ -217,7 +217,7 @@ export function ProviderDefaultsPanel({
             label: option.label,
             icon: (
               <span className="provider-icon-marked relative inline-flex">
-                <HarnessIcon harness={option.value as HarnessId} className="icon-sm" />
+                <HarnessIcon harness={option.value as HarnessId} />
                 {option.edited ? <StatusDot tone="accent" label={t("Unsaved")} /> : null}
               </span>
             ),

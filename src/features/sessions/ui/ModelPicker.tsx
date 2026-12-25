@@ -93,7 +93,8 @@ import {
 } from "../../providers/public/providerAccounts";
 import { ModelTriggerBadges, type ModelTriggerBadgeData } from "./ModelTriggerBadges";
 import { speedTierIcon } from "./RunSettingControls";
-import { LimitAlertIcon, ModelAccountNumber } from "./ModelAccountIdentity";
+import { LimitAlertIcon } from "./ModelAccountIdentity";
+import { ProviderMark } from "./ProviderMark";
 import { selectionLimitIssues } from "../model/modelPanelData";
 import {
   effortSetting,
@@ -1065,19 +1066,10 @@ export function ModelPicker({
                 </Text>
               ) : (
                 <>
-                  <span
-                    data-model-provider-icon
-                    className={`relative inline-flex shrink-0${!field && activeAccount?.accountNumber !== undefined ? " me-1.5" : ""}`}
-                  >
-                    <HarnessIcon harness={current.harness} className="size-4 shrink-0" />
-                    {!field ? (
-                      <ModelAccountNumber
-                        compact
-                        account={activeAccount}
-                        className="absolute -end-2 -inset-bs-1.5"
-                      />
-                    ) : null}
-                  </span>
+                  <ProviderMark
+                    harness={current.harness}
+                    account={field ? undefined : activeAccount}
+                  />
 
                   <Text
                     data-model-trigger-name
@@ -1370,13 +1362,15 @@ export function ModelPicker({
               kind: "item",
               id: modelChoiceKey(item),
               label: item.name,
-              icon: <HarnessIcon harness={item.harness} className="icon-sm shrink-0" />,
-              trailing: recentModels.some((other) => other !== item && other.name === item.name) ? (
-                <Text size="caption" tone="secondary">
-                  {HARNESS_TITLE[item.harness]}
-                  {item.provider ? ` · ${item.provider.name}` : ""}
-                </Text>
-              ) : undefined,
+              icon: <HarnessIcon harness={item.harness} />,
+              title: HARNESS_TITLE[item.harness],
+              trailing:
+                item.provider &&
+                recentModels.some((other) => other !== item && other.name === item.name) ? (
+                  <Text size="caption" tone="secondary">
+                    {item.provider.name}
+                  </Text>
+                ) : undefined,
               checked: modelChoiceKey(item) === currentChoiceKey,
               selectionRole: "radio",
               disabled: !source.available(item.harness) || !!modelLimitReason(item),

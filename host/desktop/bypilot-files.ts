@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { link, lstat, mkdir, open, realpath, unlink } from "node:fs/promises";
+import type { Stats } from "node:fs";
+import { chmod, link, lstat, mkdir, open, realpath, unlink, utimes } from "node:fs/promises";
+import { DesktopNotDelivered } from "./desktop-not-delivered";
 import { basename, dirname, extname, isAbsolute, join, normalize, parse } from "node:path";
 import { zipSync, type Zippable } from "fflate";
 import type { DesktopControlRequest } from "../../src/shared/model/host-contracts/desktop-control";
@@ -189,9 +191,12 @@ async function spreadsheet(rows: Row[], column?: number) {
   return { bytes, total };
 }
 
+/** Set once something the owner can see has changed on disk. */
+type Effect = { made: boolean };
+
 // Publish only finished documents. link() refuses to replace any existing path,
 // including a newly created file between the owner's approval and the write.
-async function publish(path: string, bytes: Buffer, check: Check) {
+async function publish(path: string, bytes: Buffer, check: Check, effect: Effect, moved?: Stats) {
   await plainParent(path);
   const temp = join(dirname(path), ".bypilot-" + randomUUID());
   await check();
@@ -203,19 +208,73 @@ async function publish(path: string, bytes: Buffer, check: Check) {
     } finally {
       await handle.close();
     }
+    if (moved) await utimes(temp, moved.atime, moved.mtime);
     await check();
     await link(temp, path);
+    effect.made = true;
     if (!(await document(path, bytes.length)).bytes.equals(bytes))
       throw new Error("Saved document verification failed.");
   } finally {
     await unlink(temp);
   }
+  // After the temporary name is gone: removing a read-only name would lift the flag again.
+  if (moved) await chmod(path, moved.mode & 0o777);
+}
+
+const sameFile = (a: Stats, b: Stats) => a.dev === b.dev && a.ino === b.ino;
+
+/** Rename and move give the same file a new name, so times, mode, streams and xattrs stay.
+ * link() never replaces a destination; another volume needs a copy. */
+async function relocate(source: string, destination: string, check: Check, effect: Effect) {
+  const { bytes, info } = await document(source);
+  const unchanged = async () => {
+    const current = await lstat(source);
+    return (
+      sameFile(current, info) && current.size === info.size && current.mtimeMs === info.mtimeMs
+    );
+  };
+  await plainParent(destination);
+  await check();
+  let linked = true;
+  try {
+    await link(source, destination);
+    effect.made = true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
+    linked = false;
+    await publish(destination, bytes, check, effect, info);
+  }
+  try {
+    await check();
+    if (!(await unchanged()) || (linked && !sameFile(await lstat(destination), info)))
+      throw new Error("Source changed and was kept.");
+    await unlink(source);
+  } catch (error) {
+    // Drop the new name only while the file still also exists under the old one.
+    if (linked && sameFile(await lstat(destination), await lstat(source))) {
+      await unlink(destination);
+      effect.made = false;
+    }
+    throw error;
+  }
+  // Windows lifts a read-only flag to delete one of a file's names.
+  if (linked && !(info.mode & 0o200)) await chmod(destination, info.mode & 0o777);
+  return bytes.length;
 }
 
 export async function manageByPilotFile(
   input: Command,
   check: Check,
 ): Promise<ByPilotActionResult & { dataJson: string }> {
+  const effect: Effect = { made: false };
+  try {
+    return await runFileCommand(input, check, effect);
+  } catch (error) {
+    throw effect.made ? error : new DesktopNotDelivered(error);
+  }
+}
+
+async function runFileCommand(input: Command, check: Check, effect: Effect) {
   fileDetails(input);
   const { path, action, destination } = input;
   const done = (data: Record<string, unknown>) => ({
@@ -229,6 +288,7 @@ export async function manageByPilotFile(
     await plainParent(path);
     await check();
     await mkdir(path);
+    effect.made = true;
     if (!(await lstat(path)).isDirectory()) throw new Error("Could not verify the new folder.");
     return done({});
   }
@@ -248,20 +308,9 @@ export async function manageByPilotFile(
     return done({ untrusted: true, text, preview: true });
   }
   if (destination) {
-    const { bytes, info } = await document(path);
-    await publish(destination, bytes, check);
-    if (action !== "copy") {
-      await check();
-      const current = await lstat(path);
-      if (
-        current.dev !== info.dev ||
-        current.ino !== info.ino ||
-        current.size !== info.size ||
-        current.mtimeMs !== info.mtimeMs
-      )
-        throw new Error("Destination created. Source changed and was kept.");
-      await unlink(path);
-    }
+    if (action !== "copy") return done({ bytes: await relocate(path, destination, check, effect) });
+    const { bytes } = await document(path);
+    await publish(destination, bytes, check, effect);
     return done({ bytes: bytes.length });
   }
   const { bytes, total } = input.rows
@@ -270,6 +319,6 @@ export async function manageByPilotFile(
         bytes: input.paths ? await archive(input.paths, check) : Buffer.from(input.text!),
         total: undefined,
       };
-  await publish(path, bytes, check);
+  await publish(path, bytes, check, effect);
   return done({ bytes: bytes.length, total });
 }

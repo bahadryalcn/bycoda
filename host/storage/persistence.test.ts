@@ -177,6 +177,21 @@ it("holds write admission after real SQLITE_FULL, keeps reads, and explicitly pr
   await store.recordReceipt("x", { commandId: "recovered", sessionId: "session", revision: 1 });
 });
 
+it("keeps accepting writes after a device's last-seen write gives up on a lock", async () => {
+  const { store, path } = await fixture();
+  const device = await store.issueDevice("Terminal command");
+  // A second process, such as a terminal session command, holds the write lock for a moment.
+  const other = new DatabaseSync(path);
+  cleanups.push(async () => other.close());
+  other.exec("BEGIN IMMEDIATE");
+  expect(await store.authenticated(device.token)).toBe(true);
+  // Lists the devices once the last-seen write is over.
+  await store.pairedDeviceDetails(device.token);
+  other.exec("ROLLBACK");
+  expect(store.db.persistenceHealth()).toEqual({ state: "ready" });
+  await store.recordReceipt("x", { commandId: "after", sessionId: "session", revision: 1 });
+});
+
 it("classifies SQLite extended busy/corruption codes without retaining sensitive errors", () => {
   expect(storageFailure({ errcode: 517, message: "private path" })).toEqual({
     state: "temporarily-blocked",

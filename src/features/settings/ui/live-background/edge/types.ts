@@ -1,3 +1,5 @@
+import { maskInk } from "../../../../../shared/theme/palette";
+
 export type Ink = string | CanvasGradient;
 
 /**
@@ -52,6 +54,37 @@ export function readingCalm(
   const lower = smoothstep(height * 0.35, height * 0.95, y) * 0.22;
   const lift = Math.min(1, side + lower * (1 - side));
   return minCenter + (1 - minCenter) * lift;
+}
+
+const CALM_STRIPS = 12;
+
+/**
+ * Dims everything drawn so far behind the reading column, down to `centre`, by erasing in narrow
+ * strips. Strokes stay whole, unlike per-segment alpha, which leaves visible joints in long lines.
+ * Without a GPU, solid strips cost a fraction of a gradient mask or of gradient strokes.
+ */
+export function calmReadingColumn(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  centre: number,
+) {
+  const column = Math.min(width * 0.28, 380);
+  const middle = Math.round(width / 2);
+  let inner = Math.round(column * 0.4);
+  ctx.globalCompositeOperation = "destination-out";
+  ctx.fillStyle = maskInk();
+  ctx.globalAlpha = 1 - centre;
+  ctx.fillRect(middle - inner, 0, inner * 2, height);
+  for (let k = 1; k <= CALM_STRIPS; k++) {
+    // Whole pixels, so neighbouring strips never overlap or leave a seam.
+    const outer = Math.round(column * (0.4 + (0.8 * k) / CALM_STRIPS));
+    ctx.globalAlpha = (1 - centre) * (1 - smoothstep(0, 1, (k - 0.5) / CALM_STRIPS));
+    ctx.fillRect(middle - outer, 0, outer - inner, height);
+    ctx.fillRect(middle + inner, 0, outer - inner, height);
+    inner = outer;
+  }
+  ctx.globalCompositeOperation = "source-over";
 }
 
 export function dot(

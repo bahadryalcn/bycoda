@@ -889,14 +889,41 @@ describe("desktop conversation tool authority", () => {
       expect(full.approved).not.toHaveBeenCalled();
     });
 
+    it("asks once before reading a whole monitor in ask mode, never in full access", async () => {
+      for (const [action, input, operation] of [
+        ["desktop.ocr", { monitor: 1, query: "Save" }, { kind: "ocr", monitor: 1, query: "Save" }],
+        [
+          "desktop.waitFor",
+          { kind: "text", query: "Done", timeoutMs: 2000 },
+          { kind: "ocr", query: "Done", waitMs: 2000 },
+        ],
+      ] as const) {
+        const ask = fixture();
+        ask.presence.mockResolvedValue({ supported: true, locked: false, ownerPresent: false });
+        await ask.call(action, input, thread);
+        expect(ask.approved.mock.calls.map((call) => call[0].operation)).toEqual([operation]);
+        const sensitive = ask.request.mock.calls[0][4];
+        expect(await sensitive?.()).toBe(true);
+        ask.approved.mockResolvedValueOnce({ approved: false });
+        await expect(ask.call(action, input, thread)).rejects.toThrow("not approved");
+        expect(ask.request).toHaveBeenCalledTimes(1);
+        const full = fixture();
+        full.setMode("full");
+        await full.call(action, input, thread);
+        expect(full.approved).not.toHaveBeenCalled();
+      }
+      const window = fixture();
+      await window.call("desktop.ocr", { scope: "window", app: "Editor", windowId: "w1" }, thread);
+      expect(window.approved).not.toHaveBeenCalled();
+    });
+
     it("gates ByPilot power-pack operations: OCR, apps, files, monitors, system, waitFor, paste and move-to-monitor", async () => {
       const ask = fixture();
-      await ask.call("desktop.ocr", { scope: "screen", monitor: 0, query: "Save" }, thread);
       await ask.call("desktop.apps.list", { query: "code", limit: 20 }, thread);
       await ask.call("desktop.files.find", { query: "report", limit: 10 }, thread);
       await ask.call("desktop.monitors.list", {}, thread);
       await ask.call("desktop.system", { action: "status" }, thread);
-      await ask.call("desktop.waitFor", { kind: "text", query: "Done", timeoutMs: 2000 }, thread);
+      await ask.call("desktop.waitFor", { kind: "window", title: "Done", timeoutMs: 2000 }, thread);
       expect(ask.approved).not.toHaveBeenCalled();
 
       await ask.call(

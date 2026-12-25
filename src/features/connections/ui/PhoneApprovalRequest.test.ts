@@ -39,6 +39,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup?.();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 function mount() {
@@ -102,7 +103,7 @@ it("shows retry error, resets replacement state and resolves abandoned requests"
   await act(async () =>
     host.querySelector<HTMLButtonElement>('[data-button-variant="primary"]')!.click(),
   );
-  expect(host.textContent).toContain("Could not complete this action.");
+  expect(host.textContent).toContain("The device could not be connected. Try again.");
   expect(host.textContent).not.toContain("Host unavailable");
   await act(async () =>
     [...host.querySelectorAll("button")]
@@ -153,6 +154,52 @@ it("does not let an old async completion settle a replacement request", async ()
   act(() => deny.click());
   await expect(nextAnswer).resolves.toBe(false);
   expect(nextApprove).not.toHaveBeenCalled();
+});
+
+it("closes with a no when the device stopped waiting, but never while Allow is running", async () => {
+  vi.useFakeTimers();
+  const { host, read } = mount();
+  let answer!: Promise<boolean>;
+  act(() => {
+    answer = read().confirm({ ...request(vi.fn()), endsAt: Date.now() + 120_000 });
+  });
+  act(() => vi.advanceTimersByTime(119_000));
+  expect(host.textContent).toContain("Allow this phone to connect?");
+  act(() => vi.advanceTimersByTime(1_000));
+  await expect(answer).resolves.toBe(false);
+  expect(host.textContent).not.toContain("Allow this phone to connect?");
+
+  let finish!: () => void;
+  const slow = () => new Promise<void>((resolve) => (finish = resolve));
+  act(() => {
+    answer = read().confirm({ ...request(slow), endsAt: Date.now() + 1_000 });
+  });
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('[data-button-variant="primary"]')!.click(),
+  );
+  act(() => vi.advanceTimersByTime(5_000));
+  await act(async () => finish());
+  await expect(answer).resolves.toBe(true);
+});
+
+it("keeps an ended request open while it says why Allow failed", async () => {
+  vi.useFakeTimers();
+  const { host, read } = mount();
+  let fail!: () => void;
+  const failing = () => new Promise<void>((_, reject) => (fail = () => reject(new Error("gone"))));
+  let answer!: Promise<boolean>;
+  act(() => {
+    answer = read().confirm({ ...request(failing), endsAt: Date.now() + 1_000 });
+  });
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('[data-button-variant="primary"]')!.click(),
+  );
+  act(() => vi.advanceTimersByTime(5_000));
+  await act(async () => fail());
+  act(() => vi.advanceTimersByTime(60_000));
+  expect(host.textContent).toContain("The device could not be connected. Try again.");
+  act(() => [...host.querySelectorAll("button")].find((b) => b.textContent === "Deny")!.click());
+  await expect(answer).resolves.toBe(false);
 });
 
 it("passes the approval option checkbox state to onConfirm", async () => {

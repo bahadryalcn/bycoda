@@ -78,12 +78,12 @@ export function ProviderDefaultsSaveBar({
                   {
                     value: "this",
                     label: HARNESS_TITLE[activeProvider],
-                    icon: <HarnessIcon harness={activeProvider} className="icon-sm" />,
+                    icon: <HarnessIcon harness={activeProvider} />,
                   },
                   {
                     value: "all",
                     label: t("All providers"),
-                    icon: <LayoutGrid className="icon-sm" />,
+                    icon: <LayoutGrid className="icon-md" />,
                   },
                 ]}
                 onChange={(value) =>

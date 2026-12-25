@@ -7278,7 +7278,7 @@ const SessionCard = memo(function SessionCard({
                         "flex min-w-0 items-center gap-1.5 px-1 py-1",
                       )}
                     >
-                      <HarnessIcon harness={task.harness} className="icon-sm shrink-0 opacity-75" />
+                      <HarnessIcon harness={task.harness} />
                       <Text as="span" truncate className="min-w-0 flex-1">
                         {task.title}
                       </Text>

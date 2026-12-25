@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup, renderToReadableStream } from "react-dom/server";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EmptySession } from "./EmptySession";
 import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
 import { adoptRemoteMachineInventory } from "../../connections/model/connections";
@@ -125,7 +125,23 @@ describe("empty session heading", () => {
 });
 
 describe("empty session background", () => {
-  it("renders the lazy crew when no chat background is selected", async () => {
+  beforeEach(() =>
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => (key === "bycoda.crewSceneEnabled" ? "1" : null),
+    }),
+  );
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shows no crew until the owner turns it on", async () => {
+    vi.unstubAllGlobals();
+    const stream = await renderToReadableStream(
+      createElement(EmptySession, { cwd: "/work/demo", composer: createElement("textarea") }),
+    );
+    await stream.allReady;
+    expect(await new Response(stream).text()).not.toContain("crew-scene");
+  });
+
+  it("renders the lazy crew when it is on and no chat background is selected", async () => {
     const stream = await renderToReadableStream(
       createElement(EmptySession, { cwd: "/work/demo", composer: createElement("textarea") }),
     );

@@ -31,7 +31,7 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 const BODY_CONTRAST_TARGET = 7.0;
 // Pure copy of the transcript defaults in appearancePreferences.ts so Host builds never pull Vite font assets.
 const TRANSCRIPT_DEFAULTS = {
-  transcriptSurface: "column",
+  transcriptSurface: "off",
   transcriptSurfaceOpacity: 90,
   transcriptBodyInk: 92,
   transcriptChromeInk: 78,

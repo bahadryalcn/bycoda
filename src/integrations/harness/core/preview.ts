@@ -1246,7 +1246,7 @@ function firstLine(value: string | undefined): string {
   return text.split(/\r?\n/)[0]?.trim() ?? "";
 }
 
-function stripExecutePrefix(title: string): string {
+export function stripExecutePrefix(title: string): string {
   return title.replace(/^(?:bash|powershell|pwsh|shell|execute)\s*[:-]\s+/i, "").trim();
 }
 

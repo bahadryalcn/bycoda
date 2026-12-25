@@ -129,6 +129,7 @@ type PhaseInputs = {
   pendingOwnerApproval: boolean | undefined;
   backgroundTasks: string[] | undefined;
   backgroundAgents: number | undefined;
+  delegatedRunning: boolean;
 };
 
 // The dock walks every block, so the phase rides on the immutable block array's
@@ -142,6 +143,7 @@ function samePhaseInputs(a: PhaseInputs, b: PhaseInputs): boolean {
     a.pendingQuestion === b.pendingQuestion &&
     a.pendingOwnerApproval === b.pendingOwnerApproval &&
     a.backgroundAgents === b.backgroundAgents &&
+    a.delegatedRunning === b.delegatedRunning &&
     (a.backgroundTasks === b.backgroundTasks ||
       (a.backgroundTasks?.length === b.backgroundTasks?.length &&
         (a.backgroundTasks ?? []).every((task, i) => task === b.backgroundTasks?.[i])))
@@ -149,18 +151,21 @@ function samePhaseInputs(a: PhaseInputs, b: PhaseInputs): boolean {
 }
 
 /** The composer dock's state for a session, without the "done" afterglow. */
-export function sessionPhase(session: Session): SessionPhase {
+export function sessionPhase(session: Session, delegatedRunning = false): SessionPhase {
   const inputs: PhaseInputs = {
     busy: dockTurnOpen(session),
     pendingQuestion: session.pendingQuestion != null,
     pendingOwnerApproval: session.pendingOwnerApproval,
     backgroundTasks: session.backgroundTasks,
     backgroundAgents: session.backgroundAgents,
+    delegatedRunning,
   };
   const cached = phaseScans.get(session.blocks);
   if (cached && samePhaseInputs(cached.inputs, inputs)) return cached.phase;
   const { state } = deriveActivityDock({ blocks: session.blocks, ...inputs, unseenDone: false });
-  const phase = state === "done" ? "idle" : state;
+  // Yielding while delegated child sessions still run is waiting, never idle or finished.
+  const phase: SessionPhase =
+    state === "done" || state === "idle" ? (delegatedRunning ? "waiting" : "idle") : state;
   phaseScans.set(session.blocks, {
     // Copy the task list: a later in-place edit must not make a stale entry look equal.
     inputs: { ...inputs, backgroundTasks: inputs.backgroundTasks?.slice() },

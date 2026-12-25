@@ -310,6 +310,10 @@ export const SOCIAL_BROWSER_SITES: Record<SocialPlatform, Site> = {
       inbox: "https://www.reddit.com/chat/",
     },
   },
+  // Published through their official APIs only; no owner-assisted browser route.
+  threads: { origins: ["https://www.threads.com"], routes: {} },
+  bluesky: { origins: ["https://bsky.app"], routes: {} },
+  pinterest: { origins: ["https://www.pinterest.com"], routes: {} },
 };
 
 export function socialBrowserUrl(

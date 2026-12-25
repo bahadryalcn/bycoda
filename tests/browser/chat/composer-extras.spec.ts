@@ -1497,15 +1497,17 @@ test("composer shows the account name when it fits and keeps narrow controls ali
         await expect(accountName).toHaveText(name);
       }
       await expect(trigger).toHaveAccessibleName(new RegExp(`Account: ${name}`));
-      const icon = trigger.locator("[data-model-provider-icon]");
-      const number = icon.locator("[data-model-account-number]");
+      const mark = trigger.locator("[data-provider-mark]");
+      const icon = mark.locator("> :first-child");
+      const number = mark.locator("[data-model-account-number]");
       await expect(number).toHaveText(selectWork ? "2" : "1");
       const iconBounds = (await icon.boundingBox())!;
       const numberBounds = (await number.boundingBox())!;
-      expect(numberBounds.x + numberBounds.width / 2).toBeGreaterThan(
-        iconBounds.x + iconBounds.width,
-      );
-      expect(numberBounds.y).toBeLessThan(iconBounds.y);
+      // The number stands beside the logo and never covers it.
+      expect(numberBounds.x).toBeGreaterThanOrEqual(iconBounds.x + iconBounds.width);
+      expect(
+        Math.abs(numberBounds.y + numberBounds.height / 2 - (iconBounds.y + iconBounds.height / 2)),
+      ).toBeLessThanOrEqual(1);
       const model = (await trigger.boundingBox())!;
       const modelCenter = model.y + model.height / 2;
       if (width === 320) {

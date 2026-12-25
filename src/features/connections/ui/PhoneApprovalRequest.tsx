@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { Checkbox } from "../../../shared/ui/Checkbox";
-import { InlineError } from "../../../shared/ui/InlineError";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { Text } from "../../../shared/ui/Text";
-import { errorText } from "../../../shared/lib/errors";
+import { pairingRequestProblem, type AddProblem } from "../model/pairingProblem";
 
 type Request = {
   title: string;
@@ -19,6 +19,8 @@ type Request = {
     defaultChecked: boolean;
   };
   onConfirm: (optionChecked: boolean) => Promise<unknown>;
+  /** The question answers itself with a no then: the device stopped waiting. */
+  endsAt?: number;
 };
 type Live = { id: number; request: Request; resolve: (approved: boolean) => void };
 
@@ -72,8 +74,19 @@ function PhoneApprovalDialog({
   const t = useT();
   const [pending, setPending] = useState(false);
   const [checked, setChecked] = useState(request.option?.defaultChecked ?? false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<AddProblem | null>(null);
   const inFlight = useRef(false);
+  const { endsAt } = request;
+  const failed = error !== null;
+  const expire = useEffectEvent(() => {
+    if (!inFlight.current && current()) onSettle(false);
+  });
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Closes the question when the request it asks about ends, so the next one can be shown; a failure stays until the owner has read it.
+  useEffect(() => {
+    if (endsAt === undefined || pending || failed) return;
+    const timer = setTimeout(expire, Math.max(0, endsAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [endsAt, pending, failed]);
   const allow = async () => {
     if (inFlight.current || !current()) return;
     inFlight.current = true;
@@ -84,9 +97,9 @@ function PhoneApprovalDialog({
       if (current()) onSettle(true);
     } catch (cause) {
       if (current()) {
-        setError(errorText(cause));
-        setPending(false);
         inFlight.current = false;
+        setError(pairingRequestProblem(cause));
+        setPending(false);
       }
     }
   };
@@ -136,7 +149,12 @@ function PhoneApprovalDialog({
         />
       ) : null}
       {error ? (
-        <InlineError details={error}>{t("Could not complete this action.")}</InlineError>
+        <ErrorNotice
+          variant="banner"
+          className="mt-3"
+          message={error.title}
+          detail={error.details}
+        />
       ) : null}
     </Modal>
   );

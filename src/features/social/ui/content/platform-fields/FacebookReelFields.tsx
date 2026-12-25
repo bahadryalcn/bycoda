@@ -1,4 +1,3 @@
-import { surfaceAttributes } from "../../../../../shared/ui/Surface";
 import { InlineMessage } from "../../../../../shared/ui/InlineError";
 import { t } from "../../../../../shared/i18n";
 import { FieldGroup } from "../../../../../shared/ui/FieldGroup";
@@ -18,11 +17,7 @@ export function FacebookReelFields({ value, media, disabled, onChange }: Platfor
     ? undefined
     : t("Enter the frame rate, at least {p0} fps.", { p0: REEL_MIN_FPS });
   return (
-    <FieldGroup
-      legend={t("Reel")}
-      {...surfaceAttributes({ frame: "pane", edge: "block-start" }, "content-platform")}
-      disabled={disabled}
-    >
+    <FieldGroup legend={t("Reel")} disabled={disabled}>
       <InlineMessage tone="info" live="off">
         {probe?.durationSeconds
           ? t("Video length {p0} seconds.", { p0: Math.round(probe.durationSeconds) })

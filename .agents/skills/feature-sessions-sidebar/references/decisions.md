@@ -64,11 +64,17 @@ Owner decision, 2026-12-24, after three previews, source: owner chat:
 
 Recorded decision:
 
-- The reading surface defaults to Column, the chat width to 45rem and reply text to 15/14 of the
-  interface body. The settings stay; a saved choice wins.
+- The reading surface defaults to Column, the chat width to 52rem and reply text to 15/14 of the
+  interface body. The settings stay; a saved choice wins. The first width was 45rem; the owner found
+  it too narrow the same day ("comfortableda 720px çok az kalmış gibi duruyor").
 - Short plain progress notes (`isProgressNote`) stay visible while a turn runs and fold into its
   work line once it settles. A question, a list, a table, code or a long message stays in the reply.
 - The work line names how long and what; the model lives in the reply's receipt, always visible.
+- A group of steps stays folded while it runs too ("default kapalı gelsin bence açık gelmesi çok
+  önemli değil", 2026-12-25). A step waiting for approval, a search match, or output the reader
+  already opened keeps it open. Its line names the call in flight and settles to the totals
+  ("aktif son işlemi belirtebilir ana yazıda").
+- Cut text ends in an ellipsis (`markCutText`), never in a sentence that explains the limit.
 - Steps have no rails. The lead mark is the outcome, and red is only on a failed step's mark and
   result.
 

@@ -3,6 +3,7 @@ import { socialQueryScope } from "../../model/socialQuery";
 import type { SocialClient } from "../../model/socialClient";
 import type { EditorFailure } from "./ContentEditor";
 import { emptyDraft, type ContentDraft } from "./contentDraft";
+import { withoutAutoSignature } from "./contentSignature";
 
 type WorkspaceDraft = {
   draft: ContentDraft;
@@ -43,7 +44,7 @@ export function useContentDraft(client: SocialClient, projectId?: string) {
   return {
     key,
     ...current,
-    dirty: JSON.stringify(current.draft) !== JSON.stringify(current.baseline),
+    dirty: JSON.stringify(withoutAutoSignature(current.draft)) !== JSON.stringify(current.baseline),
     setDraft,
     setOpen,
     setNotice,

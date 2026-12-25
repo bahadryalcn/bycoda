@@ -1,13 +1,17 @@
-import type { MobileAccessStatus } from "../../../integrations/mobile-access";
+import { MOBILE_PAIRING_TTL_MS } from "../../../integrations/mobile-pairing";
 import {
-  mobilePairingEndpoint,
-  type MobilePairingRoute,
-} from "../../../integrations/mobile-pairing";
-import { phonePairingCode, phonePairingError } from "./phonePairingContract";
+  enablePhoneAccess,
+  phoneAccessCode,
+  readPhoneAccess,
+  readyPhoneRoutes,
+} from "./phoneAccess";
+import { phonePairingError } from "./phonePairingContract";
 import type { RemoteMachine } from "./protocol";
-import type { PhonePairingApi, PhonePairingMode, PhonePairingState } from "./phonePairingTypes";
+import type { PhoneAccess, PhonePairingApi, PhonePairingState } from "./phonePairingTypes";
 
 const CLOSED: PhonePairingState = { stage: "closed" };
+/** Addresses change while the dialog waits, so an older reading is taken again before a code. */
+const ACCESS_FRESH_MS = 15_000;
 
 /** A pairing flow owns a short-lived ticket and releases it with its target. */
 export class PhonePairingCoordinator {
@@ -15,7 +19,7 @@ export class PhonePairingCoordinator {
   private generation = 0;
   private listeners = new Set<() => void>();
   private pollId: string | undefined;
-  private mode: PhonePairingMode = "lan";
+  private accessReadAt = 0;
 
   constructor(
     private readonly api: PhonePairingApi,
@@ -30,7 +34,7 @@ export class PhonePairingCoordinator {
   };
 
   private publish(state: PhonePairingState): void {
-    this.state = state.stage === "closed" ? state : { ...state, mode: this.mode };
+    this.state = state;
     for (const listener of this.listeners) listener();
   }
 
@@ -40,6 +44,12 @@ export class PhonePairingCoordinator {
     }
   }
 
+  private async readAccess(machine: RemoteMachine): Promise<PhoneAccess> {
+    const access = await readPhoneAccess(this.api, machine);
+    this.accessReadAt = this.now();
+    return access;
+  }
+
   close = (): void => {
     const previous = this.state;
     this.generation++;
@@ -47,174 +57,84 @@ export class PhonePairingCoordinator {
     this.release(previous);
   };
 
-  open = async (machine: RemoteMachine, mode: PhonePairingMode = this.mode): Promise<void> => {
-    this.mode = mode;
+  /** Reads what this computer can offer a phone. Turns nothing on. */
+  open = async (machine: RemoteMachine): Promise<void> => {
     const previous = this.state;
     const generation = ++this.generation;
     this.publish({ stage: "checking", machine });
     this.release(previous);
     try {
-      const access = await this.api.access(machine, mode);
+      const access = await this.readAccess(machine);
       if (generation !== this.generation) return;
       this.publish({ stage: "access", machine, access });
     } catch (error) {
       if (generation !== this.generation) return;
-      this.publish({
-        stage: "error",
-        machine,
-        error: phonePairingError(error),
-      });
-    }
-  };
-
-  selectMode = async (mode: PhonePairingMode): Promise<void> => {
-    if (this.state.stage !== "closed") await this.open(this.state.machine, mode);
-  };
-
-  disable = async (): Promise<void> => {
-    const state = this.state;
-    if (
-      state.stage === "closed" ||
-      ["checking", "creating", "enabling"].includes(state.stage) ||
-      !this.api.disable ||
-      // The public choice is a tunnel the owner manages elsewhere, not a listener.
-      this.mode === "public"
-    )
-      return;
-    const generation = ++this.generation;
-    this.release(state);
-    this.publish({ stage: "checking", machine: state.machine });
-    try {
-      const access = await this.api.disable(state.machine, this.mode);
-      if (generation === this.generation)
-        this.publish({ stage: "access", machine: state.machine, access });
-    } catch (error) {
-      if (generation === this.generation)
-        this.publish({ stage: "error", machine: state.machine, error: phonePairingError(error) });
+      this.publish({ stage: "error", machine, error: phonePairingError(error) });
     }
   };
 
   refresh = async (): Promise<void> => {
     const state = this.state;
-    if (
-      state.stage === "closed" ||
-      state.stage === "checking" ||
-      state.stage === "enabling" ||
-      state.stage === "creating"
-    )
+    if (state.stage === "closed" || state.stage === "checking" || state.stage === "creating")
       return;
     await this.open(state.machine);
   };
 
-  regenerate = async (): Promise<void> => {
+  /**
+   * The owner's one action: turns on phone access on every private network this computer has and
+   * shows a code that carries them all. `lanAddress` picks another address after a failed start.
+   */
+  showCode = async (lanAddress?: string): Promise<void> => {
     const state = this.state;
-    if (state.stage !== "qr" && state.stage !== "expired") return;
-    const generation = this.generation + 1;
-    await this.open(state.machine);
-    if (generation === this.generation) await this.create();
-  };
-
-  enable = async (address?: string): Promise<void> => {
-    const state = this.state;
-    if (
-      state.stage !== "access" ||
-      // A failed bind can be retried on another address.
-      !["setup-required", "unavailable"].includes(state.access.state) ||
-      this.mode === "public"
-    )
-      return;
-    const generation = this.generation;
-    this.publish({ stage: "enabling", machine: state.machine });
-    try {
-      const access = await this.api.enable(state.machine, this.mode, address);
-      if (generation !== this.generation) return;
-      this.publish({ stage: "access", machine: state.machine, access });
-      if (access.state === "ready") await this.create();
-    } catch (error) {
-      if (generation !== this.generation) return;
-      this.publish({
-        stage: "error",
-        machine: state.machine,
-        error: phonePairingError(error),
-      });
-    }
-  };
-
-  private async companionRoutes(
-    machine: RemoteMachine,
-    access: MobileAccessStatus,
-  ): Promise<MobilePairingRoute[] | undefined> {
-    if ((this.mode !== "lan" && this.mode !== "tailscale") || !access.lanKey) return undefined;
-    const companionMode: PhonePairingMode = this.mode === "lan" ? "tailscale" : "lan";
-    try {
-      const companion = await this.api.access(machine, companionMode);
-      if (
-        companion.state !== "ready" ||
-        !companion.endpoint ||
-        !companion.lanKey ||
-        (companion.mode && companion.mode !== companionMode)
-      ) {
-        return undefined;
-      }
-      const endpoint = mobilePairingEndpoint(companion.endpoint, companion.lanKey);
-      if (endpoint === access.endpoint) return undefined;
-      return [{ endpoint, lanKey: companion.lanKey }];
-    } catch {
-      return undefined;
-    }
-  }
-
-  create = async (): Promise<void> => {
-    const state = this.state;
-    if ((state.stage !== "access" && state.stage !== "expired") || state.access.state !== "ready")
-      return;
-    const generation = this.generation;
-    this.publish({ stage: "creating", machine: state.machine });
+    if (state.stage !== "access" && state.stage !== "expired") return;
+    const { machine } = state;
+    const generation = ++this.generation;
+    this.publish({ stage: "creating", machine });
     let pairingId: string | undefined;
     try {
-      const [created, extraRoutes] = await Promise.all([
-        this.api.create(state.machine),
-        this.companionRoutes(state.machine, state.access),
-      ]);
-      pairingId = created.pairingId;
-      if (generation !== this.generation) {
-        await this.api.cancel(state.machine, created.pairingId).catch(() => {});
+      const fresh =
+        state.stage === "access" && Math.abs(this.now() - this.accessReadAt) < ACCESS_FRESH_MS;
+      const known = fresh ? state.access : await this.readAccess(machine);
+      if (generation !== this.generation) return;
+      const access = await enablePhoneAccess(this.api, machine, known, lanAddress);
+      if (generation !== this.generation) return;
+      if (!readyPhoneRoutes(access).length) {
+        this.publish({ stage: "access", machine, access });
         return;
       }
-      const code = phonePairingCode(state.machine, state.access, created, extraRoutes);
+      const created = await this.api.create(machine);
+      pairingId = created.pairingId;
+      if (generation !== this.generation) {
+        await this.api.cancel(machine, created.pairingId).catch(() => {});
+        return;
+      }
+      const code = phoneAccessCode(machine, access, created);
       this.publish({
         stage: "qr",
-        machine: state.machine,
-        access: state.access,
-        session: { pairingId: created.pairingId, code },
-        remainingSeconds: Math.max(0, Math.ceil((Date.parse(code.expiresAt) - this.now()) / 1_000)),
+        machine,
+        access,
+        session: {
+          pairingId: created.pairingId,
+          code,
+          endsAt: this.now() + MOBILE_PAIRING_TTL_MS,
+        },
+        remainingSeconds: MOBILE_PAIRING_TTL_MS / 1_000,
       });
     } catch (error) {
       if (pairingId) {
-        void this.api.cancel(state.machine, pairingId).catch(() => {});
+        void this.api.cancel(machine, pairingId).catch(() => {});
       }
       if (generation !== this.generation) return;
-      this.publish({
-        stage: "error",
-        machine: state.machine,
-        error: phonePairingError(error),
-      });
+      this.publish({ stage: "error", machine, error: phonePairingError(error) });
     }
   };
 
   tick = (): void => {
     const state = this.state;
     if (state.stage !== "qr") return;
-    const remainingSeconds = Math.max(
-      0,
-      Math.ceil((Date.parse(state.session.code.expiresAt) - this.now()) / 1_000),
-    );
+    const remainingSeconds = Math.max(0, Math.ceil((state.session.endsAt - this.now()) / 1_000));
     if (!remainingSeconds) {
-      this.publish({
-        stage: "expired",
-        machine: state.machine,
-        access: state.access,
-      });
+      this.publish({ stage: "expired", machine: state.machine });
       this.release(state);
     } else if (remainingSeconds !== state.remainingSeconds) {
       this.publish({ ...state, remainingSeconds });
@@ -244,11 +164,7 @@ export class PhonePairingCoordinator {
           deviceName: status.deviceName,
         });
       } else if (status.state === "expired" || status.state === "cancelled") {
-        this.publish({
-          stage: "expired",
-          machine: state.machine,
-          access: state.access,
-        });
+        this.publish({ stage: "expired", machine: state.machine });
       } else if (current.statusError) {
         this.publish({ ...current, statusError: undefined });
       }

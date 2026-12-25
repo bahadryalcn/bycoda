@@ -698,10 +698,15 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     const neutral = page
       .locator('[data-setting-id="chat-message-color"]')
       .getByRole("radio", { name: "Neutral", exact: true });
-    await expect(user).toHaveAttribute("aria-valuenow", "42");
+    await expect(user).toHaveAttribute("aria-valuenow", "0");
     await expect(reply).toHaveAttribute("aria-valuenow", "90");
     await preview.scrollIntoViewIfNeeded();
     await user.press("End");
+    // Replies have no surface by default; its opacity can be set once one is chosen.
+    await page
+      .locator('[data-setting-id="transcript-surface"]')
+      .getByRole("radio", { name: "Column", exact: true })
+      .click();
     await reply.press("Home");
     await neutral.click();
     await expect(page.locator("html")).toHaveAttribute("data-chat-message-color", "neutral");
@@ -721,7 +726,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       .locator('[data-setting-id="user-message-opacity"]')
       .getByRole("button", { name: "Restore default" })
       .click();
-    await expect(user).toHaveAttribute("aria-valuenow", "42");
+    await expect(user).toHaveAttribute("aria-valuenow", "0");
     await expect(reply).toHaveAttribute("aria-valuenow", "0");
     const preset = page.getByRole("button", { name: /^Reading look:/ });
     await preset.click();
@@ -1604,6 +1609,8 @@ test("elastic appearance adjustments retain bounds, persistence and light-mode g
   // Blur is adjustable on macOS only; present a Mac platform so the slider's bounds are exercised.
   await page.addInitScript(() => {
     Object.defineProperty(navigator, "platform", { get: () => "MacIntel" });
+    // The default live background covers the window, which leaves nothing for Glass to show.
+    localStorage.setItem("bycoda.liveBackground.v1", "none");
   });
   await page.goto("/tests/browser/settings/settings.html?section=appearance&theme=dark&lang=en");
   await page.getByRole("radio", { name: /^Olive/ }).click();

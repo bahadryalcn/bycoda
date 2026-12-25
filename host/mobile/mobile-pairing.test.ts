@@ -445,6 +445,17 @@ describe("short-lived mobile pairing", () => {
     expect(issueDevice).not.toHaveBeenCalled();
   });
 
+  it("keeps a pending phone QR when a computer connect link is created", async () => {
+    const { manager, owner } = setup();
+    const qr = await manager.create(owner);
+    const link = await manager.create(owner, { kind: "desktop" });
+    expect(await manager.status(owner, qr.pairingId)).toEqual({ state: "pending" });
+    const next = await manager.create(owner);
+    expect(await manager.status(owner, qr.pairingId)).toEqual({ state: "cancelled" });
+    expect(await manager.status(owner, link.pairingId)).toEqual({ state: "pending" });
+    expect(await manager.status(owner, next.pairingId)).toEqual({ state: "pending" });
+  });
+
   it("expires pending and retry credentials at the original TTL without extending it", async () => {
     const { manager, owner, otherOwner, redeem, advance, issueDevice } = setup();
     const paired = await manager.create(owner);

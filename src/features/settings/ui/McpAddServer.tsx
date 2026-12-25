@@ -109,12 +109,7 @@ function formatCommandArgs(args?: string[]): string {
 
 export function ProviderIcon({ provider }: { provider: Provider }) {
   useLocale();
-  return (
-    <HarnessIcon
-      harness={provider === "claude_desktop" ? "claude" : provider}
-      className="size-4 shrink-0"
-    />
-  );
+  return <HarnessIcon harness={provider === "claude_desktop" ? "claude" : provider} />;
 }
 
 function McpPicker<T extends string>({

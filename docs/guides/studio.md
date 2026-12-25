@@ -1,6 +1,6 @@
 # Google AI Ultra & Media Studio
 
-Bycoda Studio connects coding and creative sessions to your Google AI Ultra web surfaces, optional Gemini v1beta media APIs, and local FFmpeg composition while keeping your desktop undisturbed and your publishing approvals intact. Configure Studio under **Social > Google AI** (while the browser downloads switch lives under **Settings > Conversation tools > Browser**).
+Bycoda Studio connects coding and creative sessions to your Google AI Ultra web surfaces, optional Gemini v1beta media APIs, and local FFmpeg composition while keeping your desktop undisturbed and your publishing approvals intact. Configure Studio under **Social > Studio** (while the browser downloads switch lives under **Settings > Conversation tools > Browser**).
 
 ## Supported capabilities
 
@@ -34,6 +34,20 @@ Local assembly uses zero cloud credits and enforces workspace-root containment o
 - `burn_subtitles` — render SRT/ASS subtitles onto video.
 - `extract_frame` — export a poster/thumbnail frame at a timestamp.
 - `format_social` — standardize H.264 + AAC + `+faststart` MP4s for `reels_9_16`, `shorts_9_16`, `tiktok_9_16`, `youtube_16_9`, `square_1_1`, and `feed_4_5`.
+
+## Clips
+
+**Social > Studio > Clips** cuts short, optionally captioned clips from a long video and puts
+them in the Social media library. The source is MP4 or WebM, 10 seconds to 2 hours and at most
+4 GiB. FFmpeg must be installed on the computer that makes the clips and be on its PATH. See
+[Clips from long videos](social-media.md#clips-from-long-videos).
+
+## Add to Social library
+
+On a finished Studio job with images or videos, **Add to Social library** copies them into the
+Social media library; the project files stay where they are. It is offered for jobs on this
+computer. Videos can be at most 4 GiB and images 64 MiB. A WebP image, or one over 5 MiB, is
+converted to JPEG, which needs FFmpeg.
 
 ## Background browser, persistent profiles and `NEEDS_HUMAN`
 

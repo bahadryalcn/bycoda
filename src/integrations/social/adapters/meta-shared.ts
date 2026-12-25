@@ -93,10 +93,11 @@ export function createMetaAdapter(
         return { platformId: requireId(value.message_id) };
       }
       if (job.kind === "reply" || job.kind === "comment") {
-        // Instagram replies attach to a comment ID; top-level comments on arbitrary media are not exposed.
-        if (platform === "instagram" && job.kind === "comment")
+        // Instagram replies attach to a comment ID. A top-level comment is accepted only on the
+        // account's own media, which the Host proves by a follow-up to its own published job.
+        if (platform === "instagram" && job.kind === "comment" && !job.followUp)
           throw new SocialPlatformError("unsupported");
-        const path = `${id(job.payload.postId)}/${platform === "instagram" ? "replies" : "comments"}`;
+        const path = `${id(job.payload.postId)}/${platform === "instagram" && job.kind === "reply" ? "replies" : "comments"}`;
         await beforeSubmit?.();
         const { value } = await http.json(endpoint(path), token, { message: text(job) });
         return { platformId: requireId(value.id) };

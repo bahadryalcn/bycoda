@@ -744,3 +744,78 @@ fn manifest_declares_user_scopes_and_pkce_redirect() {
     let user_scopes: Vec<&str> = oauth::SLACK_USER_SCOPE.split(',').collect();
     assert_eq!(user_scopes, REQUIRED_SCOPES);
 }
+
+#[test]
+fn read_marker_needs_every_write_scope_the_token_already_has() {
+    let mut secret = user_secret("xoxp-1");
+    assert!(!can_mark_read(&secret));
+    secret.insert(
+        GRANTED_SCOPES.into(),
+        json!("channels:read,channels:write,im:write"),
+    );
+    assert!(!can_mark_read(&secret));
+    let target = ThreadTarget {
+        thread_id: "C0000000001".into(),
+        through: 1,
+    };
+    assert!(mark_read(&mut secret, &[target])
+        .unwrap_err()
+        .contains("does not allow"));
+    secret.insert(
+        GRANTED_SCOPES.into(),
+        json!("channels:write, groups:write, im:write, mpim:write"),
+    );
+    assert!(can_mark_read(&secret));
+}
+
+#[test]
+fn mark_read_never_moves_the_marker_back() {
+    let target = ThreadTarget {
+        thread_id: "C0000000001".into(),
+        through: 5_250,
+    };
+    let channel = json!({ "latest": { "ts": "9.000100" }, "last_read": "8.000100" });
+    let mut fake = Fake::default().ok(
+        "channel=C0000000001",
+        json!({ "ok": true, "channel": channel }),
+    );
+    assert_eq!(
+        mark_read_with(&mut fake, &[target]).unwrap(),
+        ["C0000000001"]
+    );
+    assert_eq!(fake.calls.len(), 1);
+}
+
+#[test]
+fn mark_read_never_passes_the_newest_message_the_owner_saw() {
+    let target = |id: &str| ThreadTarget {
+        thread_id: id.into(),
+        through: 5_250,
+    };
+    let latest = |ts: &str| json!({ "ok": true, "channel": { "latest": { "ts": ts } } });
+    let mut fake = Fake::default()
+        .ok("channel=C0000000001", latest("5.250001"))
+        .ok("conversations.mark", json!({ "ok": true }))
+        .ok("channel=C0000000002", latest("9.000100"))
+        .ok("conversations.mark", json!({ "ok": true }))
+        .raw("channel=C0000000003", rate_limited(60.0));
+    let done = mark_read_with(
+        &mut fake,
+        &[
+            target("C0000000001"),
+            target("C0000000002"),
+            target("C0000000003"),
+        ],
+    )
+    .unwrap();
+    assert_eq!(done, ["C0000000001", "C0000000002"]);
+    let marked: Vec<Value> = fake
+        .calls
+        .iter()
+        .filter_map(|(_, body)| body.as_deref())
+        .map(|body| serde_json::from_str(body).unwrap())
+        .collect();
+    assert_eq!(marked[0]["ts"], "5.250001");
+    // A message that arrived later stays unread.
+    assert_eq!(marked[1]["ts"], "5.250999");
+}

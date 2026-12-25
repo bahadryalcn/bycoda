@@ -106,9 +106,15 @@ describe("model panel defaults", () => {
     expect(providerTab("Claude Code").getAttribute("aria-label")).toBe(
       "Claude Code · work · Default: Claude Code › work › Opus 5.5",
     );
+    // The account number stands with the logo in the composer trigger and on the rail; the rail's
+    // default mark shows together with it.
+    const markedAccount = (scope: Element) =>
+      scope.querySelector("[data-provider-mark] [data-model-account-number]")?.textContent;
+    expect(markedAccount(container.querySelector("button")!)).toBe("2");
+    expect(markedAccount(providerTab("Claude Code"))).toBe("2");
     expect(
-      providerTab("Claude Code").querySelector("[data-model-account-number]")?.textContent,
-    ).toBe("2");
+      providerTab("Claude Code").querySelector("[data-model-default-provider]"),
+    ).not.toBeNull();
     const menu = panel().querySelector<HTMLButtonElement>("[data-model-account-menu]")!;
     expect(menu.textContent).toContain("work");
     expect(menu.textContent).not.toContain("Default model");

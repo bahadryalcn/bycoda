@@ -128,11 +128,53 @@ export class OAuthStore {
 
   /** Vault first, then the index, so a listed entry always has a credential behind it. */
   async put(entry: OAuthIndexEntry, credential: StoredCredential): Promise<void> {
-    await this.locked(async () => {
-      await this.values.set(vaultRef(entry.id), JSON.stringify(credential));
+    await this.locked(() => this.write(entry, credential));
+  }
+
+  private async write(entry: OAuthIndexEntry, credential: StoredCredential): Promise<void> {
+    await this.values.set(vaultRef(entry.id), JSON.stringify(credential));
+    const others = (await this.load()).filter((item) => item.id !== entry.id);
+    if (others.length >= MAX_ENTRIES) throw new Error("Too many MCP sign-ins.");
+    await this.save([...others, entry]);
+  }
+
+  /**
+   * True while the listed sign-in still holds the tokens `from` (undefined: no credential), so a
+   * slow request cannot overwrite a newer sign-in or sign-out. Call only under the lock.
+   */
+  private async unchanged(id: string, from: StoredCredential | undefined): Promise<boolean> {
+    const entry = (await this.load()).find((item) => item.id === id);
+    if (entry?.state === "none") return false;
+    const now = await this.credential(id);
+    return (
+      now?.tokens.accessToken === from?.tokens.accessToken &&
+      now?.tokens.refreshToken === from?.tokens.refreshToken
+    );
+  }
+
+  /** `put` for the result of a request that started from the credential `from`. */
+  async putIfCurrent(
+    entry: OAuthIndexEntry,
+    credential: StoredCredential,
+    from: StoredCredential,
+  ): Promise<boolean> {
+    return await this.locked(async () => {
+      if (!(await this.unchanged(entry.id, from))) return false;
+      await this.write(entry, credential);
+      return true;
+    });
+  }
+
+  /** `mark` for the result of a request that started from the credential `from`. */
+  async markIfCurrent(
+    entry: OAuthIndexEntry,
+    from: StoredCredential | undefined,
+  ): Promise<boolean> {
+    return await this.locked(async () => {
+      if (!(await this.unchanged(entry.id, from))) return false;
       const others = (await this.load()).filter((item) => item.id !== entry.id);
-      if (others.length >= MAX_ENTRIES) throw new Error("Too many MCP sign-ins.");
       await this.save([...others, entry]);
+      return true;
     });
   }
 

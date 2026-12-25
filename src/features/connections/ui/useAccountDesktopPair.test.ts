@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { accountDeviceInfo, requestDesktopPair } from "../../account";
 import { useAccountDesktopPair } from "./useAccountDesktopPair";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => false }));
 vi.mock("../../account", () => ({
   accountApi: () => ({}),
   accountDeviceInfo: vi.fn(),
@@ -20,7 +20,6 @@ const plan = {
   deviceId: "target",
   environmentId: "env",
   name: "PC",
-  routes: ["https://pc.example"],
 };
 function Probe() {
   useAccountDesktopPair(plan);

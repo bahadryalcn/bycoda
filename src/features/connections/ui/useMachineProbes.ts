@@ -6,9 +6,10 @@ import {
   remoteRequest,
   reportRemoteMachineStatus,
 } from "../model/connections";
-import { loadDisabledMachines } from "../model/machineEnabled";
+import { isMachineEnabled, loadDisabledMachines } from "../model/machineEnabled";
 import {
   isBackgroundPollingSuspended,
+  readRemoteConnection,
   subscribeBackgroundPollingState,
   subscribeRemoteRecovered,
 } from "../model/remoteHealth";
@@ -25,7 +26,6 @@ const PROBE_BACKOFF_MAX_MS = 60_000;
 /** Checks enabled machines while Settings is visible and no setup job runs. */
 export function useMachineProbes(machines: RemoteMachine[], busy: boolean) {
   const [status, setStatus] = useState<Record<string, MachineProbe>>({});
-  const [needsUpdate, setNeedsUpdate] = useState<Record<string, boolean>>({});
   /** The build each machine reported (`environment.describe`), polled with the status. */
   const [versions, setVersions] = useState<Record<string, string | undefined>>({});
   const machinesRef = useRef(machines);
@@ -38,6 +38,19 @@ export function useMachineProbes(machines: RemoteMachine[], busy: boolean) {
     const suspendedEnvironments = new Set<string>();
     const resumedEnvironments = new Set<string>();
     const backoff = new Map<string, { failures: number; skipTicks: number }>();
+    /** Drops what the last check said once the shared connection state no longer supports it:
+     * no check runs during an outage, so none would correct it. */
+    const followConnection = ({ id, environmentId }: RemoteMachine) => {
+      let label: MachineProbe | undefined;
+      if (isBackgroundPollingSuspended(environmentId))
+        label = isMachineEnabled(environmentId) ? "offline" : undefined;
+      else if (readRemoteConnection(environmentId).status !== "connecting") return;
+      setStatus((current) => {
+        if (current[id] === label) return current;
+        const { [id]: _stale, ...others } = current;
+        return label ? { ...others, [id]: label } : others;
+      });
+    };
     const check = async (wake: boolean) => {
       const disabled = new Set(loadDisabledMachines());
       await Promise.all(
@@ -49,6 +62,7 @@ export function useMachineProbes(machines: RemoteMachine[], busy: boolean) {
           ) {
             suspendedEnvironments.add(machine.environmentId);
             backoff.delete(machine.id);
+            followConnection(machine);
             return;
           }
           suspendedEnvironments.delete(machine.environmentId);
@@ -72,19 +86,16 @@ export function useMachineProbes(machines: RemoteMachine[], busy: boolean) {
             // The project rail shows the same machine; keep both in step.
             reportRemoteMachineStatus(machine.id, true, undefined, host);
             if (!host.providers.length) label = "provider";
-            const update =
+            if (
               !host.capabilities?.includes("workspace.run") ||
-              !host.capabilities?.includes("git.worktreeCreate");
-            if (update) label = "update";
+              !host.capabilities?.includes("git.worktreeCreate")
+            )
+              label = "update";
             if (!disposed)
               setVersions((current) =>
                 current[machine.id] === host.buildIdentity?.buildId
                   ? current
                   : { ...current, [machine.id]: host.buildIdentity?.buildId },
-              );
-            if (!disposed)
-              setNeedsUpdate((current) =>
-                current[machine.id] === update ? current : { ...current, [machine.id]: update },
               );
           } catch (reason) {
             if (disposed) return;
@@ -95,8 +106,9 @@ export function useMachineProbes(machines: RemoteMachine[], busy: boolean) {
               skipTicks: Math.max(1, Math.ceil(delayMs / PROBE_INTERVAL_MS) - 1),
             });
             // A busy or slow Host (for example while this computer builds) is not
-            // offline: keep the last status and back off before probing again.
-            if (classifyRemoteError(reason).kind === "temporary") return;
+            // offline: keep the last status, unless its tunnel is being dialed or it went
+            // down meanwhile, and back off before probing again.
+            if (classifyRemoteError(reason).kind === "temporary") return followConnection(machine);
             label = "offline";
             reportRemoteMachineStatus(machine.id, false, reason);
           }
@@ -127,6 +139,7 @@ export function useMachineProbes(machines: RemoteMachine[], busy: boolean) {
       if (disposed) return;
       let resumed = false;
       for (const machine of machinesRef.current) {
+        followConnection(machine);
         if (isBackgroundPollingSuspended(machine.environmentId)) {
           suspendedEnvironments.add(machine.environmentId);
           backoff.delete(machine.id);
@@ -145,5 +158,5 @@ export function useMachineProbes(machines: RemoteMachine[], busy: boolean) {
       polling.stop();
     };
   }, [signature, busy]);
-  return { status, setStatus, needsUpdate, versions };
+  return { status, setStatus, versions };
 }

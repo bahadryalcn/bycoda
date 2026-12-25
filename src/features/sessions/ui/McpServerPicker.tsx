@@ -64,7 +64,6 @@ export function McpServerPicker({
             ) : (
               <HarnessIcon
                 harness={server.provider === "claude_desktop" ? "claude" : server.provider}
-                className="icon-md"
               />
             ),
           trailing:

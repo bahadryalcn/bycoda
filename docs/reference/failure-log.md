@@ -356,6 +356,26 @@ scrolling under reader control.
 - **What happened:** Shutdown removed `running.json` before the database closed. A single ownership check during that interval reported a failed stop.
 - **Rule:** After an accepted stop, wait within the existing deadline for both the original record and the directory lease to be released before unloading the service. A replacement or unreadable record cannot confirm shutdown.
 
+### A file test in the runner's temporary folder hits the link check first
+
+- **What happened:** `tmpdir()` on macOS is behind the `/var` link, and on the Windows runner it holds a short `RUNNER~1` name. A computer-use test expected `EEXIST`, but the file command refused the redirected folder before it reached the disk. Linux and a local Windows computer passed.
+- **Rule:** Resolve the temporary folder with the native `realpath` when a test passes its path to code that refuses links.
+
+### A deadline passes between the scan and the next wake
+
+- **What happened:** A summary retry was looked up with "later than now" after the pass had finished. A deadline that passed in between belonged to neither, so the thread never woke. A slow runner showed it as a missing second call.
+- **Rule:** Look up the next deadline from the clock reading the last scan used, not from a new one. Read a rare timing failure as a possible lost wake before widening the test's timeout.
+
+### A second tick arrived while the first one still held dispatch
+
+- **What happened:** `publishing-tick.test.ts` started the next tick as soon as the first post was sent. On a slow runner the first tick had not released dispatch yet, so the next one was skipped and its post was never sent.
+- **Rule:** Wait for the tick's `dispatched` callback, not for an effect in the middle of it.
+
+### A best-effort write blocked every other write
+
+- **What happened:** `command.test.ts` failed on different runners with "Host persistence is unavailable". Saving a device's last-seen time waits 200 ms for the lock. When a terminal command held it longer, that small failure put the whole database in the blocked state for three seconds.
+- **Rule:** Run background writes through `withShortBusyTimeout`; its busy failures stay local. Do not label a failure that returns on another platform as a flake before the failing statement is known.
+
 ### A second desktop entry point duplicates the macOS property list
 
 - **What happened:** The debug demo expanded `tauri::generate_context!` separately. Both expansions defined `_EMBED_INFO_PLIST` in the macOS test build.

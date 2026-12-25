@@ -1,4 +1,5 @@
 //! Account hints require possession proof; failed hints retire without replaying effects.
+use super::host_proof::Unproven;
 use super::*;
 static DISABLED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -15,6 +16,12 @@ pub(super) fn require_environment_enabled(environment_id: &str) -> Result<(), St
             .any(|disabled| disabled == environment_id),
     )
 }
+
+/// What a route that did not prove itself now reports: silence, a refusal for now or an
+/// answer that is no Host's. The next attempt or network may find it well.
+pub(super) const UNVERIFIED: &str =
+    "Machine is unreachable. Account route identity could not be verified.";
+const IDENTITY_FAILED: &str = "RPC_WS_IDENTITY: Host possession proof failed";
 
 /// Shared admission for ordinary and private native WebSocket transports.
 pub(super) fn native_route(
@@ -33,9 +40,14 @@ pub(super) fn native_route(
             crate::remote_routes::IDENTITY_BUDGET,
             pin,
         )
-        .map_err(|_| {
+        .map_err(|unproven| {
             crate::remote_routes::retire_account_endpoint(environment_id, endpoint);
-            WsFailure::local("RPC_WS_IDENTITY", "Host possession proof failed")
+            match unproven {
+                Unproven::Identity(_) => {
+                    WsFailure::local("RPC_WS_IDENTITY", "Host possession proof failed")
+                }
+                Unproven::Unavailable(_) => WsFailure::local("RPC_WS_UNAVAILABLE", UNVERIFIED),
+            }
         })?;
     }
     require_environment_enabled(environment_id)
@@ -77,25 +89,64 @@ pub(super) fn require_transport_allowed(allow_connect: bool) -> Result<(), Strin
     }
 }
 
+/// Whether the failure proves that the request never left this computer over that route,
+/// so that even a write may take the next one. The whole text must match: a failure of a
+/// request that may have been sent says so after it.
+fn never_sent(error: &str) -> bool {
+    let reason = error.strip_prefix("RPC_WS_UNAVAILABLE: ").unwrap_or(error);
+    reason == UNVERIFIED || reason == CONNECTION_REFUSED || error == IDENTITY_FAILED
+}
+
 /// Route replacement keeps the existing WS broker, HTTP fallback and reply fences.
-/// Only reconnect reads may try another route after a dispatched request fails.
+/// Only reconnect reads may try another route after a dispatched request fails; any
+/// request may after one that was provably not sent.
+///
+/// An SSH machine uses its direct routes only while one of them is in use
+/// (`direct_routes::select` decides that before any ssh starts); its SSH route is
+/// then the fallback and is not probed while the direct route works.
 pub(super) fn with_routes(
     machine: &StoredMachine,
     method: &str,
     mut send: impl FnMut(Option<&str>) -> Result<Value, String>,
 ) -> Result<Value, String> {
+    let describing = method == "environment.describe";
     let active = crate::remote_routes::account_in_use(&machine.environment_id);
-    let mut routes = vec![None];
-    routes.extend(
+    let direct_in_use = direct_routes::in_use(machine);
+    let is_direct =
+        |endpoint: &str| machine.ssh.is_some() && crate::remote_routes::route_uses_pin(endpoint);
+    let (direct, learned): (Vec<_>, Vec<_>) =
         crate::remote_routes::account_endpoints(&machine.environment_id)
             .into_iter()
             .filter(|endpoint| endpoint != &machine.endpoint)
-            .map(Some),
-    );
+            .partition(|endpoint| is_direct(endpoint));
+    let mut routes: Vec<Option<String>> = Vec::new();
+    if direct_in_use.is_some() {
+        routes.extend(
+            direct
+                .into_iter()
+                .filter(|endpoint| {
+                    direct_in_use.as_ref() == Some(endpoint)
+                        || !crate::remote_routes::is_foreign_lan(endpoint)
+                })
+                .map(Some),
+        );
+    }
+    routes.push(None);
+    routes.extend(learned.into_iter().map(Some));
+    // The saved address of a machine without SSH can be a home address of another network.
+    let saved_is_foreign = machine.ssh.is_none()
+        && routes.len() > 1
+        && crate::remote_routes::is_foreign_lan(&machine.endpoint);
+    if saved_is_foreign && describing {
+        routes.retain(Option::is_some);
+        routes.push(None);
+    }
     // A describe probe retries the saved route once per interval even while a tunnel answers, so
     // traffic returns to a direct route that works again; the probe falls back to the tunnel.
     let probe_saved = active.is_some()
-        && method == "environment.describe"
+        && direct_in_use.is_none()
+        && !saved_is_foreign
+        && describing
         && crate::remote_routes::saved_probe_due(&machine.environment_id);
     if let Some(index) = active.as_ref().filter(|_| !probe_saved).and_then(|active| {
         routes
@@ -106,10 +157,23 @@ pub(super) fn with_routes(
         routes.insert(0, preferred);
     }
     let count = routes.len();
+    let mut saved_refused = false;
     for (index, endpoint) in routes.into_iter().enumerate() {
         let response = send(endpoint.as_deref());
+        let over_direct = endpoint.as_deref().filter(|endpoint| is_direct(endpoint));
         let failed = response.as_ref().err().is_some_and(|error| {
-            error.starts_with("Machine is unreachable")
+            if let Some(endpoint) = over_direct {
+                // SSH carries what the Host's own listener refuses, such as a proof it did not
+                // accept. A request that only took too long does not cost a healthy route.
+                if error.contains("[RPC_PROOF") || error.contains("[RPC_ROUTE_REJECTED]") {
+                    return true;
+                }
+                if tunnel_may_be_silent(error) && direct_routes::still_answers(machine, endpoint) {
+                    return false;
+                }
+            }
+            never_sent(error)
+                || error.starts_with("Machine is unreachable")
                 || error.starts_with("The host request did not complete")
                 || error == "Invalid host response"
                 || error.starts_with("Host returned HTTP 5")
@@ -126,12 +190,22 @@ pub(super) fn with_routes(
                 // this describe for a whole connect timeout before the tunnel answers.
                 crate::remote_routes::saved_probe_failed(&machine.environment_id);
             }
-            // Only this probe is replayable here. Dispatched writes may have run.
-            if method == "environment.describe" && index + 1 < count {
+            // Another Host behind the saved address needs the owner, whatever a learned hint
+            // answers; behind a hint it only ends that hint.
+            saved_refused |= endpoint.is_none()
+                && response
+                    .as_ref()
+                    .is_err_and(|error| error == IDENTITY_FAILED);
+            // Only the reconnect probe is replayable. Dispatched writes may have run.
+            let replayable = describing || response.as_ref().is_err_and(|error| never_sent(error));
+            if replayable && index + 1 < count {
                 continue;
             }
+            if saved_refused {
+                return Err(IDENTITY_FAILED.into());
+            }
         }
-        if response.is_ok() && method == "environment.describe" {
+        if response.is_ok() && (describing || index > 0) {
             crate::remote_routes::note_account_route(&machine.environment_id, endpoint.as_deref());
         }
         return response;
@@ -141,6 +215,7 @@ pub(super) fn with_routes(
 
 #[cfg(test)]
 mod tests {
+    use super::host_proof::tests::{fake_host, Answer};
     use super::*;
 
     #[test]
@@ -320,6 +395,108 @@ mod tests {
         assert_eq!(calls, [None]);
     }
 
+    /// A machine whose Host is asked to prove itself at `endpoint`.
+    fn proving_machine(environment_id: &str, endpoint: &str) -> StoredMachine {
+        crate::remote_routes::replace_paired_endpoints(environment_id, vec![endpoint.into()]);
+        serde_json::from_value(json!({
+            "id": environment_id, "name": "test", "endpoint": "https://saved.example",
+            "environmentId": environment_id, "token": "proof-token"
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn only_another_host_or_a_proof_that_did_not_match_is_an_identity_failure() {
+        for (environment_id, answer, code) in [
+            ("proof-genuine", Answer::Genuine, None),
+            ("proof-other", Answer::OtherHost, Some("RPC_WS_IDENTITY")),
+            ("proof-wrong", Answer::WrongProof, Some("RPC_WS_IDENTITY")),
+            (
+                "proof-unknown",
+                Answer::UnknownSecret,
+                Some("RPC_WS_IDENTITY"),
+            ),
+            (
+                "proof-limited",
+                Answer::RateLimited,
+                Some("RPC_WS_UNAVAILABLE"),
+            ),
+            ("proof-portal", Answer::Portal, Some("RPC_WS_UNAVAILABLE")),
+        ] {
+            let host = fake_host(environment_id, "proof-token", answer, |_| {});
+            let machine = proving_machine(environment_id, &host.origin);
+            let failure = native_route(&machine, &host.origin).err();
+            assert_eq!(
+                failure.as_ref().map(|failure| failure.code.as_str()),
+                code,
+                "{answer:?}"
+            );
+        }
+        // Nothing listens there.
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}", closed.local_addr().unwrap());
+        drop(closed);
+        let machine = proving_machine("proof-closed", &endpoint);
+        let failure = native_route(&machine, &endpoint).err().unwrap();
+        assert_eq!(failure.code, "RPC_WS_UNAVAILABLE");
+        assert!(never_sent(&failure.to_string()), "{failure}");
+    }
+
+    #[test]
+    fn any_request_leaves_a_direct_route_that_does_not_answer_before_it_is_sent() {
+        let unavailable = format!("RPC_WS_UNAVAILABLE: {UNVERIFIED}");
+        for (id, method, dead) in [
+            ("direct-dead-ws", "sessions.list", unavailable.as_str()),
+            ("direct-dead-http", "commands.dispatch", UNVERIFIED),
+            ("direct-refused", "commands.dispatch", CONNECTION_REFUSED),
+            ("direct-other", "commands.dispatch", IDENTITY_FAILED),
+        ] {
+            let machine = direct_routes::tests::direct_machine(id);
+            let (home, tailnet) = ("https://192.168.1.10:3778", "https://100.70.0.10:3778");
+            crate::remote_routes::note_account_route(&machine.environment_id, Some(home));
+            let mut calls = Vec::new();
+            with_routes(&machine, method, |route| {
+                calls.push(route.map(str::to_string));
+                if route == Some(home) {
+                    return Err(dead.into());
+                }
+                Ok(json!({}))
+            })
+            .unwrap();
+            assert_eq!(calls, [Some(home.into()), Some(tailnet.to_string())]);
+            assert_eq!(
+                crate::remote_routes::account_in_use(&machine.environment_id).as_deref(),
+                Some(tailnet)
+            );
+        }
+        // Without a route that answers it is an outage, which is dialed again.
+        let machine = direct_routes::tests::direct_machine("direct-all-dead");
+        let home = "https://192.168.1.10:3778";
+        crate::remote_routes::note_account_route(&machine.environment_id, Some(home));
+        let no_tunnel = "Machine is unreachable. No active SSH tunnel.";
+        assert_eq!(
+            with_routes(&machine, "sessions.list", |route| Err(route
+                .map_or(no_tunnel, |_| &unavailable)
+                .into())),
+            Err(no_tunnel.into())
+        );
+    }
+
+    #[test]
+    fn a_changed_identity_behind_the_saved_address_outranks_a_silent_hint() {
+        let machine = proving_machine("saved-changed", "https://100.70.0.10:3778");
+        let answer = |saved: &'static str, hint: &'static str| {
+            with_routes(&machine, "sessions.list", |route| {
+                Err(route.map_or(saved, |_| hint).into())
+            })
+        };
+        assert_eq!(
+            answer(IDENTITY_FAILED, UNVERIFIED),
+            Err(IDENTITY_FAILED.into())
+        );
+        assert_eq!(answer(UNVERIFIED, UNVERIFIED), Err(UNVERIFIED.into()));
+    }
+
     #[test]
     fn websocket_proof_failure_falls_back_only_for_a_discovery_probe() {
         let machine: StoredMachine = serde_json::from_value(json!({
@@ -394,6 +571,92 @@ mod tests {
         assert!(failure
             .to_string()
             .starts_with("RPC_WS_SSH: Machine is unreachable"));
+    }
+
+    #[test]
+    fn a_direct_route_in_use_goes_first_with_ssh_behind_it() {
+        let machine = direct_routes::tests::direct_machine("direct-order");
+        let env = &machine.environment_id;
+        let (home, tailnet) = ("https://192.168.1.10:3778", "https://100.70.0.10:3778");
+        let mut calls = Vec::new();
+        // Not in use: SSH answers and the direct routes are left to `select`.
+        with_routes(&machine, "environment.describe", |route| {
+            calls.push(route.map(str::to_string));
+            Ok(json!({}))
+        })
+        .unwrap();
+        assert_eq!(calls, [None]);
+        crate::remote_routes::note_account_route(env, Some(tailnet));
+        crate::remote_routes::backdate_saved_probe(env);
+        calls.clear();
+        // SSH is never probed while the direct route works, however long that is.
+        with_routes(&machine, "environment.describe", |route| {
+            calls.push(route.map(str::to_string));
+            Ok(json!({}))
+        })
+        .unwrap();
+        assert_eq!(calls, [Some(tailnet.into())]);
+        // A refused proof falls back to SSH, which needs none.
+        calls.clear();
+        with_routes(&machine, "environment.describe", |route| {
+            calls.push(route.map(str::to_string));
+            if route.is_some() {
+                return Err(
+                    "Host rejected request [RPC_PROOF_INVALID] (environment.describe)".into(),
+                );
+            }
+            Ok(json!({}))
+        })
+        .unwrap();
+        assert_eq!(calls, [Some(tailnet.into()), Some(home.into()), None]);
+        assert_eq!(crate::remote_routes::account_in_use(env), None);
+        // The address stays known for the next connect.
+        assert_eq!(crate::remote_routes::direct_endpoints(env), [home, tailnet]);
+    }
+
+    #[test]
+    fn a_write_is_never_replayed_on_another_route() {
+        let machine = direct_routes::tests::direct_machine("direct-write");
+        let home = "https://192.168.1.10:3778";
+        crate::remote_routes::note_account_route(&machine.environment_id, Some(home));
+        let mut calls = Vec::new();
+        assert!(with_routes(&machine, "commands.dispatch", |route| {
+            calls.push(route.map(str::to_string));
+            Err("Machine is unreachable".into())
+        })
+        .is_err());
+        assert_eq!(calls, [Some(home.into())]);
+        assert_eq!(
+            crate::remote_routes::account_in_use(&machine.environment_id),
+            None
+        );
+    }
+
+    #[test]
+    fn a_saved_home_address_of_another_network_is_asked_last() {
+        let machine: StoredMachine = serde_json::from_value(json!({
+            "id":"foreign-saved", "name":"test", "endpoint":"https://192.168.1.10:3778",
+            "environmentId":"foreign-saved-env", "token":"unused",
+            "tlsCaPin":"sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+        }))
+        .unwrap();
+        let tailnet = "https://100.70.0.10:3778";
+        crate::remote_routes::replace_paired_endpoints(
+            &machine.environment_id,
+            vec![tailnet.into()],
+        );
+        let mut calls = Vec::new();
+        own_networks::tests::with_networks(&[("10.0.0.7", "255.255.255.0")], || {
+            for _ in 0..2 {
+                with_routes(&machine, "environment.describe", |route| {
+                    calls.push(route.map(str::to_string));
+                    Ok(json!({}))
+                })
+                .unwrap();
+                crate::remote_routes::backdate_saved_probe(&machine.environment_id);
+            }
+        });
+        assert_eq!(calls, [Some(tailnet.into()), Some(tailnet.to_string())]);
     }
 
     #[test]
@@ -507,6 +770,7 @@ pub(super) fn native_ws_route(
 ) -> Result<NativeRoute, WsFailure> {
     require_machine_enabled(machine)
         .map_err(|_| WsFailure::local("RPC_WS_DISABLED", "Machine connection is disabled"))?;
+    direct_routes::select(state, machine, allow_connect);
     let account = crate::remote_routes::account_in_use(&machine.environment_id);
     let lease = machine
         .ssh

@@ -19,6 +19,8 @@ export type MachineCandidate = {
   name: string;
   os?: "macos" | "windows" | "linux";
   online?: boolean;
+  /** Whether an SSH server answered; absent while it was not checked. */
+  sshReachable?: boolean;
   sources: CandidateSource[];
   routes: CandidateRoute[];
   directRoutes?: DirectRoute[];
@@ -26,8 +28,8 @@ export type MachineCandidate = {
   sshUser?: string;
   alreadyAdded: boolean;
   group?: "shared" | "mobile";
-  /** An account computer: its account device id and published https Host routes, for account-mediated pairing. */
-  accountPair?: { deviceId: string; routes: string[] };
+  /** An account computer: its account device id, and whether the account heard from it lately. */
+  accountPair?: { deviceId: string; online: boolean };
 };
 
 /** A merged candidate. `sshRoutes` are the routes a native source vouches for; account routes are Host routes, not SSH. */
@@ -96,6 +98,7 @@ export function candidateFromComputer(
   now: number = Date.now(),
 ): MachineCandidate {
   const seen = Date.parse(computer.lastSeenAt);
+  const online = Number.isFinite(seen) ? now - seen <= ACCOUNT_ONLINE_WINDOW_MS : undefined;
   const routes: CandidateRoute[] = [];
   for (const route of computer.routes) {
     const address = hostOf(route.endpoint);
@@ -106,17 +109,12 @@ export function candidateFromComputer(
     key: `account:${computer.environmentId}`,
     name: computer.name,
     os: osOf(computer.platform),
-    online: Number.isFinite(seen) ? now - seen <= ACCOUNT_ONLINE_WINDOW_MS : undefined,
+    online,
     sources: ["account"],
     routes,
     environmentId: computer.environmentId,
     alreadyAdded: false,
-    accountPair: {
-      deviceId: computer.deviceId,
-      routes: computer.routes
-        .filter((route) => route.lanKey === undefined && route.endpoint.startsWith("https://"))
-        .map((route) => route.endpoint),
-    },
+    accountPair: { deviceId: computer.deviceId, online: online !== false },
     ...(computer.platform === "ios" || computer.platform === "android"
       ? { group: "mobile" as const }
       : {}),
@@ -156,6 +154,7 @@ function mergeInto(target: DiscoveredMachine, next: MachineCandidate): void {
   const sshSource = next.sources.some((source) => source !== "account" && source !== "lan");
   target.os ??= next.os;
   target.online = mergeOnline(target.online, next.online);
+  target.sshReachable = mergeOnline(target.sshReachable, next.sshReachable);
   target.environmentId ??= next.environmentId;
   target.sshUser ??= next.sshUser;
   target.accountPair ??= next.accountPair;
@@ -294,14 +293,59 @@ export function sshAddPlan(candidate: DiscoveredMachine): SshAddPlan | null {
   };
 }
 
-/** What account-mediated pairing needs, or null when the computer is not an account Host with a published https route. */
-export function accountPairPlan(candidate: DiscoveredMachine): AccountPairPlan | null {
-  const pair = candidate.accountPair;
-  if (!pair || !candidate.environmentId || pair.routes.length === 0) return null;
-  return {
-    deviceId: pair.deviceId,
-    environmentId: candidate.environmentId,
-    name: candidate.name,
-    routes: pair.routes.slice(0, 4),
-  };
+/** `user@host` or `user@host:port` as typed, split into what SSH setup takes. */
+export function parseSshEntry(text: string): Pick<SshAddPlan, "target" | "port"> {
+  const entry = text.trim();
+  const at = entry.lastIndexOf("@") + 1;
+  const { host, port } = splitSshPort(entry.slice(at));
+  return { target: entry.slice(0, at) + host, ...(port ? { port } : {}) };
+}
+
+/** The address of a plan as the owner would type it. */
+export function sshEntryText({ target, port }: Pick<SshAddPlan, "target" | "port">): string {
+  if (!port) return target;
+  const at = target.lastIndexOf("@") + 1;
+  const host = target.slice(at);
+  return `${target.slice(0, at)}${host.includes(":") ? `[${host}]` : host}:${port}`;
+}
+
+/** Whether a found row is a computer someone would add. Old `known_hosts` lines and plain servers are
+ * only found by typing their name, and a phone is added on its own tab. */
+export function isComputerToAdd(candidate: MachineCandidate): boolean {
+  return (
+    candidate.group !== "mobile" &&
+    candidate.sources.some((source) => source !== "known-hosts" && source !== "servers")
+  );
+}
+
+/** How Add connects to a found computer. The app decides; the owner only presses Add. */
+export type AddWay =
+  | { way: "account"; plan: AccountPairPlan }
+  /** `needsUser`: nothing here knows the user name on that computer, so it is asked first. */
+  | { way: "ssh"; plan: SshAddPlan; needsUser: boolean }
+  /** The owner copies a link on that computer. */
+  | { way: "link" };
+
+/**
+ * The account first, since it needs no address or password; then SSH; then a copied link. Seeing a
+ * computer on Tailscale says nothing about SSH, so one without an SSH entry here or an SSH server
+ * that answered goes straight to the link instead of a password prompt that may never come.
+ */
+export function addWay(candidate: DiscoveredMachine): AddWay {
+  const { accountPair, environmentId, name } = candidate;
+  const ssh = sshAddPlan(candidate);
+  const knownToSsh = candidate.sources.some(
+    (source) => source === "ssh-config" || source === "known-hosts" || source === "servers",
+  );
+  const trySsh = knownToSsh || (candidate.sshReachable ?? !candidate.directRoutes?.length);
+  const sshWay = trySsh ? ssh : null;
+  if (accountPair && environmentId && (accountPair.online || !sshWay))
+    return { way: "account", plan: { deviceId: accountPair.deviceId, environmentId, name } };
+  if (sshWay)
+    return {
+      way: "ssh",
+      plan: sshWay,
+      needsUser: !sshWay.target.includes("@") && !candidate.sources.includes("ssh-config"),
+    };
+  return { way: "link" };
 }

@@ -6,7 +6,11 @@ import { CrewScene } from "./CrewScene";
 import { EmptySession } from "./EmptySession";
 import { CrewStageCard } from "../../settings/ui/appearance/controls/CrewStageCard";
 import { setCanvasWorkerEnabled } from "../../../shared/lib/canvas-worker/host";
-import { saveCrewGrowthEnabled, saveCrewTheme } from "../../settings/model/settings";
+import {
+  saveCrewGrowthEnabled,
+  saveCrewSceneEnabled,
+  saveCrewTheme,
+} from "../../settings/model/settings";
 import type { CrewCanvasFrame } from "./crewCanvasHost";
 import type { CanvasRequest } from "../../../shared/lib/canvas-worker/types";
 
@@ -101,6 +105,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
   localStorage.clear();
+  saveCrewSceneEnabled(true);
   state.painters.length = 0;
   state.enabled = state.windowVisible = true;
   state.constructorFails = false;

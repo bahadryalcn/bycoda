@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HostStore } from "../store";
@@ -143,6 +143,7 @@ async function fixture(
     await call<ProgramDetail>("programs.status", { id: p.id });
   return {
     service,
+    directory,
     store,
     clock,
     call,
@@ -157,6 +158,22 @@ async function fixture(
   };
 }
 describe("AI campaign programs through SocialService", () => {
+  it("refuses a video no post could send when the program is saved", async () => {
+    const f = await fixture();
+    const uploadId = "0e5b5a11-c757-4e87-88a7-a2805102a256";
+    mkdirSync(join(f.directory, "media"), { recursive: true });
+    const path = join(f.directory, "media", uploadId);
+    writeFileSync(path, "");
+    truncateSync(path, 64 * 1024 ** 2 + 1);
+    const video = { kind: "video" as const, uploadId };
+    const save = () =>
+      f.call("programs.configure", {
+        config: { ...f.config, image: { ...f.config.image, mode: "existing", media: [video] } },
+      });
+    await expect(save()).rejects.toThrow("over 64 MiB");
+    truncateSync(path, 1024);
+    await expect(save()).resolves.toMatchObject({ name: "AI program" });
+  });
   it("coalesces feature-only Codex probes and permits explicit fresh discovery without caching generation capability", async () => {
     let release!: (value: {
       provider: "codex";
@@ -263,6 +280,41 @@ describe("AI campaign programs through SocialService", () => {
     expect(f.send).toHaveBeenCalledTimes(1);
     f.clock.at += 60000;
     await f.service.tick();
+    expect(f.send).toHaveBeenCalledTimes(2);
+  });
+  it("prepares a monthly post within a week of its date and publishes it on the date", async () => {
+    const f = await fixture(),
+      account = await f.account("facebook");
+    f.config.accountIds = [account.id];
+    f.config.strategy = "repeat";
+    f.config.totalPosts = 2;
+    Object.assign(f.config.schedule, {
+      mode: "times",
+      times: ["09:00"],
+      days: [1, 2, 3, 4, 5, 6, 7],
+      monthDay: 14,
+    });
+    const p = await f.create();
+    await f.activate(p);
+    await f.call("programs.generate", { id: p.id });
+    await f.service.programs.idle();
+    await f.call("execution.enable", { confirm: "ENABLE_EXTERNAL_SENDS" });
+    const tickAt = async (time: string) => {
+      f.clock.at = Date.parse(time);
+      await f.service.tick();
+      await f.service.programs.idle();
+    };
+    await tickAt("2026-10-14T09:00:00Z");
+    await tickAt("2026-11-07T08:59:00Z");
+    expect(f.send).toHaveBeenCalledTimes(1);
+    expect((await f.detail(p)).occurrences).toHaveLength(1);
+    await tickAt("2026-11-07T09:01:00Z");
+    const [, second] = (await f.detail(p)).occurrences;
+    expect(second.scheduledAt).toBe(Date.parse("2026-11-14T09:00:00Z"));
+    expect(second.targets[0].variant?.text).toBeTruthy();
+    await tickAt("2026-11-14T08:59:00Z");
+    expect(f.send).toHaveBeenCalledTimes(1);
+    await tickAt("2026-11-14T09:00:00Z");
     expect(f.send).toHaveBeenCalledTimes(2);
   });
   it("resumes a known ComfyUI image job without creating a new generation", async () => {

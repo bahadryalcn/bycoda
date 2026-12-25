@@ -19,6 +19,10 @@ const FORMAT = "1";
 export const callLedgerPath = (dataDir: string) => join(dataDir, "mcp-hub", "call-ledger.sqlite3");
 const BUSY_TIMEOUT_MS = 2_000;
 const UNKEYED_REPEAT_MS = 30_000;
+/** How long an unkeyed write of unknown outcome blocks the identical call. */
+const UNKEYED_UNKNOWN_MS = 10 * 60_000;
+const DISTINCT_CALL =
+  "a caller that can set a new bycoda.dev/requestId can send it as a distinct call now";
 /** Starts the request ID that the Host makes for a write without one. It is not a stable key. */
 export const KEYLESS_CALL = "keyless_";
 
@@ -78,7 +82,7 @@ export interface CallReservation {
   markDispatched(): void;
   /** The upstream replied, with or without an error result. */
   settle(outcome: "ok" | "error"): void;
-  /** Ended before dispatch; the same requestId may run again later. */
+  /** The server never ran it (not sent, or refused); the same requestId may run again later. */
   release(): void;
   /** Ended after dispatch without a reply; the entry keeps the unknown outcome. */
   abandon(): void;
@@ -117,7 +121,7 @@ export class McpCallLedger {
 
   /** A changed tool annotation must not make a prior write replayable as a read.
    * Never create a ledger or reserve a row for a read-only call. */
-  checkRead(scope: string): void {
+  checkRead(scope: string, unkeyed = false): void {
     if (!this.path) return;
     let db: DatabaseSync | undefined;
     try {
@@ -131,7 +135,7 @@ export class McpCallLedger {
           "SELECT fingerprint, state, outcome, owner, updated_at FROM calls WHERE key = ? AND expires_at > ?",
         )
         .get(key, now) as Row | undefined;
-      if (row) this.refuseUnlessReclaimable(key, row, now);
+      if (row) this.refuseUnlessReclaimable(key, row, now, unkeyed);
     } catch (error) {
       if (error instanceof CallLedgerRefusal) throw error;
       throw new CallLedgerRefusal(
@@ -161,12 +165,13 @@ export class McpCallLedger {
             "requestId was already used for a different call.",
           );
         if (unkeyed && row.state === "completed") {
-          if (now - row.updated_at < UNKEYED_REPEAT_MS)
+          const left = row.updated_at + UNKEYED_REPEAT_MS - now;
+          if (left > 0)
             throw new CallLedgerRefusal(
               "completed",
-              "Identical MCP write already ran within 30 seconds. Check the target. For a distinct action supply a new bycoda.dev/requestId.",
+              `Identical MCP write already ran less than 30 seconds ago. Check the target. The same call is accepted again in ${Math.ceil(left / 1000)} seconds; ${DISTINCT_CALL}.`,
             );
-        } else this.refuseUnlessReclaimable(key, row, now);
+        } else this.refuseUnlessReclaimable(key, row, now, unkeyed);
         db.prepare(
           "UPDATE calls SET state = 'reserved', outcome = NULL, owner = ?, attempt = ?, created_at = ?, updated_at = ?, expires_at = ? WHERE key = ?",
         ).run(this.owner, attempt, now, now, now + this.retentionMs, key);
@@ -187,9 +192,7 @@ export class McpCallLedger {
       try {
         this.transaction((db) => {
           db.prepare(
-            `UPDATE calls SET state = ?, outcome = ?, updated_at = ? WHERE key = ? AND attempt = ?${
-              state === "aborted" ? " AND state = 'reserved'" : ""
-            }`,
+            "UPDATE calls SET state = ?, outcome = ?, updated_at = ? WHERE key = ? AND attempt = ?",
           ).run(state, outcome, this.now(), key, attempt);
         });
       } catch {
@@ -218,7 +221,7 @@ export class McpCallLedger {
     };
   }
 
-  private refuseUnlessReclaimable(key: string, row: Row, now: number) {
+  private refuseUnlessReclaimable(key: string, row: Row, now: number, unkeyed: boolean) {
     if (row.state === "aborted") return;
     if (row.state === "completed")
       throw new CallLedgerRefusal(
@@ -227,6 +230,15 @@ export class McpCallLedger {
           row.outcome === "error" ? "it returned an error" : "it succeeded"
         }); its result is no longer kept. Do not repeat it. Use a new requestId only for a new, intended write.`,
       );
+    if (row.state === "dispatched" && unkeyed) {
+      // Without a key the block is short: the caller cannot name another attempt.
+      const left = row.updated_at + UNKEYED_UNKNOWN_MS - now;
+      if (left <= 0 && !this.active.has(key)) return;
+      throw new CallLedgerRefusal(
+        "unknown",
+        `An identical MCP write was sent earlier and its result is unknown. Check the target. The same call is accepted again in ${Math.max(1, Math.ceil(left / 60_000))} minutes; ${DISTINCT_CALL}.`,
+      );
+    }
     if (row.state === "dispatched")
       throw new CallLedgerRefusal(
         "unknown",

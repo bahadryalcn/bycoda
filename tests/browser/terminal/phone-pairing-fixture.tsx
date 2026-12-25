@@ -10,10 +10,11 @@ const machine = {
 const state: PhonePairingFlowProps["state"] = {
   stage: "qr",
   machine,
-  access: { state: "ready", endpoint: machine.endpoint },
+  access: { lan: { state: "ready", endpoint: machine.endpoint } },
   remainingSeconds: 120,
   session: {
     pairingId: "fixture-pairing",
+    endsAt: Date.parse("2099-01-01T00:00:00.000Z"),
     code: {
       kind: "bycoda.mobile-pairing",
       version: 1,
@@ -31,16 +32,12 @@ export function PhonePairingFixture() {
   return (
     <main style={{ maxWidth: 480, margin: "64px auto", padding: 24 }}>
       <PhonePairingFlow
-        variant="inline"
-        fixedEndpoint
         machines={[machine]}
         state={state}
         onSelect={() => {}}
         onClose={() => {}}
         onRefresh={() => {}}
-        onEnable={() => {}}
-        onCreate={() => {}}
-        onRegenerate={() => {}}
+        onShowCode={() => {}}
       />
     </main>
   );

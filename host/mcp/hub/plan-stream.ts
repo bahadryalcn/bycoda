@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
 import {
   assertCompleteSinglePage,
+  isPartialPage,
   MAX_STREAM_PAGES,
   MAX_STREAM_ROWS,
   paginator,
   validatePagination,
 } from "./plan-pagination";
-import { autoPager, envelopePath, fullPageNote } from "./plan-autopage";
+import { autoPager, envelopePath, fullPageNote, hasNextPage } from "./plan-autopage";
+import { hasPosition, looseNext, ONE_PAGE_NOTE, replyFailure } from "./plan-reply";
 import { reduceRows } from "./plan-transform";
 import { field, type Row } from "./plan-filter";
 import { planInputs, PlanCache } from "./plan-cache";
@@ -39,12 +41,8 @@ function raceAbort<T>(run: () => Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 
-export function pageOf(
-  result: CallResult,
-  { path, stream, format, server, tool }: PlanSource,
-  delivered?: string,
-  readRows = 0,
-) {
+export function pageOf(result: CallResult, source: PlanSource, delivered?: string, readRows = 0) {
+  const { path, stream, format, server, tool } = source;
   if (result.isError)
     throw new Error(
       `MCP read failed: ${server}/${tool} returned an error${
@@ -86,6 +84,11 @@ export function pageOf(
   }
   const root = value as Row;
   if (path) value = field(value as Row, path);
+  // A failure that omits the list must not read as a wrong path.
+  if (path && value === undefined) {
+    const message = replyFailure(root, false);
+    if (message !== undefined) throw reportedFailure(source, message);
+  }
   const selectedIsArray = Array.isArray(value);
   if (stream && !selectedIsArray)
     throw new Error("Stream path must select an array on every page.");
@@ -112,6 +115,25 @@ export function pageOf(
     !Array.isArray(root) &&
     (selectedIsArray || Array.isArray(field(root, "items")));
   return { rows, root, envelope, list: selectedIsArray };
+}
+
+function reportedFailure({ server, tool }: PlanSource, message: string) {
+  return new Error(
+    `MCP read failed: ${server}/${tool} reported an error. Untrusted upstream text: ${JSON.stringify(message)}`,
+  );
+}
+
+/** Fails a reply that only reports an error, and returns a note for one that also holds rows. */
+export function failureNote(
+  { root, rows, list }: { root: Row; rows: Row[]; list: boolean },
+  source: PlanSource,
+  readRows: number,
+) {
+  const message = replyFailure(root, list);
+  if (message === undefined) return undefined;
+  // A reply that is nothing but the failure is not a row, also after earlier pages.
+  if (!list || (!rows.length && !readRows)) throw reportedFailure(source, message);
+  return "reports an error beside its rows, so they may be incomplete.";
 }
 
 /** Explains a key no row can supply, naming fields but never values. */
@@ -252,11 +274,17 @@ export async function sourceRows(
     }
   }
   const counts = source.countBy ? new Counts(source.countBy, source.countTrue) : undefined;
+  // A position the caller chose asks for that page. A raw cursor stream starts there instead.
+  const onePage =
+    !source.pagination &&
+    hasPosition(source.arguments) &&
+    !(source.stream && !source.collectCursor && acceptsCursor(options.inputSchema));
   let nextPage:
     | ((root: Row, size: number, envelope?: boolean, rows?: Row[]) => PlanSource | undefined)
-    | undefined = source.stream
-    ? paginator(source, { maxPages: streamMaxPages, maxRows: streamMaxRows })
-    : undefined;
+    | undefined =
+    source.stream && !onePage
+      ? paginator(source, { maxPages: streamMaxPages, maxRows: streamMaxRows })
+      : undefined;
   let state: Row | undefined = source.reduce ? { ...source.reduce.initial } : undefined;
   let total = 0;
   let collected: Row[] | undefined;
@@ -286,10 +314,24 @@ export async function sourceRows(
       if (path) source = { ...source, path };
       if (path || source.stream) parsed = pageOf(current!, source, delivered);
     }
+    const failed = failureNote(parsed, source, total);
+    if (failed) options.onNote?.("The read " + (note = failed));
+    if (onePage) {
+      const further =
+        isPartialPage(parsed.root, parsed.rows.length) ||
+        hasNextPage(parsed.root) ||
+        looseNext(parsed.root, source.arguments)
+          ? ONE_PAGE_NOTE
+          : acceptsCursor(options.inputSchema)
+            ? undefined
+            : fullPageNote(options.inputSchema, source.arguments, parsed);
+      if (further) options.onNote?.("The read " + (note = further));
+    }
     // Keep complete single-page root objects intact. Only collect bounded
     // JSON pages when the tool accepts cursors and supplies a continuation.
     if (
       page === 1 &&
+      !onePage &&
       options.cursorPath &&
       parsed.root?.nextCursor != null &&
       parsed.root.nextCursor !== ""
@@ -298,7 +340,11 @@ export async function sourceRows(
       source = { ...source, path: options.cursorPath, stream: true };
       parsed = pageOf(current!, source, delivered);
       collected = [];
-    } else if (detect && (parsed.root?.nextCursor == null || !acceptsCursor(options.inputSchema))) {
+    } else if (
+      detect &&
+      !onePage &&
+      (parsed.root?.nextCursor == null || !acceptsCursor(options.inputSchema))
+    ) {
       const follow = !!(source.stream || options.collectAll);
       // A plain listing never follows pages, so no total is out of reach for it.
       const pager = autoPager(options.inputSchema, source.arguments, parsed, {
@@ -329,9 +375,14 @@ export async function sourceRows(
         );
         options.onPage?.(parsed.rows.length);
         return parsed.rows;
-      } else if (!pager && !acceptsCursor(options.inputSchema)) {
-        note = fullPageNote(options.inputSchema, source.arguments, parsed);
-        if (note) options.onNote?.("The read " + note);
+      } else if (!pager) {
+        const further =
+          parsed.list && looseNext(parsed.root, source.arguments)
+            ? "names a further page that this tool cannot be asked for."
+            : acceptsCursor(options.inputSchema)
+              ? undefined
+              : fullPageNote(options.inputSchema, source.arguments, parsed);
+        if (further) options.onNote?.("The read " + (note = further));
       }
     }
     current = undefined;
@@ -339,7 +390,8 @@ export async function sourceRows(
     total += rowCount;
     if (source.stream && total > streamMaxRows)
       throw new Error(`Stream exceeds ${streamMaxRows} rows. Narrow the query.`);
-    if (!source.stream) assertCompleteSinglePage(parsed.root, rowCount, parsed.envelope);
+    if (!source.stream && !onePage)
+      assertCompleteSinglePage(parsed.root, rowCount, parsed.envelope);
     if (!counts && !state && !collected) {
       options.onPage?.(rowCount);
       return parsed.rows;

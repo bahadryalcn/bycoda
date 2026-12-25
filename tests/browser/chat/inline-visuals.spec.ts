@@ -132,6 +132,22 @@ for (const theme of ["light", "dark"] as const)
       const mode = appFrame(page).locator("#mode");
       await expect(appFrame(page).getByRole("button", { name: /Example Review/ })).toBeVisible();
       await expect(mode).toHaveText("inline");
+      // The app sits on the chat pane's ground without a frame, and all of it fits below the title.
+      const ground = await appFrame(page)
+        .locator("body")
+        .evaluate((body) => getComputedStyle(body).backgroundColor);
+      await expect(page.locator(".chat-pane-background")).toHaveCSS("background-color", ground);
+      await expect(page.locator('section[aria-label="Clerk · list_users"]')).toHaveCSS(
+        "border-top-width",
+        "0px",
+      );
+      const spare = () =>
+        appFrame(page)
+          .locator("body")
+          .evaluate(
+            () => innerHeight - Math.ceil(document.documentElement.getBoundingClientRect().height),
+          );
+      await expect.poll(spare).toBe(0);
       await page.screenshot({ path: `${appsDirectory}/inline-${theme}-${width}.png` });
 
       // The app asks for full screen; the shared full-size dialog hosts the same frame.
@@ -318,12 +334,40 @@ for (const { theme, width } of themeByWidth([1280, 800], "dark"))
         card: getComputedStyle(body.querySelector(".card")!).backgroundColor,
       }));
     expect(colors.card).not.toBe(colors.background);
+    // The page sits on the chat pane's own ground, so no edge shows around it.
+    await expect(page.locator(".chat-pane-background")).toHaveCSS(
+      "background-color",
+      colors.background,
+    );
     // Change the viewer's accent without switching schemes or replacing the saved HTML.
     const accent = theme === "dark" ? "rgb(195, 154, 255)" : "rgb(0, 117, 115)";
     await page.evaluate((color) => {
       document.documentElement.style.setProperty("--user-accent-solid", color);
     }, accent);
     await expect(frame(page).locator(".bar i").first()).toHaveCSS("background-color", accent);
-    await expect(page.locator('section[aria-label="Agent crew"]')).toBeVisible();
+    const card = page.locator('section[aria-label="Agent crew"]');
+    await expect(card).toBeVisible();
+    // The fixture declares 260px; the card takes the height the page really needs, both ways.
+    const needed = () =>
+      frame(page)
+        .locator("body")
+        .evaluate(() => Math.ceil(document.documentElement.getBoundingClientRect().height));
+    const cardHeight = async () => (await card.boundingBox())!.height;
+    await expect.poll(async () => (await cardHeight()) - (await needed())).toBe(0);
+    const before = await cardHeight();
+    expect(before).not.toBe(260);
     await page.screenshot({ path: `${directory}/${theme}-${width}-stored.png` });
+    await frame(page)
+      .locator("body")
+      .evaluate((body) => {
+        const more = document.createElement("div");
+        more.id = "more";
+        more.style.height = "120px";
+        body.append(more);
+      });
+    await expect.poll(cardHeight).toBe(before + 120);
+    await frame(page)
+      .locator("#more")
+      .evaluate((more) => more.remove());
+    await expect.poll(cardHeight).toBe(before);
   });

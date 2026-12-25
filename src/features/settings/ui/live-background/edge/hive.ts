@@ -1,51 +1,37 @@
-import { type FullPanePattern, readingCalm, TAU } from "./types";
+import { type FullPanePattern, smoothstep } from "./types";
 
+/**
+ * A honeycomb whose cells fill with light in irregular clusters. Where a cluster can form is a
+ * fixed, uneven map; a broad front travels across it and wakes the clusters one after another.
+ */
 const SQRT3 = Math.sqrt(3);
-const HALF_SQRT3 = SQRT3 * 0.5;
-const HEX_AREA_FACTOR = 1.5 * SQRT3;
-const MAX_HEX = 360;
-const PULSE_THRESHOLD = 0.76;
-const PULSE_INV_SPAN = 1 / (1 - PULSE_THRESHOLD);
-const PEAK_THRESHOLD = 0.85;
-const PEAK_INV_SPAN = 1 / (1 - PEAK_THRESHOLD);
-const FILL_INSET = 0.84;
+const MAX_CELLS = 290;
+const TONES = 10;
+const CALM_LEVELS = 8;
 
-// Preallocated per-frame scratch buffers to avoid heap churn on animation ticks.
-let capacity = 512;
-let cellX = new Float32Array(capacity);
-let cellY = new Float32Array(capacity);
-let cellR = new Float32Array(capacity);
-let cellDotR = new Float32Array(capacity);
-let strokeBucket = new Uint8Array(capacity);
-let fillBucket = new Uint8Array(capacity);
-let dotBucket = new Uint8Array(capacity);
-
-const strokeAlphas = new Float32Array(7);
-const fillAlphas = new Float32Array(4);
-const dotAlphas = new Float32Array(3);
-
-function ensureCapacity(needed: number) {
-  if (needed <= capacity) return;
-  while (capacity < needed) capacity *= 2;
-  cellX = new Float32Array(capacity);
-  cellY = new Float32Array(capacity);
-  cellR = new Float32Array(capacity);
-  cellDotR = new Float32Array(capacity);
-  strokeBucket = new Uint8Array(capacity);
-  fillBucket = new Uint8Array(capacity);
-  dotBucket = new Uint8Array(capacity);
-}
+// Scratch reused every frame; it holds the whole-column overshoot of any pane shape.
+const CAPACITY = 1024;
+const cellX = new Float32Array(CAPACITY);
+const cellY = new Float32Array(CAPACITY);
+const cellTone = new Uint8Array(CAPACITY);
+const cellCalm = new Uint8Array(CAPACITY);
 
 function traceHex(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
-  const hr = r * 0.5;
-  const hy = r * HALF_SQRT3;
+  const half = r / 2;
+  const rise = (r * SQRT3) / 2;
   ctx.moveTo(x + r, y);
-  ctx.lineTo(x + hr, y + hy);
-  ctx.lineTo(x - hr, y + hy);
+  ctx.lineTo(x + half, y + rise);
+  ctx.lineTo(x - half, y + rise);
   ctx.lineTo(x - r, y);
-  ctx.lineTo(x - hr, y - hy);
-  ctx.lineTo(x + hr, y - hy);
+  ctx.lineTo(x - half, y - rise);
+  ctx.lineTo(x + half, y - rise);
   ctx.closePath();
+}
+
+/** Fixed per-cell variation in 0..1, so neighbours never light in lockstep. */
+function grain(col: number, row: number): number {
+  const n = Math.sin(col * 127.1 + row * 311.7) * 43758.5453;
+  return n - Math.floor(n);
 }
 
 export const hive: FullPanePattern = (
@@ -58,162 +44,74 @@ export const hive: FullPanePattern = (
   strength,
   tile,
 ) => {
-  const minRadius = tile ? 13 : 26;
-  const radius = Math.max(minRadius, Math.sqrt((width * height) / (MAX_HEX * HEX_AREA_FACTOR)));
-  const dx = radius * 1.5;
-  const dy = radius * SQRT3;
-  const gap = radius * 0.075;
-  const innerRadius = radius - gap;
-  const halfInnerH = innerRadius * HALF_SQRT3;
-  const breath = Math.min(gap * 0.35, 1.1) * strength;
-
-  const x0 = width * 0.5;
-  const y0 = height * 0.5;
-  const iMin = Math.ceil((-innerRadius - x0) / dx);
-  const iMax = Math.floor((width + innerRadius - x0) / dx);
-  const cols = iMax - iMin + 1;
-  const maxRows = Math.ceil((height + 2 * halfInnerH) / dy) + 2;
-  ensureCapacity(cols * maxRows);
-
-  const cosTime = time * 0.68 - 0.3;
-  const sinTime = 2.17 - time * 0.54;
+  const radius = Math.max(tile ? 14 : 28, Math.sqrt((width * height) / (MAX_CELLS * 1.5 * SQRT3)));
+  const inner = radius * 0.93;
+  const colStep = radius * 1.5;
+  const rowStep = radius * SQRT3;
+  const cols = Math.ceil(width / 2 / colStep);
+  const rows = Math.ceil(height / 2 / rowStep);
+  // Both the clusters and the front are measured in cells, so every pane size looks alike.
+  const frontLength = 34;
+  const column = Math.min(width * 0.28, radius * 10);
 
   let count = 0;
-  let strokeMask = 0;
-  let fillMask = 0;
-  let dotMask = 0;
-
-  for (let i = iMin; i <= iMax; i++) {
-    const x = x0 + i * dx;
-    const colOffset = (i & 1) * 0.5;
-    const jMin = Math.ceil((-halfInnerH - y0) / dy - colOffset);
-    const jMax = Math.floor((height + halfInnerH - y0) / dy - colOffset);
-    const u = i * 1.5;
-    const waveX = 0.26 * Math.cos(u * 0.44 + cosTime);
-    const uSkew = u * 0.22 + sinTime;
-
-    for (let j = jMin; j <= jMax; j++) {
-      const y = y0 + (j + colOffset) * dy;
-      const v = (j + colOffset) * SQRT3;
-      const wave = 0.5 + waveX + 0.24 * Math.sin(v * 0.56 + uSkew);
-      const calm = tile ? 1 : readingCalm(x, y, width, height, 0.14);
-
+  for (let col = -cols; col <= cols; col++) {
+    for (let row = -rows; row <= rows; row++) {
+      const x = width / 2 + col * colStep;
+      const y = height / 2 + (row + (col & 1) * 0.5) * rowStep;
+      // The small slack keeps cells that only touch the pane edge out at every pane size.
+      const slack = radius * 0.99;
+      if (x - slack > width || x + slack < 0 || count >= CAPACITY) continue;
+      if (y - slack * 0.86 > height || y + slack * 0.86 < 0) continue;
+      const u = (x - width / 2) / radius;
+      const v = (y - height / 2) / radius;
+      // Waves in unrelated directions and lengths never line up into a repeated stamp.
+      const bend = 1.4 * Math.sin(v * 0.21 + 0.7);
+      const map =
+        Math.sin(u * 0.47 + bend + 0.4) +
+        Math.sin(v * 0.61 - u * 0.23 + 1.1) +
+        0.8 * Math.sin(u * 0.29 + v * 0.38 - 0.9 + bend) +
+        0.7 * (grain(col, row) - 0.5);
+      const travel = (u + v * 0.7) / frontLength - time * 0.06;
+      const crest = 0.5 + 0.5 * Math.cos((travel - Math.floor(travel)) * 2 * Math.PI);
+      const side = tile ? 1 : smoothstep(column * 0.3, column * 1.1, Math.abs(x - width / 2));
+      const light =
+        smoothstep(0.1, 2.3, map + 0.9 * crest) *
+        (0.22 + 0.78 * crest * crest) *
+        (0.08 + 0.92 * side);
       cellX[count] = x;
       cellY[count] = y;
-
-      if (wave > PULSE_THRESHOLD) {
-        const pulse = (wave - PULSE_THRESHOLD) * PULSE_INV_SPAN;
-        const pulseCalm = pulse * calm;
-        cellR[count] = innerRadius + pulse * breath;
-
-        const sb = pulseCalm < 0.16 ? 4 : pulseCalm < 0.48 ? 5 : 6;
-        strokeBucket[count] = sb;
-        strokeMask |= 1 << sb;
-
-        const fb = pulseCalm < 0.16 ? 1 : pulseCalm < 0.48 ? 2 : 3;
-        fillBucket[count] = fb;
-        fillMask |= 1 << fb;
-
-        if (wave > PEAK_THRESHOLD) {
-          const peak = (wave - PEAK_THRESHOLD) * PEAK_INV_SPAN;
-          const db = peak * calm < 0.28 ? 1 : 2;
-          dotBucket[count] = db;
-          cellDotR[count] = tile ? 1.1 + 0.4 * peak : 1.2 + 0.6 * peak;
-          dotMask |= 1 << db;
-        } else {
-          dotBucket[count] = 0;
-        }
-      } else {
-        cellR[count] = innerRadius;
-        const sb = calm < 0.25 ? 0 : calm < 0.5 ? 1 : calm < 0.78 ? 2 : 3;
-        strokeBucket[count] = sb;
-        strokeMask |= 1 << sb;
-        fillBucket[count] = 0;
-        dotBucket[count] = 0;
-      }
-
+      cellTone[count] = Math.round(light * TONES);
+      cellCalm[count] = Math.round(side * (CALM_LEVELS - 1));
       count++;
     }
   }
 
-  // Soft translucent inset accent fills beneath the crisp honeycomb wireframes.
-  if (fillMask) {
-    fillAlphas[1] = (tile ? 0.05 : 0.018) * strength;
-    fillAlphas[2] = (tile ? 0.12 : 0.065) * strength;
-    fillAlphas[3] = (tile ? 0.22 : 0.135) * strength;
-    ctx.fillStyle = accent;
-    for (let fb = 1; fb <= 3; fb++) {
-      if (!(fillMask & (1 << fb))) continue;
-      ctx.globalAlpha = fillAlphas[fb]!;
-      ctx.beginPath();
-      for (let k = 0; k < count; k++) {
-        if (fillBucket[k] === fb) {
-          traceHex(ctx, cellX[k]!, cellY[k]!, cellR[k]! * FILL_INSET);
-        }
-      }
-      ctx.fill();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = content;
+  // The comb itself recedes cell by cell toward the reading column.
+  for (let level = 0; level < CALM_LEVELS; level++) {
+    const presence = 0.14 + (0.86 * level) / (CALM_LEVELS - 1);
+    ctx.globalAlpha = (tile ? 0.34 : 0.21) * presence * (0.6 + 0.4 * strength);
+    ctx.beginPath();
+    for (let i = 0; i < count; i++) {
+      if (cellCalm[i] === level) traceHex(ctx, cellX[i]!, cellY[i]!, inner);
     }
+    ctx.stroke();
   }
 
-  // Razor-sharp CSS-pixel honeycomb hairlines (resting content mesh + accent-kissed wave rims).
-  ctx.lineWidth = tile ? 0.9 : 0.85;
-  strokeAlphas[0] = 0.045;
-  strokeAlphas[1] = 0.095;
-  strokeAlphas[2] = 0.155;
-  strokeAlphas[3] = tile ? 0.24 : 0.21;
-  strokeAlphas[4] = (tile ? 0.28 : 0.08) + 0.04 * strength;
-  strokeAlphas[5] = (tile ? 0.38 : 0.22) + 0.14 * strength;
-  strokeAlphas[6] = (tile ? 0.52 : 0.34) + 0.22 * strength;
-
-  if (strokeMask & 0b0001111) {
-    ctx.strokeStyle = content;
-    for (let sb = 0; sb <= 3; sb++) {
-      if (!(strokeMask & (1 << sb))) continue;
-      ctx.globalAlpha = strokeAlphas[sb]!;
-      ctx.beginPath();
-      for (let k = 0; k < count; k++) {
-        if (strokeBucket[k] === sb) {
-          traceHex(ctx, cellX[k]!, cellY[k]!, cellR[k]!);
-        }
-      }
-      ctx.stroke();
+  // Fill and rim share one path per tone: the fill stays a tint, the rim carries the light.
+  ctx.fillStyle = accent;
+  ctx.strokeStyle = accent;
+  for (let tone = 1; tone <= TONES; tone++) {
+    const light = tone / TONES;
+    ctx.beginPath();
+    for (let i = 0; i < count; i++) {
+      if (cellTone[i] === tone) traceHex(ctx, cellX[i]!, cellY[i]!, inner);
     }
-  }
-
-  if (strokeMask & 0b1110000) {
-    ctx.strokeStyle = accent;
-    for (let sb = 4; sb <= 6; sb++) {
-      if (!(strokeMask & (1 << sb))) continue;
-      ctx.globalAlpha = strokeAlphas[sb]!;
-      ctx.beginPath();
-      for (let k = 0; k < count; k++) {
-        if (strokeBucket[k] === sb) {
-          traceHex(ctx, cellX[k]!, cellY[k]!, cellR[k]!);
-        }
-      }
-      ctx.stroke();
-    }
-  }
-
-  // Delicate pinpoint nodes at the crest of the organic wave.
-  if (dotMask) {
-    dotAlphas[1] = (tile ? 0.34 : 0.12) * strength;
-    dotAlphas[2] = (tile ? 0.62 : 0.46) * strength;
-    ctx.fillStyle = content;
-    for (let db = 1; db <= 2; db++) {
-      if (!(dotMask & (1 << db))) continue;
-      ctx.globalAlpha = dotAlphas[db]!;
-      ctx.beginPath();
-      for (let k = 0; k < count; k++) {
-        if (dotBucket[k] === db) {
-          const x = cellX[k]!;
-          const y = cellY[k]!;
-          const r = cellDotR[k]!;
-          ctx.moveTo(x + r, y);
-          ctx.arc(x, y, r, 0, TAU);
-        }
-      }
-      ctx.fill();
-    }
+    ctx.globalAlpha = (tile ? 0.4 : 0.26) * light * strength;
+    ctx.fill();
+    ctx.globalAlpha = 0.6 * light * strength;
+    ctx.stroke();
   }
 };

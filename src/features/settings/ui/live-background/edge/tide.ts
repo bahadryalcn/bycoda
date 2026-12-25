@@ -1,19 +1,23 @@
-import { readingCalm, type FullPanePattern } from "./types";
+import { maskInk } from "../../../../../shared/theme/palette";
+import { calmReadingColumn, smoothstep, TAU, type FullPanePattern } from "./types";
 
-const LAYERS = 6;
-const SEGMENTS = 24;
-const BUCKETS = 6;
-const MIN_CALM = 0.22;
+const SWELLS = 4;
+const SEGMENTS = 72;
 
-// Zero-allocation scratch buffers for C1 Hermite cubic wave segments.
-const ptX = new Float64Array(SEGMENTS + 1);
-const ptY = new Float64Array(SEGMENTS + 1);
-const ptDy = new Float64Array(SEGMENTS + 1);
-const segBucket = new Uint8Array(SEGMENTS);
+/** Crest heights, one row per swell; the extra row is the pane's bottom edge. */
+const crests = new Float32Array((SWELLS + 1) * (SEGMENTS + 1));
+const POINTS = SEGMENTS + 1;
+
+/** Smooth minimum: a far crest settles onto the near one instead of crossing it. */
+function settle(far: number, near: number, softness: number): number {
+  const h = Math.max(0, softness - Math.abs(far - near)) / softness;
+  return Math.min(far, near) - (h * h * softness) / 4;
+}
 
 /**
- * Minimalist full-width oceanic horizon: six continuous C1 Bezier swells spanning the full
- * pane in 1:1 CSS pixels, softly attenuated behind the central reading column on wide panes.
+ * Layered swells seen from the shore. The sea climbs both flanks and settles into a low bay
+ * under the conversation. Every swell ends where the nearer one begins and sinks into
+ * darkness below its crest, so depth comes from tone and no two lines ever cross.
  */
 export const tide: FullPanePattern = (
   ctx,
@@ -26,142 +30,57 @@ export const tide: FullPanePattern = (
   tile,
 ) => {
   if (width <= 0 || height <= 0) return;
+  const minDim = Math.min(width, height);
+  const softness = minDim * 0.06;
+  const xAt = (s: number) => -8 + (s / SEGMENTS) * (width + 16);
+  crests.fill(height + 8, SWELLS * POINTS);
 
-  const x0 = -4;
-  const x1 = width + 4;
-  const span = x1 - x0;
-  const bottomY = height + 2;
-
-  const startY = tile ? height * 0.28 : height * 0.44;
-  const endY = tile ? height * 0.85 : height * 0.9;
-  const band = endY - startY;
-
-  // Natural, unstretched wavelength across narrow, desktop and ultrawide panes.
-  const minDim = Math.max(1, Math.min(width, height));
-  const aspect = Math.min(3.5, width / minDim);
-  const freqScale = tile ? 1.04 : 0.88 * aspect + 0.14;
-  const baseAmp = Math.min(band * (tile ? 0.105 : 0.072), width * (tile ? 0.068 : 0.048));
-
-  const du = 1 / SEGMENTS;
-  const handleX = (span * du) / 3;
-  const handleScale = du / 3;
-  const washHandleX = handleX * 2;
-  const washHandleScale = handleScale * 2;
-
-  const attenuateCenter = !tile && width > 420;
-  if (attenuateCenter) {
-    // Butt caps avoid overlapping translucent beads where alpha buckets meet along a curve.
-    ctx.lineCap = "butt";
-  }
-
-  for (let i = 0; i < LAYERS; i++) {
-    const t = i / (LAYERS - 1);
-    const depth = t * 0.68 + t * t * 0.32;
-    const baseY = startY + band * depth;
-    const amp = baseAmp * (0.64 + 0.44 * depth);
-
-    const k1 = (4.6 + (i % 3) * 0.48 + 0.22 * depth) * freqScale;
-    const k2 = k1 * 1.76;
-    const phase1 = 1.42 * i - time * (0.26 + 0.055 * i);
-    const phase2 = 2.18 * i + time * (0.17 + 0.032 * i);
-
-    for (let s = 0; s <= SEGMENTS; s++) {
-      const u = s * du;
-      const a1 = u * k1 + phase1;
-      const a2 = u * k2 + phase2;
-      ptX[s] = x0 + u * span;
-      ptY[s] = baseY + amp * (Math.sin(a1) + 0.26 * Math.sin(a2));
-      ptDy[s] = amp * (k1 * Math.cos(a1) + 0.26 * k2 * Math.cos(a2));
+  for (let i = SWELLS - 1; i >= 0; i--) {
+    const depth = i / (SWELLS - 1);
+    const shoreY = height * (tile ? 0.26 + 0.56 * depth : 0.3 + 0.56 * depth);
+    const bayDrop = tile ? 0 : height * (0.36 - 0.27 * depth);
+    const amp = minDim * (tile ? 0.05 + 0.025 * depth : 0.022 + 0.022 * depth);
+    const k = TAU / (minDim * (tile ? 0.72 + 0.2 * depth : 0.62 + 0.42 * depth));
+    const drift = time * (0.3 + 0.1 * depth) + i * 2.1;
+    const counter = time * 0.17 - i * 1.3;
+    let top = height;
+    for (let s = 0; s < POINTS; s++) {
+      const u = s / SEGMENTS;
+      const x = xAt(s);
+      const bay = 1 - smoothstep(0.08, 0.5, Math.abs(u - 0.5 + (i % 2 ? 0.03 : -0.03)));
+      // The right shore sits a little lower, which keeps the bay from looking mirrored.
+      const y =
+        shoreY +
+        bayDrop * bay +
+        (tile ? 0 : height * 0.05 * u) +
+        amp * (Math.sin(x * k - drift) + 0.32 * Math.sin(x * k * 1.9 + counter));
+      const settled = settle(y, crests[(i + 1) * POINTS + s]!, softness);
+      crests[i * POINTS + s] = settled;
+      top = Math.min(top, settled);
     }
 
-    const ink = i % 2 ? accent : content;
-    const lineWidth = (tile ? 1.05 : 0.95) + (tile ? 0.3 : 0.4) * depth;
-    const baseAlpha = strength * ((tile ? 0.3 : 0.24) + (tile ? 0.36 : 0.34) * depth);
-
-    // Constant-opacity atmospheric wash beneath only the lowest 3 foreground swells so
-    // replies animate wave crests without flashing the lower pane.
-    if (i >= LAYERS - 3) {
-      ctx.beginPath();
-      ctx.moveTo(ptX[0]!, ptY[0]!);
-      for (let s = 0; s < SEGMENTS; s += 2) {
-        const next = s + 2;
-        ctx.bezierCurveTo(
-          ptX[s]! + washHandleX,
-          ptY[s]! + ptDy[s]! * washHandleScale,
-          ptX[next]! - washHandleX,
-          ptY[next]! - ptDy[next]! * washHandleScale,
-          ptX[next]!,
-          ptY[next]!,
-        );
-      }
-      ctx.lineTo(x1, bottomY);
-      ctx.lineTo(x0, bottomY);
-      ctx.closePath();
-      ctx.fillStyle = ink;
-      ctx.globalAlpha = tile ? 0.032 : 0.026;
-      ctx.fill();
-    }
-
+    const ink = i % 2 ? content : accent;
+    ctx.beginPath();
+    for (let s = 0; s < POINTS; s++) ctx.lineTo(xAt(s), crests[i * POINTS + s]!);
     ctx.strokeStyle = ink;
-    ctx.lineWidth = lineWidth;
+    ctx.lineWidth = tile ? 1.3 : 1 + 0.4 * depth;
+    ctx.globalAlpha = strength * (tile ? 0.85 : 0.6 + 0.25 * depth);
+    ctx.stroke();
 
-    if (!attenuateCenter) {
-      ctx.globalAlpha = baseAlpha > 1 ? 1 : baseAlpha;
-      ctx.beginPath();
-      ctx.moveTo(ptX[0]!, ptY[0]!);
-      for (let s = 0; s < SEGMENTS; s++) {
-        const next = s + 1;
-        ctx.bezierCurveTo(
-          ptX[s]! + handleX,
-          ptY[s]! + ptDy[s]! * handleScale,
-          ptX[next]! - handleX,
-          ptY[next]! - ptDy[next]! * handleScale,
-          ptX[next]!,
-          ptY[next]!,
-        );
-      }
-      ctx.stroke();
-      continue;
-    }
-
-    let bucketMask = 0;
-    for (let s = 0; s < SEGMENTS; s++) {
-      const midX = (ptX[s]! + ptX[s + 1]!) * 0.5;
-      const midY = (ptY[s]! + ptY[s + 1]!) * 0.5;
-      const calm = readingCalm(midX, midY, width, height, MIN_CALM);
-      const norm = (calm - MIN_CALM) / (1 - MIN_CALM);
-      const bucket = Math.min(BUCKETS - 1, Math.max(0, Math.round(norm * (BUCKETS - 1))));
-      segBucket[s] = bucket;
-      bucketMask |= 1 << bucket;
-    }
-
-    for (let b = 0; b < BUCKETS; b++) {
-      if ((bucketMask & (1 << b)) === 0) continue;
-      const calmWeight = MIN_CALM + ((1 - MIN_CALM) * b) / (BUCKETS - 1);
-      const alpha = baseAlpha * calmWeight;
-      ctx.globalAlpha = alpha > 1 ? 1 : alpha;
-      ctx.beginPath();
-      let open = false;
-      for (let s = 0; s < SEGMENTS; s++) {
-        if (segBucket[s] !== b) {
-          open = false;
-          continue;
-        }
-        const next = s + 1;
-        if (!open) {
-          ctx.moveTo(ptX[s]!, ptY[s]!);
-          open = true;
-        }
-        ctx.bezierCurveTo(
-          ptX[s]! + handleX,
-          ptY[s]! + ptDy[s]! * handleScale,
-          ptX[next]! - handleX,
-          ptY[next]! - ptDy[next]! * handleScale,
-          ptX[next]!,
-          ptY[next]!,
-        );
-      }
-      ctx.stroke();
-    }
+    for (let s = POINTS - 1; s >= 0; s--) ctx.lineTo(xAt(s), crests[(i + 1) * POINTS + s]!);
+    ctx.fillStyle = ink;
+    ctx.globalAlpha = strength * (tile ? 0.3 : (i % 2 ? 0.07 : 0.14) + 0.04 * depth);
+    ctx.fill();
+    // Light sits at the crest and drains with depth.
+    const sink = ctx.createLinearGradient(0, top, 0, top + height * (tile ? 0.26 : 0.3));
+    sink.addColorStop(0, maskInk(0));
+    sink.addColorStop(1, maskInk(0.95));
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = sink;
+    ctx.fill();
+    ctx.globalCompositeOperation = "source-over";
   }
+
+  if (!tile) calmReadingColumn(ctx, width, height, 0.24);
 };

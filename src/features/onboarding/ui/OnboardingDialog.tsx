@@ -532,7 +532,7 @@ function Projects({
                             {[
                               ...new Set(folder.items.map((item) => importHarness(item.provider))),
                             ].map((provider) => (
-                              <HarnessIcon key={provider} harness={provider} className="icon-sm" />
+                              <HarnessIcon key={provider} harness={provider} />
                             ))}
                           </span>
                           <Tooltip label={t("Sessions")} asChild>

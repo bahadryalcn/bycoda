@@ -56,6 +56,13 @@ export const EDGE_SCENES = [
   "meteor",
   "tide",
   "eclipse",
+  "skyline",
+  "peaks",
+  "pines",
+  "flock",
+  "crosses",
+  "halftone",
+  "facets",
 ] as const;
 
 /** Enumerated choices a generated theme may set; drift tests check each against its normalizer. */

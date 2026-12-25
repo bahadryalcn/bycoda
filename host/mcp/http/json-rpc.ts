@@ -37,6 +37,7 @@ import {
 import { byfuseInstructions, byfuseListing } from "./byfuse-listing";
 import { untrustedRepoServerMessage } from "../hub/mcp-primitives";
 import { sessionHubLaunch } from "../../sessions/session-caller";
+import { withTimeout } from "../../../src/shared/lib/withTimeout";
 import { KEYLESS_CALL } from "../hub/call-ledger";
 import type { McpHttpOptions } from "../mcp-http";
 import { tokenDigest } from "../mcp-tokens";
@@ -54,6 +55,8 @@ import { safeMcpError, type McpToolCalls } from "./tool-calls";
 
 /** How long `initialize` may wait for the connections this project used before. */
 const PREPARE_USED_MS = 1_500;
+/** How long `initialize` may wait for the listing. The stdio proxy gives up after 5 seconds. */
+const LISTING_DEADLINE_MS = 3_500;
 
 /** JSON-RPC methods of the `/mcp` group routes: initialize, ping, tools/list and the Hub tools. */
 export class McpJsonRpc {
@@ -183,13 +186,15 @@ export class McpJsonRpc {
         const protocolVersion = MCP_PROTOCOL_VERSIONS.includes(message.params?.protocolVersion)
           ? message.params.protocolVersion
           : "2025-11-25";
-        // The listing is an extra: an unreadable MCP inventory must not stop the connection.
+        // The listing is an extra: an unreadable or slow MCP inventory must not stop the connection.
         const listed =
           (isByfuseRoute && externalHubReader) ||
           (projectReader && (isByfuseRoute || current.includes("conversation")))
-            ? await this.scope
-                .hubCatalog(identities, undefined, true, PREPARE_USED_MS, true)
-                .catch(() => undefined)
+            ? await withTimeout(
+                this.scope.hubCatalog(identities, undefined, true, PREPARE_USED_MS, true),
+                LISTING_DEADLINE_MS,
+                "MCP listing",
+              ).catch(() => undefined)
             : undefined;
         const sessionListing =
           !isByfuseRoute && listed?.byfuseAllowed

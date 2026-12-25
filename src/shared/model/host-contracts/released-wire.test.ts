@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { exportHostContractManifest } from "./index";
+import { POST_AUTOMATION_EVENTS } from "./automations";
 import released from "./generated/released-results.json";
 
 /**
@@ -86,6 +87,19 @@ function matchesMobileRoutingResult(method: string, result: unknown, hash: strin
   return createHash("sha256").update(legacy).digest("hex") === hash;
 }
 
+// Phones that do not announce `postEvents` never receive an automation that runs on one of them
+// (host/transport/ws/server.test.ts), so for them the enum still ends where it did.
+function matchesAutomationsWithoutPostEvents(method: string, result: unknown, hash: string) {
+  if (method !== "automations.list" && method !== "automations.save") return false;
+  const added = new Set<unknown>(POST_AUTOMATION_EVENTS);
+  const legacy = JSON.parse(
+    JSON.stringify(result, (key, value: unknown) =>
+      key === "enum" && Array.isArray(value) ? value.filter((event) => !added.has(event)) : value,
+    ),
+  ) as unknown;
+  return sha256(legacy) === hash || matchesLegacyWorkResult(method, legacy, hash);
+}
+
 function drift() {
   const manifest = exportHostContractManifest() as Manifest;
   const changed: string[] = [];
@@ -96,7 +110,8 @@ function drift() {
       sha256(current.result) !== hash &&
       !matchesMobileDesktopResult(method, current.result, hash) &&
       !matchesMobileRoutingResult(method, current.result, hash) &&
-      !matchesLegacyWorkResult(method, current.result, hash)
+      !matchesLegacyWorkResult(method, current.result, hash) &&
+      !matchesAutomationsWithoutPostEvents(method, current.result, hash)
     )
       changed.push(`${method}: result changed`);
   }

@@ -46,7 +46,9 @@ export function ProviderDetailHeader({
   const grokAuth = useGrokSignInState(harness === "grok" && available, signInCompleted);
   return (
     <header className="provider-detail-header">
-      <HarnessIcon harness={harness} className="provider-detail-icon icon-lg shrink-0" />
+      <span className="provider-detail-icon inline-flex shrink-0">
+        <HarnessIcon harness={harness} size="header" />
+      </span>
       <Heading size="item" level={3} className="provider-detail-title">
         {HARNESS_TITLE[harness]}
       </Heading>

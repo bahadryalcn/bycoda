@@ -63,6 +63,21 @@ export function backgroundTargetAction(
       return null;
     }
   }
+  const postPrefix = `${BACKGROUND_NOTIFICATION_TARGETS.socialPost}:`;
+  if (target.startsWith(postPrefix)) {
+    const [host, post, at, extra] = target.slice(postPrefix.length).split(":");
+    if (!post || !at || !Number.isFinite(Number(at)) || extra !== undefined) return null;
+    try {
+      const machineId = decodeURIComponent(host) || undefined;
+      const campaignId = decodeURIComponent(post);
+      return () => {
+        window.dispatchEvent(new CustomEvent(SOCIAL_PANEL_EVENT, { detail: { cwd: "" } }));
+        requestSocialScreen("content", { campaignId, at: Number(at) }, machineId);
+      };
+    } catch {
+      return null;
+    }
+  }
   const accountPrefix = `${BACKGROUND_NOTIFICATION_TARGETS.socialAccounts}:`;
   if (
     target === BACKGROUND_NOTIFICATION_TARGETS.socialAccounts ||

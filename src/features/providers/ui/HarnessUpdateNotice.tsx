@@ -326,7 +326,7 @@ function harnessItem(update: HarnessUpdate, run: HarnessUpdateRun): UpdateItem {
   return {
     key: harness,
     name: HARNESS_TITLE[harness],
-    icon: <HarnessIcon harness={harness} className="icon-md shrink-0" />,
+    icon: <HarnessIcon harness={harness} />,
     status: run.status,
     version: run.status === "updated" ? run.version : `${update.installed} → ${update.latest}`,
     failure: run.status === "failed" ? harnessFailure(harness, run.failure) : undefined,

@@ -129,15 +129,8 @@
 }
 
 .cardMark {
-  position: relative;
   display: inline-flex;
   flex: none;
-}
-
-.cardMark > :first-child,
-.content[data-layout="list"] .mark > :first-child {
-  inline-size: 1rem;
-  block-size: 1rem;
 }
 
 /* Always present, so the tracks stay aligned; it only takes room on a card whose run failed

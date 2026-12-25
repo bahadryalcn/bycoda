@@ -38,8 +38,9 @@ impl Channel {
         let state = app.state::<RemoteConnections>();
         let machine = saved_ws_machine(&app, &state, &id).map_err(native_ws_failure)?;
         require_machine_environment(&machine, Some(&environment))?;
-        let account = crate::remote_routes::account_in_use(&environment);
         let route = native_ws_route(&state, &machine, true).map_err(native_ws_failure)?;
+        // Read after the route was chosen: choosing it can adopt a direct route.
+        let account = crate::remote_routes::account_in_use(&environment);
         let verified = route.browser_frames_endpoint()?;
         let mut endpoint = verified.clone();
         endpoint.set_path("/ws-tunnel");

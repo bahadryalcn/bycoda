@@ -1,11 +1,12 @@
 import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import {
-  isMachineEnabled,
   startNativeDisabledMachinesSync,
+  subscribeMachineSwitch,
   subscribeMachineTurnedOff,
 } from "./machineEnabled";
 import { closeTurnedOffMachine } from "./machineTurnOff";
 import { isMachineFocused, subscribeMachineFocused } from "./machineFocus";
+import { listenWindow } from "../../../platform/tauri/listenWindow";
 import { elapsedSince, monotonicNow } from "../../../shared/lib/time/timestamps";
 import { withTimeout } from "../../../shared/lib/withTimeout";
 import {
@@ -19,23 +20,23 @@ import {
   loadRemoteAutoReconnect,
   subscribeRemoteAutoReconnect,
 } from "../../settings/public/settings";
+import { reconnectAttempts as attempts, setRecoveryRunning } from "./reconnectAttempts";
 import {
   AUTO_RETRY_MAX_MS,
   AUTO_RETRY_STABLE_MS,
   autoRetryDelay,
+  BLOCKED_RETRY_LIMIT,
   blocksSending,
   connectionOutcome,
-  HIDDEN_RETRY_LIMIT_MS,
   localizeConnectionReason,
   needsSignIn,
   shouldAutoRetry,
-  shouldRetryBlocked,
   type ReconnectOutcome,
   type RemoteConnectionStatus,
 } from "./remoteConnection";
 import { t } from "../../../shared/i18n";
 import { presentRemoteError } from "./remoteFailure";
-import { watchTunnelExits } from "./remoteTunnelEvents";
+import { watchNetworkChanges, watchTunnelExits } from "./remoteTunnelEvents";
 import {
   beginConnectionAttempt,
   invalidateConnection,
@@ -49,11 +50,13 @@ import {
   SUPERSEDED_CONNECTION,
 } from "./remoteLifecycle";
 import {
+  isAutomaticDialAllowed,
   listRemoteConnections,
   forgetRemoteConnection,
   notifyRemoteRecovered,
   readRemoteConnection,
   recordRemoteConnection,
+  resetRemoteConnection,
   subscribeChanges,
 } from "./remoteHealth";
 
@@ -61,13 +64,6 @@ import {
  * machine to describe itself: the desktop restarts a dropped SSH tunnel for
  * that request, with the saved key and without any prompt. */
 
-const attempts = new Map<
-  string,
-  {
-    promise: Promise<ReconnectOutcome>;
-    token: { generation: number; attempt: number };
-  }
->();
 const reconnecting = new Set<string>();
 /** When each machine's latest attempt began, for any reason. Focus re-checks wait on it. */
 const lastAttemptAt = new Map<string, number>();
@@ -167,7 +163,7 @@ function attempt(environmentId: string, fresh: boolean): Promise<ReconnectOutcom
       // an SSH timeout runs 11–21 s and would otherwise expire the 15 s cooldown before returning.
       lastAttemptAt.set(environmentId, monotonicNow());
       // `startedAt` lets a deadline expiry count toward "unreachable" like any other timeout.
-      recordRemoteConnection(environmentId, reason, { startedAt });
+      recordRemoteConnection(environmentId, reason, { startedAt, fresh: true });
       recordFeatureHealth(environmentId, "host", false);
       const status = readRemoteConnection(environmentId).status;
       setConnectionPhase(environmentId, needsSignIn(status) ? "waiting" : "failed", status);
@@ -228,14 +224,48 @@ export function cancelRemoteReconnect(environmentId: string) {
   );
   attempts.delete(environmentId);
   setReconnecting(environmentId, false);
-  clearTimeout(retries.get(environmentId));
-  retries.delete(environmentId);
+  cancelDial(environmentId);
   setConnectionPhase(environmentId, "waiting");
 }
 
 // Automatic recovery ------------------------------------------------------
 
-const retries = new Map<string, ReturnType<typeof setTimeout>>();
+/** The next automatic dial of each down machine: its timer, and when it runs (monotonic clock). */
+const planned = new Map<
+  string,
+  { timer: ReturnType<typeof setTimeout>; at: number; force: boolean }
+>();
+/** The latest automatic dial, so the next machine's starts apart from it. */
+let lastDial: { environmentId: string; at: number } | undefined;
+/** Automatic dials of different machines start at least this far apart: each starts ssh. */
+const DIAL_SPACING_MS = 1_000;
+
+function cancelDial(environmentId: string) {
+  clearTimeout(planned.get(environmentId)?.timer);
+  planned.delete(environmentId);
+  setConnectionRetry(environmentId);
+}
+
+/** Plans the machine's next dial after `delay`, or as soon after it as no other machine's starts.
+ * One time drives both the countdown label and the timer, so the label always names the moment
+ * the attempt actually runs. */
+function planDial(environmentId: string, delay: number, force: boolean) {
+  cancelDial(environmentId);
+  const now = monotonicNow();
+  const others = [...planned.values()].map((dial) => dial.at);
+  if (lastDial && lastDial.environmentId !== environmentId) others.push(lastDial.at);
+  let at = now + delay;
+  for (const other of others.sort((a, b) => a - b))
+    if (Math.abs(other - at) < DIAL_SPACING_MS) at = other + DIAL_SPACING_MS;
+  const wait = Math.round(at - now);
+  setConnectionRetry(environmentId, Date.now() + wait);
+  planned.set(environmentId, {
+    timer: setTimeout(() => void retry(environmentId, force), wait),
+    at,
+    force,
+  });
+}
+
 const retryCounts = new Map<string, number>();
 /** When each machine was last seen connecting; its ladder restarts only once that lasted. */
 const connectedAt = new Map<string, number>();
@@ -251,17 +281,22 @@ function clearPause(environmentId: string) {
 }
 /** How long "Stop reconnecting" holds automatic recovery off. */
 export const PAUSE_RESUME_MS = 10 * 60_000;
-let hiddenSince: number | undefined;
-/** While the computer reports no network, timers wait for it to return instead
- * of spending attempts on an unchanged condition. A Reconnect press still dials. */
-const offline = () => typeof navigator !== "undefined" && navigator.onLine === false;
 let stopRecovery: (() => void) | undefined;
 
-/** A blocked machine gets a few quiet attempts (fresh describes) before the user
- * must press Reconnect. Other machines keep the open-ended schedule. */
-function blockedAttempts(environmentId: string, status: string) {
-  if (status !== "connection-blocked") blockedRetryCounts.delete(environmentId);
-  return status === "connection-blocked" ? (blockedRetryCounts.get(environmentId) ?? 0) : 0;
+/** Whether a machine may be dialed without the user asking, in view or not and whether or not the
+ * window is visible. Never one that is off, paused, or whose identity or pairing was refused, and
+ * nothing at all with automatic reconnecting off or while offline: timers then wait for the network
+ * instead of spending attempts on an unchanged condition. A blocked machine gets a few
+ * quiet attempts (fresh describes) before the user must press Reconnect. `force` (focus or a
+ * network change) also re-checks the machine in use when it waits for a sign-in, because the key
+ * may have been fixed outside the app; no attempt opens a prompt. */
+function mayDial(environmentId: string, status: RemoteConnectionStatus, force: boolean): boolean {
+  if (paused.has(environmentId) || !isAutomaticDialAllowed(environmentId)) return false;
+  if (status === "connection-blocked")
+    return (blockedRetryCounts.get(environmentId) ?? 0) < BLOCKED_RETRY_LIMIT;
+  return (
+    shouldAutoRetry(status) || (force && needsSignIn(status) && isMachineFocused(environmentId))
+  );
 }
 
 /** A connection that stayed up long enough starts the next drop at the bottom
@@ -278,65 +313,29 @@ function trackStability(environmentId: string, status: string) {
 }
 
 function schedule() {
-  const now = Date.now();
-  const enabled = loadRemoteAutoReconnect();
-  for (const [environmentId, state] of listRemoteConnections()) {
-    trackStability(environmentId, state.status);
-    const blocked = blockedAttempts(environmentId, state.status);
-    const wanted =
-      !offline() &&
-      !paused.has(environmentId) &&
-      isMachineFocused(environmentId) &&
-      (state.status === "connection-blocked"
-        ? shouldRetryBlocked(blocked, hiddenSince, now, enabled)
-        : shouldAutoRetry(state.status, hiddenSince, now, enabled));
-    const pending = retries.get(environmentId);
-    if (!wanted) {
-      if (pending) clearTimeout(pending);
-      retries.delete(environmentId);
-      setConnectionRetry(environmentId);
+  for (const [environmentId, { status }] of listRemoteConnections()) {
+    trackStability(environmentId, status);
+    const blocked = status === "connection-blocked";
+    if (!blocked) blockedRetryCounts.delete(environmentId);
+    const pending = planned.get(environmentId);
+    if (!mayDial(environmentId, status, pending?.force === true)) {
+      cancelDial(environmentId);
       continue;
     }
     if (pending || attempts.has(environmentId)) continue;
-    const count =
-      state.status === "connection-blocked" ? blocked : (retryCounts.get(environmentId) ?? 0);
-    // One jittered delay drives both the countdown label and the timer, so the
-    // label always names the moment the attempt actually runs.
-    const delay = autoRetryDelay(count);
-    setConnectionRetry(environmentId, now + delay);
-    retries.set(
-      environmentId,
-      setTimeout(() => void retry(environmentId, false), delay),
-    );
+    const count = (blocked ? blockedRetryCounts : retryCounts).get(environmentId) ?? 0;
+    planDial(environmentId, autoRetryDelay(count), false);
   }
 }
 
 async function retry(environmentId: string, force: boolean) {
-  clearTimeout(retries.get(environmentId));
-  retries.delete(environmentId);
-  setConnectionRetry(environmentId);
-  const status = readRemoteConnection(environmentId).status;
-  const blocked = status === "connection-blocked";
-  // Focus and network changes also re-check a machine waiting for sign-in: the
-  // key may have been fixed outside the app. They never open a prompt. With
-  // automatic reconnecting off, nothing here runs. A blocked machine is limited
-  // to its quiet attempts, even when the window regains focus.
-  // A machine nobody works in is left to the rare status check; only focused ones are dialed.
-  const allowed =
-    !offline() &&
-    !paused.has(environmentId) &&
-    isMachineEnabled(environmentId) &&
-    isMachineFocused(environmentId) &&
-    loadRemoteAutoReconnect() &&
-    status !== "identity-mismatch" &&
-    (blocked
-      ? shouldRetryBlocked(blockedAttempts(environmentId, status), hiddenSince, Date.now())
-      : force
-        ? blocksSending(status)
-        : shouldAutoRetry(status, hiddenSince, Date.now()));
-  if (!allowed || attempts.has(environmentId)) return;
-  if (blocked) blockedRetryCounts.set(environmentId, blockedAttempts(environmentId, status) + 1);
+  cancelDial(environmentId);
+  const { status } = readRemoteConnection(environmentId);
+  if (!mayDial(environmentId, status, force) || attempts.has(environmentId)) return;
+  if (status === "connection-blocked")
+    blockedRetryCounts.set(environmentId, (blockedRetryCounts.get(environmentId) ?? 0) + 1);
   retryCounts.set(environmentId, (retryCounts.get(environmentId) ?? 0) + 1);
+  lastDial = { environmentId, at: monotonicNow() };
   // Only this coalesced coordinator bypasses the native failure cache. Ordinary
   // pollers retain that cache, so early scheduled retries actually dial once.
   await attempt(environmentId, true);
@@ -360,55 +359,65 @@ function forcedRecheckWait(environmentId: string, status: RemoteConnectionStatus
 /** `recent` false: the network came back or the setting was turned on, so a
  * recent failed attempt says nothing; only the sign-in wait still applies. */
 function retryNow(recent = true) {
-  for (const [environmentId, state] of listRemoteConnections()) {
-    // Skipped here, not in `retry`, so a pending scheduled retry keeps its timer.
-    const last = lastAttemptAt.get(environmentId);
-    const wait = needsSignIn(state.status)
-      ? SIGN_IN_RECHECK_MS
-      : recent
-        ? forcedRecheckWait(environmentId, state.status)
-        : 0;
-    if (last !== undefined && elapsedSince(last) < wait) continue;
-    void retry(environmentId, true);
-  }
+  const due = listRemoteConnections()
+    .filter(([environmentId, { status }]) => {
+      if (attempts.has(environmentId) || !mayDial(environmentId, status, true)) return false;
+      const last = lastAttemptAt.get(environmentId);
+      const wait = needsSignIn(status)
+        ? SIGN_IN_RECHECK_MS
+        : recent
+          ? forcedRecheckWait(environmentId, status)
+          : 0;
+      // One attempted just now keeps its planned dial.
+      return last === undefined || elapsedSince(last) >= wait;
+    })
+    .map(([environmentId]) => environmentId)
+    .sort((a, b) => Number(isMachineFocused(b)) - Number(isMachineFocused(a)));
+  // Their old times must not hold a place while the new ones are given out.
+  due.forEach(cancelDial);
+  for (const environmentId of due) planDial(environmentId, 0, true);
 }
 const retryOnFocus = () => retryNow();
-/** The network returning or a window returning after a long hidden pause is new
- * evidence, so the ladder starts again from its shortest wait. A plain focus
- * change or brief hide/show is not: it re-checks within its cooldown and keeps backoff. */
+/** The network returning or changing, or this computer waking, is new evidence, so the
+ * ladder starts again from its shortest wait and a blocked machine gets its quiet attempts
+ * again. A focus change or a window shown again is not: it re-checks within its cooldown and
+ * keeps backoff. */
 function wake() {
   retryCounts.clear();
+  blockedRetryCounts.clear();
   retryNow(false);
 }
 const retryOnline = () => wake();
 const pauseOffline = () => schedule();
 
-/** Starts retrying dropped focused machines (see `machineFocus`) in the background, once per app run, with a
- * jittered wait that doubles from about two seconds to at most five minutes,
- * and at once when the window regains focus or the network returns. Nothing is
- * dialed while the computer is offline. Machines that need a password are left
- * for the user to reconnect. Also starts listening for tunnels that drop. None
- * of the retrying happens while "Automatically reconnect" is off. */
+/** Sent by the desktop to every window when a machine's credential was saved again, by pairing it
+ * or by completing its SSH setup in any of them. */
+const MACHINE_PAIRED_EVENT = "remote-machine-paired";
+
+/** What a window knew about a refused identity or sign-in was about the old credential. The
+ * machine starts over, so recovery dials it here too. */
+function startOverOncePaired(environmentId: string | undefined) {
+  if (environmentId && blocksSending(readRemoteConnection(environmentId).status))
+    resetRemoteConnection(environmentId);
+}
+
+/** Starts redialing every down machine in the background, once per app run: in view or not and
+ * with the window hidden or not, with a jittered wait that doubles from about two seconds to at
+ * most one minute, and at once when the window regains focus or this computer's network changes
+ * or returns. Dials of different machines start apart. Nothing is dialed while the computer is
+ * offline. Machines that need a password are left for the user to reconnect. Also starts
+ * listening for tunnels that drop. None of the retrying happens while "Automatically reconnect"
+ * is off. */
 export function startRemoteAutoRecovery(): () => void {
   if (stopRecovery) return stopRecovery;
   startNativeDisabledMachinesSync();
+  setRecoveryRunning(true);
   const onVisibility = () => {
-    const previouslyHiddenAt = hiddenSince;
-    hiddenSince = document.visibilityState === "hidden" ? Date.now() : undefined;
-    if (hiddenSince === undefined) {
-      if (
-        previouslyHiddenAt !== undefined &&
-        Date.now() - previouslyHiddenAt >= HIDDEN_RETRY_LIMIT_MS
-      )
-        wake();
-      else retryNow();
-    }
-    schedule();
+    if (document.visibilityState !== "hidden") retryNow();
   };
   const unsubscribe = subscribeChanges(schedule);
   const stopInvalidation = subscribeConnectionInvalidated((environmentId) => {
-    clearTimeout(retries.get(environmentId));
-    retries.delete(environmentId);
+    cancelDial(environmentId);
     retryCounts.delete(environmentId);
     connectedAt.delete(environmentId);
     blockedRetryCounts.delete(environmentId);
@@ -416,7 +425,6 @@ export function startRemoteAutoRecovery(): () => void {
     clearPause(environmentId);
     attempts.delete(environmentId);
     setReconnecting(environmentId, false);
-    setConnectionRetry(environmentId);
   });
   // Turning the setting on tries machines that are down at once; turning it off
   // cancels the timers that are waiting.
@@ -425,9 +433,21 @@ export function startRemoteAutoRecovery(): () => void {
     schedule();
   });
   const stopTunnelWatch = watchTunnelExits();
-  const stopTurnOff = subscribeMachineTurnedOff(closeTurnedOffMachine);
+  const stopNetworkWatch = watchNetworkChanges(wake);
+  const stopPairedWatch = listenWindow<{ environmentId?: string }>(
+    MACHINE_PAIRED_EVENT,
+    ({ payload }) => startOverOncePaired(payload?.environmentId),
+  );
+  const stopTurnOff = subscribeMachineTurnedOff((environmentId) => {
+    closeTurnedOffMachine(environmentId);
+    // Its last answer says nothing about it once it is turned on again.
+    resetRemoteConnection(environmentId);
+  });
+  const stopSwitch = subscribeMachineSwitch(schedule);
   // Opening a down machine's project is new demand: dial it now unless an attempt just settled.
+  // One nobody has asked anything yet is connected by its first read.
   const stopFocus = subscribeMachineFocused((environmentId) => {
+    if (!listRemoteConnections().some(([known]) => known === environmentId)) return;
     const state = readRemoteConnection(environmentId);
     const last = lastAttemptAt.get(environmentId);
     const wait = forcedRecheckWait(environmentId, state.status);
@@ -438,21 +458,25 @@ export function startRemoteAutoRecovery(): () => void {
   window.addEventListener("online", retryOnline);
   window.addEventListener("offline", pauseOffline);
   document.addEventListener("visibilitychange", onVisibility);
-  hiddenSince = document.visibilityState === "hidden" ? Date.now() : undefined;
   schedule();
   stopRecovery = () => {
+    setRecoveryRunning(false);
     unsubscribe();
     stopInvalidation();
     unsubscribeSetting();
     stopTunnelWatch();
+    stopNetworkWatch();
+    stopPairedWatch();
     stopTurnOff();
+    stopSwitch();
     stopFocus();
     stopAppForeground();
     window.removeEventListener("online", retryOnline);
     window.removeEventListener("offline", pauseOffline);
     document.removeEventListener("visibilitychange", onVisibility);
-    retries.forEach((timer) => clearTimeout(timer));
-    retries.clear();
+    planned.forEach((dial) => clearTimeout(dial.timer));
+    planned.clear();
+    lastDial = undefined;
     retryCounts.clear();
     connectedAt.clear();
     blockedRetryCounts.clear();

@@ -2,7 +2,6 @@ import { t } from "../../../../../shared/i18n";
 import { FieldGroup } from "../../../../../shared/ui/FieldGroup";
 import { Select } from "../../../../../shared/ui/Select";
 import { TextField } from "../../../../../shared/ui/TextField";
-import { surfaceAttributes } from "../../../../../shared/ui/Surface";
 import type { PlatformDraft } from "../contentDraft";
 import type { PlatformFieldProps } from "./PlatformFields";
 
@@ -16,12 +15,7 @@ export function SnapchatFields({ account, value, disabled, onChange }: PlatformF
     .map(({ kind, id }) => `${kind}:${id}`)
     .join(", ");
   return (
-    <FieldGroup
-      legend="Snapchat"
-      hideLegend
-      {...surfaceAttributes({ frame: "pane", edge: "block-start" }, "content-platform")}
-      disabled={disabled}
-    >
+    <FieldGroup legend="Snapchat" hideLegend disabled={disabled}>
       <Select
         label={t("Snapchat publishing format")}
         value={options?.target ?? ""}

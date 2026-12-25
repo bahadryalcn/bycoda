@@ -264,7 +264,7 @@ it("parses saved JSON once across render and copy feedback, then refreshes chang
   }
 });
 
-it("renders JSON output as a tree while truncated output and commands retain their exact text", async () => {
+it("renders JSON output as a tree while cut output ends in an ellipsis and commands retain their exact text", async () => {
   const text = '{"result":{"ok":true}}';
   const block: Block = {
     id: "tool",
@@ -282,7 +282,7 @@ it("renders JSON output as a tree while truncated output and commands retain the
     ),
   );
   expect(container.querySelector('[role="tree"]')).toBeNull();
-  expect(container.querySelector("pre")?.textContent).toBe(text);
+  expect(container.querySelector("pre")?.textContent).toBe(`${text}\n…`);
   await act(async () =>
     root.render(
       createElement(ToolInspectionPanel, {

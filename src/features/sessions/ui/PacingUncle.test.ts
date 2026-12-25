@@ -19,7 +19,7 @@ let root: Root;
 let container: HTMLDivElement;
 beforeEach(() => {
   localStorage.removeItem("bycoda.crewTheme");
-  localStorage.removeItem("bycoda.crewSceneEnabled");
+  saveCrewSceneEnabled(true);
   localStorage.removeItem("bycoda.workingMascot");
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

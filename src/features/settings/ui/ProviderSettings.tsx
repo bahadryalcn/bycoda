@@ -540,7 +540,7 @@ export function ProvidersPage({
                           options={entries.map((entry) => ({
                             value: entry.harness,
                             label: HARNESS_TITLE[entry.harness],
-                            icon: <HarnessIcon harness={entry.harness} size="sm" />,
+                            icon: <HarnessIcon harness={entry.harness} />,
                             description: [
                               providerMetaLine(entry),
                               entry.isDefault ? t("Default provider") : "",

@@ -177,12 +177,15 @@ fn full_message_parses_body_and_direction() {
         uid: 5,
         message_id: Some("m@x".into()),
         from: Some(mailbox(Some("Me"), "me@gmail.com")),
+        reply_to: vec![mailbox(None, "desk@gmail.com")],
         at: 9_000,
         ..Summary::default()
     };
     let messages = full_messages(&config(), "e:t", vec![(&summary, &fetched)], PARSE_TIME);
     let message = &messages[0];
     assert_eq!(message.body, "Hi there");
+    // The owner confirms the address a reply really goes to, not the sender's.
+    assert_eq!(message.reply_to, ["desk@gmail.com"]);
     assert!(message.outbound);
     assert_eq!(message.author, "Me");
     assert_eq!(message.at, 9_000);

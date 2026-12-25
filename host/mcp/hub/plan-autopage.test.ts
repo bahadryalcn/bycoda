@@ -656,3 +656,86 @@ describe("program speed and errors", () => {
     expect(data.rows).toEqual([{ value: ["r0", true] }, { value: ["r1", false] }]);
   });
 });
+
+describe("replies that are not a proven last page", () => {
+  const lengthOf = { call: "s/list", code: "rows=>rows.length" };
+
+  it.each([["next"], ["cursor"], ["next_url"], ["nextUrl"]])(
+    "follows a token named %s for a declared cursor, ending at an echo or nothing",
+    async (name) => {
+      const echo = await query(lengthOf, input("cursor"), (args) => ({
+        items: args.cursor ? rows(2, 3) : rows(3),
+        [name]: "p2",
+      }));
+      expect(echo.data).toEqual({ rows: [{ value: 5 }], allRowsRead: { list: 5 } });
+      expect(echo.calls).toEqual([{}, { cursor: "p2" }]);
+      for (const end of [null, "", false]) {
+        const last = await query(lengthOf, input("cursor"), () => ({
+          items: rows(3),
+          [name]: end,
+        }));
+        expect(last.data).toEqual({ rows: [{ value: 3 }], allRowsRead: { list: 3 } });
+        expect(last.calls).toHaveLength(1);
+      }
+    },
+  );
+
+  it.each([
+    ["links.next", { links: { next: "https://api.test/p2" } }],
+    ["@odata.nextLink", { "@odata.nextLink": "https://api.test/p2" }],
+    ["paging.next", { paging: { next: "https://api.test/p2" } }],
+    ["next_url", { next_url: "/p2" }],
+    ["next", { next: "p2" }],
+  ])("does not claim every row when %s cannot be followed", async (_name, more) => {
+    const { data } = await query(lengthOf, input(), () => ({ items: rows(3), ...more }));
+    expect(data.rows).toEqual([{ value: 3 }]);
+    expect(data).not.toHaveProperty("allRowsRead");
+    expect(data.notes).toEqual([expect.stringContaining("names a further page")]);
+  });
+
+  it("fails a failed read without rows and qualifies one that has rows", async () => {
+    const failure = { success: false, errors: [{ message: "quota " + "x".repeat(500) }] };
+    for (const reply of [{ ...failure, items: [] }, failure, { ok: false, error: "quota" }]) {
+      const error = await query(lengthOf, input(), () => reply).then(
+        () => "",
+        (caught: Error) => caught.message,
+      );
+      expect(error).toMatch(/MCP read failed: s\/list .*Untrusted.*quota/);
+      expect(error.length).toBeLessThan(320);
+    }
+    await expect(
+      query({ call: "s/list", sortBy: "id" }, input(), () => ({ ...failure, items: [] })),
+    ).rejects.toThrow("quota");
+    const partial = await query(lengthOf, input(), () => ({
+      errors: ["one shard failed"],
+      items: rows(3),
+    }));
+    expect(partial.data.rows).toEqual([{ value: 3 }]);
+    expect(partial.data).not.toHaveProperty("allRowsRead");
+    expect(partial.data.notes).toEqual([expect.stringContaining("reports an error")]);
+    // A record with a field of that name is data.
+    const record = await query(lengthOf, input(), () => ({ id: 1, error: "timed out" }));
+    expect(record.data.rows).toEqual([{ value: 1 }]);
+    expect(record.data).not.toHaveProperty("notes");
+    const clean = await query(lengthOf, input(), () => ({ errors: [], items: rows(3) }));
+    expect(clean.data).toEqual({ rows: [{ value: 3 }], allRowsRead: { list: 3 } });
+  });
+
+  it.each([
+    ["a program", { call: "s/list", arguments: { page: 2 }, code: "rows=>rows.length" }],
+    ["a listing", { call: "s/list", arguments: { page: 2 }, select: ["id"] }],
+    ["groupBy", { call: "s/list", arguments: { page: 2 }, groupBy: "open" }],
+    ["max", { call: "s/list", arguments: { page: 2 }, max: "id" }],
+    ["a cursor", { call: "s/list", arguments: { cursor: "p2" }, code: "rows=>rows.length" }],
+    ["a cursor groupBy", { call: "s/list", arguments: { cursor: "p2" }, groupBy: "open" }],
+  ])("reads only the requested page for %s and says that more exist", async (_name, request) => {
+    const { data, calls } = await query(request, input("page", "cursor"), () => ({
+      items: rows(3),
+      hasMore: true,
+      nextCursor: "p3",
+    }));
+    expect(calls).toHaveLength(1);
+    expect(data).not.toHaveProperty("allRowsRead");
+    expect(data.notes).toEqual([expect.stringContaining("requested page only")]);
+  });
+});

@@ -212,7 +212,7 @@ function TaskCardBody({
             {t("Offline")}
           </Text>
         ) : null}
-        <HarnessIcon harness={task.harness} className="icon-sm shrink-0" />
+        <HarnessIcon harness={task.harness} />
         <OverflowTooltip label={model.name}>
           <Text truncate size="inherit" tone="inherit" className="min-w-0">
             {model.name}

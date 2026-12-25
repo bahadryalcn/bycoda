@@ -21,6 +21,13 @@ export const LEGACY_AUTOMATION_EVENTS = [
   "session.waiting",
   "automation.failed",
 ] as const;
+/**
+ * Added after phones shipped whose strict parser rejects a list holding an event it does not know.
+ * A phone says in `connection.hello` that it reads them (`postEvents`); the others get lists without
+ * the automations that run on these.
+ */
+export const POST_AUTOMATION_EVENTS = ["social.post_published", "social.post_failed"] as const;
+export const AUTOMATION_POST_EVENTS_CAPABILITY = "automations.post-events.v1";
 /** Every event an automation can run on; the added ones need `automations.events.v1`. */
 export const AUTOMATION_EVENTS = [
   ...LEGACY_AUTOMATION_EVENTS,
@@ -28,6 +35,7 @@ export const AUTOMATION_EVENTS = [
   "task.review",
   "social.message_received",
   "social.comment_received",
+  ...POST_AUTOMATION_EVENTS,
   "github.pull_request_opened",
   "github.draft_opened",
   "github.issue_opened",

@@ -1,5 +1,8 @@
 import type { SocialAccount, SocialJob } from "./adapter";
 import { browserContentIssue } from "./browserCapabilities";
+import { blueskyContentIssue } from "./adapters/bluesky";
+import { pinterestContentIssue } from "./adapters/pinterest";
+import { threadsContentIssue } from "./adapters/threads";
 import { facebookReelContentIssue } from "./facebookReels";
 import { facebookPublishingIssue } from "./adapters/facebook-publishing";
 import { messagingContentIssue } from "./adapters/messaging-shared";
@@ -8,6 +11,7 @@ import { instagramMessageContentIssue } from "./adapters/instagram-messaging";
 import { linkedInCommentaryIssue, linkedInMultiImageIssue } from "./linkedinMedia";
 import { linkedInFormatIssue, linkedInVideoIssue } from "./adapters/linkedin-formats";
 import { metaPublishingIssue } from "./metaMedia";
+import { publicMediaAccount } from "./publishingFormats";
 import { snapchatContentIssue } from "./snapchat";
 import { telegramChannelContentIssue } from "./telegramChannel";
 import { tiktokContentIssue } from "./tiktok";
@@ -16,9 +20,14 @@ import { xMediaIssue } from "./xMedia";
 import { redditPayload, validateSubmission } from "./adapters/reddit-rules";
 import { SocialPlatformError } from "./adapter";
 
+/**
+ * `publicUploads`: this Host can give an uploaded file a public address when it sends the post
+ * (`SocialSnapshot.publicMediaUploads`).
+ */
 export function contentSupport(
   account: SocialAccount,
   job: Pick<SocialJob, "payload" | "kind">,
+  publicUploads = false,
 ): string | undefined {
   if (account.platform === "reddit" && job.kind === "publish") {
     try {
@@ -43,6 +52,15 @@ export function contentSupport(
   }
   if (job.payload.facebook && (account.platform !== "facebook" || account.connection === "browser"))
     return "Facebook publishing options require a Facebook Page API connection.";
+  if (job.payload.pinterest && account.platform !== "pinterest")
+    return "Pinterest options require a Pinterest account.";
+  if (
+    !publicUploads &&
+    job.kind === "publish" &&
+    publicMediaAccount(account) &&
+    job.payload.media.some((item) => item.uploadId)
+  )
+    return "Instagram and Threads read media from public HTTPS addresses. To publish uploaded files, set BYCODA_SOCIAL_PUBLIC_MEDIA_BASE_URL to this Host's public HTTPS address, or use public media addresses.";
   // LinkedIn publishing formats.
   if (
     job.payload.linkedinFormat &&
@@ -70,6 +88,9 @@ export function contentSupport(
     return browserContentIssue(account, job);
   if (account.platform === "telegram" && account.accountType === "channel")
     return telegramChannelContentIssue(account, job);
+  if (account.platform === "threads") return threadsContentIssue(job, publicUploads);
+  if (account.platform === "bluesky") return blueskyContentIssue(job);
+  if (account.platform === "pinterest") return pinterestContentIssue(job);
   if (account.platform === "facebook" && job.payload.facebook)
     return job.payload.facebook.target === "reel"
       ? facebookReelContentIssue(account, job)
@@ -103,7 +124,7 @@ export function contentSupport(
   if (job.kind !== "publish" && job.payload.media.length)
     return "Reply/message media attachments are not supported yet.";
   if (job.kind === "publish" && ["instagram", "facebook"].includes(account.platform))
-    return metaPublishingIssue(account.platform as "instagram" | "facebook", job);
+    return metaPublishingIssue(account.platform as "instagram" | "facebook", job, publicUploads);
   if (account.platform === "youtube" && job.kind === "publish") {
     const options = job.payload.youtube;
     if (

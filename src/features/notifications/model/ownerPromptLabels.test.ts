@@ -13,6 +13,16 @@ it("translates the fixed consequence notices and passes other text through", () 
   expect(ownerApprovalNotice(translate, "Something else.")).toBe("Something else.");
 });
 
+it("says in the owner's language that a whole monitor's text will be read", () => {
+  const translate = ((key: string) => (tr as Record<string, string>)[key] ?? key) as never;
+  for (const paragraph of [
+    "Read the text of everything visible on the monitor?",
+    "Text from every app, notification and private detail visible there will be read and passed to the agent. Approval applies to this request only.",
+  ]) {
+    expect(ownerApprovalNotice(translate, paragraph)).not.toBe(paragraph);
+  }
+});
+
 it("shows the Chrome requirement in Turkish for both existing-tab approvals", () => {
   const translate = ((key: string) => (tr as Record<string, string>)[key] ?? key) as never;
   for (const operation of [

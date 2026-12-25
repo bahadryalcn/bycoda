@@ -85,7 +85,7 @@ describe("ActivityDock", () => {
     expect(visibleSessionTestText(container)).not.toContain("Needs your input");
   });
 
-  it("renders a delegated provider's icon and exact account beside its model", () => {
+  it("shows a delegated provider's logo beside its model and names the account only to assistive tech", () => {
     render({
       sessionId: "delegated-provider-identity",
       harness: "codex",
@@ -108,8 +108,9 @@ describe("ActivityDock", () => {
     act(() => container.querySelector<HTMLButtonElement>("[data-dock-toggle]")?.click());
     const row = container.querySelector('[data-dock-agent="delegated:claude-work"]')!;
     expect(row.querySelector("img")?.getAttribute("src")).toBe(HARNESS_ICONS.claude);
-    expect(row.textContent).toContain("work");
-    expect(row.getAttribute("aria-label")).toContain("work");
+    expect(row.textContent).toContain("Haiku");
+    expect(row.textContent).not.toContain("work");
+    expect(row.getAttribute("aria-label")).toContain("Claude Code (work)");
   });
   it("lists children that also have an inline card and names a later round on a row", () => {
     const row = (id: string, extra: object) => ({
@@ -318,11 +319,13 @@ describe("ActivityDock", () => {
     const row = container.querySelector<HTMLButtonElement>('[data-dock-agent="a1"]')!;
     expect(row.getAttribute("data-dock-agent-state")).toBe("done");
     expect(row.getAttribute("aria-label")).toContain("Done");
+    expect(row.getAttribute("aria-label")).toContain("Codex");
     expect(row.querySelector("[data-dock-agent-status]")?.textContent).toBe("Done");
     expect(row.querySelector("[data-subagent-identity]")?.textContent).toContain(
       "Completed review",
     );
     expect(row.querySelector("[data-subagent-identity]")?.textContent).toContain("GPT-6.1-Sol");
+    expect(row.textContent).not.toContain("Codex");
     act(() => row.click());
     expect(onOpenAgent).toHaveBeenCalledWith(
       expect.objectContaining({ blockId: "a1", status: "done" }),
@@ -353,7 +356,7 @@ describe("ActivityDock", () => {
     );
     const state = container.querySelector("[data-subagent-state]")!;
     expect(state.textContent).toContain("Done");
-    expect(state.querySelector('[data-tone="success"]')?.textContent).toBe("Done");
+    expect(state.querySelector("[data-subagent-lifecycle]")?.textContent).toBe("Done");
     const completedFailure = [...state.querySelectorAll("span")].find(
       (span) => span.textContent === "1 failed" && span.getAttribute("data-tone") === "danger",
     );

@@ -3,6 +3,7 @@ import { failureFields } from "../diagnostics/failure-fields";
 import { createLogger } from "../diagnostics/logger";
 import { hasActiveRpc, inflightRpcSummary } from "../diagnostics/loop-stall";
 import { perfMetrics } from "../diagnostics/perf-metrics";
+import { closeClips } from "../social/clips/clip-runtime";
 import { startRuntimeSampler, stopRuntimeSampler } from "../diagnostics/request-trace";
 import type { ServerBindings } from "./bindings";
 import { bootPhase, readyWithin } from "./boot-phases";
@@ -403,6 +404,7 @@ export async function createLifecycleRuntime(
       drain("conversationDesktop", () => dependencies.conversationDesktop.close());
       drain("hostNotes", async () => await dependencies.hostNotes.close());
       drain("social", async () => await dependencies.social.stop());
+      drain("clips", async () => await closeClips(dependencies.social));
       drain("live streaming", () => dependencies.liveStream.close());
       drain("xBrowser", async () => await dependencies.xBrowser.stop(dependencies.social));
       // Attach rejection handlers immediately while startup is still settling.

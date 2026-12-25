@@ -140,15 +140,19 @@ const patternOf = (series: LineChartSeries, index: number, count: number) =>
       : "solid");
 const clean = (value: number) => Number(value.toPrecision(12));
 
-/** Clean gridlines: the smallest step of 1, 2, 2.5, or 5 that covers the data in four rows or fewer, from zero unless the data dips below it. */
-function niceScale(low: number, high: number) {
+/**
+ * Clean gridlines: the smallest step of 1, 2, 2.5, or 5 that covers the data in four rows or fewer, from zero unless the data dips below it.
+ * Whole-number data (counts) never gets a fractional step, whose rounded labels would repeat ("0, 1, 1, 2, 2").
+ */
+function niceScale(low: number, high: number, wholeNumbers = false) {
   const lo = Math.min(0, low),
     hi = Math.max(high, lo + 1);
   const span = hi - lo,
-    magnitude = 10 ** Math.floor(Math.log10(span / 4));
+    magnitude = Math.max(wholeNumbers ? 1 : 0, 10 ** Math.floor(Math.log10(span / 4)));
   for (const factor of [1, 2, 2.5, 5, 10]) {
-    const step = factor * magnitude,
-      bottom = Math.floor(lo / step) * step,
+    const step = factor * magnitude;
+    if (wholeNumbers && !Number.isInteger(step)) continue;
+    const bottom = Math.floor(lo / step) * step,
       top = Math.ceil(hi / step) * step;
     if ((top - bottom) / step <= 4 + 1e-9) {
       const ticks: number[] = [];
@@ -371,14 +375,16 @@ export function LineChart({
     [signature],
   ); // eslint-disable-line react-hooks/exhaustive-deps
   let low = Infinity,
-    high = -Infinity;
+    high = -Infinity,
+    whole = true;
   for (const line of visible)
     for (const item of data) {
       const value = item.values[line.key] ?? 0;
       low = Math.min(low, value);
       high = Math.max(high, value);
+      whole &&= Number.isInteger(value);
     }
-  const range = Number.isFinite(low) ? niceScale(low, high) : null;
+  const range = Number.isFinite(low) ? niceScale(low, high, whole) : null;
   const [steady, setSteady] = useState(() => range ?? niceScale(0, 100));
   if (range && (range.min !== steady.min || range.max !== steady.max)) setSteady(range);
   const scale = { min: useMotionValue(steady.min), max: useMotionValue(steady.max) };

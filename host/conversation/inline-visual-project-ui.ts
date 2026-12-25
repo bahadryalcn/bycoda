@@ -60,10 +60,12 @@ export async function withProjectUi(root: string, html: string) {
   if (!/<(?:input|select|textarea)\b|<(?:body|html)\b[^>]*\sdata-project-ui\b/i.test(html))
     return html;
   const tokens = await workspaceTokens(root);
+  // The page keeps the conversation's ground; only a mocked .screen stands on the project's.
   const style = `<style data-project-ui>
 :root{${tokens}}
-body{background:var(--background);color:var(--foreground);font:14px/1.5 var(--font-sans)}
+body{font:14px/1.5 var(--font-sans)}
 :where(*, *::before, *::after){box-sizing:border-box}
+:where(.screen){background:var(--background);color:var(--foreground);border:1px solid var(--border);border-radius:calc(var(--radius)*1.5);padding:1rem;overflow:hidden}
 :where(.card){background:var(--card);color:var(--card-foreground);border:1px solid var(--border);border-radius:var(--radius);padding:1rem}
 :where(input:not([type=checkbox],[type=radio],[type=range]),select,textarea,button){font:inherit;color:inherit;background:var(--background);border:1px solid var(--border);border-radius:calc(var(--radius)*.65);padding:.5rem .75rem;max-width:100%}
 :where(button){cursor:pointer;font-weight:500}

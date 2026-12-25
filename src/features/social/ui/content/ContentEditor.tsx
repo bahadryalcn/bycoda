@@ -16,7 +16,14 @@ import type { SocialScreenProps, SocialShellState } from "../shell/screens";
 import { ContentEditorFields } from "./ContentEditorFields";
 import { EditorAdvanced } from "./EditorAdvanced";
 import { PlatformPreviews } from "./PlatformPreviews";
-import { mediaOf, scheduledMs, draftName, withUtm, type ContentDraft } from "./contentDraft";
+import {
+  mediaOf,
+  repeats,
+  scheduledMs,
+  draftName,
+  withUtm,
+  type ContentDraft,
+} from "./contentDraft";
 import {
   accountLabel,
   buildDraftVariants,
@@ -35,9 +42,11 @@ import {
   type PreviewTarget,
 } from "./contentPublish";
 import { draftGate, publishGate } from "./contentGate";
+import { usePinterestBoards } from "./usePinterestBoards";
 import { useTikTokCreators } from "./useTikTokCreators";
 import type { HostProject } from "../../../connections/public/protocol";
 import { presentRemoteError } from "../../../connections/public/remoteFailure";
+import "./editor.css";
 
 /** What happened to the draft; the screen closes the editor and clears the draft for each. */
 export type EditorOutcome = "published" | "scheduled" | "draft" | "program";
@@ -64,7 +73,7 @@ export type ContentEditorProps = {
   operationError?: EditorFailure[];
   onOperationError?: (failure: EditorFailure[] | undefined) => void;
   /** The Host now holds this post under this identity; the screen keeps it on the draft. */
-  onSaved: (identity: { campaignId: string; revision: number }) => void;
+  onSaved: (identity: { campaignId: string; revision: number; projectIds: string[] }) => void;
   onDone: (outcome: EditorOutcome) => void;
   onClose: () => void;
   onNavigate: SocialScreenProps["onNavigate"];
@@ -114,6 +123,7 @@ export function ContentEditor(props: ContentEditorProps) {
   const submitting = useRef(false);
   const uploading = useRef(false);
   const [mediaBusy, setMediaBusy] = useState(false);
+  const [channel, setChannel] = useState<string>();
   const [localError, setLocalError] = useState<EditorFailure[]>();
   const setFailure = onOperationError ?? setLocalError;
   const failures = onOperationError ? operationError : localError;
@@ -129,7 +139,11 @@ export function ContentEditor(props: ContentEditorProps) {
     ]);
   const accounts = snapshot?.accounts ?? [];
   const selected = selectedAccounts(draft, accounts);
+  const repeating = repeats(draft);
+  // Unchecking the open account returns the editor to the text all channels share.
+  const openChannel = selected.some((account) => account.id === channel) ? channel : undefined;
   const creators = useTikTokCreators(client, selected, !locked);
+  const boards = usePinterestBoards(client, selected, !locked);
   const now = wallClockNow();
   const problems = draftProblems({
     draft,
@@ -166,7 +180,7 @@ export function ContentEditor(props: ContentEditorProps) {
           ? t("Saving…")
           : undefined,
   };
-  const publish = publishGate({ ...common, problems, prepareOnly: draft.repeat.enabled });
+  const publish = publishGate({ ...common, problems, prepareOnly: repeating });
   const variantInput = {
     draft,
     projectId: projectId!,
@@ -187,20 +201,21 @@ export function ContentEditor(props: ContentEditorProps) {
             variant.text.trim() ||
             variant.media.length ||
             variant.linkedinFormat ||
-            variant.reddit?.title?.trim(),
+            variant.reddit?.title?.trim() ||
+            variant.pinterest,
         )),
   });
   const campaignInput = (saveAsDraft = false) => ({
     campaignId: draft.campaignId,
     revision: draft.revision,
     name: draftName(draft),
-    projectIds: [projectId!],
+    projectIds: draft.projectIds ?? [projectId!],
     variants: buildDraftVariants({ ...variantInput, now: wallClockNow() }, saveAsDraft),
   });
 
   const saveDraft = () => {
     if (
-      draft.repeat.enabled ||
+      repeating ||
       save.disabled ||
       submitting.current ||
       uploading.current ||
@@ -241,7 +256,7 @@ export function ContentEditor(props: ContentEditorProps) {
         onBusyChange?.(true);
         setFailure(undefined);
         try {
-          if (draft.repeat.enabled) {
+          if (repeating) {
             await saveRepeatProgram(client, {
               projectId: projectId!,
               name: draftName(draft),
@@ -259,7 +274,11 @@ export function ContentEditor(props: ContentEditorProps) {
             return;
           }
           const result = await publishCampaign(client, campaignInput(), (campaign) =>
-            onSaved({ campaignId: campaign.id, revision: campaign.revision }),
+            onSaved({
+              campaignId: campaign.id,
+              revision: campaign.revision,
+              projectIds: campaign.projectIds,
+            }),
           );
           if (result.blocked.length) {
             setFailure(result.blocked.map((target) => describeBlocked(target, accounts)));
@@ -273,9 +292,7 @@ export function ContentEditor(props: ContentEditorProps) {
             ]);
           } else {
             fail(
-              draft.repeat.enabled
-                ? t("Could not save the program.")
-                : t("The post could not be published."),
+              repeating ? t("Could not save the program.") : t("The post could not be published."),
               caught,
             );
           }
@@ -294,7 +311,7 @@ export function ContentEditor(props: ContentEditorProps) {
           {t("Open Accounts & Settings")}
         </Button>
       ) : null}
-      {!draft.repeat.enabled ? (
+      {!repeating ? (
         <DisabledReason
           variant="secondary"
           size="sm"
@@ -312,7 +329,7 @@ export function ContentEditor(props: ContentEditorProps) {
         onClick={publishNow}
         {...gateProps(publish)}
       >
-        {draft.repeat.enabled ? t("Save as paused program") : publishLabel(draft)}
+        {repeating ? t("Save as paused program") : publishLabel(draft)}
       </DisabledReason>
     </div>
   );
@@ -320,6 +337,7 @@ export function ContentEditor(props: ContentEditorProps) {
   return (
     <Sheet
       title={draft.campaignId ? t("Edit post") : t("New post")}
+      size="72rem"
       onClose={() => {
         if (!submitting.current && !uploading.current && !busy) onClose();
       }}
@@ -342,34 +360,43 @@ export function ContentEditor(props: ContentEditorProps) {
             onValueChange={onProjectChange}
           />
         ) : null}
-        <ContentEditorFields
-          client={client}
-          editor={editor}
-          snapshot={snapshot}
-          projectId={projectId}
-          draft={draft}
-          onDraft={changeDraft}
-          locked={
-            locked ?? (submissionBusy ? t("Wait for the current action to finish.") : undefined)
-          }
-          onMediaBusyChange={mediaBusyChanged}
-          aiStopped={shell.aiStopped}
-          creators={creators}
-          onNavigate={onNavigate}
-        />
-        <PlatformPreviews
-          accounts={selected}
-          draft={draft}
-          policies={snapshot?.policies}
-          problems={problems}
-        />
-        <EditorAdvanced
-          draft={draft}
-          onDraft={changeDraft}
-          snapshot={snapshot}
-          projectId={projectId}
-          disabled={!!locked || busy}
-        />
+        <div className="content-editor-columns">
+          <div className="content-editor-main">
+            <ContentEditorFields
+              client={client}
+              editor={editor}
+              snapshot={snapshot}
+              projectId={projectId}
+              draft={draft}
+              onDraft={changeDraft}
+              channel={openChannel}
+              onChannel={setChannel}
+              locked={
+                locked ?? (submissionBusy ? t("Wait for the current action to finish.") : undefined)
+              }
+              onMediaBusyChange={mediaBusyChanged}
+              aiStopped={shell.aiStopped}
+              creators={creators}
+              boards={boards}
+              onNavigate={onNavigate}
+            />
+            <EditorAdvanced
+              draft={draft}
+              onDraft={changeDraft}
+              snapshot={snapshot}
+              projectId={projectId}
+              disabled={!!locked || busy}
+            />
+          </div>
+          <PlatformPreviews
+            client={client}
+            accounts={selected}
+            channel={openChannel}
+            draft={draft}
+            policies={snapshot?.policies}
+            problems={problems}
+          />
+        </div>
       </div>
     </Sheet>
   );

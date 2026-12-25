@@ -461,6 +461,9 @@ type Props = {
   /** The destination refuses every new message right now (not one that can wait for a
    *  reconnect): Send and Queue are disabled and the reason is shown before the action. */
   sendRefusedReason?: string;
+  /** The reason above ends by itself (loading, a retried read): no warning. Send explains it, and
+   *  a line says so once the owner tried to send. */
+  sendWaiting?: boolean;
   /** The last message is on its way to the Host: Send shows progress under this name. */
   sendingLabel?: string;
   onResumeStoppedTurn?: () => void;
@@ -713,6 +716,7 @@ export const Composer = memo(function Composer({
   adoptedSteerSupported,
   sendBlockedReason,
   sendRefusedReason,
+  sendWaiting = false,
   sendingLabel,
   onResumeStoppedTurn,
   sendHeldReason,
@@ -1532,6 +1536,9 @@ export const Composer = memo(function Composer({
   const commandDraft = useDraftValue(draftText, (text) => text.trimStart().startsWith("/"));
   const refusedReason =
     sendHeldReason ?? (draftActive || commandDraft ? undefined : sendRefusedReason);
+  const waitsQuietly = sendWaiting && !sendHeldReason;
+  const [sendTriedWhileWaiting, setSendTriedWhileWaiting] = useState(false);
+  if (sendTriedWhileWaiting && !waitsQuietly) setSendTriedWhileWaiting(false);
   // Remote draft saving can also create a Host session, so it needs the same bridge.
   const workspaceActionBlocked =
     remoteWorkspaceCreationBlocked || (!draftActive && workspaceSendBlocked);
@@ -2726,8 +2733,11 @@ export const Composer = memo(function Composer({
       );
       return;
     }
-    // The reason is already on screen above the action row; the draft stays.
-    if (refusedReason) return;
+    // The reason is on screen above the action row (a wait shows its line now); the draft stays.
+    if (refusedReason) {
+      if (waitsQuietly) setSendTriedWhileWaiting(true);
+      return;
+    }
     const admitted = parentChanged.admit();
     if (!admitted) return;
     const rawAction = mountedClosure.admitAction();
@@ -5298,8 +5308,17 @@ export const Composer = memo(function Composer({
             </div>
           </div>
 
-          {sendNotice && hasValue && !liveQuestionActive && !editingQueuedMessage ? (
-            <LiveText text={sendNotice} size="caption" tone="warning" className="block px-3 pt-1" />
+          {sendNotice &&
+          hasValue &&
+          !liveQuestionActive &&
+          !editingQueuedMessage &&
+          (!waitsQuietly || sendTriedWhileWaiting) ? (
+            <LiveText
+              text={sendNotice}
+              size="caption"
+              tone={waitsQuietly ? "muted" : "warning"}
+              className="block px-3 pt-1"
+            />
           ) : null}
 
           <div

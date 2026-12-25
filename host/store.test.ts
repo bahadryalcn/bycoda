@@ -871,9 +871,9 @@ describe("sparse journal checkpoints", () => {
       }
       return { store, current, path, writes: store.snapshotWrites - writes };
     };
-    const control = await exercise(false);
+    // A save without the journal option is as sparse while the turn runs.
+    expect((await exercise(false)).writes).toBe(0);
     const sparse = await exercise(true);
-    expect(control.writes).toBe(10);
     expect(sparse.writes).toBe(0);
     // The hard event is durable before any timer, settlement, or close.
     expect(
@@ -896,6 +896,58 @@ describe("sparse journal checkpoints", () => {
     } finally {
       await reader.close();
     }
+  });
+  it("writes a command into a running turn without rewriting the whole conversation", async () => {
+    const history: Block[] = Array.from({ length: 50 }, (_, index) => ({
+      id: `history-${index}`,
+      role: "assistant",
+      text: `answer ${index}`,
+    }));
+    const { store, base, path } = await setup(history);
+    const writes = store.snapshotWrites;
+    // Streamed text still waits for its checkpoint when the owner steers the turn.
+    const last = { ...base.session.blocks.at(-1)!, text: "streamed" };
+    const streamed = await store.save(
+      {
+        ...base,
+        revision: 2,
+        session: { ...base.session, blocks: [...base.session.blocks.slice(0, -1), last] },
+      },
+      { type: "events" },
+      { deferred: true, blockChanges: new Map([[last.id, last]]) },
+    );
+    const steer: Block = { id: "steer", role: "user", text: "also check the logs" };
+    const steered = await store.save(
+      {
+        ...streamed,
+        revision: 3,
+        session: { ...streamed.session, blocks: [...streamed.session.blocks, steer] },
+      },
+      { type: "command" },
+    );
+    expect(store.snapshotWrites).toBe(writes);
+    const rows = await store.db.prepare("SELECT block_id FROM session_journal_blocks").all();
+    expect(rows.map((row) => row.block_id).sort()).toEqual([last.id, "steer"].sort());
+
+    // Durable at once: another process reads all of it before any timer or settlement.
+    const reader = new HostStore(path);
+    try {
+      expect((await reader.session("sparse")).session.blocks).toEqual(steered.session.blocks);
+      expect((await reader.session("sparse")).revision).toBe(3);
+      expect((await reader.events("sparse", 1)).events).toHaveLength(2);
+    } finally {
+      await reader.close();
+    }
+
+    // The settled turn is one full snapshot again and clears the journal.
+    const settled = await store.save(
+      { ...steered, revision: 4, status: "idle" },
+      { type: "settled" },
+    );
+    expect(store.snapshotWrites).toBe(writes + 1);
+    expect(await store.db.prepare("SELECT 1 FROM session_journal").get()).toBeUndefined();
+    const row = await store.db.prepare("SELECT snapshot FROM sessions").get();
+    expect(JSON.parse(String(row!.snapshot)).session.blocks).toEqual(settled.session.blocks);
   });
   it("commits pending content and the receipt atomically with a hard save", async () => {
     const { store, base } = await setup([{ id: "a", role: "assistant", text: "base" }]);

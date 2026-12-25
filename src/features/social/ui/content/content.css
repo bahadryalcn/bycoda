@@ -177,6 +177,30 @@
   inline-size: 100%;
   gap: 0.125rem;
 }
+.content-chip-head {
+  flex-wrap: wrap;
+  /* Keeps the first line clear of the menu button. */
+  padding-inline-end: 1rem;
+}
+.content-chip-menu {
+  position: absolute;
+  inset-block-start: 0.25rem;
+  inset-inline-end: 0.25rem;
+}
+.content-chip-host {
+  display: flex;
+  position: relative;
+}
+.content-chip-host[data-action-dragging] {
+  opacity: 0.5;
+}
+.content-day-more {
+  align-self: flex-start;
+  margin-inline-start: 0.375rem;
+}
+.content-chip-host .content-entry {
+  flex: 1 1 0;
+}
 .content-chip-head,
 .content-day-head,
 .content-row-host,
@@ -192,6 +216,12 @@
 }
 .content-calendar[data-view="month"] .content-entry-thumb-wrap {
   max-block-size: 2.5rem;
+}
+/* Stacked days are as wide as the screen; the picture keeps the size it has in a column. */
+@container content-calendar (max-width: 56rem) {
+  .content-calendar .content-entry-thumb-wrap {
+    inline-size: 8rem;
+  }
 }
 .content-entry-thumb,
 .content-row-thumb {
@@ -215,6 +245,10 @@
 .content-list-filter {
   flex: 0 1 14rem;
   min-width: 0;
+}
+.content-toolbar > .content-list-filter {
+  flex: 0 1 auto;
+  max-inline-size: 14rem;
 }
 .content-rows,
 .content-text,
@@ -292,7 +326,6 @@
 .content-ai-suggestion {
   gap: 0.5rem;
 }
-.content-platform,
 .content-platform-more {
   padding-block-start: 0.5rem;
 }
@@ -328,11 +361,18 @@
   white-space: pre-wrap;
 }
 .content-preview-problems {
-  padding-inline-start: 1rem;
+  padding: 0;
 }
 .content-footer {
-  align-items: flex-start;
   justify-content: flex-end;
+}
+/* The reasons lead the row, so a long one never moves the buttons from the end edge. */
+.content-footer .social-disabled-reason {
+  display: contents;
+}
+.content-footer .social-disabled-reason-text {
+  order: -1;
+  margin-inline-end: 0.5rem;
 }
 @container (max-width: 32rem) {
   .content-row-body {

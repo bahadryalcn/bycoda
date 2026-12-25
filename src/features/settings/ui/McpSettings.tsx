@@ -136,7 +136,7 @@ function discoveredLeadingIcon(entry: McpCatalogEntry): ReactNode {
     const [only] = providers;
     return <ProviderIcon provider={only} />;
   }
-  return <Server className="icon-sm" strokeWidth={1.5} />;
+  return <Server className="icon-md" strokeWidth={1.5} />;
 }
 
 export function McpSettings({

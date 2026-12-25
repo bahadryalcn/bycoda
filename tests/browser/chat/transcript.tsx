@@ -532,7 +532,7 @@ function ChatLayoutFixture() {
       role: "tool",
       text: backgroundWork
         ? `cd G:/Projects/work/upstream && pnpm exec vitest run ${"src/features/sessions/very-long-unbroken-command-path/".repeat(5)}task-${index}.test.ts > temp/verification/background-work/task-${index}.log 2>&1`
-        : `Run pnpm exec check src/features/sessions/ui/very-long-command-path-${index}.tsx`,
+        : `pnpm exec check src/features/sessions/ui/very-long-command-path-${index}.tsx`,
       tool: {
         kind: "shell",
         background: backgroundWork,

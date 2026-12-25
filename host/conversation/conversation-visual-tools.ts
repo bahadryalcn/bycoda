@@ -12,6 +12,7 @@ import {
   packOfflineScene,
 } from "../../src/features/settings/model/designSource";
 import {
+  inlineVisualScheme,
   inlineVisualSource,
   MAX_INLINE_VISUAL_HEIGHT,
   MAX_BACKGROUND_HTML_BYTES,
@@ -59,7 +60,7 @@ const previewSchema = {
     appearance: {
       type: "string",
       enum: ["dark", "light"],
-      description: "Default dark.",
+      description: "Default: the viewer's current mode.",
     },
   },
   required: ["title"],
@@ -124,10 +125,10 @@ export const isVisualConversationTool = (action: string) =>
   Object.hasOwn(CONVERSATION_VISUAL_TOOLS, action);
 
 const PAGE_RULES =
-  "Supply exactly one of html (a complete self-contained document) or a workspace-relative HTML path. Inline <style> and <script>; images must be data: URIs. Network, relative assets, app APIs, forms and nested frames are blocked. For clickable choices or actions that drop text into the user's chat composer without sending, call window.parent.postMessage({ type: 'bycoda:pick', text: '...' }, '*'). The frame is about 728px wide. " +
-  "For UI previews use <body data-project-ui>. Project colors, fonts and radius are supplied automatically as CSS variables with theme fallbacks. Use .card, .muted, button.primary and native controls for built-in styling; supply layout only. Show the requested state, keep commentary outside the mockup and reflow rather than shrinking labels into a dense grid. " +
-  "For charts, diagrams and other thread-native visuals, leave html, body and the outer element without background color, outer card, border, banner title or side padding; bycoda adds an 8px html gutter. For these visuals use theme CSS variables instead of fixed colors: --background, --foreground, --muted, --card, --popover, --secondary, --border, --ring, --primary, --accent, --destructive, --warning, --success, --info, --code-background (most have a matching -foreground; accent, destructive and warning also have -surface), --chart-1 to --chart-6, --radius, --font-sans, --font-mono. Use var(--chart-1) for the viewer’s chosen accent, var(--foreground) for labels and var(--muted) for tracks. Label series directly so color is never the only cue. Keep CSS variables in the rendered source; the preview palette may differ from the viewer’s. " +
-  "For all visuals use fluid widths, fixed pixel heights for charts, and never vh units or height:100% on html/body. The base sheet sets background, text color and font.";
+  "Supply exactly one of html (a complete self-contained document) or a workspace-relative HTML path. Inline <style> and <script>; images must be data: URIs. Network, relative assets, app APIs, forms and nested frames are blocked. For clickable choices or actions that drop text into the user's chat composer without sending, call window.parent.postMessage({ type: 'bycoda:pick', text: '...' }, '*'). The frame is as wide as the reply, usually 728 to 832px, stands directly on the conversation background and follows the content's height. " +
+  "Every visual, mockups included: leave html, body and the outer element without background color, outer card, border, banner title or side padding; bycoda adds an 8px html gutter. Use 14px body and 12-13px secondary text, nothing smaller: show less, stack or reflow instead of shrinking. Separate with space and 1px var(--border) lines, not cards inside cards. Use fluid widths, fixed pixel heights for charts, and never vh units or height:100% on html/body. " +
+  'UI previews: <body data-project-ui>, with each mocked screen in <section class="screen">. The screen gets the project\'s ground, colors, font and radius; put switches and short captions outside it. Use .card, .muted, button.primary and native controls; supply layout only. Show the requested state with realistic content. ' +
+  "Use theme CSS variables, never fixed colors that assume a light or dark page: --background, --foreground, --muted, --card, --popover, --secondary, --border, --ring, --primary, --accent, --destructive, --warning, --success, --info, --code-background (most have a matching -foreground; accent, destructive and warning also have -surface), --chart-1 to --chart-6, --radius, --font-sans, --font-mono. Use var(--chart-1) for the viewer’s chosen accent, var(--foreground) for labels and var(--muted) for tracks. Label series directly so color is never the only cue. Keep the variables in the rendered source: the viewer can change theme later. The base sheet sets background, text color and font, also on controls.";
 
 export function describeVisualConversationTool(action: string) {
   if (action === "visuals.saveBackground")
@@ -137,7 +138,7 @@ export function describeVisualConversationTool(action: string) {
   if (action === "visuals.applyBackground")
     return `Apply and retain a named HTML/CSS/JS background on the authenticated desktop, only on explicit owner apply instruction and scope; confirmed must be true. Preview/render that exact source first. Supply exactly one html or confined workspace HTML path. target project affects this project; global changes this device default across chat/workspace. Existing saved media keeps its name; new media is saved under title. To revise an existing saved design use designId and expectedUpdatedAt from visuals.background. Offline opaque sandbox: no network, local assets, forms, navigation or native APIs. No video synthesis. Failure keeps current selection. Only desktop acknowledgement proves application; do not retry uncertain apply with different source. ${THREE_RUNTIME_DESCRIPTION}`;
   if (action === "visuals.preview")
-    return `Check a visual before visuals.render. Returns a screenshot, contentHeight and console output from an isolated offline browser; nothing is added to the transcript. The first call on a Host may start a one-time pinned Playwright/Chromium download in the background and return installing: true; then call visuals.preview again in about a minute, or render with your best height estimate. ${PAGE_RULES}`;
+    return `Check a visual before visuals.render. Returns a screenshot in the viewer's theme, contentHeight, console output and issues to fix, from an isolated offline browser; nothing is added to the transcript. The first call on a Host may start a one-time pinned Playwright/Chromium download in the background and return installing: true; then call visuals.preview again in about a minute, or render with your best height estimate. ${PAGE_RULES}`;
   if (action === "visuals.render")
     return `Show a finished visual (chart, diagram, comparison, mockup, interactive example) inline in this conversation, above your reply. Use it when a visual explains better than text and whenever the owner asks to see something; keep simple answers as text. Do not restate the visual in your reply. Preview first, then render the same source with height set to the preview's contentHeight. Short subject-based title. ${PAGE_RULES} The stored snapshot is immutable; no external publication.`;
 }
@@ -148,6 +149,16 @@ export type VisualPreviewBrowser = {
   status(): Promise<{ installed: boolean; installing: boolean; lastError?: string }>;
   setup(): Promise<unknown>;
 };
+
+/** The desktop answers from its open window; a closed or busy one must not hold the preview. */
+const VIEWER_THEME_MS = 3_000;
+
+/** The palette the viewer's window shows, or undefined when no desktop answers in time. */
+async function viewerScheme(readTheme?: (signal: AbortSignal) => Promise<unknown>) {
+  // Without an answer the preview uses the app's default palette and says so in its reply.
+  const reply = await readTheme?.(AbortSignal.timeout(VIEWER_THEME_MS)).catch(() => undefined);
+  return inlineVisualScheme(reply);
+}
 
 function tooLargeMessage(bytes: number, three: boolean) {
   const mib = (bytes / 1_048_576).toFixed(2);
@@ -163,6 +174,8 @@ export async function callVisualConversationTool(
     browser?: VisualPreviewBrowser;
     dataDir?: string;
     readBackground?: (input: Record<string, unknown>) => Promise<unknown>;
+    /** Reads the open desktop window's visual palette; see `inlineVisualScheme`. */
+    readTheme?: (signal: AbortSignal) => Promise<unknown>;
     applyBackground?: (input: Record<string, unknown>) => Promise<unknown>;
     saveBackground?: (input: Record<string, unknown>) => Promise<unknown>;
   } = {},
@@ -174,9 +187,13 @@ export async function callVisualConversationTool(
   await check();
   if (action === "visuals.background") {
     if (!options.readBackground) throw new Error("Desktop background relay is unavailable.");
-    const result = await options.readBackground(input);
+    // The palette travels with the background for previews; the agent does not need to read it.
+    const { visualScheme: _scheme, ...result } = (await options.readBackground(input)) as Record<
+      string,
+      unknown
+    >;
     await check();
-    return { ...(result as Record<string, unknown>), threeCapabilities: THREE_CAPABILITIES };
+    return { ...result, threeCapabilities: THREE_CAPABILITIES };
   }
   if (
     (action === "visuals.applyBackground" || action === "visuals.saveBackground") &&
@@ -264,15 +281,22 @@ export async function callVisualConversationTool(
         next: "The preview browser is being installed on this Host (one time, usually 1-3 minutes). Call visuals.preview again in about a minute, or call visuals.render now with your best height estimate.",
       };
     }
-    return await previewInlineVisual(
+    const viewer = await viewerScheme(options.readTheme);
+    const dark = input.appearance ? input.appearance !== "light" : (viewer?.dark ?? true);
+    // The viewer's colors belong to the mode they are looking at; the other mode has its defaults.
+    const theme = viewer?.dark === dark ? viewer.theme : undefined;
+    const preview = await previewInlineVisual(
       visual,
       {
         width: typeof input.width === "number" ? input.width : 728,
-        dark: input.appearance !== "light",
+        dark,
+        ...(theme ? { theme } : {}),
+        scene: input.runtime === "three",
       },
       authorized,
       options.browser.load,
     );
+    return { ...preview, palette: theme ? "viewer" : "app default" };
   }
   if (!options.dataDir) throw new Error("Host visual storage is unavailable.");
   const ref = await storeInlineVisual(options.dataDir, visual);

@@ -110,6 +110,64 @@ it("checks the original relay before opening a conversation tools panel", async 
   }
 });
 
+it("returns this window's visual palette with a background read", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const source = { ...newSession("codex", "/shop"), id: "source" };
+  resetSessionsStore([source]);
+  let deliver!: (event: { payload: unknown }) => void;
+  mocks.label = "main";
+  mocks.listen.mockImplementation(async (_event: string, callback: typeof deliver) => {
+    deliver = callback;
+    return vi.fn();
+  });
+  mocks.invoke.mockReset().mockImplementation(async (method) => {
+    if (method === "control_desktop_authorize_effect") return true;
+  });
+  const deps = {
+    launchQuickSessionRef: { current: vi.fn() },
+    openChatRef: { current: vi.fn() },
+  } as unknown as AppControlRequestDeps;
+  function Harness() {
+    useAppControlRequests(deps);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  document.documentElement.style.setProperty("--ui-chat-pane-canvas", "rgb(0, 0, 0)");
+  // The handler loads this module on first use; a cold load is not what the wait below times.
+  await import("../../../features/settings/public/backgroundControl");
+  try {
+    await act(async () => root.render(createElement(Harness)));
+    deliver({
+      payload: {
+        id: "palette",
+        namespace: "conversation-ui",
+        sessionId: source.id,
+        action: "ui.background.read",
+        input: { target: "project", limit: 1 },
+      },
+    });
+    await vi.waitFor(() =>
+      expect(mocks.invoke).toHaveBeenCalledWith("control_reply", {
+        id: "palette",
+        response: {
+          ok: true,
+          result: expect.objectContaining({
+            visualScheme: {
+              dark: true,
+              theme: expect.objectContaining({ "--background": "rgb(0, 0, 0)" }),
+            },
+          }),
+        },
+      }),
+    );
+  } finally {
+    await act(async () => root.unmount());
+    document.documentElement.style.removeProperty("--ui-chat-pane-canvas");
+    resetSessionsStore([]);
+    vi.unstubAllGlobals();
+  }
+});
+
 it("marks every message, draft and new chat that an agent asks for", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const source = { ...newSession("codex", "/shop"), id: "source" };

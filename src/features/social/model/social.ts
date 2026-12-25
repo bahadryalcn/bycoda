@@ -5,6 +5,7 @@ import type { YouTubeCapability } from "../../../integrations/social/capabilitie
 import type { InstagramPublishOptions } from "../../../integrations/social/adapters/instagram-publish";
 import type { RedditPayload } from "../../../integrations/social/adapters/reddit-rules";
 import type { XPostExtras } from "../../../integrations/social/x-publish";
+import type { BlueskyBlob } from "../../../integrations/social/adapters/bluesky-media";
 import type {
   WhatsAppInteractive,
   WhatsAppTemplateMessage,
@@ -51,6 +52,9 @@ export const SOCIAL_PLATFORMS = [
   "whatsapp",
   "telegram",
   "reddit",
+  "threads",
+  "bluesky",
+  "pinterest",
 ] as const;
 export type SocialPlatform = (typeof SOCIAL_PLATFORMS)[number];
 export const SOCIAL_PLATFORM_NAMES: Record<SocialPlatform, string> = {
@@ -64,6 +68,9 @@ export const SOCIAL_PLATFORM_NAMES: Record<SocialPlatform, string> = {
   whatsapp: "WhatsApp",
   telegram: "Telegram",
   reddit: "Reddit",
+  threads: "Threads",
+  bluesky: "Bluesky",
+  pinterest: "Pinterest",
 };
 export const SOCIAL_API_ACCOUNT_TYPES = {
   x: ["member"],
@@ -76,6 +83,9 @@ export const SOCIAL_API_ACCOUNT_TYPES = {
   whatsapp: ["business"],
   telegram: ["bot", "channel"],
   reddit: ["member"],
+  threads: ["member"],
+  bluesky: ["member"],
+  pinterest: ["member"],
 } as const satisfies Record<SocialPlatform, readonly string[]>;
 export const SOCIAL_BROWSER_ACCOUNT_TYPES = {
   x: ["member"],
@@ -88,6 +98,10 @@ export const SOCIAL_BROWSER_ACCOUNT_TYPES = {
   whatsapp: ["member"],
   telegram: ["member"],
   reddit: ["member"],
+  // Published through their official APIs only; no browser recipe exists.
+  threads: [],
+  bluesky: [],
+  pinterest: [],
 } as const satisfies Record<SocialPlatform, readonly string[]>;
 /** Browser sessions can represent personal accounts independently of bot/business API identities. */
 export const SOCIAL_ACCOUNT_TYPES = {
@@ -99,7 +113,7 @@ export const SOCIAL_ACCOUNT_TYPES = {
   telegram: ["bot", "member", "channel"],
 } as const satisfies Record<SocialPlatform, readonly string[]>;
 export const PROFILE_ONLY_PLATFORMS: readonly SocialPlatform[] = [];
-export const TOKEN_PLATFORMS: readonly SocialPlatform[] = ["whatsapp", "telegram"];
+export const TOKEN_PLATFORMS: readonly SocialPlatform[] = ["whatsapp", "telegram", "bluesky"];
 export type SocialPermission = "read" | "draft" | "publish" | "reply" | "message" | "comment";
 export type BaseSocialOperation =
   | "publish"
@@ -147,6 +161,8 @@ export type SocialAccount = {
   platformId: string;
   /** Telegram channel asset only: immutable credential actor, separate from its channel ID. */
   telegramBotId?: string;
+  /** Bluesky only: the public HTTPS origin of the server that holds the account. */
+  serviceUrl?: string;
   /** Last verified Instagram Login account type; informational, never a fresh capability grant. */
   instagramAccountType?: "BUSINESS" | "MEDIA_CREATOR" | "CREATOR";
   name: string;
@@ -220,6 +236,8 @@ export type CampaignVariant = {
   text: string;
   media: SocialMedia[];
   link?: string;
+  /** Comment the account adds under its own post once the post is published. */
+  firstComment?: string;
   scheduledAt: number;
   factIds: string[];
   youtube?: YouTubeVideoOptions;
@@ -230,7 +248,11 @@ export type CampaignVariant = {
   linkedinFormat?: LinkedInPostFormat;
   reddit?: RedditPayload;
   facebook?: FacebookPublishOptions;
+  pinterest?: PinterestPublishOptions;
 };
+/** Every Pin goes to one board of the account. `boardName` is shown to the owner, never sent. */
+export type PinterestPublishOptions = { boardId: string; boardName?: string; title?: string };
+export type PinterestBoard = { id: string; name: string; secret: boolean };
 /** Explicit Reel destination; omission preserves ordinary Page feed publishing. */
 export type FacebookReelOptions = {
   target: "reel";
@@ -465,6 +487,17 @@ export type SocialJob = {
   occurrenceId?: string;
   draftId?: string;
   ruleId?: string;
+  /**
+   * Set on a comment or repost by the account on its own published post. `payload.postId` is that
+   * post. The source is the authority and is read again before dispatch.
+   */
+  followUp?: {
+    parentJobId: string;
+    action: "comment" | "repost";
+    source:
+      | { kind: "first-comment"; campaignId: string }
+      | { kind: "boost-rule"; ruleId: string; signature: string };
+  };
   kind: "publish" | "reply" | "message" | "comment";
   payload: {
     text: string;
@@ -483,6 +516,7 @@ export type SocialJob = {
     facebook?: FacebookPublishOptions;
     reddit?: RedditPayload;
     x?: XPostExtras;
+    pinterest?: PinterestPublishOptions;
     whatsapp?: { template?: WhatsAppTemplateMessage; interactive?: WhatsAppInteractive };
     /** Meta 24-hour messaging window end (epoch ms), set from the thread when the draft is created. */
     replyUntil?: number;
@@ -494,6 +528,8 @@ export type SocialJob = {
   scheduledAt: number;
   attempts: number;
   dispatchedAt?: number;
+  /** When the current series of attempts began; the retry window counts from here. */
+  firstAttemptAt?: number;
   /** Approval authority for this job; absent when not recorded. */
   approval?: SocialApproval;
   error?: string;
@@ -557,6 +593,30 @@ export type SocialJob = {
       submittedAt?: number;
     };
     tiktokPublishId?: string;
+    /** Threads containers are bound to the exact actor/content and expire after a day. */
+    threadsMedia?: {
+      actorId: string;
+      signature: string;
+      startedAt: number;
+      childIds?: string[];
+      containerId?: string;
+      /** Persisted before the publish call, so a lost response never starts a second post. */
+      submitted?: true;
+    };
+    blueskyPost?: {
+      actorId: string;
+      signature: string;
+      blobs?: BlueskyBlob[];
+      videoJobId?: string;
+      /** Record key saved before the post is created; it proves later whether the post exists. */
+      rkey?: string;
+    };
+    pinterestPin?: {
+      actorId: string;
+      signature: string;
+      mediaId?: string;
+      submitted?: true;
+    };
     /** YouTube session URL is held by the Host credential store. */
     youtubeUploadPending?: true;
     youtubeVideoId?: string;
@@ -601,6 +661,11 @@ export type SocialSnapshot = {
   capabilities: Record<string, Capability[]>;
   /** Global AI stop; absent means not stopped. */
   aiStopped?: boolean;
+  /**
+   * This Host can give an uploaded file a public address when it sends a post, so uploads also
+   * work for platforms that download media themselves (`publicMediaAccount`). Absent means no.
+   */
+  publicMediaUploads?: boolean;
   policies?: SocialPolicies;
   /** Present for bounded workspace reads; the MCP snapshot remains complete. */
   pages?: Partial<Record<SocialCollection, SocialPage>>;
@@ -645,6 +710,8 @@ export type SocialCollectionFilter = {
   /** jobs only, with `scheduledTo`: epoch-ms window [from, to) on `scheduledAt`, ordered by it ascending. */
   scheduledFrom?: number;
   scheduledTo?: number;
+  /** jobs only: the job of the first comment under the post this publish job sent. */
+  firstCommentOf?: string;
 };
 export type SocialWorkspaceFilters = Partial<Record<SocialCollection, SocialCollectionFilter>>;
 export type SocialWorkspaceQuery = {

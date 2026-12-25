@@ -253,6 +253,56 @@ describe("discovery", () => {
   });
 });
 
+describe("McpOAuth refresh in flight", () => {
+  it.each(["succeeds", "is rejected"])(
+    "leaves a newer sign-in alone when the older refresh %s",
+    async (outcome) => {
+      const fake = await fakeServer();
+      const dir = mkdtempSync(join(tmpdir(), "bycoda-mcp-oauth-"));
+      dirs.push(dir);
+      const vault = new Map<string, string>();
+      const gate = Promise.withResolvers<void>();
+      const refreshing = vi.fn();
+      const oauth = new McpOAuth({
+        dataDir: dir,
+        values: {
+          get: async (ref) => vault.get(ref),
+          set: async (ref, value) => void vault.set(ref, value),
+          delete: async (ref) => void vault.delete(ref),
+        },
+        fetch: async (input, init) => {
+          if (!String(init?.body).includes("grant_type=refresh_token")) return fetch(input, init);
+          refreshing();
+          await gate.promise;
+          return outcome === "succeeds"
+            ? Response.json({ access_token: "old-account", token_type: "Bearer", expires_in: 3600 })
+            : Response.json({ error: "invalid_grant" }, { status: 400 });
+        },
+      });
+      closers.push(() => oauth.close());
+      const server = { name: "remote", url: fake.url };
+      const signIn = async () => {
+        const { authorizationUrl } = await oauth.start(server, 45999);
+        const url = new URL(authorizationUrl);
+        fake.setChallenge(url.searchParams.get("code_challenge")!);
+        const state = url.searchParams.get("state")!;
+        return oauth.completeRelay(server, { state, code: "code-1" });
+      };
+      // The first token lasts less than the refresh margin, so the next use refreshes it.
+      fake.options.lifetime = 1;
+      await signIn();
+      const pending = oauth.httpAuth(server);
+      await vi.waitFor(() => expect(refreshing).toHaveBeenCalled());
+      fake.options.lifetime = 3600;
+      expect(await signIn()).toBe("success");
+      gate.resolve();
+      expect(await pending).toEqual({ Authorization: "Bearer access-2" });
+      expect((await oauth.status([server]))[0].state).toBe("signed-in");
+      expect(await oauth.httpAuth(server)).toEqual({ Authorization: "Bearer access-2" });
+    },
+  );
+});
+
 describe("McpOAuth sign-in", () => {
   it("registers a client, validates state, uses PKCE and the resource, and stores no secret in plain files", async () => {
     const fake = await fakeServer();

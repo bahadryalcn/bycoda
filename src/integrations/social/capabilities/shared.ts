@@ -109,4 +109,7 @@ export const SOCIAL_DOCUMENTS = {
   whatsapp: "https://developers.facebook.com/documentation/business-messaging/whatsapp/overview",
   telegram: "https://core.telegram.org/bots/api",
   reddit: "https://www.reddit.com/dev/api/",
+  threads: "https://developers.facebook.com/docs/threads",
+  bluesky: "https://bsky.network/docs/about-bluesky-content/posts",
+  pinterest: "https://developers.pinterest.com/docs/api/v5/",
 };

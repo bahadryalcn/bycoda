@@ -10,7 +10,7 @@ import { crewMemberOf, delegationParentOf } from "../model/delegatedAgents";
 import { modelNameBesideIcon } from "../model/modelDisplayName";
 import { delegationResultFor } from "../model/delegationNotice";
 import { delegatedChildIdOf } from "../model/delegatedBlockId";
-import { sessionNeedsInput, type Block } from "../model/session";
+import { HARNESS_TITLE, sessionNeedsInput, type Block } from "../model/session";
 import { subagentStepStrip } from "../model/subagentStepStrip";
 import { useSession, useSessionsSelector } from "../model/sessionsStore";
 import { useSubagentModelName } from "../model/reactiveReads";
@@ -26,7 +26,7 @@ import { SubagentRetryButton } from "./SubagentRetryButton";
 import { AdvisorBadge, SubagentRowContent } from "./SubagentRowContent";
 import { AdvisorLine } from "./AdvisorRow";
 import { subagentRunDescription, SubagentRunStatus } from "./SubagentRunStatus";
-import { runLabelWith } from "./SubagentAnatomy";
+import { providerAccountLabel, runLabelWith, useRunProvider } from "./SubagentAnatomy";
 import { requestViewSubagent } from "./subagentFocus";
 import { TranscriptVirtualRows } from "./TranscriptVirtualRows";
 import { useSubagentRunIdentity, type SubagentRunSession } from "./useSubagentRunIdentity";
@@ -375,15 +375,29 @@ function SubagentPanel({
 
   const needsInput = !!delegated?.needsInput || needsApproval(block);
   const strip = subagentStepStrip(steps, active && !needsInput);
-  const description = subagentRunDescription(
-    needsInput && active ? t("Needs input") : runLabelWith(block, live, t),
-    strip,
-    state === "rejected",
-    t,
-  );
   const { account, effort } = useSubagentRunIdentity(delegated?.session, block.agentRun?.model);
   const round = block.agentRun?.round;
   const session = delegated?.session;
+  const harness = session?.runningModelTarget?.harness ?? session?.harness;
+  const provider = useRunProvider(harness, block.agentRun?.model);
+  const identity = providerAccountLabel(provider, account, t);
+  const description = [
+    subagentRunDescription(
+      needsInput && active ? t("Needs input") : runLabelWith(block, live, t),
+      strip,
+      state === "rejected",
+      t,
+    ),
+    identity,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  // The logo stands for the provider and account; only a run without a model spells it out.
+  const details = [
+    round && round > 1 ? t("Round {p0}", { p0: round }) : undefined,
+    model ? modelNameBesideIcon(model) : provider && HARNESS_TITLE[provider],
+    effort,
+  ];
   // An advisor runs as a child session like a subagent; the mark tells the two apart.
   const badge =
     session?.modelSettings &&
@@ -393,7 +407,7 @@ function SubagentPanel({
   const openLabel = t("Open {p0} in its own panel", { p0: name });
   const rowContent = () => (
     <SubagentRowContent
-      harness={session?.runningModelTarget?.harness ?? session?.harness}
+      harness={harness}
       model={block.agentRun?.model}
       account={account}
       name={name}
@@ -402,12 +416,7 @@ function SubagentPanel({
       handle={delegated?.handle}
       badge={badge}
       subtitle={subtitle}
-      details={[
-        round && round > 1 ? t("Round {p0}", { p0: round }) : undefined,
-        model && modelNameBesideIcon(model),
-        account?.accountLabel,
-        effort,
-      ]}
+      details={details}
       status={
         <SubagentRunStatus
           status={blockLifecycle(block, live)}
@@ -458,15 +467,12 @@ function SubagentPanel({
         active={active}
         failed={state === "rejected"}
         lifecycle={blockLifecycle(block, live)}
-        harness={session?.runningModelTarget?.harness ?? session?.harness}
+        harness={harness}
         model={block.agentRun?.model}
+        account={account}
+        identity={identity}
         badge={badge}
-        details={[
-          round && round > 1 ? t("Round {p0}", { p0: round }) : undefined,
-          model && modelNameBesideIcon(model),
-          account?.accountLabel,
-          effort,
-        ]}
+        details={details}
         status={
           <SubagentRunStatus
             status={blockLifecycle(block, live)}

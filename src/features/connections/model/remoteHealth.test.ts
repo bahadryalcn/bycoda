@@ -238,7 +238,7 @@ it("keeps a refused host identity actionable and blocks sends until verified rec
     label: `Not connected. ${refusal}`,
   });
   expect(blocksSending(state.status)).toBe(true);
-  expect(shouldAutoRetry(state.status, undefined, Date.now())).toBe(false);
+  expect(shouldAutoRetry(state.status)).toBe(false);
   recordRemoteConnection("env");
   recordRemoteConnection("env", down);
   expect(readRemoteConnection("env")).toBe(state);
@@ -427,7 +427,7 @@ it("marks a machine that only times out unreachable after a run of timeouts", ()
   const state = readRemoteConnection("env");
   expect(state.status).toBe("unreachable");
   expect(state.error).toBe("The machine did not answer. It may be off, asleep or offline.");
-  expect(shouldAutoRetry(state.status, undefined, Date.now())).toBe(true);
+  expect(shouldAutoRetry(state.status)).toBe(true);
   // More timeouts keep the same state.
   timeOutSequentially();
   timeOutSequentially();

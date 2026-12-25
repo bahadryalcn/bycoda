@@ -161,7 +161,7 @@ const initial: Session = {
       }
     : {}),
   ...(ownerStopped && !params.has("no-provider") ? { providerSessionId: sessionId } : {}),
-  branch: params.has("workspaceChips") ? "main" : undefined,
+  branch: params.has("workspaceChips") && !params.has("branch-loading") ? "main" : undefined,
   ...(workspaceStatus ? { worktreeCwd: "/fixture" } : {}),
   ...(params.has("goal")
     ? {
@@ -397,6 +397,7 @@ function Fixture() {
     sendRefusedReason: params.has("send-refused")
       ? "The latest messages have not loaded from the machine yet."
       : undefined,
+    sendWaiting: params.has("send-waiting"),
     sendingLabel,
     onPaneDragStart: params.has("pane-grab")
       ? () => {
@@ -548,6 +549,7 @@ Object.assign(window, {
           ];
         if (command === "list_claude_commands") return [];
       }
+      if (command === "git_branches" && params.has("branch-loading")) return new Promise(() => {});
       if (command === "git_branches" && params.has("workspaceChips"))
         return {
           current: "main",

@@ -42,6 +42,7 @@ import {
   MAX_HTTP_CACHE_ENTRIES,
   McpConnectionError,
   McpHttpClient,
+  mcpDelivery,
   McpTransientError,
   type ProjectCredential,
   type Rpc,
@@ -59,6 +60,7 @@ import {
 
 export const MAX_LIST_SERVERS = 100;
 const WARM_RETRY_MS = 10 * 60_000;
+const HTTP_LIST_MAX_AGE_MS = WARM_RETRY_MS;
 export const MAX_DESCRIBE_TOOLS = 60;
 export const MAX_INSTRUCTIONS = 2_000;
 export const MAX_SCHEMA_BYTES = 16 * 1024;
@@ -370,7 +372,10 @@ function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
 /** On-demand listing, description and calls of hub-inventory MCP servers for conversation tools. */
 export class HubExternalMcpTools implements ExternalMcpTools {
   private readonly receipts = new Map<string, CallReceipt>();
-  private readonly httpPeeks = new Map<string, HubPeek>();
+  private readonly httpPeeks = new Map<
+    string,
+    { peek: HubPeek; at: number; name: string; url?: string }
+  >();
   private readonly indexing = new Map<string, Promise<HubPeek>>();
   /** When an http connection without earlier use was last listed ahead of a query. */
   private readonly warmed = new Map<string, number>();
@@ -386,6 +391,11 @@ export class HubExternalMcpTools implements ExternalMcpTools {
     )
       throw new RangeError("MCP receipt capacity must be a positive integer.");
     this.http = new McpHttpClient(options);
+    // The old list still classifies calls until the next read replaces it.
+    this.http.onToolsChanged((def) => {
+      for (const entry of this.httpPeeks.values())
+        if (entry.name === def.name && entry.url === def.url) entry.at = -Infinity;
+    });
     const { dataDir } = options.hub;
     this.outputs = new ObservedOutputs(
       dataDir ? join(dataDir, "mcp-hub", "observed-outputs.json") : undefined,
@@ -837,7 +847,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
     input: { server: string; tool?: string; query?: string },
   ): Promise<ServerDescription | ToolDescription> {
     const { def, cwd } = await this.find(ctx, input.server);
-    const rawPeek = await this.snapshot(ctx, def, cwd);
+    const rawPeek = await this.snapshot(ctx, def, cwd, input.tool);
     const rawTools = asTools(rawPeek.tools);
     const peek = (await this.options.hub.redactDiscovery?.(cwd, rawPeek)) ?? rawPeek;
     const tools = asTools(peek.tools);
@@ -1063,7 +1073,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
 
   async classify(ctx: ExternalMcpContext, server: string, tool: string): Promise<"read" | "write"> {
     const { def, cwd } = await this.find(ctx, server);
-    const peek = await this.snapshot(ctx, def, cwd);
+    const peek = await this.snapshot(ctx, def, cwd, tool);
     return this.access(
       ctx,
       def,
@@ -1073,7 +1083,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
 
   async appTool(ctx: ExternalMcpContext, server: string, tool: string) {
     const { def, cwd } = await this.find(ctx, server);
-    const peek = await this.snapshot(ctx, def, cwd);
+    const peek = await this.snapshot(ctx, def, cwd, tool);
     return asTools(peek.tools).find((item) => item.name === tool);
   }
 
@@ -1171,6 +1181,9 @@ export class HubExternalMcpTools implements ExternalMcpTools {
     const known = this.receipts.get(key);
     if (known) return await reuse(known);
     if (input.cachedOnly) throw new Error("MCP read expired or missing. Request a fresh read.");
+    // A tool the cached list does not hold may be new: read the list once before classifying.
+    if (def.kind === "http" && (await this.cached(def, cwd, await this.credentialFor(def, cwd))))
+      await this.snapshot(ctx, def, cwd, input.tool);
     const trustedRead = await this.isTrustedRead(ctx, def, cwd, input.tool, input.forPlan);
     if (input.signal?.aborted) throw cancelledError(input.signal);
     const raced = this.receipts.get(key);
@@ -1195,7 +1208,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
     const ledgerKey = ctx.unkeyedScope
       ? JSON.stringify([baseSession(ctx.sessionId), ctx.unkeyedScope, durableCall])
       : key;
-    if (trustedRead) this.options.ledger?.checkRead(ledgerKey);
+    if (trustedRead) this.options.ledger?.checkRead(ledgerKey, !!ctx.unkeyedScope);
     const reservation: CallReservation | undefined = trustedRead
       ? undefined
       : this.options.ledger?.reserve(ledgerKey, durableCall, !!ctx.unkeyedScope);
@@ -1225,7 +1238,9 @@ export class HubExternalMcpTools implements ExternalMcpTools {
       abort.signal,
       input.forPlan === true && trustedRead,
       () => {
-        // Durable before the request leaves; a failure here stops the send.
+        // Durable before the request leaves; a failure here stops the send. A request resent
+        // after the server refused its expired session is already recorded.
+        if (receipt.dispatched) return;
         reservation?.markDispatched();
         receipt.dispatched = true;
       },
@@ -1249,9 +1264,11 @@ export class HubExternalMcpTools implements ExternalMcpTools {
       },
       (error: unknown) => {
         receipt.settled = true;
-        if (receipt.dispatched) reservation?.abandon();
-        else reservation?.release();
-        if ((receipt.resumable || !receipt.dispatched) && this.receipts.get(key) === receipt) {
+        const delivery = receipt.dispatched ? mcpDelivery(error) : "not-run";
+        if (delivery === "replied") reservation?.settle("error");
+        else if (delivery === "not-run") reservation?.release();
+        else reservation?.abandon();
+        if ((receipt.resumable || delivery === "not-run") && this.receipts.get(key) === receipt) {
           this.receipts.delete(key);
         }
         if (error instanceof MissingStdioReply) {
@@ -1450,8 +1467,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
       });
       try {
         signal?.throwIfAborted();
-        onDispatch?.();
-        return { reply: await rpc("tools/call", params), credential };
+        return { reply: await rpc("tools/call", params, onDispatch), credential };
       } finally {
         await rpc.close?.();
       }
@@ -1549,9 +1565,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
    * It waits at most `waitMs`; a slower server is ready for the next client.
    */
   async prepareUsed(ctx: ExternalMcpContext, readOnly: boolean, waitMs: number, unused = false) {
-    const { defs, cwd } = await this.visible(ctx);
-    await this.outputs.ready();
-    const pending = defs.map(async (def) => {
+    const prepare = async (def: InventoryDefinition, cwd: string | undefined) => {
       // A stdio listing is saved on disk. Only http listings are lost with the process.
       if (def.kind !== "http" || ctx.wiredServerNames?.includes(def.name)) return;
       if (readOnly && !trustsToolAnnotations(def.sources)) return;
@@ -1559,7 +1573,9 @@ export class HubExternalMcpTools implements ExternalMcpTools {
       const key = this.outputKey(def, cwd, credential);
       const used = this.outputs.has(key);
       if (!used && !unused) return;
-      if (this.http.signInRequired(def, cwd) || (await this.cached(def, cwd, credential))) return;
+      if (this.http.signInRequired(def, cwd)) return;
+      const listed = await this.cached(def, cwd, credential);
+      if (listed && !this.outdated(this.http.cacheKey(def, cwd, credential))) return;
       if (!((await this.options.hub.hubConnects?.(def, cwd)) ?? false)) return;
       if (!used) {
         const tried = this.warmed.get(key);
@@ -1568,10 +1584,17 @@ export class HubExternalMcpTools implements ExternalMcpTools {
         this.warmed.set(key, monotonicNow());
       }
       await this.snapshot(ctx, def, cwd);
-    });
+    };
+    // Reading the inventory is part of the wait: it scans files and can be the slowest step.
+    const pending = (async () => {
+      const { defs, cwd } = await this.visible(ctx);
+      await this.outputs.ready();
+      await Promise.allSettled(defs.map((def) => prepare(def, cwd)));
+    })();
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([
-      Promise.allSettled(pending),
+      // The listing that follows reads the same inventory and reports its failure.
+      pending.catch(() => undefined),
       new Promise<void>((resolve) => {
         timer = setTimeout(resolve, waitMs);
       }),
@@ -1592,32 +1615,54 @@ export class HubExternalMcpTools implements ExternalMcpTools {
     return this.http.signInRequired(def, cwd) ? "oauth-required" : "none";
   }
 
+  private async credentialFor(def: InventoryDefinition, cwd: string | undefined) {
+    return def.kind === "http"
+      ? await this.options.hub.projectCredentialsFor?.(cwd, def)
+      : undefined;
+  }
+
   private async cached(
     def: InventoryDefinition,
     cwd: string | undefined,
     credential?: ProjectCredential,
   ) {
     return def.kind === "http"
-      ? this.httpPeeks.get(this.http.cacheKey(def, cwd, credential))
+      ? this.httpPeeks.get(this.http.cacheKey(def, cwd, credential))?.peek
       : await this.options.hub.peek(def.name, cwd);
   }
 
-  /** Cached listing, or one real start (with a deadline) when nothing is cached yet. */
+  /** An http list is read again once it is old or the server says it changed. */
+  private outdated(key: string): boolean {
+    const entry = this.httpPeeks.get(key);
+    return !!entry && elapsedSince(entry.at) >= HTTP_LIST_MAX_AGE_MS;
+  }
+
+  /**
+   * Cached listing, or one real start (with a deadline) when nothing is cached yet. An http
+   * listing that is outdated, or lacks the `tool` the caller names, is read once more.
+   */
   private async snapshot(
     ctx: ExternalMcpContext,
     def: InventoryDefinition,
     cwd: string | undefined,
+    tool?: string,
   ): Promise<HubPeek> {
     const credential =
       def.kind === "http" ? await this.options.hub.projectCredentialsFor?.(cwd, def) : undefined;
     const key = this.http.cacheKey(def, cwd, credential);
-    const pending = this.indexing.get(key);
+    const missing = (peek: HubPeek | undefined) =>
+      def.kind === "http" &&
+      tool !== undefined &&
+      !!peek &&
+      !peek.tools.some((item) => isRecord(item) && item.name === tool);
+    let pending = this.indexing.get(key);
     if (pending) return await pending;
-    const loading = this.loadSnapshot(ctx, def, cwd, credential, key).finally(() =>
+    const reread = missing(this.httpPeeks.get(key)?.peek) || this.outdated(key);
+    pending = this.loadSnapshot(ctx, def, cwd, credential, key, reread).finally(() =>
       this.indexing.delete(key),
     );
-    this.indexing.set(key, loading);
-    return await loading;
+    this.indexing.set(key, pending);
+    return await pending;
   }
 
   private async loadSnapshot(
@@ -1626,9 +1671,28 @@ export class HubExternalMcpTools implements ExternalMcpTools {
     cwd: string | undefined,
     credential: ProjectCredential | undefined,
     key: string,
+    reread: boolean,
   ): Promise<HubPeek> {
     const known = await this.cached(def, cwd, credential);
-    if (known) return known;
+    if (known && !reread) return known;
+    try {
+      return await this.readList(ctx, def, cwd, credential, key);
+    } catch (error) {
+      if (!known) throw error;
+      // A server that cannot answer now keeps its last list until it is old again.
+      const entry = this.httpPeeks.get(key);
+      if (entry) entry.at = monotonicNow();
+      return known;
+    }
+  }
+
+  private async readList(
+    ctx: ExternalMcpContext,
+    def: InventoryDefinition,
+    cwd: string | undefined,
+    credential: ProjectCredential | undefined,
+    key: string,
+  ): Promise<HubPeek> {
     const rpc =
       def.kind === "http"
         ? await this.http.rpc(def, cwd, DISCOVERY_DEADLINE_MS, credential)
@@ -1670,11 +1734,16 @@ export class HubExternalMcpTools implements ExternalMcpTools {
       };
       const redacted = (await this.options.hub.redactDiscovery?.(cwd, peek)) ?? peek;
       if (def.kind === "http") {
-        this.httpPeeks.set(key, redacted);
+        this.httpPeeks.set(key, {
+          peek: redacted,
+          at: monotonicNow(),
+          name: def.name,
+          url: def.url,
+        });
         if (this.httpPeeks.size > MAX_HTTP_CACHE_ENTRIES)
           this.httpPeeks.delete(this.httpPeeks.keys().next().value!);
       }
-      return this.httpPeeks.get(key) ?? redacted;
+      return redacted;
     } finally {
       await rpc.close?.();
     }

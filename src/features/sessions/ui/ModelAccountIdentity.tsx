@@ -16,7 +16,7 @@ export function ModelAccountNumber({
   className,
 }: {
   account?: ModelAccountIdentity;
-  /** Compact corner overlay for icons so the number sits beside the logo instead of covering it. */
+  /** Small enough to stand beside or on the corner of a provider logo; see ProviderMark. */
   compact?: boolean;
   className?: string;
 }) {
@@ -29,7 +29,7 @@ export function ModelAccountNumber({
       identityColor={account.accountColor}
       className={
         compact
-          ? `min-h-0 h-3.5 min-w-3.5 justify-center px-0.5 scale-90 origin-top-right ${className ?? ""}`.trim()
+          ? `min-h-0 h-3.5 min-w-3.5 justify-center px-0.5 scale-90 ${className ?? ""}`.trim()
           : className
       }
       data-model-account-number

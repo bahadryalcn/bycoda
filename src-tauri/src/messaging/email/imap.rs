@@ -1,4 +1,5 @@
-//! Minimal read-only IMAP4rev1 client: sign-in, EXAMINE and FETCH with literal parsing.
+//! Minimal IMAP4rev1 client: sign-in, EXAMINE and FETCH with literal parsing. Reads never change
+//! the mailbox; `select`, `mark_seen` and `move_to` serve explicit owner actions only.
 use super::config::{sasl_plain, xoauth2, Credential, EmailConfig, Security};
 use super::net::Conn;
 use std::time::Instant;
@@ -478,9 +479,24 @@ impl Imap {
 
     /// Opens INBOX read-only. Returns its message count and its UIDVALIDITY, if sent.
     pub(super) fn examine_inbox(&mut self) -> Result<(u32, Option<u32>), String> {
+        let (exists, uid_validity, _) = self.open("EXAMINE INBOX")?;
+        Ok((exists, uid_validity))
+    }
+
+    /// Opens a mailbox for an owner's change. Returns its UIDVALIDITY.
+    pub(super) fn select(&mut self, mailbox: &str) -> Result<Option<u32>, String> {
+        let name = quote(mailbox).ok_or("This mailbox name is not supported.")?;
+        let (_, uid_validity, status) = self.open(&format!("SELECT {name}"))?;
+        if status.to_ascii_uppercase().starts_with("[READ-ONLY]") {
+            return Err("The mail server does not allow changes to this mailbox.".into());
+        }
+        Ok(uid_validity)
+    }
+
+    fn open(&mut self, command: &str) -> Result<(u32, Option<u32>, String), String> {
         let mut exists = 0;
         let mut uid_validity = None;
-        let reply = self.command("EXAMINE INBOX", &mut |items| {
+        let reply = self.command(command, &mut |items| {
             let code = items.get(2).and_then(Item::atom).unwrap_or_default();
             if let Some(("[UIDVALIDITY", value)) = code.split_once(' ') {
                 uid_validity = value.trim_end_matches(']').parse().ok();
@@ -504,7 +520,80 @@ impl Imap {
                 server_text(&reply.text)
             ));
         }
-        Ok((exists, uid_validity))
+        Ok((exists, uid_validity, reply.text))
+    }
+
+    /// Where archived mail goes: the special-use `\Archive` mailbox, or Gmail's All Mail, where
+    /// a move out of INBOX only removes the Inbox label. Never guessed from a folder name.
+    pub(super) fn archive_mailbox(&mut self) -> Result<Option<String>, String> {
+        let wanted = if self.has_capability("X-GM-EXT-1") {
+            "\\All"
+        } else {
+            "\\Archive"
+        };
+        let command = if self.has_capability("SPECIAL-USE") && self.has_capability("LIST-EXTENDED")
+        {
+            "LIST \"\" \"*\" RETURN (SPECIAL-USE)"
+        } else {
+            "LIST \"\" \"*\""
+        };
+        let mut found = None;
+        let reply = self.command(command, &mut |items| {
+            if let Some(name) = parse_list_mailbox(items, wanted) {
+                found.get_or_insert(name);
+            }
+            Ok(())
+        })?;
+        if !reply.ok {
+            return Err(format!(
+                "Could not list the mailboxes: {}",
+                server_text(&reply.text)
+            ));
+        }
+        Ok(found)
+    }
+
+    /// Sets `\Seen` on messages of the selected mailbox.
+    pub(super) fn mark_seen(&mut self, uids: &str) -> Result<(), String> {
+        let reply = self.command(
+            &format!("UID STORE {uids} +FLAGS (\\Seen)"),
+            &mut |_| Ok(()),
+        )?;
+        if !reply.ok {
+            return Err(format!(
+                "Could not mark messages as read: {}",
+                server_text(&reply.text)
+            ));
+        }
+        Ok(())
+    }
+
+    /// Moves messages out of the selected mailbox. Returns where they went, when the server says.
+    pub(super) fn move_to(&mut self, uids: &str, mailbox: &str) -> Result<Option<Moved>, String> {
+        let name = quote(mailbox).ok_or("This mailbox name is not supported.")?;
+        let mut moved: Vec<Moved> = Vec::new();
+        let reply = self.command(&format!("UID MOVE {uids} {name}"), &mut |items| {
+            moved.extend(items.get(2).and_then(Item::atom).and_then(parse_copyuid));
+            Ok(())
+        })?;
+        if !reply.ok {
+            return Err(format!(
+                "Could not move messages: {}",
+                server_text(&reply.text)
+            ));
+        }
+        moved.extend(parse_copyuid(&reply.text));
+        // A server may split one move; every part names the same destination mailbox.
+        let Some(uid_validity) = moved.first().map(|part| part.uid_validity) else {
+            return Ok(None);
+        };
+        if moved.iter().any(|part| part.uid_validity != uid_validity) {
+            return Ok(None);
+        }
+        Ok(Some(Moved {
+            uid_validity,
+            uids: moved.into_iter().flat_map(|part| part.uids).collect(),
+        }))
     }
 
     /// Runs FETCH (or UID FETCH) and collects message data. Never changes flags.
@@ -579,6 +668,69 @@ impl Imap {
     }
 }
 
+/// Messages after a move, named in their destination mailbox.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Moved {
+    pub uid_validity: u32,
+    pub uids: Vec<u32>,
+}
+
+/// The mailbox of a `* LIST (attributes) delimiter name` response that has `attribute`.
+fn parse_list_mailbox(items: &[Item], attribute: &str) -> Option<String> {
+    if !items.get(1)?.atom()?.eq_ignore_ascii_case("LIST") {
+        return None;
+    }
+    let Some(Item::List(attributes)) = items.get(2) else {
+        return None;
+    };
+    let has = |wanted: &str| {
+        attributes
+            .iter()
+            .filter_map(Item::atom)
+            .any(|value| value.eq_ignore_ascii_case(wanted))
+    };
+    if !has(attribute) || has("\\Noselect") || has("\\NonExistent") {
+        return None;
+    }
+    let name = match items.get(4)? {
+        Item::Atom(name) => name.clone(),
+        Item::Bytes(name) => String::from_utf8(name.clone()).ok()?,
+        _ => return None,
+    };
+    quote(&name).map(|_| name)
+}
+
+/// `[COPYUID uidvalidity source-uids destination-uids]` (RFC 4315).
+fn parse_copyuid(code: &str) -> Option<Moved> {
+    let (code, _) = code.strip_prefix('[')?.split_once(']')?;
+    let mut parts = code.split_ascii_whitespace();
+    if !parts.next()?.eq_ignore_ascii_case("COPYUID") {
+        return None;
+    }
+    let uid_validity = parts.next()?.parse().ok().filter(|value| *value != 0)?;
+    let sources = expand_uids(parts.next()?)?;
+    let uids = expand_uids(parts.next()?)?;
+    (sources.len() == uids.len()).then_some(Moved { uid_validity, uids })
+}
+
+/// Expands `4,7:9`, bounded by the most messages one owner action can touch.
+fn expand_uids(set: &str) -> Option<Vec<u32>> {
+    let mut uids = Vec::new();
+    for part in set.split(',') {
+        let (first, last) = part.split_once(':').unwrap_or((part, part));
+        let (first, last): (u32, u32) = (first.parse().ok()?, last.parse().ok()?);
+        let (first, last) = (first.min(last), first.max(last));
+        if first == 0 || (last - first) as usize >= super::SCAN_MAX as usize {
+            return None;
+        }
+        uids.extend(first..=last);
+        if uids.len() > super::SCAN_MAX as usize {
+            return None;
+        }
+    }
+    Some(uids)
+}
+
 fn is_fetch(response: &[u8]) -> bool {
     let head = String::from_utf8_lossy(&response[..response.len().min(40)]).to_ascii_uppercase();
     head.contains(" FETCH ")
@@ -607,4 +759,4 @@ pub(super) fn quote(value: &str) -> Option<String> {
 
 #[cfg(test)]
 #[path = "imap_tests.rs"]
-mod tests;
+pub(super) mod tests;

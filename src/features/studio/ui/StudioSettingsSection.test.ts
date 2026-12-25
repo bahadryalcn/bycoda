@@ -283,6 +283,34 @@ describe("StudioSettingsSection", () => {
     expect(container.textContent).toContain("Cancelled");
   });
 
+  it("adds finished pictures and videos to the Social library, and can retry a failed copy", async () => {
+    mock.listStudioJobs.mockResolvedValue([
+      makeJob({ id: "video", status: "completed", outputPaths: ["out/clip.mp4"] }),
+      makeJob({ id: "speech", status: "completed", outputPaths: ["out/voice.wav"] }),
+      makeJob({ id: "running", outputPaths: ["out/half.mp4"] }),
+    ]);
+    const add = vi.fn(async (_jobId: string) => {});
+    add.mockRejectedValueOnce(new Error("clip.mp4 is no longer in the project folder."));
+    const addButtons = () =>
+      [...container.querySelectorAll<HTMLButtonElement>("button")].filter(
+        (node) => node.textContent?.trim() === "Add to Social library",
+      );
+    await act(async () => root.render(createElement(StudioSettingsSection)));
+    expect(addButtons()).toHaveLength(0);
+
+    await act(async () =>
+      root.render(createElement(StudioSettingsSection, { onAddToLibrary: add })),
+    );
+    expect(addButtons()).toHaveLength(1);
+    await act(async () => addButtons()[0].click());
+    expect(container.textContent).toContain("Could not add this to the Social library.");
+
+    await act(async () => addButtons()[0].click());
+    expect(add.mock.calls).toEqual([["video"], ["video"]]);
+    expect(container.textContent).toContain("Added to the Social library.");
+    expect(addButtons()).toHaveLength(0);
+  });
+
   it("renders the anchor group cleanly when Host lacks studio.v1 or outside Tauri", async () => {
     mock.studioSupported.mockResolvedValue(false);
     await act(async () => root.render(createElement(StudioSettingsSection)));

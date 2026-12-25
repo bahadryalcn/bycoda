@@ -12,6 +12,12 @@ import type {
   SocialRule,
   SocialThread,
 } from "../../../src/features/social/model/social";
+import type {
+  CalendarWindowInput,
+  CalendarWindowResult,
+  CampaignRescheduleInput,
+  CampaignRescheduleResult,
+} from "../../../src/features/social/model/publishingKit";
 import type { HostProject } from "../../../src/features/connections/model/protocol";
 import type { SocialAdapter, SocialInbound } from "../../../src/integrations/social/adapter";
 import type { AutonomyDecision } from "../autonomy/autonomy-gate";
@@ -28,6 +34,15 @@ export type AutonomousRequest = {
 };
 
 export type SocialIngestOptions = { draftOnly?: true };
+
+/** An action by the publishing account on its own published post, sent through the job queue. */
+export type OwnPostFollowUp = {
+  /** The published job the follow-up belongs to. */
+  parentJobId: string;
+  action: { kind: "comment"; text: string } | { kind: "repost" };
+  /** The authority, re-read before dispatch: the approved post, or an enabled rule. */
+  source: { kind: "first-comment" } | { kind: "boost-rule"; ruleId: string };
+};
 
 /**
  * Narrow Host surface for Social action modules. SocialService implements it with the
@@ -100,6 +115,25 @@ export interface SocialServiceApi {
     options?: SocialIngestOptions,
   ): Promise<number>;
   writeJob(job: SocialJob): Promise<SocialJob>;
+  /**
+   * Posts that became public from `since` until now, newest first, without a principal. A post the
+   * platform itself holds until later is not listed yet.
+   */
+  publishedJobs(input: { since: number; accountId?: string; limit: number }): Promise<SocialJob[]>;
+  /**
+   * Times from `from` to `to` at which one account still has a post to publish, including posts
+   * waiting for approval. Carries no principal: only times leave, whatever project queued them.
+   */
+  pendingPostTimes(input: { accountId: string; from: number; to: number }): Promise<number[]>;
+  /** Queues at most one follow-up per parent job and source; a repeat returns the first job. */
+  enqueueOwnPostFollowUp(input: OwnPostFollowUp): Promise<SocialJob>;
+  /** Owner only. Moves the still-queued targets of a post; approved content stays approved. */
+  rescheduleCampaign(
+    p: SocialPrincipal,
+    input: CampaignRescheduleInput,
+  ): Promise<CampaignRescheduleResult>;
+  /** Posts without a job in a time window, limited to what the principal may read. */
+  calendarWindow(p: SocialPrincipal, input: CalendarWindowInput): Promise<CalendarWindowResult>;
   audit(
     principal: SocialPrincipal,
     action: string,

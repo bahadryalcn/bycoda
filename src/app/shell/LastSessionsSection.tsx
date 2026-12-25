@@ -421,7 +421,9 @@ function SessionRow({
             strokeWidth={1.5}
           />
         ) : null}
-        <HarnessIcon harness={row.harness} className="icon-xs shrink-0 @max-[200px]/rail:hidden" />
+        <span className="inline-flex shrink-0 @max-[200px]/rail:hidden">
+          <HarnessIcon harness={row.harness} />
+        </span>
         {status === "interrupted" ? (
           <CircleAlert
             role="img"

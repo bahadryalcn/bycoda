@@ -55,7 +55,14 @@ export function InboxScreen(props: SocialScreenProps) {
   return <HostInboxScreen key={socialQueryScope(props.client).join(":")} {...props} />;
 }
 
-function HostInboxScreen({ client, projectId, active, target, onNavigate }: SocialScreenProps) {
+function HostInboxScreen({
+  client,
+  projectId,
+  projects,
+  active,
+  target,
+  onNavigate,
+}: SocialScreenProps) {
   useLocale();
   const api = inboxApi(client);
   const invalidate = useInboxInvalidate(client);
@@ -183,6 +190,7 @@ function HostInboxScreen({ client, projectId, active, target, onNavigate }: Soci
           accounts={accounts}
           capabilities={snapshot.data?.capabilities}
           projectId={projectId}
+          projects={projects}
           onBack={() => setView("inbox")}
           onNavigate={onNavigate}
         />

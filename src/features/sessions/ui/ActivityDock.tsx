@@ -51,7 +51,7 @@ import { executionUserIndex } from "../model/executionTurn";
 import { useTurnClockInTranscript, useTurnClockOrigin } from "../model/turnActivity";
 import { AgentStatusDot } from "./AgentStatusDot";
 import { DockAgentCard } from "./DockAgentCard";
-import { lifecycleLabel } from "./SubagentAnatomy";
+import { lifecycleLabel, providerAccountLabel } from "./SubagentAnatomy";
 import { useElapsedFrom } from "./useElapsedFrom";
 import { STOP_ALL, useStopRequests } from "./useStopRequests";
 import { PacingUncle } from "./PacingUncle";
@@ -853,7 +853,7 @@ function DockAgentRow({
   const summary = [
     name,
     advisor ? t("Advisor") : agent.model,
-    accountLabel,
+    card ? providerAccountLabel(provider, { accountLabel }, t) : accountLabel,
     card ? agent.detail : commandDetail,
     statusWord,
   ]
@@ -895,7 +895,11 @@ function DockAgentRow({
           <DockAgentCard agent={agent} provider={provider} advisorModel={advisorModel} />
         ) : (
           <>
-            <span className="flex w-6 shrink-0" aria-hidden="true" data-dock-agent-lead>
+            <span
+              className="flex w-6 shrink-0 justify-center"
+              aria-hidden="true"
+              data-dock-agent-lead
+            >
               <Terminal className="icon-md" tone="secondary" />
             </span>
             <Text

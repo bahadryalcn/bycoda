@@ -7,6 +7,7 @@ import { Portal } from "../../../shared/ui/Portal";
 import { RefreshCw } from "../../../shared/ui/icons";
 import type { TranscriptSelection } from "../../sessions";
 import { readHtmlPreviewSelection, withHtmlSelectionBridge } from "../model/htmlPreviewSelection";
+import { readHtmlPreviewHeight, withHtmlHeightReport } from "../model/htmlPreviewHeight";
 import {
   readHtmlPreviewScrollbarTheme,
   withHtmlPreviewScrollbar,
@@ -41,6 +42,7 @@ export function HtmlPreview({
   openActions = true,
   onMcpAppMessage,
   onPickChoice,
+  onContentHeight,
 }: {
   path: string;
   source: string;
@@ -59,6 +61,8 @@ export function HtmlPreview({
   onMcpAppMessage?: (payload: unknown, port: McpAppFramePort) => void;
   /** Safe one-way choice drop into the chat composer when an inline visual posts `bycoda:pick`. */
   onPickChoice?: (text: string) => void;
+  /** Receives the height the page needs, now and whenever it changes. Not sent for MCP apps. */
+  onContentHeight?: (height: number) => void;
 }) {
   useLocale();
   const [state, setState] = useState<{ url?: string; error?: string }>({});
@@ -68,6 +72,7 @@ export function HtmlPreview({
   const mcpApp = path.startsWith("mcp-app://");
   const receiveMcpAppMessage = useStableCallback(onMcpAppMessage);
   const receivePickChoice = useStableCallback(onPickChoice);
+  const receiveContentHeight = useStableCallback(onContentHeight);
   const [selection, setSelection] = useState<TranscriptSelection | null>(null);
   useEffect(() => {
     setSelection(null);
@@ -111,21 +116,25 @@ export function HtmlPreview({
         return;
       }
       if (!event.data || event.data.channel !== channel) return;
+      const height = readHtmlPreviewHeight(event.data, channel);
+      if (height !== null) {
+        receiveContentHeight?.(height);
+        return;
+      }
       setSelection(readHtmlPreviewSelection(event.data, channel, frame.getBoundingClientRect()));
     };
     window.addEventListener("message", onMessage);
+    const bridged = () => {
+      const page = withHtmlSelectionBridge(
+        withHtmlPreviewScrollbar(source, readHtmlPreviewScrollbarTheme(document.documentElement)),
+        channel,
+      );
+      return receiveContentHeight ? withHtmlHeightReport(page, channel) : page;
+    };
     void invoke<string>("create_html_preview", {
       token: requestToken,
       path,
-      content: mcpApp
-        ? source
-        : withHtmlSelectionBridge(
-            withHtmlPreviewScrollbar(
-              source,
-              readHtmlPreviewScrollbarTheme(document.documentElement),
-            ),
-            channel,
-          ),
+      content: mcpApp ? source : bridged(),
     })
       .then((id) => {
         token = id;
@@ -150,7 +159,16 @@ export function HtmlPreview({
       window.removeEventListener("message", onMessage);
       close(token);
     };
-  }, [path, source, active, reload, mcpApp, receiveMcpAppMessage, receivePickChoice]);
+  }, [
+    path,
+    source,
+    active,
+    reload,
+    mcpApp,
+    receiveMcpAppMessage,
+    receivePickChoice,
+    receiveContentHeight,
+  ]);
 
   if (!active) return null;
   const reloadPreview = () => {

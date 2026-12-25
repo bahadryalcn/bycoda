@@ -1,242 +1,105 @@
-import { describe, expect, it, vi } from "vitest";
-import { asciiMouthAt, createAsciiMaskScene } from "./asciiMask";
-import { ASCII_MASK_ART } from "./asciiMaskArt";
-import type { LiveBackgroundPalette } from "./types";
+import { describe, expect, it } from "vitest";
+import { createAsciiMaskScene } from "./asciiMask";
+import type { LiveBackgroundPalette, LiveBackgroundScene } from "./types";
 
 const palette: LiveBackgroundPalette = {
   content: "rgb(200, 200, 200)",
-  accent: "rgb(220, 160, 90)",
+  accent: "rgb(96, 165, 250)",
   monoFont: "monospace",
 };
 
-type Layer = {
-  width: number;
-  height: number;
-  glyphs: number;
-  getContext(): unknown;
-};
+type Mark = { x: number; y: number; alpha: number; color: string };
 
-/** Layer surfaces count glyph work, so tests can tell one-time rendering from per-frame work. */
-function setup() {
-  const layers: Layer[] = [];
-  const createLayer = (width: number, height: number) => {
-    const layer: Layer = {
-      width,
-      height,
-      glyphs: 0,
-      getContext: () => ({
-        scale() {},
-        createRadialGradient: () => ({ addColorStop() {} }),
-        fillRect() {},
-        fillText() {
-          layer.glyphs++;
-        },
-      }),
-    };
-    layers.push(layer);
-    return layer as unknown as OffscreenCanvas;
-  };
-  const calls = {
-    clearRect: vi.fn(),
-    drawImage: vi.fn(),
-    fillText: vi.fn(),
-    fillRect: vi.fn(),
-  };
-  const ctx = {
-    getTransform: () => ({ a: 2 }),
-    clearRect: calls.clearRect,
-    drawImage: calls.drawImage,
-    fillText: calls.fillText,
-    fillRect: calls.fillRect,
-    save() {},
-    restore() {},
+/** Every dot and glyph of one frame, at its centre. */
+function capture(scene: LiveBackgroundScene, time: number, delta: number, presence: number) {
+  const marks: Mark[] = [];
+  const context = {
     globalAlpha: 1,
-    globalCompositeOperation: "source-over",
-  } as unknown as CanvasRenderingContext2D;
-  const touched = () =>
-    calls.clearRect.mock.calls.length +
-    calls.drawImage.mock.calls.length +
-    calls.fillText.mock.calls.length +
-    calls.fillRect.mock.calls.length;
-  return { layers, createLayer, ctx, calls, touched };
+    fillStyle: "",
+    clearRect() {},
+    fillRect(x: number, y: number, w: number, h: number) {
+      marks.push({ x: x + w / 2, y: y + h / 2, alpha: this.globalAlpha, color: this.fillStyle });
+    },
+    fillText(_char: string, x: number, y: number) {
+      marks.push({ x, y, alpha: this.globalAlpha, color: this.fillStyle });
+    },
+  };
+  scene.draw(context as unknown as CanvasRenderingContext2D, time, delta, { presence });
+  expect(context.globalAlpha).toBe(1);
+  return marks;
 }
 
-describe("ASCII mask scene", () => {
-  it("paints only the gradient once at rest, then leaves the canvas untouched", () => {
-    const { ctx, createLayer, calls, touched } = setup();
-    const scene = createAsciiMaskScene(palette, createLayer);
-    scene.resize(260, 300);
-    scene.draw(ctx, 12, 0, { presence: 0 });
-    // Background only: one blit, no mask and no glyph painting on the live canvas.
-    expect(calls.drawImage).toHaveBeenCalledTimes(1);
-    expect(calls.fillText).not.toHaveBeenCalled();
-    const afterFirst = touched();
-    for (let frame = 0; frame < 120; frame++) {
-      scene.draw(ctx, 12 + frame / 30, 1 / 30, { presence: 0 });
-    }
-    expect(touched()).toBe(afterFirst);
+function sceneAt(width: number, height: number) {
+  const scene = createAsciiMaskScene(palette);
+  scene.resize(width, height);
+  return scene;
+}
+
+describe("ASCII core scene", () => {
+  it("holds a fixed composition at rest, wherever the clock is", () => {
+    const scene = sceneAt(1280, 800);
+    const rest = capture(scene, 0, 0.1, 0);
+    expect(rest.length).toBeGreaterThan(300);
+    expect(capture(scene, 500, 0.1, 0)).toEqual(rest);
   });
 
-  it("repaints after a resize wiped the canvas", () => {
-    const { ctx, createLayer, calls } = setup();
-    const scene = createAsciiMaskScene(palette, createLayer);
-    scene.resize(260, 300);
-    scene.draw(ctx, 0, 0, { presence: 0 });
-    scene.resize(300, 320);
-    scene.draw(ctx, 0, 0, { presence: 0 });
-    expect(calls.clearRect).toHaveBeenCalledTimes(2);
+  it("moves only light during a reply: the marks of the rings never shift", () => {
+    const scene = sceneAt(1280, 800);
+    const structure = (marks: Mark[]) => marks.filter((mark) => mark.color === palette.content);
+    const first = capture(scene, 1, 0.1, 1);
+    const later = capture(scene, 2, 0.1, 1);
+    expect(later).not.toEqual(first);
+    expect(structure(later)).toEqual(structure(first));
   });
 
-  it("renders every glyph once into cached layers, never on the live canvas", () => {
-    const { ctx, layers, createLayer, calls } = setup();
-    const scene = createAsciiMaskScene(palette, createLayer);
-    scene.resize(260, 300);
-    scene.draw(ctx, 0, 0, { presence: 1 });
-    // Background, veil, mask and seven mouth patches, built at the host's pixel ratio.
-    expect(layers).toHaveLength(3 + 7);
-    expect(layers[0]!.width).toBe(390); // 260 CSS px at the 1.5 cap, not the raw 2x
-    const rendered = layers.reduce((sum, layer) => sum + layer.glyphs, 0);
-    expect(rendered).toBeGreaterThan(1000);
-    for (let frame = 0; frame < 90; frame++) {
-      scene.draw(ctx, frame / 30, 1 / 30, { presence: 1 });
-    }
-    expect(layers.reduce((sum, layer) => sum + layer.glyphs, 0)).toBe(rendered);
-    expect(layers).toHaveLength(10);
-    expect(calls.fillText).not.toHaveBeenCalled();
-  });
-
-  it("lets the mask surface with presence", () => {
-    const { ctx, createLayer, calls } = setup();
-    const scene = createAsciiMaskScene(palette, createLayer);
-    scene.resize(260, 300);
-    scene.draw(ctx, 0, 0, { presence: 0 });
-    const resting = calls.drawImage.mock.calls.length;
-    expect(resting).toBe(1);
-    scene.draw(ctx, 0.1, 1 / 30, { presence: 0.5 });
-    // Background, veil, mask and the closed mouth.
-    expect(calls.drawImage.mock.calls.length - resting).toBe(1 + 3);
-  });
-
-  /** The mask is the layer drawn at the largest size after the veil: [x, y, width, height]. */
-  function maskRect(width: number, height: number) {
-    const { ctx, createLayer, calls } = setup();
-    const scene = createAsciiMaskScene(palette, createLayer);
-    scene.resize(width, height);
-    scene.draw(ctx, 0, 0, { presence: 1 });
-    // Calls: background, veil, mask, mouth.
-    const [, x, y, w, h] = calls.drawImage.mock.calls[2]! as number[];
-    return { x: x!, y: y!, w: w!, h: h! };
-  }
-
-  it("centers the mask behind the conversation at about 78% of the pane height", () => {
-    for (const [width, height] of [
-      [1440, 640],
-      [768, 900],
-      [1200, 1100],
-    ] as const) {
-      const rect = maskRect(width, height);
-      expect(rect.x + rect.w / 2).toBeCloseTo(width / 2, 3);
-      expect(rect.y + rect.h / 2).toBeCloseTo(height / 2, 3);
-      if (rect.w < width) expect(rect.h / height).toBeCloseTo(0.78, 2);
-      // The art's aspect is kept.
-      expect(rect.w / rect.h).toBeCloseTo((96 * 0.62) / (46 * 1.3), 3);
-    }
-  });
-
-  it("keeps glyphs at least 6px and crops a very narrow pane instead of shrinking further", () => {
-    const narrow = maskRect(200, 600);
-    // 6px glyphs: 46 rows of 1.3em.
-    expect(narrow.h).toBeCloseTo(46 * 1.3 * 6, 3);
-    expect(narrow.w).toBeGreaterThan(200);
-    expect(narrow.x).toBeLessThan(0);
-    // A short pane never goes below the minimum either.
-    expect(maskRect(900, 120).h).toBeCloseTo(46 * 1.3 * 6, 3);
-    // A normal portrait pane shrinks to its width but stays above the minimum.
-    const portrait = maskRect(390, 1000);
-    expect(portrait.w).toBeLessThanOrEqual(390.001);
-    expect(portrait.h / portrait.w).toBeCloseTo((46 * 1.3) / (96 * 0.62), 3);
-  });
-
-  it("stays faint behind the text: the gradient is capped well below full strength", () => {
-    const { ctx, createLayer, calls } = setup();
-    const alphas: number[] = [];
-    const tracked = ctx as unknown as { globalAlpha: number };
-    calls.drawImage.mockImplementation(() => alphas.push(tracked.globalAlpha));
-    const scene = createAsciiMaskScene(palette, createLayer);
-    scene.resize(1440, 640);
-    scene.draw(ctx, 0, 0, { presence: 1 });
-    // Background first, then the veil (which only removes background), mask and mouth.
-    expect(alphas[0]!).toBeLessThanOrEqual(0.6);
-    expect(Math.max(alphas[2]!, alphas[3]!)).toBeLessThan(1);
-  });
-
-  it("repaints once per visible presence step and settles back to a single idle state", () => {
-    const { ctx, createLayer, calls, touched } = setup();
-    const scene = createAsciiMaskScene(palette, createLayer);
-    scene.resize(260, 300);
-    scene.draw(ctx, 0, 0, { presence: 0.5 });
-    const first = calls.clearRect.mock.calls.length;
-    scene.draw(ctx, 0.01, 0, { presence: 0.5004 });
-    expect(calls.clearRect.mock.calls.length).toBe(first);
-    scene.draw(ctx, 0.02, 0, { presence: 0 });
-    const idle = touched();
-    scene.draw(ctx, 5, 0, { presence: 0 });
-    expect(touched()).toBe(idle);
-  });
-
-  it("changes mouth shape over time while presence is high, and returns to closed", () => {
-    const shapes = new Set<string>();
-    for (let frame = 0; frame < 300; frame++) shapes.add(asciiMouthAt(frame / 30, 1));
-    expect(shapes.size).toBeGreaterThanOrEqual(5);
-    expect(shapes.has("closed")).toBe(true);
-    for (const shape of shapes) expect(Object.keys(ASCII_MASK_ART.mouths)).toContain(shape);
-    expect(asciiMouthAt(3.3, 1)).toBe(asciiMouthAt(3.3, 1));
-    for (let frame = 0; frame < 300; frame++) {
-      expect(asciiMouthAt(frame / 30, 0.6)).toBe("closed");
-      expect(asciiMouthAt(frame / 30, 0)).toBe("closed");
-    }
-  });
-
-  it("blits a different mouth patch when the shape changes at full presence", () => {
-    const { ctx, createLayer, calls } = setup();
-    const scene = createAsciiMaskScene(palette, createLayer);
-    scene.resize(260, 300);
-    const patches = new Set<unknown>();
-    let paints = 0;
-    for (let frame = 0; frame < 300; frame++) {
-      const before = calls.clearRect.mock.calls.length;
-      scene.draw(ctx, frame / 30, 1 / 30, { presence: 1 });
-      if (calls.clearRect.mock.calls.length !== before) {
-        paints++;
-        patches.add(calls.drawImage.mock.calls.at(-1)![0]);
+  it("changes no mark by a visible jump between frames", () => {
+    const scene = sceneAt(1280, 800);
+    const lights = (marks: Mark[]) =>
+      new Map(
+        marks.filter((m) => m.color === palette.accent).map((m) => [`${m.x}:${m.y}`, m.alpha]),
+      );
+    let previous = lights(capture(scene, 0, 1 / 30, 1));
+    for (let frame = 1; frame < 300; frame++) {
+      const next = lights(capture(scene, frame / 30, 1 / 30, 1));
+      for (const [key, alpha] of next) {
+        expect(Math.abs(alpha - (previous.get(key) ?? 0))).toBeLessThan(0.08);
       }
+      previous = next;
     }
-    expect(patches.size).toBeGreaterThanOrEqual(5);
-    // Repainting follows the syllable rhythm, not the 30 fps frame rate.
-    expect(paints).toBeLessThan(300 * 0.8);
   });
 
-  it("is deterministic for a still frame", () => {
-    const run = () => {
-      const { ctx, createLayer, calls } = setup();
-      const scene = createAsciiMaskScene(palette, createLayer);
-      scene.resize(200, 150);
-      scene.draw(ctx, 12, 0, { presence: 0 });
-      return calls.drawImage.mock.calls.map((call) => call.slice(1));
-    };
-    expect(run()).toEqual(run());
+  it("is centred, frames both flanks and stays quieter behind the reading column", () => {
+    const marks = capture(sceneAt(1440, 900), 0, 0, 0).filter((m) => m.color === palette.content);
+    const mean = (list: Mark[]) => list.reduce((sum, m) => sum + m.alpha, 0) / list.length;
+    expect(marks.reduce((sum, m) => sum + m.x, 0) / marks.length).toBeCloseTo(720, 0);
+    expect(Math.min(...marks.map((m) => m.x))).toBeLessThan(1440 * 0.1);
+    expect(Math.max(...marks.map((m) => m.x))).toBeGreaterThan(1440 * 0.9);
+    const column = marks.filter((m) => Math.abs(m.x - 720) < 170);
+    const flanks = marks.filter((m) => Math.abs(m.x - 720) > 450);
+    expect(mean(column)).toBeLessThan(mean(flanks) * 0.5);
   });
 
-  it("releases its layers on dispose and paints nothing for an empty pane", () => {
-    const { ctx, layers, createLayer, touched } = setup();
-    const scene = createAsciiMaskScene(palette, createLayer);
+  it.each([
+    [120, 120],
+    [390, 800],
+    [3440, 300],
+    [7680, 4320],
+  ])("bounds its work and stays inside a %sx%s pane", (width, height) => {
+    const marks = capture(sceneAt(width, height), 0, 0, 1);
+    expect(marks.length).toBeGreaterThan(60);
+    // Each mark is drawn at most twice: its ink and the light over it.
+    expect(marks.length).toBeLessThanOrEqual(3000);
+    for (const mark of marks) {
+      expect(mark.x).toBeGreaterThanOrEqual(0);
+      expect(mark.x).toBeLessThanOrEqual(width);
+      expect(mark.y).toBeGreaterThanOrEqual(0);
+      expect(mark.y).toBeLessThanOrEqual(height);
+    }
+  });
+
+  it("paints nothing for an empty pane", () => {
+    const scene = sceneAt(1280, 800);
     scene.resize(0, 0);
-    scene.draw(ctx, 0, 0, { presence: 1 });
-    expect(touched()).toBe(0);
-    scene.resize(260, 300);
-    scene.draw(ctx, 0, 0, { presence: 1 });
-    expect(layers.every((layer) => layer.width > 0)).toBe(true);
-    scene.dispose?.();
-    expect(layers.every((layer) => layer.width === 0 && layer.height === 0)).toBe(true);
+    expect(capture(scene, 0, 0, 1)).toEqual([]);
   });
 });

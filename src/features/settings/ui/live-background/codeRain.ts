@@ -3,71 +3,30 @@ import type { LiveBackgroundPalette, LiveBackgroundScene } from "./types";
 
 /** Code-flavoured glyphs, all ASCII so every monospace font renders them. */
 const GLYPHS = "0123456789abcdef{}[]()<>=+-*/;:_|&!?#%$~";
-/** Streams of characters in three depth layers. Far streams are small, dim and
- * slow; near streams are larger, brighter and faster, and keep to the side
- * margins so the reading column stays calm. Each stream is a rigid strip with
- * a bright head and a fading tail that drifts down while the AI replies and
- * holds still at rest. All placement is computed on resize; drawing allocates
- * nothing and the number of glyphs per frame is bounded by the layer budgets. */
-type Layer = {
-  font: number;
-  /** Line advance relative to the font size. */
-  leading: number;
-  trail: number;
-  /** Desired average distance between streams, in CSS pixels. */
-  spacing: number;
-  /** Rows per second at full presence. */
-  speed: number;
-  alpha: number;
-  /** Relative stream density behind the reading column (sides are 1). */
-  center: number;
-  /** Maximum glyphs this layer may draw in one frame. */
-  budget: number;
-  /** Far layers use the neutral content tone (atmospheric haze). */
-  hazy: boolean;
-};
-
-const LAYERS: readonly Layer[] = [
-  {
-    font: 10,
-    leading: 1.2,
-    trail: 11,
-    spacing: 14,
-    speed: 2.2,
-    alpha: 0.62,
-    center: 0.22,
-    budget: 520,
-    hazy: true,
-  },
-  {
-    font: 13,
-    leading: 1.18,
-    trail: 13,
-    spacing: 24,
-    speed: 3.3,
-    alpha: 0.85,
-    center: 0.11,
-    budget: 495,
-    hazy: false,
-  },
-  {
-    font: 17,
-    leading: 1.15,
-    trail: 15,
-    spacing: 42,
-    speed: 4.8,
-    alpha: 1,
-    center: 0.03,
-    budget: 374,
-    hazy: false,
-  },
-];
-/** x, phase, speed multiplier, trail length, seed, column weight, wrap gap (rows). */
-const STRIDE = 7;
-const BINS = 256;
-const COMPACT_SCALE_WIDTH = 200;
-const COMPACT_CENTER_WIDTH = 220;
-const GOLDEN_RATIO = 0.61803398875;
+/**
+ * Rain of light over a printed page of code. Every glyph is fixed in its cell, so nothing
+ * swaps or steps; the rain is only a soft light that slides down each column with a
+ * fractional head position. The page is calm behind the reading column and fuller toward
+ * the side margins and the lower edge. All placement is computed on resize.
+ */
+const MAX_CELLS = 1000;
+const COLUMN_STEP = 27;
+const ROW_STEP = 19;
+const FONT = 13;
+const COMPACT_WIDTH = 220;
+const COMPACT_SCALE = 0.52;
+const MAX_FONT_SCALE = 1.5;
+/** x, y, row, column index, weight (share of light the cell takes), rest alpha. */
+const STRIDE = 6;
+/** Rows per second; about 45 px/s, slow enough for each glyph to swell rather than blink. */
+const SPEED = 2.3;
+/** Rows over which a glyph lights up ahead of the head, and the tail's decay length. */
+const LEAD_ROWS = 2.6;
+const TAIL_ROWS = 5.5;
+/** Rows between two lights in a column: enough for a tail to fade fully before the next. */
+const LIGHT_GAP = 27;
+/** At rest the light stays where it was, dimmed, so the page still reads as rain. */
+const REST_LIGHT = 0.4;
 
 const clamp01 = (value: number) => (value < 0 ? 0 : value > 1 ? 1 : value);
 const smoothstep = (edge0: number, edge1: number, value: number) => {
@@ -87,19 +46,59 @@ export function createCodeRainScene(palette: LiveBackgroundPalette): LiveBackgro
   let width = 0;
   let height = 0;
   let clock = 0;
-  const fonts = LAYERS.map((layer) => `${layer.font}px ${palette.monoFont}`);
-  const cells = Float32Array.from(LAYERS, (layer) => layer.font * layer.leading);
-  const streams = LAYERS.map(() => new Float32Array(0));
-  const counts = LAYERS.map(() => 0);
-  const cdf = new Float32Array(BINS + 1);
+  let font = "";
+  let cells = new Float32Array(0);
+  let chars: string[] = [];
+  /** Per column: start offset, period and speed of its light, in rows. */
+  let columns = new Float32Array(0);
+  let heads = new Float32Array(0);
   const ink = accentInk(palette);
 
-  /** Stream density across the pane: calm over the reading column, full across compact tiles. */
-  const weightAt = (x: number, center: number) => {
-    if (width <= COMPACT_CENTER_WIDTH) return 1;
-    const column = Math.min(width * 0.28, 380);
-    const side = smoothstep(column * 0.45, column * 1.1, Math.abs(x - width / 2));
-    return center + (1 - center) * side;
+  /** Lays out the page at a scale; returns how many cells it needs. */
+  const layout = (scale: number): number => {
+    const compact = width <= COMPACT_WIDTH;
+    const columnStep = COLUMN_STEP * scale;
+    const rowStep = ROW_STEP * scale;
+    const cols = Math.max(2, Math.floor(width / columnStep));
+    const rows = Math.max(1, Math.floor(height / rowStep));
+    // Counting first keeps an extreme pane from allocating a page it will not use.
+    if (cols * rows > MAX_CELLS * 3) return cols * rows;
+    const startX = (width - (cols - 1) * columnStep) / 2;
+    const startY = (height - (rows - 1) * rowStep) / 2;
+    const reading = Math.min(width * 0.28, 380);
+    const data: number[] = [];
+    const text: string[] = [];
+    columns = new Float32Array(cols * 3);
+    heads = new Float32Array(cols);
+    for (let col = 0; col < cols; col++) {
+      const x = startX + col * columnStep;
+      const side = compact ? 1 : smoothstep(reading * 0.5, reading * 1.2, Math.abs(x - width / 2));
+      const seed = col * 131 + 17;
+      const period = LIGHT_GAP + hash(seed + 1) * 14;
+      columns[col * 3] = ((col * 0.61803398875 + hash(seed) * 0.2) % 1) * period;
+      columns[col * 3 + 1] = period;
+      columns[col * 3 + 2] = 0.8 + hash(seed + 2) * 0.4;
+      // Behind the text only every third column remains, and it stays faint.
+      if (side < 0.12 && col % 3 !== 0) continue;
+      for (let row = 0; row < rows; row++) {
+        // Lines of code come in runs with gaps, so columns read as strands, not a full grid.
+        const at = row / 6 + hash(seed + 3) * 40;
+        const from = Math.floor(at);
+        const blend = smoothstep(0, 1, at - from);
+        const run = hash(seed * 7 + from) * (1 - blend) + hash(seed * 7 + from + 1) * blend;
+        if (rows > 1 && run < 0.27) continue;
+        const y = startY + row * rowStep;
+        const depth = rows > 1 ? y / height : 1;
+        const horizon = 0.45 + 0.55 * smoothstep(0, 0.3, depth);
+        const weight = (0.13 + 0.87 * side) * horizon * (0.75 + 0.25 * depth);
+        data.push(x, y, row, col, weight, weight * (0.12 + 0.3 * smoothstep(0.27, 0.9, run)));
+        text.push(GLYPHS[Math.floor(hash(seed * 53 + row * 7) * GLYPHS.length)]!);
+      }
+    }
+    cells = Float32Array.from(data);
+    chars = text;
+    font = `${Math.round(FONT * Math.min(scale, MAX_FONT_SCALE) * 2) / 2}px ${palette.monoFont}`;
+    return text.length;
   };
 
   return {
@@ -107,107 +106,44 @@ export function createCodeRainScene(palette: LiveBackgroundPalette): LiveBackgro
       width = Math.max(0, w);
       height = Math.max(0, h);
       clock = 0;
-      const tileScale =
-        width > 0 && width <= COMPACT_SCALE_WIDTH ? Math.max(0.55, width / COMPACT_SCALE_WIDTH) : 1;
-      const fontScale = 0.1 + 0.9 * tileScale;
-      for (let l = 0; l < LAYERS.length; l++) {
-        const layer = LAYERS[l]!;
-        if (!width || !height) {
-          streams[l] = new Float32Array(0);
-          counts[l] = 0;
-          continue;
-        }
-        const fontSize = Math.round(layer.font * fontScale * 2) / 2;
-        const cell = fontSize * layer.leading;
-        const spacing = layer.spacing * tileScale;
-        const baseTrail = Math.max(5, Math.round(layer.trail * tileScale));
-        const maxTrail = baseTrail + 2;
-        const rows = height / cell;
-        const maxGap = Math.min(8, rows * 0.22);
-        fonts[l] = `${fontSize}px ${palette.monoFont}`;
-        cells[l] = cell;
-        // Inverse-CDF placement: an exact stream count that follows the weight.
-        cdf[0] = 0;
-        let mass = 0;
-        for (let b = 0; b < BINS; b++) {
-          mass += weightAt(((b + 0.5) / BINS) * width, layer.center);
-          cdf[b + 1] = mass;
-        }
-        const desired = Math.max(1, Math.round((width * (mass / BINS)) / spacing));
-        const count = Math.min(desired, Math.floor(layer.budget / maxTrail));
-        const data = new Float32Array(count * STRIDE);
-        let bin = 0;
-        for (let s = 0; s < count; s++) {
-          const seed = l * 7919 + s * 131 + 17;
-          const target = ((s + 0.5 + (hash(seed) - 0.5) * 0.7) / count) * mass;
-          while (bin < BINS - 1 && cdf[bin + 1]! < target) bin++;
-          const span = cdf[bin + 1]! - cdf[bin]! || 1;
-          const x = ((bin + (target - cdf[bin]!) / span) / BINS) * width;
-          const i = s * STRIDE;
-          data[i] = Math.round(x);
-          data[i + 1] = (l * 0.37 + s * GOLDEN_RATIO + hash(seed + 1) * 0.24) % 1;
-          data[i + 2] = 0.75 + hash(seed + 2) * 0.5;
-          data[i + 3] = baseTrail - 2 + Math.floor(hash(seed + 3) * 5);
-          data[i + 4] = seed;
-          data[i + 5] = weightAt(x, 0.2);
-          data[i + 6] = 1.5 + hash(seed + 4) * maxGap;
-        }
-        streams[l] = data;
-        counts[l] = count;
-      }
+      cells = new Float32Array(0);
+      chars = [];
+      if (!width || !height) return;
+      let scale = width <= COMPACT_WIDTH ? COMPACT_SCALE : 1;
+      while (layout(scale) > MAX_CELLS) scale *= 1.05;
     },
     draw(ctx, _time, delta, signal) {
       ctx.clearRect(0, 0, width, height);
-      if (!width || !height) return;
+      if (!chars.length) return;
       const presence = clamp01(signal.presence);
       const energy = clamp01(signal.energy ?? 0);
       const dt = Number.isFinite(delta) ? Math.max(0, Math.min(delta, 0.1)) : 0;
-      clock += dt * presence * (1 + 0.45 * energy);
+      clock += dt * presence * (1 + 0.2 * energy);
+      for (let col = 0; col < heads.length; col++) {
+        const period = columns[col * 3 + 1]!;
+        heads[col] = (columns[col * 3]! + clock * SPEED * columns[col * 3 + 2]!) % period;
+      }
+      ctx.font = font;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      const glyphCount = GLYPHS.length;
-      const fadeTop = height * 0.1;
-      for (let l = 0; l < LAYERS.length; l++) {
-        const layer = LAYERS[l]!;
-        const data = streams[l]!;
-        const count = counts[l]!;
-        if (!count) continue;
-        const cell = cells[l]!;
-        const rows = height / cell;
-        const flicker = Math.floor(clock * 9);
-        ctx.font = fonts[l]!;
-        // Pass 0 paints the tails, pass 1 the heads, so colors switch twice per layer.
-        for (let pass = 0; pass < 2; pass++) {
-          const tinted = pass === 0 && !layer.hazy;
-          const gain = tinted ? ink.gain : 1;
-          ctx.fillStyle = tinted ? ink.color : palette.content;
-          for (let s = 0; s < count; s++) {
-            const i = s * STRIDE;
-            const x = data[i]!;
-            const trail = data[i + 3]!;
-            const seed = data[i + 4]!;
-            const column = data[i + 5]!;
-            const period = rows + trail + data[i + 6]!;
-            let head = data[i + 1]! * period + clock * layer.speed * data[i + 2]!;
-            head -= Math.floor(head / period) * period;
-            const from = pass === 0 ? 1 : 0;
-            const to = pass === 0 ? trail : 1;
-            for (let j = from; j < to; j++) {
-              const y = Math.round((head - j) * cell);
-              if (y < -cell || y > height + cell) continue;
-              const fade = j === 0 ? 1 : 0.85 * Math.pow(1 - j / trail, 1.15);
-              const depth = 0.6 + 0.4 * clamp01(y / height);
-              const edge = fadeTop > 0 && y < fadeTop ? clamp01(y / fadeTop) : 1;
-              const alpha = layer.alpha * gain * fade * depth * edge * (0.32 + 0.68 * column);
-              if (alpha < 0.004) continue;
-              // A few glyphs (and every head) mutate while the reply streams.
-              const mutate = j === 0 || hash(seed * 31 + j) < 0.18 ? flicker + j * 3 : 0;
-              const glyph = Math.floor(hash(seed * 53 + j * 7 + mutate) * glyphCount);
-              ctx.globalAlpha = alpha > 1 ? 1 : alpha;
-              ctx.fillText(GLYPHS[glyph]!, x, y);
-            }
-          }
-        }
+      ctx.fillStyle = palette.content;
+      for (let c = 0, i = 0; c < chars.length; c++, i += STRIDE) {
+        ctx.globalAlpha = cells[i + 5]!;
+        ctx.fillText(chars[c]!, cells[i]!, cells[i + 1]!);
+      }
+      // The light is laid over the ink, so its color fades in and out without a switch.
+      const level = (REST_LIGHT + (1 - REST_LIGHT) * presence) * ink.gain;
+      ctx.fillStyle = ink.color;
+      for (let c = 0, i = 0; c < chars.length; c++, i += STRIDE) {
+        const col = cells[i + 3]!;
+        const period = columns[col * 3 + 1]!;
+        let behind = heads[col]! - cells[i + 2]!;
+        behind -= Math.floor(behind / period) * period;
+        const light = smoothstep(0, LEAD_ROWS, behind) * Math.exp(-behind / TAIL_ROWS);
+        const alpha = light * level * cells[i + 4]! * 1.35;
+        if (alpha < 0.008) continue;
+        ctx.globalAlpha = alpha > 1 ? 1 : alpha;
+        ctx.fillText(chars[c]!, cells[i]!, cells[i + 1]!);
       }
       ctx.globalAlpha = 1;
     },

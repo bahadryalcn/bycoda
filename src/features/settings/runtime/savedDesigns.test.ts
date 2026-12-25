@@ -253,7 +253,7 @@ it("takes a preset's live scene off and offers nothing for plain switches", asyn
     kind: "motion",
     name: "Waves",
     prompt: "",
-    look: { live: { scene: "silk", intensity: 0.3 } },
+    look: { live: { scene: "silk", intensity: 0.3, color: "accent" } },
   };
   expect(canRemoveApplied(preset)).toBe(true);
   expect(canRemoveApplied({ ...preset, look: {} })).toBe(false);

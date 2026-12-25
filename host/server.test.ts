@@ -4519,6 +4519,46 @@ describe("remote host API", () => {
     expect((await s.call("sessions.list", { projectId: s.project.id })).value.result).toEqual([]);
   });
 
+  it("confirms a delete without waiting for file cleanup, and confirms its retry", async () => {
+    const s = await setup();
+    const created = await s.call("commands.dispatch", {
+      type: "create",
+      workspaceMode: "current",
+      commandId: "slow-delete",
+      projectId: s.project.id,
+      harness: "codex",
+      model: "codex:test",
+      runtimeMode: "supervised",
+    });
+    const target = { projectId: s.project.id, sessionId: created.value.result.sessionId };
+    // A busy Git pool can hold this cleanup longer than a client keeps its request open.
+    let finishCleanup = () => {};
+    const cleanup = vi
+      .spyOn(s.engine.checkpoints, "retireDeletedSessionHistory")
+      .mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            finishCleanup = () => resolve({ retired: 0, retainedUnknown: 0 } as never);
+          }),
+      );
+    try {
+      const reply = s.call("sessions.delete", target);
+      await vi.waitFor(() => expect(cleanup).toHaveBeenCalledOnce());
+      const waited = new Promise((resolve) => setTimeout(resolve, 1_000, "still waiting"));
+      expect(await Promise.race([reply, waited])).toMatchObject({
+        value: { result: { deleted: true } },
+      });
+      // The client that lost the reply asks again: the conversation is gone, as it wanted.
+      expect((await s.call("sessions.delete", target)).value.result).toEqual({ deleted: true });
+      expect(cleanup).toHaveBeenCalledOnce();
+      expect(
+        (await s.call("sessions.delete", { ...target, sessionId: "never-existed" })).value.error,
+      ).toContain("Session not found on this machine");
+    } finally {
+      finishCleanup();
+    }
+  });
+
   it("lists, creates, and selects registered remote worktrees through RPC", async () => {
     const s = await setup();
     const git = (...args: string[]) => execFileSync("git", args, { cwd: s.project.cwd });

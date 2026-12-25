@@ -1,7 +1,7 @@
 import { t } from "../../../shared/i18n";
 import { YOUTUBE_MAX_VIDEO_BYTES } from "../../../integrations/social/youtube-upload";
+import { CLIP_SOURCE_LIMITS, SOCIAL_IMAGE_MAX_BYTES } from "./publishingKit";
 
-export const SOCIAL_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 export const SOCIAL_VIDEO_MAX_BYTES = 64 * 1024 * 1024;
 
 /** Why an image cannot be uploaded, or undefined when its size is fine. */
@@ -26,6 +26,13 @@ export function videoSizeProblem(file: File, youtubeAccountId?: string): string 
   return youtubeAccountId
     ? t("MP4 or WebM videos for YouTube can be at most 256 GiB.")
     : t("MP4/WebM videos can be at most 64 MiB.");
+}
+
+/** Why a video cannot be the source of clips, or undefined when its size is fine. */
+export function clipSourceSizeProblem(file: File): string | undefined {
+  return file.size < 12 || file.size > CLIP_SOURCE_LIMITS.bytes
+    ? t("Videos for clips can be at most 4 GiB.")
+    : undefined;
 }
 
 /** The size problem of one picked file by its kind, checked before anything is uploaded. */

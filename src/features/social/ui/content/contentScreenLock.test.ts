@@ -31,6 +31,8 @@ vi.mock("./useContentData", () => ({
     scheduledJobs: [],
     scheduledCampaigns: [],
     scheduledLoading: false,
+    plannedDrafts: [],
+    plannedOccurrences: [],
     ...state.data,
   }),
 }));

@@ -13,12 +13,15 @@ import {
   type PlatformCapabilities,
   type SocialCapability,
 } from "./capabilities/shared";
+import { blueskyCapabilities } from "./capabilities/bluesky";
 import { facebookCapabilities } from "./capabilities/facebook";
 import { instagramCapabilities } from "./capabilities/instagram";
 import { linkedinCapabilities } from "./capabilities/linkedin";
+import { pinterestCapabilities } from "./capabilities/pinterest";
 import { redditCapabilities } from "./capabilities/reddit";
 import { snapchatCapabilities } from "./capabilities/snapchat";
 import { telegramCapabilities } from "./capabilities/telegram";
+import { threadsCapabilities } from "./capabilities/threads";
 import { tiktokCapabilities } from "./capabilities/tiktok";
 import { whatsappCapabilities } from "./capabilities/whatsapp";
 import { X_BROWSER_SCOPES, xCapabilities } from "./capabilities/x";
@@ -42,6 +45,9 @@ const PLATFORM_TABLES: Record<
   whatsapp: whatsappCapabilities,
   telegram: telegramCapabilities,
   reddit: redditCapabilities,
+  threads: threadsCapabilities,
+  bluesky: blueskyCapabilities,
+  pinterest: pinterestCapabilities,
 };
 
 const MIXED_INBOX_PLATFORMS: readonly SocialPlatform[] = ["x", "instagram", "facebook"];

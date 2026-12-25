@@ -980,7 +980,15 @@ mod tests {
             env
         ));
         assert!(!allows(result, &json!({"requestId":"unrelated"}), env));
-        for action in ["list", "message-page", "message-reply", "comment"] {
+        for action in [
+            "list",
+            "message-page",
+            "message-reply",
+            "message-mark-read",
+            "message-archive",
+            "message-unarchive",
+            "comment",
+        ] {
             input["action"] = json!(action);
             assert!(!allows(request, &input, env));
         }

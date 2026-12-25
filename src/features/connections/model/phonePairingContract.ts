@@ -1,6 +1,7 @@
 import type { MobileAccessStatus } from "../../../integrations/mobile-access";
 import { isLanKey, isPrivateRouteAddress } from "../../../integrations/mobile-lan";
 import {
+  MOBILE_PAIRING_TTL_MS,
   mobilePairingEndpoint,
   parseMobilePairingCode,
   type MobilePairingRoute,
@@ -135,6 +136,10 @@ export function phonePairingError(error: unknown): PhonePairingError {
   return "connection";
 }
 
+/**
+ * The code a phone reads. Its expiry comes from the issuing Host's clock, so it is checked for
+ * shape against that clock, never against this computer's.
+ */
 export function phonePairingCode(
   machine: RemoteMachine,
   access: MobileAccessStatus,
@@ -154,6 +159,7 @@ export function phonePairingCode(
         ticket: created.ticket,
         expiresAt: created.expiresAt,
       }),
+      Date.parse(created.expiresAt) - MOBILE_PAIRING_TTL_MS,
     );
   } catch {
     throw new InvalidPhonePairingResponse();

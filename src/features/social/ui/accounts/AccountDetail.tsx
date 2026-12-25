@@ -12,6 +12,7 @@ import { DropdownMenu, type DropdownMenuItem } from "../../../../shared/ui/Dropd
 import type { HostProject } from "../../../connections/public/protocol";
 import { Disclosure } from "../../../../shared/ui/Disclosure";
 import {
+  Clock,
   FileScript,
   Globe,
   MessageSquare,
@@ -27,7 +28,7 @@ import {
 import { PlatformMark } from "../common/PlatformIcon";
 import type { SocialAccount, SocialSnapshot } from "../../model/social";
 import type { SocialClient } from "../../model/socialClient";
-import type { SocialScreenProps } from "../shell/screens";
+import type { SocialAccountsTarget, SocialScreenProps } from "../shell/screens";
 import { AccountConnection } from "./AccountConnection";
 import { LinkedInAnalytics } from "../linkedin/LinkedInAnalytics";
 import { LinkedInBrowserProfile } from "../linkedin/LinkedInBrowserProfile";
@@ -39,6 +40,7 @@ import { AccountPermissions } from "./AccountPermissions";
 import { AutonomySettings } from "./AutonomySettings";
 import { BrowserSettings } from "./BrowserSettings";
 import { ReplyRules } from "./ReplyRules";
+import { PostingTimes } from "./publishing/PostingTimes";
 import { AccountStatusMark } from "./AccountStatusMark";
 import { accountHealth, accountModeText } from "./accountsModel";
 import { useAccountWrite } from "./useAccountWrite";
@@ -75,12 +77,13 @@ export type AccountDetailProps = {
   hostOnline: boolean;
   onChanged(): void;
   youtubeSection?: YouTubeSection;
+  accountSection?: SocialAccountsTarget["accountSection"];
   onNavigate?: SocialScreenProps["onNavigate"];
 };
 
 /**
- * One account: its health and connection, who may use it, how far AI may act, browser options and
- * its reply rules. Pause and removing the connection sit in the overflow menu.
+ * One account: its health and connection, who may use it, how far AI may act, browser options, its
+ * posting times and its reply rules. Pause and removing the connection sit in the overflow menu.
  */
 export function AccountDetail({
   client,
@@ -92,6 +95,7 @@ export function AccountDetail({
   hostOnline,
   onChanged,
   youtubeSection,
+  accountSection,
   onNavigate,
 }: AccountDetailProps) {
   const [openedAt] = useState(Date.now);
@@ -372,6 +376,23 @@ export function AccountDetail({
             />
           </Disclosure>
         ) : null}
+        <Disclosure
+          summary={
+            <span className="social-detail-topic">
+              <Clock className="icon-sm" aria-hidden />
+              {t("Posting times")}
+            </span>
+          }
+          variant="row"
+          defaultOpen={accountSection === "posting-times"}
+        >
+          <PostingTimes
+            key={JSON.stringify([socialQueryScope(client), account.id])}
+            client={client}
+            account={account}
+            disabled={disabled}
+          />
+        </Disclosure>
         <Disclosure
           summary={
             <span className="social-detail-topic">

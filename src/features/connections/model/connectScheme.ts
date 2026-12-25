@@ -145,7 +145,23 @@ function parseExpiration(value: string): number {
   return Date.parse(value);
 }
 
-export function decodeConnectScheme(raw: string, now?: number | Date): ConnectSchemeParseResult {
+/**
+ * Checks a payload from a link or from an account answer. `expiresAt` is only checked for shape: it
+ * comes from the other computer's clock, so the Host that issued the ticket decides whether it expired.
+ */
+export function checkConnectPayload(value: unknown): ConnectSchemeParseResult {
+  if (!isPayload(value)) return { ok: false, error: "Invalid connection link payload." };
+  if (value.routes.some((route) => routeRequiresCaPin(route.url)) && !value.caPin)
+    return {
+      ok: false,
+      error: "Private network connection links require a Host certificate pin.",
+    };
+  if (value.expiresAt !== undefined && !Number.isFinite(parseExpiration(value.expiresAt)))
+    return { ok: false, error: "Invalid connection link expiration." };
+  return { ok: true, payload: value };
+}
+
+export function decodeConnectScheme(raw: string): ConnectSchemeParseResult {
   const link = raw.trim();
   if (!link.startsWith(CONNECT_SCHEME_PREFIX))
     return { ok: false, error: "Invalid connection link." };
@@ -164,18 +180,5 @@ export function decodeConnectScheme(raw: string, now?: number | Date): ConnectSc
   } catch {
     return { ok: false, error: "Invalid connection link payload." };
   }
-  if (!isPayload(value)) return { ok: false, error: "Invalid connection link payload." };
-  if (value.routes.some((route) => routeRequiresCaPin(route.url)) && !value.caPin)
-    return {
-      ok: false,
-      error: "Private network connection links require a Host certificate pin.",
-    };
-  if (value.expiresAt !== undefined) {
-    const expiresAt = parseExpiration(value.expiresAt);
-    if (!Number.isFinite(expiresAt))
-      return { ok: false, error: "Invalid connection link expiration." };
-    if (now !== undefined && expiresAt <= Number(now))
-      return { ok: false, error: "Connection link has expired." };
-  }
-  return { ok: true, payload: value };
+  return checkConnectPayload(value);
 }

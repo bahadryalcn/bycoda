@@ -87,6 +87,34 @@ pub struct Thread {
     pub url: Option<String>,
 }
 
+/// Owner changes an account's provider can make. Reads never perform any of them.
+#[derive(Serialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountActions {
+    pub mark_read: bool,
+    pub archive: bool,
+    /// The provider reports where archived messages went, so they can be moved back.
+    pub undo_archive: bool,
+}
+
+/// A conversation the owner acts on, up to the newest message the owner could see.
+#[derive(Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadTarget {
+    pub thread_id: String,
+    /// Milliseconds since the Unix epoch; messages after it are left alone.
+    pub through: u64,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveResult {
+    pub thread_ids: Vec<String>,
+    /// Passed back to undo this archive; absent when it cannot be reversed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub undo: Option<String>,
+}
+
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Attachment {
@@ -122,6 +150,9 @@ pub struct Message {
     pub body: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub email_content: Option<EmailContent>,
+    /// Addresses a reply to this mail goes to, shown before the owner confirms one.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reply_to: Vec<String>,
     /// Milliseconds since the Unix epoch.
     pub at: u64,
     pub outbound: bool,

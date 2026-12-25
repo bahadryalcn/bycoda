@@ -570,6 +570,40 @@ it("wakes on a queued message and retries a blocked thread at its saved deadline
   }
 });
 
+it("keeps a retry whose deadline passes before the next wake is planned", async () => {
+  const f = await fixture({
+    generate: async () => {
+      throw new AssistantTextPreflightError();
+    },
+  });
+  await f.fill();
+  const prepare = vi.spyOn(f.store.db, "prepare");
+  // The computer sleeps after a pass read its threads and before it looks up the next deadline.
+  const planner = f.summary() as unknown as { untilNextRetry(): Promise<number | undefined> };
+  const plan = planner.untilNextRetry.bind(planner);
+  let scans = 0;
+  vi.spyOn(planner, "untilNextRetry").mockImplementationOnce(() => {
+    f.advance(120000);
+    scans = candidateScans(prepare);
+    return plan();
+  });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    f.summary().start();
+    await vi.waitFor(
+      async () => {
+        await vi.advanceTimersByTimeAsync(500);
+        await realDelay(5);
+        expect(scans).toBeGreaterThan(0);
+        expect(candidateScans(prepare)).toBeGreaterThan(scans);
+      },
+      { timeout: 4000, interval: 1 },
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("picks up a durable pending summary on the first pass after a restart", async () => {
   const f = await fixture();
   await f.fill();

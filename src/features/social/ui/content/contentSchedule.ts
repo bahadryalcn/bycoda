@@ -10,10 +10,12 @@ export function schedulesOnPlatform(account: SocialAccount): boolean {
   );
 }
 
-/** One short line for an account whose later post is sent by bycoda at that time, else undefined. */
-export function localScheduleHint(account: SocialAccount): string | undefined {
-  if (schedulesOnPlatform(account)) return undefined;
-  return t("{p0}: bycoda sends it, so it must be running then.", { p0: account.name });
+/** One line naming the accounts whose later post is sent by bycoda at that time, else undefined. */
+export function localScheduleHint(accounts: SocialAccount[]): string | undefined {
+  const names = accounts.filter((account) => !schedulesOnPlatform(account)).map(({ name }) => name);
+  return names.length
+    ? t("{p0}: bycoda sends it, so it must be running then.", { p0: names.join(", ") })
+    : undefined;
 }
 
 export type QuoteTarget = { id: string; label: string };

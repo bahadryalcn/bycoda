@@ -179,7 +179,7 @@ const DISCOVER = `Find bycoda tools with ${BYCODA_HUB_SEARCH}. ${QUERY}`;
 // carves out managed dev servers, devices, and browsers against raw shell reflexes. The domain
 // list is a cue, not an index: the empty query returns the categories this session really has.
 const OWNER = `Edits, git, tests/builds need no bycoda tools. Start dev servers/watchers via conversation:devServers.start, not background shell (killed on timeout). Simulator UI: conversation:devices.open (no raw shell). Options: conversation:browser.preview, conversation:headless.page (own check), browser.chromeRead, browser.download, native web search if offered. Preserve focus/input. On clear requests only: conversation:automations.create (schedules/triggers), conversation:epics.create (workflow), conversation:tasks.create (board). Verify before retry/report. ${FUSE} ${SECRETS} Inbox/logs/etc: ${BYCODA_HUB_SEARCH}, then ${BYCODA_HUB_CALL}. ${QUERY}`;
-export const VISUAL_GUIDANCE = `Chart verified trends/comparisons with units. Diagram architecture/flows/plans/choices if clearer. UI: <body data-project-ui> auto-styles. Via ${BYCODA_HUB_CALL}: conversation:visuals.preview then conversation:visuals.render. Brief takeaway. Text if requested/unavailable.`;
+export const VISUAL_GUIDANCE = `Chart verified trends/comparisons with units. Diagram architecture/flows/plans/choices if clearer. UI: <body data-project-ui>. Via ${BYCODA_HUB_CALL}: conversation:visuals.preview, fix issues, then conversation:visuals.render. Brief takeaway. Text if requested/unavailable.`;
 
 /** Used by session hints and MCP initialization, including external clients. */
 export function bycodaToolGuidance(

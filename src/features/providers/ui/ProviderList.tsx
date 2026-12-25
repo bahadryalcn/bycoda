@@ -6,7 +6,7 @@ import { Tooltip } from "../../../shared/ui/Tooltip";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { Button } from "../../../shared/ui/Button";
 import { ActionHost } from "../../../shared/ui/ActionHost";
-import { ArrowDownCircle, Bot, Star } from "../../../shared/ui/icons";
+import { ArrowDownCircle, Star } from "../../../shared/ui/icons";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
 import { HARNESS_TITLE, type HarnessId } from "../../sessions/model/session";
 import { Toggle } from "../../../shared/ui/settings";
@@ -99,11 +99,7 @@ function ProviderListItem({
           .join(", ")}
         onClick={() => onSelect(harness)}
       >
-        {harness === "acp" ? (
-          <Bot className="icon-md shrink-0" aria-hidden />
-        ) : (
-          <HarnessIcon harness={harness} className="icon-md shrink-0" />
-        )}
+        <HarnessIcon harness={harness} />
         <span className="provider-cli-option-copy">
           <Text
             as="span"

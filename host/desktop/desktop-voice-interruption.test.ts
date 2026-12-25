@@ -78,6 +78,68 @@ it.each(["win32", "darwin"])(
   },
 );
 
+it.each(["win32", "darwin"])(
+  "lets the owner's Stop reach a running %s input that did not come from voice",
+  async (platform) => {
+    const stop = new AbortController();
+    let permit: string | undefined;
+    let held: boolean | undefined;
+    let removed = false;
+    async function run(directory?: string) {
+      permit = directory;
+      held = !!directory && existsSync(directory);
+      stop.abort();
+      if (directory) await vi.waitFor(() => expect(existsSync(directory)).toBe(false));
+      removed = true;
+      return { ok: true, verified: false, delivery: "delivered_unverified" };
+    }
+    const pilot =
+      platform === "win32"
+        ? createByPilotWindows({
+            platform: "win32",
+            executor: async (request) => run((request as { inputPermit?: string }).inputPermit),
+          })
+        : createByPilotMacos({
+            exec: async (_file, _args, options) => ({
+              stdout: JSON.stringify(
+                await run(JSON.parse(options?.env?.BYPILOT_PAYLOAD ?? "{}").inputPermit),
+              ),
+            }),
+          });
+    const authority = { signal: stop.signal, authorize: async () => true };
+    await pilot.pointerAction({ target: "screen", action: "type", text: "long" }, authority);
+    expect(permit).toBeTruthy();
+    expect(held).toBe(true);
+    expect(removed).toBe(true);
+    pilot.close();
+  },
+);
+
+it.each(["win32", "darwin"])(
+  "dispatches nothing on %s once the command was already stopped",
+  async (platform) => {
+    const executor = vi.fn(async () => ({ ok: true }));
+    const exec = vi.fn(async () => ({ stdout: '{"ok":true}' }));
+    const file = async () => ({ isFile: () => true, isDirectory: () => false });
+    const pilot =
+      platform === "win32"
+        ? createByPilotWindows({ platform: "win32", executor, statPath: file })
+        : createByPilotMacos({ exec, statPath: file });
+    const signal = AbortSignal.abort();
+    const authority = { signal, authorize: async () => true };
+    for (const run of [
+      () => pilot.pointerAction({ target: "screen", action: "type", text: "x" }, authority),
+      () => pilot.windowAction({ windowId: "42", action: "minimize" }, authority),
+      () => pilot.openTarget({ target: "https://example.com" }, authority),
+      () => pilot.systemAction({ action: "set-volume", level: 5 }, authority),
+    ])
+      await expect(run()).rejects.toThrow();
+    expect(executor).not.toHaveBeenCalled();
+    expect(exec).not.toHaveBeenCalled();
+    pilot.close();
+  },
+);
+
 it("does not keep a permit when input fails or close a different authenticated Host", async () => {
   const response = new ServerResponse(new IncomingMessage(new Socket()));
   const source = { threadId: "room", action: "desktop.pointer", requestId: "failing" };

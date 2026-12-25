@@ -80,12 +80,21 @@ export const DESKTOP_SYSTEM_ACTIONS = [
   "set-brightness",
 ] as const;
 export type DesktopSystemAction = (typeof DESKTOP_SYSTEM_ACTIONS)[number];
-/** These system shortcuts are unavailable even with a physical-input grant. */
-export function isForbiddenDesktopShortcut(value: string): boolean {
+/** These system shortcuts are unavailable even with a physical-input grant. `platform` is the
+ * computer that receives the keys. */
+export function isForbiddenDesktopShortcut(value: string, platform: string): boolean {
   const normalized = value.normalize("NFKC").toLowerCase();
   const keys = normalized.split(/[\s+-]+/).filter(Boolean);
   const compact = normalized.replace(/[^a-z0-9]/g, "");
   const winKey = (key: string) => ["win", "windows", "meta", "super"].includes(key);
+  // macOS: Command+Control+Q locks the screen, Command+Shift+Q logs out (with or without
+  // Option). Command+L and Option+F4 are ordinary app shortcuts there.
+  if (platform === "darwin")
+    return (
+      keys.includes("q") &&
+      keys.some((key) => winKey(key) || key === "cmd" || key === "command") &&
+      keys.some((key) => ["ctrl", "control", "shift"].includes(key))
+    );
   // Only the exact chords: Alt+F4 and Win+L (any order); Ctrl+Win+Left etc. stay allowed.
   return (
     (keys.includes("alt") && keys.includes("f4")) ||

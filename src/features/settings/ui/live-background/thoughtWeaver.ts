@@ -2,14 +2,15 @@ import type { LiveBackgroundPalette, LiveBackgroundScene } from "./types";
 import { themePalette } from "../../../../shared/theme/palette";
 
 /**
- * Woven satin ribbons drift across the pane. Each ribbon is made of fine warp
- * threads with weft crossing them, turning smoothly along an aspect-invariant
+ * Woven satin ribbons cross the pane. Each ribbon is made of a few fine warp threads
+ * with open weft between them, wide enough apart that the weave never shimmers behind
+ * text. The ribbons turn smoothly along an aspect-invariant
  * coordinate so waves, twist pitch and ribbon thickness keep 1:1 proportions
  * from square tiles to ultrawide chat panes. On wide panes the cloth opens
  * richly along the left and right flanks while settling calmly behind the
  * central reading column. Resting artwork is painted once into an offscreen
- * layer; while the AI replies, glowing light shuttles glide along the ribbons
- * and stitch luminous weft through them. The clock is integrated from
+ * layer; while the AI replies, two soft light shuttles glide along the ribbons
+ * and draw a thread through them. The clock is integrated from
  * presence, so pausing never makes the shuttles jump.
  */
 
@@ -61,7 +62,7 @@ const RIBBONS: readonly Ribbon[] = [
     width: 0.082,
     twist: 2.35,
     turn: -3.8,
-    alpha: 0.72,
+    alpha: 0.55,
     accentEvery: 11,
   },
   // Front hero satin ribbon: braids across the middle with woven accent stripes.
@@ -86,15 +87,15 @@ type Shuttle = { ribbon: number; start: number; rate: number; sway: number; leve
 
 /** Shuttles rest in balanced left and right flank positions with trails inside the frame. */
 const SHUTTLES: readonly Shuttle[] = [
-  { ribbon: 0, start: 0.73, rate: -0.048, sway: 2.2, level: 0.8 },
-  { ribbon: 1, start: 0.81, rate: 0.042, sway: 2.0, level: 0.7 },
-  { ribbon: FRONT, start: 0.27, rate: 0.055, sway: 2.5, level: 1 },
+  { ribbon: 0, start: 0.88, rate: -0.03, sway: 0.7, level: 0.75 },
+  { ribbon: FRONT, start: 0.2, rate: 0.034, sway: 0.8, level: 0.9 },
 ];
 
 /** Fixed thread counts when drawn directly every frame (strictly bounded work). */
 const DIRECT = { warp: 8, samples: 48, weftStep: 1 };
 const BINS = 8;
 const TRAIL = 48;
+const TRAIL_SECONDS = 6;
 const MAX_CACHE_PIXELS = 4_200_000;
 const CENTER_BELL_SPREAD = 0.28;
 
@@ -217,21 +218,25 @@ export function createThoughtWeaverScene(palette: LiveBackgroundPalette): LiveBa
 
   /** Cloth facing the viewer is brighter; the turned-away side is quieter. */
   const facing = (k: number) => {
-    // A narrow satin highlight drifts across the threads as the ribbon turns.
+    // A narrow satin highlight crosses the threads as the ribbon turns.
     const sheen = Math.max(0, Math.cos(ftheta - 0.7 + k * 0.5)) ** 8;
-    return (0.28 + 0.72 * Math.abs(fcos)) * (fcos >= 0 ? 1 : 0.62) + sheen * 0.45;
+    // Threads fade where the ribbon narrows, or they would pile up into a bright knot.
+    return (0.1 + 0.9 * fcos * fcos) * (fcos >= 0 ? 1 : 0.62) + sheen * 0.2;
   };
+
+  /** The cloth recedes behind the reading column at the current frame. */
+  const columnRelief = () => 1 + wideFactor * (0.1 - 0.88 * fBell);
 
   const paintRibbon = (ctx: CanvasRenderingContext2D, ribbon: Ribbon, rich: boolean) => {
     let warp = DIRECT.warp;
     let samples = DIRECT.samples;
     let weftStep = DIRECT.weftStep;
     if (rich) {
-      warp = Math.max(14, Math.min(32, Math.round(unit / 18)));
+      warp = Math.max(7, Math.min(13, Math.round(unit / 62)));
       samples = Math.max(140, Math.min(440, Math.round(240 * spanRatio)));
       const targetWefts = Math.max(
-        34,
-        Math.min(220, Math.round((width * 1.16) / Math.max(3.4, unit / 95))),
+        12,
+        Math.min(110, Math.round((width * 1.16) / Math.max(8, unit / 44))),
       );
       weftStep = Math.max(1, Math.round(samples / targetWefts));
     }
@@ -240,7 +245,7 @@ export function createThoughtWeaverScene(palette: LiveBackgroundPalette): LiveBa
     // Warp threads run along the ribbon; segments are grouped into alpha bins.
     ctx.strokeStyle = palette.content;
     ctx.lineWidth = rich ? Math.max(0.45, Math.min(1.05, (unit / 900) * 0.85)) : 0.8;
-    const peak = 0.62 * ribbon.alpha;
+    const peak = 0.72 * ribbon.alpha;
     for (let bin = 1; bin <= BINS; bin++) {
       ctx.beginPath();
       let any = false;
@@ -251,8 +256,7 @@ export function createThoughtWeaverScene(palette: LiveBackgroundPalette): LiveBa
         for (let step = 0; step < samples; step++) {
           const s = (step + 0.5) / samples;
           frame(ribbon, s);
-          const flankMod = 1 + wideFactor * (0.12 - 0.46 * fBell);
-          const alpha = Math.min(1, facing(k) * selvedge * edgeFade(s) * flankMod);
+          const alpha = Math.min(1, facing(k) * selvedge * edgeFade(s) * columnRelief());
           if (Math.max(1, Math.round(alpha * BINS)) !== bin || alpha < 0.02) {
             open = false;
             continue;
@@ -279,7 +283,7 @@ export function createThoughtWeaverScene(palette: LiveBackgroundPalette): LiveBa
       const accent = pass === 1;
       if (accent && !ribbon.accentEvery) continue;
       ctx.strokeStyle = accent ? palette.accent : palette.content;
-      const weftPeak = (accent ? 0.74 : 0.32) * ribbon.alpha;
+      const weftPeak = (accent ? 0.6 : 0.26) * ribbon.alpha;
       for (let bin = 1; bin <= BINS; bin++) {
         ctx.beginPath();
         let any = false;
@@ -288,9 +292,7 @@ export function createThoughtWeaverScene(palette: LiveBackgroundPalette): LiveBa
           if (stripe !== accent) continue;
           const s = step / samples;
           frame(ribbon, s);
-          const alternate = index % 2 === 0 ? 1 : 0.6;
-          const flankMod = 1 + wideFactor * (0.12 - 0.46 * fBell);
-          const alpha = Math.min(1, facing(0) * alternate * edgeFade(s) * flankMod);
+          const alpha = Math.min(1, facing(0) * edgeFade(s) * columnRelief());
           if (Math.max(1, Math.round(alpha * BINS)) !== bin || alpha < 0.02) continue;
           across(ribbon, -1);
           ctx.moveTo(px, py);
@@ -311,7 +313,7 @@ export function createThoughtWeaverScene(palette: LiveBackgroundPalette): LiveBa
     ctx.lineJoin = "round";
     if (rich && accentRgb) {
       const dark = contentRgb != null && relativeLuminance(contentRgb) > 0.4;
-      const haloPeak = dark ? 0.15 : 0.1;
+      const haloPeak = dark ? 0.09 : 0.07;
       const drawHalo = (cx: number, cy: number, rx: number, ry: number, strength: number) => {
         ctx.save();
         ctx.translate(cx, cy);
@@ -386,7 +388,6 @@ export function createThoughtWeaverScene(palette: LiveBackgroundPalette): LiveBa
     level: number,
     scale: number,
     glow: HTMLCanvasElement | null,
-    additive: boolean,
   ) => {
     const groups = 6;
     const per = TRAIL / groups;
@@ -401,7 +402,7 @@ export function createThoughtWeaverScene(palette: LiveBackgroundPalette): LiveBa
       ctx.beginPath();
       ctx.moveTo(lastX, lastY);
       for (let point = 1; point <= per; point++) {
-        const s = shuttleAt(shuttle, phase - ((group * per + point) / TRAIL) * 3.4);
+        const s = shuttleAt(shuttle, phase - ((group * per + point) / TRAIL) * TRAIL_SECONDS);
         if (Math.abs(s - previous) > 0.1) ctx.moveTo(px, py);
         else ctx.lineTo(px, py);
         previous = s;
@@ -410,14 +411,14 @@ export function createThoughtWeaverScene(palette: LiveBackgroundPalette): LiveBa
       lastY = py;
       ctx.stroke();
     }
-    const size = 104 * scale;
+    const size = 60 * scale;
     if (glow) {
-      ctx.globalAlpha = level * (additive ? 0.85 : 0.62);
+      ctx.globalAlpha = level * 0.5;
       ctx.drawImage(glow, headX - size / 2, headY - size / 2, size, size);
     }
-    ctx.globalAlpha = Math.min(1, level * 1.15);
+    ctx.globalAlpha = level * 0.8;
     ctx.beginPath();
-    ctx.arc(headX, headY, Math.max(1.3, 2.7 * scale), 0, Math.PI * 2);
+    ctx.arc(headX, headY, Math.max(1, 1.6 * scale), 0, Math.PI * 2);
     ctx.fill();
   };
 
@@ -450,12 +451,13 @@ export function createThoughtWeaverScene(palette: LiveBackgroundPalette): LiveBa
       const ink = accentReadable ? palette.accent : palette.content;
 
       if (additive) ctx.globalCompositeOperation = "lighter";
-      ctx.lineCap = "round";
+      // Butt caps: overlapping round caps would show as beads along the trail.
+      ctx.lineCap = "butt";
       ctx.lineJoin = "round";
       ctx.strokeStyle = ink;
       ctx.fillStyle = ink;
       for (const shuttle of SHUTTLES) {
-        paintShuttle(ctx, shuttle, (0.3 + presence * 0.62) * shuttle.level, scale, glow, additive);
+        paintShuttle(ctx, shuttle, (0.3 + presence * 0.62) * shuttle.level, scale, glow);
       }
       if (additive) ctx.globalCompositeOperation = "source-over";
       ctx.globalAlpha = 1;

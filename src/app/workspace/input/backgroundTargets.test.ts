@@ -71,6 +71,18 @@ it("opens Accounts on the account named by the sign-in target", async () => {
   expect(model.takeSocialScreenRequest()).toBeNull();
 });
 
+it("opens the post a feedback notification names and ignores a broken target", async () => {
+  const model = await import("../../../features/social/model/socialNavigation");
+  backgroundTargetAction("background:social-post:host%3A1:c1:1800000000000", actions())?.();
+  expect(model.takeSocialScreenRequest()).toEqual({
+    screen: "content",
+    target: { campaignId: "c1", at: 1_800_000_000_000 },
+    machineId: "host:1",
+  });
+  for (const broken of ["", "host", "host:c1", "host:c1:soon", "host:%:1", "host:c1:1:2"])
+    expect(backgroundTargetAction(`background:social-post:${broken}`, actions())).toBeNull();
+});
+
 it("opens the Social panel without a project and shows its Command screen", async () => {
   const panel = vi.fn((event: Event) => (event as CustomEvent<{ cwd: string }>).detail.cwd);
   const screen = vi.fn();

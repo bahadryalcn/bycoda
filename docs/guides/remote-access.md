@@ -2,7 +2,7 @@
 
 ## Manage device access
 
-Open **Settings → Connections → Devices** and find the computer whose access
+Open **Settings → Connections → Access** and find the computer whose access
 you want to manage. **Manage devices** lets another paired device grant or remove
 device management and revoke access on that computer. New pairings start with
 standard access. Creating a pairing ticket and using it require the issuer to
@@ -84,8 +84,9 @@ When a continued Codex conversation is archived in Codex, sending a follow-up as
 
 ## Free access outside your network
 
-In **Settings → Connections → Sharing**, choose **Create link**, select the computer,
-then choose **Remote access** and **Cloudflare**. Select **Start sharing** to open the
+In **Settings → Connections → Access**, under **Public internet**, press **Share** next to
+**Share a link**, select the computer, then choose **Remote access** and **Cloudflare**.
+Select **Start sharing** to open the
 tunnel. Check **Restart tunnel automatically** before starting if you want the Host
 to keep the tunnel available. The option is off by default.
 No Cloudflare account, token or paid service is needed. bycoda uses an installed
@@ -97,11 +98,12 @@ stop automatic access.
 
 ### Private and public paths
 
-Settings → Connections → Devices separates the two kinds of phone path. **Private to
-your devices** holds **Local network** and **Tailscale (private)**: the encrypted phone
+**Settings → Connections → Access** separates the two kinds of path. **Private to
+your devices** holds **Allow my computers to connect** and **Allow my phones to connect**.
+The phone switch covers the home network and Tailscale together: the encrypted phone
 listener answers only on your network or Tailscale address, never from the internet.
 **Public internet** covers the Cloudflare, ngrok and **Tailscale Funnel (public)** tunnels
-started under Sharing. Anyone on the internet can reach a public address; only a device
+started with **Share a link**. Anyone on the internet can reach a public address; only a device
 credential protects it. Tailscale (private) and Tailscale Funnel are different options.
 
 **Tailscale Funnel (public)** is a Host-only provider. It runs
@@ -121,7 +123,7 @@ requests and connections again.
 
 A link to a website running on a connected computer, such as `http://localhost:5173`,
 opens on the computer or phone you are holding, over the paired connection. No public
-tunnel is created. **Settings → Connections → Devices → Private to your devices → Open
+tunnel is created. **Settings → Connections → Access → Private to your devices → Open
 server links on paired devices** controls this for your computer. It is on by default;
 turning it off closes open connections at once. bycoda's own ports are never reachable.
 See [Open a remote development website](chat-artifacts-and-connected-files.md#open-a-remote-development-website).
@@ -158,28 +160,32 @@ Pairing and device permissions still apply. A headless Host does not run the
 desktop account publisher. Quick Tunnels have no uptime guarantee and do not
 support SSE; HTTP RPC remains the fallback transport.
 
-**Settings → Connections → Computers** lists your saved computers. **Add a computer**
-opens a dialog: **Found** combines computers signed in to your account, Tailscale
+**Settings → Connections → Devices** shows your computers, phones and shared links, one
+sentence about their state and one **Add device** button. Its **Computer** tab lists found
+computers first, combining computers signed in to your account, Tailscale
 devices, SSH config aliases and known hosts, each with its sources,
-with a search by name or address. Git hosting services such as github.com are left out.
+and searches them as you type. Git hosting services such as github.com are left out.
 An SSH entry no other source vouches for is checked on its SSH port; entries that are
 offline or do not answer wait in the closed **Not reachable now** section and can still
 be added from there. The same computer found by several sources is one
 row: an account computer joins the SSH entry on its Tailscale or home-network address.
-Saved computers are hidden from **Found**. If a saved SSH computer changes its address,
+Saved computers are hidden from the list. If a saved SSH computer changes its address,
 discovery can also recognize it when both addresses have the same public host key in
 your SSH known hosts file.
-Choose **Add** to connect one. A machine with an
+Choose **Add** to connect one; the app picks the way. A machine with an
 SSH address is set up as in the SSH section below, without a form; for an account
 computer, setup stops if that address answers as a different computer. Its progress and
-any host key or password prompt show on the Computers tab. **Enter address** holds
-the SSH and Host URL form.
+any host key or password prompt show on the page. The **Connect link or address** field takes
+a connect link or `user@host`, **Copy link to add this computer elsewhere** makes a link for
+the other computer, and **Advanced** holds the Host URL and token form. A failed add keeps
+what you typed. Adding a computer a second way keeps the first one.
 
-Each saved machine row shows its status and a route count; **N routes ›** opens
-its addresses. The row's switch turns that machine's connection on or off.
+Selecting a computer says how it is connected and whether it works away from home, with at
+most one action such as **Try now** or **Pair again**. **Use this computer** turns its
+connection on or off, and **Addresses** lists its routes.
 
 A computer that only the account knows (no SSH address) is added with one click
-from **Add a computer → Found**. The requesting desktop sends an end-to-end
+from **Add device → Computer**. The requesting desktop sends an end-to-end
 encrypted request through the account; the other computer shows the requester's name,
 platform and a six-digit code to compare, with Allow and Deny. On Allow, that computer
 issues a device credential, seals it to the requester's one-time key and the account
@@ -364,8 +370,8 @@ it is never restarted afterwards.
 
 When a Host connection is blocked, the conversation shows one connection recovery
 notice above the message box; a machine whose project is not open shows none.
-While a machine is off and you are not working in it, it is checked only every
-few minutes; opening its project checks it at once. Use **Reconnect** there to verify the saved machine and open a fresh
+A computer that stops answering is redialed by itself, whether or not you are working in it,
+with waits of at most a minute, and at once after a network change or wake. Use **Reconnect** there to verify the saved machine and open a fresh
 connection. The conversation, queue and workspace reload after recovery; a failed
 queue read continues to hold sending. Reconnecting never resends a message whose
 delivery is uncertain. Authentication or machine identity failures may require
@@ -527,7 +533,9 @@ for copying without repeating it in the status row.
 SSH settings load keys, known hosts and agent information independently. A failed
 section has its own **Retry** action; successfully loaded sections remain available.
 
-To type an address yourself, open **Settings → Machines → Advanced: add manually**, enter an SSH address (`user@my-mac-mini`) or an alias from your SSH config and click **Connect**. The machine picker also links to this Settings page. An optional name and SSH port are available.
+To type an address yourself, open **Settings → Connections → Devices → Add device**, enter an SSH address (`user@my-mac-mini`) or an alias from your SSH config in **Connect link or address** and click **Connect**. The machine picker also links to this Settings page.
+
+A computer added over SSH also saves the Host's certificate pin and direct addresses over that connection. After that, bycoda connects directly over the home network or Tailscale with encryption, and uses SSH when no direct route works.
 
 bycoda downloads the host package matching the desktop release and remote architecture, verifies its checksum, installs a background service, pairs this desktop, and opens a private SSH forward. Node is included in the host package; users do not build the host, install Node, copy tokens, or run a tunnel command. Existing running hosts are reused without interrupting their agents.
 
@@ -544,15 +552,15 @@ Prerequisites:
 
 SSH host verification and password/passphrase prompts appear in Settings. Changed host keys are rejected by OpenSSH. Passwords/passphrases are used only for the current authentication, not saved. When key/agent authentication is available, opening the remote view restores a lost tunnel automatically. If SSH needs another prompt, use **Reconnect** in Settings. Reconnecting uses the saved device credential and checks the host's identity.
 
-In **Settings → Connections → Computers**, open a computer's actions and choose
-**Edit name and address…**. A name change saves immediately. Address or port
-changes use **Save and reconnect** and show connection progress on the Computers tab.
+In **Settings → Connections → Devices**, select a computer and choose
+**Edit**. A name change saves immediately. Address or port
+changes use **Save and reconnect** and show connection progress.
 
-A machine can be reached at more than one address, for example its Tailscale address and its home-network address. Besides the address you saved and its optional other address, a connected host reports its own home-network and Tailscale IPv4 addresses, and the desktop remembers them for that machine. Each connection checks all of these addresses at once and uses the saved address when it answers, otherwise the first one that does. So a Mac saved under its Tailscale address still connects over the home network while Tailscale is signed out. A remembered address is only a hint: it must present the saved address's SSH host key and answer as the same host, so another computer that takes over that address later is never used. Saved addresses never change, and each new report from the host replaces the addresses it reported before. When a connection had to use a later address, the desktop checks the preferred ones every minute and moves to the best one that signs in completely; requests in progress then continue over the new connection. An address that stays silent or fails is checked less often, up to every 30 minutes. **Connections** settings lists every address under **Addresses**, in the order a connection tries them: the SSH address, the other address and the ones the host found. Each row shows its kind (home network or Tailscale), whether its SSH port responds right now, and which one is in use. The SSH and other address are always available as candidates; change them with **Edit name and address…**. An address the host found can be turned off, for example one on a VPN or virtual adapter that this computer cannot reach; it is then never tried, and a connection already using it moves to another address within a minute. Turning an address on or off never reorders the list. **Try first** chooses whether the SSH address, home-network addresses or Tailscale addresses are tried first. These choices are kept when the host reports its addresses again. Hosts do not report addresses on adapters named as virtual (Hyper-V, WSL, Docker, VPN).
+A machine can be reached at more than one address, for example its Tailscale address and its home-network address. Besides the address you saved and its optional other address, a connected host reports its own home-network and Tailscale IPv4 addresses, and the desktop remembers them for that machine. Each connection checks all of these addresses at once and uses the saved address when it answers, otherwise the first one that does. So a Mac saved under its Tailscale address still connects over the home network while Tailscale is signed out. A remembered address is only a hint: it must present the saved address's SSH host key and answer as the same host, so another computer that takes over that address later is never used. Saved addresses never change, and each new report from the host replaces the addresses it reported before. When a connection had to use a later address, the desktop checks the preferred ones every minute and moves to the best one that signs in completely; requests in progress then continue over the new connection. An address that stays silent or fails is checked less often, up to every 30 minutes. **Connections** settings lists every address under **Addresses**, in the order a connection tries them: the SSH address, the other address and the ones the host found. Each row shows its kind (home network or Tailscale), whether its SSH port responds right now, and which one is in use. The SSH and other address are always available as candidates; change them with **Edit**. An address the host found can be turned off, for example one on a VPN or virtual adapter that this computer cannot reach; it is then never tried, and a connection already using it moves to another address within a minute. Turning an address on or off never reorders the list. **Try first** chooses whether the SSH address, home-network addresses or Tailscale addresses are tried first. These choices are kept when the host reports its addresses again. Hosts do not report addresses on adapters named as virtual (Hyper-V, WSL, Docker, VPN).
 
-When a remote Host restarts, open its project or **Settings** > **Connections** to bring the machine back into focus. With **Automatically reconnect to remote machines** enabled, bycoda can then reopen the SSH tunnel. You can also select **Reconnect** for a single attempt. A background request may report “No active SSH tunnel” even when automatic reconnect is enabled.
+When a remote Host restarts, open its project or **Settings** > **Connections** to bring the machine back into focus. With **Reconnect automatically** on, bycoda can then reopen the SSH tunnel. You can also select **Reconnect** for a single attempt. A background request may report “No active SSH tunnel” even when automatic reconnect is enabled.
 
-For a focused machine that is out of reach, automatic retries back off from 2 seconds to 5 minutes. A connection that drops again within 30 seconds keeps the longer wait. Retries pause while the computer is offline or the window has been hidden for more than 10 minutes. The **Reconnect** button and the project row show progress only for a reconnect you start.
+For a machine that is out of reach, automatic retries back off from about 2 seconds to at most 1 minute, with the window hidden or not. A network change, wake or focusing the window tries at once. A connection that drops again within 30 seconds keeps the longer wait. Nothing is dialed while the computer is offline, and machines that are off, need a sign-in or changed identity wait for you. The **Reconnect** button and the project row show progress only for a reconnect you start.
 
 While a project's machine cannot be asked, its Files and Changes panes, and its session list when the machine is not added, paired or turned on here, show one notice instead of loading: the machine is not added on this computer, it no longer accepts this computer's pairing (pair again), it needs you to sign in, it is turned off here, or it is not answering (bycoda waits for it). A machine that is only not answering keeps what a pane already loaded, dimmed under a reconnect notice, and the notice replaces a pane only when it has nothing loaded yet. **Manage connections** opens Connections settings. These panes start no reads or background checks meanwhile and load again on their own once the machine is available. A machine whose state is not known yet is still asked once.
 
@@ -607,7 +615,7 @@ Open an SSH tunnel from your laptop:
 ssh -N -L 3776:127.0.0.1:3776 user@your-host
 ```
 
-Under **Settings → Machines → Advanced: add manually**, choose **Host URL** and enter `http://127.0.0.1:3776` and the device token.
+Under **Settings → Connections → Devices → Add device → Computer → Advanced**, enter the **Host URL** and enter `http://127.0.0.1:3776` and the device token.
 
 When the laptop wakes, restore the SSH tunnel. The remote view reconnects automatically and loads the host's latest persisted snapshot. An uncertain request retains its original command ID, including creation of a new session and its first message. **Retry** asks the host for that same command’s receipt, so a lost response does not create another conversation or submit the prompt again. When the Host has no receipt for a held question answer, approval or Stop and its run is over, the request is cleared. A cleared question answer is shown in a notice, so you can send it as a message. An answer whose question still waits is sent only when you press **Retry**, with the same command ID. Pending requests survive restarting the desktop and belong to the tab that created them.
 
@@ -628,7 +636,7 @@ HTTPS endpoints can also be entered if you operate a reverse proxy to the loopba
 
 By default the local Host belongs to the desktop app: it starts when bycoda opens and stops when bycoda quits. While it is stopped, phones and other computers cannot reach this computer's projects, and automations do not run.
 
-To keep it reachable, open **Settings → Connections → Computers** and turn on **Keep this computer reachable when bycoda is closed** on the **This computer** row. The Host then runs as a login service and keeps running after bycoda closes. Turning the switch off hands the Host back to the app. Computers that already had a login service keep it.
+To keep it reachable, open **Settings → Connections → Access** and turn on **Keep this computer reachable when bycoda is closed**. The Host then runs as a login service and keeps running after bycoda closes. Turning the switch off hands the Host back to the app. Computers that already had a login service keep it.
 
 A change while sessions or shells are running waits until they finish, shown as "Turning on/off when running sessions finish". **Switch now** interrupts them after a confirmation; their history is kept. Quitting bycoda while sessions run lists them and asks first. Quitting then stops them gracefully and keeps their history.
 
@@ -712,11 +720,11 @@ alternate image is used.
 
 Each tagged release publishes `bycoda-host-{darwin,linux}-{arm64,x64}.tar.gz`, `bycoda-host-win32-{arm64,x64}.zip`, and their `.sha256` files alongside the desktop installers, and its desktop builds are configured with that release's download address (`BYCODA_HOST_RELEASE_URL`). SSH setup installs the matching version under `~/.bycoda-host/runtime`.
 
-**The host on this computer** ships inside the Windows and macOS installers. On start, an installed release app installs that host if this computer has none, and upgrades it when the bundled version is newer, using the same verified installer as SSH setup. It never downgrades, waits while the host has running sessions or another update is being installed, and treats an unreadable host database as busy. A waiting or failed update is shown in Settings → Machines and retried while the app is open. Nothing is shown while the running host is already the build that ships with this app, even if its install record still awaits a repair.
+**The host on this computer** ships inside the Windows and macOS installers. On start, an installed release app installs that host if this computer has none, and upgrades it when the bundled version is newer, using the same verified installer as SSH setup. It never downgrades, waits while the host has running sessions or another update is being installed, and treats an unreadable host database as busy. A waiting or failed update is shown in Settings → Connections and retried while the app is open. Nothing is shown while the running host is already the build that ships with this app, even if its install record still awaits a repair.
 
 If the desktop could not verify the saved conversations during a Host restart, **Retry** checks them again before reloading the saved tabs.
 
-**Unreleased development builds:** automatic first-time installation and **Update Host** require host archives published for the desktop version. Tagged releases include the matching archives; an unreleased checkout does not. Until the matching release is available, use the manual development connection above. A missing archive produces an explicit error in Settings. No fallback to an arbitrary latest release or unverified download is used. Connecting does not automatically upgrade a running host. When an SSH host lacks Explorer or Changes, Settings → Machines offers **Update Host**. This downloads and verifies the matching package, restarts the host service, and reconnects using the existing device credential. The restart interrupts active agent turns; sessions and history remain on the host. URL connections must be updated on the host manually.
+**Unreleased development builds:** automatic first-time installation and **Update Host** require host archives published for the desktop version. Tagged releases include the matching archives; an unreleased checkout does not. Until the matching release is available, use the manual development connection above. A missing archive produces an explicit error in Settings. No fallback to an arbitrary latest release or unverified download is used. Connecting does not automatically upgrade a running host. When an SSH host lacks Explorer or Changes, Settings → Connections offers **Update Host**. This downloads and verifies the matching package, restarts the host service, and reconnects using the existing device credential. The restart interrupts active agent turns; sessions and history remain on the host. URL connections must be updated on the host manually.
 
 ## Automations during a connection outage
 

@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtemp, readFile, rm, utimes } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HostStore } from "../store";
@@ -60,6 +60,19 @@ async function unownedUpload(f: Awaited<ReturnType<typeof fixture>>) {
 
 const stateOf = async (f: Awaited<ReturnType<typeof fixture>>, id: string) =>
   (await f.store.db.prepare("SELECT state FROM social_media_files WHERE id=?").get(id))!.state;
+
+it("deletes a partial upload its sender abandoned and leaves one that is still arriving", async () => {
+  const f = await fixture();
+  const uploads = new SocialVideoUploads(f.directory);
+  const begin = async () =>
+    (await uploads.call("owner", { mode: "begin", size: 64 }, "clip-source")).uploadId;
+  const [abandoned, arriving] = [await begin(), await begin()];
+  const staging = join(f.directory, "media", "incoming");
+  const old = new Date(Date.now() - 61 * 60_000);
+  await utimes(join(staging, abandoned), old, old);
+  await f.quarantine.sweep();
+  expect(await readdir(staging)).toEqual([arriving]);
+});
 
 it("sweep waits for the reference rebuild before retiring an unowned upload", async () => {
   const gate = createGate();
@@ -160,7 +173,7 @@ it("registers a finished video so jobs claim it and the sweep retires it once un
   const f = await fixture();
   const uploads = new SocialVideoUploads(f.directory);
   const { uploadId, scope, finish } = await uploadVideo(f, uploads);
-  const result = await uploads.call("a", { mode: "finish", uploadId }, false, finish);
+  const result = await uploads.call("a", { mode: "finish", uploadId }, "post", finish);
   expect(result.managed).toEqual({ mediaId: uploadId, uploadClaimId: uploadId, revision: 1 });
   const path = join(f.directory, "media", uploadId);
   expect(await readFile(path)).toEqual(mp4);
@@ -203,13 +216,13 @@ it("keeps a video staged and finishable when its custody registration fails", as
   await f.store.db
     .prepare("INSERT INTO social_media_files VALUES (?,?,?,?,?,?,?,?,?,?)")
     .run(uploadId, "owner:a", "x", "x", null, null, "x", "purged", 1, null);
-  await expect(uploads.call("a", { mode: "finish", uploadId }, false, finish)).rejects.toThrow();
+  await expect(uploads.call("a", { mode: "finish", uploadId }, "post", finish)).rejects.toThrow();
   expect(await readFile(join(f.directory, "media", "incoming", uploadId))).toEqual(mp4);
   await expect(readFile(join(f.directory, "media", uploadId))).rejects.toThrow();
 
   await f.store.db.prepare("DELETE FROM social_media_files WHERE id=?").run(uploadId);
   await expect(
-    uploads.call("a", { mode: "finish", uploadId }, false, finish),
+    uploads.call("a", { mode: "finish", uploadId }, "post", finish),
   ).resolves.toMatchObject({ managed: { mediaId: uploadId } });
   expect(await stateOf(f, uploadId)).toBe("active");
 });

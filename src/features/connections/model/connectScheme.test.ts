@@ -129,16 +129,12 @@ describe("Bycoda connection links", () => {
     });
   });
 
-  it("checks expiration against the supplied clock and rejects invalid calendar dates", () => {
-    const expiresAt = "2026-12-08T12:00:00.000+03:00";
+  it("leaves expiry to the Host that issued the link and rejects invalid calendar dates", () => {
+    // This computer's clock may be ahead of the other one's: only the issuing Host can judge.
+    const expiresAt = new Date(Date.now() - 5 * 60_000).toISOString();
     const expiring = { ...payload, expiresAt };
     const link = encodeConnectScheme(expiring);
     expect(decodeConnectScheme(link)).toEqual({ ok: true, payload: expiring });
-    expect(decodeConnectScheme(link, Date.parse(expiresAt) - 1).ok).toBe(true);
-    expect(decodeConnectScheme(link, new Date(expiresAt))).toEqual({
-      ok: false,
-      error: "Connection link has expired.",
-    });
     const malformed = encodeConnectScheme({ ...payload, expiresAt: "2026-02-30T12:00:00Z" });
     expect(decodeConnectScheme(malformed).ok).toBe(false);
   });

@@ -130,6 +130,46 @@ const escape = () =>
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
   );
 
+/** What the page inside the frame reports about the height it needs. */
+const reportHeight = (frame: HTMLIFrameElement, page: string, height: number) =>
+  act(async () => {
+    const channel = /const channel="([^"]+)"/.exec(page)![1];
+    window.dispatchEvent(
+      new MessageEvent("message", { data: { channel, height }, source: frame.contentWindow }),
+    );
+  });
+const slotHeight = (host: HTMLElement) =>
+  (host.querySelector("section")!.firstElementChild as HTMLElement).style.getPropertyValue(
+    "--inline-visual-height",
+  );
+
+it("fits the card to the page and returns at that height after scrolling away", async () => {
+  const snapshot = { version: 1 as const, title: "Tabs", html: "<p>Tabs</p>", height: 670 };
+  await mountCard(snapshot, async ({ host, created, frames, inlineAction, press }) => {
+    expect(slotHeight(host)).toBe("670px");
+    await reportHeight(frames()[0], created[0].content, 595.2);
+    expect(slotHeight(host)).toBe("596px");
+    // The page is narrower in the panel; its height there must not move the conversation.
+    await press(inlineAction("panel"));
+    await reportHeight(frames()[0], created[0].content, 1400);
+    expect(slotHeight(host)).toBe("596px");
+    await escape();
+    // The page cannot push the card past the limits of a declared height.
+    await reportHeight(frames()[0], created[0].content, 90_000);
+    expect(slotHeight(host)).toBe("2000px");
+    await reportHeight(frames()[0], created[0].content, 596);
+  });
+  await mountCard(snapshot, async ({ host }) => expect(slotHeight(host)).toBe("596px"));
+});
+
+it("keeps the declared height for a page that takes its height from the frame", async () => {
+  const html = "<style>.stage{height:100vh}</style><div class='stage'></div>";
+  await mountCard({ version: 1, title: "Stage", html, height: 420 }, async (card) => {
+    await reportHeight(card.frames()[0], card.created[0].content, 436);
+    expect(slotHeight(card.host)).toBe("420px");
+  });
+});
+
 it("keeps one live sandboxed frame and token across inline, panel, full view, navigation and dismissal", async () => {
   const snapshot = {
     version: 1 as const,

@@ -275,7 +275,7 @@ export function SidebarViewPopover({
               {providerRows.map((item) =>
                 chip(
                   item,
-                  <HarnessIcon harness={item.id.slice("harness:".length) as HarnessId} size="xs" />,
+                  <HarnessIcon harness={item.id.slice("harness:".length) as HarnessId} />,
                   { accentWhenChecked: !allProvidersEnabled, stretch: true },
                 ),
               )}

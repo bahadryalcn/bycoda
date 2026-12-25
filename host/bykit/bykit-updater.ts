@@ -1,16 +1,18 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { chmod, copyFile, mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 import { createLogger } from "../diagnostics/logger";
 import { writeFileAtomic } from "../storage/atomic-write";
 import { resetBykitCache } from "./bykit-hint";
+import { probeBykitVersion } from "./bykit-hook";
 import {
   bundledBykitPath,
   bundledBykitVersion,
   compareBykitVersions,
+  isInstalledBykitVersion,
   managedBykitDirectory,
   managedBykitPath,
   managedBykitVersion,
@@ -22,6 +24,10 @@ const DEFAULT_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const API_TIMEOUT_MS = 20_000;
 const DOWNLOAD_TIMEOUT_MS = 120_000;
 const EXTRACT_TIMEOUT_MS = 60_000;
+/** Longer than the launch probe: a first run can be scanned, and a timeout means replacing it. */
+const INSTALLED_PROBE_TIMEOUT_MS = 10_000;
+const BACKUP_MARK = ".bycoda-old-";
+const BACKUP_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const VERSION_PATTERN = /^\d+\.\d+\.\d+$/;
 
 const RELEASE_TARGETS: Record<string, { triple: string; windows: boolean }> = {
@@ -75,6 +81,8 @@ export interface BykitUpdaterOptions {
   initialDelayMs?: number;
   intervalMs?: number;
   enabled?: boolean;
+  /** Asks an installed binary for its version; undefined when it cannot run. */
+  probeVersion?: (binaryPath: string) => Promise<string | undefined>;
   /** Reads whether scheduled checks should install automatically (`true`) or only notify (`false`). */
   readAutoUpdate?: () => Promise<boolean>;
   onUpdated?: (info: { version: string; path: string }) => void;
@@ -103,9 +111,28 @@ async function findExtractedBinary(directory: string, name: string): Promise<str
 }
 
 /**
+ * Deletes the backups earlier updates left beside `destination`, keeping those a process still
+ * runs. Matches only the updater's own names (and its former `.old`): the folder can also hold
+ * backups the owner made by hand.
+ */
+async function removeStaleBackups(destination: string): Promise<void> {
+  // While a swap is under way the backup is the only copy.
+  if (!existsSync(destination)) return;
+  const folder = dirname(destination);
+  const prefix = `${basename(destination)}${BACKUP_MARK}`;
+  for (const entry of await readdir(folder).catch(() => [])) {
+    const own =
+      entry === `${basename(destination)}.old` ||
+      (entry.startsWith(prefix) && BACKUP_ID.test(entry.slice(prefix.length)));
+    if (own) await rm(join(folder, entry), { force: true }).catch(() => undefined);
+  }
+}
+
+/**
  * Replaces the target binary in place at a fixed path. On Windows, renaming a running
- * executable to `.old` succeeds even while processes hold it open, letting the new binary
- * take the exact same path without changing the firewall identity.
+ * executable succeeds even while processes hold it open, letting the new binary take the
+ * exact same path without changing the firewall identity. Each swap gets its own backup
+ * name because an earlier one can still be locked.
  */
 async function replaceBinarySafely(
   source: string,
@@ -113,9 +140,8 @@ async function replaceBinarySafely(
   windows: boolean,
 ): Promise<void> {
   await mkdir(dirname(destination), { recursive: true });
-  const backup = `${destination}.old`;
-  await rm(backup, { force: true }).catch(() => undefined);
   if (windows && existsSync(destination)) {
+    const backup = `${destination}${BACKUP_MARK}${randomUUID()}`;
     await rename(destination, backup);
     try {
       await rename(source, destination);
@@ -123,7 +149,7 @@ async function replaceBinarySafely(
       await rename(backup, destination).catch(() => undefined);
       throw error;
     }
-    await rm(backup, { force: true }).catch(() => undefined);
+    await removeStaleBackups(destination);
     return;
   }
   await rename(source, destination);
@@ -133,13 +159,12 @@ async function replaceBinarySafely(
 async function writeVersionMetadata(
   binDir: string,
   version: string,
-  source: "bundled" | "release",
+  source: "bundled" | "release" | "preview",
+  previewVersion?: string,
 ): Promise<void> {
   const target = join(binDir, "bykit-version.json");
-  await writeFileAtomic(
-    target,
-    `${JSON.stringify({ version, updatedAt: new Date().toISOString(), source }, null, 2)}\n`,
-  );
+  const record = { version, previewVersion, updatedAt: new Date().toISOString(), source };
+  await writeFileAtomic(target, `${JSON.stringify(record, null, 2)}\n`);
 }
 
 /**
@@ -158,6 +183,7 @@ export class BykitUpdater {
   private readonly initialDelayMs: number;
   private readonly intervalMs: number;
   private readonly enabled: boolean;
+  private readonly probeVersion: (binaryPath: string) => Promise<string | undefined>;
   private readonly readAutoUpdate: () => Promise<boolean>;
   private readonly onUpdated?: (info: { version: string; path: string }) => void;
 
@@ -183,6 +209,8 @@ export class BykitUpdater {
     this.intervalMs = options.intervalMs ?? DEFAULT_INTERVAL_MS;
     this.enabled =
       options.enabled ?? (!process.env.VITEST && process.env.BYCODA_BYKIT_AUTO_UPDATE !== "0");
+    this.probeVersion =
+      options.probeVersion ?? ((path) => probeBykitVersion(path, INSTALLED_PROBE_TIMEOUT_MS));
     this.readAutoUpdate = options.readAutoUpdate ?? (async () => true);
     this.onUpdated = options.onUpdated;
   }
@@ -237,12 +265,15 @@ export class BykitUpdater {
     };
   }
 
-  /** Copies the Host's bundled bykit into the fixed `<dataDir>/bin` path when missing or newer. */
+  /**
+   * Copies the Host's bundled bykit into the fixed `<dataDir>/bin` path when missing or newer.
+   * An installed binary that reports the same or a newer version only gets its record repaired.
+   */
   async seedFromBundled(): Promise<{ seeded: boolean; version?: string; path?: string }> {
     const binDir = managedBykitDirectory(this.dataDir);
     const name = this.platform === "win32" ? "bykit.exe" : "bykit";
     const destination = join(binDir, name);
-    await rm(`${destination}.old`, { force: true }).catch(() => undefined);
+    await removeStaleBackups(destination);
 
     const bundled = bundledBykitPath(this.hostFolder, this.platform);
     const bundledVersion = bundledBykitVersion(this.hostFolder, this.platform);
@@ -257,6 +288,20 @@ export class BykitUpdater {
       compareBykitVersions(currentVersion, bundledVersion) >= 0
     ) {
       return { seeded: false, version: currentVersion, path: currentPath };
+    }
+
+    // The record can be lost or behind a manual swap, so ask the binary before replacing it.
+    const installed = currentPath ? await this.probeVersion(currentPath) : undefined;
+    if (
+      installed &&
+      isInstalledBykitVersion(installed) &&
+      compareBykitVersions(installed, bundledVersion) >= 0
+    ) {
+      // A preview record keeps a stable baseline in `version`; see managedBykitVersion.
+      if (VERSION_PATTERN.test(installed)) await writeVersionMetadata(binDir, installed, "release");
+      else await writeVersionMetadata(binDir, bundledVersion, "preview", installed);
+      resetBykitCache();
+      return { seeded: false, version: installed, path: currentPath };
     }
 
     await mkdir(binDir, { recursive: true });

@@ -205,11 +205,12 @@ function LocalAgentTabView({
           "flex shrink-0 items-center gap-1.5  border-(--ui-tone-neutral-border) px-3 py-1.5 font-sans",
         )}
       >
-        <HarnessIcon harness={session.harness} className="icon-sm shrink-0" />
+        <HarnessIcon harness={session.harness} />
         {/* No composer is the read-only signal; the footer only names the model. */}
-        <Tooltip label={title} asChild>
+        <Tooltip label={`${title} · ${HARNESS_TITLE[session.harness]}`} asChild>
           <Text size="inherit" tone="inherit" truncate className="min-w-0 flex-1">
-            {model} · {HARNESS_TITLE[session.harness]}
+            <span className="sr-only">{HARNESS_TITLE[session.harness]} · </span>
+            {model}
           </Text>
         </Tooltip>
         <span ref={setFindTriggerContainer} className="shrink-0" />

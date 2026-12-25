@@ -91,8 +91,8 @@ function AssignmentModel({
           kind: "item" as const,
           id: choiceId(choice),
           label: choice.name,
-          description: HARNESS_TITLE[choice.harness],
-          icon: <HarnessIcon harness={choice.harness} className="icon-md shrink-0" />,
+          title: HARNESS_TITLE[choice.harness],
+          icon: <HarnessIcon harness={choice.harness} />,
           checked: choice === selected,
           selectionRole: "radio" as const,
           submenuLabel: t("{p0} effort", { p0: choice.name }),
@@ -134,6 +134,7 @@ function AssignmentModel({
         type="button"
         ref={anchor}
         aria-label={t("Model for {p0}", { p0: task.title })}
+        tooltip={HARNESS_TITLE[task.harness]}
         selected={open}
         expanded={open}
         aria-haspopup="menu"
@@ -143,10 +144,10 @@ function AssignmentModel({
         }}
         className="max-w-full"
       >
-        <HarnessIcon harness={task.harness} className="icon-sm shrink-0" />
+        <HarnessIcon harness={task.harness} />
         <Text size="inherit" tone="inherit" truncate>
           {selected?.name ?? modelDisplayName(task.model, task.harness)}
-          {selectedEffortLabel ? ` · ${selectedEffortLabel}` : ""} · {HARNESS_TITLE[task.harness]}
+          {selectedEffortLabel ? ` · ${selectedEffortLabel}` : ""}
         </Text>
       </Button>
       {open && (
@@ -408,7 +409,7 @@ export function OrchestrationPreview({ block, busy }: { block: Block; busy?: boo
                         tone="secondary"
                         className="flex min-w-0 flex-wrap items-start gap-1.5"
                       >
-                        <HarnessIcon harness={task.harness} className="icon-xs shrink-0" />
+                        <HarnessIcon harness={task.harness} />
                         <Text size="inherit" tone="inherit" wrap="anywhere">
                           {taskChoice?.name ?? modelDisplayName(task.model, task.harness)}
                           {taskEffort ? ` · ${taskEffort}` : ""}

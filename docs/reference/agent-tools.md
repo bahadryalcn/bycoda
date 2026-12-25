@@ -69,8 +69,10 @@ ID to the session and wired server or stored app view. Reuse it only for the
 same logical action with identical arguments. The Host consumes the ID locally
 and still checks permissions. An invalid ID is rejected. Without the field,
 the Host refuses an identical write in the same session and route while pending
-and for 30 seconds after completion, including across restarts. Uncertain writes
-stay blocked for the full retention period. The Host compares arguments with
+and for 30 seconds after completion, including across restarts. After an uncertain
+write it refuses the same call for 10 minutes; with an ID, that ID stays blocked
+for the full retention period. A write that never left the Host, or that the
+server refused before running it, is not recorded. The Host compares arguments with
 object keys sorted. To intentionally repeat an action immediately, provide a
 new operation ID. Check remote state before retrying. A JSON-RPC message ID
 alone does not identify an operation across connections.
@@ -140,9 +142,10 @@ clients place tools at the start of the prompt, where every change discards
 their prompt cache. A bycoda session receives the same text, and none if no
 MCP tool is indexed. It also lists tools that count as writes, with
 `requestId?` in their signature. A plain `call` of such a tool may omit the
-ID. The Host then refuses the same call within 30 seconds or while the outcome
-of the first one is unknown. `initialize` lists the tools of connected
+ID. The Host then refuses the same call within 30 seconds, or for 10 minutes when
+the outcome of the first one is unknown. `initialize` lists the tools of connected
 HTTP servers that are not indexed yet and waits at most 1.5 seconds for them.
+If the listing is not ready after 3.5 seconds, the reply leaves it out.
 An unused server that does not answer is tried again after 10 minutes.
 
 `groupBy`, `max`, `min`, `sortBy` and `code` read every page. ByFuse detects
@@ -152,8 +155,15 @@ A numbered list ends at its reported total or number of pages. Without either
 it ends at an empty page, or at a short one if the tool states a maximum page
 size that covers the request: many servers silently return fewer rows than
 asked for. Repeated pages, changing totals and lists beyond the
-limits fail instead of returning a partial answer. An explicit page or
-offset argument reads that page only. Sorted reads collect up to 16 pages,
+limits fail instead of returning a partial answer. An explicit page, offset,
+cursor or token argument reads that page only, with a note if more exist.
+`*`, `0` and a date in `after` are not positions, and a raw `stream` source
+of a cursor tool starts at its cursor. Beside a list, a next page named `next`,
+`cursor`, `next_url`, `links.next`, `@odata.nextLink` or similar is followed if
+it is a token for a declared cursor argument; otherwise `notes` says that the
+listing may be incomplete. A reply with `success` or `ok` false, or a filled
+`error` or `errors`, fails the read with the upstream text when it has no rows,
+and adds a note when it has rows. Sorted reads collect up to 16 pages,
 10,000 rows and 4 MiB. A later page that fails is read once more; a second
 failure ends the query and reports the number of rows read. Code may return
 100 rows by default. Programs share 64 calls, with the same row and
@@ -164,18 +174,21 @@ the last one. Tools that declare `cursor` still collect plain listings,
 returning up to 100 rows by default. Use the full `mcp.execute` schema for
 joins, custom reducers or an unusual pagination contract.
 Rows without a value form a `null` group, sort last and never win `max` or
-`min`. A field that no row has is an error listing the available fields.
+`min`. A field that no row has, in `sortBy`, `groupBy` or `select`, is an error
+listing the available fields. A column of plain decimal strings orders as
+numbers; a leading zero such as `007` keeps text order.
 Reads with literal arguments that always run start together. Other program
 reads run in order, except in a loop over the rows of an earlier read such as
 `m.list().map(r => m.get({id: r.id})[0])`: after two calls the Host starts up
 to eight of the following reads ahead. If the loop filters rows, it follows
 only rows that share a field value the skipped ones lack. A read started ahead
-counts only when the program asks for it.
+counts only when the program asks for it. If it failed, it is sent again as an
+ordinary read and nothing more of that tool is started ahead in this query.
 When a program reads every page and the tool states a maximum page size, the
 Host asks for up to 100 rows per page unless the caller chose a size. The reply
 carries `allRowsRead` with the row count per alias if every read is known to
 have reached the last row: a pager saw the end, or the tool declares no paging
-arguments and its reply shows no further page. Explicit pages, notes and tools
+arguments and its reply shows no further page. Explicit positions, notes and tools
 without a declared input leave it out.
 
 A plain `call` returns the data once, as `reply`: the structured content, or
@@ -196,6 +209,9 @@ Tools without `readOnlyHint` count as writes unless the owner chose them under *
 them, so search and the listings count them per server with the reason. Code
 may use a nullable field without a guard; the query fails only if a row
 really lacks the value.
+With `call`, `code` receives the rows (`rows => ...`). It is read as
+`m => m.<tool>()` only when it calls the tool on its parameter in a way rows
+cannot be called. Trailing semicolons and comments are accepted.
 For custom reads, supply a synchronous JavaScript arrow function in `code`
 and pass arguments inside the function. With one declared read, top-level
 `arguments` also work as fixed filters for calls such as `m.issues()`.

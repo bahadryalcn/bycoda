@@ -81,6 +81,21 @@ it("shows Unavailable when a remote read fails instead of reporting no repositor
   expect(trigger()?.textContent).not.toContain("No repo");
 });
 
+it("holds the branch place without a second Loading text while the first read runs", async () => {
+  let answer!: (value: typeof repo) => void;
+  gitBranches.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+  await render(remotePath("env", "G:/Projects/slow"));
+  expect(trigger()?.textContent).toBe("");
+  expect(trigger()?.getAttribute("aria-label")).toBe("Loading branch");
+  expect(trigger()?.getAttribute("aria-busy")).toBe("true");
+  expect(trigger()?.getAttribute("aria-disabled")).toBe("true");
+
+  await act(async () => answer(repo));
+  expect(trigger()?.textContent).toContain("feature");
+  expect(trigger()?.getAttribute("aria-busy")).toBeNull();
+  expect(trigger()?.disabled).toBe(false);
+});
+
 it("still says No repo when a successful read reports no repository", async () => {
   gitBranches.mockResolvedValue(null);
   await render(CWD4);

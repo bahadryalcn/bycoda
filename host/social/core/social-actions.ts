@@ -40,6 +40,14 @@ export type SocialActionSpec = {
   tool?: boolean;
   autonomy?: AutonomyAction;
   run: (ctx: SocialActionContext, input: Record<string, unknown>) => Promise<unknown>;
+  /**
+   * For a result that holds an owner secret, such as a private address: what a request ID stores,
+   * and how a repeated request reads the result back. Without it the whole result is stored.
+   */
+  receipt?: {
+    keep: (result: unknown) => unknown;
+    restore: (store: SocialAudienceStore, kept: unknown) => Promise<unknown>;
+  };
 };
 
 export type SocialActionModule = Record<string, SocialActionSpec>;

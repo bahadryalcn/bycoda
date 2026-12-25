@@ -17,6 +17,7 @@ import {
   requireRoomPrivacyAdmission,
 } from "../../../features/group-lock/model/roomPrivacyProjection";
 import { localReferenceForSession } from "../../../features/sessions/model/localSessionNavigation";
+import { readInlineVisualScheme } from "../../../features/sessions/model/inlineVisualViewer";
 import { isProjectLockedIn } from "../../../features/group-lock/model/lockState";
 import { getNote, loadNotes, NOTES_CHANGED_EVENT, upsertNote } from "../../../features/notes";
 import { orchestrator } from "../../../features/orchestration/model/orchestration";
@@ -525,7 +526,7 @@ export function useAppControlRequests({
                 (current) => current.id === source.id && current.cwd === source.cwd,
               ) &&
               !isProjectLockedIn(getGroupLockView().lock, source.cwd);
-            return (
+            const reply = await (
               payload.action === "ui.background.read"
                 ? readConversationBackground
                 : payload.action === "ui.background.save"
@@ -542,6 +543,10 @@ export function useAppControlRequests({
                 })) &&
                 valid(),
             );
+            // The palette over that background: the Host draws visual previews with it.
+            return payload.action === "ui.background.read"
+              ? { ...reply, visualScheme: readInlineVisualScheme() }
+              : reply;
           }
           if (
             [

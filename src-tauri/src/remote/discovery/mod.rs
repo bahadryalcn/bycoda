@@ -23,6 +23,10 @@ pub struct MachineCandidate {
     os: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     online: Option<bool>,
+    /// Whether an SSH server answered on one of its addresses. Being online in
+    /// Tailscale says nothing about that; absent while it was not checked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ssh_reachable: Option<bool>,
     sources: Vec<String>,
     routes: Vec<Route>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -244,6 +248,7 @@ fn candidate(host: &str, source: &str) -> MachineCandidate {
         name: host.clone(),
         os: None,
         online: None,
+        ssh_reachable: None,
         sources: vec![source.into()],
         routes: vec![route_on_port(&host, port)],
         direct_routes: None,
@@ -357,6 +362,10 @@ async fn probe_tailscale<F: std::future::Future<Output = bool>>(
         let machine = &mut machines[index];
         if ssh || direct {
             machine.online = Some(true);
+        }
+        // A silent port is asked again later with more time: a relayed peer is slow.
+        if ssh {
+            machine.ssh_reachable = Some(true);
         }
         if direct {
             machine
@@ -657,6 +666,9 @@ fn combine(a: &mut MachineCandidate, b: MachineCandidate) {
     if a.online.is_none() || b.online == Some(true) {
         a.online = b.online;
     }
+    if a.ssh_reachable.is_none() || b.ssh_reachable == Some(true) {
+        a.ssh_reachable = b.ssh_reachable;
+    }
     if let Some(routes) = b.direct_routes {
         let existing = a.direct_routes.get_or_insert_with(Vec::new);
         for route in routes {
@@ -704,6 +716,9 @@ fn discover(app: AppHandle) -> Vec<MachineCandidate> {
         let mut added = HashSet::new();
         let mut environments = HashSet::new();
         for m in machines {
+            for direct in crate::remote_routes::account_endpoints(&m.environment_id) {
+                added.insert(normalized(&direct));
+            }
             environments.insert(m.environment_id);
             added.insert(normalized(&m.endpoint));
             if let Some(ssh) = m.ssh {
@@ -791,21 +806,29 @@ fn ssh_port_answers(address: &str, deadline: Instant) -> bool {
     }
     false
 }
-/// Marks rows no other source vouched for as online when one of their SSH ports accepts a
-/// connection before `deadline`. A row whose addresses do not answer in time (closed port, other
-/// network, stalled name lookup) is offline for this pass. Each address is probed on its own
-/// thread: an SSH alias that is no DNS name can stall its lookup past the deadline and must not
-/// hide the answering HostName beside it. Saved rows, rows with a known state and rows without
-/// an address to probe are skipped.
+/// Finds which rows have an SSH port that accepts a connection before `deadline`. A row no other
+/// source vouched for is online when one does, and offline for this pass otherwise (closed port,
+/// other network, stalled name lookup); a row another source knows, such as an online Tailscale
+/// peer, keeps that state. Each address is probed on its own thread: an SSH alias that is no DNS
+/// name can stall its lookup past the deadline and must not hide the answering HostName beside
+/// it. Saved rows, phones, rows known to be offline or to answer already and rows without an
+/// address to probe are skipped.
 fn probe_reachability(list: &mut [MachineCandidate], deadline: Instant) {
     let (tx, rx) = mpsc::channel();
     let mut probed = Vec::new();
-    for (index, c) in list
+    let mut unchecked: Vec<_> = list
         .iter()
         .enumerate()
-        .filter(|(_, c)| c.online.is_none() && !c.already_added)
-        .take(PROBE_LIMIT)
-    {
+        .filter(|(_, c)| {
+            c.ssh_reachable.is_none()
+                && c.online != Some(false)
+                && !c.already_added
+                && c.group.as_deref() != Some("mobile")
+        })
+        .collect();
+    // Rows whose state depends on the answer come before those that only learn more.
+    unchecked.sort_by_key(|(_, c)| c.online.is_some());
+    for (index, c) in unchecked.into_iter().take(PROBE_LIMIT) {
         let mut addresses: Vec<&str> = Vec::new();
         for r in c.routes.iter().filter(|r| r.kind != "tunnel") {
             if addresses.len() < PROBE_ROUTES && !addresses.contains(&r.address.as_str()) {
@@ -822,17 +845,21 @@ fn probe_reachability(list: &mut [MachineCandidate], deadline: Instant) {
                 let _ = tx.send((index, ssh_port_answers(&address, deadline)));
             });
         }
-        probed.push(index);
+        probed.push((index, c.online.is_none()));
     }
     drop(tx);
-    for index in probed {
-        list[index].online = Some(false);
+    for (index, unknown) in probed {
+        list[index].ssh_reachable = Some(false);
+        if unknown {
+            list[index].online = Some(false);
+        }
     }
     let grace = deadline + Duration::from_millis(50);
     while let Ok((index, answered)) =
         rx.recv_timeout(grace.saturating_duration_since(Instant::now()))
     {
         if answered {
+            list[index].ssh_reachable = Some(true);
             list[index].online = Some(true);
         }
     }
@@ -963,6 +990,8 @@ mod tests {
         assert_eq!(*checked.borrow(), [22, 3778]);
         let peer = &peers[0];
         assert_eq!(peer.online, Some(true));
+        // The desktop listener answered, not an SSH server.
+        assert_eq!(peer.ssh_reachable, None);
         let route = &serde_json::to_value(peer).unwrap()["directRoutes"][0];
         assert_eq!(route["url"], "https://100.70.0.12:3778");
         assert_eq!(route["kind"], "tailscale");
@@ -1201,6 +1230,9 @@ mod tests {
         probe_reachability(&mut list, Instant::now() + Duration::from_secs(2));
         let online: Vec<_> = list.iter().map(|c| c.online).collect();
         assert_eq!(online, vec![Some(true), Some(false), Some(true), None]);
+        // An online Tailscale peer without an SSH server stays online and says so.
+        let ssh: Vec<_> = list.iter().map(|c| c.ssh_reachable).collect();
+        assert_eq!(ssh, vec![Some(true), Some(false), Some(false), None]);
     }
     #[test]
     fn probe_is_not_held_up_by_an_alias_that_is_no_dns_name() {

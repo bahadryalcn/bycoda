@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AiAction } from "../../../src/features/social/model/autonomy";
 import type { SocialJob } from "../../../src/features/social/model/social";
+import { SOCIAL_ACTION_MODULES } from "../core/social-action-modules";
+import { socialActionRegistry } from "../core/social-actions";
 import type { SocialPrincipal } from "../social";
 import type { SocialAudienceStore } from "../store/social-audience-store";
 import {
@@ -62,6 +64,13 @@ describe("isWriteAction", () => {
       "campaigns.create",
     ])
       expect(isWriteAction(write)).toBe(true);
+  });
+
+  it("agrees with the registry about every action an AI session can call", () => {
+    const wrong = [...socialActionRegistry(SOCIAL_ACTION_MODULES)]
+      .filter(([name, spec]) => !spec.ownerOnly && isWriteAction(name) === spec.readOnly)
+      .map(([name]) => name);
+    expect(wrong).toEqual([]);
   });
 });
 

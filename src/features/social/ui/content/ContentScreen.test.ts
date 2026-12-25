@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { toLocalDateTime } from "../../../../shared/ui/DateTimePicker";
 import type { SocialScreenProps } from "../shell/screens";
 import { ContentScreen } from "./ContentScreen";
 
@@ -13,6 +14,7 @@ const editorProps = vi.hoisted(
       projects?: { id: string; name: string }[];
       onProjectChange?: (projectId: string) => void;
       draft?: { campaignId?: string; when?: string; scheduledAt?: string };
+      onDraft?: (update: (current: Record<string, unknown>) => Record<string, unknown>) => void;
     };
   } => ({}),
 );
@@ -25,6 +27,10 @@ vi.mock("./ContentEditor", () => ({
 vi.mock("../../hooks/useSocialMediaEditor", () => ({
   useSocialMediaEditor: () => ({}),
 }));
+vi.mock("./ContentProgramReview", () => ({
+  ContentProgramReview: ({ id }: { id: string }) =>
+    createElement("div", { "data-testid": "program-review" }, id),
+}));
 
 type DataState = {
   snapshot?: unknown;
@@ -32,7 +38,8 @@ type DataState = {
   loading: boolean;
   programsLoading?: boolean;
   error?: unknown;
-  refetch: () => void;
+  refetch: () => unknown;
+  [key: string]: unknown;
 };
 const state: { data: DataState } = { data: { programs: [], loading: false, refetch: () => {} } };
 const useContentData = vi.hoisted(() => vi.fn());
@@ -95,6 +102,8 @@ beforeEach(() => {
     scheduledJobs: [],
     scheduledCampaigns: [],
     scheduledLoading: false,
+    plannedDrafts: [],
+    plannedOccurrences: [],
     ...state.data,
   }));
 });
@@ -111,6 +120,7 @@ describe("ContentScreen states", () => {
       expect.anything(),
       undefined,
       true,
+      expect.objectContaining({ from: expect.any(Number), to: expect.any(Number) }),
       expect.objectContaining({ from: expect.any(Number), to: expect.any(Number) }),
     );
     const newPost = buttonWith("New post");
@@ -201,6 +211,23 @@ describe("ContentScreen states", () => {
     expect(element.querySelector(".content-calendar")).not.toBeNull();
   });
 
+  it("opens the week of a post from a notification and waits for it before saying it is missing", () => {
+    const at = new Date(2025, 2, 12, 9).getTime();
+    state.data = { ...state.data, plannedLoading: true };
+    const screen = props({ target: { campaignId: "old", at } });
+    render(screen);
+    const range = useContentData.mock.lastCall![3] as { from: number; to: number };
+    expect(range.from <= at && at < range.to).toBe(true);
+    expect(element.textContent).not.toContain("Post not found");
+    state.data = {
+      ...state.data,
+      plannedLoading: false,
+      plannedDrafts: [{ ...campaign, id: "old", name: "Old post" }],
+    };
+    render({ ...screen });
+    expect(element.querySelector(".content-inspector")?.textContent).toContain("Old post");
+  });
+
   it("switches views and opens the editor from structured navigation targets", () => {
     render(props({ target: { view: "list" } }));
     expect(element.querySelector(".content-rows")).not.toBeNull();
@@ -224,18 +251,19 @@ describe("ContentScreen states", () => {
   });
 
   it("offers a retry when the posts cannot be loaded", () => {
-    const refetch = vi.fn();
+    const retrySnapshot = vi.fn();
     state.data = {
       snapshot: undefined,
       programs: [],
       loading: false,
       error: new Error("offline"),
-      refetch,
+      refetch: vi.fn(),
+      retrySnapshot,
     };
     render(props());
     expect(element.textContent).toContain("Could not load posts.");
     buttonWith("Try again")?.click();
-    expect(refetch).toHaveBeenCalled();
+    expect(retrySnapshot).toHaveBeenCalled();
   });
 
   it("shows loading skeleton while the first read is in flight", () => {
@@ -371,61 +399,245 @@ describe("ContentScreen scheduled range", () => {
     act(() => buttonWith("List")?.click());
     expect(buttonWith("Load more")).toBeDefined();
   });
+});
 
-  it("opens the editor preloaded with shifted scheduledAt when a calendar post is dropped on a future day", () => {
-    vi.useFakeTimers();
-    const now = new Date(2026, 10, 11, 10, 0).getTime(); // Wednesday Nov 11
-    vi.setSystemTime(now);
-    const originalAt = new Date(2026, 10, 11, 14, 30).getTime();
-    const scheduledCampaign = {
-      ...campaign,
-      variants: [
-        { accountId: "x1", text: "Hello", media: [], scheduledAt: originalAt, factIds: [] },
-      ],
-    };
-    const scheduledJob = {
-      ...farJob,
-      scheduledAt: originalAt,
-    };
+describe("moving a planned post", () => {
+  // Wednesday 11 November 2026, 10:00; the week view starts on Monday the 9th.
+  const now = new Date(2026, 10, 11, 10, 0).getTime();
+  const at = (day: number, hours: number, minutes = 0) =>
+    new Date(2026, 10, day, hours, minutes).getTime();
+  const planned = (scheduledAt: number) => ({
+    ...campaign,
+    variants: [{ accountId: "x1", text: "Hello", media: [], scheduledAt, factIds: [] }],
+  });
+  const queuedJob = (scheduledAt: number, patch = {}) => ({
+    id: "j1",
+    kind: "publish",
+    campaignId: "c1",
+    status: "queued",
+    accountId: "x1",
+    scheduledAt,
+    payload: { text: "Hello", media: [] },
+    ...patch,
+  });
+  const loadQueued = (scheduledAt: number, refetch = vi.fn(async () => undefined)) => {
+    const post = planned(scheduledAt);
     state.data = {
-      snapshot: { ...snapshot, campaigns: [scheduledCampaign] },
+      snapshot: { ...snapshot, campaigns: [post] },
       programs: [],
       loading: false,
-      refetch: vi.fn(),
-      scheduledJobs: [scheduledJob],
-      scheduledCampaigns: [scheduledCampaign],
-    } as DataState;
-    try {
-      render(props());
-      const entryHost = element.querySelector<HTMLElement>(".content-chip-host")!;
-      // Thursday Nov 12 is index 3 (week starts Monday Nov 9).
-      const thursdayCell = element.querySelectorAll<HTMLElement>(".content-day")[3]!;
-      const dragData = new Map<string, string>();
-      const makeDragEvent = (type: string) => {
+      refetch,
+      scheduledJobs: [queuedJob(scheduledAt)],
+      scheduledCampaigns: [post],
+    };
+    return refetch;
+  };
+  const withRequest = (request: unknown, patch: Partial<SocialScreenProps> = {}) =>
+    props({ client: { request } as SocialScreenProps["client"], ...patch });
+  const day = (index: number) => element.querySelectorAll<HTMLElement>(".content-day")[index]!;
+  const drop = async (index: number) => {
+    const data = new Map<string, string>();
+    const fire = (target: HTMLElement, type: string) =>
+      act(async () => {
         const event = new Event(type, { bubbles: true, cancelable: true });
         Object.defineProperty(event, "dataTransfer", {
           value: {
             effectAllowed: "",
             dropEffect: "",
-            setData: (key: string, val: string) => dragData.set(key, val),
-            getData: (key: string) => dragData.get(key) ?? "",
+            setData: (key: string, value: string) => data.set(key, value),
+            getData: (key: string) => data.get(key) ?? "",
           },
         });
-        return event;
-      };
-      act(() => {
-        entryHost.dispatchEvent(makeDragEvent("dragstart"));
+        target.dispatchEvent(event);
       });
-      act(() => {
-        thursdayCell.dispatchEvent(makeDragEvent("dragover"));
-        thursdayCell.dispatchEvent(makeDragEvent("drop"));
-      });
-      expect(element.querySelector('[data-testid="editor"]')).not.toBeNull();
-      expect(editorProps.current?.draft?.campaignId).toBe("c1");
-      expect(editorProps.current?.draft?.when).toBe("later");
-      expect(editorProps.current?.draft?.scheduledAt).toBe("2026-11-12T14:30");
-    } finally {
-      vi.useRealTimers();
-    }
+    await fire(element.querySelector<HTMLElement>(".content-chip-host")!, "dragstart");
+    await fire(day(index), "dragover");
+    await fire(day(index), "drop");
+  };
+
+  beforeEach(() => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(now);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("reschedules a dropped queued post once, at the same local time, and offers Undo", async () => {
+    loadQueued(at(11, 14, 30));
+    const request = vi.fn(async (_action: string, input: { scheduledAt: number }) => ({
+      campaign: { ...planned(input.scheduledAt), revision: 2 },
+      jobs: [],
+    }));
+    render(withRequest(request));
+    await drop(3);
+    expect(request.mock.calls).toEqual([
+      [
+        "campaigns.reschedule",
+        { campaignId: "c1", expectedRevision: 1, scheduledAt: at(12, 14, 30), accountIds: ["x1"] },
+      ],
+    ]);
+    expect(element.querySelector('[data-testid="editor"]')).toBeNull();
+    expect(element.textContent).toContain("Moved to");
+    await act(async () => buttonWith("Undo")!.click());
+    expect(request).toHaveBeenLastCalledWith("campaigns.reschedule", {
+      campaignId: "c1",
+      expectedRevision: 2,
+      scheduledAt: at(11, 14, 30),
+      accountIds: ["x1"],
+    });
+    expect(element.textContent).toContain("Moved back to");
+  });
+
+  it("shows the chip on its new day while it is saved and puts it back when the Host refuses", async () => {
+    loadQueued(at(11, 14, 30));
+    let refuse: (cause: Error) => void = () => undefined;
+    const request = vi.fn(() => new Promise((_resolve, reject) => (refuse = reject)));
+    render(withRequest(request));
+    await drop(3);
+    expect(day(3).textContent).toContain("Hello");
+    expect(day(2).textContent).not.toContain("Hello");
+    await act(async () => refuse(new Error("This post was already sent.")));
+    expect(request).toHaveBeenCalledOnce();
+    expect(day(2).textContent).toContain("Hello");
+    expect(day(3).textContent).not.toContain("Hello");
+    expect(element.querySelector('[role="alert"]')?.textContent).toContain(
+      "Could not move the post.",
+    );
+    expect(buttonWith("Undo")).toBeUndefined();
+  });
+
+  it("asks for a time instead of choosing one when the dropped time has passed", async () => {
+    loadQueued(at(13, 8, 0));
+    const request = vi.fn(async () => ({ campaign: planned(0), jobs: [] }));
+    render(withRequest(request));
+    await drop(2); // Today at 08:00, two hours ago.
+    expect(request).not.toHaveBeenCalled();
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain("has already passed");
+  });
+
+  it("moves a draft as a new revision that changes only the time, without the editor", async () => {
+    const draft = {
+      ...planned(at(11, 14, 30)),
+      variants: [
+        {
+          accountId: "x1",
+          text: "Hello",
+          media: [{ kind: "image", url: "https://cdn.example.test/a.png", alt: "A" }],
+          firstComment: "More below",
+          link: "https://example.test",
+          scheduledAt: at(11, 14, 30),
+          factIds: ["f1"],
+        },
+      ],
+    };
+    state.data = {
+      snapshot: { ...snapshot, campaigns: [draft] },
+      programs: [],
+      loading: false,
+      refetch: vi.fn(async () => undefined),
+      plannedDrafts: [draft],
+    };
+    const request = vi.fn(async (_action: string, _input: unknown) => ({ ...draft, revision: 2 }));
+    render(withRequest(request));
+    expect(element.querySelector('[data-kind="draft"]')?.textContent).toContain("Draft");
+    await drop(3);
+    expect(request).toHaveBeenCalledOnce();
+    expect(request.mock.calls[0]).toEqual([
+      "campaigns.create",
+      {
+        id: "c1",
+        expectedRevision: 1,
+        name: "Launch week",
+        projectIds: ["p1"],
+        variants: [{ ...draft.variants[0], scheduledAt: at(12, 14, 30) }],
+      },
+    ]);
+    expect(element.querySelector('[data-testid="editor"]')).toBeNull();
+  });
+
+  it("moves a post while another unsaved post is open, but not the one being edited", async () => {
+    loadQueued(at(11, 14, 30));
+    const request = vi.fn(async () => ({ campaign: planned(at(12, 14, 30)), jobs: [] }));
+    render(withRequest(request));
+    act(() => buttonWith("New post")!.click());
+    act(() => editorProps.current!.onDraft!((current) => ({ ...current, text: "Something else" })));
+    await drop(3);
+    expect(request).toHaveBeenCalledOnce();
+  });
+
+  it("opens a program post in its review and moves it with the program", async () => {
+    state.data = {
+      snapshot,
+      programs: [],
+      loading: false,
+      refetch: vi.fn(async () => undefined),
+      plannedOccurrences: [
+        {
+          programId: "pr1",
+          projectId: "p1",
+          programName: "Daily tip",
+          occurrenceId: "o1",
+          at: at(11, 14, 30),
+          accountIds: ["x1"],
+          platforms: ["x"],
+          status: "planned",
+        },
+      ],
+    };
+    const request = vi.fn(async () => ({
+      program: { approval: { mode: "semi", steps: ["publish"] } },
+      occurrences: [{ id: "o1", scheduledAt: at(12, 15) }],
+    }));
+    render(withRequest(request));
+    await drop(3);
+    expect(request).toHaveBeenCalledWith("programs.reschedule", {
+      id: "pr1",
+      occurrenceId: "o1",
+      scheduledAt: at(12, 14, 30),
+    });
+    expect(element.textContent).toContain("Approve the new time in the program review.");
+    act(() => element.querySelector<HTMLButtonElement>(".content-entry")!.click());
+    expect(document.querySelector('[data-testid="program-review"]')?.textContent).toBe("pr1");
+  });
+
+  it("changes the time of the inspected post and duplicates it as a new post", async () => {
+    loadQueued(at(12, 14, 30));
+    render(
+      withRequest(
+        vi.fn(async () => ({})),
+        { target: { campaignId: "c1" } },
+      ),
+    );
+    act(() => buttonWith("Change time")!.click());
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain("Launch week");
+    await act(async () =>
+      [...dialog!.querySelectorAll("button")]
+        .find((button) => button.textContent?.trim() === "Cancel")!
+        .click(),
+    );
+    act(() => element.querySelector<HTMLButtonElement>('[aria-label="More actions"]')!.click());
+    act(() =>
+      document.querySelector<HTMLElement>('[role="menuitem"][aria-label="Duplicate"]')!.click(),
+    );
+    expect(editorProps.current?.draft).toMatchObject({
+      text: "Hello",
+      when: "later",
+      scheduledAt: toLocalDateTime(new Date(at(12, 14, 30))),
+    });
+    expect(editorProps.current?.draft).not.toHaveProperty("campaignId");
+    expect(editorProps.current?.draft).not.toHaveProperty("saved");
+  });
+
+  it("keeps the calendar and says what is missing on a Host without the planned posts", () => {
+    loadQueued(at(11, 14, 30));
+    state.data = { ...state.data, plannedUnsupported: true };
+    render(props());
+    expect(element.querySelectorAll(".content-chip-host")).toHaveLength(1);
+    expect(element.textContent).toContain("Drafts and program posts are not shown.");
   });
 });

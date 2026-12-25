@@ -2,7 +2,10 @@ import { expect, it } from "vitest";
 import { newSession } from "../../../features/sessions/model/session";
 import { groupTurnItems } from "../../../features/sessions/model/transcriptActivity";
 import {
+  inlineVisualBaseCss,
+  inlineVisualFillsFrame,
   inlineVisualFromResult,
+  inlineVisualScheme,
   sandboxedInlineVisual,
 } from "../../../features/sessions/model/inlineVisual";
 import { applyHarnessEvent } from "./apply";
@@ -158,6 +161,45 @@ it("keeps standards mode and lets theme values never escape the base sheet", () 
   expect(page).not.toContain("<!DOCTYPE html>");
   expect(page).not.toContain("alert(1)");
   expect(page).toContain("--foreground:rgb(1 2 3)");
+});
+
+it("gives controls the page font, which a browser would otherwise draw in its own", () => {
+  expect(inlineVisualBaseCss(true)).toContain(":where(button,input,select,textarea){font:inherit}");
+});
+
+it("knows which pages take their height from the frame, so the card never chases them", () => {
+  for (const page of [
+    "<style>.stage{min-height:100vh}</style>",
+    "<style>.stage{height:calc(80dvh - 10px)}</style>",
+    "<style>html,body{margin:0;height:100%}</style>",
+    "<style>p{color:red} body { min-height: 100% }</style>",
+    '<body style="height:100%"><p>x</p></body>',
+    "<script>canvas.height = window.innerHeight</script>",
+  ])
+    expect(inlineVisualFillsFrame(page), page).toBe(true);
+  for (const page of [
+    "<style>.bar i{height:100%}.chart{height:240px;width:50vw}</style>",
+    "<style>tbody{height:100%}</style>",
+    '<img src="data:image/png;base64,AA9vh+innerHeight/4vh">',
+    "<p>Level 5 vh</p>",
+  ])
+    expect(inlineVisualFillsFrame(page), page).toBe(false);
+});
+
+it("reads a reported palette and treats an unusable one as no answer", () => {
+  const theme = { "--background": "#000", "--card": "rgb(19 20 21)", "--unknown": "red" };
+  expect(inlineVisualScheme({ dark: true, theme })).toEqual({
+    dark: true,
+    theme: { "--background": "#000", "--card": "rgb(19 20 21)" },
+  });
+  for (const value of [
+    undefined,
+    { dark: "yes", theme },
+    { dark: true },
+    { dark: true, theme: {} },
+    { dark: true, theme: { "--background": "red;}</style>" } },
+  ])
+    expect(inlineVisualScheme(value)).toBeUndefined();
 });
 
 it("keeps the Hub's MCP app reference when the rest of the completed output was truncated", () => {

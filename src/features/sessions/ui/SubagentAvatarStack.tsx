@@ -34,7 +34,8 @@ export function SubagentAvatarStack({
   const overflow = total - visible.length;
   return (
     <span
-      className="inline-flex shrink-0 items-center"
+      // The block margins let a one-line row hold the 24px avatars without growing.
+      className="-my-1 inline-flex shrink-0 items-center"
       aria-hidden="true"
       data-avatar-stack=""
       data-avatar-stack-total={total}
@@ -45,7 +46,6 @@ export function SubagentAvatarStack({
         return (
           <Avatar
             key={agent.blockId}
-            size="sm"
             shape="circle"
             tone={active ? "neutral" : "muted"}
             data-avatar-stack-item={active ? "active" : "silent"}
@@ -53,16 +53,15 @@ export function SubagentAvatarStack({
             className={index > 0 ? "-ms-1.5" : undefined}
           >
             {provider ? (
-              <HarnessIcon harness={provider} size="xs" />
+              <HarnessIcon harness={provider} size="avatar" />
             ) : (
-              <Bot aria-hidden className="icon-xs" />
+              <Bot aria-hidden className="icon-sm" />
             )}
           </Avatar>
         );
       })}
       {overflow > 0 ? (
         <Avatar
-          size="sm"
           shape="circle"
           tone="muted"
           fallback={`+${overflow}`}

@@ -90,7 +90,7 @@ describe.each([
     "bycoda.crewSceneEnabled",
     settings.loadCrewSceneEnabled,
     settings.saveCrewSceneEnabled,
-    true,
+    false,
     "bycoda:crew-scene-enabled-change",
   ],
   [

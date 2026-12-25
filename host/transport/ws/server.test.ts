@@ -390,6 +390,51 @@ describe("native WebSocket upgrade and negotiation", () => {
     expect(rows[0].attachments).toEqual(attachments);
   });
 
+  it("leaves automations on post events out only for phones that cannot read them", async () => {
+    const row = (id: string, event: string) => ({
+      id,
+      projectId: "p",
+      name: id,
+      trigger: { kind: "event", event },
+      scheduleKind: "daily",
+      time: "09:00",
+      dayOfWeek: 1,
+      minute: 0,
+      enabled: true,
+      harness: "codex",
+      model: "codex:test",
+      modelSettings: {},
+      runtimeMode: "full-access",
+      prompt: "check",
+      maxRunMinutes: 60,
+      maxRunsPerDay: 1,
+      nextRunAt: 10,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const rows = [row("task", "task.finished"), row("post", "social.post_failed")];
+    const host = await fixture({ methods: ["automations.list"], dispatch: async () => rows });
+    for (const [clientKind, postEvents, ids] of [
+      ["mobile", false, ["task"]],
+      ["mobile", true, ["task", "post"]],
+      ["desktop", false, ["task", "post"]],
+    ] as const) {
+      const client = host.connect();
+      await client.opened;
+      await client.request("hello", "connection.hello", {
+        environmentId: ENVIRONMENT,
+        supportedWireVersions: [WS_WIRE_VERSION],
+        supportedSchemaVersions: [HOST_SCHEMA_VERSION],
+        clientId: `${clientKind}-${postEvents}`,
+        clientKind,
+        ...(postEvents ? { postEvents: true } : {}),
+      });
+      expect(await client.request("read", "automations.list")).toMatchObject({
+        result: ids.map((id) => ({ id })),
+      });
+    }
+  });
+
   it("requires native bearer authentication and leaves an ordinary HTTP listener usable", async () => {
     const host = await fixture();
     const missing = host.connect({ token: null });

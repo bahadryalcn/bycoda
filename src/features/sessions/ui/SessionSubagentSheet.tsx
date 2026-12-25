@@ -23,6 +23,7 @@ import {
   type Attachment,
   type Block,
   type ComposerTurnOptions,
+  type HarnessId,
 } from "../model/session";
 import type { ParentAdmission } from "../data/parentInputClosure";
 import {
@@ -403,6 +404,8 @@ export function SessionSubagentSheet({
   modelSettings?: Record<string, string>;
   native: {
     block?: Block;
+    /** The session's provider, shown for a native run that recorded no model. */
+    harness?: HarnessId;
     liveSessionId?: string;
     relay: SubagentRelay;
     blockedReason?: string;
@@ -528,6 +531,7 @@ export function SessionSubagentSheet({
         {owners}
         <SubagentSheet
           block={currentBlock}
+          harness={native.harness}
           busy={busy}
           visible={visible}
           cwd={cwd}

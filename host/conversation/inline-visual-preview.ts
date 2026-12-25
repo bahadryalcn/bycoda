@@ -2,10 +2,13 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { Browser, BrowserType } from "@playwright/test";
 import type { BrowserLoader } from "../browser/shared-browser";
 import {
+  inlineVisualFillsFrame,
+  inlineVisualThemeValue,
   MAX_INLINE_VISUAL_HEIGHT,
   MIN_INLINE_VISUAL_HEIGHT,
   sandboxedInlineVisual,
   type InlineVisualSource,
+  type InlineVisualTheme,
 } from "../../src/features/sessions/model/inlineVisual";
 
 let active = false;
@@ -77,10 +80,75 @@ async function loadBrowserWithBoundedSetup(
   }
 }
 
+/** Text below this size is hard to read in the conversation. */
+const SMALL_TEXT_PX = 12;
+/** A few small labels are fine; past this share the page as a whole reads small. */
+const SMALL_TEXT_SHARE = 0.1;
+
+type PageMeasurement = {
+  height: number;
+  /** Visible characters, and how many of them are smaller than `SMALL_TEXT_PX`. */
+  characters: number;
+  smallCharacters: number;
+  smallest: number;
+  /** The page's own ground color, when it paints one over the conversation's. */
+  ground?: string;
+};
+
+/** Runs in the previewed page. Text inside a scaled SVG counts at the size it is drawn. */
+function measurePage([threadGround, smallText]: [string, number]): PageMeasurement {
+  const root = document.documentElement;
+  const body = document.body;
+  const height = Math.ceil(Math.max(root.getBoundingClientRect().height, body.scrollHeight));
+  let characters = 0;
+  let smallCharacters = 0;
+  let smallest = Infinity;
+  const texts = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const length = texts.currentNode.textContent?.trim().length ?? 0;
+    const parent = texts.currentNode.parentElement;
+    if (!length || !parent?.getClientRects().length) continue;
+    const scale = parent instanceof SVGGraphicsElement ? (parent.getScreenCTM()?.a ?? 1) : 1;
+    const size = parseFloat(getComputedStyle(parent).fontSize) * scale;
+    characters += length;
+    if (size < smallText - 0.01) smallCharacters += length;
+    smallest = Math.min(smallest, size);
+  }
+  const probe = document.createElement("i");
+  probe.style.backgroundColor = threadGround;
+  body.append(probe);
+  const thread = getComputedStyle(probe).backgroundColor;
+  probe.remove();
+  const own = [getComputedStyle(root).backgroundColor, getComputedStyle(body).backgroundColor].find(
+    (color) => color !== thread && color !== "rgba(0, 0, 0, 0)",
+  );
+  return { height, characters, smallCharacters, smallest, ...(own ? { ground: own } : {}) };
+}
+
+/** What makes a page read badly in the conversation, measured, so the agent can fix it first. */
+function pageIssues(page: PageMeasurement, html: string): string[] {
+  const issues: string[] = [];
+  if (page.ground)
+    issues.push(
+      `The page paints its own background (${page.ground}) and shows as a block in the conversation. Remove background from html and body; a mocked screen gets its ground from .screen.`,
+    );
+  const share = page.characters ? page.smallCharacters / page.characters : 0;
+  if (share > SMALL_TEXT_SHARE)
+    issues.push(
+      `${Math.round(share * 100)}% of the text is smaller than ${SMALL_TEXT_PX}px (smallest ${Math.round(page.smallest * 10) / 10}px). Use 14px for body and 12-13px for secondary text; show less, stack or reflow instead of shrinking.`,
+    );
+  if (inlineVisualFillsFrame(html))
+    issues.push(
+      "The page takes its height from the frame (vh units, height:100% on html/body or innerHeight), so the card cannot fit it. Let the content set the height.",
+    );
+  return issues;
+}
+
 /** Separate ephemeral browser: never touches a shared browser lease, profile or app bridge. */
 export async function previewInlineVisual(
   visual: InlineVisualSource,
-  view: { width: number; dark: boolean },
+  /** `scene`: a background design, which paints its own ground and fills whatever frame it gets. */
+  view: { width: number; dark: boolean; theme?: InlineVisualTheme; scene?: boolean },
   authorized: () => boolean | Promise<boolean>,
   load: BrowserLoader,
   deadlineMs = PREVIEW_DEADLINE_MS,
@@ -145,24 +213,20 @@ export async function previewInlineVisual(
         frame.srcdoc = source;
         document.body.append(frame);
       },
-      sandboxedInlineVisual(visual.html, view.dark),
+      sandboxedInlineVisual(visual.html, view.dark, view.theme),
     );
     const frame = page.frames().find((frame) => frame.parentFrame());
     if (!frame) throw new Error("Visual sandbox did not mount.");
     await frame.waitForLoadState("load", { timeout: 5000 });
     // Let first-frame animations and layout scripts settle before measuring.
     await page.waitForTimeout(150);
-    const measured = await frame.evaluate(() =>
-      Math.ceil(
-        Math.max(
-          document.documentElement.getBoundingClientRect().height,
-          document.body.scrollHeight,
-        ),
-      ),
-    );
+    const measured = await frame.evaluate(measurePage, [
+      inlineVisualThemeValue("--background", view.dark, view.theme) ?? "",
+      SMALL_TEXT_PX,
+    ] as [string, number]);
     const contentHeight = Math.min(
       MAX_INLINE_VISUAL_HEIGHT,
-      Math.max(MIN_INLINE_VISUAL_HEIGHT, measured),
+      Math.max(MIN_INLINE_VISUAL_HEIGHT, measured.height),
     );
     await page.setViewportSize({ width: view.width, height: contentHeight });
     const text = (await frame.locator("body").innerText({ timeout: 1000 })).slice(0, 1200);
@@ -172,15 +236,20 @@ export async function previewInlineVisual(
       timeout: 5000,
     });
     if (!(await authorized())) throw new Error("Session authority revoked.");
+    const issues = view.scene ? [] : pageIssues(measured, visual.html);
     return {
       title: visual.title,
       width: view.width,
+      appearance: view.dark ? "dark" : "light",
       contentHeight,
-      ...(measured > MAX_INLINE_VISUAL_HEIGHT ? { clipped: true } : {}),
+      ...(measured.height > MAX_INLINE_VISUAL_HEIGHT ? { clipped: true } : {}),
+      ...(issues.length ? { issues } : {}),
       console: consoleLines,
       text,
       frame: { mime: "image/jpeg", data: data.toString("base64") },
-      next: `Call visuals.render with the same source and height ${contentHeight} to show the visual in this conversation.`,
+      next: issues.length
+        ? "Fix the issues, preview the revised source, then call visuals.render with it and its contentHeight. Only a saved background design may keep its own background and frame height."
+        : `Call visuals.render with the same source and height ${contentHeight} to show the visual in this conversation.`,
     };
   } catch (error) {
     if (isBrowserInstallingError(error)) throw error;

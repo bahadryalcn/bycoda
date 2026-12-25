@@ -1,5 +1,5 @@
 import { HARNESS_TITLE } from "../../../shared/model/harnessIdentity";
-import { HarnessIcon } from "../../../shared/ui/identity/HarnessIcon";
+import { ProviderMark } from "../../sessions/public/ProviderMark";
 import { t } from "../../../shared/i18n";
 import { Text } from "../../../shared/ui/Text";
 
@@ -74,7 +74,7 @@ export function UsageProviderIdentity({
         iconOnly ? "inline-flex shrink-0 items-center" : "inline-flex min-w-0 items-center gap-1.5"
       }
     >
-      {knownProvider(provider) && <HarnessIcon harness={provider} size="sm" className="shrink-0" />}
+      {knownProvider(provider) && <ProviderMark harness={provider} />}
       <Text
         size="inherit"
         tone="inherit"

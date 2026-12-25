@@ -86,19 +86,9 @@ impl NativeDeviceChannel {
         };
         // Tunnel acquisition can wait. No store or caller lifecycle gate may
         // remain held across SSH/network/credential work.
-        let tunnel = machine
-            .ssh
-            .as_ref()
-            .map(|target| {
-                state
-                    .tunnels
-                    .endpoint(&machine.id, &machine.environment_id, target, true)
-            })
-            .transpose()?;
-        let endpoint = tunnel
-            .as_ref()
-            .map_or_else(|| machine.endpoint.clone(), |lease| lease.endpoint.clone());
-        let tunnel = tunnel.map(|lease| {
+        let direct_routes::Transport { endpoint, lease } =
+            direct_routes::transport(state, &machine)?;
+        let tunnel = lease.map(|lease| {
             let app = app.clone();
             let machine_id = machine.id.clone();
             TunnelPin {
@@ -118,15 +108,14 @@ impl NativeDeviceChannel {
         };
         // Capture even for old HTTP Hosts: disconnect/re-pair ABA must retire
         // that original owner rather than revive it when identical rows return.
+        let route = account_routes::native_route(&selection.machine, &selection.endpoint)
+            .map_err(native_ws_failure)?;
         let caller = {
             let _store = selection.store.lock().map_err(|_| unavailable())?;
             selection.check_saved()?;
             state
                 .native_device_ws
-                .capture_device(
-                    account_routes::native_route(&selection.machine, &selection.endpoint)
-                        .map_err(native_ws_failure)?,
-                )
+                .capture_device(route)
                 .map_err(native_ws_failure)?
         };
         let mut channel = Arc::new(Self {

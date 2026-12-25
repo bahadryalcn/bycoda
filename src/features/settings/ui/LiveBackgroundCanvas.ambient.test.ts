@@ -107,6 +107,16 @@ it("keeps a slow ambient rhythm after settling and increases cadence during repl
   expect(state.draw.mock.calls.length).toBeLessThanOrEqual(31);
 });
 
+it("keeps the reply cadence while a paused reply is still on screen", () => {
+  render(20);
+  // Output stopped long ago, but the scene holds and still moves at reply speed.
+  run(5000);
+  state.draw.mockClear();
+  run(1000);
+  expect(state.draw.mock.calls.at(-1)![2].presence).toBe(1);
+  expect(state.draw.mock.calls.length).toBeGreaterThan(20);
+});
+
 it.each([60, 144, 240])("only wakes for ambient draws on a %s Hz display", (hz) => {
   render();
   run(4000, hz);
@@ -190,7 +200,6 @@ it("holds through unchanged busy work, rests, and wakes for later speech", () =>
   // No new output: the scene still stays for its show window instead of vanishing.
   run(8000);
   expect(state.draw.mock.calls.at(-1)![2].presence).toBe(1);
-  expect(state.draw.mock.calls.at(-1)![2].speaking).toBeLessThan(0.05);
   run(9000);
   expect(state.draw.mock.calls.at(-1)![2]).toEqual({ presence: 0 });
   // After its rest, new speech brings it back.

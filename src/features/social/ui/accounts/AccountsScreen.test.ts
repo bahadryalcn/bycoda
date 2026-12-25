@@ -12,13 +12,24 @@ import { AccountsScreen } from "./AccountsScreen";
 vi.mock("../../../connections/model/connections", () => ({
   remoteRequest: vi.fn(async () => []),
 }));
-vi.mock("./GeneralSettings", () => ({ GeneralSettings: () => null }));
+const shown = vi.hoisted(() => ({
+  reveal: undefined as unknown,
+  accountSection: undefined as unknown,
+}));
+vi.mock("./GeneralSettings", () => ({
+  GeneralSettings: (props: { reveal?: unknown }) => {
+    shown.reveal = props.reveal;
+    return null;
+  },
+}));
 vi.mock("./AccountDetail", () => ({
-  AccountDetail: (props: { account: { id: string } }) =>
-    createElement("div", {
+  AccountDetail: (props: { account: { id: string }; accountSection?: string }) => {
+    shown.accountSection = props.accountSection;
+    return createElement("div", {
       "data-testid": "detail",
       "data-account": props.account.id,
-    }),
+    });
+  },
 }));
 vi.mock("./ConnectAccountDialog", () => ({
   ConnectAccountDialog: (props: {
@@ -584,4 +595,18 @@ it("hides the header attention badge when all accounts are healthy", async () =>
   await flush();
 
   expect(element.querySelector('[data-tone="warning"]')).toBeNull();
+});
+
+it("passes navigation targets to the publishing lists and to the account's posting times", async () => {
+  const base = props(async () => ({ snapshot: snapshot([account("a1")]) }));
+  const open = async (target: unknown) => {
+    act(() => root.render(createElement(AccountsScreen, { ...base, target })));
+    await flush();
+  };
+  await open({ publishingSection: "feeds" });
+  expect(shown.reveal).toEqual({ section: "feeds" });
+  await open({ publishingSection: "unknown" });
+  expect(shown.reveal).toBeUndefined();
+  await open({ accountId: "a1", accountSection: "posting-times" });
+  expect(shown.accountSection).toBe("posting-times");
 });

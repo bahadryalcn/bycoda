@@ -22,7 +22,7 @@ export function AdvisorBadge() {
 
 /**
  * The identity of one delegated run, in the transcript and in the activity dock. The dock leads
- * with the provider; a transcript list leads with the run's state and keeps the provider's icon
+ * with the provider's avatar; a transcript list leads with the run's state and keeps the logo
  * beside the model name, in a column of its own or under the run's name when the list is narrow.
  * The name and detail give room back, so a run named with its whole brief keeps its state visible.
  */
@@ -62,7 +62,13 @@ export function SubagentRowContent({
   const nameClass = "min-w-0 text-start font-sans";
   const list = layout === "list";
   const marks = (
-    <SubagentMarks className={styles.mark} harness={harness} model={model} account={account} />
+    <SubagentMarks
+      size={list ? "row" : "avatar"}
+      className={styles.mark}
+      harness={harness}
+      model={model}
+      account={account}
+    />
   );
   return (
     <span className={styles.content} data-layout={layout}>

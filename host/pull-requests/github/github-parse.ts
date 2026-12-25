@@ -397,6 +397,11 @@ export function parseDetail(
   if (repository.mergeCommitAllowed === true) mergeMethods.push("merge");
   if (repository.squashMergeAllowed === true) mergeMethods.push("squash");
   if (repository.rebaseMergeAllowed === true) mergeMethods.push("rebase");
+  // The viewer's default on GitHub leads the list; the rest keep their order.
+  const preferred = mergeMethods.find(
+    (method) => method.toUpperCase() === repository.viewerDefaultMergeMethod,
+  );
+  if (preferred) mergeMethods.sort((a, b) => Number(b === preferred) - Number(a === preferred));
   const removal = obj(list(obj(pr.mergeQueueRemovals).nodes)[0]);
   const behindBy = obj(obj(pr.baseRef).compare).behindBy;
   const labels = list(obj(pr.labels).nodes)

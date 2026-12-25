@@ -51,7 +51,7 @@ export function EmptySession({
   const crewEnabled = useSyncExternalStore(
     subscribeCrewSceneEnabled,
     loadCrewSceneEnabled,
-    () => true,
+    loadCrewSceneEnabled,
   );
   const project = useSyncExternalStore(
     subscribeTabGroupLabels,

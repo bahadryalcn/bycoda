@@ -33,8 +33,8 @@ live backgrounds adapt [Threads](https://github.com/DavidHDev/react-bits/blob/ma
 [Silk](https://github.com/DavidHDev/react-bits/blob/main/src/content/Backgrounds/Silk/Silk.jsx),
 [Dark Veil](https://github.com/DavidHDev/react-bits/blob/main/src/content/Backgrounds/DarkVeil/DarkVeil.jsx),
 [Soft Aurora](https://github.com/DavidHDev/react-bits/blob/main/src/content/Backgrounds/SoftAurora/SoftAurora.jsx), and
-[Floating Lines](https://github.com/DavidHDev/react-bits/blob/main/src/content/Backgrounds/FloatingLines/FloatingLines.jsx). Dark Veil
-retains the original trained CPPN weights. Earlier versions adapted
+[Floating Lines](https://github.com/DavidHDev/react-bits/blob/main/src/content/Backgrounds/FloatingLines/FloatingLines.jsx). Earlier
+versions of Dark Veil used the original trained CPPN weights, and earlier versions adapted
 [Orb](https://reactbits.dev/backgrounds/orb) and followed the visual design of
 [Letter Glitch](https://reactbits.dev/backgrounds/letter-glitch).
 

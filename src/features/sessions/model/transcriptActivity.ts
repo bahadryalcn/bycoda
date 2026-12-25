@@ -6,7 +6,9 @@ import {
   isReadTool,
   isSearchTool,
   isWeakToolTitle,
+  stripExecutePrefix,
 } from "../../../integrations/harness/core/preview";
+import { shellCommandName } from "../../../integrations/harness/core/shellIntent";
 import { modelDisplayName } from "./modelDisplayName";
 import { leafName } from "../../files/public/fileName";
 import { t as translate } from "../../../shared/i18n/core";
@@ -1109,20 +1111,55 @@ function workSummary(
   }
 }
 
-/** The kind of work the group is in the middle of: its most recent call. */
-function currentWorkKind(steps: Block[]): ActivityWorkKind | undefined {
+/** The call a live group is on: the newest one still running, else its most recent one. */
+function currentCall(steps: Block[]): Block | undefined {
+  let latest: Block | undefined;
   for (let index = steps.length - 1; index >= 0; index -= 1) {
-    if (isToolBlock(steps[index])) return toolCategory(steps[index]);
+    const step = steps[index];
+    if (!isToolBlock(step)) continue;
+    if (toolCallState(step) === "pending") return step;
+    latest ??= step;
   }
-  return undefined;
+  return latest;
+}
+
+/** The kind of work a live group is in the middle of. */
+export function currentWorkKind(steps: Block[]): ActivityWorkKind | undefined {
+  const call = currentCall(steps);
+  return call && toolCategory(call);
+}
+
+/** What one running call does, by name: "Reading App.tsx", "Running git status". */
+function currentCallTitle(call: Block, t: Translate): string {
+  const kind = toolCategory(call);
+  const preview = call.tool?.preview;
+  const title = call.text || call.tool?.title || "";
+  if (kind === "run" && !call.tool?.background) {
+    const command =
+      preview?.inspection?.kind === "command"
+        ? preview.inspection.text
+        : (preview?.kind === "shell" && preview.title) || stripExecutePrefix(title);
+    // A call that has not sent its command yet is still titled "Bash".
+    const name = isWeakToolTitle(command) ? undefined : shellCommandName(command);
+    if (name) return t("Running {p0}", { p0: name });
+  }
+  if (kind === "research" && !isWebSearchBlock(call)) {
+    const query = /^Find\s+(.+)$/i.exec(toolCallLabel(call))?.[1];
+    if (query) return t("Searching for {p0}", { p0: query });
+  }
+  if (kind === "other") {
+    const mcp = mcpToolDisplay(title);
+    if (mcp) return t("Using {p0}", { p0: mcp.tool });
+  }
+  return workSummary(kind, tallySteps([call]), true, t);
 }
 
 /**
  * What a run of work adds up to, one clause per kind: "Read 3 files · Edited 2
- * files · Ran a command". While the run is live, the clause for the call in
- * flight is present tense, so "Running 2 commands" settles to "Ran 2 commands"
- * when it folds. Interjections the turn absorbed ride along as a trailing
- * "N notes" clause; a group holding nothing but notes is just that clause.
+ * files · Ran a command". A live run is folded, so its line names the call in
+ * flight instead ("Running git status") and settles to the totals.
+ * Interjections the turn absorbed ride along as a trailing "N notes" clause; a
+ * group holding nothing but notes is just that clause.
  */
 export function workSummaryLine(steps: Block[], live = false): string {
   // While context compacts, say so instead of a bare "Working"/"Thinking".
@@ -1139,6 +1176,8 @@ export function settledWorkSummaryLine(steps: Block[], t: Translate): string {
 function summarizeWork(steps: Block[], live: boolean, t: Translate): string {
   const appSummary = bycodaWorkSummary(steps, live, t);
   if (appSummary) return appSummary;
+  const call = live ? currentCall(steps) : undefined;
+  if (call) return currentCallTitle(call, t);
   const tally = tallySteps(steps);
   const notes =
     tally.notes === 1 ? t("1 note") : tally.notes > 1 ? t("{p0} notes", { p0: tally.notes }) : "";
@@ -1147,9 +1186,8 @@ function summarizeWork(steps: Block[], live: boolean, t: Translate): string {
     if (steps.length > 0 && steps.every(isStatusStep)) return t("Status update");
     return live ? t("Thinking") : t("Thought");
   }
-  const running = live ? currentWorkKind(steps) : undefined;
   return [
-    ...tally.order.map((kind) => workSummary(kind, tally, kind === running, t)),
+    ...tally.order.map((kind) => workSummary(kind, tally, false, t)),
     ...(notes ? [notes] : []),
   ].join(" · ");
 }

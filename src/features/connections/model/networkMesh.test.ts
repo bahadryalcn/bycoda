@@ -6,7 +6,7 @@ import type { ExternalTunnel, TunnelOverview } from "../../../integrations/exter
 import { useNetworkMeshData } from "../ui/useNetworkMeshData";
 import { PAIRED_DEVICES_REFRESH_MS } from "../ui/usePairedDevices";
 import type { MachineRoutes } from "./machineRoutes";
-import { buildNetworkMesh, focusedMeshSubgraph, type MeshLocalAccess } from "./networkMesh";
+import { buildNetworkMesh, type BuildNetworkMeshInput } from "./networkMesh";
 import type { PairedDevice } from "./pairedDevices";
 import type { RemoteMachine } from "./protocol";
 
@@ -46,10 +46,8 @@ const routes: MachineRoutes = {
     { address: "my-mac", kind: "name", enabled: true, source: "reported" },
   ],
 };
-const localAccess: MeshLocalAccess = {
-  lan: { mode: "lan", state: "ready", endpoint: "https://192.168.1.2:3800", machineName: "BAB" },
-  tailscale: { mode: "tailscale", state: "setup-required", addresses: ["100.68.1.2"] },
-};
+const NOW = 1_800_000_000_000;
+const DAY = 24 * 60 * 60_000;
 const phone = (id: string, lastSeenAt: number, name = "SM-S928B"): PairedDevice => ({
   id,
   name,
@@ -59,16 +57,12 @@ const phone = (id: string, lastSeenAt: number, name = "SM-S928B"): PairedDevice 
 });
 const paired = (devices: PairedDevice[], canRevoke = true) =>
   ({ phase: "ready", list: { state: "ready", devices, truncated: false }, canRevoke }) as const;
-const overview = (
-  machine: RemoteMachine,
-  tunnels: ExternalTunnel[],
-  phonesOverPublic = false,
-): TunnelOverview => ({
+const overview = (machine: RemoteMachine, tunnels: ExternalTunnel[]): TunnelOverview => ({
   environmentId: machine.environmentId,
   hostLocalUrl: machine.endpoint,
   providers: [],
   publicReachability: "unverified",
-  phonesOverPublic,
+  phonesOverPublic: false,
   tunnels,
 });
 const tunnel = (
@@ -86,86 +80,72 @@ const tunnel = (
   ...(state === "ready" ? { publicUrl: `https://${id}-${port}.trycloudflare.com` } : {}),
 });
 
+const build = (input: Partial<BuildNetworkMeshInput>) =>
+  buildNetworkMesh({
+    machines: [],
+    now: NOW,
+    healthByMachineId: Object.fromEntries(
+      (input.machines ?? []).map((machine) => [
+        machine.id,
+        { enabled: true, autoReconnect: true, connection: { status: "connected", lastSeen: NOW } },
+      ]),
+    ),
+    ...input,
+  });
+const down = {
+  enabled: true,
+  autoReconnect: true,
+  connection: { status: "unreachable", lastSeen: NOW - DAY },
+} as const;
+
 describe("buildNetworkMesh", () => {
-  it("orders the local computer first and shows all routes on a peer edge", () => {
-    const graph = buildNetworkMesh({
-      machines: [mac, bab],
+  it("orders the local computer first and names it as its Host does", () => {
+    const graph = build({
+      machines: [mac, { ...bab, name: "This computer" }],
+      localName: "BAB",
       routesByMachineId: { mac: routes },
-      localAccess,
     });
-    expect(graph.computers.map((node) => node.machine.id)).toEqual(["bab", "mac"]);
-    expect(graph.computers[0]?.routes.map(({ kind, state }) => [kind, state])).toEqual([
-      ["lan", "active"],
-      ["tailscale", "offline"],
-    ]);
-    const [peer] = graph.edges;
-    expect(peer).toMatchObject({
-      relation: "peer",
-      fromId: "computer:bab",
-      toId: "computer:mac",
-      primaryLabel: "LAN",
-      primaryState: "active",
-    });
-    expect(peer?.routes.map(({ kind, state }) => [kind, state])).toEqual([
-      ["lan", "active"],
-      ["tailscale", "standby"],
-      ["ssh", "standby"],
+    expect(graph.computers.map((node) => node.name)).toEqual(["BAB", mac.name]);
+    expect(graph.computers[1]?.status.label).toBe("Connected · Home network");
+    expect(graph.edges).toEqual([
+      expect.objectContaining({
+        relation: "peer",
+        fromId: "computer:bab",
+        toId: "computer:mac",
+        state: "active",
+      }),
     ]);
   });
 
-  it("shows a failed LAN route and active Tailscale while away", () => {
-    const graph = buildNetworkMesh({
-      machines: [bab, mac],
-      routesByMachineId: { mac: { ...routes, active: "100.68.1.8" } },
-    });
-    expect(graph.edges[0]).toMatchObject({ primaryLabel: "Tailscale", primaryState: "active" });
-    expect(graph.computers[1]?.routes.map(({ kind, state }) => [kind, state])).toEqual([
-      ["lan", "offline"],
-      ["tailscale", "active"],
-      ["ssh", "standby"],
-    ]);
+  it("draws a link in use only while the computer answers", () => {
+    const stateWith = (health: BuildNetworkMeshInput["healthByMachineId"][string]) =>
+      build({
+        machines: [bab, mac],
+        routesByMachineId: { mac: routes },
+        healthByMachineId: { mac: health },
+      }).edges[0]?.state;
+    expect(stateWith({ ...down, connection: { status: "connected" } })).toBe("active");
+    // The desktop still names an active route while the tunnel behind it is gone.
+    expect(stateWith(down)).toBe("down");
+    expect(
+      stateWith({ ...down, connection: { status: "connecting", lastSeen: NOW - 1_000 } }),
+    ).toBe("connecting");
+    expect(stateWith({ ...down, connection: { status: "outdated-host" } })).toBe("active");
+    expect(stateWith({ ...down, enabled: false, connection: { status: "connected" } })).toBe(
+      "idle",
+    );
   });
 
-  it("blocks a disabled computer even when the native store still has an active route", () => {
-    const graph = buildNetworkMesh({
-      machines: [bab, mac],
-      routesByMachineId: { mac: routes },
-      statusByMachineId: { mac: "disabled" },
-    });
-    expect(graph.computers[1]).toMatchObject({ enabled: false, status: "disabled" });
-    expect(graph.edges[0]?.primaryState).toBe("blocked");
-    expect(graph.edges[0]?.routes.map((route) => route.state)).toEqual([
-      "blocked",
-      "blocked",
-      "blocked",
-    ]);
-  });
-
-  it("leaves LAN in standby when Tailscale was attempted first and blocks disabled addresses", () => {
-    const [lan, tail, ssh] = routes.routes;
-    if (!lan || !tail || !ssh) throw new Error("Missing fixture route");
-    const graph = buildNetworkMesh({
-      machines: [mac],
-      routesByMachineId: {
-        mac: {
-          prefer: "tailscale",
-          active: tail.address,
-          routes: [tail, lan, { ...ssh, enabled: false }],
-        },
-      },
-    });
-    expect(graph.computers[0]?.routes.map(({ kind, state }) => [kind, state])).toEqual([
-      ["tailscale", "active"],
-      ["lan", "standby"],
-      ["ssh", "blocked"],
-    ]);
+  it("claims nothing about away from saved addresses alone", () => {
+    expect(build({ machines: [mac] }).computers[0]?.away).toBeUndefined();
+    expect(
+      build({ machines: [mac], routesByMachineId: { mac: routes } }).computers[0]?.away?.works,
+    ).toBe(true);
   });
 
   it("recognizes reciprocal remote desktop links while keeping one edge per pair", () => {
-    const graph = buildNetworkMesh({
+    const graph = build({
       machines: [bab, mac, laptop],
-      statusByMachineId: { laptop: "connected" },
-      routesByMachineId: { mac: routes },
       pairedEntries: {
         "mac:mac-env": paired([
           { id: "laptop-key", name: "Bycoda on Work Laptop", kind: "desktop", isCurrent: false },
@@ -177,17 +157,16 @@ describe("buildNetworkMesh", () => {
     });
     expect(graph.phones).toHaveLength(0);
     expect(graph.edges).toHaveLength(3);
-    const edge = graph.edges.find(
-      ({ fromId, toId }) => fromId === "computer:laptop" && toId === "computer:mac",
-    );
-    expect(edge?.routes.map((route) => route.kind)).toEqual(["lan", "tailscale", "ssh", "url"]);
+    expect(
+      graph.edges.find(
+        ({ fromId, toId }) => fromId === "computer:laptop" && toId === "computer:mac",
+      )?.state,
+    ).toBe("idle");
   });
 
   it("deduplicates a phone across hosts and retains older credentials for each host", () => {
-    const graph = buildNetworkMesh({
+    const graph = build({
       machines: [mac, bab],
-      localAccess,
-      routesByMachineId: { mac: routes },
       pairedEntries: {
         "bab:bab-env": paired([
           phone("oldest", 10),
@@ -198,15 +177,10 @@ describe("buildNetworkMesh", () => {
         "mac:replaced-env": paired([phone("replaced", 999, "Another phone")]),
       },
     });
-    expect(graph.summary).toMatchObject({
-      computerCount: 2,
-      phoneCount: 1,
-      duplicateCredentialCount: 2,
-    });
+    expect(graph.phones).toHaveLength(1);
     expect(graph.phones[0]).toMatchObject({
       name: "SM-S928B",
       lastSeenAt: 120,
-      overallState: "active",
       hostLinks: [
         {
           machineName: "BAB",
@@ -225,91 +199,99 @@ describe("buildNetworkMesh", () => {
     expect(graph.edges.filter((edge) => edge.relation === "phone")).toHaveLength(2);
   });
 
-  it.each([false, true])(
-    "honors phonesOverPublic=%s when private listeners are down",
-    (allowed) => {
-      const graph = buildNetworkMesh({
-        machines: [bab],
-        localAccess: { lan: { state: "unavailable" }, tailscale: { state: "unavailable" } },
-        pairedEntries: { "bab:bab-env": paired([phone("bab-phone", 10)]) },
-        tunnelsByMachineId: {
-          bab: overview(
-            bab,
-            [tunnel("host", 3800, "host", "ready"), tunnel("web", 3000, "dev-server", "ready")],
-            allowed,
-          ),
-        },
-      });
-      const expected = allowed ? "public" : "blocked";
-      expect(graph.phones[0]?.overallState).toBe(expected);
-      const publicRoute = graph.phones[0]?.hostLinks[0]?.routes.filter(
-        (route) => route.kind === "tunnel",
-      );
-      expect(publicRoute).toEqual([
-        expect.objectContaining({
-          state: expected,
-          address: "https://host-3800.trycloudflare.com",
+  it("shows a phone link in use only where the phone was just active", () => {
+    const input = {
+      machines: [bab, mac],
+      pairedEntries: {
+        "bab:bab-env": paired([phone("here", NOW - 60_000)]),
+        "mac:mac-env": paired([phone("there", NOW - DAY)]),
+      },
+    };
+    const phoneEdges = (graph: ReturnType<typeof build>) =>
+      graph.edges.filter((edge) => edge.relation === "phone").map((edge) => edge.state);
+    expect(build(input).phones[0]).toMatchObject({
+      unused: false,
+      status: { label: "Active now" },
+      hostLinks: [{ status: { label: "Active now" } }, { status: { online: false } }],
+    });
+    expect(phoneEdges(build(input))).toEqual(["active", "idle"]);
+    expect(phoneEdges(build({ ...input, healthByMachineId: { bab: down, mac: down } }))).toEqual([
+      "idle",
+      "idle",
+    ]);
+  });
+
+  it("says whether a phone works away only for this computer while its Host answers", () => {
+    const awayOf = (input: Partial<BuildNetworkMeshInput>) =>
+      build({
+        machines: [bab, mac],
+        phoneAccess: { lan: { state: "ready" }, tailscale: { state: "ready" } },
+        ...input,
+      }).phones[0]?.away?.works;
+    const onBab = { "bab:bab-env": paired([phone("a", NOW)]) };
+    expect(awayOf({ pairedEntries: onBab })).toBe(true);
+    // What the listeners of another computer do is not read, and a silent Host answers nothing.
+    expect(awayOf({ pairedEntries: { "mac:mac-env": paired([phone("a", NOW)]) } })).toBeUndefined();
+    expect(
+      awayOf({ pairedEntries: onBab, healthByMachineId: { bab: down, mac: down } }),
+    ).toBeUndefined();
+    // Phones allowed over a live public address of this computer need no Tailscale.
+    const publicly = overview(bab, [tunnel("host", 3800, "host", "ready")]);
+    const homeOnly = { lan: { state: "ready" }, tailscale: { state: "unavailable" } } as const;
+    for (const phonesOverPublic of [true, false])
+      expect(
+        awayOf({
+          pairedEntries: onBab,
+          phoneAccess: homeOnly,
+          tunnelsByMachineId: { bab: { ...publicly, phonesOverPublic } },
         }),
-      ]);
-      expect(graph.summary.activeShareCount).toBe(2);
-    },
-  );
+      ).toBe(phonesOverPublic);
+  });
+
+  it("marks a phone as unused only when no computer saw it for 14 days", () => {
+    const unused = (...seen: number[]) =>
+      build({
+        machines: [bab, mac],
+        pairedEntries: {
+          "bab:bab-env": paired([phone("a", NOW - seen[0]! * DAY)]),
+          "mac:mac-env": paired([phone("b", NOW - seen[1]! * DAY)]),
+        },
+      }).phones[0]?.unused;
+    expect(unused(20, 15)).toBe(true);
+    expect(unused(20, 2)).toBe(false);
+  });
 
   it("keeps active web apps and live or stopped host tunnels attached to their own computers", () => {
-    const graph = buildNetworkMesh({
+    const graph = build({
       machines: [bab, mac],
-      routesByMachineId: { mac: routes },
-      pairedEntries: { "bab:bab-env": paired([phone("bab-phone", 10)]) },
       tunnelsByMachineId: {
         bab: overview(bab, [
           tunnel("web", 3000, "dev-server", "ready"),
           tunnel("host", 3800, "host", "stopped"),
         ]),
         mac: overview(mac, [
-          tunnel("web", 5173, "dev-server", "ready"),
+          tunnel("web", 5173, "dev-server", "starting"),
           tunnel("host", 3800, "host", "ready"),
         ]),
       },
     });
-    expect(graph.summary).toMatchObject({ activeShareCount: 3, totalShareCount: 4 });
     expect(
-      graph.shares.map(({ machineId, title, tunnel, state }) => [
-        machineId,
-        title,
-        tunnel.localUrl,
-        state,
-      ]),
+      graph.shares.map(({ machineId, title, live, unused }) => [machineId, title, live, unused]),
     ).toEqual([
-      ["bab", "Web app", "http://localhost:3000", "public"],
-      ["bab", "Remote access", "http://localhost:3800", "offline"],
-      ["mac", "Web app", "http://localhost:5173", "public"],
-      ["mac", "Remote access", "http://localhost:3800", "public"],
+      ["bab", "localhost:3000", true, false],
+      ["bab", "Remote access", false, true],
+      ["mac", "localhost:5173", false, false],
+      ["mac", "Remote access", true, false],
     ]);
     expect(new Set(graph.shares.map((share) => share.id)).size).toBe(4);
-    for (const share of graph.shares) {
-      const edge = graph.edges.find(({ toId }) => toId === share.id);
-      expect(edge).toMatchObject({ relation: "share", fromId: `computer:${share.machineId}` });
-      expect(focusedMeshSubgraph(graph, share.id)).toEqual({
-        nodeIds: new Set([share.id, `computer:${share.machineId}`]),
-        edgeIds: new Set([edge?.id]),
+    for (const share of graph.shares)
+      expect(graph.edges.find(({ toId }) => toId === share.id)).toMatchObject({
+        relation: "share",
+        fromId: `computer:${share.machineId}`,
+        state: share.live ? "public" : "idle",
       });
-    }
-    const focused = focusedMeshSubgraph(graph, "computer:mac");
-    expect(focused.nodeIds).toEqual(
-      new Set([
-        "computer:mac",
-        "computer:bab",
-        ...graph.shares.filter((share) => share.machineId === "mac").map((share) => share.id),
-      ]),
-    );
-    expect(focused.edgeIds.size).toBe(3);
-    expect(focusedMeshSubgraph(graph, "unknown")).toEqual({
-      nodeIds: new Set(),
-      edgeIds: new Set(),
-    });
   });
 });
-
 describe("useNetworkMeshData", () => {
   let root: Root;
   let data: ReturnType<typeof useNetworkMeshData>;
@@ -339,7 +321,8 @@ describe("useNetworkMeshData", () => {
     remoteRequest.mockImplementation(async (id, method, params) => {
       if (method === "tunnels.status") return tunnelStatus(id === bab.id ? bab : mac);
       if (method === "devices.paired") return { devices: [phone(`${id}-phone`, 100)] };
-      if (method === "mobile.access.status") return { state: "setup-required", mode: params.mode };
+      if (method === "mobile.access.status")
+        return { state: "setup-required", mode: params.mode, machineName: "BAB" };
       if (method === "tunnels.stop") return {};
       throw new Error(`Unexpected method: ${method}`);
     });
@@ -366,9 +349,10 @@ describe("useNetworkMeshData", () => {
       target: mac.ssh,
     });
     expect(data.routesByMachineId).toEqual({ mac: routes });
-    expect(data.localAccess).toEqual({
-      lan: { mode: "lan", state: "setup-required" },
-      tailscale: { mode: "tailscale", state: "setup-required" },
+    expect(data.localName).toBe("BAB");
+    expect(data.phoneAccess).toMatchObject({
+      lan: { state: "setup-required" },
+      tailscale: { state: "setup-required" },
     });
     expect(data.pairedEntries["bab:bab-env"]).toMatchObject({ phase: "ready", canRevoke: true });
     expect(data.tunnelsByMachineId).toEqual({ bab: tunnelStatus(bab), mac: tunnelStatus(mac) });

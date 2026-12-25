@@ -8,13 +8,14 @@ import {
   subscribeDecorativeMotion,
   backgroundMotionVisible,
 } from "../model/decorativeMotion";
-import { useLiveBackgroundIntensity, type LiveBackground } from "../model/liveBackground";
 import {
-  CLOSED_SIGNAL,
-  createLiveSignalDriver,
-  type LiveBackgroundPalette,
-  type LiveSignal,
-} from "./live-background";
+  useLiveBackgroundColor,
+  useLiveBackgroundIntensity,
+  type LiveBackground,
+  type LiveBackgroundColor,
+} from "../model/liveBackground";
+import { CLOSED_SIGNAL, createLiveSignalDriver, type LiveSignal } from "./live-background";
+import { readLivePalette } from "./live-background/palette";
 import {
   createBackgroundRenderer,
   isAmbientBackground,
@@ -22,6 +23,8 @@ import {
 } from "./live-background/renderer";
 
 const FRAME_INTERVAL = 1000 / 30;
+/** Ambient shaders drift less than a pixel per step at this rest cadence. */
+const AMBIENT_REST_INTERVAL = 1000 / 12;
 const MAX_PIXEL_RATIO = 1.5;
 // Full-pane scenes must not allocate a native-resolution 4K/8K drawing buffer.
 const MAX_BACKING_PIXELS = 2_500_000;
@@ -43,33 +46,6 @@ const STILL_SIGNAL: LiveSignal = CLOSED_SIGNAL;
 /** Picker demos show their identifying artwork without animating or changing chat rest. */
 const STILL_DEMO_SIGNAL: LiveSignal = { presence: 1 };
 
-/** Reads a token through a probe so color-mix() and var() arrive resolved. */
-function resolveColor(probe: HTMLElement, token: string): string {
-  probe.style.color = `var(${token})`;
-  return getComputedStyle(probe).color;
-}
-
-/** Reuses the previous palette when the resolved tokens did not change. */
-function readPalette(probe: HTMLElement, previous?: LiveBackgroundPalette): LiveBackgroundPalette {
-  const content = resolveColor(probe, "--color-content");
-  const accent = resolveColor(probe, "--color-accent");
-  probe.style.fontFamily = "var(--font-mono)";
-  const monoFont = getComputedStyle(probe).fontFamily || "monospace";
-  if (
-    previous &&
-    previous.content === content &&
-    previous.accent === accent &&
-    previous.monoFont === monoFont
-  ) {
-    return previous;
-  }
-  return {
-    content,
-    accent,
-    monoFont,
-  };
-}
-
 /** Settings preview: talk for a few seconds, then pause, like a reply arriving. */
 function demoSpeechLength(time: number): number {
   const cycle = time % 6;
@@ -90,6 +66,7 @@ function demoSpeechLength(time: number): number {
 export function LiveBackgroundCanvas({
   effect,
   intensity,
+  color: draftColor,
   active = true,
   speech = -1,
   activity = speech,
@@ -100,6 +77,8 @@ export function LiveBackgroundCanvas({
 }: {
   effect: LiveBackground;
   intensity: number;
+  /** Colors of a design that is not applied yet; otherwise the saved choice. */
+  color?: LiveBackgroundColor;
   active?: boolean;
   speech?: number;
   activity?: number;
@@ -110,6 +89,8 @@ export function LiveBackgroundCanvas({
   still?: boolean;
   className?: string;
 }) {
+  const savedColor = useLiveBackgroundColor();
+  const color = draftColor ?? savedColor;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const probeRef = useRef<HTMLSpanElement>(null);
   // Streamed text changes every frame; the loop reads it without restarting.
@@ -130,7 +111,7 @@ export function LiveBackgroundCanvas({
     const canvas = canvasRef.current;
     const probe = probeRef.current;
     if (!still || effect === "none" || !canvas || !probe) return;
-    let palette = readPalette(probe);
+    let palette = readLivePalette(probe, color);
     let width = 0;
     let height = 0;
 
@@ -155,7 +136,7 @@ export function LiveBackgroundCanvas({
     };
 
     const refreshPalette = () => {
-      const next = readPalette(probe, palette);
+      const next = readLivePalette(probe, color, palette);
       if (next === palette) return;
       palette = next;
       paintStill();
@@ -174,14 +155,14 @@ export function LiveBackgroundCanvas({
       unobserve();
       themeObserver.disconnect();
     };
-  }, [still, effect, demoSpeech]);
+  }, [still, effect, demoSpeech, color]);
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keep one live renderer synchronized with the pane, its motion policy and canvas context.
   useEffect(() => {
     const canvas = canvasRef.current;
     const probe = probeRef.current;
     if (still || effect === "none" || !canvas || !probe) return;
-    let palette = readPalette(probe);
+    let palette = readLivePalette(probe, color);
     let renderer: BackgroundRenderer | null = createBackgroundRenderer(effect, canvas, palette);
     const ambient = () =>
       isAmbientBackground(effect) && canvas.dataset.backgroundRenderer === "webgl";
@@ -272,7 +253,10 @@ export function LiveBackgroundCanvas({
         nextDraw = 0;
         return;
       }
-      const interval = ambient() && !busy() ? 1000 / 12 : FRAME_INTERVAL;
+      // The scene is still moving at reply speed until it has faded and settled; dropping the
+      // cadence as soon as output pauses would make it step visibly.
+      const resting = ambient() && idleFor >= SETTLE_SECONDS;
+      const interval = resting ? AMBIENT_REST_INTERVAL : FRAME_INTERVAL;
       // Keep a deadline instead of adding a whole interval after each vsync.
       // A timer sleeps between draws; only the due draw requests a browser frame.
       nextDraw = Math.max((nextDraw || now) + interval, now);
@@ -322,7 +306,7 @@ export function LiveBackgroundCanvas({
     intersection?.observe(canvas);
 
     const refreshPalette = () => {
-      const next = readPalette(probe, palette);
+      const next = readLivePalette(probe, color, palette);
       if (next === palette) return;
       palette = next;
       renderer?.dispose();
@@ -383,7 +367,7 @@ export function LiveBackgroundCanvas({
       unsubscribe();
       updateLoopRef.current = null;
     };
-  }, [effect, demoSpeech, draft, still]);
+  }, [effect, demoSpeech, draft, still, color]);
 
   if (effect === "none") return null;
   return (

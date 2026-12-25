@@ -31,8 +31,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const render = async () => {
-  await act(async () => root.render(createElement(MachineRoutesLine, { machine })));
+const open = () =>
+  act(async () => {
+    const details = container.querySelector("details")!;
+    details.open = true;
+    details.dispatchEvent(new Event("toggle"));
+  });
+const render = async (props: Partial<Parameters<typeof MachineRoutesLine>[0]> = {}) => {
+  await act(async () => root.render(createElement(MachineRoutesLine, { machine, ...props })));
+  await open();
 };
 
 const ROUTES = {
@@ -55,11 +62,14 @@ const answer = (routes: unknown) => (command: string) =>
   Promise.resolve(command === "remote_machine_route_check" ? CHECKS : routes);
 const row = (address: string) =>
   container.querySelector(`[data-route="${address}"]`)?.textContent ?? "";
-/** The status marks of a row: icons whose accessible name is the status. */
-const marks = (address: string) =>
-  [...container.querySelectorAll(`[data-route="${address}"] [role="img"]`)].map((mark) =>
-    mark.getAttribute("aria-label"),
-  );
+
+it("asks for nothing until it is opened", async () => {
+  invoke.mockImplementation(answer(ROUTES));
+  await act(async () => root.render(createElement(MachineRoutesLine, { machine })));
+  expect(invoke).not.toHaveBeenCalled();
+  await open();
+  expect(row("192.168.2.145")).toContain("In use");
+});
 
 it("explains failed route reads and retries without claiming an empty route store", async () => {
   invoke.mockRejectedValue(new Error("Host unavailable"));
@@ -67,7 +77,9 @@ it("explains failed route reads and retries without claiming an empty route stor
   expect(container.textContent).toContain("Addresses could not be loaded.");
   invoke.mockImplementation(answer(ROUTES));
   await act(async () =>
-    [...container.querySelectorAll("button")].find((item) => item.textContent === "Retry")!.click(),
+    [...container.querySelectorAll("button")]
+      .find((item) => item.textContent === "Try again")!
+      .click(),
   );
   expect(row("100.97.82.0")).toContain("Tailscale");
 });
@@ -80,21 +92,13 @@ it("reports unavailable probes without claiming no response", async () => {
   );
   await render();
   expect(container.textContent).toContain("Address check unavailable.");
-  expect(container.textContent).not.toContain("No response");
+  expect(container.textContent).not.toContain("Not answering");
 });
 
-it("retains last-good routes on failed refresh and disables preference while saving", async () => {
+it("disables the preference while an address is saved", async () => {
   let finish!: (value: unknown) => void;
   invoke.mockImplementation(answer(ROUTES));
   await render();
-  invoke.mockRejectedValue(new Error("Host unavailable"));
-  await act(async () =>
-    [...container.querySelectorAll("button")]
-      .find((item) => item.textContent === "Check again")!
-      .click(),
-  );
-  expect(row("100.97.82.0")).toContain("Tailscale");
-  expect(container.textContent).toContain("Addresses could not be loaded.");
   invoke.mockImplementation(
     () =>
       new Promise((resolve) => {
@@ -113,7 +117,7 @@ it("retains last-good routes on failed refresh and disables preference while sav
   );
 });
 
-it("lists every address with its kind, source, whether it responds and the one in use", async () => {
+it("says in words where every address leads and whether it works", async () => {
   invoke.mockImplementation(answer(ROUTES));
   await render();
   expect(invoke).toHaveBeenCalledWith("remote_machine_routes", {
@@ -122,14 +126,11 @@ it("lists every address with its kind, source, whether it responds and the one i
     environmentId: "env",
   });
   expect(invoke).toHaveBeenCalledWith("remote_machine_route_check", { target: machine.ssh });
-  expect(row("100.97.82.0")).toContain("Tailscale · SSH address");
-  expect(marks("100.97.82.0")).toContain("No response");
-  expect(row("192.168.2.145")).toContain("Home network · Backup address");
-  expect(marks("192.168.2.145")).toContain("In use");
-  // Only problems and the address in use carry a mark; a healthy or switched-off row stays quiet.
-  expect(marks("192.168.2.145")).not.toContain("Responds");
-  expect(row("10.0.0.4")).toContain("Found by the host");
-  expect(row("192.168.95.2")).not.toContain("Off");
+  expect(row("100.97.82.0")).toContain("Tailscale · Not answering");
+  expect(row("192.168.2.145")).toContain("Home network · In use");
+  // Nothing is claimed about an address that could not be checked.
+  expect(row("10.0.0.4")).toBe("Home network10.0.0.4");
+  expect(row("192.168.95.2")).toContain("Home network · Off");
   // Only addresses the host found can be turned off; the owner edits the other two.
   expect(container.querySelectorAll('[role="switch"]')).toHaveLength(2);
   expect(container.querySelector('[data-route="192.168.2.145"] [role="switch"]')).toBeNull();
@@ -189,19 +190,55 @@ it("shows only the saved other address when the desktop lacks the route command"
       : Promise.resolve([]),
   );
   await render();
-  expect(container.textContent).toBe("Other address: me@192.168.2.145");
+  expect(row("100.97.82.0")).toContain("Tailscale");
+  expect(row("192.168.2.145")).toContain("Home network");
   expect(container.textContent).not.toContain("could not be loaded");
   expect(container.querySelector("button")).toBeNull();
+});
+
+it("explains why a home address cannot work here, and never calls a dead connection in use", async () => {
+  invoke.mockImplementation(
+    answer({
+      ...ROUTES,
+      tailscaleHere: false,
+      routes: [
+        ROUTES.routes[0],
+        { ...ROUTES.routes[1], onThisNetwork: false },
+        { address: "studio", resolved: "10.0.0.4", kind: "lan", source: "reported", enabled: true },
+      ],
+    }),
+  );
+  await render({ connected: false });
+  expect(row("192.168.2.145")).toContain("Its home network · Not reachable from here");
+  expect(row("100.97.82.0")).toContain("Tailscale is off on this computer");
+  expect(row("studio")).toContain("studio (10.0.0.4)");
+  expect(container.textContent).not.toContain("In use");
+});
+
+it("shows the computer's own listener as the address it answers on", async () => {
+  invoke.mockImplementation(
+    answer({
+      ...ROUTES,
+      active: "192.168.2.145:3778",
+      routes: [
+        ...ROUTES.routes,
+        { address: "192.168.2.145:3778", kind: "lan", source: "direct", enabled: true },
+      ],
+    }),
+  );
+  await render();
+  expect(container.querySelectorAll("[data-route]")).toHaveLength(4);
+  expect(row("192.168.2.145")).toContain("In use");
 });
 
 it("reports a real read failure whose text merely mentions a missing address", async () => {
   invoke.mockRejectedValue(new Error("SSH config entry not found for no desktop box"));
   await render();
   expect(container.textContent).toContain("Addresses could not be loaded.");
-  expect(container.textContent).toContain("Retry");
+  expect(container.textContent).toContain("Try again");
 });
 
-it("lists an account Quick Tunnel as a Tunnel route found automatically, and marks it in use", async () => {
+it("lists an account Quick Tunnel as a public link, and marks it in use", async () => {
   const withTunnel = {
     ...ROUTES,
     routes: [
@@ -212,9 +249,8 @@ it("lists an account Quick Tunnel as a Tunnel route found automatically, and mar
   };
   invoke.mockImplementation(answer(withTunnel));
   await render();
-  expect(row("calm-river.trycloudflare.com")).toContain("Tunnel · Found automatically");
-  expect(marks("calm-river.trycloudflare.com")).toContain("In use");
-  expect(marks("192.168.2.145")).not.toContain("In use");
+  expect(row("calm-river.trycloudflare.com")).toContain("Public link · In use");
+  expect(row("192.168.2.145")).toContain("Home network · Available");
   // What the account taught cannot be switched off; the host's own addresses keep their switches.
   expect(
     container.querySelector('[data-route="calm-river.trycloudflare.com"] [role="switch"]'),
@@ -224,7 +260,7 @@ it("lists an account Quick Tunnel as a Tunnel route found automatically, and mar
 it("opens the matching address editor from each saved route", async () => {
   invoke.mockImplementation(answer(ROUTES));
   const onEditAddress = vi.fn();
-  await act(async () => root.render(createElement(MachineRoutesLine, { machine, onEditAddress })));
+  await render({ onEditAddress });
   const primary = container.querySelector<HTMLButtonElement>(
     'button[aria-label="Edit SSH address"]',
   );
@@ -242,9 +278,7 @@ it("offers adding a backup address even when native routes are unavailable", asy
   invoke.mockRejectedValue(new Error("Host unavailable"));
   const onEditAddress = vi.fn();
   const primaryOnly = { ...machine, ssh: { ...machine.ssh!, alternate: null } };
-  await act(async () =>
-    root.render(createElement(MachineRoutesLine, { machine: primaryOnly, onEditAddress })),
-  );
+  await render({ machine: primaryOnly, onEditAddress });
   const add = [...container.querySelectorAll("button")].find(
     (button) => button.textContent === "Add backup address",
   );

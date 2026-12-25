@@ -239,6 +239,7 @@ describe("capability table shape", () => {
                         ? ["delete", "audience.collect", "profile.read"]
                         : [];
       if (platform === "linkedin") openedByApi.push("analytics", "delete");
+      if (["threads", "bluesky", "pinterest"].includes(platform)) openedByApi.push("analytics");
       // YouTube management owns comment moderation through its own requirement row.
       if (platform === "youtube") openedByApi.push("comment.moderate");
       // Browser recipes that open a not-yet operation (browserCapabilities.ts). The row is then "available".

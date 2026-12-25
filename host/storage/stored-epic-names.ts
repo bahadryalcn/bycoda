@@ -16,24 +16,30 @@ const DELETION_KEYS = [...KEYS, ["epic", "goal"], ["epicValue", "goalValue"]] as
 const DELETION_TABLE = /\bassistant_job_deletion/;
 
 type Pairs = readonly (readonly [string, string])[];
-const pairsFor = (sql: string): Pairs => (DELETION_TABLE.test(sql) ? DELETION_KEYS : KEYS);
+type Names = { pattern: RegExp; to: ReadonlyMap<string, string> };
+/** One pass for all names: a stored conversation can be tens of megabytes. */
+const names = (pairs: Pairs, from: 0 | 1): Names => {
+  const to = new Map(
+    pairs.map((pair) => [`"${pair[from]}":`, `"${pair[from === 0 ? 1 : 0]}":`] as const),
+  );
+  return { pattern: new RegExp([...to.keys()].join("|"), "g"), to };
+};
+type Directions = readonly [toStored: Names, fromStored: Names];
+const PLAIN: Directions = [names(KEYS, 0), names(KEYS, 1)];
+const DELETION: Directions = [names(DELETION_KEYS, 0), names(DELETION_KEYS, 1)];
+const namesFor = (sql: string): Directions => (DELETION_TABLE.test(sql) ? DELETION : PLAIN);
 
 /** JSON keys are always `"name":`; the same text inside a JSON string value is escaped. */
-function swap(text: string, pairs: Pairs, from: 0 | 1): string {
-  const marker = from === 0 ? '"epic' : '"goal';
-  if (!text.includes(marker)) return text;
-  let result = text;
-  for (const pair of pairs)
-    result = result.replaceAll(`"${pair[from]}":`, `"${pair[from === 0 ? 1 : 0]}":`);
-  return result;
+function swap(text: string, { pattern, to }: Names): string {
+  return text.replace(pattern, (key) => to.get(key)!);
 }
 
 export function toStoredParams(sql: string, params: SQLInputValue[]): SQLInputValue[] {
-  const pairs = pairsFor(sql);
+  const [toStored] = namesFor(sql);
   let changed: SQLInputValue[] | undefined;
   params.forEach((value, index) => {
     if (typeof value !== "string") return;
-    const stored = swap(value, pairs, 0);
+    const stored = swap(value, toStored);
     if (stored === value) return;
     changed ??= [...params];
     changed[index] = stored;
@@ -43,8 +49,8 @@ export function toStoredParams(sql: string, params: SQLInputValue[]): SQLInputVa
 
 export function fromStoredRow<T>(sql: string, row: T): T {
   if (!row || typeof row !== "object") return row;
-  const pairs = pairsFor(sql);
+  const [, fromStored] = namesFor(sql);
   for (const [key, value] of Object.entries(row as Record<string, unknown>))
-    if (typeof value === "string") (row as Record<string, unknown>)[key] = swap(value, pairs, 1);
+    if (typeof value === "string") (row as Record<string, unknown>)[key] = swap(value, fromStored);
   return row;
 }

@@ -1,4 +1,8 @@
-import { ownerPromptLabel, ownerPromptTitle } from "../model/ownerPromptLabels";
+import {
+  ownerApprovalNotice,
+  ownerPromptLabel,
+  ownerPromptTitle,
+} from "../model/ownerPromptLabels";
 import { Surface } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -81,7 +85,10 @@ function SingleApprovalActions({
 
 /** The application's own question: the first paragraph asks, the rest explains. */
 function ApprovalText({ message }: { message: string }) {
-  const [question, ...notes] = message.split(/\n{2,}/);
+  const t = useT();
+  const [question, ...notes] = message
+    .split(/\n{2,}/)
+    .map((paragraph) => ownerApprovalNotice(t, paragraph));
   return (
     <div className="grid gap-2">
       <Text as="p" size="body" tone="primary" className="whitespace-pre-line break-words">
