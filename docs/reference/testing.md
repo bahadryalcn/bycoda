@@ -189,8 +189,8 @@ discovery; inspect that delta rather than silently refreshing the baseline.
 ## Required smoke and full CI collection
 
 Pull requests require the classified Chromium smoke. Main pushes and manual CI
-runs execute the full collection instead: eight Chromium and four WebKit partitions,
-with all twelve full-browser VMs allowed to run together. A push classifies its diff
+runs execute the full collection instead: fourteen Chromium and four WebKit partitions,
+with at most fourteen full-browser VMs running together. A push classifies its diff
 against the branch tip before the push, so a push that touches no browser input
 skips the collection; a manual run, a new branch or a force push keeps every gate. Both named projects retain
 their existing per-feature setup. Each suite/project pair belongs to one
