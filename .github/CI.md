@@ -87,7 +87,7 @@ without a relevant change or unresolved failure.
 
 ## Evidence and the final Check
 
-Each selected job uploads a bounded JSON manifest in a unique `ci-evidence-*`
+Each attempt of a selected job uploads a bounded JSON manifest in a unique `ci-evidence-*`
 artifact: source SHA, GitHub run/attempt, job/variant, result and required report
 files. Raw test JSON, Python logs, browser traces/screenshots stay in separate
 artifacts. Browser receipts explicitly say `browser-fixture`; source, completion
