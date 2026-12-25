@@ -1,5 +1,9 @@
 import { expect, it } from "vitest";
-import { composerInlineReferences, type InlineReferenceContext } from "./composerInlineReferences";
+import {
+  composerInlineReferences,
+  isInlineMentionMark,
+  type InlineReferenceContext,
+} from "./composerInlineReferences";
 
 const context: InlineReferenceContext = {
   attachments: [
@@ -50,5 +54,15 @@ it("keeps complete scoped mentions intact as inline references", () => {
     ["crew", "@crews:backend-engineer"],
     ["note", "@notes:plan"],
     ["work-item", "@jira:BYC-142"],
+  ]);
+});
+
+it("resolves complete @mail: and @email: mentions as compact inline chips rather than raw marks", () => {
+  const ref = "550e8400-e29b-41d4-a716-446655440000_1_0123456789abcdef0123456789abcdef";
+  const draft = `Check @mail:${ref} and (@email:${ref}) and \`@mail:${ref}\``;
+  const found = composerInlineReferences(draft, context);
+  expect(found.map((item) => [item.kind, item.label, isInlineMentionMark(item)])).toEqual([
+    ["mail", "Mail", false],
+    ["mail", "Mail", false],
   ]);
 });

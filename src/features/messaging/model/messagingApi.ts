@@ -32,6 +32,19 @@ export function listMessagingAccounts(): Promise<MessagingAccount[]> {
   return invoke<MessagingAccount[]>("messaging_list_accounts");
 }
 
+export interface DiscoveredEmailSettings {
+  imapHost: string;
+  imapPort: number;
+  smtpHost: string;
+  smtpPort: number;
+  smtpSecurity: "tls" | "starttls";
+}
+
+/** Only the domain may cross the discovery boundary. */
+export function lookupEmailDomain(domain: string): Promise<DiscoveredEmailSettings | null> {
+  return invoke("messaging_discover_email_settings", { domain });
+}
+
 export async function saveMessagingAccount(
   input: SaveMessagingAccountInput,
 ): Promise<MessagingAccount> {

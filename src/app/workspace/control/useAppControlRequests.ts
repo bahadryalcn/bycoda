@@ -145,6 +145,10 @@ export function useAppControlRequests({
             () => disposed,
           );
         if (payload.namespace === "work-items") {
+          if (["mailMentions.read", "mail.search", "mail.read"].includes(payload.action)) {
+            const { readSessionMail } = await import("./sessionMailControl");
+            return readSessionMail(payload.action, payload.input);
+          }
           if (payload.action !== "workItems.read") throw new Error("Invalid work item request.");
           const { readWorkItemsForHost } = await import("./workItemControl");
           return readWorkItemsForHost(payload.input);

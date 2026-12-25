@@ -141,7 +141,7 @@ export function mcpDelegation(
   };
 }
 
-/** Connection management and sign-in stay with the owner's own conversations. */
+/** Connection management, sign-in and private mail stay with the owner's own conversations. */
 export const CHILD_DENIED_MCP_ACTIONS: ReadonlySet<string> = new Set([
   "mcp.workflow",
   "mcp.messages",
@@ -150,6 +150,8 @@ export const CHILD_DENIED_MCP_ACTIONS: ReadonlySet<string> = new Set([
   "mcp.apply",
   "mcp.setEnabled",
   "mcp.connection.authorize",
+  "mail.search",
+  "mail.read",
 ]);
 
 const MAX_PINNED_SESSIONS = 256;

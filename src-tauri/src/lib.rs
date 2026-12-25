@@ -852,6 +852,7 @@ pub fn run() {
             linear::linear_issue_thread,
             linear::linear_issue_comment,
             messaging::commands::messaging_list_accounts,
+            messaging::commands::messaging_discover_email_settings,
             messaging::commands::messaging_save_account,
             messaging::commands::messaging_remove_account,
             messaging::commands::messaging_forget_previews,

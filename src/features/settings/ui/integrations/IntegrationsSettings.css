@@ -82,3 +82,27 @@
   display: grid;
   gap: 4px;
 }
+
+.integration-account-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-2, 0.5rem);
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.integration-discovered-hosts {
+  display: grid;
+  gap: var(--ui-space-1, 0.25rem);
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.integration-host-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--ui-space-1, 0.25rem) var(--ui-space-2, 0.5rem);
+  min-inline-size: 0;
+}

@@ -41,9 +41,17 @@ import {
 } from "../model/serverMentions";
 import type { HarnessId } from "../model/session";
 import { workItemMentionOf } from "../model/workItemMentionRows";
+import {
+  mailMentionAliasHint,
+  mailMentionInsertLabel,
+  mailMentionOf,
+  parseMailMentionQuery,
+  rememberMailMentionTitle,
+} from "../model/mailMentions";
 import { ComposerSuggestions } from "./ComposerSuggestions";
 import { FileMentionPicker } from "./FileMentionPicker";
 import { keepEqualToken } from "./keepEqualToken";
+import { useMailMentionAvailable } from "./useComposerMailMentions";
 import { useComposerMentionSources, usePendingMentionPick } from "./useComposerMentionSources";
 import { useComposerSlashInventory } from "./useComposerSlashInventory";
 import { isProjectlessCwd } from "../model/recentSessions";
@@ -96,6 +104,7 @@ export function QueuedEditSuggestions({
   const t = useT();
   const { harness, executionCwd, sessionId, remote, remotePlan, notesEnabled } = scope;
   const runsHere = scope.runsHere ?? !remote;
+  const mailEnabledHere = useMailMentionAvailable(runsHere);
   const [slash, setSlash] = useState<SlashToken | null>(null);
   const [mention, setMention] = useState<MentionToken | null>(null);
   const [skillSelection, setSkillSelection] = useState({ query: "", index: 0 });
@@ -106,6 +115,9 @@ export function QueuedEditSuggestions({
     (looksLikeProject(executionCwd) ||
       (runsHere &&
         (notesEnabled ||
+          (mailEnabledHere &&
+            (mailMentionAliasHint(mention.query) !== undefined ||
+              parseMailMentionQuery(mention.query) !== null)) ||
           serverMentionAliasHint(mention.query) !== undefined ||
           parseServerMentionQuery(mention.query) !== null)));
   const inventory = useComposerSlashInventory({
@@ -183,7 +195,7 @@ export function QueuedEditSuggestions({
     el.focus();
   });
 
-  const pickMention = (file: (typeof files)[number]) => {
+  const pickMention = useStableCallback((file: (typeof files)[number]) => {
     const el = field.current;
     const token = mention;
     if (!el || !token || !canEdit()) {
@@ -191,13 +203,18 @@ export function QueuedEditSuggestions({
       return;
     }
     const workItem = workItemMentionOf(file);
+    const mail = mailMentionOf(file);
     const server = serverMentionOf(file);
     const scopeHint = composerMentionScopeHintOf(file);
     const crew = crewMentionOf(file);
-    const hint = Boolean(scopeHint || workItem?.kind === "hint" || server?.hint);
+    const hint = Boolean(
+      scopeHint || workItem?.kind === "hint" || mail?.kind === "hint" || server?.hint,
+    );
     if (workItem?.kind === "item") rememberWorkItemMention(workItem.item);
+    if (mail?.kind === "item") rememberMailMentionTitle(mail.token, mail.title);
     const label =
       workItem?.token ??
+      (mail ? mailMentionInsertLabel(mail) : undefined) ??
       server?.token ??
       scopeHint ??
       (crew ? `${CREWS_MENTION_SCOPE}${crew.token}` : undefined) ??
@@ -212,7 +229,7 @@ export function QueuedEditSuggestions({
       hint ? { start: token.start, end: token.start + label.length + 1, query: label } : null,
     );
     el.focus();
-  };
+  });
 
   const pickPendingMention = usePendingMentionPick(
     executionCwd,
@@ -319,10 +336,12 @@ export function QueuedEditSuggestions({
         active={mentionActive}
         loading={
           mentions.serversLoading ||
+          mentions.mailLoading ||
           mentions.workItemsLoading ||
           mentions.scopeLoading ||
           mentions.fileRankingPending ||
           (!mentions.serversScoped &&
+            !mentions.mailScoped &&
             !mentions.workItemsScoped &&
             !mentions.scope &&
             looksLikeProject(executionCwd) &&
@@ -330,13 +349,27 @@ export function QueuedEditSuggestions({
         }
         workItemsScoped={mentions.workItemsScoped}
         scope={mentions.scope}
+        mailScoped={mentions.mailScoped}
+        includeMail={mentions.mailAvailable}
         serversScoped={mentions.serversScoped}
         includeServers={mentions.serversAvailable}
         includeWorkItems={mentions.workItemsAvailable}
         workItemsFailure={mentions.workItemsFailure}
-        failed={mentions.serversScoped ? mentions.serversFailed : mentions.filesFailed}
+        failed={
+          mentions.serversScoped
+            ? mentions.serversFailed
+            : mentions.mailScoped
+              ? mentions.mailFailed
+              : mentions.filesFailed
+        }
         indexNotice={mentions.filesIndexNotice}
-        onRetry={mentions.serversScoped ? mentions.retryServers : mentions.retryFiles}
+        onRetry={
+          mentions.serversScoped
+            ? mentions.retryServers
+            : mentions.mailScoped
+              ? mentions.retryMail
+              : mentions.retryFiles
+        }
         includeNotes={notesEnabled}
         onActive={selectMention}
         onPick={pickMention}

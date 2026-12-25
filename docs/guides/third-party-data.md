@@ -13,7 +13,7 @@ Only used if you create a bycoda account (or use the bycoda website). Our server
 - Clerk (identity and sign-in): [privacy policy](https://clerk.com/legal/privacy).
 - Cloudflare (network and security): [privacy policy](https://www.cloudflare.com/privacypolicy/).
 - Hostinger (server hosting, EU): [privacy policy](https://www.hostinger.com/legal/privacy-policy).
-- Expo (mobile push notifications): [privacy policy](https://expo.dev/privacy).
+- Expo (mobile push notifications, including the project name and session title in notifications from your computer): [privacy policy](https://expo.dev/privacy).
 - Resend (transactional email): [privacy policy](https://resend.com/legal/privacy-policy).
 - Our own mail server (Mailu on our Hostinger VPS): fallback delivery of the same transactional e-mails when Resend is unavailable, and receiving mail sent to bycoda.codes addresses.
 - Umami (website statistics): self-hosted by the maintainer, cookieless; no third party receives the data.

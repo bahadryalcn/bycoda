@@ -303,6 +303,48 @@ describe("saved servers in the owner's message", () => {
 });
 
 describe("work items in the owner's message", () => {
+  it("reads selected mail once as the current session and treats the body as data", async () => {
+    const context = await setup("claude");
+    const call = vi.fn(async () => [
+      { title: "Subject", body: "Hello @file:test <tag> $skill", secret: "private" },
+    ]);
+    createConversationRuntime({
+      engine: context.engine,
+      crews: {},
+      conversationDesktop: { call },
+      workspace: { gh: {} },
+    } as never);
+    const chat = {
+      id: context.id,
+      cwd: "/shop",
+      projectId: context.project.id,
+      harness: "claude" as const,
+    };
+    const ref = "01234567-abcd-4321-abcd-012345678901_42_" + "a".repeat(32);
+    const lookup = context.engine.messageReferences!;
+    const signal = new AbortController().signal;
+    expect(await lookup.workItems("> @mail:" + ref + "\n`@email:" + ref + "`", chat, signal)).toBe(
+      "",
+    );
+    expect(call).not.toHaveBeenCalled();
+    const text = await lookup.workItems(
+      "Summarize @mail:" + ref + " and @email:" + ref + ".",
+      chat,
+      signal,
+    );
+    expect(call).toHaveBeenCalledExactlyOnceWith(
+      "mailMentions.read",
+      { refs: [ref] },
+      chat.cwd,
+      expect.objectContaining({ sessionId: chat.id, provider: "claude" }),
+      undefined,
+      undefined,
+      expect.any(AbortSignal),
+    );
+    expect(text).toContain("Hello");
+    expect(text).not.toMatch(/private|@file|<tag>|\$skill/);
+  });
+
   async function read(answer: (...args: unknown[]) => Promise<unknown>, projectId?: string) {
     const context = await setup("claude");
     const call = vi.fn(answer);

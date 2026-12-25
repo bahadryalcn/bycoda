@@ -160,6 +160,84 @@ fn session_full_access_reply(reply: &Value) -> bool {
     })
 }
 
+fn mail_request_message(action: &str, input: &Value) -> Result<String, String> {
+    let fields = input.as_object().ok_or("Invalid mail request")?;
+    match action {
+        "mail.search" if fields.is_empty() => Ok("Share recent email subjects, participants and mailbox addresses with this session's AI provider?".into()),
+        "mail.search" if fields.len() == 1 && input["query"].as_str().is_some_and(|q| q.chars().count() <= 512) =>
+            Ok(format!("Share matching email subjects, participants and mailbox addresses with this session's AI provider?\nSearch: {}", input["query"])),
+        "mail.read" if fields.len() == 1 && input["ref"].as_str().is_some_and(|r| !r.is_empty() && r.len() <= 2048) =>
+            Ok(format!("Share recent plain-text messages from this mail thread with this session's AI provider?\nReference: {}", input["ref"])),
+        _ => Err("Invalid mail request".into()),
+    }
+}
+
+pub(super) fn read_mail(
+    app: &AppHandle,
+    request: &Value,
+    issuer: &Arc<crate::remote::NativeServiceChannel>,
+    taken: &crate::remote::NativeServiceReply,
+    action: &str,
+) -> Result<Value, String> {
+    let cwd = request["cwd"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .ok_or("Project directory required")?;
+    let message = format!(
+        "{}\nProject: {cwd:?}",
+        mail_request_message(action, &request["input"])?
+    );
+    let check = || {
+        taken.check()?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| "Clock unavailable")?
+            .as_millis() as u64;
+        if !issuer.is_current()
+            || request["deadline"]
+                .as_u64()
+                .is_none_or(|deadline| deadline <= now)
+        {
+            return Err("Mail request expired".to_string());
+        }
+        Ok(())
+    };
+    let recheck = |full: bool| -> Result<(), String> {
+        check()?;
+        let authorized = issuer.project(
+            "conversation.desktop.authorize",
+            json!({"id": request["id"], "action": action}),
+            |reply| Ok(reply == &json!({"authorized":true})),
+        )?;
+        if !authorized || (full && !session_full_access(request, issuer, action)?) {
+            return Err("Mail access revoked".into());
+        }
+        check()
+    };
+    recheck(false)?;
+    let full = session_full_access(request, issuer, action)?;
+    if !full
+        && !crate::control::owner_approval::ask_conversation(
+            app,
+            request,
+            crate::control::owner_approval::Prompt {
+                title: "Bycoda — Mail access",
+                message: &message,
+                confirm: "Allow once",
+                cancel: "Cancel",
+            },
+            check,
+        )?
+    {
+        return Err("Mail access declined".into());
+    }
+    recheck(full)?;
+    let result = crate::control::work_items::read(app, action, &request["input"], taken)?;
+    // A session can lose authority while the desktop waits for the IMAP server.
+    recheck(full)?;
+    Ok(result)
+}
+
 pub(super) fn call(
     app: &AppHandle,
     request: &Value,
@@ -522,6 +600,22 @@ pub(super) fn call(
 
 #[cfg(test)]
 mod secret_tests {
+    #[test]
+    fn mail_access_describes_only_the_requested_read_and_rejects_forged_consent() {
+        use super::mail_request_message;
+        use serde_json::json;
+        assert!(mail_request_message("mail.search", &json!({})).is_ok());
+        assert!(
+            mail_request_message("mail.search", &json!({"query":"invoice"}))
+                .unwrap()
+                .contains("invoice")
+        );
+        assert!(mail_request_message("mail.read", &json!({"ref":"id"}))
+            .unwrap()
+            .contains("plain-text"));
+        assert!(mail_request_message("mail.read", &json!({"ref":"id","approved":true})).is_err());
+        assert!(mail_request_message("mail.send", &json!({})).is_err());
+    }
     use super::*;
 
     #[test]

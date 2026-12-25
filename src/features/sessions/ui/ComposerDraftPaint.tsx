@@ -96,6 +96,8 @@ export function ComposerDraftPaint({
               citationSources={references.citationSources}
               field={field}
               onOpenFile={references.onOpenFile}
+              mailLabel={references.mailLabel}
+              allowMailTitles={references.allowMailTitles}
             />
           </WorkItemMentionCwd>
         </div>

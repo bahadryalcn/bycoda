@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Adding a mailbox starts with your email address. Gmail, Outlook, Yahoo and iCloud are recognized on this computer; for other domains bycoda looks up the servers in the Thunderbird provider directory and shows them before you enter a password. Manual setup is still one click away.
+- Type `@mail:` in a message to pick an email conversation and share its text with the session.
+- Sessions on this computer can search and read your connected mail with `mail.search` and `mail.read`. Each call asks for your approval unless the session has Full access. They cannot send, change or delete mail.
+
+### Changed
+
+- Phone notifications about a session name its project and title. Projects in a locked group stay unnamed, and so does every project while the desktop app is closed.
+
 ## [0.7.93]
 
 ### Fixed

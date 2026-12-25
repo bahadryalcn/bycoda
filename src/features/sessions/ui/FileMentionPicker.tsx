@@ -15,8 +15,10 @@ import { CrewMentionIcon, CrewMentionMeta } from "./ComposerCrewMentionRow";
 import { workItemMentionOf, WORK_ITEM_PROVIDER_NAMES } from "../model/workItemMentionRows";
 import { WorkItemMentionText, workItemMentionMeta } from "./ComposerWorkItemMentionRow";
 import { InboxProviderMark, type WorkItemSearchError } from "../../inbox/public/workItemMentions";
+import { MessagingProviderMark } from "../../messaging/public/MessagingProviderMark";
 import { workItemSearchNotice } from "../model/workItemSearchNotice";
 import { usePresentationNow } from "./AgentClock";
+import { mailMentionOf } from "../model/mailMentions";
 import { serverMentionOf } from "../model/serverMentions";
 import {
   composerMentionScopeHintOf,
@@ -38,6 +40,8 @@ type Props = {
   scope?: ComposerMentionScope;
   /** Why the tracker search found nothing; replaces "No matches" with a short reason. */
   workItemsFailure?: { error: WorkItemSearchError; machine?: string };
+  mailScoped?: boolean;
+  includeMail?: boolean;
   serversScoped?: boolean;
   includeServers?: boolean;
   onActive: (index: number) => void;
@@ -58,6 +62,8 @@ export function FileMentionPicker({
   workItemsScoped = false,
   scope,
   workItemsFailure,
+  mailScoped = false,
+  includeMail = false,
   serversScoped = false,
   includeServers = false,
   onActive,
@@ -68,8 +74,14 @@ export function FileMentionPicker({
     workItemsFailure?.error.failure === "rate-limited" && !!workItemsFailure.error.retryAt,
   );
   const includesMentions =
-    includeWorkItems || workItemsScoped || includeServers || serversScoped || scope;
-  const fileSearch = !workItemsScoped && !serversScoped && !scope;
+    includeWorkItems ||
+    workItemsScoped ||
+    includeMail ||
+    mailScoped ||
+    includeServers ||
+    serversScoped ||
+    scope;
+  const fileSearch = !workItemsScoped && !mailScoped && !serversScoped && !scope;
   const hasQuery = Boolean(query.trim());
   const retry = useStableCallback(onRetry);
   const retried = useRef(false);
@@ -113,6 +125,7 @@ export function FileMentionPicker({
     options: files.map((file) => {
       const crew = crewMentionOf(file);
       const workItem = workItemMentionOf(file);
+      const mail = mailMentionOf(file);
       const server = serverMentionOf(file);
       const scopeHint = composerMentionScopeHintOf(file);
       const name =
@@ -120,9 +133,13 @@ export function FileMentionPicker({
           ? t("Search crews and members")
           : scopeHint === NOTES_MENTION_SCOPE
             ? t("Search notes")
-            : server?.hint
-              ? t("Servers")
-              : file.name;
+            : mail?.kind === "hint"
+              ? t("Mail")
+              : mail
+                ? mail.title
+                : server?.hint
+                  ? t("Servers")
+                  : file.name;
       const note = isNoteMentionPath(file.path);
       const slash = file.relative.lastIndexOf("/");
       return {
@@ -130,6 +147,14 @@ export function FileMentionPicker({
         textValue: name,
         title: workItem ? (
           <WorkItemMentionText target={workItem} name={file.name} positions={file.positions} />
+        ) : mail?.kind === "hint" ? (
+          t("Mail")
+        ) : mail ? (
+          <MatchText
+            text={mail.title}
+            positions={file.positions}
+            active={file.positions.length > 0}
+          />
         ) : (
           <>
             <MatchText
@@ -146,6 +171,8 @@ export function FileMentionPicker({
         ),
         icon: workItem ? (
           <InboxProviderMark provider={workItem.provider} className="icon-sm" />
+        ) : mail ? (
+          <MessagingProviderMark provider="email" className="icon-sm" />
         ) : crew ? (
           <CrewMentionIcon target={crew} />
         ) : scopeHint === CREWS_MENTION_SCOPE ? (
@@ -164,26 +191,30 @@ export function FileMentionPicker({
               ? workItemsScoped
                 ? WORK_ITEM_PROVIDER_NAMES[workItem.provider]
                 : t("Work items")
-              : crew?.kind === "member"
-                ? t("Members")
-                : crew || scopeHint === CREWS_MENTION_SCOPE
-                  ? t("Crews")
-                  : note || scopeHint === NOTES_MENTION_SCOPE
-                    ? t("Notes")
-                    : server
-                      ? t("Servers")
-                      : treeGroups
-                        ? [t("Project root"), t("Folders"), t("Notes")][treeRank(file)]
-                        : file.isDir
-                          ? t("Folders")
-                          : t("Files"),
+              : mail
+                ? t("Mail")
+                : crew?.kind === "member"
+                  ? t("Members")
+                  : crew || scopeHint === CREWS_MENTION_SCOPE
+                    ? t("Crews")
+                    : note || scopeHint === NOTES_MENTION_SCOPE
+                      ? t("Notes")
+                      : server
+                        ? t("Servers")
+                        : treeGroups
+                          ? [t("Project root"), t("Folders"), t("Notes")][treeRank(file)]
+                          : file.isDir
+                            ? t("Folders")
+                            : t("Files"),
         meta:
-          workItem?.kind === "hint" || scopeHint ? (
+          workItem?.kind === "hint" || mail?.kind === "hint" || scopeHint ? (
             <Code size="caption" tone="secondary">
-              @{workItem?.token ?? scopeHint}
+              @{workItem?.token ?? mail?.token ?? scopeHint}
             </Code>
           ) : workItem ? (
             workItemMentionMeta(workItem, t("Unassigned"))
+          ) : mail ? (
+            mail.subtitle || undefined
           ) : crew ? (
             <CrewMentionMeta target={crew} />
           ) : server ? (
@@ -198,7 +229,7 @@ export function FileMentionPicker({
             />
           ),
         trailing:
-          workItem?.kind === "hint" || scopeHint ? (
+          workItem?.kind === "hint" || mail?.kind === "hint" || scopeHint ? (
             <ChevronRight className="icon-sm" aria-hidden />
           ) : undefined,
       };
@@ -236,7 +267,7 @@ export function FileMentionPicker({
         loadingLabel={includesMentions ? t("Loading…") : t("Indexing files…")}
         error={
           files.length === 0 && failed
-            ? serversScoped
+            ? serversScoped || mailScoped
               ? t("Could not load.")
               : t("Could not index files.")
             : undefined

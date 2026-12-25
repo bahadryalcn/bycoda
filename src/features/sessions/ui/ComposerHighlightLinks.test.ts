@@ -4,6 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { ComposerHighlight } from "./ComposerHighlight";
+import { saveExperimentalFeature } from "../../settings/public/experimentalFeatures";
+import { clearMailMentionTitles, rememberMailMentionTitle } from "../model/mailMentions";
 
 let host: HTMLDivElement;
 let root: Root;
@@ -18,6 +20,8 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  clearMailMentionTitles();
+  localStorage.clear();
   vi.clearAllMocks();
 });
 
@@ -42,6 +46,32 @@ it("highlights scoped crews, members and notes in the textarea overlay without r
   expect(
     [...host.querySelectorAll("[data-scoped-mention]")].map((node) => node.textContent),
   ).toEqual(["@crews:audit-source-fixes", "@crews:backend-engineer", "@notes:plan"]);
+});
+
+it("paints @mail: and @email: mentions with a compact readable face while keeping source intact", () => {
+  const ref = "550e8400-e29b-41d4-a716-446655440000_1_0123456789abcdef0123456789abcdef";
+  saveExperimentalFeature("messaging-email", true);
+  rememberMailMentionTitle(`@mail:${ref}`, "Q4 Invoice");
+  const text = `Check @mail:${ref} and @email:${ref}`;
+  act(() =>
+    root.render(
+      createElement(ComposerHighlight, {
+        text,
+        mode: null,
+        names: new Set<string>(),
+        skillParts: (value) => [{ text: value }],
+        mentions: new Map(),
+        mcpTags: [],
+        attachments: [],
+        citations: 0,
+      }),
+    ),
+  );
+  const faces = [...host.querySelectorAll('[data-scoped-mention="mail"] [data-draft-token-label]')];
+  expect(faces.map((node) => node.textContent)).toEqual(["Mail · Q4 Invoice", "Mail · Q4 Invoice"]);
+  const source = host.cloneNode(true) as HTMLElement;
+  source.querySelectorAll("[data-draft-token-label]").forEach((face) => face.remove());
+  expect(source.textContent).toBe(text);
 });
 
 it("highlights known tracker aliases, repeated refs and more than five tokens without changing draft text", () => {

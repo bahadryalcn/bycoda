@@ -128,6 +128,22 @@ export function createConversationRuntime(
           done.abort();
         }
       },
+      readMail: async (refs, { id: sessionId, cwd, projectId, harness }, stop) => {
+        const signal = AbortSignal.any([stop, AbortSignal.timeout(15_000)]);
+        return withTimeout(
+          dependencies.conversationDesktop.call(
+            "mailMentions.read",
+            { refs },
+            cwd,
+            { kind: "session", sessionId, projectId, provider: harness },
+            undefined,
+            undefined,
+            signal,
+          ),
+          15_000,
+          "Selected mail",
+        );
+      },
       // The Host reads GitHub itself. The app reads the rest with its own sign-ins, which never
       // leave it.
       readWorkItems: async (mentions, { id: sessionId, cwd, projectId, harness }, stop) => {

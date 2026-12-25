@@ -25,6 +25,7 @@ import { socialToolCatalog, socialAuthorizationScope } from "../../social/social
 import { MCP_GROUPS, type McpGrant, type McpGroup, type McpTokens } from "../mcp-tokens";
 import { hubGatewayTools, type ExternalMcpContext } from "../hub/external-tools";
 import { isExternalMcpTool } from "../../conversation/conversation-external-mcp-tools";
+import { isMailConversationTool } from "../../conversation/conversation-mail-tools";
 import { crewToolAllowed, crewToolProfileOf } from "../../crews/crew-tools";
 import { readAgentDevicesEnabled } from "../../devices/device-agent-access";
 import { assistantThreadToolAllowed } from "../../server/tools-assistant-thread";
@@ -250,6 +251,7 @@ export class McpGrantScope {
           if (hubInternalActions.has(action) || isExternalMcpTool(action)) return false;
           if (group !== "conversation") return true;
           if (delegation && CHILD_DENIED_MCP_ACTIONS.has(action)) return false;
+          if (role !== "owner" && isMailConversationTool(action)) return false;
           if (!devicesEnabled && action.startsWith("devices.")) return false;
           if (principal?.kind === "assistant-thread") return assistantThreadToolAllowed(action);
           return (

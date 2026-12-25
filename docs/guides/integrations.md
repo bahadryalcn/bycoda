@@ -84,11 +84,11 @@ Assignee options show people's names; the closed picker shows selected names.
 
 Each service supplies work items or conversations you can reply to:
 
-| Service                                    | Supplies   | How you connect                                                                                                              |
-| ------------------------------------------ | ---------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| GitHub, GitLab, Azure DevOps, Jira, Linear | Work items | Token or CLI, as before                                                                                                      |
-| Email (several accounts)                   | Mail tab   | Gmail signs in with Google or uses an app password; Yahoo, iCloud and other IMAP/SMTP servers use a password or app password |
-| Slack                                      | Slack tab  | Sign in with Slack in your browser; a bot token is the fallback                                                              |
+| Service                                    | Supplies   | How you connect                                                                                            |
+| ------------------------------------------ | ---------- | ---------------------------------------------------------------------------------------------------------- |
+| GitHub, GitLab, Azure DevOps, Jira, Linear | Work items | Token or CLI, as before                                                                                    |
+| Email (several accounts)                   | Mail tab   | Enter your address, then sign in with Google or Microsoft, or use your provider's password or app password |
+| Slack                                      | Slack tab  | Sign in with Slack in your browser; a bot token is the fallback                                            |
 
 Discord and Microsoft Teams are temporarily unavailable for new
 connections. Accounts connected earlier keep their own Inbox tab.
@@ -139,8 +139,13 @@ WebP images can be attached per comment, with a combined limit of 10 MiB.
 ## Email
 
 Open **Settings > Services > Email** and choose **Add account** for each mailbox.
-Pick a preset (Gmail, Outlook / Hotmail, Yahoo, iCloud) or **Other IMAP/SMTP** and enter your server
-details. Each connected mailbox can be edited or disconnected from its own row.
+Enter your email address and continue. Bycoda recognizes common Gmail, Outlook,
+Hotmail, Yahoo and iCloud addresses locally. For other domains it can look up
+settings in the Thunderbird provider directory. Check the suggested servers
+before entering a password. Use manual setup if the lookup fails or your
+organization uses different servers. For a company domain hosted by Google or
+Microsoft, select the matching provider. Each connected mailbox can be edited
+or disconnected from its own row.
 bycoda reads your inbox without marking anything as read and sends through your
 SMTP server.
 
@@ -275,6 +280,16 @@ link to read the conversation in an editor tab beside chat. That link uses the e
 connected account and is valid on the desktop that has the account. Copy a fresh link
 after changing the connection. A provider website link opens a branded tab with the
 original address and a browser action when Bycoda has no reader for that address.
+
+## Use mail in a session
+
+Choose a conversation with [a mail mention](chat-artifacts-and-connected-files.md#reference-email-in-chat).
+Local owner sessions can use `mail.search` and `mail.read`. Each call asks for
+approval unless the session has Full access. The Email experiment must be
+enabled and the desktop unlocked. Search checks up to 100 recent threads per connected mailbox and
+returns up to 12 matches. Reading a thread does not mark it as read. Mail tools
+cannot send, delete or modify messages. Attachments and HTML stay out of the
+session context.
 
 ## Mention work items in chat
 

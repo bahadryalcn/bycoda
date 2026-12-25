@@ -359,7 +359,15 @@ import {
 } from "./composerExternalDraft";
 import { useComposerMcpCatalog } from "./useComposerMcpCatalog";
 import { useComposerMentionSources, usePendingMentionPick } from "./useComposerMentionSources";
+import { useMailMentionAvailable, useMailMentionTitlesVersion } from "./useComposerMailMentions";
 import { workItemMentionOf } from "../model/workItemMentionRows";
+import {
+  mailMentionAliasHint,
+  mailMentionInsertLabel,
+  mailMentionOf,
+  parseMailMentionQuery,
+  rememberMailMentionTitle,
+} from "../model/mailMentions";
 import { CREWS_MENTION_SCOPE, crewMentionOf } from "../model/crewMentions";
 import { CREW_COMMAND } from "../model/workCommands";
 import {
@@ -1246,6 +1254,8 @@ export const Composer = memo(function Composer({
   // Workspace APIs route remote:// paths to their owning machine.
   const localCwd = executionCwd;
   const notesEnabled = useSyncExternalStore(subscribeNotesEnabled, loadNotesEnabled, () => true);
+  const mailEnabledHere = useMailMentionAvailable(runsHere);
+  useMailMentionTitlesVersion();
   const extrasBeside = useSyncExternalStore(subscribeModelControls, loadModelControls) === "beside";
   const spelling = useComposerSpelling();
   const queueShortcut = useKeybindingShortcut(QUEUE_MESSAGE_COMMAND);
@@ -1294,6 +1304,9 @@ export const Composer = memo(function Composer({
     (looksLikeProject(executionCwd) ||
       (runsHere &&
         (notesEnabled ||
+          (mailEnabledHere &&
+            (mailMentionAliasHint(mention.query) !== undefined ||
+              parseMailMentionQuery(mention.query) !== null)) ||
           serverMentionAliasHint(mention.query) !== undefined ||
           parseServerMentionQuery(mention.query) !== null)));
   const tokens = useMemo(() => attachmentDraftTokens(attachments), [attachments]);
@@ -1488,6 +1501,11 @@ export const Composer = memo(function Composer({
     workItemsScoped,
     workItemsAvailable,
     workItemsFailure,
+    mailScoped,
+    mailAvailable,
+    mailLoading,
+    mailFailed,
+    retryMail,
     serversScoped,
     serversAvailable,
     serversLoading,
@@ -2215,13 +2233,18 @@ export const Composer = memo(function Composer({
         return;
       }
       const workItem = workItemMentionOf(file);
+      const mail = mailMentionOf(file);
       const server = serverMentionOf(file);
       const scopeHint = composerMentionScopeHintOf(file);
       const crew = crewMentionOf(file);
-      const hint = Boolean(scopeHint || workItem?.kind === "hint" || server?.hint);
+      const hint = Boolean(
+        scopeHint || workItem?.kind === "hint" || mail?.kind === "hint" || server?.hint,
+      );
       if (workItem?.kind === "item") rememberWorkItemMention(workItem.item);
+      if (mail?.kind === "item") rememberMailMentionTitle(mail.token, mail.title);
       const label =
         workItem?.token ??
+        (mail ? mailMentionInsertLabel(mail) : undefined) ??
         server?.token ??
         scopeHint ??
         (crew ? `${CREWS_MENTION_SCOPE}${crew.token}` : undefined) ??
@@ -4706,6 +4729,8 @@ export const Composer = memo(function Composer({
           mentions: mentionIndex.labels,
           mcpTags: selectedMcp,
           onOpenFile,
+          mailLabel: t("Mail"),
+          allowMailTitles: mailEnabledHere,
         }}
         suggestions={{
           harness,
@@ -4913,10 +4938,12 @@ export const Composer = memo(function Composer({
               active={mentionActive}
               loading={
                 serversLoading ||
+                mailLoading ||
                 workItemsLoading ||
                 mentionScopeLoading ||
                 fileRankingPending ||
                 (!serversScoped &&
+                  !mailScoped &&
                   !workItemsScoped &&
                   !mentionScope &&
                   indexMentionFiles &&
@@ -4924,13 +4951,15 @@ export const Composer = memo(function Composer({
               }
               workItemsScoped={workItemsScoped}
               scope={mentionScope}
+              mailScoped={mailScoped}
+              includeMail={mailAvailable}
               serversScoped={serversScoped}
               includeServers={serversAvailable}
               includeWorkItems={workItemsAvailable}
               workItemsFailure={workItemsFailure}
-              failed={serversScoped ? serversFailed : filesFailed}
+              failed={serversScoped ? serversFailed : mailScoped ? mailFailed : filesFailed}
               indexNotice={filesIndexNotice}
-              onRetry={serversScoped ? retryServers : retryFiles}
+              onRetry={serversScoped ? retryServers : mailScoped ? retryMail : retryFiles}
               includeNotes={runsHere && notesEnabled}
               onActive={setMentionActive}
               onPick={pickMention}
@@ -5175,6 +5204,8 @@ export const Composer = memo(function Composer({
                     citations: citations.length,
                     citationSources: citations,
                     onOpenFile,
+                    mailLabel: t("Mail"),
+                    allowMailTitles: mailEnabledHere,
                   }}
                   label={inputAriaLabel ?? t("Message")}
                   placeholder={composerPlaceholder}

@@ -13,6 +13,7 @@ const nativeEmbeddedInputs = new Set([
   "src/features/connections/model/protocol.ts",
   "src/shared/model/host-contracts/response-limit.ts",
   "src/integrations/harness/core/nativeOutputDelivery.fixture.json",
+  "src/features/settings/ui/integrations/emailDomains.json",
   "host/windows-acl.ps1",
   "host/service/registration.ps1",
   "host/git/gh-runtime.ts",
