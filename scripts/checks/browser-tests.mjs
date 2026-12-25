@@ -13,7 +13,7 @@ import {
   runPlaywright,
   listedCases,
 } from "./browser-test-support.mjs";
-import { selectionPlan, digest } from "./browser-ci.mjs";
+import { selectionPlan, digest, caseShardArguments } from "./browser-ci.mjs";
 
 export async function reservePort(preferred = 0) {
   const socket = createServer();
@@ -49,12 +49,13 @@ export async function main(args = process.argv.slice(2)) {
       plan: { type: "boolean" },
       "include-variants": { type: "boolean" },
       shard: { type: "string", default: "1/1" },
+      "case-shard": { type: "string" },
       help: { type: "boolean" },
     },
   });
   if (values.help) {
     console.log(
-      "node scripts/checks/browser-tests.mjs [--suite all|smoke|id[,id]] [--project chromium|webkit] [--plan|--list] [-- <Playwright args>]\n--plan reads only the manifest; --list imports tests but starts no server/browser. Default runs each default owner once; explicit variants require their suite id.",
+      "node scripts/checks/browser-tests.mjs [--suite all|smoke|id[,id]] [--project chromium|webkit] [--shard i/n] [--case-shard i/n] [--plan|--list] [-- <Playwright args>]\n--shard partitions whole suites; --case-shard runs one Playwright slice of each selected suite's tests.\n--plan reads only the manifest; --list imports tests but starts no server/browser. Default runs each default owner once; explicit variants require their suite id.",
     );
     return 0;
   }
@@ -62,7 +63,17 @@ export async function main(args = process.argv.slice(2)) {
   if (validation.errors.length) throw new Error(validation.errors.join("\n"));
   if (!/^[1-9]\d*\/[1-9]\d*$/.test(values.shard)) throw new Error("Use --shard current/total");
   const [shard, count] = values.shard.split("/").map(Number);
+  let caseShard = null;
+  if (values["case-shard"] !== undefined) {
+    const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(values["case-shard"]);
+    if (!match || Number(match[1]) > Number(match[2]))
+      throw new Error("Use --case-shard current/total");
+    if (!values.project) throw new Error("--case-shard requires one named browser project");
+    caseShard = { shard: Number(match[1]), count: Number(match[2]) };
+  }
+  const slice = caseShard ? caseShardArguments(caseShard) : [];
   const { suites, selection } = selectionPlan({
+    caseShard,
     suites: selectSuites(values.suite ?? ["all"]),
     includeVariants: Boolean(values["include-variants"]),
     project: values.project ?? null,
@@ -138,6 +149,7 @@ export async function main(args = process.argv.slice(2)) {
       "tests/browser/runner.playwright.config.ts",
       ...(values.project ? [`--project=${values.project}`] : []),
       ...(values.list ? ["--list", "--reporter=json"] : []),
+      ...slice,
       ...forwarded,
     ];
     let discovery;
@@ -149,6 +161,7 @@ export async function main(args = process.argv.slice(2)) {
           ...(values.project ? [`--project=${values.project}`] : []),
           "--list",
           "--reporter=json",
+          ...slice,
           ...(forwarded.length ? ["--pass-with-no-tests"] : []),
           ...forwarded,
         ],

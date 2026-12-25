@@ -66,22 +66,14 @@ function passing(full = true, eventName = "push", ref = "") {
           variant,
           ...identity,
           result: "success",
-          files: [
-            ...(contract.requiredFiles ?? []).map((file) => ({ path: file, bytes: 1 })),
-            ...(job === "web" && variant === "linux-1-of-4"
-              ? [{ path: "temp/test-results/web-ci/boot.json", bytes: 1 }]
-              : []),
-          ],
-          ...(job === "web"
+          files: (contract.requiredFiles ?? []).map((file) => ({ path: file, bytes: 1 })),
+          ...(job === "web-boot"
             ? {
-                webBoot:
-                  variant === "linux-1-of-4"
-                    ? {
-                        boundary: "native-unavailable",
-                        artifactDigest: "a".repeat(64),
-                        sourceFingerprint: "b".repeat(64),
-                      }
-                    : null,
+                webBoot: {
+                  boundary: "native-unavailable",
+                  artifactDigest: "a".repeat(64),
+                  sourceFingerprint: "b".repeat(64),
+                },
               }
             : {}),
           ...(["browser", "browser-full"].includes(job)
@@ -107,7 +99,8 @@ function passing(full = true, eventName = "push", ref = "") {
 
 const routineHost = [
   ...[1, 2, 3, 4].map((n) => `ubuntu-latest-${n}-of-4`),
-  "macos-15-1-of-1",
+  "macos-15-1-of-2",
+  "macos-15-2-of-2",
   ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `windows-latest-${n}-of-8`),
 ];
 const fullHost = [
@@ -292,21 +285,53 @@ test("the merge queue rejects a selector that marks a required suite irrelevant"
   assert.deepEqual(evaluateResults(input).errors, ["Merge queue requires full coverage: browser"]);
 });
 
-test("the aggregate requires every Web shard and the primary production mount report", () => {
+test("the aggregate requires every Web shard and the production mount report", () => {
   const input = passing(true, "pull_request");
   assert.equal(evaluateResults(input).success, true);
   input.evidence = input.evidence.filter(
     (entry) => entry.job !== "web" || entry.variant !== "linux-4-of-4",
   );
-  const first = input.evidence.find((entry) => entry.job === "web");
-  first.files = first.files.filter((file) => !file.path.endsWith("/boot.json"));
+  input.evidence.find((entry) => entry.job === "web-boot").files = [];
   const result = evaluateResults(input);
   assert(result.errors.includes("Missing successful evidence: web/linux-4-of-4"));
   assert(
     result.errors.includes(
-      "Missing required report: web/linux-1-of-4: temp/test-results/web-ci/boot.json",
+      "Missing required report: web-boot/linux: temp/test-results/web-ci/boot.json",
     ),
   );
+});
+
+test("a failed, cancelled or missing split job cannot pass Check", () => {
+  for (const job of ["lint-baseline", "web-boot", "browser"])
+    for (const result of ["failure", "cancelled", "skipped", undefined]) {
+      const input = passing(true, "pull_request");
+      input.needs[job].result = result;
+      assert.equal(evaluateResults(input).success, false, `${job}: ${result}`);
+    }
+  for (const shard of [1, 2, 3]) {
+    const input = passing(true, "pull_request");
+    input.evidence = input.evidence.filter(
+      (entry) => entry.variant !== `chromium-smoke-${shard}-of-3`,
+    );
+    assert.deepEqual(evaluateResults(input).errors, [
+      `Missing successful evidence: browser/chromium-smoke-${shard}-of-3`,
+      `Missing required report: browser/chromium-smoke-${shard}-of-3: temp/test-results/browser-ci/run.json`,
+    ]);
+  }
+  const workflow = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
+  const needs = workflow.split(/^ {4}name: Check$/m)[1].match(/needs:\s*\[([^\]]*)\]/)[1];
+  assert.deepEqual(
+    needs
+      .split(",")
+      .map((name) => name.trim())
+      .filter(Boolean)
+      .sort(),
+    Object.keys(jobs).sort(),
+  );
+  const smoke = jobs.browser.variants.length;
+  assert(workflow.includes(`shard: [${jobs.browser.variants.map((_, i) => i + 1).join(", ")}]`));
+  assert(workflow.includes(`--case-shard \${{ matrix.shard }}/${smoke}`));
+  assert(workflow.includes(`--variant chromium-smoke-\${{ matrix.shard }}-of-${smoke}`));
 });
 
 test("every evidence artifact is named per attempt, so a rerun's result is always downloaded", () => {
@@ -458,7 +483,7 @@ test("browser receipts reject wrong source, failed runs and stale fixture eviden
     startedAt: new Date().toISOString(),
     completedAt: new Date().toISOString(),
     code: 0,
-    selection: expectedCiSelection("chromium-smoke"),
+    selection: expectedCiSelection("chromium-smoke-1-of-3"),
     suites: [],
   };
   const list = {
@@ -495,7 +520,7 @@ test("browser receipts reject wrong source, failed runs and stale fixture eviden
     recordEvidence({
       ...identity,
       job: "browser",
-      variant: "chromium-smoke",
+      variant: "chromium-smoke-1-of-3",
       result: "success",
       browserReceipt: "run.json",
       root,
@@ -560,8 +585,8 @@ test("web success requires a mounted/reloaded production entry with fresh exact 
   const record = () =>
     recordEvidence({
       ...identity,
-      job: "web",
-      variant: "linux-1-of-4",
+      job: "web-boot",
+      variant: "linux",
       result: "success",
       root,
       webReceipt: "boot.json",

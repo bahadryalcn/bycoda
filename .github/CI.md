@@ -17,18 +17,20 @@ push (a new branch or force push has none and selects full coverage); manual CI
 always selects full coverage. only explicitly irrelevant jobs may skip. New PR commits and routine `main` pushes cancel older runs on the same ref;
 `release/**`, `merge_group`, `schedule` and manual runs retain independent non-cancelling runs.
 
-| Job                | Scope and evidence                                                                                                                                                                                   | Selection                                                     |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| Changes            | Source SHA, boolean gates and shard matrices                                                                                                                                                         | Always                                                        |
-| Repository hygiene | Ignored-file policy, issue-label fixtures, format, lint baseline, locale, feature-skill, theme-color, UI-drift, code-structure and UI-catalog checks, and the baseline guard (full-history checkout) | Always                                                        |
-| Web                | Vitest JSON, TypeScript, the test-file type ratchet and Vite bundle                                                                                                                                  | Shared source/native parity, fixtures, common inputs          |
-| Host               | Serial files per VM; Linux 4 all + macOS 1/Windows 8 platform-specific on PR/main, full integration (macOS 2/Windows 6) on release/merge_group/schedule/manual                                       | Application/Host and common inputs                            |
-| Native (`check`)   | Rust format, Clippy and tests on three OSes                                                                                                                                                          | Native/shared embedded inputs and common inputs               |
-| RPM                | Fedora/AlmaLinux build/Requires plus clean AlmaLinux install/loader check                                                                                                                            | Native/package and common inputs                              |
-| Scripts            | Maintained Node fixtures recursively under `scripts/` and `.github/scripts/`                                                                                                                         | Shared source read by helpers, harness/tooling/support inputs |
-| Python             | Local-update fixtures/logs on Linux and Windows                                                                                                                                                      | Local updater or common inputs                                |
-| Browser            | Complete fixture-owner inventory and isolated Chromium smoke                                                                                                                                         | UI/assets/Host-dependent fixtures and common inputs           |
-| Check              | All required jobs/variants and exact-source evidence                                                                                                                                                 | Always, including failures/cancellation                       |
+| Job                | Scope and evidence                                                                                                                                                                    | Selection                                                     |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Changes            | Source SHA, boolean gates and shard matrices                                                                                                                                          | Always                                                        |
+| Repository hygiene | Ignored-file policy, issue-label fixtures, format, locale, feature-skill, theme-color, UI-drift, code-structure and UI-catalog checks, and the baseline guard (full-history checkout) | Always                                                        |
+| Lint baseline      | The lint debt ratchet (`pnpm lint:baseline`) on its own runner                                                                                                                        | Always                                                        |
+| Web                | Four shards: Vitest JSON, package boundaries, invariants, TypeScript and the test-file type ratchet                                                                                   | Shared source/native parity, fixtures, common inputs          |
+| Web boot           | Production Vite build and mount of the web entry, with its boot receipt                                                                                                               | Same as Web                                                   |
+| Host               | Serial files per VM; Linux 4 all + macOS 2/Windows 8 platform-specific on PR/main, full integration (macOS 2/Windows 6) on release/merge_group/schedule/manual                        | Application/Host and common inputs                            |
+| Native (`check`)   | Rust format, Clippy and tests on three OSes                                                                                                                                           | Native/shared embedded inputs and common inputs               |
+| RPM                | Fedora/AlmaLinux build/Requires plus clean AlmaLinux install/loader check                                                                                                             | Native/package and common inputs                              |
+| Scripts            | Maintained Node fixtures recursively under `scripts/` and `.github/scripts/`                                                                                                          | Shared source read by helpers, harness/tooling/support inputs |
+| Python             | Local-update fixtures/logs on Linux and Windows                                                                                                                                       | Local updater or common inputs                                |
+| Browser            | Complete fixture-owner inventory and isolated Chromium smoke, split over three runners on pull requests                                                                               | UI/assets/Host-dependent fixtures and common inputs           |
+| Check              | All required jobs/variants and exact-source evidence                                                                                                                                  | Always, including failures/cancellation                       |
 
 Changes touching only Web unit tests or desktop CSS under `src/app`,
 feature `ui` folders, `src/shared/ui` or `src/styles` run Web, Browser and Scripts
@@ -106,7 +108,7 @@ time and exit code are validated.
 Check rejects failed/cancelled/missing jobs, unexpected skips, missing successful
 variants, duplicates, invalid metadata and foreign/stale SHA/run/attempt evidence.
 Skip passes only with an explicit false change gate. Docs-only PRs still receive
-Changes, Repository hygiene and Check. A download error cannot turn missing required
+Changes, Repository hygiene, Lint baseline and Check. A download error cannot turn missing required
 evidence into success. Branch protection/rulesets must separately require the
 intended Check after delivery; YAML alone does not configure repository policy.
 
@@ -127,21 +129,26 @@ With the same Bun version on PATH, local equivalents include
 expose `typecheck:bun` through their pnpm filters.
 
 `pnpm format:bun` and `pnpm format:check:bun` share the repository formatter
-configuration with Vite+. Repository hygiene still uses Vite+ for its required
-formatter and lint ratchet.
+configuration with Vite+. Repository hygiene and Lint baseline still use Vite+
+for the required formatter and lint ratchet.
 
 ## Release performance and retained coverage
 
 The required Changes job only selects work, because every other job waits for it.
 Repository hygiene checks shared schemas, headless boundaries and Rust formatting
-in parallel with the test jobs. Check requires both to pass even if all downstream
-evidence is available.
+in parallel with the test jobs, and Lint baseline runs beside it. Check requires all
+three to pass even if all downstream evidence is available.
 
 Web Vitest runs as four jobs. All must publish exact-source test evidence.
-Each shard also owns one slow static check, so none of them waits for another:
-shard 1 workspace boundaries and the production web build and mount, shard 2
-invariants, shard 3 application and package types, shard 4 the test type
-ratchet. The final Check requires shard 1's boot receipt.
+Each shard also owns one static check, so none of them waits for another:
+shard 1 workspace boundaries, shard 2 invariants, shard 3 application and package
+types, shard 4 the test type ratchet. The production web build and mount run in
+the Web boot job, and the final Check requires its boot receipt.
+
+The pull-request Browser smoke is one spec file, so three jobs each run one
+Playwright slice of its test cases (`--case-shard`, which sets `--shard`,
+`--fully-parallel` and one worker). Fixture ownership and browser config types run
+on the first. Check requires the receipt of every slice.
 
 Host Linux runs the complete scope. macOS/Windows run
 `BYCODA_HOST_TEST_SCOPE=integration`: only unchanged, explicitly reviewed portable
@@ -155,15 +162,23 @@ test success. The Windows self-hosted heavy lane remains serial by design.
 
 CI assigns Vitest files to shards using measured durations for Web and each
 Host OS. The heaviest files carry their own weight and the remaining files use
-a positive fallback. New files are included automatically. Both the Web and
+a positive fallback, the group's `fallbackMs`. Host files run one at a time, so
+each also costs its group's `perFileMs` to load, and the first Host shard of each
+OS reserves the time of `node host/package.mjs`. New files are included
+automatically. Both the Web and
 Host discovery checks use the same sequencer as execution and verify that every
 eligible file belongs to exactly one shard. Local runs keep normal Vitest
 ordering unless `BYCODA_CI_TEST_BALANCE=1` is set.
 
 To refresh `scripts/checks/vitest-ci-timings.json`, download `host-tests-*` and
 `web-test-results*` from complete successful CI runs into separate directories.
+Use runs of every file (a `main` push or a manual run, not a pull request).
 Run `node scripts/checks/import-vitest-ci-timings.mjs <dir> [<dir> ...]` to emit
-updated weights. Review the diff and rerun the shard coverage checks.
+updated weights; redirect to a temporary file first, because the tool reads the
+current weights and keeps those of files these runs did not execute. Runner names
+come from the Host matrix and shard counts from the run, and a missing shard,
+mixed counts or a repeated file is refused. Review the diff and rerun the shard
+coverage checks.
 
 Each Host CI shard runs `pnpm host:build` once before Vitest. tsrs checks types
 and the Node build emits the existing Host and worker bundles in one esbuild

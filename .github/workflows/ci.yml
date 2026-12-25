@@ -99,13 +99,13 @@ jobs:
       - name: Check Rust formatting
         if: "!cancelled()"
         run: cargo fmt --all --check
-      - name: Repository quality gates (format, lint baseline, locales, feature skills, theme colors, UI drift, code structure, UI catalog)
+      - name: Repository quality gates (format, locales, feature skills, theme colors, UI drift, code structure, UI catalog)
         # Run every gate and fail once at the end, so one push reports all of them
         # instead of hiding later failures behind the first one.
         if: "!cancelled()"
         run: |
           status=0
-          for gate in format:check lint:baseline check:locales check:feature-skills check:colors check:ui-drift check:ui-vocabulary check:structure check:ui-catalog; do
+          for gate in format:check check:locales check:feature-skills check:colors check:ui-drift check:ui-vocabulary check:structure check:ui-catalog; do
             echo "::group::pnpm $gate"
             if ! pnpm "$gate"; then echo "::error title=Repository quality gate::pnpm $gate failed"; status=1; fi
             echo "::endgroup::"
@@ -116,6 +116,19 @@ jobs:
         env:
           CI_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: pnpm run check:baselines ${CI_BASE:+--base "$CI_BASE"}
+
+  # The slowest repository gate, on its own runner. Like repository-hygiene it has no
+  # change gate, so it runs on every event.
+  lint-baseline:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-deps
+        with:
+          node-version: "26.13.1"
+      - run: pnpm run lint:baseline
 
   host:
     needs: changes
@@ -128,7 +141,7 @@ jobs:
         # Rows of { os, scope, shard, shard-count } from hostMatrix in
         # scripts/checks/ci-results.mjs, which also tells Check what to expect:
         # Linux 4 shards of the full scope on every event; on pull requests and
-        # routine main pushes, macOS 1 shard (macos) and Windows 8 shards (windows);
+        # routine main pushes, macOS 2 shards (macos) and Windows 8 shards (windows);
         # on release branches, merge queue, nightly schedule and manual runs,
         # macOS 2 and Windows 6 of integration.
         include: ${{ fromJSON(needs.changes.outputs.host_matrix) }}
@@ -242,6 +255,56 @@ jobs:
           path: temp/test-results/host-ci/results.json
           if-no-files-found: warn
 
+  web-boot:
+    name: Web production boot
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-deps
+        with:
+          node-version: "26.13.1"
+      - id: playwright
+        name: Read pinned web boot browser version
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - id: chromium-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: browser-chromium-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+      - run: pnpm exec playwright install --with-deps chromium
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: steps.chromium-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+        with:
+          path: ~/.cache/ms-playwright
+          key: browser-chromium-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+      - name: Build and mount the actual production web entry (no Tauri mock)
+        run: >-
+          node scripts/checks/browser-built-boot.mjs --build
+          --dist temp/build/web-ci/dist --boundary native-unavailable
+          --output temp/test-results/web-ci/boot
+          --receipt temp/test-results/web-ci/boot.json
+      - name: Record web boot source and result
+        if: always()
+        run: >-
+          node scripts/checks/ci-results.mjs record --job web-boot --variant linux
+          --result ${{ job.status }} --directory temp/test-results/ci-evidence
+          --web-receipt temp/test-results/web-ci/boot.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: ci-evidence-web-boot-attempt-${{ github.run_attempt }}
+          path: temp/test-results/ci-evidence/*.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: web-boot-results
+          path: temp/test-results/web-ci/
+
   web:
     name: Web (${{ matrix.shard }}/4)
     needs: changes
@@ -250,8 +313,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Each shard also owns one slow static check: 1 the production build and
-        # mount, 2 invariants, 3 application types, 4 test-file types.
+        # Each shard also owns one static check: 1 package boundaries, 2 invariants,
+        # 3 application types, 4 test-file types. web-boot owns the production build.
         shard: [1, 2, 3, 4]
     env:
       BYCODA_CI_TEST_BALANCE: "1"
@@ -290,37 +353,12 @@ jobs:
           --reporter=default --reporter=json --outputFile.json=temp/test-results/web-ci/results.json
       - run: pnpm run check:types:tests
         if: matrix.shard == 4
-      - id: playwright
-        name: Read pinned web boot browser version
-        if: matrix.shard == 1
-        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      - id: chromium-cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        if: matrix.shard == 1
-        with:
-          path: ~/.cache/ms-playwright
-          key: browser-chromium-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
-      - run: pnpm exec playwright install --with-deps chromium
-        if: matrix.shard == 1
-      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        if: matrix.shard == 1 && steps.chromium-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
-        with:
-          path: ~/.cache/ms-playwright
-          key: browser-chromium-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
-      - name: Build and mount the actual production web entry (no Tauri mock)
-        if: matrix.shard == 1
-        run: >-
-          node scripts/checks/browser-built-boot.mjs --build
-          --dist temp/build/web-ci/dist --boundary native-unavailable
-          --output temp/test-results/web-ci/boot
-          --receipt temp/test-results/web-ci/boot.json
       - name: Record web source and result
         if: always()
         run: >-
           node scripts/checks/ci-results.mjs record --job web --variant linux-${{ matrix.shard }}-of-4
           --result ${{ job.status }} --directory temp/test-results/ci-evidence
           --require temp/test-results/web-ci/results.json
-          ${{ matrix.shard == 1 && '--web-receipt temp/test-results/web-ci/boot.json' || '' }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
@@ -655,9 +693,15 @@ jobs:
           path: temp/test-results/python-ci/
 
   browser:
+    name: Browser smoke (${{ matrix.shard }}/3)
     needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.browser == 'true'
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # browserSmokeShards in scripts/checks/browser-ci.mjs; Check expects each one.
+        shard: [1, 2, 3]
     env:
       BYCODA_BROWSER_ARTIFACT_DIR: temp/test-results/browser-ci
     steps:
@@ -668,8 +712,10 @@ jobs:
         with:
           node-version: "26.13.1"
       - name: Verify every browser fixture has one owner
+        if: matrix.shard == 1
         run: node scripts/checks/browser-test-inventory.mjs --check
       - name: Typecheck all maintained browser configs (normal tsrs)
+        if: matrix.shard == 1
         run: pnpm exec tsrs --noEmit -p tests/browser/tsconfig.json
       - id: playwright
         name: Read pinned Playwright version
@@ -683,23 +729,26 @@ jobs:
       - name: Install the pinned Chromium runtime and Linux dependencies
         run: pnpm exec playwright install --with-deps chromium
       - name: Exercise the isolated browser smoke fixture
-        run: node scripts/checks/browser-tests.mjs --suite smoke --project chromium
+        run: >-
+          node scripts/checks/browser-tests.mjs --suite smoke --project chromium
+          --case-shard ${{ matrix.shard }}/3
       - name: Record browser fixture source and result
         if: always()
         run: >-
-          node scripts/checks/ci-results.mjs record --job browser --variant chromium-smoke
+          node scripts/checks/ci-results.mjs record --job browser
+          --variant chromium-smoke-${{ matrix.shard }}-of-3
           --result ${{ job.status }} --directory temp/test-results/ci-evidence
           --browser-receipt temp/test-results/browser-ci/run.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: ci-evidence-browser-attempt-${{ github.run_attempt }}
+          name: ci-evidence-browser-smoke-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
           path: temp/test-results/ci-evidence/*.json
           if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: browser-fixture-results
+          name: browser-fixture-results-${{ matrix.shard }}
           # The built fixture and Vite cache are reproducible from the recorded source.
           path: |
             temp/test-results/browser-ci/
@@ -795,6 +844,8 @@ jobs:
       [
         changes,
         repository-hygiene,
+        lint-baseline,
+        web-boot,
         web,
         host,
         check,

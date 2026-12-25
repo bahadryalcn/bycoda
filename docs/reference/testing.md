@@ -136,8 +136,12 @@ node scripts/checks/browser-tests.mjs --suite merge-conflicts-workspace --projec
 node scripts/checks/browser-tests.mjs --suite smoke --project chromium -- --grep "keyboard button hints"
 node scripts/checks/browser-tests.mjs --include-variants --project chromium --shard 1/14
 node scripts/checks/browser-tests.mjs --include-variants --project webkit --shard 1/4
+node scripts/checks/browser-tests.mjs --suite smoke --project chromium --case-shard 1/3
 node scripts/checks/browser-test-inventory.mjs --check
 ```
+
+`--shard` partitions whole suites. `--case-shard` runs one Playwright slice of each
+selected suite's test cases, with one worker.
 
 `--plan` reads only the manifest. `--list` performs actual Playwright test discovery
 but starts no fixture server or browser. `all` selects each default owner once;
@@ -194,7 +198,8 @@ selection of a branch, run
 A test that reads a repository file must quote its path or locate it with `import.meta.url`,
 `import.meta.dirname` or `process.cwd()`. Any other way hides the dependency until `main`.
 
-Pull requests require the classified Chromium smoke. Main pushes and manual CI
+Pull requests require the classified Chromium smoke, which CI splits into three
+case slices that together run every case once. Main pushes and manual CI
 runs execute the full collection instead: fourteen Chromium and four WebKit partitions,
 with at most fourteen full-browser VMs running together. A push classifies its diff
 against the branch tip before the push, so a push that touches no browser input

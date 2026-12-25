@@ -575,6 +575,7 @@ export async function discoverVoiceTools() {
 export async function callVoiceTool() {
   throw new Error("This fixture does not execute Host tools.");
 }
+export const refusedClientToolAddresses = async () => undefined;
 const wakeScenario = new URLSearchParams(location.search).get("wake-quick-settings");
 export const localVoiceBackend = {
   inspect: async () => {
