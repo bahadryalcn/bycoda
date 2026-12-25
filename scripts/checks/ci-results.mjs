@@ -53,7 +53,8 @@ const hostVariantsFor = (eventName, ref) =>
   hostMatrix(eventName, ref).map((row) => `${row.os}-${row.shard}-of-${row["shard-count"]}`);
 const browserVariantsFor = (eventName, ref) =>
   browserMatrix(eventName, ref).map((row) => `${row.project}-${row.shard}-of-${row.count}`);
-const webBootVariant = "linux-1-of-2";
+const webVariants = [1, 2, 3, 4].map((shard) => `linux-${shard}-of-4`);
+const webBootVariant = webVariants[0];
 const requiresWebBoot = (job, variant) => job === "web" && variant === webBootVariant;
 const webBootReport = "temp/test-results/web-ci/boot.json";
 export const jobs = {
@@ -61,7 +62,7 @@ export const jobs = {
   "repository-hygiene": { gate: null, variants: [] },
   web: {
     gate: "web",
-    variants: [webBootVariant, "linux-2-of-2"],
+    variants: webVariants,
     requiredFiles: ["temp/test-results/web-ci/results.json"],
   },
   host: {
@@ -74,8 +75,17 @@ export const jobs = {
     requiredFiles: ["temp/test-results/host-ci/results.json"],
   },
   check: { gate: "native", variants: ["ubuntu-latest", "macos-15", "windows-latest"] },
-  rpm: { gate: "rpm", variants: ["fedora:43", "almalinux:10"] },
-  "rpm-clean-install": { gate: "rpm", variants: ["linux"] },
+  // No release ships the RPM, so only the nightly schedule and manual runs build it.
+  rpm: {
+    gate: "rpm",
+    events: ["schedule", "workflow_dispatch"],
+    variants: ["fedora:43", "almalinux:10"],
+  },
+  "rpm-clean-install": {
+    gate: "rpm",
+    events: ["schedule", "workflow_dispatch"],
+    variants: ["linux"],
+  },
   scripts: {
     gate: "scripts",
     variants: ["linux"],

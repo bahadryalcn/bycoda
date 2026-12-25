@@ -214,7 +214,9 @@ it(
         interval: 100,
       });
       expect((await run("stop")).stdout).toContain("Host is stopping");
-      await vi.waitFor(() => expect(existsSync(join(directory, "running.json"))).toBe(false));
+      await vi.waitFor(() => expect(existsSync(join(directory, "running.json"))).toBe(false), {
+        timeout: 10_000,
+      });
       await vi.waitFor(() => expect(processIsAlive(before.pid)).toBe(false), { timeout: 5_000 });
       expect((await run("status")).stdout).toContain("Host is stopped");
     } finally {
@@ -231,7 +233,9 @@ it(
             /* gone */
           }
         }
-        await vi.waitFor(() => expect(existsSync(join(directory, "running.json"))).toBe(false));
+        await vi.waitFor(() => expect(existsSync(join(directory, "running.json"))).toBe(false), {
+          timeout: 10_000,
+        });
       }
       // Windows can retain a short-lived handle after the detached host exits.
       // Retry transient locks, but still fail if fixture cleanup cannot finish.

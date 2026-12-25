@@ -66,6 +66,16 @@ describe("requestRemoteStop", () => {
     expect(first.dispatch).toHaveBeenCalledTimes(1);
   });
 
+  it("does not read the Host in a later test once the shared state was reset", async () => {
+    vi.useFakeTimers();
+    const left = request({ confirmMs: 1_000 });
+    await requestRemoteStop(left);
+    resetRemoteStopsForTests();
+    await vi.advanceTimersByTimeAsync(1_001);
+    expect(left.read).not.toHaveBeenCalled();
+    expect(left.onUnconfirmed).not.toHaveBeenCalled();
+  });
+
   it("keeps the loading state until the Host's snapshot shows the run ended", async () => {
     const notified = vi.fn();
     subscribeRemoteStopping(notified);
