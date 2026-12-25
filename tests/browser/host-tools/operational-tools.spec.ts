@@ -175,7 +175,7 @@ for (const { theme, width } of themeByWidth([390, 768, 1280])) {
         `/tests/browser/host-tools/operational-tools.html?tool=${tool}&theme=${theme}`,
       );
       if (tool === "devices") {
-        await expect(page.getByRole("img")).toBeVisible();
+        await expect(page.getByRole("img", { name: "Current device screen" })).toBeVisible();
         await page.getByRole("button", { name: "Choose app to open", exact: true }).click();
         await expect(page.getByRole("button", { name: "Open app", exact: true })).toBeVisible();
       } else {
