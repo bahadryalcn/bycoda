@@ -65,6 +65,17 @@ it.each([
   ["Invalid input", "VOICE_TOOL_INVALID_PARAMS"],
   ["EACCES: open /private/Accessibility denied", "FILE_UNAVAILABLE"],
   ["ENOENT: open /tmp/screen recording denied", "FILE_MISSING"],
+  ["Room Inbox account source could not be verified.", "SOURCE_ACCOUNT_CHANGED"],
+  ["Room Inbox authority changed.", "AUTHORITY_REVOKED"],
+  ["Original Inbox source identity changed.", "TARGET_CHANGED"],
+  [
+    "The target project is not in the desktop's visible project list (removed, archived, in a locked group, or the desktop is offline).",
+    "PROJECT_NOT_VISIBLE",
+  ],
+  [
+    "Account-scoped voice disclosure is unavailable until the active voice generation can be revoked.",
+    "ACCOUNT_DATA_NOT_BY_VOICE",
+  ],
   ["Error", "VOICE_TOOL_FAILED"],
 ])("classifies %s without speaking paths or secrets", (text, code) => {
   const result = voiceToolErrorDetails(new Error(text + " Bearer secret-value C:\\private"), true);

@@ -113,6 +113,10 @@ export const failures = {
     "This tool requires an explicit visible projectPath.",
     "Choose the matching visible project from workspace.projects.list.",
   ),
+  PROJECT_NOT_VISIBLE: retry(
+    "The project is not in the desktop's visible project list.",
+    "It may be removed, archived or in a locked group, or the desktop is offline. Choose one from workspace.projects.list.",
+  ),
   VOICE_TOOL_UNKNOWN: retry(
     "Unknown voice tool.",
     "Refresh app_tools_list and choose a listed action.",
@@ -153,6 +157,14 @@ export const failures = {
   TARGET_CHANGED: retry(
     "The item or its connection changed after it was read.",
     "Read it again, then repeat the request with a new requestId.",
+  ),
+  SOURCE_ACCOUNT_CHANGED: retry(
+    "The connected account behind this item changed or is unavailable.",
+    "Refresh the list, then read the item again.",
+  ),
+  ACCOUNT_DATA_NOT_BY_VOICE: unsupported(
+    "Data of this connected account cannot be read aloud in this conversation.",
+    "Tell the owner to open it in the app.",
   ),
   TARGET_READ_ONLY: unsupported(
     "This item or account is read-only.",
@@ -278,7 +290,15 @@ export const serviceFailureCode = (code: unknown, action: string): FailureCode |
     : undefined;
 
 const patterns: [RegExp, FailureCode][] = [
-  [/authority (?:was )?revoked/i, "AUTHORITY_REVOKED"],
+  [/^Account-scoped voice disclosure is unavailable/i, "ACCOUNT_DATA_NOT_BY_VOICE"],
+  [/project is not in the desktop's visible project list/i, "PROJECT_NOT_VISIBLE"],
+  [/authority (?:was )?(?:revoked|changed|unavailable)/i, "AUTHORITY_REVOKED"],
+  [/reused with changed input/i, "REQUEST_ID_CONFLICT"],
+  [
+    /account(?: source)? (?:changed|is unavailable|could not be verified)|original provider (?:discovery|list)/i,
+    "SOURCE_ACCOUNT_CHANGED",
+  ],
+  [/\b(?:identity|source|scope|project|project path|visibility) changed\b/i, "TARGET_CHANGED"],
   [/Captured remote Host is unavailable/i, "TARGET_UNAVAILABLE"],
   [/voice tool result could not be verified/i, "UNVERIFIED_RESULT"],
   [/helper.*(?:checksum|digest|sha256)|checksum mismatch/i, "DESKTOP_HELPER_CHECKSUM"],
