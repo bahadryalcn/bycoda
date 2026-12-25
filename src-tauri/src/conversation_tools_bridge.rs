@@ -333,12 +333,12 @@ fn execute_desktop_request_inner(
     let input = &request["input"];
     if matches!(
         action,
-        "workItems.read" | "mailMentions.read" | "mail.search" | "mail.read"
+        "workItems.read" | "mailMentions.read" | "sessionMail.search" | "sessionMail.read"
     ) {
         if request["sessionId"].as_str().is_none() || request.get("threadId").is_some() {
             return Err("Session identity required".into());
         }
-        if matches!(action, "mail.search" | "mail.read") {
+        if matches!(action, "sessionMail.search" | "sessionMail.read") {
             return owner_approval::read_mail(app, request, issuer, taken, action);
         }
         return crate::control::work_items::read(app, action, input, taken);

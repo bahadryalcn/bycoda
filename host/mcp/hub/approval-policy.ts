@@ -150,8 +150,8 @@ export const CHILD_DENIED_MCP_ACTIONS: ReadonlySet<string> = new Set([
   "mcp.apply",
   "mcp.setEnabled",
   "mcp.connection.authorize",
-  "mail.search",
-  "mail.read",
+  "sessionMail.search",
+  "sessionMail.read",
 ]);
 
 const MAX_PINNED_SESSIONS = 256;

@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Adding a mailbox starts with your email address. Gmail, Outlook, Yahoo and iCloud are recognized on this computer; for other domains bycoda looks up the servers in the Thunderbird provider directory and shows them before you enter a password. Manual setup is still one click away.
 - Type `@mail:` in a message to pick an email conversation and share its text with the session.
-- Sessions on this computer can search and read your connected mail with `mail.search` and `mail.read`. Each call asks for your approval unless the session has Full access. They cannot send, change or delete mail.
+- Sessions on this computer can search and read your connected mail with `sessionMail.search` and `sessionMail.read`. Each call asks for your approval unless the session has Full access. They cannot send, change or delete mail.
 - **Settings > Appearance > Background > Live** has a new scene, **Mask**: a carved mask in fine dots, sunk in the dark, with a slow light crossing it while the AI replies.
 - The voice assistant can read, search, draft, send and archive your mail and manage your calendar. Connect Gmail, iCloud, Outlook, Yahoo or another account in **Assistant settings > Connections**. Sending mail always asks you first.
 - The voice assistant controls lights, curtains, climate and other devices through your own Home Assistant. Doors, garages, locks and alarms ask every time, and so does a switch until you mark it under **Everyday devices**.

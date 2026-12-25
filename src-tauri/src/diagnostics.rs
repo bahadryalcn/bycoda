@@ -8,9 +8,7 @@ mod logs;
 mod memory;
 mod ui_log;
 
-#[cfg(any(windows, target_os = "macos"))]
-pub(crate) use crash::write_atomic;
-pub(crate) use crash::{clear_recovered_on_exit, install_panic_hook};
+pub(crate) use crash::{clear_recovered_on_exit, install_panic_hook, write_atomic};
 pub(crate) use file_log::flush as flush_logs;
 
 /// Starts the `bycoda.log` logger and the uptime clock (once, during setup).

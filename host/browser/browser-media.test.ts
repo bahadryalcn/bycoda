@@ -6,7 +6,7 @@ import { attachBrowserMedia } from "./browser-media";
 
 it("delivers the last frame to a viewer that was behind", async () => {
   const http = createServer();
-  // The page paints 60 frames and then stays unchanged; only the newest one can be read.
+  // The page paints many frames and then stays unchanged; only the newest one can be read.
   let sequence = 0;
   const next = async (after: number) => {
     if (sequence <= after) await new Promise((resolve) => setTimeout(resolve, 50));
@@ -45,12 +45,17 @@ it("delivers the last frame to a viewer that was behind", async () => {
   try {
     await once(socket, "open");
     // Nothing is acknowledged yet, so only a few frames may be on their way.
-    for (sequence = 1; sequence < 60; sequence++)
+    // A slow computer skips more of them, so the page paints until those few have arrived.
+    const paint = async () => {
+      sequence++;
       await new Promise((resolve) => setTimeout(resolve, 2));
-    await vi.waitFor(() => expect(received).toHaveLength(4));
+    };
+    while (received.length < 4) await paint();
+    for (let index = 0; index < 20; index++) await paint();
+    expect(received).toHaveLength(4);
     behind = false;
     for (let index = 0; index < 4; index++) socket.send(Buffer.from([0]));
-    await vi.waitFor(() => expect(received.at(-1)).toBe(60));
+    await vi.waitFor(() => expect(received.at(-1)).toBe(sequence & 255));
   } finally {
     close();
     await new Promise<void>((resolve) => http.close(() => resolve()));

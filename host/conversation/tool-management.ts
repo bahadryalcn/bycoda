@@ -388,7 +388,7 @@ const READBACKS: Record<string, string[]> = {
   skills: ["skills.search"],
   ui: ["ui.tools.status"],
   notes: ["notes.read"],
-  mail: ["mail.search", "mail.read"],
+  sessionMail: ["sessionMail.search", "sessionMail.read"],
   inbox: ["inbox.result"],
   machines: ["machines.list"],
   devices: ["devices.status"],
@@ -1047,7 +1047,7 @@ const CORE_ACTIONS_BY_FAMILY: Readonly<Record<string, readonly string[]>> = {
     "terminals.close",
   ],
   notes: ["notes.list", "notes.read", "notes.create", "notes.update", "notes.delete"],
-  mail: ["mail.search", "mail.read"],
+  sessionMail: ["sessionMail.search", "sessionMail.read"],
   crews: [
     "crews.list",
     "crews.start",
@@ -1269,8 +1269,8 @@ const ACTION_ALIASES: Record<string, string> = {
   "conversation:notes.update": "note memo markdown note edit",
   "conversation:notes.delete": "note memo markdown note",
   // mail
-  "conversation:mail.search": "email mail inbox messages search find threads recent",
-  "conversation:mail.read": "email mail inbox message thread read open body",
+  "conversation:sessionMail.search": "email mail inbox messages search find threads recent",
+  "conversation:sessionMail.read": "email mail inbox message thread read open body",
   // desktop
   "conversation:desktop.status": "computer use gui window os automation",
   "conversation:desktop.snapshot": "computer use gui window os automation accessibility",

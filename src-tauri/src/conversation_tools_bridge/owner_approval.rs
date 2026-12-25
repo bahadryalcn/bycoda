@@ -163,10 +163,10 @@ fn session_full_access_reply(reply: &Value) -> bool {
 fn mail_request_message(action: &str, input: &Value) -> Result<String, String> {
     let fields = input.as_object().ok_or("Invalid mail request")?;
     match action {
-        "mail.search" if fields.is_empty() => Ok("Share recent email subjects, participants and mailbox addresses with this session's AI provider?".into()),
-        "mail.search" if fields.len() == 1 && input["query"].as_str().is_some_and(|q| q.chars().count() <= 512) =>
+        "sessionMail.search" if fields.is_empty() => Ok("Share recent email subjects, participants and mailbox addresses with this session's AI provider?".into()),
+        "sessionMail.search" if fields.len() == 1 && input["query"].as_str().is_some_and(|q| q.chars().count() <= 512) =>
             Ok(format!("Share matching email subjects, participants and mailbox addresses with this session's AI provider?\nSearch: {}", input["query"])),
-        "mail.read" if fields.len() == 1 && input["ref"].as_str().is_some_and(|r| !r.is_empty() && r.len() <= 2048) =>
+        "sessionMail.read" if fields.len() == 1 && input["ref"].as_str().is_some_and(|r| !r.is_empty() && r.len() <= 2048) =>
             Ok(format!("Share recent plain-text messages from this mail thread with this session's AI provider?\nReference: {}", input["ref"])),
         _ => Err("Invalid mail request".into()),
     }
@@ -615,16 +615,20 @@ mod secret_tests {
     fn mail_access_describes_only_the_requested_read_and_rejects_forged_consent() {
         use super::mail_request_message;
         use serde_json::json;
-        assert!(mail_request_message("mail.search", &json!({})).is_ok());
+        assert!(mail_request_message("sessionMail.search", &json!({})).is_ok());
         assert!(
-            mail_request_message("mail.search", &json!({"query":"invoice"}))
+            mail_request_message("sessionMail.search", &json!({"query":"invoice"}))
                 .unwrap()
                 .contains("invoice")
         );
-        assert!(mail_request_message("mail.read", &json!({"ref":"id"}))
-            .unwrap()
-            .contains("plain-text"));
-        assert!(mail_request_message("mail.read", &json!({"ref":"id","approved":true})).is_err());
+        assert!(
+            mail_request_message("sessionMail.read", &json!({"ref":"id"}))
+                .unwrap()
+                .contains("plain-text")
+        );
+        assert!(
+            mail_request_message("sessionMail.read", &json!({"ref":"id","approved":true})).is_err()
+        );
         assert!(mail_request_message("mail.send", &json!({})).is_err());
     }
     use super::*;

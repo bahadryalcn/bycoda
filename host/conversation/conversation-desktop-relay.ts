@@ -69,8 +69,8 @@ export const SESSION_FULL_ACCESS_ACTIONS = new Set([
   "servers.ssh.execute",
   "tasks.write.authorize",
   "inbox.write.authorize",
-  "mail.search",
-  "mail.read",
+  "sessionMail.search",
+  "sessionMail.read",
 ]);
 const PERMISSION_QUERY = ".permission";
 
