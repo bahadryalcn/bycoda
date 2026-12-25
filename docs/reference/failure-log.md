@@ -356,6 +356,16 @@ scrolling under reader control.
 - **What happened:** Shutdown removed `running.json` before the database closed. A single ownership check during that interval reported a failed stop.
 - **Rule:** After an accepted stop, wait within the existing deadline for both the original record and the directory lease to be released before unloading the service. A replacement or unreadable record cannot confirm shutdown.
 
+### A file test in the macOS temporary folder hits the link check first
+
+- **What happened:** `tmpdir()` on macOS is behind the `/var` link. A computer-use test expected `EEXIST`, but the file command refused the redirected folder before it reached the disk. Windows and Linux passed.
+- **Rule:** Resolve the temporary folder with `realpath` when a test passes its path to code that refuses links.
+
+### A deadline passes between the scan and the next wake
+
+- **What happened:** A summary retry was looked up with "later than now" after the pass had finished. A deadline that passed in between belonged to neither, so the thread never woke. A slow runner showed it as a missing second call.
+- **Rule:** Look up the next deadline from the clock reading the last scan used, not from a new one. Read a rare timing failure as a possible lost wake before widening the test's timeout.
+
 ### A second desktop entry point duplicates the macOS property list
 
 - **What happened:** The debug demo expanded `tauri::generate_context!` separately. Both expansions defined `_EMBED_INFO_PLIST` in the macOS test build.

@@ -8,7 +8,7 @@ import {
   withVoiceDesktop,
 } from "./desktop-voice-interruption";
 import { execFile } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { HostStore } from "../store";
@@ -334,7 +334,8 @@ it("keeps a refusal that happened before any effect as not delivered", async () 
     },
   });
   const grant = () => true;
-  const folder = join(dirname(f.binary), "exists");
+  // The macOS temporary folder is behind a link, which file commands refuse before anything else.
+  const folder = join(realpathSync.native(dirname(f.binary)), "exists");
   mkdirSync(folder);
   const mkdir = { op: "files.manage", requestId: "m", action: "mkdir", path: folder };
   const run = (input: unknown) => f.control.request(input, agent, grant, grant);
