@@ -35,6 +35,7 @@ describe("desktop-only Social notifications and canonical project push ids", () 
     let socialCalled = false;
     const runtime = createPushRuntime({
       engine: { store } as never,
+      desktop: {} as never,
       projectSessionList: async () => ({ list: [], etag: "e", bytes: 0 }),
       social: {
         call: async () => {
@@ -98,5 +99,54 @@ describe("desktop-only Social notifications and canonical project push ids", () 
       projectId: "wallet-canonical",
       environmentId: "env-1",
     });
+  });
+
+  it("sends a reminder's session title only for a project known to be visible", async () => {
+    const db = new StoreDatabase(":memory:");
+    cleanups.push(async () => await db.close());
+    await db.exec(
+      "CREATE TABLE devices (id TEXT PRIMARY KEY, name TEXT NOT NULL, hash TEXT NOT NULL UNIQUE)",
+    );
+    await db.prepare("INSERT INTO devices VALUES (?, ?, ?)").run("phone", "phone", "phone");
+    const pushStore = new PushDeviceStore(db);
+    const sent: ExpoPushMessage[] = [];
+    const service = new PushNotifications({
+      store: pushStore,
+      environmentId: "env-1",
+      sessions: async () => [],
+      projectVisible: async (id) => {
+        if (id === "unknown") throw new Error("No desktop answered.");
+        return id === "open";
+      },
+      send: async (messages) => {
+        sent.push(...messages);
+        return { unregistered: [], failed: 0 };
+      },
+    });
+    const due = ["open", "locked", "unknown"].map((projectId) => ({
+      sessionId: `s-${projectId}`,
+      projectId,
+      title: `Secret ${projectId}`,
+    }));
+
+    await pushStore.register("phone", parsePushRegistration(registration));
+    await service.remind(due);
+    expect(sent.map((message) => message.body)).toEqual([
+      "Secret open",
+      "A reminder is due",
+      "A reminder is due",
+    ]);
+    expect(JSON.stringify(sent)).not.toMatch(/Secret (locked|unknown)/);
+
+    sent.length = 0;
+    await pushStore.register(
+      "phone",
+      parsePushRegistration({
+        ...registration,
+        texts: { ...registration.texts, reminder: "Hatırlatmanın zamanı geldi" },
+      }),
+    );
+    await service.remind(due.slice(1, 2));
+    expect(sent.map((message) => message.body)).toEqual(["Hatırlatmanın zamanı geldi"]);
   });
 });

@@ -1,6 +1,7 @@
 import {
   deduplicateProjects,
   resolveCanonicalProjectId,
+  workVisibility,
 } from "../domains/projects/work-visibility";
 import { ApprovalRegistry } from "../approvals/approval-registry";
 import { ApprovalStore } from "../approvals/approval-store";
@@ -16,6 +17,7 @@ export function createPushRuntime(
   dependencies: Pick<
     ServerBindings,
     | "assistant"
+    | "desktop"
     | "engine"
     | "projectSessionList"
     | "social"
@@ -59,6 +61,15 @@ export function createPushRuntime(
     // Social media management is desktop-only; Social waiting items are not pushed to phones.
     approvals,
     canonicalProjectId,
+    projectVisible: async (projectId) => {
+      const visible = workVisibility(
+        dependencies.desktop.live.projectDirectory(
+          await dependencies.engine.store.directoryProjects(),
+          dependencies.engine.store.environmentId,
+        ),
+      );
+      return visible.projectIds.has(projectId);
+    },
     telegram: () =>
       tickAssistantTelegram({
         assistant: dependencies.assistant,

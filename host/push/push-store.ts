@@ -20,6 +20,7 @@ export type PushRegistration = {
     approvals: string;
     question?: string;
     sessionApproval?: string;
+    reminder?: string;
   };
   /** `assistant` covers Host-queued Assistant notifications, `approvals` owner approvals a phone may answer; phones that predate either get it on. */
   events: Record<PushEventKind, boolean> & { assistant: boolean; approvals: boolean };
@@ -35,6 +36,7 @@ const TOKEN = /^Expo(nent)?PushToken\[[A-Za-z0-9_-]{8,256}\]$/;
 const TEXT_MAX = 120;
 export const ASSISTANT_PUSH_TEXT = "Your assistant has an update";
 export const APPROVAL_PUSH_TEXT = "Your assistant needs your approval";
+export const REMINDER_PUSH_TEXT = "A reminder is due";
 
 export function pushText(value: unknown, field: string): string {
   if (typeof value !== "string") throw new Error(`Invalid push ${field}`);
@@ -74,6 +76,7 @@ export function parsePushRegistration(input: unknown): PushRegistration {
       ...(texts.sessionApproval === undefined
         ? {}
         : { sessionApproval: pushText(texts.sessionApproval, "text") }),
+      ...(texts.reminder === undefined ? {} : { reminder: pushText(texts.reminder, "text") }),
     },
     events: {
       ...(Object.fromEntries(

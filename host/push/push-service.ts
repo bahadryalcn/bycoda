@@ -28,7 +28,7 @@ import {
 } from "./push-events";
 import type { ApprovalRegistry } from "../approvals/approval-registry";
 import { inQuietHours } from "./push-quiet-hours";
-import type { PushDeviceStore, PushRecipient } from "./push-store";
+import { REMINDER_PUSH_TEXT, type PushDeviceStore, type PushRecipient } from "./push-store";
 
 /** A desktop window counts as in use for this long after its last active report. */
 export const DESKTOP_PRESENCE_MS = 20_000;
@@ -130,6 +130,11 @@ type Dependencies = {
   assistantLedger?: AssistantPushLedger;
   /** Resolves legacy duplicate folder ids to the canonical project id before sending push data. */
   canonicalProjectId?: (projectId: string) => Promise<string>;
+  /**
+   * Whether the owner's desktop shows this project now. A project in a locked group, or one whose
+   * state is unknown because no desktop is open, answers false and its session title stays out of a push.
+   */
+  projectVisible?: (projectId: string) => Promise<boolean>;
   /** Native-authorized configured Telegram channel; runs even when no phone is paired. */
   telegram?: () => Promise<void>;
   /** Remote-answerable owner approvals; absent disables that channel. */
@@ -580,7 +585,8 @@ export class PushNotifications {
    * Conversation reminders that fell due: every phone that takes conversation events hears about
    * them while nobody uses the desktop (a used desktop shows its own banner). The reminder row is
    * already marked fired, so a push Expo refuses is not retried. At most MAX_PER_TICK go out. The
-   * owner chose the time, so a reminder counts as urgent in quiet hours.
+   * owner chose the time, so a reminder counts as urgent in quiet hours. The session title is sent
+   * only for a project known to be visible; otherwise the phone's own wording stands in for it.
    */
   async remind(
     reminders: readonly { sessionId: string; projectId: string; title: string }[],
@@ -596,13 +602,14 @@ export class PushNotifications {
       reminders.slice(0, MAX_PER_TICK).map(async (item) => ({
         ...item,
         projectId: resolveProject ? await resolveProject(item.projectId) : item.projectId,
+        named: (await this.deps.projectVisible?.(item.projectId).catch(() => false)) === true,
       })),
     );
     const messages = recipients.flatMap((recipient) =>
       normalized.map((item): ExpoPushMessage => ({
         to: recipient.pushToken,
         title: recipient.title,
-        body: item.title,
+        body: (item.named && item.title.trim()) || (recipient.texts.reminder ?? REMINDER_PUSH_TEXT),
         data: {
           kind: "reminder",
           sessionId: item.sessionId,
