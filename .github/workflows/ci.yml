@@ -378,6 +378,10 @@ jobs:
     name: RPM build (${{ matrix.image }})
     runs-on: ubuntu-24.04
     container: ${{ matrix.container }}
+    env:
+      # This rpm proves packaging, Requires and loading, and is never shipped, so
+      # it skips the link-time optimization of release builds.
+      CARGO_PROFILE_RELEASE_LTO: "off"
     strategy:
       fail-fast: false
       matrix:
