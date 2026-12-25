@@ -7,9 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.93]
+
 ### Fixed
 
 - A message is no longer refused with **Host persistence is unavailable** when usage is saved while a terminal command uses the same computer's data.
+- On macOS, full-screen voice no longer draws the assistant's name and project under the window buttons, and its conversation history notice is centered with the rest of the call.
+- A due session reminder no longer shows the session title on the phone's notification when its project is in a locked group, or when the desktop app is closed and that cannot be known.
 
 ## [0.7.92]
 

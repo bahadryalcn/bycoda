@@ -220,6 +220,42 @@ for (const { theme, width } of workViewports)
     await checkAlignment("fullscreen");
   });
 
+for (const { theme, width } of workViewports)
+  test(`full-screen voice keeps clear of the macOS window buttons ${theme} ${width}`, async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "platform", { get: () => "MacIntel" });
+    });
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}&navigation`);
+    await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
+    const panel = page.locator("section[data-voice-state]");
+    await panel.getByRole("button", { name: "Full screen", exact: true }).click();
+    await page.evaluate(() => {
+      (window as Window & { fixtureVoice?: FixtureVoice }).fixtureVoice!.projectListFailures = 99;
+    });
+    await panel.getByRole("button", { name: "Start voice", exact: true }).click();
+    const notice = panel
+      .getByRole("status")
+      .filter({ hasText: "Conversation history could not be loaded." });
+    await expect(notice).toBeVisible();
+    await mkdir(captures, { recursive: true });
+    await panel.screenshot({
+      path: join(captures, `${theme}-${width}-mac-fullscreen.png`),
+      animations: "disabled",
+    });
+    // The native buttons cover the first 78px of the window's top row.
+    const title = (await panel.getByText("Assistant Emir", { exact: true }).boundingBox())!;
+    expect(title.x).toBeGreaterThanOrEqual(78);
+    const noticeBox = (await notice.boundingBox())!;
+    const stage = (await panel.locator('[data-layout="stage"]').boundingBox())!;
+    expect(Math.abs(noticeBox.x + noticeBox.width / 2 - (stage.x + stage.width / 2))).toBeLessThan(
+      2,
+    );
+    expect(noticeBox.width).toBeLessThan(stage.width / 1.5);
+  });
+
 test("voice opens the explicitly requested project in the real session drawer", async ({
   page,
 }) => {

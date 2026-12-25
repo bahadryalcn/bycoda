@@ -177,6 +177,10 @@
   padding-inline: var(--space-4);
   cursor: default;
 }
+/* The macOS window-button inset already provides the start gutter. */
+.panel[data-full-screen] > .header:has(> [data-window-chrome-inset]) {
+  padding-inline-start: 0;
+}
 .panel[data-full-screen] > .body {
   grid-area: 2 / 1;
   container-type: inline-size;
