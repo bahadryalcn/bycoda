@@ -9,12 +9,13 @@ Use for Social product workflows and their Host operations. Distinguish platform
 
 ## Source starts
 
-Paths are repository-root relative. Follow current imports and callers; this map is not complete.
+Repository-root paths; follow current imports and callers.
 
 - `src/features/social/ui/SocialView.tsx` mounts the shell; `ui/shell/` holds the frame and screen map; `ui/command|content|inbox|analytics|audience|studio|live|accounts/` hold the screens; `ui/browser/` holds NEEDS_HUMAN and live view; `ui/common/` shared pieces.
 - `src/features/social/model/`: `socialTools.ts` (AI-callable actions), `autonomy.ts` (levels and defaults), `audience.ts`, `outreach.ts`, `socialActions.ts` (RPC names). Hooks, `ui/socialBulk.ts` and draft/program models hold workflow state.
 - `src/integrations/social/`: platform adapters, capabilities, reason codes, messaging, media and OAuth helpers. It must not import `features`.
 - `host/social/core/`: action registry (`social-actions.ts`) and service API. `social.ts` only composes; add operations through the registry.
+- `host/social/publishing/`, `host/social/clips/`; types in `model/publishingKit.ts`.
 - `host/social/accounts/` (project account requests), `audience/`, `outreach/`, `inbox/`, `ai/`, `autonomy/`, `contacts/`, `rules/`, `execution/`, `store/`, `oauth/`, `token-connections/`, `email/`.
 - `host/social/browser*` and `browser-layers/`: sessions, recipes, layered driver, NEEDS_HUMAN, live view. `host/social/social-programs.ts` and `social-program-*.ts`: campaign programs.
 - `host/decision-models/`: decision gateway for the browser decision layer and AI tools (own skill: `feature-decision-models`).
@@ -28,6 +29,7 @@ Paths are repository-root relative. Follow current imports and callers; this map
 - The full invariant list is in [Social contracts](references/contracts.md). Keep these summaries true when editing.
 
 - Autonomy: levels `suggest` (default), `approve`, `autonomous`, per account and action. Only the owner sets `autonomous`; an AI principal at `autonomous` still obeys limits, hours, suppression and both stops.
+- Feeds only draft; follow-up rules need owner confirmation; previews and feedback never send.
 - Suppression is the single send gate for every outbound path; new paths call it, never a copy.
 - Consent is informational: no per-contact consent gate; imports never grant consent.
 - NEEDS_HUMAN: captcha, verification, suspicious-login and login screens are reported only; no layer clicks, types or solves them.
@@ -53,11 +55,11 @@ Listing a command is not a result.
 - `pnpm exec vitest run src/integrations/social`
 - `pnpm exec vitest run --config host/vitest.config.ts host/social`
 
-Inspect populated, empty and long content, account switches during requests, recurring work, media review, suppressed recipients and partial bulk recovery.
+Inspect empty and long content, account switches mid-request, recurring work, suppression and partial bulk recovery.
 
 ## References
 
-- Snapchat: `src/integrations/social/snapchat.ts`, `host/social/accounts/snapchat-actions.ts`, `host/social/social-browser-snapchat-*.ts`.
+- Snapchat: `src/integrations/social/snapchat.ts` and the `snapchat` Host modules.
 - [Social contracts](references/contracts.md) for the full preserve list: autonomy, grants, credentials, indexed queries and polling cursors.
 - [Instagram and Meta coverage](../../../docs/integrations/social.md#instagram-facebook-and-meta) for permissions, formats and reviewed Inbox actions.
 - [Decisions](references/decisions.md) for owner decisions that set autonomy, consent, driver and browser rules.

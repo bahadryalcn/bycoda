@@ -290,7 +290,30 @@ it("preserves each saved target and only applies shared fields that changed", ()
   expect(buildDraftVariants({ ...input, draft: { ...draft, name: "Renamed" } })).toEqual(
     saved.variants,
   );
-  expect(buildDraftVariants({ ...input, draft: { ...draft, text: "Shared edit" } })).toEqual(
-    saved.variants.map((variant) => ({ ...variant, text: "Shared edit" })),
+});
+
+it("keeps an account's own text when the shared text of a reopened post is edited", () => {
+  const variant = (accountId: string, text: string) => ({
+    accountId,
+    text,
+    media: [],
+    scheduledAt: 0,
+    factIds: [],
+  });
+  const saved = campaign(
+    {},
+    { variants: [variant("a", "Shared"), variant("b", "Only for b"), variant("c", "Shared")] },
   );
+  const accounts = saved.variants.map(({ accountId }) => ({
+    id: accountId,
+    platform: "x" as const,
+  })) as Parameters<typeof draftFromCampaign>[1] & object;
+  const draft = draftFromCampaign(saved, accounts);
+  const variants = buildDraftVariants({
+    draft: { ...draft, text: "Edited" },
+    accounts,
+    projectId: "p1",
+    now: 10_000,
+  });
+  expect(variants.map(({ text }) => text)).toEqual(["Edited", "Only for b", "Edited"]);
 });

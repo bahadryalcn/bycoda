@@ -97,7 +97,8 @@ export function proposalRisks(proposal: ProgramConfig, base: ProgramConfig): Pro
 /** Number of publishing slots the schedule can create within a week; a short, readable bound. */
 export function weeklyPostBound(config: ProgramConfig): number | undefined {
   const { schedule } = config;
-  if (schedule.mode === "times") return schedule.times.length * schedule.days.length;
+  if (schedule.mode === "times")
+    return schedule.times.length * (schedule.monthDay === undefined ? schedule.days.length : 1);
   if (schedule.mode === "frequency")
     return schedule.period === "day"
       ? schedule.frequency * schedule.days.length

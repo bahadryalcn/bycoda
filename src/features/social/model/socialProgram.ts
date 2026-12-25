@@ -10,6 +10,11 @@ export type ProgramSchedule = {
   startsAt: number;
   endsAt?: number;
   days: number[]; // ISO weekdays, Monday=1
+  /**
+   * Post once a month on this date (1–31), at `times`. A shorter month uses its last day. Needs
+   * mode "times" and every weekday in `days`.
+   */
+  monthDay?: number;
   startTime: string;
   endTime: string;
   times: string[];

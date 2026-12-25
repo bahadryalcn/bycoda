@@ -12,9 +12,11 @@ import { cachedRemoteCapabilities, mayStartTunnel, remoteRequest } from "./conne
 import { startPerformanceSpan } from "../../../shared/lib/performanceTrace";
 import {
   isBackgroundPollingSuspended,
+  readRemoteConnection,
   subscribeBackgroundPollingState,
   subscribeRemoteRecovered,
 } from "./remoteHealth";
+import { blocksSending } from "./remoteConnection";
 import {
   isMachineFocused,
   subscribeMachineFocused,
@@ -154,7 +156,11 @@ export function acquireRemoteHostRuntime(
       runtime: new EnvironmentRuntime(
         { environmentId, principalId: `native:${machineId}`, accessEpoch },
         createTauriHostConnection(machineId, {
-          allowConnect: mayStartTunnel(machineId, false, false),
+          // Asked again for every native call: a route opened while the machine answered must not
+          // dial a second tunnel beside the reconnect once it is down.
+          get allowConnect() {
+            return mayStartTunnel(machineId, false, false);
+          },
         }),
       ),
     };
@@ -1241,9 +1247,12 @@ async function poll(machineId: string, channel: Channel) {
       return;
     }
     const environmentId = environmentForMachine(machineId);
-    // A machine nobody works in is not asked every 30 s while it stays down.
+    // A machine nobody works in is not asked every 30 s while it stays down. One that is only
+    // busy still answers, and no recovery would wake this channel for it.
     delay =
-      environmentId && !isMachineFocused(environmentId)
+      environmentId &&
+      !isMachineFocused(environmentId) &&
+      blocksSending(readRemoteConnection(environmentId).status)
         ? UNFOCUSED_OFFLINE_CHECK_MS
         : withBackoffJitter(remoteBackoffDelay(channel.failures));
   } finally {

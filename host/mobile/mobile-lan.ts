@@ -364,6 +364,8 @@ type SavedAccess = {
   port?: number;
   tlsPort?: number;
   interfaceName?: string;
+  /** Turned on by phone access being in use, not by the owner: closes when it no longer is. */
+  automatic?: boolean;
 };
 export type MobileLanTlsOptions = {
   tlsAuthority: MobileTlsAuthority;
@@ -383,9 +385,18 @@ export class MobileLanAccess {
   private operation?: Promise<MobileAccessStatus>;
   private addressTimer?: ReturnType<typeof setInterval>;
   private missedPolls = 0;
+  /** Consecutive polls that saw the preferred address again while bound to another. */
+  private returnPolls = 0;
+  private preferredMissing = false;
+  private disabling?: Promise<MobileAccessStatus>;
+  /** Owner offs so far: an on queued before one is superseded by it. */
+  private offs = 0;
   private addressCheck?: Promise<void>;
   private notice?: string;
   private disposed = false;
+  /** A damaged state file may have held an off, so nothing turns on by itself over it. */
+  private unreadable = false;
+  private loggedFailure?: string;
   constructor(
     private readonly file: string,
     private readonly environmentId: string,
@@ -396,6 +407,8 @@ export class MobileLanAccess {
     /** `tailscale`: the same encrypted phone listener, bound to this machine's tailnet
      * address instead of a home-network one. */
     private readonly mode: MobileAccessMode = "lan",
+    /** With no choice saved by the owner, listen while this answers true. */
+    private readonly inUse?: () => Promise<boolean>,
   ) {
     this.accepts = mode === "tailscale" ? isTailnetAddress : isLanAddress;
     // Both listeners share the stable-port hash but bind different addresses; offset the
@@ -425,7 +438,8 @@ export class MobileLanAccess {
       (saved.port !== undefined &&
         (!Number.isInteger(saved.port) || saved.port < 1 || saved.port > 65535)) ||
       (saved.tlsPort !== undefined &&
-        (!Number.isInteger(saved.tlsPort) || saved.tlsPort < 1 || saved.tlsPort > 65535))
+        (!Number.isInteger(saved.tlsPort) || saved.tlsPort < 1 || saved.tlsPort > 65535)) ||
+      (saved.automatic !== undefined && typeof saved.automatic !== "boolean")
     )
       throw new Error("Invalid saved LAN access");
     return { saved, identity: createLanIdentity(saved.key) };
@@ -435,6 +449,7 @@ export class MobileLanAccess {
     const attempt = (async () => {
       const result = await readStateFile(this.file, (text) => this.parseSaved(text));
       // Corrupt state is retained as an evidence copy; phone access starts disabled.
+      this.unreadable = result.status === "corrupt";
       if (result.status !== "ok") return;
       this.identity = result.value.identity;
       this.saved = result.value.saved;
@@ -450,6 +465,13 @@ export class MobileLanAccess {
     await mkdir(dirname(this.file), { recursive: true, mode: 0o700 });
     await writeFileAtomic(this.file, JSON.stringify(saved), { mode: 0o600 });
     this.saved = saved;
+  }
+  /** Whether phone access is in use, judged from this LAN listener: it is on, or the owner
+   * never chose and a phone is paired. A LAN off is taken as "no phone listeners". */
+  async usedByPhones(hasPairedPhone: () => Promise<boolean>): Promise<boolean> {
+    await this.load();
+    if (this.unreadable) return false;
+    return this.saved ? this.saved.enabled : await hasPairedPhone();
   }
   listensOn(port: number) {
     return [this.gateway, this.wssGateway].some((gateway) => {
@@ -468,10 +490,12 @@ export class MobileLanAccess {
         return name ? [[address, name]] : [];
       }),
     );
-    const networkHint = includeNetworkHint
-      ? await windowsNetworkHint(addressInterfaces[this.saved?.address ?? addresses[0]])
-      : undefined;
     const active = this.gateway?.address();
+    const networkHint = includeNetworkHint
+      ? await windowsNetworkHint(
+          addressInterfaces[this.boundAddress() ?? this.saved?.address ?? addresses[0]],
+        )
+      : undefined;
     const ready = active && typeof active !== "string" && addresses.includes(active.address);
     const tlsActive = this.wssGateway?.address();
     const tls =
@@ -511,77 +535,167 @@ export class MobileLanAccess {
       addresses.sort((a, b) => Number(b === saved.address) - Number(a === saved.address));
     return addresses;
   }
+  private boundAddress(): string | undefined {
+    const active = this.gateway?.address();
+    return active && typeof active !== "string" ? active.address : undefined;
+  }
+  /** The saved address when it is here, else its adapter's current one. The saved choice is
+   * the preference; the listener may be on a fallback while that is away. */
+  private preferredOf(addresses: string[]): string | undefined {
+    const saved = this.saved;
+    const onInterface = saved?.interfaceName
+      ? addressForInterface(saved.interfaceName, this.accepts)
+      : undefined;
+    return [saved?.address, onInterface].find((address) => address && addresses.includes(address));
+  }
+  /** A choice the owner made wins; without one, a listener with `inUse` runs on its own. */
+  private isAutomatic(): boolean {
+    return !!this.inUse && !this.unreadable && (!this.saved || !!this.saved.automatic);
+  }
   async start(): Promise<void> {
     await this.load();
-    if (this.saved?.enabled && !this.disposed) {
-      this.watchAddress();
-      await this.enable(this.saved.address);
-    }
+    if (this.disposed || !(this.isAutomatic() || this.saved?.enabled)) return;
+    this.watchAddress();
+    await this.refresh();
+  }
+  /** Checks now instead of at the next poll: phone access or a pairing just changed. */
+  async refresh(): Promise<void> {
+    await this.addressCheck?.catch(() => {});
+    await this.check();
   }
   private watchAddress(): void {
     if (this.addressTimer || this.disposed) return;
-    this.addressTimer = setInterval(() => {
-      if (this.addressCheck || this.operation || this.disposed || !this.saved?.enabled) return;
-      const check = (async () => {
-        const selected = this.saved?.address;
-        if (!selected) return;
-        const lookup = () => {
-          const current = this.saved?.interfaceName
-            ? addressForInterface(this.saved.interfaceName, this.accepts)
-            : selected;
-          return { current, available: !!current && this.addresses().includes(current) };
-        };
-        let { current, available } = lookup();
-        if (!available) {
-          // The interface snapshot is cached for 30 s; one taken during a brief adapter gap
-          // must not count as a miss for the following polls. Misses are rare, so re-read.
-          invalidateNetworkInterfaces();
-          ({ current, available } = lookup());
-        }
-        const active = this.gateway?.address();
-        if (!available) {
-          // A Wi-Fi roam or DHCP renewal drops the address for a moment. Closing the
-          // listener ends every phone's WebSocket, so wait for a few polls in a row.
-          this.missedPolls++;
-          if (this.missedPolls >= ADDRESS_MISSES_BEFORE_CLOSE) {
-            this.notice = "The selected mobile network interface is unavailable.";
-            if (active) await this.closeGateway();
-          }
-          return;
-        }
-        this.missedPolls = 0;
-        if (
-          available &&
-          (!active || (typeof active !== "string" && active.address !== current)) &&
-          !this.disposed
-        )
-          await this.enable(current);
-      })();
-      this.addressCheck = check;
-      void check
-        .catch(() => {})
-        .finally(() => {
-          if (this.addressCheck === check) this.addressCheck = undefined;
-        });
-    }, ADDRESS_POLL_MS);
+    this.addressTimer = setInterval(() => void this.check().catch(() => {}), ADDRESS_POLL_MS);
     this.addressTimer.unref?.();
   }
+  private check(): Promise<void> {
+    if (this.addressCheck) return this.addressCheck;
+    if (this.operation || this.disabling || this.disposed) return Promise.resolve();
+    const check = this.followAddress();
+    this.addressCheck = check;
+    void check
+      .catch(() => {})
+      .finally(() => {
+        if (this.addressCheck === check) this.addressCheck = undefined;
+      });
+    return check;
+  }
+  /**
+   * Keeps the listener on the preferred (saved) address, else any usable one until that returns.
+   * Moving ends every phone's WebSocket, so leaving a bound address for another waits for a few
+   * polls in a row, and so does settling for a fallback while nothing is bound yet (boot).
+   */
+  private async followAddress(): Promise<void> {
+    await this.load();
+    if (this.isAutomatic()) {
+      if (!(await this.inUse!())) {
+        this.notice = undefined;
+        this.missedPolls = 0;
+        await this.closeGateway("phone access is not in use");
+        return;
+      }
+      this.watchAddress();
+    } else if (!this.saved?.enabled) return;
+    if (this.addresses === localMobileAddresses) await defaultRouteAddress();
+    const bound = this.boundAddress();
+    const lookup = () => {
+      const addresses = this.addresses();
+      return { addresses, preferred: this.preferredOf(addresses) };
+    };
+    let { addresses, preferred } = lookup();
+    if ((bound && !addresses.includes(bound)) || (!preferred && !this.preferredMissing)) {
+      // The interface snapshot is cached for 30 s; one taken during a brief adapter gap must
+      // not count as a miss. Re-read for that only: the read blocks the event loop.
+      invalidateNetworkInterfaces();
+      if (this.addresses === localMobileAddresses) await defaultRouteAddress();
+      ({ addresses, preferred } = lookup());
+    }
+    this.preferredMissing = !preferred;
+    const present = bound && addresses.includes(bound) ? bound : undefined;
+    let target = preferred;
+    if (preferred) {
+      this.missedPolls = 0;
+      if (present && preferred !== present) {
+        if (++this.returnPolls < ADDRESS_MISSES_BEFORE_CLOSE) return;
+      }
+      this.returnPolls = 0;
+    } else {
+      this.returnPolls = 0;
+      // Already on a fallback that still works: stay.
+      if (present) {
+        this.missedPolls = 0;
+        return;
+      }
+      target = addresses[0];
+      if (!bound && !target) {
+        this.missedPolls = 0;
+        return;
+      }
+      const chosen = !!(this.saved?.address || this.saved?.interfaceName);
+      if ((bound || chosen) && ++this.missedPolls < ADDRESS_MISSES_BEFORE_CLOSE) return;
+      if (!target) {
+        this.notice = "The selected mobile network interface is unavailable.";
+        await this.closeGateway("no usable address");
+        return;
+      }
+    }
+    if (target && bound !== target && !this.disposed) await this.open(target, false);
+  }
+  /** The owner's request: its outcome is a saved choice. */
   enable(address?: unknown): Promise<MobileAccessStatus> {
-    if (this.operation) return this.operation;
+    return this.open(address, true);
+  }
+  private open(address: unknown, byOwner: boolean): Promise<MobileAccessStatus> {
+    if (this.disabling)
+      return byOwner
+        ? this.disabling.catch(() => {}).then(() => this.open(address, true))
+        : this.disabling;
+    if (this.operation) {
+      if (!byOwner) return this.operation;
+      const offs = this.offs;
+      return this.operation
+        .catch(() => {})
+        .then(() => (this.offs === offs ? this.open(address, true) : this.status()));
+    }
     const operation = (async (): Promise<MobileAccessStatus> => {
       await this.load();
       if (this.disposed) throw new Error("Host is closing");
+      if (!byOwner && this.saved?.enabled === false) return this.status();
+      const automatic = !byOwner && this.isAutomatic();
       if (this.addresses === localMobileAddresses) await defaultRouteAddress();
       const addresses = this.orderedAddresses();
-      const selected = address === undefined ? addresses[0] : address;
+      const bound = this.boundAddress();
+      const selected =
+        address ??
+        this.preferredOf(addresses) ??
+        (bound && addresses.includes(bound) ? bound : addresses[0]);
+      // Only an address the owner named replaces the preference.
+      const named = byOwner && address !== undefined;
+      if (selected === undefined && byOwner) {
+        // Turned on while this network is away: bind when an address appears.
+        this.identity ??= createLanIdentity();
+        await this.persist({
+          ...this.saved,
+          key: this.identity.encoded,
+          enabled: true,
+          automatic: undefined,
+        });
+        this.unreadable = false;
+        this.watchAddress();
+        return this.status();
+      }
       if (typeof selected !== "string" || !this.accepts(selected) || !addresses.includes(selected))
         return this.status();
-      if (
-        this.gateway?.address() &&
-        this.saved?.address === selected &&
-        (!this.tlsOptions || this.wssGateway?.address())
-      )
+      if (bound === selected && (!this.tlsOptions || this.wssGateway?.address())) {
+        const renamed = named && this.saved?.address !== selected;
+        if (this.saved && byOwner && (this.saved.automatic || renamed))
+          await this.persist({
+            ...this.saved,
+            ...(renamed ? this.preference(selected, true) : {}),
+            automatic: undefined,
+          });
         return this.status();
+      }
       this.identity ??= createLanIdentity();
       let material;
       try {
@@ -593,7 +707,7 @@ export class MobileLanAccess {
       } catch {
         return { mode: this.mode, state: "unavailable", addresses };
       }
-      await this.closeGateway();
+      await this.closeGateway("rebinding");
       const gateway = this.makeGateway(
         this.identity,
         this.environmentId,
@@ -657,15 +771,15 @@ export class MobileLanAccess {
           tls = await this.tlsOptions.tlsAuthority.bootstrap(selected, tlsPort);
         }
         const previousAddress = this.saved?.address;
-        const interfaceName = interfaceForAddress(selected);
         await this.persist({
           key: this.identity.encoded,
           enabled: true,
-          address: selected,
-          ...(interfaceName ? { interfaceName } : {}),
+          ...this.preference(selected, named),
           port: active.port,
           ...(tlsPort ? { tlsPort } : {}),
+          ...(automatic ? { automatic } : {}),
         });
+        this.unreadable = false;
         if (this.disposed) throw new Error("Host is closing");
         this.gateway = gateway;
         this.wssGateway = wss;
@@ -676,15 +790,27 @@ export class MobileLanAccess {
             ? "Mobile address changed. Reconnect paired devices using the new endpoint."
             : undefined;
         this.watchAddress();
+        this.loggedFailure = undefined;
+        this.log(
+          `listener opened on ${selected}:${active.port}${tlsPort ? ` (TLS ${tlsPort})` : ""}: ` +
+            (byOwner
+              ? "owner request"
+              : previousAddress && previousAddress !== selected
+                ? `address changed from ${previousAddress}`
+                : automatic
+                  ? "phone access is in use"
+                  : "saved setting"),
+        );
         if (wss && this.tlsOptions && material && tlsPort) {
           const secure = wss;
           this.startTlsRenewal(secure, selected, tlsPort, material);
           wss.on("error", () => {
-            if (this.wssGateway === secure) void this.closeGateway().catch(() => {});
+            if (this.wssGateway === secure)
+              void this.closeGateway("TLS listener error").catch(() => {});
           });
         }
         gateway.on("error", () => {
-          if (this.gateway === gateway) void this.closeGateway().catch(() => {});
+          if (this.gateway === gateway) void this.closeGateway("listener error").catch(() => {});
         });
         return await this.status();
       } catch (error) {
@@ -696,8 +822,13 @@ export class MobileLanAccess {
               : (error as NodeJS.ErrnoException).code === "EADDRNOTAVAIL"
                 ? "The selected mobile address is no longer available. Choose an active network and retry."
                 : "Mobile access could not start. Check the selected network and retry.";
+        // Retried every poll: log each distinct failure once.
+        if (this.loggedFailure !== this.notice) {
+          this.loggedFailure = this.notice;
+          this.log(`listener could not open on ${selected}: ${this.notice}`);
+        }
         if (this.gateway === gateway || (wss && this.wssGateway === wss)) {
-          await this.closeGateway();
+          await this.closeGateway("start failed");
         } else {
           gateway.closeAllConnections();
           gateway.close();
@@ -720,6 +851,23 @@ export class MobileLanAccess {
       .catch(() => {});
     return operation;
   }
+  /** What to save as the preferred address after binding `selected`. A fallback to another
+   * adapter leaves it alone; the same adapter or the same address updates it. */
+  private preference(
+    selected: string,
+    named: boolean,
+  ): Pick<SavedAccess, "address" | "interfaceName"> {
+    const saved = this.saved;
+    const name = interfaceForAddress(selected);
+    const fallback =
+      !named &&
+      !!saved?.address &&
+      saved.address !== selected &&
+      (!name || name !== saved.interfaceName);
+    const address = fallback ? saved.address : selected;
+    const interfaceName = fallback ? saved.interfaceName : name;
+    return { address, ...(interfaceName ? { interfaceName } : {}) };
+  }
   private startTlsRenewal(
     secure: ReturnType<typeof createMobileWssGateway>,
     address: string,
@@ -738,7 +886,7 @@ export class MobileLanAccess {
       this.renewalOwner === owner &&
       this.wssGateway === secure &&
       this.saved?.enabled === true &&
-      this.saved.address === address &&
+      this.boundAddress() === address &&
       this.saved.tlsPort === port;
     let retryDelay = 60_000;
     const schedule = (delay: number) => {
@@ -786,22 +934,53 @@ export class MobileLanAccess {
     };
     schedule(3_600_000);
   }
-  async disable(): Promise<MobileAccessStatus> {
+  /** The owner's off. No poll or earlier request runs past it. */
+  disable(): Promise<MobileAccessStatus> {
+    if (this.disabling) return this.disabling;
+    this.offs++;
+    const off = this.turnOff();
+    this.disabling = off;
+    void off
+      .finally(() => {
+        if (this.disabling === off) this.disabling = undefined;
+      })
+      .catch(() => {});
+    return off;
+  }
+  private async turnOff(): Promise<MobileAccessStatus> {
     clearInterval(this.addressTimer);
     this.addressTimer = undefined;
     await this.addressCheck?.catch(() => {});
-    await this.operation?.catch(() => {});
+    // An owner's earlier queued on starts as its predecessor settles.
+    while (this.operation) await this.operation.catch(() => {});
     clearInterval(this.addressTimer);
     this.addressTimer = undefined;
     this.notice = undefined;
+    this.missedPolls = 0;
+    this.returnPolls = 0;
     await this.load();
-    if (this.saved) await this.persist({ ...this.saved, enabled: false });
-    await this.closeGateway();
+    // Saved even when the listener never ran, so it stays off. A damaged file is already off.
+    if (!this.unreadable) {
+      this.identity ??= createLanIdentity();
+      await this.persist({
+        ...this.saved,
+        key: this.identity.encoded,
+        enabled: false,
+        automatic: undefined,
+      });
+    }
+    await this.closeGateway("turned off by the owner");
     return this.status();
   }
-  private async closeGateway(): Promise<void> {
+  private log(message: string): void {
+    console.info(`[mobile-${this.mode}] ${message}`);
+  }
+  private async closeGateway(reason: string): Promise<void> {
     const gateway = this.gateway;
     const wss = this.wssGateway;
+    const bound = gateway?.address();
+    if (bound && typeof bound !== "string")
+      this.log(`listener closed on ${bound.address}:${bound.port}: ${reason}`);
     this.gateway = undefined;
     this.wssGateway = undefined;
     this.tlsBootstrap = undefined;
@@ -824,6 +1003,6 @@ export class MobileLanAccess {
     this.addressTimer = undefined;
     await this.addressCheck?.catch(() => {});
     await this.operation?.catch(() => {});
-    await this.closeGateway();
+    await this.closeGateway("host closing");
   }
 }

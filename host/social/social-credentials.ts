@@ -8,6 +8,8 @@ export type SocialCredential = {
   accessToken: string;
   refreshToken?: string;
   expiresAt?: number;
+  /** Bluesky only: signs in again when the refresh token is lost. Deleted with the credential. */
+  appPassword?: string;
 };
 export interface SocialCredentialStore {
   get(id: string): Promise<SocialCredential | undefined>;
@@ -181,6 +183,7 @@ export class OsSocialCredentials implements SocialCredentialStore {
         if (
           typeof credential.accessToken !== "string" ||
           (credential.refreshToken !== undefined && typeof credential.refreshToken !== "string") ||
+          (credential.appPassword !== undefined && typeof credential.appPassword !== "string") ||
           (credential.expiresAt !== undefined &&
             (typeof credential.expiresAt !== "number" || !Number.isFinite(credential.expiresAt)))
         )

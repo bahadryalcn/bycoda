@@ -23,7 +23,7 @@ The Social workspace brings publishing, replies, analytics and account health to
 - **Content**: Switch between a single project or **All projects** across your multi-channel calendar, list and **Published** views, manage repeating programs, and edit, preview and schedule in the two-column **Post Inspector**.
 - **Inbox**: Switch across **All**, **Comments**, **Messages** and **Mentions**, group threads flat or **By post** with comment post context, and manage reply and capture rules in the unified **Automations** view.
 - **Analytics**: Review 7-, 30-, and 90-day delivery totals alongside live platform metrics, daily trends, platform breakdowns and the posts performance table.
-- **Quick Jump (`Cmd/Ctrl+K`)**: Press `Cmd/Ctrl+K` (or open Quick Jump from the shell bar) to jump between all eight Social sections (**Command**, **Content**, **Inbox**, **Analytics**, **Audience**, **Google AI Ultra**, **Live streaming**, and **Accounts & Settings**), quick actions, connected accounts and recent campaigns.
+- **Quick Jump (`Cmd/Ctrl+K`)**: Press `Cmd/Ctrl+K` (or open Quick Jump from the shell bar) to jump between all eight Social sections (**Command**, **Content**, **Inbox**, **Analytics**, **Audience**, **Studio**, **Live streaming**, and **Accounts & Settings**), quick actions, connected accounts and recent campaigns.
 
 ## Create a new account
 
@@ -94,7 +94,7 @@ when Reddit accepts a later attempt.
 
 ## Accounts requested by a project
 
-When a project's work needs a social account it does not have, the AI can ask for one. The request appears under **Waiting for you** on the Command screen with the platform and project; choose the info icon to read why it is needed. Choose **Create account** to open the platform's signup window (the steps above), **I already have one** to sign in to an account you already own, or **Dismiss** to decline. Nothing is created on a platform before you choose, and approving grants the project only read and draft access to the new account. When notifications are on, a new request, or a job that needs you (a security check, a verification code, a sign-in or an unexpected page), also appears in the notification history and as a desktop alert while the app is in the background; clicking it opens Command. When the Host captured the page the job stopped on, the item offers **Show screenshot**; the picture stays on the Host only until you choose **I'm done**. The same applies when an account needs you to sign in again; clicking it opens Accounts on that account. Social notifications are desktop-only and are not pushed to paired phones. Muting the project or turning off "Needs your input" silences the desktop alert.
+When a project's work needs a social account it does not have, the AI can ask for one. The request appears under **Waiting for you** on the Command screen with the platform and project; choose the info icon to read why it is needed. Choose **Create account** to open the platform's signup window (the steps above), **I already have one** to sign in to an account you already own, or **Dismiss** to decline. Nothing is created on a platform before you choose, and approving grants the project only read and draft access to the new account. When notifications are on, a new request, or a job that needs you (a security check, a verification code, a sign-in or an unexpected page), also appears in the notification history and as a desktop alert while the app is in the background; clicking it opens Command. When the Host captured the page the job stopped on, the item offers **Show screenshot**; the picture stays on the Host only until you choose **I'm done**. The same applies when an account needs you to sign in again; clicking it opens Accounts on that account. New feedback on a shared post preview appears there too, and clicking it opens that post. Social notifications are desktop-only and are not pushed to paired phones. Muting the project or turning off "Needs your input" silences the desktop alert.
 
 ## Connect a browser account
 
@@ -139,6 +139,111 @@ Each computer and project remembers its own calendar position and list filters. 
 
 AI planning preserves text entered after a request started. Conflicting plan operations cannot overlap. Activity refreshes while Command is active and provides continuation and retry for older records. A navigation prompt can populate an empty request or be explicitly added to an existing one. Generated reports identify their actual period when the Day/Week selection changes.
 
+## Plan posts on the calendar
+
+The Week and Month calendar also shows saved drafts that have a time and posts that a
+repeating program will make. Drafts and program posts are marked as such. To move a planned
+post, drag it to another day, or choose **Change time** in its menu (the way to do it with a
+keyboard or touch). Only the channels shown at that time move together. An approved post stays
+approved when you move it. A program may move your time to its next allowed slot and ask you to
+approve it again. Posts that are already being sent or were sent cannot be moved, and neither can
+a program post that the program has already queued. After a move,
+you can undo it from the confirmation line while the old time is still ahead.
+
+**Duplicate** opens a copy of a post as a new, unsaved post. A time that has passed is dropped.
+
+When posts in the next 7 days depend on this computer, the calendar says how many. bycoda
+sends them from the computer that holds the account: if it is off or asleep, they go out late,
+after it is back. To post without it, run bycoda on a computer that stays on, add it in the
+Machines settings, connect the account there and plan the posts from it.
+
+## Write once for several channels
+
+- **Text per channel.** Choose **Edit for this channel** to give one account its own text, or
+  **Use shared text** to go back. **Adapt for each channel** asks your Social AI model to fit the
+  shared text to each selected channel. Read each suggestion and choose **Use this text** or
+  **Discard**. It never publishes anything.
+- **First comment.** Add a comment that is posted under your post after it is published. It works
+  with X (browser, or a paid API product), Facebook, Instagram, LinkedIn, YouTube, Reddit,
+  Threads and Bluesky, and with a TikTok browser connection. Pinterest, Snapchat, Telegram,
+  WhatsApp and the TikTok API do not support it, and Stories cannot have one. The editor says
+  why a selected channel will not get it.
+- **When.** Choose **Now** or **Later**. Under **Later**, **Next open slots** offers the next free
+  posting times of the selected accounts. If they share no time, the first account's times are
+  shown.
+- **Repeat.** Choose **Every day**, **Every week**, **Every month** or **Custom** and the number of
+  posts. The editor shows the next dates. A repeat is saved as a paused program for you to review
+  and start. A month without the chosen day uses its last day.
+
+## Posting times, sets, signatures, library and feeds
+
+Open an account and choose **Posting times** to set its weekly times and time zone. Until you
+save your own, every day at 09:00, 13:00 and 18:00 counts. **Accounts & Settings** also holds:
+
+- **Account sets:** a saved choice of accounts and their options. Pick a set in the editor, or
+  save the current selection with **Save as set**. A set stores no post text.
+- **Signatures:** text for the end of a post, such as hashtags or a link. One can be added to new
+  posts of a project automatically.
+- **Media library:** images, videos, documents and audio to reuse. Add files from the post
+  editor, from clips or from a finished Studio job. Deleting an item keeps posts that already
+  use it.
+- **Feeds:** an RSS or Atom address whose new items become **drafts** for chosen accounts, from a
+  template ({title}, {summary}, {link}) or written by AI. A feed never schedules or publishes.
+  Only items published after you add it count. It is checked about every 30 minutes, or with
+  **Check now**. An item whose draft fails three times is skipped, and the feed says which one.
+
+## Follow-up rules
+
+In **Inbox > Automations**, a follow-up rule comments on your own post, or reposts it, once
+it reaches a number of views, likes or another metric within 1 to 30 days of publishing. Reposts
+work with X (paid API), Threads and Bluesky. A rule needs an account with official metrics and a
+project allowed to publish and comment. It is off when you save it; turning it on asks you to
+confirm, because it then sends without further approval. Editing it turns it off again. A rule
+acts once per post and at most three times a day, and your stops and the sending switch still
+apply.
+
+## Share a preview and collect feedback
+
+Open a post and choose **Share preview** to create a read-only web page for someone without an
+account. Choose how long the link works (1, 7 or 30 days) and whether people may leave a name, a
+decision and a comment. The address is shown only once. The page shows the version you shared,
+not later edits. **Revoke** closes it at once. Feedback never approves or publishes a post. A
+link needs a public HTTPS address for the computer
+(`BYCODA_SOCIAL_PUBLIC_MEDIA_BASE_URL`); without one, no link is made.
+
+## Performance history and best times
+
+For published posts, the computer stores the numbers the platform reports at about 1 hour,
+6 hours, 1, 3, 7, 14 and 30 days after publishing, for up to 400 days. **Analytics** draws the
+stored history and, for one account, its **Best times** once enough posts (at least 20) have been
+measured. History starts when the first sample is stored. Browser connections have no stored
+metrics. X charges for API reads.
+
+## Clips from long videos
+
+In **Social > Studio**, **Clips** cuts short vertical, square or wide clips from a long
+video, with captions written into the picture if you want. The clips go to your media library.
+
+- You need FFmpeg installed on the computer and on its PATH.
+- The source is MP4 or WebM, 10 seconds to 2 hours and at most 4 GiB, with sound. You get up to
+  10 clips of up to 180 seconds, each at most 64 MiB.
+- Speech is recognized on the computer, or by your dictation provider if that is your setting.
+  The transcript goes to your Social AI model to pick the parts. If AI is stopped or no model
+  works, the parts with the most speech are cut.
+- Jobs run one at a time. A job interrupted by a restart must be created again.
+
+## Threads, Bluesky and Pinterest
+
+These three can publish and report numbers, but bycoda does not read or answer comments and
+messages there. All use the official API.
+
+- **Threads and Pinterest:** connect with OAuth, after the app values are set on the computer (see
+  [Social integration](../integrations/social.md#platform-connection-setup)). A Pinterest app with
+  Trial access cannot create public Pins. Choose a board for every Pin.
+- **Bluesky:** enter your handle and an **app password** from Bluesky settings (not your account
+  password), plus a server address if you use your own. A video needs a confirmed email address
+  on the account.
+
 ## What you can ask the AI, by platform
 
 The AI works through the same accounts and permissions you granted. Where a change
@@ -172,6 +277,10 @@ In **Content**, choose the Instagram format. A feed post can use one image or
 video or a carousel with up to 20 images and videos. Story publishing uses one
 image or video and needs an eligible Business account. Schedule in bycoda to
 let its Host publish at the selected time.
+
+You can post uploaded files (videos as MP4, not WebM) to Instagram and Threads through their
+official connections once the computer has a public HTTPS address set in
+`BYCODA_SOCIAL_PUBLIC_MEDIA_BASE_URL`; without it, use media from a public web address.
 
 In **Inbox**, open an Instagram comment to reply publicly, send an eligible
 private reply or open its moderation actions. Existing API DMs can send an

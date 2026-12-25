@@ -4,6 +4,7 @@ import { t } from "../../../shared/i18n";
 import type { DesignDraft, DesignKind } from "../model/designs";
 import { captureAppearanceSnapshot } from "../model/appearanceSnapshot";
 import { CHAT_BACKGROUND_OPACITY_MAX } from "../model/appearance";
+import { LIVE_BACKGROUND_COLOR_DEFAULT } from "../model/liveBackground";
 import { authoredSceneSource, packOfflineScene } from "../model/designSource";
 import {
   saveChatBackgroundFrom,
@@ -24,6 +25,7 @@ export async function designDraftFromResult(
     if (!suggestion) throw new Error(t("The model returned no motion preset"));
     const scene = suggestion.background?.liveScene;
     const intensity = suggestion.background?.liveIntensity;
+    const color = suggestion.background?.liveColor;
     const working = suggestedWorkingIndicator(suggestion.interface);
     return {
       kind: "motion",
@@ -34,12 +36,13 @@ export async function designDraftFromResult(
         ...(Object.keys(working).length > 0 && current.working
           ? { working: { ...current.working, ...working } }
           : {}),
-        ...(scene || intensity !== undefined
+        ...(scene || intensity !== undefined || color
           ? {
               live: {
                 scene: scene ?? current.live?.scene ?? "none",
                 intensity:
                   intensity === undefined ? (current.live?.intensity ?? 0.3) : intensity / 100,
+                color: color ?? current.live?.color ?? LIVE_BACKGROUND_COLOR_DEFAULT,
               },
             }
           : {}),

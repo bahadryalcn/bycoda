@@ -133,7 +133,7 @@ export function AdvisorLine({
       : t("Show advice from {p0}", { p0: model ?? t("Advisor") });
   const summary = (
     <span className="flex min-w-0 flex-1 items-center gap-1.5">
-      {harness ? <HarnessIcon harness={harness} size="sm" className="shrink-0" /> : null}
+      {harness ? <HarnessIcon harness={harness} /> : null}
       {running && !needsInput ? (
         <WorkingIndicator size="sm" text={{ size: "secondary" }}>
           {label}

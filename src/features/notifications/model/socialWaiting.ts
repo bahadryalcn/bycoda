@@ -6,6 +6,7 @@ import {
   SocialAccount,
   SocialAccountRequest,
   SocialPlatform,
+  type UnreadPreviewFeedback,
 } from "../../social/public/waiting";
 import {
   allowsProjectNotification,
@@ -17,11 +18,16 @@ import { knownNotificationProject } from "./notificationProjects";
 export type SocialWaitingItem = {
   /** Stable across polls: the dedupe key of the announcement. */
   id: string;
-  kind: "accountRequest" | "needsHuman" | "signIn";
+  kind: "accountRequest" | "needsHuman" | "signIn" | "feedback";
   platform: SocialPlatform;
   reason?: NeedsHumanItem["reason"];
   /** The account a `signIn` item is about; the click opens it. */
   accountId?: string;
+  /**
+   * What a `feedback` item is about; the click opens that post. `text` was written by a stranger
+   * with the preview link: it may only follow the app's own wording, never be a title.
+   */
+  feedback?: Pick<UnreadPreviewFeedback, "campaignId" | "scheduledAt" | "decision" | "text">;
   /** Desktop paths of the projects the item belongs to; empty when no project is known. */
   paths: string[];
   at: number;
@@ -67,6 +73,7 @@ export function buildSocialWaiting(input: {
     SocialAccount,
     "id" | "platform" | "grants" | "connected" | "paused" | "expiresAt" | "connection"
   >[];
+  feedback?: readonly UnreadPreviewFeedback[];
   pathOfProject: ReadonlyMap<string, string>;
   now?: number;
 }): SocialWaitingItem[] {
@@ -83,6 +90,20 @@ export function buildSocialWaiting(input: {
       at: request.createdAt,
     });
   }
+  for (const { id, platform, projectIds, at, ...feedback } of input.feedback ?? [])
+    items.push({
+      id: `feedback:${id}`,
+      kind: "feedback",
+      platform,
+      feedback: {
+        campaignId: feedback.campaignId,
+        scheduledAt: feedback.scheduledAt,
+        decision: feedback.decision,
+        text: feedback.text,
+      },
+      paths: projectIds.flatMap((projectId) => pathFor(projectId) ?? []),
+      at,
+    });
   const grants = new Map(input.accounts.map((account) => [account.id, account.grants]));
   const pathsOf = (accountId: string) => {
     const granted = Object.entries(grants.get(accountId) ?? {})

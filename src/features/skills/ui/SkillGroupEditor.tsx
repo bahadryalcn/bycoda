@@ -38,11 +38,11 @@ function SkillGroupMemberSource({
     <Tooltip label={label} asChild>
       <span className="inline-flex shrink-0" aria-hidden="true">
         {source === "agents" ? (
-          <Folder className="icon-sm" strokeWidth={1.5} aria-hidden />
+          <Folder className="icon-md" strokeWidth={1.5} aria-hidden />
         ) : source === "bycoda" ? (
-          <BrandMark variant="smallMark" className="icon-sm" />
+          <BrandMark variant="smallMark" className="icon-md" />
         ) : (
-          <HarnessIcon harness={source} size="sm" />
+          <HarnessIcon harness={source} />
         )}
       </span>
     </Tooltip>

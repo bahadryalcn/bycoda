@@ -61,6 +61,14 @@ export type MessageThread = {
   url?: string;
 };
 
+/** Owner changes the provider of one account can make. */
+export type MessageAccountActions = {
+  markRead: boolean;
+  archive: boolean;
+  /** An archive can be moved back. */
+  undoArchive: boolean;
+};
+
 export type MessageAttachment = { name: string; size?: number };
 
 export type MailAttachmentInput = {
@@ -93,6 +101,8 @@ export type ThreadMessage = {
   /** Plain text. */
   body: string;
   emailContent?: EmailContent;
+  /** Addresses a reply to this mail goes to. */
+  replyTo?: string[];
   at: number;
   outbound: boolean;
   attachments: MessageAttachment[];

@@ -26,6 +26,19 @@ function fakeApi(statuses: Status[]) {
 }
 
 describe("requestDesktopPair", () => {
+  it("keeps waiting when this computer's clock is minutes ahead of the account's", async () => {
+    const { api } = fakeApi([{ state: "pending" }, { state: "denied" }]);
+    api.createPairRequest.mockImplementation(async () => ({
+      id: "req-1",
+      expiresAt: new Date(Date.now() - 3 * 60_000).toISOString(),
+    }));
+    const request = await requestDesktopPair(TARGET, {
+      api: api as never,
+      deviceId: "me-1",
+      pollMs: 1,
+    });
+    await expect(request.outcome).resolves.toEqual({ state: "denied" });
+  });
   it("cancellation wins over a failed pending status read", async () => {
     const { api } = fakeApi([]);
     let reject!: (error: Error) => void;

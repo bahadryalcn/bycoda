@@ -1,13 +1,15 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+vi.mock("../../../platform/tauri/listenWindow", () => ({ listenWindow: () => () => {} }));
 
 import { saveRemoteAutoReconnect } from "../../settings/model/settings";
 import {
   adoptRemoteMachineInventory,
   mayStartTunnel,
+  recordRemoteCapabilities,
   remoteMachineFor,
   remoteRequest,
 } from "./connections";
@@ -17,7 +19,15 @@ import {
   beginConnectionAttempt,
   recordFeatureHealth,
 } from "./remoteLifecycle";
-import { recordRemoteConnection, resetRemoteHealth } from "./remoteHealth";
+import {
+  isBackgroundPollingSuspended,
+  readRemoteConnection,
+  recordRemoteConnection,
+  resetRemoteHealth,
+} from "./remoteHealth";
+import { presentRemoteError } from "./remoteFailure";
+import { RECONNECT_DESCRIBE_TIMEOUT_MS, startRemoteAutoRecovery } from "./remoteReconnect";
+import { getHostRpcMethod } from "../../../shared/model/host-contracts";
 import { NativeHostConnectionError } from "../../../platform/tauri/hostConnection";
 
 const down = "Machine is unreachable. Check the host and SSH tunnel, then reconnect.";
@@ -348,6 +358,179 @@ beforeEach(async () => {
 });
 
 const sent = () => invoke.mock.calls.find((call) => call[0] === "remote_request")?.[1];
+
+describe("reads while automatic recovery owns a down machine", () => {
+  const sentMethods = () =>
+    invoke.mock.calls
+      .filter(([command]) => command === "remote_request")
+      .map(
+        ([, args]) =>
+          (args as { params?: { command?: string }; method: string }).params?.command ??
+          (args as { method: string }).method,
+      );
+  const read = (command: string) =>
+    remoteRequest("m1", "workspace.run", { command, args: { cwd: "/srv" } });
+  let describeHost: PromiseWithResolvers<unknown>;
+  let stopRecovery: () => void;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(1);
+    describeHost = Promise.withResolvers();
+    invoke.mockImplementation(async (command: string, args?: { method?: string }) => {
+      if (command === "remote_machines") return [machine];
+      return args?.method === "environment.describe" ? describeHost.promise : [];
+    });
+    stopRecovery = startRemoteAutoRecovery();
+    recordRemoteConnection("env", down);
+  });
+  afterEach(() => {
+    stopRecovery();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("sends one describe for the outage and then each waiting read once", async () => {
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(sentMethods()).toEqual(["environment.describe"]);
+    const reads = [
+      read("git_history"),
+      read("list_skills"),
+      remoteRequest("m1", "sessions.list", { projectId: "p" }),
+      remoteRequest("m1", "environment.describe", { supportedProviders: ["codex"] }),
+    ];
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(sentMethods()).toEqual(["environment.describe"]);
+    describeHost.resolve({ environmentId: "env", capabilities: [] });
+    await Promise.all(reads);
+    expect(sentMethods().sort()).toEqual([
+      "environment.describe",
+      "environment.describe",
+      "git_history",
+      "list_skills",
+      "sessions.list",
+    ]);
+  });
+
+  it("fails a read without native work, quietly, while no attempt runs", async () => {
+    const error = await read("git_history").catch((reason: unknown) => reason);
+    expect(presentRemoteError(error)).toBeUndefined();
+    expect(sentMethods()).toEqual([]);
+    expect(isBackgroundPollingSuspended("env")).toBe(true);
+    expect(readRemoteConnection("env").status).toBe("unreachable");
+  });
+
+  it.each([
+    ["waits for a sign-in", "SSH connection failed: Permission denied (publickey).", () => {}],
+    ["has another host key", "SSH connection failed: Host key verification failed.", () => {}],
+    ["has another identity", "RPC_WS_IDENTITY: Host possession proof failed", () => {}],
+    ["is down with automatic reconnecting off", down, () => saveRemoteAutoReconnect(false)],
+    ["is down with recovery stopped", down, () => pauseConnectionRecovery("env")],
+  ])(
+    "asks natively, without a dial, for a machine that %s: nothing else would",
+    async (_, reason, prepare) => {
+      resetRemoteHealth();
+      recordRemoteConnection("env", reason);
+      expect(readRemoteConnection("env").status).not.toBe("connected");
+      prepare();
+      // The owner fixed it in another window: the answer proves it here.
+      await expect(read("git_history")).resolves.toEqual([]);
+      expect(sent()).toMatchObject({ allowConnect: false });
+    },
+  );
+
+  it("lets a fresh attempt replace a blocked admission with what it found", async () => {
+    resetRemoteHealth();
+    recordRemoteConnection("env", "RPC_WS_BLOCKED: Host authentication was refused");
+    expect(readRemoteConnection("env").status).toBe("connection-blocked");
+    invoke.mockRejectedValue("SSH connection failed (exit 255, host unreachable)");
+    await read("git_history").catch(() => undefined);
+    expect(readRemoteConnection("env").status).toBe("connection-blocked");
+    await remoteRequest("m1", "environment.describe", {}, true).catch(() => undefined);
+    expect(readRemoteConnection("env").status).toBe("unreachable");
+  });
+
+  it("fails the waiting reads with the attempt, and sends none of them", async () => {
+    await vi.advanceTimersByTimeAsync(2_000);
+    const waiting = read("git_history").catch((reason: unknown) => reason);
+    describeHost.reject("SSH connection failed (exit 255, host unreachable)");
+    expect(presentRemoteError(await waiting)).toBeUndefined();
+    expect(sentMethods()).toEqual(["environment.describe"]);
+  });
+
+  it("never holds a read past its own deadline", async () => {
+    await vi.advanceTimersByTimeAsync(2_000);
+    let settled: unknown;
+    void remoteRequest("m1", "notes.list", {}).catch((reason: unknown) => {
+      settled = reason;
+    });
+    const deadline = getHostRpcMethod("notes.list")!.responseTimeoutMs;
+    expect(deadline).toBeLessThan(RECONNECT_DESCRIBE_TIMEOUT_MS);
+    await vi.advanceTimersByTimeAsync(deadline - 1);
+    expect(settled).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(presentRemoteError(settled)).toBeUndefined();
+    expect(settled).toBeDefined();
+    expect(sentMethods()).toEqual(["environment.describe"]);
+  });
+
+  it("sends writes and what the owner asked for at once, and never twice", async () => {
+    await vi.advanceTimersByTimeAsync(2_000);
+    invoke.mockClear();
+    await remoteRequest("m1", "workspace.run", { command: "write_text_file", args: {} });
+    await remoteRequest("m1", "sessions.list", { projectId: "p" }, false, true);
+    describeHost.resolve({ environmentId: "env", capabilities: [] });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(sentMethods()).toEqual(["write_text_file", "sessions.list"]);
+  });
+
+  it("drops a waiting read when the machine's address changes", async () => {
+    await vi.advanceTimersByTimeAsync(2_000);
+    const waiting = read("git_history").catch((reason: unknown) => reason);
+    adoptRemoteMachineInventory([
+      { ...machine, ssh: { ...machine.ssh, target: "me@replacement" } },
+    ]);
+    describeHost.resolve({ environmentId: "env", capabilities: [] });
+    expect(String(await waiting)).toContain("Connection changed");
+    expect(sentMethods()).toEqual(["environment.describe"]);
+  });
+});
+
+it("waits for a dial another request started instead of showing its refusal", async () => {
+  vi.useFakeTimers();
+  try {
+    recordRemoteConnection("env");
+    recordRemoteCapabilities("env", ["workspace.run"]);
+    let dialing = true;
+    invoke.mockImplementation(async (command: string) => {
+      if (command !== "remote_request") return [machine];
+      if (dialing) throw "Machine is unreachable right now: a connection attempt is in progress.";
+      return { environmentId: "env", capabilities: ["workspace.run"] };
+    });
+    const reads = [
+      remoteRequest("m1", "workspace.run", { command: "git_history", args: {} }),
+      remoteRequest("m1", "workspace.run", { command: "list_skills", args: {} }),
+    ];
+    await vi.advanceTimersByTimeAsync(0);
+    expect(readRemoteConnection("env").status).toBe("connecting");
+    // A read that starts meanwhile joins the same wait and sends nothing of its own.
+    reads.push(remoteRequest("m1", "workspace.run", { command: "git_branches", args: {} }));
+    dialing = false;
+    await vi.advanceTimersByTimeAsync(1_000);
+    await Promise.all(reads);
+    const sentNow = invoke.mock.calls
+      .filter(([command]) => command === "remote_request")
+      .map(([, args]) => (args as { params: { command?: string } }).params.command ?? "describe");
+    // Both refused reads run once more after one shared describe; the third runs once.
+    expect(sentNow.filter((name) => name === "git_branches")).toHaveLength(1);
+    expect(sentNow.filter((name) => name === "git_history")).toHaveLength(2);
+    expect(sentNow.filter((name) => name === "list_skills")).toHaveLength(2);
+    expect(sentNow.filter((name) => name === "describe")).toHaveLength(2);
+    expect(readRemoteConnection("env").status).toBe("connected");
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 describe("which requests may start an SSH tunnel", () => {
   it("does not let ordinary pollers restart a cancelled recovery", () => {

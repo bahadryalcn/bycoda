@@ -1,5 +1,8 @@
 import { everyAsync, filterAsync, flatMapAsync, mapAsync, someAsync } from "../async-collections";
 import { createHash, randomUUID } from "node:crypto";
+import { setImmediate } from "node:timers/promises";
+import type { CalendarOccurrence } from "../../src/features/social/model/publishingKit";
+import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
 import type { HostStore } from "../store";
 import type { SocialPrincipal } from "./social";
 import type { CampaignVariant, SocialAccount } from "../../src/features/social/model/social";
@@ -46,6 +49,17 @@ const publicProgram = (p: SocialProgram): SocialProgram => {
   const { authorization: _, ...safe } = p;
   return safe;
 };
+/** One calendar status for the targets that have no job yet; what needs the owner comes first. */
+function calendarStatus(p: SocialProgram, open: ProgramTarget[]): CalendarOccurrence["status"] {
+  const some = (status: ProgramTarget["status"]) => open.some((t) => t.status === status);
+  if (some("failed") || open.some((t) => t.status === "review" && t.error && !t.variant))
+    return "failed";
+  if (!p.enabled) return "paused";
+  if (some("generating")) return "generating";
+  if (some("review")) return "review";
+  if (some("pending")) return open.some((t) => t.variant) ? "generating" : "planned";
+  return "ready";
+}
 import type { ProgramHooks } from "./social-program-hooks";
 class ProgramStateChanged extends Error {}
 /** Program records produce exact campaigns and existing SocialJobs; they never send.
@@ -235,6 +249,7 @@ export class SocialPrograms {
         (media.length !== 1 || media[0].kind !== "video" || !c.youtube)
       )
         throw new Error("YouTube requires an uploaded video and explicit video declarations.");
+      if (c.strategy !== "pool") await this.hooks.validateVideos(a, media);
       const policy = await this.hooks.policy(id, c.textAgent);
       if (c.strategy !== "pool" && !policy.agent)
         throw new Error(
@@ -963,6 +978,106 @@ export class SocialPrograms {
       throw new Error("Effective policy changed since generation. Review the exact content again.");
     if (p.schedule.endsAt !== undefined && this.now() > p.schedule.endsAt)
       throw new Error("Campaign end time passed.");
+  }
+  /** Whether posts this program published may still get their follow-ups. "Completed." keeps it. */
+  async publishingState(programId: string): Promise<"authorized" | "paused" | "ended"> {
+    await this.ready;
+    const row = await this.store.db
+      .prepare("SELECT value FROM social_programs WHERE id=?")
+      .get(programId);
+    const program = row && this.programRow(row.value);
+    if (!program || program.cancelled) return "ended";
+    return program.authorization ? "authorized" : "paused";
+  }
+  /**
+   * Posts in [from, to) without a job, for the calendar: the occurrences that exist, then the
+   * slots an enabled program will still create. Writes and generates nothing.
+   */
+  async calendarOccurrences(
+    actor: SocialPrincipal,
+    input: { projectId?: string; from: number; to: number; limit: number },
+  ): Promise<CalendarOccurrence[]> {
+    await this.ready;
+    const found: CalendarOccurrence[] = [];
+    for (const p of await this.programs()) {
+      if (p.cancelled || (input.projectId !== undefined && p.projectId !== input.projectId))
+        continue;
+      try {
+        await this.allowed(actor, p);
+      } catch {
+        continue;
+      }
+      const program = { programId: p.id, projectId: p.projectId, programName: p.name };
+      const rows = await this.store.db
+        .prepare(
+          "SELECT value FROM social_occurrences WHERE program_id=? AND json_extract(value,'$.programRevision')=? AND coalesce(json_extract(value,'$.settled'),0)=0 AND json_extract(value,'$.scheduledAt')>=? AND json_extract(value,'$.scheduledAt')<? ORDER BY json_extract(value,'$.scheduledAt') LIMIT ?",
+        )
+        .all(p.id, p.revision, input.from, input.to, input.limit);
+      for (const row of rows) {
+        const o = this.occurrenceRow(row.value);
+        const open = o.targets.filter(
+          (t) => !t.jobId && t.status !== "succeeded" && t.status !== "cancelled",
+        );
+        if (!open.length) continue;
+        const text = open.find((t) => t.variant?.text)?.variant?.text;
+        found.push({
+          ...program,
+          occurrenceId: o.id,
+          at: o.scheduledAt,
+          accountIds: open.map((t) => t.accountId),
+          platforms: [...new Set(open.map((t) => t.platform))],
+          status: calendarStatus(p, open),
+          ...(text ? { text: truncateGraphemes(text, 280) } : {}),
+        });
+      }
+      const slots = await this.plannedSlots(p, input);
+      if (!slots.length) continue;
+      const platforms = new Set<SocialAccount["platform"]>();
+      for (const id of p.accountIds) platforms.add((await this.hooks.account(id)).platform);
+      for (const at of slots)
+        found.push({
+          ...program,
+          at,
+          accountIds: p.accountIds,
+          platforms: [...platforms],
+          status: "planned",
+        });
+    }
+    return found.sort((a, b) => a.at - b.at).slice(0, input.limit);
+  }
+  private readonly slotCache = new Map<string, { key: string; slots: number[] }>();
+  /** The times `addOccurrence` would use, computed from the same counters. */
+  private async plannedSlots(
+    p: SocialProgram,
+    { from, to, limit }: { from: number; to: number; limit: number },
+  ): Promise<number[]> {
+    if (!p.enabled || p.nextAt === undefined || p.nextAt >= to) return [];
+    const now = this.now();
+    const key = JSON.stringify([p.revision, p.nextSequence, p.nextAt, from, to, limit]);
+    let slots = this.slotCache.get(p.id)?.key === key ? this.slotCache.get(p.id)!.slots : undefined;
+    if (!slots) {
+      slots = [];
+      const total = p.totalPosts ?? Infinity;
+      let sequence = p.nextSequence;
+      // Fixed times do not depend on the sequence, so an open-ended program can start at `from`.
+      let at: number | undefined =
+        p.nextAt < from && p.schedule.mode !== "interval" && total === Infinity
+          ? nextProgramSlot(p.schedule, from)
+          : p.nextAt;
+      // shortcut: a walk ends after 2,000 posts, so a distant window of a very frequent program can
+      // miss planned slots; store slot positions if a program ever needs that range.
+      for (let step = 0; step < 2_000 && at !== undefined && at < to; step++) {
+        if (sequence >= total || slots.length >= limit) break;
+        if (at >= from) slots.push(at);
+        sequence++;
+        // Resolving a new local day is slow in Intl; dispatch must not wait for a whole month.
+        await setImmediate();
+        at = followingProgramSlot(p.schedule, at, p.id, sequence);
+      }
+      if (this.slotCache.size >= 100) this.slotCache.clear();
+      this.slotCache.set(p.id, { key, slots });
+    }
+    return slots.filter((at) => at >= now);
   }
   async tick() {
     await this.ready;

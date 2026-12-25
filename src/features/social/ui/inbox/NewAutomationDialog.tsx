@@ -9,9 +9,11 @@ import { RadioGroup } from "../../../../shared/ui/RadioGroup";
 import { Select } from "../../../../shared/ui/Select";
 import { TagInput } from "../../../../shared/ui/TagInput";
 import { TextField } from "../../../../shared/ui/TextField";
+import type { HostProject } from "../../../connections/public/protocol";
 import { presentRemoteError } from "../../../connections/public/remoteFailure";
 import type { CaptureRule, CaptureSource, SocialList } from "../../model/audience";
 import type { Sequence } from "../../model/outreach";
+import type { BoostRule } from "../../model/publishingKit";
 import type { SocialAccount, SocialProjectProfile, SocialRule } from "../../model/social";
 import { SOCIAL_PLATFORM_NAMES } from "../../model/social";
 import type { SocialClient } from "../../model/socialClient";
@@ -25,8 +27,10 @@ import {
   type FindPeopleForm,
 } from "../audience/findPeopleSource";
 import { PlatformIcon } from "../common/PlatformIcon";
+import { FollowUpRuleFields } from "./FollowUpRule";
+import { emptyFollowUpForm, followUpInput } from "./followUpRuleModel";
 
-type AutomationKind = "capture" | "reply";
+type AutomationKind = "capture" | "reply" | "follow-up";
 type CaptureActionChoice = "list" | "tag" | "enroll";
 
 export type NewAutomationDialogProps = {
@@ -34,9 +38,11 @@ export type NewAutomationDialogProps = {
   accounts: readonly SocialAccount[];
   profiles: readonly SocialProjectProfile[];
   projectId?: string;
+  projects: readonly HostProject[];
   onClose: () => void;
   onCreatedCapture: (rule: CaptureRule) => void;
   onCreatedReply: (rule: SocialRule) => void;
+  onCreatedFollowUp: (rule: BoostRule) => void;
 };
 
 function uniqueClean(values: readonly string[]): string[] {
@@ -54,8 +60,8 @@ function uniqueClean(values: readonly string[]): string[] {
 }
 
 /**
- * Dialog for creating either a Capture rule (`captureRules.save`) or a Reply rule
- * (`automations.create`). Both rule types are created paused so the owner reviews and
+ * Dialog for creating a Capture rule (`captureRules.save`), a Reply rule (`automations.create`)
+ * or a Follow-up rule (`boosts.save`). Every rule is created paused so the owner reviews and
  * activates them explicitly from the Automations table.
  */
 export function NewAutomationDialog({
@@ -63,9 +69,11 @@ export function NewAutomationDialog({
   accounts,
   profiles,
   projectId,
+  projects,
   onClose,
   onCreatedCapture,
   onCreatedReply,
+  onCreatedFollowUp,
 }: NewAutomationDialogProps) {
   const [kind, setKind] = useState<AutomationKind>("capture");
   const [name, setName] = useState("");
@@ -102,6 +110,8 @@ export function NewAutomationDialog({
   const [replyTopics, setReplyTopics] = useState<string[]>([]);
   const [replyStopWords, setReplyStopWords] = useState<string[]>([]);
   const [replyDailyLimit, setReplyDailyLimit] = useState("10");
+
+  const [followUp, setFollowUp] = useState(() => emptyFollowUpForm(accounts, projectId));
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string>();
@@ -197,7 +207,11 @@ export function NewAutomationDialog({
               ? t("Enter a daily limit between 1 and 100.")
               : undefined;
 
-  const blockedReason = kind === "capture" ? captureBlocker : replyBlocker;
+  const builtFollowUp = followUpInput(name, followUp, accounts);
+  const followUpBlocker = "blocker" in builtFollowUp ? builtFollowUp.blocker : undefined;
+
+  const blockedReason =
+    kind === "capture" ? captureBlocker : kind === "reply" ? replyBlocker : followUpBlocker;
 
   const submit = async () => {
     if (blockedReason) return;
@@ -224,6 +238,13 @@ export function NewAutomationDialog({
           ...(action ? { action } : {}),
         });
         onCreatedCapture(saved);
+        onClose();
+        return;
+      }
+
+      if (kind === "follow-up") {
+        if (!("input" in builtFollowUp)) return;
+        onCreatedFollowUp(await client.request<BoostRule>("boosts.save", builtFollowUp.input));
         onClose();
         return;
       }
@@ -299,6 +320,7 @@ export function NewAutomationDialog({
           options={[
             { value: "capture", label: t("Capture rule") },
             { value: "reply", label: t("Reply rule") },
+            { value: "follow-up", label: t("Follow-up rule") },
           ]}
         />
 
@@ -434,6 +456,14 @@ export function NewAutomationDialog({
               ) : null}
             </FieldGroup>
           </>
+        ) : kind === "follow-up" ? (
+          <FollowUpRuleFields
+            accounts={accounts}
+            projects={projects}
+            form={followUp}
+            disabled={saving}
+            onChange={setFollowUp}
+          />
         ) : (
           <>
             <FieldGroup legend={t("Reply setup")} disabled={saving}>

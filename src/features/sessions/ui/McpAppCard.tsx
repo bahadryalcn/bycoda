@@ -6,7 +6,6 @@ import { Button } from "../../../shared/ui/Button";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { OutputBlock } from "../../../shared/ui/OutputBlock";
-import { Surface } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { OverflowTooltip } from "../../../shared/ui/Tooltip";
 import { Maximize2, PanelRight, X } from "../../../shared/ui/icons";
@@ -17,6 +16,7 @@ import type {
   McpAppReadResourceResult,
 } from "../../../shared/model/host-contracts/mcp-apps";
 import { sandboxedInlineVisual, type InlineVisualTheme } from "../model/inlineVisual";
+import { settledInlineVisualHeight, settleInlineVisualHeight } from "../model/inlineVisualViewer";
 import type { McpAppData } from "../model/mcpApp";
 import {
   MCP_APP_DISPLAY_MODES,
@@ -66,7 +66,9 @@ export function McpAppCard({
   const sessionId = useContext(TranscriptSessionId);
   const submit = useContext(McpAppSubmitContext);
   const request = useMcpAppHostRequest();
-  const [height, setHeight] = useState(240);
+  // A card that scrolled away and came back opens at the height its app asked for before.
+  const heightKey = visualId ?? source;
+  const [height, setHeight] = useState(() => settledInlineVisualHeight(heightKey) ?? 240);
   const [mode, setMode] = useState<McpAppDisplayMode>("inline");
   const [offer, setOffer] = useState<Offer | null>(null);
   const [confirmations, setConfirmations] = useState<Confirmation[]>([]);
@@ -152,7 +154,13 @@ export function McpAppCard({
       setMode(next);
       return next;
     },
-    resize: (value) => setHeight(Math.max(80, Math.min(1000, Math.ceil(value) + 32))),
+    resize: (value) => {
+      // Full screen lays the app out wider; its height there says nothing about the inline card.
+      if (mode !== "inline") return;
+      // The title row above the frame is part of the card's height.
+      const titleRow = host.querySelector("iframe")?.offsetTop ?? 0;
+      setHeight(settleInlineVisualHeight(heightKey, Math.min(1000, Math.ceil(value) + titleRow)));
+    },
   }));
   const [bridge] = useState(() => new McpAppBridge(app, actions));
 
@@ -215,13 +223,7 @@ export function McpAppCard({
   const confirmation = confirmations[0];
 
   return (
-    <Surface
-      as="section"
-      variant="card"
-      padding="none"
-      aria-label={title}
-      className="group/visual my-2 min-w-0 overflow-hidden"
-    >
+    <section aria-label={title} className="group/visual my-2 min-w-0 overflow-hidden font-sans">
       {/* ui-drift-ignore: portal-outside-shared -- The portal keeps one app frame mounted across the inline and full-screen slots. */}
       {createPortal(
         <HtmlPreview
@@ -356,6 +358,6 @@ export function McpAppCard({
           </Text>
         </Modal>
       ) : null}
-    </Surface>
+    </section>
   );
 }

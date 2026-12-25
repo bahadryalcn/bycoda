@@ -34,17 +34,12 @@ pub struct SshTarget {
 /// ordered by the owner's route settings. The others check the host key filed
 /// for the saved address.
 pub(crate) fn candidates(target: &SshTarget) -> Vec<SshTarget> {
-    candidates_for(target, None)
+    candidates_with_primary_config(target).0
 }
 
-fn candidates_for(target: &SshTarget, reconnect_deadline: Option<Instant>) -> Vec<SshTarget> {
-    candidates_with_primary_config(target, reconnect_deadline).0
-}
-
-fn candidates_with_primary_config(
-    target: &SshTarget,
-    reconnect_deadline: Option<Instant>,
-) -> (Vec<SshTarget>, Option<String>) {
+/// The machine's addresses before the owner's route settings and without the
+/// host key name the others are checked against: the saved one is always first.
+fn raw_candidates(target: &SshTarget) -> Vec<SshTarget> {
     let primary = SshTarget {
         alternate: None,
         host_key_alias: target.host_key_alias.clone(),
@@ -58,7 +53,7 @@ fn candidates_with_primary_config(
             .to_ascii_lowercase()
     };
     let mut seen = vec![host(&target.target)];
-    let mut others = Vec::new();
+    let mut found = vec![primary];
     let alternate = target
         .alternate
         .as_deref()
@@ -73,7 +68,7 @@ fn candidates_with_primary_config(
             continue;
         }
         seen.push(host(&address));
-        others.push(SshTarget {
+        found.push(SshTarget {
             target: address,
             port,
             alternate: None,
@@ -81,51 +76,37 @@ fn candidates_with_primary_config(
             ..target.clone()
         });
     }
+    found
+}
+
+fn candidates_with_primary_config(target: &SshTarget) -> (Vec<SshTarget>, Option<String>) {
+    let mut found = raw_candidates(target);
     let mut primary_config = None;
-    if !others.is_empty() {
-        let alias = primary.host_key_alias.clone().or_else(|| {
-            primary_config = ssh_config_dump_until(&primary, reconnect_deadline);
-            primary_config
-                .as_deref()
-                .and_then(known_host_key_name_from_config)
-        });
-        // A reconnect whose config lookup failed must not authenticate another
-        // address against a different machine's known host key.
-        if reconnect_deadline.is_some() && alias.is_none() {
-            others.clear();
-        }
-        for other in &mut others {
-            other.host_key_alias = alias.clone();
+    if let [primary, others @ ..] = found.as_mut_slice() {
+        if !others.is_empty() {
+            let alias = primary.host_key_alias.clone().or_else(|| {
+                primary_config = ssh_config_dump(primary);
+                primary_config
+                    .as_deref()
+                    .and_then(known_host_key_name_from_config)
+            });
+            for other in others {
+                other.host_key_alias = alias.clone();
+            }
         }
     }
-    (
-        crate::remote_routes::arrange(target, std::iter::once(primary).chain(others).collect()),
-        primary_config,
-    )
+    (crate::remote_routes::arrange(target, found), primary_config)
 }
 
 /// The addresses to try, in order: `candidates`, each moved ahead of the saved
 /// one only when the saved one's SSH port is silent and this one answers. All
 /// are checked at once, so an unreachable address costs its timeout only once.
 /// A machine with one address and nothing learned has just that one.
+/// A reconnect uses `reconnect_order` instead, which does not wait for all.
 pub fn dial_order(target: &SshTarget) -> Vec<SshTarget> {
-    dial_order_for(target, None)
-}
-
-fn dial_order_for(target: &SshTarget, reconnect_deadline: Option<Instant>) -> Vec<SshTarget> {
-    dial_order_with_reachability(target, reconnect_deadline)
-        .into_iter()
-        .map(|(dial, _)| dial)
-        .collect()
-}
-
-fn dial_order_with_reachability(
-    target: &SshTarget,
-    reconnect_deadline: Option<Instant>,
-) -> Vec<(SshTarget, Option<bool>)> {
-    let (candidates, primary_config) = candidates_with_primary_config(target, reconnect_deadline);
+    let (candidates, primary_config) = candidates_with_primary_config(target);
     if candidates.len() == 1 {
-        return candidates.into_iter().map(|dial| (dial, None)).collect();
+        return candidates;
     }
     let probes: Vec<_> = candidates
         .iter()
@@ -137,8 +118,8 @@ fn dial_order_with_reachability(
             let (send, receive) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
                 let reachable = match cached_dump {
-                    Some(dump) => ssh_server_reachable_from_dump(&dump, reconnect_deadline),
-                    None => ssh_server_reachable_until(&candidate, reconnect_deadline),
+                    Some(dump) => ssh_server_reachable_from_dump(&dump, None),
+                    None => ssh_server_reachable(&candidate),
                 };
                 let _ = send.send(reachable);
             });
@@ -147,20 +128,12 @@ fn dial_order_with_reachability(
         .collect();
     let answers: Vec<Option<bool>> = probes
         .into_iter()
-        .map(|probe| match reconnect_deadline {
-            Some(deadline) => probe
-                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-                .ok()
-                .flatten(),
-            None => probe.recv().ok().flatten(),
-        })
+        .map(|probe| probe.recv().ok().flatten())
         .collect();
-    rank_dials_with_reachability_for(
-        Some(&target.target),
-        candidates,
-        answers,
-        reconnect_deadline.is_some(),
-    )
+    rank_dials_with_reachability_for(Some(&target.target), candidates, answers, false)
+        .into_iter()
+        .map(|(dial, _)| dial)
+        .collect()
 }
 
 #[cfg(test)]
@@ -1065,6 +1038,21 @@ fn stderr_tail(text: &str) -> String {
     lines[lines.len().saturating_sub(5)..].join("\n")
 }
 
+/// The log line for a tunnel whose ssh ended by itself. `tail` is already
+/// filtered by `stderr_tail`, so nothing secret reaches the log.
+fn exit_log_line(code: Option<i32>, tail: &str) -> String {
+    let code = code.map_or_else(
+        || "killed by a signal".into(),
+        |code| format!("code {code}"),
+    );
+    let said = if tail.is_empty() {
+        "it printed nothing".to_string()
+    } else {
+        tail.lines().collect::<Vec<_>>().join(" | ")
+    };
+    format!("ssh tunnel: ssh exited on its own ({code}): {said}")
+}
+
 /// Appends ssh's stderr, keeping only its newest 8 KB so the last words survive.
 fn append_stderr_tail(errors: &mut String, chunk: &[u8]) {
     errors.push_str(&String::from_utf8_lossy(chunk));
@@ -1075,6 +1063,17 @@ fn append_stderr_tail(errors: &mut String, chunk: &[u8]) {
         }
         errors.drain(..cut);
     }
+}
+
+/// How many of the remaining dials (the next one first) share the time that is
+/// left. An address known to answer shares only with others that do.
+fn dials_sharing_budget(answers: &[Option<bool>]) -> u32 {
+    let known = answers.first() == Some(&Some(true));
+    answers
+        .iter()
+        .filter(|answer| !known || **answer == Some(true))
+        .count()
+        .max(1) as u32
 }
 
 /// ssh's complaint about the forwarded port: the tunnel works, but nothing
@@ -1186,7 +1185,14 @@ fn ssh_config_dump_until(target: &SshTarget, deadline: Option<Instant>) -> Optio
     let output = receive
         .recv_timeout(remaining(deadline, Duration::from_secs(2)))
         .ok()?;
-    Some(String::from_utf8_lossy(&output).into_owned())
+    let dump = String::from_utf8_lossy(&output).into_owned();
+    config_cache::remember(target, &dump);
+    Some(dump)
+}
+
+/// The host name or address ssh last resolved this one to, without asking again.
+pub(crate) fn last_resolved_host(target: &SshTarget) -> Option<String> {
+    parse_ssh_config_dump(&config_cache::last(target)?).map(|(host, _)| host)
 }
 
 /// Whether `host:port` accepts a TCP connection within `timeout` per address.
@@ -1420,15 +1426,13 @@ impl Tunnel {
                     Ok(Some(status)) => {
                         wait_for_stderr(&stderr_done);
                         if !settled.swap(true, Ordering::SeqCst) {
-                            log::warn!(
-                                "ssh tunnel: ssh exited on its own (code {:?})",
-                                status.code()
-                            );
-                            let text = stderr.lock().unwrap_or_else(PoisonError::into_inner);
+                            let tail =
+                                stderr_tail(&stderr.lock().unwrap_or_else(PoisonError::into_inner));
+                            log::warn!("{}", exit_log_line(status.code(), &tail));
                             sink(TunnelExit {
                                 environment_id,
                                 exit_code: status.code(),
-                                stderr: stderr_tail(&text),
+                                stderr: tail,
                             });
                         }
                         return;
@@ -1468,11 +1472,11 @@ impl Tunnel {
 
     fn reconnect(target: &SshTarget, deadline: Instant) -> Result<Self, String> {
         let probe_deadline = deadline.min(Instant::now() + RECONNECT_PROBE_BUDGET);
-        let dials = dial_order_with_reachability(target, Some(probe_deadline));
-        let total = dials.len();
+        let dials = reconnect_order::order(target, probe_deadline);
+        let answers: Vec<Option<bool>> = dials.iter().map(|(_, known)| *known).collect();
         let mut index = 0usize;
         Self::start_dials_with_reachability(target, None, dials, Some(deadline), |dial, known| {
-            let left = total.saturating_sub(index).max(1) as u32;
+            let left = dials_sharing_budget(&answers[index..]);
             index += 1;
             let now = Instant::now();
             let remaining_budget = deadline.saturating_duration_since(now);
@@ -1495,6 +1499,7 @@ impl Tunnel {
                 Some(slice_deadline),
                 known,
             )
+            .inspect_err(|_| config_cache::forget([dial, target]))
         })
     }
 
@@ -2029,6 +2034,81 @@ impl Tunnels {
             .unwrap_or_else(PoisonError::into_inner)
             .clear_failure();
     }
+    /// The network changed: no machine waits out a failure from the last one.
+    pub(crate) fn forget_failures(&self) {
+        let slots: Vec<_> = self.slots().values().cloned().collect();
+        for slot in slots {
+            // A busy slot is dialing right now, on the new network.
+            if let Ok(mut current) = slot.try_lock() {
+                current.clear_failure();
+            }
+        }
+    }
+    /// Whether the machine has a running tunnel or one being started.
+    pub(crate) fn is_up(&self, id: &str) -> bool {
+        let Some(slot) = self.slots().get(id).cloned() else {
+            return false;
+        };
+        let current = match slot.try_lock() {
+            Ok(guard) => guard,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => return true,
+        };
+        current.connecting || current.tunnel.as_ref().is_some_and(Tunnel::alive)
+    }
+    /// Probes every running tunnel at once. One that carries no traffic any more is
+    /// closed and reported like an ssh that ended by itself, so its machine
+    /// reconnects now instead of when a request or ssh's own keepalive times out.
+    pub(crate) fn close_silent(&self) {
+        self.close_silent_with(tunnel_probe::probe);
+    }
+
+    fn close_silent_with(&self, probe: impl Fn(u16, bool) -> tunnel_probe::Probe + Sync) {
+        let live: Vec<(String, String, TunnelLease)> = {
+            let slots: Vec<_> = self
+                .slots()
+                .iter()
+                .map(|(id, slot)| (id.clone(), slot.clone()))
+                .collect();
+            slots
+                .into_iter()
+                .filter_map(|(id, slot)| {
+                    let current = slot.try_lock().ok()?;
+                    let tunnel = current.tunnel.as_ref().filter(|tunnel| tunnel.alive())?;
+                    let lease = TunnelLease {
+                        endpoint: format!("http://127.0.0.1:{}", tunnel.port),
+                        slot: slot.clone(),
+                        generation: current.generation,
+                    };
+                    let environment_id = current.environment_id.clone();
+                    drop(current);
+                    Some((id, environment_id, lease))
+                })
+                .collect()
+        };
+        std::thread::scope(|scope| {
+            for (id, environment_id, lease) in live {
+                let probe = &probe;
+                scope.spawn(move || {
+                    if !self.invalidate_unless_healthy_with(&id, &lease, probe) {
+                        return;
+                    }
+                    let sink = self
+                        .exit_sink
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .clone();
+                    if let Some(sink) = sink {
+                        sink(TunnelExit {
+                            environment_id,
+                            exit_code: None,
+                            stderr: String::new(),
+                        });
+                    }
+                });
+            }
+        });
+    }
     /// Closes the leased tunnel after a request failed, unless the tunnel still
     /// carries traffic: its ssh must have exited, or a probe through the
     /// forwarded port must fail. Returns whether it was closed. Blocks for the
@@ -2162,6 +2242,10 @@ impl Tunnels {
                     .position(|dial| dial.target == dialed.target)
                     .unwrap_or(better.len());
                 better.truncate(rank);
+                // Another name of the address in use is no better way in.
+                if let Some(host) = last_resolved_host(&dialed) {
+                    better.retain(|dial| last_resolved_host(dial).as_ref() != Some(&host));
+                }
                 (!better.is_empty()).then_some(LaterRoute {
                     id,
                     saved,
@@ -2253,6 +2337,16 @@ pub fn device_name() -> String {
 
 #[path = "remote_ssh/tunnel_probe.rs"]
 mod tunnel_probe;
+pub(crate) use tunnel_probe::WakeClock;
+
+#[path = "remote_ssh/race.rs"]
+pub(crate) mod race;
+
+#[path = "remote_ssh/config_cache.rs"]
+mod config_cache;
+
+#[path = "remote_ssh/reconnect_order.rs"]
+mod reconnect_order;
 
 #[path = "remote_ssh/listener_owner.rs"]
 mod listener_owner;

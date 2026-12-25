@@ -1,6 +1,8 @@
 import { redactDiagnosticText } from "@bycoda/account-contracts";
 import { useState } from "react";
+import { useMinuteNow } from "../../../../shared/hooks/useMinuteNow";
 import { formatDate, t } from "../../../../shared/i18n";
+import { wallClockNow } from "../../../../shared/lib/time/wallClock";
 import { Button } from "../../../../shared/ui/Button";
 import { useConfirm } from "../../../../shared/ui/ConfirmDialog";
 import { CollectionFooter } from "../../../../shared/ui/ContinuousList";
@@ -17,26 +19,38 @@ import { socialQueryScope } from "../../model/socialQuery";
 import { DisabledReason, gateProps, type ActionGate } from "../common/DisabledReason";
 import { EmptyHint } from "../common/EmptyHint";
 import type { SocialContentTarget, SocialScreenProps } from "../shell/screens";
+import { AccountFilter } from "./AccountFilter";
 import {
   calendarEntries,
   dayKey,
+  entriesForAccount,
+  fixedTime,
   monthCells,
+  plannedEntries,
+  sameTimeOnDay,
   shiftMonth,
   shiftWeek,
+  startOfDay,
   visibleRange,
   weekDays,
+  type CalendarEntry,
   type CalendarView,
 } from "./calendarModel";
+import { ChangeTimeDialog } from "./ChangeTimeDialog";
 import { ContentCalendar } from "./ContentCalendar";
-import { draftFromCampaign, emptyDraft } from "./contentDraft";
+import { draftFromCampaign, emptyDraft, type ContentDraft } from "./contentDraft";
+import { duplicateDraft } from "./contentDuplicate";
 import { ContentEditor, type EditorOutcome } from "./ContentEditor";
 import { postHasLockingJob } from "./contentGate";
 import { ContentList, type ContentListStatus } from "./ContentList";
 import { ContentProgramReview } from "./ContentProgramReview";
+import { OfflineRiskNotice } from "./OfflineRiskNotice";
 import { PostInspector } from "./PostInspector";
+import { campaignMove, entryMove, fixedTimeReason, type MoveSubject } from "./postMoves";
 import { PublishedPostsView } from "./PublishedPostsView";
 import { useContentData } from "./useContentData";
 import { useContentDraft } from "./useContentDraft";
+import { moveTimeLabel, usePostMoves } from "./usePostMoves";
 import "./content.css";
 
 const OUTCOME_TEXT: Record<EditorOutcome, () => string> = {
@@ -53,6 +67,17 @@ type ContentView = {
   statusFilter: ContentListStatus;
 };
 
+/** An open "Change time" dialog. `at` is absent when the owner has to choose another time. */
+type TimeRequest = {
+  scope: string;
+  name: string;
+  subject: MoveSubject;
+  at?: number;
+  reason?: string;
+  /** The calendar chip that moves; absent for the inspected post. */
+  chipId?: string;
+};
+
 function parseContentTarget(target: unknown): SocialContentTarget | undefined {
   if (!target || typeof target !== "object") return undefined;
   const candidate = target as Record<string, unknown>;
@@ -66,7 +91,8 @@ function parseContentTarget(target: unknown): SocialContentTarget | undefined {
       ? candidate.view
       : undefined;
   if (!campaignId && !openNew && !view) return undefined;
-  return { campaignId, openNew, view };
+  const at = typeof candidate.at === "number" ? candidate.at : undefined;
+  return { campaignId, at, openNew, view };
 }
 
 function mergeJobs(primary: SocialJob[], secondary: SocialJob[]): SocialJob[] {
@@ -92,8 +118,14 @@ export function ContentScreen({
   const reviewScope = JSON.stringify([...socialQueryScope(client), projectId ?? ""]);
   const [programReview, setProgramReview] = useState<{ scope: string; id: string }>();
   const reviewId = programReview?.scope === reviewScope ? programReview.id : undefined;
-  const [inspected, setInspected] = useState<{ scope: string; id: string }>();
+  // The campaign is kept as opened, so a move out of the loaded days does not blank the inspector.
+  const [inspected, setInspected] = useState<{
+    scope: string;
+    id: string;
+    campaign?: SocialCampaign;
+  }>();
   const inspectedId = inspected?.scope === reviewScope ? inspected.id : undefined;
+  const [timeRequest, setTimeRequest] = useState<TimeRequest>();
   const [pickedProject, setPickedProject] = useState<{ scope: string; id: string }>();
   const [seenTarget, setSeenTarget] = useState<unknown>();
   const editor = useSocialMediaEditor(client);
@@ -125,6 +157,8 @@ export function ContentScreen({
     setSeenTarget(target);
     if (parsedTarget?.view) {
       updateView({ view: parsedTarget.view });
+    } else if (parsedTarget?.at !== undefined) {
+      updateView({ view: "week", anchor: parsedTarget.at });
     }
     if (parsedTarget?.campaignId) {
       setInspected({ scope: reviewScope, id: parsedTarget.campaignId });
@@ -143,13 +177,18 @@ export function ContentScreen({
   }
 
   const isCalendarView = view === "week" || view === "month";
+  const now = useMinuteNow();
+  const today = startOfDay(now);
   // The calendar asks the Host for the posts scheduled in the days it shows, not for the newest pages.
   const data = useContentData(
     client,
     projectId,
     active,
     isCalendarView ? visibleRange(view, anchor) : undefined,
+    // Whole days that hold the next 7 x 24 hours, so the query changes once a day.
+    isCalendarView ? { from: today, to: startOfDay(today + 8.5 * 86_400_000) } : undefined,
   );
+  const moves = usePostMoves(client, reviewScope, data.refetch);
   const snapshot = data.snapshot;
   const accounts = snapshot?.accounts ?? [];
   const accountFilter = accounts.some((account) => account.id === selectedAccount)
@@ -157,10 +196,31 @@ export function ContentScreen({
     : "";
   const allCampaigns = [...(snapshot?.campaigns ?? []), ...data.scheduledCampaigns];
   const allJobs = mergeJobs(snapshot?.jobs ?? [], data.scheduledJobs);
-  const entries = calendarEntries(data.scheduledJobs, accounts, allCampaigns);
+  const isLocked = (campaignId: string) =>
+    postHasLockingJob(
+      campaignId,
+      allJobs,
+      snapshot?.campaignStates?.[campaignId],
+      snapshot?.campaignLocks?.[campaignId],
+    );
+  const entries = entriesForAccount(
+    [
+      ...calendarEntries(data.scheduledJobs, accounts, allCampaigns, now),
+      ...plannedEntries(data.plannedDrafts, data.plannedOccurrences, allJobs, accounts),
+    ],
+    accountFilter,
+  )
+    .map((entry): CalendarEntry => {
+      // Moving a draft saves the post again, which the Host refuses once one account has a job.
+      if (entry.kind === "draft" && isLocked(entry.campaignId)) return { ...entry, fixed: "sent" };
+      const at = moves.times[entry.id];
+      return at === undefined ? entry : { ...entry, at, pending: true };
+    })
+    .sort((a, b) => a.at - b.at);
   const findCampaign = (campaignId: string) =>
     snapshot?.campaigns.find((item) => item.id === campaignId) ??
-    data.scheduledCampaigns.find((item) => item.id === campaignId);
+    data.scheduledCampaigns.find((item) => item.id === campaignId) ??
+    data.plannedDrafts.find((item) => item.id === campaignId);
   const projectNameMap = projects?.length
     ? new Map(projects.map((project) => [project.id, project.name]))
     : undefined;
@@ -171,13 +231,7 @@ export function ContentScreen({
       ? { disabled: true, disabledReason: t("Loading accounts…") }
       : { disabled: false };
   const lockedReason =
-    draft.campaignId &&
-    postHasLockingJob(
-      draft.campaignId,
-      allJobs,
-      snapshot?.campaignStates?.[draft.campaignId],
-      snapshot?.campaignLocks?.[draft.campaignId],
-    )
+    draft.campaignId && isLocked(draft.campaignId)
       ? t("This post was already scheduled or sent, so it can't be edited here.")
       : undefined;
 
@@ -196,6 +250,7 @@ export function ContentScreen({
       scheduledAt = localDateTimeInput(start);
     }
     setNotice(undefined);
+    moves.dismiss();
     if (!dirty) {
       workspace.loadDraft(
         day === undefined ? emptyDraft() : { ...emptyDraft(), when: "later", scheduledAt },
@@ -203,50 +258,92 @@ export function ContentScreen({
     }
     setOpen(true);
   };
-  const openCampaign = (campaign: SocialCampaign) => {
+  const openDraft = (next: ContentDraft) => {
     if (dirty) {
       setNotice({
         tone: "warning",
         text: t("Finish the post you are writing first, or discard it."),
       });
-      return;
+      return false;
     }
     setNotice(undefined);
-    workspace.loadDraft(draftFromCampaign(campaign, accounts));
+    moves.dismiss();
+    workspace.loadDraft(next);
     setOpen(true);
+    return true;
   };
-  const moveToDay = (campaignId: string, day: number) => {
-    if (dirty) {
+  const openCampaign = (campaign: SocialCampaign) => {
+    openDraft(draftFromCampaign(campaign, accounts));
+  };
+  const duplicate = (campaign: SocialCampaign) => {
+    const original = campaign.projectIds[0];
+    if (openDraft(duplicateDraft(campaign, accounts)) && original)
+      setPickedProject({ scope: reviewScope, id: original });
+  };
+  const duplicateById = (campaignId: string) => {
+    const campaign = findCampaign(campaignId);
+    if (campaign) duplicate(campaign);
+  };
+  /** Whether the move may start; says why when it may not. */
+  const canMove = (subject: MoveSubject | undefined): subject is MoveSubject => {
+    if (!subject) {
+      setNotice({
+        tone: "warning",
+        text: t("This post is not in the loaded posts for this view."),
+      });
+      return false;
+    }
+    // Another unsaved post does not matter, but saving this one later would undo the move.
+    if (subject.kind !== "occurrence" && dirty && draft.campaignId === subject.campaign.id) {
       setNotice({
         tone: "warning",
         text: t("Finish the post you are writing first, or discard it."),
       });
+      return false;
+    }
+    setNotice(undefined);
+    return true;
+  };
+  const chipMove = (entry: CalendarEntry) =>
+    entryMove(
+      entry,
+      entry.kind === "occurrence" ? undefined : findCampaign(entry.campaignId),
+      allJobs,
+    );
+  const changeEntryTime = (entry: CalendarEntry) => {
+    const subject = chipMove(entry);
+    if (!canMove(subject)) return;
+    setTimeRequest({
+      scope: reviewScope,
+      name: entry.text,
+      subject,
+      at: entry.at,
+      chipId: entry.id,
+    });
+  };
+  const moveToDay = (entry: CalendarEntry, day: number) => {
+    const subject = chipMove(entry);
+    if (!canMove(subject)) return;
+    const at = sameTimeOnDay(entry.at, day);
+    if (at > wallClockNow()) {
+      moves.move(subject, at, { chipId: entry.id });
       return;
     }
-    const campaign = findCampaign(campaignId);
-    if (!campaign) return;
-    const baseDraft = draftFromCampaign(campaign, accounts);
-    const originalAt =
-      campaign.variants[0]?.scheduledAt ??
-      allJobs.find((job) => job.kind === "publish" && job.campaignId === campaignId)?.scheduledAt;
-    const source = originalAt ? new Date(originalAt) : undefined;
-    const hours = source && Number.isFinite(source.getTime()) ? source.getHours() : 9;
-    const minutes = source && Number.isFinite(source.getTime()) ? source.getMinutes() : 0;
-    const targetDate = new Date(day);
-    targetDate.setHours(hours, minutes, 0, 0);
-    const now = Date.now();
-    const nextMinute = (Math.floor(now / 60_000) + 1) * 60_000;
-    const shifted = Math.max(targetDate.getTime(), nextMinute);
-    setNotice(undefined);
-    workspace.loadDraft({
-      ...baseDraft,
-      when: "later",
-      scheduledAt: localDateTimeInput(shifted),
+    setTimeRequest({
+      scope: reviewScope,
+      name: entry.text,
+      subject,
+      reason: t("{p0} has already passed. Choose another time.", { p0: moveTimeLabel(at) }),
+      chipId: entry.id,
     });
-    setOpen(true);
   };
   const openInspector = (campaignId: string) => {
-    setInspected({ scope: reviewScope, id: campaignId });
+    moves.dismiss();
+    setInspected({ scope: reviewScope, id: campaignId, campaign: findCampaign(campaignId) });
+  };
+  const openEntry = (entry: CalendarEntry) => {
+    if (entry.kind === "occurrence") setProgramReview({ scope: reviewScope, id: entry.programId });
+    else openInspector(entry.campaignId);
   };
   const closeInspector = () => {
     setInspected(undefined);
@@ -268,17 +365,18 @@ export function ContentScreen({
     if (!dirty) workspace.loadDraft(emptyDraft());
   };
   // The Host saved the post before a later publish step could fail: later saves revise it, not copy it.
-  const saved = (identity: { campaignId: string; revision: number }) =>
+  const saved = (identity: { campaignId: string; revision: number; projectIds: string[] }) =>
     setDraft((current) => ({
       ...current,
       campaignId: identity.campaignId,
       revision: identity.revision,
+      projectIds: identity.projectIds,
     }));
   const done = (outcome: EditorOutcome) => {
     workspace.reset();
     if (outcome === "program") updateView({ view: "list" });
     setNotice({ tone: "success", text: OUTCOME_TEXT[outcome]() });
-    data.refetch();
+    void data.refetch();
   };
 
   const hasNoPosts = !!snapshot && snapshot.campaigns.length === 0;
@@ -319,20 +417,43 @@ export function ContentScreen({
       title: t("Could not load scheduled posts."),
       retry: data.retryScheduled,
     },
+    {
+      cause: isCalendarView ? data.plannedError : undefined,
+      title: t("Could not load drafts and program posts."),
+      retry: data.retryPlanned,
+    },
   ];
 
-  const inspectedCampaign = inspectedId ? findCampaign(inspectedId) : undefined;
+  const loadedCampaign = inspectedId ? findCampaign(inspectedId) : undefined;
+  const inspectedCampaign = loadedCampaign ?? (inspectedId ? inspected?.campaign : undefined);
+  const findingPost =
+    !!inspectedId && !inspectedCampaign && (data.scheduledLoading || data.plannedLoading);
+  // Only a loaded post moves: the kept copy may have an old revision.
+  const inspectedFixed =
+    loadedCampaign && fixedTime(allJobs.filter((job) => job.campaignId === loadedCampaign.id));
+  const inspectedMove =
+    loadedCampaign && !inspectedFixed
+      ? campaignMove(loadedCampaign, allJobs, isLocked(loadedCampaign.id))
+      : undefined;
+  const changeInspectedTime = () => {
+    if (!canMove(inspectedMove) || inspectedMove.kind === "occurrence") return;
+    setTimeRequest({
+      scope: reviewScope,
+      name: inspectedMove.campaign.name,
+      subject: inspectedMove,
+      at: Math.min(...inspectedMove.targets.map((target) => target.at)),
+    });
+  };
   const showingInspector = Boolean(inspectedId) && !data.error && !loading;
+  const showingCalendar = isCalendarView && !showingInspector && !!snapshot && !isEmpty;
   const validPickedProject =
     pickedProject?.scope === reviewScope &&
     projects?.some((project) => project.id === pickedProject.id)
       ? pickedProject.id
       : undefined;
+  // A resumed draft keeps its own projects: its campaign may no longer be among the loaded posts.
   const editorProjectId =
-    projectId ??
-    (draft.campaignId ? findCampaign(draft.campaignId)?.projectIds[0] : undefined) ??
-    validPickedProject ??
-    projects?.[0]?.id;
+    projectId ?? draft.projectIds?.[0] ?? validPickedProject ?? projects?.[0]?.id;
 
   return (
     <section className="content-screen">
@@ -361,13 +482,13 @@ export function ContentScreen({
                 label={t("Previous")}
                 onClick={() => shift(-1)}
               >
-                <ChevronLeft className="icon-sm" aria-hidden />
+                <ChevronLeft className="icon-sm rtl:-scale-x-100" aria-hidden />
               </Button>
               <Button variant="ghost" size="sm" onClick={() => updateView({ anchor: Date.now() })}>
                 {t("Today")}
               </Button>
               <Button variant="ghost" size="sm" iconOnly label={t("Next")} onClick={() => shift(1)}>
-                <ChevronRight className="icon-sm" aria-hidden />
+                <ChevronRight className="icon-sm rtl:-scale-x-100" aria-hidden />
               </Button>
               <Text
                 size="secondary"
@@ -378,6 +499,13 @@ export function ContentScreen({
                 {rangeLabel}
               </Text>
             </div>
+          ) : null}
+          {showingCalendar && accounts.length > 1 ? (
+            <AccountFilter
+              accounts={accounts}
+              value={accountFilter}
+              onChange={(accountFilter) => updateView({ accountFilter })}
+            />
           ) : null}
           <span className="content-toolbar-primary">
             {youtubeAccount && view !== "published" ? (
@@ -409,6 +537,31 @@ export function ContentScreen({
         <InlineMessage tone={notice.tone === "success" ? "success" : "warning"}>
           {notice.text}
         </InlineMessage>
+      ) : null}
+      {moves.notice?.tone === "success" ? (
+        <InlineMessage
+          tone="success"
+          action={moves.notice.undo && { label: t("Undo"), onClick: moves.notice.undo }}
+        >
+          {moves.notice.text}
+        </InlineMessage>
+      ) : moves.notice ? (
+        <InlineError details={moves.notice.details}>{moves.notice.text}</InlineError>
+      ) : null}
+      {showingCalendar && data.plannedUnsupported ? (
+        <InlineMessage tone="neutral" live="off">
+          {t(
+            "Drafts and program posts are not shown. The app and this computer's Host need to be updated together.",
+          )}
+        </InlineMessage>
+      ) : null}
+      {showingCalendar && data.upcomingJobs ? (
+        <OfflineRiskNotice
+          jobs={data.upcomingJobs}
+          accounts={accounts}
+          executorId={snapshot.executorId}
+          onOpenAccounts={() => onNavigate("accounts")}
+        />
       ) : null}
       {!open
         ? workspace.operationError?.map(({ title, details }, index) => (
@@ -444,11 +597,11 @@ export function ContentScreen({
       {data.error ? (
         <InlineError
           details={redactDiagnosticText(data.error.message)}
-          retry={{ onRetry: data.retrySnapshot ?? data.refetch, label: t("Try again") }}
+          retry={{ onRetry: data.retrySnapshot, label: t("Try again") }}
         >
           {t("Could not load posts.")}
         </InlineError>
-      ) : loading ? (
+      ) : loading || findingPost ? (
         <Skeleton
           delay={false}
           label={t("Loading posts…")}
@@ -478,7 +631,10 @@ export function ContentScreen({
             canEditProject={Boolean(projectId ?? inspectedCampaign.projectIds[0])}
             onBack={closeInspector}
             onEdit={openCampaign}
-            onChanged={data.refetch}
+            onDuplicate={duplicate}
+            onChangeTime={inspectedMove && changeInspectedTime}
+            fixedTimeReason={inspectedFixed && fixedTimeReason(inspectedFixed)}
+            onChanged={() => void data.refetch()}
           />
         ) : (
           <div className="content-inspector">
@@ -486,7 +642,7 @@ export function ContentScreen({
               <Button
                 variant="ghost"
                 size="sm"
-                startIcon={<ArrowLeft className="icon-sm" aria-hidden />}
+                startIcon={<ArrowLeft className="icon-sm rtl:-scale-x-100" aria-hidden />}
                 onClick={closeInspector}
               >
                 {t("Back")}
@@ -542,6 +698,7 @@ export function ContentScreen({
                 if (campaign) openCampaign(campaign);
               }}
               onInspect={openInspector}
+              onDuplicate={canCreatePost ? duplicateById : undefined}
             />
           ) : data.scheduledLoading ? (
             <Skeleton delay={false} label={t("Loading…")} placeholder={calendarPlaceholder} />
@@ -551,7 +708,9 @@ export function ContentScreen({
               anchor={anchor}
               entries={entries}
               onPickDay={(day) => openNew(day)}
-              onOpen={openInspector}
+              onOpen={openEntry}
+              onChangeTime={changeEntryTime}
+              onDuplicate={canCreatePost ? duplicateById : undefined}
               onMoveToDay={moveToDay}
             />
           )}
@@ -601,6 +760,23 @@ export function ContentScreen({
           onNavigate={onNavigate}
         />
       ) : null}
+      {timeRequest?.scope === reviewScope && active ? (
+        <ChangeTimeDialog
+          name={timeRequest.name}
+          at={timeRequest.at}
+          reason={timeRequest.reason}
+          onSubmit={(at) =>
+            moves.move(timeRequest.subject, at, {
+              chipId: timeRequest.chipId,
+              // Loads the inspected post's new days, so it stays current and Back shows it there.
+              onMoved: timeRequest.chipId
+                ? undefined
+                : (movedAt) => updateView({ anchor: movedAt }),
+            })
+          }
+          onClose={() => setTimeRequest(undefined)}
+        />
+      ) : null}
       {reviewId && active ? (
         <ContentProgramReview
           key={`${reviewScope}:${reviewId}`}
@@ -608,7 +784,7 @@ export function ContentScreen({
           client={client}
           accounts={accounts}
           available={shellState.hostOnline && !shellState.unreachable}
-          onChange={data.refetch}
+          onChange={() => void data.refetch()}
           onClose={() =>
             setProgramReview((current) =>
               current?.scope === reviewScope && current.id === reviewId ? undefined : current,

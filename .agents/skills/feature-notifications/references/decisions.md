@@ -34,3 +34,9 @@ The sheet has no Pending/Recent tabs: pending requests sit in one card at the to
 Owner decision, 2026-11-15: "bunları düzeltelim lütfen hepsini" ("let's fix all of these, please") (translated), about application approvals and secret inputs that lived only in memory and appeared in neither the sheet nor the log.
 
 While live, each owner approval or secret request is a row in the pending card with its title and time left, and counts toward the bell badge. A click opens where it is answered: its conversation when it has a session, otherwise the shared confirmation that is already open. Only the title is ever shown or stored; the message and secret values never are. When it is answered, denied or expires it is logged once with kind `owner` and its outcome (approved, denied, expired). A secret input exposes no outcome event, so its log entry says expired after the deadline and closed before it. The entry is not openable.
+
+## Finished means the delegated work ended too
+
+Owner decision, 2026-12-25: "bunu düzeltelim lütfen" ("let's fix this, please") (translated), about finished notifications that arrived while the conversation's subagent sessions still ran.
+
+A turn that ends while its delegated children run is not finished, on the desktop and in phone pushes. One finished notification follows when the last child is done; stopping the conversation meanwhile sends none. The owner also asked for the project or conversation name in phone pushes. The published privacy policy says pushes carry no conversation content, so names stay out until the policy changes in every copy.

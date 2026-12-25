@@ -8,7 +8,11 @@ import { saveAppearancePreferences } from "./appearancePreferences";
 import { saveGlassBlur } from "./glassBlur";
 import { saveGlassOpacity } from "./glassOpacity";
 import { saveInteractionTint } from "./interactionTint";
-import { saveLiveBackground, saveLiveBackgroundIntensity } from "./liveBackground";
+import {
+  saveLiveBackground,
+  saveLiveBackgroundColor,
+  saveLiveBackgroundIntensity,
+} from "./liveBackground";
 import { saveScrollbarStyle } from "./scrollbarStyle";
 import { saveWorkingIndicator } from "./workingIndicator";
 import { saveWorkspaceBackground } from "./workspaceBackground";
@@ -205,6 +209,7 @@ export async function applyAppearanceControl(value: unknown, valid: () => boolea
   if (record(value.live) && next.live) {
     if ("scene" in value.live) saveLiveBackground(next.live.scene);
     if ("intensity" in value.live) saveLiveBackgroundIntensity(next.live.intensity);
+    if ("color" in value.live) saveLiveBackgroundColor(next.live.color);
   }
   if (record(value.image) && next.image) applyImage(next.image, value.image);
   if (record(value.motion) && next.motion) {

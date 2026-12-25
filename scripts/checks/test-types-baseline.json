@@ -42,7 +42,6 @@
     "host/conversation/conversation-tools.test.ts": 3,
     "host/conversation/conversation-visual-tools.test.ts": 1,
     "host/conversation/conversation-workspace-tools.test.ts": 1,
-    "host/conversation/inline-visual-preview.test.ts": 2,
     "host/crews/crew-authority.test.ts": 1,
     "host/crews/crews.test.ts": 5,
     "host/decision-models/local-install.test.ts": 1,

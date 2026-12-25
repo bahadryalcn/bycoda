@@ -577,7 +577,7 @@ for (const { theme, width } of themeByWidth([1280, 800]))
       const configure = page.getByRole("button", { name: "Configure", exact: true });
       const actionBounds = await configure.boundingBox();
       expect(actionBounds?.x).toBeGreaterThanOrEqual(0);
-      await expect(page.getByRole("region", { name: "Addresses", exact: true })).toBeVisible();
+      await page.locator("[data-machine-routes] summary").click();
       await mkdir("temp/verification/2026-11-13-ui-coherence/workbench", { recursive: true });
       await page.screenshot({
         path: `temp/verification/2026-11-13-ui-coherence/workbench/${process.env.BYCODA_UI_BEFORE ? "before" : "after"}-${width}-${theme}-${zoom}.png`,

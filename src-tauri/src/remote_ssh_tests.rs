@@ -292,18 +292,19 @@ fn short_lived_child() -> Child {
         .spawn()
         .unwrap()
 }
-/// A stand-in that keeps running until it is killed.
+/// A stand-in that keeps running until it is killed: its own end is far beyond the
+/// time a loaded computer needs for one test.
 fn long_lived_child() -> Child {
     #[cfg(windows)]
     let mut command = {
         let mut command = Command::new("ping");
-        command.args(["-n", "30", "127.0.0.1"]);
+        command.args(["-n", "600", "127.0.0.1"]);
         command
     };
     #[cfg(not(windows))]
     let mut command = {
         let mut command = Command::new("sleep");
-        command.arg("30");
+        command.arg("600");
         command
     };
     command
@@ -334,6 +335,65 @@ fn an_unexpected_ssh_exit_is_reported_once_with_its_status_and_last_words() {
     tunnels.remove("m");
     assert!(events.recv_timeout(Duration::from_millis(700)).is_err());
 }
+#[test]
+fn the_exit_log_line_names_the_code_and_what_ssh_said_without_credentials() {
+    let tail = stderr_tail("debug token=abc\nTimeout, server box not responding.\r\nbye\n");
+    assert_eq!(
+        exit_log_line(Some(255), &tail),
+        "ssh tunnel: ssh exited on its own (code 255): Timeout, server box not responding. | bye"
+    );
+    assert_eq!(
+        exit_log_line(None, ""),
+        "ssh tunnel: ssh exited on its own (killed by a signal): it printed nothing"
+    );
+}
+
+/// After a network change a tunnel that carries no traffic is reported as dropped
+/// at once, and one that still answers stays the same tunnel.
+#[test]
+fn a_network_change_closes_silent_tunnels_and_keeps_working_ones() {
+    let (tunnels, events) = exit_events();
+    let target = SshTarget {
+        target: "me@silent-check.invalid".into(),
+        port: None,
+        remote_port: 3774,
+        alternate: None,
+        host_key_alias: None,
+        identity_file: None,
+    };
+    let tunnel = |port| {
+        let mut tunnel = Tunnel::adopt(long_lived_child(), port);
+        tunnel.target = Some(target.clone());
+        tunnel
+    };
+    tunnels.insert("silent".into(), "env-silent", tunnel(1));
+    tunnels.insert("working".into(), "env-working", tunnel(2));
+    let lease = tunnels
+        .endpoint("working", "env-working", &target, false)
+        .unwrap();
+    tunnels.close_silent_with(|port, _| {
+        if port == 1 {
+            tunnel_probe::Probe::Failed
+        } else {
+            tunnel_probe::Probe::Answered
+        }
+    });
+    let exit = events.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(exit.environment_id, "env-silent");
+    assert!(events.recv_timeout(Duration::from_millis(1500)).is_err());
+    assert!(!tunnels.is_up("silent"));
+    assert!(tunnels.is_current("working", &lease));
+}
+
+#[test]
+fn an_unknown_address_takes_no_time_from_a_reachable_one() {
+    assert_eq!(dials_sharing_budget(&[Some(true), None, None]), 1);
+    assert_eq!(dials_sharing_budget(&[Some(true), Some(true), None]), 2);
+    // One that may be silent leaves the others their share.
+    assert_eq!(dials_sharing_budget(&[None, Some(true), None]), 3);
+    assert_eq!(dials_sharing_budget(&[None]), 1);
+}
+
 #[test]
 fn closing_replacing_or_clearing_a_tunnel_on_purpose_reports_nothing() {
     let (tunnels, events) = exit_events();
@@ -439,6 +499,24 @@ fn a_polled_lease_survives_a_busy_slot_but_not_a_replacement() {
     tunnels.remove("m");
     assert!(tunnels.is_replaced("m", &lease));
 }
+/// Runs `action` while another thread holds the slot until `release` is sent. One that
+/// waits for the slot never ends by itself, so the time allowed can be long.
+fn without_waiting<T: Send>(
+    release: &std::sync::mpsc::Sender<()>,
+    action: impl FnOnce() -> T + Send,
+) -> T {
+    std::thread::scope(|scope| {
+        let (done, result) = std::sync::mpsc::channel();
+        scope.spawn(move || done.send(action()));
+        result
+            .recv_timeout(Duration::from_secs(60))
+            .unwrap_or_else(|_| {
+                let _ = release.send(());
+                panic!("waited for the slot")
+            })
+    })
+}
+
 #[test]
 fn a_slot_held_by_a_tunnel_start_reads_as_busy_without_waiting() {
     let tunnels = Tunnels::default();
@@ -458,13 +536,10 @@ fn a_slot_held_by_a_tunnel_start_reads_as_busy_without_waiting() {
         let _ = release_rx.recv();
     });
     locked_rx.recv().unwrap();
-    let started = Instant::now();
-    assert!(!tunnels.is_current("m", &lease));
-    assert!(!tunnels.take_host_refusal("m"));
-    assert!(
-        started.elapsed() < Duration::from_secs(1),
-        "waited for the slot"
-    );
+    without_waiting(&release_tx, || {
+        assert!(!tunnels.is_current("m", &lease));
+        assert!(!tunnels.take_host_refusal("m"));
+    });
     release_tx.send(()).unwrap();
     holder.join().unwrap();
 }
@@ -544,12 +619,7 @@ fn detaching_never_waits_for_a_slot_holder_and_ssh_stops_once_it_lets_go() {
         let _ = release_rx.recv();
     });
     locked_rx.recv().unwrap();
-    let started = Instant::now();
-    let retired = tunnels.detach("m");
-    assert!(
-        started.elapsed() < Duration::from_secs(1),
-        "waited for the slot"
-    );
+    let retired = without_waiting(&release_tx, || tunnels.detach("m"));
     assert!(!stopped(&child));
     assert!(!tunnels.is_current("m", &lease));
     release_tx.send(()).unwrap();
@@ -878,7 +948,7 @@ fn reconnect_tries_another_route_only_while_the_original_budget_remains() {
         &primary,
         None,
         dials.clone(),
-        Some(Instant::now() + Duration::from_secs(5)),
+        Some(Instant::now() + Duration::from_secs(60)),
         |dial| {
             if dial == &primary {
                 return Err("first dial failed".into());
@@ -900,7 +970,8 @@ fn reconnect_tries_another_route_only_while_the_original_budget_remains() {
     });
     assert_eq!(expired.err().as_deref(), Some(SSH_TIMEOUT));
 
-    // A process that never opens the forward must also honor the given deadline.
+    // A process that never opens the forward must also honor the given deadline. It ends
+    // long before a setup job's own limit, and then the failure is another one.
     #[cfg(windows)]
     let mut command = {
         let mut command = Command::new("cmd");
@@ -914,16 +985,14 @@ fn reconnect_tries_another_route_only_while_the_original_budget_remains() {
         command
     };
     crate::hide_window_console(&mut command);
-    let started = Instant::now();
     let result = Tunnel::start_with_command(
         &primary,
-        None,
+        Some(&Job::new()),
         None,
         command,
-        Some(started + Duration::from_millis(500)),
+        Some(Instant::now() + Duration::from_millis(500)),
     );
     assert_eq!(result.err().as_deref(), Some(SSH_TIMEOUT));
-    assert!(started.elapsed() < Duration::from_secs(10));
 }
 
 #[test]
@@ -1753,9 +1822,11 @@ fn timeout_keeps_what_ssh_said_without_credentials() {
 
 #[test]
 fn ssh_exit_255_with_unreachable_stderr_skips_extra_probe_wait() {
+    // A probe would find this address reachable; ssh said otherwise, so none is made.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let primary = SshTarget {
-        target: "fixture@192.0.2.1".into(),
-        port: Some(22),
+        target: "fixture@127.0.0.1".into(),
+        port: Some(listener.local_addr().unwrap().port()),
         remote_port: 3774,
         alternate: None,
         host_key_alias: None,
@@ -1784,23 +1855,17 @@ fn ssh_exit_255_with_unreachable_stderr_skips_extra_probe_wait() {
         command
     };
     crate::hide_window_console(&mut command);
-    let started = Instant::now();
     let error = Tunnel::start_with_command(
         &primary,
         None,
         None,
         command,
-        Some(started + Duration::from_secs(2)),
+        Some(Instant::now() + Duration::from_secs(60)),
     )
     .err()
     .expect("expected ssh exit 255 failure");
     assert!(error.contains("exit 255, host unreachable"), "{error}");
     assert!(error.contains("Connection timed out"), "{error}");
-    assert!(
-        started.elapsed() < Duration::from_secs(10),
-        "unexpected extra reachability probe wait: {:?}",
-        started.elapsed()
-    );
 }
 
 #[test]

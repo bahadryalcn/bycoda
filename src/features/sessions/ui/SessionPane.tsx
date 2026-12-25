@@ -435,6 +435,8 @@ type Props = SessionPaneProps & {
   sendBlockedReason?: string;
   /** Why the host refuses every new message right now; Send and Queue are disabled. */
   sendRefusedReason?: string;
+  /** That refusal ends by itself, so the composer does not warn about it. */
+  sendWaiting?: boolean;
   allowedModelHarnesses?: readonly HarnessId[];
 };
 
@@ -582,6 +584,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
   interruptedTurn,
   sendBlockedReason,
   sendRefusedReason,
+  sendWaiting,
   sendingLabel,
   draftUnconfirmed = false,
   fileEnvironmentId,
@@ -2041,6 +2044,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       managedWorkspaceCreationReady={managedWorkspaceCreationReady}
       sendBlockedReason={sendBlockedReason}
       sendRefusedReason={sendRefusedReason}
+      sendWaiting={sendWaiting}
       sendingLabel={sendingLabel}
       onResumeStoppedTurn={
         ownerStopped && session.providerSessionId && !session.editingQueuedMessageId
@@ -2858,6 +2862,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
           cwd={workCwd}
           modelSettings={session.modelSettings}
           native={{
+            harness: session.harness,
             block: subagentSheet.block,
             liveSessionId: remote ? undefined : session.id,
             relay: subagentRelay,

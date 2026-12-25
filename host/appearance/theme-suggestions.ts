@@ -183,16 +183,20 @@ export function themeSuggestionPrompt(
     "- background.liveScene is an animated layer behind chat panes: threads = fine flowing lines;",
     "  silk = soft satin folds; dark-veil = quiet veil of light; soft-aurora = aurora light;",
     "  floating-lines = floating ribbons; neural-tree = glowing neural branches; latent-face =",
-    "  silhouette of falling code; code-visage = dark figure before falling code; serene-face =",
-    "  calm softly lit face; thought-weaver = digital loom weaving threads; ascii-mask = mask in an",
-    "  ASCII gradient; dot-grid = rippling dot grid; code-rain = falling characters (Matrix-like);",
+    "  rim-lit head-and-shoulders silhouette; code-visage = dark figure before falling code;",
+    "  serene-face = seated figure in a dot field; thought-weaver = digital loom weaving threads;",
+    "  ascii-mask = AI core of character rings; dot-grid = rippling dot grid;",
+    "  code-rain = falling characters (Matrix-like);",
     "  trace = lit circuit paths; contour = topographic lines; flux = flowing compass needles;",
     "  orbit = lights on elliptical paths; hive = glowing hexagons; helix = rotating double helix.",
     "  starmap = connected stars; spectrum = equalizer bars; ripples = rings on water;",
     "  bloom = unfolding petals; cubes = rising isometric blocks; meteor = shooting stars;",
-    "  tide = layered waves; eclipse = light around a dark moon.",
-    "  Scenes from trace through eclipse keep the center clear and move at the edges during replies.",
+    "  tide = layered waves; eclipse = light around a dark moon; skyline = city silhouette at night;",
+    "  peaks = misty mountain ridges; pines = pine forest with fireflies; flock = gliding birds;",
+    "  crosses = field of turning crosses; halftone = moon of printed dots; facets = folded planes.",
+    "  Scenes from trace through facets keep the center clear and move at the edges during replies.",
     "  Pick the scene that best matches the mood; liveIntensity 20-50 keeps it subtle.",
+    "  liveColor colours the scene: neutral grays, the theme hue or the accent.",
     "- background.newThreadEffect stylises the background image in new threads: dither (retro",
     "  pixel dither), ascii (rendered as ASCII art), halftone (print dots), scanlines (CRT lines),",
     "  gradient-blur (soft blur fade), none (original picture).",
@@ -279,7 +283,7 @@ function motionPresetPrompt(
   return [
     "Return one motion preset as a JSON array containing a single object with a short name.",
     "Include only settings that implement the request. No theme colors, fonts, wallpaper or image prompt.",
-    'Use "background": {"liveScene": scene id, "liveIntensity": integer percent} for built-in animated chat backdrops.',
+    'Use "background": {"liveScene": scene id, "liveIntensity": integer percent, "liveColor": "neutral", "theme" or "accent"} for built-in animated chat backdrops.',
     'Use "interface" for workingStyle, workingStrength, workingColor and workingCustomColor.',
     'Use "motion" for crewTheme, workingMascot, showCrew and crewGrowth. A crew theme requires showCrew true.',
     "For a simple or subtle animation, pick a visible liveScene or an animated workingStyle such as pulse or sweep. Use steady or off only for an explicitly static effect.",
@@ -287,7 +291,7 @@ function motionPresetPrompt(
     ...describeThemeFieldGroups(
       (group, field) =>
         group === "motion" ||
-        (group === "background" && (field === "liveScene" || field === "liveIntensity")) ||
+        (group === "background" && field.startsWith("live")) ||
         (group === "interface" && field.startsWith("working")),
     ),
     `Requested motion: ${JSON.stringify(request)}`,

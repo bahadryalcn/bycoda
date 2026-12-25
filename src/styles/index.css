@@ -58,7 +58,7 @@ html [data-transcript-content],
 html [data-chat-column],
 html [data-session-composer="docked"],
 html [data-session-composer].max-w-4xl {
-  max-width: var(--appearance-chat-width, 45rem);
+  max-width: var(--appearance-chat-width, 52rem);
 }
 html .cm-editor .cm-content,
 html .cm-editor .cm-gutters,
@@ -1194,6 +1194,7 @@ html.theme-light {
 html[data-canvas-background="pure"] {
   --color-background-base: var(--palette-canvasPureDark);
   --ui-chat-canvas: var(--color-background-base);
+  --ui-chat-pane-canvas: var(--ui-chat-canvas);
   /* Opaque floating ground a quiet, theme-tinted step above the pure ground instead of a mid gray
      slab. The mix is in srgb: an oklab mix this close to black rounds to the canvas itself. */
   --ui-surface-floating: color-mix(

@@ -1,5 +1,6 @@
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import { t, useLocale } from "../../../../shared/i18n";
+import { Button } from "../../../../shared/ui/Button";
 import { Switch } from "../../../../shared/ui/Switch";
 import { Group, Row } from "../../../../shared/ui/settings";
 import {
@@ -9,121 +10,117 @@ import {
   subscribePhoneConnect,
   useAccountState,
 } from "../../../account";
+import { RemoteReconnectRow } from "../../../settings/public/ConnectionRecoverySettings";
 import { accountDeviceAccess } from "../../model/accountDeviceAccess";
 import type { RemoteMachine } from "../../model/protocol";
 import { DesktopAccessRow } from "../DesktopAccessRow";
-import { LocalNetworkAccessRow } from "../LocalNetworkAccessRow";
+import { LocalHostModeSwitch } from "../LocalHostModeSwitch";
+import { PhoneAccessRow } from "../PhoneAccessRow";
 import { PublicPhoneAccessRow } from "../PublicPhoneAccessRow";
 import { TunnelAccessRow } from "../TunnelAccessRow";
-import "./network-view.css";
 
-export type NetworkAdvancedSectionProps = {
-  managedDevices?: React.ReactNode;
-  /** Local computer entry (if present), used for local listeners and public phone access rows. */
-  localMachine?: RemoteMachine;
-  /** Whether the parent settings page is active (pauses polling when hidden). */
-  active?: boolean;
-};
-
-/**
- * Direct network settings section housing LAN/Tailscale
- * listeners, account discovery & recovery, paired device management, and public phone access.
- * Preserves Settings search anchor IDs directly on the page without hiding settings behind a
- * disclosure.
- */
-export function NetworkAdvancedSection({
-  localMachine,
-  active = true,
-  managedDevices,
-}: NetworkAdvancedSectionProps) {
-  useLocale();
+function AccountRows({ local }: { local: boolean }) {
   const account = useAccountState();
   const signedIn = isSignedIn(account);
   const accountConnect = useSyncExternalStore(subscribePhoneConnect, isPhoneConnectEnabled);
   const accessSync = useSyncExternalStore(accountDeviceAccess.subscribe, accountDeviceAccess.load);
-  const accountDeviceId = signedIn ? account.deviceId : null;
-
+  const deviceId = signedIn ? account.deviceId : null;
   return (
-    <div className="network-advanced">
-      <div className="network-advanced-body">
-        <div
-          id="setting-connections-phone"
-          data-setting-id="connections-phone"
-          className="network-advanced-anchor"
+    <>
+      <Row
+        label={t("Let my signed-in devices find this computer")}
+        info={t(
+          "Phones and computers signed in to your account can find this computer and ask to connect. You approve each one here. bycoda must be open and signed in, and it saves this computer's private addresses in your account.",
+        )}
+        description={!signedIn ? t("Sign in to your account first") : undefined}
+        descriptionVisible
+      >
+        <Switch
+          checked={accountConnect && signedIn}
+          disabled={!signedIn}
+          onCheckedChange={setPhoneConnectEnabled}
+          aria-label={t("Let my signed-in devices find this computer")}
+        />
+      </Row>
+      {local ? (
+        <Row
+          label={t("Manage this computer from my account")}
+          info={t(
+            "Your account stores device names and permissions. Changes apply when bycoda is open and signed in on this computer.",
+          )}
+          description={!deviceId ? t("Sign in to your account first") : undefined}
+          descriptionVisible
         >
-          <Group
-            title={t("Private to your devices")}
-            description={t(
-              "Reachable only from your own network or Tailscale network. Never from the public internet.",
-            )}
-          >
-            {localMachine ? <DesktopAccessRow machine={localMachine} active={active} /> : null}
-            {localMachine ? (
-              <LocalNetworkAccessRow machine={localMachine} active={active} mode="lan" />
-            ) : null}
-            {localMachine ? (
-              <LocalNetworkAccessRow machine={localMachine} active={active} mode="tailscale" />
-            ) : null}
-            {localMachine ? <TunnelAccessRow machine={localMachine} active={active} /> : null}
-            <Row
-              label={t("Let my signed-in devices find this computer")}
-              info={t(
-                "Phones and computers signed in to your account can find this computer and ask to connect. You approve each one here. bycoda must be open and signed in, and it saves this computer's private addresses in your account.",
-              )}
-              description={!signedIn ? t("Sign in to your account first") : undefined}
-              descriptionVisible
-            >
-              <Switch
-                checked={accountConnect && signedIn}
-                disabled={!signedIn}
-                onCheckedChange={setPhoneConnectEnabled}
-                aria-label={t("Let my signed-in devices find this computer")}
-              />
-            </Row>
-            {localMachine ? (
-              <Row
-                label={t("Manage this computer from my account")}
-                info={t(
-                  "Your account stores device names and permissions. Changes apply when bycoda is open and signed in on this computer.",
-                )}
-                description={!accountDeviceId ? t("Sign in to your account first") : undefined}
-                descriptionVisible
-              >
-                <Switch
-                  aria-label={t("Manage this computer from my account")}
-                  checked={Boolean(accountDeviceId && accessSync === accountDeviceId)}
-                  disabled={!accountDeviceId}
-                  onCheckedChange={(enabled) => {
-                    if (accountDeviceId) {
-                      accountDeviceAccess.save(
-                        enabled ? accountDeviceId : `off:${accountDeviceId}`,
-                      );
-                    }
-                  }}
-                />
-              </Row>
-            ) : null}
-          </Group>
-          <div className="network-device-list">{managedDevices}</div>
-        </div>
+          <Switch
+            aria-label={t("Manage this computer from my account")}
+            checked={Boolean(deviceId && accessSync === deviceId)}
+            disabled={!deviceId}
+            onCheckedChange={(enabled) => {
+              if (deviceId) accountDeviceAccess.save(enabled ? deviceId : `off:${deviceId}`);
+            }}
+          />
+        </Row>
+      ) : null}
+    </>
+  );
+}
 
-        <div
-          id="setting-connections-sharing"
-          data-setting-id="connections-sharing"
-          className="network-advanced-anchor"
+/** The Access tab: who may connect to this computer, and what is open to the internet. */
+export function NetworkAdvancedSection({
+  localMachine,
+  active,
+  managedDevices,
+  onShare,
+}: {
+  /** This computer; without it only the settings that do not need its Host are shown. */
+  localMachine?: RemoteMachine;
+  /** Whether the tab shows; a hidden one reads nothing. */
+  active: boolean;
+  managedDevices: ReactNode;
+  /** Undefined while no computer can share anything. */
+  onShare?: () => void;
+}) {
+  useLocale();
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      <Group
+        title={t("Private to your devices")}
+        description={t(
+          "Reachable only from your own network or Tailscale network. Never from the public internet.",
+        )}
+      >
+        {localMachine ? <DesktopAccessRow machine={localMachine} active={active} /> : null}
+        <PhoneAccessRow machine={localMachine} active={active} />
+        {localMachine ? <LocalHostModeSwitch /> : null}
+        <RemoteReconnectRow />
+        {localMachine ? <TunnelAccessRow machine={localMachine} active={active} /> : null}
+        <AccountRows local={Boolean(localMachine)} />
+      </Group>
+      {managedDevices}
+      <Group
+        title={t("Public internet")}
+        description={t(
+          "Cloudflare, ngrok and Tailscale Funnel tunnels are public: anyone on the internet can reach the address, and only a device credential protects it.",
+        )}
+      >
+        {localMachine ? <PublicPhoneAccessRow machine={localMachine} active={active} /> : null}
+        <Row
+          id="connections-sharing"
+          label={t("Share a link")}
+          description={t("Open a web app or this computer from anywhere.")}
+          descriptionVisible
         >
-          {localMachine ? (
-            <Group
-              title={t("Public internet")}
-              description={t(
-                "Cloudflare, ngrok and Tailscale Funnel tunnels are public: anyone on the internet can reach the address, and only a device credential protects it.",
-              )}
-            >
-              <PublicPhoneAccessRow machine={localMachine} active={active} />
-            </Group>
-          ) : null}
-        </div>
-      </div>
+          <Button
+            size="sm"
+            aria-haspopup="dialog"
+            disabled={!onShare}
+            disabledReason={onShare ? undefined : t("The host on this computer is not running.")}
+            onClick={onShare}
+          >
+            {t("Share")}
+          </Button>
+        </Row>
+      </Group>
     </div>
   );
 }

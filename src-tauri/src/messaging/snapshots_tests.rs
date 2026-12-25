@@ -62,6 +62,7 @@ fn message(id: &str, html: &str) -> Message {
                 data_url: "data:image/png;base64,AAAA".into(),
             }],
         }),
+        reply_to: Vec::new(),
         at: 3,
         outbound: false,
         attachments: vec![Attachment {
@@ -357,4 +358,31 @@ fn other_providers_are_never_saved() {
         &[thread("t1")],
     );
     assert!(files(&root(&fx.store)).is_empty());
+}
+
+#[test]
+fn an_owner_change_updates_the_saved_list_but_keeps_newer_mail() {
+    let fx = fixture();
+    let fence = fence(&fx.store, &fx.account.id);
+    let mut newer = thread("newer");
+    newer.updated_at = 9;
+    save_threads(&fx.store, &fx.account, fence, &[thread("old"), newer]);
+    let changed: Vec<ThreadTarget> = ["old", "newer"]
+        .map(|id| ThreadTarget {
+            thread_id: id.into(),
+            through: 5,
+        })
+        .to_vec();
+    let saved = || {
+        cached_threads(&fx.store, &fx.account.id, 10)
+            .unwrap()
+            .threads
+            .into_iter()
+            .map(|thread| (thread.id, thread.unread))
+            .collect::<Vec<_>>()
+    };
+    settle_threads(&fx.store, &fx.account, fence, &changed, false);
+    assert_eq!(saved(), [("old".into(), false), ("newer".into(), true)]);
+    settle_threads(&fx.store, &fx.account, fence, &changed, true);
+    assert_eq!(saved(), [("newer".into(), true)]);
 }

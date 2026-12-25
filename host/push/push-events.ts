@@ -18,6 +18,7 @@ export type SessionPushState = {
   needsInput: boolean;
   inputKind?: InputKind;
   failedTurn?: string;
+  delegatedWaiting?: boolean;
 };
 
 export type PushSnapshot = Map<string, SessionPushState>;
@@ -35,11 +36,13 @@ export function failedTurnOf(session: HostSessionSummary): string | undefined {
 }
 
 function stateOf(session: HostSessionSummary): SessionPushState {
+  const delegatedWaiting = session.waiting?.kind === "delegated";
   return {
     status: session.status,
     needsInput: session.needsInput === true,
     inputKind: session.needsInput ? session.inputKind : undefined,
     ...(session.issue === "failed" ? { failedTurn: failedTurnOf(session) } : {}),
+    ...(delegatedWaiting ? { delegatedWaiting: true } : {}),
   };
 }
 
@@ -50,7 +53,8 @@ const IDLE: SessionPushState = { status: "idle", needsInput: false };
  * baseline, so a Host restart or a new registration does not replay old state.
  * A session that appears between reads starts from idle. One read yields at
  * most one event per session: input outranks failure, failure outranks finish,
- * and a turn the user interrupted is neither.
+ * a turn yielding to running delegated children is not finished yet, and a turn
+ * the user interrupted is neither.
  */
 export function detectPushEvents(
   previous: PushSnapshot | undefined,
@@ -64,6 +68,9 @@ export function detectPushEvents(
     next.set(session.id, current);
     if (!previous) continue;
     const before = previous.get(session.id) ?? IDLE;
+    const wasActive = before.status === "running" || before.delegatedWaiting === true;
+    const nowFinished =
+      current.status === "idle" && !current.delegatedWaiting && !current.needsInput;
     const kind: PushEventKind | undefined =
       current.needsInput &&
       (!before.needsInput ||
@@ -71,7 +78,7 @@ export function detectPushEvents(
         ? "input"
         : current.failedTurn && current.failedTurn !== before.failedTurn
           ? "failed"
-          : before.status === "running" && current.status === "idle" && !current.needsInput
+          : wasActive && nowFinished
             ? "finished"
             : undefined;
     if (kind)

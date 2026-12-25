@@ -1,6 +1,14 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -186,6 +194,147 @@ describe("BykitUpdater", () => {
     });
     expect((await stable.seedFromBundled()).seeded).toBe(true);
     expect(managedBykitVersion(dataDir)).toBe("0.4.30");
+  });
+
+  it("updates although an earlier backup is still locked", async () => {
+    const dataDir = tempDir("bykit-locked-");
+    const seed = (version: string) =>
+      new BykitUpdater({
+        dataDir,
+        hostFolder: makeHostBundle(version, `bundle-${version}`, "win32"),
+        platform: "win32",
+        enabled: false,
+      }).seedFromBundled();
+    await seed("0.1.0");
+    // A non-empty directory cannot be removed or renamed over, like a running backup.
+    const locked = `${managedBykitPath(dataDir, "win32")}.old`;
+    mkdirSync(join(locked, "held"), { recursive: true });
+
+    expect((await seed("0.2.0")).seeded).toBe(true);
+    expect((await seed("0.3.0")).seeded).toBe(true);
+    expect(readFileSync(managedBykitPath(dataDir, "win32")!, "utf8")).toBe("bundle-0.3.0");
+    expect(existsSync(locked)).toBe(true);
+  });
+
+  // Only Windows locks a running executable.
+  it.skipIf(process.platform !== "win32")(
+    "replaces a running binary twice without stopping it",
+    async () => {
+      const dataDir = tempDir("bykit-running-");
+      const seed = (version: string) =>
+        new BykitUpdater({
+          dataDir,
+          hostFolder: makeHostBundle(version, `bundle-${version}`),
+          enabled: false,
+        }).seedFromBundled();
+      await seed("0.1.0");
+      const destination = managedBykitPath(dataDir)!;
+      copyFileSync(join(process.env.SystemRoot!, "System32", "PING.EXE"), destination);
+      const running = spawn(destination, ["-n", "60", "127.0.0.1"], {
+        stdio: "ignore",
+        windowsHide: true,
+      });
+      const exited = new Promise((resolve) => running.once("exit", resolve));
+      try {
+        await new Promise((resolve, reject) => {
+          running.once("spawn", resolve);
+          running.once("error", reject);
+        });
+        expect((await seed("0.2.0")).seeded).toBe(true);
+        expect((await seed("0.3.0")).seeded).toBe(true);
+        expect(readFileSync(destination, "utf8")).toBe("bundle-0.3.0");
+      } finally {
+        running.kill();
+        await exited;
+      }
+    },
+  );
+
+  it("removes only the backups it created itself", async () => {
+    const dataDir = tempDir("bykit-backups-");
+    const updater = new BykitUpdater({
+      dataDir,
+      hostFolder: makeHostBundle("0.1.0", "bundle", "win32"),
+      platform: "win32",
+      enabled: false,
+    });
+    await updater.seedFromBundled();
+    const bin = join(dataDir, "bin");
+    const own = ["bykit.exe.old", "bykit.exe.bycoda-old-01234567-89ab-4cde-8f01-23456789abcd"];
+    const foreign = [
+      "bykit.exe.old-20261224-204154",
+      "bykit.exe.old-6343d8",
+      "bykit.exe.backup-20261224",
+      "bykit.exe.bycoda-old-manual",
+      "bykit.exe.bycoda-old-01234567-89ab-4cde-8f01-23456789abcd.keep",
+    ];
+    for (const name of [...own, ...foreign]) writeFileSync(join(bin, name), name);
+
+    await updater.seedFromBundled();
+
+    expect(own.filter((name) => existsSync(join(bin, name)))).toEqual([]);
+    expect(foreign.filter((name) => existsSync(join(bin, name)))).toEqual(foreign);
+  });
+
+  it.each([
+    ["missing", undefined],
+    ["unreadable", "{not json"],
+    ["without a valid version", JSON.stringify({ version: "latest" })],
+  ])("never downgrades when the version file is %s", async (_, metadata) => {
+    const dataDir = tempDir("bykit-repair-");
+    const bin = join(dataDir, "bin");
+    mkdirSync(bin, { recursive: true });
+    const record = join(bin, "bykit-version.json");
+    const exe = join(bin, process.platform === "win32" ? "bykit.exe" : "bykit");
+    const hostFolder = makeHostBundle("0.4.0", "bundled");
+
+    for (const installed of ["0.4.0", "0.5.0", "0.4.1-preview.2"]) {
+      writeFileSync(exe, "installed");
+      if (metadata === undefined) rmSync(record, { force: true });
+      else writeFileSync(record, metadata);
+      const updater = new BykitUpdater({
+        dataDir,
+        hostFolder,
+        enabled: false,
+        probeVersion: async () => installed,
+      });
+      expect(await updater.seedFromBundled()).toMatchObject({
+        seeded: false,
+        version: installed,
+      });
+      expect(readFileSync(exe, "utf8")).toBe("installed");
+      expect(managedBykitVersion(dataDir)).toBe(installed);
+    }
+  });
+
+  it("replaces an older binary and one that cannot run", async () => {
+    for (const installed of ["0.3.0", undefined]) {
+      const dataDir = tempDir("bykit-replace-");
+      mkdirSync(join(dataDir, "bin"), { recursive: true });
+      const exe = join(dataDir, "bin", process.platform === "win32" ? "bykit.exe" : "bykit");
+      writeFileSync(exe, "installed");
+      const updater = new BykitUpdater({
+        dataDir,
+        hostFolder: makeHostBundle("0.4.0", "bundled"),
+        enabled: false,
+        probeVersion: async () => installed,
+      });
+      expect((await updater.seedFromBundled()).seeded).toBe(true);
+      expect(readFileSync(exe, "utf8")).toBe("bundled");
+    }
+  });
+
+  it("reads a version file saved with a byte order mark", async () => {
+    const dataDir = tempDir("bykit-bom-");
+    const hostFolder = makeHostBundle("0.4.0", "bundled");
+    const updater = new BykitUpdater({ dataDir, hostFolder, enabled: false });
+    await updater.seedFromBundled();
+    writeFileSync(
+      join(dataDir, "bin", "bykit-version.json"),
+      `\uFEFF${JSON.stringify({ version: "0.5.0", source: "release" })}`,
+    );
+    expect(managedBykitVersion(dataDir)).toBe("0.5.0");
+    expect((await updater.seedFromBundled()).seeded).toBe(false);
   });
 
   it("seeds the fixed path from the bundled binary and skips when already current", async () => {

@@ -9,7 +9,7 @@ import { InlineMessage } from "../../../../shared/ui/InlineError";
 import { Popover } from "../../../../shared/ui/Popover";
 import { TextField } from "../../../../shared/ui/TextField";
 import { Pencil, SlidersHorizontal, Sparkles, X } from "../../../../shared/ui/icons";
-import { HarnessIcon } from "../../../../shared/ui/identity/HarnessIcon";
+import { ProviderMark } from "../../../sessions/public/ProviderMark";
 import { useModelSource } from "../../../sessions/public/modelSource";
 import { ModelPicker } from "../../../sessions/public/ModelPicker";
 import { mergeModelSettings } from "../../../sessions/public/models";
@@ -241,7 +241,7 @@ export function SmartSetupAction({
           size="sm"
           startIcon={
             selected ? (
-              <HarnessIcon harness={selected.harness} size="sm" />
+              <ProviderMark harness={selected.harness} />
             ) : (
               <SlidersHorizontal className="icon-sm" />
             )

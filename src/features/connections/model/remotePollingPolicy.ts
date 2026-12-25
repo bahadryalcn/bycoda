@@ -31,8 +31,8 @@ export function remoteBackoffDelay(failures: number): number {
 export const HIDDEN_MACHINE_STATUS_MS = 30_000;
 
 /** A machine's status check: every 15 s while it answers. One that does not backs off to 30 s
- * while the user works in it (see `machineFocus`), and is checked only every few minutes otherwise.
- * A hidden window never checks more often than every 30 s. */
+ * while the user works in it (see `machineFocus`), and is checked only every few minutes otherwise:
+ * redialing belongs to `remoteReconnect`, which announces the machine once it answers. A hidden window never checks more often than every 30 s. */
 export function machineStatusPollDelay(
   failures: number,
   environmentId?: string,

@@ -36,7 +36,8 @@
   block-size: 100%;
   overflow: hidden;
 }
-.face img {
+/* The photo alone fills the face: a glyph or provider logo (which carries classes) keeps its own size. */
+.face > img:not([class]) {
   display: block;
   inline-size: 100%;
   block-size: 100%;
@@ -56,9 +57,6 @@
   background: var(--ui-surface-card);
   border: 1px solid var(--ui-border-default);
   box-shadow: 0 0 0 1.5px var(--ui-surface-floating);
-}
-.avatar[data-avatar-stack-item] .face {
-  padding: 2px;
 }
 .avatar[data-avatar-stack-item="active"] {
   border-color: color-mix(in srgb, var(--color-active) 55%, var(--ui-border-default));

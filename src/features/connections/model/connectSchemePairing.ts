@@ -1,9 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import { bytesToBase64Url } from "../../../integrations/account-pair-crypto";
-import { tunnelPublicUrl, type TunnelOverview } from "../../../integrations/external-tunnels";
-import { t } from "../../../shared/i18n";
+import { tunnelPublicUrl } from "../../../integrations/external-tunnels";
 import {
-  decodeConnectScheme,
+  MOBILE_PAIRING_MAX_ROUTES,
+  MOBILE_PAIRING_TTL_MS,
+} from "../../../integrations/mobile-pairing";
+import { t } from "../../../shared/i18n";
+import { truncateGraphemes } from "../../../shared/lib/text/truncate";
+import {
+  checkConnectPayload,
+  classifyConnectRoute,
   encodeConnectScheme,
   isValidCaPin,
   routeRequiresCaPin,
@@ -11,125 +17,205 @@ import {
   type ConnectSchemeRoute,
 } from "./connectScheme";
 import { refreshRemoteMachines, remoteRequest } from "./connections";
-import { readDesktopAccessStatus, type DesktopAccessStatus } from "./desktopAccess";
+import { readDesktopAccessStatus } from "./desktopAccess";
+import { externalTunnelApi, readTunnelOverview } from "./externalTunnelController";
+import { PairingProblem } from "./pairingProblem";
 import { readPhonePairingCreated } from "./phonePairingContract";
-import type { RemoteMachine } from "./protocol";
+import type { HostDescriptor, RemoteMachine } from "./protocol";
 import { notifyRemoteRecovered } from "./remoteHealth";
 
-export class ConnectSchemePairingError extends Error {}
-export type ConnectSchemeFeedback = { title: string; details?: string };
+/** The same limit for a link and an account answer: what an account answer carries. */
+const MAX_ROUTES = MOBILE_PAIRING_MAX_ROUTES + 1;
 
-function tunnelRouteKind(provider: string, url: string): ConnectSchemeRoute["kind"] {
-  if (provider === "tailscale") return "tailscale";
-  try {
-    if (new URL(url).hostname.endsWith(".ts.net")) return "tailscale";
-  } catch {
-    // Fall through to generic tunnel kind.
-  }
-  return "tunnel";
+/** The Host's direct LAN and Tailscale listeners with the CA pin that proves them. */
+async function directRoutes(machine: RemoteMachine) {
+  const access = readDesktopAccessStatus(
+    await remoteRequest(machine.id, "desktop.access.status", {}, true, true, machine.environmentId),
+  );
+  if (access?.state !== "ready" || !isValidCaPin(access.caPin)) return undefined;
+  const routes: ConnectSchemeRoute[] = [];
+  if (access.lan?.endpoint) routes.push({ url: access.lan.endpoint, kind: "lan" });
+  if (access.tailscale?.endpoint)
+    routes.push({ url: access.tailscale.endpoint, kind: "tailscale" });
+  return { routes, caPin: access.caPin };
 }
 
-export async function createLocalConnectScheme(
-  localMachine: RemoteMachine,
-  tunnels?: TunnelOverview | null,
-) {
-  const routes = new Map<string, ConnectSchemeRoute>();
-  let desktopAccess: DesktopAccessStatus | null = null;
-  try {
-    desktopAccess = readDesktopAccessStatus(
-      await remoteRequest<DesktopAccessStatus>(
-        localMachine.id,
-        "desktop.access.status",
-        {},
-        true,
-        true,
-        localMachine.environmentId,
-      ),
-    );
-  } catch {
-    // Older Hosts without desktop.access.v1 fall back to public Host tunnels.
-  }
+/** Public addresses the owner already shares this computer's Host on. */
+async function tunnelRoutes(machine: RemoteMachine): Promise<ConnectSchemeRoute[]> {
+  const overview = readTunnelOverview(
+    await externalTunnelApi(machine).status(true),
+    machine.environmentId,
+  );
+  return overview.tunnels.flatMap((tunnel) => {
+    if (tunnel.target !== "host" || tunnel.state !== "ready") return [];
+    const url = tunnelPublicUrl(tunnel.provider, tunnel.publicUrl);
+    if (!url) return [];
+    return [
+      { url, kind: tunnel.provider === "tailscale" ? "tailscale" : classifyConnectRoute(url) },
+    ];
+  });
+}
 
-  const directCaPin =
-    desktopAccess?.state === "ready" && isValidCaPin(desktopAccess.caPin)
-      ? desktopAccess.caPin
-      : undefined;
-  if (directCaPin) {
-    if (desktopAccess?.lan?.endpoint) {
-      routes.set(desktopAccess.lan.endpoint, {
-        url: desktopAccess.lan.endpoint,
-        kind: "lan",
-      });
-    }
-    if (desktopAccess?.tailscale?.endpoint) {
-      routes.set(desktopAccess.tailscale.endpoint, {
-        url: desktopAccess.tailscale.endpoint,
-        kind: "tailscale",
-      });
-    }
-  }
-
-  if (tunnels?.environmentId === localMachine.environmentId) {
-    for (const tunnel of tunnels.tunnels) {
-      if (tunnel.target !== "host" || tunnel.state !== "ready") continue;
-      const url = tunnelPublicUrl(tunnel.provider, tunnel.publicUrl);
-      if (url && !routes.has(url))
-        routes.set(url, { url, kind: tunnelRouteKind(tunnel.provider, url) });
-    }
-  }
-  if (!routes.size)
-    throw new ConnectSchemePairingError(
+/**
+ * Everything another computer needs to connect to this one: a one-time ticket, every address this
+ * Host answers on now and the pin that proves them. Used for a copied link and an account answer.
+ */
+async function createDesktopPairing(
+  machine: RemoteMachine,
+  options: { readAllFiles?: boolean } = {},
+): Promise<{ payload: ConnectSchemePayload; pairingId: string }> {
+  // An older Host lacks one or the other; either is enough to connect.
+  const [direct, tunnels, host] = await Promise.all([
+    directRoutes(machine).catch(() => undefined),
+    tunnelRoutes(machine).catch(() => []),
+    remoteRequest<HostDescriptor>(
+      machine.id,
+      "environment.describe",
+      {},
+      false,
+      false,
+      machine.environmentId,
+    ).catch(() => undefined),
+  ]);
+  const routes = [...(direct?.routes ?? []), ...tunnels]
+    .filter((route, index, all) => all.findIndex((other) => other.url === route.url) === index)
+    .slice(0, MAX_ROUTES);
+  if (!routes.length)
+    throw new PairingProblem(
       t(
-        "Enable Direct computer access (LAN & Tailscale) or start a Remote access share to create a connect link.",
+        "Other computers cannot reach this one. In Access, turn on Allow my computers to connect, then try again.",
       ),
     );
-
+  // The saved local entry has a fixed name; the Host knows what this computer is called.
+  const name = truncateGraphemes(host?.name.trim() || machine.name, 80, "");
   const created = readPhonePairingCreated(
     await remoteRequest(
-      localMachine.id,
+      machine.id,
       "mobile.pairing.create",
-      { kind: "desktop", name: localMachine.name },
+      {
+        kind: "desktop",
+        name,
+        ...(options.readAllFiles !== undefined ? { readAllFiles: options.readAllFiles } : {}),
+      },
       false,
       true,
-      localMachine.environmentId,
+      machine.environmentId,
     ),
-    localMachine,
+    machine,
   );
-  const selectedRoutes = [...routes.values()].slice(0, 6);
-  const needsCaPin = selectedRoutes.some((route) => routeRequiresCaPin(route.url));
-  const url = encodeConnectScheme({
+  const checked = checkConnectPayload({
     v: 1,
-    name: localMachine.name,
-    environmentId: localMachine.environmentId,
+    name,
+    environmentId: machine.environmentId,
     ticket: created.ticket,
     expiresAt: created.expiresAt,
-    ...(needsCaPin && directCaPin ? { caPin: directCaPin } : {}),
-    routes: selectedRoutes,
+    ...(direct && routes.some((route) => routeRequiresCaPin(route.url))
+      ? { caPin: direct.caPin }
+      : {}),
+    routes,
   });
-  if (!decodeConnectScheme(url, Date.now()).ok)
-    throw new ConnectSchemePairingError(t("Could not create a valid connect link."));
+  if (!checked.ok) {
+    await releasePairing(machine, created.pairingId);
+    throw new PairingProblem(t("Could not create a link. Try again."));
+  }
+  return { payload: checked.payload, pairingId: created.pairingId };
+}
+
+const releasePairing = (machine: RemoteMachine, pairingId: string) =>
+  remoteRequest(machine.id, "mobile.pairing.cancel", { pairingId }).then(
+    () => undefined,
+    () => undefined,
+  );
+
+/** A one-time `bycoda://connect` link to this computer. `endsAt` is on this computer's clock. */
+export async function createLocalConnectScheme(machine: RemoteMachine) {
+  const { payload, pairingId } = await createDesktopPairing(machine);
   return {
-    url,
-    routes: selectedRoutes.map((route) => route.url),
-    expiresAt: created.expiresAt,
-    pairingId: created.pairingId,
+    url: encodeConnectScheme(payload),
+    pairingId,
+    endsAt: Date.now() + MOBILE_PAIRING_TTL_MS,
   };
 }
 
+/**
+ * The answer sealed for a computer that asked through the account: the same facts as a link, in the
+ * pairing-code envelope phones use. An older requester reads the ticket from it as before.
+ */
+export async function createDesktopPairingCode(
+  machine: RemoteMachine,
+  options: { readAllFiles?: boolean } = {},
+) {
+  const { payload, pairingId } = await createDesktopPairing(machine, options);
+  const [endpoint, ...others] = payload.routes.map((route) => new URL(route.url).origin);
+  return {
+    code: {
+      kind: "bycoda.mobile-pairing",
+      version: 1,
+      endpoint,
+      routes: others.map((route) => ({ endpoint: route })),
+      environmentId: payload.environmentId,
+      name: payload.name,
+      ticket: payload.ticket,
+      expiresAt: payload.expiresAt,
+      caPin: payload.caPin,
+    },
+    cancel: () => releasePairing(machine, pairingId),
+  };
+}
+
+/**
+ * Reads the opened account answer. `outdated` is an answer whose addresses only a phone can use: the
+ * other computer runs a version that cannot give a computer its private addresses.
+ */
+export function readDesktopPairingCode(
+  json: string,
+): ConnectSchemePayload | "invalid" | "outdated" {
+  let input: Record<string, unknown>;
+  try {
+    input = JSON.parse(json) as Record<string, unknown>;
+  } catch {
+    return "invalid";
+  }
+  if (!input || typeof input !== "object" || input.kind !== "bycoda.mobile-pairing")
+    return "invalid";
+  const others = Array.isArray(input.routes) ? (input.routes as { endpoint?: unknown }[]) : [];
+  const endpoints = [input.endpoint, ...others.map((route) => route?.endpoint)];
+  const urls = endpoints.filter(
+    (url): url is string =>
+      typeof url === "string" &&
+      url.startsWith("https://") &&
+      (isValidCaPin(input.caPin) || !routeRequiresCaPin(url)),
+  );
+  const checked = checkConnectPayload({
+    v: 1,
+    name: input.name,
+    environmentId: input.environmentId,
+    ticket: input.ticket,
+    expiresAt: input.expiresAt,
+    ...(isValidCaPin(input.caPin) ? { caPin: input.caPin } : {}),
+    // Checked with a stand-in route first, so a damaged answer is not mistaken for an old one.
+    routes: (urls.length ? urls : ["https://none.invalid"]).map((url) => ({
+      url,
+      kind: classifyConnectRoute(url),
+    })),
+  });
+  if (!checked.ok) return "invalid";
+  return urls.length ? checked.payload : "outdated";
+}
+
+/**
+ * Pairs with the computer a payload names and saves it. Native verifies the Host's identity on each
+ * address before the one-time ticket leaves this computer, and the issuing Host decides whether the
+ * ticket is still valid: two computers' clocks may disagree.
+ */
 export async function redeemConnectScheme(
   payload: ConnectSchemePayload,
   options: { localEnvironmentId?: string; deviceName: string },
 ) {
   if (payload.environmentId === options.localEnvironmentId)
-    throw new ConnectSchemePairingError(t("This link belongs to this computer."));
-  if (payload.expiresAt !== undefined) {
-    const expiresAt = Date.parse(payload.expiresAt);
-    if (!Number.isFinite(expiresAt))
-      throw new ConnectSchemePairingError(t("Invalid connection link expiration."));
-    if (expiresAt <= Date.now())
-      throw new ConnectSchemePairingError(t("Connection link has expired."));
-  }
-
+    throw new PairingProblem(
+      t("This link belongs to this computer. Paste it on the other computer."),
+    );
   const claimId = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)));
   const machine = await invoke<RemoteMachine>("remote_pair_connect", {
     name: payload.name,

@@ -71,7 +71,12 @@ export function XFields({ account, value, posts = [], disabled, onChange }: Plat
         </div>
       ))}
       {thread.length < 24 ? (
-        <Button variant="secondary" onClick={() => update({ thread: [...thread, ""] })}>
+        <Button
+          variant="secondary"
+          size="sm"
+          className="content-action"
+          onClick={() => update({ thread: [...thread, ""] })}
+        >
           {t("Add thread post")}
         </Button>
       ) : null}

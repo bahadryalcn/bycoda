@@ -35,7 +35,7 @@ export function SessionProviderMarks({
             data-session-provider={harness}
             data-provider-active={active ? "true" : "false"}
           >
-            <HarnessIcon harness={harness} size="md" />
+            <HarnessIcon harness={harness} />
           </span>
         );
       })}
@@ -76,7 +76,7 @@ export function SessionProviderTimeline({
                 data-provider-active={index === 0 ? "true" : "false"}
                 {...(model ? { role: "img", "aria-label": HARNESS_TITLE[harness] } : {})}
               >
-                <HarnessIcon harness={harness} size="md" />
+                <HarnessIcon harness={harness} />
               </span>
               <Text
                 size="caption"

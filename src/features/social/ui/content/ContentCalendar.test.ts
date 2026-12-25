@@ -5,6 +5,19 @@ import { expect, it, vi } from "vitest";
 import { ContentCalendar } from "./ContentCalendar";
 import { startOfDay, type CalendarEntry } from "./calendarModel";
 
+const post = (id: string, patch: Record<string, unknown> = {}) =>
+  ({
+    kind: "post",
+    id,
+    campaignId: `campaign-${id}`,
+    at: 0,
+    status: "queued",
+    accountIds: ["a1"],
+    platforms: ["linkedin"],
+    text: `Post ${id}`,
+    ...patch,
+  }) as CalendarEntry;
+
 function renderCalendar(view: "week" | "month", anchor: number) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const element = document.createElement("div");
@@ -28,6 +41,45 @@ function renderCalendar(view: "week" | "month", anchor: number) {
   };
   return { element, cleanup };
 }
+
+it("names the reason in the menu of a post whose time a program sets", () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+  const anchor = new Date(2026, 10, 13, 10).getTime();
+  const onChangeTime = vi.fn();
+  try {
+    act(() =>
+      root.render(
+        createElement(ContentCalendar, {
+          view: "week",
+          anchor,
+          entries: [post("1", { at: anchor, fixed: "program" })],
+          onOpen: vi.fn(),
+          onPickDay: vi.fn(),
+          onChangeTime,
+          onMoveToDay: vi.fn(),
+        }),
+      ),
+    );
+    expect(element.querySelector('.content-chip-host[draggable="true"]')).toBeNull();
+    act(() =>
+      element.querySelector<HTMLButtonElement>('[aria-label="Actions for Post 1"]')!.click(),
+    );
+    const item = [...document.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')].find(
+      (node) => node.textContent?.includes("Change time"),
+    )!;
+    expect(item.disabled).toBe(true);
+    expect(item.textContent).toContain("A program already queued this post");
+    act(() => item.click());
+    expect(onChangeTime).not.toHaveBeenCalled();
+  } finally {
+    act(() => root.unmount());
+    element.remove();
+    vi.unstubAllGlobals();
+  }
+});
 
 it("exposes each day as a list item named by its full date, with no region landmarks", () => {
   vi.useFakeTimers();
@@ -77,15 +129,7 @@ it("toggles a day's overflow with one button that keeps aria-expanded in step", 
   const root = createRoot(element);
   const anchor = new Date(2026, 10, 13, 10).getTime();
   const entriesFor = (count: number): CalendarEntry[] =>
-    Array.from({ length: count }, (_, i) => ({
-      id: String(i),
-      campaignId: "campaign-" + i,
-      at: anchor + i * 60000,
-      status: "queued",
-      accountId: "a1",
-      platform: "linkedin",
-      text: "Post " + i,
-    }));
+    Array.from({ length: count }, (_, i) => post(String(i), { at: anchor + i * 60000 }));
   const render = (count: number) =>
     act(() =>
       root.render(
@@ -98,7 +142,8 @@ it("toggles a day's overflow with one button that keeps aria-expanded in step", 
         }),
       ),
     );
-  const toggle = () => element.querySelector<HTMLButtonElement>("[aria-expanded]");
+  const toggle = () =>
+    element.querySelector<HTMLButtonElement>("[aria-expanded]:not([aria-haspopup])");
   try {
     render(5);
     const button = toggle();
@@ -132,15 +177,7 @@ it("expands all month posts and opens a previously hidden post", () => {
   document.body.append(element);
   const root = createRoot(element);
   const anchor = new Date(2026, 10, 13, 10).getTime();
-  const entries: CalendarEntry[] = Array.from({ length: 5 }, (_, i) => ({
-    id: String(i),
-    campaignId: "campaign-" + i,
-    at: anchor + i * 60000,
-    status: "queued",
-    accountId: "a1",
-    platform: "linkedin",
-    text: "Post " + i,
-  }));
+  const entries = Array.from({ length: 5 }, (_, i) => post(String(i), { at: anchor + i * 60000 }));
   const onOpen = vi.fn();
   try {
     act(() =>
@@ -162,7 +199,7 @@ it("expands all month posts and opens a previously hidden post", () => {
     act(() => more!.click());
     expect(element.querySelectorAll(".content-entry")).toHaveLength(5);
     act(() => element.querySelectorAll<HTMLButtonElement>(".content-entry")[4]!.click());
-    expect(onOpen).toHaveBeenCalledWith("campaign-4");
+    expect(onOpen).toHaveBeenCalledWith(entries[4]);
   } finally {
     act(() => root.unmount());
     element.remove();
@@ -176,18 +213,12 @@ it("renders thumbnail and all platform icons for a grouped multi-channel entry",
   document.body.append(element);
   const root = createRoot(element);
   const anchor = new Date(2026, 10, 13, 10).getTime();
-  const entry: CalendarEntry = {
-    id: "j1",
-    campaignId: "c1",
+  const entry = post("j1", {
     at: anchor,
-    status: "queued",
-    accountId: "x1",
-    platform: "x",
     platforms: ["x", "instagram", "linkedin"],
     thumbnailUrl: "https://cdn.example.test/card.png",
-    targetCount: 3,
     text: "Cross-channel announcement",
-  };
+  });
   try {
     act(() =>
       root.render(
@@ -211,7 +242,7 @@ it("renders thumbnail and all platform icons for a grouped multi-channel entry",
   }
 });
 
-it("drags queued and draft entries onto future day cells and ignores past days and sent posts", () => {
+it("moves planned posts by drag and by menu, and ignores past days and sent posts", async () => {
   vi.useFakeTimers();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const now = new Date(2026, 10, 11, 10, 0).getTime(); // Wednesday 11 Nov 2026
@@ -220,25 +251,10 @@ it("drags queued and draft entries onto future day cells and ignores past days a
   document.body.append(element);
   const root = createRoot(element);
   const onMoveToDay = vi.fn();
-  const entries: CalendarEntry[] = [
-    {
-      id: "j-q",
-      campaignId: "camp-queued",
-      at: new Date(2026, 10, 11, 14, 0).getTime(),
-      status: "queued",
-      accountId: "x1",
-      platform: "x",
-      text: "Queued post",
-    },
-    {
-      id: "j-s",
-      campaignId: "camp-sent",
-      at: new Date(2026, 10, 11, 15, 0).getTime(),
-      status: "succeeded",
-      accountId: "x1",
-      platform: "x",
-      text: "Sent post",
-    },
+  const onChangeTime = vi.fn();
+  const entries = [
+    post("j-q", { at: new Date(2026, 10, 11, 14, 0).getTime() }),
+    post("j-s", { at: new Date(2026, 10, 11, 15, 0).getTime(), status: "succeeded" }),
   ];
   try {
     act(() =>
@@ -249,6 +265,7 @@ it("drags queued and draft entries onto future day cells and ignores past days a
           entries,
           onOpen: vi.fn(),
           onPickDay: vi.fn(),
+          onChangeTime,
           onMoveToDay,
         }),
       ),
@@ -297,9 +314,23 @@ it("drags queued and draft entries onto future day cells and ignores past days a
     });
     expect(futureCell.hasAttribute("data-drop-target")).toBe(false);
     expect(onMoveToDay).toHaveBeenCalledWith(
-      "camp-queued",
+      entries[0],
       startOfDay(new Date(2026, 10, 12, 10, 0).getTime()),
     );
+
+    // The same move without a pointer drag: only the post that can still move offers it.
+    const menuItem = async (host: HTMLElement) => {
+      const trigger = host.querySelector<HTMLButtonElement>('button[aria-label^="Actions for"]')!;
+      await act(async () => trigger.click());
+      return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+        (item) => item.textContent?.trim() === "Change time",
+      );
+    };
+    expect(await menuItem(hosts[1]!)).toBeUndefined();
+    await act(async () => document.body.click());
+    const change = await menuItem(hosts[0]!);
+    await act(async () => change!.click());
+    expect(onChangeTime).toHaveBeenCalledWith(entries[0]);
   } finally {
     act(() => root.unmount());
     element.remove();

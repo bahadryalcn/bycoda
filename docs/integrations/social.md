@@ -1,7 +1,7 @@
 # Social Media host integration
 
-Social Media connects ten platforms (X, LinkedIn, Facebook, WhatsApp, Telegram, Reddit,
-Instagram, YouTube, TikTok, Snapchat) to one Host-owned workflow: audience discovery,
+Social Media connects thirteen platforms (X, LinkedIn, Facebook, WhatsApp, Telegram, Reddit,
+Instagram, YouTube, TikTok, Snapchat, Threads, Bluesky, Pinterest) to one Host-owned workflow: audience discovery,
 people and lists, direct messages, comments, email, and publishing. The Host owns the
 durable queue, credentials, policy and every external action. The UI, session tools
 and host CLI call the same operations through one `social.request` RPC.
@@ -18,16 +18,16 @@ The Social workspace has eight sections in navigation order. The shell bar keeps
 control, connection/project filters (including `All projects`), and `Cmd/Ctrl+K` Quick Jump
 visible across them.
 
-| Screen              | Purpose                                                                                                                                                                        |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Command             | Control Room overview: AI command bar, clickable KPIs, Next posts, Accounts health, "Waiting for you" items needing the owner (browser checkpoints, approvals), activity feed. |
-| Content             | All-projects support, multi-channel calendar/list, full 2-column Post Inspector, Published view, and repeating programs.                                                       |
-| Inbox               | Unified conversations and comments (`All` / `Comments` / `Messages` / `Mentions`), flat or `By post` grouping with comment post context, and the unified `Automations` view.   |
-| Analytics           | 7-, 30-, and 90-day delivery and live platform metrics, daily trend, platform breakdown, and posts table.                                                                      |
-| Audience            | People, lists, segments, capture rules, sequences and enrollments, the person panel (handles, interactions, consent record, delete and export), and import.                    |
-| Google AI Ultra     | Studio creative generation workspace inside Social.                                                                                                                            |
-| Live streaming      | OBS setup, going live on Social accounts, and TikTok LIVE intake for this computer; see [Live streaming](../guides/live-stream.md).                                            |
-| Accounts & Settings | Connections, account type and driver, per-account permissions, the autonomy policy, the browser section (visibility, live view, NEEDS_HUMAN), and the AI model settings.       |
+| Screen              | Purpose                                                                                                                                                                                                                                    |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Command             | Control Room overview: AI command bar, clickable KPIs, Next posts, Accounts health, "Waiting for you" items needing the owner (browser checkpoints, approvals), activity feed.                                                             |
+| Content             | All-projects support, multi-channel calendar/list, full 2-column Post Inspector, Published view, and repeating programs, drag to reschedule, share a preview.                                                                              |
+| Inbox               | Unified conversations and comments (`All` / `Comments` / `Messages` / `Mentions`), flat or `By post` grouping with comment post context, and the unified `Automations` view, including follow-up rules.                                    |
+| Analytics           | 7-, 30-, and 90-day delivery and live platform metrics, daily trend, platform breakdown, and posts table, stored history and best times.                                                                                                   |
+| Audience            | People, lists, segments, capture rules, sequences and enrollments, the person panel (handles, interactions, consent record, delete and export), and import.                                                                                |
+| Studio              | Clips from long videos, then the Google AI creative generation workspace.                                                                                                                                                                  |
+| Live streaming      | OBS setup, going live on Social accounts, and TikTok LIVE intake for this computer; see [Live streaming](../guides/live-stream.md).                                                                                                        |
+| Accounts & Settings | Connections, account type and driver, per-account permissions, the autonomy policy, the browser section (visibility, live view, NEEDS_HUMAN), and the AI model settings; posting times, account sets, signatures, media library and feeds. |
 
 When the browser queue cannot refresh, Command shows the failure with a retry if the last list was empty.
 
@@ -124,8 +124,8 @@ continue to apply.
 
 | Platform  | Official API (free where listed)                                                                                                                                                                                                                                                                                                                  | Browser connection                                                                                                                                                                                                                                                                                                                                                                                                                                      | Deferred or not implemented                                                                                                                                                                                                                                                 |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| X         | OAuth posts, text plus up to four JPEG/PNG images or one MP4, replies, delete, mentions and comments on own posts, profile read, metrics, rate-limit pause. DM read and reply with DM scopes. Likes/reposts are adapter functions without an operation row.                                                                                       | Posts, images or one video, mentions and saved-post comments, legacy web DM text, owner profile and follow controls.                                                                                                                                                                                                                                                                                                                                    | Threads (not implemented), quote posts and polls (no model field, not reachable), encrypted Chat, DM attachments, search-based discovery on the API (product tier dependent).                                                                                               |
-| Instagram | Professional account: HTTPS image, feed Reel, Story (eligible Business account), mixed carousel up to four assets, owned-media comments and replies, comment moderation requests, insights and mentions, text inbox replies in the supported window.                                                                                              | Image, carousel or one video publishing, saved-post comments and replies, recognized existing-thread text replies, profile, post edit and delete, Highlights, new-DM composer, earnings panel, Live Producer.                                                                                                                                                                                                                                           | Cold or new DMs (platform forbidden), DM attachments on the browser path, hashtag discovery. AI queues post, profile, Highlight and DM draft changes with `instagram.management.request` and reads earnings with `instagram.earnings.read`. The owner approves each change. |
+| X         | OAuth posts, text plus up to four JPEG/PNG images or one MP4, replies, delete, mentions and comments on own posts, profile read, metrics, rate-limit pause. DM read and reply with DM scopes. Likes/reposts are adapter functions without an operation row.                                                                                       | Posts, images or one video, mentions and saved-post comments, legacy web DM text, owner profile and follow controls.                                                                                                                                                                                                                                                                                                                                    | Quote posts and polls (no model field, not reachable), encrypted Chat, DM attachments, search-based discovery on the API (product tier dependent).                                                                                                                          |
+| Instagram | Professional account: HTTPS or uploaded (needs a public media address) image, feed Reel, Story (eligible Business account), mixed carousel up to four assets, owned-media comments and replies, comment moderation requests, insights and mentions, text inbox replies in the supported window.                                                   | Image, carousel or one video publishing, saved-post comments and replies, recognized existing-thread text replies, profile, post edit and delete, Highlights, new-DM composer, earnings panel, Live Producer.                                                                                                                                                                                                                                           | Cold or new DMs (platform forbidden), DM attachments on the browser path, hashtag discovery. AI queues post, profile, Highlight and DM draft changes with `instagram.management.request` and reads earnings with `instagram.earnings.read`. The owner approves each change. |
 | Facebook  | Managed Page text/link, up to four HTTPS photos, video, Reels from an uploaded MP4 with durable verification, Stories, native scheduling, comments (hide, delete, like), Messenger text replies in the response window, insights, earnings estimates, Live. AI queues Page, post, moderation and Live changes with `facebook.management.request`. | Personal or Page actor, text and media publishing, saved-post comments, recognized existing-thread Messenger replies. A browser-connected Page cannot choose Story in Content: a button opens the Facebook Story composer and the owner switches to the Page there.                                                                                                                                                                                     | Page post edit through the host, Groups, cold Messenger conversations.                                                                                                                                                                                                      |
 | LinkedIn  | Member and Page posts with text, images, PDF, MP4, polls and article links. Known-post management, comment actions and scoped analytics.                                                                                                                                                                                                          | Verified member or Page publishing and comments, personal chats, mentions and account setup.                                                                                                                                                                                                                                                                                                                                                            | Native newsletters, Page messaging, InMail and stream start require provider-side workflows.                                                                                                                                                                                |
 | YouTube   | Resumable video and Shorts upload, video metadata, thumbnails, playlists, comments and moderation, subscriptions, channel branding, Analytics and eligible earnings, Live and Super Chats. AI queues channel update and video, playlist, comment and Community deletes with `youtube.changes.request`; the owner approves in Review.              | Studio upload, first-page video and Short lookup, owner-confirmed video deletion with a receipt and fresh read, comments and replies, likes and hearts, Community text/image/poll posts, channel profile fields and Earn status.                                                                                                                                                                                                                        | Platform verification and eligibility (Google verifies sensitive Analytics scopes). General DMs unavailable. See the YouTube section for scope, quota and file limits.                                                                                                      |
@@ -134,6 +134,9 @@ continue to apply.
 | WhatsApp  | Business Cloud API: signed incoming text, text or one image/video reply within the 24-hour window, delivery receipts. Business-initiated free text is refused before I/O.                                                                                                                                                                         | Personal Web session: bounded visible direct chats, text and one image or video per send. Audience collection from chat senders is not offered (no sender reader is wired).                                                                                                                                                                                                                                                                             | Templates and interactive messages (exported, not reachable from jobs), catalog, Status and Channels, group messages, bulk messaging for personal accounts, auto-reply, quality webhooks.                                                                                   |
 | Telegram  | Bot token: bounded text polling, text and one image or video send, webhook parser, bot-sender collection. Channel: administrator bot publishing with receipts.                                                                                                                                                                                    | Personal Web session: direct chats only, stable cursor, text and one image or video per send.                                                                                                                                                                                                                                                                                                                                                           | Polls, inline buttons, edit and pin (functions only, no host path), webhook route, moderation, MTProto, stories, channel settings.                                                                                                                                          |
 | Reddit    | Script or web app OAuth, text and link posts to one subreddit per item, subreddit rules and required flair, comments and replies, inbox polling, private message start and reply, keyword search, own-post commenters, delete.                                                                                                                    | Member web session: text and link posts to one subreddit (flair when required), comments, replies, inbox poll of comment replies and username mentions. Chat and private messages are not offered.                                                                                                                                                                                                                                                      | Image, video and gallery posts; edit; account commenters; moderation and chat; upvote and save.                                                                                                                                                                             |
+| Threads   | Posts with text, images, videos and carousels (HTTPS, or uploaded with a public media address), first comment, repost and insights.                                                                                                                                                                                                               | None.                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Reading or answering comments and messages, search.                                                                                                                                                                                                                         |
+| Bluesky   | App password session: posts with links, mentions and tags or a link card, images or one video, first comment, repost and like, reply and repost counts.                                                                                                                                                                                           | None.                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Reading or answering comments and messages, search.                                                                                                                                                                                                                         |
+| Pinterest | Pins with one image or video on the account's own boards, and Pin analytics.                                                                                                                                                                                                                                                                      | None.                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Comments, repost, messages, search.                                                                                                                                                                                                                                         |
 
 See [current Snapchat coverage](#snapchat) for the updated Snapchat operation list.
 
@@ -148,7 +151,8 @@ and paid products are never selected automatically.
 Configure platform app values only in the host service environment or the existing
 credential store. Never place them in frontend storage, project files, prompts or
 provider environments. For each platform `PLATFORM` (`X`, `INSTAGRAM`, `FACEBOOK`,
-`LINKEDIN`, `YOUTUBE`, `TIKTOK`, `SNAPCHAT`, `REDDIT`):
+`LINKEDIN`, `YOUTUBE`, `TIKTOK`, `SNAPCHAT`, `REDDIT`, `THREADS`, `PINTEREST`; Bluesky uses
+no app values):
 
 - `BYCODA_SOCIAL_PLATFORM_CLIENT_ID`
 - `BYCODA_SOCIAL_PLATFORM_CLIENT_SECRET` (required for Meta, LinkedIn and Google; optional for a public X PKCE client)
@@ -171,6 +175,44 @@ without changing scopes. Instagram Login exchanges its short-lived token for a
 long-lived token and renews it near expiry. Facebook renews its Page token near expiry
 with `fb_exchange_token` and keeps it only while `/me` is still the connected Page (see
 Open questions). Expired, revoked or scope-changed connections require reconnection.
+
+#### Threads
+
+Set `BYCODA_SOCIAL_THREADS_CLIENT_ID`, `_CLIENT_SECRET`, `_REDIRECT_URI` and `_APPROVED=1`;
+the callback is `/social/oauth/threads/callback`. Scopes: `threads_basic`,
+`threads_content_publish`, `threads_manage_replies` (first comment) and
+`threads_manage_insights`. There is no refresh token: the Host renews the unexpired 60-day
+token. Posts hold 500 characters and up to 20 images or videos, which Threads downloads from
+public HTTPS addresses; uploaded files need [a public media address](#uploaded-media-for-instagram-and-threads).
+Threads allows 250 posts in 24 hours.
+
+#### Uploaded media for Instagram and Threads
+
+Set `BYCODA_SOCIAL_PUBLIC_MEDIA_BASE_URL` to the HTTPS origin (no path, query or fragment)
+that already reaches this Host's HTTP server; bycoda does not create the tunnel. Official API
+connections can then publish uploaded files:
+
+- The Host reports this as `SocialSnapshot.publicMediaUploads`. Without it, these posts need
+  public media addresses.
+- A signed `/social/media/<uploadId>` address with an eight-day expiry is built at dispatch,
+  again for each attempt, and is never stored on the post.
+- Uploaded videos must be MP4 (WebM is refused when the post is saved) and at most 64 MiB.
+
+#### Bluesky
+
+The owner enters the full handle and an app password (the account password is refused), with an
+optional server address. The Host checks that address as a public one, stores the session in the
+vault and renews it. Posts hold 300 characters, with up to four JPEG or PNG images of 2 MB or one
+MP4; videos need a confirmed email address on the account.
+
+#### Pinterest
+
+Set `BYCODA_SOCIAL_PINTEREST_CLIENT_ID`, `_CLIENT_SECRET`, `_REDIRECT_URI` and `_APPROVED=1`;
+the callback is `/social/oauth/pinterest/callback`. Scopes: `user_accounts:read`, `boards:read`,
+`boards:write`, `pins:read`, `pins:write`. The Host refreshes with Pinterest's rotating refresh
+token. Every Pin names a board (`pinterest.boards.list`) and carries one uploaded JPEG or PNG
+image or MP4 video, with up to 800 characters of description and a 100-character title. A
+Pinterest app with Trial access cannot create public Pins.
 
 #### X
 
@@ -250,7 +292,8 @@ connected professional accounts. Select the permissions for each operation
 when connecting or reconnecting. App Review, account eligibility and actual
 permission grants still determine availability.
 
-- Content supports HTTPS images, feed Reels, carousels of up to 20 items and
+- Content supports HTTPS or [uploaded](#uploaded-media-for-instagram-and-threads) images,
+  feed Reels, carousels of up to 20 items and
   single-item Stories for eligible Business accounts. The Host schedules each
   publication and persists container and submission state. Available metadata
   depends on format and includes image alt text, tagging, collaborators, location
@@ -936,6 +979,81 @@ dispatched content is not edited in place.
   dispatch as autonomous. Source supports this path. End-to-end use is not verified.
 - LinkedIn program publication uses the shared Publish autonomy level and program review setting.
 
+## Publishing workflow
+
+All of these are Host actions on `social.request`. Owner-only unless marked as a session tool;
+a project-scoped session sees its own project's and unscoped records, and only accounts it may
+read. Records live in the audience store.
+
+| Area            | Actions                                                                        | Session tool      |
+| --------------- | ------------------------------------------------------------------------------ | ----------------- |
+| Posting times   | `slots.list`, `slots.next`; `slots.save`, `slots.reset`                        | list, next        |
+| Sets            | `sets.list`, `.save`, `.delete`                                                | list              |
+| Signatures      | `signatures.list`, `.save`, `.delete`                                          | list              |
+| Media library   | `library.list`, `.add`, `.update`, `.delete`, `library.addFromStudio`          | list              |
+| Feeds           | `feeds.list`, `.save`, `.delete`, `.preview`, `.check`                         | none              |
+| Metrics         | `metrics.history`, `metrics.bestTimes`                                         | both              |
+| Follow-up rules | `boosts.list`, `.save`, `.setEnabled`, `.delete`                               | none              |
+| Planning        | `calendar.window`, `campaigns.reschedule`, `campaigns.adapt`                   | `calendar.window` |
+| Previews        | `previewLinks.create`, `.list`, `.revoke`, `.feedback`, `.unread`, `.markRead` | none              |
+| Clips           | `clips.create`, `.list`, `.get`, `.cancel`                                     | list, get         |
+
+- **Posting times.** Accounts without saved times use 09:00, 13:00 and 18:00 every day.
+  `slots.next` looks at least 15 minutes ahead, keeps 30 minutes from waiting posts and prefers a
+  time shared by all accounts (searched over 14 days), else the first account's (`shared: false`).
+- **Calendar.** `calendar.window` covers up to 93 days and returns saved posts without a job and
+  program posts without a job; it generates nothing.
+- **Reschedule.** `campaigns.reschedule` moves queued targets that nothing has been sent to yet,
+  in one transaction, at the reviewed revision. An existing approval is carried over only when it
+  matched the previous content exactly; otherwise the moved post is not approved. Program posts
+  that are not yet queued move with `programs.reschedule`; queued program posts cannot be moved.
+  Publishing plans keep control of their own times. A Facebook native publish time must stay
+  valid for the new send time.
+- **Uploaded media.** The public address of an uploaded Instagram or Threads file exists only
+  on the dispatched request, never on the stored post or job, and expires after eight days.
+- **Adapt.** `campaigns.adapt` returns text per account or a reason. It needs the project's draft
+  grant, respects the AI stop and each platform's limit, and never saves or sends.
+- **First comment.** A variant's `firstComment` is part of the approved content. After the post
+  succeeds, one comment job is queued in the same transaction as the outcome. It needs the
+  project's publish and comment grants and rechecks approval, pause, stops and suppression at
+  dispatch. A post that AI published alone needs the `comment` autonomy level `autonomous`,
+  otherwise the comment waits for approval.
+- **Follow-up rules.** A rule (metric, threshold, window of 1 to 30 days, comment or repost) is
+  saved disabled. Enabling needs `confirm: "ENABLE_AUTOMATIC_FOLLOW_UPS"` and the reviewed
+  `updatedAt`; any change disables it. It fires once per post, at most three times a day, only
+  while sending is on and no stop is set, and rereads a metric older than an hour. Reposts exist
+  for X (paid API), Threads and Bluesky.
+- **Feeds.** HTTPS on the standard port, public addresses only, 2 MiB and 15 seconds. Checked
+  about every 30 minutes with backoff to a day; at most 5 drafts per check, for items published
+  after the feed was saved. A feed only creates drafts (`template` or `ai` text) and pauses when
+  its project or an account's draft grant is gone. An item whose draft fails three times is
+  skipped.
+- **Metrics.** For official API connections, one sample at 1 h, 6 h, 1, 3, 7, 14 and 30 days,
+  within daily read limits per account. Samples are kept 400 days. `metrics.bestTimes` needs 20
+  measured posts. X reads require the paid API choice.
+- **Preview links.** `GET /social/preview/<token>` is an unauthenticated page with its media and,
+  when allowed, `POST .../feedback`. The token is returned once and only its hash is stored; the
+  page is a snapshot of one revision. Links last 1 to 720 hours (default 168), at most 20 open
+  per post and 100 replies per link, with rate limits and no scripts or external requests.
+  Unknown, expired and revoked links answer alike. `previewLinks.create` refuses a `requestId`
+  and returns `no_public_address` without `BYCODA_SOCIAL_PUBLIC_MEDIA_BASE_URL`. Feedback never
+  approves or sends.
+- **Clips.** `clips.create` takes an uploaded video (10 s to 2 h, up to 4 GiB) and options
+  (1 to 10 clips, 10 to 180 s, `9:16`, `1:1` or `16:9`, captions, language, instructions). One job
+  runs at a time, up to 10 wait and 50 finished jobs are kept. It needs FFmpeg on the Host with
+  `libx264`, `aac` and, for captions, `ass`. Speech is recognized locally unless the owner's app
+  names a cloud dictation engine; the transcript goes to the Social text model, else the parts
+  with most speech are cut. Each clip stays under 64 MiB and lands in the media library. A Host
+  restart fails unfinished jobs.
+- **Automation events.** Project automations can start on `social.post_published` and
+  `social.post_failed`, sent to each project of the post that may read the account, next to
+  `social.message_received` and `social.comment_received`. For a post the platform schedules
+  itself (Facebook or YouTube publish time), `social.post_published` fires when the post becomes
+  public, not when the platform accepts it.
+- **Paired devices.** They read and decide posts with the same actions (`calendar.window`,
+  `campaigns.status`, `campaigns.preview`, `campaigns.reschedule`, approval, schedule, cancel and
+  retry). A Host without `calendar.window` shows queued posts only.
+
 ## Project account requests
 
 When a project's social work needs a platform account the project does not have, the AI calls the `accounts.request` tool (`projectId`, `platform`, optional `accountType`, `reason`, optional suggested name and username). The tool only asks the owner: it creates nothing on any platform and has no external effect, so it is not an autonomy action. The Host validates that the caller owns the project, that the platform has a browser route and a supported browser account type, and that the project has no connected account for the platform granted to it. An open request for the same project, platform and account type is returned instead of a duplicate. Records are stored as `account-request` rows in the audience store with status `pending`, `approved`, `dismissed` or `fulfilled`.
@@ -944,11 +1062,11 @@ The owner-only methods `accounts.requests.list`, `accounts.requests.approve` and
 
 ## Owner notifications
 
-Items that wait for the owner reach the owner through the existing notification model, whether or not the Social screen is open. Three kinds: a new pending project account request, a job or account in NEEDS_HUMAN, and a connected, unpaused account that needs a new sign-in. A sign-in is signalled by `expiresAt <= now`, which the Host sets when a poll or send fails with an expired session; API accounts count only 15 minutes after the expiry, so the Host's due-refresh sweep has had its chance, and browser accounts count at once. The item id carries the expiry value, so a later expiry notifies again and a reconnect clears the item.
+Items that wait for the owner reach the owner through the existing notification model, whether or not the Social screen is open. Four kinds: a new pending project account request, a job or account in NEEDS_HUMAN, a connected, unpaused account that needs a new sign-in, and unread feedback on a shared preview link (`previewLinks.unread`; opening the post's share dialog marks it read). A sign-in is signalled by `expiresAt <= now`, which the Host sets when a poll or send fails with an expired session; API accounts count only 15 minutes after the expiry, so the Host's due-refresh sweep has had its chance, and browser accounts count at once. The item id carries the expiry value, so a later expiry notifies again and a reconnect clears the item.
 
 **Desktop.** The lead workspace window reads `accounts.requests.list`, `browser.needsHuman.list` and the accounts snapshot from the Social authority Host (this computer when none is set) about once a minute, announces each item id once and remembers announced ids on this computer (`bycoda.notifications.social.announced.v1`, newest 300), so a poll or a restart never repeats one. An announcement follows the "Needs your input" event setting, the master switch, the per-project "Agent approvals and questions" mute and the unfocused-window rule: it adds a Notifications history entry (muted projects excepted), sends one desktop banner per poll (a summary when several are new) and adds to the taskbar and Dock count while the item waits. A waiting browser task or an account belongs to every project it is granted to; it is muted only when all of them are muted. A locked project is logged with the masked wording and never bannered or counted. Clicking opens Social on Command, or on Accounts focused on that account for a sign-in.
 
-**Privacy.** Text names the platform and the reason only, never the project, the account name or the AI's request text.
+**Privacy.** Text names the platform and the reason only, never the project, the account name or the AI's request text. A feedback notice also quotes the shortened reply, written by the visitor, after the app's own wording.
 
 **Not covered.** Signup workflows awaiting the owner and Telegram (its delivery sends only Assistant notifications through a Native-authorized effect). Real OS delivery is not verified by automated tests.
 
@@ -980,7 +1098,13 @@ programs.preview-schedule
 autonomy.get          ai.actions.list         ai.actions.undo        ai.stop
 ai.summary            ai.report
 browser.needsHuman.list browser.recipeSuggestions.list
+slots.list            slots.next              sets.list              signatures.list
+library.list          feeds.list              metrics.history        metrics.bestTimes
+calendar.window       clips.list              clips.get              pinterest.boards.list
 ```
+
+Platform tools (YouTube, TikTok, Snapchat, LinkedIn, Facebook, Instagram and X) are listed in
+their sections above and in `src/features/social/model/socialTools.ts`.
 
 Rules for every tool:
 
@@ -1072,6 +1196,11 @@ They are not verified as fixed.
   refresh are scheduled.
 - **Session-agent and AI program activation.** The autonomous program dispatch path is in
   source. End-to-end use with an autonomous account is not verified.
+- **Publishing workflow.** Threads, Bluesky, Pinterest, first comments, follow-up rules, stored
+  metrics, feeds, preview links and clips were not tried against live accounts or a real public
+  address. Threads and Pinterest also need app review before other accounts can use them.
+- **Metric sampling window.** It counts from dispatch, so a post the platform held longer than a
+  week loses its last checkpoints.
 
 ## Verification status
 

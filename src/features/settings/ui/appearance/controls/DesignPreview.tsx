@@ -73,6 +73,7 @@ export function DesignPreview({ kind, draft }: { kind: DesignKind; draft: Design
             <LiveBackgroundCanvas
               effect={draft.look.live.scene}
               intensity={draft.look.live.intensity}
+              color={draft.look.live.color}
               // These scenes move with a reply, so the preview plays a sample one.
               demoSpeech
               draft

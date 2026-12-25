@@ -305,8 +305,8 @@ function TabHarnesses({
   const done = new Set(doneHarnesses);
 
   return (
-    <span className="flex shrink-0 items-center">
-      {shown.map((harness, i) => {
+    <span className="flex shrink-0 items-center gap-0.5">
+      {shown.map((harness) => {
         const status = busy.has(harness)
           ? "busy"
           : waiting.has(harness)
@@ -318,9 +318,9 @@ function TabHarnesses({
           <span
             key={harness}
             data-harness-status={status}
-            className={`grid size-3.5 shrink-0 place-items-center ${
+            className={`grid icon-md shrink-0 place-items-center ${
               status !== "idle" ? "opacity-100" : opacity
-            } ${i > 0 ? "-ml-0.5" : ""}`}
+            }`}
           >
             {status === "busy" ? (
               <TerminalSpinner />
@@ -329,14 +329,13 @@ function TabHarnesses({
             ) : status === "done" ? (
               <CheckCircle className="icon-sm shrink-0" tone="success" strokeWidth={2} />
             ) : (
-              // ui-drift-ignore: shell-chrome-icon-size -- stacked harness glyphs inside a tab, not a chrome action
-              <HarnessIcon harness={harness} className="size-3.5 shrink-0" />
+              <HarnessIcon harness={harness} />
             )}
           </span>
         );
       })}
       {extra > 0 ? (
-        <Badge variant="count" size="xs" className="ms-0.5">
+        <Badge variant="count" size="xs">
           +{extra}
         </Badge>
       ) : null}

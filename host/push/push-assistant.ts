@@ -3,6 +3,7 @@ import type { StoreDatabase } from "../store-db";
 import type { BackgroundEffectSource } from "../assistant/native/assistant-background-effect";
 import type { ExpoPushMessage } from "./expo-push";
 import type { PushEventKind } from "./push-events";
+import { inQuietHours } from "./push-quiet-hours";
 import type { PushRecipient } from "./push-store";
 
 /** Kinds worth waking the owner during quiet hours; `job.waiting` is only urgent with approvals pending. */
@@ -23,16 +24,15 @@ export type AssistantPushSource = () => Promise<AssistantNotification[]>;
 export function assistantPushAllowed(
   notification: AssistantNotification,
   recipient: PushRecipient,
+  at = Date.now(),
 ): boolean {
   if (!recipient.events.assistant) return false;
   // A briefing greets the owner back at the computer; the phone would only echo it.
   if (notification.kind === "briefing") return false;
-  if (notification.eligible) return true;
-  return (
-    notification.deferredReason === "quiet" &&
-    recipient.assistantUrgentDuringQuiet &&
-    assistantPushUrgent(notification)
-  );
+  const urgent = recipient.assistantUrgentDuringQuiet && assistantPushUrgent(notification);
+  // The item stays pending, so a held one goes out when the phone's quiet hours end.
+  if (inQuietHours(recipient.quietHours, at) && !urgent) return false;
+  return notification.eligible || (notification.deferredReason === "quiet" && urgent);
 }
 
 export function assistantPushMessage(

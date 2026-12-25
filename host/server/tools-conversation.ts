@@ -692,6 +692,18 @@ export async function dispatchConversationTools(
           : await callVisualConversationTool(root, action, args, scopedDeviceAuthorized, {
               browser: dependencies.browserRuntime,
               dataDir,
+              readTheme: async (signal) => {
+                const reply = await dependencies.conversationDesktop.call(
+                  "ui.background.read",
+                  { target: "project", limit: 1 },
+                  project.cwd,
+                  boundPrincipal,
+                  scopedDeviceAuthorized,
+                  undefined,
+                  signal,
+                );
+                return (reply as { visualScheme?: unknown } | null)?.visualScheme;
+              },
               readBackground: (input) =>
                 dependencies.conversationDesktop.call(
                   "ui.background.read",

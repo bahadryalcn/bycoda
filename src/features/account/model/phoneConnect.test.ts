@@ -290,7 +290,7 @@ describe("approvePairRequest", () => {
     expect(pairRequestCode(req)).toMatch(/^\d{6}$/);
   });
 
-  it("cancels the ticket when the handoff fails and refuses expired requests", async () => {
+  it("cancels the ticket when the handoff fails", async () => {
     const cancel = vi.fn().mockResolvedValue(undefined);
     const phone = await generatePairKeypair();
     const deps = {
@@ -303,17 +303,53 @@ describe("approvePairRequest", () => {
       approvePairRequest(request({ phonePublicKey: phone.publicKey }), deps),
     ).rejects.toThrow("boom");
     expect(cancel).toHaveBeenCalledTimes(1);
-
-    deps.createPairingCode.mockClear();
-    const expired = request({
-      expiresAt: new Date(Date.now() - 1_000).toISOString(),
-    });
-    await expect(approvePairRequest(expired, deps)).rejects.toThrow("expired");
-    expect(deps.createPairingCode).not.toHaveBeenCalled();
   });
 });
 
 describe("pair request handler", () => {
+  it("drops a queued request whose time ran out while another was on screen, without a denial", async () => {
+    const denyPairRequest = vi.fn().mockResolvedValue(null);
+    const asked: string[] = [];
+    let answer!: (value: boolean) => void;
+    const handle = createPairRequestHandler({
+      api: { denyPairRequest },
+      approve: vi.fn().mockResolvedValue(undefined),
+      ask: (req) => {
+        asked.push(req.id);
+        return new Promise<boolean>((resolve) => (answer = resolve));
+      },
+    });
+    handle([request({ id: "a" }), request({ id: "b" })]);
+    await vi.advanceTimersByTimeAsync(121_000);
+    handle([request({ id: "c" })]);
+    // The dialog closes itself at the end of its time.
+    answer(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asked).toEqual(["a", "c"]);
+    expect(denyPairRequest).not.toHaveBeenCalled();
+  });
+
+  it("gives a request its whole lifetime when this computer's clock is minutes ahead", async () => {
+    const ends: number[] = [];
+    const handle = createPairRequestHandler({
+      api: { denyPairRequest: vi.fn().mockResolvedValue(null) },
+      approve: vi.fn().mockResolvedValue(undefined),
+      ask: async (_req, _run, endsAt) => {
+        ends.push(endsAt - Date.now());
+        return true;
+      },
+    });
+    const serverNow = Date.now() - 5 * 60_000;
+    handle([
+      request({
+        createdAt: new Date(serverNow).toISOString(),
+        expiresAt: new Date(serverNow + 120_000).toISOString(),
+      }),
+    ]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ends).toEqual([120_000]);
+  });
+
   it("asks once per request, one at a time, and denies on Deny", async () => {
     vi.useRealTimers();
     const denyPairRequest = vi.fn().mockResolvedValue(null);

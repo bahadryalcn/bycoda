@@ -1,7 +1,6 @@
 import { openExternal } from "../../../../../platform/tauri/openExternal";
 import { Button } from "../../../../../shared/ui/Button";
 import { InfoPopover } from "../../../../../shared/ui/InfoPopover";
-import { surfaceAttributes } from "../../../../../shared/ui/Surface";
 import { t } from "../../../../../shared/i18n";
 import { FieldGroup } from "../../../../../shared/ui/FieldGroup";
 import { NativeSelect } from "../../../../../shared/ui/Select";
@@ -21,11 +20,7 @@ export function MetaFields(props: PlatformFieldProps) {
   if (account.platform !== "facebook") return null;
   const target = value.facebook?.target ?? "feed";
   return (
-    <FieldGroup
-      legend={t("{p0} destination", { p0: name })}
-      {...surfaceAttributes({ frame: "pane", edge: "block-start" }, "content-platform")}
-      disabled={disabled}
-    >
+    <FieldGroup legend={t("{p0} destination", { p0: name })} disabled={disabled}>
       <NativeSelect
         aria-label={t("{p0} destination", { p0: name })}
         value={target}

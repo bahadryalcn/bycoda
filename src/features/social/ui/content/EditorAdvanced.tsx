@@ -3,10 +3,10 @@ import { Text } from "../../../../shared/ui/Text";
 import { Checkbox } from "../../../../shared/ui/Checkbox";
 import { Disclosure } from "../../../../shared/ui/Disclosure";
 import { FieldGroup } from "../../../../shared/ui/FieldGroup";
-import { NumberField } from "../../../../shared/ui/NumberField";
 import { TextField } from "../../../../shared/ui/TextField";
 import type { SocialSnapshot } from "../../model/social";
 import type { ContentDraft } from "./contentDraft";
+import { RepeatField } from "./RepeatField";
 
 export type EditorAdvancedProps = {
   draft: ContentDraft;
@@ -15,8 +15,6 @@ export type EditorAdvancedProps = {
   projectId?: string;
   disabled: boolean;
 };
-
-const numberOf = (value: string) => (value === "" ? 0 : Number(value));
 
 /** Optional settings, closed by default: campaign name, repeat, brand facts and UTM. */
 export function EditorAdvanced({
@@ -27,9 +25,7 @@ export function EditorAdvanced({
   disabled,
 }: EditorAdvancedProps) {
   const facts = snapshot?.profiles.find((profile) => profile.projectId === projectId)?.facts ?? [];
-  const { repeat, utm } = draft;
-  const setRepeat = (patch: Partial<typeof repeat>) =>
-    onDraft({ ...draft, repeat: { ...repeat, ...patch } });
+  const { utm } = draft;
   const setUtm = (patch: Partial<typeof utm>) => onDraft({ ...draft, utm: { ...utm, ...patch } });
   return (
     <Disclosure summary={t("More options")}>
@@ -40,43 +36,7 @@ export function EditorAdvanced({
           value={draft.name}
           onChange={(event) => onDraft({ ...draft, name: event.target.value })}
         />
-        <FieldGroup
-          legend={t("Repeat")}
-          gap="sm"
-          className="content-advanced-group"
-          disabled={disabled}
-        >
-          <Checkbox
-            checked={repeat.enabled}
-            onChange={(event) => setRepeat({ enabled: event.target.checked })}
-            label={t("Repeat this post as a paused program")}
-            size="body"
-            leading="inherit"
-            className="content-check"
-          />
-          {repeat.enabled ? (
-            <>
-              <NumberField
-                label={t("Shortest gap (minutes)")}
-                min={1}
-                value={repeat.minMinutes}
-                onChange={(event) => setRepeat({ minMinutes: numberOf(event.target.value) })}
-              />
-              <NumberField
-                label={t("Longest gap (minutes)")}
-                min={1}
-                value={repeat.maxMinutes}
-                onChange={(event) => setRepeat({ maxMinutes: numberOf(event.target.value) })}
-              />
-              <NumberField
-                label={t("Number of posts")}
-                min={1}
-                value={repeat.totalPosts}
-                onChange={(event) => setRepeat({ totalPosts: numberOf(event.target.value) })}
-              />
-            </>
-          ) : null}
-        </FieldGroup>
+        <RepeatField draft={draft} onDraft={onDraft} disabled={disabled} />
         {facts.length ? (
           <FieldGroup
             legend={t("Brand facts")}

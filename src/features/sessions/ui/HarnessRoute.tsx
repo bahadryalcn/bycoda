@@ -13,12 +13,12 @@ import { HarnessIcon } from "./HarnessIcon";
 export function HarnessRoute({ from, to }: { from: HarnessId; to: HarnessId }) {
   return (
     <span className="flex min-w-0 items-center gap-1.5">
-      <HarnessIcon harness={from} className="icon-sm shrink-0" />
+      <HarnessIcon harness={from} />
       <Text size="inherit" tone="inherit" truncate className="min-w-0">
         {HARNESS_TITLE[from]}
       </Text>
       <ChevronRight className="icon-sm shrink-0" tone="secondary" aria-hidden />
-      <HarnessIcon harness={to} className="icon-sm shrink-0" />
+      <HarnessIcon harness={to} />
       <Text size="inherit" tone="inherit" truncate className="min-w-0">
         {HARNESS_TITLE[to]}
       </Text>

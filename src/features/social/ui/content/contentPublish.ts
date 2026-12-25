@@ -2,6 +2,7 @@ import type { SocialClient } from "../../model/socialClient";
 import type { CampaignVariant, Capability, SocialCampaign, SocialMedia } from "../../model/social";
 import { defaultProgram, type ProgramConfig } from "../../model/socialProgram";
 import type { RepeatDraft } from "./contentDraft";
+import { repeatSchedule } from "./contentRepeat";
 
 /** The Host operations this screen calls. Every write carries its own request id. */
 export type PublishClient = Pick<SocialClient, "request">;
@@ -139,13 +140,7 @@ export function saveRepeatProgram(
     strategy: "repeat",
     ...(declarations ? { youtube: declarations } : {}),
     totalPosts: input.repeat.totalPosts,
-    schedule: {
-      ...base.schedule,
-      mode: "interval",
-      startsAt: input.startsAt,
-      minIntervalMinutes: input.repeat.minMinutes,
-      maxIntervalMinutes: input.repeat.maxMinutes,
-    },
+    schedule: repeatSchedule(base.schedule, input.repeat, input.startsAt),
   };
   return client.request("programs.configure", { config });
 }

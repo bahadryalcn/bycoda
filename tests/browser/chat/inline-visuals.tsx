@@ -122,7 +122,7 @@ const storedApp = {
         button.querySelector('strong').textContent = user.name;
         button.disabled = false;
         document.querySelector('#suspend').disabled = false;
-        post({method:'ui/notifications/size-changed', params:{height:190}});
+        post({method:'ui/notifications/size-changed', params:{height:document.documentElement.getBoundingClientRect().height}});
         button.onclick = () => ask('ui/message', {role:'user', content:[{type:'text',text:'Show me the user card for '+user.id+' (application '+button.dataset.application+').'}]}, (r) => status.textContent = r.error ? 'Declined' : 'Accepted');
       }
       if (data.id > 1 && done[data.id]) { done[data.id](data); delete done[data.id]; }
@@ -179,7 +179,7 @@ function FixtureAppCard() {
 }
 
 createRoot(document.getElementById("root")!).render(
-  <main className="min-h-dvh bg-(--ui-surface) text-content" data-session-drop="fixture-session">
+  <main className="chat-pane-background min-h-dvh text-content" data-session-drop="fixture-session">
     <div className="mx-auto flex min-h-dvh w-full max-w-4xl flex-col px-6 py-6 sm:px-10">
       <header className="mb-9 flex items-center justify-between gap-3 text-ui-caption text-(--ui-text-muted)">
         <span>

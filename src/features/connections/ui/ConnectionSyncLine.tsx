@@ -1,4 +1,3 @@
-import { Text } from "../../../shared/ui/Text";
 import { t, useLocale } from "../../../shared/i18n";
 import { wallClockNow } from "../../../shared/lib/time/wallClock";
 import { InlineMessage } from "../../../shared/ui/InlineError";
@@ -6,6 +5,7 @@ import { useSyncStatus } from "../../sync/model/useSyncStatus";
 import { summarizeSync } from "../model/syncSummary";
 import { useGracedFailure } from "../model/transientFailure";
 
+/** Says that a computer's data does not sync. While it does, there is nothing to read. */
 export function ConnectionSyncLine({
   machineId,
   onSyncNow,
@@ -22,35 +22,19 @@ export function ConnectionSyncLine({
     scope: machineId,
   });
   const { tone, text } = summarizeSync(sync, wallClockNow(), failure.pending);
-  // A sync that has not started has nothing to say; the line appears once there is state to report.
-  if ((sync.state === "idle" || sync.state === "unlinked") && sync.pendingOps <= 0) return null;
+  if (tone === "muted") return null;
   return (
-    <Text
-      as="div"
-      size="caption"
-      tone="inherit"
-      leading="inherit"
-      className="connection-sync"
+    <InlineMessage
+      tone={tone}
+      live="off"
       data-sync-tone={tone}
-      aria-busy={failure.pending || undefined}
+      retry={
+        onSyncNow && sync.state === "error"
+          ? { onRetry: onSyncNow, label: t("Sync now") }
+          : undefined
+      }
     >
-      {tone === "muted" ? (
-        <Text size="inherit" tone="muted" className="min-w-0">
-          {text}
-        </Text>
-      ) : (
-        <InlineMessage
-          tone={tone}
-          live="off"
-          retry={
-            onSyncNow && sync.state === "error"
-              ? { onRetry: onSyncNow, label: t("Sync now") }
-              : undefined
-          }
-        >
-          {text}
-        </InlineMessage>
-      )}
-    </Text>
+      {text}
+    </InlineMessage>
   );
 }

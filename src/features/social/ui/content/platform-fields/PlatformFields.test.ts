@@ -287,3 +287,49 @@ describe("Reddit options", () => {
     expect(onChange).toHaveBeenLastCalledWith({ reddit: { subreddit: "launch", flair: "News" } });
   });
 });
+
+describe("Pinterest options", () => {
+  const boards = {
+    boards: [
+      { id: "1", name: "Moda", secret: false },
+      { id: "2", name: "Taslak", secret: true },
+    ],
+    partial: false,
+    loading: false,
+    reload: vi.fn(),
+  };
+
+  it("offers the account's boards and stores the chosen one with its name", () => {
+    render("pinterest", { boards });
+    pick("Board", "Taslak (secret)");
+    expect(onChange).toHaveBeenLastCalledWith({ pinterest: { boardId: "2", boardName: "Taslak" } });
+  });
+
+  it("keeps a saved board while the list cannot be read, and offers another try", () => {
+    const reload = vi.fn();
+    render("pinterest", {
+      value: { pinterest: { boardId: "9", boardName: "Eski pano" } },
+      boards: { ...boards, boards: [], error: "Trial access", reload },
+    });
+    expect(text()).toContain("Eski pano");
+    expect(text()).toContain("Pinterest boards could not be loaded.");
+    const retry = [...element.querySelectorAll("button")].find((item) =>
+      item.textContent?.includes("Try again"),
+    );
+    act(() => retry!.click());
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it("writes alternative text for this account only", () => {
+    const image = {
+      localId: "a",
+      name: "a.jpg",
+      media: { kind: "image" as const, uploadId: "a", alt: "Shared" },
+    };
+    render("bluesky", { media: [image] });
+    const alt = field("Alt text for a.jpg");
+    expect(alt.value).toBe("Shared");
+    setValue(alt, "Kapak");
+    expect(onChange).toHaveBeenLastCalledWith({ altText: { a: "Kapak" } });
+  });
+});

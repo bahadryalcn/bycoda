@@ -8,7 +8,6 @@ import { StatusDot } from "../../../../shared/ui/StatusDot";
 import { isLocalSyncMachine } from "../../../connections/public/localSync";
 import type { HostProject, RemoteMachine } from "../../../connections/public/protocol";
 import type { SocialClient } from "../../model/socialClient";
-import { DisabledReason, gateProps } from "../common/DisabledReason";
 import { parseWorkspaceValue, workspaceValue, type WorkspaceChoice } from "./workspaceSelection";
 
 export type SocialShellBarProps = {
@@ -118,7 +117,8 @@ export function SocialShellBar({
         </Button>
       ) : null}
       <div className="inline-flex flex-wrap items-center gap-2">
-        <DisabledReason
+        {/* The shell shows its own notice while the Host is away, so the reason stays in the tooltip. */}
+        <Button
           variant="ghost"
           size="sm"
           tooltip={aiStopped ? t("Resume AI") : t("Stop all AI")}
@@ -130,18 +130,16 @@ export function SocialShellBar({
             />
           }
           onClick={toggleAi}
-          {...gateProps(
-            client && hostOnline && !loading
-              ? { disabled: false }
-              : {
-                  disabled: true,
-                  disabledReason: loading
-                    ? t("Checking…")
-                    : !hostOnline
-                      ? t("Could not reach this computer.")
-                      : t("Connect a bycoda Host first."),
-                },
-          )}
+          disabled={!client || !hostOnline || loading}
+          disabledReason={
+            loading
+              ? t("Checking…")
+              : !hostOnline
+                ? t("Could not reach this computer.")
+                : !client
+                  ? t("Connect a bycoda Host first.")
+                  : undefined
+          }
         >
           {!loading && !hostOnline
             ? t("Host offline")
@@ -150,7 +148,7 @@ export function SocialShellBar({
               : aiStopped
                 ? t("AI stopped")
                 : t("AI active")}
-        </DisabledReason>
+        </Button>
       </div>
       {dialog}
     </div>

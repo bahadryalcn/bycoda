@@ -430,7 +430,6 @@ describe("Meta media content validation", () => {
     { kind: "image", url: "https://user:password@cdn.test/file.jpg" },
     { kind: "image", url: "https://cdn.test/file.jpg#fragment" },
     { kind: "image", uploadId: "upload" },
-    { kind: "video", url: "https://cdn.test/file.mp4", uploadId: "upload" },
     { kind: "video", url: "https://cdn.test/file.mp4", alt: "Unapplied alt" },
   ] as SocialMedia[])("rejects unsupported media before network: %j", async (item) => {
     const mock = api();
@@ -439,13 +438,25 @@ describe("Meta media content validation", () => {
     await expect(send(mock, "instagram", publish)).rejects.toMatchObject({ code: "unsupported" });
     expect(mock.calls).toHaveLength(0);
   });
-  it("accepts an Instagram image that keeps its upload id beside the public URL", () => {
-    const item = {
-      kind: "image",
-      url: "https://cdn.test/file.jpg",
-      uploadId: "upload",
-    } as SocialMedia;
-    expect(metaPublishingIssue("instagram", job([item]))).toBeUndefined();
+  it.each(["image", "video"] as const)(
+    "accepts an Instagram %s that keeps its upload id beside the public URL",
+    (kind) => {
+      const item = { kind, url: "https://cdn.test/file", uploadId: "upload" } as SocialMedia;
+      expect(metaPublishingIssue("instagram", job([item]))).toBeUndefined();
+    },
+  );
+  it("reuses the container of an uploaded file whose public URL changed", async () => {
+    const mock = api(({ method }) =>
+      method === "GET" ? { status_code: "IN_PROGRESS" } : undefined,
+    );
+    const upload = (attempt: number) =>
+      ({ kind: "image", url: `https://cdn.test/a?try=${attempt}`, uploadId: "a" }) as SocialMedia;
+    const first = job([upload(1)]);
+    await expect(send(mock, "instagram", first)).rejects.toMatchObject({ code: "rate_limit" });
+    const second = { ...job([upload(2)]), preparation: first.preparation };
+    await expect(send(mock, "instagram", second)).rejects.toMatchObject({ code: "rate_limit" });
+    const other = { ...job([{ ...upload(2), uploadId: "b" }]), preparation: first.preparation };
+    await expect(send(mock, "instagram", other)).rejects.toMatchObject({ code: "denied" });
   });
   it("checks media count, image alternative text, caption length and Facebook video limits", () => {
     expect(metaPublishingIssue("instagram", job([]))).toBeTruthy();

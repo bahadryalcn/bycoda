@@ -773,3 +773,47 @@ it("stops when a server advertises a last page before its declared total", async
   await expect(executePlan({ sources: [source] }, check, read)).rejects.toThrow("conflicts");
   expect(read).toHaveBeenCalledTimes(1);
 });
+
+it("rejects a select field that no row has, as sortBy does", async () => {
+  const run = (items: unknown[], extra: Record<string, unknown>) =>
+    executePlan(
+      { sources: [{ ...left, arguments: {}, path: "items" }], ...extra },
+      check,
+      async () => callResult({ structuredContent: { items } }, [], undefined, true),
+    );
+  const items = [{ id: 1 }, { id: 2, note: "x" }];
+  await expect(run(items, { select: ["nmae"] })).rejects.toThrow(/No row has nmae.*Available: id/);
+  expect((await run(items, { select: ["note"] })).rows).toEqual([{ note: null }, { note: "x" }]);
+  expect((await run([], { select: ["nmae"] })).rows).toEqual([]);
+});
+
+it("orders plain decimal strings as numbers and leaves other text alone", async () => {
+  const run = (values: unknown[], extra: Record<string, unknown> = {}) =>
+    executePlan(
+      { sources: [{ ...left, arguments: {}, path: "items" }], sortBy: "v", ...extra },
+      check,
+      async () =>
+        callResult(
+          { structuredContent: { items: values.map((v) => ({ v })) } },
+          [],
+          undefined,
+          true,
+        ),
+    ).then((result) => ({ ...result, values: result.rows.map((row) => row.v) }));
+  expect((await run(["10.50", "9.99", null, "-2", "+0.5", "-10"])).values).toEqual([
+    "-10",
+    "-2",
+    "+0.5",
+    "9.99",
+    "10.50",
+    null,
+  ]);
+  const long = ["90071992547409931", "90071992547409930", "900719925474099300"];
+  expect((await run(long)).values).toEqual([long[1], long[0], long[2]]);
+  expect((await run(["10", "9", "007"])).values).toEqual(["007", "10", "9"]);
+  expect((await run(["10", "9", "a"])).values).toEqual(["10", "9", "a"]);
+  const top = await run(["9.99", "10.50"], { descending: true, extremum: true });
+  expect(top).toMatchObject({ values: ["10.50"], uniqueTop: true });
+  const tied = await run(["10.5", "10.50"], { descending: true, extremum: true });
+  expect(tied).toMatchObject({ uniqueTop: false });
+});

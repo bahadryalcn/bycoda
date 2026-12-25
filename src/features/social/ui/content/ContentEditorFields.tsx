@@ -1,31 +1,42 @@
-import { Fragment, type SetStateAction } from "react";
+import { Fragment, useEffect, useRef, type SetStateAction } from "react";
 import { Text } from "../../../../shared/ui/Text";
 import { InfoPopover } from "../../../../shared/ui/InfoPopover";
 import { t } from "../../../../shared/i18n";
 import { wallClockNow } from "../../../../shared/lib/time/wallClock";
-import { Button } from "../../../../shared/ui/Button";
 import { Checkbox } from "../../../../shared/ui/Checkbox";
-import { DateTimePicker } from "../../../../shared/ui/DateTimePicker";
 import { Divider } from "../../../../shared/ui/Divider";
 import { FieldGroup } from "../../../../shared/ui/FieldGroup";
-import { RadioGroup } from "../../../../shared/ui/RadioGroup";
-import { TextareaField } from "../../../../shared/ui/TextareaField";
 import { TextField } from "../../../../shared/ui/TextField";
 import { EmptyHint } from "../common/EmptyHint";
 import { PlatformIcon } from "../common/PlatformIcon";
 import { capabilityReasonText } from "../common/capabilityText";
 import type { SocialClient } from "../../model/socialClient";
+
 import type { SocialSnapshot, TikTokCreatorInfo } from "../../model/social";
 import type { SocialMediaEditor } from "../../model/socialMediaEditor";
-import { localDateTimeInput } from "../../model/socialProgramForm";
 import type { SocialScreenProps } from "../shell/screens";
+import { ContentAdapt } from "./ContentAdapt";
+import { ContentChannelText } from "./ContentChannelText";
 import { ContentEditorAi } from "./ContentEditorAi";
+import { ContentFirstComment } from "./ContentFirstComment";
 import { ContentMediaField } from "./ContentMediaField";
-import { setPlatform, toggleAccount, type ContentDraft, type ContentMedia } from "./contentDraft";
-import { accountAvailability, selectedAccounts, usesInstagramApi } from "./contentRules";
-import { dayKey, nextQueueSlot } from "./calendarModel";
-import { localScheduleHint } from "./contentSchedule";
+import { ContentSetField } from "./ContentSetField";
+import { ContentSignatureField } from "./ContentSignatureField";
+import { ContentWhen } from "./ContentWhen";
+import {
+  accountText,
+  setOverride,
+  setPlatform,
+  toggleAccount,
+  type ContentDraft,
+  type ContentMedia,
+} from "./contentDraft";
+import { accountAvailability, isInstagramStory, selectedAccounts } from "./contentRules";
+import { appendSignature, signatureBlock, withAutoSignature } from "./contentSignature";
+import { usePostSignatures } from "./useContentKit";
+import { publicMediaAccount } from "../../../../integrations/social/publishingFormats";
 import { PlatformFields, hasPlatformFields } from "./platform-fields/PlatformFields";
+import type { PinterestBoardsState } from "./usePinterestBoards";
 
 export type ContentEditorFieldsProps = {
   client: SocialClient;
@@ -34,15 +45,19 @@ export type ContentEditorFieldsProps = {
   projectId?: string;
   draft: ContentDraft;
   onDraft: (next: SetStateAction<ContentDraft>) => void;
+  /** The account whose tab is open; undefined shows what every channel shares. */
+  channel?: string;
+  onChannel: (accountId: string | undefined) => void;
   onMediaBusyChange?: (busy: boolean) => void;
   /** Why the post cannot be changed here (already scheduled). Disables every field. */
   locked?: string;
   aiStopped: boolean;
   creators: Partial<Record<string, TikTokCreatorInfo>>;
+  boards: Partial<Record<string, PinterestBoardsState>>;
   onNavigate: SocialScreenProps["onNavigate"];
 };
 
-/** Text, AI, accounts, media, time and the platform options of the selected accounts. */
+/** Accounts, text per channel, AI, media, time and the platform options of the open channel. */
 export function ContentEditorFields(props: ContentEditorFieldsProps) {
   const {
     client,
@@ -51,16 +66,19 @@ export function ContentEditorFields(props: ContentEditorFieldsProps) {
     projectId,
     draft,
     onDraft,
+    channel,
+    onChannel,
     onMediaBusyChange,
     locked,
     aiStopped,
     creators,
+    boards,
     onNavigate,
   } = props;
   const accounts = snapshot?.accounts ?? [];
   const selected = selectedAccounts(draft, accounts);
-  const instagramMedia = selected.some(usesInstagramApi)
-    ? selected.every(usesInstagramApi)
+  const publicMedia = selected.some(publicMediaAccount)
+    ? selected.every(publicMediaAccount) && !snapshot?.publicMediaUploads
       ? "public-only"
       : "mixed"
     : undefined;
@@ -76,7 +94,8 @@ export function ContentEditorFields(props: ContentEditorFieldsProps) {
     : undefined;
   const disabled = !!locked;
   // Uploads may finish after this editor unmounts; update its retained workspace current draft.
-  const changeMedia = (media: ContentMedia[]) => onDraft((current) => ({ ...current, media }));
+  const changeMedia = (change: (media: ContentMedia[]) => ContentMedia[]) =>
+    onDraft((current) => ({ ...current, media: change(current.media) }));
   const mediaBlocked =
     selected.length > 0 &&
     selected.every((account) => {
@@ -91,42 +110,45 @@ export function ContentEditorFields(props: ContentEditorFieldsProps) {
         },
       )
     : undefined;
+
+  const signatureQuery = usePostSignatures(client, projectId);
+  const signatures = signatureQuery.data ?? [];
+  const textRef = useRef<HTMLTextAreaElement>(null);
+  const signed =
+    projectId && signatureQuery.data && !locked
+      ? withAutoSignature(draft, projectId, signatureQuery.data)
+      : draft;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Syncs the stored draft and the textarea's caret with the signature list, which arrives from the Host after the first render.
+  useEffect(() => {
+    if (signed === draft) return;
+    const field = textRef.current;
+    const focused = !!field && field.ownerDocument.activeElement === field;
+    const caret = focused ? field.selectionStart : 0;
+    onDraft((current) => (current === draft ? signed : current));
+    // Setting the value moves the caret behind the signature; typing continues before it.
+    if (field && (focused || !draft.text.trim()))
+      requestAnimationFrame(() => field.setSelectionRange(caret, caret));
+  }, [signed, draft, onDraft]);
+
+  const captioned = selected.filter((account) => !isInstagramStory(account, draft));
+  const texted = captioned.length ? captioned : selected;
+  const openAccount = selected.find((account) => account.id === channel);
+  const editableText =
+    !openAccount || (draft.overrides[openAccount.id] && texted.includes(openAccount));
+  const optionAccounts = (openAccount ? [openAccount] : selected).filter((account) =>
+    hasPlatformFields(account, draft.media),
+  );
   return (
     <div className="content-fields">
-      <div className="content-text">
-        <TextareaField
-          label={t("Post")}
-          disabled={disabled}
-          minRows={4}
-          maxRows={12}
-          autosize
-          value={draft.text}
-          onChange={(event) => onDraft({ ...draft, text: event.target.value })}
-        />
-        <TextField
-          label={t("Link")}
-          type="url"
-          disabled={disabled}
-          value={draft.link}
-          onChange={(event) => onDraft({ ...draft, link: event.target.value })}
-        />
-        <ContentEditorAi
-          client={client}
-          projectId={projectId}
-          accountCount={selected.length}
-          aiStopped={aiStopped}
-          disabled={disabled}
-          onNavigate={onNavigate}
-          onUse={(result) =>
-            onDraft({
-              ...draft,
-              text: result.text,
-              name: result.name ?? draft.name,
-              link: result.link ?? draft.link,
-            })
-          }
-        />
-      </div>
+      <ContentSetField
+        client={client}
+        projectId={projectId}
+        accounts={accounts}
+        signatures={signatures}
+        draft={draft}
+        onDraft={onDraft}
+        locked={locked}
+      />
       <FieldGroup
         legend={t("Accounts")}
         layout="stack"
@@ -141,7 +163,7 @@ export function ContentEditorFields(props: ContentEditorFieldsProps) {
           />
         ) : (
           accounts.map((account) => {
-            const availability = accountAvailability(account, { projectId, snapshot });
+            const availability = accountAvailability(account, { projectId, snapshot, draft });
             const checked = draft.accountIds.includes(account.id);
             const row = (
               <Checkbox
@@ -192,60 +214,92 @@ export function ContentEditorFields(props: ContentEditorFieldsProps) {
             />
           ))}
       </FieldGroup>
-      <FieldGroup legend={t("When")} gap="sm" className="content-when" disabled={disabled}>
-        <RadioGroup
-          variant="inline"
-          label={t("When")}
-          value={draft.when}
-          options={[
-            { value: "now", label: t("Now") },
-            { value: "later", label: t("Later") },
-          ]}
-          onValueChange={(value) =>
-            onDraft({ ...draft, when: value === "later" ? "later" : "now" })
-          }
-        />
-        {draft.when === "later" ? (
-          <div className="flex min-w-0 flex-wrap items-end gap-2">
-            <DateTimePicker
-              label={t("Date and time")}
-              min={dayKey(wallClockNow())}
-              required
-              value={draft.scheduledAt}
-              onChange={(value) => onDraft({ ...draft, scheduledAt: value })}
-            />
-            {!locked ? (
-              <Button
-                variant="ghost"
-                size="xs"
-                onClick={() =>
-                  onDraft({
-                    ...draft,
-                    scheduledAt: localDateTimeInput(
-                      nextQueueSlot(snapshot?.jobs ?? [], wallClockNow()),
-                    ),
-                  })
-                }
-              >
-                {t("Next open slot")}
-              </Button>
-            ) : null}
-          </div>
+      <div className="content-text">
+        <ContentChannelText
+          accounts={selected}
+          channel={openAccount?.id}
+          onChannel={onChannel}
+          draft={draft}
+          onDraft={onDraft}
+          locked={locked}
+          textRef={textRef}
+        >
+          <TextField
+            label={t("Link")}
+            type="url"
+            disabled={disabled}
+            value={draft.link}
+            onChange={(event) => onDraft({ ...draft, link: event.target.value })}
+          />
+        </ContentChannelText>
+        {editableText ? (
+          <ContentSignatureField
+            signatures={signatures}
+            error={signatureQuery.error}
+            text={openAccount ? accountText(draft, openAccount.id) : draft.text}
+            onText={(change) =>
+              onDraft((current) =>
+                openAccount
+                  ? setOverride(
+                      current,
+                      openAccount.id,
+                      change(accountText(current, openAccount.id)),
+                    )
+                  : { ...current, text: change(current.text) },
+              )
+            }
+            disabled={disabled}
+          />
         ) : null}
-        {draft.when === "later"
-          ? selected.map((account) => {
-              const hint = localScheduleHint(account);
-              return hint ? (
-                <Text key={account.id} as="p" size="caption" tone="muted" leading="inherit">
-                  {hint}
-                </Text>
-              ) : null;
-            })
-          : null}
-      </FieldGroup>
+        <div className="content-ai-tools">
+          {openAccount ? null : (
+            <ContentEditorAi
+              client={client}
+              projectId={projectId}
+              accountCount={selected.length}
+              aiStopped={aiStopped}
+              disabled={disabled}
+              onNavigate={onNavigate}
+              onUse={(result) =>
+                onDraft((current) => ({
+                  ...current,
+                  text: appendSignature(result.text, signatureBlock(current.text, signatures)),
+                  name: result.name ?? current.name,
+                  link: result.link ?? current.link,
+                }))
+              }
+            />
+          )}
+          {/* Mounted for every tab, so switching channels keeps a running request and its suggestions. */}
+          <ContentAdapt
+            client={client}
+            projectId={projectId}
+            accounts={texted}
+            channel={openAccount?.id}
+            draft={draft}
+            aiStopped={aiStopped}
+            locked={locked}
+            onUse={(texts) =>
+              onDraft((current) =>
+                texts.reduce((next, item) => setOverride(next, item.accountId, item.text), current),
+              )
+            }
+          />
+        </div>
+        {openAccount ? null : (
+          <ContentFirstComment
+            accounts={selected}
+            draft={draft}
+            onDraft={onDraft}
+            disabled={disabled}
+            now={wallClockNow()}
+          />
+        )}
+      </div>
       <ContentMediaField
         client={client}
         editor={editor}
+        projectId={projectId}
         media={draft.media}
         allowTikTokPhotoUrls={selected.some(
           (account) =>
@@ -259,11 +313,19 @@ export function ContentEditorFields(props: ContentEditorFieldsProps) {
         youtubeAccountId={youtubeUploadAccount}
         disabled={disabled || mediaBlocked}
         disabledReason={locked ?? (mediaBlocked ? mediaReason : undefined)}
-        instagramMedia={instagramMedia}
+        publicMedia={publicMedia}
         onChange={changeMedia}
         onBusyChange={onMediaBusyChange}
       />
-      {selected.filter(hasPlatformFields).map((account) => (
+      <ContentWhen
+        client={client}
+        projectId={projectId}
+        accounts={selected}
+        draft={draft}
+        onDraft={onDraft}
+        locked={disabled}
+      />
+      {optionAccounts.map((account) => (
         <section key={account.id} className="content-platform-section" aria-label={account.name}>
           <Divider decorative />
           <div className="content-platform-heading">
@@ -278,11 +340,14 @@ export function ContentEditorFields(props: ContentEditorFieldsProps) {
             media={draft.media}
             disabled={disabled}
             creator={creators[account.id]}
+            boards={boards[account.id]}
             posts={snapshot?.jobs ?? []}
             onChange={(next) => onDraft(setPlatform(draft, account.id, next))}
           />
         </section>
       ))}
+      {/* Keeps the options of the whole post apart from those of the last account. */}
+      {optionAccounts.length ? <Divider decorative /> : null}
     </div>
   );
 }

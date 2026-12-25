@@ -180,7 +180,7 @@ export function useSessionFilterItems({
             items: harnesses.map((harness) =>
               toggle(
                 check(`harness:${harness}`, HARNESS_TITLE[harness], !hiddenHarnesses.has(harness), {
-                  icon: <HarnessIcon harness={harness} className="size-3.5 shrink-0" />,
+                  icon: <HarnessIcon harness={harness} />,
                 }),
                 () => toggleHarness(harness),
               ),

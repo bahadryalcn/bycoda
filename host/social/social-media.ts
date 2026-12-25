@@ -1,9 +1,71 @@
 import { createHash, type Hash, randomUUID } from "node:crypto";
-import { mkdir, open, readFile, readdir, rename, stat, unlink } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, rename, stat, statfs, unlink } from "node:fs/promises";
 import { join } from "node:path";
+import { CLIP_SOURCE_LIMITS } from "../../src/features/social/model/publishingKit";
+import type { SocialAccount, SocialMedia } from "../../src/features/social/model/social";
+import { mediaMime } from "../../src/integrations/social/adapters/durable-publish";
+import { publicMediaAccount } from "../../src/integrations/social/publishingFormats";
 import { YOUTUBE_MAX_VIDEO_BYTES } from "../../src/integrations/social/youtube-upload";
 
 export const SOCIAL_BUFFERED_VIDEO_BYTES = 64 * 1024 * 1024;
+/** What an upload is for decides how large it may be. Every kind streams to disk in small chunks. */
+export type VideoPurpose = "post" | "youtube" | "clip-source";
+const VIDEO_LIMITS: Record<VideoPurpose, { bytes: number; problem: string }> = {
+  post: {
+    bytes: SOCIAL_BUFFERED_VIDEO_BYTES,
+    problem: "Select an MP4/WebM video up to 64 MiB.",
+  },
+  youtube: {
+    bytes: YOUTUBE_MAX_VIDEO_BYTES,
+    problem: "MP4 or WebM videos for YouTube can be at most 256 GiB.",
+  },
+  "clip-source": {
+    bytes: CLIP_SOURCE_LIMITS.bytes,
+    problem: "Clips can be cut from an MP4 or WebM video of at most 4 GiB.",
+  },
+};
+export const VIDEO_DISK_FULL = "The Host does not have enough free disk space for this video.";
+/** Space an upload leaves free, so the Host's own database can still be written. */
+const DISK_RESERVE_BYTES = 512 * 1024 * 1024;
+
+/**
+ * Every platform but the YouTube API reads the whole file into memory, so a larger one (a clip
+ * source, or a video uploaded for YouTube) is refused when the post is saved, not when it is sent.
+ * So is a WebM file for a platform that reads MP4 only.
+ */
+export async function assertPublishableVideos(
+  directory: string,
+  account: Pick<SocialAccount, "platform" | "connection">,
+  media: readonly SocialMedia[],
+): Promise<void> {
+  if (account.platform === "youtube" && account.connection !== "browser") return;
+  for (const { uploadId, kind } of media) {
+    if (!uploadId) continue;
+    // A missing file has its own message when it is read.
+    const path = join(directory, "media", uploadId);
+    const file = await stat(path).catch(() => undefined);
+    if (!file) continue;
+    if (file.size > SOCIAL_BUFFERED_VIDEO_BYTES)
+      throw new Error("This video is over 64 MiB. Only a YouTube API connection can publish it.");
+    if (
+      kind === "video" &&
+      publicMediaAccount(account) &&
+      mediaMime(await readStart(path)) !== "video/mp4"
+    )
+      throw new Error("Instagram and Threads accept uploaded videos in MP4 format only.");
+  }
+}
+
+async function readStart(path: string): Promise<Uint8Array> {
+  const file = await open(path, "r");
+  try {
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(12), 0, 12, 0);
+    return buffer.subarray(0, bytesRead);
+  } finally {
+    await file.close();
+  }
+}
+
 /** An upload with no accepted chunk for this long is deleted. */
 const IDLE_EXPIRY_MS = 30 * 60_000;
 /** Progress extends the idle window, never past this age counted from `begin`. */
@@ -58,7 +120,7 @@ export class SocialVideoUploads {
   async call(
     actor: string,
     input: Record<string, unknown>,
-    youtubeApi = false,
+    purpose: VideoPurpose = "post",
     { registerAttachment, registerVideo }: VideoFinish = {},
   ): Promise<{ uploadId: string; offset?: number; window?: number; managed?: ManagedVideo }> {
     await this.authorize();
@@ -71,13 +133,9 @@ export class SocialVideoUploads {
       }
     if (input.mode === "begin") {
       const size = Number(input.size);
-      const maximum = youtubeApi ? YOUTUBE_MAX_VIDEO_BYTES : SOCIAL_BUFFERED_VIDEO_BYTES;
-      if (!Number.isSafeInteger(size) || size < 12 || size > maximum)
-        throw new Error(
-          youtubeApi
-            ? "MP4 or WebM videos for YouTube can be at most 256 GiB."
-            : "Select an MP4/WebM video up to 64 MiB.",
-        );
+      const limit = VIDEO_LIMITS[purpose];
+      if (!Number.isSafeInteger(size) || size < 12 || size > limit.bytes)
+        throw new Error(limit.problem);
       if (
         this.pending.size >= 8 ||
         [...this.pending.values()].filter((s) => s.actor === actor).length >= 2
@@ -101,6 +159,8 @@ export class SocialVideoUploads {
       try {
         await this.authorize();
         await mkdir(staging, { recursive: true, mode: 0o700 });
+        const disk = await statfs(staging);
+        if (size + DISK_RESERVE_BYTES > disk.bavail * disk.bsize) throw new Error(VIDEO_DISK_FULL);
         const existing = (await readdir(staging)).filter((id) => /^[a-f0-9-]{36}$/.test(id));
         let count = 0;
         for (const id of existing) {
@@ -136,6 +196,13 @@ export class SocialVideoUploads {
       state.inflight++;
       try {
         await this.chunk(state, join(staging, uploadId), input);
+      } catch (error) {
+        const { code } = error as NodeJS.ErrnoException;
+        if (code !== "ENOSPC" && code !== "EDQUOT") throw error;
+        // The partial file is what fills the disk, so it goes at once, not after the idle time.
+        this.pending.delete(uploadId);
+        await unlink(join(staging, uploadId)).catch(() => {});
+        throw new Error(VIDEO_DISK_FULL, { cause: error });
       } finally {
         state.inflight--;
       }

@@ -1,24 +1,28 @@
-import { TAU, readingCalm, type FullPanePattern } from "./types";
+import { calmReadingColumn, type FullPanePattern, TAU } from "./types";
 
-const MAX_ORBITS = 8;
-const PLANETS_PER_ORBIT = 2;
-/** x, y, radius, haloRadius, calm, accentCore (1 = accent, 0 = content). */
-const PLANET_STRIDE = 6;
-const planetScratch = new Float64Array(MAX_ORBITS * PLANETS_PER_ORBIT * PLANET_STRIDE);
-
-function fillCircle(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  radius: number,
-  opacity: number,
-) {
-  if (opacity <= 0.003) return;
-  ctx.globalAlpha = opacity > 1 ? 1 : opacity;
-  ctx.beginPath();
-  ctx.arc(x, y, radius, 0, TAU);
-  ctx.fill();
-}
+/**
+ * One planetary system seen at a slant. Its sun sits on the right flank, clear of the text, and
+ * the outer orbits sweep across to the left one. Rings are thicker where they come toward the
+ * viewer and thin out behind, and each body draws a tapering wake along its ring.
+ */
+const TILT = -0.42;
+const FLATTEN = 0.42;
+/** Ring radius (in system units), start angle, angular speed, body radius, wake length, accent. */
+const RINGS = [
+  [0.1, 0.6, 0.2, 2.2, 1.5, 0],
+  [0.17, 3.9, 0.15, 3.2, 1.3, 1],
+  [0.26, 1.7, 0.115, 2.6, 1.15, 0],
+  [0.38, 5.4, 0.088, 4.6, 0.95, 1],
+  [0.54, 2.55, 0.066, 3.4, 0.8, 0],
+  [0.74, 3.72, 0.05, 5.4, 0.62, 0],
+  [0.97, 2.95, 0.04, 4, 0.5, 1],
+] as const;
+const TILE_RINGS = [
+  [0.2, 0.6, 0.3, 1.9, 1.6, 1],
+  [0.36, 3.6, 0.22, 2.6, 1.4, 0],
+  [0.56, 5.6, 0.16, 3.2, 1.1, 1],
+] as const;
+const WAKE_STEPS = 18;
 
 export const orbit: FullPanePattern = (
   ctx,
@@ -30,106 +34,83 @@ export const orbit: FullPanePattern = (
   strength,
   tile,
 ) => {
-  const cx = width * 0.5;
-  const cy = height * 0.52;
-  const tilt = tile ? -0.55 : -0.36;
-  const cos = Math.cos(tilt);
-  const sin = Math.sin(tilt);
-  const ratio = tile ? 0.5 : 0.44;
+  const unit = tile ? width : Math.max(560, Math.hypot(width, height) * 0.92);
+  const cx = width * (tile ? 0.5 : 0.84);
+  const cy = height * (tile ? 0.5 : 0.4);
+  const cos = Math.cos(TILT);
+  const sin = Math.sin(TILT);
+  const rings = tile ? TILE_RINGS : RINGS;
+  const bodyScale = tile ? 1 : Math.min(2, Math.max(1.2, unit / 1000));
 
-  const minDim = Math.min(width, height);
-  const diag = Math.hypot(width, height);
-  const orbits = tile ? 7 : MAX_ORBITS;
-  const innerRx = minDim * 0.14;
-  const outerRx = tile ? diag * 0.48 : diag * 0.52;
-  const curve = 1.16;
+  for (const [reach, start, speed, body, wake, tinted] of rings) {
+    const rx = reach * unit;
+    const ry = rx * FLATTEN;
+    const ink = tinted ? accent : content;
 
-  // Razor-sharp concentric tilted ellipses: content tracks (0.85px), then every 3rd accent track (1.1px).
-  for (let pass = 0; pass < 2; pass++) {
-    const accentPass = pass === 1;
-    ctx.strokeStyle = accentPass ? accent : content;
-    ctx.lineWidth = accentPass ? 1.1 : 0.85;
-    const baseAlpha = accentPass ? (tile ? 0.28 : 0.22) : tile ? 0.2 : 0.16;
-    for (let i = 0; i < orbits; i++) {
-      if ((i % 3 === 0) !== accentPass) continue;
-      const frac = i / (orbits - 1);
-      const rx = innerRx + (outerRx - innerRx) * frac ** curve;
-      const ry = rx * ratio;
-      const reachCalm = readingCalm(cx + rx * cos, cy + rx * sin, width, height, 0.22);
-      const cadence = 0.86 + 0.14 * Math.cos(i * 1.9);
-      const alpha = baseAlpha * cadence * reachCalm;
-      if (alpha <= 0.003) continue;
-      ctx.globalAlpha = alpha;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, rx, ry, tilt, 0, TAU);
-      ctx.stroke();
-    }
-  }
-
-  // Evaluate visible orbital bodies once into a static scratch buffer (zero per-frame heap allocations).
-  let planetCount = 0;
-  for (let i = 0; i < orbits; i++) {
-    const frac = i / (orbits - 1);
-    const rx = innerRx + (outerRx - innerRx) * frac ** curve;
-    const ry = rx * ratio;
-    const speed = 0.24 - frac * 0.14;
-    for (let j = 0; j < PLANETS_PER_ORBIT; j++) {
-      const offset = j === 1 ? Math.PI + 0.42 * Math.sin(i * 1.7) : 0;
-      const angle = time * speed + i * 2.17 + offset;
-      const dx = rx * Math.cos(angle);
-      const dy = ry * Math.sin(angle);
-      const px = cx + dx * cos - dy * sin;
-      const py = cy + dx * sin + dy * cos;
-      const radius = tile
-        ? 1.35 + ((i * 5 + j * 11) % 4) * 0.32
-        : 1.3 + ((i * 5 + j * 11) % 5) * 0.32;
-      const haloRadius = 3.2 + radius * 1.45;
-      const pad = haloRadius + 2;
-      if (px < -pad || px > width + pad || py < -pad || py > height + pad) continue;
-      const base = planetCount * PLANET_STRIDE;
-      planetScratch[base] = px;
-      planetScratch[base + 1] = py;
-      planetScratch[base + 2] = radius;
-      planetScratch[base + 3] = haloRadius;
-      planetScratch[base + 4] = readingCalm(px, py, width, height, 0.22);
-      planetScratch[base + 5] = (i + j) % 2 === 0 ? 1 : 0;
-      planetCount++;
-    }
-  }
-
-  const centerCalm = tile ? 1 : readingCalm(cx, cy, width, height, 0.22);
-  const starLift = 0.72 + 0.28 * strength;
-  const haloLift = 0.09 + 0.11 * strength;
-  const coreLift = 0.5 + 0.44 * strength;
-
-  // Accent pass: subtle center star halo, whisper-soft planet halos (4-7px), and accent planet pinpoints.
-  ctx.fillStyle = accent;
-  fillCircle(ctx, cx, cy, tile ? 7 : 6.5, (tile ? 0.2 : 0.14) * centerCalm * starLift);
-  for (let p = 0; p < planetCount; p++) {
-    const base = p * PLANET_STRIDE;
-    const px = planetScratch[base]!;
-    const py = planetScratch[base + 1]!;
-    const radius = planetScratch[base + 2]!;
-    const haloRadius = planetScratch[base + 3]!;
-    const calm = planetScratch[base + 4]!;
-    fillCircle(ctx, px, py, haloRadius, calm * haloLift);
-    if (planetScratch[base + 5] === 1) {
-      fillCircle(ctx, px, py, radius, calm * coreLift);
-    }
-  }
-
-  // Content pass: center star pinpoint core and content planet pinpoints.
-  ctx.fillStyle = content;
-  fillCircle(ctx, cx, cy, tile ? 2.2 : 1.9, (tile ? 0.84 : 0.5) * centerCalm * starLift);
-  for (let p = 0; p < planetCount; p++) {
-    const base = p * PLANET_STRIDE;
-    if (planetScratch[base + 5] === 1) continue;
-    fillCircle(
-      ctx,
-      planetScratch[base]!,
-      planetScratch[base + 1]!,
-      planetScratch[base + 2]!,
-      planetScratch[base + 4]! * coreLift,
+    // Two nearly equal ellipses, one nudged back: the sliver between them is a ring that tapers.
+    const thin = tile ? 0.5 : 0.45;
+    const swell = tile ? 0.35 : 0.55;
+    ctx.fillStyle = ink;
+    ctx.globalAlpha = (tinted ? 0.75 : 0.6) * strength;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx + thin, ry + thin + swell, TILT, 0, TAU);
+    ctx.ellipse(
+      cx + sin * swell,
+      cy - cos * swell,
+      rx - thin,
+      Math.max(0, ry - thin),
+      TILT,
+      0,
+      TAU,
+      true,
     );
+    ctx.fill();
+
+    const angle = start + time * speed * 1.5;
+    // Bodies grow slightly on the near side of their ring.
+    const near = 0.82 + 0.26 * Math.sin(angle);
+    const radius = body * near * bodyScale;
+
+    // The wake is a filled sliver narrowing to nothing; a short one over a long one adds glow.
+    for (let layer = 0; layer < 2; layer++) {
+      const span = wake * (layer ? 0.45 : 1);
+      const girth = radius * (layer ? 0.55 : 0.8);
+      ctx.globalAlpha = (layer ? 0.42 : 0.3) * strength;
+      ctx.beginPath();
+      for (let edge = 1; edge >= -1; edge -= 2) {
+        for (let k = 0; k <= WAKE_STEPS; k++) {
+          const along = (edge > 0 ? k : WAKE_STEPS - k) / WAKE_STEPS;
+          const a = angle - span * (1 - along);
+          const half = edge * girth * along * along;
+          const ex = (rx + half) * Math.cos(a);
+          const ey = (ry + half) * Math.sin(a);
+          const x = cx + ex * cos - ey * sin;
+          const y = cy + ex * sin + ey * cos;
+          if (edge > 0 && k === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+      }
+      ctx.fill();
+    }
+
+    const bx = rx * Math.cos(angle);
+    const by = ry * Math.sin(angle);
+    ctx.globalAlpha = 0.9 * strength;
+    ctx.beginPath();
+    ctx.arc(cx + bx * cos - by * sin, cy + bx * sin + by * cos, radius, 0, TAU);
+    ctx.fill();
   }
+
+  // The sun: a small solid disc in a corona of many faint layers, so no single edge shows.
+  const sun = (tile ? 5 : 11) * bodyScale;
+  ctx.fillStyle = accent;
+  for (let layer = 0; layer <= 8; layer++) {
+    const size = 1 + 0.22 * (8 - layer);
+    ctx.globalAlpha = (layer === 8 ? 0.85 : 0.03) * strength;
+    ctx.beginPath();
+    ctx.arc(cx, cy, sun * size, 0, TAU);
+    ctx.fill();
+  }
+
+  if (!tile) calmReadingColumn(ctx, width, height, 0.16);
 };

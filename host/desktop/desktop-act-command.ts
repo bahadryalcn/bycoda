@@ -24,7 +24,11 @@ export const isPhysicalOnlyDesktopAction = (action: string) =>
   PHYSICAL_ONLY_DESKTOP_ACTIONS.includes(action);
 
 /** Validates that action, text and scroll/drag parameters agree. Throws before anything is journaled. */
-export function validateDesktopAct(input: ActRequest, refs: ReadonlySet<string>) {
+export function validateDesktopAct(
+  input: ActRequest,
+  refs: ReadonlySet<string>,
+  platform: NodeJS.Platform,
+) {
   const requiresText = TEXT_ACTIONS.includes(input.action);
   if ((requiresText && input.text === undefined) || (!requiresText && input.text !== undefined))
     throw new Error("Desktop action text did not match the selected command.");
@@ -33,7 +37,7 @@ export function validateDesktopAct(input: ActRequest, refs: ReadonlySet<string>)
     (!input.text ||
       input.text.length > 100 ||
       hasControlCharacters(input.text, false) ||
-      isForbiddenDesktopShortcut(input.text))
+      isForbiddenDesktopShortcut(input.text, platform))
   )
     throw new Error("Invalid scoped keyboard shortcut.");
   if ((input.action === "drag") !== (input.toRef !== undefined))

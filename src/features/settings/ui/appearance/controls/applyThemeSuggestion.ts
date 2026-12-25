@@ -6,7 +6,11 @@ import { saveGlassBlur } from "../../../model/glassBlur";
 import { saveGlassOpacity } from "../../../model/glassOpacity";
 import { saveTranscriptLayout } from "../../../model/appearance";
 import { loadInteractionTint, saveInteractionTint } from "../../../model/interactionTint";
-import { saveLiveBackground, saveLiveBackgroundIntensity } from "../../../model/liveBackground";
+import {
+  saveLiveBackground,
+  saveLiveBackgroundColor,
+  saveLiveBackgroundIntensity,
+} from "../../../model/liveBackground";
 import { loadScrollbarStyle, saveScrollbarStyle } from "../../../model/scrollbarStyle";
 import {
   saveCrewGrowthEnabled,
@@ -153,6 +157,7 @@ function applyBackground(
     if (background.liveScene) saveLiveBackground(background.liveScene);
     if (background.liveIntensity !== undefined)
       saveLiveBackgroundIntensity(background.liveIntensity / 100);
+    if (background.liveColor) saveLiveBackgroundColor(background.liveColor);
   }
   if (background.newThreadEffect)
     appearance.onNewThreadBackgroundEffect(background.newThreadEffect);

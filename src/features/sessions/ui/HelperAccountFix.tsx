@@ -46,7 +46,7 @@ export function HelperAccountFix({
             data-helper-account-fix={harness}
             className="flex min-h-8 min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
           >
-            <HarnessIcon harness={harness} className="icon-sm shrink-0" />
+            <HarnessIcon harness={harness} />
             <span className="flex min-w-40 flex-1 flex-col">
               <Text size="secondary" wrap="anywhere">
                 {names}

@@ -34,13 +34,20 @@
             root.style.setProperty("--sidebar-opacity", String(o));
           }
           var scheme = localStorage.getItem("bycoda.colorScheme");
-          // No stored choice follows the system, matching THEME_PREFERENCE_DEFAULT.
-          if (scheme !== "light" && scheme !== "dark") {
+          // No stored choice is dark, matching THEME_PREFERENCE_DEFAULT.
+          if (scheme === "system") {
             scheme = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
           }
           if (scheme === "light") {
             root.classList.add("theme-light");
           }
+          // Only a saved Tinted tone leaves the pure ground, matching CANVAS_BACKGROUND_DEFAULT.
+          var canvas = "pure";
+          try {
+            var saved = JSON.parse(localStorage.getItem("bycoda.appearancePreferences.v1"));
+            if (saved && saved.canvasBackground === "tinted") canvas = "tinted";
+          } catch (_) {}
+          root.dataset.canvasBackground = canvas;
           var bodyGlass = localStorage.getItem("bycoda.bodyGlass");
           if (bodyGlass == null || bodyGlass === "1" || bodyGlass === "true") {
             root.classList.add("glass-body");
@@ -67,6 +74,14 @@
 
       html.theme-light {
         --background-lightness: 94%;
+      }
+
+      html[data-canvas-background="pure"] {
+        --color-background-base: #000;
+      }
+
+      html.theme-light[data-canvas-background="pure"] {
+        --color-background-base: #fff;
       }
 
       html,

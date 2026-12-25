@@ -1,13 +1,16 @@
 import { surfaceAttributes } from "../../../../shared/ui/Surface";
 import {
+  BlueskyIcon,
   Facebook02Icon,
   InstagramIcon,
   Linkedin02Icon,
   Mail01Icon,
   NewTwitterIcon,
+  PinterestIcon,
   RedditIcon,
   SnapchatIcon,
   TelegramIcon,
+  ThreadsIcon,
   TiktokIcon,
   WhatsappIcon,
   YoutubeIcon,
@@ -33,6 +36,9 @@ const GLYPHS: Record<SocialChannel, IconSvgElement> = {
   whatsapp: WhatsappIcon,
   telegram: TelegramIcon,
   reddit: RedditIcon,
+  threads: ThreadsIcon,
+  bluesky: BlueskyIcon,
+  pinterest: PinterestIcon,
   email: Mail01Icon,
 };
 

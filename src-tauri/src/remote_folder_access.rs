@@ -1,7 +1,7 @@
 //! Ephemeral read-only native folder access over the existing paired-host RPC.
 use super::{
-    authorization_failure, read, rpc_with_pin, store_path, stream_authenticated_get,
-    HostStreamError, RemoteConnections, StoredMachine,
+    authorization_failure, direct_routes, read, rpc_with_pin, same_request_route, store_path,
+    stream_authenticated_get, HostStreamError, RemoteConnections, StoredMachine,
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -48,16 +48,16 @@ impl Reader for Access {
             app.try_state::<RemoteConnections>()
                 .is_some_and(|state| !state.tunnels.is_replaced(&self.machine.id, lease))
         });
+        // An SSH machine without a tunnel here runs over a direct route.
+        let direct_current = self.machine.ssh.is_none()
+            || self.tunnel.is_some()
+            || direct_routes::in_use(&self.machine).as_ref() == Some(&self.endpoint);
         tunnel_current
+            && direct_current
             && read(&self.store).is_ok_and(|machines| {
-                machines.iter().any(|machine| {
-                    machine.id == self.machine.id
-                        && machine.environment_id == self.machine.environment_id
-                        && machine.token == self.machine.token
-                        && machine.endpoint == self.machine.endpoint
-                        && machine.ssh == self.machine.ssh
-                        && machine.tls_ca_pin == self.machine.tls_ca_pin
-                })
+                machines
+                    .iter()
+                    .any(|machine| same_request_route(&self.machine, machine))
             })
     }
     fn call(&self, command: &str, args: Value) -> Result<Value, String> {
@@ -94,21 +94,12 @@ impl Access {
         if machine.token.is_empty() {
             return Err(authorization_failure("workspace.run", 401, None));
         }
-        let (endpoint, tunnel) = match &machine.ssh {
-            Some(target) => {
-                let lease =
-                    state
-                        .tunnels
-                        .endpoint(&machine.id, &machine.environment_id, target, true)?;
-                (lease.endpoint.clone(), Some((app.clone(), lease)))
-            }
-            None => (machine.endpoint.clone(), None),
-        };
+        let transport = direct_routes::transport(&state, &machine)?;
         Ok(Self {
             machine,
-            endpoint,
+            endpoint: transport.endpoint,
             store,
-            tunnel,
+            tunnel: transport.lease.map(|lease| (app.clone(), lease)),
         })
     }
 

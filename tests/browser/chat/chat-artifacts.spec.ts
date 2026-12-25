@@ -14,6 +14,12 @@ const settled = (page: Page) =>
       ),
   );
 
+/** A group of steps is folded, also while it runs; open the newest one. */
+const openSteps = async (page: Page) => {
+  await page.locator('summary[aria-label^="Show the steps for"]').last().click();
+  await settled(page);
+};
+
 for (const { theme, width } of themeByWidth([320, 800, 1280]))
   test(`code terminal action and result ${theme} ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
@@ -244,7 +250,7 @@ for (const { theme, width } of themeByWidth([800, 1280]))
       (light) => document.documentElement.classList.toggle("theme-light", light),
       theme === "light",
     );
-    // Live running steps are visible immediately; expand the command output row directly.
+    await openSteps(page);
     await page.locator('summary[aria-label^="Show output for"]').click();
     const wrap = page.getByRole("button", { name: "Wrap lines" });
     await expect(wrap).toBeVisible();
@@ -299,6 +305,7 @@ for (const { theme, width } of [...themeByWidth([800, 1280]), ...themeByWidth([8
       theme === "light",
     );
     const failure = page.locator('summary[aria-label^="Show error details for"]');
+    await openSteps(page);
     await expect(failure).toHaveAttribute("aria-expanded", "false");
     const card = page.locator("[data-tool-inspection]");
     await expect(card).toHaveCount(0);
@@ -362,7 +369,7 @@ for (const { theme, width } of themeByWidth([800, 1280]))
       (light) => document.documentElement.classList.toggle("theme-light", light),
       theme === "light",
     );
-    // Live running steps are visible immediately; expand the command output row directly.
+    await openSteps(page);
     await page.locator('summary[aria-label^="Show output for"]').click();
     const output = page.locator("[data-tool-inspection] pre[tabindex='0']").last();
     await expect(output).toContainText("output-marker");
@@ -773,8 +780,10 @@ test("chat messages, attachment references and running work keep a readable hier
       if (width === 1440) await page.screenshot({ path: info.outputPath(`chat-${theme}.png`) });
     }
   }
-  // Live running work starts open inside its bounded window until Show more expands it in full.
+  // Running work stays folded under its header; opened, it is a bounded window until Show more.
   const preview = group.locator(".zen-phase-live");
+  await expect(preview).toHaveCount(0);
+  await openSteps(page);
   // The live window is one bounded height rule: min(17.5rem, 45vh).
   expect((await preview.boundingBox())!.height).toBeLessThanOrEqual(17.5 * 16);
   await group.getByRole("button", { name: "Show more", exact: true }).click();
@@ -820,6 +829,7 @@ test("clipped transcript commands stay inline on hover", async ({ page }, info) 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/tests/browser/chat/transcript.html?chat-layout");
   const group = page.locator(".transcript-activity-group").last();
+  await openSteps(page);
   await group.getByRole("button", { name: "Show more", exact: true }).click();
   const row = group.locator(`summary[aria-label$="very-long-command-path-0.tsx"]`).first();
   const command = row.getByText(/very-long-command-path-0\.tsx/).first();
@@ -850,7 +860,7 @@ test("chat code and command results remain compact until explicitly opened", asy
     waitUntil: "domcontentloaded",
   });
   await expect(page.locator("[data-tool-inspection]")).toHaveCount(0);
-  // Live running steps are visible immediately while code/command inspection stays collapsed.
+  await openSteps(page);
   await page.locator('summary[aria-label^="Show changes for"]').click();
   const code = page.locator("[data-tool-inspection]").first();
   await expect(code).toContainText("saved-code-marker");

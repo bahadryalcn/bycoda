@@ -1,6 +1,7 @@
 import { access, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import vm from "node:vm";
 import { describe, expect, it, vi } from "vitest";
 import { DesktopControlResponseSchema } from "../../src/shared/model/host-contracts/desktop-control";
 import {
@@ -157,6 +158,152 @@ describe("parsePngDimensions", () => {
   });
 });
 
+/** Runs the fixed JXA script against stubbed OS calls; no event ever leaves the test. */
+function jxa(options: { frontPid?: number; windows?: unknown[] } = {}) {
+  const events: unknown[][] = [];
+  const context = vm.createContext({
+    ObjC: {
+      import() {},
+      unwrap: (value: unknown) => value,
+      deepUnwrap: (value: unknown) => value,
+      bindFunction() {},
+      castRefToObject: (value: unknown) => value,
+    },
+    $: new Proxy(
+      {
+        CGEventSourceKeyState: () => false,
+        CGPointMake: (x: number, y: number) => ({ x, y }),
+      } as Record<string | symbol, unknown>,
+      { get: (target, key) => target[key] ?? (() => ({})) },
+    ),
+    Application: () => ({}),
+    delay: () => {},
+  }) as Record<string, any>;
+  vm.runInContext(MACOS_BYPILOT_JXA, context);
+  const bounds = { x: 0, y: 0, width: 801, height: 601 };
+  context.isScreenLocked = () => false;
+  context.getScreens = () => [{ frame: bounds, visibleFrame: bounds }];
+  context.getWindowList = () =>
+    options.windows ?? [
+      {
+        kCGWindowNumber: 5,
+        kCGWindowOwnerPID: 100,
+        kCGWindowLayer: 0,
+        kCGWindowBounds: { X: 0, Y: 0, Width: 801, Height: 601 },
+      },
+    ];
+  context.verifyCgWindow = () => ({ ok: true, pid: 100, bounds });
+  context.getFrontmostPid = () => options.frontPid ?? 100;
+  context.activatePid = () => {};
+  context.currentCursorLocation = () => ({ x: 400, y: 300 });
+  context.postMouseEvent = (...args: unknown[]) => events.push(args);
+  context.postKeyCode = (...args: unknown[]) => events.push(args);
+  return { context, events };
+}
+const clickInput = { target: "window", windowId: "5", app: "Notes", x: 0.5, y: 0.5 };
+
+describe("macOS JXA delivery", () => {
+  it.each(["click", "double-click", "drag", "type", "press", "paste"])(
+    "posts nothing for a %s when the target never comes to the front",
+    (action) => {
+      const { context, events } = jxa({ frontPid: 999 });
+      const result = context.handlePointerAction({
+        input: { ...clickInput, action, toX: 0.6, toY: 0.6, text: "x", pressSpec: {} },
+      });
+      expect(result).toMatchObject({ delivery: "not_delivered", code: "target_changed" });
+      expect(events).toEqual([]);
+    },
+  );
+
+  it("posts nothing when another app covers the point, ignoring system layers", () => {
+    const window = (pid: number, layer: number) => ({
+      kCGWindowNumber: pid,
+      kCGWindowOwnerPID: pid,
+      kCGWindowLayer: layer,
+      kCGWindowBounds: { X: 0, Y: 0, Width: 801, Height: 601 },
+    });
+    const covered = jxa({ windows: [window(7, 3), window(100, 0)] });
+    expect(
+      covered.context.handlePointerAction({ input: { ...clickInput, action: "click" } }),
+    ).toMatchObject({ code: "target_changed" });
+    expect(covered.events).toEqual([]);
+    const dock = jxa({ windows: [window(7, 20), window(100, 0)] });
+    expect(
+      dock.context.handlePointerAction({ input: { ...clickInput, action: "click" } }),
+    ).toMatchObject({ ok: true });
+  });
+
+  it.each(["click", "double-click", "right-click", "middle-click", "drag", "scroll"])(
+    "does not claim a %s was verified",
+    (action) => {
+      const { context } = jxa();
+      let cursor: unknown = { x: 400, y: 300 };
+      context.currentCursorLocation = () => cursor;
+      context.postMouseEvent = (_type: number, point: unknown) => (cursor = point);
+      const input = { ...clickInput, action, toX: 0.6, toY: 0.6, direction: "down", amount: 3 };
+      expect(context.handlePointerAction({ input })).toMatchObject({
+        ok: true,
+        verified: false,
+        delivery: "delivered_unverified",
+      });
+    },
+  );
+
+  it("does not claim key input was verified", () => {
+    const { context } = jxa();
+    context.postUnicodeText = () => "ok";
+    for (const input of [
+      { action: "type", text: "x" },
+      { action: "press", pressSpec: { kind: "key", keyCode: 0, modifiers: [] } },
+    ])
+      expect(context.handlePointerAction({ input: { ...clickInput, ...input } })).toMatchObject({
+        verified: false,
+        delivery: "delivered_unverified",
+      });
+  });
+
+  it.each([
+    { action: "maximize" },
+    { action: "snap", position: "left" },
+    { action: "move", x: 200, y: 150 },
+    { action: "resize", width: 400, height: 300 },
+    { action: "restore" },
+    { action: "move-to-monitor", monitor: 0 },
+  ])("verifies $action only from the bounds it reads back", (input) => {
+    const { context } = jxa();
+    const stubborn = { position: () => [5, 5], size: () => [100, 100] };
+    for (const obeys of [true, false]) {
+      let position = [5, 5];
+      let size = [801, 601];
+      const win = obeys
+        ? Object.defineProperties(
+            { attributes: { byName: () => ({}) } },
+            {
+              position: {
+                get: () => () => position,
+                set: (value) => {
+                  position = value;
+                },
+              },
+              size: {
+                get: () => () => size,
+                set: (value) => {
+                  size = value;
+                },
+              },
+            },
+          )
+        : new Proxy(stubborn, { set: () => true });
+      context.findSystemEventsWindow = () => ({ win });
+      const result = context.handleWindowAction({
+        input: { windowId: "5", ...input },
+      });
+      expect(result.verified).toBe(obeys);
+      expect(result.delivery).toBe(obeys ? "delivered_verified" : "delivered_unverified");
+    }
+  });
+});
+
 describe("validateMacOpenTarget", () => {
   const existingFileStat = vi.fn(async () => ({ isFile: () => true, isDirectory: () => false }));
 
@@ -231,10 +378,10 @@ describe("ByPilotMacosWorker", () => {
       pilot.pointerAction({ target: "screen", action: "type", text: "x".repeat(10_001) }),
     ).rejects.toThrow(/10000/);
     await expect(
-      pilot.pointerAction({ target: "screen", action: "press", keys: "Alt+F4" }),
+      pilot.pointerAction({ target: "screen", action: "press", keys: "ctrl+cmd+q" }),
     ).rejects.toThrow(/forbidden/i);
     await expect(
-      pilot.pointerAction({ target: "screen", action: "press", keys: "Win+L" }),
+      pilot.pointerAction({ target: "screen", action: "press", keys: "cmd+shift+q" }),
     ).rejects.toThrow(/forbidden/i);
     await expect(
       pilot.pointerAction({ target: "screen", action: "press", keys: "f24" }),
@@ -243,7 +390,7 @@ describe("ByPilotMacosWorker", () => {
       pilot.pointerAction({ target: "screen", action: "scroll", amount: 99 }),
     ).rejects.toThrow(/amount/i);
     await expect(pilot.openTarget({ target: "/Users/owner/evil.command" })).rejects.toThrow(
-      /executable or script/i,
+      /does not exist/i,
     );
 
     expect(exec).not.toHaveBeenCalled();

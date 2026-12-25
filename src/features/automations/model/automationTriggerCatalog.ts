@@ -100,6 +100,18 @@ export const TRIGGER_EVENTS: Record<AutomationTriggerKind, readonly TriggerEvent
         return t("Comment received");
       },
     },
+    {
+      value: "post_published",
+      get label() {
+        return t("Post published");
+      },
+    },
+    {
+      value: "post_failed",
+      get label() {
+        return t("Post failed");
+      },
+    },
   ],
   time: [
     {

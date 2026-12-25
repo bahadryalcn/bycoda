@@ -1,3 +1,4 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { formatNumber, t } from "../../../../shared/i18n";
 import { Badge } from "../../../../shared/ui/Badge";
@@ -14,8 +15,11 @@ import { DataTable, DataTableRow } from "../../../../shared/ui/SortableDataTable
 import { StatusDot } from "../../../../shared/ui/StatusDot";
 import { Switch } from "../../../../shared/ui/Switch";
 import { Text } from "../../../../shared/ui/Text";
+import { Timestamp } from "../../../../shared/ui/Timestamp";
+import type { HostProject } from "../../../connections/public/protocol";
 import { presentRemoteError } from "../../../connections/public/remoteFailure";
 import type { CaptureRule } from "../../model/audience";
+import type { BoostRule } from "../../model/publishingKit";
 import type {
   Capability,
   SocialAccount,
@@ -28,7 +32,10 @@ import type { SocialClient } from "../../model/socialClient";
 import { accountHealth } from "../accounts/accountsModel";
 import { captureSourceLabel } from "../audience/findPeopleSource";
 import { PlatformMark } from "../common/PlatformIcon";
+import { kitErrorText, kitKey } from "../content/useContentKit";
 import type { SocialScreenProps } from "../shell/screens";
+import { FollowUpRuleControls } from "./FollowUpRuleControls";
+import { followUpActionText, followUpTriggerText } from "./followUpRuleModel";
 import { NewAutomationDialog } from "./NewAutomationDialog";
 
 const MAX_CAPTURE_PAGES = 200;
@@ -39,6 +46,7 @@ export type AutomationsViewProps = {
   accounts: readonly SocialAccount[];
   capabilities?: Record<string, Capability[]>;
   projectId?: string;
+  projects?: readonly HostProject[];
   onBack: () => void;
   onNavigate: SocialScreenProps["onNavigate"];
 };
@@ -63,6 +71,15 @@ type AutomationRow =
       accountId: string;
       enabled: boolean;
       rule: CaptureRule;
+    }
+  | {
+      kind: "follow-up";
+      key: string;
+      id: string;
+      name: string;
+      accountId: string;
+      enabled: boolean;
+      rule: BoostRule;
     };
 
 type AccountIssue = {
@@ -107,6 +124,7 @@ function captureActionText(rule: CaptureRule): string {
 }
 
 function ruleChips(row: AutomationRow): string[] {
+  if (row.kind === "follow-up") return [];
   const raw =
     row.kind === "reply"
       ? [...row.rule.topics, ...row.rule.answers.map((answer) => answer.keyword)]
@@ -168,6 +186,7 @@ function ruleActivityCount(
   jobs: readonly SocialJob[],
   drafts: readonly SocialDraft[],
 ): number {
+  if (row.kind === "follow-up") return row.rule.fired;
   const matchedJobs = jobs.filter(
     (job) =>
       job.status !== "cancelled" &&
@@ -197,7 +216,7 @@ function ruleActivityCount(
 }
 
 /**
- * Unified control room for reply rules and capture rules across every connected account.
+ * Unified control room for reply, capture and follow-up rules across every connected account.
  * Fetches rules only while mounted and surfaces account health blockers directly beneath affected rows.
  */
 export function AutomationsView({
@@ -205,6 +224,7 @@ export function AutomationsView({
   accounts,
   capabilities,
   projectId,
+  projects = [],
   onBack,
   onNavigate,
 }: AutomationsViewProps) {
@@ -226,6 +246,20 @@ export function AutomationsView({
   const [createOpen, setCreateOpen] = useState(false);
   const [openedAt] = useState(() => Date.now());
   const confirmation = useConfirm();
+  const cache = useQueryClient();
+  const followUpKey = kitKey(client, "boosts.list");
+  const followUps = useQuery({
+    queryKey: followUpKey,
+    queryFn: () => client.request<BoostRule[]>("boosts.list"),
+  });
+  const changeFollowUps = (change: (rules: BoostRule[]) => BoostRule[]) =>
+    cache.setQueryData<BoostRule[]>(followUpKey, (rules) => change(rules ?? []));
+  const putFollowUp = (saved: BoostRule) =>
+    changeFollowUps((rules) =>
+      rules.some((rule) => rule.id === saved.id)
+        ? rules.map((rule) => (rule.id === saved.id ? saved : rule))
+        : [...rules, saved],
+    );
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Reads reply rules and capture rules from the Host only while AutomationsView is mounted; `alive` ignores results that settle after unmount.
   useEffect(() => {
@@ -288,6 +322,15 @@ export function AutomationsView({
       id: rule.id,
       name: rule.name,
       accountId: rule.source.accountId,
+      enabled: rule.enabled,
+      rule,
+    })),
+    ...(followUps.data ?? []).map((rule): AutomationRow => ({
+      kind: "follow-up",
+      key: `follow-up:${rule.id}`,
+      id: rule.id,
+      name: rule.name,
+      accountId: rule.accountId,
       enabled: rule.enabled,
       rule,
     })),
@@ -362,7 +405,7 @@ export function AutomationsView({
     }
   };
 
-  const toggleRow = (row: AutomationRow, enabled: boolean) => {
+  const toggleRow = (row: Exclude<AutomationRow, { kind: "follow-up" }>, enabled: boolean) => {
     if (row.kind === "capture") {
       void toggleCaptureRule(row.rule, enabled).catch(() => undefined);
       return;
@@ -435,18 +478,32 @@ export function AutomationsView({
         </InlineError>
       ) : null}
 
+      {followUps.isError ? (
+        <InlineError
+          details={kitErrorText(followUps.error)}
+          retry={{
+            label: t("Try again"),
+            pending: followUps.isFetching,
+            onRetry: () => void followUps.refetch().catch(() => undefined),
+          }}
+        >
+          {t("The follow-up rules could not be loaded.")}
+        </InlineError>
+      ) : null}
+
       {actionProblem ? (
         <InlineError details={actionProblem.details}>{actionProblem.title}</InlineError>
       ) : null}
 
-      {loading && allRows.length === 0 ? (
+      {(loading || followUps.isPending) && allRows.length === 0 ? (
         <Skeleton
           label={t("Loading automations…")}
           placeholder={
             <SkeletonList leading="icon" lines={2} rows={4} trailing="switch" framed seed={12} />
           }
         />
-      ) : allRows.length === 0 && !loadProblem ? (
+      ) : allRows.length === 0 && (loadProblem || followUps.isError) ? null : allRows.length ===
+        0 ? (
         <EmptyState
           kind="empty"
           context="panel"
@@ -482,6 +539,7 @@ export function AutomationsView({
             const accountCapabilities = resolvedCapabilities[row.accountId] ?? [];
             const issue = automationAccountIssue(account, accountCapabilities, openedAt);
             const activity = ruleActivityCount(row, jobs, drafts);
+            const followUp = row.kind === "follow-up" ? row.rule : undefined;
             const chips = ruleChips(row);
             const shownChips = chips.slice(0, MAX_CHIPS);
             const extraChips = chips.length - shownChips.length;
@@ -489,16 +547,29 @@ export function AutomationsView({
               ? issue.tone === "danger"
                 ? "danger"
                 : "warning"
-              : row.enabled
-                ? "success"
-                : "muted";
-            const statusLabel = issue ? t("Attention") : row.enabled ? t("Active") : t("Paused");
+              : followUp?.lastError
+                ? "warning"
+                : row.enabled
+                  ? "success"
+                  : "muted";
+            const statusLabel =
+              issue || followUp?.lastError
+                ? t("Attention")
+                : row.enabled
+                  ? t("Active")
+                  : t("Paused");
             const triggerPrimary =
               row.kind === "reply"
                 ? replyTriggerText(row.rule.trigger)
-                : captureSourceLabel(row.rule.source.kind);
+                : row.kind === "capture"
+                  ? captureSourceLabel(row.rule.source.kind)
+                  : followUpTriggerText(row.rule);
             const triggerSecondary =
-              row.kind === "reply" ? replyModeText(row.rule.mode) : captureActionText(row.rule);
+              row.kind === "reply"
+                ? replyModeText(row.rule.mode)
+                : row.kind === "capture"
+                  ? captureActionText(row.rule)
+                  : followUpActionText(row.rule);
             const detail = issue ? (
               issue.tone === "danger" ? (
                 <InlineError
@@ -522,6 +593,10 @@ export function AutomationsView({
                   {issue.message}
                 </InlineMessage>
               )
+            ) : followUp?.lastError ? (
+              <InlineError live="off" details={followUp.lastError}>
+                {t("This rule could not act on a post.")}
+              </InlineError>
             ) : undefined;
 
             return (
@@ -534,8 +609,12 @@ export function AutomationsView({
                       {row.name}
                     </Text>
                     <div className="flex min-w-0 flex-wrap items-center gap-(--space-1)">
-                      <Badge size="xs" tone={row.kind === "reply" ? "accent" : "info"}>
-                        {row.kind === "reply" ? t("Reply rule") : t("Capture rule")}
+                      <Badge size="xs" tone={row.kind === "capture" ? "info" : "accent"}>
+                        {row.kind === "reply"
+                          ? t("Reply rule")
+                          : row.kind === "capture"
+                            ? t("Capture rule")
+                            : t("Follow-up rule")}
                       </Badge>
                       {shownChips.map((chip) => (
                         <Badge key={chip} size="xs" tone="neutral" truncate>
@@ -576,6 +655,14 @@ export function AutomationsView({
                     <Text as="span" size="secondary" tone={activity > 0 ? "primary" : "muted"}>
                       {activity > 0 ? formatNumber(activity) : "—"}
                     </Text>
+                    {followUp?.lastFiredAt ? (
+                      <Timestamp
+                        className="block"
+                        size="caption"
+                        tone="muted"
+                        value={followUp.lastFiredAt}
+                      />
+                    ) : null}
                   </span>,
                   <span
                     key="status"
@@ -586,14 +673,38 @@ export function AutomationsView({
                       {statusLabel}
                     </Text>
                   </span>,
-                  <Switch
-                    key="active"
-                    aria-label={row.name}
-                    compact
-                    checked={row.enabled}
-                    disabled={busyKey === row.key}
-                    onCheckedChange={(next) => toggleRow(row, next)}
-                  />,
+                  row.kind === "follow-up" ? (
+                    <FollowUpRuleControls
+                      key="active"
+                      client={client}
+                      accounts={resolvedAccounts}
+                      projects={projects}
+                      rule={row.rule}
+                      onChanged={putFollowUp}
+                      onDeleted={(id) =>
+                        changeFollowUps((rules) => rules.filter((rule) => rule.id !== id))
+                      }
+                      onProblem={(reason) =>
+                        setActionProblem(
+                          reason === undefined
+                            ? undefined
+                            : {
+                                title: t("The rule could not be changed. Try again."),
+                                details: kitErrorText(reason),
+                              },
+                        )
+                      }
+                    />
+                  ) : (
+                    <Switch
+                      key="active"
+                      aria-label={row.name}
+                      compact
+                      checked={row.enabled}
+                      disabled={busyKey === row.key}
+                      onCheckedChange={(next) => toggleRow(row, next)}
+                    />
+                  ),
                 ]}
               />
             );
@@ -606,6 +717,8 @@ export function AutomationsView({
           accounts={resolvedAccounts}
           profiles={profiles}
           projectId={projectId}
+          projects={projects}
+          onCreatedFollowUp={putFollowUp}
           onClose={() => setCreateOpen(false)}
           onCreatedCapture={(saved) =>
             setCaptureRules((current) =>

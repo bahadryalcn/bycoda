@@ -25,7 +25,8 @@ function capture(scene: LiveBackgroundScene, time: number, delta: number, presen
 
 describe.each([
   ["dot grid", createDotGridScene, 1800],
-  ["code rain", createCodeRainScene, 1400],
+  // Up to 1000 fixed glyphs, each drawn once more while light passes over it.
+  ["code rain", createCodeRainScene, 2000],
 ] as const)("%s full-pane field", (_name, createScene, budget) => {
   it.each([
     [390, 800],
@@ -58,4 +59,15 @@ describe.each([
     scene.resize(0, 0);
     expect(capture(scene, 12, 0, 1)).toEqual([]);
   });
+});
+
+it("code rain never swaps or moves a glyph while its light falls", () => {
+  const scene = createCodeRainScene(palette);
+  scene.resize(1200, 800);
+  const page = (marks: unknown[][]) => marks.filter(([, color]) => color === palette.content);
+  const first = page(capture(scene, 0, 0.1, 1));
+  expect(first.length).toBeGreaterThan(300);
+  for (let frame = 1; frame < 60; frame++) {
+    expect(page(capture(scene, frame / 10, 0.1, 1))).toEqual(first);
+  }
 });

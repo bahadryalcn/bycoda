@@ -8,6 +8,7 @@ import {
   HOST_ORCHESTRATE_CAPABILITY,
 } from "../../src/features/sessions/model/hostWorkModes";
 import { STREAM_REWIND_KEPT_CAPABILITY } from "../../src/features/connections/model/sessionStreamDelta";
+import { AUTOMATION_POST_EVENTS_CAPABILITY } from "../../src/shared/model/host-contracts/automations";
 import {
   HOST_PROTOCOL_VERSION,
   providerSteerCapability,
@@ -364,6 +365,7 @@ export function createEnvironmentRuntime(
         "automations.titles.v1",
         "automations.triggers.v1",
         "automations.events.v1",
+        AUTOMATION_POST_EVENTS_CAPABILITY,
         "tasks",
         "tasks.todo",
         "tasks.history.v1",
@@ -458,6 +460,7 @@ export function createEnvironmentRuntime(
         "inbox.providers.desktop",
         "inbox.messaging.v1",
         "inbox.messaging.compose.v1",
+        "inbox.messaging.state.v1",
         "inbox.bundle.v1",
         "inbox.review.v1",
         "inbox.jiraBoard.v1",

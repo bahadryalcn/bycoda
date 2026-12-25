@@ -316,8 +316,18 @@ async function queuedPeerJob() {
     id: campaign.id,
   })) as SocialJob[];
   await f.authority.social.call(owner, "execution.enable", { confirm: "ENABLE_EXTERNAL_SENDS" });
-  const execute = () =>
-    (f.authority.social as unknown as { execute(id: string): Promise<boolean> }).execute(job.id);
+  const internals = f.authority.social as unknown as {
+    execute(id: string): Promise<boolean>;
+    job(id: string): Promise<SocialJob>;
+    writeJob(job: SocialJob): Promise<void>;
+  };
+  /** Makes a waiting job due first: the Host never claims a job before its time. */
+  const execute = async () => {
+    const current = await internals.job(job!.id);
+    if (current.status === "queued")
+      await internals.writeJob({ ...current, scheduledAt: Date.now() });
+    return await internals.execute(job!.id);
+  };
   const read = () =>
     f.authority.social.call(owner, "jobs.status", { id: job.id }) as Promise<SocialJob>;
   return { ...f, sourceId, job, execute, read };

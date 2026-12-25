@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import type { MobileAccessStatus } from "../../../integrations/mobile-access";
 import type { MobileAccessMode } from "../../../integrations/mobile-lan";
 import type {
@@ -8,14 +7,14 @@ import type {
 } from "../../../integrations/mobile-pairing";
 import type { RemoteMachine } from "./protocol";
 
-/** A private listener, or the live public tunnel of the Host (only offered when allowed). */
-export type PhonePairingMode = MobileAccessMode | "public";
-
 export type PhonePairingCreated = MobilePairingTicket;
 export type PhonePairingStatus = MobilePairingStatus;
 
+/** What a computer's two private phone listeners report; one that could not be read is absent. */
+export type PhoneAccess = Partial<Record<MobileAccessMode, MobileAccessStatus>>;
+
 export type PhonePairingApi = {
-  access(machine: RemoteMachine, mode?: PhonePairingMode): Promise<MobileAccessStatus>;
+  access(machine: RemoteMachine, mode?: MobileAccessMode): Promise<MobileAccessStatus>;
   enable(
     machine: RemoteMachine,
     mode?: MobileAccessMode,
@@ -41,23 +40,25 @@ export type PhonePairingError =
 export type PhonePairingSession = {
   pairingId: string;
   code: MobilePairingCode;
+  /** When the code ends on this computer's clock; `code.expiresAt` is the Host's. */
+  endsAt: number;
 };
 
-export type PhonePairingState = (
+export type PhonePairingState =
   | { stage: "closed" }
   | {
-      stage: "checking" | "enabling" | "creating";
+      stage: "checking" | "creating";
       machine: RemoteMachine;
     }
   | {
       stage: "access";
       machine: RemoteMachine;
-      access: MobileAccessStatus;
+      access: PhoneAccess;
     }
   | {
       stage: "qr";
       machine: RemoteMachine;
-      access: MobileAccessStatus;
+      access: PhoneAccess;
       session: PhonePairingSession;
       remainingSeconds: number;
       statusError?: PhonePairingError;
@@ -65,7 +66,6 @@ export type PhonePairingState = (
   | {
       stage: "expired";
       machine: RemoteMachine;
-      access: MobileAccessStatus;
     }
   | {
       stage: "paired";
@@ -76,30 +76,14 @@ export type PhonePairingState = (
       stage: "error";
       machine: RemoteMachine;
       error: PhonePairingError;
-    }
-) & { mode?: PhonePairingMode };
+    };
 
 export type PhonePairingFlowProps = {
-  variant: "inline" | "dialog";
-  /** Extra option rows, listed under the divider in the inline variant. */
-  children?: ReactNode;
   machines: RemoteMachine[];
   state: Exclude<PhonePairingState, { stage: "closed" }>;
   onSelect: (machine: RemoteMachine) => void;
-  onMode?: (mode: PhonePairingMode) => void;
   onClose: () => void;
   onRefresh: () => void;
-  onEnable: (address?: string) => void;
-  onDisable?: () => void;
-  onCreate: () => void;
-  onRegenerate: () => void;
+  /** Turns on phone access on this computer's private networks and shows a code for all of them. */
+  onShowCode: (lanAddress?: string) => void;
 };
-
-export type PhonePairingLinkProps = {
-  url: string;
-  label: string;
-};
-
-export type PhonePairingLinkStatus = "idle" | "pending" | "error";
-
-export type PhonePairingCopyStatus = "idle" | "pending" | "success" | "error";

@@ -27,15 +27,19 @@ import {
   MessageSquarePlus,
   Minimize2,
   PanelRight,
-  Square,
 } from "../../../shared/ui/icons";
 import { CopyButton } from "../../../shared/ui/CopyButton";
 import { InlineMessage } from "../../../shared/ui/InlineError";
 import { AnsiText } from "../../../shared/ui/AnsiText";
 import { blockLifecycle } from "../model/activityDock";
 import { delegatedBriefText } from "../model/delegatedAgents";
-import { commandCopyText, emptyOutputReason, inspectCommand } from "../model/commandInspection";
-import type { AgentStep, Block } from "../model/session";
+import {
+  commandCopyText,
+  emptyOutputReason,
+  inspectCommand,
+  markCutText,
+} from "../model/commandInspection";
+import type { AgentStep, Block, HarnessId } from "../model/session";
 import type { DelegationKind } from "../../../shared/model/host-contracts/delegation";
 import {
   isAdvisorBlock,
@@ -53,6 +57,7 @@ import { SurfaceSelection } from "./SurfaceSelection";
 import { requestAddToChat } from "../model/quoteDraft";
 import { VIEW_SUBAGENT_EVENT } from "./subagentFocus";
 import { useStopRequests } from "./useStopRequests";
+import { SubagentStopButton } from "./SubagentStopButton";
 import { useRemoteBlockLoad } from "./useRemoteBlockLoad";
 import { Button } from "../../../shared/ui/Button";
 import { ClampText } from "../../../shared/ui/ClampText";
@@ -171,6 +176,7 @@ export function subagentQuoteText(block: Block, name: string): string {
  */
 export function SubagentSheet({
   block,
+  harness,
   busy,
   visible,
   cwd,
@@ -191,6 +197,8 @@ export function SubagentSheet({
   needsInput,
 }: {
   block: Block;
+  /** The provider the run belongs to when the run itself names none. */
+  harness?: HarnessId;
   busy: boolean;
   visible: boolean;
   cwd?: string;
@@ -338,27 +346,18 @@ export function SubagentSheet({
               size="sm"
             />
             {onStop && running ? (
-              <Button
-                className="shrink-0"
-                size="sm"
-                variant="ghost"
-                type="button"
-                loading={stopping}
-                loadingLabel={t("Stopping…")}
-                startIcon={<Square className="icon-sm" strokeWidth={1.5} aria-hidden />}
-                tooltip={
-                  stops.failed.has(stopKey)
-                    ? t("Could not stop it. Try again.")
-                    : command
-                      ? t("Stop this command")
-                      : agentRole === "advisor"
-                        ? t("Stop")
-                        : t("Stop this subagent")
+              <SubagentStopButton
+                label={
+                  command
+                    ? t("Stop this command")
+                    : agentRole === "advisor"
+                      ? t("Stop")
+                      : t("Stop this subagent")
                 }
-                onClick={() => stops.request(stopKey, onStop)}
-              >
-                {stops.failed.has(stopKey) ? t("Could not stop. Retry") : t("Stop")}
-              </Button>
+                stopping={stopping}
+                failed={stops.failed.has(stopKey)}
+                onStop={() => stops.request(stopKey, onStop)}
+              />
             ) : null}
             {onShowInTranscript ? (
               <Button
@@ -384,7 +383,7 @@ export function SubagentSheet({
             busy={busy}
             steps={steps}
             model={model}
-            harness={runProvider}
+            harness={runProvider ?? (command ? undefined : harness)}
             account={runAccount}
             effort={runEffort}
             needsInput={needsInput}
@@ -600,13 +599,8 @@ function CommandDetails({
             `break-words ${commandOpen || !longCommand ? "max-h-[min(16rem,32dvh)]" : "max-h-20"}`,
           )}
         >
-          {command.text}
+          {markCutText(command.text, command.truncated)}
         </OutputBlock>
-        {command.truncated ? (
-          <Text as="p" size="caption" tone="secondary">
-            {t("Command text was shortened to keep this conversation responsive.")}
-          </Text>
-        ) : null}
         {cwd ? (
           <Text as="p" size="caption" tone="secondary" className="wrap-anywhere">
             <span>{t("Session working directory")}: </span>
@@ -637,7 +631,7 @@ function CommandDetails({
               ) : null}
               {output ? (
                 <OutputBlock tone="inherit" density="comfortable">
-                  <AnsiText text={output} />
+                  <AnsiText text={markCutText(output, inspection.outputTruncated && !remote)} />
                 </OutputBlock>
               ) : emptyText ? (
                 <Text as="p" size="caption" tone="secondary">
@@ -659,11 +653,6 @@ function CommandDetails({
             </Button>
           ) : null}
         </div>
-        {inspection.outputTruncated && !remote ? (
-          <Text as="p" size="caption" tone="secondary" className="shrink-0">
-            {t("Output was shortened; the full text may not be available.")}
-          </Text>
-        ) : null}
         {remote ? (
           <div className="flex shrink-0 flex-wrap items-center gap-2">
             {loadState === "pending" ? (

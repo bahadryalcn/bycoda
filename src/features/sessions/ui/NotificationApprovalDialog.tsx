@@ -57,7 +57,7 @@ export function NotificationApprovalDialog({
         <span className="flex min-w-0 items-center gap-2">
           <NotificationProjectLabel cwd={session.cwd} />
           <span aria-hidden="true">·</span>
-          <HarnessIcon harness={session.harness} className="size-3.5 shrink-0" />
+          <HarnessIcon harness={session.harness} />
           <Text as="span" size="inherit" tone="inherit" truncate className="min-w-0">
             {sessionDisplayTitle(session.title, session.harness)}
           </Text>

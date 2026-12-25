@@ -1,59 +1,12 @@
-import { addCivilDays, ownerDay } from "../../src/shared/lib/time/ownerDay";
+import { addCivilDays } from "../../src/shared/lib/time/ownerDay";
+import { zoneInstant, zoneTime } from "../../src/shared/lib/time/zoneClock";
 import { createHash } from "node:crypto";
 import type { ProgramSchedule } from "../../src/features/social/model/socialProgram";
 
 const MINUTE = 60_000;
-const cache = new Map<string, Intl.DateTimeFormat>();
-const wallCache = new Map<string, Map<number, number>>();
-function parts(zone: string, at: number) {
-  let fmt = cache.get(zone);
-  if (!fmt) {
-    fmt = new Intl.DateTimeFormat("en-CA", {
-      timeZone: zone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    });
-    cache.set(zone, fmt);
-  }
-  const p = Object.fromEntries(fmt.formatToParts(at).map((x) => [x.type, x.value]));
-  const day = ownerDay(at, zone);
-  if (!day) throw new Error("Invalid schedule date or timezone.");
-  return {
-    day,
-    clock: Number(p.hour) * 60 + Number(p.minute),
-    weekday: new Date(`${day}T12:00:00Z`).getUTCDay() || 7,
-  };
-}
 function clock(value: string) {
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) throw new Error("Use HH:mm for publishing times.");
   return Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
-}
-function wallMinute(zone: string, day: string, minute: number) {
-  const key = `${zone}:${day}`;
-  let minutes = wallCache.get(key);
-  if (!minutes) {
-    minutes = new Map();
-    const base = Date.parse(`${day}T00:00:00Z`);
-    for (
-      let candidate = base - 14 * 3600000;
-      candidate <= base + 38 * 3600000;
-      candidate += MINUTE
-    ) {
-      const p = parts(zone, candidate);
-      if (p.day === day && !minutes.has(p.clock)) minutes.set(p.clock, candidate);
-    }
-    if (wallCache.size >= 128) wallCache.delete(wallCache.keys().next().value!);
-    wallCache.set(key, minutes);
-  }
-  for (let clock = minute; clock < 1440; clock++) {
-    const candidate = minutes.get(clock);
-    if (candidate !== undefined) return candidate;
-  }
-  return undefined;
 }
 export function parseProgramSchedule(raw: unknown): ProgramSchedule {
   if (!raw || typeof raw !== "object" || Array.isArray(raw))
@@ -65,6 +18,7 @@ export function parseProgramSchedule(raw: unknown): ProgramSchedule {
     "startsAt",
     "endsAt",
     "days",
+    "monthDay",
     "startTime",
     "endTime",
     "times",
@@ -78,7 +32,8 @@ export function parseProgramSchedule(raw: unknown): ProgramSchedule {
     throw new Error("Invalid schedule mode.");
   if (typeof s.timeZone !== "string" || s.timeZone.length > 100)
     throw new Error("Choose an IANA timezone.");
-  parts(s.timeZone, Date.now());
+  if (!s.timeZone) throw new Error("Invalid schedule date or timezone.");
+  zoneTime(s.timeZone, 0);
   if (
     !Number.isSafeInteger(s.startsAt) ||
     s.startsAt < 0 ||
@@ -91,6 +46,15 @@ export function parseProgramSchedule(raw: unknown): ProgramSchedule {
     s.days.some((d) => !Number.isInteger(d) || d < 1 || d > 7)
   )
     throw new Error("Select publishing days.");
+  if (
+    s.monthDay !== undefined &&
+    (!Number.isInteger(s.monthDay) ||
+      s.monthDay < 1 ||
+      s.monthDay > 31 ||
+      s.mode !== "times" ||
+      new Set(s.days).size !== 7)
+  )
+    throw new Error("A monthly schedule needs a date from 1 to 31, fixed times and every weekday.");
   clock(s.startTime);
   clock(s.endTime);
   if (!Array.isArray(s.times) || !s.times.length || s.times.length > 48)
@@ -115,30 +79,44 @@ export function parseProgramSchedule(raw: unknown): ProgramSchedule {
   return { ...s, days, times: [...new Set(s.times)].sort() };
 }
 export function programWindow(s: ProgramSchedule, at: number) {
-  const p = parts(s.timeZone, at),
+  const p = zoneTime(s.timeZone, at),
     start = clock(s.startTime),
     end = clock(s.endTime);
   // An overnight window belongs to its starting weekday.
-  const day = start > end && p.clock < end ? (p.weekday === 1 ? 7 : p.weekday - 1) : p.weekday;
+  const day = start > end && p.minute < end ? (p.weekday === 1 ? 7 : p.weekday - 1) : p.weekday;
   return (
     s.days.includes(day) &&
     (start === end ||
-      (start < end ? p.clock >= start && p.clock < end : p.clock >= start || p.clock < end))
+      (start < end ? p.minute >= start && p.minute < end : p.minute >= start || p.minute < end))
   );
 }
 export function programDay(s: ProgramSchedule, at: number) {
-  return parts(s.timeZone, at).day;
+  return zoneTime(s.timeZone, at).day;
 }
 
-/** Resolve a wall-clock slot once. Gaps advance to the first valid local minute;
- * a fold chooses its first UTC occurrence. Only a bounded date window is scanned. */
-function slots(s: ProgramSchedule, from: number): number[] {
-  const base = parts(s.timeZone, from).day;
-  const result: number[] = [];
+/** Local dates that can hold the next slot, starting with `base`. */
+function candidateDates(s: ProgramSchedule, base: string): (string | undefined)[] {
+  const { monthDay } = s;
+  if (monthDay !== undefined) {
+    const [year, month] = base.split("-").map(Number);
+    return [month, month + 1].map((item) => {
+      const lastDay = new Date(Date.UTC(year, item, 0)).getUTCDate();
+      const date = new Date(Date.UTC(year, item - 1, Math.min(monthDay, lastDay)));
+      return date.toISOString().slice(0, 10);
+    });
+  }
   // Overnight frequency slots retain the weekday of their window's start.
-  const firstDate = s.mode === "frequency" && clock(s.startTime) > clock(s.endTime) ? -1 : 0;
-  for (let dateIndex = firstDate; dateIndex < 9; dateIndex++) {
-    const localDate = addCivilDays(base, dateIndex);
+  const first = s.mode === "frequency" && clock(s.startTime) > clock(s.endTime) ? -1 : 0;
+  return Array.from({ length: 9 - first }, (_, index) => addCivilDays(base, first + index));
+}
+
+/** The remaining slots of the first local date that has one. Gaps advance to the first valid
+ * local minute; a fold chooses its first UTC occurrence. Only a bounded date window is scanned. */
+function slots(s: ProgramSchedule, from: number): number[] {
+  const result: number[] = [];
+  for (const localDate of candidateDates(s, zoneTime(s.timeZone, from).day)) {
+    // Every slot of a later date comes after these.
+    if (result.length) break;
     if (!localDate) continue;
     const weekday = new Date(`${localDate}T12:00:00Z`).getUTCDay() || 7;
     if (!s.days.includes(weekday)) continue;
@@ -158,10 +136,10 @@ function slots(s: ProgramSchedule, from: number): number[] {
     }
     for (const minute of requested) {
       const dayOffset = Math.floor(minute / 1440),
-        targetDay = addCivilDays(base, dateIndex + dayOffset),
+        targetDay = addCivilDays(localDate, dayOffset),
         targetClock = minute % 1440;
       if (!targetDay) continue;
-      const found = wallMinute(s.timeZone, targetDay, targetClock);
+      const found = zoneInstant(s.timeZone, targetDay, targetClock);
       if (found !== undefined && found >= from) result.push(found);
     }
   }

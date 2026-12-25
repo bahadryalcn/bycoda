@@ -15,7 +15,9 @@ features own their mutations, retained data, drafts and uncertain outcomes.
   per-environment registrations and the session's `RemoteConnectionNotice`.
 - `src/features/connections/ui/RemoteLoadError.tsx`: standalone fallback and coordinated feedback.
 - `src/features/connections/model/machineFocus.ts`: which machines the user works in; it
-  sets how often a down machine is checked and whether it is redialed.
+  orders redials and makes a focused machine's next attempt immediate.
+- `src/features/connections/model/reconnectAttempts.ts` and
+  `src/features/connections/model/passiveReads.ts`: joinable reconnects and passive reads.
 - `src/features/connections/model/machineAvailability.ts` and
   `src/features/connections/ui/MachineUnavailable.tsx`: whether a project's machine
   may be read (not added, pairing refused, sign-in, off, offline) and the one notice
@@ -51,9 +53,9 @@ features own their mutations, retained data, drafts and uncertain outcomes.
 - Suppress duplicate connection load notices only while that machine's session
   notice is mounted. Keep independent service/data/operation failures and their
   Retry controls.
-- A down machine nobody works in (no open project, session or settings row) is
-  checked every few minutes and never redialed on timers or window focus;
-  focusing it dials at once.
+- Every down machine that is on is redialed, in view or not and with the window hidden
+  or not, at most 60 s apart; network change, wake and focus dial at once. Off,
+  paused, sign-in and changed identity or host key are not dialed.
 - The owner-activity report (`model/ownerActivity.ts`) reaches only connected, enabled
   machines; it never dials a down or off one and is sent again on the next tick after reconnect.
 - `RPC_WS_RESULT` (a refused Host result) fails one request: no outage, block or route

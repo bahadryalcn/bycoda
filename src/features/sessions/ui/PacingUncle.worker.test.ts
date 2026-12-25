@@ -2,7 +2,7 @@
 import { act, createElement, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { saveCrewTheme } from "../../settings/model/settings";
+import { saveCrewSceneEnabled, saveCrewTheme } from "../../settings/model/settings";
 import { PacingUncle } from "./PacingUncle";
 import { setCanvasWorkerEnabled } from "../../../shared/lib/canvas-worker/host";
 import { PACING_RENDERER_ID } from "./pacingCanvasHost";
@@ -62,6 +62,7 @@ beforeEach(() => {
   state.windowVisible = true;
   state.paint.mockClear();
   workers.length = 0;
+  saveCrewSceneEnabled(true);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);

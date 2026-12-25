@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -63,7 +64,7 @@ function makeJob(patch: Partial<SocialJob>): SocialJob {
   return {
     id: "j-x",
     operationId: "op-1",
-    dedupeKey: "dk-1",
+    dedupeKey: `campaign:camp-42:4:${patch.accountId ?? "x1"}`,
     accountId: "x1",
     projectIds: ["p1"],
     provider: "x",
@@ -80,10 +81,9 @@ function makeJob(patch: Partial<SocialJob>): SocialJob {
   };
 }
 
-function renderInspector(patch: Partial<PostInspectorProps> = {}) {
-  const request = vi.fn(async () => ({}));
-  const props: PostInspectorProps = {
-    client: { request } as unknown as SocialClient,
+function inspectorProps(patch: Partial<PostInspectorProps> = {}): PostInspectorProps {
+  return {
+    client: { request: vi.fn(async () => ({})) } as unknown as SocialClient,
     campaign,
     jobs: [
       makeJob({
@@ -110,6 +110,11 @@ function renderInspector(patch: Partial<PostInspectorProps> = {}) {
     onChanged: vi.fn(),
     ...patch,
   };
+}
+
+function renderInspector(patch: Partial<PostInspectorProps> = {}) {
+  const request = vi.fn(async () => ({}));
+  const props = inspectorProps({ client: { request } as unknown as SocialClient, ...patch });
   act(() => root.render(createElement(PostInspector, props)));
   return { props, request };
 }
@@ -176,6 +181,131 @@ describe("PostInspector", () => {
     expect(openExternal).toHaveBeenCalledWith("https://x.com/studio_x/status/99");
   });
 
+  it("calls a queued post whose time has passed late, unless the post is paused", () => {
+    const due = makeJob({ status: "queued", dispatchedAt: undefined, scheduledAt: 1_000 });
+    const ahead = { ...due, id: "j-ig", accountId: "ig1", scheduledAt: Date.now() + 3_600_000 };
+    renderInspector({ jobs: [due, ahead] });
+    expect(element.textContent).toContain("Late");
+    expect(element.textContent).toContain("This post was due");
+    renderInspector({ jobs: [due, ahead], campaign: { ...campaign, paused: true } });
+    expect(element.textContent).not.toContain("Late");
+    renderInspector({ jobs: [ahead] });
+    expect(element.textContent).not.toContain("This post was due");
+  });
+
+  it("shows the first comment and reads its delivery state when its job is not loaded", async () => {
+    const commented = {
+      ...campaign,
+      variants: [{ ...campaign.variants[0]!, firstComment: "Link in the replies" }],
+    };
+    const sent = makeJob({ id: "j-x" });
+    const comment = makeJob({
+      id: "j-comment",
+      kind: "comment",
+      campaignId: undefined,
+      status: "failed",
+      error: "Comments are closed",
+      followUp: {
+        parentJobId: "j-x",
+        action: "comment",
+        source: { kind: "first-comment", campaignId: "camp-42" },
+      },
+    });
+    const sectionSnapshot = vi.fn(async () => ({ snapshot: { jobs: [comment] } }));
+    const client = { request: vi.fn(), sectionSnapshot } as unknown as SocialClient;
+    const cache = new QueryClient();
+    const show = (jobs: SocialJob[]) =>
+      act(async () =>
+        root.render(
+          createElement(
+            QueryClientProvider,
+            { client: cache },
+            createElement(PostInspector, {
+              ...inspectorProps({ client, campaign: commented, jobs }),
+              accounts: accounts.map((account) => ({ ...account, scopes: [] })),
+            }),
+          ),
+        ),
+      );
+    await show([sent]);
+    await vi.waitFor(() =>
+      expect(element.textContent).toContain("The first comment was not sent."),
+    );
+    expect(sectionSnapshot).toHaveBeenCalledWith(
+      expect.objectContaining({ filters: { jobs: { firstCommentOf: "j-x" } } }),
+    );
+    expect(element.textContent).toContain("Link in the replies");
+
+    // A post that is still waiting has nothing to read yet.
+    sectionSnapshot.mockClear();
+    await show([{ ...sent, id: "j-next", status: "queued" }]);
+    expect(element.textContent).toContain("Added after the post is published.");
+    expect(sectionSnapshot).not.toHaveBeenCalled();
+    cache.clear();
+  });
+
+  it.each([
+    ["failed", true],
+    ["review", false],
+    ["cancelled", false],
+  ] as const)("retries a first comment that is %s: %s", async (status, offered) => {
+    const variants = [{ ...campaign.variants[0]!, firstComment: "Link in the replies" }];
+    const comment = makeJob({
+      id: "j-comment",
+      kind: "comment",
+      campaignId: undefined,
+      status,
+      error: "Comments are closed",
+      followUp: {
+        parentJobId: "j-x",
+        action: "comment",
+        source: { kind: "first-comment", campaignId: "camp-42" },
+      },
+    });
+    const request = vi.fn(async () => ({}));
+    const props = inspectorProps({
+      client: { request } as unknown as SocialClient,
+      campaign: { ...campaign, variants },
+      jobs: [makeJob({ id: "j-x" }), comment],
+      accounts: accounts.map((account) => ({ ...account, scopes: [] })),
+    });
+    await act(async () =>
+      root.render(
+        createElement(
+          QueryClientProvider,
+          { client: new QueryClient() },
+          createElement(PostInspector, props),
+        ),
+      ),
+    );
+    expect(element.textContent).toContain("The first comment was not sent.");
+    expect(!!buttonWith("Retry")).toBe(offered);
+    if (!offered) return;
+    await act(async () => buttonWith("Retry")!.click());
+    expect(request).toHaveBeenCalledWith("jobs.retry", { id: "j-comment" });
+    expect(props.onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers no retry for a failed send of an earlier version, which stays in the history", () => {
+    renderInspector({
+      jobs: [makeJob({ status: "failed", dedupeKey: "campaign:camp-42:3:x1", error: "Timeout" })],
+    });
+    expect(buttonWith("Retry")).toBeUndefined();
+    expect(element.textContent).not.toContain("Publishing failed for this channel.");
+    expect(element.textContent).toContain("Publishing failed");
+  });
+
+  it("says why a queued post keeps its time", () => {
+    const jobs = [makeJob({ status: "queued" })];
+    const reason = "A program already queued this post, so its time can't be changed.";
+    renderInspector({ jobs, fixedTimeReason: reason });
+    const change = buttonWith("Change time")!;
+    expect(change.getAttribute("aria-disabled")).toBe("true");
+    expect(change.getAttribute("aria-description")).toBe(reason);
+    renderInspector({ jobs });
+    expect(buttonWith("Change time")).toBeUndefined();
+  });
+
   it("retries failed jobs and refreshes data", async () => {
     const { props, request } = renderInspector();
     const retry = buttonWith("Retry");
@@ -193,8 +323,11 @@ describe("PostInspector", () => {
     const lockedEdit = buttonWith("Edit post");
     expect(lockedEdit!.getAttribute("aria-disabled")).toBe("true");
 
-    const cancel = buttonWith("Cancel");
-    expect(cancel).toBeDefined();
+    act(() => element.querySelector<HTMLButtonElement>('[aria-label="More actions"]')!.click());
+    const cancel = document.querySelector<HTMLElement>(
+      '[role="menuitem"][aria-label="Cancel post"]',
+    );
+    expect(cancel).not.toBeNull();
     await act(async () => cancel!.click());
     expect(confirmDialog).toHaveBeenCalledTimes(1);
     expect(request).toHaveBeenCalledWith("jobs.cancel", { id: "j-q" });

@@ -1,6 +1,8 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { elapsedSince, monotonicNow } from "../../../../src/shared/lib/time/timestamps";
 import type { SecretValueStore } from "../../../secrets/secret-store";
+import { logMcpIssue } from "../child";
 import { discover } from "./discovery";
 import { oauthPage, type OAuthPageKind } from "./page";
 import type { OAuthFetch } from "./net";
@@ -314,7 +316,11 @@ export class McpOAuth {
       (credential.server.userinfoEndpoint
         ? await fetchUserinfoProfile(this.doFetch, credential.server.userinfoEndpoint, accessToken)
         : undefined);
-    if (found) await this.store.mark({ ...target, profile: found }).catch(() => undefined);
+    // Userinfo can be slow; its label belongs only to the sign-in it was read with.
+    if (found)
+      await this.store
+        .markIfCurrent({ ...target, profile: found }, credential)
+        .catch(() => undefined);
     return found;
   }
 
@@ -575,19 +581,24 @@ export class McpOAuth {
       ...(existing?.profile ? { profile: existing.profile } : {}),
     };
     if (!credential) {
-      await this.store
-        .mark({ ...base, state: "error", error: "credential_unavailable" })
-        .catch(() => undefined);
-      return undefined;
+      const marked = await this.store
+        .markIfCurrent({ ...base, state: "error", error: "credential_unavailable" }, undefined)
+        .catch(() => true);
+      return marked ? undefined : await this.newerToken(id);
     }
     const { tokens } = credential;
     if (!forceRefresh && tokens.expiresAt - this.now() > REFRESH_SKEW_MS) return tokens.accessToken;
+    const expired: OAuthIndexEntry = {
+      ...base,
+      state: "expired",
+      expiresAt: tokens.expiresAt,
+      refreshable: false,
+    };
     if (!tokens.refreshToken) {
-      await this.store
-        .mark({ ...base, state: "expired", expiresAt: tokens.expiresAt, refreshable: false })
-        .catch(() => undefined);
-      return undefined;
+      const marked = await this.store.markIfCurrent(expired, credential).catch(() => true);
+      return marked ? undefined : await this.newerToken(id);
     }
+    const startedAt = monotonicNow();
     try {
       const {
         tokens: next,
@@ -604,7 +615,7 @@ export class McpOAuth {
         ? { ...credential.client, basicAuth: true }
         : credential.client;
       const profile = refreshedProfile ?? base.profile;
-      await this.store.put(
+      const saved = await this.store.putIfCurrent(
         {
           ...base,
           ...(profile ? { profile } : {}),
@@ -612,18 +623,33 @@ export class McpOAuth {
           refreshable: !!next.refreshToken,
         },
         { ...credential, client, tokens: next },
+        credential,
       );
-      return next.accessToken;
+      return saved ? next.accessToken : await this.newerToken(id);
     } catch (error) {
-      if (error instanceof OAuthRejectedError) {
-        await this.store
-          .mark({ ...base, state: "expired", expiresAt: tokens.expiresAt, refreshable: false })
-          .catch(() => undefined);
-        return undefined;
+      const rejected = error instanceof OAuthRejectedError;
+      logMcpIssue("warn", server.name, "oauth-refresh", "MCP sign-in refresh failed.", {
+        scope: server.account ? "project" : "user",
+        error: rejected ? "rejected" : "unavailable",
+        durationMs: Math.round(elapsedSince(startedAt)),
+      });
+      if (rejected) {
+        const marked = await this.store.markIfCurrent(expired, credential).catch(() => true);
+        return marked ? undefined : await this.newerToken(id);
       }
       // Unreachable or failing server: keep the sign-in and use the old token while it lasts.
       return !forceRefresh && tokens.expiresAt > this.now() ? tokens.accessToken : undefined;
     }
+  }
+
+  /** The token of a sign-in that replaced the one a refresh started from, if there is one. */
+  private async newerToken(id: string): Promise<string | undefined> {
+    const entry = await this.store.entry(id).catch(() => undefined);
+    if (entry?.state !== "signed-in") return undefined;
+    const credential = await this.store.credential(id).catch(() => undefined);
+    return credential && credential.tokens.expiresAt > this.now()
+      ? credential.tokens.accessToken
+      : undefined;
   }
 
   close() {

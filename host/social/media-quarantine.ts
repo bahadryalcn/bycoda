@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { lstat, mkdir, open, realpath, rename, unlink } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, realpath, rename, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import type { HostStore } from "../store";
 import { sanitizeSocialError } from "./core/social-helpers";
@@ -7,6 +7,8 @@ import type { MediaCustodyScope, SocialMediaCustody } from "./media-custody";
 
 const UNOWNED_UPLOAD_MS = 7 * 86_400_000;
 const QUARANTINE_RETENTION_MS = 30 * 86_400_000;
+/** Twice the idle time after which an upload is refused, so nothing can still write to the file. */
+const ABANDONED_UPLOAD_MS = 60 * 60_000;
 const SWEEP_INTERVAL_MS = 60 * 60_000;
 const SWEEP_BATCH = 50;
 
@@ -41,6 +43,19 @@ export class SocialMediaQuarantine {
     await this.sweep();
   }
 
+  /** Deletes partial uploads whose sender disappeared; one can hold gigabytes. */
+  private async sweepStaging(): Promise<void> {
+    const staging = join(this.directory, "media", "incoming");
+    for (const id of await readdir(staging).catch(() => [])) {
+      if (!/^[a-f0-9-]{36}$/.test(id)) continue;
+      const age = await ageMs(join(staging, id), "mtimeMs");
+      if (age === undefined || age < ABANDONED_UPLOAD_MS) continue;
+      await unlink(join(staging, id)).catch((error) =>
+        console.error("Social media staging cleanup failed:", sanitizeSocialError(error)),
+      );
+    }
+  }
+
   /**
    * Bounded retention. An active upload with no live owner (a referencing record or job holds
    * a durable claim; an editor holds a live claim) is quarantined after 7 days, releasing its
@@ -48,6 +63,7 @@ export class SocialMediaQuarantine {
    * the file identity still verifies; otherwise they stay for review.
    */
   async sweep(): Promise<void> {
+    await this.sweepStaging();
     // Without a completed reference rebuild, a referenced upload could look unowned.
     try {
       await this.custody.reconciled();

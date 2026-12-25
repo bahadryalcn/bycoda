@@ -34,13 +34,11 @@ it("shows a paused warning with a Sync now control for an unreachable machine", 
   });
   const onSyncNow = vi.fn();
   const container = await render("m-paused", onSyncNow);
-  expect(container.textContent).toContain("Syncing…");
-  expect(container.querySelector("button")).toBeNull();
+  expect(container.textContent).toBe("");
   await act(async () => vi.advanceTimersByTimeAsync(3_000));
   expect(container.textContent).toContain(
     "Sync is paused because this machine did not answer. It retries automatically.",
   );
-  expect(container.textContent).not.toContain("needs attention");
   expect(container.querySelector("[data-sync-tone]")?.getAttribute("data-sync-tone")).toBe(
     "warning",
   );
@@ -51,17 +49,14 @@ it("shows a paused warning with a Sync now control for an unreachable machine", 
   expect(onSyncNow).toHaveBeenCalledTimes(1);
 });
 
-it("returns to Synced after a declared restart without showing a sync warning", async () => {
+it("stays quiet through a declared restart and once sync works again", async () => {
   vi.useFakeTimers();
   recordSyncStatus("m-restart", { state: "error", lastError: "[HOST_STOPPING] Host is stopping." });
   const container = await render("m-restart");
   await act(async () => vi.advanceTimersByTimeAsync(5_000));
-  expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
-  expect(container.textContent).toContain("Syncing…");
-
-  await act(async () => recordSyncStatus("m-restart", { state: "ok", pendingOps: 0 }));
-  expect(container.textContent).toBe("Synced");
-  expect(container.querySelector('[aria-busy="true"]')).toBeNull();
+  expect(container.textContent).toBe("");
+  await act(async () => recordSyncStatus("m-restart", { state: "ok", pendingOps: 2 }));
+  expect(container.textContent).toBe("");
 });
 
 it("shows other errors as a danger failure", async () => {
@@ -71,14 +66,5 @@ it("shows other errors as a danger failure", async () => {
   expect(container.querySelector("[data-sync-tone]")?.getAttribute("data-sync-tone")).toBe(
     "danger",
   );
-  expect(container.querySelector("button")).toBeNull();
-});
-
-it("shows plain muted text when synced, with the pending suffix", async () => {
-  recordSyncStatus("m-ok", { state: "ok", lastSyncAt: Date.now(), pendingOps: 2 });
-  const container = await render("m-ok");
-  expect(container.textContent).toContain("Synced");
-  expect(container.textContent).toContain("2 pending changes");
-  expect(container.querySelector("[data-sync-tone]")?.getAttribute("data-sync-tone")).toBe("muted");
   expect(container.querySelector("button")).toBeNull();
 });

@@ -119,7 +119,7 @@ export function ProviderSection({
           onClick={() => setOpen((value) => !value)}
           className="min-w-0 flex-1"
         >
-          <HarnessIcon harness={importHarness(provider)} className="size-3.5 shrink-0" />
+          <HarnessIcon harness={importHarness(provider)} />
           <Text size="secondary" weight="medium" truncate className="min-w-0 flex-1">
             {label}
           </Text>

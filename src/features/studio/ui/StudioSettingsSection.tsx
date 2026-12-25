@@ -1,6 +1,7 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { formatNumber, t, useLocale } from "../../../shared/i18n";
+import { errorText } from "../../../shared/lib/errors";
 import {
   STUDIO_SURFACE_IDS,
   type StudioBrowserMode,
@@ -131,6 +132,14 @@ function isActiveJob(status: StudioJobStatus): boolean {
   return status === "queued" || status === "running" || status === "needs_human";
 }
 
+/** Finished with at least one picture or video, the only results a post can hold. */
+function hasMediaOutput(job: StudioJob): boolean {
+  return (
+    job.status === "completed" &&
+    job.outputPaths.some((path) => /\.(?:png|jpe?g|webp|mp4|mov|webm)$/i.test(path))
+  );
+}
+
 function renderJobStatusBadge(status: StudioJobStatus) {
   switch (status) {
     case "needs_human":
@@ -189,7 +198,12 @@ function mergeProfiles(
 }
 
 /** Social Media Studio screen for Google AI Ultra surfaces, persistent browser sign-in, budgets and jobs. */
-export function StudioSettingsSection() {
+export function StudioSettingsSection({
+  onAddToLibrary,
+}: {
+  /** Copies a finished job's pictures and videos to the Social library; rejects with a readable reason. */
+  onAddToLibrary?: (jobId: string) => Promise<void>;
+}) {
   useLocale();
   const desktop = isTauri();
   const [loadState, setLoadState] = useState<StudioLoadState>({ kind: "loading" });
@@ -199,6 +213,9 @@ export function StudioSettingsSection() {
   const [signIn, setSignIn] = useState<SignInState>({ status: "idle" });
   const [signInProblem, setSignInProblem] = useState("");
   const [cancellingJobId, setCancellingJobId] = useState<string | null>(null);
+  const [libraryCopies, setLibraryCopies] = useState<
+    Record<string, { status: "adding" | "added" } | { status: "failed"; reason: string }>
+  >({});
   const [budgetDrafts, setBudgetDrafts] = useState<BudgetDrafts>({
     perJob: "150",
     perDay: "2000",
@@ -454,6 +471,18 @@ export function StudioSettingsSection() {
     );
   };
 
+  const handleAddToLibrary = async (jobId: string) => {
+    if (!onAddToLibrary) return;
+    setLibraryCopies((current) => ({ ...current, [jobId]: { status: "adding" } }));
+    try {
+      await onAddToLibrary(jobId);
+      setLibraryCopies((current) => ({ ...current, [jobId]: { status: "added" } }));
+    } catch (error) {
+      const reason = errorText(error);
+      setLibraryCopies((current) => ({ ...current, [jobId]: { status: "failed", reason } }));
+    }
+  };
+
   const handleCancelJob = async (jobId: string) => {
     setCancellingJobId(jobId);
     setSaveProblem("");
@@ -627,39 +656,60 @@ export function StudioSettingsSection() {
 
       {jobs.length > 0 && (
         <Group title={t("Active & Recent Jobs")} layout="full">
-          {jobs.map((job) => (
-            <Row
-              key={job.id}
-              label={surfaceLabel(job.surface)}
-              descriptionVisible
-              description={job.needsHumanReason ?? job.action}
-              feedback={
-                job.error ? (
-                  <SettingsFeedback state="error" details={job.error}>
-                    {t("Failed")}
-                  </SettingsFeedback>
-                ) : undefined
-              }
-            >
-              {renderJobStatusBadge(job.status)}
-              <Text size="caption" tone="secondary">
-                {t("{p0} credits", {
-                  p0: formatNumber(job.actualCredits ?? job.estimatedCredits),
-                })}
-              </Text>
-              {isActiveJob(job.status) && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  tone="danger"
-                  loading={cancellingJobId === job.id}
-                  onClick={() => void handleCancelJob(job.id)}
-                >
-                  {t("Cancel")}
-                </Button>
-              )}
-            </Row>
-          ))}
+          {jobs.map((job) => {
+            const copy = libraryCopies[job.id];
+            return (
+              <Row
+                key={job.id}
+                label={surfaceLabel(job.surface)}
+                descriptionVisible
+                description={job.needsHumanReason ?? job.action}
+                feedback={
+                  job.error ? (
+                    <SettingsFeedback state="error" details={job.error}>
+                      {t("Failed")}
+                    </SettingsFeedback>
+                  ) : copy?.status === "failed" ? (
+                    <SettingsFeedback state="error" details={copy.reason}>
+                      {t("Could not add this to the Social library.")}
+                    </SettingsFeedback>
+                  ) : copy?.status === "added" ? (
+                    <SettingsFeedback state="success">
+                      {t("Added to the Social library.")}
+                    </SettingsFeedback>
+                  ) : undefined
+                }
+              >
+                {renderJobStatusBadge(job.status)}
+                <Text size="caption" tone="secondary">
+                  {t("{p0} credits", {
+                    p0: formatNumber(job.actualCredits ?? job.estimatedCredits),
+                  })}
+                </Text>
+                {isActiveJob(job.status) && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    tone="danger"
+                    loading={cancellingJobId === job.id}
+                    onClick={() => void handleCancelJob(job.id)}
+                  >
+                    {t("Cancel")}
+                  </Button>
+                )}
+                {onAddToLibrary && hasMediaOutput(job) && copy?.status !== "added" && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={copy?.status === "adding"}
+                    onClick={() => void handleAddToLibrary(job.id)}
+                  >
+                    {t("Add to Social library")}
+                  </Button>
+                )}
+              </Row>
+            );
+          })}
         </Group>
       )}
 

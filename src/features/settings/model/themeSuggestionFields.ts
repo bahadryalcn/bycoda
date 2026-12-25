@@ -192,6 +192,7 @@ export const THEME_FIELD_SPECS = {
     windowGlass: flag,
     liveScene: choice(CHOICES.liveScene),
     liveIntensity: percent(RANGES.liveIntensity),
+    liveColor: choice(CHOICES.tintSource),
     newThreadEffect: choice(CHOICES.newThreadEffect),
     workspaceArtworkEnabled: flag,
     workspaceArtworkStrength: number(0, 100),

@@ -44,7 +44,10 @@ vi.mock("@tauri-apps/api/core", () => ({
       ]);
       return path;
     }
-    throw new Error(`Unexpected command: ${command}`);
+    // Automatic recovery dials the test's machine; any other error would count as its answer.
+    throw new Error(
+      command.startsWith("remote_") ? "Machine is unreachable" : `Unexpected command: ${command}`,
+    );
   }),
 }));
 vi.mock("@tauri-apps/api/webview", () => ({

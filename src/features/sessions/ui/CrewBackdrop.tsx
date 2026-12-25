@@ -19,7 +19,11 @@ export const CrewBackdrop = memo(function CrewBackdrop({
   visible?: boolean;
   session?: Session;
 }) {
-  const enabled = useSyncExternalStore(subscribeCrewSceneEnabled, loadCrewSceneEnabled, () => true);
+  const enabled = useSyncExternalStore(
+    subscribeCrewSceneEnabled,
+    loadCrewSceneEnabled,
+    loadCrewSceneEnabled,
+  );
   if (!visible || !enabled) return null;
   return (
     <CrewScene

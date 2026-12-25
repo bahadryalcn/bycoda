@@ -14,6 +14,7 @@ async function openLiveLayer(page: Page) {
 const edgeGroups = [
   ["trace", "contour", "flux", "orbit", "hive", "helix"],
   ["starmap", "spectrum", "ripples", "bloom", "cubes", "meteor", "tide", "eclipse"],
+  ["skyline", "peaks", "pines", "flock", "crosses", "halftone", "facets"],
 ] as const;
 const edgeScenes = edgeGroups.flat();
 const otherScenes = [
@@ -40,6 +41,7 @@ function pixels(canvas: Locator, baseline = false) {
     const data = node.getContext("2d")!.getImageData(0, 0, node.width, node.height).data;
     let visible = 0;
     let changed = 0;
+    let flashed = 0;
     let hash = 2166136261;
     for (let offset = 0; offset < data.length; offset += 4) {
       if (data[offset + 3] > 2) visible++;
@@ -50,13 +52,21 @@ function pixels(canvas: Locator, baseline = false) {
           .some((value, channel) => value !== node.previousPixels![offset + channel])
       ) {
         changed++;
+        // What the eye gets: color weighted by its opacity. A slow lift of a faint fill is not a flash.
+        const before = node.previousPixels.subarray(offset, offset + 4);
+        const step = [0, 1, 2].map(
+          (channel) =>
+            Math.abs(data[offset + channel] * data[offset + 3] - before[channel] * before[3]) / 255,
+        );
+        const alphaStep = Math.abs(data[offset + 3] - before[3]);
+        if (Math.max(alphaStep, ...step) > 24) flashed++;
       }
       for (let channel = 0; channel < 4; channel++) {
         hash = Math.imul(hash ^ data[offset + channel], 16777619);
       }
     }
     if (remember) node.previousPixels = data;
-    return { visible, changed, hash, area: node.width * node.height };
+    return { visible, changed, flashed, hash, area: node.width * node.height };
   }, baseline);
 }
 
@@ -92,7 +102,7 @@ for (const theme of ["dark", "light"]) {
       expect(reply.visible).toBeGreaterThan(100);
       expect(reply.changed).toBeGreaterThan(0);
       // A reply must not flood the previously empty canvas with a flash/field.
-      expect(reply.changed).toBeLessThan(reply.area * 0.35);
+      expect(reply.flashed).toBeLessThan(reply.area * 0.35);
       await page
         .locator("[data-scene]")
         .screenshot({ path: testInfo.outputPath(`${effect}-${theme}-reply.png`) });
@@ -205,6 +215,21 @@ for (const group of [["none", ...ambientEffects], otherScenes, ...edgeGroups]) {
     }
   });
 }
+
+test("the scene color recolors the picker and persists", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/tests/browser/settings/settings.html?section=appearance&lang=en");
+  const picker = await openPicker(page);
+  const thumbnail = picker.locator("img").nth(sceneChoices.indexOf("dot-grid") - 1);
+  await expect(thumbnail).toBeVisible();
+  const accent = await thumbnail.getAttribute("src");
+  const colors = page.getByRole("radiogroup", { name: "Live background color", exact: true });
+  await colors.getByRole("radio", { name: "Neutral", exact: true }).click();
+  await expect(thumbnail).not.toHaveAttribute("src", accent!);
+  await page.reload();
+  await openPicker(page);
+  await expect(colors.getByRole("radio", { name: "Neutral", exact: true })).toBeChecked();
+});
 
 test("the scene picker supports keyboard selection", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });

@@ -926,7 +926,15 @@ describe("Official social API adapter contracts", () => {
 });
 
 describe("Published-ID list in adapter polls", () => {
-  const ignoring = ["reddit", "telegram", "x", "youtube"] as const;
+  const ignoring = [
+    "bluesky",
+    "pinterest",
+    "reddit",
+    "telegram",
+    "threads",
+    "x",
+    "youtube",
+  ] as const;
   it("marks only adapters that never read the list, never one that pages it", () => {
     const adapters = createSocialAdapters(new SocialHttp(vi.fn()));
     expect(

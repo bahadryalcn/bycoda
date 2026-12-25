@@ -799,7 +799,7 @@ export function SurfaceTabs({
                   {terminal ? (
                     <Terminal className="icon-sm shrink-0" strokeWidth={1.5} />
                   ) : agent ? (
-                    <HarnessIcon harness={agent.harness} className="icon-sm shrink-0" />
+                    <HarnessIcon harness={agent.harness} />
                   ) : subagent ? (
                     <SubagentTabIcon subagent={subagent} />
                   ) : changes || commit || review ? (

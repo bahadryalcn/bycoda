@@ -21,6 +21,18 @@ vi.mock("./connections", () => ({
   remoteRequest: request,
   requestMachineReconnect: requestReconnect,
 }));
+const native = new Map<string, (event: { payload: unknown }) => void>();
+const networkChanged = (event: { payload: { reason: "address" | "wake" } }) =>
+  native.get("remote-network-changed")?.(event);
+const machinePaired = (environmentId: string) =>
+  native.get("remote-machine-paired")?.({ payload: { environmentId } });
+vi.mock("../../../platform/tauri/listenWindow", () => ({
+  listenWindow: (event: string, handler: (event: { payload: unknown }) => void) => {
+    native.set(event, handler);
+    return () => native.delete(event);
+  },
+}));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => undefined) }));
 
 import { saveRemoteAutoReconnect } from "../../settings/model/settings";
 import {
@@ -34,6 +46,7 @@ import {
 } from "./remoteReconnect";
 import { invalidateConnection, readRemoteLifecycle } from "./remoteLifecycle";
 import { focusMachine } from "./machineFocus";
+import { setMachineEnabled } from "./machineEnabled";
 import {
   applyRemoteConnection,
   forgetRemoteConnection,
@@ -166,13 +179,71 @@ describe("automatic recovery", () => {
     expect(request).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(8_000);
     expect(request).toHaveBeenCalledTimes(3);
-    // Focus and the network return do not add attempts beyond the quiet limit.
+    // A focus change does not add attempts beyond the quiet limit.
     await focusWindow();
-    window.dispatchEvent(new Event("online"));
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(request).toHaveBeenCalledTimes(3);
     expect(request.mock.calls.every((call) => call[3] === true)).toBe(true);
     expect(readRemoteConnection("env").status).toBe("connection-blocked");
+  });
+
+  it.each([
+    ["the network changed", () => networkChanged({ payload: { reason: "address" } })],
+    ["this computer woke", () => networkChanged({ payload: { reason: "wake" } })],
+    ["the network returned", () => window.dispatchEvent(new Event("online"))],
+  ])("gives a blocked machine its quiet attempts again when %s", async (_, change) => {
+    const blocked = Object.assign(new Error("RPC_WS_BLOCKED: Host authentication was refused"), {
+      code: "RPC_WS_BLOCKED",
+    });
+    request.mockRejectedValue(blocked);
+    recordRemoteConnection("env", blocked);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(request).toHaveBeenCalledTimes(3);
+    // What refused it was on the old network; on this one it does not answer at first.
+    request.mockRejectedValue(down);
+    change();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(request).toHaveBeenCalledTimes(4);
+    expect(readRemoteConnection("env").status).toBe("unreachable");
+    // From here it is an ordinary outage: dialed until it answers.
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(request.mock.calls.length).toBeGreaterThan(7);
+    request.mockResolvedValue({ capabilities: [] });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(readRemoteConnection("env").status).toBe("connected");
+  });
+
+  it("dials again after a route whose identity could not be checked", async () => {
+    request.mockRejectedValue(
+      "RPC_WS_UNAVAILABLE: Machine is unreachable. Account route identity could not be verified.",
+    );
+    recordRemoteConnection(
+      "env",
+      "RPC_WS_UNAVAILABLE: Machine is unreachable. Account route identity could not be verified.",
+    );
+    expect(readRemoteConnection("env").status).toBe("unreachable");
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a refused identity in every window once the machine is paired again", async () => {
+    request.mockResolvedValue({ capabilities: [] });
+    recordRemoteConnection("env", "RPC_WS_IDENTITY: Host possession proof failed");
+    recordRemoteConnection("other", "RPC_WS_IDENTITY: Host possession proof failed");
+    // Another window paired it: this one only hears of it.
+    machinePaired("env");
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(readRemoteConnection("env").status).toBe("connected");
+    expect(readRemoteConnection("other").status).toBe("identity-mismatch");
+  });
+
+  it("does not disturb a working machine that is paired again", async () => {
+    recordRemoteConnection("env");
+    const { generation } = readRemoteLifecycle("env");
+    machinePaired("env");
+    expect(readRemoteConnection("env").status).toBe("connected");
+    expect(readRemoteLifecycle("env").generation).toBe(generation);
   });
 
   it("starts the blocked attempts afresh once the machine has answered", async () => {
@@ -206,16 +277,114 @@ describe("automatic recovery", () => {
     expect(readRemoteConnection("env")).toEqual({ status: "connecting" });
   });
 
-  it("leaves a down machine nobody works in alone, and dials it once its project opens", async () => {
+  it("keeps redialing a down machine nobody works in, at least once a minute", async () => {
     releaseFocus();
     request.mockRejectedValue(down);
     recordRemoteConnection("env", down);
-    await focusWindow();
+    // 2, 4, 8, 16 and 32 seconds, then every minute.
+    await vi.advanceTimersByTimeAsync(62_000);
+    expect(request).toHaveBeenCalledTimes(5);
     await vi.advanceTimersByTimeAsync(10 * 60_000);
-    expect(request).not.toHaveBeenCalled();
+    expect(request).toHaveBeenCalledTimes(15);
+    request.mockResolvedValue({ capabilities: [] });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(readRemoteConnection("env").status).toBe("connected");
+  });
+
+  it("dials a waiting down machine at once when its project opens", async () => {
+    releaseFocus();
+    request.mockRejectedValue(down);
+    recordRemoteConnection("env", down);
     releaseFocus = focusMachine("env");
     await vi.advanceTimersByTimeAsync(0);
     expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps retrying while the window is hidden", async () => {
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    request.mockRejectedValue(down);
+    recordRemoteConnection("env", down);
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+    const attempts = request.mock.calls.length;
+    expect(attempts).toBeGreaterThan(30);
+    request.mockResolvedValue({ capabilities: [] });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(request).toHaveBeenCalledTimes(attempts + 1);
+    expect(readRemoteConnection("env").status).toBe("connected");
+    visibility.mockRestore();
+  });
+
+  it("dials at once and restarts the ladder when this computer's network changes", async () => {
+    releaseFocus();
+    request.mockRejectedValue(down);
+    recordRemoteConnection("env", down);
+    await vi.advanceTimersByTimeAsync(2_000 + 4_000 + 8_000);
+    expect(request).toHaveBeenCalledTimes(3);
+    // The next attempt was sixteen seconds away.
+    networkChanged({ payload: { reason: "address" } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(request).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(request).toHaveBeenCalledTimes(5);
+  });
+
+  it("starts the dials of several down machines apart, the one in use first", async () => {
+    request.mockRejectedValue(down);
+    recordRemoteConnection("other-a", down);
+    recordRemoteConnection("other-b", down);
+    recordRemoteConnection("env", down);
+    networkChanged({ payload: { reason: "wake" } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(readRemoteLifecycle("env").attempt).toBe(1);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(request).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(request).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(readRemoteLifecycle("other-a").attempt).toBe(1);
+    expect(readRemoteLifecycle("other-b").attempt).toBe(1);
+  });
+
+  it("never dials a machine that waits for the owner while nobody works in it", async () => {
+    releaseFocus();
+    recordRemoteConnection("env", denied);
+    // A passive read refused for the missing tunnel says nothing new about the sign-in.
+    recordRemoteConnection("env", "Machine is unreachable. No active SSH tunnel.");
+    expect(readRemoteConnection("env").status).toBe("needs-auth");
+    await focusWindow();
+    networkChanged({ payload: { reason: "address" } });
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("does not dial a machine that is turned off, and connects it once it is turned on", async () => {
+    request.mockResolvedValue({ capabilities: [] });
+    recordRemoteConnection("env");
+    setMachineEnabled("env", false);
+    // What it answered before is no longer known to be true.
+    expect(readRemoteConnection("env").status).toBe("connecting");
+    networkChanged({ payload: { reason: "address" } });
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(request).not.toHaveBeenCalled();
+    setMachineEnabled("env", true);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(readRemoteConnection("env").status).toBe("connected");
+  });
+
+  it("finds out by itself how a dial another request started ended", async () => {
+    recordRemoteConnection("env");
+    recordRemoteConnection(
+      "env",
+      "Machine is unreachable right now: a connection attempt is in progress.",
+    );
+    expect(readRemoteConnection("env").status).toBe("connecting");
+    request.mockResolvedValue({ capabilities: [] });
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(readRemoteConnection("env").status).toBe("connected");
   });
 
   it("does not retry, or prompt, when SSH needs a password", async () => {

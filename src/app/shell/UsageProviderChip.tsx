@@ -178,7 +178,7 @@ export function UsageProviderChip(props: UsageProviderChipProps) {
     attention === "danger" ? "danger" : attention === "warning" ? "warning" : "secondary";
   const content = (
     <>
-      <HarnessIcon harness={iconHarness} className="icon-md shrink-0" />
+      <HarnessIcon harness={iconHarness} />
       {attention && !compactStat ? (
         <span
           data-usage-attention={attention}
@@ -530,14 +530,7 @@ export function UsageProviderDetails({
         ) : (
           <>
             <div className="flex items-start gap-2 px-1 pb-1.5">
-              <span
-                {...surfaceAttributes(
-                  { variant: "inset", radius: "card", ring: "pane" },
-                  "mt-0.5 grid size-6 shrink-0 place-items-center",
-                )}
-              >
-                <HarnessIcon harness={iconHarness} className="size-4" />
-              </span>
+              <HarnessIcon harness={iconHarness} size="header" />
               <div className="flex min-w-0 flex-1 flex-col">
                 <div className="flex items-center gap-1.5">
                   <Heading size="item" level={2}>

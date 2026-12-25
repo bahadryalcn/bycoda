@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { surfaceCaptureRules, surfaceSequences } from "./social-surface-data";
 import { InstagramSurface } from "./instagram-surface";
 import { snapchatFixtureAccounts, snapchatFixtureResult } from "./snapchat-data";
+import { publishingFixture, publishingResult, seedPublishing } from "./publishing-data";
 import { createRoot } from "react-dom/client";
 import {
   LOCAL_MODEL_SOURCE,
@@ -18,6 +19,7 @@ import type { ContentMedia } from "../../../src/features/social/ui/content/conte
 import { useSocialMediaEditor } from "../../../src/features/social/hooks/useSocialMediaEditor";
 import type { SocialClient } from "../../../src/features/social/model/socialClient";
 import type {
+  SocialJob,
   SocialMedia,
   SocialTelegramChannelReview,
 } from "../../../src/features/social/model/social";
@@ -767,6 +769,7 @@ const shellReads: Record<string, (input: Record<string, unknown>) => unknown> = 
     return { items: [] };
   },
   "browser.recipeSuggestions.list": () => ({ items: [] }),
+  "calendar.window": () => ({ drafts: [], occurrences: [] }),
   "browser.settings.get": (input) => ({
     accountId: input.accountId,
     visibility: "hidden",
@@ -897,7 +900,18 @@ function fixtureWorkspace(input: SocialWorkspaceQuery): SocialWorkspaceResponse 
         const value = row as unknown as Record<string, unknown>;
         if (filter.accountId && value.accountId !== filter.accountId) return false;
         if (filter.kind && value.kind !== filter.kind) return false;
+        if (
+          filter.firstCommentOf &&
+          (value.followUp as SocialJob["followUp"])?.parentJobId !== filter.firstCommentOf
+        )
+          return false;
         if (filter.since !== undefined && Number(value.createdAt) < Number(filter.since))
+          return false;
+        if (
+          filter.scheduledFrom !== undefined &&
+          (Number(value.scheduledAt) < Number(filter.scheduledFrom) ||
+            Number(value.scheduledAt) >= Number(filter.scheduledTo))
+        )
           return false;
         if (
           filter.status &&
@@ -1528,7 +1542,7 @@ Object.assign(window, {
       (status, index) => ({
         id: `job-${index}`,
         operationId: `operation-${index}`,
-        dedupeKey: `key-${index}`,
+        dedupeKey: "campaign:campaign:1:x",
         accountId: "x",
         projectIds: ["demo"],
         provider: "owner",
@@ -2569,6 +2583,33 @@ Object.assign(window, {
           }
           if (snapchatUiFixture && params.action.startsWith("snapchat."))
             return snapchatFixtureResult(params.action, params.input);
+          if (publishingFixture) {
+            const result = publishingResult(snapshot, params.action, params.input);
+            if (result !== undefined) return result;
+          }
+          // Publishing kit reads: every list starts empty and each account uses the built-in times.
+          if (["sets.list", "signatures.list", "feeds.list", "boosts.list"].includes(params.action))
+            return [];
+          if (params.action === "library.list") return { items: [] };
+          if (params.action === "slots.list")
+            return ((params.input?.accountIds ?? []) as string[]).map((accountId) => ({
+              accountId,
+              timeZone: "Europe/Istanbul",
+              slots: ["09:00", "13:00", "18:00"].map((time) => ({
+                days: [1, 2, 3, 4, 5, 6, 7],
+                time,
+              })),
+              isDefault: true,
+            }));
+          if (params.action === "metrics.bestTimes")
+            return {
+              accountId: params.input?.accountId,
+              timeZone: "Europe/Istanbul",
+              times: [],
+              posts: 0,
+              enough: false,
+              minimumPosts: 20,
+            };
           if (params.action === "programs.media-preview") {
             const uploadId = String(params.input?.uploadId ?? "");
             const upload = mediaUploads.get(uploadId);
@@ -2966,7 +3007,7 @@ Object.assign(window, {
               snapshot.jobs.push({
                 id: `fixture-channel-job-${snapshot.jobs.length}`,
                 operationId: `fixture-channel-operation-${campaign.id}`,
-                dedupeKey: `fixture-channel-${campaign.id}-${campaign.revision}`,
+                dedupeKey: `campaign:${campaign.id}:${campaign.revision}:${account.id}`,
                 accountId: account.id,
                 campaignId: campaign.id,
                 projectIds: campaign.projectIds,
@@ -3315,6 +3356,7 @@ const fixtureModelSource: ModelSource = {
 if (new URLSearchParams(location.search).has("extra-seeded")) {
   (window as unknown as { socialFixtureSeed: () => void }).socialFixtureSeed();
 }
+if (publishingFixture) seedPublishing(snapshot);
 if (snapchatUiFixture) {
   snapshot.accounts = snapchatFixtureAccounts;
   snapshot.capabilities = Object.fromEntries(
@@ -3338,7 +3380,7 @@ if (new URLSearchParams(location.search).has("calendar-seeded")) {
     {
       id: "calendar-job",
       operationId: "calendar-operation",
-      dedupeKey: "calendar-key",
+      dedupeKey: "campaign:campaign:1:x",
       accountId: "x",
       projectIds: ["demo"],
       provider: "x",
@@ -3423,7 +3465,7 @@ if (new URLSearchParams(location.search).has("activity-rich")) {
   const hour = 3_600_000;
   const base = {
     operationId: "activity-operation",
-    dedupeKey: "activity-key",
+    dedupeKey: "campaign:campaign:1:x",
     accountId: "x",
     projectIds: ["demo"],
     provider: "x",

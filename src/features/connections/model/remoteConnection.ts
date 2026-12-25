@@ -9,6 +9,8 @@ import {
 import {
   classifyRemoteError,
   isLocalRefusal,
+  isMachineConnectingRefusal,
+  isNoActiveSshTunnelError,
   nativeConnectionFailureCode,
   remoteErrorText,
 } from "./remoteFailure";
@@ -17,9 +19,9 @@ import { classifySshFailure, parseSshStartFailure } from "./sshFailure";
 /** What this computer last learned about one remote machine, from the outcome
  * of every request any view made to it. */
 export type RemoteConnectionStatus =
-  /** The machine answered its latest request. */
+  /** The machine answered its latest request, and no dial or tunnel failure came after. */
   | "connected"
-  /** Not known yet, or a reconnect is under way. */
+  /** Not known yet, or its tunnel is being dialed. */
   | "connecting"
   /** The machine or its SSH tunnel did not answer. */
   | "unreachable"
@@ -40,7 +42,7 @@ export type RemoteConnectionState = {
   status: RemoteConnectionStatus;
   /** Why the machine is not connected, in words fit for the user. */
   error?: string;
-  /** When the machine last answered, in this session of the app. */
+  /** When the machine last really answered, in this session of the app; kept through an outage. */
   lastSeen?: number;
 };
 
@@ -74,8 +76,8 @@ export function isPairingRefused(state: RemoteConnectionState): boolean {
 
 /** Which status a failed request means. `connected` when the machine itself
  * answered, even if with an error of its own. `status` is undefined for a
- * timeout, a bad answer, a request this computer refused before sending it or one refused because the machine is turned off here,
- * which say nothing about the machine's state. `specific`
+ * timeout, a bad answer, or a request this computer refused before sending it (a turned-off
+ * machine included), which say nothing about the machine's state. `specific`
  * is false for the bare "did not answer" that every failed request ends in, which
  * must not replace a more precise reason that is already known. */
 export function connectionOutcome(error: unknown): {
@@ -107,8 +109,9 @@ export function connectionOutcome(error: unknown): {
     };
   if (failure.kind === "outdated")
     return { status: "outdated-host", error: connectionReason("outdated-host", failure.message) };
-  // A refusal by this computer's own switch never reached the machine: no answer, no outage.
-  if (failure.kind === "temporary" || failure.kind === "disabled") return {};
+  // A refusal by this computer (its own switch, or a command this app does not offer for other
+  // machines) never reached the machine: no answer, no outage.
+  if (["temporary", "disabled", "unsupported"].includes(failure.kind)) return {};
   if (failure.kind !== "unreachable") return { status: "connected" };
   const text = remoteErrorText(error);
   if (/Host is not running on the machine/i.test(text))
@@ -153,14 +156,19 @@ export function reduceConnection(
     case "ok":
       // An old host keeps answering what it knows, so only a reconnect or an
       // update clears that notice.
-      if (
-        state.status === "outdated-host" ||
-        state.status === "identity-mismatch" ||
-        state.status === "connection-blocked"
-      )
+      if (state.status === "outdated-host") return { ...state, lastSeen: event.at };
+      if (state.status === "identity-mismatch" || state.status === "connection-blocked")
         return state;
       return { status: "connected", lastSeen: event.at };
     case "failure": {
+      // Another request is dialing the tunnel, so the way in that last answered is gone.
+      if (isMachineConnectingRefusal(event.error))
+        return state.status === "connected" || state.status === "outdated-host"
+          ? { status: "connecting", lastSeen: state.lastSeen }
+          : state;
+      // A read that found no tunnel adds nothing to a known outage, and must not turn a machine
+      // that waits for a sign-in into one that is dialed again.
+      if (isNoActiveSshTunnelError(event.error) && blocksSending(state.status)) return state;
       const outcome = connectionOutcome(event.error);
       // A timeout or a bad answer proves nothing either way: keep what is known.
       if (!outcome.status) return state;
@@ -190,52 +198,28 @@ export function reduceConnection(
 
 /** The first background attempt waits up to this long; each later one doubles it. */
 const AUTO_RETRY_BASE_MS = 2_000;
-/** Background attempts never wait longer: a machine that stays off is not dialed every minute all day. */
-export const AUTO_RETRY_MAX_MS = 5 * 60_000;
+/** Background attempts never wait longer, so a machine that comes back is found within a minute. */
+export const AUTO_RETRY_MAX_MS = 60_000;
 /** The ladder starts again only after a connection stayed up this long, so a
  * host that keeps dropping right after connecting still backs off. */
 export const AUTO_RETRY_STABLE_MS = 30_000;
-/** Background attempts stop once the window has been hidden this long. */
-export const HIDDEN_RETRY_LIMIT_MS = 10 * 60_000;
 
 /** The wait before background attempt number `attempt` (0 is the first):
- * exponential up to five minutes, jittered between half and all of that, so
- * several machines behind one restarted network do not all dial in the same second. */
+ * exponential up to one minute, jittered between half and all of that. */
 export function autoRetryDelay(attempt: number, random: () => number = Math.random): number {
   const ceiling = Math.min(AUTO_RETRY_MAX_MS, AUTO_RETRY_BASE_MS * 2 ** Math.max(attempt, 0));
   return Math.round(ceiling / 2 + (ceiling / 2) * random());
 }
 
-/** Whether to try again without asking the user: only a machine that did not
- * answer (or whose host is not running yet), never one that needs a password or
- * a host-key decision, not for a window nobody looks at, and not at all when
- * the user turned automatic reconnecting off. */
-export function shouldAutoRetry(
-  status: RemoteConnectionStatus,
-  hiddenSince: number | undefined,
-  now: number,
-  enabled = true,
-): boolean {
-  if (!enabled || (status !== "unreachable" && status !== "host-not-running")) return false;
-  return hiddenSince === undefined || now - hiddenSince <= HIDDEN_RETRY_LIMIT_MS;
-}
+/** Whether to try again without asking the user: a machine that did not answer, whose
+ * host is not running yet or whose dial has not ended, never one that needs a password,
+ * a host-key decision or pairing. */
+export const shouldAutoRetry = (status: RemoteConnectionStatus) =>
+  status === "unreachable" || status === "host-not-running" || status === "connecting";
 
 /** How many quiet attempts a machine whose admission was blocked gets before the
  * user must press Reconnect. A Host that restarts can refuse one attempt. */
 export const BLOCKED_RETRY_LIMIT = 3;
-
-/** Whether to make another quiet attempt at a `connection-blocked` machine, given
- * the attempts already made since it last answered. It stays within the same
- * hidden-window and automatic-reconnecting rules as other retries. */
-export function shouldRetryBlocked(
-  attempts: number,
-  hiddenSince: number | undefined,
-  now: number,
-  enabled = true,
-): boolean {
-  if (!enabled || attempts >= BLOCKED_RETRY_LIMIT) return false;
-  return hiddenSince === undefined || now - hiddenSince <= HIDDEN_RETRY_LIMIT_MS;
-}
 
 /** Whether a message cannot reach the machine right now. */
 export const blocksSending = (status: RemoteConnectionStatus) =>

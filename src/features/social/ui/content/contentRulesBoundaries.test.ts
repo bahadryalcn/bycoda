@@ -465,14 +465,14 @@ describe("draftProblems time, link and repeat", () => {
 
   it("checks the repeat interval and count only when repeating is on", () => {
     const bad = { minMinutes: 0, maxMinutes: 0, totalPosts: 0 };
-    expect(draftProblems(input({ repeat: { enabled: false, ...bad } }, [x]))).toEqual([]);
-    expect(texts(draftProblems(input({ repeat: { enabled: true, ...bad } }, [x])))).toEqual([
+    expect(draftProblems(input({ repeat: { every: "off", ...bad } }, [x]))).toEqual([]);
+    expect(texts(draftProblems(input({ repeat: { every: "custom", ...bad } }, [x])))).toEqual([
       "Repeat: the longest interval must be at least the shortest.",
       "Repeat: enter how many posts to make.",
     ]);
     expect(
       draftProblems(
-        input({ repeat: { enabled: true, minMinutes: 60, maxMinutes: 60, totalPosts: 1 } }, [x]),
+        input({ repeat: { every: "custom", minMinutes: 60, maxMinutes: 60, totalPosts: 1 } }, [x]),
       ),
     ).toEqual([]);
   });

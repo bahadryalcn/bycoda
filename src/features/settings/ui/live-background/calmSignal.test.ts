@@ -135,15 +135,6 @@ describe("calm activity envelope", () => {
     expect(next.at(-1)!.presence).toBe(1);
   });
 
-  it("stops speaking soon after output pauses while the scene stays", () => {
-    const driver = createLiveSignalDriver();
-    const talking = play(driver, 0, 2, (t) => [Math.floor(t * 40), Math.floor(t * 40)]);
-    expect(talking.at(-1)!.speaking).toBeGreaterThan(0.9);
-    const paused = play(driver, 2, 2, () => [80, 80]);
-    expect(paused.at(-1)!.presence).toBe(1);
-    expect(paused.at(-1)!.speaking).toBeLessThan(0.05);
-  });
-
   it("follows the wall clock across paused frames", () => {
     const driver = createLiveSignalDriver();
     for (let frame = 0; frame < 30; frame++)

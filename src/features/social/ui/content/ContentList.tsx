@@ -6,12 +6,13 @@ import { Text } from "../../../../shared/ui/Text";
 import { formatDate, t } from "../../../../shared/i18n";
 import { SocialStatusDot } from "../common/SocialStatusDot";
 import { Button } from "../../../../shared/ui/Button";
-import { Eye } from "../../../../shared/ui/icons";
+import { Copy, Eye } from "../../../../shared/ui/icons";
 import { SectionLabel } from "../../../../shared/ui/SectionLabel";
 import { Select } from "../../../../shared/ui/Select";
 import type { SocialAccount, SocialCampaign, SocialJob, SocialSnapshot } from "../../model/social";
 import type { SocialProgram } from "../../model/socialProgram";
 import { PlatformMark } from "../common/PlatformIcon";
+import { AccountFilter } from "./AccountFilter";
 import { ContentStateDot, type ContentState } from "./ContentStatus";
 
 export type ContentListStatus =
@@ -39,6 +40,8 @@ export type ContentListProps = {
   onOpen: (campaignId: string) => void;
   /** Opens the PostInspector for a campaign; non-draft rows use this on click when provided. */
   onInspect?: (campaignId: string) => void;
+  /** Opens the editor with a copy of the post. */
+  onDuplicate?: (campaignId: string) => void;
   onReviewProgram: (program: SocialProgram) => void;
 };
 
@@ -47,7 +50,7 @@ export function latestPublishJobs(jobs: SocialJob[]): Map<string, SocialJob> {
   const latest = new Map<string, SocialJob>();
   for (const job of jobs) {
     const campaignId = job.campaignId;
-    if (job.kind !== "publish" || !campaignId) continue;
+    if (job.kind !== "publish" || job.followUp || !campaignId) continue;
     const current = latest.get(campaignId);
     if (!current || job.scheduledAt > current.scheduledAt) latest.set(campaignId, job);
   }
@@ -102,6 +105,7 @@ export function ContentList({
   onStatusFilter,
   onOpen,
   onInspect,
+  onDuplicate,
   onReviewProgram,
 }: ContentListProps) {
   const latestByAccount = new Map<string, SocialJob[]>();
@@ -141,23 +145,7 @@ export function ContentList({
   return (
     <div className="content-list">
       <div className="content-list-filters">
-        <div className="content-list-filter">
-          <Select
-            fieldVariant="compact"
-            label={t("Account")}
-            hideLabel
-            value={accountFilter}
-            options={[
-              { value: "", label: t("All accounts") },
-              ...accounts.map((account) => ({
-                value: account.id,
-                label: account.name,
-                icon: <PlatformMark platform={account.platform} size="xs" />,
-              })),
-            ]}
-            onValueChange={onAccountFilter}
-          />
-        </div>
+        <AccountFilter accounts={accounts} value={accountFilter} onChange={onAccountFilter} />
         <div className="content-list-filter">
           <Select
             fieldVariant="compact"
@@ -315,6 +303,17 @@ export function ContentList({
                     </span>
                   </span>
                 </Button>
+                {onDuplicate ? (
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    iconOnly
+                    label={t("Duplicate {p0}", { p0: campaign.name })}
+                    onClick={() => onDuplicate(campaign.id)}
+                  >
+                    <Copy className="icon-xs" aria-hidden />
+                  </Button>
+                ) : null}
                 {onInspect ? (
                   <Button
                     variant="ghost"

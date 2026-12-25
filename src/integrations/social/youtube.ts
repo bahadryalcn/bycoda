@@ -263,6 +263,7 @@ export function createYouTubeAdapter(http: SocialHttp, now = Date.now): YouTubeA
       const channel = identity(target.items[0].snippet?.channelId);
       if (!job.payload.recipientId || channel !== job.payload.recipientId)
         throw new SocialPlatformError("denied");
+      await beforeSubmit?.();
       quota.charge("commentThreads.insert");
       const { value } = await http.json(`${endpoint}commentThreads?part=snippet`, token, {
         snippet: {

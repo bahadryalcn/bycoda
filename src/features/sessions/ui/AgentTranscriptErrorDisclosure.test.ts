@@ -35,6 +35,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** A group of steps is folded, also while it runs. */
+const openSteps = () =>
+  act(() =>
+    container.querySelector<HTMLElement>('summary[aria-label^="Show the steps for"]')!.click(),
+  );
+
 describe("tool error disclosure", () => {
   it("keeps a failed command collapsed until clicked and lets the reader close it again", () => {
     const blocks: Block[] = [
@@ -98,7 +104,7 @@ describe("tool error disclosure", () => {
       },
     ];
     act(() => root.render(createElement(AgentTranscript, { blocks, busy: true })));
-    // Live running groups start open so failed rows are visible immediately while keeping their error inspection collapsed.
+    openSteps();
     expect(container.querySelector("[data-tool-inspection]")).toBeNull();
 
     const rows = Array.from(
@@ -276,7 +282,7 @@ describe("tool output inspection", () => {
     expect(container.querySelector("[data-tool-inspection]")?.textContent).toContain(
       "last-line-marker",
     );
-    expect(container.textContent).toContain("Content shortened");
+    expect(container.querySelector("[data-tool-inspection] pre")?.textContent).toMatch(/\n…$/);
     expect(onOpenFile).not.toHaveBeenCalled();
   });
 
@@ -312,7 +318,7 @@ describe("tool output inspection", () => {
       },
     ];
     act(() => root.render(createElement(AgentTranscript, { blocks, busy: true })));
-    // Live running groups start open so each command can be inspected in one click.
+    openSteps();
     const triggers = Array.from(
       container.querySelectorAll<HTMLElement>('summary[aria-label^="Show output for"]'),
     );
@@ -362,6 +368,7 @@ describe("tool output inspection", () => {
         }),
       ),
     );
+    openSteps();
     const failedSummary = container.querySelector<HTMLElement>(
       'summary[aria-label="Show error details for Read SPEC.md"]',
     );

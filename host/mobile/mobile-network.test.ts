@@ -38,6 +38,9 @@ it("serves a cached adapter snapshot until it is invalidated", async () => {
   expect(currentNetworkInterfaces()["Wi-Fi"]).toBeUndefined();
 });
 
+/** Lets a background profile query store its answer. */
+const settled = () => new Promise<void>((resolve) => setImmediate(resolve));
+
 it.each([
   ['{"Ethernet":"Public"}\r\n', true],
   ['{"Ethernet":"Private"}\r\n', false],
@@ -49,6 +52,8 @@ it.each([
   execFile.mockResolvedValue({ stdout: Buffer.from(output), stderr: Buffer.alloc(0) });
   const { createWindowsNetworkHint } = await import("./mobile-network");
   const hint = createWindowsNetworkHint("win32");
+  await hint("Ethernet");
+  await settled();
   expect(Boolean(await hint("Ethernet"))).toBe(expected);
   expect(await hint("Other adapter")).toBeUndefined();
   expect(execFile).toHaveBeenCalledTimes(1);
@@ -103,11 +108,26 @@ it("asks Windows for network profiles again only when the adapters change", asyn
   let network = "Wi-Fi=192.168.1.5";
   const { createWindowsNetworkHint } = await import("./mobile-network");
   const hint = createWindowsNetworkHint("win32", () => network);
+  await hint("Wi-Fi");
+  await settled();
   for (let index = 0; index < 5; index++) expect(await hint("Wi-Fi")).toBeDefined();
   expect(execFile).toHaveBeenCalledTimes(1);
   network = "Wi-Fi=10.0.0.7";
   await hint("Wi-Fi");
   expect(execFile).toHaveBeenCalledTimes(2);
+});
+
+it("does not make a status read wait for a pending profile query", async () => {
+  let answer!: (value: unknown) => void;
+  execFile.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+  const { createWindowsNetworkHint } = await import("./mobile-network");
+  const hint = createWindowsNetworkHint("win32", () => "Wi-Fi=192.168.1.5");
+  expect(await hint("Wi-Fi")).toBeUndefined();
+  expect(await hint("Wi-Fi")).toBeUndefined();
+  expect(execFile).toHaveBeenCalledTimes(1);
+  answer({ stdout: Buffer.from('{"Wi-Fi":"Public"}'), stderr: Buffer.alloc(0) });
+  await settled();
+  expect(await hint("Wi-Fi")).toBeDefined();
 });
 
 it("rechecks a Public answer soon, so the hint clears after a switch to Private", async () => {
@@ -119,9 +139,14 @@ it("rechecks a Public answer soon, so the hint clears after a switch to Private"
   }));
   const { createWindowsNetworkHint } = await import("./mobile-network");
   const hint = createWindowsNetworkHint("win32", () => "Wi-Fi=192.168.1.5");
+  await hint("Wi-Fi");
+  await vi.advanceTimersByTimeAsync(0);
   expect(await hint("Wi-Fi")).toBeDefined();
   category = "Private";
   await vi.advanceTimersByTimeAsync(31_000);
+  // The stale answer is served once while the new one is fetched.
+  await hint("Wi-Fi");
+  await vi.advanceTimersByTimeAsync(0);
   expect(await hint("Wi-Fi")).toBeUndefined();
   expect(execFile).toHaveBeenCalledTimes(2);
   // A Private answer is kept for minutes: no PowerShell every 30 s.

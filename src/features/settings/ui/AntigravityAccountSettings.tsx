@@ -190,7 +190,7 @@ export function AntigravityAccountSettings({ embedded = false }: { embedded?: bo
                 "grid size-7 shrink-0 place-items-center",
               )}
             >
-              <HarnessIcon harness="antigravity" className="icon-md" />
+              <HarnessIcon harness="antigravity" />
             </span>
             <Text as="span" tone="primary" weight="medium" className="block min-w-0">
               {t("Setup")}

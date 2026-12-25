@@ -96,6 +96,17 @@ export function toolResultTexts(block: Block): { error?: string; output: string[
   return { ...(error ? { error } : {}), output };
 }
 
+/** The line a finished call's output carries where its middle was left out. */
+const CUT_INSIDE = /… \[?\d+ characters omitted/;
+
+/**
+ * Text that was cut to its size limit ends in an ellipsis, unless a line inside it already says
+ * where the cut is. The reader needs the mark, not a sentence about it.
+ */
+export function markCutText(text: string, cut: boolean | undefined): string {
+  return cut && text && !CUT_INSIDE.test(text) ? `${text.trimEnd()}\n…` : text;
+}
+
 /** The exact retained command when there is one, else the best display text. */
 export function commandText(block: Block): CommandInspection["command"] {
   const preview = boundedToolPreview(block.tool?.preview);

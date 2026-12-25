@@ -8,8 +8,8 @@ import {
   withVoiceDesktop,
 } from "./desktop-voice-interruption";
 import { execFile } from "node:child_process";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { HostStore } from "../store";
 import {
@@ -267,6 +267,133 @@ it("on Windows attaches to a running app by any casing and launches installed ap
   const launched = await f.request({ op: "launch", requestId: "edge", app: "msedge" }, agent);
   expect(launched.operation).toMatchObject({ ok: true, delivery: "delivered_verified" });
   expect(launches).toEqual([["launch", "--timeout", "10000", "--", edge]]);
+});
+it.each([
+  ["inventory fails", "agent-desktop"],
+  ["two processes match", "agent-desktop"],
+] as const)("does not launch another copy when %s", async (scenario, driver) => {
+  const launches: string[][] = [];
+  const f = await setup({
+    platform: "win32",
+    run: async (_binary, args) => {
+      const command = args[2];
+      if (command === "list-apps") {
+        if (scenario === "inventory fails") throw new Error("helper timed out");
+        return envelope(command, {
+          apps: [
+            { name: "chrome.exe", pid: 7 },
+            { name: "chrome.exe", pid: 8 },
+          ],
+        });
+      }
+      launches.push(args);
+      return envelope(command, { disposition: { delivery: "delivered_verified", retry: "safe" } });
+    },
+  });
+  await f.request({
+    op: "configure",
+    expectedVersion: 0,
+    configuration: {
+      enabled: true,
+      binaryPath: f.binary,
+      binarySha256: f.digest,
+      driver,
+      allowedApps: ["chrome"],
+      allowPhysicalInput: false,
+    },
+  });
+  const result = await f.request({ op: "launch", requestId: "again", app: "chrome" }, agent);
+  expect(result.operation).toMatchObject(
+    scenario === "inventory fails"
+      ? { ok: false, errorCode: "window_inventory_unavailable", delivery: "not_delivered" }
+      : { ok: true, outcome: "window_reused", delivery: "not_delivered" },
+  );
+  expect(launches).toEqual([]);
+});
+it("keeps a refusal that happened before any effect as not delivered", async () => {
+  const byPilot = {
+    listWindows: vi.fn(),
+    windowAction: vi.fn(),
+    captureScreen: vi.fn(),
+    pointerAction: vi.fn(),
+    openTarget: vi.fn(async () => {
+      throw new Error("ByPilot worker timed out.");
+    }),
+    close: vi.fn(),
+  };
+  const f = await setup({ platform: "win32", byPilot });
+  await f.request({
+    op: "configure",
+    expectedVersion: 0,
+    configuration: {
+      enabled: true,
+      binaryPath: f.binary,
+      binarySha256: f.digest,
+      allowedApps: [],
+      allowPhysicalInput: true,
+    },
+  });
+  const grant = () => true;
+  const folder = join(dirname(f.binary), "exists");
+  mkdirSync(folder);
+  const mkdir = { op: "files.manage", requestId: "m", action: "mkdir", path: folder };
+  const run = (input: unknown) => f.control.request(input, agent, grant, grant);
+  const refused = await run(mkdir);
+  expect(refused.operation).toMatchObject({
+    state: "settled",
+    ok: false,
+    delivery: "not_delivered",
+    errorMessage: expect.stringContaining("EEXIST"),
+  });
+  await f.restart();
+  expect((await run(mkdir)).operation).toEqual(refused.operation);
+  // A worker that stopped answering may have acted: that stays unknown.
+  const lost = await run({ op: "open", requestId: "o", target: "https://example.com" });
+  expect(lost.operation).toMatchObject({ state: "unknown", delivery: "unknown" });
+});
+it("refuses a full screen read in ask mode without the owner's exact approval", async () => {
+  const ocrScreen = vi.fn(async () => ({
+    engine: "native" as const,
+    scope: "screen" as const,
+    width: 1,
+    height: 1,
+    fullText: "Save",
+    matches: [{ text: "Save", x: 0.5, y: 0.5, width: 0.1, height: 0.1 }],
+  }));
+  const byPilot = {
+    listWindows: vi.fn(),
+    windowAction: vi.fn(),
+    captureScreen: vi.fn(),
+    pointerAction: vi.fn(),
+    openTarget: vi.fn(),
+    ocrScreen,
+    close: vi.fn(),
+  };
+  const f = await setup({ platform: "win32", byPilot });
+  const configure = (expectedVersion: number, permissionMode: "ask" | "full") =>
+    f.request({
+      op: "configure",
+      expectedVersion,
+      configuration: {
+        enabled: true,
+        binaryPath: f.binary,
+        binarySha256: f.digest,
+        allowedApps: [],
+        allowPhysicalInput: false,
+        permissionMode,
+      },
+    });
+  await configure(0, "ask");
+  const wait = { op: "waitFor", kind: "text", query: "Save", timeoutMs: 100 } as const;
+  for (const input of [{ op: "ocr" }, { op: "ocr", scope: "screen" }, wait]) {
+    await expect(f.request(input, agent)).rejects.toThrow(/approval/);
+    await expect(f.request(input, owner)).rejects.toThrow(/approval/);
+  }
+  expect(ocrScreen).not.toHaveBeenCalled();
+  const approved = await f.control.request({ op: "ocr" }, agent, undefined, undefined, () => true);
+  expect(approved.ocr?.fullText).toBe("Save");
+  await configure(1, "full");
+  expect((await f.request(wait, agent)).waitResult?.found).toBe(true);
 });
 it.each(["get", "set", "clear"])(
   "denies clipboard %s even for direct owner or physical consent without exact sensitive approval",
@@ -1150,11 +1277,11 @@ it.each(["Alt+F4", " ALT + f4 ", "Win+L", "Windows+L", "Meta+L"])(
 );
 it.each(["Ctrl+Win+Left", "Win+Shift+S", "Ctrl+S", "Alt+Tab", "Ctrl+F4", "Win+Left"])(
   "does not treat %s as a dangerous shortcut",
-  (chord) => expect(isForbiddenDesktopShortcut(chord)).toBe(false),
+  (chord) => expect(isForbiddenDesktopShortcut(chord, "win32")).toBe(false),
 );
 it.each(["Alt+F4", " ALT + f4 ", "Win+L", "Windows+L", "Meta+L", "Ctrl+Super+L", "l+win", "win-l"])(
   "forbids %s",
-  (chord) => expect(isForbiddenDesktopShortcut(chord)).toBe(true),
+  (chord) => expect(isForbiddenDesktopShortcut(chord, "win32")).toBe(true),
 );
 async function physicalSetup() {
   const grants: string[] = [];
@@ -1755,7 +1882,10 @@ it("routes ByPilot windows.list (all), screen screenshot, window, pointer and op
     () => true,
   );
   expect(opened.operation?.ok).toBe(true);
-  expect(byPilot.openTarget).toHaveBeenCalledWith({ target: "https://example.com" });
+  expect(byPilot.openTarget).toHaveBeenCalledWith(
+    { target: "https://example.com" },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
+  );
 });
 
 it("advertises and routes ByPilot capabilities on macOS Hosts while keeping Linux unsupported", async () => {
@@ -1942,7 +2072,13 @@ it("routes ByPilot power pack ops (ocr, apps, files, monitors, system, waitFor, 
     },
   });
 
-  const nativeOcr = await f.control.request({ op: "ocr", scope: "screen", query: "Save" }, agent);
+  const nativeOcr = await f.control.request(
+    { op: "ocr", scope: "screen", query: "Save" },
+    agent,
+    undefined,
+    undefined,
+    () => true,
+  );
   expect(nativeOcr.ocr?.engine).toBe("native");
   expect(nativeOcr.ocr?.matches[0]?.text).toBe("Save");
 
@@ -1997,6 +2133,7 @@ it("routes ByPilot power pack ops (ocr, apps, files, monitors, system, waitFor, 
   );
   expect(byPilot.windowAction).toHaveBeenCalledWith(
     expect.objectContaining({ action: "move-to-monitor", monitor: 1, position: "left" }),
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
 
   await f.control.request(
@@ -2026,6 +2163,9 @@ it("routes ByPilot power pack ops (ocr, apps, files, monitors, system, waitFor, 
   const waitText = await f.control.request(
     { op: "waitFor", kind: "text", query: "Save", timeoutMs: 500 },
     agent,
+    () => true,
+    () => true,
+    () => true,
   );
   expect(waitText.waitResult?.found).toBe(true);
   expect(waitText.waitResult?.match?.text).toBe("Save");

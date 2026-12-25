@@ -1,4 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { elapsedSince, monotonicNow } from "../../../src/shared/lib/time/timestamps";
+import { createLogger } from "../../diagnostics/logger";
 import { recordDuration } from "../../diagnostics/perf-metrics";
 import { resolveHubLaunch } from "./launch";
 import {
@@ -19,6 +21,42 @@ type Pending = {
   reject: (error: Error) => void;
   timer: NodeJS.Timeout;
 };
+
+const log = createLogger("host.mcp-hub");
+const LOG_REPEAT_MS = 5 * 60_000;
+const MAX_LOG_KEYS = 500;
+const logged = new Map<string, { at: number; suppressed: number }>();
+
+/**
+ * The Hub's one diagnostic line, at most once per server and reason in `LOG_REPEAT_MS`. Fields
+ * hold names, classes, statuses and durations only: never arguments, results, URLs, headers,
+ * tokens or environment values.
+ */
+export function logMcpIssue(
+  level: "warn" | "error",
+  server: string,
+  reason: string,
+  message: string,
+  fields: Record<string, string | number | undefined>,
+): void {
+  const key = `${server}\0${reason}`;
+  const last = logged.get(key);
+  if (last && elapsedSince(last.at) < LOG_REPEAT_MS) {
+    last.suppressed++;
+    return;
+  }
+  if (!last && logged.size >= MAX_LOG_KEYS) logged.delete(logged.keys().next().value!);
+  logged.set(key, { at: monotonicNow(), suppressed: 0 });
+  log[level](message, { server, ...fields, ...(last?.suppressed && { repeats: last.suppressed }) });
+}
+
+/** A short class of a start or exit failure; messages may hold paths or arguments. */
+function errorClass(error: unknown): string {
+  const { code, message, name } = (error ?? {}) as NodeJS.ErrnoException;
+  if (typeof code === "string") return code;
+  const known = /spawn failed \((\w+)\)|(exited|timed out|stopped)/.exec(message ?? "");
+  return known?.[1] ?? known?.[2] ?? name ?? "error";
+}
 
 export const REQUEST_TIMEOUT_MS = 120_000;
 export const STOP_GRACE_MS = 3_000;
@@ -78,6 +116,9 @@ export class McpChild {
   private idleTimer?: NodeJS.Timeout;
   private seq = 0;
   private handshaken = false;
+  /** Set once the Hub dropped this child or is closing: it may never spawn again. */
+  private retired = false;
+  private relisting?: { again: boolean };
   /** Launchers stopped but not yet exited or killed; Host shutdown must still wait for them. */
   private readonly stopping = new Set<Stopping>();
   lastUsed: number;
@@ -95,8 +136,17 @@ export class McpChild {
     return this.options.scopeKey;
   }
 
+  get scopeKind(): "shared" | "project" | "session" {
+    if (this.scopeKey === "shared") return "shared";
+    return this.scopeKey.startsWith("project:") ? "project" : "session";
+  }
+
   get pendingCount(): number {
     return this.pending.size;
+  }
+
+  private assertNotRetired(): void {
+    if (this.retired) throw new Error(`${this.name} MCP server was closed.`);
   }
 
   /** Returns the response for requests, or undefined for notifications. `signal` cancels the
@@ -142,6 +192,8 @@ export class McpChild {
       return this.startFailure(message.id, error, signal);
     }
     if (signal?.aborted) return rpcError(message.id, -32800, "MCP request cancelled.");
+    // Stopped between the start and here: nothing can be written.
+    if (!this.proc) return this.startFailure(message.id, new Error("it was stopped."), signal);
     // No await between reserving the write and sending it to the initialized child.
     onDispatch?.();
     const reply = await this.send(message, signal).catch((error: unknown) => {
@@ -167,6 +219,7 @@ export class McpChild {
    * the slot wait itself is aborted only when no joined caller is left. */
   private start(fill: boolean, signal?: AbortSignal): Promise<void> {
     if (signal?.aborted) return Promise.reject(cancelled(signal));
+    if (this.retired) return Promise.reject(new Error(`${this.name} MCP server was closed.`));
     const attempt = this.ready && this.attempt ? this.attempt : this.begin(fill);
     attempt.interested++;
     return new Promise<void>((resolve, reject) => {
@@ -202,12 +255,23 @@ export class McpChild {
     // Deferred so the shared `ready` is set before any await can let a second caller in.
     const ready: Promise<void> = Promise.resolve().then(async () => {
       const claim = await this.options.beforeStart(this, waitAbort.signal);
+      let init: Rpc;
       try {
-        await this.spawnProcess();
-      } finally {
-        claim.release();
+        try {
+          await this.spawnProcess();
+        } finally {
+          claim.release();
+        }
+        init = (await this.request("initialize", this.clientParams ?? DEFAULT_CLIENT)) as Rpc;
+      } catch (error) {
+        if (!this.retired)
+          logMcpIssue("warn", this.name, "start-failed", "MCP server failed to start.", {
+            scope: this.scopeKind,
+            error: errorClass(error),
+            durationMs: Math.round(performance.now() - began),
+          });
+        throw error;
       }
-      const init = (await this.request("initialize", this.clientParams ?? DEFAULT_CLIENT)) as Rpc;
       this.write({ jsonrpc: "2.0", method: "notifications/initialized" });
       this.initResult = init;
       this.startedAt = this.options.now();
@@ -265,6 +329,8 @@ export class McpChild {
     Object.assign(env, projectEnv);
     // Bare `npx`/`uvx` definitions resolve on PATH; Windows .cmd shims need cmd.exe.
     const launch = await resolveHubLaunch(definition.command, definition.args ?? [], env);
+    // Shutdown or a released probe may have happened while the slot or launcher was awaited.
+    this.assertNotRetired();
     const proc = spawn(launch.shell?.command ?? launch.command, launch.shell?.args ?? launch.args, {
       cwd,
       env,
@@ -326,6 +392,10 @@ export class McpChild {
       if (this.pending.size === 0) this.options.onCapacityChange?.();
       return;
     }
+    if (message.id === undefined && message.method === "notifications/tools/list_changed") {
+      this.relist();
+      return;
+    }
     // Server-to-client requests cannot be answered over stateless HTTP.
     if (message.method !== undefined && message.id !== undefined)
       this.write({
@@ -335,8 +405,35 @@ export class McpChild {
       });
   }
 
+  /** Replaces the saved listings after the server says they changed. Changes during a listing
+   * cause one more; a server that announces on every listing therefore cannot loop. */
+  private relist(): void {
+    if (this.relisting) {
+      this.relisting.again = true;
+      return;
+    }
+    const init = this.initResult;
+    if (!this.handshaken || !init) return;
+    const state = (this.relisting = { again: false });
+    const proc = this.proc;
+    void (async () => {
+      await this.refreshCache(init);
+      if (state.again && this.proc === proc) await this.refreshCache(init);
+    })()
+      .catch(() => undefined)
+      .finally(() => (this.relisting = undefined));
+  }
+
   private childGone(proc: ChildProcess, why: string): void {
     if (this.proc !== proc) return;
+    // Only an exit nobody asked for reaches here; a failed start is logged by `begin`.
+    if (this.handshaken)
+      logMcpIssue("warn", this.name, "exited", "MCP server exited unexpectedly.", {
+        scope: this.scopeKind,
+        error: proc.signalCode ?? errorClass({ message: why }),
+        status: proc.exitCode ?? undefined,
+        durationMs: this.startedAt && this.options.now() - this.startedAt,
+      });
     this.proc = undefined;
     this.ready = undefined;
     this.handshaken = false;
@@ -461,8 +558,20 @@ export class McpChild {
   /** Closes stdin, then kills the process tree if it has not exited after the grace period.
    * `reason` is appended to the error that requests in flight fail with. */
   stop(reason?: string): void {
+    // Only the memory watch gives a reason.
+    if (reason && this.proc)
+      logMcpIssue("warn", this.name, "memory-cap", "MCP server stopped for its memory use.", {
+        scope: this.scopeKind,
+        durationMs: this.startedAt && this.options.now() - this.startedAt,
+      });
     // `end` only resolves; shutdown waits on the same stop through `stopped()`.
     void this.end(false, reason).catch(() => undefined);
+  }
+
+  /** Stops for good: a start still waiting for a slot or launcher will not spawn. */
+  retire(): void {
+    this.retired = true;
+    this.stop();
   }
 
   /**
@@ -473,6 +582,7 @@ export class McpChild {
    * held to the same terms.
    */
   stopForShutdown(): Promise<void> {
+    this.retired = true;
     for (const stopping of this.stopping) stopping.forShutdown();
     return Promise.all([this.end(true), this.stopped()]).then(() => undefined);
   }

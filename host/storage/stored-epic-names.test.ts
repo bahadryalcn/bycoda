@@ -40,6 +40,14 @@ describe("stored epic names", () => {
     );
   });
 
+  it("leaves keys that only start like a renamed one alone", () => {
+    const sql = "UPDATE tasks SET value=?";
+    const text = '{"epicIdea":1,"epic":2,"epicIds":[],"epicId":"e"}';
+    expect(toStoredParams(sql, [text])[0]).toBe(
+      '{"epicIdea":1,"epic":2,"goalIds":[],"goalId":"e"}',
+    );
+  });
+
   it("returns the same params when nothing is renamed", () => {
     const params = ["a", 1, null];
     expect(toStoredParams("UPDATE tasks SET value=?", params)).toBe(params);

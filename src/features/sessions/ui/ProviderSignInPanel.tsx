@@ -65,7 +65,7 @@ export function ProviderSignInPanel({
           "grid size-16 place-items-center",
         )}
       >
-        <HarnessIcon harness={harness} className="size-9" />
+        <HarnessIcon harness={harness} size="hero" />
       </Text>
       <Heading size="page" level={2} className="mt-3.5">
         {complete

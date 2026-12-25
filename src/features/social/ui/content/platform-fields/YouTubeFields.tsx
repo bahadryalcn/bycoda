@@ -1,4 +1,3 @@
-import { surfaceAttributes } from "../../../../../shared/ui/Surface";
 import { t } from "../../../../../shared/i18n";
 import { FieldGroup } from "../../../../../shared/ui/FieldGroup";
 import { Checkbox } from "../../../../../shared/ui/Checkbox";
@@ -16,12 +15,7 @@ export function YouTubeFields({ value, disabled, onChange }: PlatformFieldProps)
   // The Host counts UTF-16 units, not code points.
   const titleLength = (options.title ?? "").length;
   return (
-    <FieldGroup
-      legend={t("YouTube")}
-      hideLegend
-      {...surfaceAttributes({ frame: "pane", edge: "block-start" }, "content-platform")}
-      disabled={disabled}
-    >
+    <FieldGroup legend={t("YouTube")} hideLegend disabled={disabled}>
       <TextField
         label={t("Title")}
         required

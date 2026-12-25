@@ -672,6 +672,7 @@ pub(super) fn map_message(raw: &Value, thread_id: &str, bot_id: &str) -> Option<
         author_address: None,
         body: message_body(raw),
         email_content: None,
+        reply_to: Vec::new(),
         outbound: !bot_id.is_empty() && author_id == bot_id,
         attachments,
     })

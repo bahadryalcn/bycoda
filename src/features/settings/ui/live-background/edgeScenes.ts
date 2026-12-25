@@ -2,14 +2,21 @@ import type { EDGE_SCENES } from "../../model/themeRanges";
 import { accentInk } from "./dotGrid";
 import { bloom } from "./edge/bloom";
 import { contour } from "./edge/contour";
+import { crosses } from "./edge/crosses";
 import { cubes } from "./edge/cubes";
 import { eclipse } from "./edge/eclipse";
+import { facets } from "./edge/facets";
+import { flock } from "./edge/flock";
 import { flux } from "./edge/flux";
+import { halftone } from "./edge/halftone";
 import { helix } from "./edge/helix";
 import { hive } from "./edge/hive";
 import { meteor } from "./edge/meteor";
 import { orbit } from "./edge/orbit";
+import { peaks } from "./edge/peaks";
+import { pines } from "./edge/pines";
 import { ripples } from "./edge/ripples";
+import { skyline } from "./edge/skyline";
 import { spectrum } from "./edge/spectrum";
 import { starmap } from "./edge/starmap";
 import { tide } from "./edge/tide";
@@ -34,6 +41,13 @@ const patterns: Record<EdgeScene, FullPanePattern> = {
   meteor,
   tide,
   eclipse,
+  skyline,
+  peaks,
+  pines,
+  flock,
+  crosses,
+  halftone,
+  facets,
 };
 
 /**

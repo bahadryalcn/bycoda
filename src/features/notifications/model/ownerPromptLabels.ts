@@ -72,6 +72,12 @@ export function ownerApprovalNotice(t: typeof appT, notice: string): string {
       return t(
         "This controls a Host pipe shell. Its launch directory is not a sandbox; accepted input may continue running after Room closes. Command completion is not observed.",
       );
+    case "Read the text of everything visible on the monitor?":
+      return t("Read the text of everything visible on the monitor?");
+    case "Text from every app, notification and private detail visible there will be read and passed to the agent. Approval applies to this request only.":
+      return t(
+        "Text from every app, notification and private detail visible there will be read and passed to the agent. Approval applies to this request only.",
+      );
     default:
       return notice;
   }

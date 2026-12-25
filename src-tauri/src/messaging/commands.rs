@@ -2,8 +2,8 @@ use super::oauth::{self, BrowserPoll, BrowserStart};
 use super::snapshots::{self, CachedPage, CachedThreads};
 use super::store::{valid_id, Store, STORE_LOCK};
 use super::types::{
-    now_ms, Account, AccountView, DevicePoll, DeviceStart, MailDraft, Message, MessagePage,
-    Provider, SaveAccountInput, Secret, Thread,
+    now_ms, Account, AccountActions, AccountView, ArchiveResult, DevicePoll, DeviceStart,
+    MailDraft, Message, MessagePage, Provider, SaveAccountInput, Secret, Thread, ThreadTarget,
 };
 use super::{discord, email, microsoft, slack, teams};
 use serde_json::Value;
@@ -491,6 +491,149 @@ pub async fn messaging_thread_messages(
     .await
 }
 
+/// Most conversations one owner action may change.
+const MAX_ACTION_THREADS: usize = 50;
+
+fn valid_targets(threads: &[ThreadTarget]) -> Result<(), String> {
+    let valid = (1..=MAX_ACTION_THREADS).contains(&threads.len())
+        && threads.iter().all(|target| {
+            target.through > 0
+                && !target.thread_id.is_empty()
+                && target.thread_id.len() <= MAX_CURSOR_BYTES
+        });
+    if valid {
+        Ok(())
+    } else {
+        Err("Invalid conversation selection.".into())
+    }
+}
+
+fn changed_targets(threads: Vec<ThreadTarget>, ids: &[String]) -> Vec<ThreadTarget> {
+    threads
+        .into_iter()
+        .filter(|target| ids.contains(&target.thread_id))
+        .collect()
+}
+
+/// What the owner may change on this account. Email capabilities are learned while its list
+/// loads, so this never connects; an account whose list was not read yet offers nothing.
+#[tauri::command]
+pub async fn messaging_account_actions(
+    app: AppHandle,
+    account_id: String,
+    account_revision: u64,
+) -> Result<AccountActions, String> {
+    blocking(move || {
+        with_account(
+            &app,
+            &account_id,
+            Some(account_revision),
+            |account, secret| {
+                Ok(match account.provider {
+                    Provider::Email => email::owner::actions(account),
+                    Provider::Slack => AccountActions {
+                        mark_read: slack::can_mark_read(secret),
+                        ..AccountActions::default()
+                    },
+                    Provider::Discord | Provider::Teams => AccountActions::default(),
+                })
+            },
+        )
+    })
+    .await
+}
+
+/// Explicit owner action; no read path calls it. Returns the conversations that are now read.
+#[tauri::command]
+pub async fn messaging_mark_read(
+    app: AppHandle,
+    account_id: String,
+    account_revision: u64,
+    threads: Vec<ThreadTarget>,
+) -> Result<Vec<String>, String> {
+    valid_targets(&threads)?;
+    let store = store(&app)?;
+    let fence = snapshots::fence(&store, &account_id);
+    blocking(move || {
+        valid_id(&account_id)?;
+        let (ids, account) = with_stored_account(
+            &store,
+            &account_id,
+            Some(account_revision),
+            |account, secret| {
+                let ids = match account.provider {
+                    Provider::Email => email::owner::mark_read(account, secret, &threads),
+                    Provider::Slack => slack::mark_read(secret, &threads),
+                    Provider::Discord | Provider::Teams => {
+                        Err("This account cannot mark messages as read.".into())
+                    }
+                }?;
+                Ok((ids, account.clone()))
+            },
+        )?;
+        let changed = changed_targets(threads, &ids);
+        snapshots::settle_threads(&store, &account, fence, &changed, false);
+        Ok(ids)
+    })
+    .await
+}
+
+/// Explicit owner action: moves conversations out of the inbox.
+#[tauri::command]
+pub async fn messaging_archive_threads(
+    app: AppHandle,
+    account_id: String,
+    account_revision: u64,
+    threads: Vec<ThreadTarget>,
+) -> Result<ArchiveResult, String> {
+    valid_targets(&threads)?;
+    let store = store(&app)?;
+    let fence = snapshots::fence(&store, &account_id);
+    blocking(move || {
+        valid_id(&account_id)?;
+        let (result, account) = with_stored_account(
+            &store,
+            &account_id,
+            Some(account_revision),
+            |account, secret| {
+                if account.provider != Provider::Email {
+                    return Err("This account cannot archive conversations.".into());
+                }
+                let result = email::owner::archive(account, secret, &threads)?;
+                Ok((result, account.clone()))
+            },
+        )?;
+        let changed = changed_targets(threads, &result.thread_ids);
+        snapshots::settle_threads(&store, &account, fence, &changed, true);
+        Ok(result)
+    })
+    .await
+}
+
+/// Moves the conversations of one earlier archive back to the inbox.
+#[tauri::command]
+pub async fn messaging_unarchive_threads(
+    app: AppHandle,
+    account_id: String,
+    account_revision: u64,
+    undo: String,
+) -> Result<(), String> {
+    blocking(move || {
+        with_account(
+            &app,
+            &account_id,
+            Some(account_revision),
+            |account, secret| {
+                if account.provider != Provider::Email {
+                    return Err("This account cannot archive conversations.".into());
+                }
+                email::owner::unarchive(account, secret, &undo)
+            },
+        )
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn messaging_reply(
     app: AppHandle,
@@ -664,6 +807,7 @@ mod tests {
             author_address: None,
             body: "Sent".into(),
             email_content: None,
+            reply_to: Vec::new(),
             at: 0,
             outbound: true,
             attachments: Vec::new(),

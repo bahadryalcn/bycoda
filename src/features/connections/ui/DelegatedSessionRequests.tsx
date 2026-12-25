@@ -173,6 +173,7 @@ function SessionRequests({
                 remoteFeatures={remote.remoteFeatures}
                 sendBlockedReason={remote.sendBlockedReason}
                 sendRefusedReason={remote.sendRefusedReason}
+                sendWaiting={remote.sendWaiting}
                 onSubmit={(text, attachments, options) =>
                   onSubmit(session.id, text, attachments, options)
                 }

@@ -127,11 +127,17 @@ with a command or `$skill` trigger owner review for the destination project.
 
 `visuals.preview` renders a self-contained HTML/CSS/SVG/JavaScript page and
 returns an agent-readable screenshot, the measured `contentHeight` and console
-output; optional `width` (240–1600, default 728) and `appearance` (dark/light).
+output; optional `width` (240–1600, default 728) and `appearance` (dark/light,
+default the viewer's current mode). It draws with the palette of the open desktop
+window (`palette: "viewer"`), or with the app default when no desktop answers
+within 3 seconds (`palette: "app default"`). `issues` lists what reads badly in a
+conversation: a page background, more than 10% of the text below 12px, or a height
+taken from the frame.
 `visuals.render` shows the page inside the desktop conversation. Supply `title`
 and exactly one of `html` (up to 512,000 characters) or a workspace-relative HTML
 `path`; render also takes `height` (80–2000 pixels), normally the preview's
-`contentHeight`. Render stores the page once in the Host data folder under
+`contentHeight`. The card opens at that height and then follows the page, up to
+2000 pixels. Render stores the page once in the Host data folder under
 `inline-visuals/<sha256>.json` and returns only `{ version: 2, id, title, height }`,
 so provider tool-output limits never cut the page and the model does not read it
 back. The desktop reads that file by id and rejects content whose hash differs.
@@ -142,7 +148,10 @@ The page receives theme CSS variables (`--background`, `--foreground`, `--muted`
 `--card`, `--border`, `--primary`, `--accent`, `--destructive`, `--warning`,
 `--success`, `--info`, `--chart-1`…`--chart-6`, `--radius`, `--font-sans`,
 `--font-mono` and related `-foreground`/`-surface` pairs) from the current app
-theme, an 8px html gutter and a base sheet that sets background, text and font.
+theme, an 8px html gutter and a base sheet that sets background, text and font,
+also on form controls. With `<body data-project-ui>` the project's own colors, font
+and radius replace them, and `<section class="screen">` draws a mocked screen on the
+project's ground while the page stays on the conversation's.
 Preview uses an ephemeral offline browser context through the Host's pinned
 Playwright/Chromium runtime (the same one the Browser panel sets up), aborting
 network and WebSocket traffic and exposing no app/file bridge. When that runtime

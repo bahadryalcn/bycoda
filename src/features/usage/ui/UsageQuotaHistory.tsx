@@ -160,7 +160,7 @@ export function QuotaHistory({
                 ...knownAccounts.map((a) => ({
                   value: accountKey(a),
                   label: accountLabel(a),
-                  icon: <HarnessIcon harness={a.provider} size="sm" />,
+                  icon: <HarnessIcon harness={a.provider} />,
                 })),
               ]}
             />

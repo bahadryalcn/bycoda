@@ -8,6 +8,7 @@ import {
   X_BROWSER_OPERATIONS,
 } from "./browserCapabilities";
 import {
+  SOCIAL_BROWSER_ACCOUNT_TYPES,
   SOCIAL_PLATFORMS,
   type SocialAccount,
   type SocialJob,
@@ -88,7 +89,11 @@ describe("browser connection capability contracts", () => {
       }),
     ).toContain("5–60");
   });
-  it.each(SOCIAL_PLATFORMS.filter((platform) => platform !== "x"))(
+  it.each(
+    SOCIAL_PLATFORMS.filter(
+      (platform) => platform !== "x" && SOCIAL_BROWSER_ACCOUNT_TYPES[platform].length,
+    ),
+  )(
     "connects %s without official API scopes while preserving missing-operation state",
     (platform) => {
       const capabilities = accountCapabilities(account(platform));

@@ -70,10 +70,20 @@ export type DesktopGate = {
 
 /** One table for both owner-set modes. Locked/unknown desktop, Stop and disabled control are
  * blocked elsewhere in every mode. In ask mode an app the owner has not approved yet is asked
- * for once by the conversation gate, and every effect then asks again. */
+ * for once by the conversation gate, and every effect then asks again. "ocr" is a full-screen
+ * text read: it asks, and needs no presence beyond the approval itself. */
 export function desktopGate(input: {
   mode: DesktopPermissionMode;
-  kind: "act" | "launch" | "clipboard" | "window" | "pointer" | "open" | "system" | "files.manage";
+  kind:
+    | "act"
+    | "launch"
+    | "clipboard"
+    | "window"
+    | "pointer"
+    | "open"
+    | "system"
+    | "files.manage"
+    | "ocr";
   headed: boolean;
 }): DesktopGate {
   if (input.mode === "full") return { ask: false, requirePresence: false };

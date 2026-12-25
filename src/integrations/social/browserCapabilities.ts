@@ -93,6 +93,10 @@ export const BROWSER_PLATFORM_OPERATIONS: Record<
   telegram: ["inbox.read", "message.reply", "message.start", "poll", "media"],
   // Reddit Chat opens as an owner workflow. The browser recipe handles posts and comment replies.
   reddit: ["publish", "comments.read", "comment", "reply", "poll", "delete"],
+  // Official APIs only.
+  threads: [],
+  bluesky: [],
+  pinterest: [],
 };
 
 export function browserScopes(platform: Exclude<SocialPlatform, "x">): string[] {

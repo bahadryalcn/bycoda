@@ -28,10 +28,14 @@ function https(value: unknown): value is string {
   }
 }
 
-/** Conservative local bounds; Meta still validates the fetched file and account permissions. */
+/**
+ * Conservative local bounds; Meta still validates the fetched file and account permissions.
+ * `publicUploads`: the Host adds the public address of an uploaded file when it sends the post.
+ */
 export function metaPublishingIssue(
   platform: Platform,
   job: Pick<SocialJob, "kind" | "payload">,
+  publicUploads = false,
 ): string | undefined {
   if (job.kind !== "publish") return "Meta media preparation supports publication only.";
   const items = job.payload.media;
@@ -42,10 +46,10 @@ export function metaPublishingIssue(
     items.some((item) =>
       platform === "facebook" && item.kind === "image" && item.uploadId
         ? false
-        : // An Instagram image may keep its upload id beside the Host's public URL: the id holds the
+        : // An Instagram file may keep its upload id beside the Host's public URL: the id holds the
           // file in custody until the send, and Meta fetches the URL.
-          !https(item.url) ||
-          (!!item.uploadId && !(platform === "instagram" && item.kind === "image")) ||
+          !(https(item.url) || (publicUploads && platform === "instagram" && item.uploadId)) ||
+          (!!item.uploadId && platform !== "instagram") ||
           (item.kind !== "image" && item.kind !== "video"),
     )
   )
@@ -88,14 +92,19 @@ async function signature(
       job.kind,
       job.payload.text,
       job.payload.link ?? null,
-      job.payload.media.map((item) => [item.kind, item.url, item.alt ?? null]),
+      // An uploaded file gets a new public URL for every attempt; its ID, added below, names it.
+      job.payload.media.map((item) => [
+        item.kind,
+        item.uploadId ? null : item.url,
+        item.alt ?? null,
+      ]),
       ...(platform === "instagram" && job.payload.instagram
         ? [parseInstagramPublishOptions(job.payload.instagram)]
         : []),
       ...(platform === "facebook" && job.payload.facebook?.target === "feed"
         ? [job.payload.facebook.scheduledPublishAt]
         : []),
-      ...(platform === "facebook" && job.payload.media.some((item) => item.uploadId)
+      ...(job.payload.media.some((item) => item.uploadId)
         ? [job.payload.media.map((item) => item.uploadId ?? null)]
         : []),
     ]),

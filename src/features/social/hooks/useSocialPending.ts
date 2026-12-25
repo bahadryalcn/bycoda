@@ -13,6 +13,7 @@ export function useSocialPending() {
   }, []);
   return {
     is: (key: string) => action === key,
+    any: action !== undefined,
     async run<T>(key: string, work: () => Promise<T>): Promise<T | undefined> {
       if (occupied.current) return undefined;
       occupied.current = true;

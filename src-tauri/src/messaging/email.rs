@@ -1,10 +1,11 @@
-//! Email provider: IMAP (read-only, INBOX) and SMTP replies over rustls.
+//! Email provider: IMAP (INBOX, read-only except `owner`) and SMTP replies over rustls.
 mod config;
 mod flat;
 mod imap;
 mod mime;
 mod net;
 mod outgoing;
+pub(super) mod owner;
 pub(super) mod previews;
 mod repair;
 mod smtp;
@@ -103,6 +104,7 @@ pub(crate) fn list_threads(
         if let Some(folder) = folder {
             previews::cache().put(folder, finished, previews_version);
         }
+        owner::learn_actions(account, &mut imap);
         Ok(groups
             .iter()
             .map(|group| thread_view(account, &config, &scan.summaries, group, &previews))
@@ -305,6 +307,7 @@ pub(crate) fn send(
         author_address: Some(config.address.clone()),
         body: body.to_string(),
         email_content,
+        reply_to: Vec::new(),
         at: now,
         outbound: true,
         attachments: mail
@@ -711,6 +714,11 @@ fn full_message(
         author_address: summary.from.as_ref().map(|from| from.address.clone()),
         body,
         email_content,
+        reply_to: reply_recipients(summary)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|mailbox| mailbox.address)
+            .collect(),
         at: summary.at,
         outbound: is_own(config, summary.from.as_ref()),
         attachments,

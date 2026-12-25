@@ -1,30 +1,22 @@
 import { createHash } from "node:crypto";
 import { field, type Row } from "./plan-filter";
 import { detectImplicitMore, detectImplicitTotal, detectTotalPages } from "./plan-pagination";
+import {
+  CURSOR_ARGS,
+  endsList,
+  isMeta,
+  isToken,
+  linkValue,
+  looseNext,
+  OFFSET_ARGS,
+  PAGE_ARGS,
+  TOKEN_ARGS,
+} from "./plan-reply";
 
 type Arguments = Record<string, unknown>;
 /** Takes each page in order and returns the arguments of the next one, or undefined at the end. */
 export type AutoPager = (root: Row, rows: Row[]) => Arguments | undefined;
 
-const CURSOR_ARGS = [
-  "cursor",
-  "start_cursor",
-  "startCursor",
-  "nextCursor",
-  "next_cursor",
-  "after",
-] as const;
-const TOKEN_ARGS = [
-  "pageToken",
-  "page_token",
-  "nextPageToken",
-  "next_page_token",
-  "nextToken",
-  "next_token",
-  "NextToken",
-] as const;
-const PAGE_ARGS = ["page", "pageNumber", "page_number"] as const;
-const OFFSET_ARGS = ["offset", "skip", "startAt", "start_at"] as const;
 const SIZE_ARGS = [
   "perPage",
   "per_page",
@@ -178,6 +170,30 @@ function assertReachable(
 
 const digest = (rows: Row[]) => createHash("sha256").update(JSON.stringify(rows)).digest("hex");
 
+/** Follows a loosely named token until it is absent or only repeats the one just sent. */
+function linkPager(
+  path: string,
+  argument: string,
+  args: Arguments,
+  limits: { maxPages: number; maxRows: number },
+): AutoPager {
+  const seen = new Set<unknown>([args[argument]]);
+  let sent = args;
+  let previous: string | undefined;
+  return (root, rows) => {
+    if (detectImplicitMore(root) === false) return undefined;
+    assertReachable(detectImplicitTotal(root)?.value, rows.length, limits);
+    const value = linkValue(root, path);
+    if (endsList(value, sent)) return undefined;
+    const current = digest(rows);
+    if (!isToken(value) || seen.has(value) || (rows.length && current === previous))
+      throw new Error("Invalid or repeated MCP cursor.");
+    previous = current;
+    seen.add(value);
+    return (sent = { ...args, [argument]: value });
+  };
+}
+
 /**
  * Detects how a tool pages from its declared input and its first reply, so callers never have to
  * describe it. Returns undefined when nothing suggests more rows can be requested. Following stops
@@ -195,6 +211,12 @@ export function autoPager(
   let collected = 0;
 
   const found = wrappedContinuation(first.root);
+  // `next` and `cursor` are followed only as a token the tool declares an argument for.
+  const link = !found && first.list ? looseNext(first.root, args) : undefined;
+  if (link && isToken(link.value)) {
+    const accepts = [...CURSOR_ARGS, ...TOKEN_ARGS].find((name) => Object.hasOwn(props, name));
+    if (accepts) return linkPager(link.path, accepts, args, limits);
+  }
   const argument = found?.accepted.find((name) => Object.hasOwn(props, name));
   const numbered = found?.accepted === PAGE_ARGS;
   // Code that follows the token of such a reply itself asks for one page at a time.
@@ -306,18 +328,6 @@ export function fullPageNote(
   return `returned a full page of ${rows.length} rows; more may exist upstream.`;
 }
 
-const META_KEYS = new Set(
-  (
-    "total totalcount totalitems totalpages count size page pages perpage pagesize pagenumber " +
-    "currentpage lastpage limit offset skip startat maxresults cursor nextcursor nextpagetoken " +
-    "nextpage prevcursor previouscursor previouspage prevpage next previous prev hasmore hasnext " +
-    "hasnextpage hasprevious haspreviouspage islast pageinfo pagination paging meta metadata " +
-    "responsemetadata links object type kind etag url self ok success status error errors warnings " +
-    "message requestid incompleteresults expand resultsizeestimate totalresults totalhits " +
-    "nextsynctoken nexttoken"
-  ).split(" "),
-);
-const isMeta = (key: string) => META_KEYS.has(key.replace(/[_-]/g, "").toLowerCase());
 const isRecord = (value: unknown): value is Row =>
   !!value && typeof value === "object" && !Array.isArray(value);
 

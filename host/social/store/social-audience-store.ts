@@ -2,6 +2,7 @@ import type { HostStore } from "../../store";
 import type { StoreRow } from "../../store-db";
 import type {
   SocialAccount,
+  SocialCampaign,
   SocialContact,
   SocialPlatform,
   SocialSegment,
@@ -29,6 +30,18 @@ import type { InboxStatusRecord } from "../inbox/inbox-types";
 import { readInstagramMentions } from "../inbox/instagram-mentions";
 import type { YouTubeOperation } from "../../../src/features/social/model/youtubeManagement";
 import type { LinkedInManagementReview } from "../../../src/integrations/social/adapters/linkedin-manage";
+import type {
+  BoostRule,
+  ClipJob,
+  LibraryItem,
+  MetricSample,
+  PostingSlots,
+  PostSet,
+  PostSignature,
+  PreviewFeedback,
+  PreviewLink,
+  SocialFeed,
+} from "../../../src/features/social/model/publishingKit";
 import { utcDay } from "../../../src/shared/lib/time/timestamps";
 
 /** Generic `social_records` kinds. Person and list have dedicated typed methods below. */
@@ -43,7 +56,16 @@ export type AudienceRecordKind =
   | "account-request"
   | "youtube-operation"
   | "linkedin-management-review"
-  | "instagram-moderation";
+  | "instagram-moderation"
+  // Publishing kit
+  | "posting-slots"
+  | "post-set"
+  | "post-signature"
+  | "library-item"
+  | "feed"
+  | "boost-rule"
+  | "preview-link"
+  | "clip-job";
 
 export type AudienceRecordValue = {
   person: SocialPerson;
@@ -63,6 +85,21 @@ export type AudienceRecordValue = {
   };
   "linkedin-management-review": LinkedInManagementReview;
   "instagram-moderation": InstagramModerationRequest;
+  "posting-slots": PostingSlots;
+  "post-set": PostSet;
+  "post-signature": PostSignature;
+  "library-item": LibraryItem;
+  /** `seen` holds the newest item ids, so an item becomes a draft once. */
+  feed: SocialFeed & { seen: string[] };
+  "boost-rule": BoostRule;
+  /** Only the token's hash is stored. */
+  "preview-link": PreviewLink & {
+    tokenHash: string;
+    feedback: PreviewFeedback[];
+    /** Answers the owner has not opened yet. */
+    unreadFeedback?: number;
+  };
+  "clip-job": ClipJob;
 };
 
 export type Page<T> = { items: T[]; next?: string };
@@ -86,6 +123,7 @@ const AUDIENCE_DDL = `
   CREATE TABLE IF NOT EXISTS social_records (kind TEXT NOT NULL, id TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(kind,id));
   CREATE INDEX IF NOT EXISTS social_youtube_operations_account ON social_records(json_extract(value,'$.accountId'), id) WHERE kind='youtube-operation';
   CREATE INDEX IF NOT EXISTS social_youtube_operations_outcome ON social_records(json_extract(value,'$.fingerprint'), json_extract(value,'$.status')) WHERE kind='youtube-operation';
+  CREATE INDEX IF NOT EXISTS social_preview_unread ON social_records(id) WHERE kind='preview-link' AND json_extract(value,'$.unreadFeedback')>0;
   CREATE TABLE IF NOT EXISTS social_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS social_person_handles (account_id TEXT NOT NULL, platform_id TEXT NOT NULL, person_id TEXT NOT NULL, PRIMARY KEY(account_id, platform_id));
   CREATE INDEX IF NOT EXISTS social_person_handles_person ON social_person_handles(person_id);
@@ -107,7 +145,28 @@ const AUDIENCE_DDL = `
   CREATE INDEX IF NOT EXISTS social_ai_actions_at ON social_ai_actions(at, id);
   CREATE TABLE IF NOT EXISTS social_autonomy_counters (account_id TEXT NOT NULL, action TEXT NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY(account_id, action, day));
   CREATE INDEX IF NOT EXISTS social_autonomy_counters_day ON social_autonomy_counters(day);
+  CREATE TABLE IF NOT EXISTS social_metric_samples (job_id TEXT NOT NULL, account_id TEXT NOT NULL, at INTEGER NOT NULL, value TEXT NOT NULL, PRIMARY KEY(job_id, at)) WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS social_metric_samples_account ON social_metric_samples(account_id, at);
+  CREATE INDEX IF NOT EXISTS social_metric_samples_at ON social_metric_samples(at);
+  CREATE TABLE IF NOT EXISTS social_boost_firings (rule_id TEXT NOT NULL, job_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(rule_id, job_id)) WITHOUT ROWID;
 `;
+
+/** Metric rows removed per pass; the next pass continues a longer backlog. */
+export const METRIC_PRUNE_BATCH = 1000;
+
+/** Why a scheduled measurement stored no values. Such a row closes its checkpoint. */
+export type MetricSkip = "unsupported" | "unavailable" | "failed";
+/** One finished measurement: values, or the reason there are none. */
+export type MetricCheck = MetricSample & { skipped?: MetricSkip };
+
+function metricCheck(row: StoreRow): MetricCheck {
+  return {
+    ...parse<Partial<MetricCheck>>(row),
+    jobId: String(row.job_id),
+    accountId: String(row.account_id),
+    at: Number(row.at),
+  };
+}
 
 /**
  * Spent quota counters are kept this many UTC days. Every reader (autonomy gate, audience access,
@@ -249,6 +308,21 @@ export class SocialAudienceStore {
       .prepare("SELECT id, value FROM social_records WHERE kind=? AND id>? ORDER BY id LIMIT ?")
       .all(kind, input.cursor ?? "", limit + 1);
     return pageOf(rows, limit, (row) => parse<AudienceRecordValue[K]>(row));
+  }
+
+  /** Preview links with unread answers, newest answer first. The partial index keeps idle polls free. */
+  async unreadPreviewLinks(
+    limit: number,
+  ): Promise<{ link: AudienceRecordValue["preview-link"]; campaign: SocialCampaign }[]> {
+    const rows = await this.store.db
+      .prepare(
+        "SELECT link.value AS link, campaign.value AS campaign FROM social_records link JOIN social_records campaign ON campaign.kind='campaign' AND campaign.id=json_extract(link.value,'$.campaignId') WHERE link.kind='preview-link' AND json_extract(link.value,'$.unreadFeedback')>0 ORDER BY json_extract(link.value,'$.feedback[#-1].at') DESC LIMIT ?",
+      )
+      .all(limit);
+    return rows.map((row) => ({
+      link: JSON.parse(String(row.link)) as AudienceRecordValue["preview-link"],
+      campaign: JSON.parse(String(row.campaign)) as SocialCampaign,
+    }));
   }
 
   /** Account-specific Instagram mention notifications, paged by delivery order. */
@@ -901,6 +975,144 @@ export class SocialAudienceStore {
     const removed = await this.pruneSpentCounters(now);
     if (removed >= SPENT_COUNTER_PRUNE_BATCH)
       this.nextCounterPruneAt = at + SPENT_COUNTER_BACKLOG_MS;
+  }
+
+  // Post metrics.
+
+  /** Stores one finished measurement, with values or with the reason there are none. */
+  async addMetricCheck(check: MetricCheck): Promise<void> {
+    const { jobId, accountId, at, ...value } = check;
+    await this.store.db
+      .prepare(
+        "INSERT INTO social_metric_samples VALUES (?,?,?,?) ON CONFLICT(job_id,at) DO UPDATE SET value=excluded.value",
+      )
+      .run(jobId, accountId, at, JSON.stringify(value));
+  }
+
+  /** The newest measurement of each job, including skipped ones. Jobs without one are absent. */
+  async latestMetricChecks(jobIds: string[]): Promise<Map<string, MetricCheck>> {
+    const rows = await this.store.db
+      .prepare(
+        `SELECT s.job_id, s.account_id, s.at, s.value FROM json_each(?) ids
+         JOIN social_metric_samples s ON s.job_id=ids.value
+         WHERE s.at=(SELECT MAX(at) FROM social_metric_samples WHERE job_id=ids.value)`,
+      )
+      .all(JSON.stringify(jobIds));
+    return new Map(rows.map((row) => [String(row.job_id), metricCheck(row)]));
+  }
+
+  /** Measured samples of the given jobs, oldest first. */
+  async metricSamplesOf(jobIds: string[]): Promise<MetricSample[]> {
+    const rows = await this.store.db
+      .prepare(
+        `SELECT job_id, account_id, at, value FROM social_metric_samples
+         WHERE job_id IN (SELECT value FROM json_each(?)) AND json_extract(value,'$.skipped') IS NULL
+         ORDER BY at, job_id`,
+      )
+      .all(JSON.stringify(jobIds));
+    return rows.map(metricCheck);
+  }
+
+  /**
+   * The newest `limit` measured samples in the range, returned oldest first, and the time of the
+   * first one ever stored in the same scope. Callers pass the accounts the principal may read;
+   * `projectId` keeps only posts of that project.
+   */
+  async listMetricSamples(input: {
+    accountIds: string[];
+    projectId?: string;
+    jobId?: string;
+    from: number;
+    to: number;
+    limit: number;
+  }): Promise<{ samples: MetricSample[]; since?: number; truncated: boolean }> {
+    const clauses = [
+      "account_id IN (SELECT value FROM json_each(?))",
+      "json_extract(value,'$.skipped') IS NULL",
+    ];
+    const values: (string | number)[] = [JSON.stringify(input.accountIds)];
+    if (input.jobId !== undefined) {
+      clauses.push("job_id=?");
+      values.push(input.jobId);
+    }
+    if (input.projectId !== undefined) {
+      // Each table is asked by primary key; the combined view would be scanned per sample.
+      const inProject = (table: string) =>
+        `EXISTS (SELECT 1 FROM ${table} j WHERE j.id=social_metric_samples.job_id
+           AND EXISTS (SELECT 1 FROM json_each(j.value,'$.projectIds') p WHERE p.value=?))`;
+      clauses.push(`(${inProject("social_jobs")} OR ${inProject("social_jobs_cold")})`);
+      values.push(input.projectId, input.projectId);
+    }
+    const scope = clauses.join(" AND ");
+    const rows = await this.store.db
+      .prepare(
+        `SELECT job_id, account_id, at, value FROM social_metric_samples
+         WHERE ${scope} AND at>=? AND at<=? ORDER BY at DESC, job_id DESC LIMIT ?`,
+      )
+      .all(...values, input.from, input.to, input.limit + 1);
+    const first = await this.store.db
+      .prepare(`SELECT at FROM social_metric_samples WHERE ${scope} ORDER BY at LIMIT 1`)
+      .get(...values);
+    return {
+      samples: rows.slice(0, input.limit).reverse().map(metricCheck),
+      ...(first ? { since: Number(first.at) } : {}),
+      truncated: rows.length > input.limit,
+    };
+  }
+
+  /** Deletes at most `limit` measurements taken before `before`. Returns the number removed. */
+  async pruneMetricSamples(before: number, limit = METRIC_PRUNE_BATCH): Promise<number> {
+    const removed = await this.store.db
+      .prepare(
+        `DELETE FROM social_metric_samples WHERE (job_id, at) IN (
+           SELECT job_id, at FROM social_metric_samples WHERE at<? ORDER BY at LIMIT ?)`,
+      )
+      .run(before, limit);
+    return Number(removed.changes);
+  }
+
+  // Follow-up rule firings.
+
+  /** Which of the given jobs this rule already acted on. */
+  async boostFiredJobs(ruleId: string, jobIds: string[]): Promise<Set<string>> {
+    const rows = await this.store.db
+      .prepare(
+        "SELECT job_id FROM social_boost_firings WHERE rule_id=? AND job_id IN (SELECT value FROM json_each(?))",
+      )
+      .all(ruleId, JSON.stringify(jobIds));
+    return new Set(rows.map((row) => String(row.job_id)));
+  }
+
+  async boostFiringsSince(ruleId: string, since: number): Promise<number> {
+    const row = await this.store.db
+      .prepare("SELECT COUNT(*) AS n FROM social_boost_firings WHERE rule_id=? AND at>?")
+      .get(ruleId, since);
+    return Number(row?.n ?? 0);
+  }
+
+  /** Records the firing and the rule's own counters together. A repeat changes nothing. */
+  async recordBoostFiring(ruleId: string, jobId: string, at: number): Promise<void> {
+    await this.store.transaction(async () => {
+      const added = await this.store.db
+        .prepare(
+          "INSERT INTO social_boost_firings VALUES (?,?,?) ON CONFLICT(rule_id,job_id) DO NOTHING",
+        )
+        .run(ruleId, jobId, at);
+      const rule = Number(added.changes) ? await this.getRecord("boost-rule", ruleId) : undefined;
+      if (!rule) return;
+      await this.putRecord("boost-rule", ruleId, {
+        ...rule,
+        fired: rule.fired + 1,
+        lastFiredAt: at,
+      });
+    });
+  }
+
+  async deleteBoostRule(ruleId: string): Promise<boolean> {
+    return this.store.transaction(async () => {
+      await this.store.db.prepare("DELETE FROM social_boost_firings WHERE rule_id=?").run(ruleId);
+      return this.deleteRecord("boost-rule", ruleId);
+    });
   }
 
   // Settings and legacy reads.

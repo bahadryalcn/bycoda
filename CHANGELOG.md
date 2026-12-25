@@ -7,6 +7,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Social: move planned posts on the calendar by dragging them or with **Change time**, see drafts and program posts there, and duplicate a post. A notice says when upcoming posts need this computer to be on.
+- Social: give each channel its own text or let AI adapt it, add a first comment, pick the next open posting time, repeat a post daily, weekly or monthly, and reuse account sets, signatures and a media library.
+- Social: turn an RSS or Atom feed into drafts, let a follow-up rule comment on or repost a post that does well after you confirm it, and share a read-only preview of a post for feedback.
+- Social: **Analytics** keeps a history of your posts' numbers and suggests best times, and **Studio** cuts short captioned clips from a long video with FFmpeg.
+- Social: publish to Threads, Bluesky and Pinterest.
+
+### Changed
+
+- bycoda now starts in dark mode on a pure black background with a dot grid that ripples while a reply arrives. The agent crew is off until you turn it on in **Settings > Appearance > Motion**. Choices you already saved stay as they are.
+- On the Pure background, the conversation area is fully black in dark mode instead of dark gray.
+- Messages no longer have a background by default: replies and your own messages sit directly on the conversation. **Settings > Appearance > Chat** can add them back.
+- The **Comfortable** chat width is wider, so replies, tables and code have more room on each line.
+- Running steps stay folded under one line that names the current step, such as **Running pnpm test** or **Reading App.tsx**. Select it to see them all; a step that waits for you still opens by itself.
+- Command output no longer ends with a sentence about shortened text. An ellipsis marks where text was left out.
+- Charts and screen previews in a conversation look like part of it: they share the chat's background and card color, buttons use the app font, and the card fits its content without empty space or an inner scrollbar. MCP app cards follow the same look. Assistants check previews in your own theme and are told when text is too small to read.
+- The live backgrounds are redrawn to be calmer: no flicker, slower motion, less light behind the text and more shape at the sides. The three faces are now featureless figures named **Silhouette**, **Code shadow** and **Stillness**, and ASCII mask is now **AI core**. Your saved choice stays.
+- Live backgrounds can follow **Neutral**, **Theme** or **Accent** colors in **Settings > Appearance > Background**, and there are seven new ones: Skyline, Peaks, Pines, Flock, Crosses, Halftone and Facets.
+- Computer use: in **Ask every time**, reading the text of a whole monitor now asks first, because it takes in every app and notification on it. Reading one window still needs only that app's approval.
+- Computer use: `desktop.open` opens only links, folders and documents. Programs, scripts, shortcuts, web pages and files without an extension are refused, with the reason.
+- ByFuse: a call that names a page, offset or cursor reads that page only and says when more exist.
+- The bundled Bykit is 0.4.35.
+- **Devices & sharing** is redesigned: two tabs, **Devices** and **Access**, one sentence that says how your devices are connected, one **Add device** button, and a status that matches the real connection.
+- A computer added over SSH now also connects directly, over your home network or Tailscale.
+- **Remote media** moved to the Chat settings.
+
+### Fixed
+
+- A long conversation no longer slows down its whole computer while it runs. Steering, commands and renames inside a running turn save only what changed instead of the full conversation, so other conversations open and sync without waiting.
+- A conversation that waits for its subagent sessions no longer reports that it finished. One notification comes when the last of them is done.
+- Opening a conversation from another computer no longer shows a yellow **Loading conversation…** line above the message box or a second **Loading…** in the branch picker. Send waits quietly, and pressing Enter early says why; the yellow line is only for problems that need you.
+- Deleting a conversation on a busy computer no longer looks like it failed. The deletion is confirmed as soon as it is done, and deleting it again after a lost connection succeeds.
+- An open conversation that was deleted on its computer says so. Before, it could keep waiting for the Host to answer, with **Continue** and Send turned off.
+- MCP: a write that never reached the server can be sent again at once. A write whose result is unknown no longer stays blocked for days: the same call without a request ID is accepted again after ten minutes.
+- MCP: remote servers keep working after they restart and forget the session, one cancelled call no longer breaks others that are starting, and new or changed tools show up without restarting bycoda.
+- MCP: signing in again is no longer undone by an older sign-in refresh that finishes later, and no server process starts after bycoda quits. The Host log now says why a server failed.
+- On a busy computer, a slow scan of your MCP servers no longer makes a new conversation start without bycoda's own tools.
+- ByFuse: lists that name their next page as `next`, `cursor` or a link no longer look complete when they are not, and an error inside a successful reply is reported. Numbers sent as text sort as numbers, and unknown field names are an error that lists the available ones.
+- ByFuse: code that ends with a semicolon or uses methods such as `rows.find` works, and a failed early read no longer fails the whole query.
+- Computer use: **Stop** halts a window, open or system action that is already running, not only pointer input.
+- Computer use on macOS: input no longer goes to another window that covers the target, and **Cmd+L** works.
+- Computer use reports clicks, drags, scrolling, typing and unread window changes as sent, not as confirmed.
+- Computer use: renamed or moved files keep their modified time, and starting an app that is already open no longer opens a second copy.
+- Bykit updates install while Bykit is running, and starting bycoda never replaces a newer Bykit with an older one.
+- Computers reconnect by themselves within a minute on any network, and at once after a network change or when the computer wakes.
+- Phone access works at home and over Tailscale from one QR code, and recovers when networks change.
+- Adding a computer a second way keeps the first one, and a failed add keeps what you typed.
+
 ## [0.7.91]
 
 ### Added

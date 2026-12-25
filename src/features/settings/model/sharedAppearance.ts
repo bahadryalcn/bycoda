@@ -25,6 +25,7 @@ import {
   loadSidebarOpacity,
   loadWindowGlass,
 } from "./appearance";
+import { LIVE_BACKGROUND_COLOR_DEFAULT } from "./liveBackground";
 import {
   normalizeAppearancePreferences,
   type AppearancePreferences,
@@ -347,6 +348,8 @@ export function toSharedAppearancePayload(
         APPEARANCE_RANGES.liveIntensity.min,
         APPEARANCE_RANGES.liveIntensity.max,
       ),
+      // Left out when it is the default, so the payload stays valid for older readers.
+      ...(look.live.color === LIVE_BACKGROUND_COLOR_DEFAULT ? {} : { color: look.live.color }),
     };
   }
 
@@ -655,6 +658,7 @@ export function sharedPayloadToSnapshot(
     snapshot.live = {
       scene: safe.live.scene,
       intensity: safe.live.intensity,
+      color: safe.live.color ?? LIVE_BACKGROUND_COLOR_DEFAULT,
     };
   }
 

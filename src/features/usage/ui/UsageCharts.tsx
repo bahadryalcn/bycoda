@@ -290,7 +290,7 @@ export function UsageDataNotes({
               items={unpriced.map((model, index) => ({
                 id: `${index}:${model}`,
                 label: modelDisplayName(model),
-                icon: <ModelLabel model={model} iconOnly size="xs" />,
+                icon: <ModelLabel model={model} iconOnly />,
               }))}
             />
           </div>

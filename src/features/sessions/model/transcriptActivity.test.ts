@@ -617,8 +617,8 @@ describe("activityPhaseTitle", () => {
     ).toBe("Found it — the tokens live in globals.css.");
   });
 
-  it("says what the calls add up to, in the tense of the moment", () => {
-    expect(title([read("r1", "a.ts"), read("r2", "b.ts")], true)).toBe("Reading 2 files");
+  it("names the call in flight while live and says what the calls add up to once settled", () => {
+    expect(title([read("r1", "a.ts"), read("r2", "b.ts")], true)).toBe("Reading b.ts");
     expect(title([read("r1", "a.ts"), read("r2", "b.ts")])).toBe("Read 2 files");
     expect(title([read("r1", "src/index.css")])).toBe("Read index.css");
     expect(title([search("s1"), search("s2")])).toBe("Searched the project");
@@ -637,7 +637,30 @@ describe("activityPhaseTitle", () => {
     expect(title([search("s1"), read("r1")])).toBe("Explored the project");
     expect(title([edit("e1", "a.ts"), edit("e2", "b.ts")])).toBe("Edited 2 files");
     expect(title([shell("a"), shell("b")])).toBe("Ran 2 commands");
-    expect(title([shell("a")], true)).toBe("Running a command");
+    const run = (id: string, text: string, status = "completed"): Block => ({
+      id,
+      role: "tool",
+      text,
+      tool: { kind: "execute", title: text, status },
+    });
+    expect(title([run("a", "git diff"), run("b", "cd /repo; pnpm test")], true)).toBe(
+      "Running pnpm test",
+    );
+    // Parallel calls finish out of order: the one still running is the one named.
+    expect(title([run("a", "cargo build", "in_progress"), run("b", "git diff")], true)).toBe(
+      "Running cargo build",
+    );
+    expect(title([run("a", "for f in *; do node $f; done")], true)).toBe("Running a command");
+    expect(title([run("a", "cd /repo; grep -rn foldNotes src")], true)).toBe(
+      "Searching for foldNotes",
+    );
+    const mcp: Block = {
+      id: "m",
+      role: "tool",
+      text: "mcp__docs__read_page",
+      tool: { kind: "mcp", title: "mcp__docs__read_page", status: "in_progress" },
+    };
+    expect(title([run("a", "git diff"), mcp], true)).toBe("Using read page");
   });
 
   it("adds up a group of mixed work, one clause per kind", () => {
@@ -674,10 +697,13 @@ sed -n '330,430p' src/lib/harness/codexProtocol.test.ts"`,
     ).toBe("Read 2 files · Ran a command");
   });
 
-  it("puts only the call in flight in the present tense", () => {
-    expect(title([edit("e1", "a.ts"), edit("e2", "b.ts"), shell("c1")], true)).toBe(
-      "Edited 2 files · Running a command",
-    );
+  it("names no command before the call has sent one", () => {
+    const unnamed = {
+      ...shell("c1", "in_progress"),
+      text: "Bash",
+      tool: { kind: "shell", title: "Bash" },
+    };
+    expect(title([edit("e1", "a.ts"), unnamed], true)).toBe("Running a command");
   });
 
   it("still names the shapes of work on their own", () => {
@@ -712,7 +738,8 @@ describe("running subagents", () => {
   it("counts a subagent in the group it ran in", () => {
     const phases = buildActivityPhases([read("r1"), agent("ag")]);
     expect(phases).toHaveLength(1);
-    expect(activityPhaseTitle(phases[0], true)).toBe("Read App.tsx · Running a subagent");
+    expect(activityPhaseTitle(phases[0], true)).toBe("Running a subagent");
+    expect(activityPhaseTitle(phases[0])).toBe("Read App.tsx · Ran a subagent");
   });
 
   it("flags a live subagent until the tool completes", () => {
@@ -1651,7 +1678,8 @@ describe("Turkish transcript activity summaries", () => {
         text: "echo hi",
         tool: { kind: "execute", title: "echo hi", status: "in_progress" },
       }));
-      expect(workSummaryLine(tenCommands, true)).toBe("10 komut çalıştırılıyor");
+      expect(workSummaryLine(tenCommands, true)).toBe("echo çalıştırılıyor");
+      expect(workSummaryLine(tenCommands)).toBe("10 komut çalıştırıldı");
       const eightSubagents: Block[] = Array.from({ length: 8 }, (_, i) => ({
         id: `sub-${i}`,
         role: "tool",

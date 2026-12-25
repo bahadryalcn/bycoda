@@ -63,8 +63,12 @@ export function managedBykitVersion(
 ): string | undefined {
   if (!dataDir || !managedBykitPath(dataDir, platform)) return undefined;
   try {
+    // Windows editors and PowerShell can save the file with a byte order mark.
     const parsed: unknown = JSON.parse(
-      readFileSync(join(managedBykitDirectory(dataDir), "bykit-version.json"), "utf8"),
+      readFileSync(join(managedBykitDirectory(dataDir), "bykit-version.json"), "utf8").replace(
+        /^\uFEFF/,
+        "",
+      ),
     );
     // Older Hosts require the last stable baseline in version, or they reseed
     // from their bundled binary on startup. A stable update replaces this file.

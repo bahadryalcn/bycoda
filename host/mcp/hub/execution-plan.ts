@@ -5,6 +5,7 @@ import { inferOutputSchema } from "./plan-inference";
 import { checkArguments } from "./plan-arguments";
 import { resolveMedia } from "./plan-media-cache";
 import { field, planFilter, type Row } from "./plan-filter";
+import { keyOrder, type SortKey } from "./plan-order";
 import { checkTransform, transformRows } from "./plan-transform";
 import {
   arrayPathHint,
@@ -205,8 +206,8 @@ const MAX_SAMPLE_BYTES = 2_000;
 const MAX_WHOLE_BYTES = 8_000;
 /** Whether code returns its rows as they are: `rows => rows` or `m => m.list({top: 5})`. */
 function returnsWholeRows(code: string) {
-  // ByFuse wraps the code of a single call: `m => (\nrows => rows\n)(m.read())`.
-  const own = /^m => \(\n([\s\S]*)\n\)\(m\.\w+\(\)\)$/.exec(code)?.[1] ?? code;
+  // ByFuse wraps the code of a single call: `m => (rows => rows\n)(m.read())`.
+  const own = /^m => \(\n?([\s\S]*)\n\)\(m\.\w+\(\)\)$/.exec(code)?.[1] ?? code;
   return /^\s*\(?([A-Za-z_$][\w$]*)(?::\s*[\w[\]]+)?\)?\s*=>\s*\1(?:\.\w+\([^()]*\))?\s*;?\s*$/.test(
     own,
   );
@@ -309,12 +310,12 @@ function progressReporter(
 
 /** Sorts by a scalar key. Rows without a value go last in both directions. */
 function sortRows(rows: Row[], keyOf: (row: Row) => unknown, descending?: boolean) {
-  return rows
-    .map((row) => ({ row, key: keyOf(row) as string | number | boolean | null }))
+  const keyed = rows.map((row) => ({ row, key: keyOf(row) as SortKey | null }));
+  const order = keyOrder(keyed.map((item) => item.key));
+  return keyed
     .sort((a, b) => {
       if (a.key === null || b.key === null) return Number(a.key === null) - Number(b.key === null);
-      if (typeof a.key !== typeof b.key) throw new Error("Mixed sort key types.");
-      return (descending ? -1 : 1) * (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+      return (descending ? -1 : 1) * order(a.key, b.key);
     })
     .map((item) => item.row);
 }
@@ -325,7 +326,9 @@ function rankRows(rows: Row[], sortBy: string, descending?: boolean) {
   // Nulls sort last, so a leading null means no row has a value to rank.
   if (!rows.length || nullableScalar(rows[0], sortBy) === null)
     return { rank: { [op]: sortBy }, rows: [] };
-  const unique = rows.length === 1 || nullableScalar(rows[1], sortBy) !== scalar(rows[0], sortBy);
+  const next = rows.length > 1 ? nullableScalar(rows[1], sortBy) : null;
+  const order = keyOrder(rows.map((row) => nullableScalar(row, sortBy)));
+  const unique = next === null || order(next, scalar(rows[0], sortBy)) !== 0;
   return { rank: { [op]: sortBy, uniqueTop: unique }, rows: rows.slice(0, 1) };
 }
 
@@ -393,6 +396,7 @@ async function runProgramPlan(
     assertKnownKey(rows, sortBy);
     rows = sortRows(rows, (row) => nullableScalar(row, sortBy), descending);
   }
+  for (const key of select ?? []) assertKnownKey(rows, key);
   const ranked = data.extremum && sortBy ? rankRows(rows, sortBy, descending) : undefined;
   if (ranked) rows = ranked.rows;
   // `rows => rows` asks to see the rows, not to compute with the chart points inside them.
@@ -548,7 +552,8 @@ async function runPlan(
     (!parsed.data.transform || !!single.path) &&
     !where &&
     !groupBy;
-  if (!collect && sources.some((s) => s.collectCursor))
+  // ByFuse also sets it on a grouped read, where it only marks a query rather than a raw stream.
+  if (!collect && sources.some((s) => s.collectCursor && !(s.stream && s.countBy)))
     throw new Error("collectCursor requires one plain JSON read.");
   const inferKey =
     single &&
@@ -744,6 +749,7 @@ async function runPlan(
     if (parsed.data.transform || groupBy || (!join && (sortBy || sources[0].countBy || filter)))
       computed.put(results, JSON.stringify({ rows, matched, notes: [...notes] }), key);
   }
+  for (const key of select ?? []) assertKnownKey(rows, key);
   const ranked = parsed.data.extremum && sortBy ? rankRows(rows, sortBy, descending) : undefined;
   if (ranked) rows = ranked.rows;
   const outputLimit =

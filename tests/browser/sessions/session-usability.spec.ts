@@ -61,6 +61,8 @@ for (const kind of ["projectless", "project"])
     }) => {
       await page.setViewportSize({ width, height: 850 });
       await page.emulateMedia({ reducedMotion: "reduce" });
+      // The crew is off by default; the wide layout must hold with it on.
+      await page.addInitScript(() => localStorage.setItem("bycoda.crewSceneEnabled", "1"));
       await page.goto(
         `/tests/browser/sessions/session-usability.html?machineFixture=${kind}${light ? "&light" : ""}`,
       );

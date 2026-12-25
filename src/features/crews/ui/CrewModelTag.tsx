@@ -40,7 +40,7 @@ export function CrewModelTag({
   const effort = candidateEffortLabel(catalog, full);
   return (
     <Text className={`inline-flex min-w-0 items-center gap-1.5 ${className}`}>
-      <HarnessIcon harness={shown.harness} size="xs" />
+      <HarnessIcon harness={shown.harness} />
       <Text size="inherit" tone="inherit" truncate>
         {candidateLabel(catalog, full)}
       </Text>

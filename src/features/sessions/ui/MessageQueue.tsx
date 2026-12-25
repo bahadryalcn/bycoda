@@ -881,8 +881,7 @@ export function MessageQueue({
                       className="flex min-w-0 items-center gap-1"
                       data-queue-target
                     >
-                      <HarnessIcon harness={target.harness} className="size-3 shrink-0" />
-                      <span aria-hidden="true">·</span>
+                      <HarnessIcon harness={target.harness} />
                       <OverflowTooltip label={targetLabel}>
                         <Text size="inherit" tone="inherit" truncate>
                           {targetLabel}

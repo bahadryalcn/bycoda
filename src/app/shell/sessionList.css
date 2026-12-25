@@ -42,11 +42,11 @@ html.has-native-glass:not(.theme-light) .bycoda-sidebar [data-session-card][data
 
 /* Keep prior providers recognizable while the last active provider retains its brand. */
 .session-provider-stack > * + * {
-  margin-inline-start: calc(-2.5 * var(--ui-space-1));
+  margin-inline-start: calc(-2 * var(--ui-space-1));
 }
 
 .session-provider-stack > * + [data-provider-active="true"] {
-  margin-inline-start: calc(-1 * var(--ui-space-1));
+  margin-inline-start: calc(-0.5 * var(--ui-space-1));
 }
 
 [data-provider-active="false"] {

@@ -32,9 +32,11 @@ The language selector applies immediately. Reopen the flow from Settings → Gen
   work or change account permissions. Active Tasks, Automations, Inbox and Social
   Media shortcuts stay reachable until the user leaves the tool. Notes retains
   its existing enabled/disabled behavior.
-- Appearance applies Light, Dark or System mode immediately. Still previews show
+- Appearance starts in Dark mode on a pure black background with a dot grid that ripples
+  while a reply arrives, and with the agent crew off. It
+  applies Light, Dark or System mode immediately. Still previews show
   the original uncles and the Star Wars, Lord of the Rings and Matrix crews. Users
-  can hide the crew or disable
+  can show or hide the crew or disable
   decorative animations independently; on displays refreshing at 120 Hz or more,
   decorative animations start off until the user turns them on. Spinners, progress
   bars and other pending indicators keep moving there, in small steps. Live backgrounds

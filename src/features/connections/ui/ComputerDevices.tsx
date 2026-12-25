@@ -27,6 +27,10 @@ function hasLocalSyncName(device: PairedDevice) {
   return device.kind !== "phone" && device.name === LOCAL_SYNC_MACHINE_NAME;
 }
 
+/** The settings id of one device's row, so its details elsewhere can lead to it. */
+export const deviceSettingId = (machineId: string, deviceId: string) =>
+  `device-access-${machineId}-${deviceId}`;
+
 function DeviceRow({
   machine,
   device,
@@ -53,6 +57,7 @@ function DeviceRow({
         : undefined;
   return (
     <Row
+      id={deviceSettingId(machine.id, device.id)}
       controlWidth="wide"
       label={
         <span className="flex min-w-0 items-center gap-2">

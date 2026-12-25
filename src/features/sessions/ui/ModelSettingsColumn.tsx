@@ -773,11 +773,14 @@ function SettingRow({
           disabled={disabled}
           describedBy={describedBy}
           popup="dialog"
+          tooltip={picked[0] ? catalogText(t, picked[0].label) : undefined}
           onClick={onPick}
         >
           {picked[0] ? <DelegationOptionIcon setting={setting} value={picked[0].value} /> : null}
           <Text size="inherit" tone="inherit" truncate className="min-w-0">
-            {picked[0] ? catalogText(t, picked[0].label) : labels[0]}
+            {picked[0]
+              ? delegationShortLabel(setting, picked[0].value, catalogText(t, picked[0].label))
+              : labels[0]}
           </Text>
         </PickButton>
         {hiddenHelp}
@@ -897,6 +900,7 @@ function PickButton({
   describedBy,
   expanded,
   popup,
+  tooltip,
   onClick,
   children,
 }: {
@@ -905,6 +909,8 @@ function PickButton({
   describedBy?: string;
   expanded?: boolean;
   popup?: "dialog";
+  /** Full identity of the choice; the visible text leaves the provider to its logo. */
+  tooltip?: string;
   onClick: () => void;
   children: ReactNode;
 }) {
@@ -919,6 +925,7 @@ function PickButton({
       aria-describedby={describedBy}
       expanded={expanded}
       aria-haspopup={popup}
+      tooltip={tooltip}
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
     >

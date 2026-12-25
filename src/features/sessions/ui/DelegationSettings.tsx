@@ -12,6 +12,7 @@ import type { ModelSetting } from "../model/models";
 import type { HarnessId } from "../model/session";
 import { HarnessIcon } from "./HarnessIcon";
 import { ModelAccountLabel, ModelAccountNumber } from "./ModelAccountIdentity";
+import { ProviderMark } from "./ProviderMark";
 import type { AccountLimitReason } from "./ModelAccountSwitcher";
 import { DEFAULT_PROVIDER_ACCOUNT_ID } from "../../providers/public/providerAccounts";
 import { HARNESS_TITLE } from "../../../shared/model/harnessIdentity";
@@ -22,7 +23,7 @@ import {
 } from "../../../shared/model/host-contracts/image-models";
 
 const providerIcon = (harness: HarnessId | undefined) =>
-  harness ? <HarnessIcon harness={harness} className="size-3.5 shrink-0" /> : undefined;
+  harness ? <HarnessIcon harness={harness} /> : undefined;
 
 /** The provider icon of one any-provider delegation option; nothing for Off. */
 export function DelegationOptionIcon({
@@ -35,23 +36,20 @@ export function DelegationOptionIcon({
   /** Fixed-size picker icon slots only hold the provider glyph. */
   showAccountNumber?: boolean;
 }) {
-  if (value === "auto") return <WandSparkles className="icon-sm shrink-0" />;
+  if (value === "auto") return <WandSparkles className="icon-md shrink-0" />;
   if (value === "" && setting.options.find((option) => option.value === "")?.label === "Off")
-    return <X className="icon-sm shrink-0" />;
+    return <X className="icon-md shrink-0" />;
   if (value === "" && setting.options.find((option) => option.value === "")?.label !== "Off")
-    return <WandSparkles className="icon-sm shrink-0" />;
+    return <WandSparkles className="icon-md shrink-0" />;
   if (isImageModelsSetting(setting)) {
     const harness = IMAGE_MODEL_INFO[value as ImageModelId]?.harness;
     return harness ? providerIcon(harness) : null;
   }
   const ref = isDelegationSetting(setting) ? decodeAdvisor(value) : undefined;
   const option: DelegationOption | undefined = setting.options.find((item) => item.value === value);
-  return (
-    <span className="inline-flex shrink-0 items-center gap-1">
-      {providerIcon(ref?.harness)}
-      {showAccountNumber ? <ModelAccountNumber account={option} /> : null}
-    </span>
-  );
+  return ref ? (
+    <ProviderMark harness={ref.harness} account={showAccountNumber ? option : undefined} />
+  ) : null;
 }
 
 export function delegationOptionLimitReason(

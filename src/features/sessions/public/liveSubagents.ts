@@ -4,6 +4,7 @@ export {
   delegatedChildren,
   delegatedDockAgents,
   delegationParentOf,
+  isDelegatedChildOf,
 } from "../model/delegatedAgents";
 export { sessionWait, waitStillWorking } from "../model/sessionWait";
 export type { DockAgent } from "../model/activityDock";
