@@ -260,6 +260,29 @@ test("the aggregate accepts full success and only explicitly irrelevant skips", 
   assert.equal(evaluateResults(input).success, false);
 });
 
+test("the RPM jobs are required on nightly and manual runs and skipped on every other event", () => {
+  for (const eventName of ["schedule", "workflow_dispatch"])
+    for (const job of ["rpm", "rpm-clean-install"]) {
+      const input = passing(true, eventName);
+      assert.deepEqual(evaluateResults(input).errors, [], eventName);
+      input.needs[job].result = "skipped";
+      assert.equal(evaluateResults(input).success, false, `${eventName}: ${job}`);
+    }
+  for (const eventName of ["pull_request", "push", "merge_group"]) {
+    const input = passing(true, eventName);
+    assert.equal(input.needs.rpm.result, "skipped");
+    assert.equal(input.needs["rpm-clean-install"].result, "skipped");
+    assert.deepEqual(evaluateResults(input).errors, [], eventName);
+  }
+  const workflow = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
+  assert(
+    workflow.includes(
+      "if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.rpm == 'true'",
+    ),
+    "ci.yml must run the RPM build on the events Check expects",
+  );
+});
+
 test("the merge queue rejects a selector that marks a required suite irrelevant", () => {
   const input = passing(true, "merge_group");
   assert.equal(evaluateResults(input).success, true);

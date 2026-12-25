@@ -197,6 +197,10 @@ their existing per-feature setup. Each suite/project pair belongs to one
 partition; full CI deliberately includes the alternate-fixture variant
 `merge-conflicts-workspace`.
 
+The RPM build and its clean install run only on the nightly schedule and manual CI
+runs, because no release ships a Linux desktop package. Start a manual CI run after
+changing `scripts/setup/install-linux-deps-fedora.sh` or the RPM bundle settings.
+
 The Settings collection has six default groups sharing its existing fixture:
 `settings`, `settings-navigation`, `settings-workspace`, `settings-library`,
 `settings-subviews`, and `settings-backgrounds`. `--suite settings` remains an
