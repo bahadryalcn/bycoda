@@ -19,7 +19,7 @@ always selects full coverage. only explicitly irrelevant jobs may skip. New PR c
 
 | Job                | Scope and evidence                                                                                                                                                                                   | Selection                                                     |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| Changes            | Source SHA, boolean gates and preflight                                                                                                                                                              | Always                                                        |
+| Changes            | Source SHA, boolean gates and shard matrices                                                                                                                                                         | Always                                                        |
 | Repository hygiene | Ignored-file policy, issue-label fixtures, format, lint baseline, locale, feature-skill, theme-color, UI-drift, code-structure and UI-catalog checks, and the baseline guard (full-history checkout) | Always                                                        |
 | Web                | Vitest JSON, TypeScript, the test-file type ratchet and Vite bundle                                                                                                                                  | Shared source/native parity, fixtures, common inputs          |
 | Host               | Serial files per VM; Linux 4 all + macOS 1/Windows 8 platform-specific on PR/main, full integration (macOS 2/Windows 6) on release/merge_group/schedule/manual                                       | Application/Host and common inputs                            |
@@ -123,11 +123,10 @@ formatter and lint ratchet.
 
 ## Release performance and retained coverage
 
-The required Changes job checks shared schemas/headless boundaries and Rust
-formatting on the same runner as change selection. Host, Web, Native, RPM and
-Browser wait for it to succeed. Check requires Changes to pass even if all
-downstream evidence is available. Selected Python and Scripts jobs can still
-report diagnostics when preflight fails after selection.
+The required Changes job only selects work, because every other job waits for it.
+Repository hygiene checks shared schemas, headless boundaries and Rust formatting
+in parallel with the test jobs. Check requires both to pass even if all downstream
+evidence is available.
 
 Web Vitest runs as four jobs. All must publish exact-source test evidence.
 Each shard also owns one slow static check, so none of them waits for another:
