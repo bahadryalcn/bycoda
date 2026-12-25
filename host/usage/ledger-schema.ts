@@ -59,6 +59,9 @@ export async function withLedgerTransaction<T>(db: LedgerDb, work: () => Promise
   return db.scope(async () => {
     await db.exec("SAVEPOINT usage_ledger");
     try {
+      // Takes the write lock before the first read. SQLite waits for another process's lock
+      // here, but fails at once when a transaction that already read starts to write.
+      await db.prepare("DELETE FROM usage_ledger_meta WHERE 0").run();
       const result = await work();
       await db.exec("RELEASE usage_ledger");
       return result;

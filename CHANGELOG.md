@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A message is no longer refused with **Host persistence is unavailable** when usage is saved while a terminal command uses the same computer's data.
+
 ## [0.7.92]
 
 ### Added
