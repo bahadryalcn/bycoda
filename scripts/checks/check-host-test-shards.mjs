@@ -35,12 +35,12 @@ try {
         console.log("Host portable: no unchanged reviewed graphs; integration covers every file");
         continue;
       }
-      // The macOS subset runs as one shard, and the Windows subset runs in up to 3 shards.
+      // The macOS subset runs as one shard, and the Windows subset runs in up to 8 shards.
       const shardCount =
         scope === "portable" || scope === "macos"
           ? 1
           : scope === "windows"
-            ? Math.min(count, 3)
+            ? Math.min(count, 8)
             : count;
       scopes.set(
         scope,
