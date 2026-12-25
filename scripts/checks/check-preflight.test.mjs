@@ -36,6 +36,7 @@ test("preflight mirrors the cheap CI gates that failed main after local checks p
     "check:types:tests",
   ])
     assert(workflow.includes(script), `CI no longer runs ${script}; update the preflight mirror`);
+  assert.match(workflow, /^ {6}- run: pnpm run lint:baseline$/m);
   assert(
     !commands.some((command) => / install|playwright|cargo (?:test|clippy|build)/.test(command)),
   );

@@ -1,8 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { manifest, selectSuites } from "./browser-test-support.mjs";
+import {
+  listedCases,
+  manifest,
+  runPlaywright,
+  selectionKey,
+  selectSuites,
+} from "./browser-test-support.mjs";
 import {
   browserCiVariants,
+  browserSmokeVariants,
+  caseShardArguments,
   expectedCiSelection,
   partitionSuites,
   selectionPlan,
@@ -23,6 +31,31 @@ test("full CI partitions preserve every suite/browser pair including deliberate 
   assert.equal(new Set(actual).size, actual.length);
   for (const suite of manifest.suites.filter((suite) => suite.variantOf))
     assert(actual.some((key) => key.startsWith(`${suite.id}/`)));
+});
+
+test("the pull-request smoke slices run every case exactly once", async () => {
+  const [suite] = selectSuites(["smoke"]);
+  const list = async (slice) => {
+    const result = await runPlaywright(
+      [
+        "--config",
+        "tests/browser/runner.playwright.config.ts",
+        "--project=chromium",
+        "--list",
+        "--reporter=json",
+        ...slice,
+      ],
+      { env: { BYCODA_BROWSER_SUITE: suite.id }, capture: true },
+    );
+    assert.equal(result.code, 0, result.stderr);
+    return listedCases(JSON.parse(result.stdout)).map(selectionKey);
+  };
+  const [all, ...slices] = await Promise.all([
+    list([]),
+    ...browserSmokeVariants().map((entry) => list(caseShardArguments(entry))),
+  ]);
+  assert(all.length > 0 && slices.every((slice) => slice.length > 0));
+  assert.deepEqual(slices.flat().sort(), all.sort());
 });
 
 test("partition scheduling is deterministic, project-bound and refuses invalid/empty shard ranges", () => {

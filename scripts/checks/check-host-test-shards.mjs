@@ -35,13 +35,15 @@ try {
         console.log("Host portable: no unchanged reviewed graphs; integration covers every file");
         continue;
       }
-      // The macOS subset runs as one shard, and the Windows subset runs in up to 8 shards.
+      // The macOS subset runs in up to 2 shards, and the Windows subset in up to 8.
       const shardCount =
-        scope === "portable" || scope === "macos"
+        scope === "portable"
           ? 1
-          : scope === "windows"
-            ? Math.min(count, 8)
-            : count;
+          : scope === "macos"
+            ? Math.min(count, 2)
+            : scope === "windows"
+              ? Math.min(count, 8)
+              : count;
       scopes.set(
         scope,
         await verifyShardCoverage(context, specifications, shardCount, `Host ${scope}`),

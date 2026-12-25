@@ -10,7 +10,12 @@ import {
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { gates, repositoryRoot } from "./ci-changes.mjs";
-import { browserCiVariants, expectedCiSelection, validateBrowserReceipt } from "./browser-ci.mjs";
+import {
+  browserCiVariants,
+  browserSmokeVariants,
+  expectedCiSelection,
+  validateBrowserReceipt,
+} from "./browser-ci.mjs";
 
 export function isFullCrossOsEvent(eventName, ref = "") {
   if (typeof ref === "string" && ref.startsWith("refs/heads/release/")) return true;
@@ -20,7 +25,7 @@ export function isFullCrossOsEvent(eventName, ref = "") {
 // The one definition of the Host matrix: the workflow runs these rows and Check
 // expects exactly their evidence. Reviewed portable graphs run once inside Linux's
 // full scope. Pull requests and routine main pushes run the platform-specific
-// subsets on macOS (1 shard) and Windows (8 shards); release branches, merge
+// subsets on macOS (2 shards) and Windows (8 shards); release branches, merge
 // queue, nightly schedule and manual runs execute the full integration scope.
 export function hostMatrix(eventName, ref = "") {
   const rows = (os, scope, count) =>
@@ -34,7 +39,7 @@ export function hostMatrix(eventName, ref = "") {
   return [
     ...rows("ubuntu-latest", "all", 4),
     // Keep Apple Silicon coverage on a fixed runner image.
-    ...(full ? rows("macos-15", "integration", 2) : rows("macos-15", "macos", 1)),
+    ...rows("macos-15", full ? "integration" : "macos", 2),
     ...(full ? rows("windows-latest", "integration", 6) : rows("windows-latest", "windows", 8)),
   ];
 }
@@ -54,12 +59,16 @@ const hostVariantsFor = (eventName, ref) =>
 const browserVariantsFor = (eventName, ref) =>
   browserMatrix(eventName, ref).map((row) => `${row.project}-${row.shard}-of-${row.count}`);
 const webVariants = [1, 2, 3, 4].map((shard) => `linux-${shard}-of-4`);
-const webBootVariant = webVariants[0];
-const requiresWebBoot = (job, variant) => job === "web" && variant === webBootVariant;
-const webBootReport = "temp/test-results/web-ci/boot.json";
+const webBootJob = "web-boot";
 export const jobs = {
   changes: { gate: null, variants: [] },
   "repository-hygiene": { gate: null, variants: [] },
+  "lint-baseline": { gate: null, variants: [] },
+  "web-boot": {
+    gate: "web",
+    variants: ["linux"],
+    requiredFiles: ["temp/test-results/web-ci/boot.json"],
+  },
   web: {
     gate: "web",
     variants: webVariants,
@@ -102,7 +111,7 @@ export const jobs = {
   browser: {
     gate: "browser",
     events: ["pull_request"],
-    variants: ["chromium-smoke"],
+    variants: browserSmokeVariants().map((entry) => entry.variant),
     requiredFiles: ["temp/test-results/browser-ci/run.json"],
   },
   "browser-full": {
@@ -132,7 +141,7 @@ export function validateEvidence(value) {
     "result",
     "files",
     ...(["browser", "browser-full"].includes(value?.job) ? ["browser"] : []),
-    ...(value?.job === "web" ? ["webBoot"] : []),
+    ...(value?.job === webBootJob ? ["webBoot"] : []),
   ]);
   assert.equal(value.schemaVersion, 1, "Unsupported evidence schema");
   assert(
@@ -146,15 +155,13 @@ export function validateEvidence(value) {
   );
   assert(validResults.has(value.result), "Unknown evidence result");
   assert(Array.isArray(value.files), "Evidence files must be an array");
-  if (requiresWebBoot(value.job, value.variant) && value.result === "success") {
+  if (value.job === webBootJob && value.result === "success") {
     assert(
       value.webBoot?.boundary === "native-unavailable" &&
         /^[a-f0-9]{64}$/.test(value.webBoot.artifactDigest) &&
         /^[a-f0-9]{64}$/.test(value.webBoot.sourceFingerprint),
       "Production web mount proof is missing",
     );
-  } else if (value.job === "web") {
-    assert.equal(value.webBoot, null, "Unexpected production web mount proof");
   }
   if (["browser", "browser-full"].includes(value.job) && value.result === "success") {
     assert(
@@ -211,7 +218,7 @@ export function recordEvidence({
 }) {
   let browser;
   let webBoot;
-  assert(!webReceipt || requiresWebBoot(job, variant), "Unexpected production web mount receipt");
+  assert(!webReceipt || job === webBootJob, "Unexpected production web mount receipt");
   if (webReceipt && result === "success") {
     const receipt = JSON.parse(readFileSync(path.resolve(root, webReceipt), "utf8"));
     assert(
@@ -292,7 +299,7 @@ export function recordEvidence({
     result,
     files: measuredFiles,
     ...(["browser", "browser-full"].includes(job) ? { browser: browser ?? null } : {}),
-    ...(job === "web" ? { webBoot: webBoot ?? null } : {}),
+    ...(job === webBootJob ? { webBoot: webBoot ?? null } : {}),
   });
 }
 
@@ -381,11 +388,6 @@ export function evaluateResults({
       for (const file of contract.requiredFiles ?? [])
         if (!report?.files.some((entry) => entry.path === file && entry.bytes > 0))
           errors.push(`Missing required report: ${name}/${variant}: ${file}`);
-      if (
-        requiresWebBoot(name, variant) &&
-        !report?.files.some((entry) => entry.path === webBootReport)
-      )
-        errors.push(`Missing required report: ${name}/${variant}: ${webBootReport}`);
     }
   }
   for (const name of Object.keys(needs ?? {}))

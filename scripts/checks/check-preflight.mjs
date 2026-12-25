@@ -1,6 +1,6 @@
 /**
  * Whole-repository mirror of the cheap, deterministic CI gates (repository-hygiene,
- * preflight, scripts, browser inventory and type checks). It runs every gate, even
+ * lint-baseline, preflight, scripts, browser inventory and type checks). It runs every gate, even
  * after a failure, so one local run reports what CI would otherwise reveal one push at
  * a time. It never installs, builds, starts browsers or runs the full test suites.
  */
@@ -42,7 +42,7 @@ export const preflightGates = [
     command: binary("vite-plus", "vp", "fmt", "--check", "."),
   },
   {
-    job: "repository-hygiene",
+    job: "lint-baseline",
     name: "Lint debt baseline",
     command: node("scripts/checks/check-lint-baseline.mjs"),
     slow: true,

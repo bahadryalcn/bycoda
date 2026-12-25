@@ -68,6 +68,7 @@ export function selectionPlan({
   shard = 1,
   count = 1,
   filters = [],
+  caseShard = null,
 } = {}) {
   const entries = includeVariants
     ? [
@@ -88,6 +89,8 @@ export function selectionPlan({
     shard,
     count,
     filters,
+    // Present only for a split suite, so every other selection keeps its digest.
+    ...(caseShard ? { caseShard } : {}),
     suites: selected.map((suite) => ({
       id: suite.id,
       projects: suite.projects
@@ -110,9 +113,32 @@ export function browserCiVariants() {
   );
 }
 
+// The pull-request smoke is one spec file, so it is split by test case rather than
+// by suite: each job runs one of Playwright's `--shard` slices of it.
+export const browserSmokeShards = 3;
+export const browserSmokeVariants = () =>
+  Array.from({ length: browserSmokeShards }, (_, index) => ({
+    shard: index + 1,
+    count: browserSmokeShards,
+    variant: `chromium-smoke-${index + 1}-of-${browserSmokeShards}`,
+  }));
+
+/** Playwright arguments for one slice. Without full parallelism a file is never split;
+ * one worker keeps the tests of a slice running one at a time. */
+export const caseShardArguments = ({ shard, count }) => [
+  "--fully-parallel",
+  "--workers=1",
+  `--shard=${shard}/${count}`,
+];
+
 export function expectedCiSelection(variant) {
-  if (variant === "chromium-smoke")
-    return selectionPlan({ suites: selectSuites(["smoke"]), project: "chromium" }).selection;
+  const smoke = browserSmokeVariants().find((item) => item.variant === variant);
+  if (smoke)
+    return selectionPlan({
+      suites: selectSuites(["smoke"]),
+      project: "chromium",
+      caseShard: { shard: smoke.shard, count: smoke.count },
+    }).selection;
   const entry = browserCiVariants().find((item) => item.variant === variant);
   assert(entry, "Unknown browser CI variant");
   return selectionPlan({ includeVariants: true, ...entry }).selection;
