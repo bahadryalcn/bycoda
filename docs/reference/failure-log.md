@@ -376,6 +376,11 @@ scrolling under reader control.
 - **What happened:** `command.test.ts` failed on different runners with "Host persistence is unavailable". Saving a device's last-seen time waits 200 ms for the lock. When a terminal command held it longer, that small failure put the whole database in the blocked state for three seconds.
 - **Rule:** Run background writes through `withShortBusyTimeout`; its busy failures stay local. Do not label a failure that returns on another platform as a flake before the failing statement is known.
 
+### A transaction that read first did not wait for the write lock
+
+- **What happened:** `command.test.ts` kept failing with "Host persistence is unavailable" after the best-effort write was fixed. The usage ledger opened a `SAVEPOINT`, read, and then wrote. When a terminal command held the write lock, SQLite returned "database is locked" at once instead of waiting for `busy_timeout`, and every write was blocked for three seconds.
+- **Rule:** Start a transaction that writes with `BEGIN IMMEDIATE` or, for a `SAVEPOINT` that may be nested, with a write. A longer `busy_timeout` does not help a transaction that has already read.
+
 ### A second desktop entry point duplicates the macOS property list
 
 - **What happened:** The debug demo expanded `tauri::generate_context!` separately. Both expansions defined `_EMBED_INFO_PLIST` in the macOS test build.

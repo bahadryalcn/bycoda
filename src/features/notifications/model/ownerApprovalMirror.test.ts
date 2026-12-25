@@ -155,17 +155,19 @@ describe("owner approval mirror", () => {
     const a = ask("a");
     const b = ask("b");
     const { calls } = start(() => []);
-    await flush();
+    const mirrored = () => calls.filter((call) => call.method === "approvals.mirror");
+    // The signatures are made off this thread. The Host must know an approval before it can end,
+    // and the next poll only starts once the mirrored entries are recorded.
+    await vi.waitFor(() =>
+      expect(calls.some((call) => call.method === "approvals.decisions")).toBe(true),
+    );
     settleOwnerApproval(a.id, true);
-    await flush();
     abandonOwnerApproval(b.id);
-    await flush();
-    const removed = calls
-      .filter((call) => call.method === "approvals.mirror")
-      .flatMap((call) => call.params.remove);
-    expect(removed).toEqual([
-      { id: a.id, outcome: "answered", approved: true },
-      { id: b.id, outcome: "ended" },
-    ]);
+    await vi.waitFor(() =>
+      expect(mirrored().flatMap((call) => call.params.remove)).toEqual([
+        { id: a.id, outcome: "answered", approved: true },
+        { id: b.id, outcome: "ended" },
+      ]),
+    );
   });
 });
