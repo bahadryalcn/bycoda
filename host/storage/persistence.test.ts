@@ -7,6 +7,7 @@ import { HostStore } from "../store";
 import { StoreDatabase } from "../store-db";
 import { stageHostRestore } from "./snapshots";
 import { storageFailure } from "./persistence-health";
+import { upsertUsageEvents } from "../usage/ledger-store";
 import type { HostSession } from "../../src/features/connections/model/protocol";
 
 const cleanups: Array<() => Promise<unknown>> = [];
@@ -188,6 +189,53 @@ it("keeps accepting writes after a device's last-seen write gives up on a lock",
   // Lists the devices once the last-seen write is over.
   await store.pairedDeviceDetails(device.token);
   other.exec("ROLLBACK");
+  expect(store.db.persistenceHealth()).toEqual({ state: "ready" });
+  await store.recordReceipt("x", { commandId: "after", sessionId: "session", revision: 1 });
+});
+
+it("waits for another process's write lock before it saves usage", async () => {
+  const { store, path } = await fixture();
+  const other = new DatabaseSync(path);
+  cleanups.push(async () => other.close());
+  other.exec("BEGIN IMMEDIATE");
+  const now = Date.now();
+  const saved = upsertUsageEvents(
+    store.db,
+    [
+      {
+        eventKey: "turn",
+        source: "host_turn",
+        slot: Math.floor(now / 900_000) * 900,
+        timestampMs: now,
+        provider: "codex",
+        accountId: "default",
+        accountLabel: "Default",
+        accountKind: "personal",
+        model: "fixture",
+        project: "/project",
+        sessionId: "session",
+        parentSessionId: null,
+        actorKind: "main",
+        subagentId: null,
+        subagentLabel: null,
+        title: "Initial",
+        durationMs: 1,
+        input: 1,
+        output: 1,
+        cacheRead: null,
+        cacheWrite5m: null,
+        cacheWrite1h: null,
+      },
+    ],
+    now,
+  );
+  // The store's worker waits on its own thread, so this process can release the lock.
+  const release = setTimeout(() => other.exec("ROLLBACK"), 300);
+  try {
+    expect(await saved).toBe(1);
+  } finally {
+    clearTimeout(release);
+  }
   expect(store.db.persistenceHealth()).toEqual({ state: "ready" });
   await store.recordReceipt("x", { commandId: "after", sessionId: "session", revision: 1 });
 });
