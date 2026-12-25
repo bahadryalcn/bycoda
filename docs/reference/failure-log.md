@@ -498,6 +498,14 @@ scrolling under reader control.
   running Host server: its startup maintenance writes in several steps (social
   retention landed 2 ms after a snapshot). Compare the rows of the table under test.
 
+### A parser time budget made a unit test depend on machine load
+
+- **What happened:** CodeMirror stops parsing after a few milliseconds. On a busy
+  runner the lint test read a partial tree, whose recovery just before the cut
+  reported an error in valid code. The editor could show the same false error.
+- **Rule:** Finish the parse in a fixture before asserting on its tree. Cover
+  partial trees with a fake clock, never with real time.
+
 ### UI and rendering changes reached `main` without their browser specs
 
 - **What happened:** The plus button, inline media, advisor labels and the
