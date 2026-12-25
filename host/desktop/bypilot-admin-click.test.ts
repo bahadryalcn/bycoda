@@ -80,11 +80,12 @@ it("only elevates a validated, untouched, explicit window click", async () => {
   expect(f.launcher).not.toHaveBeenCalled();
   const worker = createByPilotWindows({ platform: "win32", executor: async () => raw });
   expect(await worker.pointerAction(input)).toMatchObject({ code: "target-elevated" });
-  f.authorize.mockResolvedValue(false);
+  // Allowed when the click is sent, gone before Windows is asked to elevate it.
+  f.authorize.mockResolvedValueOnce(true).mockResolvedValue(false);
   expect(await worker.pointerAction(input, f.authority)).toMatchObject({
     code: "approval_expired",
   });
-  expect(f.authorize).toHaveBeenCalledOnce();
+  expect(f.authorize).toHaveBeenCalledTimes(2);
 });
 
 it.each(["click", "double-click", "right-click", "middle-click"] as const)(

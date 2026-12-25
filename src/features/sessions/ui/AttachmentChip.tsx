@@ -34,11 +34,14 @@ import {
   sameFilePreviewSource,
 } from "./AttachmentFilePreview";
 import { useAttachmentMenu } from "./useAttachmentMenu";
+import { isPointerPress, useReturnToText } from "./useReturnToText";
 
 type Props = {
   attachment: Attachment;
   onRemove?: () => void;
   draft?: { projectRoot: string };
+  /** Focuses the draft's text; a preview or menu that a mouse click opened then returns there. */
+  onReturnToText?: () => void;
   /** The token that refers to this attachment in the message text. */
   token?: string;
   /** Puts the token into the message text again. */
@@ -54,6 +57,10 @@ type Props = {
 };
 
 const knownImageDimensions = new Map<string, { width: number; height: number }>();
+
+function pressedButton(target: EventTarget): HTMLElement | null {
+  return target instanceof Element ? target.closest<HTMLElement>("button") : null;
+}
 const KNOWN_IMAGE_DIMENSION_LIMIT = 200;
 
 function imageDimensionKey(attachment: Attachment): string {
@@ -121,6 +128,7 @@ export function AttachmentChip({
   onOpenImage,
   moreImages,
   fileRow = false,
+  onReturnToText,
 }: Props) {
   const t = useT();
   const presentation = attachmentPresentation(attachment);
@@ -177,6 +185,10 @@ export function AttachmentChip({
     close,
   } = useAttachmentPreview(attachment, nearViewport);
   const canPreview = canOpen || canOpenFile;
+  const returnFrom = useReturnToText(
+    previewOpen || fileOpen || contextMenu.menu !== null,
+    onReturnToText,
+  );
   // A gone image has no picture worth showing; it reads as a marked file chip.
   const image = attachment.kind === "image" && canOpen;
   const transcriptImageCard = Boolean(transcriptImage && image);
@@ -286,6 +298,12 @@ export function AttachmentChip({
         data-pasted-text-attachment={pastedText ? "" : undefined}
         style={imageFrameStyle}
         {...contextMenu.trigger}
+        onClickCapture={(event) =>
+          returnFrom(isPointerPress(event) ? pressedButton(event.target) : null)
+        }
+        onContextMenuCapture={(event) =>
+          returnFrom(isPointerPress(event) ? pressedButton(event.target) : null)
+        }
         {...actionContentScopeAttributes()}
         {...surfaceAttributes(
           transcriptImage === "gallery" && image

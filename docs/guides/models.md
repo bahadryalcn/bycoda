@@ -10,6 +10,16 @@ groups, setup, automatic subagents, the advisor and helper text skip it, and its
 **Automatic models** show **Provider off**. A saved advisor or subagent on it shows as
 unavailable until the provider is turned back on.
 
+When you turn off a model or the provider drops it, whatever still names it moves to the current
+one: conversations, the advisor and saved subagents use the newest enabled model of the same
+family (Haiku to Haiku, Sol to Sol), or else one of the same strength from the same provider. An
+older version that is still turned on is left alone, and **Automatic models** plays no part in the
+choice. When you remove an account, conversations continue on the account their project or group
+uses, or else on the default account of the same type, so work in a **Work** project never moves
+to a **Personal** account by itself. Subagents and the advisor try the conversation's own account
+first. The conversation says what changed before its next turn. When nothing fits, the saved
+choice stays and the error names what is missing.
+
 In a conversation, focus the model picker and press **Alt+Down** to open recent
 models. Arrow keys skip unavailable models. While the menu shows only unavailable
 models, it explains the state and keeps the current selection.
@@ -146,6 +156,9 @@ still bind fixed models without building a model order.
   or account value equal to what it inherits is removed on the next save, so a later
   **All providers** change reaches it. Project, group and workspace values apply to
   chats only.
+  **Projects with their own helpers** appears when projects below the shown scope keep their own
+  subagents, advisor or effort limit, so changes there do not reach them. **Reset** puts them
+  back on the shown scope's helpers after you confirm, and the notice offers **Undo**.
 - **Providers** holds the provider list and, for the selected provider, accounts,
   version and updates, runtime path and its model catalog. Select the star beside an
   enabled model to make it the default. A filled star marks the default provider,
@@ -158,8 +171,8 @@ Edit them there without choosing a provider first. In a group or project, the ca
 everything is inherited, and a reset button appears beside a value the group or project sets
 itself. With **All projects**, **Default account** is the provider's default account, the same
 one as in the Providers tab. The selector beside **Provider settings** chooses whose settings
-to edit without changing which provider starts new chats. **Default** marks the provider
-used for new chats in this scope. Select **Make default** to switch it. The selector lists
+to edit without changing which provider starts new chats. To change the default for this
+scope, choose a provider under **New chats start with**. The **Provider settings** selector lists
 only providers that are turned on
 and have a sign-in; turn others on in the Providers tab. The default provider comes first.
 
@@ -264,7 +277,8 @@ CLI has been checked its row reads **Checking CLI…**, and the provider list ke
 once the first checks end (each check has a ten-second limit), installed providers move to the top
 and the ones that are not installed to **Available to install**. A provider whose check could not
 be completed, for example because the Host did not answer, reads **Not checked** instead of
-**Not installed**; a **Could not check: …** notice names it with **Retry**. **Defaults** and
+**Not installed**. The **Could not check: …** notice names it. Use **Check all** on
+**Providers** or **Retry** on the other tabs. **Defaults** and
 **Automatic models** wait for the first checks to end, and one slow provider never holds back the
 rest. Claude Code, Codex, Grok Build and Antigravity accept several named
 accounts. For Antigravity, **Add account** opens Google sign-in through `agy login`.

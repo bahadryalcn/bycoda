@@ -30,7 +30,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       if (index === 0) {
         // Opening the panel only observes the device host; connecting is explicit.
         await page.getByRole("button", { name: "Connect devices", exact: true }).click();
-        await expect(page.locator(".device-panel-choice").getByRole("button")).toBeVisible();
+        await expect(page.getByRole("button", { name: /^Selected device:/ })).toBeVisible();
       }
       if (index === 1) {
         await page.getByRole("button", { name: "Open website", exact: true }).click();

@@ -61,6 +61,7 @@ import { InboxPrChecks, PrChecksTab } from "./InboxPrChecks";
 import { useQueryClient } from "@tanstack/react-query";
 import { PULL_REQUEST_CONFIRM } from "../../../shared/model/host-contracts/pull-requests";
 import {
+  PrChecksActions,
   PrChecksPill,
   PrCodeTab,
   PrGuideTab,
@@ -504,6 +505,11 @@ export function InboxDetail({
       cwd={item.projectPath || cwd}
       repo={item.repo}
       number={item.number}
+      actions={
+        pullRequest && hostDetail ? (
+          <PrChecksActions cwd={pullRequest.cwd} detail={hostDetail} />
+        ) : undefined
+      }
       repair={
         onRepairChecks && prChecksEnabled && item.projectPath
           ? {
@@ -588,7 +594,7 @@ export function InboxDetail({
                 detail={hostDetail}
                 reserveEnd={mode === "panel"}
                 actions={
-                  sessionId || onDiscuss ? (
+                  sessionId || onDiscuss || hostDetail ? (
                     <>
                       <PrWatchButton
                         cwd={cwd}
@@ -600,6 +606,9 @@ export function InboxDetail({
                         <Button variant="secondary" type="button" onClick={onDiscuss}>
                           <MessageSquare className="icon-sm" strokeWidth={1.5} /> {t("Ask")}
                         </Button>
+                      ) : null}
+                      {hostDetail ? (
+                        <PrReviewSubmit cwd={pullRequest.cwd} detail={hostDetail} />
                       ) : null}
                     </>
                   ) : null
@@ -636,6 +645,9 @@ export function InboxDetail({
                 {hostDetail ? (
                   <PrChecksPill
                     checks={hostDetail.checks}
+                    cancelled={
+                      hostDetail.checkRuns.filter((check) => check.status === "cancelled").length
+                    }
                     onSelect={() => {
                       selectTab("summary");
                       setRevealChecks((count) => count + 1);
@@ -721,11 +733,6 @@ export function InboxDetail({
                     />
                   }
                   checks={checksBody}
-                  review={
-                    hostDetail ? (
-                      <PrReviewSubmit cwd={pullRequest.cwd} detail={hostDetail} />
-                    ) : undefined
-                  }
                   commentCount={
                     thread ? inboxThreadCounts(conversationOnly(thread)).comments : null
                   }

@@ -223,10 +223,10 @@ export const CLAUDE_MODEL_CATALOG: AgentModel[] = [
     ],
   },
   {
-    id: "claude:haiku-4.5",
+    id: "claude:haiku",
     harness: "claude",
-    name: "Claude Haiku 4.5",
-    nativeId: "claude-haiku-4-5",
+    name: "Claude Haiku",
+    nativeId: "haiku",
     settings: [THINKING],
   },
 ];

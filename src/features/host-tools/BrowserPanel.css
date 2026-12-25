@@ -72,10 +72,6 @@
   margin-inline-start: auto;
 }
 
-.host-browser-view-actions > .host-browser-viewport-trigger {
-  font-variant-numeric: tabular-nums;
-}
-
 .host-browser-toolbar > [data-browser-status-dot] {
   flex: none;
   margin-inline-end: var(--space-2);
@@ -154,6 +150,32 @@
   overflow: hidden;
 }
 
+/* Messages float over the page, so they never make it smaller. A local preview is a native view
+   that always covers this document; only there do they take their own row. */
+.host-browser-messages {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 8px;
+  inset-inline: 8px;
+  display: grid;
+  gap: 8px;
+  inline-size: fit-content;
+  max-inline-size: 36rem;
+  max-block-size: calc(100% - 16px);
+  margin-inline: auto;
+  overflow-y: auto;
+}
+
+.host-browser-messages > .host-browser-error {
+  margin: 8px 12px;
+}
+
+.host-browser-messages[data-in-flow] {
+  position: static;
+  flex: none;
+  margin-block: 8px;
+}
+
 .host-browser-panel .host-browser-preview {
   container-type: size;
   display: flex;
@@ -167,7 +189,7 @@
   max-block-size: none;
   border: 0;
   border-radius: 0;
-  padding: 4px;
+  padding: 0;
   overflow: auto;
 }
 

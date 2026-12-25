@@ -189,7 +189,9 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       path: `temp/verification/browser-profiles/viewport-menu-${theme}-${width}.png`,
     });
     await fourK.click();
-    await expect(trigger).toContainText("3840 × 2160");
+    await expect(page.getByRole("button", { name: /^Preset:/ })).toHaveAccessibleName(
+      "Preset: 4K (3840 × 2160)",
+    );
   });
 }
 
@@ -320,7 +322,7 @@ test("agent work shows the shared page and the targeted emulator in one conversa
       });
       await show({ tab: "devices", projectHost: true, deviceId: "second-emulator" });
       await expect(
-        dock.getByText("Second Android emulator", { exact: true }).first(),
+        dock.getByRole("button", { name: "Selected device: Second Android emulator", exact: true }),
       ).toBeVisible();
       await expect(dock.locator("[data-device-screen] img")).toBeVisible();
       await expect
@@ -1006,7 +1008,11 @@ for (const locale of ["en", "tr"]) {
               exact: true,
             })
             .click();
-          await expect(page.locator(".device-panel-choice").getByRole("button")).toBeVisible();
+          await expect(
+            page
+              .locator(".device-panel-rail")
+              .getByRole("button", { name: /Demo Android emulator/ }),
+          ).toBeVisible();
         }
         if (index === 1)
           await expect(
@@ -1068,7 +1074,12 @@ for (const locale of ["en", "tr"]) {
         expect(overflow.scrollWidth <= overflow.width + 1, JSON.stringify(overflow)).toBe(true);
         if ([0, 1, 3, 4].includes(index)) {
           const selectors = [page.locator(".host-tools-machine").getByRole("button")];
-          if (index === 0) selectors.push(page.locator(".device-panel-choice").getByRole("button"));
+          if (index === 0)
+            selectors.push(
+              page
+                .locator(".device-panel-rail")
+                .getByRole("button", { name: /Demo Android emulator/ }),
+            );
           if (index === 3) {
             selectors.push(
               page.getByRole("button", {
@@ -1257,6 +1268,10 @@ test("compact browser keeps preview and keyboard controls usable at all panel wi
         animations: "disabled",
       });
       await panel.getByRole("button", { name: "Browser viewport", exact: true }).click();
+      // The page follows the panel until an explicit size is chosen.
+      await page.getByRole("button", { name: /^Preset: Fit to panel/ }).click();
+      await page.getByRole("option", { name: "Desktop (1280 × 720)", exact: true }).click();
+      await expect(page.getByRole("radio", { name: "Actual size", exact: true })).toBeEnabled();
       await page.getByRole("radio", { name: "Actual size", exact: true }).click();
       await page.keyboard.press("Escape");
       const actualFrame = await panel.locator(".host-browser-frame").boundingBox();

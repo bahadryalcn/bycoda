@@ -6,15 +6,9 @@ import type { SocialAccount, SocialRule } from "../../model/social";
 import type { SocialClient } from "../../model/socialClient";
 import { ReplyRules } from "./ReplyRules";
 
-const confirm = vi.fn(async () => true);
-vi.mock("../../../../shared/ui/ConfirmDialog", () => ({
-  useConfirm: () => ({ confirm, dialog: null }),
-}));
-
 let element: HTMLDivElement, root: Root;
 
 beforeEach(() => {
-  confirm.mockClear();
   element = document.createElement("div");
   document.body.append(element);
   root = createRoot(element);
@@ -42,7 +36,7 @@ const rule = (patch: Partial<SocialRule>): SocialRule =>
     ...patch,
   }) as SocialRule;
 
-it("asks before turning on an automatic rule, then activates it with the explicit confirmation", async () => {
+it("turns an automatic rule on at once with the automatic-reply confirmation", async () => {
   const request = vi.fn(async () => ({}));
   const client = {
     sectionSnapshot: vi.fn(async () => ({ snapshot: { rules: [rule({})] } })),
@@ -61,7 +55,6 @@ it("asks before turning on an automatic rule, then activates it with the explici
   await act(async () => undefined);
   const toggle = element.querySelector<HTMLButtonElement>('[role="switch"]');
   await act(async () => toggle?.click());
-  expect(confirm).toHaveBeenCalledTimes(1);
   expect(request).toHaveBeenCalledWith("automations.activate", {
     id: "r1",
     confirm: "ENABLE_AUTOMATIC_REPLIES",
@@ -121,21 +114,10 @@ it("turns a draft or approval rule on without the automatic-reply confirmation a
   mount({ sectionSnapshot, request });
   await flush();
   await act(async () => toggleOf("Pricing replies")?.click());
-  expect(confirm).not.toHaveBeenCalled();
   expect(request).toHaveBeenCalledExactlyOnceWith("automations.activate", {
     id: "r1",
   });
   expect(sectionSnapshot).toHaveBeenCalledTimes(2);
-});
-
-it("does not activate an automatic rule when the owner declines the confirmation", async () => {
-  confirm.mockResolvedValueOnce(false);
-  const request = vi.fn(async () => ({}));
-  mount({ sectionSnapshot: snapshotOf([rule({})]), request });
-  await flush();
-  await act(async () => toggleOf("Pricing replies")?.click());
-  expect(confirm).toHaveBeenCalledTimes(1);
-  expect(request).not.toHaveBeenCalled();
 });
 
 it("pauses a running rule without asking", async () => {
@@ -143,7 +125,6 @@ it("pauses a running rule without asking", async () => {
   mount({ sectionSnapshot: snapshotOf([rule({ enabled: true })]), request });
   await flush();
   await act(async () => toggleOf("Pricing replies")?.click());
-  expect(confirm).not.toHaveBeenCalled();
   expect(request).toHaveBeenCalledExactlyOnceWith("automations.pause", {
     id: "r1",
   });

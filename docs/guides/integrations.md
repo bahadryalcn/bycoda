@@ -284,7 +284,7 @@ original address and a browser action when Bycoda has no reader for that address
 ## Use mail in a session
 
 Choose a conversation with [a mail mention](chat-artifacts-and-connected-files.md#reference-email-in-chat).
-Local owner sessions can use `mail.search` and `mail.read`. Each call asks for
+Local owner sessions can use `sessionMail.search` and `sessionMail.read`. Each call asks for
 approval unless the session has Full access. The Email experiment must be
 enabled and the desktop unlocked. Search checks up to 100 recent threads per connected mailbox and
 returns up to 12 matches. Reading a thread does not mark it as read. Mail tools

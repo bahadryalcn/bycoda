@@ -274,6 +274,10 @@ describe("LocalInstallWizard", () => {
     await settleDecisionUi();
     expect(bodyText()).toContain("This did not work. Try again.");
     expect(buttonByText("Install")?.disabled).toBe(false);
+    expect(buttonByText("Retry")).toBeUndefined();
+    clickButton("Install");
+    await settleDecisionUi();
+    expect(mocks.installStart).toHaveBeenCalledTimes(2);
   });
 
   it("falls back to the awaited install on a Host without progress and cancel", async () => {

@@ -1,5 +1,10 @@
 import { withoutConversationBridge } from "../src/integrations/harness/core/conversationBridgeConfig";
-import { BYCODA_HUB_SEARCH } from "../src/shared/model/bycoda-tool-guidance";
+import { managedProvider } from "./conversation/managed-integrations";
+import {
+  BYCODA_HUB_SEARCH,
+  BYWIRE,
+  bywireReference,
+} from "../src/shared/model/bycoda-tool-guidance";
 import { execFileAsync as exec } from "../src/shared/lib/processExecution.node";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createProbeGrantWarningFilter } from "./security/probe-grant-warning";
@@ -1487,7 +1492,7 @@ export class HostChildBackend implements ChildBackend {
   /**
    * How a provider may treat one tool call without its own prompt: `read` for a passive Hub read,
    * `host` for an MCP call the Host gates itself (a wired Hub server's tool, a Codex elicitation
-   * from one, or the gateway's MCP call). The wired check uses the names this launch recorded,
+   * from one, or a `bywire` call). The wired check uses the names this launch recorded,
    * never the shape of the tool name. Any doubt returns undefined, keeping the provider prompt.
    */
   private async hubToolScope(sessionId: string, args: Record<string, unknown>) {
@@ -1520,6 +1525,9 @@ export class HostChildBackend implements ChildBackend {
     if (!active?.live) return undefined;
     const capability = active.hubCapabilities?.get(group);
     if (!capability) return undefined;
+    // A single `bywire` call, resource or prompt. bycoda's own catalog does not hold it.
+    const single = group === "conversation" && toolId === "conversation:mcp.tools.call";
+    const called = single && typeof args.call === "string" ? bywireReference(args.call) : undefined;
     try {
       const response = await fetch(`${capability.endpoint}/mcp/${group}`, {
         method: "POST",
@@ -1532,7 +1540,9 @@ export class HostChildBackend implements ChildBackend {
           jsonrpc: "2.0",
           id: 1,
           method: "tools/call",
-          params: { name: BYCODA_HUB_SEARCH, arguments: { query: toolId, limit: 1 } },
+          params: single
+            ? { name: BYWIRE, arguments: { search: (called?.tool ?? "").slice(0, 200), limit: 25 } }
+            : { name: BYCODA_HUB_SEARCH, arguments: { query: toolId, limit: 1 } },
         }),
         redirect: "error",
         signal: AbortSignal.timeout(4_000),
@@ -1542,8 +1552,21 @@ export class HostChildBackend implements ChildBackend {
         return undefined;
       }
       const reply = await response.json();
-      const tool = reply?.result?.structuredContent?.data?.tools?.[0];
-      if (!active.live || tool?.id !== toolId) return undefined;
+      const tools = reply?.result?.structuredContent?.data?.tools;
+      if (!active.live || !Array.isArray(tools)) return undefined;
+      if (single) {
+        // Every MCP call reaches the Host's own approval policy, so only known reads skip it.
+        const isRead =
+          called &&
+          (managedProvider(called.server)
+            ? called.tool === "list" || called.tool === "status"
+            : tools.some(
+                (tool) => tool?.tool === `${called.server}/${called.tool}` && tool.write !== true,
+              ));
+        return isRead ? "read" : "host";
+      }
+      const tool = tools[0];
+      if (tool?.id !== toolId) return undefined;
       if (
         tool.authorizationScope === "read" &&
         Array.isArray(tool.effects) &&
@@ -1551,12 +1574,6 @@ export class HostChildBackend implements ChildBackend {
         tool.effects.every((effect: unknown) => effect === "read" || effect === "presentation")
       )
         return "read";
-      // Every MCP call through the gateway reaches the Host's own approval policy.
-      if (
-        group === "conversation" &&
-        (tool.group === "external" || tool.action === "mcp.tools.call")
-      )
-        return "host";
     } catch {
       // A failed scope lookup leaves the existing provider approval in force.
     }
@@ -1769,9 +1786,20 @@ export class HostChildBackend implements ChildBackend {
     // OS request completion, exitCode and escalation timers do not certify it.
   }
 
+  /** Call when the Host starts to stop, before anything waits for a provider to end. */
+  prepareShutdown(): void {
+    this.processLifecycles.prepareShutdown();
+  }
+
+  /** Provider processes that still hold up a stop, for its log. */
+  pendingShutdown(): string[] {
+    return this.processLifecycles.pendingSessions().map((id) => `provider ${id}`);
+  }
+
   close(): Promise<void> {
     if (this.closePromise) return this.closePromise;
     this.closing = true;
+    this.prepareShutdown();
     this.idle.stop();
     clearInterval(this.grantPruning);
     this.starts.clear();

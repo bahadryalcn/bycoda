@@ -23,9 +23,6 @@ it("keeps unknown storage distinct from a measured zero and shows the full Host 
     renderToStaticMarkup(
       createElement(WorkspaceStorageSummary, {
         storage: { ...storage, materializedBytes },
-        busy: false,
-        disabled: false,
-        onRefresh: () => {},
       }),
     );
   const unknown = render(null);

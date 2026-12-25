@@ -69,8 +69,8 @@ export const SESSION_FULL_ACCESS_ACTIONS = new Set([
   "servers.ssh.execute",
   "tasks.write.authorize",
   "inbox.write.authorize",
-  "mail.search",
-  "mail.read",
+  "sessionMail.search",
+  "sessionMail.read",
 ]);
 const PERMISSION_QUERY = ".permission";
 
@@ -91,6 +91,12 @@ export class ConversationDesktopRelay {
   /** Polls are aged on a clock that skips Host sleep, so waking never reads as a silent desktop. */
   private readonly clock = new AwakeClock();
   private lastSeen = 0;
+  health() {
+    return {
+      ageMs: this.lastSeen ? this.clock.now() - this.lastSeen : null,
+      pending: this.pending.size,
+    };
+  }
   /** Last poll per desktop (on `clock`); a claimed request is only as alive as the desktop that claimed it. */
   private readonly ownerSeen = new Map<string, number>();
   private sweeper: ReturnType<typeof setTimeout> | undefined;
@@ -122,6 +128,8 @@ export class ConversationDesktopRelay {
     fullAccess?: () => boolean | Promise<boolean>,
     /** Ends the request when its caller no longer needs it, also after a desktop claimed it. */
     signal?: AbortSignal,
+    /** Shorter wait for a caller that still needs time after the answer. */
+    timeoutMs?: number,
   ): Promise<unknown> {
     if (
       principal.kind === "assistant-thread" &&
@@ -154,6 +162,7 @@ export class ConversationDesktopRelay {
         : undefined,
       false,
       signal,
+      timeoutMs,
     );
   }
   callAssistantThread(
@@ -167,7 +176,7 @@ export class ConversationDesktopRelay {
       targetDeviceHash?: string;
     },
     authorized: () => boolean | Promise<boolean>,
-    options: { signal?: AbortSignal } = {},
+    options: { signal?: AbortSignal; timeoutMs?: number } = {},
   ): Promise<unknown> {
     if (action === "assistant.background.effect") {
       if (
@@ -350,6 +359,10 @@ export class ConversationDesktopRelay {
       },
       authorized,
       source.targetDeviceHash,
+      undefined,
+      false,
+      options.signal,
+      options.timeoutMs,
     );
   }
   private enqueue(
@@ -361,6 +374,7 @@ export class ConversationDesktopRelay {
     fullAccess?: () => boolean | Promise<boolean>,
     policyPrepared = false,
     signal?: AbortSignal,
+    waitMs = REQUEST_TIMEOUT_MS,
   ): Promise<unknown> {
     if (signal?.aborted) throw new Error(CANCELLED);
     // A request aimed at one device is only reachable while that device polls; an untargeted one
@@ -390,6 +404,7 @@ export class ConversationDesktopRelay {
           fullAccess,
           true,
           signal,
+          waitMs,
         ),
       );
     }
@@ -405,7 +420,7 @@ export class ConversationDesktopRelay {
       );
     const timeoutMs = CAPTURE_ACTIONS.has(action)
       ? Math.min(CAPTURE_REQUEST_MS, callBudgetMs ?? CAPTURE_REQUEST_MS)
-      : REQUEST_TIMEOUT_MS;
+      : Math.min(waitMs, REQUEST_TIMEOUT_MS);
     return new Promise((resolve, reject) => {
       const deadline = Date.now() + timeoutMs;
       // The caller giving up ends the request wherever it is: still queued, or already claimed.

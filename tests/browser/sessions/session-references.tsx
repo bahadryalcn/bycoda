@@ -1,8 +1,7 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Sidebar } from "../../../src/app/shell/Sidebar";
-import type { EditorView } from "@codemirror/view";
 import { AgentMarkdown } from "../../../src/features/sessions/ui/AgentMarkdown";
 import {
   LocalSessionReferenceProvider,
@@ -142,8 +141,6 @@ function Fixture() {
     `# Investigation notes\n\nThis exact source remains editable. [Related conversation](${hostLink}).\n\nAnother paragraph remains readable.`,
   );
   const [editing, setEditing] = useState(false);
-  const viewRef = useRef<EditorView | null>(null);
-  const rangeRef = useRef<{ from: number; to: number } | null>(null);
   const navigation = useMemo<LocalSessionReferenceNavigation>(
     () => ({
       async resolve(reference) {
@@ -245,8 +242,6 @@ function Fixture() {
           <NoteEditablePreview
             value={note}
             cwd="G:/Projects/example-project"
-            viewRef={viewRef}
-            rangeRef={rangeRef}
             onChange={setNote}
             onSave={() => {}}
             onPasteImages={() => {}}

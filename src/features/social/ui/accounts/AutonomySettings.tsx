@@ -9,7 +9,6 @@ import { useEffect, useState } from "react";
 import { getLocale, t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
 import { Checkbox } from "../../../../shared/ui/Checkbox";
-import { useConfirm } from "../../../../shared/ui/ConfirmDialog";
 import { FieldGroup } from "../../../../shared/ui/FieldGroup";
 
 import { NumberField } from "../../../../shared/ui/NumberField";
@@ -17,7 +16,6 @@ import { Select } from "../../../../shared/ui/Select";
 import { Switch } from "../../../../shared/ui/Switch";
 import { Text } from "../../../../shared/ui/Text";
 import { TextField } from "../../../../shared/ui/TextField";
-import { ConfirmAutonomy } from "../common/ConfirmAutonomy";
 import {
   DEFAULT_AUTONOMY,
   type AutonomyAction,
@@ -113,8 +111,8 @@ function payloadFrom(draft: Draft): { ok: true; policy: object } | { ok: false; 
 }
 
 /**
- * How far AI may act for this account, per action. Switching an action to autonomous asks first;
- * limits and working hours apply to every level.
+ * How far AI may act for this account, per action. Choosing and saving "autonomous" is the owner's
+ * permission, so nothing asks again; limits and working hours apply to every level.
  */
 export function AutonomySettings({ client, account, disabled, onChanged }: AutonomySettingsProps) {
   const [policy, setPolicy] = useState<AutonomyPolicy>();
@@ -124,7 +122,6 @@ export function AutonomySettings({ client, account, disabled, onChanged }: Auton
   const { failureTitle, details, is, write } = useAccountWrite(
     t("The autonomy settings could not be saved. Try again."),
   );
-  const confirmation = useConfirm();
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Reads this account's autonomy policy from the Host; `alive` drops a read that settles after the account changed.
   useEffect(() => {
@@ -171,45 +168,6 @@ export function AutonomySettings({ client, account, disabled, onChanged }: Auton
   const saved = payloadFrom(draftFrom(policy));
   const changed =
     !saved.ok || !built.ok || JSON.stringify(built.policy) !== JSON.stringify(saved.policy);
-
-  const askLevel = (action: AutonomyAction, next: AutonomyLevel) => {
-    if (next !== "autonomous") {
-      setDraft({ ...draft, levels: { ...draft.levels, [action]: next } });
-      return;
-    }
-    const parsed = parseDailyLimit(draft.limits[action]);
-    void confirmation
-      .confirm({
-        title: t("Let AI {p1} on {p2} without asking?", {
-          p1: autonomyLabel(action).toLowerCase(),
-          p2: account.name,
-        }),
-        message: (
-          <ConfirmAutonomy
-            accountName={account.name}
-            action={action}
-            level={next}
-            dailyLimit={
-              parsed.ok && parsed.value !== undefined
-                ? parsed.value
-                : DEFAULT_AUTONOMY.limits[action]
-            }
-          />
-        ),
-        confirmLabel: t("Allow autonomous"),
-      })
-      .then((ok) => {
-        if (ok)
-          setDraft(
-            (current) =>
-              current && {
-                ...current,
-                levels: { ...current.levels, [action]: next },
-              },
-          );
-      })
-      .catch(() => undefined);
-  };
 
   const save = () => {
     if (!built.ok) {
@@ -269,7 +227,9 @@ export function AutonomySettings({ client, account, disabled, onChanged }: Auton
               value: level,
               label: levelText(level),
             }))}
-            onValueChange={(next) => askLevel(action, next as AutonomyLevel)}
+            onValueChange={(next) =>
+              setDraft({ ...draft, levels: { ...draft.levels, [action]: next as AutonomyLevel } })
+            }
           />
           <NumberField
             label={`${autonomyLabel(action)} · ${t("Per day")}`}
@@ -366,7 +326,6 @@ export function AutonomySettings({ client, account, disabled, onChanged }: Auton
       </div>
       {formMessage ? <InlineError>{formMessage}</InlineError> : null}
       {failureTitle ? <InlineError details={details}>{failureTitle}</InlineError> : null}
-      {confirmation.dialog}
     </section>
   );
 }

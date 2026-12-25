@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  desktopAlwaysAsks,
   desktopGate,
   desktopGatePermits,
   isDesktopAppAllowed,
@@ -22,6 +23,21 @@ describe("desktop permission gate table", () => {
   ] as const;
   it.each(cases)("%s %s headed=%s", (mode, kind, headed, ask, requirePresence) => {
     expect(desktopGate({ mode, kind, headed })).toEqual({ ask, requirePresence });
+  });
+  it("asks in full access only for changes that end the session or cut the connection", () => {
+    const system = (action: string, enabled?: boolean) =>
+      desktopAlwaysAsks({ op: "system", action, enabled } as never);
+    for (const action of ["sign-out", "restart", "shut-down"]) expect(system(action)).toBe(true);
+    expect(system("set-wifi", false)).toBe(true);
+    for (const [action, enabled] of [
+      ["set-wifi", true],
+      ["set-bluetooth", false],
+      ["lock", undefined],
+      ["sleep", undefined],
+    ] as const)
+      expect(system(action, enabled)).toBe(false);
+    const gate = desktopGate({ mode: "full", kind: "system", headed: true, alwaysAsk: true });
+    expect(gate).toEqual({ ask: true, requirePresence: false });
   });
   it("permits only with approval when asked and presence when required", () => {
     const gate = { ask: true, requirePresence: true };

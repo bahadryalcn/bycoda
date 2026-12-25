@@ -833,7 +833,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
         `Unknown MCP connection.${similarServerHint(
           available.map(({ name }) => name),
           indexId.replace(/^external:/, ""),
-        )} List connections with byfuse({}) or conversation_tools_search.`,
+        )} List connections with bywire({}).`,
       );
     return {
       tools: available.flatMap((entry) => entry.tools),

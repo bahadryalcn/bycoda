@@ -94,30 +94,32 @@ function dispatchFixture(
   };
 }
 
-it("routes mail.search and mail.read with exact actions/inputs and derives fullAccess from Host session metadata", async () => {
+it("routes sessionMail.search and sessionMail.read with exact actions/inputs and derives fullAccess from Host session metadata", async () => {
   const f = dispatchFixture({ runtimeMode: "full-access" });
   await f.relay.take("native");
 
-  const search = f.run("mail.search", { query: "invoice" });
+  const search = f.run("sessionMail.search", { query: "invoice" });
   let delivered: Record<string, unknown>[] = [];
   await vi.waitFor(async () => {
     delivered = await f.relay.take("native");
     expect(delivered).toHaveLength(1);
   });
   expect(delivered[0]).toMatchObject({
-    action: "mail.search",
+    action: "sessionMail.search",
     input: { query: "invoice" },
     cwd: "/local/project",
     sessionId: "owner-session",
   });
   const searchId = String(delivered[0].id);
-  expect(await f.relay.authorize(searchId, "mail.search", "native")).toEqual({ authorized: true });
-  expect(await f.relay.authorize(searchId, "mail.search.permission", "native")).toEqual({
+  expect(await f.relay.authorize(searchId, "sessionMail.search", "native")).toEqual({
+    authorized: true,
+  });
+  expect(await f.relay.authorize(searchId, "sessionMail.search.permission", "native")).toEqual({
     authorized: true,
     fullAccess: true,
   });
   f.setMode("supervised");
-  expect(await f.relay.authorize(searchId, "mail.search.permission", "native")).toEqual({
+  expect(await f.relay.authorize(searchId, "sessionMail.search.permission", "native")).toEqual({
     authorized: true,
     fullAccess: false,
   });
@@ -129,19 +131,19 @@ it("routes mail.search and mail.read with exact actions/inputs and derives fullA
   await search.promise;
   expect(search.request.result).toEqual(searchResult);
 
-  const read = f.run("mail.read", { ref: `@mail:${ref}` });
+  const read = f.run("sessionMail.read", { ref: `@mail:${ref}` });
   await vi.waitFor(async () => {
     delivered = await f.relay.take("native");
     expect(delivered).toHaveLength(1);
   });
   expect(delivered[0]).toMatchObject({
-    action: "mail.read",
+    action: "sessionMail.read",
     input: { ref: `@mail:${ref}` },
     cwd: "/local/project",
     sessionId: "owner-session",
   });
   const readId = String(delivered[0].id);
-  expect(await f.relay.authorize(readId, "mail.read.permission", "native")).toEqual({
+  expect(await f.relay.authorize(readId, "sessionMail.read.permission", "native")).toEqual({
     authorized: true,
     fullAccess: false,
   });
@@ -182,8 +184,8 @@ it("denies non-owner, delegated, voice, remote-ingress, remote-project, assistan
     const f = dispatchFixture(opts);
     await f.relay.take("native");
     const callSpy = vi.spyOn(f.relay, "call");
-    await expect(f.run("mail.search", {}).promise, label).rejects.toThrow();
-    await expect(f.run("mail.read", { ref: "abc123" }).promise, label).rejects.toThrow();
+    await expect(f.run("sessionMail.search", {}).promise, label).rejects.toThrow();
+    await expect(f.run("sessionMail.read", { ref: "abc123" }).promise, label).rejects.toThrow();
     expect(callSpy, label).not.toHaveBeenCalled();
     f.relay.close();
   }
@@ -191,7 +193,7 @@ it("denies non-owner, delegated, voice, remote-ingress, remote-project, assistan
   // Revocation while in flight prevents mail content from returning.
   const revoking = dispatchFixture();
   await revoking.relay.take("native");
-  const pending = revoking.run("mail.read", { ref: "abc123" });
+  const pending = revoking.run("sessionMail.read", { ref: "abc123" });
   let delivered: Record<string, unknown>[] = [];
   await vi.waitFor(async () => {
     delivered = await revoking.relay.take("native");
@@ -286,46 +288,46 @@ it("enforces local owner MCP Hub exposure and denies external grants, Room threa
       )
     ).result as { token: string };
 
-    // 1. Local owner session discovers mail.search and mail.read, and both stay non-passive.
-    const found = await mcp(sessionGrant.token, HUB_SEARCH, { family: "mail" });
+    // 1. Local owner session discovers sessionMail.search and sessionMail.read, and both stay non-passive.
+    const found = await mcp(sessionGrant.token, HUB_SEARCH, { family: "sessionMail" });
     const tools = found.result.structuredContent.data.tools as Array<{
       id: string;
       effects: string[];
     }>;
     expect(tools.map((tool) => tool.id)).toEqual([
-      "conversation:mail.search",
-      "conversation:mail.read",
+      "conversation:sessionMail.search",
+      "conversation:sessionMail.read",
     ]);
     for (const tool of tools) expect(tool.effects).toContain("execution");
 
     // 2. External grant cannot search, describe, or call mail tools.
-    const extSearch = await mcp(externalGrant.token, HUB_SEARCH, { query: "mail.search" });
+    const extSearch = await mcp(externalGrant.token, HUB_SEARCH, { query: "sessionMail.search" });
     expect(
       extSearch.result.structuredContent.data.tools.some((tool: { id: string }) =>
         tool.id.startsWith("conversation:mail."),
       ),
     ).toBe(false);
     const extDescribe = await mcp(externalGrant.token, HUB_DESCRIBE, {
-      ids: ["conversation:mail.search"],
+      ids: ["conversation:sessionMail.search"],
     });
     expect(extDescribe.result.isError).toBe(true);
     const extCall = await mcp(externalGrant.token, HUB_CALL, {
-      id: "conversation:mail.search",
+      id: "conversation:sessionMail.search",
       input: {},
     });
     expect(extCall.result.isError).toBe(true);
 
     // 3. Room thread cannot search or call mail tools over MCP or /rpc.
-    const roomSearch = await mcp(roomGrant.token, HUB_SEARCH, { family: "mail" });
+    const roomSearch = await mcp(roomGrant.token, HUB_SEARCH, { family: "sessionMail" });
     expect(roomSearch.result.structuredContent.data.tools).toEqual([]);
     const roomCall = await mcp(roomGrant.token, HUB_CALL, {
-      id: "conversation:mail.read",
+      id: "conversation:sessionMail.read",
       input: { ref: "abc123" },
     });
     expect(roomCall.result.isError).toBe(true);
     const roomRpc = await rpc(
       "conversation.tools.call",
-      { action: "mail.search", input: {} },
+      { action: "sessionMail.search", input: {} },
       roomGrant.token,
     );
     expect(roomRpc.error).toContain("Unsupported conversation tool.");
@@ -338,7 +340,8 @@ it("enforces local owner MCP Hub exposure and denies external grants, Room threa
     );
     expect(
       voiceList.result.tools.some(
-        (tool: { action: string }) => tool.action === "mail.search" || tool.action === "mail.read",
+        (tool: { action: string }) =>
+          tool.action === "sessionMail.search" || tool.action === "sessionMail.read",
       ),
     ).toBe(false);
     const voiceCall = await rpc(
@@ -347,7 +350,7 @@ it("enforces local owner MCP Hub exposure and denies external grants, Room threa
         projectId: project.id,
         sessionId: created.sessionId,
         family: "conversation",
-        action: "mail.search",
+        action: "sessionMail.search",
         input: {},
       },
       owner.token,
@@ -358,7 +361,7 @@ it("enforces local owner MCP Hub exposure and denies external grants, Room threa
     await rpc("conversation.desktop.take", {}, owner.token);
     const ref = "01234567-abcd-4321-abcd-012345678901_42_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const pendingSearch = mcp(sessionGrant.token, HUB_CALL, {
-      id: "conversation:mail.search",
+      id: "conversation:sessionMail.search",
       input: { query: "invoice" },
     });
     let taken: Record<string, unknown>[] = [];
@@ -367,13 +370,13 @@ it("enforces local owner MCP Hub exposure and denies external grants, Room threa
       expect(taken).toHaveLength(1);
     });
     expect(taken[0]).toMatchObject({
-      action: "mail.search",
+      action: "sessionMail.search",
       input: { query: "invoice" },
       sessionId: created.sessionId,
     });
     const perm = await rpc(
       "conversation.desktop.authorize",
-      { id: taken[0].id, action: "mail.search.permission" },
+      { id: taken[0].id, action: "sessionMail.search.permission" },
       owner.token,
     );
     expect(perm.result).toEqual({ authorized: true, fullAccess: false });

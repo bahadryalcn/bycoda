@@ -4,26 +4,16 @@ import { t } from "../../shared/i18n";
 import { Button } from "../../shared/ui/Button";
 import { Row } from "../../shared/ui/settings";
 import { desktopHelperRequest } from "./desktopControlClient";
-import type { DesktopHelperResponse } from "../../shared/model/host-contracts/desktop-helper";
+import {
+  isEarlierBundledHelper,
+  type DesktopHelperResponse,
+} from "../../shared/model/host-contracts/desktop-helper";
 import { InlineError } from "../../shared/ui/InlineError";
 import { Badge } from "../../shared/ui/Badge";
 import { LiveText } from "../../shared/ui/LiveText";
 import type { DesktopDriver } from "../../shared/model/host-contracts/desktop-control";
 
 type VerifiedHelper = NonNullable<DesktopHelperResponse["helper"]>;
-
-/**
- * True when `selected` is the same bundled helper inside an earlier versioned runtime folder
- * (`…/runtime/<version>/…`). An update removes that folder, so the old path no longer exists.
- */
-export function isEarlierBundledHelper(selected: string, verified: string) {
-  const parts = (path: string) => path.replace(/\\/g, "/").toLowerCase().split("/");
-  const a = parts(selected),
-    b = parts(verified);
-  const runtime = b.lastIndexOf("runtime");
-  if (runtime < 0 || a.length !== b.length || a[runtime + 1] === b[runtime + 1]) return false;
-  return a.every((part, index) => index === runtime + 1 || part === b[index]);
-}
 
 /**
  * The "Helper" row. It only discovers until an owner or `autoPrepare` starts the same pinned,
@@ -166,7 +156,7 @@ export function DesktopHelperSetup({
   return (
     <Row
       label={t("Helper")}
-      description={t("Helper readiness is separate from OS access and running computer use.")}
+      description={driver === "cua-driver" ? "Cua Driver" : "agent-desktop"}
       feedback={
         message ? (
           <InlineError details={message}>
@@ -179,7 +169,7 @@ export function DesktopHelperSetup({
       {failed && message ? null : (
         <>
           <Badge
-            appearance="subtle"
+            size="sm"
             tone={preparing ? "info" : helper ? "success" : failed ? "danger" : "neutral"}
           >
             {label}

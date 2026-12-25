@@ -4,7 +4,7 @@ export {
   NoteMarkdownToolbar,
   runMarkdownCommand,
 } from "../ui/NoteMarkdownEditor";
-export { NoteEditablePreview } from "../ui/NoteEditablePreview";
+export { NoteEditablePreview, type NoteDocumentHandle } from "../ui/NoteEditablePreview";
 export { NoteEditorPane } from "../ui/NoteEditorPane";
 export { useNoteEditorMode } from "../ui/useNoteEditorMode";
 import "../ui/notes.css";

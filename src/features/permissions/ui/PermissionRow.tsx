@@ -153,7 +153,7 @@ export function PermissionRow({
       >
         <PermissionRowTrailing
           status={
-            direct ? null : (
+            direct || (failed && !recheck) ? null : (
               <>
                 <PermissionStatusBadge
                   state={initialLoading ? "checking" : failed ? "unknown" : entry.state}

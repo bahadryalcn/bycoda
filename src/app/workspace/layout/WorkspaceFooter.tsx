@@ -8,6 +8,7 @@ import { ApprovalToasts } from "../../../features/sessions/ui/ApprovalToasts";
 import { SessionProjectIcon } from "../../../features/projects/ui/useSessionProjectAppearance";
 import { LocalHostVersionPrompt } from "../../../features/connections/public/LocalHostDownNotice";
 import { runUpdateFlow } from "../../model/updater";
+import { useMachineUpdates } from "../../model/useMachineUpdates";
 import { HiddenDictationIndicator } from "../../../features/voice/ui/HiddenDictationIndicator";
 import { TerminalControls, UsageFooter } from "../../shell/UsageFooter";
 import { WorkspaceControls } from "../../shell/WorkspaceControls";
@@ -93,6 +94,7 @@ function WorkspaceFooterComponent({
 }: WorkspaceFooterProps) {
   // Subscribes to locale changes so the memoized footer re-renders with the new strings.
   const t = useT();
+  useMachineUpdates();
   // With a title bar that spans the window, the controls live at its trailing edge and usage
   // beside the navigation, so the band below is on screen only for a prompt or a reminder.
   const controlsSlot = useTitleBarControlsSlot();

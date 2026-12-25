@@ -3,12 +3,17 @@ import { t } from "../../../shared/i18n/technical";
 import { Button } from "../../../shared/ui/Button";
 import { Popover } from "../../../shared/ui/Popover";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+import type { BrowserViewport } from "../../../shared/lib/browserViewport";
+import { MonitorSmartphone } from "../../../shared/ui/icons";
 import type { BrowserColorScheme } from "../model/browserViewState";
 import { BrowserViewportControls } from "./BrowserViewportControls";
 
-/** Page dimensions and preview scale in one menu labelled with the current size; resize retains Host authority. */
+/** Page dimensions and preview scale in one menu; its hint names the current size. Resize retains Host authority. */
 export function BrowserViewportMenu({
   viewport,
+  fitted,
+  onFit,
+  onFixedSize,
   disabled,
   disabledReason,
   actualSize,
@@ -19,7 +24,12 @@ export function BrowserViewportMenu({
   action,
   request,
 }: {
-  viewport: { width: number; height: number };
+  viewport: BrowserViewport;
+  /** The page currently follows the panel's size. */
+  fitted: boolean;
+  onFit: () => void;
+  /** The user chose explicit dimensions, so the page stops following the panel. */
+  onFixedSize: () => void;
   disabled: boolean;
   disabledReason?: string;
   actualSize: boolean;
@@ -42,16 +52,16 @@ export function BrowserViewportMenu({
       <Button
         ref={anchor}
         type="button"
-        size="sm"
         variant="ghost"
-        className="host-browser-viewport-trigger"
+        iconOnly
         label={t("Browser viewport")}
+        tooltipDetails={[`${viewport.width} × ${viewport.height}`]}
         selected={open}
         aria-haspopup="dialog"
         expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
-        {viewport.width} × {viewport.height}
+        <MonitorSmartphone className="icon-sm" aria-hidden />
       </Button>
       {open ? (
         <Popover
@@ -93,14 +103,17 @@ export function BrowserViewportMenu({
           <BrowserViewportControls
             key={`${viewport.width}x${viewport.height}`}
             viewport={viewport}
+            fitted={fitted}
+            onFit={onFit}
             disabled={disabled}
             disabledReason={disabledReason}
-            onResize={(next) =>
+            onResize={(next) => {
+              onFixedSize();
               void action(async () => {
                 await request("browser.resize", next);
                 await request("browser.frame");
-              }).catch(() => {})
-            }
+              }).catch(() => {});
+            }}
           />
         </Popover>
       ) : null}

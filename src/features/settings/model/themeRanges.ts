@@ -81,6 +81,7 @@ export const APPEARANCE_CHOICES = {
     "latent-face",
     "code-visage",
     "serene-face",
+    "dot-mask",
     "thought-weaver",
     "ascii-mask",
     "dot-grid",

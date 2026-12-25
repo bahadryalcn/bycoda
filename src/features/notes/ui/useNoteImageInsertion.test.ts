@@ -59,8 +59,7 @@ function setup(overrides: { closed?: boolean; operationNull?: boolean } = {}) {
     modeRef: { current: "split" },
     toolbarTargetRef: { current: "source" as "source" | "preview" },
     editorViewRef: { current: view as unknown as EditorView | null },
-    previewViewRef: { current: null as EditorView | null },
-    previewRangeRef: { current: null as { from: number; to: number } | null },
+    documentRef: { current: null as { insertionOffset: () => number | null } | null },
   };
   const onInserted = vi.fn();
   const onError = vi.fn();
@@ -329,4 +328,17 @@ it("blocks a second drop while an image is still being inserted, and ignores pla
     await pending;
   });
   zone.remove();
+});
+
+it("inserts at the document's caret, and appends when the document has no exact offset", async () => {
+  pickImageFiles.mockResolvedValue(["shot.png"]);
+  saveNoteImagesFromPaths.mockResolvedValue([IMAGE]);
+  const { refs, onInserted } = setup();
+  refs.modeRef.current = "preview";
+  refs.documentRef.current = { insertionOffset: () => 3 };
+  await act(async () => api.insertImage());
+  expect(onInserted.mock.calls[0]![0]).toMatch(/^abc\n\n.*shot\.png.*\n\ndefgh$/);
+  refs.documentRef.current = { insertionOffset: () => null };
+  await act(async () => api.insertImage());
+  expect(onInserted.mock.calls[1]![0]).toMatch(/^abcdefgh\n\n.*shot\.png/);
 });

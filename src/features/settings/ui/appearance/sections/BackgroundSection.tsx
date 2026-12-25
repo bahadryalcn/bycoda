@@ -117,9 +117,9 @@ export function BackgroundSection({ appearance }: { appearance: AppearanceSettin
                 : () => appearance.onWindowGlass(!appearance.windowGlass),
             strength: covered
               ? t("Hidden (Live on)")
-              : !glassOn
-                ? t("Off")
-                : `${t("On")} · ${Math.round(appearance.opacity * 100)}%`,
+              : glassOn
+                ? `${Math.round(appearance.opacity * 100)}%`
+                : undefined,
             thumbnail: (
               <span
                 className={layerStyles.glassSwatch}
@@ -148,7 +148,7 @@ export function BackgroundSection({ appearance }: { appearance: AppearanceSettin
                 { ...background, enabled: !background.enabled },
                 { base: background, fields: ["enabled"] },
               ),
-            strength: background.enabled ? `${background.strength}%` : t("Off"),
+            strength: background.enabled ? `${background.strength}%` : undefined,
             thumbnail: (
               <span
                 className="workspace-background-preview"
@@ -180,8 +180,8 @@ export function BackgroundSection({ appearance }: { appearance: AppearanceSettin
             name: t("Chat background"),
             enabled: Boolean(appearance.chatBackgroundPath),
             strength: appearance.chatBackgroundPath
-              ? `${t("On")} · ${appearance.chatBackgroundBlur}px`
-              : t("None"),
+              ? `${appearance.chatBackgroundBlur}px`
+              : undefined,
             thumbnail: imageSrc ? (
               <img src={imageSrc} alt="" loading="lazy" decoding="async" />
             ) : (
@@ -196,7 +196,7 @@ export function BackgroundSection({ appearance }: { appearance: AppearanceSettin
             enabled: effect !== "none",
             onToggle: () => saveLiveBackground(effect === "none" ? lastScene : "none"),
             strength:
-              effect === "none" ? t("None") : `${liveBackgroundLabel(effect)} · ${livePercent}%`,
+              effect === "none" ? undefined : `${liveBackgroundLabel(effect)} · ${livePercent}%`,
             thumbnail: <Sparkles aria-hidden />,
             settingIds: ["live-background"],
             content: (

@@ -797,7 +797,6 @@
   "Pull request checks": "Pull request kontrolleri",
   "Connect GitHub, GitLab or Azure DevOps to view pull requests.": "Pull request’leri görmek için GitHub, GitLab veya Azure DevOps’a bağlanın.",
   "Pull Requests": "Pull request’ler",
-  "Sort pull requests": "Pull request’leri sırala",
   "Link GitHub issue or PR": "GitHub issue’su veya PR bağla",
   "GitHub issue or pull request URL": "GitHub issue veya pull request URL’si",
   "Pull requests, reviews, and issues, read through the GitHub CLI.": "GitHub CLI üzerinden okunan pull request’ler, incelemeler ve issue’lar.",

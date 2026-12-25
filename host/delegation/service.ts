@@ -52,6 +52,7 @@ import {
 } from "../sessions/sessionRuns";
 import { isStoppedConversation } from "../sessions/queue-ready";
 import { isProfileProvider } from "../providers/provider-accounts";
+import { currentModel } from "../../src/shared/model/currentTarget";
 import { lastTurnReply } from "../sessions/turn-reply";
 import type { HostEngine } from "../engine";
 import type { HostStore } from "../store";
@@ -88,10 +89,16 @@ export type DelegationDependencies = {
   providers: readonly RemoteProvider[];
   defaultAccounts?: () => Promise<Partial<Record<RemoteProvider, string>>>;
   /**
-   * The account a saved helper without one means, per provider. A provider with accounts that is
-   * absent here has no single answer, so its helper is refused until the owner picks an account.
+   * The account a saved helper means now: its own while the owner keeps it, else the one that
+   * stands for it in this conversation and project. Undefined has no single answer, so the
+   * helper is refused until the owner picks an account.
    */
-  implicitAccounts?: () => Promise<Partial<Record<RemoteProvider, string>>>;
+  currentAccount?: (input: {
+    provider: RemoteProvider;
+    accountId?: string;
+    projectId: string;
+    chat: { harness: string; providerAccountId?: string };
+  }) => Promise<string | undefined>;
   authStatus: (
     provider: RemoteProvider,
     accountId?: string,
@@ -428,7 +435,47 @@ export class ConversationDelegation {
     return { ...own, depth: 1 as const };
   }
 
-  private async selected(session: Session, catalog: DelegationCatalog) {
+  /** The account `ref` runs on now; the original profile stays unnamed, as recorded refs name it. */
+  private async onCurrentAccount<T extends DelegateModelRef>(
+    ref: T,
+    session: Session,
+    projectId: string,
+  ): Promise<T> {
+    if (!this.deps.currentAccount || !isProfileProvider(ref.harness)) return ref;
+    const id = await this.deps.currentAccount({
+      provider: ref.harness,
+      accountId: ref.providerAccountId,
+      projectId,
+      chat: { harness: session.harness, providerAccountId: session.providerAccountId },
+    });
+    return !id || id === (ref.providerAccountId ?? "default")
+      ? ref
+      : { ...ref, providerAccountId: id };
+  }
+
+  /**
+   * A saved helper as it runs now. A model the owner turned off or the provider dropped becomes
+   * the current one of its family, and a removed account the one that stands for it. What has no
+   * replacement stays as saved, so `resolve` and `verifyAccount` report it.
+   */
+  private async currentRef<T extends DelegateModelRef>(
+    ref: T,
+    session: Session,
+    catalog: DelegationCatalog,
+    projectId: string,
+  ): Promise<T> {
+    const model =
+      this.resolve(ref, catalog) || catalog.disabledProviders?.includes(ref.harness)
+        ? undefined
+        : currentModel(ref.harness, ref.model, catalog.models[ref.harness] ?? []);
+    return await this.onCurrentAccount(
+      model ? { ...ref, model: model.id } : ref,
+      session,
+      projectId,
+    );
+  }
+
+  private async selected(session: Session, catalog: DelegationCatalog, projectId: string) {
     const providers = this.deps.providers.filter(
       (provider) => !catalog.disabledProviders?.includes(provider),
     );
@@ -440,6 +487,14 @@ export class ConversationDelegation {
     if (session.modelSettings[CROSS_SUBAGENTS_KEY] === AUTOMATIC_SUBAGENTS) {
       await Promise.all(
         providers.map(async (provider) => {
+          if (provider !== session.harness && isProfileProvider(provider)) {
+            const current = await this.deps.currentAccount?.({
+              provider,
+              projectId,
+              chat: { harness: session.harness, providerAccountId: session.providerAccountId },
+            });
+            if (current) defaultAccounts[provider] = current;
+          }
           const account =
             provider === session.harness
               ? (session.providerAccountId ?? "default")
@@ -457,17 +512,17 @@ export class ConversationDelegation {
       signedOutAccounts,
       defaultAccounts,
     };
-    const implicit = await this.deps.implicitAccounts?.();
-    // The original profile stays unnamed, so refs already recorded keep their identity.
-    const onAccount = <T extends DelegateModelRef>(ref: T): T => {
-      const id = implicit?.[ref.harness];
-      return ref.providerAccountId || !id || id === "default"
-        ? ref
-        : { ...ref, providerAccountId: id };
-    };
-    const allowed = resolveSubagents(session.modelSettings[CROSS_SUBAGENTS_KEY], input).map(
-      onAccount,
-    );
+    // Several saved versions can mean the same current model; an agent sees it once. The saved
+    // key keeps working, because an agent may name the model it read earlier.
+    const byKey = new Map<string, DelegateModelRef>();
+    const savedAs = new Map<string, string>();
+    for (const saved of resolveSubagents(session.modelSettings[CROSS_SUBAGENTS_KEY], input)) {
+      const ref = await this.currentRef(saved, session, catalog, projectId);
+      const key = delegateRefKey(ref);
+      if (!byKey.has(key)) byKey.set(key, ref);
+      savedAs.set(delegateRefKey(saved), key);
+    }
+    const allowed = [...byKey.values()];
     // Claude Code's own advisor answers a Claude conversation's same-account pick in its turn.
     // An advisor on a provider turned off stays listed; `resolve` reports it unavailable.
     const savedAdvisor = nativeAdvisor(
@@ -477,7 +532,8 @@ export class ConversationDelegation {
     )
       ? undefined
       : decodeAdvisor(session.modelSettings[CROSS_ADVISOR_KEY]);
-    const allowedAdvisor = savedAdvisor && onAccount(savedAdvisor);
+    const allowedAdvisor =
+      savedAdvisor && (await this.currentRef(savedAdvisor, session, catalog, projectId));
     // A spent account is not offered; the owner's selection itself stays unchanged.
     const limitedSubagents = await limitedDelegates(this.deps.quota, allowed);
     const [limitedAdvisor] = await limitedDelegates(
@@ -488,6 +544,7 @@ export class ConversationDelegation {
     const subagents = allowed.filter((ref) => !spent.has(delegateRefKey(ref)));
     return {
       subagents,
+      savedAs,
       limitedSubagents,
       limitedAdvisor,
       ...(session.modelSettings[CROSS_SUBAGENTS_KEY] === AUTOMATIC_SUBAGENTS && !subagents.length
@@ -527,7 +584,7 @@ export class ConversationDelegation {
   async delegateModelCount(caller: AgentsCaller) {
     const own = await this.caller(caller);
     const catalog = await this.deps.models(caller.projectId);
-    return (await this.selected(own.session, catalog)).subagents.length;
+    return (await this.selected(own.session, catalog, caller.projectId)).subagents.length;
   }
 
   /** Whether any selected subagent or advisor currently has usable quota, and whether any configured targets are exhausted. */
@@ -545,6 +602,7 @@ export class ConversationDelegation {
     const { subagents, limitedSubagents, advisor, limitedAdvisor } = await this.selected(
       session,
       catalog,
+      projectId,
     );
     const native = nativeAdvisor(session.harness, session.modelSettings, session.providerAccountId);
     let hasAdvisor = Boolean(advisor);
@@ -576,7 +634,11 @@ export class ConversationDelegation {
   private async options(caller: AgentsCaller) {
     const own = await this.caller(caller);
     const catalog = await this.deps.models(caller.projectId);
-    const { subagents, advisor, automatic } = await this.selected(own.session, catalog);
+    const { subagents, advisor, automatic } = await this.selected(
+      own.session,
+      catalog,
+      caller.projectId,
+    );
     const running = await this.runningCounts(caller.sessionId);
     const describe = (ref: DelegateModelRef) => {
       const model = this.resolve(ref, catalog);
@@ -689,10 +751,15 @@ export class ConversationDelegation {
           "Queued delegation caller configuration changed. Submit a new request.",
         );
       const catalog = await this.deps.models(caller.projectId);
-      const { subagents, advisor, limitedSubagents, limitedAdvisor } = await this.selected(
+      const { subagents, savedAs, advisor, limitedSubagents, limitedAdvisor } = await this.selected(
         own.session,
         catalog,
+        caller.projectId,
       );
+      const wanted =
+        kind === "subagent" && typeof args.model === "string"
+          ? (savedAs.get(args.model) ?? args.model)
+          : args.model;
       const candidates = kind === "advisor" ? (advisor ? [advisor] : []) : subagents;
       // The Host refuses a spent account instead of switching: the agent must not substitute one.
       const limited =
@@ -702,9 +769,9 @@ export class ConversationDelegation {
         : undefined;
       if (queuedLimit) await this.closeQueued(existing!, usageLimitMessage(queuedLimit));
       const requestedLimit =
-        args.model === undefined
+        wanted === undefined
           ? undefined
-          : limited.find((entry) => delegateRefKey(entry.ref) === args.model);
+          : limited.find((entry) => delegateRefKey(entry.ref) === wanted);
       if (requestedLimit) throw new Error(usageLimitMessage(requestedLimit));
       if (!candidates.length) {
         if (limited.length) throw new Error(usageLimitMessage(limited[0]!));
@@ -725,14 +792,14 @@ export class ConversationDelegation {
           throw new Error(
             `Field model is required when more than one subagent model is selected. ${choices}`,
           );
-        const match = candidates.find((candidate) => delegateRefKey(candidate) === args.model);
+        const match = candidates.find((candidate) => delegateRefKey(candidate) === wanted);
         if (!match)
           throw new Error(`Field model is not one of the selected subagent models. ${choices}`);
         ref = match;
       }
       const model = this.resolve(ref, catalog);
       if (!model) throw new Error("The selected model is unavailable. Choose another model.");
-      await this.verifyAccount(ref);
+      await this.verifyAccount(ref, own.session, caller.projectId);
       if (args.files !== undefined && typeof args.files !== "boolean")
         throw new Error("Field files must be a boolean.");
       const chatOnly = args.files === false;
@@ -898,13 +965,17 @@ export class ConversationDelegation {
     });
   }
 
-  /** A missing or signed-out account is refused; the run never moves to another account. */
-  private async verifyAccount(ref: DelegateModelRef) {
+  /** `ref` already names its current account: one that is still missing or signed out is refused. */
+  private async verifyAccount(ref: DelegateModelRef, session: Session, projectId: string) {
     const account = ref.providerAccountId;
-    if (!account && isProfileProvider(ref.harness)) {
-      const implicit = await this.deps.implicitAccounts?.();
+    if (!account && isProfileProvider(ref.harness) && this.deps.currentAccount) {
+      const current = await this.deps.currentAccount({
+        provider: ref.harness,
+        projectId,
+        chat: { harness: session.harness, providerAccountId: session.providerAccountId },
+      });
       // Without a name the run uses the original sign-in, so that must be the owner's account.
-      if (implicit && implicit[ref.harness] !== "default")
+      if (current !== "default")
         throw new Error(
           `It is not clear which ${ref.harness} account ${ref.model} should use. Ask the owner to choose its account in the conversation's helper settings.`,
         );
@@ -1038,9 +1109,13 @@ export class ConversationDelegation {
         throw new Error(
           "Unattended Work parents must wait for child results; background completion is for interactive conversations.",
         );
-      await this.verifyAccount(record.model);
+      const catalog = await this.deps.models(caller.projectId);
+      // The recorded model or account can be gone since the run; the child then continues on the
+      // current one, with a handoff when its account changed.
+      const target = await this.currentRef(record.model, own.session, catalog, caller.projectId);
+      await this.verifyAccount(target, own.session, caller.projectId);
       if (!brief) {
-        const [spent] = await limitedDelegates(this.deps.quota, [record.model]);
+        const [spent] = await limitedDelegates(this.deps.quota, [target]);
         if (spent) throw new Error(usageLimitMessage(spent));
       }
       const running = await this.runningCounts(caller.sessionId);
@@ -1066,8 +1141,7 @@ export class ConversationDelegation {
           throw new Error(
             "Chat-only child no longer uses its scratch folder; cannot resume safely.",
           );
-        const catalog = await this.deps.models(caller.projectId);
-        const model = this.resolve(record.model, catalog);
+        const model = this.resolve(target, catalog);
         const previousSettings = record.modelSettings ?? child.session.modelSettings;
         const ceiling = own.session.modelSettings[CROSS_SUBAGENT_MAX_EFFORT_KEY];
         if (record.kind === "subagent" && (ceiling || requestedEffort !== undefined) && !model)
@@ -1097,9 +1171,9 @@ export class ConversationDelegation {
             commandId: `agents_${createHash("sha256").update(requestKey).digest("hex")}:configure`,
             sessionId: record.childSessionId,
             expectedRevision: revision,
-            harness: record.model.harness,
-            model: record.model.model,
-            providerAccountId: record.model.providerAccountId ?? null,
+            harness: target.harness,
+            model: target.model,
+            providerAccountId: target.providerAccountId ?? null,
             modelSettings: { ...restoredSettings, [DELEGATION_PARENT_KEY]: parentLink },
             runtimeMode: child.session.runtimeMode,
           });

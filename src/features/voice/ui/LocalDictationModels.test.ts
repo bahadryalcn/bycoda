@@ -286,10 +286,16 @@ describe("model action recovery", () => {
     ).toHaveLength(12);
     expect(host.textContent).not.toContain("Show more");
   });
-  it("selects an installed model in one click directly from its row", async () => {
+  it("selects installed models only through the picker while rows keep management actions", async () => {
     const change = vi.fn();
     await render(change, "");
-    await click("Select", row("small"));
+    expect(row("small").querySelectorAll("button")).toHaveLength(1);
+    expect(row("small").querySelector('[aria-haspopup="menu"]')).toBeTruthy();
+    await click("Automatic", host);
+    const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (item) => item.textContent?.trim() === "Whisper small",
+    )!;
+    await act(async () => option.click());
     expect(change).toHaveBeenCalledWith({ dictationLocalModelPath: "owned/small" });
   });
 });

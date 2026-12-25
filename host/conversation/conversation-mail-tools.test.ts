@@ -36,10 +36,13 @@ const externalGrant: McpGrant = {
 };
 
 describe("conversation mail tools", () => {
-  it("registers only read-only mail.search and mail.read for coding sessions", () => {
-    expect(Object.keys(MAIL_CONVERSATION_TOOLS)).toEqual(["mail.search", "mail.read"]);
-    expect(isMailConversationTool("mail.search")).toBe(true);
-    expect(isMailConversationTool("mail.read")).toBe(true);
+  it("registers only read-only sessionMail.search and sessionMail.read for coding sessions", () => {
+    expect(Object.keys(MAIL_CONVERSATION_TOOLS)).toEqual([
+      "sessionMail.search",
+      "sessionMail.read",
+    ]);
+    expect(isMailConversationTool("sessionMail.search")).toBe(true);
+    expect(isMailConversationTool("sessionMail.read")).toBe(true);
     for (const forbidden of [
       "mail.send",
       "mail.reply",
@@ -54,7 +57,7 @@ describe("conversation mail tools", () => {
     const externalCatalog = externalMcpCatalog("conversation", externalGrant);
     const voiceCatalog = voiceToolCatalog();
 
-    for (const action of ["mail.search", "mail.read"] as const) {
+    for (const action of ["sessionMail.search", "sessionMail.read"] as const) {
       const entry = sessionCatalog.find((tool) => tool.action === action);
       expect(entry, action).toBeDefined();
       expect(conversationAuthorizationScope(action)).toBe("read");
@@ -86,7 +89,7 @@ describe("conversation mail tools", () => {
 
   it("keeps mail tools out of passive auto-read approval while remaining searchable in Hub", () => {
     const codingCatalog = managedMcpCatalog(undefined, true);
-    for (const action of ["mail.search", "mail.read"] as const) {
+    for (const action of ["sessionMail.search", "sessionMail.read"] as const) {
       const managed = codingCatalog.find((tool) => tool.id === `conversation:${action}`);
       expect(managed, action).toBeDefined();
       expect(managed?.supported).toBe(true);
@@ -97,12 +100,15 @@ describe("conversation mail tools", () => {
     }
 
     // Searchable by family and email/mail keywords.
-    const byFamily = searchHubTools(codingCatalog, { family: "mail" });
-    expect(byFamily.tools.map((tool) => tool.action)).toEqual(["mail.search", "mail.read"]);
+    const byFamily = searchHubTools(codingCatalog, { family: "sessionMail" });
+    expect(byFamily.tools.map((tool) => tool.action)).toEqual([
+      "sessionMail.search",
+      "sessionMail.read",
+    ]);
     const byKeyword = searchManagedTools(codingCatalog, { query: "search email", limit: 5 });
-    expect(byKeyword.tools.map((tool) => tool.id)).toContain("conversation:mail.search");
+    expect(byKeyword.tools.map((tool) => tool.id)).toContain("conversation:sessionMail.search");
     const byRead = searchManagedTools(codingCatalog, { query: "read email thread", limit: 5 });
-    expect(byRead.tools.map((tool) => tool.id)).toContain("conversation:mail.read");
+    expect(byRead.tools.map((tool) => tool.id)).toContain("conversation:sessionMail.read");
 
     // External managed catalog excludes mail tools.
     const externalManaged = managedMcpCatalog(externalGrant, false);
@@ -111,21 +117,23 @@ describe("conversation mail tools", () => {
 
   it("validates exact session inputs and rejects non-session validation or invalid refs", () => {
     // Non-session validator refuses mail tools outright.
-    expect(() => validateConversationTool("mail.search", {})).toThrow(
+    expect(() => validateConversationTool("sessionMail.search", {})).toThrow(
       "Unsupported conversation tool.",
     );
-    expect(() => validateConversationTool("mail.read", { ref: "abc123" })).toThrow(
+    expect(() => validateConversationTool("sessionMail.read", { ref: "abc123" })).toThrow(
       "Unsupported conversation tool.",
     );
 
-    // mail.search accepts omitted or bounded query and rejects extra/protected fields.
-    expect(() => validateSessionConversationTool("mail.search", {})).not.toThrow();
-    expect(() => validateSessionConversationTool("mail.search", { query: "" })).not.toThrow();
+    // sessionMail.search accepts omitted or bounded query and rejects extra/protected fields.
+    expect(() => validateSessionConversationTool("sessionMail.search", {})).not.toThrow();
     expect(() =>
-      validateSessionConversationTool("mail.search", { query: "invoice from ada" }),
+      validateSessionConversationTool("sessionMail.search", { query: "" }),
     ).not.toThrow();
     expect(() =>
-      validateSessionConversationTool("mail.search", { query: "a".repeat(512) }),
+      validateSessionConversationTool("sessionMail.search", { query: "invoice from ada" }),
+    ).not.toThrow();
+    expect(() =>
+      validateSessionConversationTool("sessionMail.search", { query: "a".repeat(512) }),
     ).not.toThrow();
     for (const bad of [
       { query: "a".repeat(513) },
@@ -135,11 +143,11 @@ describe("conversation mail tools", () => {
       { projectId: "other" },
     ])
       expect(
-        () => validateSessionConversationTool("mail.search", bad),
+        () => validateSessionConversationTool("sessionMail.search", bad),
         JSON.stringify(bad),
       ).toThrow();
 
-    // mail.read accepts @mail:<ref> token or raw base64url ref (1..2048).
+    // sessionMail.read accepts @mail:<ref> token or raw base64url ref (1..2048).
     const canonicalRef = "01234567-abcd-4321-abcd-012345678901_42_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     for (const good of [
       { ref: canonicalRef },
@@ -149,7 +157,10 @@ describe("conversation mail tools", () => {
       { ref: "a".repeat(2048) },
       { ref: `@mail:${"a".repeat(2048)}` },
     ])
-      expect(() => validateSessionConversationTool("mail.read", good), good.ref).not.toThrow();
+      expect(
+        () => validateSessionConversationTool("sessionMail.read", good),
+        good.ref,
+      ).not.toThrow();
 
     for (const bad of [
       {},
@@ -167,21 +178,26 @@ describe("conversation mail tools", () => {
       { ref: "abc", sessionId: "other" },
     ])
       expect(
-        () => validateSessionConversationTool("mail.read", bad),
+        () => validateSessionConversationTool("sessionMail.read", bad),
         JSON.stringify(bad),
       ).toThrow();
 
     // Writes and internal relay actions are unsupported.
-    for (const action of ["mail.send", "mail.reply", "mail.delete", "mailMentions.read"])
+    for (const action of ["mail.delete", "mailMentions.read"])
       expect(() => validateSessionConversationTool(action, {})).toThrow(
         "Unsupported conversation tool.",
+      );
+    // The assistant's own mail tools keep their approvals and never run from a coding session.
+    for (const action of ["mail.search", "mail.read", "mail.send", "mail.reply"])
+      expect(() => validateSessionConversationTool(action, {})).toThrow(
+        "This operation requires its original Room source.",
       );
   });
 
   it("supports native permission queries and owner-wait timeouts for mail actions only in sessions", async () => {
     const authParams =
       NATIVE_SERVICES_RPC_SCHEMAS["native.services.conversation.desktop.authorize"].params;
-    for (const action of ["mail.search", "mail.read"] as const) {
+    for (const action of ["sessionMail.search", "sessionMail.read"] as const) {
       expect(SESSION_FULL_ACCESS_ACTIONS.has(action)).toBe(true);
       expect(authParams.safeParse({ id: "req", action }).success, action).toBe(true);
       expect(
@@ -195,7 +211,7 @@ describe("conversation mail tools", () => {
     const relay = new ConversationDesktopRelay("host");
     await relay.take("native");
     expect(() =>
-      relay.call("mail.search", {}, "/project", {
+      relay.call("sessionMail.search", {}, "/project", {
         kind: "assistant-thread",
         threadId: "room-1",
         projectId: "project-1",
@@ -204,7 +220,7 @@ describe("conversation mail tools", () => {
     ).toThrow("requires a coding session");
     expect(() =>
       relay.callAssistantThread(
-        "mail.read",
+        "sessionMail.read",
         { ref: "abc" },
         { threadId: "room-1", environmentId: "host" },
         () => true,

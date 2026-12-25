@@ -31,6 +31,7 @@ export { pullRequestKeys } from "../model/pullRequestQueries";
 export { draftIsOutdated, reapplyDraft } from "../model/reviewDraft";
 export type { DraftDiffFile } from "../model/reviewDraft";
 export { viewedRange } from "../model/viewedFiles";
+export { PrChecksActions } from "../ui/PrChecksActions";
 export { PrChecksPill } from "../ui/PrChecksPill";
 export { PrCodeTab } from "../ui/PrCodeTab";
 export { PrGuideTab } from "../ui/PrGuideTab";

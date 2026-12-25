@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { createElement } from "react";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { DeviceNotices } from "./DeviceNotices";
@@ -48,8 +49,31 @@ it("keeps the setup banner ahead of an informational notice when there is no err
   expect(host.querySelector('[data-tone="danger"]')).toBeNull();
 });
 
-it("renders only the toolbar reason when nothing else is pending", () => {
-  const host = render({ reason: "Control is unavailable on this device" });
-  expect(host.textContent).toContain("Control is unavailable on this device");
-  expect(host.querySelector('[data-tone="danger"]')).toBeNull();
+it("takes a confirmation off the screen on its own but keeps an error until it is dismissed", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  const root = createRoot(document.createElement("div"));
+  const onDismiss = vi.fn();
+  const show = (error: boolean) =>
+    act(async () =>
+      root.render(
+        createElement(DeviceNotices, {
+          actionCompleted: false,
+          refreshFrame,
+          notice: { error, display: "Screenshot saved.", onDismiss },
+        }),
+      ),
+    );
+  try {
+    await show(true);
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(onDismiss).not.toHaveBeenCalled();
+    await show(false);
+    await act(async () => vi.advanceTimersByTimeAsync(5000));
+    expect(onDismiss).toHaveBeenCalledOnce();
+  } finally {
+    act(() => root.unmount());
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
 });

@@ -274,9 +274,7 @@ export function LocalInstallWizard({
                 {t("The local install did not complete.")}
               </InlineMessage>
             ) : null}
-            {installError !== null ? (
-              <ErrorNotice error={installError} onRetry={install} retrying={installing} />
-            ) : null}
+            {installError !== null ? <ErrorNotice error={installError} /> : null}
           </div>
         ) : null}
       </div>

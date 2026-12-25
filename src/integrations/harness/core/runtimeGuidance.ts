@@ -3,7 +3,7 @@ import { runtimeLogsBridge } from "./runtimeLogsBridge";
 import { conversationToolsBridge } from "./conversationToolsBridge";
 import type { HarnessId } from "../../../features/sessions/model/session";
 import { mcpCliCommand } from "./mcpTransport";
-import { bycodaToolGuidance } from "../../../shared/model/bycoda-tool-guidance";
+import { bycodaToolGuidance, BYWIRE } from "../../../shared/model/bycoda-tool-guidance";
 import { delegationGuidance } from "./delegationGuidance";
 import type { HarnessEvent } from "./types";
 import { COMPACTION_STATUS_KEY } from "../../../shared/model/compactionStatus";
@@ -115,8 +115,10 @@ function claudeDeferredHint(
         ? "bycoda-runtime-logs"
         : "";
   if (!server) return "";
-  if (role !== "owner") return `ToolSearch: mcp__${server}__conversation_tools_search, _call.`;
-  return `ToolSearch: mcp__${server}__conversation_tools_search, mcp__${server}__conversation_tools_call.`;
+  const bywire = groups.conversation ? BYWIRE : "";
+  if (role !== "owner")
+    return `ToolSearch: mcp__${server}__conversation_tools_search, _call${bywire && `, ${bywire}`}.`;
+  return `ToolSearch: mcp__${server}__conversation_tools_search, mcp__${server}__conversation_tools_call${bywire && `, mcp__${server}__${bywire}`}.`;
 }
 
 /** One capability-discovery contract for desktop and headless turns. */

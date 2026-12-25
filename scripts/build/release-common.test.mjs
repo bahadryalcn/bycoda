@@ -65,6 +65,7 @@ async function fixture(t) {
     "snapshot-worker",
     "antigravity-usage-worker",
     "audience-sheet-worker",
+    "personal-worker",
     "plan-worker",
     "workspace-cleanup-worker",
   ])

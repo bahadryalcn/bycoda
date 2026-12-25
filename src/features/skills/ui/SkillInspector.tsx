@@ -32,6 +32,7 @@ export function SkillInspector({
   closePreview,
   policyTarget,
   policyKnown,
+  policyInMachines,
   off,
   policySaving,
   onToggle,
@@ -69,6 +70,7 @@ export function SkillInspector({
   closePreview: RefObject<HTMLButtonElement | null>;
   policyTarget: string | null;
   policyKnown: boolean;
+  policyInMachines: boolean;
   off: boolean | null;
   policySaving: boolean;
   onToggle: (enabled: boolean) => void;
@@ -106,6 +108,8 @@ export function SkillInspector({
   renderSource?: (text: string) => ReactNode;
 }) {
   const shownOn = previewMachine?.environmentId ?? "local";
+  const savingHere =
+    !policyInMachines && policyTarget === JSON.stringify([shownOn, previewSkill.path]);
   const editorView = useRef<EditorView | null>(null);
   return (
     <div className={styles.detail} id={previewId}>
@@ -124,17 +128,12 @@ export function SkillInspector({
         onClose={onClose}
         header={
           <header className={styles.detailHeader}>
-            <div
-              className={styles.headingRow}
-              aria-busy={policyTarget === JSON.stringify([shownOn, previewSkill.path])}
-            >
+            <div className={styles.headingRow} aria-busy={savingHere}>
               <Heading size="page" level={2}>
                 {previewSkill.name}
               </Heading>
-              {policyTarget === JSON.stringify([shownOn, previewSkill.path]) ? (
-                <Spinner size="xs" delay label={t("Saving…")} />
-              ) : null}
-              {policyKnown ? (
+              {savingHere ? <Spinner size="xs" delay label={t("Saving…")} /> : null}
+              {policyKnown && !policyInMachines ? (
                 <Toggle
                   label={t("Enable {p0} in {p1}", {
                     p0: previewSkill.name,
@@ -185,7 +184,9 @@ export function SkillInspector({
                   resetKeys={[previewSkill.path]}
                 />
               </div>
-              {off === null ? <Badge size="sm">{t("Policy unknown")}</Badge> : null}
+              {off === null && !policyInMachines ? (
+                <Badge size="sm">{t("Policy unknown")}</Badge>
+              ) : null}
 
               {previewSkill.modelInvocable === false || previewSkill.userInvocable === false ? (
                 <Badge size="sm">

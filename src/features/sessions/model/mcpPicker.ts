@@ -1,3 +1,4 @@
+import { BYWIRE_LABEL } from "../../../shared/model/bycoda-tool-guidance";
 import { consumeDelegationCommand } from "./delegationCommands";
 import type { HarnessId } from "./session";
 import { consumeWorkCommand } from "./workCommands";
@@ -124,7 +125,7 @@ export function mcpPickerServers(
   const priority = { available: 0, authentication: 1, unavailable: 2 };
   return connections
     .filter((server) =>
-      `${server.name} ${server.provider === "hub" ? `${server.label} bycoda Hub` : MCP_PROVIDER_LABELS[server.provider]} ${server.scope}`
+      `${server.name} ${server.provider === "hub" ? `${server.label} ${BYWIRE_LABEL}` : MCP_PROVIDER_LABELS[server.provider]} ${server.scope}`
         .toLowerCase()
         .includes(search),
     )
@@ -151,7 +152,7 @@ export function mcpPickerServers(
             : failed
               ? "Connection unavailable"
               : server.provider === "hub"
-                ? "bycoda Hub"
+                ? BYWIRE_LABEL
                 : "Configured for this provider",
       };
     })

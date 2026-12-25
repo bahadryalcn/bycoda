@@ -67,6 +67,7 @@ import { CLAUDE_WORKSPACE_GLOB } from "../src/shared/model/sessionApprovalGrant"
 import { SessionApprovalGrants, sessionApprovalOwner } from "./approvals/session-approval-grants";
 import { parseProviderAccountId } from "../src/features/providers/model/providerAccountId";
 import { assertHostProviderAccount } from "./providers/provider-accounts";
+import type { CurrentChatTarget } from "./providers/current-target";
 import { mkdir, readFile, realpath, stat } from "node:fs/promises";
 import { sanitizeThreadTitle } from "@bycoda/core/session-title";
 import { basename, isAbsolute, dirname, join, relative } from "node:path";
@@ -1299,6 +1300,72 @@ export class HostEngine {
   readonly recoveredInterrupted: string[] = [];
   /** A rewind, clear or branch switch ended: conversations waiting on it may go on. */
   onUnblocked?: () => void;
+  /** Where a conversation continues when its saved model was turned off or its account removed. */
+  currentTarget?: (
+    value: Pick<HostSession, "projectId" | "session">,
+  ) => Promise<CurrentChatTarget | undefined>;
+  /** A failed lookup keeps the saved target; the provider then reports what is wrong with it. */
+  private async readCurrentTarget(value: Pick<HostSession, "projectId" | "session">) {
+    return await this.currentTarget?.(value).catch((error: unknown) => {
+      console.warn("Current model lookup failed:", error);
+      return undefined;
+    });
+  }
+  /**
+   * Moves an idle conversation to its current model and account before a turn starts, and says
+   * so in the transcript. The Host decides this, so a client's grant to send is enough.
+   */
+  private async followCurrentTarget(sessionId: string, commandId: string): Promise<void> {
+    // A nested send belongs to a creation, which already asked.
+    if (!this.currentTarget || this.store.transactionActive) return;
+    const seen = await this.store.session(sessionId).catch(() => undefined);
+    if (!seen || seen.status === "running" || seen.archived) return;
+    const target = await this.readCurrentTarget(seen);
+    if (!target) return;
+    await this.commandAdmissions.run(undefined, () =>
+      this.store.transaction(async () => {
+        const { session, status } = await this.store.session(sessionId);
+        if (
+          status === "running" ||
+          session.model !== seen.session.model ||
+          session.providerAccountId !== seen.session.providerAccountId
+        )
+          return;
+        await this.command({
+          type: "configure",
+          commandId: `${commandId}:current-target`,
+          sessionId,
+          harness: session.harness,
+          model: target.model,
+          modelSettings: target.modelSettings,
+          runtimeMode: session.runtimeMode,
+          ...(target.providerAccountId ? { providerAccountId: target.providerAccountId } : {}),
+        });
+        const moved = await this.store.session(sessionId);
+        await this.store.save(
+          {
+            ...moved,
+            revision: moved.revision + 1,
+            updatedAt: Date.now(),
+            session: {
+              ...moved.session,
+              blocks: [
+                ...moved.session.blocks,
+                {
+                  id: randomUUID(),
+                  role: "system",
+                  notice: "info",
+                  text: target.note,
+                  streaming: false,
+                },
+              ],
+            },
+          },
+          { type: "session.currentTarget" },
+        );
+      }, "critical"),
+    );
+  }
   /** Why a turn cannot start in this conversation right now, apart from one running in it. */
   async busyReason(sessionId: string): Promise<string | undefined> {
     await this.ready;
@@ -1990,6 +2057,13 @@ export class HostEngine {
   /** Whether this engine still owns a live turn for the session (a stored "running" may be stale). */
   hasActiveRun(sessionId: string): boolean {
     return this.running.has(sessionId) || this.dispatching.has(sessionId);
+  }
+
+  /** The turns a stop would cut short now. */
+  runningTurns(): { sessionId: string; runId: string }[] {
+    return [...this.running].flatMap(([sessionId, { runId, cancelled }]) =>
+      runId && !cancelled ? [{ sessionId, runId }] : [],
+    );
   }
 
   supportsItemStop(harness: RemoteProvider): boolean {
@@ -3066,10 +3140,32 @@ export class HostEngine {
           const previous = await this.store.receipt(create.commandId, signature);
           if (previous) return previous;
           const prepared = await this.preparedCreation(early, create);
+          const target = this.store.transactionActive
+            ? undefined
+            : await this.readCurrentTarget({
+                projectId: create.projectId,
+                session: {
+                  harness: create.harness,
+                  model: create.model,
+                  modelSettings: create.modelSettings ?? {},
+                  ...(create.providerAccountId
+                    ? { providerAccountId: create.providerAccountId }
+                    : {}),
+                } as Session,
+              });
           return await this.store.transaction(async () => {
             const created = await this.command(
               {
                 ...create,
+                ...(target
+                  ? {
+                      model: target.model,
+                      modelSettings: target.modelSettings,
+                      ...(target.providerAccountId
+                        ? { providerAccountId: target.providerAccountId }
+                        : {}),
+                    }
+                  : {}),
                 ...(prepared ? { workspaceId: prepared.workspaceId, worktreeCwd: undefined } : {}),
                 commandId: `${create.commandId}:create`,
               },
@@ -3110,6 +3206,8 @@ export class HostEngine {
         const signature = createHash("sha256").update(JSON.stringify(command)).digest("hex");
         const previous = await this.store.receipt(command.commandId, signature);
         if (previous) return previous;
+        if (command.type === "send" || command.type === "compact")
+          await this.followCurrentTarget(command.sessionId, command.commandId);
         const resumeAtReset =
           command.type === "send" || command.type === "compact"
             ? (command.resumeAtReset ??
@@ -3321,7 +3419,11 @@ export class HostEngine {
                     ? inheritedAccount
                     : command.providerAccountId === null
                       ? undefined
-                      : await assertHostProviderAccount(harness, command.providerAccountId);
+                      : // Keeping a removed account is no choice of it; the next turn replaces it.
+                        !changedHarness &&
+                          command.providerAccountId === value.session.providerAccountId
+                        ? command.providerAccountId
+                        : await assertHostProviderAccount(harness, command.providerAccountId);
                 const changedAccount =
                   command.providerAccountId !== undefined &&
                   (selectedAccount ?? "default") !== (inheritedAccount ?? "default");

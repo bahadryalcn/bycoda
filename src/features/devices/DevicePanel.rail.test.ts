@@ -162,25 +162,19 @@ it("saves the current frame as a PNG through the native save dialog", async () =
   expect(container.textContent).toContain("Screenshot saved.");
 });
 
-it("persists the device frame and fill toggles and leaves fill mode on Escape", async () => {
+it("persists the device frame and leaves the pane to the screen, without a header row", async () => {
   await render(makeApi());
   expect(container.querySelector("[data-device-frame]")).toBeNull();
   await click("Device frame");
   expect(container.querySelector("[data-device-frame]")).not.toBeNull();
   expect(localStorage.getItem("bycoda.toolPreferences.deviceFrame.v1")).toBe("true");
 
-  expect(container.querySelector(".device-panel-bar")).not.toBeNull();
-  await click("Fill panel");
-  expect(button("Fill panel")!.getAttribute("aria-pressed")).toBe("true");
   expect(container.querySelector(".device-panel-bar")).toBeNull();
-  expect(localStorage.getItem("bycoda.toolPreferences.deviceFillPanel.v1")).toBe("true");
-  await act(async () =>
-    button("Fill panel")!.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-    ),
-  );
-  expect(container.querySelector(".device-panel-bar")).not.toBeNull();
-  expect(localStorage.getItem("bycoda.toolPreferences.deviceFillPanel.v1")).toBe("false");
+  expect(
+    container.querySelector('.device-panel-rail [aria-label="Selected device: Pixel 8"]'),
+  ).not.toBeNull();
+  // Nothing to report: the message layer holds no words over the screen.
+  expect(container.querySelector(".device-panel-overlay")!.childElementCount).toBe(0);
 });
 
 it("groups coordinate input and action output under Advanced without a second inspect entry", async () => {

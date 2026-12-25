@@ -366,7 +366,10 @@ export function ProvidersPage({
   ).map((harness) => HARNESS_TITLE[harness]);
   const uncheckedNotice =
     uncheckedNames.length > 0 ? (
-      <SettingsFeedback state="warning" action={{ label: t("Retry"), onClick: runCheck }}>
+      <SettingsFeedback
+        state="warning"
+        action={tab === "providers" ? undefined : { label: t("Retry"), onClick: runCheck }}
+      >
         {t("Could not check: {p0}", { p0: uncheckedNames.join(", ") })}
       </SettingsFeedback>
     ) : null;

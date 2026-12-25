@@ -60,7 +60,8 @@ const retirements = createProviderRetirementLedger("claude.text", killChild);
 
 const TEXT_CHILD_ID = "bycoda-claude-text";
 const REQUEST_TIMEOUT_MS = 45_000;
-const TEXT_MODEL = "claude-haiku-4-5";
+/** The CLI's alias for its newest Haiku, so a retired version is never asked for. */
+const TEXT_MODEL = "haiku";
 
 type TextSettings = {
   advisor?: string;

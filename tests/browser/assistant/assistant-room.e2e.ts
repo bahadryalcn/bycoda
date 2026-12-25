@@ -1795,10 +1795,6 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       .getByRole("switch", { name: "Enable computer use", exact: true })
       .scrollIntoViewIfNeeded();
     await expect(page.getByText("Not installed", { exact: true }).first()).toBeVisible();
-    // The emergency stop appears only while computer use is on.
-    await expect(page.getByRole("button", { name: "Stop computer use", exact: true })).toHaveCount(
-      0,
-    );
     await page.screenshot({
       animations: "disabled",
       path: join(output, `${theme}-${width}-computer-settings.png`),

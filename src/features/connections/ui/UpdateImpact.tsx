@@ -1,12 +1,13 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { formatNumber, useT } from "../../../shared/i18n";
-import { DataTable, DataTableRow } from "../../../shared/ui/SortableDataTable";
 import { Text } from "../../../shared/ui/Text";
 import { Alert } from "../../../shared/ui/Alert";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { getSessions, subscribeSessionCommits } from "../../sessions/public/sessionsStore";
+import { loadAutoContinueInterrupted } from "../../settings/public/settings";
 import { remoteBackoffDelay } from "../model/remotePollingPolicy";
+import { MachineUpdateList, type MachineUpdateItem } from "./MachineUpdateList";
 import {
   readUpdateImpact,
   type UpdateMachineImpact,
@@ -132,21 +133,50 @@ export function UpdateImpactDetails({
   const desktopRunning = local?.desktopSessionIds
     ? new Set([...desktopSessions, ...local.desktopSessionIds]).size
     : Math.max(desktopSessions.length, local?.desktopRunning ?? 0);
-  const interrupted = app ? desktopRunning : (affected?.running ?? 0);
+  const localRunning =
+    Math.max(0, (local?.running ?? 0) - (local?.desktopRunning ?? 0)) + desktopRunning;
+  // Another computer that updates along is named even while it is idle or unreachable.
+  const others = app
+    ? (rows ?? [])
+        .filter((row) => !row.local && (row.affected || (row.running ?? 0) > 0))
+        .sort((a, b) => a.name.localeCompare(b.name))
+    : [];
+  // An app update also restarts the Hosts it updates: this computer's and the affected ones.
+  const interrupted = app
+    ? others.reduce((total, row) => total + (row.affected ? (row.running ?? 0) : 0), localRunning)
+    : (affected?.running ?? 0);
   const unknown = !app && (failed || affected?.running === null);
-  const visible = (rows ?? []).filter((row) => (!app || !row.local) && (row.running ?? 0) > 0);
-  const localRunning = Math.max(0, (local?.running ?? 0) - (local?.desktopRunning ?? 0));
-  if (app && localRunning + desktopRunning > 0)
-    visible.unshift({
-      id: local?.id ?? "this-computer",
-      name: "",
-      local: true,
-      affected: true,
-      running: localRunning + desktopRunning,
-      desktopRunning,
-    });
   const checking = !app && !affected && !failed;
-  if (!visible.length && !interrupted && !unknown && !checking && !stale) return null;
+  if (!others.length && !interrupted && !unknown && !checking && !stale) return null;
+  const activity = (running: number) =>
+    running > 0 ? t("{p0} running", { p0: formatNumber(running) }) : t("Idle");
+  const items: MachineUpdateItem[] = app
+    ? [
+        {
+          id: local?.id ?? "this-computer",
+          name: "",
+          local: true,
+          status:
+            local && local.running === null && !localRunning
+              ? t("Unknown")
+              : activity(localRunning),
+        },
+        ...others.map((row) => ({
+          id: row.id,
+          name: row.name,
+          local: false,
+          status: !row.affected
+            ? t("No update on this machine")
+            : row.running === null
+              ? t("Updates when it is back")
+              : activity(row.running),
+        })),
+      ]
+    : [];
+  const continues = loadAutoContinueInterrupted();
+  const continuing = t(
+    "Sessions pause during the update and continue on their own afterwards. Running shells end.",
+  );
   return (
     <div className="flex flex-col gap-3">
       {stale ? (
@@ -154,39 +184,14 @@ export function UpdateImpactDetails({
           {t("Could not refresh machine activity. Showing the last known activity.")}
         </InlineError>
       ) : null}
-      {visible.length > 1 || (visible.length === 1 && !(interrupted > 0 && visible[0].affected)) ? (
-        <DataTable
-          caption={t("Update impact by machine")}
-          headers={[
-            { label: t("Machine") },
-            { label: t("Update") },
-            { label: t("Running sessions") },
-          ]}
-        >
-          {visible.map((row) => (
-            <DataTableRow
-              key={row.id}
-              cells={[
-                <Text key="name" wrap="anywhere">
-                  {row.local ? t("This computer") : row.name}
-                </Text>,
-                <Text key="effect" size="secondary" wrap="anywhere">
-                  {row.affected
-                    ? app
-                      ? t("This app restarts")
-                      : t("Host restarts")
-                    : t("No update on this machine")}
-                </Text>,
-                <Text key="running" tone={row.affected ? "warning" : "secondary"}>
-                  {formatNumber(row.running ?? 0)}
-                </Text>,
-              ]}
-            />
-          ))}
-        </DataTable>
-      ) : null}
+      {items.length ? <MachineUpdateList items={items} /> : null}
       {checking ? <LoadingText delay={false}>{t("Checking machine activity…")}</LoadingText> : null}
-      {interrupted > 0 || unknown ? (
+      {/* Work that continues by itself needs no warning; the list already counts it. */}
+      {app && interrupted > 0 && continues ? (
+        <Text as="p" size="secondary" tone="secondary">
+          {continuing}
+        </Text>
+      ) : interrupted > 0 || unknown ? (
         <Alert
           tone="warning"
           title={
@@ -197,7 +202,9 @@ export function UpdateImpactDetails({
         >
           {unknown
             ? t("Unverified activity may also be interrupted.")
-            : t("Session history is kept. Interrupted work may require resuming.")}
+            : continues
+              ? continuing
+              : t("Session history is kept. Interrupted work may require resuming.")}
         </Alert>
       ) : null}
     </div>

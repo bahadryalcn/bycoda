@@ -108,8 +108,11 @@ export function ProviderDefaultsForm({
   providerControl,
   helpers,
   choiceAbove = false,
+  helperNote,
 }: {
   section?: "chat" | "delegation";
+  /** Leads the helper rows: what stops them from reaching some projects. */
+  helperNote?: ReactNode;
   /** Account, model and effort are edited in the default choice above, so they have no rows. */
   choiceAbove?: boolean;
   providerControl?: ReactNode;
@@ -432,6 +435,7 @@ export function ProviderDefaultsForm({
       ) : null}
       {section === "delegation" ? (
         <>
+          {helperNote}
           <ProviderDefaultExtras extras={delegationRows(extras)} {...helperRows} />
         </>
       ) : (
@@ -463,6 +467,7 @@ export function ProviderDefaultsForm({
       {main}
       {delegation.length ? (
         <Group id="models-delegation" layout="full" title={t("Helpers and delegation")}>
+          {helperNote}
           <ProviderDefaultExtras extras={delegation} {...helperRows} />
         </Group>
       ) : null}

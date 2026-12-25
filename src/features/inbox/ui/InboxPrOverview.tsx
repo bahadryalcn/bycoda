@@ -134,7 +134,7 @@ export function InboxDescriptionSummary({
         expanded={expanded}
         chevron="start"
         onClick={() => setExpanded((current) => !current)}
-        className="self-start"
+        className="-ms-2 self-start"
       >
         {expanded ? t("Show less") : t("Show more")}
       </Button>

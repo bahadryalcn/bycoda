@@ -59,7 +59,10 @@ export function voiceToolCatalog() {
         idempotentHint: action !== "observations.resnapshot",
       },
     })),
-    ...conversationToolCatalog().map((tool) => ({ ...tool, family: "conversation" as const })),
+    ...conversationToolCatalog(false, true).map((tool) => ({
+      ...tool,
+      family: "conversation" as const,
+    })),
     ...socialToolCatalog().map((tool) => ({ ...tool, family: "social" as const })),
     ...RUNTIME_LOG_TOOLS.map((action) => ({
       family: "runtime-logs" as const,

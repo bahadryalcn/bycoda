@@ -5,7 +5,6 @@ import { EmptyState } from "../../../../shared/ui/EmptyState";
 import { surfaceAttributes } from "../../../../shared/ui/Surface";
 import { useEffect, useState } from "react";
 import { t } from "../../../../shared/i18n";
-import { useConfirm } from "../../../../shared/ui/ConfirmDialog";
 
 import { Text } from "../../../../shared/ui/Text";
 
@@ -41,7 +40,7 @@ function triggerText(trigger: SocialRule["trigger"]): string {
 
 /**
  * Reply rules of one account: turn each on or off, and ask AI to narrow them. Narrowing only
- * proposes; the owner edits and activates rules, and an automatic rule asks for confirmation first.
+ * proposes; the owner edits and activates rules, and turning a rule on is the permission to send.
  */
 export function ReplyRules({ client, account, projects, disabled }: ReplyRulesProps) {
   const [rules, setRules] = useState<SocialRule[]>();
@@ -51,7 +50,6 @@ export function ReplyRules({ client, account, projects, disabled }: ReplyRulesPr
   const { failureTitle, details, is, write } = useAccountWrite(
     t("The rule could not be changed. Try again."),
   );
-  const confirmation = useConfirm();
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Reads this account's reply rules from the Host; `alive` drops a read that settles after the account changed.
   useEffect(() => {
@@ -85,20 +83,6 @@ export function ReplyRules({ client, account, projects, disabled }: ReplyRulesPr
       : undefined;
 
   const setEnabled = (rule: SocialRule, enabled: boolean) => {
-    if (enabled && rule.mode === "automatic") {
-      void confirmation
-        .confirm({
-          title: t("Turn on {p1}?", { p1: rule.name }),
-          message: t("This rule sends replies without asking you first."),
-          confirmLabel: t("Turn on rule"),
-          danger: false,
-        })
-        .then((ok) => {
-          if (ok) activate(rule);
-        })
-        .catch(() => undefined);
-      return;
-    }
     if (enabled) activate(rule);
     else
       void write(`rule:${rule.id}`, () => client.request("automations.pause", { id: rule.id }))
@@ -201,7 +185,6 @@ export function ReplyRules({ client, account, projects, disabled }: ReplyRulesPr
         </div>
       ) : null}
       {failureTitle ? <InlineError details={details}>{failureTitle}</InlineError> : null}
-      {confirmation.dialog}
     </section>
   );
 }

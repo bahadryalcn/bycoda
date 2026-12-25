@@ -1,3 +1,5 @@
+import { failureCode } from "./diagnosis/failures";
+
 /** Most failing tools kept; the oldest entry leaves first. */
 const MAX_ENTRIES = 200;
 
@@ -34,12 +36,20 @@ export function recordVoiceToolLog(
   failure: { code?: unknown; error?: unknown } | undefined,
   disconnected: boolean,
 ) {
-  if (!log.action || disconnected) return;
+  if (!log.action) return;
   recordVoiceToolOutcome(
     log.family ?? "conversation",
     log.action,
     log.projectId,
-    log.outcome === "error" ? String(failure?.code ?? failure?.error ?? "error") : undefined,
+    disconnected
+      ? "CONNECTION_LOST"
+      : log.outcome === "error"
+        ? failureCode(
+            typeof failure?.code === "string" ? failure.code : "",
+            typeof failure?.error === "string" ? failure.error.slice(0, 4096) : "",
+            log.action,
+          )
+        : undefined,
   );
 }
 

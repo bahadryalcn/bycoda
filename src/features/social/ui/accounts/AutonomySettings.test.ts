@@ -8,15 +8,9 @@ import type { SocialClient } from "../../model/socialClient";
 import { AUTONOMY_ACTIONS } from "./accountsModel";
 import { AutonomySettings } from "./AutonomySettings";
 
-const confirm = vi.hoisted(() => vi.fn(async (_request: unknown) => true));
-vi.mock("../../../../shared/ui/ConfirmDialog", () => ({
-  useConfirm: () => ({ confirm, dialog: null }),
-}));
-
 let element: HTMLDivElement, root: Root;
 
 beforeEach(() => {
-  confirm.mockReset().mockResolvedValue(true);
   element = document.createElement("div");
   document.body.append(element);
   root = createRoot(element);
@@ -143,18 +137,7 @@ it("says plainly when the policy cannot be read and shows no editable levels", a
   expect(button("Save autonomy")).toBeUndefined();
 });
 
-it("asks before an action becomes autonomous and leaves it at Suggest only when declined", async () => {
-  confirm.mockResolvedValue(false);
-  const { client, request } = fakeClient();
-  await render(client);
-  await chooseLevel("Replies", "Autonomous");
-  expect(confirm).toHaveBeenCalledTimes(1);
-  expect(levelTrigger("Replies")?.getAttribute("aria-label")).toBe("Replies: Suggest only");
-  expect(button("Save autonomy")?.disabled).toBe(true);
-  expect(request).not.toHaveBeenCalled();
-});
-
-it("saves an accepted autonomous level only with the explicit ENABLE_AUTONOMY confirmation", async () => {
+it("takes an autonomous level without asking and saves it with ENABLE_AUTONOMY", async () => {
   const saved: AutonomyPolicy = {
     ...stored,
     version: 2,
@@ -163,7 +146,6 @@ it("saves an accepted autonomous level only with the explicit ENABLE_AUTONOMY co
   const { client, request } = fakeClient({ request: vi.fn(async () => saved) });
   const onChanged = await render(client);
   await chooseLevel("Replies", "Autonomous");
-  expect(confirm).toHaveBeenCalledTimes(1);
   expect(levelTrigger("Replies")?.getAttribute("aria-label")).toBe("Replies: Autonomous");
   expect(request).not.toHaveBeenCalled();
   await act(async () => button("Save autonomy")?.click());
@@ -180,7 +162,7 @@ it("saves an accepted autonomous level only with the explicit ENABLE_AUTONOMY co
   expect(button("Save autonomy")?.disabled).toBe(true);
 });
 
-it("does not ask and sends no autonomy confirmation when no level is autonomous", async () => {
+it("sends no autonomy confirmation when no level is autonomous", async () => {
   const saved: AutonomyPolicy = {
     ...stored,
     levels: { ...stored.levels, publish: "approve" },
@@ -188,7 +170,6 @@ it("does not ask and sends no autonomy confirmation when no level is autonomous"
   const { client, request } = fakeClient({ request: vi.fn(async () => saved) });
   await render(client);
   await chooseLevel("Publishing", "Approve each");
-  expect(confirm).not.toHaveBeenCalled();
   await act(async () => button("Save autonomy")?.click());
   expect(request).toHaveBeenCalledTimes(1);
   const [action, input] = request.mock.calls[0] as unknown as [string, Record<string, unknown>];
@@ -258,5 +239,4 @@ it("disables every control and says why while the Host is offline", async () => 
   const save = button("Save autonomy")!;
   expect(save.getAttribute("aria-disabled")).toBe("true");
   expect(await tooltipText(save)).toContain("Connect to this computer to change this account.");
-  expect(confirm).not.toHaveBeenCalled();
 });

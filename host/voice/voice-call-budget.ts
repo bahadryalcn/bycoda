@@ -31,6 +31,17 @@ export function runWithVoiceCallBudget<T>(
   });
 }
 
+/** Time spent in `run` does not count against the call's budget, such as waiting for the owner. */
+export async function withoutVoiceCallBudget<T>(run: () => Promise<T>): Promise<T> {
+  const budget = budgets.getStore();
+  const started = monotonicNow();
+  try {
+    return await run();
+  } finally {
+    if (budget) budget.totalMs += elapsedSince(started);
+  }
+}
+
 /** Keeps a verified capture proof for the rest of the enclosing running voice call. */
 export function rememberVoiceCallProof(key: string, proof: unknown): void {
   const budget = budgets.getStore();

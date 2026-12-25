@@ -145,7 +145,9 @@ export function useAppControlRequests({
             () => disposed,
           );
         if (payload.namespace === "work-items") {
-          if (["mailMentions.read", "mail.search", "mail.read"].includes(payload.action)) {
+          if (
+            ["mailMentions.read", "sessionMail.search", "sessionMail.read"].includes(payload.action)
+          ) {
             const { readSessionMail } = await import("./sessionMailControl");
             return readSessionMail(payload.action, payload.input);
           }

@@ -185,6 +185,15 @@ const catalog = {
   errors: {},
 } as unknown as HostModelCatalog;
 
+/** The catalog after the owner turned Sonnet 5 off. */
+const sonnetSix = {
+  ...catalog,
+  models: {
+    ...catalog.models,
+    claude: [{ id: "claude:sonnet-6", harness: "claude", name: "Claude Sonnet 6" }],
+  },
+} as unknown as HostModelCatalog;
+
 const claudeSonnet: DelegateModelRef = {
   harness: "claude",
   model: "claude:sonnet-5",
@@ -1361,16 +1370,39 @@ describe("recursion and caller checks", () => {
 
   it("never runs a helper without an account on an account nobody chose", async () => {
     setup({ subagents: [claudeSonnet], advisor: claudeSonnet });
-    deps.implicitAccounts = async () => ({ codex: "default" });
+    deps.currentAccount = async () => undefined;
     await expect(consult("adv-unclear")).rejects.toThrow("which claude account");
     await expect(delegate("sub-unclear")).rejects.toThrow("which claude account");
     expect(host.commandsOf("create")).toHaveLength(0);
     // With one account it can only mean that one.
-    deps.implicitAccounts = async () => ({ claude: "work" });
+    deps.currentAccount = async () => "work";
     expect(await delegate("sub-only")).toMatchObject({ status: "running" });
     expect(host.commandsOf("create")).toMatchObject([
       { harness: "claude", providerAccountId: "work" },
     ]);
+  });
+
+  it("runs a helper whose model was turned off on the current one, under its old name too", async () => {
+    // Both saved versions mean the same current model, so the agent is offered it once.
+    setup({ subagents: [claudeSonnet, { harness: "claude", model: "claude:sonnet-4-5" }] });
+    deps.models = async () => sonnetSix;
+    const options = await call("agents.options");
+    expect(options.subagents).toHaveLength(1);
+    expect(await delegate("old-name", { model: "claude:sonnet-4-5" })).toMatchObject({
+      status: "running",
+    });
+    expect(host.commandsOf("create")).toMatchObject([{ model: "claude:sonnet-6" }]);
+  });
+
+  it("runs a helper of a removed account on the one that stands for it", async () => {
+    setup({ subagents: [{ ...claudeSonnet, providerAccountId: "gone", accountChosen: true }] });
+    const asked = vi.fn(async () => "work");
+    deps.currentAccount = asked;
+    expect(await delegate("gone-account")).toMatchObject({ status: "running" });
+    expect(asked).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: "claude", accountId: "gone", projectId: "p" }),
+    );
+    expect(host.commandsOf("create")).toMatchObject([{ providerAccountId: "work" }]);
   });
 
   it("reads a child's MCP delegation from its run record even without the settings marker", async () => {
@@ -1475,17 +1507,26 @@ describe("continuations and multi-wait", () => {
   const reply = (runId: unknown, requestId = "answer", message = "Use option B") =>
     call("agents.reply", { runId, requestId, message });
 
-  it("never continues a run without an account on a sign-in the owner does not list", async () => {
+  it("continues a run on the account that stands for the one it recorded", async () => {
     setup({ subagents: [claudeSonnet] });
     const first = await delegate("first");
     host.finish(String(first.sessionId), "Which option?");
     const before = [...host.commandsOf("configure"), ...host.commandsOf("send")].length;
-    deps.implicitAccounts = async () => ({ claude: "work" });
+    deps.currentAccount = async () => undefined;
     await expect(reply(first.runId)).rejects.toThrow("which claude account");
     expect([...host.commandsOf("configure"), ...host.commandsOf("send")]).toHaveLength(before);
-    // While the original sign-in is listed, it is the account the run was started on.
-    deps.implicitAccounts = async () => ({ claude: "default" });
+    deps.currentAccount = async () => "work";
     expect(await reply(first.runId, "listed")).toMatchObject({ status: "running" });
+    expect(host.commandsOf("configure").at(-1)).toMatchObject({ providerAccountId: "work" });
+  });
+
+  it("continues a run whose model was turned off on the current one of its family", async () => {
+    setup({ subagents: [{ harness: "claude", model: "claude:sonnet-5" }] });
+    const first = await delegate("first");
+    host.finish(String(first.sessionId), "Which option?");
+    deps.models = async () => sonnetSix;
+    expect(await reply(first.runId)).toMatchObject({ status: "running" });
+    expect(host.commandsOf("configure").at(-1)).toMatchObject({ model: "claude:sonnet-6" });
   });
 
   it.each(["succeeded", "failed", "cancelled"])(

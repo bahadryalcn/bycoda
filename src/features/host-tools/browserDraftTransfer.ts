@@ -1,4 +1,5 @@
 import { pathKey } from "../../shared/lib/paths";
+import type { BrowserViewport } from "../../shared/lib/browserViewport";
 import { t } from "../../shared/i18n/technical";
 
 /** Explicit window-transfer snapshot. Capture and lease state remain Host-owned. */
@@ -9,6 +10,8 @@ export type BrowserDraftTransfer = {
   current?: { id: string; comment: string };
   uncertainDelivery?: boolean;
   inputBlocked?: boolean;
+  /** Page size the panel last fitted to itself; a moved panel keeps following only that size. */
+  fittedViewport?: BrowserViewport;
 };
 
 const drafts = new Map<string, BrowserDraftTransfer>();
@@ -74,6 +77,7 @@ export function restoreBrowserDraftTransfer(
     current: draft.current ? { ...draft.current } : undefined,
     uncertainDelivery: draft.uncertainDelivery === true,
     inputBlocked: draft.inputBlocked === true,
+    fittedViewport: draft.fittedViewport ? { ...draft.fittedViewport } : undefined,
   };
   if (JSON.stringify(drafts.get(id)) === JSON.stringify(value)) return;
   drafts.set(id, value);

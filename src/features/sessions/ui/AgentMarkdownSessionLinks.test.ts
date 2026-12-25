@@ -386,8 +386,6 @@ describe("local references in the actual Markdown pipeline", () => {
           value: navigation,
           children: createElement(NoteEditablePreview, {
             value,
-            viewRef: { current: null },
-            rangeRef: { current: null },
             onChange: change,
             onSave: save,
             onPasteImages: vi.fn(),

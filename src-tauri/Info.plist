@@ -27,5 +27,7 @@
 	<string>Commands that you or an agent run in a bycoda terminal may ask to control other apps, for example through AppleScript.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Tools that you or an agent run in a bycoda terminal may ask to use the camera.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>bycoda turns Bluetooth on or off when you ask it to.</string>
 </dict>
 </plist>

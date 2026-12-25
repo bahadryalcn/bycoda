@@ -580,6 +580,32 @@ fn admitted_activity(base: &Path, owner_approved: bool) -> Result<bool, ()> {
     automatic_activity(base)
 }
 
+/// The release whose installation the owner confirmed with the app update.
+const APPROVED_RELEASE_FILE: &str = "approved-release";
+
+/// The owner's "Install and restart" also covers this computer's Host, so the new app replaces
+/// a Host that still runs work without asking a second time. It covers only that release.
+fn release_approved(base: &Path, installed: Option<&str>, bundled: &str) -> bool {
+    installed.is_some_and(|installed| is_newer(bundled, installed))
+        && std::fs::read_to_string(base.join(APPROVED_RELEASE_FILE))
+            .is_ok_and(|approved| approved.trim() == bundled)
+}
+
+/// Records that approval before the app restarts into `version`.
+#[tauri::command]
+pub fn local_host_approve_release(app: AppHandle, version: String) -> Result<(), String> {
+    if app.config().identifier != RELEASE_IDENTIFIER {
+        return Ok(());
+    }
+    semver::Version::parse(&version).map_err(|error| error.to_string())?;
+    let Some(base) = data_dir().filter(|base| base.is_dir()) else {
+        // No Host is installed yet, so the new app has nothing to interrupt.
+        return Ok(());
+    };
+    crate::diagnostics::write_atomic(&base.join(APPROVED_RELEASE_FILE), version.as_bytes())
+        .map_err(|error| error.to_string())
+}
+
 /// A local update coordinator job for the host that is still in progress.
 pub(crate) fn job_pending(base: &Path) -> bool {
     pending_job(base, false)
@@ -1049,11 +1075,14 @@ fn ensure_once(app: &AppHandle, owner_approved: bool) -> Option<Duration> {
     };
     let installed = installed_version(&base);
     let healthy = host_healthy(&base);
+    // Unlike the owner's request in Settings, this approval keeps the back-off after a failure.
+    let interrupt_approved =
+        owner_approved || release_approved(&base, installed.as_deref(), &bundled);
     let owner = owner_state(&base);
     let starting = !healthy && owner.starting();
     // A live Host that reports no running work is upgraded without asking, in app and
     // service mode alike; the installer below stops it only if it is still idle then.
-    let activity = if !owner_approved && owner != OwnerState::Stopped {
+    let activity = if !interrupt_approved && owner != OwnerState::Stopped {
         let activity = crate::host_lifecycle::activity(&base);
         if activity.unknown {
             Err(())
@@ -1061,7 +1090,7 @@ fn ensure_once(app: &AppHandle, owner_approved: bool) -> Option<Duration> {
             Ok(activity.count() != 0)
         }
     } else {
-        admitted_activity(&base, owner_approved)
+        admitted_activity(&base, interrupt_approved)
     };
     let job = job_pending(&base);
     let decision = plan(
@@ -1073,7 +1102,7 @@ fn ensure_once(app: &AppHandle, owner_approved: bool) -> Option<Duration> {
         starting,
     );
     log_decision(&format!(
-        "decision={decision:?} installed={installed:?} bundled={bundled} healthy={healthy} owner={} activity={activity:?} job_pending={job} owner_approved={owner_approved}",
+        "decision={decision:?} installed={installed:?} bundled={bundled} healthy={healthy} owner={} activity={activity:?} job_pending={job} owner_approved={interrupt_approved}",
         owner_label(owner, starting),
     ));
     let status = |state: &str, message: Option<String>| BundledHostStatus {
@@ -1088,6 +1117,7 @@ fn ensure_once(app: &AppHandle, owner_approved: bool) -> Option<Duration> {
     match decision {
         Plan::Current => {
             let _ = std::fs::remove_file(base.join("bundled-host-retry.json"));
+            let _ = std::fs::remove_file(base.join(APPROVED_RELEASE_FILE));
             record(status("current", None));
             // Services may be restarted or replaced while the desktop stays
             // open. Keep reconciling instead of permanently ending this worker.
@@ -1182,7 +1212,7 @@ fn ensure_once(app: &AppHandle, owner_approved: bool) -> Option<Duration> {
                 let stop_started = std::time::Instant::now();
                 // The Host checks for new work atomically with stop admission.
                 // Only a version upgrade replaces a live service Host unasked.
-                if !app_mode && !owner_approved && owner != OwnerState::Stopped {
+                if !app_mode && !interrupt_approved && owner != OwnerState::Stopped {
                     match upgrade.then(|| stop_host_if_idle(&base)) {
                         Some(IdleStop::Stopped) => {}
                         Some(IdleStop::Busy) => return Ok(Some(WAITING_FOR_SESSIONS)),
@@ -1192,8 +1222,10 @@ fn ensure_once(app: &AppHandle, owner_approved: bool) -> Option<Duration> {
                     }
                 }
                 if app_mode {
-                    if let Err(error) = crate::host_lifecycle::stop_owned(&base, !owner_approved) {
-                        if !owner_approved && error.contains("still running work") {
+                    if let Err(error) =
+                        crate::host_lifecycle::stop_owned(&base, !interrupt_approved)
+                    {
+                        if !interrupt_approved && error.contains("still running work") {
                             return Ok(Some(WAITING_FOR_SESSIONS));
                         }
                         return Err(error);
@@ -1270,6 +1302,7 @@ fn ensure_once(app: &AppHandle, owner_approved: bool) -> Option<Duration> {
             match result {
                 Ok(_) => {
                     let _ = std::fs::remove_file(&retry_path);
+                    let _ = std::fs::remove_file(base.join(APPROVED_RELEASE_FILE));
                     record(BundledHostStatus {
                         state: if upgrade { "upgraded" } else { "installed" }.into(),
                         message: None,
@@ -1929,6 +1962,23 @@ mod tests {
             plan(Some("0.5.53"), "0.5.54", Ok(true), false, true, false),
             Plan::Deferred(_)
         ));
+    }
+
+    #[test]
+    fn a_confirmed_update_covers_only_its_own_release() {
+        let base = scratch("approved-release");
+        std::fs::write(base.join(APPROVED_RELEASE_FILE), "0.5.54").unwrap();
+        // The confirmed release replaces a busy older Host, and nothing else does.
+        assert!(release_approved(&base, Some("0.5.53"), "0.5.54"));
+        assert!(!release_approved(&base, Some("0.5.53"), "0.5.55"));
+        assert!(!release_approved(&base, Some("0.5.54"), "0.5.54"));
+        assert!(!release_approved(&base, None, "0.5.54"));
+        assert!(!release_approved(
+            &scratch("unapproved"),
+            Some("0.5.53"),
+            "0.5.54"
+        ));
+        std::fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

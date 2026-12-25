@@ -331,6 +331,7 @@ it("gives Claude exact ToolSearch MCP names for owner, child and advisor roles",
   const owner = await harnessRuntimeHints("claude-owner", undefined, { harness: "claude" });
   expect(owner).toContain("mcp__bycoda-conversation__conversation_tools_search");
   expect(owner).toContain("mcp__bycoda-conversation__conversation_tools_call");
+  expect(owner).toContain("mcp__bycoda-conversation__bywire");
   expect(owner).toContain("ToolSearch");
 
   forgetRuntimeHint("claude-child");
@@ -340,6 +341,7 @@ it("gives Claude exact ToolSearch MCP names for owner, child and advisor roles",
     { harness: "claude" },
   );
   expect(child).toContain("mcp__bycoda-conversation__conversation_tools_search");
+  expect(child).toContain("bywire");
   expect(child).toContain("ToolSearch");
 
   forgetRuntimeHint("claude-advisor");

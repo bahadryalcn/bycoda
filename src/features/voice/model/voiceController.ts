@@ -5,6 +5,7 @@ import { voiceContext } from "./voiceSession";
 import { readVoiceDraftAttachment, readVoiceDraftContext } from "./voiceDraftContext";
 import { callVoiceTool, discoverVoiceTools, type VoiceToolTarget } from "./voiceToolClient";
 import {
+  isVoiceServiceAction,
   isVoiceToolFamily,
   VOICE_TOOL_MAX_LIMIT,
   type VoiceToolSelection,
@@ -66,8 +67,13 @@ function projectRooted(args: Record<string, unknown>, action: string) {
 export function createVoiceController(read: () => VoiceControllerPorts) {
   // This is the accepted turn, not the tentative microphone/VAD epoch.
   let desktopTurn = new AbortController();
+  // New speech corrects a desktop action, but it does not answer a waiting mail or home approval.
+  // Only Stop or the end of the session cancels that one.
+  let serviceCalls = new AbortController();
   function interruptDesktop() {
     desktopTurn.abort();
+    serviceCalls.abort();
+    serviceCalls = new AbortController();
   }
   let bound:
     | {
@@ -101,7 +107,7 @@ export function createVoiceController(read: () => VoiceControllerPorts) {
     return value;
   }
   function captureTurn(scope = read().getScope?.()) {
-    interruptDesktop();
+    desktopTurn.abort();
     desktopTurn = new AbortController();
     const id = read().getTargetId();
     const value = (() => {
@@ -338,7 +344,9 @@ export function createVoiceController(read: () => VoiceControllerPorts) {
     const desktopSignal =
       args.family === "conversation" && action.startsWith("desktop.")
         ? desktopTurn.signal
-        : undefined;
+        : args.family === "conversation" && isVoiceServiceAction(action)
+          ? serviceCalls.signal
+          : undefined;
     if (!args.input || typeof args.input !== "object" || Array.isArray(args.input))
       throw new Error("Tool input must be an object.");
     const input = args.input as Record<string, unknown>;

@@ -12,6 +12,7 @@ import {
 } from "../../../sessions/public/providerSessionDefaults";
 import { expectedProductExtras as productExtras } from "../settingsDefaultsFixture";
 import { ModelsPage, resetRetainedModelsPage, type ModelsView } from "./ModelsPage";
+import { toast } from "../../../../shared/ui/ToastRegion";
 import {
   defaultProviderAccountId,
   saveProviderAccount,
@@ -22,7 +23,11 @@ import {
   savePickerProviderVisible,
 } from "../../../sessions/public/models";
 import { saveAccountSessionDefaults } from "../../../sessions/model/accountSessionDefaults";
-import { loadProjectProviderSettings } from "../../../sessions/model/projectProviders";
+import {
+  loadOwnProjectProviderSettings,
+  loadProjectProviderSettings,
+  setProjectSessionDefaults,
+} from "../../../sessions/model/projectProviders";
 import { machineCapabilities } from "../../../automations/model/machineSnapshot";
 import { remoteRequest } from "../../../connections/public/connections";
 import { applyRemoteConnection, resetRemoteHealth } from "../../../connections/model/remoteHealth";
@@ -371,6 +376,37 @@ describe("model defaults scope inheritance", () => {
     expect(loadProjectProviderSettings("/repo").accounts).toEqual({ claude: "account-work" });
   });
 
+  it("puts projects with their own helpers back on the shown ones, with undo", async () => {
+    const old = '[{"harness":"claude","model":"claude:sonnet"}]';
+    const own = (path: string) => loadOwnProjectProviderSettings(path).defaults?.claude;
+    for (const path of ["C:/one", "C:/two"])
+      setProjectSessionDefaults(path, "claude", {
+        effort: "high",
+        extras: { crossSubagents: old },
+      });
+    const shown = vi.spyOn(toast, "show");
+    await render();
+    expect(container.textContent).toContain("Projects with their own helpers: 2");
+
+    await clickButton("Reset");
+    const dialog = document.querySelector('[role="alertdialog"],[role="dialog"]')!;
+    expect(dialog.textContent).toContain("one, two");
+    expect(own("C:/one")?.extras).toBeDefined();
+    const confirm = [...dialog.querySelectorAll("button")].find(
+      (button) => button.textContent === "Reset",
+    )!;
+    await act(async () => confirm.click());
+
+    expect(own("C:/one")).toEqual({ effort: "high" });
+    expect(own("C:/two")).toEqual({ effort: "high" });
+    expect(container.textContent).not.toContain("Projects with their own helpers");
+
+    const { action } = shown.mock.calls.at(-1)![0];
+    await act(async () => void (action as { onClick: () => void }).onClick());
+    expect(own("C:/one")?.extras?.crossSubagents).toBe(old);
+    shown.mockRestore();
+  });
+
   it("asks before changing destination and keeps the draft when editing continues", async () => {
     await render();
     await openDefaults("Claude Code");
@@ -411,11 +447,9 @@ describe("model defaults scope inheritance", () => {
     await selectScope("repo");
 
     // A project with no overrides shows the inherited global default provider.
-    // The provider picker sits in the Provider settings heading; the default one is marked.
-    const providerHeading = container
-      .querySelector('[aria-label^="Provider defaults"]')!
-      .closest('[data-setting-id="agent-clis"]')!;
-    expect(providerHeading.textContent).not.toContain("Make default");
+    expect(
+      container.querySelector('[data-setting-id="agent-clis"] [aria-label^="Provider defaults"]'),
+    ).not.toBeNull();
     const card = container.querySelector('[data-setting-id="default-provider"]')!;
     expect(card.querySelector('[aria-label^="Default provider"]')!.textContent).toBe("Claude Code");
     expect(card.textContent).toContain("Inherited from All projects");
@@ -451,6 +485,9 @@ describe("model defaults scope inheritance", () => {
     await pick("Default provider", "Codex");
     await clickButton("Discard");
     expect(select("Default provider")!.textContent).toBe("Claude Code");
+    await openDefaults("Codex");
+    expect(select("Default provider")!.textContent).toBe("Claude Code");
+    expect(container.textContent).not.toContain("Make default");
     await pick("Default provider", "Codex");
     await clickButton("Save");
     expect(loadLastModelChoice()?.harness).toBe("codex");

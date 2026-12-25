@@ -68,7 +68,7 @@ export const VOICE_CAPABILITY_COVERAGE: Record<
       "Finite session command allowlist; session shell/send/rewind require dedicated owner workflow. commands.run is Room-only, needs exact native approval per run unless the owner enabled Run commands without asking, and runs only inside an owner-chosen folder or the project working copy.",
   },
   conversation: {
-    tools: ["tools.search", "tools.describe", "tools.selfCheck"],
+    tools: ["tools.search", "tools.describe", "tools.selfCheck", "tools.diagnose", "tools.repair"],
     remaining: "Grant issuance and native relay are internal transport.",
   },
   crews: {
@@ -368,6 +368,34 @@ export const VOICE_CAPABILITY_COVERAGE: Record<
   usage: {
     tools: ["usage.sessions.read"],
     remaining: "Host-observed coverage, not provider billing.",
+  },
+  personal: {
+    tools: [
+      "mail.accounts",
+      "mail.list",
+      "mail.search",
+      "mail.read",
+      "mail.draft",
+      "mail.send",
+      "mail.reply",
+      "mail.archive",
+      "mail.markRead",
+      "calendar.list",
+      "calendar.events",
+      "calendar.free",
+      "calendar.create",
+      "calendar.update",
+      "calendar.delete",
+    ],
+    remaining: "Account setup and credentials require the local owner desktop.",
+  },
+  smartHome: {
+    tools: ["home.status", "home.devices", "home.state", "home.scenes", "home.control"],
+    remaining: "Connection settings and credentials require the local owner desktop.",
+  },
+  webResearch: {
+    tools: ["web.search", "web.read"],
+    remaining: "Provider status and credential setup stay owner-only.",
   },
   voice: {
     tools: ["preferences.patch"],

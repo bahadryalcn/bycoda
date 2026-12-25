@@ -2065,6 +2065,85 @@ it("applies the latest viewport default when settings change before opening", as
   }
 });
 
+it("fits the page to the panel, follows it, and leaves a size an agent chose alone", async () => {
+  let viewport = { width: 1280, height: 720 };
+  let stage = { width: 900, height: 600 };
+  using _width = vi
+    .spyOn(HTMLElement.prototype, "clientWidth", "get")
+    .mockImplementation(() => stage.width);
+  using _height = vi
+    .spyOn(HTMLElement.prototype, "clientHeight", "get")
+    .mockImplementation(() => stage.height);
+  const resized = new Set<() => void>();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      private targets = new Set<Element>();
+      private notify = () =>
+        this.deliver([...this.targets].map((target) => ({ target }) as ResizeObserverEntry));
+      constructor(private deliver: (entries: ResizeObserverEntry[]) => void) {
+        resized.add(this.notify);
+      }
+      observe(target: Element) {
+        this.targets.add(target);
+        queueMicrotask(this.notify);
+      }
+      unobserve(target: Element) {
+        this.targets.delete(target);
+      }
+      disconnect() {
+        this.targets.clear();
+      }
+    },
+  );
+  vi.mocked(hostFeatureRequest).mockImplementation(async (_cwd, _capability, method, params) => {
+    if (method === "browser.resize")
+      viewport = { width: Number(params?.width), height: Number(params?.height) };
+    return {
+      open: true,
+      controlling: true,
+      leaseId: "lease",
+      leaseExpiresAt: Date.now() + 600_000,
+      documentId: "page",
+      viewport,
+    };
+  });
+  const resizes = () =>
+    vi
+      .mocked(hostFeatureRequest)
+      .mock.calls.filter((call) => call[2] === "browser.resize")
+      .map(([, , , params]) => `${params?.width}x${params?.height}`);
+  const layout = async (width: number, height: number) => {
+    stage = { width, height };
+    await act(async () => {
+      for (const notify of resized) notify();
+      await vi.advanceTimersByTimeAsync(400);
+    });
+  };
+  toolPreferences.browserLiveView.save(false);
+  try {
+    await act(async () => root.render(createElement(BrowserPanel, { cwd: "/project" })));
+    await act(async () => vi.advanceTimersByTimeAsync(400));
+    expect(resizes()).toEqual(["900x600"]);
+    // Dragging a divider resizes the page once, when the panel settles.
+    await act(async () => {
+      for (const width of [880, 860, 840]) {
+        stage = { width, height: 600 };
+        for (const notify of resized) notify();
+        await vi.advanceTimersByTimeAsync(50);
+      }
+    });
+    await layout(820, 600);
+    expect(resizes()).toEqual(["900x600", "820x600"]);
+    viewport = { width: 390, height: 844 };
+    await act(async () => button("Refresh frame").click());
+    await layout(700, 500);
+    expect(resizes()).toHaveLength(2);
+  } finally {
+    localStorage.removeItem(toolPreferences.browserLiveView.key);
+  }
+});
+
 it("uses the mounted home and search defaults without opening or claiming on mount", async () => {
   const home = "bycoda.toolPreferences.browserHomeUrl.v1";
   const engine = "bycoda.toolPreferences.browserSearchEngine.v1";

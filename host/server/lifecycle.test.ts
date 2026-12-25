@@ -29,6 +29,7 @@ const dependenciesWith = (overrides: Record<string, unknown>) => {
     server: new EventEmitter(),
     closing: false,
     requests: [],
+    resumeUpdatedTurns: async () => [],
     ...overrides,
     engine: { store: { db: { outsideScope: (action: () => unknown) => action() } } },
   };

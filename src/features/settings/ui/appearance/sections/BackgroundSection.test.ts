@@ -7,11 +7,12 @@ import type { AppearanceSettings } from "../../useAppearanceSettings";
 import { WORKSPACE_BACKGROUND_DEFAULT } from "../../../model/workspaceBackground";
 import { GradientStrip } from "../controls/GradientStrip";
 import { generatorSession } from "../controls/themeGeneratorSession";
-import { ChatBackgroundCard } from "./BackgroundSection";
+import { BackgroundSection, ChatBackgroundCard } from "./BackgroundSection";
 
 vi.mock("@tauri-apps/api/core", () => ({
   convertFileSrc: (path: string) => path,
   invoke: vi.fn(async () => []),
+  isTauri: () => false,
 }));
 vi.mock("../controls/BackgroundLibrary", () => ({ BackgroundLibrary: () => null }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -135,3 +136,41 @@ it.each(["Replace", "Remove", "Reset background settings"])(
     if (label === "Remove") expect(remove).toHaveBeenCalledOnce();
   },
 );
+
+it("uses the layer switches for on/off without repeating Off, None or On beside them", async () => {
+  const appearance = {
+    preferences: APPEARANCE_DEFAULTS,
+    windowGlass: false,
+    bodyGlass: false,
+    opacity: 0.75,
+    mainOpacity: 0.5,
+    blur: 8,
+    chatBackgroundPath: null,
+    chatBackgroundBlur: 0,
+    chatBackgroundEmptyOpacity: 0.3,
+    chatBackgroundSessionOpacity: 0.1,
+    chatBackgroundScope: "empty",
+    newThreadBackgroundEffect: "none",
+    onWindowGlass: vi.fn(),
+    onBodyGlass: vi.fn(),
+    onOpacity: vi.fn(),
+    onMainOpacity: vi.fn(),
+    onBlur: vi.fn(),
+    onChooseChatBackground: vi.fn(async () => null),
+    onClearChatBackground: vi.fn(async () => {}),
+    onChatBackgroundEmptyOpacity: vi.fn(),
+    onChatBackgroundSessionOpacity: vi.fn(),
+    onPreferences: vi.fn(),
+    onChatBackgroundScope: vi.fn(),
+    onChatBackgroundBlur: vi.fn(),
+    onNewThreadBackgroundEffect: vi.fn(),
+  } as unknown as AppearanceSettings;
+  await act(async () => root.render(createElement(BackgroundSection, { appearance })));
+  const rows = [...host.querySelectorAll("ul > li")];
+  const rowButtons = rows.map((row) => row.querySelector("button")?.textContent ?? "");
+  for (const text of rowButtons) {
+    expect(text).not.toMatch(/\b(Off|None|On)\b/);
+  }
+  const liveRadios = host.querySelectorAll('[aria-label="Live background scene"] [role="radio"]');
+  expect([...liveRadios].some((radio) => radio.getAttribute("aria-label") === "None")).toBe(false);
+});

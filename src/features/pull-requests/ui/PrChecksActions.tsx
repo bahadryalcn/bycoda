@@ -30,7 +30,7 @@ export function checksActions(detail: PullRequestDetail): { rerun: number; appro
 }
 
 /**
- * Compact actions above the Summary's checks: rerun the failed checks, and approve the workflow
+ * Compact actions in the checks list's header: rerun the failed checks, and approve the workflow
  * runs GitHub holds for an outside contributor. Approval runs the contributor's code on the
  * repository's runners, so it is confirmed with the head it approves; a rerun repeats what
  * already ran and starts at once. Nothing shows on a Host without pull request writes.
@@ -108,9 +108,8 @@ export function PrChecksActions({ cwd, detail }: { cwd: string; detail: PullRequ
   };
 
   return (
-    // px-2 and pb-3 match the checks list's own content inset and section spacing below.
-    <div className="flex min-w-0 flex-col gap-1.5 px-2 pb-3" data-pr-checks-actions>
-      <div className="flex flex-wrap gap-1.5">
+    <div className="flex min-w-0 flex-col gap-1.5" data-pr-checks-actions>
+      <div className="flex flex-wrap justify-end gap-1.5">
         {offered.rerun > 0 ? (
           <Button
             size="sm"

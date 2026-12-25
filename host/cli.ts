@@ -18,6 +18,7 @@ import { spawn } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { version } from "../package.json";
 import { parsePairCommand } from "./mobile/cli-pair";
+import { BYWIRE } from "../src/shared/model/bycoda-tool-guidance";
 import { elapsedSince, monotonicNow } from "../src/shared/lib/time/timestamps";
 import { readHostBuildIdentity } from "./build-identity";
 import { createNativeAuthorityBootstrap } from "./native-authority/bootstrap";
@@ -630,6 +631,7 @@ Connect another computer using an SSH forward to the loopback port.`);
   const { HostEngine } = await import("./engine");
   const { hostProviders } = await import("./providers/providers");
   const { createHostServer } = await import("./server");
+  const { recordStoppedTurns } = await import("./sessions/update-resume");
   if (command === "serve") {
     const { applyStoredStallProfiles } = await import("./diagnostics/stall-profile-setting");
     // A failed read keeps profiles off, the default.
@@ -847,11 +849,20 @@ Connect another computer using an SSH forward to the loopback port.`);
       (stopping ??= (async () => {
         diagnostics?.stopping(reason);
         let failed = false;
+        try {
+          recordStoppedTurns(directory, version, engine.runningTurns());
+        } catch (error) {
+          console.error("Could not record the turns this stop interrupts:", error);
+        }
+        backend.prepareShutdown();
         const pendingSteps = new Set<string>();
         // A drain that never settles must not keep a dead listener alive.
         armShutdownDeadline(() => [
           ...pendingSteps,
           ...(pendingSteps.has("server resources") ? server.closeResources().pendingDrains() : []),
+          ...(pendingSteps.has("engine") || pendingSteps.has("provider backend")
+            ? backend.pendingShutdown()
+            : []),
         ]);
         const drain = async (name: string, work: () => Promise<unknown>) => {
           pendingSteps.add(name);
@@ -978,11 +989,14 @@ async function entry() {
   if (command === "conversation" || command === "social" || command === "runtime-logs") {
     const { hubCoreTools, HUB_SEARCH, HUB_DESCRIBE, HUB_CALL } =
       await import("./conversation/tool-management");
+    // Agents without MCP support reach MCP servers through this command.
+    const reachesMcp = command === "conversation" && !!process.env.BYCODA_CONVERSATION_TOKEN;
     if (!args[1] || args[1] === "--help") {
+      const { bywireTool } = await import("./mcp/http/bywire");
       console.log(
         JSON.stringify({
-          usage: `bycoda Host ${command} <search|describe|call> --input -`,
-          tools: hubCoreTools(),
+          usage: `bycoda Host ${command} <search|describe|call${reachesMcp ? `|${BYWIRE}` : ""}> --input -`,
+          tools: [...hubCoreTools(), ...(reachesMcp ? [bywireTool] : [])],
         }),
       );
       return;
@@ -997,8 +1011,13 @@ async function entry() {
             ? HUB_DESCRIBE
             : args[1] === "call"
               ? HUB_CALL
-              : undefined;
-      if (!name) throw new Error("Unknown Hub command. Use search, describe or call.");
+              : args[1] === BYWIRE && reachesMcp
+                ? BYWIRE
+                : undefined;
+      if (!name)
+        throw new Error(
+          `Unknown Hub command. Use search, describe${reachesMcp ? `, call or ${BYWIRE}` : " or call"}.`,
+        );
       const raw = await readStdinText(
         command === "conversation" ? 8 * 1024 * 1024 : 1024 * 1024,
         "Hub input too large.",

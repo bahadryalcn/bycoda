@@ -81,9 +81,11 @@ Browser's initial address prefills a new view without navigating; open it when
 ready. Address-bar search is disabled by default. When enabled, search terms use
 the selected engine. A custom HTTP or HTTPS search URL uses one `{query}`
 placeholder for encoded search terms and cannot contain credentials. Browser
-viewport offers presets or custom integer dimensions: width 240–3840 and height
-240–2160 pixels. The viewport applies on the first explicit open of a fresh
-Browser session; an active session keeps its viewport. The viewport menu also sets
+viewport is **Fit to panel** by default: the page takes the panel's own size and
+follows it when you resize the panel. A size an agent chose, such as a phone layout,
+stays until you select **Fit to panel** in the viewport menu. Presets and custom integer
+dimensions (width 240–3840 and height 240–2160 pixels) keep one fixed size and apply on
+the first explicit open of a fresh Browser session. The viewport menu also sets
 **Page appearance** (Light, Dark or System) for the page's color scheme.
 
 Agents can hover, double-click, right-click, choose a select option, tick a box, drag,
@@ -151,13 +153,15 @@ Background status, discovery and live screen failures are logged and retried.
 The panel shows a warning after three seconds of ordinary interruption.
 Errors from actions you trigger are shown right away.
 
-The device header holds the device picker, refresh and control state. Each device carries its platform
-icon (Android or iOS), green while the device is running; its version, kind and state
-are in the picker list and tooltip. The screen fills the panel with its controls on a
-vertical rail beside it. The rail has Home, **Rotate device**, **Save screenshot** (a PNG
-file), **Zoom**, **Device frame** and **Fill panel**; Android devices also have Back and
-Recent apps. Fill panel hides the device header until you select it again or press
-Escape. In a short panel, scroll the rail to reach every control. **Device options**
+The device screen fills the panel, with its controls on a vertical rail beside it. The
+rail starts with the device picker: the platform icon (Android or iOS), green while the
+device is running. Its list shows each device's version, kind and state and has **Refresh
+devices**. The rail also has Home, **Rotate device**, **Add screenshot to chat for review**,
+**Save screenshot** (a PNG file), **Zoom** and **Device frame**; Android devices also have
+Back and Recent apps. In a short panel, scroll the rail to reach every control. Messages
+float over the screen and never make it smaller; confirmations leave on their own. When
+the picture is out of date or the device cannot be controlled, a small warning mark
+appears in the corner and its tooltip says why. **Device options**
 holds setup, adding the device to the conversation and, under **Advanced**, **Press by
 coordinates** and the last action output. **Setup and access**
 lets you choose the machine that runs Devices. For iOS simulators, select the paired
@@ -174,8 +178,9 @@ Older Hosts can use the previous video transport. Foldable iOS simulators and de
 working video request one preview at a time, about three times per second when idle.
 Current Hosts can send a smaller preview while accepting taps and typing. The panel discards
 previews that started before your latest input. Use **Capture** for a full-resolution still.
-During a transient video interruption, the panel shows the last available picture as
-**Last frame · Not live** until a fresh picture arrives. Pausing keeps the current picture.
+During a video interruption, the panel keeps the last available picture and reconnects. It
+shows the warning mark (**Last frame · Not live**) when that takes more than three seconds.
+Pausing keeps the current picture.
 
 On a Mac with Xcode 27.1 or later, an available iPhone Duo simulator also exposes
 **Fold device**, **Half-open device** and **Unfold device** in **Device options**.
@@ -253,9 +258,8 @@ resumes its thread so a warm process cannot retain the previous tool policy.
 Resumed Codex histories can contain old tool declarations followed by namespace
 removal updates; an old declaration alone does not prove current tool access.
 
-The assistant starts with three Hub tools. Eligible project owners also see
-`byfuse` for read-only aggregates and joins. Search in English regardless of
-the conversation language. Keep identifiers unchanged. Call
+The assistant starts with three tools for bycoda itself and `bywire` for every MCP
+server. Search in English regardless of the conversation language. Keep identifiers unchanged. Call
 `conversation_tools_search` with `{}` for the current caller's categories,
 `{"family":"secrets"}` for short action summaries, or
 `{"query":"conversation:secrets.request"}` for a specific contract. A purpose
@@ -265,15 +269,14 @@ Use
 `conversation_tools_describe` for a longer contract and follow its cursor until
 the contract is complete. `conversation_tools_call` takes the returned ID and its
 input. The Host checks scope, readiness and owner approvals as the action runs.
-Search uses English keywords. To index an on-demand connection, describe its
-connection ID. For retries, follow the selected action's input contract. The
-outer `requestId` applies to external MCP calls.
+For retries, follow the selected action's input contract. A search that also fits an MCP
+server names the `bywire` call that continues there; see [MCP connections](mcp.md).
 
 When you ask for a web application to be checked in the browser, the assistant
 uses the integrated preview first when available. The preview opens in the
 originating conversation's Browser panel by default. A responsive check can resize
 the browser viewport; this does not simulate a physical phone. The dimensions control
-in the Browser toolbar opens desktop, 1K, Full HD, 2K, 4K, tablet and phone presets, custom dimensions,
+in the Browser toolbar opens **Fit to panel**, desktop, 1K, Full HD, 2K, 4K, tablet and phone presets, custom dimensions,
 and rotation. Width must be
 240–3840 pixels and height 240–2160 pixels. Resizing requires browser control and
 invalidates the previous element selection and frame geometry. Use the toolbar's
@@ -775,11 +778,11 @@ sends it, writing only to the main agent. Its answer arrives as an Advisor compl
 the Host does not respond for a turn, the conversation says the advisor is off for
 that message instead of failing silently.
 
-A delegated child starts bycoda's own tools plus the Hub MCP servers its parent's running
+A delegated child starts bycoda's own tools plus the MCP servers its parent's running
 session loaded, narrowed by any crew allowlist. Other MCP servers stay off (Claude with
 strict MCP config, Codex with the owner's other MCP servers disabled for
 that thread; no config file is changed). Advisors and chat-only children get only trusted
-read-only Hub tools, and no child can sign in or change MCP connections; see
+read-only MCP tools, and no child can sign in or change MCP connections; see
 [MCP connections](mcp.md#providers-and-delegated-conversations). The child gets
 a short bycoda hint without the owner's persona. Normal subagents use the parent project's
 folder or worktree and its runtime permissions. Omit `files` or set `files: true` for a
@@ -1068,11 +1071,12 @@ input, failures and an interrupted turn still take precedence.
 
 ## MCP servers on demand
 
-Hub search matches cached external tools alongside built-in actions and names
-unindexed connections without starting them. Describing a connection ID indexes
-its untrusted tool definitions. A connection pinned in Settings loads with the
-next session, where its native tools are available. Provider-only connections
-use the provider's own sign-in. Crew and delegation permissions scope the results.
+Agents reach MCP servers through one tool, `bywire`. Its search matches cached tools and
+names connections whose tools are not read yet, without starting them. Describing a
+connection starts it and reads its untrusted tool definitions. A connection pinned in
+Settings loads with the next session, where its native tools are available. Provider-only
+connections use the provider's own sign-in. Crew and delegation permissions scope the
+results. See [MCP connections](mcp.md).
 
 External MCP tool calls follow the conversation's permission mode
 ([tool approvals](mcp.md#tool-approvals)). Trusted read-only tools run in every mode; a

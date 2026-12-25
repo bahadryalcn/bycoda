@@ -200,17 +200,16 @@ it("keeps exact branch identity distinct when a managed workspace has no session
   expect(details.textContent).toContain("session-a");
 });
 
-it("refreshes storage without reloading policy or losing its draft", async () => {
+it("refreshes storage through the single page refresh without losing an unsaved policy draft", async () => {
   await mount();
   await act(async () => pinBox().click());
+  expect(container.querySelector('[aria-label="Refresh storage"]')).toBeNull();
   vi.mocked(workspaceRequest).mockClear();
   storageBytes = 3 * GIB;
-  await act(async () =>
-    container.querySelector<HTMLButtonElement>('[aria-label="Refresh storage"]')!.click(),
-  );
-  expect(vi.mocked(workspaceRequest).mock.calls.map(([method]) => method)).toEqual([
+  await act(async () => button("Refresh workspace status")!.click());
+  expect(vi.mocked(workspaceRequest).mock.calls.map(([method]) => method)).toContain(
     "workspaces.storage.status",
-  ]);
+  );
   expect(container.textContent).toContain("3.0 GiB / 10.0 GiB");
   expect(pinBox().getAttribute("aria-checked")).toBe("true");
 });

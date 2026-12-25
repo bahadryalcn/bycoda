@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { BYWIRE_LABEL } from "../../../shared/model/bycoda-tool-guidance";
 import { AddServerModal } from "./McpAddServer";
 
 vi.mock("../../sessions", () => import("../../sessions/ui/HarnessIcon"));
@@ -169,7 +170,7 @@ it("names a saved Hub server in the description instead of showing locked identi
       }),
     );
   });
-  expect(dialog().textContent).toContain("bycoda Hub · Global · This computer");
+  expect(dialog().textContent).toContain(`${BYWIRE_LABEL} · Global · This computer`);
   expect(dialog().querySelector('[aria-label^="Provider:"]')).toBeNull();
   expect(dialog().querySelector('[aria-label^="Scope:"]')).toBeNull();
   expect(dialog().textContent).not.toContain("Name");

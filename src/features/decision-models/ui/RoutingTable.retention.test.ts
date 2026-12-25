@@ -4,6 +4,7 @@ import { expect, it, vi } from "vitest";
 import { RoutingTable } from "./RoutingTable";
 import {
   bodyText,
+  buttonByText,
   clickButton,
   mountDecisionUi,
   setInputValue,
@@ -65,6 +66,10 @@ it.each(["success", "failure"])(
     if (outcome === "success") expect(bodyText()).toContain("Saved");
     else {
       expect(bodyText()).toContain("Could not save the routing.");
+      expect(buttonByText("Retry")).toBeUndefined();
+      clickButton("Save routing");
+      expect(onSave).toHaveBeenCalledTimes(2);
+      await act(async () => reject(new Error("offline")));
       expect(document.querySelector<HTMLInputElement>('input[inputmode="decimal"]')?.value).toBe(
         "0.74",
       );

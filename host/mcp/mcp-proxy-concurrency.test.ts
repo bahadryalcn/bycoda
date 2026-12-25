@@ -164,7 +164,7 @@ it("bounds admission while stdout is backpressured and drains every queued respo
   }
 });
 
-it("overlaps ByFuse read plans but keeps a plain call as a barrier", async () => {
+it("overlaps ByWire read plans but keeps a plain call as a barrier", async () => {
   const held = gate(),
     input = new PassThrough(),
     result = sink();
@@ -175,20 +175,20 @@ it("overlaps ByFuse read plans but keeps a plain call as a barrier", async () =>
     if (id <= 3) await held.promise;
     return Response.json({ id, result: {} });
   }) as unknown as typeof fetch;
-  const running = runMcpProxy("byfuse", input, result.output, env, fetcher);
-  const byfuse = (id: number, args: unknown) =>
+  const running = runMcpProxy("bywire", input, result.output, env, fetcher);
+  const bywire = (id: number, args: unknown) =>
     JSON.stringify({
       jsonrpc: "2.0",
       id,
       method: "tools/call",
-      params: { name: "byfuse", arguments: args },
+      params: { name: "bywire", arguments: args },
     }) + "\n";
   input.end(
-    byfuse(1, { reads: { a: "s/t" } }) +
-      byfuse(2, { call: "s/t", groupBy: "kind" }) +
-      byfuse(3, { resource: "s/file:///a" }) +
-      byfuse(4, { call: "s/write", arguments: {} }) +
-      byfuse(5, { reads: { a: "s/t" } }),
+    bywire(1, { reads: { a: "s/t" } }) +
+      bywire(2, { call: "s/t", groupBy: "kind" }) +
+      bywire(3, { resource: "s/file:///a" }) +
+      bywire(4, { call: "s/write", arguments: {} }) +
+      bywire(5, { reads: { a: "s/t" } }),
   );
   try {
     for (let index = 0; index < 4; index++) await turn();

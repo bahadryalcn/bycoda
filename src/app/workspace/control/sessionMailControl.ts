@@ -18,10 +18,10 @@ export async function readSessionMail(action: string, input: unknown) {
     result = await Promise.all(
       refs.map((value) => readMailMention(value, signal).catch(() => null)),
     );
-  } else if (action === "mail.search") {
+  } else if (action === "sessionMail.search") {
     const { query } = z.strictObject({ query: z.string().max(512).optional() }).parse(input);
     result = [{ items: await mailMentionOptions(query ?? "", signal) }];
-  } else if (action === "mail.read") {
+  } else if (action === "sessionMail.read") {
     const request = z.strictObject({ ref }).parse(input);
     result = [await readMailMention(request.ref, signal)];
   } else throw new Error("Unsupported mail request.");

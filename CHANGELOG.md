@@ -11,14 +11,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Adding a mailbox starts with your email address. Gmail, Outlook, Yahoo and iCloud are recognized on this computer; for other domains bycoda looks up the servers in the Thunderbird provider directory and shows them before you enter a password. Manual setup is still one click away.
 - Type `@mail:` in a message to pick an email conversation and share its text with the session.
-- Sessions on this computer can search and read your connected mail with `mail.search` and `mail.read`. Each call asks for your approval unless the session has Full access. They cannot send, change or delete mail.
+- Sessions on this computer can search and read your connected mail with `sessionMail.search` and `sessionMail.read`. Each call asks for your approval unless the session has Full access. They cannot send, change or delete mail.
+- **Settings > Appearance > Background > Live** has a new scene, **Mask**: a carved mask in fine dots, sunk in the dark, with a slow light crossing it while the AI replies.
+- The voice assistant can read, search, draft, send and archive your mail and manage your calendar. Connect Gmail, iCloud, Outlook, Yahoo or another account in **Assistant settings > Connections**. Sending mail always asks you first.
+- The voice assistant controls lights, curtains, climate and other devices through your own Home Assistant. Doors, garages, locks and alarms ask every time, and so does a switch until you mark it under **Everyday devices**.
+- The voice assistant searches the web with your OpenAI or xAI sign-in, and reads a public page you name.
+- **Computer use** can switch Wi-Fi and Bluetooth, lock, sleep, sign out, restart or shut down the computer, change the brightness on macOS, open links in other apps and write into an open document. Turning Wi-Fi off, signing out, restarting and shutting down always ask first.
+- When the voice assistant cannot do something, it finds the cause, repairs what it safely can and tells you the next step.
 
 ### Changed
 
+- **Install and restart** now updates everything that works together with one confirmation: the app, this computer's Host and the Hosts of computers connected over SSH. The confirmation lists every computer with its running sessions, and a button beside **Settings** follows each one while it updates. A computer that is off is updated when it returns.
+- Conversations stopped by an update continue on their own afterwards, even when they are not open in the app. **Automatically continue interrupted turns** turns this off.
+- **Settings > Tools > Computer use** has one on/off switch. Turning it off stops a running action immediately, so the separate **Stop computer use** and **Resume** buttons are gone from settings. The helper, ByPilot and permission are each shown once.
+- Settings pages no longer offer two controls for the same choice. The local dictation model, the default terminal shell, the default provider and the live background are each chosen in one place, and a skill's **Machines** tab has one switch per computer. Statuses that only repeated a switch, and second **Retry** or **Refresh** buttons, are gone.
+- Social has one switch for all sending on this computer. Turning it off stops everything immediately. Turning on sending, an **Autonomous** level, an automatic reply rule or a follow-up rule no longer asks a second time.
+- When you turn off a model, conversations, advisors and subagents that still use it move to the newest enabled model of the same family. When you remove an account, they continue on the account of the same project or type, never crossing between **Work** and **Personal**. The conversation says what changed.
+- **Settings > Models > Defaults** shows how many projects keep their own subagents and advisor, and puts them back on the shown settings in one step with **Undo**.
+- The screen in **Devices** now takes the whole panel. The header row, status texts and **Fill panel** switch are gone: the device picker sits on the control rail, messages float over the screen, and a small warning mark appears only when something is wrong.
+- Pages in **Browser** now fill the panel at its own size and follow it when you resize it, instead of being shown as a scaled 1280 × 720 picture. Choose a fixed size in the viewport menu or under **Default viewport** in Settings.
+- **MCP Hub** and **ByFuse** are now one product, **ByWire**. Agents find, call and combine every connected MCP server through one tool, `bywire`, instead of choosing between two. MCP clients outside bycoda need the new address `/mcp/bywire`, or the command `bywire-mcp`; `/mcp/byfuse` and `byfuse-mcp` no longer exist.
 - Phone notifications about a session name its project and title. Projects in a locked group stay unnamed, and so does every project while the desktop app is closed.
 
 ### Fixed
 
+- An MCP call that needs approval asks once instead of twice, a single call to a service connected in **Settings > Integrations** works, and subagents can search and combine the MCP servers they may use.
+- A conversation that cannot continue at a usage limit now says the real reason, such as a model order with only accounts of the other project type, instead of always reporting that no quota is left.
+- Stopping the Host for an update no longer waits up to 45 seconds for a program that an assistant's process left behind.
+- After an update, the voice assistant and sessions can keep using the computer, such as opening Chrome, without you opening **Computer use** settings first. On macOS the assistant reported a missing helper although every permission was granted.
+- Voice loads the conversation history again by itself once the Host is back, instead of keeping **Conversation history could not be loaded** until you select **Try again**.
+- Live view in **Devices** no longer stops its video after a tap that changes nothing on the screen, and keeps retrying video instead of staying on slow still captures. **Last frame** appears only when the picture is really out of date.
+- Live view in **Browser** follows the page at its display rate, keeps moving while you scroll, click or an agent works, and always ends on the page's latest picture.
+- **Review** moved from the bottom of a pull request's Summary to its header, so you can approve, comment or request changes from every tab. The button counts your comments on lines, and closing the form keeps your text.
+- A cancelled check reads **cancelled** instead of **failed** in a pull request, and **Rerun failed** sits beside the checks it reruns.
+- The Inbox list has fewer buttons: sorting, row density and **Side by side** share the **List view** menu, and mark as read and refresh sit beside **Issues** and **Pull requests**.
+- Selecting text in a note opens one toolbar with formatting, **Add to chat** and **Copy**, instead of two that covered each other. It stays off the tabs above the page and waits until you finish selecting.
+- A note's text no longer jumps down when you click into it. The formatting row that did nothing in **Document** is gone, and in **Split** the row acts on the side you are editing.
+- An image added in a note's **Document** view goes in at the caret instead of always at the end. A new note is ready to type, **Enter** in the title moves into the text, and a click anywhere on the page starts writing.
+- Typing works again after you click a pasted file, image or link in the message box. The keyboard stayed on the clicked item, so what you typed went nowhere.
+- A file pasted into a message goes where you pasted it, even if you keep typing while it is saved, and **Adding attachment…** shows when that takes a moment. It no longer splits a word, adds a second space, scrolls a long message to its top or takes the keyboard from a field you moved to.
 - The file editor no longer underlines valid code for a moment when a busy computer has not finished reading the file.
 - A task you stop while its check is finishing stays stopped instead of moving to review.
 

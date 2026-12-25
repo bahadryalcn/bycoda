@@ -10,6 +10,10 @@ import type { SharedBrowser } from "./shared-browser";
 const PATH = "/ws-browser-frames";
 const PROTOCOL = "bycoda.browser-frames.v1";
 const MAX_PACKET_BYTES = 2 * 1024 * 1024;
+/** Frames on their way to one viewer: enough for the display rate, few enough to stay current. */
+const MAX_OUTSTANDING_FRAMES = 4;
+/** Pause while a viewer is behind; the newest frame is read once it caught up. */
+const BEHIND_MS = 5;
 type Reader = ReturnType<SharedBrowser["openFrameStream"]>;
 type Frame = NonNullable<Awaited<ReturnType<Reader["next"]>>>;
 
@@ -96,28 +100,35 @@ export function attachBrowserMedia(options: {
           if (!(await options.authorized(token, scope))) break;
           verifyAt = performance.now() + 1000;
         }
+        // Read only what can be sent now: a page may never repaint, so a frame read and then
+        // skipped would leave the viewer on an old picture.
+        if (
+          socket.bufferedAmount > 0 ||
+          outstanding.length >= MAX_OUTSTANDING_FRAMES ||
+          pendingBytes > MAX_PACKET_BYTES
+        ) {
+          await delay(BEHIND_MS);
+          continue;
+        }
         const frame = await reader.next(after);
         if (socket.readyState !== WebSocket.OPEN) break;
         if (frame) {
           after = frame.sequence;
-          if (socket.bufferedAmount === 0 && outstanding.length < 8) {
-            const bytes = packet(frame);
-            if (
-              bytes.length <= MAX_PACKET_BYTES &&
-              pendingBytes + bytes.length <= 2 * MAX_PACKET_BYTES
-            ) {
-              if (!outstanding.length) acknowledgedAt = performance.now();
-              outstanding.push(bytes.length);
-              pendingBytes += bytes.length;
-              socket.send(bytes, { binary: true }, (error) => {
-                if (error) socket.terminate();
-              });
-            }
-          }
-        } else if (performance.now() >= heartbeatAt) {
+          const bytes = packet(frame);
+          if (bytes.length > MAX_PACKET_BYTES) continue;
+          if (!outstanding.length) acknowledgedAt = performance.now();
+          outstanding.push(bytes.length);
+          pendingBytes += bytes.length;
+          socket.send(bytes, { binary: true }, (error) => {
+            if (error) socket.terminate();
+          });
+          continue;
+        }
+        if (performance.now() >= heartbeatAt) {
           socket.ping();
           heartbeatAt = performance.now() + 1000;
         }
+        // A reader without a frame can answer at once while the page changes.
         await delay(25);
       }
     } finally {

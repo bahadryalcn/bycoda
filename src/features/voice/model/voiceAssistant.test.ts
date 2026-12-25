@@ -21,7 +21,7 @@ import {
   parseVoiceAssistantDecision,
   type VoiceAssistantInput,
 } from "./voiceAssistant";
-import { VOICE_TOOL_TIMEOUT_MS } from "./voiceRuntimeDeadline";
+import { setVoiceApprovalPort, VOICE_TOOL_TIMEOUT_MS } from "./voiceRuntimeDeadline";
 
 const session = {
   id: "source",
@@ -736,4 +736,42 @@ it("rejects unsupported providers and invalid budgets before starting any work",
 it("parses only the exact silent decision schema", () => {
   expect(parseVoiceAssistantDecision('{"type":"no_reply"}')).toEqual({ type: "no_reply" });
   expect(() => parseVoiceAssistantDecision('{"type":"no_reply","name":"submit_work"}')).toThrow();
+});
+
+it("says once that approval waits on the screen and reports a decline as final", async () => {
+  const listeners = new Set<() => void>();
+  let pending = false;
+  setVoiceApprovalPort({
+    pending: (id) => id === "mail-1" && pending,
+    subscribe: (listener) => (listeners.add(listener), () => listeners.delete(listener)),
+  });
+  try {
+    run
+      .mockResolvedValueOnce(
+        '{"type":"tool","name":"app_tool_call","args":{"family":"conversation","action":"mail.send","requestId":"mail-1","input":{}}}',
+      )
+      .mockResolvedValueOnce('{"type":"reply","text":"Göndermedim."}');
+    const onProgress = vi.fn();
+    await converseWithAssistant(
+      input({
+        onProgress,
+        execute: vi.fn(async () => {
+          pending = true;
+          for (const listener of listeners) listener();
+          throw Object.assign(new Error("declined"), {
+            code: "INTENT_REFUSED",
+            effect: "none",
+            next: "owner_action",
+            fix: "Do not repeat it.",
+          });
+        }),
+      }),
+    );
+    expect(onProgress.mock.calls).toEqual([["Ekranda onayını bekliyorum."]]);
+    const observed = String(run.mock.calls[1][0].prompt);
+    expect(observed).toContain("INTENT_REFUSED");
+    expect(observed).not.toContain('"status":"uncertain"');
+  } finally {
+    setVoiceApprovalPort(undefined);
+  }
 });

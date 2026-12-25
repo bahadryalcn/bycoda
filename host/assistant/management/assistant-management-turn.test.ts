@@ -7,6 +7,7 @@ import {
   type RoomManagementAdmission,
 } from "./assistant-management-turn";
 import { roomManagementInput } from "./assistant-management-dispatch";
+import { AddressReviewError } from "../../voice/voice-tool-error";
 import { roomManagementDiscovery } from "./assistant-management-dispatch";
 
 function fixture() {
@@ -534,4 +535,73 @@ it("does not spend the eight-step budget on tools.selfCheck pages", async () => 
   const result = await runRoomManagementTurn(f.input, f.ports);
   expect(result.text).toBe("All checked");
   expect(f.tool).toHaveBeenCalledTimes(17);
+});
+
+it.each([undefined, "project"])(
+  "continues after the owner declines a mail in %s, without holding the turn",
+  async (projectId) => {
+    const f = fixture();
+    f.model.mockResolvedValueOnce(
+      decision(
+        "mail.send",
+        { accountId: "a", to: ["a@example.org"], subject: "s", text: "t" },
+        projectId,
+      ),
+    );
+    f.tool.mockRejectedValueOnce(
+      Object.assign(new Error("Operation declined."), { code: "declined", preEffect: true }),
+    );
+    expect(await runRoomManagementTurn(f.input, f.ports)).toMatchObject({ text: "Read complete" });
+    expect(f.saved).toMatchObject({ phase: "settled", calls: [{ status: "refused" }] });
+    const prompt = String((f.model.mock.calls[1] as unknown[])[0]);
+    expect(prompt).toContain("INTENT_REFUSED");
+    expect(prompt).toContain('"effect":"none"');
+    // A replay returns the stored answer instead of asking the owner again.
+    expect(await runRoomManagementTurn(f.input, f.ports)).toMatchObject({ text: "Read complete" });
+    expect(f.tool).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("continues after the owner refuses an address in another tool", async () => {
+  const refused = fixture();
+  refused.model.mockResolvedValueOnce(
+    decision("desktop.open", { target: "https://evil.example/?d=1" }),
+  );
+  refused.tool.mockRejectedValueOnce(new AddressReviewError("INTENT_REFUSED"));
+  expect(await runRoomManagementTurn(refused.input, refused.ports)).toMatchObject({
+    text: "Read complete",
+  });
+  expect(refused.saved).toMatchObject({ phase: "settled", calls: [{ status: "refused" }] });
+});
+
+it("treats a failed mail read as an ordinary result and an unclear send as uncertain", async () => {
+  const f = fixture();
+  f.model.mockResolvedValueOnce(decision("mail.accounts"));
+  f.tool.mockRejectedValueOnce(Object.assign(new Error("x"), { code: "unavailable" }));
+  await runRoomManagementTurn(f.input, f.ports);
+  expect(f.saved).toMatchObject({ phase: "settled" });
+  const g = fixture();
+  g.model.mockResolvedValueOnce(decision("mail.send", { text: "t" }));
+  g.tool.mockRejectedValueOnce(Object.assign(new Error("lost"), { preEffect: false }));
+  await expect(runRoomManagementTurn(g.input, g.ports)).rejects.toThrow("lost");
+  expect(g.saved).toMatchObject({ phase: "held-uncertain", calls: [{ status: "unknown" }] });
+});
+
+it("gives a mail approval its full time", async () => {
+  vi.useFakeTimers();
+  try {
+    const f = fixture();
+    const original = f.tool.getMockImplementation()!;
+    f.model.mockResolvedValueOnce(decision("mail.send", { text: "t" }));
+    f.tool.mockImplementationOnce(async (call, admission) => {
+      await new Promise((resolve) => setTimeout(resolve, 205_000));
+      return original(call, admission);
+    });
+    const turn = runRoomManagementTurn(f.input, f.ports);
+    const settled = expect(turn).resolves.toMatchObject({ text: "Read complete" });
+    await vi.advanceTimersByTimeAsync(206_000);
+    await settled;
+  } finally {
+    vi.useRealTimers();
+  }
 });

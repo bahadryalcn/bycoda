@@ -1,9 +1,10 @@
 import { asRecord } from "../../../shared/lib/records";
 import {
-  BYFUSE_RESOURCE_TOOL_PREFIX,
-  byfuseHasPlanOperators,
-  byfuseReference,
-  byfuseResourceTarget,
+  BYWIRE_LABEL,
+  BYWIRE_RESOURCE_TOOL_PREFIX,
+  bywireHasPlanOperators,
+  bywireReference,
+  bywireResourceTarget,
 } from "../../../shared/model/bycoda-tool-guidance";
 import { stripAnsi } from "../../../shared/lib/ansi";
 import { bycodaHubTarget, isBycodaHubCall } from "../../../shared/model/bycodaConversationLabels";
@@ -82,7 +83,7 @@ export type McpExecuteMetricItem = {
 };
 
 const DIRECT_EXECUTE_TOOL =
-  /^(?:(?:mcp__)?bycoda[-_]conversation(?:__|:)(?:byfuse|conversation_mcp_(?:execute|workflow))|(?:mcp__)?byfuse(?:__|:)byfuse|(?:conversation:)?mcp\.(?:execute|workflow))(?::[\s\S]*)?$/i;
+  /^(?:(?:mcp__)?bycoda[-_]conversation(?:__|:)(?:bywire|conversation_mcp_(?:execute|workflow))|(?:mcp__)?bywire(?:__|:)bywire|(?:conversation:)?mcp\.(?:execute|workflow))(?::[\s\S]*)?$/i;
 
 const TOOL_ARGS_PREFIX = /^[\w.:@/-]+:\s*([{[][\s\S]*)$/;
 
@@ -186,10 +187,10 @@ function parseSources(planInput: Record<string, unknown> | undefined): {
   for (const item of rawSources) {
     let parsedItem: unknown = item;
     if (typeof item === "string" && reads) {
-      const resRef = byfuseResourceTarget(item, { splitPath: true, requireAt: true });
+      const resRef = bywireResourceTarget(item, { splitPath: true, requireAt: true });
       parsedItem = resRef?.uri
-        ? { server: resRef.server, tool: `${BYFUSE_RESOURCE_TOOL_PREFIX}${resRef.uri}` }
-        : byfuseReference(item);
+        ? { server: resRef.server, tool: `${BYWIRE_RESOURCE_TOOL_PREFIX}${resRef.uri}` }
+        : bywireReference(item);
     }
     const entry = asRecord(parsedItem);
     const server = typeof entry?.server === "string" ? entry.server.trim() : "";
@@ -197,7 +198,7 @@ function parseSources(planInput: Record<string, unknown> | undefined): {
       typeof entry?.tool === "string"
         ? entry.tool.trim()
         : typeof entry?.resource === "string"
-          ? `${BYFUSE_RESOURCE_TOOL_PREFIX}${entry.resource.trim()}`
+          ? `${BYWIRE_RESOURCE_TOOL_PREFIX}${entry.resource.trim()}`
           : "";
     if (server && rawTool) sources.push({ server, tool: rawTool });
     if (entry?.stream === true) streaming = true;
@@ -220,10 +221,10 @@ function extractPlanInput(block: Block): {
       return { matchedByInput: true, ...parseSources({ program: args }) };
     if (
       typeof args.call === "string" &&
-      byfuseHasPlanOperators(args) &&
+      bywireHasPlanOperators(args) &&
       isDirectExecuteIdentity(block)
     ) {
-      const ref = byfuseReference(args.call);
+      const ref = bywireReference(args.call);
       return {
         matchedByInput: true,
         sources: ref ? [{ server: ref.server, tool: ref.tool }] : [],
@@ -232,14 +233,14 @@ function extractPlanInput(block: Block): {
     }
     if (
       typeof args.resource === "string" &&
-      byfuseHasPlanOperators(args) &&
+      bywireHasPlanOperators(args) &&
       isDirectExecuteIdentity(block)
     ) {
-      const resRef = byfuseResourceTarget(args.resource, { splitPath: true });
+      const resRef = bywireResourceTarget(args.resource, { splitPath: true });
       return {
         matchedByInput: true,
         sources: resRef?.uri
-          ? [{ server: resRef.server, tool: `${BYFUSE_RESOURCE_TOOL_PREFIX}${resRef.uri}` }]
+          ? [{ server: resRef.server, tool: `${BYWIRE_RESOURCE_TOOL_PREFIX}${resRef.uri}` }]
           : [],
         ...(args.groupBy !== undefined ? { streaming: true } : {}),
       };
@@ -319,7 +320,8 @@ function isHubOrMcpBlock(block: Block): boolean {
 function isDirectExecuteIdentity(block: Block): boolean {
   const previewTitle = block.tool?.preview?.title?.trim();
   const actionTitle = block.tool?.preview?.actionTitle?.trim().toLowerCase();
-  if (actionTitle === "byfuse search" || actionTitle === "byfuse describe") return false;
+  const bywire = BYWIRE_LABEL.toLowerCase();
+  if (actionTitle === `${bywire} search` || actionTitle === `${bywire} describe`) return false;
   if (
     actionTitle &&
     actionTitle !== "mcp execute" &&
@@ -466,7 +468,7 @@ export function mcpExecuteCall(block: Block, requireIdentity = false): McpExecut
 
 /** Readable title for an `mcp.execute` row, naming actual sources when recorded. */
 export function mcpExecuteLabel(call: McpExecuteCall): string {
-  const base = "ByFuse MCP Hub";
+  const base = BYWIRE_LABEL;
   if (call.workflow) return `${base} · mcp.workflow`;
   if (call.template) return `${base} · mcp.templates · ${call.template}`;
   if (!call.sources.length) return `${base} · mcp.execute`;

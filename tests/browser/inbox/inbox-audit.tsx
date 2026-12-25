@@ -125,6 +125,8 @@ function auditPullRequest(method: string, params: Record<string, unknown>): unkn
   if (readError) throw new Error("Offline fixture: access temporarily unavailable");
   const empty = state === "empty";
   const prPolish = new URLSearchParams(location.search).has("auditPrPolish");
+  // A cancelled run beside passed ones, a description and a conversation comment.
+  const cancelledRun = new URLSearchParams(location.search).has("auditCancelledRun");
   if (method === "pullRequests.review.draft.get" && prPolish) return { draft: null };
   if (method === "pullRequests.detail") {
     const base = fixturePullRequestDetail({
@@ -132,29 +134,42 @@ function auditPullRequest(method: string, params: Record<string, unknown>): unkn
       number: ref.number,
       title: item.title,
       headSha: head,
-      body: empty || prPolish ? "" : body,
+      body: empty || (prPolish && !cancelledRun) ? "" : body,
       author: "Ada Yılmaz",
       baseBranch: "main",
       headBranch: "fix/payment-validation",
       reviewDecision: prPolish ? null : "review-required",
-      checks: prPolish
-        ? []
-        : [
+      checks: cancelledRun
+        ? [
             {
-              name: "Unit tests",
-              workflow: "Validation",
-              status: "failure",
+              name: "build · lint · typecheck · test",
+              workflow: "CI",
+              status: "cancelled",
+              url: "https://github.com/fixture/run/1",
               startedAt: "2026-11-13T10:00:00Z",
-              completedAt: "2026-11-13T10:00:12Z",
+              completedAt: "2026-11-13T10:20:17Z",
             },
-            {
-              name: "Type check",
-              workflow: "Validation",
-              status: "success",
-              startedAt: "2026-11-13T10:00:00Z",
-              completedAt: "2026-11-13T10:00:08Z",
-            },
-          ],
+            { name: "Type check", workflow: "CI", status: "success" },
+            { name: "Labels", workflow: "CI", status: "success" },
+          ]
+        : prPolish
+          ? []
+          : [
+              {
+                name: "Unit tests",
+                workflow: "Validation",
+                status: "failure",
+                startedAt: "2026-11-13T10:00:00Z",
+                completedAt: "2026-11-13T10:00:12Z",
+              },
+              {
+                name: "Type check",
+                workflow: "Validation",
+                status: "success",
+                startedAt: "2026-11-13T10:00:00Z",
+                completedAt: "2026-11-13T10:00:08Z",
+              },
+            ],
     });
     if (!prPolish) return base;
     return {
@@ -181,39 +196,54 @@ function auditPullRequest(method: string, params: Record<string, unknown>): unkn
         reviewers: true,
         labels: true,
         updateBranch: true,
+        rerunChecks: true,
       },
     };
   }
   if (method === "pullRequests.activity") {
     const [first] = thread.comments;
     return fixturePullRequestActivity(
-      empty || prPolish || !first
-        ? {}
-        : {
-            // A review thread, so a reply answers it the way the native read's thread id did.
-            reviewThreads: [
+      cancelledRun && first
+        ? {
+            comments: [
               {
-                id: first.threadId,
-                path: "src/payment/validation.ts",
-                line: 1,
-                side: "new",
-                isResolved: false,
-                isOutdated: false,
-                canResolve: false,
-                comments: [
-                  {
-                    id: first.id,
-                    kind: "review-comment",
-                    author: { login: first.author },
-                    body: first.body,
-                    createdAt: first.createdAt,
-                    url: `https://github.com/${ref.repo}/pull/${ref.number}#${first.id}`,
-                    canEdit: false,
-                  },
-                ],
+                id: first.id,
+                kind: "comment",
+                author: { login: first.author },
+                body: first.body,
+                createdAt: first.createdAt,
+                url: `https://github.com/${ref.repo}/pull/${ref.number}#${first.id}`,
+                canEdit: false,
               },
             ],
-          },
+          }
+        : empty || prPolish || !first
+          ? {}
+          : {
+              // A review thread, so a reply answers it the way the native read's thread id did.
+              reviewThreads: [
+                {
+                  id: first.threadId,
+                  path: "src/payment/validation.ts",
+                  line: 1,
+                  side: "new",
+                  isResolved: false,
+                  isOutdated: false,
+                  canResolve: false,
+                  comments: [
+                    {
+                      id: first.id,
+                      kind: "review-comment",
+                      author: { login: first.author },
+                      body: first.body,
+                      createdAt: first.createdAt,
+                      url: `https://github.com/${ref.repo}/pull/${ref.number}#${first.id}`,
+                      canEdit: false,
+                    },
+                  ],
+                },
+              ],
+            },
     );
   }
   if (method === "pullRequests.diff") return fixturePullRequestDiff({ ...diff, headSha: head });

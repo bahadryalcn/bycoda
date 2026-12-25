@@ -22,6 +22,7 @@ import {
 } from "../model/mcp";
 import type { McpHub } from "../hooks/useMcpHub";
 import { errorText } from "../../../shared/lib/errors";
+import { BYWIRE_LABEL } from "../../../shared/model/bycoda-tool-guidance";
 import { projectName } from "../../../shared/lib/paths";
 import { invokeMcpConfig, type RemoteMcpConfigTarget } from "../model/mcpConfigTarget";
 
@@ -342,7 +343,7 @@ export function AddServerModal({
       title={editing ? editing.name : t("Add MCP server")}
       description={
         editing
-          ? ["bycoda Hub", scopeLabel(editing.scope), machineName ?? t("This computer")].join(" · ")
+          ? [BYWIRE_LABEL, scopeLabel(editing.scope), machineName ?? t("This computer")].join(" · ")
           : [
               remote
                 ? t("Save on {p0}", { p0: machineName ?? "" })

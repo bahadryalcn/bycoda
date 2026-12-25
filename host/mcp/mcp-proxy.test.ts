@@ -133,7 +133,7 @@ describe("stdio HTTP MCP proxy", () => {
               "conversation_tools_search",
               "conversation_tools_describe",
               "conversation_tools_call",
-              ...(!external && scope === "conversation" ? ["byfuse"] : []),
+              ...(!external && scope === "conversation" ? ["bywire"] : []),
             ]);
             expect(byId.get("call").result.isError).toBeUndefined();
           }
@@ -153,9 +153,10 @@ describe("stdio HTTP MCP proxy", () => {
   });
 
   it.each([
-    { ids: ["external:fixture"], concurrency: 1 },
-    { ids: ["conversation:notes.read"], concurrency: 2 },
-  ])("orders describe with $ids according to its effect", async ({ ids, concurrency }) => {
+    { name: "bywire", args: { describe: "fixture" }, concurrency: 1 },
+    { name: "bywire", args: { describe: "fixture/read" }, concurrency: 2 },
+    { name: HUB_DESCRIBE, args: { ids: ["conversation:notes.read"] }, concurrency: 2 },
+  ])("orders $name $args according to its effect", async ({ name, args, concurrency }) => {
     let active = 0;
     let peak = 0;
     const messages = [1, 2].map(
@@ -164,7 +165,7 @@ describe("stdio HTTP MCP proxy", () => {
           jsonrpc: "2.0",
           id,
           method: "tools/call",
-          params: { name: HUB_DESCRIBE, arguments: { ids } },
+          params: { name, arguments: args },
         }) + "\n",
     );
     await runMcpProxy(
@@ -349,7 +350,7 @@ describe("stdio HTTP MCP proxy", () => {
     expect(out.read()).not.toContain("session-secret");
   });
 
-  it("forwards standalone byfuse-mcp over /mcp/byfuse with concurrent discovery reads", async () => {
+  it("forwards standalone bywire-mcp over /mcp/bywire with concurrent discovery reads", async () => {
     const seenUrls: string[] = [];
     const seenAuth: string[] = [];
     let active = 0;
@@ -362,21 +363,21 @@ describe("stdio HTTP MCP proxy", () => {
       },
     });
     const messages = [
-      { jsonrpc: "2.0", id: "s1", method: "tools/call", params: { name: "byfuse", arguments: {} } },
+      { jsonrpc: "2.0", id: "s1", method: "tools/call", params: { name: "bywire", arguments: {} } },
       {
         jsonrpc: "2.0",
         id: "s2",
         method: "tools/call",
-        params: { name: "byfuse", arguments: { describe: "stripe/read" } },
+        params: { name: "bywire", arguments: { describe: "stripe/read" } },
       },
     ].map((m) => JSON.stringify(m) + "\n");
     await runMcpProxy(
-      "byfuse",
+      "bywire",
       Readable.from(messages),
       out,
       {
-        BYFUSE_MCP_TOKEN: "byfuse-secret",
-        BYFUSE_MCP_ENDPOINT: "http://127.0.0.1:4555",
+        BYWIRE_MCP_TOKEN: "bywire-secret",
+        BYWIRE_MCP_ENDPOINT: "http://127.0.0.1:4555",
       },
       async (url, init) => {
         seenUrls.push(String(url));
@@ -389,10 +390,10 @@ describe("stdio HTTP MCP proxy", () => {
       },
     );
     expect(seenUrls).toEqual([
-      "http://127.0.0.1:4555/mcp/byfuse",
-      "http://127.0.0.1:4555/mcp/byfuse",
+      "http://127.0.0.1:4555/mcp/bywire",
+      "http://127.0.0.1:4555/mcp/bywire",
     ]);
-    expect(seenAuth).toEqual(["Bearer byfuse-secret", "Bearer byfuse-secret"]);
+    expect(seenAuth).toEqual(["Bearer bywire-secret", "Bearer bywire-secret"]);
     expect(peak).toBe(2);
     expect(written.trim().split("\n")).toHaveLength(2);
   });

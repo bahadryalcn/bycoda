@@ -68,6 +68,8 @@ export function liveBackgroundLabel(value: LiveBackground): string {
       return t("Code shadow");
     case "serene-face":
       return t("Stillness");
+    case "dot-mask":
+      return t("Mask");
     case "thought-weaver":
       return t("Thought weaver");
     case "ascii-mask":
@@ -143,6 +145,8 @@ export function liveBackgroundDescription(value: LiveBackground): string {
       return t("A dark figure in front of falling code that appears only while the AI replies.");
     case "serene-face":
       return t("A seated figure rests in a field of dots while the AI replies.");
+    case "dot-mask":
+      return t("Slow light crosses a mask made of dots while the AI replies.");
     case "thought-weaver":
       return t("A small digital loom weaves delicate threads while the AI replies.");
     case "ascii-mask":

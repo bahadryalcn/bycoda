@@ -125,6 +125,18 @@ it("asks the owner to install OpenCode and keeps saving off without it", async (
   expect(checkbox("gemma:2b")?.disabled).toBe(true);
 });
 
+it("keeps one status check when refreshing a missing installation fails", async () => {
+  mock.remote.mockResolvedValueOnce(running({ runtime: "missing", models: [] }));
+  await render();
+  mock.remote.mockRejectedValueOnce(new Error("offline"));
+  await act(async () => button("Check again")!.click());
+  await vi.waitFor(() => expect(container.textContent).toContain("Could not load Ollama."));
+  expect(button("Try again")).toBeUndefined();
+  mock.remote.mockResolvedValueOnce(running());
+  await act(async () => button("Check again")!.click());
+  await vi.waitFor(() => expect(container.textContent).not.toContain("Could not load Ollama."));
+});
+
 it("offers the download page when Ollama is missing and a start when it is stopped", async () => {
   mock.remote.mockResolvedValueOnce(running({ runtime: "missing", models: [] }));
   await render();

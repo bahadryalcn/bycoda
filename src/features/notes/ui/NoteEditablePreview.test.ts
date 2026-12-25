@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
-import { act, createElement, useRef, useState } from "react";
+import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import { NoteEditablePreview } from "./NoteEditablePreview";
+import { NoteEditablePreview, type NoteDocumentRef } from "./NoteEditablePreview";
 
 const language = vi.hoisted(() => ({ prefix: "" }));
 vi.mock("../../../shared/i18n", () => ({
@@ -22,8 +22,6 @@ it("updates localized editor labels on a language change without changing note t
   const onChange = vi.fn();
   const props = {
     value: "Retained source 漢🦀",
-    viewRef: { current: null },
-    rangeRef: { current: null },
     onChange,
     onSave: vi.fn(),
     onEditingChange: vi.fn(),
@@ -51,13 +49,9 @@ it("edits continuously in-place without per-block buttons and syncs canonical Ma
   const save = vi.fn();
   let latest = "Before.\n\nMiddle.\n\nAfter.";
   function Fixture() {
-    const [value, setValue] = useState(latest),
-      viewRef = useRef(null),
-      rangeRef = useRef(null);
+    const [value, setValue] = useState(latest);
     return createElement(NoteEditablePreview, {
       value,
-      viewRef,
-      rangeRef,
       onChange: (next) => {
         latest = next;
         setValue(next);
@@ -102,8 +96,6 @@ it("reverts DOM and notifies onRejectedInput when canMutate refuses edits", asyn
       root.render(
         createElement(NoteEditablePreview, {
           value: "Locked draft",
-          viewRef: { current: null },
-          rangeRef: { current: null },
           canMutate: () => false,
           onChange,
           onRejectedInput,
@@ -140,8 +132,6 @@ it("marks readOnly notes non-editable and keeps writeOnBlank canvas attribute wh
           value: "",
           writeOnBlank: true,
           readOnly: true,
-          viewRef: { current: null },
-          rangeRef: { current: null },
           onChange: () => {},
           onSave: () => {},
           onEditingChange: () => {},
@@ -153,6 +143,49 @@ it("marks readOnly notes non-editable and keeps writeOnBlank canvas attribute wh
     expect(host.querySelector("[data-markdown-wysiwyg]")?.getAttribute("contenteditable")).toBe(
       "false",
     );
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("gives image insertion the offset after the caret's block, only when the source matches exactly", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  document.body.append(host);
+  const documentRef: NoteDocumentRef = { current: null };
+  const render = (value: string) =>
+    act(async () =>
+      root.render(
+        createElement(NoteEditablePreview, {
+          value,
+          documentRef,
+          onChange: () => {},
+          onSave: () => {},
+          onEditingChange: () => {},
+          onFocus: () => {},
+        }),
+      ),
+    );
+  const caretIn = (index: number) => {
+    const range = document.createRange();
+    range.selectNodeContents(host.querySelectorAll("[data-markdown-wysiwyg] p")[index]!);
+    range.collapse(false);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+  };
+  try {
+    await render("First.\n\nSecond.\n\nThird.");
+    window.getSelection()!.removeAllRanges();
+    expect(documentRef.current!.insertionOffset()).toBeNull();
+    caretIn(1);
+    expect(documentRef.current!.insertionOffset()).toBe("First.\n\nSecond.".length);
+    // Three blank lines are not how the editor writes a gap, so no offset may be guessed.
+    await render("First.\n\n\n\nSecond.\n\nThird.");
+    caretIn(1);
+    expect(documentRef.current!.insertionOffset()).toBeNull();
   } finally {
     await act(async () => root.unmount());
     host.remove();

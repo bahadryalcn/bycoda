@@ -181,3 +181,23 @@ it("waits for a textarea drag to finish before opening the menu", async () => {
   });
   expect(toolbar()?.textContent).toContain("Add to chat");
 });
+it("leaves the selection to an editor that has its own selection actions", async () => {
+  const render = (own: boolean) =>
+    root.render(
+      createElement(
+        SurfaceSelection,
+        null,
+        createElement(
+          "div",
+          own ? { "data-own-selection-actions": "" } : null,
+          createElement("p", null, "Selected paragraph"),
+        ),
+      ),
+    );
+  await act(async () => render(true));
+  await selectText();
+  expect(toolbar()).toBeNull();
+  await act(async () => render(false));
+  await selectText();
+  expect(toolbar()).not.toBeNull();
+});

@@ -54,41 +54,12 @@ it("shows the sending copy the owner approved", () => {
   );
 });
 
-it("disables the controls when the Host is offline, with the reason in the tooltip only", () => {
+const toggle = () => element.querySelector<HTMLButtonElement>('[role="switch"]')!;
+
+it("disables the switch and says why when the Host is offline", () => {
   render({ snapshot: snapshot({ sendingEnabled: true }), hostOnline: false });
-  expect(element.textContent).not.toContain("Connect to this computer to change sending.");
-  const stop = [...element.querySelectorAll("button")].find(
-    (button) => button.textContent?.trim() === "Stop",
-  );
-  expect(stop?.getAttribute("aria-disabled")).toBe("true");
-});
-
-function buttonOf(text: string) {
-  return [...element.querySelectorAll("button")].find((node) => node.textContent?.trim() === text);
-}
-
-function dialogButton(text: string) {
-  return [...document.querySelectorAll<HTMLButtonElement>("footer button")].find(
-    (node) => node.textContent?.trim() === text,
-  );
-}
-
-it("enables approved sends only after the owner confirms in the dialog", async () => {
-  const request = render({ snapshot: snapshot(), hostOnline: true });
-  act(() => buttonOf("Enable")?.click());
-  expect(request).not.toHaveBeenCalled();
-  expect(document.body.textContent).toContain("Enable approved sends?");
-  await act(async () => dialogButton("Enable approved sends")?.click());
-  expect(request).toHaveBeenCalledWith("execution.enable", {
-    confirm: "ENABLE_EXTERNAL_SENDS",
-  });
-});
-
-it("sends nothing when the owner cancels the enable confirmation", async () => {
-  const request = render({ snapshot: snapshot(), hostOnline: true });
-  act(() => buttonOf("Enable")?.click());
-  await act(async () => dialogButton("Cancel")?.click());
-  expect(request).not.toHaveBeenCalled();
+  expect(element.textContent).toContain("Connect to this computer to change sending.");
+  expect(toggle().disabled).toBe(true);
 });
 
 function renderWith(props: {
@@ -112,39 +83,48 @@ function renderWith(props: {
   return { request, onChanged };
 }
 
-it("starts with sending off and sends nothing until the owner enables it", () => {
-  const { request } = renderWith({ snapshot: snapshot() });
-  expect(element.textContent).toContain("Sending off");
-  expect(element.querySelector('[data-status="off"]')).not.toBeNull();
+it("starts off, then turns sending on at once without asking", async () => {
+  const { request, onChanged } = renderWith({ snapshot: snapshot() });
+  expect(toggle().getAttribute("aria-checked")).toBe("false");
   expect(request).not.toHaveBeenCalled();
-});
-
-it("offers no enable control once approved sends are on, and shows that state", () => {
-  renderWith({ snapshot: snapshot({ sendingEnabled: true }) });
-  expect(buttonOf("Enable")).toBeUndefined();
-  expect(element.textContent).toContain("Approved sends on");
+  await act(async () => toggle().click());
+  expect(request).toHaveBeenCalledExactlyOnceWith("execution.enable", {
+    confirm: "ENABLE_EXTERNAL_SENDS",
+  });
+  expect(document.querySelector('[role="dialog"], [role="alertdialog"]')).toBeNull();
+  expect(onChanged).toHaveBeenCalledTimes(1);
 });
 
 it("stops all sending and refreshes the screen", async () => {
   const { request, onChanged } = renderWith({
     snapshot: snapshot({ sendingEnabled: true }),
   });
-  await act(async () => buttonOf("Stop")?.click());
+  expect(toggle().getAttribute("aria-checked")).toBe("true");
+  await act(async () => toggle().click());
   expect(request).toHaveBeenCalledExactlyOnceWith("execution.stop", {
     stopped: true,
   });
   expect(onChanged).toHaveBeenCalledTimes(1);
 });
 
-it("shows a stopped Host as paused, keeps its pending jobs and resumes through the same action", async () => {
+it("shows a stopped Host as off and resumes with the same switch", async () => {
   const { request } = renderWith({
     snapshot: snapshot({ sendingEnabled: true, stopped: true }),
   });
-  expect(element.querySelector('[data-status="paused"]')).not.toBeNull();
-  await act(async () => buttonOf("Resume")?.click());
+  expect(toggle().getAttribute("aria-checked")).toBe("false");
+  await act(async () => toggle().click());
   expect(request).toHaveBeenCalledExactlyOnceWith("execution.stop", {
     stopped: false,
   });
+});
+
+it("lifts the stop only after sending is allowed", async () => {
+  const { request } = renderWith({ snapshot: snapshot({ stopped: true }) });
+  await act(async () => toggle().click());
+  expect(request.mock.calls).toEqual([
+    ["execution.enable", { confirm: "ENABLE_EXTERNAL_SENDS" }],
+    ["execution.stop", { stopped: false }],
+  ]);
 });
 
 it("shows the failure and does not refresh when the Host refuses to enable sending", async () => {
@@ -152,8 +132,10 @@ it("shows the failure and does not refresh when the Host refuses to enable sendi
     throw new Error("Sending is blocked on this computer.");
   });
   const { onChanged } = renderWith({ snapshot: snapshot(), request });
-  act(() => buttonOf("Enable")?.click());
-  await act(async () => dialogButton("Enable approved sends")?.click());
-  expect(document.body.textContent).toContain("Sending is blocked on this computer.");
+  await act(async () => toggle().click());
+  expect(toggle().getAttribute("aria-checked")).toBe("false");
+  expect(element.querySelector('[role="alert"]')?.textContent).toContain(
+    "Sending could not be changed. Try again.",
+  );
   expect(onChanged).not.toHaveBeenCalled();
 });

@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { extractToolPreview, titleFromToolInput } from "../../../integrations/harness/core/preview";
+import { BYWIRE_LABEL } from "../../../shared/model/bycoda-tool-guidance";
 import type { Block } from "../model/session";
 import { ActivityDock } from "./ActivityDock";
 import { AgentTranscript } from "./AgentTranscript";
@@ -89,7 +90,7 @@ describe("McpExecuteCallRow and stats inspection", () => {
     );
     const row = container.querySelector<HTMLElement>('[data-mcp-execute-call="running"]');
     expect(row).not.toBeNull();
-    expect(row?.textContent).toContain("ByFuse MCP Hub · github/list_issues");
+    expect(row?.textContent).toContain(`${BYWIRE_LABEL} · github/list_issues`);
     expect(row?.querySelector('[role="progressbar"]')).toBeNull();
     expect(row?.querySelector("[data-mcp-execute-stats]")).toBeNull();
 
@@ -329,16 +330,16 @@ describe("McpExecuteCallRow and stats inspection", () => {
     if (toggle && toggle.getAttribute("aria-expanded") === "false") {
       act(() => toggle.click());
     }
-    expect(container.textContent).toContain("ByFuse MCP Hub · jira/search");
+    expect(container.textContent).toContain(`${BYWIRE_LABEL} · jira/search`);
     expect(container.textContent).toContain("Page 2 · 2 of 6");
 
     const stopButton = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Stop ByFuse MCP Hub · jira/search"]',
+      `button[aria-label="Stop ${BYWIRE_LABEL} · jira/search"]`,
     );
     expect(stopButton).not.toBeNull();
     act(() => stopButton!.click());
     expect(onStopAgent).toHaveBeenCalledWith(
-      expect.objectContaining({ callId: "mcp-plan-call-1", name: "ByFuse MCP Hub · jira/search" }),
+      expect.objectContaining({ callId: "mcp-plan-call-1", name: `${BYWIRE_LABEL} · jira/search` }),
     );
   });
 });

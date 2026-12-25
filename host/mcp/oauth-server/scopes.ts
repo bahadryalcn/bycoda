@@ -56,9 +56,9 @@ export function parseScopeParameter(value: string): OAuthScope[] | undefined {
   return OAUTH_SCOPES.filter((scope) => names.includes(scope));
 }
 
-/** `/mcp`, `/mcp/byfuse` or `/mcp/<group>`: the paths a token may be bound to. */
+/** `/mcp`, `/mcp/bywire` or `/mcp/<group>`: the paths a token may be bound to. */
 export function resourcePath(path: string): string | undefined {
-  if (path === "/mcp" || path === "/mcp/byfuse") return path;
+  if (path === "/mcp" || path === "/mcp/bywire") return path;
   const group = path.startsWith("/mcp/") ? path.slice(5) : "";
   return (MCP_GROUPS as readonly string[]).includes(group) ? path : undefined;
 }
@@ -73,10 +73,10 @@ export function resourceIn(realm: string, stored: string): string | undefined {
   return stored.startsWith(`${realm}/`) ? resourcePath(stored.slice(realm.length)) : undefined;
 }
 
-/** Scopes a token for this resource can use; `/mcp` reaches every group, `/mcp/byfuse` is read-only Hub. */
+/** Scopes a token for this resource can use; `/mcp` reaches every group, `/mcp/bywire` is read-only Hub. */
 export function scopesForResource(path: string): OAuthScope[] {
   if (path === "/mcp") return [...OAUTH_SCOPES];
-  if (path === "/mcp/byfuse") return ["hub:read"];
+  if (path === "/mcp/bywire") return ["hub:read"];
   const group = path.slice(5);
   return OAUTH_SCOPES.filter((scope) => ROUTE_GROUP[split(scope).group] === group);
 }

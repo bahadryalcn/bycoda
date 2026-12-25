@@ -44,6 +44,31 @@ it("does not repeat a device mutation after an uncertain outcome", async () => {
   expect(calls).toBe(1);
 });
 
+it("records a change that may have happened as unknown, not failed", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "assistant-uncertain-journal-"));
+  const store = new HostStore(join(directory, "host.db"));
+  cleanups.push(async () => {
+    await store.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  await store.ready;
+  const journal = new AssistantActionJournal(store, Date.now);
+  const recorded = async (delivery: string) => {
+    await journal.runAutonomous(
+      { operationId: delivery, action: "mail.send", target: "t", jobId: "job", projectIds: [] },
+      async () => ({ ok: false, delivery }),
+    );
+    const row = await store.db
+      .prepare(
+        "SELECT value FROM assistant_action_journal WHERE phase='result' ORDER BY rowid DESC LIMIT 1",
+      )
+      .get();
+    return JSON.parse(String(row?.value)).outcome;
+  };
+  expect(await recorded("delivery_uncertain")).toBe("unknown");
+  expect(await recorded("not_delivered")).toBe("failed");
+});
+
 it("appends actual operation outcomes once and fences source disclosure", async () => {
   const directory = mkdtempSync(join(tmpdir(), "assistant-journal-"));
   const store = new HostStore(join(directory, "host.db"));

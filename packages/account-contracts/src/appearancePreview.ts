@@ -299,6 +299,7 @@ function liveTint(
     "latent-face": `radial-gradient(ellipse at 50% 48%, ${shade}, transparent 62%)`,
     "code-visage": `radial-gradient(ellipse at 68% 45%, ${glow}, transparent 55%)`,
     "serene-face": `radial-gradient(ellipse at 57% 37%, ${shade}, transparent 72%)`,
+    "dot-mask": `radial-gradient(ellipse at 50% 46%, ${glow}, ${shade} 24%, transparent 42%)`,
     "thought-weaver": `radial-gradient(ellipse at 35% 35%, ${glow}, transparent 56%), radial-gradient(ellipse at 75% 70%, ${shade}, transparent 59%)`,
     "ascii-mask": `radial-gradient(ellipse at 45% 55%, ${glow}, transparent 50%)`,
     "dot-grid": `radial-gradient(circle at 22% 24%, ${shade}, transparent 58%)`,

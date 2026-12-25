@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { byfuseCall } from "../http/byfuse";
-import { compactByfuseResult } from "../http/byfuse-result";
+import { bywireCall } from "../http/bywire";
+import { compactBywireResult } from "../http/bywire-result";
 import { codeUses, envelopePath } from "./plan-autopage";
 import { executePlan, type PlanSource } from "./execution-plan";
 import { prefetchCalls } from "./plan-prefetch";
@@ -17,7 +17,7 @@ const input = (...names: string[]) => ({
   ),
 });
 
-/** Runs a ByFuse query against a server that declares no output schema. */
+/** Runs a ByWire query against a server that declares no output schema. */
 async function query(
   args: Record<string, unknown>,
   inputSchema: unknown,
@@ -25,7 +25,7 @@ async function query(
 ) {
   const calls: Record<string, unknown>[] = [];
   const data = await executePlan(
-    byfuseCall(args).input,
+    bywireCall(args).input,
     async () => ({ inputSchema }),
     async (source: PlanSource) => {
       calls.push(source.arguments);
@@ -39,7 +39,7 @@ async function query(
       };
     },
   );
-  return { data: compactByfuseResult(data) as Record<string, unknown>, calls };
+  return { data: compactBywireResult(data) as Record<string, unknown>, calls };
 }
 const count = { reads: { a: "s/list" }, code: "m=>({n:m.a().length})" };
 const slice = (total: number, size: number) => (args: Record<string, unknown>) =>
@@ -112,7 +112,7 @@ describe("detected pagination", () => {
     };
     const calls: Record<string, unknown>[] = [];
     const data = await executePlan(
-      byfuseCall(count).input,
+      bywireCall(count).input,
       async () => ({ inputSchema }),
       async (source: PlanSource) => {
         calls.push(source.arguments);
@@ -130,7 +130,7 @@ describe("detected pagination", () => {
     let reads = 0;
     await expect(
       executePlan(
-        byfuseCall(count).input,
+        bywireCall(count).input,
         async () => ({}),
         async () => {
           reads++;
@@ -377,7 +377,7 @@ describe("row keys and list envelopes", () => {
     let failures = Infinity;
     const failing = async (args: Record<string, unknown>) =>
       executePlan(
-        byfuseCall(args).input,
+        bywireCall(args).input,
         async () => ({ inputSchema: input("page") }),
         async (source: PlanSource) => {
           const failed = source.arguments.page === 3 && asked++ < failures;
@@ -501,7 +501,7 @@ describe("program speed and errors", () => {
       };
     });
     const data = await executePlan(
-      byfuseCall({ reads: { a: "s/x", b: "s/y" }, code: "m=>({n:m.a().length+m.b().length})" })
+      bywireCall({ reads: { a: "s/x", b: "s/y" }, code: "m=>({n:m.a().length+m.b().length})" })
         .input,
       async () => ({}),
       read,
@@ -540,7 +540,7 @@ describe("program speed and errors", () => {
     let rest: unknown[] = [];
     const run = (code: string) =>
       executePlan(
-        byfuseCall({ reads: { a: "s/list" }, code }).input,
+        bywireCall({ reads: { a: "s/list" }, code }).input,
         async () => ({ outputSchema }),
         async () => ({
           text: JSON.stringify([{ labels: ["x"], ms: 1 }, ...rest]),
@@ -562,7 +562,7 @@ describe("program speed and errors", () => {
 
   it("names the arguments a tool takes when it refuses a read", async () => {
     const run = executePlan(
-      byfuseCall({ call: "s/list", arguments: { per_page: 5 }, code: "r=>r.length" }).input,
+      bywireCall({ call: "s/list", arguments: { per_page: 5 }, code: "r=>r.length" }).input,
       async () => ({
         inputSchema: {
           type: "object",
@@ -587,7 +587,7 @@ describe("program speed and errors", () => {
       },
     };
     const run = executePlan(
-      byfuseCall({
+      bywireCall({
         call: "s/list",
         code: "rows=>rows.map(r=>r.id+r.coins.length)",
       }).input,
@@ -609,7 +609,7 @@ describe("program speed and errors", () => {
     const run = async (code: string) =>
       (
         await executePlan(
-          byfuseCall({ call: "s/list", code }).input,
+          bywireCall({ call: "s/list", code }).input,
           async () => ({ outputSchema }),
           async () => ({
             text: "",

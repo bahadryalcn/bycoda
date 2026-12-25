@@ -1,5 +1,6 @@
 import {
   type DesktopControlConfiguration,
+  type DesktopControlRequest,
   type DesktopPermissionMode,
 } from "../../src/shared/model/host-contracts/desktop-control";
 import { hasControlCharacters } from "../../src/shared/lib/controlCharacters";
@@ -61,6 +62,16 @@ export function isDesktopAppAllowed(
   );
 }
 
+/** Effects that ask in every mode, full access included: ending the session can lose unsaved work,
+ * and turning Wi-Fi off can cut the assistant's own connection. */
+export function desktopAlwaysAsks(input: DesktopControlRequest) {
+  return (
+    input.op === "system" &&
+    (["sign-out", "restart", "shut-down"].includes(input.action) ||
+      (input.action === "set-wifi" && input.enabled !== true))
+  );
+}
+
 export type DesktopGate = {
   /** The exact native approval dialog must be answered before the effect. */
   ask: boolean;
@@ -85,8 +96,10 @@ export function desktopGate(input: {
     | "files.manage"
     | "ocr";
   headed: boolean;
+  /** From `desktopAlwaysAsks`. */
+  alwaysAsk?: boolean;
 }): DesktopGate {
-  if (input.mode === "full") return { ask: false, requirePresence: false };
+  if (input.mode === "full") return { ask: input.alwaysAsk === true, requirePresence: false };
   return {
     ask: true,
     requirePresence:

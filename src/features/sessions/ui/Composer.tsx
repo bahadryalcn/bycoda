@@ -21,7 +21,8 @@ import { MessageSuggestion } from "./MessageSuggestion";
 import { ComposerAddMenu } from "./ComposerAddMenu";
 import { ComposerDictationPreview } from "./ComposerDictationPreview";
 import { useComposerIntake } from "./useComposerIntake";
-import { composerInputFocused } from "./composerInlineInput";
+import { composerInputFocused, typingOutsideComposer } from "./composerInlineInput";
+import { createPastePoints, type PastePoint } from "./composerPastePoints";
 import { mayHaveComposerMarkdown } from "./ComposerMarkdown";
 import { registerVoiceDraftReader } from "../../voice/model/voiceDraftContext";
 import { DeliveryProgressIndicator } from "./DeliveryProgressNotice";
@@ -254,6 +255,7 @@ import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
 import { LiveText } from "../../../shared/ui/LiveText";
+import { LoadingText } from "../../../shared/ui/LoadingText";
 import { useKeybindingShortcut } from "../../settings/public/useKeybindingShortcut";
 import {
   composeChoiceMessage,
@@ -941,6 +943,9 @@ export const Composer = memo(function Composer({
   const dictationRef = useRef<DictationHandle>(null);
   /** Pasted and dropped files still reading when Send is pressed. */
   const pasteFlightRef = useRef<Promise<void> | null>(null);
+  const [pastePoints] = useState(createPastePoints);
+  /** The draft right after a reference and its space went in; the owner's own space is that one. */
+  const autoSpaceRef = useRef<{ text: string; caret: number } | null>(null);
   const submitLockRef = useRef<symbol | null>(null);
   const submitInputRef = useRef<{ text: string; queue: boolean } | null>(null);
   const submitContinuationRef = useRef<
@@ -1624,9 +1629,9 @@ export const Composer = memo(function Composer({
     [inlineActive],
   );
 
-  /** Text goes at the caret when the input has focus, otherwise at the end. */
+  /** Text goes to the place of its paste, else to the focused caret, else to the end. */
   const insertIntoDraft = useCallback(
-    (insertion: string, previous?: Attachment[]) => {
+    (insertion: string, previous?: Attachment[], at?: PastePoint) => {
       if (!canMutateDraft()) return;
       const el = ref.current;
       if (!insertion) return;
@@ -1639,9 +1644,20 @@ export const Composer = memo(function Composer({
         return;
       }
       const focused = composerInputFocused(el);
-      const start = focused ? el.selectionStart : el.value.length;
-      const end = focused ? el.selectionEnd : start;
-      const edit = insertAtSelection(el.value, { start, end }, insertion, true);
+      const landed =
+        at &&
+        pastePoints.land(
+          at,
+          el.value,
+          { start: el.selectionStart, end: el.selectionEnd },
+          (range) => insertAtSelection(el.value, range, insertion, true),
+        );
+      const start = landed?.range.start ?? (focused ? el.selectionStart : el.value.length);
+      const end = landed?.range.end ?? (focused ? el.selectionEnd : start);
+      const edit = landed ?? insertAtSelection(el.value, { start, end }, insertion, true);
+      const spaceEnd = landed?.insertedEnd ?? edit.caret;
+      autoSpaceRef.current =
+        edit.text[spaceEnd - 1] === " " ? { text: edit.text, caret: spaceEnd } : null;
       if (previous) {
         recordAttachmentEdit(
           el,
@@ -1655,7 +1671,7 @@ export const Composer = memo(function Composer({
         );
       } else applyUndoableTextareaEdit(el, edit.text, edit.caret, applyingAttachmentCut);
     },
-    [canMutateDraft, publishDraft, recordAttachmentEdit],
+    [canMutateDraft, pastePoints, publishDraft, recordAttachmentEdit],
   );
 
   const addAttachments = useCallback(
@@ -1663,6 +1679,8 @@ export const Composer = memo(function Composer({
       incoming: Attachment[],
       notice?: string | null,
       insertCopiedText?: (attachments: Attachment[]) => boolean,
+      /** Set for a paste, which can finish long after the owner has moved on. */
+      paste?: { at?: PastePoint },
     ) => {
       if (!canMutateDraft()) return;
       if (!harnessSupportsAttachments(harness)) return;
@@ -1679,12 +1697,17 @@ export const Composer = memo(function Composer({
       draftRevisionRef.current += 1;
       // Skipped duplicates are not in `next`, so they get no token either.
       if (!insertCopiedText?.(next))
-        insertIntoDraft(tokensForIncoming(previous, next.slice(previous.length)), previous);
+        insertIntoDraft(
+          tokensForIncoming(previous, next.slice(previous.length)),
+          previous,
+          paste?.at,
+        );
       syncHasText(ref.current?.value ?? "");
       // Said after the token insertion: that edit's input event clears the notice line.
       // Files the full draft left out, and blobs a read skipped, are said, not silently dropped.
       setPasteError(said || null);
-      ref.current?.focus();
+      const el = ref.current;
+      if (el && !(paste && typingOutsideComposer(el))) el.focus();
     },
     [canMutateDraft, harness, insertIntoDraft, syncHasText],
   );
@@ -1757,7 +1780,11 @@ export const Composer = memo(function Composer({
   // IPC listener registration is asynchronous; changing providers must not
   // detach it or leave it reading obsolete capabilities and callbacks.
   const attachmentSink = useAttachmentSink({ attachmentsSupported, remote, addAttachments });
-  const { rememberAttachmentRead, readDroppedAttachments } = useComposerAttachmentReads({
+  const {
+    rememberAttachmentRead,
+    readDroppedAttachments,
+    reading: readingAttachments,
+  } = useComposerAttachmentReads({
     attachmentsRef,
     parentInputRef,
     mountedClosure,
@@ -3599,6 +3626,18 @@ export const Composer = memo(function Composer({
     const escapeArmedAt = escapeArmedRef.current;
     escapeArmedRef.current = null;
     const field = e.currentTarget;
+    if (e.key === " " && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      const spaced = autoSpaceRef.current;
+      autoSpaceRef.current = null;
+      if (
+        spaced?.text === field.value &&
+        spaced.caret === field.selectionStart &&
+        spaced.caret === field.selectionEnd
+      ) {
+        e.preventDefault();
+        return;
+      }
+    }
     if (
       inlineActive &&
       (e.key === "Backspace" || e.key === "Delete") &&
@@ -4054,7 +4093,7 @@ export const Composer = memo(function Composer({
         setDraft(text);
         publishDraft(text);
       },
-      addAttachments,
+      addAttachments: (files, notice, place) => addAttachments(files, notice, place, {}),
       read: rememberAttachmentRead,
       pendingReads: () => pasteFlightRef.current,
       identity: () => parentChanged.identity(),
@@ -4066,6 +4105,18 @@ export const Composer = memo(function Composer({
       },
       notify: setPasteError,
     };
+  };
+
+  /** Follows the place of this paste for as long as its files are read. */
+  const followPaste = (el: HTMLTextAreaElement, read: (at?: PastePoint) => void) => {
+    // Without the focus there is no caret the owner chose.
+    if (!composerInputFocused(el)) {
+      read();
+      return;
+    }
+    const at = pastePoints.add(el.value, el.selectionStart, el.selectionEnd);
+    read(at);
+    void Promise.resolve(pasteFlightRef.current).finally(() => pastePoints.drop(at));
   };
 
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -4142,7 +4193,7 @@ export const Composer = memo(function Composer({
             }
             const canReplace = draftRevisionRef.current === revision;
             const beforeFiles = attachmentsRef.current;
-            addAttachments(pasted, skips.notice(accepted.capacity), (attachments) => {
+            const place = (attachments: Attachment[]) => {
               if (
                 !captured ||
                 pasteEnd == null ||
@@ -4166,7 +4217,8 @@ export const Composer = memo(function Composer({
                 { text: edit.text, attachments, start: edit.caret, end: edit.caret },
               );
               return true;
-            });
+            };
+            addAttachments(pasted, skips.notice(accepted.capacity), place, {});
           }),
         );
       });
@@ -4195,6 +4247,8 @@ export const Composer = memo(function Composer({
           { text: value, attachments, start, end },
           { ...edit.draft, start: edit.caret, end: edit.caret },
         );
+        if (edit.draft.text[edit.caret - 1] === " ")
+          autoSpaceRef.current = { text: edit.draft.text, caret: edit.caret };
         return;
       }
       // A copied sent message carries each group as its members; the draft keeps one chip.
@@ -4230,7 +4284,15 @@ export const Composer = memo(function Composer({
           : undefined;
       if (paste) {
         e.preventDefault();
-        pasteComposerText(paste, pasteTarget());
+        followPaste(e.currentTarget, (at) =>
+          pasteComposerText(
+            {
+              ...paste,
+              range: (value) => (at && pastePoints.range(at, value)) ?? paste.range(value),
+            },
+            pasteTarget(),
+          ),
+        );
         return;
       }
       // Prose and whitespace alike are the webview's to insert.
@@ -4241,35 +4303,37 @@ export const Composer = memo(function Composer({
       // Captured before the read crosses an IPC hop. Send and draft reset bump
       // the generation, so a finished read cannot attach onto a draft that is gone.
       const captured = isFileReferenceText(text) ? captureDraft(e.currentTarget) : null;
-      rememberAttachmentRead((accepted) =>
-        nativeClipboardAttachments(text, accepted.capacity)
-          .then(({ files: pasted, warning }) =>
-            accepted.apply(() => {
-              if (!accepted.isCurrent()) {
-                pasted.forEach(revokeAttachment);
-                return;
-              }
-              if (
-                pasted.length ||
-                warning ||
-                accepted.capacity.notice() ||
-                accepted.capacity.matchedPendingPath
-              ) {
-                // WebKit can insert the URI after preventDefault. The chip
-                // replaces it, so the draft must not keep that text.
-                if (captured) dropPastedText(captured, text);
-                addAttachments(pasted);
-              } else if (captured) insertRestoredText(captured, text);
-              const notice = warning ?? accepted.capacity.notice();
-              if (notice) setPasteError(notice);
+      const readClipboard = (at?: PastePoint) =>
+        rememberAttachmentRead((accepted) =>
+          nativeClipboardAttachments(text, accepted.capacity)
+            .then(({ files: pasted, warning }) =>
+              accepted.apply(() => {
+                if (!accepted.isCurrent()) {
+                  pasted.forEach(revokeAttachment);
+                  return;
+                }
+                if (
+                  pasted.length ||
+                  warning ||
+                  accepted.capacity.notice() ||
+                  accepted.capacity.matchedPendingPath
+                ) {
+                  // WebKit can insert the URI after preventDefault. The chip
+                  // replaces it, so the draft must not keep that text.
+                  if (captured) dropPastedText(captured, text);
+                  addAttachments(pasted, null, undefined, { at });
+                } else if (captured) insertRestoredText(captured, text);
+                const notice = warning ?? accepted.capacity.notice();
+                if (notice) setPasteError(notice);
+              }),
+            )
+            .catch((reason: unknown) => {
+              if (!accepted.isCurrent()) return;
+              accepted.fail(reason);
+              setPasteError({ title: t("Could not read attachments."), detail: errorText(reason) });
             }),
-          )
-          .catch((reason: unknown) => {
-            if (!accepted.isCurrent()) return;
-            accepted.fail(reason);
-            setPasteError({ title: t("Could not read attachments."), detail: errorText(reason) });
-          }),
-      );
+        );
+      followPaste(e.currentTarget, readClipboard);
       return;
     }
     e.preventDefault();
@@ -4277,21 +4341,23 @@ export const Composer = memo(function Composer({
       setPasteError(t("This conversation does not accept attachments."));
       return;
     }
-    rememberAttachmentRead((accepted) => {
-      const skips = collectSkippedAttachments();
-      return attachmentsFromFiles(files, {
-        onSkipped: skips.onSkipped,
-        capacity: accepted.capacity,
-      }).then((pasted) =>
-        accepted.apply(() => {
-          if (!accepted.isCurrent()) {
-            pasted.forEach(revokeAttachment);
-            return;
-          }
-          addAttachments(pasted, skips.notice(accepted.capacity));
-        }),
-      );
-    });
+    const readFiles = (at?: PastePoint) =>
+      rememberAttachmentRead((accepted) => {
+        const skips = collectSkippedAttachments();
+        return attachmentsFromFiles(files, {
+          onSkipped: skips.onSkipped,
+          capacity: accepted.capacity,
+        }).then((pasted) =>
+          accepted.apply(() => {
+            if (!accepted.isCurrent()) {
+              pasted.forEach(revokeAttachment);
+              return;
+            }
+            addAttachments(pasted, skips.notice(accepted.capacity), undefined, { at });
+          }),
+        );
+      });
+    followPaste(e.currentTarget, readFiles);
   };
 
   const attachFromPicker = () => {
@@ -5117,6 +5183,7 @@ export const Composer = memo(function Composer({
                           : () => insertAttachmentToken(file.id)
                       }
                       onRemove={() => removeAttachment(file.id)}
+                      onReturnToText={() => ref.current?.focus()}
                     />
                   ))}
                 </div>
@@ -5157,6 +5224,9 @@ export const Composer = memo(function Composer({
               />
             ) : null}
 
+            {readingAttachments && !liveQuestionActive ? (
+              <LoadingText inset="row">{t("Adding attachment…")}</LoadingText>
+            ) : null}
             {expanded && (
               <ComposerFormatting
                 field={ref}
@@ -5269,6 +5339,7 @@ export const Composer = memo(function Composer({
                       return;
                     }
                     const history = currentTranslationHistory();
+                    pastePoints.follow(el.value);
                     if (history && el.value !== history.original && el.value !== history.translated)
                       translationHistoryRef.current = null;
                     // A user edit that took a token out of the text takes its

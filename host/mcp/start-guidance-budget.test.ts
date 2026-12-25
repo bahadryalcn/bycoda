@@ -80,7 +80,7 @@ it("tells every role how to search and only capable roles how to get credentials
     owner: bycodaToolGuidance(groups),
     child: bycodaToolGuidance(groups, "child"),
     advisor: bycodaToolGuidance(groups, "advisor"),
-    external: bycodaToolGuidance({ externalHub: true }),
+    external: bycodaToolGuidance({ externalHub: true, social: true }),
   };
   for (const text of Object.values(texts)) {
     // A query in the user's language misses the English index, and a model that skips the
@@ -96,10 +96,14 @@ it("tells every role how to search and only capable roles how to get credentials
   }
   // The advisor is read-only and an external client may hold no conversation scope.
   for (const text of [texts.advisor, texts.external]) expect(text).not.toContain("secrets.request");
-  // Only the owner pays for the byfuse cue; the tool description reaches whoever is offered it.
-  expect(texts.owner).toContain("aggregates/joins in one byfuse call if offered");
-  for (const text of [texts.child, texts.advisor, texts.external])
-    expect(text).not.toContain("byfuse");
+  // Children read about bywire in the tool's own description.
+  for (const text of [texts.owner, texts.external])
+    expect(text).toContain("Other MCP servers: bywire");
+  for (const text of [texts.child, texts.advisor]) expect(text).not.toContain("bywire");
+  // A grant for MCP servers alone is offered no other tool.
+  const serversOnly = bycodaToolGuidance({ externalHub: true });
+  expect(serversOnly).toContain("bywire({})");
+  expect(serversOnly).not.toContain("conversation_tools_search");
 });
 
 const coreCeiling = 1_850;

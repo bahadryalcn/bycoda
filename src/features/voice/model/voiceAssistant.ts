@@ -11,6 +11,7 @@ import {
   voiceFailureReply,
   voiceLimitFallback,
   voiceLimitUncertainFallback,
+  voiceOwnerWaitText,
   voiceProgressText,
 } from "./voiceAssistantNotices";
 import { personaBlock } from "../../../shared/model/voice-realtime/voicePrompt";
@@ -352,9 +353,15 @@ async function perform(input: VoiceAssistantInput, decision: ToolDecision) {
         decision.name === "app_tool_call" && typeof decision.args.requestId === "string"
           ? decision.args.requestId
           : undefined,
+        () => input.onProgress?.(voiceOwnerWaitText(input.transcript, input.language)),
       ),
     );
   } catch (error) {
+    // The tool client marks a failure that provably changed nothing, such as a declined approval.
+    const refused =
+      record(error) && error.effect === "none"
+        ? { status: "failed", code: error.code, next: error.next, fix: error.fix }
+        : undefined;
     result = {
       status: "uncertain",
       error:
@@ -365,6 +372,7 @@ async function perform(input: VoiceAssistantInput, decision: ToolDecision) {
             : "The application tool did not return a verified result.",
       requestId: decision.args.requestId,
       retry: "Read the operation state before retrying. No automatic resend was made.",
+      ...(refused ? { ...refused, retry: undefined } : {}),
     };
   }
   return result;

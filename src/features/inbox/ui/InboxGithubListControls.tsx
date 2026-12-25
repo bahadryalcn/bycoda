@@ -1,108 +1,161 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { t } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
-import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
+import { DropdownMenu, type DropdownMenuItem } from "../../../shared/ui/DropdownMenu";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { CircleDot, GitPullRequest, ListBullet } from "../../../shared/ui/icons";
 
 export type InboxListLayout = "compact" | "comfortable";
 
-export function InboxGithubListControls({
+/** What the GitHub list holds (issues or pull requests), with the list's own actions at the end. */
+export function InboxGithubKindRow({
   kind,
-  layout,
   onKindChange,
-  onLayoutChange,
-  splitView,
-  onSplitViewChange,
+  actions,
 }: {
-  kind: "issue" | "pr" | null;
-  layout: InboxListLayout;
+  kind: "issue" | "pr";
   onKindChange: (kind: "issue" | "pr") => void;
-  onLayoutChange: (layout: InboxListLayout) => void;
-  splitView: boolean;
-  onSplitViewChange: (splitView: boolean) => void;
+  /** Mark as read and refresh. */
+  actions: ReactNode;
 }) {
-  const anchor = useRef<HTMLButtonElement>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
-
   return (
     <div className="flex shrink-0 items-center justify-between gap-2 px-2 py-1">
-      {kind ? (
-        <SegmentedControl
-          selectionRole="pressed"
-          className="min-w-0"
-          size="sm"
-          label={t("GitHub")}
-          value={kind}
-          options={[
-            {
-              value: "issue",
-              ariaLabel: t("GitHub: Issues"),
-              label: t("Issues"),
-              icon: <CircleDot className="icon-sm" />,
-            },
-            {
-              value: "pr",
-              ariaLabel: t("GitHub: Pull requests"),
-              label: t("Pull requests"),
-              icon: <GitPullRequest className="icon-sm" />,
-            },
-          ]}
-          onValueChange={(value) => {
-            if (value !== kind) onKindChange(value === "pr" ? "pr" : "issue");
-          }}
-        />
-      ) : null}
+      <SegmentedControl
+        selectionRole="pressed"
+        className="min-w-0"
+        size="sm"
+        label={t("GitHub")}
+        value={kind}
+        options={[
+          {
+            value: "issue",
+            ariaLabel: t("GitHub: Issues"),
+            label: t("Issues"),
+            icon: <CircleDot className="icon-sm" />,
+          },
+          {
+            value: "pr",
+            ariaLabel: t("GitHub: Pull requests"),
+            label: t("Pull requests"),
+            icon: <GitPullRequest className="icon-sm" />,
+          },
+        ]}
+        onValueChange={(value) => {
+          if (value !== kind) onKindChange(value === "pr" ? "pr" : "issue");
+        }}
+      />
+      {actions}
+    </div>
+  );
+}
+
+/** One menu for how the list looks: its order and, on GitHub, row density and the reading pane. */
+export function InboxListViewMenu({
+  sort,
+  onSortChange,
+  github,
+}: {
+  sort: string;
+  onSortChange: (sort: string) => void;
+  /** Row density and side-by-side reading exist only for the GitHub source. */
+  github?: {
+    layout: InboxListLayout;
+    onLayoutChange: (layout: InboxListLayout) => void;
+    splitView: boolean;
+    onSplitViewChange: (splitView: boolean) => void;
+  };
+}) {
+  const anchor = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const items: DropdownMenuItem[] = [
+    {
+      kind: "group",
+      id: "sort",
+      label: t("Sort"),
+      items: [
+        {
+          kind: "item",
+          id: "updated",
+          label: t("Recently updated"),
+          checked: sort !== "title",
+          selectionRole: "radio",
+        },
+        {
+          kind: "item",
+          id: "title",
+          label: t("Title"),
+          checked: sort === "title",
+          selectionRole: "radio",
+        },
+      ],
+    },
+    ...(github
+      ? ([
+          {
+            kind: "group",
+            id: "density",
+            label: t("Density"),
+            items: [
+              {
+                kind: "item",
+                id: "compact",
+                label: t("Compact"),
+                checked: github.layout === "compact",
+                selectionRole: "radio",
+              },
+              {
+                kind: "item",
+                id: "comfortable",
+                label: t("Comfortable"),
+                checked: github.layout === "comfortable",
+                selectionRole: "radio",
+              },
+            ],
+          },
+          { kind: "sep" },
+          {
+            kind: "item",
+            id: "split-view",
+            label: t("Side by side"),
+            checked: github.splitView,
+            selectionRole: "checkbox",
+            closeOnSelect: true,
+          },
+        ] satisfies DropdownMenuItem[])
+      : []),
+  ];
+
+  return (
+    <>
       <Button
         ref={anchor}
-        className="ms-auto shrink-0"
+        className="shrink-0"
         iconOnly
         label={t("List view")}
         variant="ghost"
         type="button"
         aria-haspopup="menu"
-        aria-expanded={menuOpen}
-        onClick={() => setMenuOpen((open) => !open)}
+        aria-expanded={open}
+        onClick={() => setOpen((current) => !current)}
       >
         <ListBullet className="icon-sm" />
       </Button>
-      {menuOpen ? (
+      {open ? (
         <DropdownMenu
           anchor={anchor}
           returnFocusRef={anchor}
           label={t("List view")}
-          onClose={() => setMenuOpen(false)}
-          items={[
-            {
-              kind: "item",
-              id: "compact",
-              label: t("Compact"),
-              checked: layout === "compact",
-              selectionRole: "radio",
-            },
-            {
-              kind: "item",
-              id: "comfortable",
-              label: t("Comfortable"),
-              checked: layout === "comfortable",
-              selectionRole: "radio",
-            },
-            {
-              kind: "item",
-              id: "split-view",
-              label: t("Side by side"),
-              checked: splitView,
-              selectionRole: "checkbox",
-              closeOnSelect: true,
-            },
-          ]}
-          onPick={(value) => {
-            if (value === "split-view") onSplitViewChange(!splitView);
-            else onLayoutChange(value === "comfortable" ? "comfortable" : "compact");
-            setMenuOpen(false);
+          align="end"
+          onClose={() => setOpen(false)}
+          items={items}
+          onPick={(id) => {
+            if (id === "split-view") github?.onSplitViewChange(!github.splitView);
+            else if (id === "compact" || id === "comfortable") github?.onLayoutChange(id);
+            else onSortChange(id);
+            setOpen(false);
           }}
         />
       ) : null}
-    </div>
+    </>
   );
 }

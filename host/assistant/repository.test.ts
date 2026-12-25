@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HostStore } from "../store";
-import { AssistantRepository } from "./repository";
+import { AssistantRepository, VOICE_RELAY_MESSAGE_KEY } from "./repository";
 import {
   AssistantRequestValidationSchema,
   type AssistantMessage,
@@ -160,4 +160,30 @@ it("clears only live activity of the requested job in one pass, leaving other jo
   expect(await f.repository.list("activity")).toEqual([]);
   expect(await deletedAt("b1")).toBe(3000);
   expect(await deletedAt("none")).toBe(3000);
+});
+
+it("returns only the owner's own words of one conversation", async () => {
+  const f = await fixture();
+  const put = (id: string, value: object, key?: string) =>
+    f.repository.put(
+      "messages",
+      {
+        id,
+        version: 0,
+        createdAt: 1,
+        updatedAt: 1,
+        threadId: "thread",
+        role: "user",
+        text: id,
+        ...value,
+      },
+      0,
+      key,
+    );
+  await put("typed", {}, "thread:key-1");
+  await put("reply", { role: "assistant" }, "thread:key-2");
+  await put("other", { threadId: "elsewhere" }, "elsewhere:key-3");
+  await put("question", { ownerQuestionId: "q" }, "thread:key-4");
+  await put("phone-model", {}, `thread:${VOICE_RELAY_MESSAGE_KEY}key-5`);
+  expect(await f.repository.ownerMessageTexts("thread")).toEqual(["typed"]);
 });

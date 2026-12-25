@@ -22,6 +22,7 @@ import {
   type InlineReferenceContext,
 } from "./composerInlineReferences";
 import styles from "./ComposerInlineEditor.module.css";
+import { useReturnToText } from "./useReturnToText";
 import { ComposerCitations } from "./ComposerCitations";
 import { TerminalResultDialog } from "./TerminalResult";
 import type { ComposerCitation } from "../model/chatCitation";
@@ -72,16 +73,30 @@ export function ComposerInlineEditor({
     null,
   );
   const current = useStableCallback(() => ({ settings, references }));
-  const open = useStableCallback((reference: InlineReference, anchor: HTMLElement) => {
+  const focusText = () => field.current?.focus();
+  const active = opened?.anchor.isConnected ? opened : null;
+  const shownMenu = menu?.anchor.isConnected ? menu : null;
+  const returnFrom = useReturnToText(Boolean(active || shownMenu), focusText);
+  const show = (reference: InlineReference, anchor: HTMLElement) => {
     if (reference.kind === "file") references.onOpenFile?.(reference.value);
     else setOpened({ reference, anchor });
-  });
+  };
+  const open = useStableCallback(
+    (reference: InlineReference, anchor: HTMLElement, pointer: boolean) => {
+      returnFrom(pointer ? anchor : null);
+      if (pointer && reference.kind === "file") focusText();
+      show(reference, anchor);
+    },
+  );
   const remove = useStableCallback((id: string) => {
     onRemoveAttachment(id);
     field.current?.focus();
   });
-  const openMenu = useStableCallback((reference: InlineReference, anchor: HTMLElement) =>
-    setMenu({ reference, anchor }),
+  const openMenu = useStableCallback(
+    (reference: InlineReference, anchor: HTMLElement, pointer: boolean) => {
+      returnFrom(pointer ? anchor : null);
+      setMenu({ reference, anchor });
+    },
   );
   const openLabel = useStableCallback((reference: InlineReference) =>
     reference.kind === "attachment" ||
@@ -226,7 +241,6 @@ export function ComposerInlineEditor({
     if (mounted) mounted.input.view.dispatch({ effects: mounted.widgets.configure.of(references) });
   }, [activate, references]);
 
-  const active = opened?.anchor.isConnected ? opened : null;
   const reference = active?.reference;
   const attachment =
     reference?.kind === "attachment"
@@ -284,23 +298,23 @@ export function ComposerInlineEditor({
           onOpenFile={references.onOpenFile}
         />
       ) : null}
-      {menu?.anchor.isConnected ? (
+      {shownMenu ? (
         <ContextMenu
-          anchor={menu.anchor}
+          anchor={shownMenu.anchor}
           items={[
-            { kind: "item", id: "open", label: t("Open {p0}", { p0: menu.reference.label }) },
+            { kind: "item", id: "open", label: t("Open {p0}", { p0: shownMenu.reference.label }) },
             {
               kind: "item",
               id: "remove",
-              label: t("Remove {p0}", { p0: menu.reference.label }),
+              label: t("Remove {p0}", { p0: shownMenu.reference.label }),
               danger: true,
               disabled: readOnly || disabled,
             },
           ]}
           onPick={(id) => {
             setMenu(null);
-            if (id === "remove") remove(menu.reference.value);
-            else open(menu.reference, menu.anchor);
+            if (id === "remove") remove(shownMenu.reference.value);
+            else show(shownMenu.reference, shownMenu.anchor);
           }}
           onClose={() => setMenu(null)}
         />

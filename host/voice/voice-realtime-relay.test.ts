@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { announceOwnerWait } from "./voice-owner-wait";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocketServer, type WebSocket as ServerSocket } from "ws";
 import type { AddressInfo } from "node:net";
@@ -365,8 +366,71 @@ describe("phone realtime voice relay", () => {
       status: "uncertain",
       code: "DESKTOP_RELAY_TIMEOUT",
       error: recovery,
+      effect: "unknown",
+      next: "check_status",
+      fix: "Read the operation status. Do not resend.",
       retry: "Read the operation status before retrying.",
     });
+    relays.close();
+  });
+
+  it("tells the caller once that approval waits on the computer, then gives the answer", async () => {
+    const { provider, relays, assistantRequest } = await setup();
+    let answer!: () => void;
+    assistantRequest.mockResolvedValueOnce({ sendIdentity: { instanceId: "host-1" } });
+    assistantRequest.mockImplementationOnce(async (raw) => {
+      expect((raw as { idempotencyKey: string }).idempotencyKey).toMatch(/^voice-relay:/);
+      announceOwnerWait();
+      announceOwnerWait();
+      await new Promise<void>((resolve) => (answer = resolve));
+      return { messages: [{ role: "assistant", text: "You declined it.", projectIds: [] }] };
+    });
+    await relays.start({ threadId: "room-1", provider: "openai" }, context());
+    await provider.waitFor("session.update");
+    provider.send({ type: "response.created", response: { id: "wait-1" } });
+    provider.send({
+      type: "response.function_call_arguments.done",
+      response_id: "wait-1",
+      call_id: "call-wait",
+      name: "ask_assistant",
+      arguments: JSON.stringify({ request: "Send it" }),
+    });
+    provider.send({ type: "response.done", response: { id: "wait-1" } });
+    const notice = await provider.waitFor("conversation.item.create");
+    expect(JSON.stringify(notice.item)).toContain("approval on their computer");
+    expect(await provider.waitFor("response.create")).toMatchObject({
+      response: { tool_choice: "none" },
+    });
+    provider.send({ type: "response.created", response: { id: "wait-2" } });
+    answer();
+    const output = await provider.waitFor("conversation.item.create", 2);
+    expect(output.item).toMatchObject({ type: "function_call_output", call_id: "call-wait" });
+    provider.send({ type: "response.done", response: { id: "wait-2" } });
+    await provider.waitFor("response.create", 2);
+    expect(provider.received.filter((e) => e.type === "conversation.item.create")).toHaveLength(2);
+    relays.close();
+  });
+
+  it("calls a request that never left the call a failure without effect", async () => {
+    const { provider, relays, assistantRequest } = await setup();
+    await relays.start({ threadId: "room-1", provider: "openai" }, context());
+    await provider.waitFor("session.update");
+    provider.send({ type: "response.created", response: { id: "bad-1" } });
+    provider.send({
+      type: "response.function_call_arguments.done",
+      response_id: "bad-1",
+      call_id: "call-bad",
+      name: "ask_assistant",
+      arguments: JSON.stringify({ request: " " }),
+    });
+    const { item } = await provider.waitFor("conversation.item.create");
+    expect(JSON.parse((item as { output: string }).output)).toMatchObject({
+      status: "failed",
+      code: "VOICE_TOOL_INVALID_PARAMS",
+      effect: "none",
+      next: "retry_now",
+    });
+    expect(assistantRequest).not.toHaveBeenCalled();
     relays.close();
   });
 

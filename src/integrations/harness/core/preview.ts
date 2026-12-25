@@ -1,8 +1,9 @@
 import { asRecord } from "../../../shared/lib/records";
 import {
-  byfuseHasPlanOperators,
-  byfuseReference,
-  isByfuseToolName,
+  BYWIRE_LABEL,
+  bywireHasPlanOperators,
+  bywireReference,
+  isBywireToolName,
 } from "../../../shared/model/bycoda-tool-guidance";
 import { truncateGraphemes } from "../../../shared/lib/text/truncate";
 import {
@@ -126,22 +127,22 @@ export function extractToolPreview(
     tool.input ??
     tool.arguments;
   const identities = [title, coerceString(update.name), coerceString(tool.name), rawKind];
-  const byfuse = identities.find((name) => isByfuseToolName(name));
-  if (byfuse) {
+  const bywire = identities.find((name) => isBywireToolName(name));
+  if (bywire) {
     const args = asRecord(rawInput);
-    if (!args) return { kind: "read", title: byfuse };
+    if (!args) return { kind: "read", title: bywire };
     const reads = asRecord(args.reads);
-    if (reads || (typeof args.call === "string" && byfuseHasPlanOperators(args))) {
+    if (reads || (typeof args.call === "string" && bywireHasPlanOperators(args))) {
       const rawReads = reads ? Object.values(reads).slice(0, 8) : [args.call as string];
       const sources = rawReads.map((read) => ({
-        ...(typeof read === "string" ? byfuseReference(read) : asRecord(read)),
+        ...(typeof read === "string" ? bywireReference(read) : asRecord(read)),
         requestId: args.requestId,
       }));
       const inspection = planInspection({ id: "conversation:mcp.execute" }, { sources });
-      return { kind: "read", title: byfuse, ...(inspection ? { inspection } : {}) };
+      return { kind: "read", title: bywire, ...(inspection ? { inspection } : {}) };
     }
     if (typeof args.call === "string") {
-      const ref = byfuseReference(args.call);
+      const ref = bywireReference(args.call);
       if (ref) {
         return {
           kind: "other",
@@ -151,12 +152,16 @@ export function extractToolPreview(
       }
     }
     if (args.describe !== undefined)
-      return { kind: "read", title: "ByFuse describe", actionTitle: "ByFuse describe" };
+      return {
+        kind: "read",
+        title: `${BYWIRE_LABEL} describe`,
+        actionTitle: `${BYWIRE_LABEL} describe`,
+      };
     const query = coerceString(args.search)?.trim();
     return {
       kind: "search",
-      title: "ByFuse search",
-      actionTitle: "ByFuse search",
+      title: `${BYWIRE_LABEL} search`,
+      actionTitle: `${BYWIRE_LABEL} search`,
       ...(query ? { query } : {}),
     };
   }

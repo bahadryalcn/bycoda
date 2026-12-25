@@ -115,19 +115,6 @@ function surfaceLabel(id: StudioSurfaceId): string {
   }
 }
 
-function tierLabel(tier: StudioTier): string {
-  switch (tier) {
-    case "google_ai_ultra":
-      return t("Google AI Ultra");
-    case "google_ai_pro":
-      return t("Google AI Pro");
-    case "google_ai_plus":
-      return t("Google AI Plus");
-    case "free":
-      return t("Free");
-  }
-}
-
 function isActiveJob(status: StudioJobStatus): boolean {
   return status === "queued" || status === "running" || status === "needs_human";
 }
@@ -612,43 +599,27 @@ export function StudioSettingsSection({
           ) : null}
 
           <Surface variant="inset" padding="sm" radius="row">
-            <div className="studio-row">
+            <div className="studio-col" id="studio-credit-usage">
               <div className="studio-row">
-                <StatusBadge status={settings.enabled ? "done" : "queued"} size="xs">
-                  {tierLabel(settings.tier)}
-                </StatusBadge>
-                <StatusBadge status={activeProfile ? "done" : "warning"} size="xs">
-                  {activeProfile ? activeProfile.name : t("None (isolated session)")}
-                </StatusBadge>
-                <StatusBadge status={status.ffmpegAvailable ? "done" : "warning"} size="xs">
-                  {t("Local FFmpeg Compose")}
-                </StatusBadge>
-                <StatusBadge status={status.geminiApiKeyConfigured ? "done" : "queued"} size="xs">
-                  {t("Gemini TTS API (v1beta)")}
-                </StatusBadge>
+                <Text size="caption" tone="secondary">
+                  {t("Today's credit usage")}
+                </Text>
+                <Text size="caption" weight="medium">
+                  {creditUsageText}
+                </Text>
               </div>
-              <div className="studio-col" id="studio-credit-usage">
-                <div className="studio-row">
-                  <Text size="caption" tone="secondary">
-                    {t("Today's credit usage")}
-                  </Text>
-                  <Text size="caption" weight="medium">
-                    {creditUsageText}
-                  </Text>
-                </div>
-                {credits.dailyLimit > 0 ? (
-                  <Meter
-                    value={credits.usedToday}
-                    min={0}
-                    max={credits.dailyLimit}
-                    warning={Math.round(credits.dailyLimit * 0.8)}
-                    danger={Math.round(credits.dailyLimit * 0.95)}
-                    tone="accent"
-                    label={t("Today's credit usage")}
-                    valueText={creditUsageText}
-                  />
-                ) : null}
-              </div>
+              {credits.dailyLimit > 0 ? (
+                <Meter
+                  value={credits.usedToday}
+                  min={0}
+                  max={credits.dailyLimit}
+                  warning={Math.round(credits.dailyLimit * 0.8)}
+                  danger={Math.round(credits.dailyLimit * 0.95)}
+                  tone="accent"
+                  label={t("Today's credit usage")}
+                  valueText={creditUsageText}
+                />
+              ) : null}
             </div>
           </Surface>
         </div>
@@ -723,21 +694,19 @@ export function StudioSettingsSection({
             const live = surfaceStatusById.get(surfaceId);
             const label = surfaceLabel(surfaceId);
             const Icon = SURFACE_ICONS[surfaceId];
-            const unavailableReason = live && !live.available ? live.reason : "";
+            const surfaceActive = settings.enabled && surfaceEnabled;
+            const unavailableReason = surfaceActive && live && !live.available ? live.reason : "";
+            const surfaceSaving = savingIndicator(`surface:${surfaceId}`);
             return (
               <li key={surfaceId}>
                 <Surface variant="card" padding="md" radius="card">
-                  <div
-                    className={
-                      settings.enabled && surfaceEnabled ? "studio-col" : "studio-col studio-dim"
-                    }
-                  >
+                  <div className={surfaceActive ? "studio-col" : "studio-col studio-dim"}>
                     <div className="studio-row">
                       <div className="studio-row">
                         <div>
                           <Surface
                             variant="inset"
-                            tone={surfaceEnabled && live?.available ? "accent" : "neutral"}
+                            tone={surfaceActive && live?.available ? "accent" : "neutral"}
                             padding="sm"
                             radius="row"
                           >
@@ -760,22 +729,22 @@ export function StudioSettingsSection({
                         }
                       />
                     </div>
-                    <div className="studio-row">
-                      {!surfaceEnabled ? (
-                        <StatusBadge status="queued" size="xs">
-                          {t("Disabled")}
-                        </StatusBadge>
-                      ) : live?.available ? (
-                        <StatusBadge status="done" size="xs">
-                          {t("Available")}
-                        </StatusBadge>
-                      ) : (
-                        <StatusBadge status="warning" size="xs">
-                          {t("Unavailable")}
-                        </StatusBadge>
-                      )}
-                      {savingIndicator(`surface:${surfaceId}`)}
-                    </div>
+                    {surfaceActive || surfaceSaving ? (
+                      <div className="studio-row">
+                        {surfaceActive ? (
+                          live?.available ? (
+                            <StatusBadge status="done" size="xs">
+                              {t("Available")}
+                            </StatusBadge>
+                          ) : (
+                            <StatusBadge status="warning" size="xs">
+                              {t("Unavailable")}
+                            </StatusBadge>
+                          )
+                        ) : null}
+                        {surfaceSaving}
+                      </div>
+                    ) : null}
                     {unavailableReason ? (
                       <Text size="caption" tone="secondary">
                         {unavailableReason}

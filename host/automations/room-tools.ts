@@ -72,6 +72,8 @@ export type RoomAutomationSources = {
   deviceHash: string;
   workId?: string;
   occurrence?: string;
+  /** The owner's instruction, which may name web addresses to read. */
+  ownerText?: string;
   calls: { call: RoomManagementCall; result: RoomManagementResult }[];
 };
 
@@ -159,6 +161,7 @@ export function roomAutomationTools(
           deviceHash: sources.deviceHash,
           authorized,
           signal,
+          unattended: { ownerText: sources.ownerText ?? "" },
         });
       const result = children
         ? await children.withChild(call, sources, authorized, dispatch, signal)

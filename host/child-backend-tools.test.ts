@@ -772,24 +772,32 @@ it("classifies read-scoped presentation hub tools as read while keeping write to
     },
     "conversation:browser.click": { authorizationScope: "write", effects: ["write"] },
   };
+  let bywire: { tool: string; write?: boolean }[] | undefined = [
+    { tool: "stripe/list" },
+    { tool: "stripe/refund", write: true },
+  ];
   const server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
     const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     const query = body?.params?.arguments?.query as string | undefined;
     const entry = query ? catalog[query] : undefined;
+    const servers = body?.params?.name === "bywire";
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(
       JSON.stringify({
         jsonrpc: "2.0",
         id: body?.id ?? 1,
-        result: {
-          structuredContent: {
-            data: {
-              tools: entry ? [{ id: query, ...entry }] : [],
-            },
-          },
-        },
+        result:
+          servers && !bywire
+            ? { isError: true, content: [{ type: "text", text: "Unavailable." }] }
+            : {
+                structuredContent: {
+                  data: {
+                    tools: servers ? bywire : entry ? [{ id: query, ...entry }] : [],
+                  },
+                },
+              },
       }),
     );
   });
@@ -828,6 +836,24 @@ it("classifies read-scoped presentation hub tools as read while keeping write to
     expect(await lookup("conversation:visuals.render")).toBe("read");
     expect(await lookup("conversation:browser.snapshot")).toBe("read");
     expect(await lookup("conversation:browser.click")).toBeUndefined();
+
+    // A single bywire call: known reads pass, the Host's own policy asks for everything else.
+    const single = (call?: string) =>
+      backend.invoke("harness_hub_tool_scope", {
+        sessionId: "claude-scope",
+        group: "conversation",
+        toolId: "conversation:mcp.tools.call",
+        ...(call ? { call } : {}),
+      });
+    expect(await single("stripe/list")).toBe("read");
+    expect(await single("stripe/refund")).toBe("host");
+    expect(await single("other/list")).toBe("host");
+    expect(await single("bycoda:github/list")).toBe("read");
+    expect(await single("bycoda:github/comment")).toBe("host");
+    expect(await single()).toBe("host");
+    // Without bywire in this session the provider keeps its prompt.
+    bywire = undefined;
+    expect(await single("stripe/list")).toBeUndefined();
   } finally {
     await backend.close();
     await new Promise<void>((resolve) => {

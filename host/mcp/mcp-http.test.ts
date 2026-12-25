@@ -1,4 +1,4 @@
-import { byfuseTool } from "./http/byfuse";
+import { bywireTool } from "./http/bywire";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -196,7 +196,7 @@ it("keeps room-only tools out of coding session discovery", async () => {
   });
   const token = (await s.server.conversationAccess.issueSessionGrant(session.sessionId)).token;
   const list = await s.send(token, "tools/list", {}, "/mcp/conversation");
-  expect(list.body.result.tools).toEqual([...hubCoreTools(), byfuseTool]);
+  expect(list.body.result.tools).toEqual([...hubCoreTools(), bywireTool]);
   const devicesEnabled = await readAgentDevicesEnabled(s.store);
   expect(await s.searchIds(token, "/mcp/conversation")).toEqual(
     sessionConversationToolCatalog()
@@ -267,7 +267,7 @@ it("uses verified companion grants for one session catalog and rechecks their re
   const route = "/mcp/conversation";
   expect((await s.send(token, "tools/list", {}, route)).body.result.tools).toEqual([
     ...hubCoreTools(),
-    byfuseTool,
+    bywireTool,
   ]);
   const settings = await s.rpc("mcp.hub.loading.get", { projectId: s.project.id });
   expect(settings.body.result.builtInSessions[0].groups).toEqual(
@@ -360,34 +360,33 @@ it("scopes the gateway and runs a Hub-managed read tool without asking in every 
   const other = await s.grant({ hub: ["read"] }, s.foreign.id);
   await expect(s.grant({ hub: ["write"] })).rejects.toThrow(/Invalid MCP scopes/);
 
-  expect((await s.send(legacy.token)).body.result.tools).toEqual(hubCoreTools());
-  expect((await s.send(gateway.token)).body.result.tools).toEqual(hubCoreTools());
-  const connection = `external:${name}`;
-  const ownedSearch = await s.hub(gateway.token, HUB_SEARCH, { query: name });
-  expect(ownedSearch.body.result.structuredContent.data.unindexedConnections).toEqual([
-    expect.objectContaining({ id: connection, indexed: false }),
+  // `/mcp` offers what each grant may use: bycoda tools, MCP servers or both.
+  const listed = async (token: string) => (await s.send(token)).body.result.tools;
+  expect(await listed(legacy.token)).toEqual(hubCoreTools());
+  expect(await listed(gateway.token)).toEqual([...hubCoreTools(), bywireTool]);
+  expect(await listed(other.token)).toEqual([bywireTool]);
+  const fuse = async (token: string, args: object) =>
+    (await s.hub(token, "bywire", args)).body.result;
+  const readRef = `${name}/look`;
+  const overview = await fuse(gateway.token, {});
+  expect(overview.structuredContent.data.unindexedConnections).toEqual([
+    expect.objectContaining({ name }),
   ]);
-  for (const grant of [other, legacy]) {
-    const scopedSearch = await s.hub(grant.token, HUB_SEARCH, { query: name });
-    expect(scopedSearch.body.result.structuredContent.data.unindexedConnections).toEqual([]);
-  }
-  const readId = `${connection}:look`;
-  const mixed = await s.hub(gateway.token, HUB_DESCRIBE, { ids: [connection, readId] });
-  expect(mixed.body.result.content[0].text).toContain("one MCP connection ID per call");
-  const indexed = await s.hub(gateway.token, HUB_DESCRIBE, { ids: [connection] });
+  // A general search names the server and the call that continues there.
+  expect((await s.search(gateway.token)).bywire).toEqual({ describe: [name] });
+  expect(await s.search(legacy.token)).not.toHaveProperty("bywire");
+  expect(JSON.stringify(await fuse(other.token, {}))).not.toContain(name);
+  expect((await fuse(legacy.token, {})).isError).toBe(true);
+  const indexed = await fuse(gateway.token, { describe: name });
   // A read grant sees and runs only what the server marks read-only and not destructive.
   expect(
-    indexed.body.result.structuredContent.data.tools.map((tool: { id: string }) => tool.id).sort(),
-  ).toEqual([`${connection}:hang`, readId]);
-  const granted = await s.hub(gateway.token, HUB_CALL, { id: readId, input: {}, requestId: "g1" });
-  expect(granted.body.result.isError).not.toBe(true);
-  expect(granted.body.result.content[0].text).toContain("ok:");
-  const denied = await s.hub(gateway.token, HUB_CALL, {
-    id: `${connection}:risky`,
-    input: {},
-    requestId: "g2",
-  });
-  expect(denied.body.result.content[0].text).toContain("Unknown or unavailable tool ID.");
+    indexed.structuredContent.data.tools.map((tool: { tool: string }) => tool.tool).sort(),
+  ).toEqual([`${name}/hang`, readRef]);
+  const granted = await fuse(gateway.token, { call: readRef, requestId: "g1" });
+  expect(granted.isError).not.toBe(true);
+  expect(granted.content[0].text).toContain("ok:");
+  const denied = await fuse(gateway.token, { call: `${name}/risky`, requestId: "g2" });
+  expect(denied.content[0].text).toContain("Unknown or unavailable MCP tool.");
   const supervised = await s.engine.command({
     type: "create",
     commandId: "external-supervised",
@@ -398,32 +397,28 @@ it("scopes the gateway and runs a Hub-managed read tool without asking in every 
     runtimeMode: "supervised",
   });
   const supervisedGrant = await s.server.conversationAccess.issueSessionGrant(supervised.sessionId);
-  const description = await s.hub(supervisedGrant.token, HUB_DESCRIBE, { ids: [readId] });
+  const description = await fuse(supervisedGrant.token, { describe: readRef });
   // The owner chose this connection, so its read annotation counts and no desktop is needed.
-  expect(JSON.parse(description.body.result.structuredContent.data.content).tools).toMatchObject([
-    { id: readId, authorization: { legacyScope: "read", requirement: "existing-host-gates" } },
-  ]);
-  const supervisedRead = await s.hub(supervisedGrant.token, HUB_CALL, {
-    id: readId,
-    input: {},
-    requestId: "s1",
-  });
-  expect(supervisedRead.body.result.isError).not.toBe(true);
-  expect(supervisedRead.body.result.content[0].text).toContain("ok:");
+  expect(description.structuredContent.data.content).toContain(
+    `// tool: ${readRef} | scope: read | approval: existing-host-gates`,
+  );
+  const supervisedRead = await fuse(supervisedGrant.token, { call: readRef, requestId: "s1" });
+  expect(supervisedRead.isError).not.toBe(true);
+  expect(supervisedRead.content[0].text).toContain("ok:");
   const planId = "conversation:mcp.execute";
-  const mixedMedia = await s.hub(supervisedGrant.token, HUB_CALL, {
-    id: readId,
-    input: { media: true },
+  const mixedMedia = await fuse(supervisedGrant.token, {
+    call: readRef,
+    arguments: { media: true },
     requestId: "mixedMedia",
   });
-  const [summary, sound, picture] = mixedMedia.body.result.content;
+  const [summary, sound, picture] = mixedMedia.content;
   expect(sound).toMatchObject({ type: "audio", mimeType: "audio/wav" });
   expect(picture).toMatchObject({ type: "image", mimeType: "image/webp" });
   expect(JSON.parse(summary.text).data).toMatchObject({
     omittedParts: 1,
     attachments: [{ type: "audio", channels: 1, sampleRate: 48000 }, { type: "image" }],
   });
-  expect(JSON.stringify(mixedMedia.body.result.structuredContent)).not.toContain(sound.data);
+  expect(JSON.stringify(mixedMedia.structuredContent)).not.toContain(sound.data);
   const sourceMedia = {
     server: name,
     tool: "look",
@@ -463,43 +458,34 @@ it("scopes the gateway and runs a Hub-managed read tool without asking in every 
   });
   expect(mediaTypes.body.result.content[0].text).toContain("durationMs");
   const inline = {
-    id: readId,
-    input: {},
+    call: readRef,
     requestId: "inline",
     timeoutSeconds: 8,
-    transform: "rows => rows[0].values.reduce((a,b)=>a+b,0)",
+    code: "rows => rows[0].values.reduce((a,b)=>a+b,0)",
   };
-  const transformed = await s.hub(supervisedGrant.token, HUB_CALL, inline);
-  expect(JSON.parse(transformed.body.result.content[0].text).data.rows).toEqual([{ value: 3 }]);
+  const dataOf = (result: { content: { text: string }[] }) =>
+    JSON.parse(result.content[0].text).data;
+  for (const { token } of [supervisedGrant, gateway])
+    expect(dataOf(await fuse(token, inline)).rows).toEqual([{ value: 3 }]);
   const paged = {
-    id: readId,
-    input: {},
-    transform: "rows => Array.from({length:21}, (_,i)=>({i}))",
+    call: readRef,
+    code: "rows => Array.from({length:21}, (_,i)=>({i}))",
+    limit: 20,
   };
-  const firstPage = await s.hub(supervisedGrant.token, HUB_CALL, paged);
-  const { nextOffset, requestId } = JSON.parse(firstPage.body.result.content[0].text).data;
+
+  const { nextOffset, requestId } = dataOf(await fuse(supervisedGrant.token, paged));
   expect(nextOffset).toBe(20);
   expect(requestId).toBeTruthy();
-  const nextPage = await s.hub(supervisedGrant.token, HUB_CALL, {
-    ...paged,
-    offset: nextOffset,
-    requestId,
-  });
-  expect(JSON.parse(nextPage.body.result.content[0].text).data.rows).toEqual([{ i: 20 }]);
-  expect(JSON.parse(nextPage.body.result.content[0].text).data.reused).toBe(true);
-  const missing = await s.hub(supervisedGrant.token, HUB_CALL, {
+  const nextPage = await fuse(supervisedGrant.token, { ...paged, offset: nextOffset, requestId });
+  expect(dataOf(nextPage).rows).toEqual([{ i: 20 }]);
+  const missing = await fuse(supervisedGrant.token, {
     ...paged,
     offset: nextOffset,
     requestId: "missing",
   });
-  expect(missing.body.result.content[0].text).toContain("expired or missing");
-  const deniedTransform = await s.hub(gateway.token, HUB_CALL, inline);
-  expect(deniedTransform.body.result.content[0].text).toContain("Transform requires");
-  const writeTransform = await s.hub(supervisedGrant.token, HUB_CALL, {
-    ...inline,
-    id: connection + ":mutate",
-  });
-  expect(writeTransform.body.result.content[0].text).toContain("Transform requires");
+  expect(missing.content[0].text).toContain("expired or missing");
+  const writeQuery = await fuse(supervisedGrant.token, { ...inline, call: `${name}/mutate` });
+  expect(writeQuery.content[0].text).toContain("trusted read-only");
   const types = await s.hub(supervisedGrant.token, HUB_CALL, {
     id: "conversation:mcp.types",
     input: { server: name, tool: "look" },
@@ -528,7 +514,7 @@ it("scopes the gateway and runs a Hub-managed read tool without asking in every 
   expect(planned.body.result.content[0].text).toContain('"matched":1');
   const shortcut = await s.hub(
     supervisedGrant.token,
-    "byfuse",
+    "bywire",
     {
       reads: { sample: name + "/look" },
       max: "ok",
@@ -547,7 +533,7 @@ it("scopes the gateway and runs a Hub-managed read tool without asking in every 
   expect(shortcut.body.result.structuredContent).toEqual(envelope);
   const deniedShortcut = await s.hub(
     supervisedGrant.token,
-    "byfuse",
+    "bywire",
     {
       reads: { sample: { server: name, tool: "risky" } },
     },
@@ -569,7 +555,7 @@ it("scopes the gateway and runs a Hub-managed read tool without asking in every 
   const keylessWrite = () =>
     s.hub(
       trustedGrant.token,
-      "byfuse",
+      "bywire",
       { call: `${name}/risky`, arguments: {} },
       "/mcp/conversation",
     );
@@ -589,58 +575,58 @@ it("scopes the gateway and runs a Hub-managed read tool without asking in every 
     { protocolVersion: "2025-11-25" },
     "/mcp/conversation",
   );
-  expect(sessionInit.body.result.serverInfo.name).not.toBe("byfuse");
+  expect(sessionInit.body.result.serverInfo.name).not.toBe("bywire");
   expect(sessionInit.body.result.instructions).toMatch(
     new RegExp(`\n${name}/ look\\(.*\\)=>\\{ok:boolean;`),
   );
   expect(sessionInit.body.result.instructions).toMatch(/ risky\(.*requestId\?\)/);
 
-  // Standalone `/mcp/byfuse` route: serves only `byfuse` (`serverInfo.name === "byfuse"`),
+  // Standalone `/mcp/bywire` route: serves only `bywire` (`serverInfo.name === "bywire"`),
   // rejects non-hub grants, and handles discovery, describe, direct calls, and read-only plans.
-  const deniedByfuseRoute = await s.send(legacy.token, "tools/list", {}, "/mcp/byfuse");
-  expect(deniedByfuseRoute.status).toBe(401);
-  const byfuseInit = await s.send(
+  const deniedBywireRoute = await s.send(legacy.token, "tools/list", {}, "/mcp/bywire");
+  expect(deniedBywireRoute.status).toBe(401);
+  const bywireInit = await s.send(
     gateway.token,
     "initialize",
     { protocolVersion: "2025-11-25" },
-    "/mcp/byfuse",
+    "/mcp/bywire",
   );
-  expect(byfuseInit.body.result.serverInfo).toEqual({ name: "byfuse", version: "1.0.0" });
-  expect(byfuseInit.body.result.instructions).toContain("byfuse");
+  expect(bywireInit.body.result.serverInfo).toEqual({ name: "bywire", version: "1.0.0" });
+  expect(bywireInit.body.result.instructions).toContain("bywire");
   // The indexed tools come with the connection, so a client can query them without discovery.
-  expect(byfuseInit.body.result.instructions).toContain(`${name}/ look`);
-  expect(byfuseInit.body.result.instructions).not.toContain("risky");
-  expect(byfuseInit.body.result.instructions).not.toContain("conversation_tools_search");
-  const byfuseOnlyList = await s.send(gateway.token, "tools/list", {}, "/mcp/byfuse");
-  expect(byfuseOnlyList.body.result.tools).toEqual([byfuseTool]);
-  const rejectedHubTool = await s.hub(gateway.token, HUB_SEARCH, {}, "/mcp/byfuse");
+  expect(bywireInit.body.result.instructions).toContain(`${name}/ look`);
+  expect(bywireInit.body.result.instructions).not.toContain("risky");
+  expect(bywireInit.body.result.instructions).not.toContain("conversation_tools_search");
+  const bywireOnlyList = await s.send(gateway.token, "tools/list", {}, "/mcp/bywire");
+  expect(bywireOnlyList.body.result.tools).toEqual([bywireTool]);
+  const rejectedHubTool = await s.hub(gateway.token, HUB_SEARCH, {}, "/mcp/bywire");
   expect(rejectedHubTool.body.result.isError).toBe(true);
-  expect(rejectedHubTool.body.result.content[0].text).toContain("Only byfuse is offered");
+  expect(rejectedHubTool.body.result.content[0].text).toContain("Only bywire is offered");
 
-  const standaloneSearch = await s.hub(gateway.token, "byfuse", { search: "look" }, "/mcp/byfuse");
+  const standaloneSearch = await s.hub(gateway.token, "bywire", { search: "look" }, "/mcp/bywire");
   expect(
     standaloneSearch.body.result.structuredContent.data.tools.map((t: { tool: string }) => t.tool),
   ).toEqual([`${name}/look`]);
   const standaloneDescribe = await s.hub(
     gateway.token,
-    "byfuse",
+    "bywire",
     { describe: `${name}/look` },
-    "/mcp/byfuse",
+    "/mcp/bywire",
   );
   expect(standaloneDescribe.body.result.structuredContent.data.content).toContain("look");
   const standaloneCall = await s.hub(
     gateway.token,
-    "byfuse",
+    "bywire",
     { call: `${name}/look`, arguments: {}, requestId: "standalone-c1" },
-    "/mcp/byfuse",
+    "/mcp/bywire",
   );
   expect(standaloneCall.body.result.isError).not.toBe(true);
   expect(standaloneCall.body.result.content[0].text).toContain("ok:");
   const standaloneFusedCall = await s.hub(
     gateway.token,
-    "byfuse",
+    "bywire",
     { call: `${name}/look`, max: "ok", select: ["ok"] },
-    "/mcp/byfuse",
+    "/mcp/bywire",
   );
   expect(JSON.parse(standaloneFusedCall.body.result.content[0].text)).toMatchObject({
     untrusted: true,
@@ -649,16 +635,16 @@ it("scopes the gateway and runs a Hub-managed read tool without asking in every 
   });
   const standaloneDeniedWrite = await s.hub(
     gateway.token,
-    "byfuse",
+    "bywire",
     { call: `${name}/risky`, arguments: {}, requestId: "standalone-w1" },
-    "/mcp/byfuse",
+    "/mcp/bywire",
   );
   expect(standaloneDeniedWrite.body.result.isError).toBe(true);
   const standaloneDeniedManaged = await s.hub(
     gateway.token,
-    "byfuse",
+    "bywire",
     { reads: { a: "bycoda:github/list" } },
-    "/mcp/byfuse",
+    "/mcp/bywire",
   );
   expect(standaloneDeniedManaged.body.result.isError).toBe(true);
   expect(standaloneDeniedManaged.body.result.content[0].text).toContain("Managed integrations");
@@ -684,12 +670,11 @@ it("scopes the gateway and runs a Hub-managed read tool without asking in every 
   expect((await s.hub(gateway.token, HUB_CALL, plan)).body.result.content[0].text).toContain(
     "Unknown or unavailable tool ID.",
   );
-  const supervisedWrite = await s.hub(supervisedGrant.token, HUB_CALL, {
-    id: `${connection}:mutate`,
-    input: {},
+  const supervisedWrite = await fuse(supervisedGrant.token, {
+    call: `${name}/mutate`,
     requestId: "s2",
   });
-  expect(supervisedWrite.body.result).toMatchObject({
+  expect(supervisedWrite).toMatchObject({
     isError: true,
     content: [
       { type: "text", text: expect.stringContaining("owner approval needs the bycoda desktop") },
@@ -705,23 +690,24 @@ it("scopes the gateway and runs a Hub-managed read tool without asking in every 
     runtimeMode: "full-access",
   });
   const { token } = await s.server.conversationAccess.issueSessionGrant(owner.sessionId);
-  const ownerIndex = await s.hub(token, HUB_DESCRIBE, { ids: [connection] });
-  expect(ownerIndex.body.result.structuredContent.data.tools).toContainEqual(
-    expect.objectContaining({ id: readId, inputSchema: expect.any(Object) }),
+  const ownerIndex = await fuse(token, { describe: name });
+  expect(ownerIndex.structuredContent.data.tools).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ tool: readRef, output: expect.stringContaining("ok: boolean") }),
+      expect.objectContaining({ tool: `${name}/mutate`, write: true }),
+    ]),
   );
-  const found = await s.hub(token, HUB_SEARCH, { query: readId });
-  expect(found.body.result.structuredContent.data.tools[0]).toMatchObject({
-    id: readId,
-    authorizationScope: "read",
-  });
-  const read = await s.hub(token, HUB_CALL, { id: readId, input: {}, requestId: "r1" });
-  expect(read.body.result.isError).not.toBe(true);
-  expect(read.body.result.content[0].text).toContain("ok:");
-  expect(read.body.result.content[1]).toMatchObject({ type: "image", mimeType: "image/png" });
-  expect(read.body.result.structuredContent).toMatchObject({
+  const found = await fuse(token, { search: "look" });
+  expect(found.structuredContent.data.tools[0]).toMatchObject({ tool: readRef });
+  expect(found.structuredContent.data.tools[0]).not.toHaveProperty("write");
+  const read = await fuse(token, { call: readRef, requestId: "r1" });
+  expect(read.isError).not.toBe(true);
+  expect(read.content[0].text).toContain("ok:");
+  expect(read.content[1]).toMatchObject({ type: "image", mimeType: "image/png" });
+  expect(read.structuredContent).toMatchObject({
     untrusted: true,
     source: "mcp-server",
-    data: { structuredContent: { ok: true, values: [1, 2] } },
+    data: { reply: { ok: true, values: [1, 2] } },
   });
   const marker = "fixture-catalog-value";
   const redact = vi
@@ -740,41 +726,31 @@ it("scopes the gateway and runs a Hub-managed read tool without asking in every 
       },
     ],
   });
-  for (const discovery of [
-    await s.hub(token, HUB_SEARCH, { query: readId }),
-    await s.hub(token, HUB_DESCRIBE, { ids: [readId] }),
-    await s.hub(token, HUB_DESCRIBE, { ids: [readId], format: "typescript" }),
-  ]) {
-    const result = JSON.stringify(discovery.body.result);
+  for (const args of [{ search: "look" }, { describe: name }, { describe: readRef }]) {
+    const discovery = await fuse(token, args);
+    const result = JSON.stringify(discovery);
     expect(result.includes(marker)).toBe(false);
     expect(result).toContain("[secret:FIXTURE]");
-    expect(discovery.body.result.isError).toBeUndefined();
+    expect(discovery.isError).toBeUndefined();
   }
-  const tsDescribe = await s.hub(token, HUB_DESCRIBE, { ids: [readId], format: "typescript" });
-  expect(tsDescribe.body.result.structuredContent.data).toMatchObject({
-    encoding: "typescript",
-    content: expect.stringContaining("declare function look("),
+  const badFormat = await s.hub(token, HUB_DESCRIBE, {
+    ids: ["conversation:notes.list"],
+    format: "yaml",
   });
-  for (const invalidIds of [[readId], [connection]]) {
-    const badFormat = await s.hub(token, HUB_DESCRIBE, { ids: invalidIds, format: "yaml" });
-    expect(badFormat.body.result.isError).toBe(true);
-    expect(badFormat.body.result.content[0].text).toContain("Invalid format");
-  }
+  expect(badFormat.body.result.isError).toBe(true);
+  expect(badFormat.body.result.content[0].text).toContain("Invalid format");
   expect(redact).toHaveBeenCalledWith(s.project.id, expect.anything());
+  // A server with a broken catalog is reported by bywire and leaves bycoda's own search alone.
   peek.mockResolvedValue({ tools: [{ name: "look", description: 42 }] });
   const recovered = await s.search(token, { query: "conversation:notes.list" });
   expect(recovered.tools[0]?.id).toBe("conversation:notes.list");
-  expect(recovered.connectionErrors).toEqual([
-    { id: connection, name, error: "MCP catalog unavailable." },
+  expect((await fuse(token, {})).structuredContent.data.connectionErrors).toEqual([
+    { name, error: "MCP catalog unavailable." },
   ]);
   peek.mockRestore();
-  const write = await s.hub(gateway.token, HUB_CALL, {
-    id: `${connection}:mutate`,
-    input: {},
-    requestId: "r2",
-  });
-  expect(write.body.result.isError).toBe(true);
-  expect(write.body.result.content[0].text).toContain("Unknown or unavailable tool ID.");
+  const write = await fuse(gateway.token, { call: `${name}/mutate`, requestId: "r2" });
+  expect(write.isError).toBe(true);
+  expect(write.content[0].text).toContain("Unknown or unavailable MCP tool.");
 
   const probe = { name, projectId: s.project.id };
   expect((await s.rpc("mcp.hub.probe", probe, gateway.token)).status).toBe(401);
@@ -822,8 +798,8 @@ it("lets the owner open undeclared tools to read-only access until the server ad
   const { name } = await entry();
   const { token } = await s.grant({ hub: ["read"] });
   const ask = async (tool: string) => {
-    await s.hub(token, "byfuse", { describe: name }, "/mcp/byfuse");
-    const { body } = await s.hub(token, "byfuse", { call: `${name}/${tool}` }, "/mcp/byfuse");
+    await s.hub(token, "bywire", { describe: name }, "/mcp/bywire");
+    const { body } = await s.hub(token, "bywire", { call: `${name}/${tool}` }, "/mcp/bywire");
     return body.result.content[0].text as string;
   };
   expect(await ask("ask")).toContain("Read-only tools in Bycoda Settings");
@@ -840,7 +816,7 @@ it("lets the owner open undeclared tools to read-only access until the server ad
   expect(await ask("erase")).toContain("Unknown or unavailable MCP tool");
   // A tool name alone gets the callable reference, and a withheld tool stays unnamed.
   const bare = async (args: object) =>
-    (await s.hub(token, "byfuse", args, "/mcp/byfuse")).body.result.content[0].text as string;
+    (await s.hub(token, "bywire", args, "/mcp/bywire")).body.result.content[0].text as string;
   expect(await bare({ call: "ask" })).toContain(`Available: ${name}/ask.`);
   expect(await bare({ reads: { a: "ask" } })).toContain(`Available: ${name}/ask.`);
   expect(await bare({ call: "erase" })).not.toContain("Available");
@@ -1152,18 +1128,7 @@ it.each(["parent", "store child", "settings child", "settings grandchild", "advi
       else expect(status).toMatchObject({ supported: false, capability: { state: "unsupported" } });
     }
     const listed = await s.send(token, "tools/list", {}, "/mcp/conversation");
-    expect(listed.body.result.tools).toEqual(
-      kind === "parent" ? [...hubCoreTools(), byfuseTool] : hubCoreTools(),
-    );
-    if (kind !== "parent") {
-      const denied = await s.hub(
-        token,
-        "byfuse",
-        { reads: { a: { server: "demo", tool: "list" } } },
-        "/mcp/conversation",
-      );
-      expect(denied.body.result.isError).toBe(true);
-    }
+    expect(listed.body.result.tools).toEqual([...hubCoreTools(), bywireTool]);
     const search = await s.hub(token, HUB_SEARCH, { family: "agents", limit: 20 });
     expect(
       search.body.result.structuredContent.data.tools.map((tool: any) => tool.action).sort(),
@@ -1994,7 +1959,7 @@ describe("Streamable HTTP MCP", () => {
       .token;
     expect(
       (await s.send(sessionToken, "tools/list", {}, "/mcp/conversation")).body.result.tools,
-    ).toEqual([...hubCoreTools(), byfuseTool]);
+    ).toEqual([...hubCoreTools(), bywireTool]);
     const direct = await s.rpc(
       "conversation.tools.call",
       { action: "sessions.list", input: {} },
@@ -2245,6 +2210,19 @@ it("lets a delegated child call its parent's wired server under the parent's mod
   expect(refused.content[0].text).toContain("read-only MCP tools only");
   expect(approve).toHaveBeenCalledOnce();
   expect(upstreamCall).toHaveBeenCalledOnce();
+  // The gateway follows the same rules: the child asks under its own name, the advisor only reads.
+  const single = async (token: string) =>
+    (await s.hub(token, "bywire", { call: `${name}/update`, arguments: { again: true } })).body
+      .result;
+  expect((await single(childToken)).content[0].text).toContain("attached to this session");
+  const gatewayToken = async (sessionId: string) =>
+    (await s.server.conversationAccess.issueSessionGrant(sessionId)).token;
+  const childCall = await single(await gatewayToken(child.sessionId));
+  expect(childCall.isError, childCall.content[0].text).not.toBe(true);
+  expect(upstreamCall).toHaveBeenCalledTimes(2);
+  const advisorCall = await single(await gatewayToken(advisor.sessionId));
+  expect(advisorCall.content[0].text).toContain("Unknown or unavailable MCP tool");
+  expect(upstreamCall).toHaveBeenCalledTimes(2);
 });
 
 it("lists only read tools of a wired server to an advisor, as the gateway catalog does", async () => {
@@ -2389,4 +2367,10 @@ it("discovers and reads managed connections through the session Hub and desktop 
   expect(JSON.parse((await read).body.result.content[0].text).data.rows).toEqual([
     { title: "Ready" },
   ]);
+  // A single bywire call reaches the same connection as a query.
+  const single = s.hub(token, "bywire", { call: "bycoda:github/list" }, "/mcp/conversation");
+  await reply("providers", connections);
+  await reply("list", { items: [], errors: {} });
+  const answer = (await single).body.result;
+  expect(answer.isError, answer.content[0].text).not.toBe(true);
 });

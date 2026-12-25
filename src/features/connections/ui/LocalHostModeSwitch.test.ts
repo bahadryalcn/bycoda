@@ -113,6 +113,14 @@ it("disables the switch when the installed Host cannot switch", async () => {
   native.status = { ...base, mode: "service", registered: true, switchSupported: false };
   await render();
   expect(toggle()?.disabled).toBe(true);
+  const help = document.querySelector<HTMLButtonElement>(
+    '[aria-label="About keeping this computer reachable"]',
+  );
+  await act(async () => help!.click());
+  expect(document.body.textContent).toContain("starts and stops with bycoda");
+  expect(
+    document.body.textContent?.match(/Update this computer's Host to change this/g),
+  ).toHaveLength(1);
 });
 
 it("renders nothing when the desktop has no switchable Host", async () => {

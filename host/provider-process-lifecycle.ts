@@ -2,9 +2,13 @@ import type { ProviderChild } from "./providers/provider-child";
 
 /** A healthy CLI can take many seconds to start reading stdin; only a stuck pipe is a failure. */
 const PROVIDER_WRITE_TIMEOUT_MS = 90_000;
+/** How long the output of an exited process may still arrive before a stopping Host lets go. */
+const HELD_PIPE_GRACE_MS = 1_000;
 
 type OwnedProcess = {
   sessionId: string;
+  child: ProviderChild;
+  exited: boolean;
   closed: Promise<void>;
   didClose: boolean;
   callbacks: Set<Promise<void>>;
@@ -20,12 +24,15 @@ type OwnedProcess = {
 export class ProviderProcessLifecycle {
   private readonly processes = new Set<OwnedProcess>();
   private readonly byChild = new WeakMap<ProviderChild, OwnedProcess>();
+  private stopping = false;
 
   register(sessionId: string, child: ProviderChild, proof?: Promise<void>): void {
     if (this.byChild.has(child)) throw new Error("Provider process is already owned.");
     let closed!: () => void;
     const record: OwnedProcess = {
       sessionId,
+      child,
+      exited: false,
       closed: new Promise<void>((resolve) => {
         closed = resolve;
       }),
@@ -54,9 +61,38 @@ export class ProviderProcessLifecycle {
       closed();
       this.release(record);
     });
+    child.once("exit", () => {
+      record.exited = true;
+      if (this.stopping) this.releaseHeldPipes(record);
+    });
     child.on("error", () => {
       // Spawn/write owners report errors. An error is not evidence of close.
     });
+  }
+
+  /**
+   * The Host is stopping. A program the provider left behind (a dev server it started) inherits
+   * its output pipes, so `close` never comes although the provider exited, and the stop runs into
+   * its deadline. From here on the Host closes its own end once the process itself has exited.
+   */
+  prepareShutdown(): void {
+    if (this.stopping) return;
+    this.stopping = true;
+    for (const record of this.processes) if (record.exited) this.releaseHeldPipes(record);
+  }
+
+  /** Sessions with a process whose end is still unproven, for the shutdown log. */
+  pendingSessions(): string[] {
+    return [...new Set([...this.processes].map((record) => record.sessionId))];
+  }
+
+  private releaseHeldPipes(record: OwnedProcess): void {
+    setTimeout(() => {
+      if (record.didClose) return;
+      record.child.stdin.destroy();
+      record.child.stdout.destroy();
+      record.child.stderr.destroy();
+    }, HELD_PIPE_GRACE_MS);
   }
 
   write(

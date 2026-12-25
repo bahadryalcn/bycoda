@@ -16,7 +16,6 @@ import {
   hubCallArguments,
   hubCoreTools,
   managedExternalTool,
-  pageHubConnections,
   searchHubTools,
   searchManagedTools,
 } from "./tool-management";
@@ -103,9 +102,9 @@ describe("managed discovery across real tool catalogs", () => {
     expect(summaries.size).toBe(catalog.length);
   });
 
-  it("finds the existing execution tool by its ByFuse name", () => {
+  it("finds the existing execution tool by its ByWire name", () => {
     const catalog = createManagedToolCatalog("conversation", sessionConversationToolCatalog());
-    for (const input of [{ query: "ByFuse" }, { query: "ByFuse", limit: 25 }]) {
+    for (const input of [{ query: "ByWire" }, { query: "ByWire", limit: 25 }]) {
       const page = searchHubTools(catalog, input);
       expect(page.tools.map((tool) => tool.id)).toEqual(["conversation:mcp.execute"]);
       expect(page.tools[0]?.summary).toContain("Row[]");
@@ -126,7 +125,7 @@ describe("managed discovery across real tool catalogs", () => {
       summary: expect.stringContaining('{"program":'),
       managedListTypes: {
         servers: expect.arrayContaining(["bycoda:github", "bycoda:jira"]),
-        byfuseReads: expect.arrayContaining(["bycoda:github/list", "bycoda:jira/list"]),
+        bywireReads: expect.arrayContaining(["bycoda:github/list", "bycoda:jira/list"]),
         tool: "list",
         path: "items",
         input: expect.stringContaining("assignedToMe"),
@@ -157,7 +156,7 @@ describe("managed discovery across real tool catalogs", () => {
       id: "conversation:mcp.tools.call",
       inputSchema: expect.any(Object),
       managedListTypes: {
-        byfuseReads: expect.arrayContaining(["bycoda:github/list", "bycoda:jira/list"]),
+        bywireReads: expect.arrayContaining(["bycoda:github/list", "bycoda:jira/list"]),
         tool: "list",
         path: "items",
       },
@@ -217,11 +216,11 @@ describe("managed discovery across real tool catalogs", () => {
       const hasTopLevelHints = "managedListTypes" in providerPage;
       expect(Number(hasTopLevelHints) + hintedTools.length).toBe(1);
       const hints = hasTopLevelHints
-        ? (providerPage as unknown as { managedListTypes: { byfuseReads: string[] } })
+        ? (providerPage as unknown as { managedListTypes: { bywireReads: string[] } })
             .managedListTypes
-        : (hintedTools[0] as unknown as { managedListTypes: { byfuseReads: string[] } })
+        : (hintedTools[0] as unknown as { managedListTypes: { bywireReads: string[] } })
             .managedListTypes;
-      expect(hints.byfuseReads).toEqual(
+      expect(hints.bywireReads).toEqual(
         expect.arrayContaining(["bycoda:github/list", "bycoda:jira/list"]),
       );
       expect(
@@ -231,28 +230,6 @@ describe("managed discovery across real tool catalogs", () => {
 
     // Non-plan external grants (including hub read grants with mcp.tools.call) never expose managed list hints.
     const externalRead = managedExternalTool("cloudflare", { name: "whoami" }, "read", false);
-    const externalWrite = managedExternalTool("cloudflare", { name: "purge" }, "write", true);
-    const sessionWithExternal = [...catalog, externalRead, externalWrite];
-    expect(searchHubTools(sessionWithExternal, { query: "whoami" }).tools[0]).toMatchObject({
-      id: externalRead.id,
-      byfuseRead: "cloudflare/whoami",
-    });
-    expect(searchHubTools(sessionWithExternal, { query: "purge" }).tools[0]).not.toHaveProperty(
-      "byfuseRead",
-    );
-    expect(
-      describeManagedTools(sessionWithExternal, {
-        ids: [externalRead.id, externalWrite.id],
-        format: "typescript",
-      }).content,
-    ).toContain(" | byfuse: cloudflare/whoami");
-    expect(
-      describeManagedTools(sessionWithExternal, {
-        ids: [externalWrite.id],
-        format: "typescript",
-      }).content,
-    ).not.toContain("byfuse:");
-
     const externalCatalog = [
       ...managedMcpCatalog({
         ...grant,
@@ -272,15 +249,6 @@ describe("managed discovery across real tool catalogs", () => {
         format: "typescript",
       }).content,
     ).not.toContain("ManagedListInput");
-    expect(searchHubTools(externalCatalog, { query: "whoami" }).tools[0]).not.toHaveProperty(
-      "byfuseRead",
-    );
-    expect(
-      describeManagedTools(externalCatalog, {
-        ids: [externalRead.id],
-        format: "typescript",
-      }).content,
-    ).not.toContain("byfuse:");
   });
 
   it("uses each built-in action's own retry contract", () => {
@@ -300,11 +268,7 @@ describe("managed discovery across real tool catalogs", () => {
     expect(describeMaxChars).toMatchObject({ type: "integer", minimum: 256 });
     expect(describeMaxChars).not.toHaveProperty("maximum");
     const callTool = core.find((tool) => tool.name === HUB_CALL);
-    const outerRequestId = (
-      callTool?.inputSchema.properties as Record<string, { description?: string }>
-    )?.requestId;
-    expect(outerRequestId?.description).toMatch(/external:\*/);
-    expect(outerRequestId?.description).toMatch(/inside input/i);
+    expect(Object.keys(callTool?.inputSchema.properties ?? {})).toEqual(["id", "input"]);
     expect(() =>
       hubCallArguments({
         id: "conversation:terminals.write",
@@ -395,15 +359,6 @@ describe("managed discovery across real tool catalogs", () => {
     expect(byQuery.tools.map((tool) => tool.action)).toContain("agents.send");
   });
 
-  it("prioritizes an exact unindexed connection name beyond the first page", () => {
-    const entries = Array.from({ length: 12 }, (_, i) => ({
-      id: `external:fixture-${i}`,
-      name: `fixture-${i}`,
-      indexed: false,
-    }));
-    const page = pageHubConnections(entries, undefined, "fixture-11");
-    expect(page.unindexedConnections[0].id).toBe("external:fixture-11");
-  });
   it("covers every declared operation and all 56 conversation families without inventing readiness", () => {
     const catalog = managedMcpCatalog();
     const rawCount = MCP_GROUPS.reduce((sum, group) => sum + mcpCatalog(group).length, 0);

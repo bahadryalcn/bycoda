@@ -40,7 +40,13 @@ function outcome(value: unknown, depth = 0): string {
   if (result.state === "completed" && result.result && typeof result.result === "object")
     return outcome(result.result, depth + 1);
   if (result.approved === false) return "refused";
-  if (result.ok === false) return "failed";
+  // The change may have happened, so the history must not say that it failed.
+  if (result.ok === false)
+    return ["unknown", "partial", "delivery_uncertain", "delivered_unverified"].includes(
+      String(result.delivery),
+    )
+      ? "unknown"
+      : "failed";
   const status = result.state ?? result.status;
   if (status === "uncertain") return "unknown";
   if (status === "planning" || status === "queued" || status === "todo") return "pending";

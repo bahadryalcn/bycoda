@@ -768,3 +768,24 @@ it("frees the place of a session read as soon as its caller gives up", async () 
   await expect(relay.finish(String(request.id), [], undefined, device)).rejects.toThrow("expired");
   relay.close();
 });
+
+it("ends an approval at its caller's limit, and at once when the caller cancels", async () => {
+  const relay = new ConversationDesktopRelay("host", async () => true);
+  await relay.take("native");
+  const controller = new AbortController();
+  const pending = relay.callAssistantThread(
+    "management.write.authorize",
+    { operation: { action: "mail.send" } },
+    { threadId: "room", environmentId: "host" },
+    () => true,
+    { signal: controller.signal, timeoutMs: 60_000 },
+  );
+  const settled = expect(pending).rejects.toThrow("cancelled by its caller");
+  await new Promise((resolve) => setImmediate(resolve));
+  const [request] = (await relay.take("native")) as { deadline: number }[];
+  expect(request!.deadline).toBeLessThanOrEqual(Date.now() + 60_000);
+  controller.abort();
+  await settled;
+  expect(relay.health().pending).toBe(0);
+  relay.close();
+});

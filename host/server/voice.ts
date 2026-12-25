@@ -1,3 +1,4 @@
+import { AssistantConnections } from "./assistant-connections";
 import { join } from "node:path";
 import { OsSocialCredentials } from "../social/social-credentials";
 import { VoiceCloudCredentials } from "../voice/voice-cloud-credentials";
@@ -43,5 +44,9 @@ export function createVoiceRuntime(
       assistantDomain(dependencies.assistant, dependencies.engine.store)(raw, context),
     projectDirectory: (context) => dependencies.projectsService.directory({}, context),
   });
-  return { voiceCloud, localVoice, voiceSetup, voiceCallSettings, voiceRelays };
+  const connections = new AssistantConnections(
+    dependencies.featureDirectory,
+    dependencies.engine.store.environmentId,
+  );
+  return { connections, voiceCloud, localVoice, voiceSetup, voiceCallSettings, voiceRelays };
 }

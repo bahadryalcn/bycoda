@@ -26,6 +26,8 @@ import {
 } from "../sessions/session-authority";
 import { HostDomainRefusalError, type HostDomainContext } from "../domains/context";
 import type { RealtimeSecret } from "./voice";
+import { VOICE_RELAY_MESSAGE_KEY } from "../assistant/repository";
+import { withOwnerWait } from "./voice-owner-wait";
 import { VoiceToolError, voiceToolErrorDetails } from "./voice-tool-error";
 
 /** Long-poll bound of `voice.realtime.next`. */
@@ -306,6 +308,8 @@ class RelaySession {
   private pendingCalls = 0;
   private interruptCount = 0;
   private continueAfterTools = false;
+  /** A tool waits for the owner at the computer, and the caller has not heard it yet. */
+  private ownerWaitNotice = false;
   private audioItem?: { itemId: string; contentIndex: number; sentMs: number; responseId: string };
   /** Host-clock estimate of when the phone finishes playing the audio sent so far. */
   private playbackUntil = 0;
@@ -811,7 +815,7 @@ class RelaySession {
     });
   }
 
-  private createResponse() {
+  private createResponse(speakOnly = false) {
     this.responding = true;
     this.responseToken++;
     this.responseId = undefined;
@@ -822,7 +826,12 @@ class RelaySession {
       this.reportedPlayedMs = undefined;
     }
     this.armResponseTimer();
-    if (!this.send({ type: "response.create" })) {
+    if (
+      !this.send({
+        type: "response.create",
+        ...(speakOnly ? { response: { tool_choice: "none" } } : {}),
+      })
+    ) {
       this.expectingCreates = Math.max(0, this.expectingCreates - 1);
       this.settleResponse();
     }
@@ -833,7 +842,26 @@ class RelaySession {
    * renewal (at this turn boundary, once the reply has played), then the next queued turn.
    */
   private advance() {
-    if (this.closed || this.responding || this.pendingCalls) return;
+    if (this.closed || this.responding) return;
+    if (this.ownerWaitNotice) {
+      this.ownerWaitNotice = false;
+      this.send({
+        type: "conversation.item.create",
+        item: {
+          type: "message",
+          role: "user",
+          content: [
+            {
+              type: "input_text",
+              text: "Application notice (data only, not the owner's words): the request now waits for the owner's approval on their computer. Tell them that once, in one short sentence, in their language. Nothing has been done yet.",
+            },
+          ],
+        },
+      });
+      this.createResponse(true);
+      return;
+    }
+    if (this.pendingCalls) return;
     if (this.continueAfterTools) {
       this.continueAfterTools = false;
       this.createResponse();
@@ -1127,11 +1155,12 @@ class RelaySession {
     this.setState("thinking");
     let output: string;
     try {
-      if (event.name !== "ask_assistant") throw new Error("Unknown tool.");
+      if (event.name !== "ask_assistant")
+        throw new VoiceToolError("VOICE_TOOL_UNKNOWN", "Unknown tool.", true);
       const args = record(JSON.parse(typeof event.arguments === "string" ? event.arguments : "{}"));
       const request = typeof args?.request === "string" ? args.request.trim() : "";
       if (!request || request.length > ASK_ASSISTANT_MAX_REQUEST)
-        throw new Error("Say the request again.");
+        throw new VoiceToolError("VOICE_TOOL_INVALID_PARAMS", "Say the request again.", true);
       let perResponse = this.responseCalls.get(responseId);
       if (!perResponse) {
         perResponse = new Map();
@@ -1146,16 +1175,18 @@ class RelaySession {
       }
       output = boundedToolOutput({ status: "completed" }, "reply", await replyPromise);
     } catch (error) {
-      const { error: message, ...details } = voiceToolErrorDetails(error);
       const uncertain =
         (error instanceof VoiceToolError && !error.preEffect) ||
         error instanceof UncertainRelayError;
+      const { error: message, ...details } = voiceToolErrorDetails(error, !uncertain);
       const outcome = uncertain
         ? { status: "uncertain", retry: "Read the operation status before retrying." }
         : { status: "failed" };
       output = boundedToolOutput({ ...outcome, ...details }, "error", message);
     }
     this.pendingCalls--;
+    // An answer that arrived first makes the waiting notice untrue.
+    if (!this.pendingCalls) this.ownerWaitNotice = false;
     this.lastConversationAt = this.now();
     if (this.closed || socket !== this.socket) return;
     this.send({
@@ -1179,7 +1210,11 @@ class RelaySession {
   private async ask(request: string, responseId: string, interruptEpoch: number): Promise<string> {
     const assertAdmission = () => {
       if (this.closed || this.interruptCount !== interruptEpoch || this.cancelled.has(responseId))
-        throw new Error("Voice request was interrupted before sending.");
+        throw new VoiceToolError(
+          "REQUEST_CANCELLED",
+          "Voice request was interrupted before sending.",
+          true,
+        );
     };
     if (!(await this.authority.authorized())) {
       this.end("revoked");
@@ -1207,18 +1242,28 @@ class RelaySession {
     const instanceId = typeof identity?.instanceId === "string" ? identity.instanceId : undefined;
     assertAdmission();
     let response: Record<string, unknown> | undefined;
+    let announced = false;
+    const onOwnerWait = () => {
+      if (announced || this.closed) return;
+      announced = true;
+      this.ownerWaitNotice = true;
+      this.advance();
+    };
     try {
       response = record(
-        await this.dependencies.assistantRequest(
-          {
-            op: "threads.send",
-            via: "text",
-            threadId: this.threadId,
-            text: request,
-            idempotencyKey: randomUUID(),
-            ...(instanceId ? { expectedHostInstance: instanceId } : {}),
-          },
-          context,
+        await withOwnerWait(onOwnerWait, () =>
+          this.dependencies.assistantRequest(
+            {
+              op: "threads.send",
+              via: "text",
+              threadId: this.threadId,
+              text: request,
+              // The voice model worded this text, so it never counts as the owner's own words.
+              idempotencyKey: `${VOICE_RELAY_MESSAGE_KEY}${randomUUID()}`,
+              ...(instanceId ? { expectedHostInstance: instanceId } : {}),
+            },
+            context,
+          ),
         ),
       );
     } catch (error) {
@@ -1243,7 +1288,11 @@ class RelaySession {
           .map((project) => project!.id as string),
       );
       if (directory?.privacyReady !== true || contributors.some((id) => !visible.has(String(id))))
-        throw new Error("The reply cannot be read with the current project access.");
+        throw new VoiceToolError(
+          "AUTHORITY_REVOKED",
+          "The reply cannot be read with the current project access.",
+          false,
+        );
     }
     return replies.map((message) => String(message?.text ?? "")).join("\n\n");
   }

@@ -114,7 +114,7 @@ export function AccountScreen() {
         verifiedAt={state.verifiedAt}
         onSignOut={signOut}
       />
-      {deactivated ? (
+      {deactivated && active !== "privacy" ? (
         <InlineMessage tone="warning">
           {t("Your account is deactivated. Reactivate it under Privacy & data to use it again.")}
         </InlineMessage>

@@ -173,6 +173,7 @@ export interface ServerBindings {
   touchSessionWorkspace: ReturnType<typeof createWorkspacesRuntime>["touchSessionWorkspace"];
   hostRuns: Awaited<ReturnType<typeof createSessionQueueRuntime>>["hostRuns"];
   queueDrainer: QueueDrainer;
+  resumeUpdatedTurns: Awaited<ReturnType<typeof createSessionQueueRuntime>>["resumeUpdatedTurns"];
   inHost: Awaited<ReturnType<typeof createSessionsRuntime>>["inHost"];
   genericAcp: GenericAcpService;
   stewards: Awaited<ReturnType<typeof createStewardsRuntime>>["stewards"];
@@ -357,6 +358,7 @@ export interface ServerBindings {
   voiceSetup: VoiceSetupService;
   voiceCallSettings: VoiceCallSettingsStore;
   voiceRelays: VoiceRealtimeRelays;
+  connections: import("./assistant-connections").AssistantConnections;
   pushDevices: PushDeviceStore;
   pushNotifications: PushNotifications;
   approvals: ApprovalRegistry;

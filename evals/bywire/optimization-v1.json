@@ -1,0 +1,677 @@
+{
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "codeMode": "0.5.9",
+  "rounds": 3,
+  "series": [
+    {
+      "name": "Kısa çağrılar",
+      "scores": [
+        {
+          "task": "simple",
+          "mode": "raw",
+          "correct": 3,
+          "ms": 2261,
+          "output": 71,
+          "input": 7150,
+          "bytes": 147,
+          "schema": 232,
+          "calls": 1,
+          "reads": 1,
+          "errors": 0,
+          "toolMs": 0,
+          "argumentBytes": 2
+        },
+        {
+          "task": "simple",
+          "mode": "cf",
+          "correct": 3,
+          "ms": 3547,
+          "output": 306,
+          "input": 7878,
+          "bytes": 73,
+          "schema": 946,
+          "calls": 1,
+          "reads": 1,
+          "errors": 0,
+          "toolMs": 11,
+          "argumentBytes": 475
+        },
+        {
+          "task": "simple",
+          "mode": "bywire",
+          "correct": 3,
+          "ms": 5072,
+          "output": 434,
+          "input": 13527,
+          "bytes": 434,
+          "schema": 1734,
+          "calls": 2,
+          "reads": 2,
+          "errors": 0,
+          "toolMs": 2,
+          "argumentBytes": 112
+        },
+        {
+          "task": "medium",
+          "mode": "raw",
+          "correct": 3,
+          "ms": 18589,
+          "output": 1622,
+          "input": 43885,
+          "bytes": 14127,
+          "schema": 221,
+          "calls": 4,
+          "reads": 4,
+          "errors": 0,
+          "toolMs": 0,
+          "argumentBytes": 44
+        },
+        {
+          "task": "medium",
+          "mode": "cf",
+          "correct": 3,
+          "ms": 3380,
+          "output": 310,
+          "input": 7871,
+          "bytes": 64,
+          "schema": 930,
+          "calls": 1,
+          "reads": 4,
+          "errors": 0,
+          "toolMs": 11,
+          "argumentBytes": 561
+        },
+        {
+          "task": "medium",
+          "mode": "bywire",
+          "correct": 3,
+          "ms": 3429,
+          "output": 156,
+          "input": 8622,
+          "bytes": 146,
+          "schema": 1734,
+          "calls": 1,
+          "reads": 4,
+          "errors": 0,
+          "toolMs": 2,
+          "argumentBytes": 53
+        },
+        {
+          "task": "complex",
+          "mode": "raw",
+          "correct": 3,
+          "ms": 5942,
+          "output": 624,
+          "input": 10617,
+          "bytes": 6521,
+          "schema": 491,
+          "calls": 2,
+          "reads": 2,
+          "errors": 0,
+          "toolMs": 0,
+          "argumentBytes": 4
+        },
+        {
+          "task": "complex",
+          "mode": "cf",
+          "correct": 3,
+          "ms": 4427,
+          "output": 530,
+          "input": 8658,
+          "bytes": 132,
+          "schema": 1242,
+          "calls": 1,
+          "reads": 2,
+          "errors": 0,
+          "toolMs": 11,
+          "argumentBytes": 993
+        },
+        {
+          "task": "complex",
+          "mode": "bywire",
+          "correct": 3,
+          "ms": 4003,
+          "output": 288,
+          "input": 8997,
+          "bytes": 189,
+          "schema": 1734,
+          "calls": 1,
+          "reads": 2,
+          "errors": 0,
+          "toolMs": 387,
+          "argumentBytes": 353
+        }
+      ],
+      "gates": [
+        {
+          "task": "simple",
+          "pass": false,
+          "pairedWins": 0,
+          "pairs": [
+            {
+              "round": 0,
+              "ms": 1280,
+              "output": 102,
+              "win": false
+            },
+            {
+              "round": 1,
+              "ms": 2177,
+              "output": 184,
+              "win": false
+            },
+            {
+              "round": 2,
+              "ms": 1525,
+              "output": 128,
+              "win": false
+            }
+          ],
+          "wallPct": 43,
+          "outputPct": 41.8
+        },
+        {
+          "task": "medium",
+          "pass": false,
+          "pairedWins": 1,
+          "pairs": [
+            {
+              "round": 0,
+              "ms": 180,
+              "output": -149,
+              "win": false
+            },
+            {
+              "round": 1,
+              "ms": 136,
+              "output": -168,
+              "win": false
+            },
+            {
+              "round": 2,
+              "ms": -573,
+              "output": -113,
+              "win": true
+            }
+          ],
+          "wallPct": 1.4,
+          "outputPct": -49.7
+        },
+        {
+          "task": "complex",
+          "pass": true,
+          "pairedWins": 3,
+          "pairs": [
+            {
+              "round": 0,
+              "ms": -238,
+              "output": -241,
+              "win": true
+            },
+            {
+              "round": 1,
+              "ms": -796,
+              "output": -252,
+              "win": true
+            },
+            {
+              "round": 2,
+              "ms": -427,
+              "output": -197,
+              "win": true
+            }
+          ],
+          "wallPct": -9.6,
+          "outputPct": -45.7
+        }
+      ]
+    },
+    {
+      "name": "Tek sonuç ve eşitlik",
+      "scores": [
+        {
+          "task": "simple",
+          "mode": "raw",
+          "correct": 3,
+          "ms": 2231,
+          "output": 68,
+          "input": 7150,
+          "bytes": 147,
+          "schema": 232,
+          "calls": 1,
+          "reads": 1,
+          "errors": 0,
+          "toolMs": 0,
+          "argumentBytes": 2
+        },
+        {
+          "task": "simple",
+          "mode": "cf",
+          "correct": 3,
+          "ms": 3905,
+          "output": 320,
+          "input": 7883,
+          "bytes": 73,
+          "schema": 946,
+          "calls": 1,
+          "reads": 1,
+          "errors": 0,
+          "toolMs": 12,
+          "argumentBytes": 482
+        },
+        {
+          "task": "simple",
+          "mode": "bywire",
+          "correct": 3,
+          "ms": 3008,
+          "output": 170,
+          "input": 8670,
+          "bytes": 141,
+          "schema": 1777,
+          "calls": 1,
+          "reads": 1,
+          "errors": 0,
+          "toolMs": 1,
+          "argumentBytes": 48
+        },
+        {
+          "task": "medium",
+          "mode": "raw",
+          "correct": 3,
+          "ms": 17721,
+          "output": 1636,
+          "input": 43926,
+          "bytes": 14127,
+          "schema": 221,
+          "calls": 4,
+          "reads": 4,
+          "errors": 0,
+          "toolMs": 0,
+          "argumentBytes": 44
+        },
+        {
+          "task": "medium",
+          "mode": "cf",
+          "correct": 3,
+          "ms": 3592,
+          "output": 298,
+          "input": 7869,
+          "bytes": 64,
+          "schema": 930,
+          "calls": 1,
+          "reads": 4,
+          "errors": 0,
+          "toolMs": 13,
+          "argumentBytes": 554
+        },
+        {
+          "task": "medium",
+          "mode": "bywire",
+          "correct": 3,
+          "ms": 2616,
+          "output": 149,
+          "input": 8650,
+          "bytes": 146,
+          "schema": 1777,
+          "calls": 1,
+          "reads": 4,
+          "errors": 0,
+          "toolMs": 1,
+          "argumentBytes": 53
+        },
+        {
+          "task": "complex",
+          "mode": "raw",
+          "correct": 3,
+          "ms": 5875,
+          "output": 603,
+          "input": 10615,
+          "bytes": 6521,
+          "schema": 491,
+          "calls": 2,
+          "reads": 2,
+          "errors": 0,
+          "toolMs": 0,
+          "argumentBytes": 4
+        },
+        {
+          "task": "complex",
+          "mode": "cf",
+          "correct": 3,
+          "ms": 4449,
+          "output": 510,
+          "input": 8596,
+          "bytes": 100,
+          "schema": 1242,
+          "calls": 1,
+          "reads": 2,
+          "errors": 0,
+          "toolMs": 13,
+          "argumentBytes": 855
+        },
+        {
+          "task": "complex",
+          "mode": "bywire",
+          "correct": 3,
+          "ms": 3735,
+          "output": 277,
+          "input": 9027,
+          "bytes": 189,
+          "schema": 1777,
+          "calls": 1,
+          "reads": 2,
+          "errors": 0,
+          "toolMs": 448,
+          "argumentBytes": 330
+        }
+      ],
+      "gates": [
+        {
+          "task": "simple",
+          "pass": true,
+          "pairedWins": 3,
+          "pairs": [
+            {
+              "round": 0,
+              "ms": -893,
+              "output": -112,
+              "win": true
+            },
+            {
+              "round": 1,
+              "ms": -1452,
+              "output": -216,
+              "win": true
+            },
+            {
+              "round": 2,
+              "ms": -851,
+              "output": -141,
+              "win": true
+            }
+          ],
+          "wallPct": -23,
+          "outputPct": -46.9
+        },
+        {
+          "task": "medium",
+          "pass": true,
+          "pairedWins": 3,
+          "pairs": [
+            {
+              "round": 0,
+              "ms": -1060,
+              "output": -149,
+              "win": true
+            },
+            {
+              "round": 1,
+              "ms": -882,
+              "output": -154,
+              "win": true
+            },
+            {
+              "round": 2,
+              "ms": -783,
+              "output": -153,
+              "win": true
+            }
+          ],
+          "wallPct": -27.2,
+          "outputPct": -50
+        },
+        {
+          "task": "complex",
+          "pass": true,
+          "pairedWins": 2,
+          "pairs": [
+            {
+              "round": 0,
+              "ms": -1505,
+              "output": -235,
+              "win": true
+            },
+            {
+              "round": 1,
+              "ms": -976,
+              "output": -242,
+              "win": true
+            },
+            {
+              "round": 2,
+              "ms": 244,
+              "output": -71,
+              "win": false
+            }
+          ],
+          "wallPct": -16,
+          "outputPct": -45.7
+        }
+      ]
+    },
+    {
+      "name": "Derleyici havuzu",
+      "scores": [
+        {
+          "task": "simple",
+          "mode": "raw",
+          "correct": 3,
+          "ms": 2329,
+          "output": 70,
+          "input": 7150,
+          "bytes": 147,
+          "schema": 232,
+          "calls": 1,
+          "reads": 1,
+          "errors": 0,
+          "toolMs": 0,
+          "argumentBytes": 2
+        },
+        {
+          "task": "simple",
+          "mode": "cf",
+          "correct": 3,
+          "ms": 3809,
+          "output": 282,
+          "input": 7857,
+          "bytes": 73,
+          "schema": 946,
+          "calls": 1,
+          "reads": 1,
+          "errors": 0,
+          "toolMs": 11,
+          "argumentBytes": 420
+        },
+        {
+          "task": "simple",
+          "mode": "bywire",
+          "correct": 3,
+          "ms": 3012,
+          "output": 172,
+          "input": 8668,
+          "bytes": 141,
+          "schema": 1777,
+          "calls": 1,
+          "reads": 1,
+          "errors": 0,
+          "toolMs": 1,
+          "argumentBytes": 48
+        },
+        {
+          "task": "medium",
+          "mode": "raw",
+          "correct": 3,
+          "ms": 17458,
+          "output": 1612,
+          "input": 44398,
+          "bytes": 14127,
+          "schema": 221,
+          "calls": 4,
+          "reads": 4,
+          "errors": 0,
+          "toolMs": 0,
+          "argumentBytes": 44
+        },
+        {
+          "task": "medium",
+          "mode": "cf",
+          "correct": 3,
+          "ms": 3595,
+          "output": 300,
+          "input": 7868,
+          "bytes": 64,
+          "schema": 930,
+          "calls": 1,
+          "reads": 4,
+          "errors": 0,
+          "toolMs": 13,
+          "argumentBytes": 509
+        },
+        {
+          "task": "medium",
+          "mode": "bywire",
+          "correct": 3,
+          "ms": 2668,
+          "output": 143,
+          "input": 8654,
+          "bytes": 146,
+          "schema": 1777,
+          "calls": 1,
+          "reads": 4,
+          "errors": 0,
+          "toolMs": 1,
+          "argumentBytes": 53
+        },
+        {
+          "task": "complex",
+          "mode": "raw",
+          "correct": 3,
+          "ms": 5800,
+          "output": 562,
+          "input": 10619,
+          "bytes": 6521,
+          "schema": 491,
+          "calls": 2,
+          "reads": 2,
+          "errors": 0,
+          "toolMs": 0,
+          "argumentBytes": 4
+        },
+        {
+          "task": "complex",
+          "mode": "cf",
+          "correct": 3,
+          "ms": 4978,
+          "output": 548,
+          "input": 8660,
+          "bytes": 153,
+          "schema": 1242,
+          "calls": 1,
+          "reads": 2,
+          "errors": 0,
+          "toolMs": 10,
+          "argumentBytes": 932
+        },
+        {
+          "task": "complex",
+          "mode": "bywire",
+          "correct": 3,
+          "ms": 3785,
+          "output": 286,
+          "input": 9029,
+          "bytes": 189,
+          "schema": 1777,
+          "calls": 1,
+          "reads": 2,
+          "errors": 0,
+          "toolMs": 122,
+          "argumentBytes": 330
+        }
+      ],
+      "gates": [
+        {
+          "task": "simple",
+          "pass": true,
+          "pairedWins": 3,
+          "pairs": [
+            {
+              "round": 0,
+              "ms": -1372,
+              "output": -267,
+              "win": true
+            },
+            {
+              "round": 1,
+              "ms": -777,
+              "output": -95,
+              "win": true
+            },
+            {
+              "round": 2,
+              "ms": -611,
+              "output": -59,
+              "win": true
+            }
+          ],
+          "wallPct": -20.9,
+          "outputPct": -39
+        },
+        {
+          "task": "medium",
+          "pass": true,
+          "pairedWins": 3,
+          "pairs": [
+            {
+              "round": 0,
+              "ms": -803,
+              "output": -157,
+              "win": true
+            },
+            {
+              "round": 1,
+              "ms": -523,
+              "output": -126,
+              "win": true
+            },
+            {
+              "round": 2,
+              "ms": -1428,
+              "output": -173,
+              "win": true
+            }
+          ],
+          "wallPct": -25.8,
+          "outputPct": -52.3
+        },
+        {
+          "task": "complex",
+          "pass": true,
+          "pairedWins": 3,
+          "pairs": [
+            {
+              "round": 0,
+              "ms": -1027,
+              "output": -216,
+              "win": true
+            },
+            {
+              "round": 1,
+              "ms": -2074,
+              "output": -309,
+              "win": true
+            },
+            {
+              "round": 2,
+              "ms": -1005,
+              "output": -226,
+              "win": true
+            }
+          ],
+          "wallPct": -24,
+          "outputPct": -47.8
+        }
+      ]
+    }
+  ]
+}

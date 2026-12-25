@@ -16,8 +16,6 @@ import {
   type PendingChange,
 } from "../../shared/ui/settings";
 import { DesktopProviderOrder } from "./ui/DesktopProviderOrder";
-import { Alert } from "../../shared/ui/Alert";
-import { Text } from "../../shared/ui/Text";
 import { Badge } from "../../shared/ui/Badge";
 import { RefreshCw } from "../../shared/ui/icons";
 import {
@@ -93,9 +91,11 @@ export function DesktopControlSettings({
   const generation = useRef(0);
   const stoppingRef = useRef(false);
   const switchOnWhenReady = useRef(false);
-  async function emergencyStop() {
+  /** Turns computer use off now: aborts a running action and needs no saved version. */
+  async function turnOff() {
     if (stoppingRef.current) return;
     stoppingRef.current = true;
+    switchOnWhenReady.current = false;
     const captured = ++generation.current;
     setStopping(true);
     setError("");
@@ -216,11 +216,10 @@ export function DesktopControlSettings({
     };
   });
   async function perform(
-    op: "configure" | "stop" | "resume" | "status",
+    op: "configure" | "status",
     options: {
       rethrow?: boolean;
       switchOnly?: boolean;
-      enabled?: boolean;
     } = {},
   ) {
     if (pending || stoppingRef.current) {
@@ -241,7 +240,7 @@ export function DesktopControlSettings({
               op,
               expectedVersion: base.version,
               configuration: {
-                enabled: options.enabled ?? draft.enabled,
+                enabled: draft.enabled,
                 binaryPath: draft.binaryPath,
                 binarySha256: draft.binarySha256,
                 allowedApps: base.allowedApps,
@@ -266,7 +265,7 @@ export function DesktopControlSettings({
         setDraft((current) =>
           (op === "configure" && !options.switchOnly) || !current || (op === "status" && !dirty)
             ? result.configuration
-            : options.switchOnly || op === "resume" || op === "stop"
+            : options.switchOnly
               ? {
                   ...current,
                   version: result.configuration!.version,
@@ -301,7 +300,7 @@ export function DesktopControlSettings({
     if (!switchOnWhenReady.current || pending || !draft?.enabled || saved?.enabled) return;
     if (!helperReady || !draft.binaryPath) return;
     switchOnWhenReady.current = false;
-    void perform("configure", { switchOnly: true, enabled: true });
+    void perform("configure", { switchOnly: true });
   });
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Hands the current save routine to the settings shell.
   useEffect(() => {
@@ -329,21 +328,18 @@ export function DesktopControlSettings({
     },
     [refreshRef],
   );
-  // Stop stays reachable while computer use is on, switching on, or saving.
-  const computerOn =
-    !!status?.enabled || !!status?.active || !!saved?.enabled || !!draft?.enabled || stopping;
-  // The switch already shows the selected on/off value.
+  // The Host may already allow input, or a pending save may be turning it on.
+  const hostMayBeOn = saving || !!status?.enabled || !!status?.active || !!saved?.enabled;
+  const switchOn =
+    !stopping && (!!draft?.enabled || !!saved?.enabled || !!status?.enabled || !!status?.active);
+  // The switch already shows on and off; the badge adds only what it cannot say.
   const computerBadge = status?.active ? (
     <Badge tone="info" appearance="subtle">
       {t("Running")}
     </Badge>
-  ) : status?.stopped ? (
+  ) : saveRef && draft?.enabled && saved && !saved.enabled ? (
     <Badge tone="warning" appearance="subtle">
-      {t("Stopped")}
-    </Badge>
-  ) : draft && saved && draft.enabled !== saved.enabled ? (
-    <Badge tone="warning" appearance="subtle">
-      {draft.enabled ? t("Turns on when saved") : t("Turns off when saved")}
+      {t("Turns on when saved")}
     </Badge>
   ) : null;
   const refresh = (
@@ -359,31 +355,6 @@ export function DesktopControlSettings({
       onClick={() => void perform("status")}
     />
   );
-  const actions =
-    status?.stopped || computerOn ? (
-      <div className={styles.stopActions}>
-        {status?.stopped && (
-          <Button
-            type="button"
-            disabled={pending}
-            disabledReason={t("Another change is being applied")}
-            onClick={() => void perform("resume")}
-          >
-            {t("Resume")}
-          </Button>
-        )}
-        {computerOn && (
-          <Button
-            type="button"
-            tone="danger"
-            loading={stopping}
-            onClick={() => void emergencyStop()}
-          >
-            {t("Stop computer use")}
-          </Button>
-        )}
-      </div>
-    ) : undefined;
   // In the settings dialog the rows are direct children of the dialog's group, so the shared row
   // layout (hairlines, padding, closing disclosure) applies; standalone they keep their own list.
   const embedded = !!refreshRef;
@@ -404,13 +375,11 @@ export function DesktopControlSettings({
     !!draft &&
     (status?.capabilities?.byPilot === true ||
       (status?.capabilities?.byPilot === undefined && !!providers && !nativeOnly));
-  const byPilotStatus = status?.stopped
-    ? t("Stopped")
-    : !status?.enabled
-      ? t("Off")
-      : status.capabilities?.ready
-        ? t("Ready")
-        : t("Unavailable");
+  const byPilotStatus = !status?.enabled
+    ? { label: t("Off"), tone: "neutral" as const }
+    : status.capabilities?.ready
+      ? { label: t("Ready"), tone: "success" as const }
+      : { label: t("Unavailable"), tone: "warning" as const };
   const driverField = draft && !nativeOnly && (
     <Row
       label={t("Driver")}
@@ -446,51 +415,36 @@ export function DesktopControlSettings({
       />
     </Row>
   );
-  const priorityRows =
-    draft &&
-    providers &&
-    (nativeOnly ? (
-      <Row
-        label="agent-desktop"
-        description={
-          status?.stopped
-            ? t("Stopped")
-            : !status?.enabled
-              ? t("Off")
-              : !providers["agent-desktop"]
-                ? t("Not installed")
-                : status.capabilities?.ready
-                  ? t("Ready")
-                  : t("Unavailable")
-        }
-        descriptionVisible
-      />
-    ) : (
-      <DesktopProviderOrder
-        draft={draft}
-        providers={providers}
-        disabled={pending || stopping}
-        onChange={(providerOrder) => {
-          setSaveConfirmed(false);
-          setDraft({ ...draft, providerOrder });
-        }}
-      />
-    ));
+  // With one native driver there is nothing to rank; the Helper row names it and its state.
+  const priorityRows = draft && providers && !nativeOnly && (
+    <DesktopProviderOrder
+      draft={draft}
+      providers={providers}
+      disabled={pending || stopping}
+      onChange={(providerOrder) => {
+        setSaveConfirmed(false);
+        setDraft({ ...draft, providerOrder });
+      }}
+    />
+  );
   const rows = (
     <>
       {draft && (
-        <Row label={t("Enable computer use")} feedback={actions}>
+        <Row label={t("Enable computer use")}>
           {computerBadge}
           <Toggle
             label={t("Enable computer use")}
-            on={draft.enabled}
-            disabled={pending || stopping}
+            on={switchOn}
+            // Off is the emergency stop, so it stays available while a change is being saved.
+            disabled={stopping || (pending && !switchOn)}
             onChange={(enabled) => {
+              if (!enabled && hostMayBeOn) {
+                void turnOff();
+                return;
+              }
               setDraft({ ...draft, enabled });
-              if (saveRef) return;
-              // Standalone: turning on waits for the verified helper, while off applies at once.
-              switchOnWhenReady.current = enabled;
-              if (!enabled) void perform("configure", { switchOnly: true, enabled });
+              // Standalone: turning on waits for the verified helper; embedded, for the shell save.
+              if (!saveRef) switchOnWhenReady.current = enabled;
             }}
           />
         </Row>
@@ -517,30 +471,44 @@ export function DesktopControlSettings({
           )
         }
       />
-      {draft && !embedded && (
-        <>
-          <Row
-            label={t("Permission")}
-            description={permissionModeLabels(draft.permissionMode).description}
-          >
-            <Text>{permissionModeLabels(draft.permissionMode).label}</Text>
-          </Row>
-          {draft.permissionMode === "full" && (
-            <Alert
-              tone="warning"
-              title={t("Full access asks nothing")}
-              extra={
-                <InfoTooltip>
-                  {t(
-                    "The assistant can use any app, launch apps, use the clipboard and use physical input without asking, even while you are away. Stop computer use and the emergency shortcut always work.",
-                  )}
-                </InfoTooltip>
-              }
-            />
-          )}
-        </>
+      {showByPilot && !embedded && (
+        <Row
+          id="computer-use-bypilot"
+          label="ByPilot"
+          description={t("Screen guidance")}
+          info={
+            <InfoTooltip>
+              {t(
+                "Reads the foreground window through the active driver and points to visible controls without clicking or taking focus.",
+              )}
+            </InfoTooltip>
+          }
+        >
+          <Badge size="sm" tone={byPilotStatus.tone}>
+            {byPilotStatus.label}
+          </Badge>
+        </Row>
       )}
     </>
+  );
+  const permissionMode = draft && (
+    <Row
+      label={t("Permission")}
+      description={permissionModeLabels(draft.permissionMode).description}
+      info={
+        draft.permissionMode === "full" ? (
+          <InfoTooltip>
+            {t(
+              "The assistant can use any app, launch apps, use the clipboard and use physical input without asking, even while you are away. Stop computer use and the emergency shortcut always work.",
+            )}
+          </InfoTooltip>
+        ) : undefined
+      }
+    >
+      <Badge size="sm" tone={draft.permissionMode === "full" ? "warning" : "neutral"}>
+        {permissionModeLabels(draft.permissionMode).label}
+      </Badge>
+    </Row>
   );
   const permissions = draft && (
     <>
@@ -660,38 +628,20 @@ export function DesktopControlSettings({
       </Group>
       {priorityRows && (
         <Group
-          title={nativeOnly ? t("Driver") : t("Priority")}
+          title={t("Priority")}
           layout="full"
           info={
-            !nativeOnly ? (
-              <InfoTooltip>
-                {t("The voice assistant and sessions use the same priority order.")}
-              </InfoTooltip>
-            ) : undefined
+            <InfoTooltip>
+              {t("The voice assistant and sessions use the same priority order.")}
+            </InfoTooltip>
           }
         >
           {priorityRows}
         </Group>
       )}
-      {showByPilot && draft && (
-        <Group title={t("Screen guidance")} layout="full">
-          <Row
-            id="computer-use-bypilot"
-            label="ByPilot"
-            info={
-              <InfoTooltip>
-                {t(
-                  "Reads the foreground window through the active driver and points to visible controls without clicking or taking focus.",
-                )}
-              </InfoTooltip>
-            }
-          >
-            <Text tone="secondary">{byPilotStatus}</Text>
-          </Row>
-        </Group>
-      )}
       {draft && (
         <Group title={t("Access")} layout="full">
+          {permissionMode}
           {permissions}
           {!draft.enabled && systemPermissions}
           <Disclosure summary={t("Advanced helper settings")} variant="row" chevron="end">
