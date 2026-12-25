@@ -1,15 +1,28 @@
 import type { HostSessionSummary } from "../../src/features/connections/model/protocol";
+import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
 
 /** The moments that reach a phone; the desktop uses the same three. */
 export type PushEventKind = "finished" | "input" | "failed";
 
 export const PUSH_EVENT_KINDS: readonly PushEventKind[] = ["finished", "input", "failed"];
 
+const PROJECT_NAME_MAX = 60;
+const SESSION_TITLE_MAX = 100;
+
+/** One line of a banner: a stray line break would split it, and phones cut long text anyway. */
+function pushLabel(value: string | undefined, max: number): string | undefined {
+  const clean = value?.replace(/[\s\p{Cc}]+/gu, " ").trim();
+  return clean ? truncateGraphemes(clean, max) : undefined;
+}
+
 type InputKind = HostSessionSummary["inputKind"];
 export type PushEvent = {
   kind: PushEventKind;
   sessionId: string;
   projectId: string;
+  /** Names the owner gave; a push carries them only for a project known to be visible. */
+  projectName?: string;
+  sessionTitle?: string;
   inputKind?: InputKind;
 };
 
@@ -81,13 +94,17 @@ export function detectPushEvents(
           : wasActive && nowFinished
             ? "finished"
             : undefined;
-    if (kind)
-      events.push({
-        kind,
-        sessionId: session.id,
-        projectId: session.projectId,
-        ...(kind === "input" && current.inputKind ? { inputKind: current.inputKind } : {}),
-      });
+    if (!kind) continue;
+    const projectName = pushLabel(session.repo, PROJECT_NAME_MAX);
+    const sessionTitle = pushLabel(session.title, SESSION_TITLE_MAX);
+    events.push({
+      kind,
+      sessionId: session.id,
+      projectId: session.projectId,
+      ...(projectName ? { projectName } : {}),
+      ...(sessionTitle ? { sessionTitle } : {}),
+      ...(kind === "input" && current.inputKind ? { inputKind: current.inputKind } : {}),
+    });
   }
   return { events, next };
 }

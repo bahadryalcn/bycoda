@@ -358,8 +358,10 @@ and `push.test`. Each acts only on the calling credential: the registration row
 (`push_devices`, keyed by the credential hash) is joined with `devices`, so
 revoking a pairing stops its pushes. A push token registered again under a new
 pairing moves to it. The phone supplies the title and the localized text for each
-event and its event choices; the Host stores no language and puts no project or
-conversation names into a message.
+event and its event choices; the Host stores no language. For a project the
+desktop app shows now, the Host puts the project name before the title and the
+conversation title above the text. A project in a locked group, or any project
+while no desktop app is connected, gets only the phone's own text.
 
 `host/push/` reads every top-level conversation every four seconds while at least
 one phone is registered and compares it with the previous read. Without a previous
@@ -369,7 +371,8 @@ read the result is only a baseline, so restarts never replay old state. A rising
 running delegated children, interrupted turns, delegated children, drafts and
 archived rows send nothing. Messages go to Expo's push service
 (`exp.host`), which relays to APNs and FCM; this is the only third party on the
-path and it receives only the phone's own text, the computer name and opaque IDs.
+path and it receives that text, the computer name and opaque IDs, never
+conversation content.
 
 `sessions.desktopLive` carries `userActive: true` while a desktop window has focus
 and recent input. Pushes are held while any window reported that within 20 seconds.

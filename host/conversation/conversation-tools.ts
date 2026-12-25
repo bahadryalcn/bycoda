@@ -129,6 +129,11 @@ import {
   RUNTIME_READ_CONVERSATION_TOOLS,
   describeRuntimeReadConversationTool,
 } from "./conversation-runtime-read-tools";
+import {
+  MAIL_CONVERSATION_TOOLS,
+  describeMailConversationTool,
+  isMailConversationTool,
+} from "./conversation-mail-tools";
 
 const string = { type: "string", minLength: 1, maxLength: 300 };
 /** A 1 MiB editor save may expand sixfold when JSON escapes control characters. */
@@ -288,6 +293,7 @@ export const CONVERSATION_TOOLS = {
   ...BROWSER_PAGE_TOOLS,
   ...STEWARD_CONVERSATION_TOOLS,
   ...RUNTIME_READ_CONVERSATION_TOOLS,
+  ...MAIL_CONVERSATION_TOOLS,
   "crews.list": object(pagination),
   "crews.schema": object({}),
   "crews.inspect": object({ definitionId: string, memberId: string }),
@@ -1585,6 +1591,7 @@ function conversationToolDescription(action: string) {
     describeHeadlessConversationTool(action) ??
     describeDeviceRecordingTool(action) ??
     describeRuntimeReadConversationTool(action) ??
+    describeMailConversationTool(action) ??
     describeStewardConversationTool(action) ??
     describeLiveStreamConversationTool(action) ??
     describeBrowserAnnotationTool(action) ??
@@ -1824,7 +1831,10 @@ export function conversationToolCatalog(codingSession = false) {
   return Object.entries(CONVERSATION_TOOLS)
     .filter(
       ([action]) =>
-        codingSession || (action !== "sessions.projects.list" && action !== "sessions.wait"),
+        codingSession ||
+        (action !== "sessions.projects.list" &&
+          action !== "sessions.wait" &&
+          !isMailConversationTool(action)),
     )
     .map(([action, inputSchema]) => ({
       name: conversationToolName(action),
@@ -2098,6 +2108,7 @@ export function validateConversationTool(
   if (
     action === "sessions.projects.list" ||
     action === "sessions.wait" ||
+    isMailConversationTool(action) ||
     !Object.hasOwn(CONVERSATION_TOOLS, action)
   )
     throw new Error("Unsupported conversation tool.");

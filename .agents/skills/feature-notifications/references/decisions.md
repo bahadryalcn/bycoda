@@ -40,3 +40,9 @@ While live, each owner approval or secret request is a row in the pending card w
 Owner decision, 2026-12-25: "bunu düzeltelim lütfen" ("let's fix this, please") (translated), about finished notifications that arrived while the conversation's subagent sessions still ran.
 
 A turn that ends while its delegated children run is not finished, on the desktop and in phone pushes. One finished notification follows when the last child is done; stopping the conversation meanwhile sends none. The owner also asked for the project or conversation name in phone pushes. The published privacy policy says pushes carry no conversation content, so names stay out until the policy changes in every copy.
+
+## Project and conversation names in phone pushes
+
+Owner decision, 2026-12-25: "mobil bildirimlerde de sadece bitti diyor ... en azından oturum bilgisi verebilirdik yada proje" ("phone notifications only say finished ... we could at least give the session or the project") (translated), confirmed the same day together with the privacy policy change.
+
+Finished, input and failure pushes carry the project name and the conversation title. A project in a locked group, or one whose lock state cannot be read because no desktop app is connected, keeps the phone's own text. The privacy policy, the phone's legal text and the website state this; change all of them together.

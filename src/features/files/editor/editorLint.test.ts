@@ -2,13 +2,30 @@ import { css } from "@codemirror/lang-css";
 import { javascript } from "@codemirror/lang-javascript";
 import { json } from "@codemirror/lang-json";
 import { python } from "@codemirror/lang-python";
+import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import { EditorState, type Extension } from "@codemirror/state";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { isLintable, syntaxDiagnostics } from "./editorLint";
 
+/** Finishes the parse first, so a busy machine cannot leave a partial tree behind. */
 function stateWith(doc: string, language: Extension): EditorState {
-  return EditorState.create({ doc, extensions: [language] });
+  const state = EditorState.create({ doc, extensions: [language] });
+  ensureSyntaxTree(state, doc.length, 30_000);
+  return state;
 }
+
+const DEFAULTED_PARAMETERS = `const resolveQuickButtonDate = (
+  { beginDate, endDate } = {},
+  { isFuture = false, startOfDay = false, endOfDay = false } = {}
+) => {
+  const date = isFuture ? endDate : beginDate;
+  if (!date) return null;
+  if (endOfDay) return dayjs(date).endOf('day').toDate();
+  if (startOfDay) return dayjs(date).startOf('day').toDate();
+  return date;
+};`;
+
+afterEach(() => vi.restoreAllMocks());
 
 function typescript(): Extension {
   return javascript({ typescript: true });
@@ -26,22 +43,34 @@ describe("syntaxDiagnostics", () => {
   it.each([{}, { jsx: true }, { typescript: true }, { typescript: true, jsx: true }])(
     "accepts defaulted destructuring arrow parameters in %j",
     (options) => {
-      const state = stateWith(
-        `const resolveQuickButtonDate = (
-  { beginDate, endDate } = {},
-  { isFuture = false, startOfDay = false, endOfDay = false } = {}
-) => {
-  const date = isFuture ? endDate : beginDate;
-  if (!date) return null;
-  if (endOfDay) return dayjs(date).endOf('day').toDate();
-  if (startOfDay) return dayjs(date).startOf('day').toDate();
-  return date;
-};`,
-        javascript(options),
-      );
+      const state = stateWith(DEFAULTED_PARAMETERS, javascript(options));
       expect(syntaxDiagnostics(state)).toEqual([]);
     },
   );
+
+  it("reports nothing for valid code wherever a slow parse stops", () => {
+    const stops = new Set<number>();
+    for (let step = 0.1; step < 30; step *= 1.05) {
+      let now = 0;
+      const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += step));
+      const state = EditorState.create({ doc: DEFAULTED_PARAMETERS, extensions: [javascript()] });
+      const diagnostics = syntaxDiagnostics(state);
+      stops.add(syntaxTree(state).length);
+      clock.mockRestore();
+      expect(diagnostics, `parse stopped at ${syntaxTree(state).length}`).toEqual([]);
+    }
+    expect(stops.size).toBeGreaterThan(10);
+  });
+
+  it("still reports an error far behind the point where a slow parse stopped", () => {
+    const doc = `const a = ;\n${"const b = 1;\n".repeat(200)}`;
+    let now = 0;
+    vi.spyOn(Date, "now").mockImplementation(() => (now += 0.05));
+    const state = EditorState.create({ doc, extensions: [javascript()] });
+    const diagnostics = syntaxDiagnostics(state);
+    expect(syntaxTree(state).length).toBeLessThan(doc.length);
+    expect(diagnostics.map(({ from }) => from)).toEqual([10]);
+  });
 
   it.each([
     "const f = (a + b) => b;",
@@ -109,7 +138,8 @@ describe("syntaxDiagnostics", () => {
   });
 
   it("skips a document past the size cap", () => {
-    const state = stateWith(")".repeat(512 * 1024 + 1), javascript());
+    const doc = ")".repeat(512 * 1024 + 1);
+    const state = EditorState.create({ doc, extensions: [javascript()] });
     expect(syntaxDiagnostics(state)).toEqual([]);
   });
 
@@ -173,7 +203,8 @@ describe("syntaxDiagnostics", () => {
   });
 
   it("does not flag the parse frontier on a long valid file", () => {
-    const state = stateWith("const a = 1;\n".repeat(400), typescript());
+    const doc = "const a = 1;\n".repeat(400);
+    const state = EditorState.create({ doc, extensions: [typescript()] });
     expect(syntaxDiagnostics(state)).toEqual([]);
   });
 });

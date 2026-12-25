@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyDiscoveredEmailSettings,
   applyEmailPreset,
+  applyManualEmailSetup,
+  blankEmailSetupDraft,
   emailDraftFromAccount,
   emailPresetChoices,
   emailPresetLabel,
   emailSaveInput,
+  inferEmailPreset,
+  normalizeDiscoveredSettings,
   type EmailDraft,
 } from "./emailPresets";
 import type { MessagingAccount } from "../../../messaging";
@@ -31,14 +36,22 @@ const savedAccount = (config: Record<string, unknown>): MessagingAccount => ({
 
 describe("email presets", () => {
   it("distinguishes personal Microsoft submission from work mail", () => {
-    for (const address of ["ada@outlook.com", "ada@Hotmail.com", "ada@live.co.uk"]) {
+    for (const address of [
+      "ada@outlook.com",
+      "ada@Hotmail.com",
+      "ada@live.co.uk",
+      "ada@msn.com",
+      "ada@windowslive.com",
+    ]) {
       expect(applyEmailPreset({ ...blank(), address }, "outlook").smtpHost).toBe(
         "smtp-mail.outlook.com",
       );
     }
-    expect(applyEmailPreset({ ...blank(), address: "ada@contoso.com" }, "outlook").smtpHost).toBe(
-      "smtp.office365.com",
-    );
+    for (const address of ["ada@contoso.com", "ada@outlook.evil.com", "ada@hotmail.company.org"]) {
+      expect(applyEmailPreset({ ...blank(), address }, "outlook").smtpHost).toBe(
+        "smtp.office365.com",
+      );
+    }
   });
   it("prefills each preset's servers", () => {
     expect(applyEmailPreset(blank(), "outlook")).toMatchObject({
@@ -100,6 +113,145 @@ describe("email presets", () => {
     const custom = applyEmailPreset({ ...filled(), imapHost: "mail.example.org" }, "custom");
     expect(custom.preset).toBe("custom");
     expect(custom.imapHost).toBe("mail.example.org");
+  });
+
+  it("infers known presets strictly from actual domains and official aliases", () => {
+    expect(inferEmailPreset("ada@gmail.com")).toBe("gmail");
+    expect(inferEmailPreset("  Ada+work@GoogleMail.COM ")).toBe("gmail");
+    expect(inferEmailPreset("ada@outlook.com")).toBe("outlook");
+    expect(inferEmailPreset("ada@hotmail.fr")).toBe("outlook");
+    expect(inferEmailPreset("ada@live.co.uk")).toBe("outlook");
+    expect(inferEmailPreset("ada@msn.com")).toBe("outlook");
+    expect(inferEmailPreset("ada@windowslive.com")).toBe("outlook");
+    expect(inferEmailPreset("ada@yahoo.com")).toBe("yahoo");
+    expect(inferEmailPreset("ada@yahoo.co.uk")).toBe("yahoo");
+    expect(inferEmailPreset("ada@ymail.com")).toBe("yahoo");
+    expect(inferEmailPreset("ada@rocketmail.com")).toBe("yahoo");
+    expect(inferEmailPreset("ada@myyahoo.com")).toBe("yahoo");
+    expect(inferEmailPreset("ada@icloud.com")).toBe("icloud");
+    expect(inferEmailPreset("ada@me.com")).toBe("icloud");
+    expect(inferEmailPreset("ada@mac.com")).toBe("icloud");
+
+    for (const unknownOrSpoofed of [
+      "ada@gmail.evil.com",
+      "ada@sub.gmail.com",
+      "ada@mygmail.com",
+      "ada@outlook.evil.com",
+      "ada@hotmail.company.org",
+      "ada@live.example.com",
+      "ada@msn.fake.net",
+      "ada@yahoo.evil.com",
+      "ada@yahoo.co.jp",
+      "ada@ymail.company.org",
+      "ada@icloud.evil.com",
+      "ada@sub.icloud.com",
+      "ada@me.evil.com",
+      "ada@contoso.com",
+      "ada@gmail.com.",
+      "ada@gmail..com",
+      "invalid",
+      "",
+    ]) {
+      expect(inferEmailPreset(unknownOrSpoofed), unknownOrSpoofed).toBeNull();
+    }
+  });
+
+  it("applies discovered settings with IMAP TLS only and strict OAuth host matching", () => {
+    const base = blankEmailSetupDraft();
+    const generic = applyDiscoveredEmailSettings(base, "ada@example.org", {
+      imapHost: " IMAP.Example.ORG ",
+      imapPort: 993,
+      smtpHost: "SMTP.Example.ORG",
+      smtpPort: 587,
+      smtpSecurity: "starttls",
+    });
+    expect(generic?.draft).toMatchObject({
+      preset: "custom",
+      auth: "password",
+      address: "ada@example.org",
+      imapHost: "imap.example.org",
+      imapPort: "993",
+      imapSecurity: "tls",
+      smtpHost: "smtp.example.org",
+      smtpPort: "587",
+      smtpSecurity: "starttls",
+    });
+
+    const workspace = applyDiscoveredEmailSettings(base, "ada@corp.example", {
+      imapHost: "imap.gmail.com",
+      imapPort: 993,
+      smtpHost: "smtp.gmail.com",
+      smtpPort: 465,
+      smtpSecurity: "tls",
+    });
+    expect(workspace?.draft).toMatchObject({
+      preset: "gmail",
+      auth: "google",
+      imapSecurity: "tls",
+    });
+
+    const m365 = applyDiscoveredEmailSettings(base, "ada@contoso.com", {
+      imapHost: "outlook.office365.com",
+      imapPort: 993,
+      smtpHost: "smtp.office365.com",
+      smtpPort: 587,
+      smtpSecurity: "starttls",
+    });
+    expect(m365?.draft).toMatchObject({
+      preset: "outlook",
+      auth: "microsoft",
+      imapSecurity: "tls",
+    });
+
+    // Mismatched hosts must never receive Google or Microsoft OAuth tokens.
+    const mixed = applyDiscoveredEmailSettings(base, "ada@corp.example", {
+      imapHost: "outlook.office365.com",
+      imapPort: 993,
+      smtpHost: "smtp.evil.example",
+      smtpPort: 587,
+      smtpSecurity: "starttls",
+    });
+    expect(mixed?.draft).toMatchObject({ preset: "custom", auth: "password" });
+
+    expect(
+      normalizeDiscoveredSettings({
+        imapHost: "https://imap.example.org",
+        imapPort: 993,
+        smtpHost: "smtp.example.org",
+        smtpPort: 587,
+        smtpSecurity: "starttls",
+      }),
+    ).toBeNull();
+    expect(
+      normalizeDiscoveredSettings({
+        imapHost: "imap.example.org",
+        imapPort: 0,
+        smtpHost: "smtp.example.org",
+        smtpPort: 587,
+        smtpSecurity: "starttls",
+      }),
+    ).toBeNull();
+  });
+
+  it("resets preset servers on manual fallback while keeping already-typed custom servers", () => {
+    const fromPreset = applyManualEmailSetup(
+      applyEmailPreset({ ...blankEmailSetupDraft(), address: "ada@gmail.com" }, "gmail"),
+      "ada@example.org",
+    );
+    expect(fromPreset).toMatchObject({
+      preset: "custom",
+      auth: "password",
+      address: "ada@example.org",
+      imapHost: "",
+      smtpHost: "",
+    });
+
+    const customTyped = applyManualEmailSetup({
+      ...blankEmailSetupDraft(),
+      address: "ada@example.org",
+      imapHost: "mail.example.org",
+    });
+    expect(customTyped.imapHost).toBe("mail.example.org");
   });
 });
 

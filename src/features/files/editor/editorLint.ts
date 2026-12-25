@@ -40,6 +40,13 @@ const MAX_TOKEN_CHARS = 24;
 const PARSE_BUDGET_MS = 8;
 
 /**
+ * A parse that ran out of time is closed at the point it reached. Its recovery there can
+ * differ from the finished tree, up to 89 characters back in the HTML files measured, so
+ * errors this close to the cut wait until parsing moves on.
+ */
+const UNSETTLED_CHARS = 200;
+
+/**
  * Extensions whose grammar actually reports errors. Keep in sync with
  * `languageForPath` in editorChrome — minus Markdown (accepts anything) and
  * Rust (highlighter grammar is too incomplete to trust).
@@ -107,12 +114,13 @@ export function syntaxDiagnostics(state: EditorState): Diagnostic[] {
   const tree = ensureSyntaxTree(state, state.doc.length, PARSE_BUDGET_MS) ?? syntaxTree(state);
   if (tree.length === 0) return [];
 
-  const incomplete = tree.length < state.doc.length;
+  const settledTo =
+    tree.length < state.doc.length ? tree.length - UNSETTLED_CHARS : Number.POSITIVE_INFINITY;
   const diagnostics: Diagnostic[] = [];
   tree.iterate({
     enter: (node) => {
       if (!node.type.isError) return true;
-      if (incomplete && node.from >= tree.length) return false;
+      if (node.from >= settledTo) return false;
       if (isArrowParameterGap(state, node.node)) return false;
       if (isGrammarGap(state, node.node.parent, node.from)) return false;
       if (diagnostics.length < MAX_DIAGNOSTICS) {

@@ -1,5 +1,6 @@
 //! Email provider: IMAP (INBOX, read-only except `owner`) and SMTP replies over rustls.
 mod config;
+mod discover;
 mod flat;
 mod imap;
 mod mime;
@@ -16,6 +17,7 @@ use super::types::{
     Thread,
 };
 use config::{Credential, EmailConfig};
+pub(crate) use discover::discover_email_settings;
 use imap::{parse_internal_date, Fetched, Imap};
 use mail_parser::PartType;
 use previews::{Folder, Previews};

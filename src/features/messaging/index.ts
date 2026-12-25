@@ -1,3 +1,5 @@
+export type * as mailRefsApi from "./public/mailRefs";
+export type * as mailMentionsApi from "./public/mailMentions";
 export type * as modelMessagingProvidersApi from "./public/messagingProviders";
 export type * as mobileMessagesApi from "./public/mobileMessages";
 export type * as rendererBootstrapApi from "./public/rendererBootstrap";

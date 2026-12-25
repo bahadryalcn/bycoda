@@ -63,9 +63,9 @@ describe("detectPushEvents", () => {
       session("d", { status: "interrupted" }),
     ]);
     expect(second.events).toEqual([
-      { kind: "finished", sessionId: "a", projectId: "p1" },
-      { kind: "input", sessionId: "b", projectId: "p1" },
-      { kind: "failed", sessionId: "c", projectId: "p1" },
+      { kind: "finished", sessionId: "a", projectId: "p1", sessionTitle: "Private title" },
+      { kind: "input", sessionId: "b", projectId: "p1", sessionTitle: "Private title" },
+      { kind: "failed", sessionId: "c", projectId: "p1", sessionTitle: "Private title" },
     ]);
     const third = detectPushEvents(second.next, [
       session("a"),
@@ -105,7 +105,7 @@ describe("detectPushEvents", () => {
     expect(yieldedAgain.events).toEqual([]);
     // Once all delegated children finish, finished is reported once.
     const done = detectPushEvents(yieldedAgain.next, [session("a", { status: "idle" })]);
-    expect(done.events).toEqual([{ kind: "finished", sessionId: "a", projectId: "p1" }]);
+    expect(done.events).toMatchObject([{ kind: "finished", sessionId: "a", projectId: "p1" }]);
     // Stopping while waiting on delegated children is not a finish.
     const interrupted = detectPushEvents(yieldedAgain.next, [
       session("a", { status: "interrupted" }),
@@ -301,16 +301,20 @@ describe("PushNotifications", () => {
     expect(await service.ownedEvents()).toEqual(["finished", "failed"]);
   });
 
-  async function setup(events = registration.events) {
+  async function setup(
+    events = registration.events,
+    projectVisible?: (projectId: string) => Promise<boolean>,
+  ) {
     const { store } = await storeWithDevices("phone");
     await store.register("phone", parsePushRegistration({ ...registration, events }));
-    let sessions = [session("a", { status: "running" })];
+    let sessions = [session("a", { status: "running", repo: "private-repo" })];
     let time = 1_000;
     const sent: ExpoPushMessage[][] = [];
     const service = new PushNotifications({
       store,
       environmentId: "env-1",
       sessions: async () => sessions,
+      projectVisible,
       now: () => time,
       send: async (messages) => {
         sent.push([...messages]);
@@ -323,7 +327,7 @@ describe("PushNotifications", () => {
       store,
       sent,
       finish: () => {
-        sessions = [session("a", { status: "idle" })];
+        sessions = [session("a", { status: "idle", repo: "private-repo" })];
       },
       advance: (ms: number) => {
         time += ms;
@@ -331,8 +335,26 @@ describe("PushNotifications", () => {
     };
   }
 
-  it("sends the phone's own text without conversation names", async () => {
-    const { service, sent, finish } = await setup();
+  it("names the project and conversation of a project known to be visible", async () => {
+    const { service, sent, finish } = await setup(registration.events, async (id) => id === "p1");
+    finish();
+    await service.tick();
+    expect(sent.flat()).toMatchObject([
+      { title: "private-repo · bycoda · Home PC", body: "Private title\nAgent finished" },
+    ]);
+  });
+
+  it.each([
+    ["is locked", async () => false],
+    [
+      "has an unreadable lock state",
+      async () => {
+        throw new Error("No desktop answered.");
+      },
+    ],
+    ["cannot be asked about", undefined],
+  ])("sends only the phone's own text when the project %s", async (_name, projectVisible) => {
+    const { service, sent, finish } = await setup(registration.events, projectVisible);
     finish();
     await service.tick();
     expect(sent).toEqual([
@@ -348,7 +370,7 @@ describe("PushNotifications", () => {
         },
       ],
     ]);
-    expect(JSON.stringify(sent)).not.toContain("Private title");
+    expect(JSON.stringify(sent)).not.toMatch(/Private title|private-repo/);
   });
 
   it("holds pushes while the desktop app is in use, until its presence expires", async () => {

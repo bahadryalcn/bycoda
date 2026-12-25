@@ -550,8 +550,13 @@ export async function enterReview(context: TaskContext, task: HostTask): Promise
     completedAt: now,
     updatedAt: now,
   };
-  // Direct work is already available to dependent tasks after checks pass.
-  if (task.isolate === false && !task.crewRunId && !hasUnmergedBranch(task))
-    return await context.write({ ...reviewing, status: "done", mergeError: undefined });
-  return await context.write(reviewing);
+  // One transaction: a Stop that landed after the caller read the task must not be overwritten.
+  return await context.transaction(async () => {
+    const latest = await context.find(task.id);
+    if (latest?.status === "blocked" && task.status !== "blocked") return latest;
+    // Direct work is already available to dependent tasks after checks pass.
+    if (task.isolate === false && !task.crewRunId && !hasUnmergedBranch(task))
+      return await context.write({ ...reviewing, status: "done", mergeError: undefined });
+    return await context.write(reviewing);
+  });
 }

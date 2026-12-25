@@ -3,6 +3,7 @@ import type { RankedFile } from "../../files";
 import { CREWS_MENTION_SCOPE } from "./crewMentions";
 import { providerForAlias } from "../../inbox/public/workItemMentions";
 import { ignoredMentionMarkdown } from "../../../shared/lib/text/ignoredMentionMarkdown";
+import { findMailMentionRanges } from "./mailMentions";
 import { isMarkdownBlockquotePosition } from "./quoteDraft";
 
 export type ComposerMentionScope = typeof CREWS_MENTION_SCOPE | typeof NOTES_MENTION_SCOPE;
@@ -43,7 +44,7 @@ export function scopedNoteMentionLabel(label: string): string {
   return `${NOTES_MENTION_SCOPE}${label.slice(NOTE_MENTION_PREFIX.length)}`;
 }
 
-export type ScopedMentionKind = "crew" | "note" | "work-item" | "server";
+export type ScopedMentionKind = "crew" | "note" | "work-item" | "server" | "mail";
 
 /** Visual ranges also work for saved messages with no project catalog. */
 export function scopedMentionRanges(
@@ -70,6 +71,10 @@ export function scopedMentionRanges(
           : "note";
     ranges.push({ start, end: start + token.length, kind });
   }
+  for (const { start, end } of findMailMentionRanges(text, { markdownTree })) {
+    ranges.push({ start, end, kind: "mail" });
+  }
+  if (ranges.length > 1) ranges.sort((a, b) => a.start - b.start);
   return ranges;
 }
 

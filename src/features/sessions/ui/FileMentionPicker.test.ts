@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { FileMentionPicker } from "./FileMentionPicker";
 import { serverMentionRows } from "../model/serverMentions";
+import { mailMentionHintRows, mailMentionItemRows } from "../model/mailMentions";
 import { workItemMentionRows } from "../model/workItemMentionRows";
 import { composerMentionScope, composerMentionScopeHint } from "../model/composerMentionScopes";
 
@@ -79,6 +80,61 @@ it("renders distinct IDs and hands the selected saved server row back to the com
   expect(options[1]?.textContent).toContain("@srv:second");
   act(() => options[1]!.click());
   expect(onPick).toHaveBeenCalledExactlyOnceWith(files[1]);
+});
+
+it("renders the Mail shortcut alongside GitHub and scoped Mail threads with subtitles", () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const shortcutFiles = [...workItemMentionRows([], "", ["github"]), ...mailMentionHintRows("")];
+  act(() =>
+    root.render(
+      createElement(FileMentionPicker, {
+        files: shortcutFiles,
+        query: "",
+        active: 0,
+        includeWorkItems: true,
+        includeMail: true,
+        onActive: vi.fn(),
+        onPick: vi.fn(),
+      }),
+    ),
+  );
+  const headings = [...host.querySelectorAll('[role="group"]')].map(
+    (group) => document.getElementById(group.getAttribute("aria-labelledby")!)?.textContent,
+  );
+  expect(headings).toEqual(["Work items", "Mail"]);
+  const shortcutOptions = host.querySelectorAll<HTMLButtonElement>('[role="option"]');
+  expect(shortcutOptions[0]?.textContent).toBe("GitHub@github:");
+  expect(shortcutOptions[1]?.textContent).toBe("Mail@mail:");
+
+  const mailFiles = mailMentionItemRows(
+    [
+      {
+        token: "@mail:550e8400-e29b-41d4-a716-446655440000_1_0123456789abcdef0123456789abcdef",
+        title: "Q4 Invoice",
+        subtitle: "billing@acme.com · me@acme.com",
+      },
+    ],
+    "invoice",
+  );
+  const onPick = vi.fn();
+  act(() =>
+    root.render(
+      createElement(FileMentionPicker, {
+        files: mailFiles,
+        query: "mail:invoice",
+        active: 0,
+        mailScoped: true,
+        includeMail: true,
+        onActive: vi.fn(),
+        onPick,
+      }),
+    ),
+  );
+  const option = host.querySelector<HTMLButtonElement>('[role="option"]')!;
+  expect(option.textContent).toContain("Q4 Invoice");
+  expect(option.textContent).toContain("billing@acme.com · me@acme.com");
+  act(() => option.click());
+  expect(onPick).toHaveBeenCalledExactlyOnceWith(mailFiles[0]);
 });
 
 it("keeps composer focus and ignores stationary pointer events after keyboard navigation", () => {

@@ -2249,13 +2249,38 @@ describe("epic tasks", () => {
         }
         return row;
       });
-      await finalize(task, cwd);
+      try {
+        await finalize(task, cwd);
+      } finally {
+        // Otherwise a busy machine finishes the verification before the Stop reaches the task.
+        await stop;
+      }
     });
     turnOf(running.sessionId!).finish();
     await settled(running.sessionId!);
     await tasks.tick();
     await vi.waitFor(() => expect(stop).toBeDefined(), { timeout: 10_000 });
     await stop;
+    await tasks.idle();
+    expect(await tasks.get(running.id)).toMatchObject({
+      status: "blocked",
+      error: "Stopped by you.",
+    });
+  });
+  it("keeps a Stop that lands after the verification last read its task", async () => {
+    const { epics, tasks, lead, plan, planned, turnOf, settled } = await setup();
+    await plan(planReply([{ key: "a", project: lead.cwd }]), { verifyDefaults: { review: false } });
+    const running = (await planned()).a;
+    const internals = tasks as unknown as { enterReview(task: unknown): Promise<unknown> };
+    const enterReview = internals.enterReview.bind(tasks);
+    const entering = vi.spyOn(internals, "enterReview").mockImplementation(async (task) => {
+      await epics.cancel("goal");
+      return await enterReview(task);
+    });
+    turnOf(running.sessionId!).finish();
+    await settled(running.sessionId!);
+    await tasks.tick();
+    await vi.waitFor(() => expect(entering).toHaveBeenCalled(), { timeout: 10_000 });
     await tasks.idle();
     expect(await tasks.get(running.id)).toMatchObject({
       status: "blocked",

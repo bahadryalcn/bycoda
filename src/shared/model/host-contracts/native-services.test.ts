@@ -21,6 +21,10 @@ it.each([
   "mcp.connection.authorize",
   "secrets.input.authorize",
   "servers.ssh.execute.permission",
+  "mail.search",
+  "mail.search.permission",
+  "mail.read",
+  "mail.read.permission",
   "organization.visibleProjects",
 ])("accepts the native owner authorization request for %s", (action) => {
   const params = { id: "original-request", action };

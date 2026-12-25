@@ -7,6 +7,7 @@ import { TASK_READ_TOOLS } from "./conversation-task-tools";
 import { DESKTOP_CONTROL_READ_ACTIONS } from "./conversation-desktop-control-tools";
 import { BROWSER_ANNOTATION_READ_ACTIONS } from "./conversation-browser-tools";
 import { RUNTIME_READ_ACTIONS } from "./conversation-runtime-read-tools";
+import { MAIL_CONVERSATION_READS } from "./conversation-mail-tools";
 import { EXTERNAL_MCP_READS } from "./conversation-external-mcp-tools";
 import { AGENT_READ_ACTIONS } from "../delegation/tools";
 import { PULL_REQUEST_READ_TOOLS } from "../pull-requests/pull-request-tools";
@@ -48,6 +49,7 @@ export const CONVERSATION_READ_ACTIONS: ReadonlySet<string> = new Set<string>([
   ...Object.keys(TASK_READ_TOOLS),
   ...BROWSER_ANNOTATION_READ_ACTIONS,
   ...RUNTIME_READ_ACTIONS,
+  ...MAIL_CONVERSATION_READS,
   "tasks.notes.read",
   "skills.search",
   "skills.read",

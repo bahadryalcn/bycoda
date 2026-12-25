@@ -38,6 +38,7 @@ const iconPaths = {
   logs: "M6 3h8l4 4v13H6z M14 3v5h4 M9 12h6m-6 4h4",
   browser:
     "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20z M2 12h20 M12 2a15 15 0 0 1 0 20 M12 2a15 15 0 0 0 0 20",
+  mail: "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z m18 3-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7",
 };
 
 function icon(document: Document, path: keyof typeof iconPaths) {
@@ -63,6 +64,8 @@ function referenceIcon(ref: InlineReference): keyof typeof iconPaths {
       return "logs";
     case "url":
       return "link";
+    case "mail":
+      return "mail";
     case "file":
     case "mcp":
       return "code";
@@ -117,7 +120,7 @@ class ReferenceWidget extends WidgetType {
   toDOM(view: EditorView) {
     const { reference: ref, actions } = this;
     const document = view.dom.ownerDocument;
-    const interactive = ref.kind !== "quote" && ref.kind !== "mcp";
+    const interactive = ref.kind !== "quote" && ref.kind !== "mcp" && ref.kind !== "mail";
     const chip = document.createElement(ref.kind === "url" ? "a" : interactive ? "button" : "span");
     chip.className = styles.compact;
     chip.dataset.inlineReference = ref.kind;

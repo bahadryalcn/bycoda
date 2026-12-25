@@ -19,6 +19,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState, useRef, useEffect } from "react";
 import { ModelControlPills, ModelPicker } from "../../../src/features/sessions/ui/ModelPicker";
 import { createRoot } from "react-dom/client";
+import { saveExperimentalFeature } from "../../../src/features/settings/public/experimentalFeatures";
 import { Composer } from "../../../src/features/sessions/ui/Composer";
 import {
   HOST_OPERATOR_CAPABILITY,
@@ -99,6 +100,9 @@ const source = {
 // `?mention-files[=incomplete]`: the project file listing answers, so typing "@" in the composer
 // shows the real mention picker with rows instead of the "Could not index files" failure.
 if (new URLSearchParams(location.search).has("mention-files")) {
+  const mail = new URLSearchParams(location.search).has("mention-mail");
+  if (mail) saveExperimentalFeature("messaging-email", true);
+  const accountId = "01234567-abcd-4321-abcd-012345678901";
   const relatives = [
     "src/app/App.tsx",
     "src/features/sessions/ui/Composer.tsx",
@@ -118,6 +122,32 @@ if (new URLSearchParams(location.search).has("mention-files")) {
     __TAURI_INTERNALS__: {
       invoke: async (cmd: string) => {
         if (cmd === "list_project_files") return listing;
+        if (mail && cmd === "messaging_list_accounts")
+          return [
+            {
+              id: accountId,
+              provider: "email",
+              identity: "studio@example.org",
+              label: "Studio",
+              connected: true,
+              updatedAt: 42,
+            },
+          ];
+        if (mail && cmd === "messaging_list_threads") {
+          sessionStorage.setItem("mail-list-requested", "yes");
+          return [
+            {
+              id: "e:" + "a".repeat(32),
+              accountId,
+              provider: "email",
+              title: "Design review",
+              participants: ["Ada"],
+              preview: "First draft",
+              updatedAt: 42,
+              unread: true,
+            },
+          ];
+        }
         throw new Error(`Unmocked fixture command: ${cmd}`);
       },
     },

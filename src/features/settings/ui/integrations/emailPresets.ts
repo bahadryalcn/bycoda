@@ -1,3 +1,4 @@
+import emailDomains from "./emailDomains.json";
 import { t } from "../../../../shared/i18n";
 import type {
   EmailAuth,
@@ -83,6 +84,113 @@ export const emailAuthFor = (preset: EmailPreset): EmailAuth =>
 
 const EMAIL_AUTHS: readonly EmailAuth[] = ["password", "google", "microsoft"];
 
+/** Strict actual consumer domains per preset (no prefix/subdomain guessing). */
+const GMAIL_DOMAINS = new Set(emailDomains.gmail);
+const ICLOUD_DOMAINS = new Set(emailDomains.icloud);
+const MICROSOFT_CONSUMER_DOMAINS = new Set(emailDomains.outlook);
+const YAHOO_DOMAINS = new Set(emailDomains.yahoo);
+
+const MICROSOFT_IMAP_HOSTS = new Set(["outlook.office365.com", "imap-mail.outlook.com"]);
+const MICROSOFT_SMTP_HOSTS = new Set(["smtp.office365.com", "smtp-mail.outlook.com"]);
+
+/** Discovered server settings returned for unknown domains (IMAP is always TLS). */
+export type DiscoveredEmailConfig = {
+  imapHost: string;
+  imapPort: number;
+  smtpHost: string;
+  smtpPort: number;
+  smtpSecurity: MailSecurity;
+};
+
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
+
+function isValidHostname(host: string): boolean {
+  if (!host || host.length > 253 || host.startsWith(".") || host.endsWith(".")) return false;
+  const labels = host.split(".");
+  if (labels.length < 2) return false;
+  return labels.every(
+    (label) =>
+      label.length > 0 && label.length <= 63 && /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label),
+  );
+}
+
+/** Extracts and normalizes the domain of a syntactically usable email address, or null. */
+export function extractEmailDomain(address: string): string | null {
+  const trimmed = address.trim();
+  if (!trimmed || trimmed.length > 254 || hasControlChar(trimmed)) return null;
+  if (/[\s<>,;]/.test(trimmed)) return null;
+  const parts = trimmed.split("@");
+  if (parts.length !== 2) return null;
+  const [local, rawDomain] = parts;
+  if (!local || !rawDomain) return null;
+  const domain = rawDomain.toLowerCase();
+  if (!isValidHostname(domain)) return null;
+  return domain;
+}
+
+export function isValidEmailAddress(address: string): boolean {
+  return extractEmailDomain(address) !== null;
+}
+
+/** Infers a known email preset strictly from actual provider domains and official aliases. */
+export function inferEmailPreset(address: string): Exclude<EmailPreset, "custom"> | null {
+  const domain = extractEmailDomain(address);
+  if (!domain) return null;
+  if (GMAIL_DOMAINS.has(domain)) return "gmail";
+  if (MICROSOFT_CONSUMER_DOMAINS.has(domain)) return "outlook";
+  if (YAHOO_DOMAINS.has(domain)) return "yahoo";
+  if (ICLOUD_DOMAINS.has(domain)) return "icloud";
+  return null;
+}
+
+/** Validates and normalizes discovered server settings; rejects malformed hosts or ports. */
+export function normalizeDiscoveredSettings(
+  raw: DiscoveredEmailConfig | null | undefined,
+): DiscoveredEmailConfig | null {
+  if (!raw || typeof raw !== "object") return null;
+  const imapHost = typeof raw.imapHost === "string" ? raw.imapHost.trim().toLowerCase() : "";
+  const smtpHost = typeof raw.smtpHost === "string" ? raw.smtpHost.trim().toLowerCase() : "";
+  if (!isValidHostname(imapHost) || !isValidHostname(smtpHost)) return null;
+  if (
+    typeof raw.imapPort !== "number" ||
+    !Number.isInteger(raw.imapPort) ||
+    raw.imapPort < 1 ||
+    raw.imapPort > 65535
+  )
+    return null;
+  if (
+    typeof raw.smtpPort !== "number" ||
+    !Number.isInteger(raw.smtpPort) ||
+    raw.smtpPort < 1 ||
+    raw.smtpPort > 65535
+  )
+    return null;
+  if (raw.smtpSecurity !== "tls" && raw.smtpSecurity !== "starttls") return null;
+  return {
+    imapHost,
+    imapPort: raw.imapPort,
+    smtpHost,
+    smtpPort: raw.smtpPort,
+    smtpSecurity: raw.smtpSecurity,
+  };
+}
+
+/** Maps verified discovered hosts to a preset only when both IMAP and SMTP belong to that provider. */
+export function presetForDiscoveredHosts(settings: DiscoveredEmailConfig): EmailPreset {
+  const { imapHost, smtpHost } = settings;
+  if (imapHost === "imap.gmail.com" && smtpHost === "smtp.gmail.com") return "gmail";
+  if (MICROSOFT_IMAP_HOSTS.has(imapHost) && MICROSOFT_SMTP_HOSTS.has(smtpHost)) return "outlook";
+  if (imapHost === "imap.mail.yahoo.com" && smtpHost === "smtp.mail.yahoo.com") return "yahoo";
+  if (imapHost === "imap.mail.me.com" && smtpHost === "smtp.mail.me.com") return "icloud";
+  return "custom";
+}
+
 /** Where each provider that refuses the account password under 2-step verification issues app passwords. */
 export const APP_PASSWORD_PAGES: Partial<Record<EmailPreset, string>> = {
   gmail: "https://myaccount.google.com/apppasswords",
@@ -120,6 +228,20 @@ function serverFields(defaults: ServerDefaults) {
   };
 }
 
+/** Blank address-first draft for a new email account before a preset or host is chosen. */
+export function blankEmailSetupDraft(): EmailDraft {
+  return {
+    preset: "custom",
+    auth: "password",
+    address: "",
+    displayName: "",
+    username: "",
+    password: "",
+    clientId: "",
+    ...serverFields(EMAIL_PRESETS.custom),
+  };
+}
+
 /**
  * Switching preset fills its servers and default sign-in; Other keeps what the owner already
  * typed. A client ID belongs to one sign-in provider, so it is cleared when that changes.
@@ -133,8 +255,50 @@ export function applyEmailPreset(draft: EmailDraft, preset: EmailPreset): EmailD
   return { ...draft, preset, ...signIn, ...servers };
 }
 
+/** Applies verified discovered hosts to the draft; IMAP always uses TLS. */
+export function applyDiscoveredEmailSettings(
+  draft: EmailDraft,
+  address: string,
+  raw: DiscoveredEmailConfig,
+): { draft: EmailDraft; settings: DiscoveredEmailConfig } | null {
+  const settings = normalizeDiscoveredSettings(raw);
+  if (!settings) return null;
+  const preset = presetForDiscoveredHosts(settings);
+  const auth = emailAuthFor(preset);
+  return {
+    settings,
+    draft: {
+      ...draft,
+      address: address.trim(),
+      preset,
+      auth,
+      clientId: auth === draft.auth ? draft.clientId : "",
+      imapHost: settings.imapHost,
+      imapPort: String(settings.imapPort),
+      imapSecurity: "tls",
+      smtpHost: settings.smtpHost,
+      smtpPort: String(settings.smtpPort),
+      smtpSecurity: settings.smtpSecurity,
+    },
+  };
+}
+
+/** Moves a new-account draft to manual setup without leaking an unrelated preset's servers. */
+export function applyManualEmailSetup(draft: EmailDraft, address = draft.address): EmailDraft {
+  const baseServers = draft.preset === "custom" ? {} : serverFields(EMAIL_PRESETS.custom);
+  return {
+    ...draft,
+    ...baseServers,
+    address,
+    preset: "custom",
+    auth: "password",
+    clientId: "",
+  };
+}
+
 export function microsoftSmtpHost(address: string) {
-  return /@(outlook|hotmail|live|msn)\./i.test(address.trim())
+  const domain = extractEmailDomain(address);
+  return domain && MICROSOFT_CONSUMER_DOMAINS.has(domain)
     ? "smtp-mail.outlook.com"
     : EMAIL_PRESETS.outlook.smtpHost;
 }
@@ -202,8 +366,7 @@ export function emailSaveInput(
   { id, authHandle }: { id?: string; authHandle?: string } = {},
 ): SaveInputResult {
   const address = draft.address.trim();
-  if (!/^[^\s@]+@[^\s@]+$/.test(address))
-    return { ok: false, error: t("Enter a valid email address.") };
+  if (!isValidEmailAddress(address)) return { ok: false, error: t("Enter a valid email address.") };
   const imapPort = parsePort(draft.imapPort);
   const smtpPort = parsePort(draft.smtpPort);
   if (!draft.imapHost.trim() || !draft.smtpHost.trim())

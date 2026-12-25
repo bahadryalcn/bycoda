@@ -59,6 +59,8 @@ const OWNER_WAIT_ACTIONS = new Set([
   "devices.open",
   "liveStream.obsStream",
   "logs.wait",
+  "mail.search",
+  "mail.read",
   "mcp.apply",
   "mcp.setEnabled",
   "mcp.workflow",

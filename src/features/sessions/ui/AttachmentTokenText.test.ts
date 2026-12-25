@@ -3,6 +3,8 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Attachment } from "../model/session";
+import { saveExperimentalFeature } from "../../settings/public/experimentalFeatures";
+import { clearMailMentionTitles, rememberMailMentionTitle } from "../model/mailMentions";
 import { AttachmentTokenText } from "./AttachmentTokenText";
 
 const image: Attachment = {
@@ -35,6 +37,8 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  clearMailMentionTitles();
+  localStorage.clear();
 });
 
 function render(text: string, attachments: Attachment[] | undefined) {
@@ -55,6 +59,25 @@ describe("AttachmentTokenText", () => {
       ["crew", "@crews:backend-engineer"],
       ["note", "@notes:release-checklist"],
     ]);
+  });
+  it("renders sent @mail: mentions as compact readable chips and hides titles when disabled", () => {
+    const token = "@mail:550e8400-e29b-41d4-a716-446655440000_1_0123456789abcdef0123456789abcdef";
+    render(`See ${token} now`, undefined);
+    const chip = container.querySelector('[data-scoped-mention="mail"]');
+    expect(chip?.textContent).toBe("Mail");
+
+    act(() => {
+      saveExperimentalFeature("messaging-email", true);
+      rememberMailMentionTitle(token, "Q4 Invoice");
+    });
+    expect(container.querySelector('[data-scoped-mention="mail"]')?.textContent).toBe(
+      "Mail · Q4 Invoice",
+    );
+
+    act(() => {
+      saveExperimentalFeature("messaging-email", false);
+    });
+    expect(container.querySelector('[data-scoped-mention="mail"]')?.textContent).toBe("Mail");
   });
   it("renders tracker refs as non-clickable emphasis with literal copy text", () => {
     const text =

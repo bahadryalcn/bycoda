@@ -10,6 +10,7 @@ import { mcpTagParts } from "../model/mcpPicker";
 import { splitCitationTokens } from "../model/citationTokens";
 import { chipCitationLabel, isChipCitation } from "../model/chatCitation";
 import { scopedMentionRanges } from "../model/composerMentionScopes";
+import { mailMentionChipLabel } from "../model/mailMentions";
 import type { InlineReference, InlineReferenceContext } from "./composerInlineReferences";
 import { truncateGraphemes } from "../../../shared/lib/text/truncate";
 import type { BrowserAnnotationAttachment } from "../../../shared/lib/browserAnnotation";
@@ -246,7 +247,10 @@ function scanLines(
       end: from + end,
       kind,
       value: token,
-      label: token,
+      label:
+        kind === "mail"
+          ? mailMentionChipLabel(token, context.mailLabel, context.allowMailTitles)
+          : token,
     });
   }
 }

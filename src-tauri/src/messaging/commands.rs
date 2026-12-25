@@ -214,6 +214,11 @@ pub async fn messaging_list_accounts(app: AppHandle) -> Result<Vec<AccountView>,
 }
 
 #[tauri::command]
+pub async fn messaging_discover_email_settings(domain: String) -> Result<Option<Value>, String> {
+    email::discover_email_settings(domain).await
+}
+
+#[tauri::command]
 pub async fn messaging_save_account(
     app: AppHandle,
     input: SaveAccountInput,

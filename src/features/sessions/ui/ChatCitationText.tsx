@@ -31,6 +31,7 @@ import {
   type ToolContextCitation,
 } from "../model/chatCitation";
 import { SkillTokenText } from "./SkillTokenText";
+import { MailMentionChip } from "./MailMentionChip";
 import { ServerMentionChip } from "./ServerMentionChip";
 import { TerminalResultPill } from "./TerminalResult";
 import { WorkItemMentionChip } from "./WorkItemMentionChip";
@@ -47,6 +48,8 @@ export function ScopedMentionText({ text }: { text: string }) {
       <WorkItemMentionChip key={index} token={part.text} />
     ) : part.kind === "server" ? (
       <ServerMentionChip key={index} token={part.text} />
+    ) : part.kind === "mail" ? (
+      <MailMentionChip key={index} token={part.text} />
     ) : part.kind ? (
       <Badge
         key={index}

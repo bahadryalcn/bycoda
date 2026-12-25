@@ -780,6 +780,9 @@ export function createHttpRuntime(
             get signal() {
               return conversationSignal;
             },
+            get ingress() {
+              return ingress;
+            },
           });
         }
         if (input.method === "runtimeLogs.tools.call") {

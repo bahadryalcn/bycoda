@@ -68,6 +68,7 @@ import {
 } from "../conversation/conversation-preview";
 import { isProjectConversationTool } from "../conversation/conversation-project-tools";
 import { isRuntimeReadConversationTool } from "../conversation/conversation-runtime-read-tools";
+import { isMailConversationTool } from "../conversation/conversation-mail-tools";
 import { isStewardConversationTool } from "../conversation/conversation-steward-tools";
 import { isTaskQueueTool } from "../conversation/conversation-task-queue-tools";
 import {
@@ -177,6 +178,7 @@ export async function dispatchConversationTools(
     | "tokenHash"
     | "voiceBrowserOwner"
     | "signal"
+    | "ingress"
   >,
 ) {
   if (!request.conversationPrincipal)
@@ -273,6 +275,11 @@ export async function dispatchConversationTools(
         project.cwd,
         scopedDeviceAuthorized,
       );
+      const mailAllowed =
+        !request.voiceBrowserOwner &&
+        (request.ingress === undefined || request.ingress === "direct") &&
+        !project.cwd.startsWith("remote://") &&
+        role === "owner";
       if (isLiveStreamConversationTool(action)) {
         request.result = await callLiveStreamConversationTool(
           dependencies.liveStream,
@@ -757,6 +764,43 @@ export async function dispatchConversationTools(
         );
         if (!(await dependencies.conversationAccess.principalForToken(request.token)))
           throw new Error("Session authority revoked.");
+      } else if (isMailConversationTool(action)) {
+        if (!mailAllowed)
+          throw new Error(
+            request.voiceBrowserOwner
+              ? "Mail tools are unavailable in voice conversations."
+              : "Mail tools are only available in a local owner conversation.",
+          );
+        const own = await dependencies.featureMeta(boundPrincipal.sessionId);
+        if (own.projectId !== projectId)
+          throw new Error("Conversation belongs to another project.");
+        const delegation = await dependencies.conversationDelegation.mcpDelegation?.(
+          boundPrincipal.sessionId,
+          own.session.modelSettings,
+        );
+        if (delegation)
+          throw new Error("Mail tools are only available in a local owner conversation.");
+        const mailAuthorized = async () => {
+          const current = await dependencies.conversationAccess.principalForToken(request.token);
+          return (
+            current?.kind === "session" &&
+            current.sessionId === boundPrincipal.sessionId &&
+            current.projectId === boundPrincipal.projectId &&
+            current.provider === boundPrincipal.provider
+          );
+        };
+        request.result = await dependencies.conversationDesktop.call(
+          action,
+          args,
+          project.cwd,
+          boundPrincipal,
+          mailAuthorized,
+          async () => {
+            const latest = await dependencies.featureMeta(boundPrincipal.sessionId);
+            return latest.projectId === projectId && latest.session.runtimeMode === "full-access";
+          },
+        );
+        if (!(await mailAuthorized())) throw new Error("Session authority revoked.");
       } else if (isWorkspaceConversationTool(action))
         request.result = await dependencies.conversationWorkspace.call(
           action,
@@ -780,7 +824,8 @@ export async function dispatchConversationTools(
                   !advisorCatalog || advisorCatalog.some((entry) => entry.action === tool.action),
               )
               .filter((tool) => agentToolAllowed(tool.action, role))
-              .filter((tool) => quotaAllowsAgentAction(tool.action, agentCaps)),
+              .filter((tool) => quotaAllowsAgentAction(tool.action, agentCaps))
+              .filter((tool) => mailAllowed || !isMailConversationTool(tool.action)),
             () => dependencies.conversationDelegation.delegateModelCount(boundPrincipal),
           ),
         };
@@ -791,7 +836,8 @@ export async function dispatchConversationTools(
         const tools = (advisorCatalog ?? managedMcpCatalog(undefined, true))
           .filter(crewAllows)
           .filter((tool) => agentToolAllowed(tool.action, role))
-          .filter((tool) => quotaAllowsAgentAction(tool.action, agentCaps));
+          .filter((tool) => quotaAllowsAgentAction(tool.action, agentCaps))
+          .filter((tool) => mailAllowed || !isMailConversationTool(tool.action));
         const describeDelegate =
           action === "tools.describe" &&
           Array.isArray(args.ids) &&
