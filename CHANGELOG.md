@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.94]
+
 ### Added
 
 - Adding a mailbox starts with your email address. Gmail, Outlook, Yahoo and iCloud are recognized on this computer; for other domains bycoda looks up the servers in the Thunderbird provider directory and shows them before you enter a password. Manual setup is still one click away.
