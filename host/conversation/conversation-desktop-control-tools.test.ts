@@ -109,6 +109,8 @@ function fixture() {
     presence,
     approveOperation: approved,
     now: () => now,
+    // The shortcut denylist differs per system; these cases name Windows chords.
+    platform: "win32",
   });
   const call = (
     action: string,
