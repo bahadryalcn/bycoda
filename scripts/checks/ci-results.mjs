@@ -74,8 +74,17 @@ export const jobs = {
     requiredFiles: ["temp/test-results/host-ci/results.json"],
   },
   check: { gate: "native", variants: ["ubuntu-latest", "macos-15", "windows-latest"] },
-  rpm: { gate: "rpm", variants: ["fedora:43", "almalinux:10"] },
-  "rpm-clean-install": { gate: "rpm", variants: ["linux"] },
+  // No release ships the RPM, so only the nightly schedule and manual runs build it.
+  rpm: {
+    gate: "rpm",
+    events: ["schedule", "workflow_dispatch"],
+    variants: ["fedora:43", "almalinux:10"],
+  },
+  "rpm-clean-install": {
+    gate: "rpm",
+    events: ["schedule", "workflow_dispatch"],
+    variants: ["linux"],
+  },
   scripts: {
     gate: "scripts",
     variants: ["linux"],

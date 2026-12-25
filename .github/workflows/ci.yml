@@ -374,7 +374,10 @@ jobs:
 
   rpm:
     needs: changes
-    if: needs.changes.outputs.rpm == 'true'
+    # No release ships a Linux desktop package, so the RPM build and its clean
+    # install run on the nightly schedule and manual runs only. The Linux row of
+    # the native check still compiles and tests the app on every native change.
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.rpm == 'true'
     name: RPM build (${{ matrix.image }})
     runs-on: ubuntu-24.04
     container: ${{ matrix.container }}
