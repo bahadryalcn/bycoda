@@ -226,7 +226,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: ci-evidence-host-${{ matrix.os }}-${{ matrix.shard }}
+          name: ci-evidence-host-${{ matrix.os }}-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
           path: temp/test-results/ci-evidence/*.json
           if-no-files-found: error
       - name: Upload Host test results
@@ -311,7 +311,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: ci-evidence-web-${{ matrix.shard }}
+          name: ci-evidence-web-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
           path: temp/test-results/ci-evidence/*.json
           if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -368,7 +368,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: ci-evidence-native-${{ matrix.os }}
+          name: ci-evidence-native-${{ matrix.os }}-attempt-${{ github.run_attempt }}
           path: temp/test-results/ci-evidence/*.json
           if-no-files-found: error
 
@@ -457,7 +457,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: ci-evidence-rpm-${{ strategy.job-index }}
+          name: ci-evidence-rpm-${{ strategy.job-index }}-attempt-${{ github.run_attempt }}
           path: temp/test-results/ci-evidence/*.json
           if-no-files-found: error
 
@@ -523,7 +523,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: ci-evidence-rpm-clean-install
+          name: ci-evidence-rpm-clean-install-attempt-${{ github.run_attempt }}
           path: temp/test-results/ci-evidence/*.json
           if-no-files-found: error
 
@@ -583,7 +583,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: ci-evidence-scripts
+          name: ci-evidence-scripts-attempt-${{ github.run_attempt }}
           path: temp/test-results/ci-evidence/*.json
           if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -626,7 +626,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: ci-evidence-python-${{ matrix.os }}
+          name: ci-evidence-python-${{ matrix.os }}-attempt-${{ github.run_attempt }}
           path: temp/test-results/ci-evidence/*.json
           if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -674,7 +674,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: ci-evidence-browser
+          name: ci-evidence-browser-attempt-${{ github.run_attempt }}
           path: temp/test-results/ci-evidence/*.json
           if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -755,7 +755,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: ci-evidence-browser-${{ matrix.project }}-${{ matrix.shard }}
+          name: ci-evidence-browser-${{ matrix.project }}-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
           path: temp/test-results/ci-evidence/*.json
           if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

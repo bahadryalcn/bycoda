@@ -286,6 +286,17 @@ test("the aggregate requires both Web shards and the primary production mount re
   );
 });
 
+test("every evidence artifact is named per attempt, so a rerun's result is always downloaded", () => {
+  // Of two artifacts with one name, the download keeps the higher id, and ids do not
+  // follow upload order: a rerun that passed could lose to the attempt that failed.
+  const workflow = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
+  const names = [...workflow.matchAll(/^\s*name: (ci-evidence-.*\S)\s*$/gm)].map(
+    ([, name]) => name,
+  );
+  assert.equal(names.length, Object.values(jobs).filter((job) => job.variants.length).length);
+  for (const name of names) assert.match(name, /-attempt-\$\{\{ github\.run_attempt \}\}$/);
+});
+
 test("recorded rerun receipts survive artifact merging and keep strict source/attempt checks", (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "bycoda-ci-rerun-evidence-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
