@@ -474,6 +474,18 @@ Opening a file or server never silently falls back to a different machine.
 
 For ordinary questions that accept custom text, select a suggested answer and add an optional note below the choices. The note stays separate from the selected option, survives navigation and remounts with the question draft, and is sent with the answer. Notes do not answer an unselected question. Typed forms and providers that require exact option values keep their original inputs. Answered question actions appear below the answer so Copy and other actions do not cover another question.
 
+## Reference email in chat
+
+Type `@mail:` or `@email:` in the desktop composer. Search by sender,
+subject, mailbox or preview and select a thread. Sending shares the latest
+plain text with the session's AI provider. Each message can include up to
+three threads, with up to six recent messages and 12,000 characters per thread.
+Code samples and quoted references do not fetch mail.
+
+The desktop that owns the mailbox must be open and unlocked. After reconnecting
+or editing the account, select the thread again. The reference contains no
+password, subject or message body.
+
 ## Reference tracker work items
 
 Type `@alias:ref` in a chat message to include a connected tracker item as reference

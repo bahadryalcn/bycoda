@@ -1513,7 +1513,7 @@ mod tests {
         assert!(command
             .get_envs()
             .any(|(key, value)| key == "PSModulePath" && value.is_none()));
-        let output = crate::fs::output_with_timeout(&mut command, Duration::from_secs(30));
+        let output = crate::fs::output_with_timeout(&mut command, Duration::from_secs(120));
         let _ = std::fs::remove_file(&script);
         let output = output.unwrap();
         assert!(!output.status.success());

@@ -13,6 +13,7 @@ import {
 import { SOCIAL_TOOLS } from "../../src/features/social/model/social";
 import { socialAuthorizationScope } from "../social/social-tools";
 import { AGENT_TOOL_SCHEMAS } from "../delegation/tools";
+import { MAIL_CONVERSATION_TOOLS, isMailConversationTool } from "./conversation-mail-tools";
 import { LIVE_STREAM_CONVERSATION_TOOLS } from "../live-stream/tools";
 import { PULL_REQUEST_TOOLS } from "../pull-requests/pull-request-tools";
 import { PULL_REQUEST_OWNER_APPROVAL_TOOLS } from "../pull-requests/pull-request-tool-writes";
@@ -330,6 +331,7 @@ for (const action of Object.keys(DEVICE_RECORDING_TOOLS)) CONVERSATION_ACTIONS.a
 for (const action of Object.keys(AGENT_TOOL_SCHEMAS)) CONVERSATION_ACTIONS.add(action);
 for (const action of Object.keys(LIVE_STREAM_CONVERSATION_TOOLS)) CONVERSATION_ACTIONS.add(action);
 for (const action of Object.keys(CONVERSATION_STUDIO_TOOLS)) CONVERSATION_ACTIONS.add(action);
+for (const action of Object.keys(MAIL_CONVERSATION_TOOLS)) CONVERSATION_ACTIONS.add(action);
 for (const action of ["servers.ssh.execute", "servers.ssh.status", "servers.ssh.cancel"])
   CONVERSATION_ACTIONS.add(action);
 for (const action of [
@@ -386,6 +388,7 @@ const READBACKS: Record<string, string[]> = {
   skills: ["skills.search"],
   ui: ["ui.tools.status"],
   notes: ["notes.read"],
+  mail: ["mail.search", "mail.read"],
   inbox: ["inbox.result"],
   machines: ["machines.list"],
   devices: ["devices.status"],
@@ -538,6 +541,8 @@ function effectFor(group: ManagedToolGroup, action: string, read: boolean): Tool
     return ["read", "presentation"];
   if (action === "visuals.preview" || action === "mcp.servers.describe")
     return ["read", "execution"];
+  // On-demand mail access stays behind provider and desktop approval gates, never passive auto-read.
+  if (isMailConversationTool(action)) return ["read", "execution"];
   if (
     (action.startsWith("ui.") && !read) ||
     action === "devServers.openExternal" ||
@@ -768,6 +773,7 @@ function buildManagedToolCatalog(
           ? "owner-or-active-rule"
           : group === "conversation" &&
               (/^inbox\.(comment|review|prAction)$/.test(action) ||
+                isMailConversationTool(action) ||
                 PULL_REQUEST_OWNER_APPROVAL_TOOLS.includes(action) ||
                 [
                   "tasks.delete",
@@ -1041,6 +1047,7 @@ const CORE_ACTIONS_BY_FAMILY: Readonly<Record<string, readonly string[]>> = {
     "terminals.close",
   ],
   notes: ["notes.list", "notes.read", "notes.create", "notes.update", "notes.delete"],
+  mail: ["mail.search", "mail.read"],
   crews: [
     "crews.list",
     "crews.start",
@@ -1261,6 +1268,9 @@ const ACTION_ALIASES: Record<string, string> = {
   "conversation:notes.create": "note memo markdown note",
   "conversation:notes.update": "note memo markdown note edit",
   "conversation:notes.delete": "note memo markdown note",
+  // mail
+  "conversation:mail.search": "email mail inbox messages search find threads recent",
+  "conversation:mail.read": "email mail inbox message thread read open body",
   // desktop
   "conversation:desktop.status": "computer use gui window os automation",
   "conversation:desktop.snapshot": "computer use gui window os automation accessibility",

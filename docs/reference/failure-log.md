@@ -494,7 +494,25 @@ scrolling under reader control.
   assumed that concurrent calls are admitted in the order they were sent.
 - **Rule:** A write that matches no row does not move `dataMutationVersion`.
   Drain the writer with an empty `storeScope` before snapshotting it, and never
-  assert which of two concurrent identical calls wins.
+  assert which of two concurrent identical calls wins. A drain is not enough with a
+  running Host server: its startup maintenance writes in several steps (social
+  retention landed 2 ms after a snapshot). Compare the rows of the table under test.
+
+### A parser time budget made a unit test depend on machine load
+
+- **What happened:** CodeMirror stops parsing after a few milliseconds. On a busy
+  runner the lint test read a partial tree, whose recovery just before the cut
+  reported an error in valid code. The editor could show the same false error.
+- **Rule:** Finish the parse in a fixture before asserting on its tree. Cover
+  partial trees with a fake clock, never with real time.
+
+### A verification that was finishing overwrote a Stop
+
+- **What happened:** The verification read its task, then wrote the review state in a
+  separate step. A Stop between the two was lost. Its older test also failed when the
+  verification finished before the Stop reached the task.
+- **Rule:** Recheck the stored status in the same transaction as a final task write.
+  Hold the job in the test until the competing Stop has settled.
 
 ### UI and rendering changes reached `main` without their browser specs
 

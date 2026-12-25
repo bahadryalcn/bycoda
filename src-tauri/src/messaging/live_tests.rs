@@ -10,6 +10,26 @@ use super::types::{Account, Provider, Secret};
 use super::{discord, email, slack};
 use serde_json::Value;
 
+#[test]
+#[ignore = "contacts the public Thunderbird directory without mailbox credentials"]
+fn live_email_directory() {
+    let settings = tauri::async_runtime::block_on(
+        super::commands::messaging_discover_email_settings("gmx.de".to_string()),
+    )
+    .expect("directory lookup")
+    .expect("GMX supports IMAP and SMTP");
+    assert_eq!(settings["imapHost"], "imap.gmx.net");
+    assert_eq!(settings["imapPort"], 993);
+    assert_eq!(settings["smtpHost"], "mail.gmx.net");
+    assert!(matches!(
+        (
+            settings["smtpPort"].as_u64(),
+            settings["smtpSecurity"].as_str()
+        ),
+        (Some(465), Some("tls")) | (Some(587), Some("starttls"))
+    ));
+}
+
 fn env(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set"))
 }

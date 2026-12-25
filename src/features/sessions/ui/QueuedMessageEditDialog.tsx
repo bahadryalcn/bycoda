@@ -80,6 +80,7 @@ import { ComposerAddMenu } from "./ComposerAddMenu";
 import { ComposerCitations } from "./ComposerCitations";
 import { ComposerHighlight, type ComposerReferenceContext } from "./ComposerHighlight";
 import { ComposerInlineEditor } from "./ComposerInlineEditor";
+import { useMailMentionAvailable, useMailMentionTitlesVersion } from "./useComposerMailMentions";
 import { leadingModeCommand, MODE_COMMAND_INDENT } from "./modeCommands";
 import {
   QueuedEditSuggestions,
@@ -195,6 +196,10 @@ function QueueEditContent({
 }: Props) {
   const t = useT();
   const parentClosed = useParentInputsClosed(parentSessionId);
+  const mailEnabledHere = useMailMentionAvailable(
+    suggestions ? (suggestions.runsHere ?? !suggestions.remote) : true,
+  );
+  useMailMentionTitlesVersion();
   // Quotes live beside the text, as in the composer; the row's text keeps them serialized.
   const [source] = useState(() => extractChatCitations(message.text));
   const body = { ...message, text: source.text };
@@ -1001,6 +1006,8 @@ function QueueEditContent({
                   mentions={references?.mentions ?? new Map()}
                   mcpTags={references?.mcpTags ?? []}
                   {...references}
+                  mailLabel={references?.mailLabel ?? t("Mail")}
+                  allowMailTitles={(references?.allowMailTitles ?? true) && mailEnabledHere}
                   attachments={draft.attachments}
                   citations={citations.length}
                   citationSources={citations}
@@ -1100,6 +1107,8 @@ function QueueEditContent({
                 citationSources: citations,
                 modeEnd: leadingMode?.end ?? 0,
                 onOpenFile: references?.onOpenFile,
+                mailLabel: references?.mailLabel ?? t("Mail"),
+                allowMailTitles: (references?.allowMailTitles ?? true) && mailEnabledHere,
               }}
               label={t("Queued message text")}
               placeholder={t("Message")}

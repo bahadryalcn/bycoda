@@ -188,6 +188,12 @@ discovery; inspect that delta rather than silently refreshing the baseline.
 
 ## Required smoke and full CI collection
 
+Pull requests run only the Web and Host test files that the change can affect. To see the
+selection of a branch, run
+`node scripts/checks/affected-tests.mjs web origin/main temp/affected-web.json`, or `host`.
+A test that reads a repository file must quote its path or locate it with `import.meta.url`,
+`import.meta.dirname` or `process.cwd()`. Any other way hides the dependency until `main`.
+
 Pull requests require the classified Chromium smoke. Main pushes and manual CI
 runs execute the full collection instead: fourteen Chromium and four WebKit partitions,
 with at most fourteen full-browser VMs running together. A push classifies its diff
@@ -196,6 +202,10 @@ skips the collection; a manual run, a new branch or a force push keeps every gat
 their existing per-feature setup. Each suite/project pair belongs to one
 partition; full CI deliberately includes the alternate-fixture variant
 `merge-conflicts-workspace`.
+
+The RPM build and its clean install run only on the nightly schedule and manual CI
+runs, because no release ships a Linux desktop package. Start a manual CI run after
+changing `scripts/setup/install-linux-deps-fedora.sh` or the RPM bundle settings.
 
 The Settings collection has six default groups sharing its existing fixture:
 `settings`, `settings-navigation`, `settings-workspace`, `settings-library`,

@@ -4,10 +4,11 @@ import { themeByWidth } from "../support/uiLayoutAssertions";
 
 const captures = "temp/verification/2026-11-07-integrations-messaging";
 const composeCaptures = "temp/verification/mail-compose-expanded";
+const mailSetupCaptures = "temp/verification/mail-setup";
 const fixture = "/tests/browser/messaging/messaging-integrations.html";
 const widths = [1280, 800] as const;
 
-async function capture(page: Page, name: string, fullPage = true) {
+async function capture(page: Page, name: string, fullPage = true, dir = captures) {
   // Park the pointer so hover fills do not read as surface colors.
   await page.mouse.move(0, 0);
   // No surface may scroll the window sideways.
@@ -15,7 +16,17 @@ async function capture(page: Page, name: string, fullPage = true) {
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow, `${name} overflows horizontally`).toBeLessThanOrEqual(0);
-  await page.screenshot({ path: `${captures}/${name}.png`, fullPage, animations: "disabled" });
+  await page.screenshot({ path: `${dir}/${name}.png`, fullPage, animations: "disabled" });
+}
+
+async function emailDiscoveries(page: Page): Promise<Array<Record<string, unknown>>> {
+  return page.evaluate(() =>
+    JSON.parse(sessionStorage.getItem("fixture-email-discoveries") ?? "[]"),
+  );
+}
+
+async function emailSaves(page: Page): Promise<Array<Record<string, unknown>>> {
+  return page.evaluate(() => JSON.parse(sessionStorage.getItem("fixture-email-saves") ?? "[]"));
 }
 
 async function openSettings(page: Page, tab: string, theme: string, width: number) {
@@ -36,6 +47,7 @@ function servicePanel(page: Page, service: "email" | "slack") {
 
 test.beforeAll(async () => {
   await mkdir(captures, { recursive: true });
+  await mkdir(mailSetupCaptures, { recursive: true });
 });
 
 test.beforeEach(async ({ page }) => {
@@ -59,11 +71,18 @@ test("adds another Gmail mailbox without replacing saved accounts", async ({ pag
   await page.goto(`${fixture}?view=settings&tab=email&state=account-setup`);
   const panel = servicePanel(page, "email");
   await panel.getByRole("button", { name: "Add account" }).click();
+  await expect(panel.locator('[data-email-setup-stage="address"]')).toBeVisible();
+  await expect(panel.getByRole("button", { name: /^Provider:/ })).toHaveCount(0);
   const address = panel.getByLabel("Email address");
   await address.fill("another@gmail.com");
+  await panel.getByRole("button", { name: "Continue", exact: true }).click();
+  const summary = panel.locator('[data-email-setup-stage="preset"]');
+  await expect(summary).toContainText("another@gmail.com");
+  await expect(summary).toContainText("Gmail");
+  expect(await emailDiscoveries(page)).toEqual([]);
   await panel.getByRole("button", { name: "Sign in with Google" }).click();
   await expect(panel.getByText(/Google signed in as me@example.org/)).toBeVisible();
-  await expect(address).toHaveValue("another@gmail.com");
+  await expect(summary).toContainText("another@gmail.com");
   await expect(panel.getByRole("button", { name: "Save and test connection" })).toBeDisabled();
   await panel.getByRole("button", { name: "Sign in with Google" }).click();
   await expect(panel.getByText("Signed in as another@gmail.com")).toBeVisible();
@@ -71,6 +90,146 @@ test("adds another Gmail mailbox without replacing saved accounts", async ({ pag
   await expect(panel.getByText("another@gmail.com · Gmail")).toBeVisible();
   await expect(panel.getByText("me@example.org · Gmail")).toBeVisible();
   await expect(panel.getByText("work@example.com · Outlook")).toBeVisible();
+});
+
+test("email address-first setup handles consumer presets, discovery, manual fallback and edit", async ({
+  page,
+}) => {
+  await page.goto(`${fixture}?view=settings&tab=email&state=account-setup`);
+  const panel = servicePanel(page, "email");
+  await panel.getByRole("button", { name: "Add account" }).click();
+
+  // Invalid address stays on the address step without calling discovery.
+  await panel.getByLabel("Email address").fill("not-an-email");
+  await panel.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(
+    panel.getByRole("alert").filter({ hasText: "Enter a valid email address." }),
+  ).toBeVisible();
+  expect(await emailDiscoveries(page)).toEqual([]);
+
+  const passwordInput = panel.locator('input[aria-label="Password or app password"]');
+
+  // Yahoo and iCloud infer locally and prompt for a password or app password.
+  await panel.getByLabel("Email address").fill("alex@yahoo.com");
+  await panel.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(panel.locator('[data-email-setup-stage="preset"]')).toContainText("Yahoo");
+  await expect(passwordInput).toBeVisible();
+  await expect(panel.getByRole("button", { name: "About app passwords" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Save and test connection" })).toBeEnabled();
+  await panel.locator("summary").filter({ hasText: "Advanced" }).click();
+  await expect(panel.getByLabel("IMAP server")).toHaveValue("imap.mail.yahoo.com");
+  await expect(panel.getByLabel("SMTP server")).toHaveValue("smtp.mail.yahoo.com");
+  expect(await emailDiscoveries(page)).toEqual([]);
+
+  await panel.getByRole("button", { name: "Change", exact: true }).click();
+  await panel.getByLabel("Email address").fill("alex@icloud.com");
+  await panel.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(panel.locator('[data-email-setup-stage="preset"]')).toContainText("iCloud");
+  await expect(passwordInput).toBeVisible();
+  await panel.locator("summary").filter({ hasText: "Advanced" }).click();
+  await expect(panel.getByLabel("IMAP server")).toHaveValue("imap.mail.me.com");
+  await expect(panel.getByLabel("SMTP server")).toHaveValue("smtp.mail.me.com");
+  expect(await emailDiscoveries(page)).toEqual([]);
+
+  // Unknown domain discovers custom IMAP/SMTP settings with only the domain crossing the IPC boundary.
+  await panel.getByRole("button", { name: "Change", exact: true }).click();
+  await panel.getByLabel("Email address").fill("Alex.User@Studio.Example");
+  await panel.getByRole("button", { name: "Continue", exact: true }).click();
+  const discoveredHosts = panel.locator('[data-discovered-hosts="true"]');
+  await expect(discoveredHosts).toBeVisible();
+  await expect(discoveredHosts).toContainText("imap.studio.example:993");
+  await expect(discoveredHosts).toContainText("SSL/TLS");
+  await expect(discoveredHosts).toContainText("smtp.studio.example:587");
+  await expect(discoveredHosts).toContainText("STARTTLS");
+  expect(await emailDiscoveries(page)).toEqual([{ domain: "studio.example" }]);
+  await panel.getByRole("button", { name: "Edit servers", exact: true }).click();
+  await expect(panel.getByLabel("IMAP server")).toHaveValue("imap.studio.example");
+  await expect(panel.getByLabel("SMTP server")).toHaveValue("smtp.studio.example");
+  await passwordInput.fill("fixture-app-secret");
+  await panel.getByRole("button", { name: "Save and test connection" }).click();
+  await expect(panel.getByText("Alex.User@Studio.Example · Other IMAP/SMTP")).toBeVisible();
+  expect(await emailSaves(page)).toEqual([
+    expect.objectContaining({
+      provider: "email",
+      hasPassword: true,
+      config: expect.objectContaining({
+        preset: "custom",
+        auth: "password",
+        address: "Alex.User@Studio.Example",
+        imapHost: "imap.studio.example",
+        imapPort: 993,
+        smtpHost: "smtp.studio.example",
+        smtpPort: 587,
+        smtpSecurity: "starttls",
+      }),
+    }),
+  ]);
+
+  // Unknown domain discovery returning TLS SMTP shows SSL/TLS on port 465.
+  await panel.getByRole("button", { name: "Add account" }).click();
+  await panel.getByLabel("Email address").fill("alex@tls-mail.example");
+  await panel.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(discoveredHosts).toContainText("mail.tls-mail.example:465");
+  await expect(discoveredHosts).toContainText("SSL/TLS");
+
+  // Unknown domain hosted by Google Workspace or Microsoft 365 infers OAuth sign-in from discovered hosts.
+  await panel.getByRole("button", { name: "Change", exact: true }).click();
+  await panel.getByLabel("Email address").fill("alex@workspace-google.example");
+  await panel.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(panel.locator('[data-email-setup-stage="discovered"]')).toContainText("Gmail");
+  await expect(panel.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
+
+  await panel.getByRole("button", { name: "Change", exact: true }).click();
+  await panel.getByLabel("Email address").fill("alex@contoso.example");
+  await panel.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(panel.locator('[data-email-setup-stage="discovered"]')).toContainText("Outlook");
+  await expect(panel.getByRole("button", { name: "Sign in with Microsoft" })).toBeVisible();
+  await expect(panel.locator('input[type="password"]')).toHaveCount(0);
+
+  // Slow discovery can be cancelled back to the address step, and Configure manually skips discovery.
+  await panel.getByRole("button", { name: "Change", exact: true }).click();
+  await panel.getByLabel("Email address").fill("alex@slow.example");
+  await panel.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(panel.getByText("Looking up server settings…")).toBeVisible();
+  await panel.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(panel.getByLabel("Email address")).toHaveValue("alex@slow.example");
+  await panel.getByRole("button", { name: "Configure manually", exact: true }).click();
+  await expect(panel.locator('[data-email-setup-stage="manual"]')).toBeVisible();
+  await expect(panel.getByRole("button", { name: /Provider: Other IMAP\/SMTP/ })).toBeVisible();
+  await expect(panel.getByLabel("IMAP server")).toHaveValue("");
+  await expect(panel.getByText(/Could not find mail server settings/)).toHaveCount(0);
+  await panel.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(panel.locator('[data-email-setup-stage="address"]')).toBeVisible();
+
+  // Unknown domain with null discovery falls back to manual setup with a warning and provider override.
+  await panel.getByLabel("Email address").fill("alex@unknown.example");
+  await panel.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(
+    panel.getByRole("status").filter({
+      hasText:
+        "Could not find mail server settings for this domain. Enter them manually or choose a provider.",
+    }),
+  ).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Retry lookup", exact: true })).toBeVisible();
+  await expect(panel.getByRole("button", { name: /Provider: Other IMAP\/SMTP/ })).toBeVisible();
+  await expect(panel.getByLabel("IMAP server")).toHaveValue("");
+  await expect(panel.getByLabel("SMTP server")).toHaveValue("");
+  await expect(passwordInput).toBeVisible();
+  await panel.getByRole("button", { name: /Provider: Other IMAP\/SMTP/ }).click();
+  await page.getByRole("option", { name: "Gmail", exact: true }).click();
+  await expect(panel.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
+  await panel.getByRole("button", { name: "Cancel", exact: true }).click();
+
+  // Editing an existing saved account opens directly in edit mode instead of the address step.
+  const personalRow = panel.getByRole("listitem").filter({ hasText: "me@example.org" });
+  await personalRow.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(panel.locator('[data-email-setup-stage="edit"]')).toBeVisible();
+  await expect(panel.getByRole("button", { name: /Provider: Gmail/ })).toBeVisible();
+  await expect(panel.getByLabel("Email address")).toHaveValue("me@example.org");
+  await expect(passwordInput).toHaveAttribute(
+    "placeholder",
+    "Leave empty to keep the saved password",
+  );
 });
 
 for (const { theme, width } of [...themeByWidth(widths), ...themeByWidth(widths, "dark")]) {
@@ -105,10 +264,13 @@ for (const { theme, width } of [...themeByWidth(widths), ...themeByWidth(widths,
     );
     const panel = servicePanel(page, "email");
     await panel.getByRole("button", { name: "Add account" }).click();
-    await panel.getByRole("button", { name: /Provider: Gmail/ }).click();
-    await page.getByRole("option", { name: /Outlook/ }).click();
     const address = panel.getByLabel("Email address");
     await address.fill("new.person@outlook.com");
+    await panel.getByRole("button", { name: "Continue", exact: true }).click();
+    const summary = panel.locator('[data-email-setup-stage="preset"]');
+    await expect(summary).toContainText("new.person@outlook.com");
+    await expect(summary).toContainText("Outlook / Hotmail / Microsoft 365");
+    expect(await emailDiscoveries(page)).toEqual([]);
     await expect(panel.locator('input[type="password"]')).toHaveCount(0);
     const signIn = panel.getByRole("button", { name: "Sign in with Microsoft" });
     await signIn.click();
@@ -123,9 +285,54 @@ for (const { theme, width } of [...themeByWidth(widths), ...themeByWidth(widths,
     await expect(panel.getByText("K7QF2MXP")).toBeVisible();
     await expect(panel.getByRole("button", { name: "Save and test connection" })).toBeDisabled();
     await capture(page, `outlook-device-${suffix}`);
+    await capture(page, `outlook-device-${suffix}`, true, mailSetupCaptures);
     await panel.getByRole("button", { name: "Cancel", exact: true }).first().click();
     await expect(signIn).toBeVisible();
-    await expect(address).toHaveValue("new.person@outlook.com");
+    await expect(summary).toContainText("new.person@outlook.com");
+    await panel.getByRole("button", { name: "Change", exact: true }).click();
+    await expect(panel.getByLabel("Email address")).toHaveValue("new.person@outlook.com");
+  });
+
+  // Full light/dark × 800/1280 matrix captures every address-first email setup stage across themes and widths.
+  test(`address-first email setup stages (${suffix})`, async ({ page }) => {
+    await openSettings(page, "email", theme, width);
+    const panel = servicePanel(page, "email");
+    await panel.getByRole("button", { name: "Add account" }).click();
+    await expect(panel.locator('[data-email-setup-stage="address"]')).toBeVisible();
+    await capture(page, `address-${suffix}`, true, mailSetupCaptures);
+
+    await panel.getByLabel("Email address").fill("new.person@gmail.com");
+    await panel.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(panel.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
+    await capture(page, `gmail-${suffix}`, true, mailSetupCaptures);
+    await panel.locator("summary").filter({ hasText: "Advanced" }).click();
+    await expect(panel.getByLabel("IMAP server")).toHaveValue("imap.gmail.com");
+    await capture(page, `gmail-advanced-${suffix}`, true, mailSetupCaptures);
+
+    await panel.getByRole("button", { name: "Change", exact: true }).click();
+    await panel.getByLabel("Email address").fill("new.person@yahoo.com");
+    await panel.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(panel.locator('input[aria-label="Password or app password"]')).toBeVisible();
+    await capture(page, `yahoo-password-${suffix}`, true, mailSetupCaptures);
+
+    await panel.getByRole("button", { name: "Change", exact: true }).click();
+    await panel.getByLabel("Email address").fill("alex@studio.example");
+    await panel.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(panel.locator('[data-discovered-hosts="true"]')).toContainText(
+      "imap.studio.example:993",
+    );
+    await capture(page, `discovered-${suffix}`, true, mailSetupCaptures);
+    const password = panel.locator('input[aria-label="Password or app password"]');
+    await password.fill("fixture-for-studio-only");
+
+    await panel.getByRole("button", { name: "Change", exact: true }).click();
+    await panel.getByLabel("Email address").fill("alex@unknown.example");
+    await panel.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(panel.getByRole("button", { name: "Retry lookup", exact: true })).toBeVisible();
+    await expect(panel.getByLabel("IMAP server")).toHaveValue("");
+    await expect(panel.getByLabel("SMTP server")).toHaveValue("");
+    await expect(password).toHaveValue("");
+    await capture(page, `manual-fallback-${suffix}`, true, mailSetupCaptures);
   });
 }
 
@@ -139,14 +346,16 @@ for (const { theme, width } of themeByWidth(widths)) {
     await capture(page, `a-email-list-${suffix}`);
 
     await panel.getByRole("button", { name: "Add account" }).click();
-    await expect(panel.getByRole("button", { name: /Provider: Gmail/ })).toBeVisible();
-    await panel.getByLabel("Email address").fill("new.person@example.com");
+    await expect(panel.locator('[data-email-setup-stage="address"]')).toBeVisible();
+    await panel.getByLabel("Email address").fill("new.person@gmail.com");
+    await panel.getByRole("button", { name: "Continue", exact: true }).click();
     await expect(panel.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
-    // A known provider keeps the app password fallback and its servers under Advanced.
+    // A known provider keeps the provider override, app password fallback and servers under Advanced.
     const appPassword = panel.getByRole("switch", { name: "Use an app password instead" });
     await expect(appPassword).toBeHidden();
     await capture(page, `b-email-form-${suffix}`);
     await panel.locator("summary").filter({ hasText: "Advanced" }).click();
+    await expect(panel.getByRole("button", { name: /Provider: Gmail/ })).toBeVisible();
     await expect(appPassword).toBeVisible();
     await expect(panel.getByLabel("IMAP server")).toHaveValue("imap.gmail.com");
     await capture(page, `b-email-form-servers-${suffix}`);

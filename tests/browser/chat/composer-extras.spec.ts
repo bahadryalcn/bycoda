@@ -9,6 +9,39 @@ import {
 } from "../support/external-drop";
 import { expectCompositorMotion, themeByWidth } from "../support/uiLayoutAssertions";
 
+for (const { theme, width } of [
+  ...themeByWidth([800, 1280]),
+  ...themeByWidth([800, 1280], "dark"),
+]) {
+  test(`mail mention from composer ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.addInitScript(() => localStorage.setItem("bycoda.language", "en"));
+    await page.goto(
+      `/tests/browser/chat/composer-extras.html?chat-layout&mention-files&mention-mail&theme=${theme}`,
+    );
+    const field = page.getByRole("textbox", { name: "Message", exact: true });
+    await field.click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("@ma");
+    const mail = page.getByRole("option").filter({ hasText: "@mail:" }).first();
+    await expect(mail).toBeVisible();
+    expect(await page.evaluate(() => sessionStorage.getItem("mail-list-requested"))).toBeNull();
+    await page.screenshot({ path: `temp/verification/mail-mentions/scope-${theme}-${width}.png` });
+    await mail.click();
+    await page.keyboard.type("Ada");
+    const found = page.getByRole("option").filter({ hasText: "Design review" });
+    await expect(found).toBeVisible();
+    await page.screenshot({
+      path: `temp/verification/mail-mentions/results-${theme}-${width}.png`,
+    });
+    await page.keyboard.press("Enter");
+    await expect(page.locator("textarea").first()).toHaveValue(
+      /@mail:01234567-abcd-4321-abcd-012345678901_42_a{32}/,
+    );
+    await expect(found).toHaveCount(0);
+  });
+}
+
 // Counts and copy only: neither theme nor width changes what this asserts, so it runs once.
 {
   const theme = "light";

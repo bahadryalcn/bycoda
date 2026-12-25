@@ -72,23 +72,7 @@ jobs:
         env:
           WINDOWS_SELF_HOSTED_OPT_IN: ${{ vars.BYCODA_WINDOWS_SELF_HOSTED }}
         run: node scripts/checks/windows-runner-policy.mjs --scope ci
-      - uses: ./.github/actions/setup-deps
-        if: steps.detect.outputs.web == 'true'
-        with:
-          node-version: "26.13.1"
-      - name: Verify shared Host contracts and headless boundaries
-        if: steps.detect.outputs.web == 'true'
-        run: |
-          node scripts/checks/check-host-contracts.mjs
-          node scripts/checks/check-host-runtime-boundaries.mjs
-          node scripts/checks/check-host-headless-boundaries.mjs
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        if: steps.detect.outputs.native == 'true' || steps.detect.outputs.rpm == 'true'
-        with:
-          components: rustfmt
-      - name: Check Rust formatting once before native builds
-        if: steps.detect.outputs.native == 'true' || steps.detect.outputs.rpm == 'true'
-        run: cargo fmt --all --check
+      # Every other job waits for this one. Checks belong in repository-hygiene.
 
   repository-hygiene:
     runs-on: ubuntu-24.04
@@ -103,9 +87,22 @@ jobs:
           node-version: "26.13.1"
       - run: node scripts/checks/check-repository-hygiene.mjs
       - run: node --test .github/scripts/issue-labels.test.cjs
+      - name: Verify shared Host contracts and headless boundaries
+        run: |
+          node scripts/checks/check-host-contracts.mjs
+          node scripts/checks/check-host-runtime-boundaries.mjs
+          node scripts/checks/check-host-headless-boundaries.mjs
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        if: "!cancelled()"
+        with:
+          components: rustfmt
+      - name: Check Rust formatting
+        if: "!cancelled()"
+        run: cargo fmt --all --check
       - name: Repository quality gates (format, lint baseline, locales, feature skills, theme colors, UI drift, code structure, UI catalog)
         # Run every gate and fail once at the end, so one push reports all of them
         # instead of hiding later failures behind the first one.
+        if: "!cancelled()"
         run: |
           status=0
           for gate in format:check lint:baseline check:locales check:feature-skills check:colors check:ui-drift check:ui-vocabulary check:structure check:ui-catalog; do
@@ -146,6 +143,8 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          # The affected-test selection compares the merge commit with its base.
+          fetch-depth: 2
           persist-credentials: false
       - name: Verify isolated Windows admission and persistent cache roots
         if: runner.environment == 'self-hosted'
@@ -157,6 +156,12 @@ jobs:
       - name: Verify Host test shard coverage
         if: matrix.shard == 1
         run: node scripts/checks/check-host-test-shards.mjs ${{ matrix.shard-count }}
+      - name: Select the tests this pull request can affect (every other event runs all)
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          node scripts/checks/affected-tests.mjs host HEAD^1 temp/affected-tests.json
+          echo "BYCODA_AFFECTED_TESTS=temp/affected-tests.json" >> "$GITHUB_ENV"
       - name: Resolve this shard's runtime requirements
         id: host-environment
         run: node scripts/checks/host-test-environment.mjs ${{ matrix.shard }} ${{ matrix.shard-count }}
@@ -226,7 +231,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: ci-evidence-host-${{ matrix.os }}-${{ matrix.shard }}
+          name: ci-evidence-host-${{ matrix.os }}-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
           path: temp/test-results/ci-evidence/*.json
           if-no-files-found: error
       - name: Upload Host test results
@@ -238,19 +243,22 @@ jobs:
           if-no-files-found: warn
 
   web:
-    name: Web (${{ matrix.shard }}/2)
+    name: Web (${{ matrix.shard }}/4)
     needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        # Each shard also owns one slow static check: 1 the production build and
+        # mount, 2 invariants, 3 application types, 4 test-file types.
+        shard: [1, 2, 3, 4]
     env:
       BYCODA_CI_TEST_BALANCE: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          fetch-depth: 2
           persist-credentials: false
       - uses: ./.github/actions/setup-deps
         with:
@@ -260,23 +268,28 @@ jobs:
         run: |
           pnpm run check:packages
       - name: Typecheck the portable workspace package
-        if: matrix.shard == 1
+        if: matrix.shard == 3
         run: pnpm run typecheck:packages
       - name: Check code invariants ratchet
         if: matrix.shard == 2
         run: pnpm run check:invariants
       - name: Typecheck the application
-        if: matrix.shard == 1
+        if: matrix.shard == 3
         run: pnpm exec tsrs --noEmit
       - name: Verify Web test shard coverage
-        if: matrix.shard == 1
-        run: node scripts/checks/check-web-test-shards.mjs 2
+        if: matrix.shard == 3
+        run: node scripts/checks/check-web-test-shards.mjs 4
+      - name: Select the tests this pull request can affect (every other event runs all)
+        if: github.event_name == 'pull_request'
+        run: |
+          node scripts/checks/affected-tests.mjs web HEAD^1 temp/affected-tests.json
+          echo "BYCODA_AFFECTED_TESTS=temp/affected-tests.json" >> "$GITHUB_ENV"
       - name: Run Web unit test shard
         run: >-
-          pnpm test --shard=${{ matrix.shard }}/2
+          pnpm test --shard=${{ matrix.shard }}/4
           --reporter=default --reporter=json --outputFile.json=temp/test-results/web-ci/results.json
       - run: pnpm run check:types:tests
-        if: matrix.shard == 2
+        if: matrix.shard == 4
       - id: playwright
         name: Read pinned web boot browser version
         if: matrix.shard == 1
@@ -304,14 +317,14 @@ jobs:
       - name: Record web source and result
         if: always()
         run: >-
-          node scripts/checks/ci-results.mjs record --job web --variant linux-${{ matrix.shard }}-of-2
+          node scripts/checks/ci-results.mjs record --job web --variant linux-${{ matrix.shard }}-of-4
           --result ${{ job.status }} --directory temp/test-results/ci-evidence
           --require temp/test-results/web-ci/results.json
           ${{ matrix.shard == 1 && '--web-receipt temp/test-results/web-ci/boot.json' || '' }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: ci-evidence-web-${{ matrix.shard }}
+          name: ci-evidence-web-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
           path: temp/test-results/ci-evidence/*.json
           if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -323,6 +336,9 @@ jobs:
   check:
     needs: changes
     if: needs.changes.outputs.native == 'true'
+    env:
+      # Nobody attaches a debugger here, and panics still name their file and line.
+      CARGO_PROFILE_DEV_DEBUG: "0"
     strategy:
       fail-fast: false
       matrix:
@@ -368,13 +384,16 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: ci-evidence-native-${{ matrix.os }}
+          name: ci-evidence-native-${{ matrix.os }}-attempt-${{ github.run_attempt }}
           path: temp/test-results/ci-evidence/*.json
           if-no-files-found: error
 
   rpm:
     needs: changes
-    if: needs.changes.outputs.rpm == 'true'
+    # No release ships a Linux desktop package, so the RPM build and its clean
+    # install run on the nightly schedule and manual runs only. The Linux row of
+    # the native check still compiles and tests the app on every native change.
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.rpm == 'true'
     name: RPM build (${{ matrix.image }})
     runs-on: ubuntu-24.04
     container: ${{ matrix.container }}
@@ -457,7 +476,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: ci-evidence-rpm-${{ strategy.job-index }}
+          name: ci-evidence-rpm-${{ strategy.job-index }}-attempt-${{ github.run_attempt }}
           path: temp/test-results/ci-evidence/*.json
           if-no-files-found: error
 
@@ -523,7 +542,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: ci-evidence-rpm-clean-install
+          name: ci-evidence-rpm-clean-install-attempt-${{ github.run_attempt }}
           path: temp/test-results/ci-evidence/*.json
           if-no-files-found: error
 
@@ -583,7 +602,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: ci-evidence-scripts
+          name: ci-evidence-scripts-attempt-${{ github.run_attempt }}
           path: temp/test-results/ci-evidence/*.json
           if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -626,7 +645,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: ci-evidence-python-${{ matrix.os }}
+          name: ci-evidence-python-${{ matrix.os }}-attempt-${{ github.run_attempt }}
           path: temp/test-results/ci-evidence/*.json
           if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -674,7 +693,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: ci-evidence-browser
+          name: ci-evidence-browser-attempt-${{ github.run_attempt }}
           path: temp/test-results/ci-evidence/*.json
           if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -755,7 +774,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: ci-evidence-browser-${{ matrix.project }}-${{ matrix.shard }}
+          name: ci-evidence-browser-${{ matrix.project }}-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
           path: temp/test-results/ci-evidence/*.json
           if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

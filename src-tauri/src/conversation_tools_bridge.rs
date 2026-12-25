@@ -331,12 +331,17 @@ fn execute_desktop_request_inner(
         }
     }
     let input = &request["input"];
-    if action == "workItems.read" {
-        // Only the Host asks, while it prepares the owner's message in a chat.
+    if matches!(
+        action,
+        "workItems.read" | "mailMentions.read" | "mail.search" | "mail.read"
+    ) {
         if request["sessionId"].as_str().is_none() || request.get("threadId").is_some() {
             return Err("Session identity required".into());
         }
-        return crate::control::work_items::read(app, input, taken);
+        if matches!(action, "mail.search" | "mail.read") {
+            return owner_approval::read_mail(app, request, issuer, taken, action);
+        }
+        return crate::control::work_items::read(app, action, input, taken);
     }
     if matches!(
         action,

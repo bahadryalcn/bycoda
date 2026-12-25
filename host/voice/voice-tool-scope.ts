@@ -9,6 +9,7 @@ import {
   sessionConversationToolCatalog,
 } from "../conversation/conversation-tools";
 import { isLiveStreamConversationTool } from "../live-stream/tools";
+import { isMailConversationTool } from "../conversation/conversation-mail-tools";
 import { voiceToolCatalog } from "./voice-tools";
 
 /** The verified context a voice tool list or call runs in. */
@@ -33,7 +34,11 @@ export function voiceToolAllowedInScope(
   tool: { family: string; action: string },
   scope: VoiceToolScope,
 ) {
-  if (tool.family === "conversation" && isLiveStreamConversationTool(tool.action)) return false;
+  if (
+    tool.family === "conversation" &&
+    (isLiveStreamConversationTool(tool.action) || isMailConversationTool(tool.action))
+  )
+    return false;
   if (!scope.projectId) return voiceGlobalToolAllowed(tool.family, tool.action);
   if (!usesSessionSource(tool, scope))
     return scope.threadId === undefined

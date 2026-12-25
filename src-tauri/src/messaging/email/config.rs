@@ -10,7 +10,7 @@ pub(super) enum Security {
 }
 
 impl Security {
-    fn as_str(self) -> &'static str {
+    pub(super) fn as_str(self) -> &'static str {
         match self {
             Security::Tls => "tls",
             Security::StartTls => "starttls",
@@ -78,21 +78,31 @@ const PRESETS: &[Preset] = &[
     },
 ];
 
-/// Guesses a preset from the address domain when the UI sent none.
+/// Matches exact known consumer provider domains when the UI sent no preset, or when choosing
+/// Outlook's consumer SMTP host. Never matches by first label alone so domains such as
+/// `gmail.example.com` or `outlook.company.org` stay `custom`.
 fn preset_for_domain(address: &str) -> &'static str {
-    let domain = address
-        .rsplit('@')
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    let label = domain.split('.').next().unwrap_or("");
-    match label {
-        "gmail" | "googlemail" => "gmail",
-        "outlook" | "hotmail" | "live" | "msn" => "outlook",
-        "yahoo" | "ymail" => "yahoo",
-        _ if matches!(domain.as_str(), "icloud.com" | "me.com" | "mac.com") => "icloud",
-        _ => "custom",
-    }
+    // The native fallback and the account form must agree on regional aliases.
+    static DOMAINS: std::sync::LazyLock<std::collections::HashMap<&str, &str>> =
+        std::sync::LazyLock::new(|| {
+            let groups: std::collections::HashMap<&str, Vec<&str>> = serde_json::from_str(
+                include_str!("../../../../src/features/settings/ui/integrations/emailDomains.json"),
+            )
+            .expect("valid bundled mail domains");
+            groups
+                .into_iter()
+                .flat_map(|(preset, domains)| {
+                    domains.into_iter().map(move |domain| (domain, preset))
+                })
+                .collect()
+        });
+    let Some((_, domain)) = address.trim().rsplit_once('@') else {
+        return "custom";
+    };
+    DOMAINS
+        .get(domain.to_ascii_lowercase().as_str())
+        .copied()
+        .unwrap_or("custom")
 }
 
 fn text(config: &Value, key: &str) -> Result<Option<String>, String> {

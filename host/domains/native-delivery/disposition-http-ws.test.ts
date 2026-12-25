@@ -45,10 +45,12 @@ it("keeps an exited failure unknown across HTTP/WS while releasing only its resu
     sha256: original.sha256,
     byte_length: original.byteLength,
   });
-  const before = f.store.db.dataMutationVersion;
+  // The database-wide mutation counter also moves when Host startup maintenance writes.
+  const receipts = () => f.store.db.prepare("SELECT * FROM native_delivery_receipts").all();
+  const before = await receipts();
   expect(await ws.call("native.services.delivery.status", scope)).toEqual(unknown);
   expect(await ws.call("native.services.delivery.apply", original)).toEqual(unknown);
-  expect(f.store.db.dataMutationVersion).toBe(before);
+  expect(await receipts()).toEqual(before);
   expect(format).toHaveBeenCalledTimes(1);
   expect((await f.http("native.services.delivery.status", scope, f.other.token)).result).toEqual({
     state: "absent",

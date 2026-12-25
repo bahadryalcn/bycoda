@@ -6,6 +6,7 @@ import { cachedUserLinkRanges } from "../model/linkPreview";
 import { mcpTagParts } from "../model/mcpPicker";
 import { splitCitationTokens } from "../model/citationTokens";
 import { scopedMentionRanges } from "../model/composerMentionScopes";
+import { mailMentionChipLabel } from "../model/mailMentions";
 import type { InlineReference, InlineReferenceContext } from "./composerInlineReferences";
 
 /** The pre-incremental implementation, frozen as the reference the incremental scan must equal. */
@@ -121,7 +122,16 @@ export function fullReparseInlineReferences(
   }
   for (const { start, end, kind } of scopedMentionRanges(text, { markdownTree: true })) {
     const token = text.slice(start, end);
-    found.push({ start, end, kind, value: token, label: token });
+    found.push({
+      start,
+      end,
+      kind,
+      value: token,
+      label:
+        kind === "mail"
+          ? mailMentionChipLabel(token, context.mailLabel, context.allowMailTitles)
+          : token,
+    });
   }
   const ranges: InlineReference[] = [];
   for (const item of found.sort((a, b) => a.start - b.start || b.end - a.end)) {

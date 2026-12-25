@@ -255,7 +255,8 @@ export function useAccountSave(
       onSavingChange?.(false);
     }
   };
-  return { saving, error, save };
+  const clearError = () => setError(null);
+  return { saving, error, save, clearError };
 }
 
 /** Save/cancel actions and the inline error shared by every account form. */
@@ -281,7 +282,7 @@ export function AccountFormActions({
   children?: ReactNode;
 }) {
   return (
-    <>
+    <Row stacked label={null}>
       <div className="integration-actions">
         {children}
         {onCancel ? (
@@ -304,6 +305,6 @@ export function AccountFormActions({
         </Button>
       </div>
       <InboxConnectionError error={error} />
-    </>
+    </Row>
   );
 }

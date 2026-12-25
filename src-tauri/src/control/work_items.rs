@@ -29,6 +29,7 @@ fn admitted_result(response: &Value) -> Result<Value, String> {
 
 pub(crate) fn read(
     app: &AppHandle,
+    action: &str,
     input: &Value,
     source: &crate::remote::NativeServiceReply,
 ) -> Result<Value, String> {
@@ -65,12 +66,16 @@ pub(crate) fn read(
         .emit_to(
             window.label(),
             "bycoda-control-request",
-            json!({ "id": id, "namespace": "work-items", "action": "workItems.read", "input": input }),
+            json!({ "id": id, "namespace": "work-items", "action": action, "input": input }),
         )
         .map_err(|_| "The app window is unavailable".to_string())
         .and_then(|()| {
             receive
-                .recv_timeout(WINDOW_WAIT)
+                .recv_timeout(if action == "workItems.read" {
+                    WINDOW_WAIT
+                } else {
+                    Duration::from_secs(14)
+                })
                 .map_err(|_| "The app window did not answer in time".to_string())
         });
     if let Ok(mut host) = state.inner.lock() {
@@ -80,7 +85,17 @@ pub(crate) fn read(
     if !pending_window_issuer_matches(Some(&issuer), &receipts::capture(&window)?) {
         return Err("The app window changed".into());
     }
-    source.project(|_| admitted_result(&response))
+    source.project(|_| {
+        let result = admitted_result(&response)?;
+        if matches!(action, "mail.search" | "mail.read") {
+            return result
+                .get(0)
+                .filter(|item| item.is_object())
+                .cloned()
+                .ok_or_else(|| "Mail unavailable".to_owned());
+        }
+        Ok(result)
+    })
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated: 25 November 2026
+Last updated: 25 December 2026
 
 ## Scope and contact
 
@@ -93,7 +93,7 @@ The account portal (account.bycoda.codes) uses Cloudflare Web Analytics, a cooki
 
 ## Notifications
 
-If you enable push notifications, the mobile push token is sent to Expo's push service, which delivers notifications to your device through Apple or Google. Emails we send (for example an account deletion confirmation, or a digest you opted in to) go through a transactional email provider, Resend; if Resend is unavailable they are sent by our own mail server (Mailu, running on our Hostinger server). Your in-app notification feed keeps items for 90 days. Sign-in codes and verification emails are sent by Clerk. Notifications contain generic text and a link, not session content. Digest emails are sent only if you opt in, and each one has an unsubscribe link. You can change channels and categories in the app or the portal.
+If you enable push notifications, the mobile push token is sent to Expo's push service, which delivers notifications to your device through Apple or Google. Emails we send (for example an account deletion confirmation, or a digest you opted in to) go through a transactional email provider, Resend; if Resend is unavailable they are sent by our own mail server (Mailu, running on our Hostinger server). Your in-app notification feed keeps items for 90 days. Sign-in codes and verification emails are sent by Clerk. Notifications from your bycoda account contain generic text and a link; details such as a session name appear only if you opt in. Notifications that your computer sends to your phone about its sessions include the project name and the session title, and a notification from the assistant or a reminder can include its text. These pass through Expo and Apple or Google and can appear on the lock screen. They do not include the messages, code or files of a session. The project name and the session title are left out for a project in a locked group, and while the desktop app is closed. You can turn these notifications off. Digest emails are sent only if you opt in, and each one has an unsubscribe link. You can change channels and categories in the app or the portal.
 
 ## Service providers (recipients)
 
@@ -200,13 +200,24 @@ The optional YouTube integration uses YouTube API Services. [Google's Privacy Po
 
 ## Optional email and Slack messaging
 
+Sending a mail reference shares the selected conversation's recent plain text
+and sender information with the AI provider for that session. Session mail
+searches can also share matching subjects, participants and mailbox addresses
+with the provider. Mail access uses the desktop's connected accounts. The
+provider does not receive their passwords or sign-in tokens.
+
+When you continue automatic setup for an unrecognized email domain, bycoda
+requests settings from the Thunderbird provider directory over HTTPS. The
+request includes the domain after the @ sign. It excludes your mailbox name,
+password and tokens. You can choose manual setup to skip this lookup.
+
 Connecting an email account (Gmail through Google sign-in or an app password, or any IMAP/SMTP server) or a Slack workspace lets bycoda list your conversations, show messages in the Messages view and send a reply when you press Send. Sign-in happens in your browser; the resulting tokens or passwords are stored in local application data on your device and are never shown in the interface. Messages, contacts and tokens are exchanged directly between your device and Google, Slack or your mail server. They are not sent to the maintainer or to any bycoda server, including when you use a bycoda account. bycoda does not mark email as read.
 
 For faster reopening, bycoda can keep encrypted Mail and Slack summaries and recently opened messages on this device for up to 14 days. The system credential store protects the encryption key. These copies exclude attachment bytes and inline images. Disconnecting the account removes its copies. See [Refresh and local copies](integrations.md#refresh-and-local-copies) to disable disk caching.
 
 When you open Messages on a paired phone, your computer's Host passes account labels and identities, conversation text, attachment names and sizes, and replies between the devices. Provider credentials stay on the desktop. The Host keeps message payloads in memory for delivery and stores job receipts without message text. Recent conversations on the phone are held in memory.
 
-bycoda's use and transfer of information received from Google APIs adheres to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements. Gmail data is used only to provide the Messages feature you request; it is not used for advertising, not sold or transferred to others, not read by people, and not used to train AI models.
+bycoda's use and transfer of information received from Google APIs adheres to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements. Gmail data is used only to provide the features you request: Messages and, when you mention an email in a session or let a session read your mail, sharing that text with the AI provider you chose for the session. It is not used for advertising, not sold, not transferred to anyone else, and not read by people at bycoda, and bycoda does not use it to train AI models. The provider handles the text under its own policy and your account settings there.
 
 The Mail reader displays embedded images from the message and blocks remote image
 requests. When you send mail, the selected account's outgoing server receives the

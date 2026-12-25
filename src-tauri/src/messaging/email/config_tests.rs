@@ -58,6 +58,55 @@ fn presets_are_inferred_from_the_domain() {
 }
 
 #[test]
+fn domain_inference_matches_only_exact_known_provider_domains() {
+    for (address, expected) in [
+        ("ada@gmail.com", "gmail"),
+        ("ada@googlemail.com", "gmail"),
+        ("ada@outlook.com", "outlook"),
+        ("ada@outlook.de", "outlook"),
+        ("ada@hotmail.co.uk", "outlook"),
+        ("ada@live.fr", "outlook"),
+        ("ada@msn.com", "outlook"),
+        ("ada@yahoo.com", "yahoo"),
+        ("ada@yahoo.co.uk", "yahoo"),
+        ("ada@ymail.com", "yahoo"),
+        ("ada@icloud.com", "icloud"),
+        ("ada@me.com", "icloud"),
+        ("ada@mac.com", "icloud"),
+    ] {
+        assert_eq!(preset_for_domain(address), expected, "{address}");
+    }
+
+    for spoofed in [
+        "ada@gmail.evil.com",
+        "ada@googlemail.example.org",
+        "ada@sub.gmail.com",
+        "ada@outlook.company.org",
+        "ada@hotmail.attacker.net",
+        "ada@live.mycorp.com",
+        "ada@msn.example.org",
+        "ada@sub.outlook.com",
+        "ada@yahoo.evil.com",
+        "ada@ymail.example.org",
+        "ada@yahoo.co.jp",
+        "ada@icloud.evil.com",
+        "ada@sub.me.com",
+        "gmail.com",
+    ] {
+        assert_eq!(preset_for_domain(spoofed), "custom", "{spoofed}");
+    }
+
+    // A Microsoft 365 custom domain whose first label happens to be "outlook" or "live"
+    // must keep the Microsoft 365 SMTP host rather than switching to consumer outlook.com.
+    let m365 = parse(json!({
+        "preset": "outlook",
+        "address": "ada@outlook.company.org",
+    }))
+    .unwrap();
+    assert_eq!(m365.smtp.host, "smtp.office365.com");
+}
+
+#[test]
 fn custom_requires_servers_and_ports() {
     let base =
         json!({ "preset": "custom", "address": "ada@example.org", "imapHost": "Mail.Example.org" });

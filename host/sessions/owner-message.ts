@@ -9,6 +9,7 @@ import { consumeWorkCommand } from "../../src/features/sessions/model/workComman
 import { nativeCommandPrompt } from "../../src/integrations/harness/core/nativeCommands";
 import {
   resolveFiles,
+  resolveMailMentions,
   resolveNoteImages,
   resolveNotes,
   resolveServers,
@@ -69,6 +70,7 @@ export function createMessageReferences(ports: {
     session: { id: string; cwd: string },
     stop: AbortSignal,
   ): Promise<ServerCheck>;
+  readMail?(refs: string[], chat: MessageChat, stop: AbortSignal): Promise<unknown>;
   readWorkItems(
     mentions: WorkItemMention[],
     chat: MessageChat,
@@ -85,8 +87,17 @@ export function createMessageReferences(ports: {
     files: (text, cwd) => resolveFiles(prose(text), cwd, ports.files),
     servers: (text, session, stop) =>
       resolveServers(prose(text), (id) => ports.checkServer(id, session, stop)),
-    workItems: (text, chat, stop) =>
-      resolveWorkItems(prose(text), (mentions) => ports.readWorkItems(mentions, chat, stop)),
+    workItems: async (text, chat, stop) => {
+      const own = prose(text);
+      const details = await Promise.all([
+        resolveWorkItems(own, (mentions) => ports.readWorkItems(mentions, chat, stop)),
+        resolveMailMentions(
+          own,
+          (refs) => ports.readMail?.(refs, chat, stop) ?? Promise.resolve(null),
+        ),
+      ]);
+      return details.filter(Boolean).join("\n\n");
+    },
   };
 }
 

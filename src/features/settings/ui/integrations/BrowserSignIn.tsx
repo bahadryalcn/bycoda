@@ -50,6 +50,7 @@ export function BrowserSignIn({
   disabled = false,
   signedIn = false,
   fallback,
+  onStartError,
   onSignedIn,
 }: {
   purpose: BrowserSignInPurpose;
@@ -62,6 +63,7 @@ export function BrowserSignIn({
   signedIn?: boolean;
   /** The provider may refuse sign-in on its own page and never redirect back. */
   fallback?: SignInFallback;
+  onStartError?: (detail: string) => void;
   /** Return a message when this identity cannot be used for the current account. */
   onSignedIn: (handle: string, identity: string) => string | void;
 }) {
@@ -70,6 +72,9 @@ export function BrowserSignIn({
   const request = useRef(0);
   const pending = useRef<string | null>(null);
   const signedInCallback = useStableCallback(onSignedIn);
+  const startErrorCallback = useStableCallback((detail: string) => {
+    onStartError?.(detail);
+  });
 
   useEffect(
     () => () => {
@@ -160,12 +165,15 @@ export function BrowserSignIn({
       setPhase({ kind: "waiting", start });
       openBrowser(start, generation);
     } catch (err: unknown) {
-      if (generation === request.current)
+      if (generation === request.current) {
+        const detail = errorText(err);
         setPhase({
           kind: "failed",
           title: t("Could not start browser sign-in."),
-          detail: errorText(err),
+          detail,
         });
+        startErrorCallback(detail);
+      }
     }
   };
 

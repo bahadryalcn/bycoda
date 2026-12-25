@@ -462,6 +462,8 @@ it("keeps awake only a proven current manual-owned run, including a revoked gran
   const f = await setup(true),
     awake = vi.fn(async (requested) => ({ supported: true, requested, active: requested }));
   f.ports.keepAwake = awake;
+  // The 15 minutes before the default 09:00 briefing request wakefulness on their own.
+  await f.assistant.request({ op: "briefing.schedule", enabled: false, time: "09:00" }, "owner");
   f.setEnabled(true);
   const grant = await f.enroll(),
     profile = (await f.assistant.request({ op: "snapshot" }, "owner")).snapshot!.profile;

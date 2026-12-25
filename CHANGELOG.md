@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Adding a mailbox starts with your email address. Gmail, Outlook, Yahoo and iCloud are recognized on this computer; for other domains bycoda looks up the servers in the Thunderbird provider directory and shows them before you enter a password. Manual setup is still one click away.
+- Type `@mail:` in a message to pick an email conversation and share its text with the session.
+- Sessions on this computer can search and read your connected mail with `mail.search` and `mail.read`. Each call asks for your approval unless the session has Full access. They cannot send, change or delete mail.
 - **Settings > Appearance > Background > Live** has a new scene, **Mask**: a carved mask in fine dots, sunk in the dark, with a slow light crossing it while the AI replies.
 - The voice assistant can read, search, draft, send and archive your mail and manage your calendar. Connect Gmail, iCloud, Outlook, Yahoo or another account in **Assistant settings > Connections**. Sending mail always asks you first.
 - The voice assistant controls lights, curtains, climate and other devices through your own Home Assistant. Doors, garages, locks and alarms ask every time, and so does a switch until you mark it under **Everyday devices**.
@@ -28,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The screen in **Devices** now takes the whole panel. The header row, status texts and **Fill panel** switch are gone: the device picker sits on the control rail, messages float over the screen, and a small warning mark appears only when something is wrong.
 - Pages in **Browser** now fill the panel at its own size and follow it when you resize it, instead of being shown as a scaled 1280 × 720 picture. Choose a fixed size in the viewport menu or under **Default viewport** in Settings.
 - **MCP Hub** and **ByFuse** are now one product, **ByWire**. Agents find, call and combine every connected MCP server through one tool, `bywire`, instead of choosing between two. MCP clients outside bycoda need the new address `/mcp/bywire`, or the command `bywire-mcp`; `/mcp/byfuse` and `byfuse-mcp` no longer exist.
+- Phone notifications about a session name its project and title. Projects in a locked group stay unnamed, and so does every project while the desktop app is closed.
 
 ### Fixed
 
@@ -46,6 +50,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An image added in a note's **Document** view goes in at the caret instead of always at the end. A new note is ready to type, **Enter** in the title moves into the text, and a click anywhere on the page starts writing.
 - Typing works again after you click a pasted file, image or link in the message box. The keyboard stayed on the clicked item, so what you typed went nowhere.
 - A file pasted into a message goes where you pasted it, even if you keep typing while it is saved, and **Adding attachment…** shows when that takes a moment. It no longer splits a word, adds a second space, scrolls a long message to its top or takes the keyboard from a field you moved to.
+- The file editor no longer underlines valid code for a moment when a busy computer has not finished reading the file.
+- A task you stop while its check is finishing stays stopped instead of moving to review.
 
 ## [0.7.93]
 

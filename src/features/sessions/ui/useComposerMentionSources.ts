@@ -23,7 +23,9 @@ import {
   type NoteSummary,
 } from "../../notes";
 import { useComposerCrewMentions } from "./useComposerCrewMentions";
+import { useComposerMailMentions, useMailMentionAvailable } from "./useComposerMailMentions";
 import { useComposerWorkItemMentions } from "./useComposerWorkItemMentions";
+import { mailMentionOf } from "../model/mailMentions";
 import {
   loadServerMentionInventory,
   parseServerMentionQuery,
@@ -251,9 +253,15 @@ export function useComposerMentionSources(input: {
     };
   }, [mentionOpen, runsHere, serverAttempt]);
   const serversFailed = serverFailedAt === serverAttempt;
+  const mailAvailable = useMailMentionAvailable(runsHere);
+  const mail = useComposerMailMentions({
+    active: mentionOpen && !serversScoped && !scope,
+    query: mentionQuery,
+    available: mailAvailable,
+  });
   const workItems = useComposerWorkItemMentions({
     cwd: executionCwd,
-    active: mentionOpen && !serversScoped && !scope,
+    active: mentionOpen && !serversScoped && !mail.scoped && !scope,
     query: mentionQuery,
   });
   const {
@@ -262,7 +270,12 @@ export function useComposerMentionSources(input: {
     loading: crewsLoading,
   } = useComposerCrewMentions({
     cwd: projectCwd,
-    active: mentionOpen && !serversScoped && !workItems.scoped && scope !== NOTES_MENTION_SCOPE,
+    active:
+      mentionOpen &&
+      !serversScoped &&
+      !mail.scoped &&
+      !workItems.scoped &&
+      scope !== NOTES_MENTION_SCOPE,
     query: scope === CREWS_MENTION_SCOPE ? mentionQuery.slice(scope.length) : mentionQuery,
   });
   const noteFiles = notesAvailable ? notesAsProjectFiles(notes) : [];
@@ -271,7 +284,7 @@ export function useComposerMentionSources(input: {
     mentionIndex.labels.set(scopedNoteMentionLabel(note.relative), note);
   }
   const deferredMentionQuery = useDeferredValue(mentionQuery);
-  const filesScopedOut = Boolean(scope || workItems.scoped || serversScoped);
+  const filesScopedOut = Boolean(scope || workItems.scoped || serversScoped || mail.scoped);
   const rankFiles = mentionOpen && !filesScopedOut && looksLikeProject(executionCwd);
   const { results: fileHits, pending: fileRankingPending } = useFileRanking(
     rankFiles,
@@ -291,10 +304,12 @@ export function useComposerMentionSources(input: {
     }
     const serverHits = runsHere && servers ? serverMentionRows(mentionQuery, servers) : [];
     if (serversScoped) return serverHits;
+    if (mail.scoped) return mail.rows;
     if (workItems.scoped) return workItems.rows;
     const noteHits = notesAvailable ? rankNoteFiles(notes, deferredMentionQuery) : [];
     return [
       ...workItems.rows,
+      ...mail.rows,
       ...composerMentionScopeHint(CREWS_MENTION_SCOPE, mentionQuery, crewsAvailable),
       ...crews,
       ...composerMentionScopeHint(NOTES_MENTION_SCOPE, mentionQuery, notesAvailable),
@@ -309,6 +324,8 @@ export function useComposerMentionSources(input: {
     crewsAvailable,
     fileHits,
     deferredMentionQuery,
+    mail.rows,
+    mail.scoped,
     mentionOpen,
     mentionQuery,
     notes,
@@ -325,7 +342,7 @@ export function useComposerMentionSources(input: {
     rankedFiles,
     fileRankingPending,
     filesFailed: !filesScopedOut && filesFailed,
-    // Work-item and crew rows do not come from the file index.
+    // Work-item, mail and crew rows do not come from the file index.
     filesIndexNotice:
       !filesScopedOut && looksLikeProject(executionCwd) ? projectIndexNotice(files) : undefined,
     retryFiles,
@@ -338,6 +355,11 @@ export function useComposerMentionSources(input: {
     workItemsScoped: workItems.scoped,
     workItemsAvailable: workItems.available,
     workItemsFailure: workItems.failure,
+    mailScoped: mail.scoped,
+    mailAvailable: mail.scoped || rankedFiles.some(mailMentionOf),
+    mailLoading: mail.loading,
+    mailFailed: mail.failed,
+    retryMail: mail.retry,
     serversScoped,
     serversAvailable: rankedFiles.some(serverMentionOf),
     serversLoading: serversScoped && runsHere && !serversFailed && servers === null,

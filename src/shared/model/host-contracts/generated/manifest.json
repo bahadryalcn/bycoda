@@ -55186,6 +55186,10 @@
               "servers.get",
               "servers.ssh.execute",
               "servers.ssh.execute.permission",
+              "mail.search",
+              "mail.search.permission",
+              "mail.read",
+              "mail.read.permission",
               "servers.ssh.status",
               "servers.ssh.cancel",
               "servers.ssh.save",
@@ -110969,6 +110973,10 @@
                     "servers.get",
                     "servers.ssh.execute",
                     "servers.ssh.execute.permission",
+                    "mail.search",
+                    "mail.search.permission",
+                    "mail.read",
+                    "mail.read.permission",
                     "servers.ssh.status",
                     "servers.ssh.cancel",
                     "servers.ssh.save",
@@ -136084,5 +136092,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "00f214070c1484e23a023698c351c9d113e422891cdd0dd176dfa72393db1e5b"
+  "schemaHash": "20d1dee2f9c0356971b890e8f3c3427bc9252ca767344623934e0ea27880e6be"
 }

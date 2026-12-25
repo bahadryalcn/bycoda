@@ -12,6 +12,7 @@ import type { ProjectFile } from "../../../platform/tauri/fs";
 import { FileTypeIcon } from "../../files/public/FileTypeIcon";
 import { fileMentionParts } from "../../files/public/fileMentions";
 import { isNoteMentionPath } from "../../notes";
+import { ComposerMailToken } from "./MailMentionChip";
 import type { Attachment } from "../model/session";
 import type { ComposerCitation } from "../model/chatCitation";
 import { mcpTagParts, type McpTag } from "../model/mcpPicker";
@@ -45,6 +46,8 @@ export const ComposerHighlight = memo(function ComposerHighlight({
   citationSources,
   field,
   onOpenFile,
+  mailLabel,
+  allowMailTitles,
   modeIndent,
   modeIconClassName,
 }: {
@@ -68,6 +71,10 @@ export const ComposerHighlight = memo(function ComposerHighlight({
   /** The textarea under the overlay, used for reference actions and editing. */
   field?: RefObject<HTMLTextAreaElement | null>;
   onOpenFile?: (path: string) => void;
+  /** Localized fallback label for `@mail:` / `@email:` chips. */
+  mailLabel?: string;
+  /** False on remote hosts or locked desktops so local mail subjects never appear. */
+  allowMailTitles?: boolean;
   modeIndent?: string;
   modeIconClassName?: string;
 }) {
@@ -135,7 +142,14 @@ export const ComposerHighlight = memo(function ComposerHighlight({
                   {name}
                 </DraftToken>
               ) : (
-                <MentionRuns key={index} text={part.text} mentions={mentions} mcpTags={mcpTags} />
+                <MentionRuns
+                  key={index}
+                  text={part.text}
+                  mentions={mentions}
+                  mcpTags={mcpTags}
+                  mailLabel={mailLabel}
+                  allowMailTitles={allowMailTitles}
+                />
               );
             })
           }
@@ -182,17 +196,29 @@ export const ComposerHighlight = memo(function ComposerHighlight({
 
 export type ComposerReferenceContext = Pick<
   ComponentProps<typeof ComposerHighlight>,
-  "names" | "skillParts" | "skillDetails" | "skillGroups" | "mentions" | "mcpTags" | "onOpenFile"
+  | "names"
+  | "skillParts"
+  | "skillDetails"
+  | "skillGroups"
+  | "mentions"
+  | "mcpTags"
+  | "onOpenFile"
+  | "mailLabel"
+  | "allowMailTitles"
 >;
 
 function MentionRuns({
   text,
   mentions,
   mcpTags,
+  mailLabel,
+  allowMailTitles,
 }: {
   text: string;
   mentions: ReadonlyMap<string, ProjectFile>;
   mcpTags: McpTag[];
+  mailLabel?: string;
+  allowMailTitles?: boolean;
 }) {
   useLocale();
   return (
@@ -212,6 +238,13 @@ function MentionRuns({
           scopedMentionParts(part.text).map((run, runIndex) =>
             run.kind === "work-item" ? (
               <ComposerWorkItemToken key={`${index}:${runIndex}`} token={run.text} />
+            ) : run.kind === "mail" ? (
+              <ComposerMailToken
+                key={`${index}:${runIndex}`}
+                token={run.text}
+                fallback={mailLabel}
+                allowTitle={allowMailTitles}
+              />
             ) : run.kind && !mentions.has(run.text.slice(1)) ? (
               <DraftToken
                 key={`${index}:${runIndex}`}

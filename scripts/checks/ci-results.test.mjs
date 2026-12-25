@@ -68,14 +68,14 @@ function passing(full = true, eventName = "push", ref = "") {
           result: "success",
           files: [
             ...(contract.requiredFiles ?? []).map((file) => ({ path: file, bytes: 1 })),
-            ...(job === "web" && variant === "linux-1-of-2"
+            ...(job === "web" && variant === "linux-1-of-4"
               ? [{ path: "temp/test-results/web-ci/boot.json", bytes: 1 }]
               : []),
           ],
           ...(job === "web"
             ? {
                 webBoot:
-                  variant === "linux-1-of-2"
+                  variant === "linux-1-of-4"
                     ? {
                         boundary: "native-unavailable",
                         artifactDigest: "a".repeat(64),
@@ -260,6 +260,29 @@ test("the aggregate accepts full success and only explicitly irrelevant skips", 
   assert.equal(evaluateResults(input).success, false);
 });
 
+test("the RPM jobs are required on nightly and manual runs and skipped on every other event", () => {
+  for (const eventName of ["schedule", "workflow_dispatch"])
+    for (const job of ["rpm", "rpm-clean-install"]) {
+      const input = passing(true, eventName);
+      assert.deepEqual(evaluateResults(input).errors, [], eventName);
+      input.needs[job].result = "skipped";
+      assert.equal(evaluateResults(input).success, false, `${eventName}: ${job}`);
+    }
+  for (const eventName of ["pull_request", "push", "merge_group"]) {
+    const input = passing(true, eventName);
+    assert.equal(input.needs.rpm.result, "skipped");
+    assert.equal(input.needs["rpm-clean-install"].result, "skipped");
+    assert.deepEqual(evaluateResults(input).errors, [], eventName);
+  }
+  const workflow = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
+  assert(
+    workflow.includes(
+      "if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.rpm == 'true'",
+    ),
+    "ci.yml must run the RPM build on the events Check expects",
+  );
+});
+
 test("the merge queue rejects a selector that marks a required suite irrelevant", () => {
   const input = passing(true, "merge_group");
   assert.equal(evaluateResults(input).success, true);
@@ -269,21 +292,32 @@ test("the merge queue rejects a selector that marks a required suite irrelevant"
   assert.deepEqual(evaluateResults(input).errors, ["Merge queue requires full coverage: browser"]);
 });
 
-test("the aggregate requires both Web shards and the primary production mount report", () => {
+test("the aggregate requires every Web shard and the primary production mount report", () => {
   const input = passing(true, "pull_request");
   assert.equal(evaluateResults(input).success, true);
   input.evidence = input.evidence.filter(
-    (entry) => entry.job !== "web" || entry.variant !== "linux-2-of-2",
+    (entry) => entry.job !== "web" || entry.variant !== "linux-4-of-4",
   );
   const first = input.evidence.find((entry) => entry.job === "web");
   first.files = first.files.filter((file) => !file.path.endsWith("/boot.json"));
   const result = evaluateResults(input);
-  assert(result.errors.includes("Missing successful evidence: web/linux-2-of-2"));
+  assert(result.errors.includes("Missing successful evidence: web/linux-4-of-4"));
   assert(
     result.errors.includes(
-      "Missing required report: web/linux-1-of-2: temp/test-results/web-ci/boot.json",
+      "Missing required report: web/linux-1-of-4: temp/test-results/web-ci/boot.json",
     ),
   );
+});
+
+test("every evidence artifact is named per attempt, so a rerun's result is always downloaded", () => {
+  // Of two artifacts with one name, the download keeps the higher id, and ids do not
+  // follow upload order: a rerun that passed could lose to the attempt that failed.
+  const workflow = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
+  const names = [...workflow.matchAll(/^\s*name: (ci-evidence-.*\S)\s*$/gm)].map(
+    ([, name]) => name,
+  );
+  assert.equal(names.length, Object.values(jobs).filter((job) => job.variants.length).length);
+  for (const name of names) assert.match(name, /-attempt-\$\{\{ github\.run_attempt \}\}$/);
 });
 
 test("recorded rerun receipts survive artifact merging and keep strict source/attempt checks", (t) => {
@@ -527,7 +561,7 @@ test("web success requires a mounted/reloaded production entry with fresh exact 
     recordEvidence({
       ...identity,
       job: "web",
-      variant: "linux-1-of-2",
+      variant: "linux-1-of-4",
       result: "success",
       root,
       webReceipt: "boot.json",

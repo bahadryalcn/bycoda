@@ -175,6 +175,18 @@ test("Windows package and warm jobs require isolation, clean checkouts and nonca
   );
 });
 
+test("every packaged platform restores the dependency cache that main warms for it", () => {
+  const labels = (source, name, key) =>
+    [...job(source, name).matchAll(new RegExp(`^ +- ${key}: (\\S+)`, "gm"))].map(
+      ([, label]) => label,
+    );
+  const packaged = labels(desktop, "package", "runner");
+  assert.equal(packaged.length, 2);
+  assert.deepEqual(labels(cache, "warm", "platform"), packaged);
+  assert.match(job(desktop, "package"), /shared-key: desktop-release-\$\{\{ matrix\.runner \}\}/);
+  assert.match(job(cache, "warm"), /shared-key: desktop-release-\$\{\{ matrix\.platform \}\}/);
+});
+
 test("routing preserves signed-tag, immutable-source and actual native-smoke publication prerequisites", () => {
   const planningGate = job(desktop, "windows-route").match(
     /    if: >-\r?\n([\s\S]*?)    runs-on:/,

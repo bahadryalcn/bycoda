@@ -37,6 +37,7 @@ const tab = params.get("tab") ?? "email";
 const state = params.get("state");
 const accountSetup = state === "account-setup";
 let googleAttempt = 0;
+let addedEmailAccounts = 0;
 applyThemePreference(params.get("theme") === "light" ? "light" : "dark");
 saveExperimentalFeature("messaging-email", true);
 saveExperimentalFeature("messaging-slack", true);
@@ -374,18 +375,88 @@ mockIPC(
         };
       case "messaging_browser_sign_in_cancel":
         return null;
+      case "messaging_discover_email_settings": {
+        const domain = String(args.domain ?? "").toLowerCase();
+        const calls = JSON.parse(sessionStorage.getItem("fixture-email-discoveries") ?? "[]");
+        sessionStorage.setItem("fixture-email-discoveries", JSON.stringify([...calls, args]));
+        if (domain === "slow.example") {
+          return new Promise(() => undefined);
+        }
+        if (domain === "studio.example") {
+          return {
+            imapHost: "imap.studio.example",
+            imapPort: 993,
+            smtpHost: "smtp.studio.example",
+            smtpPort: 587,
+            smtpSecurity: "starttls" as const,
+          };
+        }
+        if (domain === "tls-mail.example") {
+          return {
+            imapHost: "mail.tls-mail.example",
+            imapPort: 993,
+            smtpHost: "mail.tls-mail.example",
+            smtpPort: 465,
+            smtpSecurity: "tls" as const,
+          };
+        }
+        if (domain === "workspace-google.example") {
+          return {
+            imapHost: "imap.gmail.com",
+            imapPort: 993,
+            smtpHost: "smtp.gmail.com",
+            smtpPort: 465,
+            smtpSecurity: "tls" as const,
+          };
+        }
+        if (domain === "contoso.example") {
+          return {
+            imapHost: "outlook.office365.com",
+            imapPort: 993,
+            smtpHost: "smtp.office365.com",
+            smtpPort: 587,
+            smtpSecurity: "starttls" as const,
+          };
+        }
+        return null;
+      }
       case "messaging_save_account": {
         const input = args.input as SaveMessagingAccountInput;
-        if (!accountSetup || input.provider !== "email" || input.authHandle !== "fixture-google-2")
-          break;
+        if (!accountSetup || input.provider !== "email") break;
+        const auth = input.config.auth;
+        const allowed =
+          (auth === "google" && input.authHandle === "fixture-google-2") ||
+          (auth === "password" && (Boolean(input.secret?.password) || Boolean(input.id)));
+        if (!allowed) break;
+        const saves = JSON.parse(sessionStorage.getItem("fixture-email-saves") ?? "[]");
+        sessionStorage.setItem(
+          "fixture-email-saves",
+          JSON.stringify([
+            ...saves,
+            {
+              id: input.id ?? null,
+              provider: input.provider,
+              label: input.label,
+              config: input.config,
+              authHandle: input.authHandle ?? null,
+              hasPassword: Boolean(input.secret?.password),
+            },
+          ]),
+        );
+        addedEmailAccounts += 1;
+        const id =
+          input.id ??
+          (addedEmailAccounts === 1 ? "email-added" : `email-added-${addedEmailAccounts}`);
         const added = account(
-          "email-added",
+          id,
           "email",
           String(input.label),
           String(input.config.address),
           input.config,
         );
-        settingsAccounts.push(added);
+        const existingIndex = settingsAccounts.findIndex((item) => item.id === id);
+        if (existingIndex >= 0) settingsAccounts[existingIndex] = added;
+        else settingsAccounts.push(added);
         return added;
       }
       case "messaging_send_mail":
